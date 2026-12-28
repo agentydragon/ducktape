@@ -69,7 +69,7 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 	}
 	client := executorpb.NewExecutorClient(connection)
 	scope := &executorpb.ExecutionScope{
-		Destination: request.GetExecutor(), ExpectedIncarnationUid: request.GetExpectedIncarnationUid(), SessionId: session.ID,
+		Destination: request.GetExecutor(), ExpectedIncarnationUid: request.GetExpectedIncarnationUid(), Attribution: &executorpb.ExecutionScope_SessionId{SessionId: session.ID},
 	}
 	processChanges := &processChangeBroadcaster{}
 	executor := &Executor{

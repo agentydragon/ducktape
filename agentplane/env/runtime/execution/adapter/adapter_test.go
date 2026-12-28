@@ -171,7 +171,7 @@ func active(a *Adapter) bool {
 }
 
 func testScope() *executorpb.ExecutionScope {
-	return &executorpb.ExecutionScope{Destination: &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Namespace: "agents", Name: "sandbox", Uid: "sandbox-uid"}, Owner: &identitypb.ServiceAccount{Namespace: "agents", Name: "sampler"}}, ExpectedIncarnationUid: "incarnation", SessionId: "sampler-session"}
+	return &executorpb.ExecutionScope{Destination: &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Namespace: "agents", Name: "sandbox", Uid: "sandbox-uid"}, Owner: &identitypb.ServiceAccount{Namespace: "agents", Name: "sampler"}}, ExpectedIncarnationUid: "incarnation", Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "sampler-session"}}
 }
 
 func open(t *testing.T, client executorpb.ExecutorClient, scope *executorpb.ExecutionScope, resume *string) (*executorpb.OpenSessionResponse, context.CancelFunc) {
@@ -475,7 +475,7 @@ func TestRejectedCallAndValidation(t *testing.T) {
 		t.Fatalf("unsupported signal err=%v", err)
 	}
 	other := proto.CloneOf(scope)
-	other.SessionId = "other-session"
+	other.Attribution = &executorpb.ExecutionScope_SessionId{SessionId: "other-session"}
 	_, err = client.TerminateProcess(t.Context(), &executorpb.TerminateProcessRequest{Scope: other, ExecutionSessionId: opened.ExecutionSessionId, RequestId: "cross-scope", ProcessId: "p"})
 	if status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("scope err=%v", err)

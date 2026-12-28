@@ -87,7 +87,7 @@ func (r *Runtime) registerExecutionCallLocked(cancel context.CancelFunc, release
 }
 
 func validateExecutionScope(scope *executorpb.ExecutionScope, environment *envconfig.Sandbox, environmentUID, incarnationUID string) error {
-	if scope == nil || scope.Destination == nil || scope.Destination.Target == nil || scope.SessionId == "" || scope.ExpectedIncarnationUid == "" {
+	if scope.GetDestination().GetTarget() == nil || (scope.GetSessionId() == "" && scope.GetIdentityUid() == "") || scope.GetExpectedIncarnationUid() == "" {
 		return status.Error(codes.InvalidArgument, "execution scope is incomplete")
 	}
 	if environmentUID != environment.GetUid() {

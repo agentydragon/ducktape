@@ -106,31 +106,7 @@ func newEnvironmentFixture(t *testing.T) *environmentFixture {
 	if err := f.rows.Create(ctx, f.environment); err != nil {
 		t.Fatal(err)
 	}
-	automount := false
-	pods := api.Clientset.CoreV1().Pods(f.namespace)
-	f.pod, err = pods.Create(ctx, &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: testPod, Namespace: f.namespace,
-			Labels: map[string]string{
-				environmentapi.EnvironmentRuntimeCredentialMetadataKey: "test-environment-runtime-credential",
-				reference.SandboxLabel:                                 testSandbox, reference.SandboxUIDLabel: string(f.environment.UID),
-			},
-		},
-		Spec: corev1.PodSpec{
-			ServiceAccountName:           "default",
-			AutomountServiceAccountToken: &automount,
-			Containers:                   []corev1.Container{{Name: "runner", Image: "registry.test/unused"}},
-		},
-	}, metav1.CreateOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.pod.Status = corev1.PodStatus{Phase: corev1.PodRunning, PodIP: "192.0.2.20", Conditions: []corev1.PodCondition{{
-		Type: corev1.PodReady, Status: corev1.ConditionTrue,
-	}}}
-	if f.pod, err = pods.UpdateStatus(ctx, f.pod, metav1.UpdateOptions{}); err != nil {
-		t.Fatal(err)
-	}
+	f.createReadyPod(t, testPod)
 	f.environment.Status = environmentapi.EnvironmentStatus{
 		OperatingMode: environmentapi.OperatingModeRunning,
 		Incarnation:   &environmentapi.Incarnation{Name: f.pod.Name, UID: string(f.pod.UID)},
@@ -167,6 +143,37 @@ func newEnvironmentFixture(t *testing.T) *environmentFixture {
 	}
 	f.runtimeTLS = f.ca.Issue(t, uri)
 	return f
+}
+
+func (f *environmentFixture) createReadyPod(t *testing.T, name string) {
+	t.Helper()
+	ctx := t.Context()
+	var err error
+	automount := false
+	pods := api.Clientset.CoreV1().Pods(f.namespace)
+	f.pod, err = pods.Create(ctx, &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: name, Namespace: f.namespace,
+			Labels: map[string]string{
+				environmentapi.EnvironmentRuntimeCredentialMetadataKey: "test-environment-runtime-credential",
+				reference.SandboxLabel:                                 testSandbox, reference.SandboxUIDLabel: string(f.environment.UID),
+			},
+		},
+		Spec: corev1.PodSpec{
+			ServiceAccountName:           "default",
+			AutomountServiceAccountToken: &automount,
+			Containers:                   []corev1.Container{{Name: "runner", Image: "registry.test/unused"}},
+		},
+	}, metav1.CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.pod.Status = corev1.PodStatus{Phase: corev1.PodRunning, PodIP: "192.0.2.20", Conditions: []corev1.PodCondition{{
+		Type: corev1.PodReady, Status: corev1.ConditionTrue,
+	}}}
+	if f.pod, err = pods.UpdateStatus(ctx, f.pod, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // newServer is a Server replica serving the fixture's namespace. It reads the Sandbox's row and the API server

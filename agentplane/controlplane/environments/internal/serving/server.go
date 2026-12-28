@@ -178,7 +178,7 @@ func New(
 	}
 	var proxy *runtimeProxy
 	if settings.RuntimeProxy != nil {
-		proxy, err = newRuntimeProxy(settings.GetRuntimeProxy(), namespace, apiConfig, scheme, identities, records)
+		proxy, err = newRuntimeProxy(settings.GetRuntimeProxy(), namespace, apiConfig, scheme, identities, svids, records)
 		if err != nil {
 			return nil, fmt.Errorf("Runtime proxy: %w", err)
 		}

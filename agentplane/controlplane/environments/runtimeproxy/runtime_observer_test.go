@@ -323,7 +323,7 @@ func testRuntimeObserver(t *testing.T, mode peertls.SecurityMode) {
 			Destination: &identitypb.SandboxDestination{
 				Target: &identitypb.EnvironmentTarget{Name: f.environment.Name, Uid: string(f.environment.UID)},
 			},
-			SessionId: "test-runner-exec-session",
+			Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "test-runner-exec-session"},
 		},
 		RequestId: "open-session-request",
 	})
@@ -343,7 +343,7 @@ func testRuntimeObserver(t *testing.T, mode peertls.SecurityMode) {
 	unfenced := &executorpb.ExecutionScope{Destination: &identitypb.SandboxDestination{
 		Target: &identitypb.EnvironmentTarget{Namespace: f.namespace, Name: f.environment.Name, Uid: string(f.environment.UID)},
 		Owner:  &identitypb.ServiceAccount{Namespace: f.namespace, Name: f.environment.Name},
-	}, SessionId: "test-runner-exec-session"}
+	}, Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "test-runner-exec-session"}}
 	resumedID := opened.GetExecutionSessionId()
 	resume, err := executorpb.NewExecutorClient(publicConn).OpenSession(execCtx, &executorpb.OpenSessionRequest{Scope: unfenced, ResumeSessionId: &resumedID, RequestId: "unfenced-resume"})
 	if err == nil {
@@ -367,7 +367,7 @@ func testRuntimeObserver(t *testing.T, mode peertls.SecurityMode) {
 			Destination: &identitypb.SandboxDestination{
 				Target: &identitypb.EnvironmentTarget{Namespace: f.namespace, Name: f.environment.Name, Uid: string(f.environment.UID)}, Owner: &identitypb.ServiceAccount{Namespace: f.namespace, Name: f.environment.Name},
 			},
-			ExpectedIncarnationUid: string(f.pod.UID), SessionId: "test-runner-exec-session",
+			ExpectedIncarnationUid: string(f.pod.UID), Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "test-runner-exec-session"},
 		},
 		ExecutionSessionId: opened.GetExecutionSessionId(), RequestId: "start-after-quiesce", ProcessId: "proc-1",
 	})
@@ -387,12 +387,12 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 	identity := &environmentreader.Identity{Namespace: f.namespace, Name: f.environment.Name, Uid: string(f.environment.UID)}
 	c := &runtimeConnection{identity: identity, podUID: string(f.pod.UID), bootID: "boot", ended: make(chan struct{}), destination: runtimeDestination{identity: identity, podUID: string(f.pod.UID), peerURI: "spiffe://agentplane/" + f.namespace + "/" + f.environment.Name + "/test-peer", target: "localhost:9090"}}
 	gateway := assignedGateway(t, c)
-	server := &executorServer{server: gateway}
+	server := &executorServer{route: gateway.executionRoute, timeout: gateway.timeout}
 	scope := &executorpb.ExecutionScope{
 		Destination: &identitypb.SandboxDestination{
 			Target: &identitypb.EnvironmentTarget{Namespace: f.namespace, Name: f.environment.Name, Uid: string(f.environment.UID)}, Owner: &identitypb.ServiceAccount{Namespace: f.namespace, Name: f.environment.Name},
 		},
-		ExpectedIncarnationUid: "previous-incarnation", SessionId: "sampler-session",
+		ExpectedIncarnationUid: "previous-incarnation", Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "sampler-session"},
 	}
 	c.bootID = "previous-boot"
 
@@ -411,6 +411,12 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 		t.Fatalf("unbound open used stale Runtime holder: %v", err)
 	}
 	c.bootID = "boot"
+	foreign := proto.CloneOf(scope)
+	foreign.ExpectedIncarnationUid = c.podUID
+	foreign.Attribution = &executorpb.ExecutionScope_IdentityUid{IdentityUid: scope.GetSessionId()}
+	if _, _, _, err := server.executionConnection(t.Context(), foreign, false); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("gateway admitted Identity attribution: %v", err)
+	}
 	for _, destination := range []*identitypb.SandboxDestination{
 		scope.Destination,
 		{Target: &identitypb.EnvironmentTarget{Name: identity.Name, Uid: identity.Uid}},
@@ -446,23 +452,23 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 		withdraw bool
 		code     codes.Code
 	}{
-		{name: "invalid scope", scope: &executorpb.ExecutionScope{Destination: scope.Destination, SessionId: scope.SessionId}, code: codes.InvalidArgument},
+		{name: "invalid scope", scope: &executorpb.ExecutionScope{Destination: scope.Destination, Attribution: scope.Attribution}, code: codes.InvalidArgument},
 		{name: "wrong name", scope: &executorpb.ExecutionScope{
 			Destination:            &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Name: "another", Uid: identity.Uid}},
-			ExpectedIncarnationUid: scope.ExpectedIncarnationUid, SessionId: scope.SessionId,
+			ExpectedIncarnationUid: scope.ExpectedIncarnationUid, Attribution: scope.Attribution,
 		}, code: codes.InvalidArgument},
 		{name: "wrong legacy namespace", scope: &executorpb.ExecutionScope{
 			Destination: &identitypb.SandboxDestination{
 				Target: &identitypb.EnvironmentTarget{Namespace: "other", Name: identity.Name, Uid: identity.Uid},
 				Owner:  &identitypb.ServiceAccount{Namespace: "other", Name: identity.Name},
 			},
-			ExpectedIncarnationUid: scope.ExpectedIncarnationUid, SessionId: scope.SessionId,
+			ExpectedIncarnationUid: scope.ExpectedIncarnationUid, Attribution: scope.Attribution,
 		}, code: codes.InvalidArgument},
 		{name: "foreign Sandbox", scope: &executorpb.ExecutionScope{
 			Destination: &identitypb.SandboxDestination{
 				Target: &identitypb.EnvironmentTarget{Namespace: f.namespace, Name: f.environment.Name, Uid: "another-sandbox"}, Owner: &identitypb.ServiceAccount{Namespace: f.namespace, Name: f.environment.Name},
 			},
-			ExpectedIncarnationUid: scope.ExpectedIncarnationUid, SessionId: scope.SessionId,
+			ExpectedIncarnationUid: scope.ExpectedIncarnationUid, Attribution: scope.Attribution,
 		}, code: codes.Unavailable},
 		{name: "withdrawn assignment", scope: scope, withdraw: true, code: codes.Unavailable},
 	} {

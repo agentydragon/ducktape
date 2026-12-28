@@ -32,7 +32,7 @@ type runtimeProxy struct {
 }
 
 // newRuntimeProxy reads Sandboxes from rows and every other kind from its informers.
-func newRuntimeProxy(settings *environmentsconfig.RuntimeProxy, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme, identities auth.IdentityUIDReader, rows *recordstore.Store) (*runtimeProxy, error) {
+func newRuntimeProxy(settings *environmentsconfig.RuntimeProxy, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme, identities auth.IdentityUIDReader, svids *auth.SVIDResolver, rows *recordstore.Store) (*runtimeProxy, error) {
 	security := peertls.SecurityFromConfig(settings.GetRunnerSecurity())
 	if err := validateRuntimeProxyCredentials(security); err != nil {
 		return nil, err
@@ -55,13 +55,19 @@ func newRuntimeProxy(settings *environmentsconfig.RuntimeProxy, namespace string
 	if err != nil {
 		return nil, err
 	}
-	// No bearer accounts or workload SVID resolver are installed on the proxy's methods.
-	// Only the exact service allowlists confer authority; delegation stays absent.
-	server, err := runtimeproxy.New(runtimeproxy.Config{
+	config := runtimeproxy.Config{
 		Namespace: namespace, RunnerSecurity: security,
 		RuntimeReaders:     settings.GetReaders(),
 		ControllerServices: settings.GetControllerCallers(),
-	}, inventory, rows, health, identities)
+	}
+	if executor := settings.GetIdentityExecutor(); executor != nil {
+		config.ExecutorWorkloads = svids
+		if grant := executor.GetServiceDelegation(); grant != nil {
+			delegation := auth.ServiceDelegationFromConfig(grant)
+			config.ExecutorDelegation = &delegation
+		}
+	}
+	server, err := runtimeproxy.New(config, inventory, rows, health, identities)
 	if err != nil {
 		return nil, err
 	}
