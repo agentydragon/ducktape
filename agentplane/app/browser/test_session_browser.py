@@ -1189,7 +1189,7 @@ async def test_archive_closes_session_and_historical_sessions_keep_archive_state
         session_browser.store.http, "dispatcher", "ArchiveHistoricalSession", {"sessionId": str(historical_id)}
     )
     assert archive_historical.status_code == 200, archive_historical.text
-    assert archive_historical.json()["thread"] == {"sessionId": str(historical_id), "archived": True}
+    assert archive_historical.json()["session"] == {"sessionId": str(historical_id), "archived": True}
 
     sessions = await session_dispatcher.unary(
         session_dispatcher.stub.ListSessions, session_dispatcher_pb2.ListSessionsRequest(limit=100)
@@ -1209,14 +1209,14 @@ async def test_archive_closes_session_and_historical_sessions_keep_archive_state
     assert (
         session_dispatcher_pb2.UnarchiveHistoricalSessionResponse.FromString(
             await historical_unarchive.body()
-        ).thread.archived
+        ).session.archived
         is False
     )
 
     historical_sessions = await session_dispatcher.unary(
         session_dispatcher.stub.ListHistoricalSessions, session_dispatcher_pb2.ListHistoricalSessionsRequest(limit=100)
     )
-    historical = next(row for row in historical_sessions.threads if row.session_id == str(historical_id))
+    historical = next(row for row in historical_sessions.sessions if row.session_id == str(historical_id))
     assert historical.archived is False
     assert await session_browser.event_logs.events(historical_id, limit=100) == source.entries
 
