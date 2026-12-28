@@ -422,9 +422,8 @@ second builder with the same role cannot access the first builder's workspace.
   incarnation. Test an allowed command, a queued command after a rebind
   and a stale handle after Runtime replacement.
 - **Storage pools.** [Manager and provider implementation](https://github.com/agentydragon/ducktape/pull/28577).
-  Roll out readers first. Configure pools, inventory legacy Volumes, confirm
-  assignments with the operator and reconcile totals. Keep legacy creates
-  working while callers migrate.
+  Configure pools and verify new allocations before retiring any existing
+  Volumes. Keep unpooled Volumes usable during the transition.
 
 **After the pool API is available, two changes can proceed independently:**
 
@@ -432,8 +431,8 @@ second builder with the same role cannot access the first builder's workspace.
   already passes selected UIDs and keeps a manual create UID for retries.
   Today “Template default” sends empty UIDs. Give presets pool, layout and
   size defaults. For each fresh slot, retain the original request and call
-  `CreateVolume` before launching. A pool response can include a resolved
-  StorageClass for compatibility; retry the original pool-only request.
+  `CreateVolume` before launching. Read the resolved StorageClass from
+  the Kubernetes backing. Retry the original pool-only request.
   Simulate a lost Volume reply followed by a failed launch. Retry must yield
   exactly one workspace and one HarnessStore. Also test one reused slot.
 - **Agent Volume grants.** Record the effective creator UID. Authorize create
@@ -518,14 +517,17 @@ two concurrent 20 GiB allocations with only 20 GiB left: exactly one succeeds,
 retrying the winner after a lost reply costs nothing extra, and retiring its
 claim restores 20 GiB. This needs neither compute pools nor agent permissions.
 
-Aim for one pool per active managed Volume. Switch the app and explicit
-creates to pool UIDs together. Allocation may be unavailable until the images
-reconcile and operators create pools. Assign existing Volumes and migrate
-template defaults before making pool membership mandatory in storage.
-For legacy claims without a known assignment, use operator-only pools matching
-the existing cluster and StorageClass. Preserve the backing data and permissions.
-Multiple pools can share a class, so the class alone cannot identify an agent's
-pool. An operator pool may have no capacity ceiling.
+Switch the app and explicit creates to pool UIDs together. Allocation may be
+unavailable until the images reconcile and operators create pools. Verify that
+a new pooled workspace survives Pod replacement and that retirement releases
+its charge.
+
+Keep existing Volumes unpooled. Migrate template defaults so no new unpooled
+Volumes appear. Inventory the remaining active unpooled Volumes and their
+attachments. After the operator confirms the data is no longer needed, detach
+and retire those Volumes through the normal deletion path. Once no active
+Volume lacks a pool, require one on every active row. Keep retired UIDs
+reserved even when the original Volume never belonged to a pool.
 
 **Possible later extension: compute pools.** Give each pool one CPU and memory
 budget. An idle machine still counts, and a single machine can run multiple builds.
