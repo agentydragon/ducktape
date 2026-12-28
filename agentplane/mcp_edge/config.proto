@@ -53,6 +53,10 @@ message Settings {
     (buf.validate.field).required = true,
     (buf.validate.field).duration.gt = {}
   ];
+  // Each fetch of a Client ID Metadata Document. Absent means 10s.
+  google.protobuf.Duration client_metadata_timeout = 23 [(buf.validate.field).duration.gt = {}];
+  // Each upstream OIDC request (discovery, token exchange, refresh or signing keys). Absent means 10s.
+  google.protobuf.Duration upstream_timeout = 24 [(buf.validate.field).duration.gt = {}];
   // Where Identities come from: PolicyService.WatchIdentities.
   agentplane.net.peertls.PolicyServicePeer policy_service = 7 [(buf.validate.field).required = true];
   reserved 8;

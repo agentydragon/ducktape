@@ -1,6 +1,9 @@
 package operator_test
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -54,6 +57,45 @@ func TestAnOperatorTokenIsAcceptedOnlyAsItsIssuerSignedItForTheService(t *testin
 				t.Errorf("refused: %v, %+v", err, got)
 			case !tc.accepted && err == nil:
 				t.Errorf("accepted as %+v", got)
+			}
+		})
+	}
+}
+
+func TestSlowSigningKeysFailClosed(t *testing.T) {
+	i := testissuer.New(t)
+	token := i.Token(t, nil)
+	for _, stop := range []string{"timeout", "cancel"} {
+		t.Run(stop, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			release := make(chan struct{})
+			server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				if stop == "cancel" {
+					cancel()
+				}
+				select {
+				case <-release:
+				case <-r.Context().Done():
+				}
+			}))
+			defer server.Close()
+			defer close(release)
+			settings := i.Settings(operator.ProfileAuthentik)
+			settings.JWKSURI = server.URL
+			if stop == "timeout" {
+				settings.JWKSTimeout = 250 * time.Millisecond
+			}
+			v, err := operator.NewVerifier(settings)
+			if err != nil {
+				t.Fatal(err)
+			}
+			subject, err := v.Verify(ctx, token)
+			if err == nil || subject != (operator.Subject{}) || ctx.Err() == context.DeadlineExceeded {
+				t.Fatalf("verify: %+v, %v; caller: %v", subject, err, ctx.Err())
+			}
+			if stop == "cancel" && ctx.Err() != context.Canceled {
+				t.Fatalf("verification returned before cancellation: %v", err)
 			}
 		})
 	}
