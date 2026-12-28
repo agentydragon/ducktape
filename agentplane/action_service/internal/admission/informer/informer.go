@@ -22,6 +22,9 @@ type Index struct {
 	Rules *reader.Index[policies.Policy]
 	// Health covers the policy namespace's PolicySets, PolicyBindings and Identities.
 	Health *watchhealth.Health
+	// Identities resolves Identity UIDs to names for display only; authorization
+	// never consults a name.
+	Identities *identitycache.Cache
 }
 
 // NewIndex returns an empty Index. It is unavailable until an Informer has listed every kind, and while any kind fails
@@ -91,6 +94,7 @@ type Informer struct{ watches *reader.Watches }
 // New returns an Informer of the Index that is idle until Run. policyNamespace holds the PolicySets and PolicyBindings;
 // identities is where the Index follows their subjects' Identities.
 func New(policy policypb.PolicyServiceClient, index *Index, policyNamespace string, identities *identitycache.Cache) (*Informer, error) {
+	index.Identities = identities
 	watches := reader.NewWatches(index.Health)
 	policyWatches, err := reader.WatchPolicy(watches, policy, policyNamespace, identities)
 	if err != nil {
