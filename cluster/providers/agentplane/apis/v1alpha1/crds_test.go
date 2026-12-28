@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/grants"
+	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
 	"github.com/agentydragon/ducktape/cluster/providers/crdtest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -35,6 +38,15 @@ func (a admission) check(t *testing.T, name string, fields, policies object, val
 		spec := resource.Object["spec"].(object)
 		if got := spec["forProvider"]; !reflect.DeepEqual(got, fields) {
 			t.Errorf("forProvider changed during admission: got %#v, want %#v", got, fields)
+		}
+		if a.kind == "PolicySet" {
+			decl, err := resourceproto.Encode(spec["forProvider"], &resourcepb.PolicySetDeclaration{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := grants.Compile(decl); err != nil {
+				t.Fatalf("admitted PolicySet cannot compile: %v", err)
+			}
 		}
 		if got := spec["referencePolicies"]; policies != nil && !reflect.DeepEqual(got, policies) {
 			t.Errorf("referencePolicies changed during admission: got %#v, want %#v", got, policies)
@@ -178,8 +190,13 @@ func checkRules(t *testing.T, a admission) {
 	resume := []any{"resume"}
 	bind := []any{"bind_session"}
 
-	check("role", true, object{"type": "kubernetes_role_binding", "role": role, "namespaces": []any{"team-a"}})
-	check("cluster-role", true, object{"type": "kubernetes_cluster_role_binding", "clusterRole": "reader"})
+	check("role", false, object{"type": "kubernetes_role_binding", "role": role, "namespaces": []any{"team-a"}})
+	check("cluster-role", false, object{"type": "kubernetes_cluster_role_binding", "clusterRole": "reader"})
+	credential := object{"name": "token"}
+	check("session", true, object{"type": "session_access", "operations": []any{"read"}, "targetIdentity": pinned})
+	check("git", true, object{"type": "gitSmartHttp", "credentialRef": credential, "gitSmartHttp": object{"repositoryUrl": "https://github.com/example/repo.git", "fetch": true}})
+	check("github", true, object{"type": "githubApi", "credentialRef": credential, "githubApi": object{"repository": "example/repo", "stacks": object{"read": true}}})
+	check("postgres", true, object{"type": "postgres", "credentialRef": credential, "postgres": object{"host": "db.example.com", "port": int64(5432), "databases": []any{"db"}, "username": "reader"}})
 	check("egress", true, object{"type": "egress", "hosts": hosts, "credentialRef": object{"name": "token"}, "clusterInternal": false})
 	check("exact", true, action("exact_actions", nil))
 	check("null-profile", true, action("exact_actions", object{"executionProfileId": nil}))
@@ -209,9 +226,6 @@ func checkRules(t *testing.T, a admission) {
 	check("multiple-targets", true, environment(resume, object{"sandbox": pinned}, self))
 
 	check("missing-policy", false, object{"type": "action_auto_approve"})
-	check("role-missing-namespaces", false, object{"type": "kubernetes_role_binding", "role": role})
-	check("role-internal", false, object{"type": "kubernetes_role_binding", "role": role, "namespaces": []any{"team-a"}, "clusterInternal": false})
-	check("cluster-role-namespaces", false, object{"type": "kubernetes_cluster_role_binding", "clusterRole": "reader", "namespaces": []any{"team-a"}})
 	check("invalid-host", false, object{"type": "egress", "hosts": []any{"*example.com"}})
 	check("wildcard-credential", false, object{"type": "egress", "hosts": []any{"*"}, "credentialRef": object{"name": "token"}})
 	check("wildcard-internal", false, object{"type": "egress", "hosts": []any{"*"}, "clusterInternal": true})

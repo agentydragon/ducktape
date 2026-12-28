@@ -61,6 +61,9 @@ go_test(
     data = [":crds"],
     env = {"CRD_DIR": "$(rlocationpath :crds)"},
     deps = [
+        "//agentplane/policy/api:policy_types_go_proto",
+        "//agentplane/policy/grants",
+        "//agentplane/proto/resourceproto",
         "//cluster/providers/crdtest",
         "@io_k8s_sigs_controller_runtime//pkg/client",
     ],

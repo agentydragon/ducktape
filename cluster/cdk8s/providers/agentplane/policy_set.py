@@ -12,8 +12,6 @@ from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySetSpecForProviderRulesOperations,
     PolicySetSpecForProviderRulesPolicy,
     PolicySetSpecForProviderRulesPolicyType,
-    PolicySetSpecForProviderRulesRole,
-    PolicySetSpecForProviderRulesRoleKind,
     PolicySetSpecForProviderRulesTargets,
     PolicySetSpecForProviderRulesType,
     PolicySetSpecReferencePolicies,
@@ -38,25 +36,6 @@ def follow_git_credentials(*names: str) -> PolicySetSpecReferencePolicies | None
 class Rule:
     """`PolicySetSpecForProviderRules`'s variant shapes. The schema's `oneOf` admits only the fields each
     `type` names; build through here rather than the raw generated struct."""
-
-    @staticmethod
-    def kubernetes_role_binding(
-        *, kind: PolicySetSpecForProviderRulesRoleKind, name: str, namespaces: Sequence[str]
-    ) -> PolicySetSpecForProviderRules:
-        """Binds the existing Role or ClusterRole `name` in each of `namespaces`."""
-        return PolicySetSpecForProviderRules(
-            type=PolicySetSpecForProviderRulesType.KUBERNETES_UNDERSCORE_ROLE_UNDERSCORE_BINDING,
-            role=PolicySetSpecForProviderRulesRole(kind=kind, name=name),
-            namespaces=list(namespaces),
-        )
-
-    @staticmethod
-    def kubernetes_cluster_role_binding(*, cluster_role: str) -> PolicySetSpecForProviderRules:
-        """Binds the existing ClusterRole `cluster_role` cluster-wide."""
-        return PolicySetSpecForProviderRules(
-            type=PolicySetSpecForProviderRulesType.KUBERNETES_UNDERSCORE_CLUSTER_UNDERSCORE_ROLE_UNDERSCORE_BINDING,
-            cluster_role=cluster_role,
-        )
 
     @staticmethod
     def egress(
