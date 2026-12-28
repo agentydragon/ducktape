@@ -1,8 +1,11 @@
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 
-import { actorGeometry, exportShellTest } from "./shellTest.js";
+import { actorGeometry, exportShellTest } from "../../gnome/shellTest";
 
-export function exportSpendShellTest(indicator, controls) {
+export function exportSpendShellTest(
+  indicator: any,
+  controls: { getNow(): number | null; advanceClock(seconds: number): void }
+): any {
   return exportShellTest("spend-shell-test.xml", indicator.menu, {
     GetIndicatorVisible: () => indicator.mapped,
     Reload: (path) => indicator._loadFixtureFile(path),
