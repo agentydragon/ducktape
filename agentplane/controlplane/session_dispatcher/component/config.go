@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 )
 
@@ -28,6 +29,10 @@ const (
 type Config struct {
 	settings    *dispatcherconfig.Settings
 	databaseURL string
+}
+
+func (c Config) DatabasePoolLimits() (maxOpen, maxIdle int) {
+	return postgres.PoolLimitsOr(c.settings.GetDatabasePool(), 8, 4)
 }
 
 func (c Config) DatabaseURL() string   { return c.databaseURL }

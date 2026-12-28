@@ -60,6 +60,7 @@ from agentplane.egress.config_pb2 import APIServer, Postgres, Settings
 from agentplane.egress.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
 from agentplane.net.peertls import config_pb2
 from agentplane.net.peertls.config import APP_URI, EGRESS_PROXY_URI, POLICY_CONTROLLER_URI
+from agentplane.proto import database_pool_pb2
 from cluster.cdk8s import cilium, node_scheduling, public_web_pki
 from cluster.cdk8s.agentplane import actions, database, llm_ingress, policy_controller, session_dispatcher, workload_tls
 from cluster.cdk8s.agentplane.egress_credentials import BUILDBUDDY_API_KEY_SECRET, GITHUB_PAT_SECRET
@@ -602,6 +603,7 @@ class Egress(Construct):
         )
 
         settings = Settings(
+            database_pool=database_pool_pb2.DatabasePool(max_open=2, max_idle=2),
             rules_namespace=env.namespace,
             credentials_namespace=env.egress.credentials_namespace,
             allowed_service_account_namespaces=sorted({env.namespace, *env.egress.external_workload_namespaces}),

@@ -6,6 +6,7 @@ package agentplane.egress;
 
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
+import "agentplane/proto/database_pool.proto";
 import "agentplane/proto/log_level.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
@@ -123,6 +124,8 @@ message Settings {
   // Retired flat GitHub API settings; github_api replaces them.
   reserved 7, 8, 26;
   reserved github_author_timeout_seconds, github_stack_pr_lookup_parallelism, github_author_timeout;
+
+  agentplane.proto.DatabasePool database_pool = 32;
 }
 
 message FeatureGates {

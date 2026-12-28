@@ -1,0 +1,28 @@
+edition = "2023";
+
+package agentplane.proto;
+
+import "buf/validate/validate.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/proto/databasepool";
+
+// Per-process limits for one serving pool. Zero idle closes connections on return.
+message DatabasePool {
+  option (buf.validate.message).cel = {
+    id: "database_pool.idle_limit"
+    message: "max_idle cannot exceed max_open"
+    expression: "this.max_idle <= this.max_open"
+  };
+
+  int32 max_open = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 1024
+    }
+  ];
+  int32 max_idle = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gte = 0
+  ];
+}

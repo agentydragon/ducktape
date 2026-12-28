@@ -23,6 +23,7 @@ from constructs import Construct
 from google.protobuf import duration_pb2
 
 from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, HISTORY_SERVICE_URI, RUNTIME_PROXY_URI, SESSIONS_URI
+from agentplane.proto import database_pool_pb2
 from agentplane.sampler import config_pb2
 from agentplane.session_instructions.platform_instructions import SessionRuntime
 from cluster.cdk8s import cilium, node_scheduling, public_web_pki
@@ -76,6 +77,8 @@ class CentralSampler(Construct):
         self.history_ingress = history_service.service(namespace)
 
         settings = config_pb2.Settings(
+            # Session state writes and renewals, eight exporters and sixteen RPCs.
+            database_pool=database_pool_pb2.DatabasePool(max_open=2 * props.max_live_sessions + 8 + 16, max_idle=16),
             health_listen=f"0.0.0.0:{central_sampler.HEALTH_PORT}",
             rpc=workload_tls.service_listener(self.service.pod_port),
             connections=dict(props.connections),

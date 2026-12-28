@@ -41,6 +41,7 @@ from agentplane.net.peertls.config import (
     SESSION_DISPATCHER_URI,
     THREADS_URI,
 )
+from agentplane.proto import database_pool_pb2
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import (
@@ -384,6 +385,7 @@ class Actions(Construct):
             metadata=ApiObjectMetadata(name="actions-settings", namespace=env.namespace),
             content=yaml_config(
                 config_pb2.Settings(
+                    database_pool=database_pool_pb2.DatabasePool(max_open=6, max_idle=4),
                     rpc=rpc,
                     operator_services=[APP_URI],
                     connection_delegation_service=MCP_EDGE_URI,

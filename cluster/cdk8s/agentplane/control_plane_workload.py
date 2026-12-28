@@ -37,6 +37,7 @@ from agentplane.net.peertls.config import (
     SESSION_DISPATCHER_URI,
     SESSIONS_URI,
 )
+from agentplane.proto import database_pool_pb2
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import (
@@ -262,6 +263,7 @@ class ControlPlane(Construct):
                 ),
             )
         sessions_settings = config_pb2.Settings(
+            database_pool=database_pool_pb2.DatabasePool(max_open=8, max_idle=4),
             background_migrations=database.background_migrations(),
             subscription_limits=config_pb2.SubscriptionLimits(active_per_session=64, sessions_per_identity=64),
             sandbox_namespace=namespace,

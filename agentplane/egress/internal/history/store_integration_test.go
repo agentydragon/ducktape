@@ -18,7 +18,7 @@ import (
 
 func testDB(t *testing.T) *sql.DB {
 	t.Helper()
-	db, err := database.Open(integrationDatabase.URL, "agentplane-egress-decision-history")
+	db, err := database.Open(integrationDatabase.URL, "agentplane-egress-decision-history", 2, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
