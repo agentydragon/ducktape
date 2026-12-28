@@ -1,7 +1,10 @@
 """One Python test module per target, using an Agentplane browser harness."""
 
+load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
 load("//devinfra/js:vite_script.bzl", "vite_script")
 load("//testing/frontend_visual:py_visual_test.bzl", "py_visual_test")
+load("//testing/frontend_visual:ts_visual_test.bzl", "ts_visual_test")
+load(":vitest.bzl", "agentplane_vitest_test")
 
 def agentplane_visual_bundle(name, entry_point, output_dir, deps):
     """Build the classic script and stylesheet loaded by the file:// harness page."""
@@ -20,6 +23,29 @@ def agentplane_visual_bundle(name, entry_point, output_dir, deps):
     # Single-file views for runfiles path expansion.
     native.filegroup(name = name + "_js", testonly = True, srcs = [script])
     native.filegroup(name = name + "_css", testonly = True, srcs = [stylesheet])
+
+def agentplane_ts_visual_test(suite):
+    """Pair a Vitest spec with its own browser entry and the common HTML shell."""
+    agentplane_visual_bundle(
+        name = suite + "_bundle",
+        entry_point = suite + "_entry.js",
+        output_dir = suite,
+        deps = [":visual_entry_lib"],
+    )
+    copy_file(
+        name = suite + "_index",
+        src = ":visual_index_html",
+        out = suite + "/index.html",
+    )
+    ts_visual_test(
+        name = "visual_" + suite + "_test",
+        srcs = [suite + ".test.ts"],
+        assets = [":" + suite + "_bundle_css", ":" + suite + "_bundle_js"],
+        harness = ":" + suite + "_index",
+        test_rule = agentplane_vitest_test,
+        title = "Agentplane: history",
+        deps = [":visual_entry_lib"],
+    )
 
 def agentplane_visual_test(
         name,

@@ -39,7 +39,6 @@ import { createSessionHistorySync } from "../sessions/history_sync/sync";
 import { requiredThread, threadById, THREADS, THREADS_WITH_SANDBOXES } from "./threads";
 import {
   collapsibleCommandRows,
-  commandProgressRows,
   confirmedInput,
   failedRows,
   interleavedRows,
@@ -166,15 +165,10 @@ import { notificationRoutes, setRetainedMailbox } from "./notification_fixtures"
 import { connectionRoutes, credentialRoutes } from "./connection_fixtures";
 import {
   commandRoutes,
-  dispatchWorkset,
-  outstandingCommandConversation,
   recordDispatchCoverageLoss,
   rememberDispatch,
-  rememberFailedAndUnknownDispatches,
   rememberInput,
   rememberSettledCommands,
-  rememberShortRefusedWake,
-  savedDeliveryIssueOutsideWorkset,
 } from "./dispatch_fixtures";
 import {
   asVmSandbox,
@@ -183,7 +177,6 @@ import {
   autosuspendStarting,
   bindSandboxIdentity,
   centralSamplerOnSandbox,
-  enableSuspendedSandboxWakeOnMessage,
   RETAINED_IDENTITY_RECORDS,
   type SandboxThreadFixtureState,
   setRunningSandboxConditions,
@@ -225,7 +218,7 @@ function withFailedTurn(thread: SessionListItem): SessionListItem {
 let currentLiveThread: LiveThread | null = null;
 let currentPagedHistory: ReturnType<typeof pagedHistory> | null = null;
 
-const threadState: SandboxThreadFixtureState = {
+export const threadState: SandboxThreadFixtureState = {
   mapThread: (thread) => thread,
   threadEntityRows: (threadId) =>
     threadId === THREADS[2].metadata.threadId ? statesRows(threadId) : standardRows(threadId),
@@ -1246,6 +1239,35 @@ registerRoutes(
 // Mutable mock service state; Python fixture methods change it before mounting React.
 let previewAction: ActionRequest | null = null;
 let actionIntegrationSummaries: Record<string, JsonValue> | null = null;
+function mountApp(route: string): void {
+  window.location.hash = route;
+  const sync =
+    currentPagedHistory === null ? sessionHistorySync.sync : createSessionHistorySync(currentPagedHistory.reads);
+  mount(<App sessionHistorySync={sync} />);
+}
+export function ageOutage(milliseconds: number): void {
+  streamRegistry.now = () => Date.now() + milliseconds;
+}
+export function pendingCommands(): void {
+  threadState.threadEntityRows = (id) => statesRows(id);
+  archive.pendingCommands();
+}
+export function rememberPendingInput(): Promise<void> {
+  return rememberInput("Continue when ready. This message has no saved confirmation yet.");
+}
+export function setFlag(flag: Flag, on = true): void {
+  if (on) flags.add(flag);
+  else flags.delete(flag);
+}
+
+export function mountSession(session: "idle" | "running" | "suspended"): void {
+  mountApp(`/sessions/${{ running: RUNNING_THREAD, idle: IDLE_THREAD, suspended: SUSPENDED_THREAD }[session]}`);
+}
+export function setHistoryState(state: FixtureSyncState): void {
+  historyState = state;
+  sessionHistorySync.changed();
+}
+
 /** Callable fixture builders, not a name-to-recipe dispatcher. Python owns their composition. */
 const visualHarness = {
   setEnvironmentIdentity,
@@ -1263,12 +1285,7 @@ const visualHarness = {
       });
     else releasePost?.();
   },
-  mountApp(route: string): void {
-    window.location.hash = route;
-    const sync =
-      currentPagedHistory === null ? sessionHistorySync.sync : createSessionHistorySync(currentPagedHistory.reads);
-    mount(<App sessionHistorySync={sync} />);
-  },
+  mountApp,
   /** This page runs one build while the server holds another, as in a tab left open over a rollout. */
   serveNewBuild(): void {
     const meta = document.createElement("meta");
@@ -1410,18 +1427,13 @@ const visualHarness = {
   addSuspendedSandboxes,
   queueCreateResponse,
   projectQueuedSession,
-  set(flag: Flag, on = true): void {
-    if (on) flags.add(flag);
-    else flags.delete(flag);
-  },
+  set: setFlag,
   setDispatcherActivity,
   publish(flag: keyof typeof publications): void {
     flags.add(flag);
     for (const method of publications[flag]) publishStreams(method);
   },
-  ageOutage(milliseconds: number): void {
-    streamRegistry.now = () => Date.now() + milliseconds;
-  },
+  ageOutage,
   showActionPreview(
     action: { group: string; name: string },
     args: NonNullable<ActionRequest["arguments"]>,
@@ -1541,19 +1553,14 @@ const visualHarness = {
   longStandaloneReasoning(): void {
     threadState.threadEntityRows = longStandaloneReasoningRows;
   },
-  pendingCommands(): void {
-    threadState.threadEntityRows = (id) => statesRows(id);
-    archive.pendingCommands();
-  },
+  pendingCommands,
   pendingInputEcho(): void {
     threadState.threadEntityRows = pendingInputEchoRows;
   },
   commandOutcomes(): void {
     threadState.threadEntityRows = (id) => statesRows(id, true);
   },
-  rememberPendingInput(): Promise<void> {
-    return rememberInput("Continue when ready. This message has no saved confirmation yet.");
-  },
+  rememberPendingInput,
   rememberInputEcho(): Promise<void> {
     return rememberInput("This browser already knows the text it sent.");
   },
@@ -1566,45 +1573,7 @@ const visualHarness = {
     serveRollout("Reported thread excerpt", reportedRollout);
   },
 };
-export interface HistoryControls {
-  mountSession(session: "idle" | "running" | "suspended"): void;
-  dispatchWorkset: typeof dispatchWorkset;
-  setState(state: FixtureSyncState): void;
-  ageOutage(milliseconds: number): void;
-  pendingCommands(): void;
-  rememberPendingInput(): Promise<void>;
-  rememberDispatch(suspended?: boolean): Promise<void>;
-  enableSuspendedSandboxWakeOnMessage: typeof enableSuspendedSandboxWakeOnMessage;
-  rememberShortRefusedWake: typeof rememberShortRefusedWake;
-  rememberFailedAndUnknownDispatches: typeof rememberFailedAndUnknownDispatches;
-  savedDeliveryIssueOutsideWorkset: typeof savedDeliveryIssueOutsideWorkset;
-  outstandingCommandConversation(): ReturnType<typeof outstandingCommandConversation>;
-  setWatchUnavailable(on: boolean): void;
-  commandProgress(): void;
-}
-const historyControls: HistoryControls = {
-  mountSession: (session) =>
-    visualHarness.mountApp(
-      `/sessions/${{ running: RUNNING_THREAD, idle: IDLE_THREAD, suspended: SUSPENDED_THREAD }[session]}`
-    ),
-  dispatchWorkset,
-  setState(state: FixtureSyncState) {
-    historyState = state;
-    sessionHistorySync.changed();
-  },
-  ageOutage: visualHarness.ageOutage,
-  pendingCommands: visualHarness.pendingCommands,
-  rememberPendingInput: visualHarness.rememberPendingInput,
-  rememberDispatch: (suspended = false) => rememberDispatch(suspended ? SUSPENDED_THREAD : RUNNING_THREAD),
-  enableSuspendedSandboxWakeOnMessage,
-  rememberShortRefusedWake,
-  rememberFailedAndUnknownDispatches,
-  savedDeliveryIssueOutsideWorkset,
-  outstandingCommandConversation: () => outstandingCommandConversation(threadState),
-  setWatchUnavailable: (on: boolean) => visualHarness.set("dispatchWatchUnavailable", on),
-  commandProgress(): void {
-    threadState.threadEntityRows = commandProgressRows;
-  },
-};
 
-Object.assign(window, { agentplaneVisual: visualHarness, historyControls });
+export function installPythonHarness(): void {
+  Object.assign(window, { agentplaneVisual: visualHarness });
+}

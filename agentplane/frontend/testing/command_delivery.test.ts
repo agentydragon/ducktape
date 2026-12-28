@@ -2,21 +2,21 @@ import type { Locator, Page } from "playwright";
 import { expect } from "playwright/test";
 import { vi } from "vitest";
 import { visual, waitForStable } from "../../../testing/frontend_visual/visual_page";
-import type { HistoryControls } from "./visual_entry";
+import type { DeliveryControls } from "./command_delivery_entry";
 
 declare global {
   interface Window {
-    historyControls: HistoryControls;
+    deliveryControls: DeliveryControls;
   }
 }
 vi.setConfig({ testTimeout: 60000 });
 
 async function mountDelivery<T>(
   page: Page,
-  seed: (h: HistoryControls) => T | Promise<T>,
+  seed: (h: DeliveryControls) => T | Promise<T>,
   session: "running" | "suspended" = "running"
 ) {
-  const controls = await page.evaluateHandle(() => window.historyControls);
+  const controls = await page.evaluateHandle(() => window.deliveryControls);
   const result = await controls.evaluate(seed);
   await controls.evaluate((h, session) => h.mountSession(session), session);
   return result;
@@ -211,7 +211,7 @@ visual("test_dispatch_watch_interruption_and_recovery", "both", async (page, cap
   await expect(kept.locator(".agentplane-last-seen-label")).toHaveText("Last seen");
   await expect(queued).toBeVisible();
   await capture({ checkpoint: "dispatch_watch_disconnected" });
-  await page.evaluate(() => window.historyControls.setWatchUnavailable(false));
+  await page.evaluate(() => window.deliveryControls.setWatchUnavailable(false));
   await expect(kept).toHaveCount(0, { timeout: 15000 });
   await expect(queued).toBeVisible();
   await capture({ checkpoint: "dispatch_watch_recovered" });

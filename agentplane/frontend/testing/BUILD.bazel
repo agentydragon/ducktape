@@ -1,12 +1,11 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
-load("//agentplane/frontend:visual_tests.bzl", "agentplane_visual_bundle")
+load("//agentplane/frontend:visual_tests.bzl", "agentplane_ts_visual_test", "agentplane_visual_bundle")
 load("//agentplane/frontend:vitest.bzl", "agentplane_vitest_test")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
 load("//devinfra/js:vite_script.bzl", "vite_script")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs")
 load("//devinfra/python:defs.bzl", "py_library")
-load("//testing/frontend_visual:ts_visual_test.bzl", "ts_visual_test")
 
 package(
     default_testonly = True,
@@ -207,18 +206,21 @@ ts_library(
     name = "visual_entry_lib",
     srcs = [
         "action_fixtures.ts",
+        "command_delivery_entry.ts",
         "connection_fixtures.ts",
         "disclosure_visual.tsx",
         "dispatch_fixtures.ts",
         "dispatcher_inventory_fixtures.ts",
         "draft_fixtures.ts",
         "fixture_history_sync.tsx",
+        "history_connection_entry.ts",
         "live_thread.ts",
         "notification_fixtures.ts",
         "paged_history.ts",
+        "python_entry.ts",
         "sandbox_fixtures.ts",
         "switch_probe.ts",
-        "visual_entry.tsx",
+        "visual_app.tsx",
     ],
     tsconfig = TSCONFIG,
     deps = [
@@ -313,7 +315,7 @@ ts_library(
 
 agentplane_visual_bundle(
     name = "visual_bundle",
-    entry_point = "visual_entry.js",
+    entry_point = "python_entry.js",
     output_dir = "visual",
     deps = [":visual_entry_lib"],
 )
@@ -520,18 +522,7 @@ filegroup(
 )
 
 [
-    ts_visual_test(
-        name = "visual_" + suite + "_test",
-        srcs = [suite + ".test.ts"],
-        assets = [
-            ":visual_bundle_css",
-            ":visual_bundle_js",
-        ],
-        harness = ":visual_index_html",
-        test_rule = agentplane_vitest_test,
-        title = "Agentplane: history",
-        deps = [":visual_entry_lib"],
-    )
+    agentplane_ts_visual_test(suite)
     for suite in [
         "history_connection",
         "command_delivery",
