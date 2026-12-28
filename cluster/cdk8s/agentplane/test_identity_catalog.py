@@ -28,7 +28,7 @@ def test_flux_bindings_and_launches_name_rendered_policy_sets(staging_manifests:
     assert bindings
     for binding in bindings:
         namespace = binding["metadata"]["namespace"]
-        names = binding["spec"]["forProvider"]["policySets"]
+        names = [ref["name"] for ref in binding["spec"]["forProvider"]["policySetRefs"]]
         assert {(namespace, name) for name in names} <= policy_sets, binding["metadata"]
         assert binding["spec"]["referencePolicies"]["policySets"] == {name: {"resolve": "Always"} for name in names}, (
             binding["metadata"]
@@ -68,7 +68,7 @@ def test_standing_callers_always_use_identity_policies_and_exact_account_grants(
         assert (staging.ENV.namespace, name) in identities
         binding = one(doc for doc in _of(staging_manifests, "PolicyBinding") if doc["metadata"]["name"] == name)
         assert binding["spec"]["forProvider"]["subject"] == {"identity": {"name": name}}
-        selected = binding["spec"]["forProvider"]["policySets"]
+        selected = [ref["name"] for ref in binding["spec"]["forProvider"]["policySetRefs"]]
         assert "coinbase" in selected
         account = kubernetes_account_ref.account(staging.ENV.namespace, account_name)
         assert account.credential_name in selected
@@ -100,7 +100,7 @@ def test_only_pool_reads_and_caller_approval_apply_to_all_identities(staging_man
         subject = binding["spec"]["forProvider"]["subject"]
         if subject == {"allIdentities": True}:
             assert "identity" not in binding["spec"]["referencePolicies"]
-            name = one(binding["spec"]["forProvider"]["policySets"])
+            name = one(binding["spec"]["forProvider"]["policySetRefs"])["name"]
             shared.append(name)
             policy = one(doc for doc in _of(staging_manifests, "PolicySet") if doc["metadata"]["name"] == name)
             assert policy["spec"]["forProvider"]["grants"] == [expected[name]]

@@ -32,12 +32,12 @@ def test_haku_ui_account_mounts_no_token(resources: list[dict[str, Any]]) -> Non
 
 def _bound_sets(resources: list[dict[str, Any]], identity: str) -> set[str]:
     return {
-        name
+        ref["name"]
         for binding in resources
         if binding["kind"] == "PolicyBinding"
         and binding["metadata"]["namespace"] == staging.ENV.namespace
         and binding["spec"]["forProvider"]["subject"].get("identity", {}).get("name") == identity
-        for name in binding["spec"]["forProvider"]["policySets"]
+        for ref in binding["spec"]["forProvider"]["policySetRefs"]
     }
 
 

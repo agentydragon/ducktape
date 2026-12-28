@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from agentplane_m_policybinding_crds.works.allegedly.m.agentplane import (
     PolicyBindingSpec,
     PolicyBindingSpecForProvider,
+    PolicyBindingSpecForProviderPolicySetRefs,
     PolicyBindingSpecForProviderSubject,
     PolicyBindingSpecReferencePolicies,
     PolicyBindingSpecReferencePoliciesIdentity,
@@ -18,7 +19,10 @@ def git_owned_policy_binding_spec(
     *, subject: PolicyBindingSpecForProviderSubject, policy_sets: Sequence[str]
 ) -> PolicyBindingSpec:
     return PolicyBindingSpec(
-        for_provider=PolicyBindingSpecForProvider(subject=subject, policy_sets=policy_sets),
+        for_provider=PolicyBindingSpecForProvider(
+            subject=subject,
+            policy_set_refs=[PolicyBindingSpecForProviderPolicySetRefs(name=name) for name in policy_sets],
+        ),
         reference_policies=PolicyBindingSpecReferencePolicies(
             identity=PolicyBindingSpecReferencePoliciesIdentity(
                 resolve=PolicyBindingSpecReferencePoliciesIdentityResolve.ALWAYS
