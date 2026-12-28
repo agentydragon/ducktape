@@ -11,13 +11,8 @@ import {
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import { connectProtoResponse } from "../testing/connect_proto";
-import {
-  createSession,
-  getSession,
-  listIdentitySessions,
-  sessionCreateRejected,
-  sessionNotVisible,
-} from "./session_client";
+import { createSession, sessionCreateRejected } from "./app_client";
+import { getSession, listIdentitySessions, sessionNotVisible } from "./dispatcher_client";
 
 const id = "b351b316-fdc4-4f50-a642-758992ae3323";
 const target = { name: "test", uid: "uid" };

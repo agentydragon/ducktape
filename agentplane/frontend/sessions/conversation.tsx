@@ -17,7 +17,8 @@ import {
   UnstyledButton,
 } from "@mantine/core";
 import type { LangfuseSearch, TraceSearch } from "../../app/public_config_pb";
-import { setSessionAdmission, type SessionListItem } from "./client";
+import { setSessionAdmission } from "./dispatcher_client";
+import { type SessionListItem } from "./inventory";
 import { Operation } from "../../proto/command_pb";
 import { HarnessAttachment_State } from "../../harness_host/harness_host_pb";
 import { Harness, SetupState } from "../../proto/session_pb";

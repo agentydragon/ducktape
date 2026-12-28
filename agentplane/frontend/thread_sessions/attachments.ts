@@ -1,5 +1,5 @@
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
-import { getSession } from "../sessions/session_client";
+import { getSession } from "../sessions/dispatcher_client";
 import type { MailboxSubscription } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { threads } from "../threads/client";
 
