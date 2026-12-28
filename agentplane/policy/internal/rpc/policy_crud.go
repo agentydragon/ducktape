@@ -92,11 +92,9 @@ func (s *Service) CreatePolicySet(ctx context.Context, request *policypb.CreateP
 		return nil, err
 	}
 	stored := &recordspb.PolicySet{Generation: 1, Spec: canonical}
-	digestInput, err := grants.DigestInput(canonical)
-	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, err.Error())
-	}
-	record, err := createPolicy(ctx, s, identitystore.Set, request.GetName(), stored, digestInput, request.GetIdempotencyKey())
+	// Hash the submitted grants before pinning references. For receipts from
+	// before the digest change, recover by keyed Get; never reuse a mismatched key.
+	record, err := createPolicy(ctx, s, identitystore.Set, request.GetName(), stored, canonical, request.GetIdempotencyKey())
 	if err != nil {
 		return nil, err
 	}

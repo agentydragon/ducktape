@@ -216,6 +216,9 @@ func checkGrants(t *testing.T, a admission) {
 
 	credential := object{"name": "token"}
 	check("git", true, object{"git": object{"credentialRef": credential, "repository": object{"repositoryUrl": "https://github.com/example/repo.git", "fetch": true}}})
+	check("git-push", true, object{"git": object{"credentialRef": credential, "repository": object{"repositoryUrl": "https://github.com/example/repo.git", "push": []any{object{"refs": "refs/heads/agent/*", "operations": []any{"OPERATION_CREATE", "OPERATION_FORCE_PUSH", "OPERATION_DELETE"}}}}}})
+	check("github-own", true, object{"github": object{"credentialRef": credential, "repository": object{"repository": "example/repo", "credentialPrincipalId": "123", "pullRequests": object{"editOwn": true, "closeOwn": true}, "stacks": object{"append": true, "memberHeadRefs": []any{"refs/heads/agent/*"}}}}})
+	check("github-no-heads", false, object{"github": object{"credentialRef": credential, "repository": object{"repository": "example/repo", "credentialPrincipalId": "123", "stacks": object{"append": true}}}})
 	check("github", true, object{"github": object{"credentialRef": credential, "repository": object{"repository": "example/repo", "stacks": object{"read": true}}}})
 	check("postgres", true, object{"postgres": object{"credentialRef": credential, "endpoint": object{"host": "db.example.com", "port": int64(5432), "databases": []any{"db"}, "username": "reader"}}})
 	for name, profile := range map[string]any{"null-profile": nil, "profile": "calling-identity", "empty-profile": "", "wildcard-profile": "*"} {

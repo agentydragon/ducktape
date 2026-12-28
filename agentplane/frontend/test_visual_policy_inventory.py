@@ -46,7 +46,7 @@ async def test_identity_dense_grants(view: VisualPage, app: AgentplaneFixture) -
     await expect(details.get_by_role("button", name="Hide JSON")).to_be_visible()
     json_block = details.locator(".ui-code-block-placeholder, .ui-code-block")
     await json_block.scroll_into_view_if_needed()
-    await expect(details.locator(".ui-code-block .cm-content")).to_contain_text("argument_schema")
+    await expect(details.locator(".ui-code-block .cm-content")).to_contain_text("argumentSchema")
     await view.capture("policy-set-json", target=page.locator("#app"))
     await details.get_by_role("button", name="Close policy set details").click()
     await page.get_by_role("tab", name="Bindings").click()

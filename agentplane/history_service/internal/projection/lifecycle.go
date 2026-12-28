@@ -9,7 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/history_service/internal/threadfold"
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sessionfold"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -64,7 +64,7 @@ func projectLifecycle(
 	if len(end) == 0 {
 		// An admitted input owns work while its harness starts. Process absence alone cannot end the stream
 		// before that input's startup/delivery outcome arrives.
-		pendingCommand, err := sqlcdb.New(tx).HasLifecycle(ctx, threadID, string(threadfold.KindCommand))
+		pendingCommand, err := sqlcdb.New(tx).HasLifecycle(ctx, threadID, string(sessionfold.KindCommand))
 		if err != nil {
 			return false, err
 		}

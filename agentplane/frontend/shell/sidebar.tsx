@@ -19,7 +19,7 @@ import { ActionsSidebarSection } from "../actions/sidebar";
 import { HistoryRecorderTools } from "../../../util/frontend/transcript/history_recorder_tools";
 import { ResizeHandle, usePaneSize } from "../../../util/frontend/resize_handle";
 import "./sidebar.css";
-import { useRequiredSandboxesLive } from "../sandboxes/live";
+import { useRequiredSandboxesLive } from "../environments/live";
 import { useFrontendConfig } from "../app_config/frontend_config";
 import { useSessionInventory } from "../sessions/live";
 import { ThreadIndex } from "../threads/index";

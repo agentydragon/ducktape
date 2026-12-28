@@ -11,14 +11,14 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/history_service/internal/threadfold"
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sessionfold"
 	"github.com/google/uuid"
 )
 
 // payloadPlan is the manifest and chunk one payload revision gets: prefixChunks and prefixBytes are what the
 // base revision spans, body is the text added on top of them (the whole text when replaced).
 type payloadPlan struct {
-	reference    threadfold.PayloadRef
+	reference    sessionfold.PayloadRef
 	prefixChunks uint64
 	prefixBytes  uint64
 	// body is shared by the plans of one batch's chain of writes to the same body.
@@ -66,17 +66,17 @@ func payloadFieldFromSQLName(name string) (historypb.ThreadPayloadField, error) 
 // writePayloads stores a batch's payload bodies insert-only: a manifest row per revision and a chunk row per
 // generation, so a body once written never changes. Of the writes to one body in a batch only the last
 // revision is stored, holding everything the earlier ones added.
-func writePayloads(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, writes []threadfold.PayloadWrite) error {
-	plansByReference := map[threadfold.PayloadRef]*payloadPlan{}
+func writePayloads(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, writes []sessionfold.PayloadWrite) error {
+	plansByReference := map[sessionfold.PayloadRef]*payloadPlan{}
 	var finalOrder []payloadOwnerField
 	finalPlans := map[payloadOwnerField]*payloadPlan{}
 	for _, write := range writes {
 		var plan *payloadPlan
 		switch write := write.(type) {
-		case threadfold.ReplacePayload:
+		case sessionfold.ReplacePayload:
 			plan = &payloadPlan{reference: write.Reference, body: &strings.Builder{}, replaced: true}
 			plan.body.WriteString(write.Text)
-		case threadfold.AppendPayload:
+		case sessionfold.AppendPayload:
 			var prior *payloadPlan
 			if write.Base != nil {
 				prior = plansByReference[*write.Base]
@@ -113,7 +113,7 @@ func writePayloads(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, writes [
 	return nil
 }
 
-func manifestExtent(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, reference threadfold.PayloadRef) (chunks, bytes uint64, err error) {
+func manifestExtent(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, reference sessionfold.PayloadRef) (chunks, bytes uint64, err error) {
 	field, err := payloadFieldSQLName(reference.Field)
 	if err != nil {
 		return 0, 0, err

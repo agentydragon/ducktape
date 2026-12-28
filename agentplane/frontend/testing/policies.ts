@@ -81,7 +81,7 @@ export const POLICY_SETS: PolicySet[] = [
       identity: { namespace: "agentplane-visual", name, uid: `set-${name}` },
       generation: "1",
       spec: {
-        grants: [{ autoApprove: { type: "exact_actions", actions: { github: ["get_file_contents"] } } }],
+        grants: [{ autoApprove: { exactActions: {}, actions: { github: ["get_file_contents"] } } }],
       },
     })
   ),

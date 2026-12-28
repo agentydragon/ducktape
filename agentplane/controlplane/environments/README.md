@@ -30,7 +30,7 @@ Runtime binding and silence between gateway observations. `quiesce_timeout` boun
 within the remaining Environment writer deadline. Both are positive durations and default independently
 to 30s when omitted. Wait for all controller replicas to upgrade before relying on overrides.
 `identity_claims` is a required setting (`disabled: {}`, or `enabled` with `request_timeout` and `sync_interval`) for the Environments' claims on their Identities; see [SPEC](SPEC.md#identity).
-Storage layouts, compatible attachments and retained identities: [Environment storage](docs/sandbox_storage.md).
+Storage layouts, compatible attachments and retained identities: [Environment storage](docs/environment_storage.md).
 
 Each incarnation runs with the Environment's `WorkloadCredential`, which the controller requests
 through [`identity/credentials/requester`](../../identity/credentials/README.md) and the Policy Controller

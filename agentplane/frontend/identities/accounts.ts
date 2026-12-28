@@ -1,6 +1,6 @@
 import type { Credential } from "../../egress/api/egress_rules_pb";
 import type { PolicyBinding, PolicySet } from "../../policy/api/policy_service_pb";
-import { displayRules, unsupportedEnvironmentOwner } from "../policy/metadata";
+import { unsupportedEnvironmentOwner } from "../policy/metadata";
 
 /**
  * The Kubernetes ServiceAccounts a set of bindings lets its subject act as: each egress rule's
@@ -31,9 +31,9 @@ export function kubernetesAccounts(
         complete = false;
         continue;
       }
-      for (const rule of displayRules(set)) {
-        if (rule.type !== "egress" || !rule.credentialRef) continue;
-        const reference = rule.credentialRef;
+      for (const rule of set.spec?.grants ?? []) {
+        if (rule.permission.case !== "http" || !rule.permission.value.credentialRef) continue;
+        const reference = rule.permission.value.credentialRef;
         if (!reference.uid) {
           complete = false;
           continue;

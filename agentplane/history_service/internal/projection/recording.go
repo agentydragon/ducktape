@@ -11,8 +11,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sessionfold"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/settledcursors"
-	"github.com/agentydragon/ducktape/agentplane/history_service/internal/threadfold"
 	"github.com/google/uuid"
 
 	"google.golang.org/protobuf/proto"
@@ -55,15 +55,15 @@ func lockCheckpoint(ctx context.Context, tx *sql.Tx, threadID uuid.UUID) (*check
 }
 
 func insertEntity(ctx context.Context, tx *sql.Tx, entity *historypb.ThreadEntity, index uint64) (uint64, error) {
-	kind, err := threadfold.EntityKindOf(entity)
+	kind, err := sessionfold.EntityKindOf(entity)
 	if err != nil {
 		return 0, err
 	}
 	pending := entity.GetCommand() != nil && entity.GetCommand().GetOutcome() == historypb.ThreadCommandOutcome_THREAD_COMMAND_OUTCOME_PENDING
-	if err := threadfold.ValidateEntity(entity, pending); err != nil {
+	if err := sessionfold.ValidateEntity(entity, pending); err != nil {
 		return 0, err
 	}
-	variant, err := threadfold.EntityState(entity)
+	variant, err := sessionfold.EntityState(entity)
 	if err != nil {
 		return 0, err
 	}
@@ -86,9 +86,9 @@ func insertEntity(ctx context.Context, tx *sql.Tx, entity *historypb.ThreadEntit
 	return stored, err
 }
 
-// RecordEmptyThreadFold materializes an authenticated writer's empty prefix, without inventing an Event or its
+// RecordEmptySessionFold materializes an authenticated writer's empty prefix, without inventing an Event or its
 // source. It reports whether it did: a Thread that already has a fold is left alone.
-func RecordEmptyThreadFold(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, projectionEpoch string) (bool, error) {
+func RecordEmptySessionFold(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, projectionEpoch string) (bool, error) {
 	q := sqlcdb.New(tx)
 	exists, err := q.HasCheckpoint(ctx, threadID)
 	if err != nil {
@@ -110,9 +110,9 @@ func RecordEmptyThreadFold(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, 
 	return true, err
 }
 
-// RecordThreadFold folds an archived page into the Thread's rows, in the transaction the caller fences with
+// RecordSessionFold folds an archived page into the Thread's rows, in the transaction the caller fences with
 // its lease. The page must carry entries, all from sourceID.
-func RecordThreadFold(
+func RecordSessionFold(
 	ctx context.Context, tx *sql.Tx, threadID uuid.UUID, sourceID string,
 	page *historypb.ReadSessionEventsResponse, projectionEpoch string,
 ) error {
@@ -124,10 +124,10 @@ func RecordThreadFold(
 	if err != nil {
 		return err
 	}
-	var state threadfold.ViewState
+	var state sessionfold.ViewState
 	var operational *historypb.ThreadOperational
 	if stored == nil {
-		if state, err = threadfold.Initial(sourceID, projectionEpoch); err != nil {
+		if state, err = sessionfold.Initial(sourceID, projectionEpoch); err != nil {
 			return err
 		}
 	} else {
@@ -143,7 +143,7 @@ func RecordThreadFold(
 			return err
 		}
 	}
-	batch := threadfold.EventBatch{
+	batch := sessionfold.EventBatch{
 		SourceID: sourceID, AfterCursor: state.Position.ThroughCursor, Entries: page.GetEntries(),
 		Settled: settledcursors.Unstored(page),
 	}
@@ -151,18 +151,18 @@ func RecordThreadFold(
 	if err != nil {
 		return err
 	}
-	result, err := threadfold.Advance(state, batch, prior)
+	result, err := sessionfold.Advance(state, batch, prior)
 	if err != nil {
 		return err
 	}
 	if err := writePayloads(ctx, tx, threadID, result.PayloadWrites); err != nil {
 		return err
 	}
-	extents, err := payloadExtents(ctx, tx, threadID, threadfold.PayloadReferences(result))
+	extents, err := payloadExtents(ctx, tx, threadID, sessionfold.PayloadReferences(result))
 	if err != nil {
 		return err
 	}
-	rows, err := threadfold.OrderedEntityRows(threadID, result, extents, operational)
+	rows, err := sessionfold.OrderedEntityRows(threadID, result, extents, operational)
 	if err != nil {
 		return err
 	}
@@ -230,7 +230,7 @@ func SkipRemovedSuffix(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, thro
 		ThreadID:        threadID,
 		ProjectionEpoch: stored.projectionEpoch,
 		Cursor:          int64(throughCursor),
-		EntityKind:      string(threadfold.KindViewState),
+		EntityKind:      string(sessionfold.KindViewState),
 	})
 }
 
@@ -242,7 +242,7 @@ func ForgetSettled(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, projecti
 		entityCursor, err := q.FindEntity(ctx, sqlcdb.FindEntityParams{
 			ThreadID:        threadID,
 			ProjectionEpoch: projectionEpoch,
-			EntityKind:      string(threadfold.KindItem),
+			EntityKind:      string(sessionfold.KindItem),
 			EntityID:        settlement.GetItemId(),
 		})
 		if errors.Is(err, sql.ErrNoRows) {
@@ -267,14 +267,14 @@ func ForgetSettled(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, projecti
 }
 
 // foldState reads the fold state the stored checkpoint, whose source is sourceID, and current view row hold.
-func foldState(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, sourceID string, stored *checkpoint) (threadfold.ViewState, *historypb.ThreadOperational, error) {
+func foldState(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, sourceID string, stored *checkpoint) (sessionfold.ViewState, *historypb.ThreadOperational, error) {
 	view, err := readViewState(ctx, tx, threadID, stored.projectionEpoch)
 	if err != nil {
-		return threadfold.ViewState{}, nil, err
+		return sessionfold.ViewState{}, nil, err
 	}
-	return threadfold.ViewState{
-		Position: threadfold.Position{SourceID: sourceID, ProjectionEpoch: stored.projectionEpoch, ThroughCursor: stored.throughCursor},
-		Controls: threadfold.Controls{
+	return sessionfold.ViewState{
+		Position: sessionfold.Position{SourceID: sourceID, ProjectionEpoch: stored.projectionEpoch, ThroughCursor: stored.throughCursor},
+		Controls: sessionfold.Controls{
 			AppliedModel: view.Controls.AppliedModel, AppliedReasoningEffort: view.Controls.AppliedReasoningEffort,
 			ActiveTurnID: view.Controls.ActiveTurnId, HarnessState: view.Controls.HarnessState,
 		},
@@ -282,14 +282,14 @@ func foldState(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, sourceID str
 }
 
 func readViewState(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, projectionEpoch string) (*historypb.ThreadViewState, error) {
-	state, err := sqlcdb.New(tx).ViewState(ctx, threadID, projectionEpoch, string(threadfold.KindViewState))
+	state, err := sqlcdb.New(tx).ViewState(ctx, threadID, projectionEpoch, string(sessionfold.KindViewState))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w: thread checkpoint has no current controls", ErrInconsistentFold)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return threadfold.ReadViewState(state)
+	return sessionfold.ReadViewState(state)
 }
 
 // SetOperational records the feed's operational state at the fold's checkpoint, and reports whether the
@@ -314,7 +314,7 @@ func SetOperational(
 	if message != nil {
 		operational.FeedError = &historypb.ThreadFeedError{Cursor: errorCursor, Message: *message}
 	}
-	if err := threadfold.ValidateOperational(operational); err != nil {
+	if err := sessionfold.ValidateOperational(operational); err != nil {
 		return false, err
 	}
 	if proto.Equal(view.Operational, operational) {
@@ -328,7 +328,7 @@ func SetOperational(
 	result, err := q.SetOperational(ctx, sqlcdb.SetOperationalParams{
 		ThreadID:        threadID,
 		ProjectionEpoch: checkpoint.ProjectionEpoch,
-		EntityKind:      string(threadfold.KindViewState),
+		EntityKind:      string(sessionfold.KindViewState),
 		State:           state,
 	})
 	if err != nil {
@@ -338,12 +338,12 @@ func SetOperational(
 }
 
 // priorEntities loads the rows folding batch reads back as prior state: only those it touches.
-func priorEntities(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, stored *checkpoint, batch threadfold.EventBatch) (threadfold.PriorEntities, error) {
-	required := threadfold.Touched(batch)
-	prior := threadfold.PriorEntities{
-		Items:    map[string]*threadfold.Item{},
-		Commands: map[string]*threadfold.CommandSummary{},
-		Bodies:   map[threadfold.PayloadRef]string{},
+func priorEntities(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, stored *checkpoint, batch sessionfold.EventBatch) (sessionfold.PriorEntities, error) {
+	required := sessionfold.Touched(batch)
+	prior := sessionfold.PriorEntities{
+		Items:    map[string]*sessionfold.Item{},
+		Commands: map[string]*sessionfold.CommandSummary{},
+		Bodies:   map[sessionfold.PayloadRef]string{},
 	}
 	for _, itemID := range required.ItemIDs {
 		prior.Items[itemID] = nil
@@ -357,8 +357,8 @@ func priorEntities(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, stored *
 	rows, err := sqlcdb.New(tx).PriorEntities(ctx, sqlcdb.PriorEntitiesParams{
 		ThreadID:        threadID,
 		ProjectionEpoch: stored.projectionEpoch,
-		ItemKind:        string(threadfold.KindItem),
-		CommandKind:     string(threadfold.KindCommand),
+		ItemKind:        string(sessionfold.KindItem),
+		CommandKind:     string(sessionfold.KindCommand),
 		ItemIds:         required.ItemIDs,
 		CommandIds:      required.CommandIDs,
 	})
@@ -368,22 +368,22 @@ func priorEntities(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, stored *
 
 	for _, priorEntitiesRow := range rows {
 		entity := &historypb.ThreadEntity{SessionId: threadID.String(), ProjectionEpoch: stored.projectionEpoch}
-		kind := threadfold.EntityKind(priorEntitiesRow.EntityKind)
+		kind := sessionfold.EntityKind(priorEntitiesRow.EntityKind)
 		entity.EntityId = priorEntitiesRow.EntityID
 		entity.Cursor = uint64(priorEntitiesRow.Cursor)
 		entity.RevisionCursor = uint64(priorEntitiesRow.RevisionCursor)
-		if err := threadfold.ParseEntity(entity, kind, priorEntitiesRow.Pending, priorEntitiesRow.State); err != nil {
+		if err := sessionfold.ParseEntity(entity, kind, priorEntitiesRow.Pending, priorEntitiesRow.State); err != nil {
 			return prior, err
 		}
 		switch kind {
-		case threadfold.KindItem:
-			item, err := threadfold.ItemFromEntity(entity)
+		case sessionfold.KindItem:
+			item, err := sessionfold.ItemFromEntity(entity)
 			if err != nil {
 				return prior, err
 			}
 			prior.Items[entity.EntityId] = &item
-		case threadfold.KindCommand:
-			command, err := threadfold.CommandFromEntity(entity)
+		case sessionfold.KindCommand:
+			command, err := sessionfold.CommandFromEntity(entity)
 			if err != nil {
 				return prior, err
 			}
@@ -391,7 +391,7 @@ func priorEntities(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, stored *
 		}
 	}
 
-	var completed []threadfold.PayloadRef
+	var completed []sessionfold.PayloadRef
 	for _, completion := range required.Completed {
 		item := prior.Items[completion.ItemID]
 		if item == nil {
@@ -410,9 +410,9 @@ func priorEntities(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, stored *
 }
 
 // payloadBodies returns each reference's whole text: its generation's chunks, as far as the reference spans them.
-func payloadBodies(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, references []threadfold.PayloadRef) (map[threadfold.PayloadRef]string, error) {
+func payloadBodies(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, references []sessionfold.PayloadRef) (map[sessionfold.PayloadRef]string, error) {
 	q := sqlcdb.New(tx)
-	bodies := map[threadfold.PayloadRef]string{}
+	bodies := map[sessionfold.PayloadRef]string{}
 	extents, err := payloadExtents(ctx, tx, threadID, references)
 	if err != nil {
 		return nil, err
@@ -453,8 +453,8 @@ func payloadBodies(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, referenc
 }
 
 // payloadExtents returns how many chunks each stored reference spans, from the manifest of the revision it names.
-func payloadExtents(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, references []threadfold.PayloadRef) (map[threadfold.PayloadRef]uint64, error) {
-	extents := map[threadfold.PayloadRef]uint64{}
+func payloadExtents(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, references []sessionfold.PayloadRef) (map[sessionfold.PayloadRef]uint64, error) {
+	extents := map[sessionfold.PayloadRef]uint64{}
 	if len(references) == 0 {
 		return extents, nil
 	}
@@ -477,7 +477,7 @@ func payloadExtents(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, referen
 	}
 
 	for _, payloadExtentsRow := range rows {
-		var reference threadfold.PayloadRef
+		var reference sessionfold.PayloadRef
 		reference.ProjectionEpoch = payloadExtentsRow.ProjectionEpoch
 		reference.OwnerCursor = uint64(payloadExtentsRow.OwnerCursor)
 		reference.OwnerID = payloadExtentsRow.OwnerID

@@ -13,8 +13,8 @@ import (
 	historytesting "github.com/agentydragon/ducktape/agentplane/history_service/testing"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sessionfold"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
-	"github.com/agentydragon/ducktape/agentplane/history_service/internal/threadfold"
 	"github.com/agentydragon/ducktape/agentplane/history_service/testing/spans"
 	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
@@ -282,7 +282,7 @@ func TestProjectBatchRecoversBlockedFailureAfterConfirmedInputFromFailedCheckpoi
 	}
 
 	// Model the operational error and intact checkpoint a pre-fix projector left behind.
-	cause := &threadfold.ContractError{Cursor: 7, Message: "command already settled: " + commandID}
+	cause := &sessionfold.ContractError{Cursor: 7, Message: "command already settled: " + commandID}
 	if err := f.projector.recordFailure(t.Context(), sessionID, lease, 4, cause); err != nil {
 		t.Fatalf("recording the prior projection failure: %v", err)
 	}
@@ -671,7 +671,7 @@ func TestAnObservationTheFoldDoesNotModelStallsWithoutACursor(t *testing.T) {
 	}}))
 
 	_, err := f.projector.ProjectBatch(t.Context(), sessionID, lease)
-	var notUnderstood *threadfold.ObservationNotUnderstoodError
+	var notUnderstood *sessionfold.ObservationNotUnderstoodError
 	if !errors.As(err, &notUnderstood) {
 		t.Fatalf("an item of no known kind = %v, want ObservationNotUnderstoodError", err)
 	}

@@ -104,7 +104,7 @@ sets; like any state the app holds, these are candidates to move into a dedicate
 service ([principles](../docs/principles.md#composable-services-not-a-platform-you-sign-up-for-whole)).
 
 The current bridge's session-scoped runner attachment is implementation state, not
-the desired product model. [Sessions, authored Threads and execution](../docs/thread_layering.md) is
+the desired product model. [Sessions, authored Threads and execution](../docs/session_layering.md) is
 the authoritative design for Dispatcher submission receipts, runner admission, native effects,
 multi-session Thread history, and folded/Raw projections.
 
@@ -323,7 +323,7 @@ coalesces consecutive setup observations into one disclosure: its summary shows 
 bounded stdout/stderr progress lines (carriage-return updates replace the current line), then
 the exit/interruption outcome. Expanding retains the original ordered, unmodified setup events;
 reconnect rebuilds the same preview from archived events rather than a separate progress feed. See
-[the sync design](../docs/thread_view_sync.md) for query, revision and memory contracts and the
+[the sync design](../docs/session_view_sync.md) for query, revision and memory contracts and the
 remaining acceptance gates.
 
 Sidebar entries remain navigable after Environment deletion. Availability comes from the separate
@@ -776,7 +776,7 @@ access through its valid sets; verify actual access through the proxy in use.
   state. Compact Event summaries sit between those blocks; expanded details retain the full generated
   envelope, native payload, and causal references. JSON wraps instead of forcing horizontal scrolling.
   Cards are labelled as current aggregates, not historical snapshots at their first cursor. The
-  [projection contract](../docs/thread_layering.md#timeline-pending-queue-and-operational-state) separates
+  [projection contract](../docs/session_layering.md#timeline-pending-queue-and-operational-state) separates
   this evidence from the pending-command queue and operational snapshot.
 - **Failed model turns:** normal and Raw views show the terminal failure and its plain-text
   diagnostic at the completion position, retaining any partial output. A confirmed input remains

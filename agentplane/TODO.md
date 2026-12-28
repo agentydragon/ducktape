@@ -45,7 +45,7 @@
     `PutSandboxLauncherGrant` (`policy/api/policy_service.proto`); `ListSandboxPresets`,
     `GetSandboxForm`, `SandboxPreset` and `NewSandboxDefaults` (`app/`); `SandboxDestination`
     (`proto/identity.proto`).
-  - Dispatcher columns: `mailbox_entry.sender_sandbox{,_uid}` and the `sandbox_name`/`sandbox_uid`
+  - Dispatcher columns: `mailbox_entry.sender_sandbox{,_uid}` and the `environment_name`/`sandbox_uid`
     columns ([baseline](controlplane/session_dispatcher/migrations/00056_baseline.sql)). Rename them in new
     migrations that old and new replicas can both run against.
   - Decide one noun, Session or Thread, for the same object across the APIs.

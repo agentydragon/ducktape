@@ -696,7 +696,7 @@ authorize native-subagent implementation.
 
 ## 4. VM environment phases
 
-[Fresh VM trials](../controlplane/environments/docs/vm_sandboxes.md#fresh-vm-trial-readiness) may proceed independently of
+[Fresh VM trials](../controlplane/environments/docs/vm_environments.md#fresh-vm-trial-readiness) may proceed independently of
 the [remaining KubeVirt gates](kubevirt_environments.md) and this unranked work. Local Bazel in
 current agent containers remains unauthorized. Keep [runner control](../docs/runner_control.md)
 separate from command durability and the runner journal, whichever end initiates the connection.
@@ -716,7 +716,7 @@ flowchart LR
 ### `VM_INTRA_SANDBOX_HARDENING` — optional process and state hardening inside one Sandbox
 
 **Deferred, nonblocking.** Sessions share the Sandbox's files, credentials and process
-trust. [Guest UIDs](../controlplane/environments/docs/vm_sandboxes.md#guest-resource-controls) and harness cgroups for
+trust. [Guest UIDs](../controlplane/environments/docs/vm_environments.md#guest-resource-controls) and harness cgroups for
 limits and teardown provide no per-Session isolation. Revisit Runner-private state,
 sibling stores and tool-child access separately on a product requirement, incident
 or decision under `RUNTIME_STATE_EXPOSURE_DESIGN`.
@@ -741,7 +741,7 @@ including failed/interrupted suspend and reconnect. This decision alone selects 
 
 **Optional, blocked on `ENVIRONMENT_SUSPEND_MODES_DESIGN` (operator, 2026-10-13).** Resolve
 how a live harness and its journal resume before sealing. Compare KubeVirt dumps and snapshots
-for actual RAM restore. Test compatibility with [both virtiofs mounts](../controlplane/environments/docs/vm_sandboxes.md#guest-and-storage)
+for actual RAM restore. Test compatibility with [both virtiofs mounts](../controlplane/environments/docs/vm_environments.md#guest-and-storage)
 and any future `STATE_VOLUME_BLOCK` attachment. Check process and memory continuity, clock repair,
 runner control reconnect and credential refresh. Keep cold stop/start where unsupported.
 
@@ -774,7 +774,7 @@ Scratch checkouts filled the 20 GiB `/tmp` on the kubelet partition.
 Use one layout across Pod and KubeVirt. Keep harness state on its own
 claim, agent files in visible workspace directories, and ordinary temporary files in
 `/tmp`. No nested mounts or mounts at `/home`. Share only what each container needs.
-See [current paths](../controlplane/environments/docs/sandbox_storage.md#agent-paths-in-the-templates).
+See [current paths](../controlplane/environments/docs/environment_storage.md#agent-paths-in-the-templates).
 
 ```mermaid
 flowchart LR
@@ -960,7 +960,7 @@ directory, with intended defaults and override behavior visible. Include the nor
 PDT.** First measure one ordinary staging `environment-vm` start using
 the production NixOS guest on a KVM-schedulable node. The [prior-work audit](../debug/vm_startup_latency/2026_11_01_vm_startup_latency.md)
 records the boot, image, and runner-disk improvements already shipped, and why the recent Debian/QEMU
-system-test timings do not measure this product path. The staging [fresh VM acceptance](../controlplane/environments/docs/vm_sandboxes.md#fresh-vm-trial-readiness)
+system-test timings do not measure this product path. The staging [fresh VM acceptance](../controlplane/environments/docs/vm_environments.md#fresh-vm-trial-readiness)
 currently records functional readiness but no durations.
 
 Record the exact guest image digest, node, storage class, and naturally observed image/cache state.
@@ -1011,7 +1011,7 @@ respect Thread access, revocation and operator-private titles.
 
 **Unscheduled.** Replace [paged `ReadThread` then `WatchThread`](../frontend/threads/message_sync.ts)
 with one stream for the requested window and its changes. Follow the [stream conventions](../docs/grpc_services.md#watch-and-follow-rpcs)
-and compare [History sync](../docs/thread_view_sync.md). Verify opening a large Thread reads only
+and compare [History sync](../docs/session_view_sync.md). Verify opening a large Thread reads only
 that window, out-of-window edits stay off the stream and reconnect resumes without rereading it.
 
 ### `AGENT_AUTHORED_CONVERSATIONS_DESIGN` — conversations agents act on through tools
@@ -1122,7 +1122,7 @@ Hosted harnesses already have the primitive, and Agentplane uses neither
 ([protocol roster](../env/native/docs/protocol_roster.md)): Claude Code's `--fork-session`, and Codex's
 `thread/fork` (`lastTurnId`, `beforeTurnId`). A Codex fork keeps the original thread's dynamic
 tools ([driver tools](../env/native/docs/driver_tools.md)). The Thread view contract leaves forks out
-([Thread view sync](../docs/thread_view_sync.md)). `SAMPLER_RESPONSES_WS_LANES` forks a provider
+([Session view sync](../docs/session_view_sync.md)). `SAMPLER_RESPONSES_WS_LANES` forks a provider
 lane inside one Session; it is related but not a Session fork.
 
 **Open questions:** where a fork may start (a completed turn only, or mid-turn); what happens to the
@@ -1542,7 +1542,7 @@ creating subscriptions or inbox entries. Record the result once; no exhaustive p
 
 Keep state across Pod and VM incarnations (operator, 2026-10-12 PDT).
 [Fleet image upgrades](task_freezer.md#runner_image_rollout--upgrade-runner-images-on-existing-sandboxes)
-remain deferred. Separate [retained volumes](../controlplane/environments/docs/sandbox_storage.md)
+remain deferred. Separate [retained volumes](../controlplane/environments/docs/environment_storage.md)
 from [Session lifetime after Environment loss](session_lifecycle.md).
 A seal closes one incarnation. History survives Sandbox deletion.
 
@@ -1603,7 +1603,7 @@ docs. Preserve other virtiofs users, including the credential mounts. Any data d
 ### `VOLUME_LAYOUT_CONVERSION` — explicit offline volume conversion
 
 **Unscheduled, much later (operator 2026-10-13 PDT).** Keep rejecting
-[incompatible layouts](../controlplane/environments/docs/sandbox_storage.md#formatting-and-conversion).
+[incompatible layouts](../controlplane/environments/docs/environment_storage.md#formatting-and-conversion).
 A future converter needs a stopped Sandbox, explicit destination, verified data and metadata,
 a crash-safe binding switch and separate authorization for source cleanup.
 Neither compatible edits nor fresh VM trials need it.
@@ -1619,7 +1619,7 @@ affinity. Keep other users of the template unchanged. [Moving data](#workspace_n
 
 **Unscheduled, operator 2026-10-13 PDT.** Allow an explicit template or Pod/VM kind change in
 the app only while suspended. Before replacing the workload, reject incompatible retained
-[state and workspace layouts](../controlplane/environments/docs/sandbox_storage.md). Preserve compatible volumes and
+[state and workspace layouts](../controlplane/environments/docs/environment_storage.md). Preserve compatible volumes and
 keep the preset label accurate. No dependency on `VOLUME_LAYOUT_CONVERSION`.
 
 ### `WORKSPACE_NODE_PORTABILITY` — move a workspace between nodes
@@ -1837,7 +1837,7 @@ a lost push, resumed harness or revived incarnation still needs. [Delta settleme
 ### `HISTORY_INGRESS_OUTCOME_DESIGN` — item completion and command outcome invariants at History ingress
 
 **Decision, unscheduled (operator 2026-11-10).** Define item completion and command outcomes
-separately. The [fold](../history_service/internal/threadfold/fold.go) tolerates
+separately. The [fold](../history_service/internal/sessionfold/fold.go) tolerates
 `HarnessUserMessageConfirmed` then `CommandFailed` for the same `SubmitInput` only for
 `session blocked by unresolved effects`. Other conflicts can stall projection after
 [cursor-valid append](../history_service/internal/storage/store.go).
@@ -1850,7 +1850,7 @@ histories. Schedule implementation only if the operator chooses a protocol chang
 
 ## 11. History reads and follows
 
-[History reads](../history_service/README.md#read-and-follow-one-session) · [Browser fold](../docs/thread_view_sync.md) · [Thread view budgets](thread_sync/README.md)
+[History reads](../history_service/README.md#read-and-follow-one-session) · [Browser fold](../docs/session_view_sync.md) · [Thread view budgets](thread_sync/README.md)
 
 ```mermaid
 flowchart TD
@@ -2000,7 +2000,7 @@ the block-size experiment without gating tuning. Coordinate retained content wit
 **Decision, unscheduled. Implementation deferred 2026-12-23.** Compare stored projections with
 verbatim [journals](../docs/adr_journal_and_thread.md) rendered by kind on read. Prefer the
 latter. Define common inputs, turns, status and usage. Can [adapter normalization](native_harness_interfaces.md#output)
-go too? Account for the [browser fold](../docs/thread_view_sync.md). Decide input separately.
+go too? Account for the [browser fold](../docs/session_view_sync.md). Decide input separately.
 
 Before [sharing bodies](storage_representations.md#share-bodies-across-events-and-projections),
 measure copies and settle representation, ownership, read authority, retention, replay and

@@ -10,7 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/history_service/internal/threadfold"
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sessionfold"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 )
@@ -39,7 +39,7 @@ func (r *Reader) ReadThreadEntities(ctx context.Context, request *historypb.Read
 		}
 		kinds, ids = make([]string, len(keys)), make([]string, len(keys))
 		for index, key := range keys {
-			kind, err := threadfold.StoredEntityKind(key.GetEntityKind())
+			kind, err := sessionfold.StoredEntityKind(key.GetEntityKind())
 			if err != nil {
 				return nil, invalid("entity kind")
 			}
@@ -111,7 +111,7 @@ func decodeEntity(row sqlcdb.EntityWindowRow, sessionID uuid.UUID, projectionEpo
 	entity.EntityId = row.EntityID
 	entity.Cursor = uint64(row.Cursor)
 	entity.RevisionCursor = uint64(row.RevisionCursor)
-	if err := threadfold.ParseEntity(entity, threadfold.EntityKind(row.EntityKind), row.Pending, row.State); err != nil {
+	if err := sessionfold.ParseEntity(entity, sessionfold.EntityKind(row.EntityKind), row.Pending, row.State); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidStoredEntity, err)
 	}
 	return entity, nil

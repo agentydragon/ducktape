@@ -26,18 +26,19 @@ spec:
     - method: jsonField
       field: password
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: public-coder-matrix-login
 spec:
-  rules:
-    - type: egress
-      hosts: [matrix.allegedly.works]
-      methods: [POST]
-      paths: [/_matrix/client/v3/login]
-      credentialRef:
-        name: matrix-login
+  forProvider:
+    grants:
+      - http:
+          hosts: [matrix.allegedly.works]
+          methods: [POST]
+          paths: [/_matrix/client/v3/login]
+          credentialRef:
+            name: matrix-login
 ```
 
 Bind this set only to the intended workload identities. The agent discovers the placeholder

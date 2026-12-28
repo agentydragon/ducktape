@@ -67,7 +67,7 @@ import { isoTime, timeAgo } from "../ui/format_time";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder } from "../ui/placeholder";
 import { TimeAgo, useNow } from "../ui/time_ago";
-import { AUTOSUSPEND_BLOCKER_LABELS, autosuspendHint } from "./sandbox_autosuspend";
+import { AUTOSUSPEND_BLOCKER_LABELS, autosuspendHint } from "./environment_autosuspend";
 import { NotificationStatus } from "../notifications/notification_status";
 import { DeliveryHistoryFallback } from "./commands/command_delivery_history";
 import { TopbarActions } from "../shell/topbar";

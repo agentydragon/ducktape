@@ -1,9 +1,9 @@
 # KubeVirt execution environments
 
-[VM contract](../controlplane/environments/docs/vm_sandboxes.md) · [Scheduling](task_dag.md#4-vm-environment-phases)
+[VM contract](../controlplane/environments/docs/vm_environments.md) · [Scheduling](task_dag.md#4-vm-environment-phases)
 
 Warm pools, snapshots, live migration and arbitrary user VM specs remain out of scope.
-The operator [waived the complex live drills](../controlplane/environments/docs/vm_sandboxes.md#fresh-vm-trial-readiness)
+The operator [waived the complex live drills](../controlplane/environments/docs/vm_environments.md#fresh-vm-trial-readiness)
 for the fresh VM trial. Keep the remaining qualification work separate from that trial.
 
 ## Open gates
@@ -56,5 +56,5 @@ root. Recheck tool calls and resume with child procfs, `/dev/null` and a working
 visible in the child ([Codex spike](https://github.com/agentydragon/ducktape/pull/10789)).
 Resolve Claude 2.1.252's `--version` SIGABRT in the uid-107 child mount namespace before
 relying on the [SquashFS spike](https://github.com/agentydragon/ducktape/pull/10741).
-Preserve [Sandbox isolation, 107:107 state ownership and guest budgets](../controlplane/environments/docs/vm_sandboxes.md#guest-resource-controls).
+Preserve [Sandbox isolation, 107:107 state ownership and guest budgets](../controlplane/environments/docs/vm_environments.md#guest-resource-controls).
 Keep OS reserves and service caps in stage one. Preserve separate native and executor budgets.

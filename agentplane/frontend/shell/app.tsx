@@ -14,7 +14,7 @@ import { SessionStatus_RequiredEnvironment } from "../../controlplane/session_di
 import { NotificationStatus } from "../notifications/notification_status";
 import { OpenInbox } from "../notifications/thread_notices";
 import { useRequiredSessionsLive, RoutedSessionsLiveProvider } from "../sessions/live";
-import { SandboxesLiveProvider } from "../sandboxes/live";
+import { SandboxesLiveProvider } from "../environments/live";
 import type { SettingsTab } from "../settings/dialog";
 import { Sidebar } from "./sidebar";
 import { useOffScreenChanges } from "../transport/change_views";
@@ -47,10 +47,10 @@ const IdentityPage = lazyScreen(
   "Identity page",
   async () => (await import("../identities/identity_page")).IdentityPage
 );
-const SandboxList = lazyScreen("Environments page", async () => (await import("../sandboxes/list")).SandboxList);
+const SandboxList = lazyScreen("Environments page", async () => (await import("../environments/list")).SandboxList);
 const SandboxRoute = lazyScreen(
   "Environment page",
-  async () => (await import("../sandboxes/sandbox_page")).SandboxRoute
+  async () => (await import("../environments/environment_page")).SandboxRoute
 );
 // A dialog: until its chunk arrives, nothing opens.
 const Settings = lazyChunk(async () => (await import("../settings/dialog")).Settings);
@@ -65,7 +65,7 @@ function SettingsPlaceholder({ opened, onClose }: { opened: boolean; onClose: ()
 }
 const SystemStatus = lazyScreen("System page", async () => (await import("../system/system")).SystemStatus);
 const SessionPage = lazyScreen("session page", async () => (await import("../sessions/page")).SessionPage);
-const VolumesPage = lazyScreen("Volumes page", async () => (await import("../sandboxes/volumes")).VolumesPage);
+const VolumesPage = lazyScreen("Volumes page", async () => (await import("../environments/volumes")).VolumesPage);
 
 // Most of what Action views weigh, so the first load leaves them out; one with no Action to show never fetches them.
 const APP_ACTION_RENDERING = new ActionRenderingChunk(

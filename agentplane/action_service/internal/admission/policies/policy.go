@@ -1,8 +1,8 @@
-// Package policies holds the Action Service's auto-approve policies: a PolicySet's `action_auto_approve` rules, each
+// Package policies holds the Action Service's auto-approve policies: a PolicySet's `autoApprove` grants, each
 // one kind's test of the requests in its scope, and the decision provider that walks a caller's bindings
 // through them.
 //
-// A kind is one typed evaluator: the rule carries `type` and parameters, and this package owns the semantics. A
+// A kind is one typed evaluator: the grant selects an evaluator and its parameters, and this package owns the semantics. A
 // constraint the rule cannot express is a new kind, never a DSL.
 package policies
 
@@ -22,7 +22,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/grants"
 )
 
-// Policy is an `action_auto_approve` rule's policy: one kind's test and, for named Actions, its scope.
+// Policy is an `autoApprove` grant's policy: one kind's test and, for named Actions, its scope.
 type Policy struct {
 	// Actions holds the Action names the policy lists, by ActionGroup key.
 	Actions map[string]sets.Set[string]
@@ -60,7 +60,7 @@ func (Matched) isOutcome()       {}
 func (NotMatched) isOutcome()    {}
 func (Indeterminate) isOutcome() {}
 
-// ParseRule reads an `action_auto_approve` rule. patternBudget bounds an argument_schema policy's regex matches, as
+// ParseRule reads an `autoApprove` grant. patternBudget bounds an argument_schema policy's regex matches, as
 // catalog.CompileSchema takes it.
 func ParseRule(rule *resourcepb.Grant, patternBudget time.Duration) (Policy, error) {
 	spec := rule.GetAutoApprove()

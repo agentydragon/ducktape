@@ -111,8 +111,8 @@ ts_library(
 )
 
 ts_library(
-    name = "sandbox",
-    srcs = ["sandbox.ts"],
+    name = "environment",
+    srcs = ["environment.ts"],
     tsconfig = TSCONFIG,
     deps = [
         "//:node_modules/@bufbuild/protobuf",
@@ -211,17 +211,19 @@ ts_library(
         "dispatch_fixtures.ts",
         "dispatcher_inventory_fixtures.ts",
         "draft_fixtures.ts",
+        "environment_fixtures.ts",
         "fixture_history_sync.tsx",
         "live_thread.ts",
         "notification_fixtures.ts",
         "paged_history.ts",
-        "sandbox_fixtures.ts",
         "switch_probe.ts",
         "visual_entry.tsx",
     ],
     tsconfig = TSCONFIG,
     deps = [
         ":egress",
+        ":environment",
+        ":environment_inventory",
         ":fetch_mock",
         ":history_archive",
         ":identities",
@@ -230,8 +232,6 @@ ts_library(
         ":policies",
         ":realistic_policy_grants",
         ":runtime_diagnostics",
-        ":sandbox",
-        ":sandbox_inventory",
         ":shell_call_data",
         ":stream_status",
         ":thread_fixture",
@@ -260,11 +260,11 @@ ts_library(
         "//agentplane/frontend/actions/testing:visual_fixtures",
         "//agentplane/frontend/connections/testing:fixture",
         "//agentplane/frontend/egress:decision_fixture",
+        "//agentplane/frontend/environments:client",
+        "//agentplane/frontend/environments:environment_status",
+        "//agentplane/frontend/environments:environment_status_view",
+        "//agentplane/frontend/environments:live",
         "//agentplane/frontend/notifications:notification_status",
-        "//agentplane/frontend/sandboxes:client",
-        "//agentplane/frontend/sandboxes:live",
-        "//agentplane/frontend/sandboxes:sandbox_status",
-        "//agentplane/frontend/sandboxes:sandbox_status_view",
         "//agentplane/frontend/sessions:chronological_debug",
         "//agentplane/frontend/sessions:environment_identity",
         "//agentplane/frontend/sessions:history_evidence",
@@ -401,8 +401,8 @@ ts_library(
 )
 
 ts_library(
-    name = "sandbox_inventory",
-    srcs = ["sandbox_inventory.ts"],
+    name = "environment_inventory",
+    srcs = ["environment_inventory.ts"],
     tsconfig = TSCONFIG,
     deps = [
         ":clock",
@@ -472,7 +472,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":clock",
-        ":sandbox_inventory",
+        ":environment_inventory",
         "//:node_modules/@bufbuild/protobuf",
         "//agentplane/app/api:app_service_pb",
         "//agentplane/frontend/sessions:inventory",
@@ -487,7 +487,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":clock",
-        ":sandbox_inventory",
+        ":environment_inventory",
         ":thread_fixture",
         ":thread_ids",
         "//agentplane/controlplane/environments/api:environment_service_pb",

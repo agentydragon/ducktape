@@ -14,9 +14,9 @@ import {
   type ThreadEntity,
   type ThreadPayloadReference,
 } from "../../../history_service/api/history_service_pb";
-import golden from "../../../history_service/internal/threadfold/golden.json";
+import golden from "../../../history_service/internal/sessionfold/golden.json";
 import { EventEntrySchema } from "../../../proto/event_log_pb";
-import { ObservationNotUnderstoodError, ThreadFold } from "./thread_fold";
+import { ObservationNotUnderstoodError, SessionFold } from "./session_fold";
 
 interface Golden {
   thread_id: string;
@@ -41,7 +41,7 @@ const VECTORS = golden as unknown as Golden;
 // browser fold holds whatever entries were read.
 const BATCH_CONTRACT = new Set(["a skipped cursor", "an entry from another source"]);
 
-function failureOf(fold: ThreadFold): Batch["error"] | null {
+function failureOf(fold: SessionFold): Batch["error"] | null {
   const failure = fold.failure;
   if (failure === null) return null;
   return {
@@ -91,7 +91,7 @@ function withoutStorage(row: ThreadEntity, keepOperational: boolean): JsonValue 
 
 describe.each(VECTORS.scenarios.filter((scenario) => !BATCH_CONTRACT.has(scenario.name)))("$name", ({ batches }) => {
   it("folds as History does", () => {
-    const fold = new ThreadFold(VECTORS.thread_id);
+    const fold = new SessionFold(VECTORS.thread_id);
     const rows = new Map<string, JsonValue>();
     const bodies = new Map<string, string>();
     const evidence = new Map<bigint, Set<bigint>>();

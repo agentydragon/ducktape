@@ -20,7 +20,7 @@ func TestStackAuthorization(t *testing.T) {
 		Repository: "test-owner/repo", CredentialPrincipalID: 42,
 		Stacks: &StackPolicy{
 			Read: true, Create: true, Append: true, Unstack: true,
-			MemberPullRequests: &StackMemberSelector{Author: "credentialPrincipal", HeadRefs: []string{"refs/heads/agent/*"}},
+			MemberHeadRefs: []string{"refs/heads/agent/*"},
 		},
 	}
 	fixture := map[string]string{
@@ -112,8 +112,8 @@ func TestUnstackParallelMemberLookups(t *testing.T) {
 				p := PullRequestPolicy{
 					Repository: repo, CredentialPrincipalID: 42,
 					Stacks: &StackPolicy{
-						Unstack:            true,
-						MemberPullRequests: &StackMemberSelector{Author: "credentialPrincipal", HeadRefs: []string{"refs/heads/agent/*"}},
+						Unstack:        true,
+						MemberHeadRefs: []string{"refs/heads/agent/*"},
 					},
 				}
 				var started, canceled atomic.Int32
@@ -186,9 +186,7 @@ func TestStackWriteRequiresExplicitMemberSelector(t *testing.T) {
 		{"create without selector", StackPolicy{Create: true}, false},
 		{"append without selector", StackPolicy{Append: true}, false},
 		{"unstack without selector", StackPolicy{Unstack: true}, false},
-		{"missing author", StackPolicy{Append: true, MemberPullRequests: &StackMemberSelector{HeadRefs: []string{"refs/heads/agent/*"}}}, false},
-		{"unknown author selector", StackPolicy{Append: true, MemberPullRequests: &StackMemberSelector{Author: "any", HeadRefs: []string{"refs/heads/agent/*"}}}, false},
-		{"missing head refs", StackPolicy{Create: true, MemberPullRequests: &StackMemberSelector{Author: "credentialPrincipal"}}, false},
+		{"missing head refs", StackPolicy{Create: true, MemberHeadRefs: []string{}}, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			p := PullRequestPolicy{Repository: "test-owner/repo", CredentialPrincipalID: 42, Stacks: &test.stacks}
