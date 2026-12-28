@@ -6,6 +6,7 @@ import (
 	"connectrpc.com/connect"
 	apppb "github.com/agentydragon/ducktape/agentplane/app/api/appservicepb"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/httpapi"
+	"github.com/agentydragon/ducktape/agentplane/app/internal/preferences"
 	threadstore "github.com/agentydragon/ducktape/agentplane/app/internal/threads"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"google.golang.org/grpc/codes"
@@ -25,11 +26,6 @@ func (h *Handler) RegisterRoutes(server httpapi.RouteRegistrar) {
 	server.RegisterRawRoute("POST /upstream/app"+threadStates, connect.NewServerStreamHandler(threadStates, h.watchOperatorThreadStates), true)
 	httpapi.RegisterUnary(server, apppb.AppService_MarkThreadSeen_FullMethodName, h.MarkThreadSeen, true)
 	httpapi.RegisterUnary(server, apppb.AppService_SetThreadTitle_FullMethodName, h.SetThreadTitle, true)
-	httpapi.RegisterUnary(server, apppb.AppService_ListDraftPresence_FullMethodName, h.ListDraftPresence, true)
-	httpapi.RegisterUnary(server, apppb.AppService_ListThreadDrafts_FullMethodName, h.ListThreadDrafts, true)
-	httpapi.RegisterUnary(server, apppb.AppService_WriteThreadDraft_FullMethodName, h.WriteThreadDraft, true)
-	const drafts = apppb.AppService_WatchDraftChanges_FullMethodName
-	server.RegisterRawRoute("POST /upstream/app"+drafts, connect.NewServerStreamHandler(drafts, h.watchDrafts), true)
 	const watch = apppb.AppService_WatchThreadMetadata_FullMethodName
 	server.RegisterRawRoute("POST /upstream/app"+watch, connect.NewServerStreamHandler(watch, h.connectWatch), false)
 }
@@ -89,46 +85,8 @@ func (h *Handler) connectWatch(ctx context.Context, _ *connect.Request[apppb.Wat
 	}
 }
 
-func (h *Handler) watchDrafts(ctx context.Context, request *connect.Request[apppb.WatchDraftChangesRequest], stream *connect.ServerStream[apppb.WatchDraftChangesResponse]) error {
-	op, err := verifiedOperator(ctx)
-	if err != nil {
-		return httpapi.ConnectError(err)
-	}
-	key := threadstore.OperatorKey(op)
-	if a := request.Msg.GetAttachment(); a != nil {
-		scope, _, err := h.draftScope(ctx, a)
-		if err != nil {
-			return httpapi.ConnectError(err)
-		}
-		key = threadstore.DraftKey(scope)
-	}
-	if h.updates == nil {
-		return httpapi.ConnectError(status.Error(codes.Unavailable, "Draft changes unavailable"))
-	}
-	changes, stop, err := h.updates.SubscribeKey(threadstore.DraftChannel, key)
-	if err != nil {
-		return httpapi.ConnectError(rpcerror.Fail(ctx, codes.Unavailable, "Draft changes unavailable", err))
-	}
-	defer stop()
-	for {
-		if !h.updates.Connected() {
-			return httpapi.ConnectError(status.Error(codes.Unavailable, "Draft listener disconnected"))
-		}
-		if err := stream.Send(&apppb.WatchDraftChangesResponse{}); err != nil {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-h.drainDone:
-			return nil
-		case <-changes:
-		}
-	}
-}
-
 func (h *Handler) watchOperatorThreadStates(ctx context.Context, _ *connect.Request[apppb.WatchOperatorThreadStatesRequest], stream *connect.ServerStream[apppb.WatchOperatorThreadStatesResponse]) error {
-	op, err := verifiedOperator(ctx)
+	op, err := httpapi.VerifiedOperator(ctx)
 	if err != nil {
 		return httpapi.ConnectError(err)
 	}
@@ -136,7 +94,7 @@ func (h *Handler) watchOperatorThreadStates(ctx context.Context, _ *connect.Requ
 		return httpapi.ConnectError(status.Error(codes.Unavailable, "Operator thread state changes unavailable"))
 	}
 	// Subscribe before the snapshot so commits during the read wake the next pass.
-	changes, stop, err := h.updates.SubscribeKey(threadstore.OperatorThreadStateChannel, threadstore.OperatorKey(op))
+	changes, stop, err := h.updates.SubscribeKey(threadstore.OperatorThreadStateChannel, preferences.OperatorKey(op))
 	if err != nil {
 		return httpapi.ConnectError(rpcerror.Fail(ctx, codes.Unavailable, "Subscribe to Operator thread state", err))
 	}

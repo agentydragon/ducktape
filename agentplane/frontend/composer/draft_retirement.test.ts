@@ -14,7 +14,8 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { readDraftReceipts } from "../sessions/commands/draft_receipts";
 import { ComposerDrafts } from "./drafts";
 
-const threadId = "test-thread";
+const sessionId = "test-session";
+const target = { kind: "session", id: sessionId, receipts: readDraftReceipts } as const;
 let drafts: Map<string, string>;
 let receipts: Map<string, string>;
 let refuseWrites: boolean;
@@ -47,7 +48,7 @@ beforeEach(() => {
                 case: "dispatch" as const,
                 value: {
                   commandId,
-                  sessionId: threadId,
+                  sessionId,
                   state: DeliveryState.QUEUED_IN_DISPATCHER,
                   operation: Operation.SUBMIT_INPUT,
                   receiptVersion: 1n,
@@ -83,7 +84,7 @@ afterEach(() => {
 });
 
 it("keeps the picker copy through missing and mismatched receipts, then retires only the exact sent draft", async () => {
-  const store = new ComposerDrafts(threadId, readDraftReceipts);
+  const store = new ComposerDrafts(target);
   store.change(" first input ");
   const first = store.getSnapshot().editor!;
   store.sent();
@@ -105,7 +106,7 @@ it("reconciles an already queued input after the local command and its echo are 
   const prior = crypto.randomUUID();
   drafts.set(prior, "already queued");
   receipts.set(prior, "already queued");
-  const store = new ComposerDrafts(threadId, readDraftReceipts);
+  const store = new ComposerDrafts(target);
   store.refresh();
   await vi.runAllTimersAsync();
   expect(writes).toMatchObject([{ baseRevisionId: prior, text: "" }]);
@@ -113,7 +114,7 @@ it("reconciles an already queued input after the local command and its echo are 
 });
 
 it("replays a refused edit after a reload and starts a fresh writer for new edits", async () => {
-  const first = new ComposerDrafts(threadId, readDraftReceipts);
+  const first = new ComposerDrafts(target);
   first.change("one");
   const root = first.getSnapshot().editor!.revisionId;
   refuseWrites = true;
@@ -124,7 +125,7 @@ it("replays a refused edit after a reload and starts a fresh writer for new edit
   expect(root.slice(0, -8)).toBe(child.slice(0, -8));
   expect(root).not.toBe(child);
   expect(first.getSnapshot().pendingSync).toBe("local");
-  const restored = new ComposerDrafts(threadId, readDraftReceipts);
+  const restored = new ComposerDrafts(target);
   refuseWrites = false;
   rejectSequenceCode = Code.InvalidArgument;
   restored.refresh();
@@ -141,19 +142,19 @@ it("replays a refused edit after a reload and starts a fresh writer for new edit
 });
 
 it("persists each keystroke and posts only the final text while a sibling pins the middle", async () => {
-  const store = new ComposerDrafts(threadId, readDraftReceipts);
+  const store = new ComposerDrafts(target);
   store.refresh();
   await vi.runAllTimersAsync();
   store.change("f");
   const first = store.getSnapshot().editor!;
   store.change("fi");
   const middle = store.getSnapshot().editor!;
-  const sibling = new ComposerDrafts(threadId, readDraftReceipts);
+  const sibling = new ComposerDrafts(target);
   sibling.open(middle);
   store.change("final");
   const last = store.getSnapshot().editor!;
   for (const draft of [first, middle, last]) {
-    const key = `agentplane:drafts:test-operator:${threadId}:${draft.revisionId}`;
+    const key = `agentplane:drafts:test-operator:${sessionId}:${draft.revisionId}`;
     expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject(draft);
   }
   await vi.runAllTimersAsync();
@@ -174,7 +175,7 @@ it("persists each keystroke and posts only the final text while a sibling pins t
 });
 
 it("retains a lost sequence and replays every original edge on overlap", async () => {
-  const store = new ComposerDrafts(threadId, readDraftReceipts);
+  const store = new ComposerDrafts(target);
   store.change("a");
   const first = store.getSnapshot().editor!;
   store.change("ab");
@@ -197,7 +198,7 @@ it("retains a lost sequence and replays every original edge on overlap", async (
 });
 
 it("never coalesces across roots, discarded drafts or branches", async () => {
-  const store = new ComposerDrafts(threadId, readDraftReceipts);
+  const store = new ComposerDrafts(target);
   store.change("one");
   const root = store.getSnapshot().editor!;
   store.open(null);
@@ -217,7 +218,7 @@ it("never coalesces across roots, discarded drafts or branches", async () => {
 });
 
 it("keeps a newer edit when an earlier outbox transaction commits", () => {
-  const store = new ComposerDrafts(threadId, readDraftReceipts);
+  const store = new ComposerDrafts(target);
   store.change("sending");
   const first = store.getSnapshot().editor!;
   store.change("new edit");

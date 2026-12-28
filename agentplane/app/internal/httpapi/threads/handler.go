@@ -9,13 +9,11 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/agentydragon/ducktape/agentplane/app/internal/auth"
-	threadstore "github.com/agentydragon/ducktape/agentplane/app/internal/threads"
-	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
-	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
-
 	apppb "github.com/agentydragon/ducktape/agentplane/app/api/appservicepb"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/app/internal/httpapi"
+	"github.com/agentydragon/ducktape/agentplane/app/internal/preferences"
+	threadstore "github.com/agentydragon/ducktape/agentplane/app/internal/threads"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -24,23 +22,17 @@ import (
 
 type OperatorThreadStateStore interface {
 	AdvanceThreadSeen(context.Context, threadstore.OperatorScope, int64) error
-	OperatorThreadStates(context.Context, threadstore.Operator) (map[string]threadstore.OperatorThreadState, error)
+	OperatorThreadStates(context.Context, preferences.Operator) (map[string]threadstore.OperatorThreadState, error)
 	SetThreadTitle(context.Context, threadstore.OperatorScope, string) error
 }
 
 // Store is the app-owned Thread metadata store.
 type Store interface {
 	NoticeStore
-	DraftStore
 	OperatorThreadStateStore
 	GetThread(context.Context, uuid.UUID) (*threadstore.Thread, error)
 	ListPage(context.Context, int, *threadstore.PageCursor) (threadstore.Page, error)
 	Rename(context.Context, uuid.UUID, *string) (threadstore.Thread, error)
-}
-
-// SessionReader checks access to a Session for operator preferences.
-type SessionReader interface {
-	GetSession(context.Context, *dispatcherpb.GetSessionRequest) (*dispatcherpb.GetSessionResponse, error)
 }
 
 // Updates reports the state of the connection that delivers database notifications.
@@ -56,7 +48,7 @@ type Dependencies struct {
 	NoticePageSize uint32
 
 	Store      Store
-	Dispatcher SessionReader
+	Dispatcher httpapi.SessionReader
 	Updates    Updates
 	DrainDone  <-chan struct{}
 }
@@ -67,7 +59,7 @@ type Handler struct {
 	noticePageSize uint32
 
 	store      Store
-	dispatcher SessionReader
+	dispatcher httpapi.SessionReader
 	updates    Updates
 	drainDone  <-chan struct{}
 }
@@ -85,47 +77,12 @@ func NewHandler(dependencies Dependencies) *Handler {
 	}
 }
 
-func threadTargetID(value string) (uuid.UUID, error) {
-	id, err := canonicaluuid.ParseCanonical(value)
-	if err != nil {
-		return uuid.Nil, status.Error(codes.InvalidArgument, "thread_id must be a canonical UUID")
-	}
-	return id, nil
-}
-
-func verifiedOperator(ctx context.Context) (threadstore.Operator, error) {
-	caller, ok := auth.CallerFromContext(ctx)
-	if !ok || caller.Kind != auth.CallerOperator || caller.Issuer == "" || caller.Subject == "" {
-		return threadstore.Operator{}, status.Error(codes.Unauthenticated, "Verified operator identity is required")
-	}
-	return threadstore.Operator{Issuer: caller.Issuer, Subject: caller.Subject}, nil
-}
-
-// Session draft presence, Session draft content and notices require the exact retained Session.
-func (h *Handler) requireSession(ctx context.Context, threadID string) (uuid.UUID, error) {
-	id, err := threadTargetID(threadID)
-	if err != nil {
-		return uuid.Nil, err
-	}
-	if h.dispatcher == nil {
-		return uuid.Nil, status.Error(codes.Unavailable, "Session lookup is unavailable")
-	}
-	response, err := h.dispatcher.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: threadID})
-	if err != nil {
-		return uuid.Nil, err
-	}
-	if response.GetSession().GetSessionId() != threadID {
-		return uuid.Nil, status.Error(codes.Unavailable, "Session lookup did not return the requested Session")
-	}
-	return id, nil
-}
-
 func (h *Handler) operatorScope(ctx context.Context, threadID string) (threadstore.OperatorScope, error) {
-	id, err := h.requireSession(ctx, threadID)
+	id, err := httpapi.RequireSession(ctx, h.dispatcher, threadID)
 	if err != nil {
 		return threadstore.OperatorScope{}, err
 	}
-	operator, err := verifiedOperator(ctx)
+	operator, err := httpapi.VerifiedOperator(ctx)
 	if err != nil {
 		return threadstore.OperatorScope{}, err
 	}
@@ -133,7 +90,7 @@ func (h *Handler) operatorScope(ctx context.Context, threadID string) (threadsto
 }
 
 func (h *Handler) RenameThread(ctx context.Context, request *apppb.RenameThreadRequest) (*apppb.RenameThreadResponse, error) {
-	id, err := threadTargetID(request.GetThreadId())
+	id, err := httpapi.PreferenceTargetID(request.GetThreadId())
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +114,7 @@ func (h *Handler) RenameThread(ctx context.Context, request *apppb.RenameThreadR
 }
 
 func (h *Handler) GetThreadMetadata(ctx context.Context, request *apppb.GetThreadMetadataRequest) (*apppb.GetThreadMetadataResponse, error) {
-	id, err := threadTargetID(request.GetThreadId())
+	id, err := httpapi.PreferenceTargetID(request.GetThreadId())
 	if err != nil {
 		return nil, err
 	}

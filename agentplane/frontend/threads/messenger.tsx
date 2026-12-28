@@ -79,7 +79,7 @@ export function ThreadRoute(): JSX.Element {
   const { threadId: id = "" } = useParams();
   const [params] = useSearchParams();
   const session = params.get("session") ?? sessionStorage.getItem("agentplane:authored:session:" + id) ?? "";
-  const drafts = useComposerDrafts(id, null);
+  const drafts = useComposerDrafts({ kind: "authoredThread", id });
   const account = useCacheAccount();
   return (
     <Messenger

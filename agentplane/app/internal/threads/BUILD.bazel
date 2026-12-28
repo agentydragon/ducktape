@@ -5,13 +5,13 @@ package(default_visibility = ["//agentplane/app:__subpackages__"])
 go_library(
     name = "threads",
     srcs = [
-        "drafts.go",
         "notices.go",
         "seen.go",
         "store.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/app/internal/threads",
     deps = [
+        "//agentplane/app/internal/preferences",
         "//agentplane/app/internal/sqlcdb",
         "//agentplane/postgres",
         "@com_github_google_uuid//:uuid",
@@ -25,6 +25,7 @@ go_test(
     embed = [":threads"],
     tags = ["requires_docker"],
     deps = [
+        "//agentplane/app/internal/preferences",
         "//agentplane/app/migrations",
         "//agentplane/testing/postgres",
         "//agentplane/testing/wakeups",

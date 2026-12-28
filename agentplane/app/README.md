@@ -126,6 +126,7 @@ keep working. Browser History watches reconnect and refresh summaries when the s
 
 - `internal/server/`: route registration, the HTTP server and service composition.
 - `cmd/`: process signal handling, CLI selection and the `agentplane-app` executable.
+- `internal/drafts/` and `internal/httpapi/drafts/`: shared storage and App routes for Session and authored Thread drafts.
 - `internal/threads/`: operator-owned Thread metadata. Generated Dispatcher HTTP routes own command submissions.
   History owns event storage, folding and evidence.
 - `internal/upstream/`: streaming HTTP and in-process facade forwarding to backend services.
@@ -350,9 +351,13 @@ Staging runs two app replicas on separate nodes with `RollingUpdate` (`maxUnavai
 
 ### Composer draft retention
 
-The composer uses the revision UUID as the Dispatcher command ID. On Send, the browser keeps the
+The composer identifies each draft target as a Session or an authored Thread. Their storage,
+replay and watch keys remain distinct even if both IDs match. An authored Thread can have
+drafts before it has any Session. Its composer retires a draft after publication succeeds.
+
+For a Session, the composer uses the revision UUID as the Dispatcher command ID. On Send, the browser keeps the
 draft until a live receipt matches the Session, command and original text. It checks saved drafts
-when the Thread opens, including after the browser relinquishes its outbox copy. Missing receipts
+when the Session opens, including after the browser relinquishes its outbox copy. Missing receipts
 and lookup failures leave the draft available. A closed browser can defer retirement until reopen.
 
 [Draft compaction](migrations/00012_baseline.sql) retires a UUIDv8 revision when a

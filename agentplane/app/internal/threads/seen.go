@@ -3,6 +3,7 @@ package threads
 import (
 	"context"
 
+	"github.com/agentydragon/ducktape/agentplane/app/internal/preferences"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 )
@@ -10,7 +11,7 @@ import (
 const OperatorThreadStateChannel = "agentplane_operator_thread_states"
 
 // Notify only on a committed change, including when two tabs report the same checkpoint.
-func (s *Store) writeOperatorThreadState(ctx context.Context, op Operator, write func(*sqlcdb.Queries) (int64, error)) error {
+func (s *Store) writeOperatorThreadState(ctx context.Context, op preferences.Operator, write func(*sqlcdb.Queries) (int64, error)) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -21,7 +22,7 @@ func (s *Store) writeOperatorThreadState(ctx context.Context, op Operator, write
 		return err
 	}
 	if n != 0 {
-		if err := postgres.Notify(ctx, tx, OperatorThreadStateChannel, OperatorKey(op)); err != nil {
+		if err := postgres.Notify(ctx, tx, OperatorThreadStateChannel, preferences.OperatorKey(op)); err != nil {
 			return err
 		}
 	}
@@ -52,7 +53,7 @@ func (s *Store) SetThreadTitle(ctx context.Context, scope OperatorScope, title s
 	})
 }
 
-func (s *Store) OperatorThreadStates(ctx context.Context, operator Operator) (map[string]OperatorThreadState, error) {
+func (s *Store) OperatorThreadStates(ctx context.Context, operator preferences.Operator) (map[string]OperatorThreadState, error) {
 	rows, err := sqlcdb.New(s.db).OperatorThreadStates(ctx, operator.Issuer, operator.Subject)
 	if err != nil {
 		return nil, err
