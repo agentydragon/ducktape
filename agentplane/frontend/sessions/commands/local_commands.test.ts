@@ -38,7 +38,7 @@ function dispatch(
 ): Dispatch {
   return create(DispatchSchema, {
     commandId: command.commandId,
-    sessionId: "thread",
+    sessionId: "session",
     ...COMMAND_TARGET,
     state,
     updatedAt: fromJson(TimestampSchema, updatedAt),
@@ -56,44 +56,44 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 it("retains a Session-addressed command", async () => {
-  await (await restoredStore("thread")).remember(COMMAND);
-  const restored = (await restoredStore("thread")).getSnapshot().commands[0];
+  await (await restoredStore("session")).remember(COMMAND);
+  const restored = (await restoredStore("session")).getSnapshot().commands[0];
   expect(equals(CommandSchema, create(CommandSchema, restored.command), COMMAND)).toBe(true);
   expect((await stored("input-1"))?.command).toBeInstanceOf(Uint8Array);
 });
 
 it("retains the exact command in its Session across a new page owner", async () => {
-  const store = await restoredStore("thread");
+  const store = await restoredStore("session");
   await store.remember(COMMAND);
-  const restored = (await restoredStore("thread")).getSnapshot().commands;
+  const restored = (await restoredStore("session")).getSnapshot().commands;
   expect(restored).toHaveLength(1);
   expect(equals(CommandSchema, create(CommandSchema, restored[0].command), COMMAND)).toBe(true);
-  expect((await restoredStore("other-thread")).getSnapshot().commands).toEqual([]);
+  expect((await restoredStore("other-session")).getSnapshot().commands).toEqual([]);
 });
 
 it("persists a watch cursor under the canonical Session and command filter", async () => {
-  const store = await restoredStore("thread");
-  expect(await store.saveDispatchWatchResumeToken("thread", ["b", "a", "a"], "opaque-cursor")).toBe(true);
+  const store = await restoredStore("session");
+  expect(await store.saveDispatchWatchResumeToken("session", ["b", "a", "a"], "opaque-cursor")).toBe(true);
 
-  const restored = await restoredStore("thread");
-  expect(restored.dispatchWatchResumeToken("thread", ["a", "b"])).toBe("opaque-cursor");
-  expect(restored.dispatchWatchResumeToken("thread", ["a"])).toBeNull();
-  expect((await restoredStore("other-thread")).dispatchWatchResumeToken("other-thread", ["a", "b"])).toBeNull();
-  expect(() => restored.dispatchWatchResumeToken("other-thread", ["a", "b"])).toThrow("different Session");
+  const restored = await restoredStore("session");
+  expect(restored.dispatchWatchResumeToken("session", ["a", "b"])).toBe("opaque-cursor");
+  expect(restored.dispatchWatchResumeToken("session", ["a"])).toBeNull();
+  expect((await restoredStore("other-session")).dispatchWatchResumeToken("other-session", ["a", "b"])).toBeNull();
+  expect(() => restored.dispatchWatchResumeToken("other-session", ["a", "b"])).toThrow("different Session");
 });
 
 it("leaves a cursor absent when local storage cannot persist it", async () => {
-  const store = await restoredStore("thread");
+  const store = await restoredStore("session");
   vi.spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(() => {
     throw new DOMException("storage full", "QuotaExceededError");
   });
 
-  expect(await store.saveDispatchWatchResumeToken("thread", ["a"], "opaque-cursor")).toBe(false);
-  expect((await restoredStore("thread")).dispatchWatchResumeToken("thread", ["a"])).toBeNull();
+  expect(await store.saveDispatchWatchResumeToken("session", ["a"], "opaque-cursor")).toBe(false);
+  expect((await restoredStore("session")).dispatchWatchResumeToken("session", ["a"])).toBeNull();
 });
 
 it("keeps lost cursor coverage visible across receipt storage failures and reloads", async () => {
-  const store = await restoredStore("thread");
+  const store = await restoredStore("session");
   await store.remember(COMMAND);
   await store.recordDispatchWatchCoverageLoss();
   vi.spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(() => {
@@ -109,11 +109,11 @@ it("keeps lost cursor coverage visible across receipt storage failures and reloa
   const unsubscribe = store.subscribe(() => {});
   expect(store.getSnapshot().dispatchWatchCoverageLost).toBe(true);
   unsubscribe();
-  expect((await restoredStore("thread")).getSnapshot().dispatchWatchCoverageLost).toBe(true);
+  expect((await restoredStore("session")).getSnapshot().dispatchWatchCoverageLost).toBe(true);
 });
 
 it("does not resurrect local input when replay wins the race with its HTTP response", async () => {
-  const store = await restoredStore("thread");
+  const store = await restoredStore("session");
   await store.remember(COMMAND);
   await store.observeCommandIds(new Set([COMMAND.commandId]));
   await store.acknowledgeDispatch(COMMAND, admittedDispatch());
@@ -121,11 +121,11 @@ it("does not resurrect local input when replay wins the race with its HTTP respo
   expect(store.getSnapshot().inputEchoes).toEqual([
     { commandId: COMMAND.commandId, text: "  exact text\nsecond line  " },
   ]);
-  expect((await restoredStore("thread")).getSnapshot().inputEchoes).toHaveLength(1);
+  expect((await restoredStore("session")).getSnapshot().inputEchoes).toHaveLength(1);
 });
 
 it("keeps a projected local input available until its echo body is fetched", async () => {
-  const store = await restoredStore("thread");
+  const store = await restoredStore("session");
   await store.remember(COMMAND);
   await store.observeCommandIds(new Set([COMMAND.commandId]));
 
@@ -133,17 +133,17 @@ it("keeps a projected local input available until its echo body is fetched", asy
   expect(store.getSnapshot().inputEchoes).toEqual([
     { commandId: COMMAND.commandId, text: "  exact text\nsecond line  " },
   ]);
-  expect((await restoredStore("thread")).getSnapshot().inputEchoes).toEqual([
+  expect((await restoredStore("session")).getSnapshot().inputEchoes).toEqual([
     { commandId: COMMAND.commandId, text: "  exact text\nsecond line  " },
   ]);
 
   await store.acknowledgeEcho(COMMAND.commandId);
   expect(store.getSnapshot().inputEchoes).toEqual([]);
-  expect((await restoredStore("thread")).getSnapshot().inputEchoes).toHaveLength(0);
+  expect((await restoredStore("session")).getSnapshot().inputEchoes).toHaveLength(0);
 });
 
 it("rejects mismatched admission without removing the original input", async () => {
-  const store = await restoredStore("thread");
+  const store = await restoredStore("session");
   await store.remember(COMMAND);
   const changed = create(CommandSchema, {
     commandId: COMMAND.commandId,
@@ -157,16 +157,16 @@ it("rejects mismatched admission without removing the original input", async () 
 });
 
 it("rejects conflicting Dispatcher admissions and keeps the saved record inspectable", async () => {
-  const store = await restoredStore("thread");
+  const store = await restoredStore("session");
   await store.remember(COMMAND);
   await store.acknowledgeDispatch(COMMAND, admittedDispatch());
   await expect(store.acknowledgeDispatch(COMMAND, admittedDispatch(admission(10n)))).rejects.toThrow("Conflicting");
-  expect((await restoredStore("thread")).getSnapshot().commands[0].admission).toEqual(admission());
+  expect((await restoredStore("session")).getSnapshot().commands[0].admission).toEqual(admission());
 });
 
 it("does not overwrite another tab's distinct pending commands", async () => {
-  const first = await restoredStore("thread");
-  const second = await restoredStore("thread");
+  const first = await restoredStore("session");
+  const second = await restoredStore("session");
   const unsubscribe = first.subscribe(() => {});
   await first.remember(COMMAND);
   const model = create(CommandSchema, {
@@ -181,26 +181,26 @@ it("does not overwrite another tab's distinct pending commands", async () => {
       .commands.map((value) => value.command.commandId)
       .sort()
   ).toEqual(["input-1", "model"]);
-  expect((await restoredStore("thread")).getSnapshot().commands).toHaveLength(2);
+  expect((await restoredStore("session")).getSnapshot().commands).toHaveLength(2);
   unsubscribe();
 });
 
 it("only cancels a command that has never been attempted", async () => {
-  const store = await restoredStore("thread");
+  const store = await restoredStore("session");
   await store.remember(COMMAND);
-  expect((await restoredStore("thread")).getSnapshot().commands[0].attempted).toBe(false);
+  expect((await restoredStore("session")).getSnapshot().commands[0].attempted).toBe(false);
   expect(await store.cancelUnsent(COMMAND.commandId)).toBe(true);
-  expect((await restoredStore("thread")).getSnapshot().commands).toEqual([]);
+  expect((await restoredStore("session")).getSnapshot().commands).toEqual([]);
   await store.remember(COMMAND);
   expect(await store.markAttempted(COMMAND.commandId)).toBe(true);
   expect(await store.markAttempted(COMMAND.commandId)).toBe(false);
-  expect((await restoredStore("thread")).getSnapshot().commands[0].attempted).toBe(true);
+  expect((await restoredStore("session")).getSnapshot().commands[0].attempted).toBe(true);
   expect(await store.cancelUnsent(COMMAND.commandId)).toBe(false);
-  expect((await restoredStore("thread")).getSnapshot().commands).toHaveLength(1);
+  expect((await restoredStore("session")).getSnapshot().commands).toHaveLength(1);
 });
 
 it("refuses payload changes under an existing local command id", async () => {
-  const store = await restoredStore("thread");
+  const store = await restoredStore("session");
   const existing = await store.remember(COMMAND);
   expect(await store.remember(COMMAND)).toEqual(existing);
   await expect(
@@ -214,7 +214,7 @@ it("refuses payload changes under an existing local command id", async () => {
 });
 
 it("fails persistence before a caller can claim submission when storage is full", async () => {
-  const store = await restoredStore("thread");
+  const store = await restoredStore("session");
   vi.spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(() => {
     throw new DOMException("storage full", "QuotaExceededError");
   });
@@ -223,7 +223,7 @@ it("fails persistence before a caller can claim submission when storage is full"
 });
 
 it("refuses to retain more commands than the bounded server selection can reconcile", async () => {
-  const store = await restoredStore("thread");
+  const store = await restoredStore("session");
   for (let index = 0; index < MAX_RETAINED_COMMANDS; index += 1) {
     await store.remember(
       create(CommandSchema, {
@@ -244,17 +244,17 @@ it("refuses to retain more commands than the bounded server selection can reconc
 });
 
 it("preserves undecodable stored data and reports the problem instead of starting empty", async () => {
-  const store = await restoredStore("thread");
+  const store = await restoredStore("session");
   await store.remember(COMMAND);
   await stored("input-1", true);
-  const restored = await restoredStore("thread");
+  const restored = await restoredStore("session");
   expect(restored.getSnapshot().error).not.toBeNull();
   await expect(restored.remember(COMMAND)).rejects.toThrow();
   expect((await stored("input-1"))?.command).toEqual(new Uint8Array([255]));
 });
 
 it("keeps observed admission visible if persisting its receipt fails", async () => {
-  const store = await restoredStore("thread");
+  const store = await restoredStore("session");
   await store.remember(COMMAND);
   vi.spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(() => {
     throw new DOMException("receipt storage full", "QuotaExceededError");
@@ -272,14 +272,14 @@ it("keeps observed admission visible if persisting its receipt fails", async () 
 });
 
 it("persists Dispatcher queue state and accepts a newer retry transition without regressing on stale reads", async () => {
-  const store = await restoredStore("thread");
+  const store = await restoredStore("session");
   await store.remember(COMMAND);
   await store.markAttempted(COMMAND.commandId);
   await store.acknowledgeDispatch(
     COMMAND,
     dispatch(COMMAND, DeliveryState.DELIVERING_TO_RUNNER, "2026-10-14T12:00:02Z")
   );
-  const restored = await restoredStore("thread");
+  const restored = await restoredStore("session");
   expect(restored.getSnapshot().commands[0].dispatch?.state).toBe(DeliveryState.DELIVERING_TO_RUNNER);
 
   await restored.updateDispatch(
@@ -295,11 +295,11 @@ it("persists Dispatcher queue state and accepts a newer retry transition without
 });
 
 it("keeps a Dispatcher admission until History projects its command", async () => {
-  const store = await restoredStore("thread");
+  const store = await restoredStore("session");
   await store.remember(COMMAND);
   const admitted = admission();
   await store.acknowledgeDispatch(COMMAND, admittedDispatch(admitted));
-  const restored = await restoredStore("thread");
+  const restored = await restoredStore("session");
   await restored.observeCommandIds(new Set(["another-command"]));
   expect(restored.getSnapshot().commands[0].admission).toEqual(admitted);
   await restored.observeCommandIds(new Set([COMMAND.commandId]));
@@ -310,18 +310,18 @@ it("keeps a Dispatcher admission until History projects its command", async () =
 });
 
 it("roundtrips an UNKNOWN Dispatcher state through local binary persistence", async () => {
-  const store = await restoredStore("thread");
+  const store = await restoredStore("session");
   await store.remember(COMMAND);
   await store.acknowledgeDispatch(COMMAND, dispatch(COMMAND, DeliveryState.UNKNOWN, "2026-10-14T12:00:02Z"));
 
-  const restored = (await restoredStore("thread")).getSnapshot().commands;
+  const restored = (await restoredStore("session")).getSnapshot().commands;
   expect(restored).toHaveLength(1);
   expect(restored[0].command.commandId).toBe(COMMAND.commandId);
   expect(restored[0].dispatch?.state).toBe(DeliveryState.UNKNOWN);
 });
 
 it("normalizes an unrecognized Dispatcher enum number before retaining its receipt", async () => {
-  const store = await restoredStore("thread");
+  const store = await restoredStore("session");
   await store.remember(COMMAND);
   await store.acknowledgeDispatch(COMMAND, dispatch(COMMAND, 99 as DeliveryState, "2026-10-14T12:00:02Z"));
 
@@ -335,10 +335,10 @@ function currentReceipt(dispatch: Dispatch) {
   });
 }
 
-it.each(["leave the thread", "renew the workset"])(
+it.each(["leave the session", "renew the workset"])(
   "keeps the original when a matching receipt arrives after we %s",
   async (cause) => {
-    const store = await restoredStore("thread");
+    const store = await restoredStore("session");
     await store.remember(COMMAND);
     await store.markAttempted(COMMAND.commandId);
     const key = "input-1";
@@ -367,7 +367,7 @@ it.each(["leave the thread", "renew the workset"])(
 );
 
 it("transfers a protected UNKNOWN receipt while keeping its exact text and subsequent observations in memory", async () => {
-  const store = await restoredStore("thread");
+  const store = await restoredStore("session");
   await store.remember(COMMAND);
   await store.markAttempted(COMMAND.commandId);
   const member = dispatch(COMMAND, DeliveryState.UNKNOWN, "2026-10-14T12:00:00Z");
@@ -378,7 +378,7 @@ it("transfers a protected UNKNOWN receipt while keeping its exact text and subse
     ]);
   const stop = watchCommandOwnership(store, check, new AbortController().signal);
   try {
-    await vi.waitFor(async () => expect((await restoredStore("thread")).getSnapshot().commands).toEqual([]));
+    await vi.waitFor(async () => expect((await restoredStore("session")).getSnapshot().commands).toEqual([]));
     expect(store.getSnapshot().commands[0]?.command).toMatchObject({
       operation: { value: { text: COMMAND.operation.case === "submitInput" && COMMAND.operation.value.text } },
     });
@@ -388,17 +388,17 @@ it("transfers a protected UNKNOWN receipt while keeping its exact text and subse
     expect(store.getSnapshot().commands[0]?.dispatch?.state).toBe(DeliveryState.FAILED);
     await store.observeCommandIds(new Set([COMMAND.commandId]));
     expect(store.getSnapshot().inputEchoes[0]?.commandId).toBe(COMMAND.commandId);
-    expect((await restoredStore("thread")).getSnapshot().inputEchoes).toEqual([]);
+    expect((await restoredStore("session")).getSnapshot().inputEchoes).toEqual([]);
     await store.acknowledgeEcho(COMMAND.commandId);
     expect(store.getSnapshot().inputEchoes).toEqual([]);
-    expect((await restoredStore("thread")).getSnapshot().inputEchoes).toHaveLength(0);
+    expect((await restoredStore("session")).getSnapshot().inputEchoes).toHaveLength(0);
   } finally {
     stop();
   }
 });
 
 it("transfers current originals in a mixed batch and keeps authored bytes for missing receipts", async () => {
-  const store = await restoredStore("thread");
+  const store = await restoredStore("session");
   const live = create(CommandSchema, { ...COMMAND, commandId: "live" });
   const missing = create(CommandSchema, { ...COMMAND, commandId: "missing" });
   for (const command of [live, missing]) {
@@ -424,7 +424,7 @@ it("transfers current originals in a mixed batch and keeps authored bytes for mi
     await vi.waitFor(async () => expect(await stored("live")).toBeUndefined());
     expect(await stored(missingKey)).toEqual(missingBytes);
     expect(
-      (await restoredStore("thread"))
+      (await restoredStore("session"))
         .getSnapshot()
         .commands.map((item) => item.command.commandId)
         .sort()
@@ -436,7 +436,7 @@ it("transfers current originals in a mixed batch and keeps authored bytes for mi
 });
 
 it("requires protected page membership and an exact original before removing local bytes", async () => {
-  const store = await restoredStore("thread");
+  const store = await restoredStore("session");
   await store.remember(COMMAND);
   await store.markAttempted(COMMAND.commandId);
   const member = {
@@ -482,11 +482,11 @@ it("requires protected page membership and an exact original before removing loc
 });
 
 it("releases a projected input echo only when its exact text is verified", async () => {
-  const store = await restoredStore("thread");
+  const store = await restoredStore("session");
   await store.remember(COMMAND);
   await store.markAttempted(COMMAND.commandId);
   await store.observeCommandIds(new Set([COMMAND.commandId]));
-  const fresh = await restoredStore("thread");
+  const fresh = await restoredStore("session");
   expect(fresh.ownershipCandidates().get(COMMAND.commandId)).toBe(true);
   const row = dispatch(COMMAND, DeliveryState.UNKNOWN, "2026-10-14T12:00:00Z");
   expect(
@@ -494,16 +494,16 @@ it("releases a projected input echo only when its exact text is verified", async
       currentReceipt({ ...row, operation: Operation.SUBMIT_INPUT, command: COMMAND, receiptVersion: 3n })
     )
   ).toBe(true);
-  expect((await restoredStore("thread")).getSnapshot().inputEchoes).toEqual([]);
+  expect((await restoredStore("session")).getSnapshot().inputEchoes).toEqual([]);
   expect(fresh.getSnapshot().inputEchoes[0]?.text).toBe("  exact text\nsecond line  ");
 });
 
 it("does not replay commands from the old local storage namespace", async () => {
   localStorage.setItem(
-    "agentplane.pending:thread:input-1",
+    "agentplane.pending:session:input-1",
     JSON.stringify({ submittedAt: 1, command: COMMAND, attempted: false, admission: null, dispatch: null })
   );
-  expect((await restoredStore("thread")).getSnapshot().commands).toEqual([]);
+  expect((await restoredStore("session")).getSnapshot().commands).toEqual([]);
 });
 
 async function stored(id: string, corrupt = false) {
@@ -514,7 +514,7 @@ async function stored(id: string, corrupt = false) {
   const tx = db.transaction("pending_commands", "readwrite");
   const table = tx.objectStore("pending_commands");
   const row = await new Promise<{ command: Uint8Array } | undefined>((resolve) => {
-    const req = table.get(["thread", id]);
+    const req = table.get(["session", id]);
     req.onsuccess = () => resolve(req.result);
   });
   if (corrupt) table.put({ ...row, command: new Uint8Array([255]) });
@@ -529,8 +529,8 @@ async function restoredStore(session: string) {
 }
 
 it("allows only one tab to claim a first attempt", async () => {
-  const first = await restoredStore("thread");
-  const second = await restoredStore("thread");
+  const first = await restoredStore("session");
+  const second = await restoredStore("session");
   await first.remember(COMMAND);
   const claims = await Promise.all([first.markAttempted(COMMAND.commandId), second.markAttempted(COMMAND.commandId)]);
   expect(claims.sort()).toEqual([false, true]);
@@ -538,13 +538,13 @@ it("allows only one tab to claim a first attempt", async () => {
 });
 
 it("retains the original when writing the projected echo fails", async () => {
-  const store = await restoredStore("thread");
+  const store = await restoredStore("session");
   await store.remember(COMMAND);
   vi.spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(() => {
     throw new DOMException("echo full", "QuotaExceededError");
   });
   await store.observeCommandIds(new Set([COMMAND.commandId]));
-  const restored = await restoredStore("thread");
+  const restored = await restoredStore("session");
   expect(restored.getSnapshot().commands[0].command).toEqual(COMMAND);
   expect(restored.getSnapshot().inputEchoes).toEqual([]);
 });

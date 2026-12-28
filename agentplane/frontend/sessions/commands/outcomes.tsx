@@ -17,7 +17,7 @@ import {
   noticeKey,
   type useNoticeAcknowledgements,
 } from "./command_notice_attention";
-import type { ThreadDeliveryState } from "./session_delivery";
+import type { SessionDeliveryState } from "./session_delivery";
 import { LastSeen } from "../../ui/last_seen";
 import {
   ThreadCommandOutcome,
@@ -294,7 +294,7 @@ export function PendingInputMessages({
         return (
           <UserInputBubble
             key={row.entityId}
-            threadId={row.sessionId}
+            sessionId={row.sessionId}
             entity={row}
             fallbackText={inputEchoes?.get(row.entityId)}
             onFallbackLoaded={onInputEchoLoaded ? () => onInputEchoLoaded(row.entityId) : undefined}
@@ -431,11 +431,11 @@ function ControlCommandBubble({
 
 /** The projected control is a chronological entry, whether pending or settled. */
 export function ProjectedControlCommand({
-  threadId,
+  sessionId,
   row,
   deliveryProgress,
 }: {
-  threadId: string;
+  sessionId: string;
   row: ThreadEntity;
   deliveryProgress?: JSX.Element | null;
 }): JSX.Element | null {
@@ -468,7 +468,7 @@ export function ProjectedControlCommand({
       >
         {command.inputRef && <Body reference={command.inputRef} format="text" />}
       </ControlCommandBubble>
-      <EvidencePanel threadId={threadId} entity={row} />
+      <EvidencePanel sessionId={sessionId} entity={row} />
     </Stack>
   );
 }
@@ -492,7 +492,7 @@ function controlDescription(operation: PendingCommand["operation"]): string {
   }
 }
 
-export function receiptProgress(delivery: ThreadDeliveryState, item: DispatchWorksetItem): JSX.Element {
+export function receiptProgress(delivery: SessionDeliveryState, item: DispatchWorksetItem): JSX.Element {
   return (
     <DispatchReceiptProgress key={noticeKey(item)} delivery={delivery} item={item} subject={subject(item.operation)} />
   );
@@ -500,7 +500,7 @@ export function receiptProgress(delivery: ThreadDeliveryState, item: DispatchWor
 
 const MAX_INLINE_ACTIVE = 20;
 
-export function inlineDispatches(delivery: ThreadDeliveryState): DispatchWorksetItem[] {
+export function inlineDispatches(delivery: SessionDeliveryState): DispatchWorksetItem[] {
   const snapshot = delivery.workset.snapshot;
   if (!snapshot) return [];
   return [...snapshot.active.slice(0, MAX_INLINE_ACTIVE), ...snapshot.recentIssues].sort((a, b) => {
@@ -526,7 +526,7 @@ export function OutstandingDispatchCommands({
   items,
   onOpenDeliveryHistory,
 }: {
-  delivery: ThreadDeliveryState;
+  delivery: SessionDeliveryState;
   items: readonly DispatchWorksetItem[];
   onOpenDeliveryHistory: () => void;
 }): JSX.Element {

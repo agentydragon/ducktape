@@ -56,7 +56,7 @@ application that already replicates.
 
 The replicated classes keep copies and attachments within `hil-ovh`, never across
 the home/OVH link. Auto-diskful starts after a diskless consumer has been primary
-for one minute and can resynchronize a full replica before cleaning up an excess
+for 1 minute (`piraeus-ssd-2-autodiskful`) or 10 minutes (`piraeus-hdd-2`) and can resynchronize a full replica before cleaning up an excess
 copy; monitor HDD pool space and resync traffic when workloads move.
 SSD node-loss failover is accepted by the diskless-primary test
 ([results](../debug/drbd_canary/failover/results.md)); the accepted test took

@@ -3,7 +3,7 @@
 import pytest
 import pytest_asyncio
 
-from agentplane.frontend.testing.app import IDLE_THREAD, AgentplaneFixture, Scene
+from agentplane.frontend.testing.app import IDLE_SESSION, AgentplaneFixture, Scene
 from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.viewports import DESKTOP, MOBILE, Viewport
 
@@ -48,7 +48,7 @@ def app(view: VisualPage) -> AgentplaneFixture:
 @pytest_asyncio.fixture(loop_scope="session")
 async def completed_rollout(view: VisualPage, app: AgentplaneFixture) -> VisualPage:
     await app.build(Scene.COMPLETED_ROLLOUT)
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await view.page.wait_for_selector("[aria-label='Session history'][data-layout-settled='true']", state="attached")
     await view.check(context="fixture ready")
     return view
@@ -57,7 +57,7 @@ async def completed_rollout(view: VisualPage, app: AgentplaneFixture) -> VisualP
 @pytest_asyncio.fixture(loop_scope="session")
 async def shell_calls(view: VisualPage, app: AgentplaneFixture) -> VisualPage:
     await app.build(Scene.SHELL_CALLS)
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await view.page.wait_for_selector(".ui-disclosure-summary", state="attached")
     await view.check(context="fixture ready")
     return view

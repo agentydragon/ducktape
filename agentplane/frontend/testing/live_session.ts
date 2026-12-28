@@ -9,8 +9,8 @@ import {
   type ThreadEntity,
   type ThreadItem,
 } from "../../history_service/api/history_service_pb";
-import { CONVERSATION_EPOCH } from "./thread_fixture";
-import { entity, inThread, payloadKey, payloadBodies, viewState } from "./thread_rows";
+import { CONVERSATION_EPOCH } from "./session_fixture";
+import { entity, inSession, payloadKey, payloadBodies, viewState } from "./session_rows";
 
 interface LiveItem {
   cursor: number;
@@ -19,24 +19,24 @@ interface LiveItem {
 }
 
 /**
- * A running thread a test extends one protocol event at a time. Each event is one fold commit: the
- * rows it changes, then `changed`, which tells the thread's readers. Every method returns the
+ * A running session a test extends one protocol event at a time. Each event is one fold commit: the
+ * rows it changes, then `changed`, which tells the session's readers. Every method returns the
  * event's cursor, which the history's projection cursor reaches once the app has applied it.
  */
-export class LiveThread {
+export class LiveSession {
   readonly #rows: ThreadEntity[] = [];
   readonly #items = new Map<string, LiveItem>();
   #through = 0;
 
   constructor(
-    readonly threadId: string,
+    readonly sessionId: string,
     readonly turnId: string,
     private readonly changed: () => void
   ) {
     this.#rows.push(this.#viewState());
   }
 
-  /** The thread's entity rows in the order they were first written. */
+  /** The session's entity rows in the order they were first written. */
   rows(): ThreadEntity[] {
     return this.#rows;
   }
@@ -158,7 +158,7 @@ export class LiveThread {
         itemId,
         live.cursor,
         { case: "item", value: clone(ThreadItemSchema, live.item) },
-        { threadId: this.threadId }
+        { sessionId: this.sessionId }
       ),
       revisionCursor: BigInt(this.#through),
     };
@@ -168,6 +168,6 @@ export class LiveThread {
   }
 
   #viewState(): ThreadEntity {
-    return inThread(this.threadId, viewState(this.#through, this.turnId));
+    return inSession(this.sessionId, viewState(this.#through, this.turnId));
   }
 }

@@ -14,14 +14,14 @@ import { TopbarActions } from "../../shell/topbar";
 import { Placeholder } from "../../ui/placeholder";
 import { TimeAgo } from "../../ui/time_ago";
 import { listSessionDispatches } from "../dispatcher_client";
-import { readThreadCommands, threadObservationEntry } from "../history_client";
+import { readThreadCommands, sessionObservationEntry } from "../history_client";
 import { isDeliveryIssue, noticeKey } from "./command_notice_attention";
 import { listCommandNoticeAcknowledgements } from "./command_notice_client";
 import { storedCommandLabel, deliveryStateLabel, deliveryOperationLabel } from "./delivery_labels";
 import { readSelectedDispatchReceipts, worksetItemFromReceipt, type ReadDispatchReceipts } from "./dispatch_workset";
 import { AcknowledgeDeliveryIssue, ReceiptDetails, useDispatchOriginals } from "./delivery_notice";
 import { StoredCommandDetails } from "./stored_command_details";
-import type { ThreadDeliveryState } from "./session_delivery";
+import type { SessionDeliveryState } from "./session_delivery";
 import { timestampLabel } from "../session_presentation";
 
 interface Page<T> {
@@ -118,7 +118,7 @@ async function retained(sessionId: string, pageToken: string, signal: AbortSigna
   return { rows: dispatches, nextPageToken };
 }
 
-function RetainedReceiptRows({ delivery, rows }: { delivery: ThreadDeliveryState; rows: Dispatch[] }) {
+function RetainedReceiptRows({ delivery, rows }: { delivery: SessionDeliveryState; rows: Dispatch[] }) {
   const { attention, readReceipts, registerArchiveIssues } = delivery;
   const originals = useDispatchOriginals(
     readReceipts,
@@ -184,7 +184,7 @@ function RetainedReceiptRows({ delivery, rows }: { delivery: ThreadDeliveryState
   );
 }
 
-function RetainedDispatches({ delivery }: { delivery: ThreadDeliveryState }): JSX.Element {
+function RetainedDispatches({ delivery }: { delivery: SessionDeliveryState }): JSX.Element {
   return (
     <Stack gap="sm">
       <Text size="xs" c="dimmed">
@@ -272,7 +272,7 @@ function AcknowledgedReceiptRows({
   delivery,
   rows,
 }: {
-  delivery: ThreadDeliveryState;
+  delivery: SessionDeliveryState;
   rows: CommandNoticeAcknowledgement[];
 }): JSX.Element {
   const { readReceipts, attention } = delivery;
@@ -320,7 +320,7 @@ function AcknowledgedReceiptRows({
   );
 }
 
-function AcknowledgedIssues({ delivery }: { delivery: ThreadDeliveryState }) {
+function AcknowledgedIssues({ delivery }: { delivery: SessionDeliveryState }) {
   return (
     <PagedHistory
       sessionId={delivery.sessionId}
@@ -363,7 +363,7 @@ async function dismissedExecutions(
 }
 
 async function historyObservation(sessionId: string, cursor: bigint, signal: AbortSignal) {
-  const response = await threadObservationEntry(
+  const response = await sessionObservationEntry(
     create(ReadSessionEventsRequestSchema, {
       sessionId,
       select: { case: "afterCursor", value: cursor - 1n },
@@ -507,7 +507,7 @@ export function CommandDeliveryHistory({
   opened,
   onClose,
 }: {
-  delivery: ThreadDeliveryState;
+  delivery: SessionDeliveryState;
   opened: boolean;
   onClose: () => void;
 }): JSX.Element {

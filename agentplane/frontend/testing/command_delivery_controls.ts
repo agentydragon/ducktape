@@ -3,8 +3,8 @@ import { DeliveryState } from "../../controlplane/session_dispatcher/api/session
 import { ThreadCommandOutcome } from "../../history_service/api/history_service_pb";
 import { Operation } from "../../proto/command_pb";
 import { ItemKind } from "../../proto/event_pb";
-import { RUNNING_THREAD, SUSPENDED_THREAD } from "./thread_ids";
-import { command, commandProgressRows, confirmedInput, item, viewState } from "./thread_rows";
+import { RUNNING_SESSION, SUSPENDED_SESSION } from "./session_ids";
+import { command, commandProgressRows, confirmedInput, item, viewState } from "./session_rows";
 import {
   rememberDispatch as rememberForThread,
   queuedReasons,
@@ -12,7 +12,7 @@ import {
   dispatchDetails,
   rememberDispatched,
 } from "./dispatch_fixtures";
-import { setFlag, threadState } from "./visual_app";
+import { setFlag, sessionFixtures } from "./visual_app";
 
 export function outstandingCommandConversation(): {
   phase: string;
@@ -54,7 +54,7 @@ export function outstandingCommandConversation(): {
     };
     dispatchDetails.set(commandId, {
       ...row,
-      sessionId: RUNNING_THREAD,
+      sessionId: RUNNING_SESSION,
       command: {
         commandId,
         operation:
@@ -76,7 +76,7 @@ export function outstandingCommandConversation(): {
     "Review the deployment once the Environment is ready. Include build status and the last deployment result in the report.";
   dispatchDetails.set(queuedId, {
     ...queued,
-    sessionId: RUNNING_THREAD,
+    sessionId: RUNNING_SESSION,
     command: { commandId: queuedId, operation: { case: "submitInput", value: { text: archiveTestInput } } },
   });
   const pendingHistoryIssue = {
@@ -90,7 +90,7 @@ export function outstandingCommandConversation(): {
   };
   dispatchDetails.set(projectedId, {
     ...pendingHistoryIssue,
-    sessionId: RUNNING_THREAD,
+    sessionId: RUNNING_SESSION,
     command: {
       commandId: projectedId,
       operation: { case: "submitInput", value: { text: "Save a deployment summary." } },
@@ -102,15 +102,15 @@ export function outstandingCommandConversation(): {
     state: DeliveryState.RUNNER_ADMITTED,
     updatedAt: timestampAgo(15_000 + index * 1000),
   }));
-  dispatchWorksets.set(RUNNING_THREAD, {
+  dispatchWorksets.set(RUNNING_SESSION, {
     active: [queued],
     recentIssues: [...issues, pendingHistoryIssue],
     recentAdmittedOrCancelled: admissions,
     moreRecentAdmittedOrCancelledAvailable: true,
   });
-  const original = threadState.threadEntityRows;
-  threadState.threadEntityRows = (id) =>
-    id === RUNNING_THREAD
+  const original = sessionFixtures.sessionViewRows;
+  sessionFixtures.sessionViewRows = (id) =>
+    id === RUNNING_SESSION
       ? [
           viewState(45, "turn-visual"),
           confirmedInput(
@@ -139,12 +139,12 @@ export async function rememberShortRefusedWake(): Promise<void> {
   const commandId = "short-wake-refused";
   const reason = "sandbox_wake_failed";
   queuedReasons.set(commandId, reason);
-  await rememberDispatched(RUNNING_THREAD, commandId, "Short", { state: DeliveryState.QUEUED_IN_DISPATCHER, reason });
+  await rememberDispatched(RUNNING_SESSION, commandId, "Short", { state: DeliveryState.QUEUED_IN_DISPATCHER, reason });
 }
 
 export async function rememberFailedAndUnknownDispatches(): Promise<void> {
   await rememberDispatched(
-    RUNNING_THREAD,
+    RUNNING_SESSION,
     "wake-deadline-dispatch",
     "Please start the Environment when capacity is available.",
     {
@@ -152,11 +152,11 @@ export async function rememberFailedAndUnknownDispatches(): Promise<void> {
       reason: "wake_deadline_expired: Ready=False/Unschedulable: 0/2 nodes are available: PVC is not bound",
     }
   );
-  await rememberDispatched(RUNNING_THREAD, "unknown-dispatch", "Continue when you can.", {
+  await rememberDispatched(RUNNING_SESSION, "unknown-dispatch", "Continue when you can.", {
     state: DeliveryState.UNKNOWN,
     reason: "Connection to the runner closed before it returned a receipt",
   });
-  await rememberDispatched(RUNNING_THREAD, "runner-refused-dispatch", "Input the runner refused.", {
+  await rememberDispatched(RUNNING_SESSION, "runner-refused-dispatch", "Input the runner refused.", {
     state: DeliveryState.FAILED,
     reason: "runner FailedPrecondition: session is blocked. Check the session status and history for recovery details",
   });
@@ -166,11 +166,11 @@ export async function savedDeliveryIssueOutsideWorkset(): Promise<string> {
   const commandId = "73343335-0000-4000-8000-000000000001";
   const state = DeliveryState.FAILED;
   const reason = "Dispatcher could not deliver the saved input.";
-  await rememberDispatched(RUNNING_THREAD, commandId, "Please keep the original text.", { state, reason });
-  dispatchWorksets.set(RUNNING_THREAD, { moreRecentIssuesAvailable: true });
+  await rememberDispatched(RUNNING_SESSION, commandId, "Please keep the original text.", { state, reason });
+  dispatchWorksets.set(RUNNING_SESSION, { moreRecentIssuesAvailable: true });
   dispatchDetails.set(commandId, {
     commandId,
-    sessionId: RUNNING_THREAD,
+    sessionId: RUNNING_SESSION,
     operation: Operation.SUBMIT_INPUT,
     state,
     reason,
@@ -182,14 +182,14 @@ export async function savedDeliveryIssueOutsideWorkset(): Promise<string> {
 
 export { ageOutage, mountSession, pendingCommands, rememberPendingInput } from "./visual_app";
 export { dispatchWorkset } from "./dispatch_workset";
-export { enableSuspendedSandboxWakeOnMessage } from "./environment_fixtures";
+export { enableSuspendedEnvironmentWakeOnMessage } from "./environment_fixtures";
 
 export function rememberDispatch(suspended = false): Promise<void> {
-  return rememberForThread(suspended ? SUSPENDED_THREAD : RUNNING_THREAD);
+  return rememberForThread(suspended ? SUSPENDED_SESSION : RUNNING_SESSION);
 }
 export function setWatchUnavailable(on: boolean): void {
   setFlag("dispatchWatchUnavailable", on);
 }
 export function commandProgress(): void {
-  threadState.threadEntityRows = commandProgressRows;
+  sessionFixtures.sessionViewRows = commandProgressRows;
 }

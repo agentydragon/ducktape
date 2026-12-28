@@ -16,9 +16,9 @@ import { RoutedSessionsLiveProvider } from "./live";
 import { SandboxesLiveProvider } from "../environments/live";
 import { Sidebar } from "../shell/sidebar";
 import { rpcWatchRoute } from "../testing/rpc_watch";
-import { threadListWatchRoutes } from "./testing/thread_list_watch_routes";
+import { sessionListWatchRoutes } from "./testing/session_list_watch_routes";
 import { maskSessionSummary } from "./testing/session_summary_mask";
-import { threadView } from "./testing/state";
+import { sessionListFixture } from "./testing/state";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 
 let container: HTMLDivElement;
@@ -33,15 +33,15 @@ const SANDBOX = readySandbox("test-sandbox", "00000000-0000-4000-8000-0000000000
 SANDBOX.kubernetesDiagnostics!.pod = undefined;
 
 const THREADS = [
-  threadView({
-    metadata: { sessionId: "t-1", name: "Alpha thread" },
+  sessionListFixture({
+    metadata: { sessionId: "t-1", name: "Alpha Session" },
     summary: {
       environment: { name: SANDBOX.name, uid: SANDBOX.uid },
       lastEventAt: timestampFromDate(new Date("2026-01-01T11:58:00Z")),
     },
   }),
-  threadView({
-    metadata: { sessionId: "t-2", name: "Beta thread" },
+  sessionListFixture({
+    metadata: { sessionId: "t-2", name: "Beta Session" },
     summary: { environment: { name: SANDBOX.name, uid: SANDBOX.uid } },
   }),
 ];
@@ -55,11 +55,11 @@ async function render() {
     for (const value of [SANDBOX]) watch.send({ frame: { case: "upsert", value } });
     watch.send({ frame: { case: "caughtUp", value: {} } });
   });
-  const threadWatches = threadListWatchRoutes(() => THREADS);
+  const sessionWatches = sessionListWatchRoutes(() => THREADS);
   const metadata = sessionMetadataRoute(() => THREADS.map((row) => row.metadata));
   vi.stubGlobal(
     "fetch",
-    rpcFetch([metadata.route, mailboxRoute.route, environmentsRoute.route, ...threadWatches.routes])
+    rpcFetch([metadata.route, mailboxRoute.route, environmentsRoute.route, ...sessionWatches.routes])
   );
   container = await renderWithMantine(
     <QueryClientProvider client={createAppQueryClient()}>
@@ -75,11 +75,11 @@ async function render() {
   );
   return {
     watchCounts: () => ({
-      sessions: threadWatches.sessions.length,
+      sessions: sessionWatches.sessions.length,
       metadata: metadata.served.length,
-      summaries: threadWatches.summaries.length,
+      summaries: sessionWatches.summaries.length,
     }),
-    summaryWatch: () => threadWatches.summaries.at(-1),
+    summaryWatch: () => sessionWatches.summaries.at(-1),
   };
 }
 
@@ -96,7 +96,7 @@ function sidebar(): HTMLElement {
 }
 
 function row(scope: HTMLElement, name: string): HTMLElement {
-  const found = [...scope.querySelectorAll<HTMLElement>(".agentplane-thread-list-row")].find((candidate) =>
+  const found = [...scope.querySelectorAll<HTMLElement>(".agentplane-sidebar-list-row")].find((candidate) =>
     candidate.textContent?.includes(name)
   );
   if (!found) throw new Error(`missing row ${name}`);
@@ -116,12 +116,12 @@ it("adds each Thread's harness, model and last activity to its row, which the si
   expect(fields).toContain("last_event_at");
   expect(fields).not.toContain("last_model_activity_at");
   expect(fields).not.toContain("idle_since");
-  const alpha = row(home(), "Alpha thread").querySelector(".agentplane-thread-list-row-detail");
+  const alpha = row(home(), "Alpha Session").querySelector(".agentplane-sidebar-list-row-detail");
   expect(alpha?.textContent).toContain("Claude");
   expect(alpha?.textContent).toContain("test-model");
   expect(alpha?.querySelector("time")?.dateTime).toBe("2026-01-01T11:58:00.000Z");
-  expect(row(home(), "Beta thread").querySelector(".agentplane-thread-list-row-detail time")).toBeNull();
-  expect(sidebar().querySelector(".agentplane-thread-list-row-detail")).toBeNull();
+  expect(row(home(), "Beta Session").querySelector(".agentplane-sidebar-list-row-detail time")).toBeNull();
+  expect(sidebar().querySelector(".agentplane-sidebar-list-row-detail")).toBeNull();
 });
 
 it("shows each summary frame's values in the row, clearing absent ones", async () => {
@@ -134,14 +134,14 @@ it("shows each summary frame's values in the row, clearing absent ones", async (
   await act(async () => {
     summaryWatch()?.send({ observation: { case: "upsert", value: summary(new Date("2026-01-01T12:00:00Z")) } });
   });
-  const detail = row(home(), "Alpha thread").querySelector(".agentplane-thread-list-row-detail");
+  const detail = row(home(), "Alpha Session").querySelector(".agentplane-sidebar-list-row-detail");
   expect(detail?.textContent).toContain("test-model");
   expect(detail?.querySelector("time")?.dateTime).toBe("2026-01-01T12:00:00.000Z");
   await act(async () => {
     summaryWatch()?.send({ observation: { case: "upsert", value: summary() } });
   });
-  expect(row(home(), "Alpha thread").querySelector(".agentplane-thread-list-row-detail time")).toBeNull();
-  expect(row(home(), "Alpha thread").textContent).toContain("test-model");
+  expect(row(home(), "Alpha Session").querySelector(".agentplane-sidebar-list-row-detail time")).toBeNull();
+  expect(row(home(), "Alpha Session").textContent).toContain("test-model");
 });
 
 it("shares one search with the sidebar while reusing the generated update watches", async () => {
@@ -156,7 +156,7 @@ it("shares one search with the sidebar while reusing the generated update watche
   await act(async () => vi.runAllTimers());
   expect(watchCounts()).toEqual({ sessions: 1, metadata: 1, summaries: 2 });
   for (const scope of [home(), sidebar()]) {
-    expect(row(scope, "Beta thread")).toBeDefined();
-    expect(scope.textContent).not.toContain("Alpha thread");
+    expect(row(scope, "Beta Session")).toBeDefined();
+    expect(scope.textContent).not.toContain("Alpha Session");
   }
 });

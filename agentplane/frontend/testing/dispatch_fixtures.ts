@@ -11,8 +11,8 @@ import {
   ListSessionDispatchesResponse_Coverage,
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { CommandSchema, Operation } from "../../proto/command_pb";
-import { RUNNING_THREAD } from "./thread_ids";
-import { THREADS } from "./threads";
+import { RUNNING_SESSION } from "./session_ids";
+import { SESSIONS } from "./session_fixtures";
 import { AppService, type CommandNoticeRevision } from "../../app/api/app_service_pb";
 import { rpcRoute, UNANSWERED } from "./fetch_mock";
 import { rpcWatch } from "./network";
@@ -152,14 +152,14 @@ export function commandRoutes(flags: ReadonlySet<string>): RpcRoute[] {
 }
 
 export async function rememberInput(text: string): Promise<void> {
-  await new LocalCommands(THREADS[2].metadata.sessionId).remember(
+  await new LocalCommands(SESSIONS[2].metadata.sessionId).remember(
     create(CommandSchema, { commandId: "locally-retained", operation: { case: "submitInput", value: { text } } })
   );
 }
 
 export async function rememberSettledCommands(): Promise<void> {
   // A settled command shows while the browser that sent it still holds it.
-  const local = new LocalCommands(THREADS[2].metadata.sessionId);
+  const local = new LocalCommands(SESSIONS[2].metadata.sessionId);
   await local.remember(
     create(CommandSchema, {
       commandId: "queued-model",
@@ -176,19 +176,19 @@ export async function rememberSettledCommands(): Promise<void> {
 
 /** An input command the browser sent, and the state and reason the Dispatcher reports for it. */
 export async function rememberDispatched(
-  threadId: string,
+  sessionId: string,
   commandId: string,
   text: string,
   { state, reason }: { state: DeliveryState; reason: string }
 ): Promise<void> {
   const command = create(CommandSchema, { commandId, operation: { case: "submitInput", value: { text } } });
-  const local = new LocalCommands(threadId);
+  const local = new LocalCommands(sessionId);
   await local.remember(command);
   await local.acknowledgeDispatch(
     command,
     create(DispatchSchema, {
       commandId,
-      sessionId: threadId,
+      sessionId,
       ...COMMAND_TARGET,
       operation: Operation.SUBMIT_INPUT,
       state,
@@ -198,12 +198,12 @@ export async function rememberDispatched(
   );
 }
 
-export function recordDispatchCoverageLoss(threadId: string): Promise<void> {
-  return new LocalCommands(threadId).recordDispatchWatchCoverageLoss();
+export function recordDispatchCoverageLoss(sessionId: string): Promise<void> {
+  return new LocalCommands(sessionId).recordDispatchWatchCoverageLoss();
 }
 
-export async function rememberDispatch(threadId: string = RUNNING_THREAD): Promise<void> {
-  await rememberDispatched(threadId, "queued-dispatch", "Continue when the Environment is ready.", {
+export async function rememberDispatch(sessionId: string = RUNNING_SESSION): Promise<void> {
+  await rememberDispatched(sessionId, "queued-dispatch", "Continue when the Environment is ready.", {
     state: DeliveryState.QUEUED_IN_DISPATCHER,
     reason: "sandbox_resuming",
   });

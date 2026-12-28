@@ -8,7 +8,7 @@ import pytest_asyncio
 import pytest_bazel
 from playwright.async_api import Locator, Page, expect
 
-from agentplane.frontend.testing.app import IDLE_THREAD, RUNNING_THREAD, UNNAMED_THREAD, AgentplaneFixture, Scene
+from agentplane.frontend.testing.app import IDLE_SESSION, RUNNING_SESSION, UNNAMED_THREAD, AgentplaneFixture, Scene
 from agentplane.frontend.testing.visual_assertions import (
     _expand_tool_steps,
     _focus,
@@ -35,7 +35,7 @@ async def test_switching_to_short_thread_keeps_history_compact(view: VisualPage,
     page = view.page
 
     # Measure the exact same seven rows on a different Thread before seeding the target Thread.
-    await app.mount_thread(UNNAMED_THREAD)
+    await app.mount_session(UNNAMED_THREAD)
     warmup_history = page.get_by_role("region", name="Session history", exact=True)
     await expect(warmup_history.locator("[data-history-row-key]")).to_have_count(7)
     await expect(warmup_history).to_have_attribute("data-layout-settled", "true")
@@ -54,21 +54,23 @@ async def test_switching_to_short_thread_keeps_history_compact(view: VisualPage,
     heights = {row["key"]: row["height"] for row in warmup_rows}
     assert len(heights) == 7, warmup_rows
     for key in ("lifecycle:visual-lifecycle-before", "lifecycle:visual-lifecycle-after"):
-        await app.remember_history_row_height(IDLE_THREAD, wide_width, key, heights[key])
+        await app.remember_history_row_height(IDLE_SESSION, wide_width, key, heights[key])
     for key, height in heights.items():
-        await app.remember_history_row_height(IDLE_THREAD, narrow_width, key, height)
+        await app.remember_history_row_height(IDLE_SESSION, narrow_width, key, height)
 
-    await app.mount_thread(RUNNING_THREAD)
+    await app.mount_session(RUNNING_SESSION)
     thread_name = page.get_by_role("textbox", name="Session name", exact=True)
-    await expect(thread_name).to_have_value("Running thread")
+    await expect(thread_name).to_have_value("Running session")
     history = page.get_by_role("region", name="Session history", exact=True)
     await expect(history).to_have_attribute("data-layout-settled", "true")
     probe = await page.evaluate_handle("() => window.startSwitchProbe()")
 
-    target_thread = page.locator(".agentplane-thread-list-row[role='button']").filter(has_text="Short thread arriving")
+    target_thread = page.locator(".agentplane-sidebar-list-row[role='button']").filter(
+        has_text="Short session arriving"
+    )
     await expect(target_thread).to_be_visible()
     await target_thread.click()
-    await expect(thread_name).to_have_value("Short thread arriving")
+    await expect(thread_name).to_have_value("Short session arriving")
     await expect(history.locator("[data-history-row-key]")).to_have_count(7)
     await expect(history).to_have_attribute("data-layout-settled", "true")
     await wait_for_stable(page)
@@ -102,7 +104,7 @@ async def test_switching_to_short_thread_keeps_history_compact(view: VisualPage,
 
 @DESKTOP_AND_MOBILE
 async def test_single_tool_expansion_reserves_height(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_thread(RUNNING_THREAD)
+    await app.mount_session(RUNNING_SESSION)
     page = view.page
     row = page.locator('[data-thread-anchor="7"]')
     following = page.locator('[data-thread-anchor="10"]')
@@ -142,7 +144,7 @@ async def test_completed_rollout_overview(completed_rollout: VisualPage) -> None
 @pytest_asyncio.fixture(loop_scope="session")
 async def reported_rollout(view: VisualPage, app: AgentplaneFixture) -> VisualPage:
     await app.build(Scene.REPORTED_ROLLOUT)
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await view.page.wait_for_selector("[aria-label='Session history'][data-layout-settled='true']", state="attached")
     await view.check(context="fixture ready")
     return view
@@ -156,7 +158,7 @@ async def test_reported_rollout_overview(reported_rollout: VisualPage) -> None:
 @pytest.mark.parametrize("viewport", [DESKTOP, MOBILE_TOUCH], ids=["desktop", "mobile"])
 async def test_composer_drafts(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
     await app.build(Scene.AUTOSUSPEND_COUNTDOWN)
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     page = view.page
     composer = page.get_by_role("textbox", name="Message", exact=True)
     drafts = page.get_by_role("button", name=re.compile(r"^Drafts"))
@@ -257,9 +259,9 @@ async def test_composer_drafts(view: VisualPage, app: AgentplaneFixture, viewpor
         await page.evaluate("delete navigator.onLine; window.dispatchEvent(new Event('online'))")
 
     await expect(drafts).to_have_accessible_name("Drafts (1)")
-    await app.mount_thread(RUNNING_THREAD)
+    await app.mount_session(RUNNING_SESSION)
     await expect(composer).to_have_value("")
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await expect(composer).to_have_value("Preserve this offline edit to the rollout draft.")
     await expect(drafts).to_have_accessible_name("Drafts (1)")
 
@@ -267,13 +269,13 @@ async def test_composer_drafts(view: VisualPage, app: AgentplaneFixture, viewpor
 @pytest.mark.parametrize("viewport", [DESKTOP, MOBILE], ids=["desktop", "mobile"])
 async def test_composer_autosuspend_countdown(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.AUTOSUSPEND_COUNTDOWN)
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await view.page.wait_for_selector("[aria-label='Session history'][data-layout-settled='true']", state="attached")
     autosuspend = view.page.locator(
-        ".agentplane-composer-autosuspend:visible, .agentplane-thread-tail-autosuspend:visible"
+        ".agentplane-composer-autosuspend:visible, .agentplane-session-tail-autosuspend:visible"
     )
     activity = view.page.locator(
-        ".agentplane-composer-model-activity:visible, .agentplane-thread-tail-model-activity:visible"
+        ".agentplane-composer-model-activity:visible, .agentplane-session-tail-model-activity:visible"
     )
     await expect(autosuspend).to_be_visible()
     await expect(autosuspend).to_have_text("Environment autosuspends in ~12m")
@@ -286,12 +288,12 @@ async def test_composer_autosuspend_countdown(view: VisualPage, app: AgentplaneF
 @pytest.mark.parametrize("viewport", [DESKTOP, MOBILE], ids=["desktop", "mobile"])
 async def test_composer_autosuspend_busy(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.AUTOSUSPEND_BUSY)
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await view.page.wait_for_selector("[aria-label='Session history'][data-layout-settled='true']", state="attached")
-    hint = view.page.locator(".agentplane-composer-autosuspend:visible, .agentplane-thread-tail-autosuspend:visible")
+    hint = view.page.locator(".agentplane-composer-autosuspend:visible, .agentplane-session-tail-autosuspend:visible")
     await expect(hint).to_have_text("Environment in active use by Session running a turn · Details")
     await expect(hint.get_by_role("link", name="Session running a turn")).to_have_attribute(
-        "href", f"#/sessions/{RUNNING_THREAD}"
+        "href", f"#/sessions/{RUNNING_SESSION}"
     )
     await view.capture()
     await hint.get_by_role("button", name="Show autosuspend blockers").click()
@@ -306,9 +308,9 @@ async def test_composer_autosuspend_busy(view: VisualPage, app: AgentplaneFixtur
 @pytest.mark.parametrize("viewport", [DESKTOP, MOBILE], ids=["desktop", "mobile"])
 async def test_composer_autosuspend_starting(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.AUTOSUSPEND_STARTING)
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await view.page.wait_for_selector("[aria-label='Session history'][data-layout-settled='true']", state="attached")
-    hint = view.page.locator(".agentplane-composer-autosuspend:visible, .agentplane-thread-tail-autosuspend:visible")
+    hint = view.page.locator(".agentplane-composer-autosuspend:visible, .agentplane-session-tail-autosuspend:visible")
     await expect(hint).to_have_text("Autosuspend waiting: Environment starting")
     await expect(view.page.get_by_text("Continue when the Environment is ready.", exact=True)).to_be_visible()
     await view.capture()
@@ -468,7 +470,7 @@ async def _open_discarded_recovery(page: Page) -> None:
 @pytest_asyncio.fixture(loop_scope="session")
 async def recovery_tools(view: VisualPage, app: AgentplaneFixture) -> VisualPage:
     await app.recovery("tools")
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await view.check(context="fixture ready")
     await _open_run(view.page)
     await _open_discarded_recovery(view.page)
@@ -491,7 +493,7 @@ async def recovery_tools(view: VisualPage, app: AgentplaneFixture) -> VisualPage
 @DESKTOP_AND_MOBILE
 async def test_recovery_messages_open(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.recovery("messages")
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await view.check(context="fixture ready")
     page = view.page
     await _open_discarded_recovery(page)
@@ -504,7 +506,7 @@ async def test_recovery_messages_open(view: VisualPage, app: AgentplaneFixture) 
 
 async def test_recovery_quiet_open(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.recovery("quiet")
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await view.check(context="fixture ready")
     page = view.page
     await _open_tool_run(page)
@@ -583,7 +585,7 @@ async def test_debug_history_latest_session_raw(view: VisualPage, app: Agentplan
 async def test_debug_history_latest_session_pending_raw(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.PENDING_COMMANDS)
     await app.build(Scene.REMEMBER_PENDING_INPUT)
-    await app.mount_thread(RUNNING_THREAD)
+    await app.mount_session(RUNNING_SESSION)
     await view.check(context="fixture ready")
     page = view.page
     await expect(page.locator('[data-thread-anchor="16"]')).to_be_visible()
@@ -608,7 +610,7 @@ async def test_debug_history_stderr_disclosure(view: VisualPage, app: Agentplane
 
 async def test_lifecycle_group_expands_in_order(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.LIFECYCLE_GROUP)
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     page = view.page
     group = page.locator(".ui-disclosure-summary").filter(has_text="Turn started, Harness started, Turn completed")
     await group.click()
@@ -622,9 +624,9 @@ async def test_lifecycle_group_expands_in_order(view: VisualPage, app: Agentplan
 
 
 async def test_thread_setup_progress(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.build(Scene.THREAD_SETUP_RUNNING)
-    await app.name_thread(IDLE_THREAD, "Setting up thread")
-    await app.mount_thread(IDLE_THREAD)
+    await app.build(Scene.SESSION_SETUP_RUNNING)
+    await app.name_session(IDLE_SESSION, "Setting up thread")
+    await app.mount_session(IDLE_SESSION)
     await view.check(context="fixture ready")
     page = view.page
     setup = page.locator(".ui-disclosure-summary").filter(has_text="Thread setup running")
@@ -637,8 +639,8 @@ async def test_thread_setup_progress(view: VisualPage, app: AgentplaneFixture) -
 
 
 async def test_thread_setup_output(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.build(Scene.THREAD_SETUP)
-    await app.mount_thread(IDLE_THREAD)
+    await app.build(Scene.SESSION_SETUP)
+    await app.mount_session(IDLE_SESSION)
     await view.check(context="fixture ready")
     page = view.page
     setup = page.locator(".ui-disclosure-summary").filter(has_text="Thread setup complete")
@@ -746,7 +748,7 @@ async def test_consecutive_reasoning_group_inside_tool_run(
 @pytest.mark.parametrize("color_scheme", ["light", "dark"])
 async def test_reasoning_heading_sticks_at_history_bottom(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.LONG_STANDALONE_REASONING)
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await view.check(context="fixture ready")
     page = view.page
     reasoning = await _open_standalone_reasoning(page)
@@ -946,7 +948,7 @@ async def test_evidence_button_reveals_on_tap(view: VisualPage, app: AgentplaneF
 
 @DESKTOP_AND_MOBILE
 async def test_open_tool_calls_and_output_session_tool_payloads(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await view.page.wait_for_selector(".ui-disclosure-summary", state="attached")
     await view.check(context="fixture ready")
     page = view.page

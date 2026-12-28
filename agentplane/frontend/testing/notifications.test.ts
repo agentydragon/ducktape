@@ -77,7 +77,7 @@ for (const { id, deleted, state, reason } of [
       },
       { state, reason: reason ?? null }
     );
-    const drawer = page.getByRole("dialog", { name: "Notifications · deleted-sandbox" });
+    const drawer = page.getByRole("dialog", { name: "Notifications · deleted-environment" });
     const explanation = drawer.getByText("This Session's required Environment was deleted.");
     const delivery = state.toLowerCase().replaceAll("_", " ");
     const notice = drawer.getByText("Latest notice through 740: " + delivery, { exact: true });
@@ -85,7 +85,7 @@ for (const { id, deleted, state, reason } of [
     if (showExplanation) {
       await page.evaluate((thread) => {
         const c = window.notificationControls;
-        c.setThreadArchived(thread, true);
+        c.setSessionArchived(thread, true);
         c.mountApp("/sessions/" + thread);
       }, thread);
       await expect(page.getByText("Session archived. Showing retained Session history")).toBeVisible();
@@ -179,7 +179,7 @@ visual("test_notification_drawer_updates_without_reopening", desktop, async (pag
 });
 
 visual("test_sandbox_notifications", desktop, async (page, capture) => {
-  await page.evaluate(() => window.notificationControls.mountApp("/sandboxes/ready-sandbox"));
+  await page.evaluate(() => window.notificationControls.mountApp("/sandboxes/ready-environment"));
   await notifications(page).click();
   await expect(page.getByText(firstSession)).toBeVisible();
   await expect(page.getByText("Session 5f1c4a2e-0000-4000-8000-000000000002")).toBeVisible();
@@ -193,7 +193,7 @@ visual("test_sandbox_notifications", desktop, async (page, capture) => {
 });
 
 visual("test_empty_notifications", desktop, async (page, capture) => {
-  await page.evaluate(() => window.notificationControls.mountApp("/sandboxes/suspended-sandbox"));
+  await page.evaluate(() => window.notificationControls.mountApp("/sandboxes/suspended-environment"));
   await notifications(page).click();
   await expect(page.getByText("No inbox for Session")).toBeVisible();
   await capture();
@@ -218,8 +218,8 @@ visual("test_notification_status_reconnect", desktop, async (page, capture) => {
   await expect(page.getByText(acceptedAction)).toBeVisible();
   await expect(page.locator(stale)).toHaveCount(0);
   // Sidebar and topbar watches retry independently after the outage.
-  const badges = page.locator(".agentplane-thread-list-row-notices");
-  const sidebar = page.getByRole("navigation").locator(".agentplane-thread-list-row-notices");
+  const badges = page.locator(".agentplane-sidebar-list-row-notices");
+  const sidebar = page.getByRole("navigation").locator(".agentplane-sidebar-list-row-notices");
   await expect(sidebar.and(page.locator('[data-state="pending"]'))).toHaveCount(4, { timeout: 30000 });
   await expect(sidebar.and(page.locator('[data-state="error"]'))).toHaveCount(2, { timeout: 30000 });
   for (const badge of await sidebar.all()) {
@@ -234,7 +234,7 @@ for (const scope of ["thread", "sandbox"]) {
   visual(`test_${scope}_notifications_mobile_menu[mobile]`, mobile, async (page, capture) => {
     const thread = scope === "thread";
     if (thread) await page.evaluate(() => window.notificationControls.mountSession("idle"));
-    else await page.evaluate(() => window.notificationControls.mountApp("/sandboxes/ready-sandbox"));
+    else await page.evaluate(() => window.notificationControls.mountApp("/sandboxes/ready-environment"));
     await expect(notifications(page)).toHaveCount(0);
     await page.getByRole("button", { name: thread ? "More" : "More Environment actions", exact: thread }).click();
     const item = page.getByRole("menuitem", { name: "Notifications" });

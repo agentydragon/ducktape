@@ -1,7 +1,7 @@
 import { timestampAgo } from "./clock";
 import { DeliveryState } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { Operation } from "../../proto/command_pb";
-import { RUNNING_THREAD } from "./thread_ids";
+import { RUNNING_SESSION } from "./session_ids";
 import { dispatchWorksets, dispatchDetails } from "./dispatch_fixtures";
 
 export function dispatchWorkset(withNoticeVersions = false): {
@@ -30,7 +30,7 @@ export function dispatchWorkset(withNoticeVersions = false): {
     updatedAt: timestampAgo(2_000),
     receiptVersion: 9007199254740992n,
   };
-  dispatchWorksets.set(RUNNING_THREAD, {
+  dispatchWorksets.set(RUNNING_SESSION, {
     active: [
       {
         commandId: queued,
@@ -53,7 +53,7 @@ export function dispatchWorkset(withNoticeVersions = false): {
     moreRecentIssuesAvailable: true,
   });
   dispatchDetails.set(queued, {
-    sessionId: RUNNING_THREAD,
+    sessionId: RUNNING_SESSION,
     commandId: queued,
     operation: Operation.SUBMIT_INPUT,
     state: DeliveryState.QUEUED_IN_DISPATCHER,
@@ -62,7 +62,7 @@ export function dispatchWorkset(withNoticeVersions = false): {
       operation: { case: "submitInput", value: { text: "Continue when the Environment is ready." } },
     },
   });
-  dispatchDetails.set(issue.commandId, { ...issue, reason, sessionId: RUNNING_THREAD });
-  if (withNoticeVersions) dispatchDetails.set(failed.commandId, { ...failed, sessionId: RUNNING_THREAD });
+  dispatchDetails.set(issue.commandId, { ...issue, reason, sessionId: RUNNING_SESSION });
+  if (withNoticeVersions) dispatchDetails.set(failed.commandId, { ...failed, sessionId: RUNNING_SESSION });
   return { queued, unknown, cancelled, failure: failed.commandId };
 }

@@ -19,7 +19,7 @@ from agentplane.frontend.sessions.testing.history_interactions import (
     tool_call_in,
     wheel,
 )
-from agentplane.frontend.testing.app import IDLE_THREAD, AgentplaneFixture, Scene
+from agentplane.frontend.testing.app import IDLE_SESSION, AgentplaneFixture, Scene
 from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.viewports import DESKTOP, MOBILE, Viewport
 
@@ -31,7 +31,7 @@ async def test_opening_wrapped_output_never_lays_out_an_oversized_preview(
 ) -> None:
     page = view.page
     await app.build(Scene.WRAPPED_OUTPUT_HISTORY)
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     history = page.get_by_role("region", name="Session history")
     row = history.locator('[data-thread-anchor="2"]')
     control = row.get_by_role("button", name="Read report")
@@ -112,7 +112,7 @@ async def test_expanded_command_stays_collapsible(
     page = view.page
     color_suffix = "" if color_scheme == "light" else f"-{color_scheme}"
     await app.build(Scene.COLLAPSIBLE_COMMAND_HISTORY)
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await expect(page.locator("html")).to_have_attribute("data-mantine-color-scheme", color_scheme)
     history = page.get_by_role("region", name="Session history", exact=True)
     # Visit the preceding content before composing this review scene. Rows that left the
@@ -291,7 +291,7 @@ async def test_opening_a_call_and_its_output_keeps_it_collapsible_while_reading(
     """Opening a run or call preserves its row; a long output stays collapsible while the reader scrolls it."""
     page = view.page
     await app.build(Scene.COLLAPSIBLE_COMMAND_HISTORY if following else Scene.MID_THREAD_COMMAND_HISTORY)
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await expect(page.get_by_role("region", name="Session history", exact=True)).to_have_attribute(
         "data-layout-settled", "true"
     )

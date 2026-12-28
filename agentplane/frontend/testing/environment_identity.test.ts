@@ -14,7 +14,7 @@ declare global {
 
 async function identityPanel(page: Page, state: "ready" | "suspended") {
   await page.evaluate(
-    (state) => window.identityControls.mountApp("/sandboxes/" + state + "-sandbox?tab=status"),
+    (state) => window.identityControls.mountApp("/sandboxes/" + state + "-environment?tab=status"),
     state
   );
   return page.getByRole("region", { name: "Environment identity" });
@@ -30,7 +30,7 @@ async function editor(page: Page) {
 
 visual("test_running_environment_shows_identity_without_change", "both", async (page, capture) => {
   const panel = await identityPanel(page, "ready");
-  await expect(panel.getByText("Credential at last check: sandbox-policy-identity")).toBeVisible();
+  await expect(panel.getByText("Credential at last check: environment-policy-identity")).toBeVisible();
   await expect(panel.getByRole("button", { name: "Change identity" })).toHaveCount(0);
   await capture({ target: panel });
 });
@@ -52,7 +52,7 @@ visual("test_running_environment_identity_change_is_refused", desktop, async (pa
   const result = await page.evaluate(async () => {
     try {
       await window.identityControls.setEnvironmentIdentity(
-        { name: "ready-sandbox", uid: "0f9c1d2e-0000-4000-8000-00000000a1b2" },
+        { name: "ready-environment", uid: "0f9c1d2e-0000-4000-8000-00000000a1b2" },
         { name: "unreferenced-identity", uid: "unreferenced-uid" }
       );
     } catch (error) {

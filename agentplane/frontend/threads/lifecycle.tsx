@@ -57,7 +57,7 @@ export function ThreadActions({
         <Tooltip label={label} withArrow>
           <ActionIcon
             ref={shownBy}
-            className="agentplane-thread-list-row-action"
+            className="agentplane-sidebar-list-row-action"
             size="xs"
             variant="subtle"
             aria-label={`${label}: ${rowName}`}

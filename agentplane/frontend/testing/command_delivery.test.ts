@@ -175,7 +175,7 @@ visual("test_dispatcher_queued_while_sandbox_wakes", "both", async (page, captur
     page,
     async (h) => {
       h.pendingCommands();
-      h.enableSuspendedSandboxWakeOnMessage();
+      h.enableSuspendedEnvironmentWakeOnMessage();
       await h.rememberDispatch(true);
     },
     "suspended"
