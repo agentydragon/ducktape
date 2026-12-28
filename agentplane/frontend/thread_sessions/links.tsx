@@ -50,10 +50,11 @@ export function BackToThread({ session, id }: { session: string; id: string }): 
       to={threadPath(id, session)}
       aria-label="Back to Thread"
       title="Back to Thread"
-      style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+      underline="never"
+      style={{ display: "inline-flex", alignItems: "center", gap: 4, cursor: "pointer" }}
     >
       <IconMessages aria-hidden="true" />
-      <Text component="span" c="dimmed">
+      <Text component="span" c="dimmed" style={{ cursor: "pointer" }}>
         {title}
       </Text>
       <IconArrowLeft aria-hidden="true" />
@@ -81,10 +82,11 @@ export function InspectLink({
       size="sm"
       aria-label={label}
       title={label}
-      style={{ display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}
+      underline="never"
+      style={{ display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap", cursor: "pointer" }}
     >
       <IconLogs aria-hidden="true" />
-      <Text component="span" c="dimmed">
+      <Text component="span" c="dimmed" style={{ cursor: "pointer" }}>
         {titleText ?? session}
       </Text>
       <IconArrowRight aria-hidden="true" />
