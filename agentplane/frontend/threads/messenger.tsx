@@ -53,7 +53,7 @@ function DiscoverSessions({ id, uid }: { id: string; uid: string }): JSX.Element
     <>
       {current.map((session, index) => {
         const { sessionId } = session;
-        const view = live.snapshot?.threads.find((t) => t.metadata.threadId === sessionId) ?? sessionListItem(session);
+        const view = live.snapshot?.threads.find((t) => t.metadata.sessionId === sessionId) ?? sessionListItem(session);
         return (
           <Group key={sessionId} gap="xs" wrap="nowrap">
             <SessionStatusIndicator
@@ -79,7 +79,7 @@ export function ThreadRoute(): JSX.Element {
   const { threadId: id = "" } = useParams();
   const [params] = useSearchParams();
   const session = params.get("session") ?? sessionStorage.getItem("agentplane:authored:session:" + id) ?? "";
-  const drafts = useComposerDrafts(id, null);
+  const drafts = useComposerDrafts({ kind: "authoredThread", id });
   const account = useCacheAccount();
   return (
     <Messenger
@@ -114,7 +114,7 @@ function Messenger({
     return () => setLinkedSession?.(undefined);
   }, [currentSession, setLinkedSession]);
   const liveThreads = useRequiredSessionsLive();
-  const attached = linked ? liveThreads.snapshot?.threads.find((t) => t.metadata.threadId === session) : undefined;
+  const attached = linked ? liveThreads.snapshot?.threads.find((t) => t.metadata.sessionId === session) : undefined;
   const fresh = !stale && sessionActivityFresh(liveThreads);
   const status = threadDisplayStatus(attached, fresh);
   const activeTurn = observedSession(attached, fresh)?.activeTurnId || null;

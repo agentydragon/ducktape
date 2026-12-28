@@ -115,7 +115,7 @@ async def _upserts_until_updates_connected(stream: AsyncIterator[dict[str, Any]]
     upserted: list[str] = []
     async for frame in stream:
         if "upsert" in frame:
-            upserted.append(frame["upsert"]["threadId"])
+            upserted.append(frame["upsert"]["sessionId"])
         elif frame.get("updatesConnected", False) is connected:
             return upserted
     raise AssertionError(f"watch ended before updatesConnected became {connected}")
@@ -139,14 +139,14 @@ async def test_the_streams_need_a_caller(app: AppProcess) -> None:
             ("egress", "WatchDecisions"),
             ("policy", "WatchPolicyBindings"),
             ("policy", "WatchPolicySets"),
-            ("app", "WatchThreadMetadata"),
+            ("app", "WatchSessionMetadata"),
             ("history", "WatchSessionSummaries"),
         ):
             async with rpc_stream(unauthenticated, service, method) as response:
                 assert response.status_code == 401
 
 
-async def test_history_summary_watch_does_not_create_app_thread_metadata(
+async def test_history_summary_watch_does_not_create_app_session_metadata(
     http: httpx.AsyncClient, event_logs: SessionHistory
 ) -> None:
     thread_id = uuid4()
@@ -159,16 +159,16 @@ async def test_history_summary_watch_does_not_create_app_thread_metadata(
 
         summary = await rpc(http, "history", "GetSessionSummary", {"sessionId": str(thread_id)})
         assert summary.status_code == 200, summary.text
-        metadata = await rpc(http, "app", "GetThreadMetadata", {"threadId": str(thread_id)})
+        metadata = await rpc(http, "app", "GetSessionMetadata", {"sessionId": str(thread_id)})
         assert metadata.status_code == 404
         store = SessionHTTP(http)
         assert await store.metadata() == []
 
         await store.rename(thread_id, "Explicit App metadata")
-        assert [thread.thread_id for thread in await store.metadata()] == [thread_id]
+        assert [thread.session_id for thread in await store.metadata()] == [thread_id]
 
 
-async def test_thread_metadata_watch_does_not_depend_on_history(
+async def test_session_metadata_watch_does_not_depend_on_history(
     db_url: str,
     history_service: GoHistoryService,
     namespace: EnvironmentNamespace,
@@ -191,10 +191,10 @@ async def test_thread_metadata_watch_does_not_depend_on_history(
         thread_id = uuid4()
         store = SessionHTTP(http)
         await store.rename(thread_id, "Metadata without History")
-        assert [thread.thread_id for thread in await store.metadata()] == [thread_id]
+        assert [thread.session_id for thread in await store.metadata()] == [thread_id]
 
 
-async def test_thread_metadata_watch_follows_replica_commits(
+async def test_session_metadata_watch_follows_replica_commits(
     http: httpx.AsyncClient,
     namespace: EnvironmentNamespace,
     event_logs: SessionHistory,
@@ -217,7 +217,7 @@ async def test_thread_metadata_watch_follows_replica_commits(
         httpx.AsyncClient(base_url=replica.url, cookies=replica.cookies, headers={"Origin": replica.url}) as other,
     ):
         store = SessionHTTP(other)
-        async with asyncio.timeout(15), rpc_stream(http, "app", "WatchThreadMetadata") as response:
+        async with asyncio.timeout(15), rpc_stream(http, "app", "WatchSessionMetadata") as response:
             stream = results(response)
             assert await anext(stream) == {"caughtUp": {}, "updatesConnected": True}
             thread_id = await event_logs.seed("shelved", "test-global-thread")
@@ -263,10 +263,10 @@ async def test_thread_metadata_watch_follows_replica_commits(
                 activity_watch.cancel()
             await store.rename(thread_id, "Added in another app replica")
             (added,) = await _next_change(stream)
-            assert (added["threadId"], added["name"]) == (str(thread_id), "Added in another app replica")
+            assert (added["sessionId"], added["name"]) == (str(thread_id), "Added in another app replica")
             await store.rename(thread_id, "Renamed in another app replica")
             (renamed,) = await _next_change(stream)
-            assert (renamed["threadId"], renamed["name"]) == (str(thread_id), "Renamed in another app replica")
+            assert (renamed["sessionId"], renamed["name"]) == (str(thread_id), "Renamed in another app replica")
             await store.archive(thread_id)
             session = (await rpc(http, "dispatcher", "GetSession", {"sessionId": str(thread_id)})).json()["session"]
             assert session["status"]["archived"] is True
@@ -280,16 +280,16 @@ async def test_thread_metadata_watch_follows_replica_commits(
             assert session["status"]["admission"] == "ADMISSION_CLOSED"
 
 
-async def test_thread_metadata_watch_opens_newest_first(store: SessionHTTP) -> None:
+async def test_session_metadata_watch_opens_newest_first(store: SessionHTTP) -> None:
     oldest, middle, newest = uuid4(), uuid4(), uuid4()
     for thread_id, name in zip(
         (oldest, middle, newest), ("Oldest metadata", "Middle metadata", "Newest metadata"), strict=True
     ):
         await store.rename(thread_id, name)
-    assert [thread.thread_id for thread in await store.metadata()] == [newest, middle, oldest]
+    assert [thread.session_id for thread in await store.metadata()] == [newest, middle, oldest]
 
 
-async def test_thread_metadata_watch_reports_listener_loss_and_reconnect(
+async def test_session_metadata_watch_reports_listener_loss_and_reconnect(
     engine: AsyncEngine,
     database_reconnect_gate: tuple[str, asyncio.Event],
     history_service: GoHistoryService,
@@ -308,7 +308,7 @@ async def test_thread_metadata_watch_reports_listener_loss_and_reconnect(
         ) as app,
         httpx.AsyncClient(base_url=app.url, cookies=app.cookies, headers={"Origin": app.url}) as http,
         asyncio.timeout(10),
-        rpc_stream(http, "app", "WatchThreadMetadata") as response,
+        rpc_stream(http, "app", "WatchSessionMetadata") as response,
     ):
         stream = results(response)
         assert (await anext(stream))["updatesConnected"] is True

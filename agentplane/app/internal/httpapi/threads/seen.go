@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	apppb "github.com/agentydragon/ducktape/agentplane/app/api/appservicepb"
+	"github.com/agentydragon/ducktape/agentplane/app/internal/httpapi"
 	threadstore "github.com/agentydragon/ducktape/agentplane/app/internal/threads"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"google.golang.org/grpc/codes"
@@ -13,11 +14,11 @@ import (
 )
 
 func (h *Handler) MarkThreadSeen(ctx context.Context, r *apppb.MarkThreadSeenRequest) (*apppb.MarkThreadSeenResponse, error) {
-	operator, err := verifiedOperator(ctx)
+	operator, err := httpapi.VerifiedOperator(ctx)
 	if err != nil {
 		return nil, err
 	}
-	id, err := threadTargetID(r.ThreadId)
+	id, err := httpapi.PreferenceTargetID(r.ThreadId)
 	if err != nil {
 		return nil, err
 	}
@@ -32,11 +33,11 @@ func (h *Handler) MarkThreadSeen(ctx context.Context, r *apppb.MarkThreadSeenReq
 }
 
 func (h *Handler) SetThreadTitle(ctx context.Context, r *apppb.SetThreadTitleRequest) (*apppb.SetThreadTitleResponse, error) {
-	operator, err := verifiedOperator(ctx)
+	operator, err := httpapi.VerifiedOperator(ctx)
 	if err != nil {
 		return nil, err
 	}
-	id, err := threadTargetID(r.ThreadId)
+	id, err := httpapi.PreferenceTargetID(r.ThreadId)
 	if err != nil {
 		return nil, err
 	}

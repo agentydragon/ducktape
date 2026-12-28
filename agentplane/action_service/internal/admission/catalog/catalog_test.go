@@ -104,7 +104,7 @@ func TestServiceBindingIsStrictAndTyped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if binding, ok := group.Executor.(ServiceBinding); !ok || binding.Kind != SessionDispatcher || binding.Description != "forward caller identity" {
+	if binding, ok := group.Executor.(ServiceBinding); !ok || binding.Kind != action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER || binding.Description != "forward caller identity" {
 		t.Fatalf("executor = %#v, want a typed Session Dispatcher binding", group.Executor)
 	}
 	if _, err := parse(`{"sessions": {"title": "Sessions", "description": "delegated Sessions",

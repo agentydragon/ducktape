@@ -29,8 +29,6 @@ service PolicyService {
   // Resolves the current registration for a workload certificate already verified by the caller.
   // This read does not verify a TLS peer or confer authority to write registrations.
   rpc ResolveWorkloadCredential(ResolveWorkloadCredentialRequest) returns (ResolveWorkloadCredentialResponse);
-  // Creates the set and binding for the caller that launched one exact Environment.
-  rpc PutSandboxLauncherGrant(PutSandboxLauncherGrantRequest) returns (PutSandboxLauncherGrantResponse);
   // CRUD for policy records in the policy namespace.
   rpc GetPolicySet(GetPolicySetRequest) returns (GetPolicySetResponse);
   rpc CreatePolicySet(CreatePolicySetRequest) returns (CreatePolicySetResponse);
@@ -230,7 +228,8 @@ message WatchPolicySetsRequest {}
 message ListPolicySetNamesRequest {}
 message ListPolicySetNamesResponse {
   repeated string names = 1;
-  repeated string launcher_names = 2;
+  reserved 2;
+  reserved "launcher_names";
 }
 
 message ResolveWorkloadCredentialRequest {
@@ -252,19 +251,6 @@ message ResolveWorkloadCredentialResponse {
   // Present only for an Environment runner.
   optional string environment_uid = 9;
 }
-
-message PutSandboxLauncherGrantRequest {
-  reserved 1;
-  reserved "sandbox_name";
-  string environment_uid = 2;
-  // Optional legacy subject. Any supplied Identity name and UID must agree with identity_uid.
-  agentplane.policy.resource.v1.Subject subject = 3;
-  string identity_uid = 4;
-  repeated string grants = 5;
-  // Required for session_access grants. Verified against the live Environment Identity.
-  string execution_identity_uid = 6;
-}
-message PutSandboxLauncherGrantResponse {}
 
 message GetPolicySetRequest {
   string name = 1;

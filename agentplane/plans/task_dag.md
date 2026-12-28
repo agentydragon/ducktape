@@ -22,10 +22,12 @@ intra-Sandbox hardening reminder here.
 
 **An agent connected through MCP starts a Pod and runs commands in it under automatic approval**
 ([plan](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging)).
-Launch from a typed spec, not a template. `launch_sandbox` is being deleted. Keep `sandbox/*` working for `claude-ai` until it has moved.
+Launch from a typed spec, not a template. Keep `sandbox/*` working for `claude-ai` until it has moved.
 Also wanted in the short to medium term, unranked:
 
 - [One map of callers to RPCs](#service_caller_method_map--one-map-of-callers-to-rpcs).
+- [Thinner gRPC Actions](#action_grpc_bridge_thin--derive-grpc-actions-from-their-rpcs).
+- [Requests for temporary permissions](#agent_permission_requests--request-and-manage-permissions-on-an-identity).
 - [A consistent title bar](#page_title_bar--one-title-bar-layout-across-pages).
 
 ### Operator interests, 2026-11-22
@@ -592,10 +594,11 @@ does not grant history read, messaging, credentials or execution of another prin
 **Later; operator, 2026-12-28.** Deleting `launch_sandbox` leaves agents no way to give a worker its
 own Identity. Until this lands, a worker runs as an existing Identity and holds all its permissions.
 
-- **TODO: create an Identity.** Expose PolicyService [`CreateIdentity`](../policy/api/policy_service.proto)
-  as a manually approved Action.
-- **TODO: bind permissions.** Expose `GrantIdentityPolicyBinding` the same way. Show the reviewer every
-  PolicySet and the target Identity UID. Decide which PolicySets a caller may request.
+- **TODO: create an Identity.** [#28702](https://github.com/agentydragon/ducktape/pull/28702), in review,
+  exposes PolicyService create and delete as Actions. It adds no staging grant; enable it there with
+  manual approval.
+- **TODO: bind permissions.** Use the grant Action from
+  [`AGENT_PERMISSION_REQUESTS`](#agent_permission_requests--request-and-manage-permissions-on-an-identity).
 - **TODO: give the requester access to the worker.** Use ordinary [Session access](../policy/client/sessionaccess/README.md)
   and Environment grants, requested explicitly. Do not rebuild launcher grants. Decide when they end.
 - **TODO: clean up.** Decide who removes an Identity whose launch failed or whose worker is gone.
@@ -799,6 +802,7 @@ flowchart LR
     ENVIRONMENT_BULK_DELETE[Unscheduled: delete selected Environments]
     SERVICE_CALLER_METHOD_MAP[Candidate: one map of callers to RPCs]
     PAGE_TITLE_BAR[Candidate: one title bar layout across pages]
+    ACTION_GRPC_BRIDGE_THIN[Candidate: derive gRPC Actions from their RPCs]
     VM_STARTUP_LATENCY[Later: measure production VM startup]
     ACTION_SURFACES_DESIGN[Decision: where and in what states Actions render]
     EGRESS_RELAY_RENAME[Deferred: rename egress sidecar to relay]
@@ -904,8 +908,7 @@ the lists with a map from caller to allowed gRPC methods.
 - Let each service declare which RPCs support delegation. Refuse unknown or non-delegatable methods
   at startup. The server already [expands its lists per method](../controlplane/environments/internal/service/methods.go);
   remove the handler checks that repeat them.
-- Some lists are not method access. `service_launchers` may assert a `launch_origin`,
-  `wake_service_callers` names accepted requesters, and `service_operators` feeds the lifecycle
+- Some lists are not method access. `wake_service_callers` names accepted requesters, and `service_operators` feeds the lifecycle
   policy. Decide each separately.
 
 Start with Environments. Policy, History, Sampler and Dispatcher have smaller versions. Settings
@@ -913,6 +916,35 @@ files outlive a rollout, so add the map, move writers, then remove the lists.
 
 **Exit:** delegating an existing delegatable RPC to Actions changes one settings entry. Denied
 callers, unknown methods and direct use of a delegated-only method are tested.
+
+### `ACTION_GRPC_BRIDGE_THIN` — derive gRPC Actions from their RPCs
+
+**Candidate; operator, 2026-12-28.** Publishing an RPC as an Action should need only its annotation.
+Today a group also needs an executor package, an [executor kind](../action_service/api/executor_kind.proto),
+settings rules, a [Python roster](../action_service/catalog.py) and per-Action lists in
+[staging](../../cluster/cdk8s/agentplane/staging.py). [#28702](https://github.com/agentydragon/ducktape/pull/28702)
+touches 28 files to publish two RPCs. The lists also drift: `sessions/attach` is annotated but missing
+from staging's, so it is not a direct tool.
+
+Proposed order:
+
+1. **One gRPC executor.** Settings list each service and its address. The service's descriptor supplies
+   its Actions. Remove the per-service packages, kinds and rosters. `history/wait_for_turn` stays
+   handwritten until notifications replace it.
+2. **Caller authority by default.** Every published RPC runs as the caller, as an Action without a
+   profile already does. Annotate only the RPCs that may also run with the Action Service's authority.
+   A deployment must still allow that authority, and the receiving service still authorizes the call.
+3. **Direct tools by default.** The MCP edge already lists only tools that policy approves for the
+   caller, so `direct_tools` need not repeat the choice. Check the tool count agents then see.
+4. **Names from the RPC.** Use the full method name in requests and policies, and `Service__Method` for
+   tools. Check MCP clients' name length limits. Accept old names until policies, the frontend and
+   agent guides have moved. Stored requests keep their old names and stay readable.
+
+Keep in deployment settings: service addresses, whether a service is offered, and use of the Action
+Service's authority. Keep approval in policy: an annotation must not grant access.
+
+**Exit:** annotating one more RPC on a published service makes it an Action with no other source or
+settings change.
 
 ### `PAGE_TITLE_BAR` — one title bar layout across pages
 
@@ -1480,9 +1512,9 @@ and deployment before dispatch. These checks can proceed independently of the mu
 ```mermaid
 flowchart LR
     CLAUDE_AI_SA[Decision: review caller authority] --> MANAGED_SA_RBAC[Blocked: account-owned grants]
-    AGENT_PERMISSION_REQUESTS[Blocked: an Action type and approval view for permission requests]
+    AGENT_PERMISSION_REQUESTS[Candidate: request and manage permissions on an Identity]
     ACTION_SURFACES_DESIGN[Decision: where and in what states Actions render, section 5]
-    ACTION_SURFACES_DESIGN --> AGENT_PERMISSION_REQUESTS
+    ACTION_SURFACES_DESIGN -. where cards render .-> AGENT_PERMISSION_REQUESTS
     SANDBOX_RBAC[Deferred: bounded deployed grant checks]
     NOTIFICATION_INGRESS_BOUNDARY[Deferred: public-route security check]
 ```
@@ -1493,12 +1525,46 @@ flowchart LR
 Kubernetes scope and egress/Action grants. Record intended authority in generated configuration,
 not ad hoc grants. Test an allowed and denied operation; do not add privileges as part of this review.
 
-### `AGENT_PERMISSION_REQUESTS` — an Action type and approval view for permission requests
+### `AGENT_PERMISSION_REQUESTS` — request and manage permissions on an Identity
 
-**Blocked on `ACTION_SURFACES_DESIGN`** (operator, 2026-10-13 PDT). Add a permission-request
-Action and [approval card](identity_and_kubernetes_accounts.md#permission-requests). Use the app's
-[Identity grant path](../policy/SPEC.md#grants). Distinguish approval, propagation and effective access.
-Verify denial, expiry and revocation without giving each Session a ServiceAccount.
+**Candidate; operator, 2026-12-28.** An agent asks "grant Identity X permission Y for the next 2 hours",
+the operator approves it, and the grant ends by itself. Agents and the operator can also list, change
+and revoke grants.
+
+PolicyService already has [`GrantIdentityPolicyBinding` and `RevokeIdentityPolicyBinding`](../policy/api/policy_service.proto)
+with an expiry and retry key, and the [Identity page](../frontend/identities/identity_page.tsx) calls both.
+Missing:
+
+1. **RPCs.** Accept a duration as an alternative to `expires_at`, counted from when the grant is
+   created. Waiting for approval then does not use it up, and a retry with the same key does not extend
+   it. Add an update that extends or shortens one grant, and a paged list of an Identity's grants,
+   since Actions cannot use the watch.
+2. **Actions.** Annotate list, grant, update and revoke. They join the PolicyService group from
+   [#28702](https://github.com/agentydragon/ducktape/pull/28702). Require manual approval for grant,
+   update and revoke at first.
+3. **Approval card.** Show who asks, the target Identity, what each PolicySet allows, the duration and
+   the reason. Warn if a set would let the Identity approve Actions or change policy. After approval
+   show the time left, with revoke and extend.
+4. **Identity page.** Show pending requests beside current grants. Add extend and a custom duration;
+   today's choices are 1 hour, 4 hours, 1 day, 7 days and until revoked.
+
+Decide:
+
+- **Edited sets.** A PolicySet can change between review and grant. Proposal: send the reviewed revision
+  and refuse the grant if it changed. Later edits still reach existing grants; say so on the card.
+- **Finding a set.** Can an agent list PolicySets without approval, so it knows what to ask for?
+- **Single permissions.** Start with existing PolicySets. A one-off rule needs its own set or an inline
+  rule that ends with the grant.
+- **Automatic approval.** Later, perhaps for short grants of chosen sets to the caller itself.
+
+The older [PolicyBinding Actions proposal](identity_ownership.md#proposed-policybinding-actions) covers
+changing any binding by UID, whichever RPC created it.
+Draft [#26995](https://github.com/agentydragon/ducktape/pull/26995) works through the agent's side.
+Its expiry starts at submission. Take what is still useful and close it.
+
+**Exit:** from MCP, request a 2-hour grant. Access is refused before approval, works after it and ends on
+time and on early revocation. Denial, a lost reply, an edited set and a replaced Identity grant
+nothing extra.
 
 ### `MANAGED_SA_RBAC` — grants for accounts without a Sandbox
 
@@ -2789,7 +2855,7 @@ Feed `KUBERNETES_DECOUPLING_DESIGN`.
 [Sandbox deletion and cleanup](../frontend/SPEC.md#environment-deletion-and-identity-cleanup)
 contracts. Remaining slices, each independent:
 
-- Track the [permission approval card](#agent_permission_requests--an-action-type-and-approval-view-for-permission-requests)
+- Track the [permission approval card](#agent_permission_requests--request-and-manage-permissions-on-an-identity)
   with its Action. It needs `ACTION_SURFACES_DESIGN`.
 - Offer Identity cleanup on Thread finish once `SESSION_AND_INBOX_LIFETIME` and
   `SESSION_LIFETIME_IMPLEMENTATION` define the backend operation. Default cleanup to selected

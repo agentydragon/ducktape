@@ -11,6 +11,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -38,6 +39,8 @@ type ActionDefinition struct {
 	InputSchemaValidation *action_servicepb.InputSchemaValidation
 	// Arguments is InputSchema compiled once, shared by every check of this Action.
 	Arguments *CompiledSchema
+	// RPCMethod pins the reflected target independently of its Action alias.
+	RPCMethod string
 	// ValidateRPC checks the reflected wire type and rules JSON Schema cannot express.
 	ValidateRPC func(json.RawMessage) error
 	// Title is the Action's display name; nil when it has none.
@@ -58,8 +61,7 @@ type ToolAnnotations struct {
 	OpenWorldHint   *bool
 }
 
-// Binding is where a group's Actions run: an MCPBinding, a PodBinding, an OrchestrationBinding or a
-// ServiceBinding.
+// Binding is where a group's Actions run: an MCPBinding, a PodBinding or a ServiceBinding.
 type Binding interface{ isBinding() }
 
 // MCPBinding reaches a reviewed upstream MCP server.
@@ -94,33 +96,15 @@ type PodBinding struct {
 	MaxOutputBytes    int
 }
 
-// OrchestrationBinding lists presets and launches Session Sandboxes under service authority.
-type OrchestrationBinding struct {
-	// Description is the executor as a caller sees it.
-	Description string
-	// Namespace is where Sandboxes are launched and their launcher grants written.
-	Namespace string
-	// Presets are the reviewed launch presets, a JSON object the executor reads.
-	Presets json.RawMessage
-}
-
 // ServiceBinding selects the executor for one native service.
 type ServiceBinding struct {
-	Kind        string
+	Kind        action_servicepb.ExecutorKind
 	Description string
 }
 
-const (
-	Environments      = "environments"
-	SessionDispatcher = "session_dispatcher"
-	History           = "history"
-	Threads           = "threads"
-)
-
-func (MCPBinding) isBinding()           {}
-func (PodBinding) isBinding()           {}
-func (OrchestrationBinding) isBinding() {}
-func (ServiceBinding) isBinding()       {}
+func (MCPBinding) isBinding()     {}
+func (PodBinding) isBinding()     {}
+func (ServiceBinding) isBinding() {}
 
 // Group is the unit of discovery and ownership: one executor binding, many Actions.
 type Group struct {
@@ -135,6 +119,9 @@ type Group struct {
 	// ObservedActions is the last discovery published for open watches. Nil means
 	// unavailable. New requests still call Discover, including after failures.
 	ObservedActions map[string]ActionDefinition
+	// Reflected groups derive their profiles and direct tools from each discovery.
+	CallerProfileID  string
+	ServiceProfileID string
 	// ActionProfileOverrides are profile allowlists from settings, applied when an executor offers the Action.
 	ActionProfileOverrides map[string][]string
 	// HiddenActions remain executable for already-admitted requests but are not discoverable or newly submittable.
@@ -156,7 +143,21 @@ func (g *Group) Current(ctx context.Context) *Group {
 	var err error
 	snapshot.Actions, err = g.Discover(ctx)
 	snapshot.Available = err == nil
+	snapshot.ResolveDirectTools()
 	return &snapshot
+}
+
+// ResolveDirectTools updates a private snapshot, never the shared group.
+func (g *Group) ResolveDirectTools() {
+	if g.CallerProfileID == "" {
+		return
+	}
+	g.DirectTools = make(map[string]*string)
+	for name, def := range g.Actions {
+		if _, hidden := g.HiddenActions[name]; !hidden && slices.Contains(def.AllowedProfiles, g.CallerProfileID) {
+			g.DirectTools[name] = &g.CallerProfileID
+		}
+	}
 }
 
 // Catalog is the groups this process was started with, by key. The zero Catalog holds none.
@@ -309,6 +310,22 @@ func New(
 		if err != nil {
 			return nil, fmt.Errorf("group %s: %w", key, err)
 		}
+		if group.CallerProfileID != "" || group.ServiceProfileID != "" {
+			service, ok := group.Executor.(ServiceBinding)
+			if !ok || len(group.DirectTools) != 0 || c.profiles[group.CallerProfileID].Mode != executionprofile.CallerIdentity {
+				return nil, fmt.Errorf("group %s: automatic direct tools require a reflected group, caller profile and no explicit direct_tools", key)
+			}
+			if id := group.ServiceProfileID; id != "" && (service.Kind == action_servicepb.ExecutorKind_EXECUTOR_KIND_THREADS || c.profiles[id].Mode != executionprofile.ActionService) {
+				return nil, fmt.Errorf("group %s: invalid service profile", key)
+			}
+			for name, ids := range group.ActionProfileOverrides {
+				for _, id := range ids {
+					if id != group.CallerProfileID && id != group.ServiceProfileID {
+						return nil, fmt.Errorf("group %s: %s profile %s outside group defaults", key, name, id)
+					}
+				}
+			}
+		}
 		if mcp, ok := group.Executor.(MCPBinding); ok && mcp.PresentationBindingID != "" {
 			if previous, exists := presentationBindings[mcp.PresentationBindingID]; exists {
 				return nil, fmt.Errorf("group %s: presentation_binding_id already used by group %s", key, previous)
@@ -327,6 +344,8 @@ func newGroup(key string, s *actionconfig.ActionGroup, patternBudget time.Durati
 	}
 	g := &Group{
 		Title:                  s.GetTitle(),
+		CallerProfileID:        s.GetCallerProfileId(),
+		ServiceProfileID:       s.GetServiceProfileId(),
 		Description:            s.GetDescription(),
 		Executor:               executor,
 		Available:              s.GetAvailable(),
@@ -391,20 +410,11 @@ func binding(key string, s *actionconfig.Executor) (Binding, error) {
 			Description: s.GetDescription(), Namespace: s.GetNamespace(), Templates: maps.Clone(s.GetTemplates()),
 			MaxTimeoutSeconds: int(protosettings.DurationOr(s.GetMaxTimeout(), 30*time.Minute) / time.Second), MaxOutputBytes: int(s.GetMaxOutputBytes()),
 		}, nil
-	case action_servicepb.ExecutorKind_EXECUTOR_KIND_ORCHESTRATION_V1:
-		presets, err := jsonObject(s.GetPresets())
-		if err != nil {
-			return nil, fmt.Errorf("presets %w", err)
-		}
-		return OrchestrationBinding{Description: s.GetDescription(), Namespace: s.GetNamespace(), Presets: presets}, nil
-	case action_servicepb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS:
-		return ServiceBinding{Kind: Environments, Description: s.GetDescription()}, nil
-	case action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER:
-		return ServiceBinding{Kind: SessionDispatcher, Description: s.GetDescription()}, nil
-	case action_servicepb.ExecutorKind_EXECUTOR_KIND_THREADS:
-		return ServiceBinding{Kind: Threads, Description: s.GetDescription()}, nil
-	case action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY:
-		return ServiceBinding{Kind: History, Description: s.GetDescription()}, nil
+	case action_servicepb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS,
+		action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER,
+		action_servicepb.ExecutorKind_EXECUTOR_KIND_THREADS,
+		action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY:
+		return ServiceBinding{Kind: s.GetExecutorKind(), Description: s.GetDescription()}, nil
 	default:
 		return nil, errors.New("unsupported executor kind")
 	}
@@ -441,6 +451,16 @@ func newAction(s *actionconfig.Action, patternBudget time.Duration) (ActionDefin
 func ApplyActionProfileOverrides(group *Group, actions map[string]ActionDefinition) (map[string]ActionDefinition, error) {
 	result := make(map[string]ActionDefinition, len(actions))
 	for name, definition := range actions {
+		if group.CallerProfileID != "" {
+			if !IsKey(name) || strings.Contains(name, "__") {
+				return nil, fmt.Errorf("invalid direct Action name %q", name)
+			}
+			definition.AllowedProfiles = []string{group.CallerProfileID}
+			if group.ServiceProfileID != "" {
+				definition.AllowedProfiles = append(definition.AllowedProfiles, group.ServiceProfileID)
+				slices.Sort(definition.AllowedProfiles)
+			}
+		}
 		result[name] = definition
 	}
 	for name, profiles := range group.ActionProfileOverrides {

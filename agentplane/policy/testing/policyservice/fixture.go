@@ -65,7 +65,7 @@ func (e *environments) GetEnvironment(ctx context.Context, request *environmentp
 	return reader.GetEnvironment(ctx, request, options...)
 }
 
-// ReadEnvironmentsFrom has the Sandbox checks (launcher grants, Sandbox grants and Sandbox workload registrations)
+// ReadEnvironmentsFrom has the Sandbox checks (Sandbox grants and Sandbox workload registrations)
 // read Environments from reader, a client of EnvironmentService as the Policy Controller.
 func (f *Fixture) ReadEnvironmentsFrom(reader environmentpb.EnvironmentServiceClient) {
 	f.environments.mu.Lock()

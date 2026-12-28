@@ -4,13 +4,11 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	test "github.com/agentydragon/ducktape/agentplane/action_service/testing/serviceexec"
-	"github.com/agentydragon/ducktape/agentplane/action_service/threads"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	pb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threadspb"
 	"github.com/google/uuid"
@@ -37,7 +35,7 @@ func connect(t *testing.T, b pb.ThreadServiceServer) *grpc.ClientConn {
 
 func TestRetryAsOriginalCaller(t *testing.T) {
 	r := new(recorder)
-	executor, err := threads.NewExecutor(test.Peers{Threads: connect(t, r)}, test.Peers{Threads: connect(t, new(recorder))}, time.Second)
+	executor, err := test.Compile("threads", connect(t, r), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +66,7 @@ func (lostReply) PostThreadMessage(context.Context, *pb.PostThreadMessageRequest
 }
 
 func TestUnconfirmedWrite(t *testing.T) {
-	ex, err := threads.NewExecutor(test.Peers{Threads: connect(t, lostReply{})}, test.Peers{}, time.Second)
+	ex, err := test.Compile("threads", connect(t, lostReply{}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

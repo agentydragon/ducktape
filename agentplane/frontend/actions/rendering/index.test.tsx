@@ -1782,29 +1782,12 @@ describe("card decision buttons capability", () => {
     ["sessions", "get_dispatch", { command_id: "command-1" }],
     ["history", "wait_for_turn", { session_id: "session-1", after_cursor: "12", wait_seconds: 15 }],
     ["history", "get_session_summary", { session_id: "session-1" }],
-    ["orchestration_v1", "get_session", { sandbox: { name: "review-box", uid: "uid-1" }, session_id: "session-1" }],
-    ["orchestration_v1", "list_sessions", { sandbox: { name: "review-box", uid: "uid-1" } }],
-    [
-      "orchestration_v1",
-      "read_turns",
-      { sandbox: { name: "review-box", uid: "uid-1" }, session_id: "session-1", count: 5 },
-    ],
   ] as const)("allows a scoped %s/%s and rejects unknown options", (group, name, args) => {
     const action = identity(group, name);
     expect(appActionRendering.actionOffersCardDecisionButtons(action, args)).toBe(true);
     expect(appActionRendering.actionCompactCardExpands(action, args)).toBe(false);
     expect(appActionRendering.actionOffersCardDecisionButtons(action, { ...args, all_sessions: true })).toBe(false);
     expect(appActionRendering.actionCompactCardExpands(action, { ...args, all_sessions: true })).toBe(true);
-  });
-
-  it("requires full review for unknown options within a Sandbox target", () => {
-    const action = identity("orchestration_v1", "get_session");
-    const args = {
-      session_id: "session-1",
-      sandbox: { name: "review-box", uid: "uid-1", namespace: "another-namespace" },
-    };
-    expect(appActionRendering.actionOffersCardDecisionButtons(action, args)).toBe(false);
-    expect(appActionRendering.actionCompactCardExpands(action, args)).toBe(true);
   });
 
   it("keeps compact Gmail search approvals for visible scope and sends custom labels to review", () => {

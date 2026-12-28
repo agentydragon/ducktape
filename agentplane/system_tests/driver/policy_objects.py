@@ -8,6 +8,7 @@ from types import TracebackType
 from typing import Any, Literal
 from uuid import uuid4
 
+from more_itertools import one
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.action_service.api import action_service_pb2
@@ -84,6 +85,13 @@ class PolicyObjects:
         self, name: str, *, sandbox: environment_service_pb2.EnvironmentDescriptor, policy_sets: list[str]
     ) -> str:
         return await self.create_identity_binding(name, identity_name=sandbox.identity_name, policy_sets=policy_sets)
+
+    async def delete_binding(self, name: str) -> None:
+        """Withdraw a binding this scope created; its later cleanup tolerates the absence."""
+        uid = one(owned.uid for owned in self.created if owned.kind == "binding" and owned.name == name)
+        assert uid is not None
+        async with policy_manager_client(self.cluster) as manager:
+            await manager.delete_policy_binding(record_uid=uid)
 
     async def create_identity_binding(self, name: str, *, identity_name: str, policy_sets: list[str]) -> str:
         spec: dict[str, Any] = {

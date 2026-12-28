@@ -10,9 +10,7 @@ import (
 	"time"
 
 	"buf.build/go/protovalidate"
-	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
 	"github.com/agentydragon/ducktape/agentplane/proto/actionpb"
@@ -25,11 +23,6 @@ import (
 	"google.golang.org/protobuf/types/dynamicpb"
 )
 
-type Binding struct {
-	Definition func(time.Duration) (catalog.ActionDefinition, error)
-	Invoke     func(context.Context, grpc.ClientConnInterface, json.RawMessage) (any, error)
-}
-
 var boundary = regexp.MustCompile("([a-z0-9])([A-Z])")
 
 // Local resolves a linked descriptor for offline validation and bootstrap.
@@ -41,23 +34,16 @@ func Local(api *grpc.ServiceDesc) protoreflect.ServiceDescriptor {
 	return d.(protoreflect.ServiceDescriptor)
 }
 
-func (p Peers) Descriptor(api *grpc.ServiceDesc) protoreflect.ServiceDescriptor {
-	if remote := p.Descriptors[protoreflect.FullName(api.ServiceName)]; remote != nil {
-		return remote
-	}
-	return Local(api)
-}
-
-func Bindings(svc protoreflect.ServiceDescriptor, group string) (map[string]Binding, error) {
+// AddUnaryMethods registers just the annotated unary RPCs of a reflected service.
+func (g *Group) AddUnaryMethods(svc protoreflect.ServiceDescriptor, group string, budget time.Duration) error {
 	if proto.GetExtension(svc.Options(), actionpb.E_ActionGroup).(string) != group {
-		return nil, fmt.Errorf("%s: expected action_group %q", svc.FullName(), group)
+		return fmt.Errorf("%s: expected action_group %q", svc.FullName(), group)
 	}
 	// Keep the validator's descriptor cache scoped to this service snapshot.
 	validator, err := protovalidate.New()
 	if err != nil {
-		return nil, err
+		return err
 	}
-	bindings := map[string]Binding{}
 	for i := 0; i < svc.Methods().Len(); i++ {
 		m := svc.Methods().Get(i)
 		a := proto.GetExtension(m.Options(), actionpb.E_Action).(*actionpb.Action)
@@ -65,104 +51,69 @@ func Bindings(svc protoreflect.ServiceDescriptor, group string) (map[string]Bind
 			continue
 		}
 		if m.IsStreamingClient() || m.IsStreamingServer() || (a.GetEffect() != actionpb.Action_EFFECT_READ && a.GetEffect() != actionpb.Action_EFFECT_WRITE) {
-			return nil, fmt.Errorf("%s: expected unary READ or WRITE", string(m.Name()))
+			return fmt.Errorf("%s: expected unary READ or WRITE", string(m.Name()))
 		}
 		name := a.GetName()
 		if name == "" {
 			name = strings.ToLower(boundary.ReplaceAllString(string(m.Name()), "${1}_${2}"))
 		}
-		if _, ok := bindings[name]; ok {
-			return nil, fmt.Errorf("duplicate action %s", name)
-		}
-
 		description := a.GetDescription()
 		if description == "" {
-			return nil, fmt.Errorf("%s: missing action.description", m.FullName())
+			return fmt.Errorf("%s: missing action.description", m.FullName())
 		}
 		schema, err := inputSchema(m.Input(), 0)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		document, err := json.Marshal(schema)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		bindings[name] = bind(m, a, document, validator)
+		if err := g.bind(name, m, a, document, validator, budget); err != nil {
+			return err
+		}
 	}
-	return bindings, nil
+	return nil
 }
 
-func bind(m protoreflect.MethodDescriptor, a *actionpb.Action, schema json.RawMessage, validator protovalidate.Validator) Binding {
+func (g *Group) bind(name string, m protoreflect.MethodDescriptor, a *actionpb.Action, schema json.RawMessage, validator protovalidate.Validator, budget time.Duration) error {
 	title := string(m.Name())
 	read := a.GetEffect() == actionpb.Action_EFFECT_READ
 	method := "/" + string(m.Parent().FullName()) + "/" + title
-	return Binding{
-		Definition: func(budget time.Duration) (catalog.ActionDefinition, error) {
-			def, err := catalog.GeneratedInput(a.GetDescription(), title, read, schema, budget)
-			if err != nil {
-				return def, err
-			}
-			def.ValidateRPC = func(raw json.RawMessage) error {
-				req := dynamicpb.NewMessage(m.Input())
-				if err := protojson.Unmarshal(raw, req); err != nil {
-					return catalog.ErrInvalidArguments
-				}
-				err := validator.Validate(req)
-				var invalid *protovalidate.ValidationError
-				if errors.As(err, &invalid) {
-					return catalog.ErrInvalidArguments
-				}
-				return err
-			}
-			return def, nil
-		},
-		Invoke: func(ctx context.Context, c grpc.ClientConnInterface, raw json.RawMessage) (any, error) {
-			req := dynamicpb.NewMessage(m.Input())
-			if protojson.Unmarshal(raw, req) != nil {
-				return nil, catalog.ErrInvalidArguments
-			}
-			var trailers metadata.MD
-			out := dynamicpb.NewMessage(m.Output())
-			err := c.Invoke(ctx, method, req, out, grpc.Trailer(&trailers))
-			if err == nil {
-				return ProtoResult(out)
-			}
-			if result, ok := actionstatus.Reply(trailers, err); ok {
-				return result, nil
-			}
-			if read {
-				return RPCReadResult(title, out, err)
-			}
-			return nil, worker.ErrOutcomeUnknown
-		},
+	def, err := catalog.GeneratedInput(a.GetDescription(), title, read, schema, budget)
+	if err != nil {
+		return err
 	}
-}
-
-// NewBound compiles the group's schemas once. The selector receives only the
-// peers chosen for this request's admitted execution profile.
-func NewBound(delegated, service Peers, budget time.Duration, requirements func(string) ServicePeerRequirements, bindings map[string]Binding, client func(Peers) grpc.ClientConnInterface) (*Executor, error) {
-	defs := make(map[string]catalog.ActionDefinition, len(bindings))
-	for name, b := range bindings {
-		def, err := b.Definition(budget)
-		if err != nil {
-			return nil, err
+	def.ValidateRPC = func(raw json.RawMessage) error {
+		req := dynamicpb.NewMessage(m.Input())
+		if err := protojson.Unmarshal(raw, req); err != nil {
+			return catalog.ErrInvalidArguments
 		}
-		defs[name] = def
+		err := validator.Validate(req)
+		var invalid *protovalidate.ValidationError
+		if errors.As(err, &invalid) {
+			return catalog.ErrInvalidArguments
+		}
+		return err
 	}
-	dispatch := func(ctx context.Context, r store.ExecutionRequest, p Peers) (any, error) {
-		name := r.Action.Name
-		b, ok := bindings[name]
-		if !ok {
-			return nil, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, "unknown action %q", name)
+	def.RPCMethod = method
+	return g.Register(name, def, func(ctx context.Context, c grpc.ClientConnInterface, raw json.RawMessage) (any, error) {
+		req := dynamicpb.NewMessage(m.Input())
+		if protojson.Unmarshal(raw, req) != nil {
+			return nil, catalog.ErrInvalidArguments
 		}
-		c := client(p)
-		if c == nil {
-			return nil, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE, "service unavailable")
+		var trailers metadata.MD
+		out := dynamicpb.NewMessage(m.Output())
+		err := c.Invoke(ctx, method, req, out, grpc.Trailer(&trailers))
+		if err == nil {
+			return ProtoResult(out)
 		}
-		if err := catalog.DecodeArguments(ctx, defs[name].Arguments, r.Arguments, nil); err != nil {
-			return nil, err
+		if result, ok := actionstatus.Reply(trailers, err); ok {
+			return result, nil
 		}
-		return b.Invoke(ctx, c, r.Arguments)
-	}
-	return &Executor{delegated: delegated, service: service, requirements: requirements, actions: defs, dispatch: dispatch}, nil
+		if read {
+			return RPCReadResult(title, out, err)
+		}
+		return nil, worker.ErrOutcomeUnknown
+	})
 }

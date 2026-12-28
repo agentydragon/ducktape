@@ -155,7 +155,6 @@ class ControlPlane(Construct):
         session_claim_sync_interval: duration_pb2.Duration,
         runtime_proxy_readers: tuple[str, ...] = (),
         dispatcher_callers: Mapping[ServiceAccountRef, Pods],
-        orchestration_callers: Mapping[ServiceAccountRef, Pods],
         delegation_actor: ServiceAccountRef | None,
         registry_secret_name: str | None = image_automation.GITLAB_PULL_SECRET,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
@@ -172,11 +171,6 @@ class ControlPlane(Construct):
         self.env = env
         self.dispatcher_callers = dispatcher_callers
         endpoint = session_dispatcher.sessions_service(namespace)
-        dispatcher_service_callers = {APP_URI, GITHUB_OBSERVER_URI}
-        if ServiceAccountRef(
-            namespace=namespace, name=actions.NAME
-        ) in orchestration_callers or "session_service_dispatcher" in actions.service_profile_peers(env):
-            dispatcher_service_callers.add(ACTIONS_URI)
         prerequisites = Construct(self, "sessions-prerequisites")
         account = ServiceAccount(
             prerequisites,
@@ -279,7 +273,7 @@ class ControlPlane(Construct):
             rpc=serving_tls.spiffe_listener(endpoint.pod_port),
             gateway_tls=client.client_tls(RUNTIME_PROXY_URI, client_uri=SESSIONS_URI),
             runner_control_target_template=runtime_gateway.service(namespace).authority,
-            dispatcher_service_callers=sorted(dispatcher_service_callers),
+            dispatcher_service_callers=sorted({APP_URI, GITHUB_OBSERVER_URI, ACTIONS_URI}),
             dispatcher_service_delegation=dispatcher_service_delegation,
             # The defaults the file has always spelled out.
             max_queued_per_session=1000,
@@ -372,10 +366,8 @@ def serving_chart(app: App, *, env: Environment) -> Chart:
             env.namespace
         ).pods,
     }
-    orchestration = actions.orchestration_callers(env)
     if env.threads:
         callers[ServiceAccountRef(namespace=env.namespace, name=threads.NAME)] = threads.service(env.namespace).pods
-    dispatcher_delegation = actions.session_dispatcher_callers(env)
     delegation_actor = (
         ServiceAccountRef(namespace=env.namespace, name=actions.NAME)
         if actions.session_dispatcher_delegation_enabled(env)
@@ -389,8 +381,7 @@ def serving_chart(app: App, *, env: Environment) -> Chart:
         sessions_image=SESSIONS_IMAGE,
         session_claim_sync_interval=duration_pb2.Duration(seconds=60),
         handoff_history_target=history_service.service(env.namespace).authority if env.native_session_handoff else None,
-        dispatcher_callers=callers | orchestration | dispatcher_delegation,
-        orchestration_callers=orchestration,
+        dispatcher_callers=callers | actions.subscription_callers(env),
         delegation_actor=delegation_actor,
     ).add_platform_resources()
     return chart

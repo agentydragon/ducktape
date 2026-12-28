@@ -58,7 +58,7 @@ import {
   JournalStore,
   SystemComponentState,
   ListModelsResponseSchema,
-  WatchThreadMetadataResponseSchema,
+  WatchSessionMetadataResponseSchema,
   WatchOperatorThreadStatesResponseSchema,
 } from "../../app/api/app_service_pb";
 import { MigrationService } from "../../postgres/migrationstatus/migrations_pb";
@@ -98,7 +98,7 @@ function fail(code: Code, message: string): never {
 export const threadState: SandboxThreadFixtureState = {
   mapThread: (thread) => thread,
   threadEntityRows: (threadId) =>
-    threadId === THREADS[2].metadata.threadId ? statesRows(threadId) : standardRows(threadId),
+    threadId === THREADS[2].metadata.sessionId ? statesRows(threadId) : standardRows(threadId),
 };
 
 /** Switches a test sets on the mock services, before mounting or (`publish`) while a stream is open. */
@@ -678,8 +678,8 @@ registerRoutes(
         .map((row) => inThread(sessionId, row)),
     });
   }),
-  rpcRoute(AppService.method.getThreadMetadata, (input) => {
-    const thread = threadById(input.threadId);
+  rpcRoute(AppService.method.getSessionMetadata, (input) => {
+    const thread = threadById(input.sessionId);
     return thread === undefined
       ? fail(Code.NotFound, "thread not found")
       : { metadata: threadState.mapThread(thread).metadata };
@@ -1013,23 +1013,23 @@ registerRoutes(
       signal
     )
   ),
-  rpcRoute(AppService.method.watchThreadMetadata, (_input, signal) => {
+  rpcRoute(AppService.method.watchSessionMetadata, (_input, signal) => {
     if (flags.has("threadsWaiting")) return rpcWatch([], signal);
     // Each publish resends every Thread, which is a valid batch of changes.
     const frames = () => {
       const updatesConnected = !flags.has("threadDatabaseDisconnected");
       return [
         ...THREADS_WITH_SANDBOXES.map((thread) =>
-          create(WatchThreadMetadataResponseSchema, {
+          create(WatchSessionMetadataResponseSchema, {
             frame: { case: "upsert", value: threadState.mapThread(thread).metadata },
             updatesConnected,
           })
         ),
-        create(WatchThreadMetadataResponseSchema, { frame: { case: "caughtUp", value: {} }, updatesConnected }),
+        create(WatchSessionMetadataResponseSchema, { frame: { case: "caughtUp", value: {} }, updatesConnected }),
       ];
     };
     return liveRpcWatch(
-      AppService.method.watchThreadMetadata,
+      AppService.method.watchSessionMetadata,
       frames(),
       frames,
       signal,
@@ -1041,7 +1041,7 @@ registerRoutes(
     const fields = input.selected?.fieldMask?.paths ?? [];
     const frames = () => [
       ...THREADS_WITH_SANDBOXES.map(threadState.mapThread)
-        .filter((thread) => wanted.has(thread.metadata.threadId))
+        .filter((thread) => wanted.has(thread.metadata.sessionId))
         .map((thread) =>
           create(WatchSessionSummariesResponseSchema, {
             observation: { case: "upsert", value: maskSessionSummary(thread.summary, fields) },

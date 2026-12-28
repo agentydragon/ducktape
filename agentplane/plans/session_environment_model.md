@@ -310,7 +310,7 @@ ambient access. Narrower privileges require actual isolation. Separate
 Session IDs, cwd, or tool labels cannot supply it.
 
 - Policy grants to one Identity apply across its Sessions. Scope
-  [temporary permission requests](task_dag.md#agent_permission_requests--an-action-type-and-approval-view-for-permission-requests)
+  [temporary permission requests](task_dag.md#agent_permission_requests--request-and-manage-permissions-on-an-identity)
   accordingly. Account for additive grants, propagation delay, open streams
   and data already obtained. Include [egress](../egress/SPEC.md#decision)
   and shared external accounts in the review.

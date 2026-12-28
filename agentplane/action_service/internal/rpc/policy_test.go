@@ -255,7 +255,7 @@ const (
 	testAction = "test-action"
 )
 
-// refusedSchema is an argument_schema rule the CRD admits and this service refuses: its schema is no JSON Schema.
+// refusedSchema models a malformed schema stored before write-time validation.
 func refusedSchema() *resourcepb.Grant {
 	return &resourcepb.Grant{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
 		Actions:   map[string]*structpb.ListValue{testGroup: policyspec.ActionNames(testAction)},
@@ -377,7 +377,7 @@ func TestActionPolicyRejectsMalformedSelectors(t *testing.T) {
 func TestOnlyAnOperatorIsShownTheBindingDiagnostics(t *testing.T) {
 	namespace := newPolicyNamespace(t)
 	set := namespace.policySet(t, "test-set", exactActions(testGroup, testAction))
-	refused := namespace.policySet(t, "test-refused-set", refusedSchema())
+	refused := namespace.policySet(t, "test-refused-set", exactActions(testGroup, testAction))
 	binding := &policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: namespace.name, Name: "test-binding"},
 		Spec: &resourcepb.PolicyBindingSpec{
@@ -388,6 +388,10 @@ func TestOnlyAnOperatorIsShownTheBindingDiagnostics(t *testing.T) {
 	namespace.identities.SeedPolicies(t, binding)
 	binding = namespace.identities.DatabasePolicyBinding(t, binding.GetIdentity().GetName())
 	index := namespace.watch(t)
+	// Preserve the real UID and binding pin, but simulate an older watch record
+	// that would now be refused by PolicyService on write.
+	refused.Spec.Grants = []*resourcepb.Grant{refusedSchema()}
+	index.Rules.PutPolicySet(refused)
 	s := serveWithPolicy(t, &catalog.Catalog{}, namespace, index)
 	workloadView := &action_servicepb.CallerActionPolicy{
 		Subject: accountView(callerAccount), Synced: true,

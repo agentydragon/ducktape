@@ -1,44 +1,62 @@
-package threads
+// Package drafts stores private composer drafts for Sessions and authored Threads.
+package drafts
 
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/postgres"
-
+	"github.com/agentydragon/ducktape/agentplane/app/internal/preferences"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/sqlcdb"
-
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 )
 
 const DraftChannel = "agentplane_draft_changes"
 
-// OperatorKey partitions operator notifications without putting account details on LISTEN.
-func OperatorKey(operator Operator) string {
-	data, _ := json.Marshal([2]string{operator.Issuer, operator.Subject})
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
+type Store struct{ db *sql.DB }
+
+func NewStore(db *sql.DB) *Store { return &Store{db: db} }
+
+// Namespace partitions drafts by account and attachment kind even when the
+// Session and authored Thread have identical UUIDs and revision IDs.
+type Namespace struct {
+	preferences.Operator
+	Kind TargetKind
 }
 
-func DraftKey(scope OperatorScope) string {
-	return OperatorKey(scope.Operator) + ":" + scope.ThreadID.String()
+type TargetKind int
+
+const (
+	Session TargetKind = iota
+	AuthoredThread
+)
+
+type Scope struct {
+	Namespace
+	TargetID uuid.UUID
 }
 
-func commitDraft(ctx context.Context, tx *sql.Tx, scope OperatorScope) error {
+// Preserve the original revision, replay and watch keys. Authored drafts use
+// the account digest as subject and the empty issuer reserved for this purpose.
+func (n Namespace) storageOperator() preferences.Operator {
+	if n.Kind == AuthoredThread {
+		return preferences.Operator{Subject: preferences.OperatorKey(n.Operator)}
+	}
+	return n.Operator
+}
+
+func DraftKey(scope Scope) string {
+	return preferences.OperatorKey(scope.storageOperator()) + ":" + scope.TargetID.String()
+}
+
+func commitDraft(ctx context.Context, tx *sql.Tx, scope Scope) error {
 	if err := postgres.Notify(ctx, tx, DraftChannel, DraftKey(scope)); err != nil {
 		return err
 	}
-	account := OperatorKey(scope.Operator)
-	if scope.Issuer == "" {
-		// Authored drafts use the verified operator's account key as their subject.
-		account = scope.Subject
-	}
+	account := preferences.OperatorKey(scope.Operator)
 	if err := postgres.Notify(ctx, tx, DraftChannel, account); err != nil {
 		return err
 	}
@@ -52,12 +70,14 @@ type Draft struct {
 }
 
 // DraftTargetIDs lists targets with a nonblank visible draft in the supplied operator namespace.
-func (s *Store) DraftTargetIDs(ctx context.Context, operator Operator) ([]string, error) {
+func (s *Store) DraftTargetIDs(ctx context.Context, namespace Namespace) ([]string, error) {
+	operator := namespace.storageOperator()
 	return sqlcdb.New(s.db).DraftTargetIDs(ctx, operator.Issuer, operator.Subject)
 }
 
-func (s *Store) ListDrafts(ctx context.Context, scope OperatorScope) ([]Draft, error) {
-	rows, err := sqlcdb.New(s.db).ListDrafts(ctx, scope.ThreadID, scope.Issuer, scope.Subject)
+func (s *Store) ListDrafts(ctx context.Context, scope Scope) ([]Draft, error) {
+	op := scope.storageOperator()
+	rows, err := sqlcdb.New(s.db).ListDrafts(ctx, scope.TargetID, op.Issuer, op.Subject)
 	if err != nil {
 		return nil, err
 	}
@@ -70,13 +90,13 @@ func (s *Store) ListDrafts(ctx context.Context, scope OperatorScope) ([]Draft, e
 
 // WriteDraft inserts a successor before retiring its parent, within one transaction. An
 // already-retired parent produces a separate draft. A replay never mutates either revision.
-func (s *Store) WriteDraft(ctx context.Context, scope OperatorScope, base, revision uuid.UUID, text string) (bool, error) {
+func (s *Store) WriteDraft(ctx context.Context, scope Scope, base, revision uuid.UUID, text string) (bool, error) {
 	return s.writeDraft(ctx, scope, base, uuid.Nil, revision, text)
 }
 
 // WriteDraftSequence commits a linear edit chain. The reply reports whether the
 // first edit forked. Its successors all replace their direct, then-live parents.
-func (s *Store) WriteDraftSequence(ctx context.Context, scope OperatorScope, base, first, last uuid.UUID, text string) (bool, error) {
+func (s *Store) WriteDraftSequence(ctx context.Context, scope Scope, base, first, last uuid.UUID, text string) (bool, error) {
 	if text == "" || first.Version() != 8 || !bytes.Equal(first[:12], last[:12]) ||
 		bytes.Compare(first[:], last[:]) >= 0 || (bytes.Compare(base[:], first[:]) >= 0 && bytes.Compare(base[:], last[:]) <= 0) {
 		return false, ErrDraftSequenceInvalid
@@ -84,7 +104,8 @@ func (s *Store) WriteDraftSequence(ctx context.Context, scope OperatorScope, bas
 	return s.writeDraft(ctx, scope, base, first, last, text)
 }
 
-func (s *Store) writeDraft(ctx context.Context, scope OperatorScope, base, first, revision uuid.UUID, text string) (bool, error) {
+func (s *Store) writeDraft(ctx context.Context, scope Scope, base, first, revision uuid.UUID, text string) (bool, error) {
+	op := scope.storageOperator()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -92,7 +113,7 @@ func (s *Store) writeDraft(ctx context.Context, scope OperatorScope, base, first
 	defer tx.Rollback()
 	if text == "" {
 		count, err := sqlcdb.New(tx).RetireDraft(ctx, sqlcdb.RetireDraftParams{
-			ThreadID: scope.ThreadID, OperatorIssuer: scope.Issuer, OperatorSubject: scope.Subject, RevisionID: base,
+			ThreadID: scope.TargetID, OperatorIssuer: op.Issuer, OperatorSubject: op.Subject, RevisionID: base,
 		})
 		if err != nil || count == 0 {
 			return false, err
@@ -100,9 +121,9 @@ func (s *Store) writeDraft(ctx context.Context, scope OperatorScope, base, first
 		return false, commitDraft(ctx, tx, scope)
 	}
 	count, err := sqlcdb.New(tx).InsertDraft(ctx, sqlcdb.InsertDraftParams{
-		ThreadID:        scope.ThreadID,
-		OperatorIssuer:  scope.Issuer,
-		OperatorSubject: scope.Subject,
+		ThreadID:        scope.TargetID,
+		OperatorIssuer:  op.Issuer,
+		OperatorSubject: op.Subject,
 		RevisionID:      revision,
 		Body:            &text,
 	})
@@ -118,9 +139,9 @@ func (s *Store) writeDraft(ctx context.Context, scope OperatorScope, base, first
 		}
 		var overlap bool
 		overlap, err = sqlcdb.New(tx).DraftRangeUsed(ctx, sqlcdb.DraftRangeUsedParams{
-			ThreadID:        scope.ThreadID,
-			OperatorIssuer:  scope.Issuer,
-			OperatorSubject: scope.Subject,
+			ThreadID:        scope.TargetID,
+			OperatorIssuer:  op.Issuer,
+			OperatorSubject: op.Subject,
 			FirstRevision:   first,
 			LastRevision:    revision,
 		})
@@ -134,17 +155,17 @@ func (s *Store) writeDraft(ctx context.Context, scope OperatorScope, base, first
 	var separated bool
 	if count == 0 {
 		return sqlcdb.New(tx).DraftSeparated(ctx, sqlcdb.DraftSeparatedParams{
-			ThreadID:        scope.ThreadID,
-			OperatorIssuer:  scope.Issuer,
-			OperatorSubject: scope.Subject,
+			ThreadID:        scope.TargetID,
+			OperatorIssuer:  op.Issuer,
+			OperatorSubject: op.Subject,
 			RevisionID:      revision,
 		})
 	}
 	if base != uuid.Nil {
 		count, err := sqlcdb.New(tx).RetireDraft(ctx, sqlcdb.RetireDraftParams{
-			ThreadID:        scope.ThreadID,
-			OperatorIssuer:  scope.Issuer,
-			OperatorSubject: scope.Subject,
+			ThreadID:        scope.TargetID,
+			OperatorIssuer:  op.Issuer,
+			OperatorSubject: op.Subject,
 			RevisionID:      base,
 		})
 		if err != nil {
@@ -157,9 +178,9 @@ func (s *Store) writeDraft(ctx context.Context, scope OperatorScope, base, first
 			// of its parent and leave both visible. The client retries in parent-first order.
 
 			_, err := sqlcdb.New(tx).SeparateDraft(ctx, sqlcdb.SeparateDraftParams{
-				ThreadID:        scope.ThreadID,
-				OperatorIssuer:  scope.Issuer,
-				OperatorSubject: scope.Subject,
+				ThreadID:        scope.TargetID,
+				OperatorIssuer:  op.Issuer,
+				OperatorSubject: op.Subject,
 				RevisionID:      revision,
 				DraftReplay:     base,
 				Separated:       first == uuid.Nil,
@@ -174,9 +195,9 @@ func (s *Store) writeDraft(ctx context.Context, scope OperatorScope, base, first
 	}
 	if first != uuid.Nil {
 		err = sqlcdb.New(tx).SaveReplay(ctx, sqlcdb.SaveReplayParams{
-			ThreadID:        scope.ThreadID,
-			OperatorIssuer:  scope.Issuer,
-			OperatorSubject: scope.Subject,
+			ThreadID:        scope.TargetID,
+			OperatorIssuer:  op.Issuer,
+			OperatorSubject: op.Subject,
 			FirstRevision:   first,
 			LastRevision:    revision,
 			Separated:       separated,

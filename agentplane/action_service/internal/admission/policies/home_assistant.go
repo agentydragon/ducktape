@@ -3,27 +3,15 @@ package policies
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/util/sets"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
-	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 )
 
-// serviceCallAction is the upstream Home Assistant MCP server's one write tool. Listing it under exact_actions would
-// grant every service on every entity, `lock.unlock` and `homeassistant.restart` included.
-const serviceCallAction = "ha_call_service"
-
 var (
-	// entityIDPattern is Home Assistant's identifier alphabet. A call's `entity_id` is matched against the configured
-	// ids by exact string, so an id outside it, such as a comma-separated list, can never be configured as the one
-	// entity a call is approved for.
-	entityIDPattern = regexp.MustCompile(`^[a-z0-9_]+\.[a-z0-9_]+$`)
-	servicePattern  = regexp.MustCompile(`^[a-z0-9_]+$`)
 	// reviewedArguments cannot widen what a call touches: the target is checked on its own, and the rest only shape
 	// the response. `ws_command` is deliberately absent: a raw websocket escape hatch past the domain, service and
 	// entity.
@@ -46,39 +34,6 @@ type HomeAssistantEntityControl struct {
 
 func (HomeAssistantEntityControl) Type() store.PolicyKind {
 	return store.PolicyHomeAssistantEntityControl
-}
-
-func parseHomeAssistantEntityControl(spec *resourcepb.ActionPolicy_EntityControl, actions map[string]sets.Set[string]) (HomeAssistantEntityControl, error) {
-	for group, names := range actions {
-		if unreviewed := names.Difference(sets.New(serviceCallAction)); unreviewed.Len() > 0 {
-			return HomeAssistantEntityControl{}, fmt.Errorf(
-				"group %q lists %v; only %s is reviewed", group, sets.List(unreviewed), serviceCallAction,
-			)
-		}
-	}
-	if len(spec.Entities) == 0 {
-		return HomeAssistantEntityControl{}, errors.New("entities lists no entity")
-	}
-	entities := make(map[string]sets.Set[string], len(spec.Entities))
-	for entityID, list := range spec.Entities {
-		if !entityIDPattern.MatchString(entityID) {
-			return HomeAssistantEntityControl{}, fmt.Errorf("entity id %q does not match %s", entityID, entityIDPattern)
-		}
-		services, err := stringsOf(list)
-		if err != nil {
-			return HomeAssistantEntityControl{}, fmt.Errorf("entity %s: %w", entityID, err)
-		}
-		if len(services) == 0 {
-			return HomeAssistantEntityControl{}, fmt.Errorf("entity %s allows no service", entityID)
-		}
-		for _, service := range services {
-			if !servicePattern.MatchString(service) {
-				return HomeAssistantEntityControl{}, fmt.Errorf("service %q does not match %s", service, servicePattern)
-			}
-		}
-		entities[entityID] = sets.New(services...)
-	}
-	return HomeAssistantEntityControl{Entities: entities}, nil
 }
 
 func (k HomeAssistantEntityControl) evaluate(_ context.Context, _ store.ActionIdentity, arguments map[string]any, _ Visibility) Outcome {

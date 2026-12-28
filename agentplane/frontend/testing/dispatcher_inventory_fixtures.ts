@@ -152,7 +152,7 @@ export function addDispatcherActivityHost(): void {
     }),
   ];
   for (const thread of fixtures) {
-    if (threadById(thread.metadata.threadId)) continue;
+    if (threadById(thread.metadata.sessionId)) continue;
     THREADS_WITH_SANDBOXES.push(thread);
   }
 }
@@ -214,7 +214,7 @@ export function projectQueuedSession(): void {
   const projected = threadView(
     {
       ...source.metadata,
-      threadId: sessionId,
+      sessionId,
       name: "Waiting Session thread",
       createdAt: timestampAgo(0),
     },
@@ -235,7 +235,7 @@ export function projectQueuedSession(): void {
   );
   THREADS.push(projected);
   THREADS_WITH_SANDBOXES.push(projected);
-  publishStreams(AppService.method.watchThreadMetadata);
+  publishStreams(AppService.method.watchSessionMetadata);
   unrecordedSessions.delete(sessionId);
   publishStreams(SessionDispatcherService.method.watchSessions);
   publishStreams(HistoryService.method.watchSessionSummaries);
@@ -244,23 +244,23 @@ export function projectQueuedSession(): void {
 // Dispatcher creation and App/History recording have separate timestamps. Preserve the
 // established fixture order with independent Session creation times.
 const fixtureSessionCreatedAt = new Map(
-  THREADS_WITH_SANDBOXES.map((thread, index) => [thread.metadata.threadId, timestampAgo((index + 1) * HOUR)])
+  THREADS_WITH_SANDBOXES.map((thread, index) => [thread.metadata.sessionId, timestampAgo((index + 1) * HOUR)])
 );
 
 function sessionInventoryFrames(threadState: SessionThreadState, flags: ReadonlySet<string>) {
-  const sessions = THREADS_WITH_SANDBOXES.filter((thread) => !historicalThreads.has(thread.metadata.threadId))
+  const sessions = THREADS_WITH_SANDBOXES.filter((thread) => !historicalThreads.has(thread.metadata.sessionId))
     .map(threadState.mapThread)
     .map((thread) =>
       create(SessionSchema, {
-        sessionId: thread.metadata.threadId,
+        sessionId: thread.metadata.sessionId,
         placementGeneration: 1n,
         identity:
-          flags.has("authoredThreads") && [IDLE_THREAD, ARCHIVED_THREAD].includes(thread.metadata.threadId)
+          flags.has("authoredThreads") && [IDLE_THREAD, ARCHIVED_THREAD].includes(thread.metadata.sessionId)
             ? { name: "public-coder", uid: "demo-coder" }
-            : thread.metadata.threadId === DELETED_SANDBOX_THREAD
+            : thread.metadata.sessionId === DELETED_SANDBOX_THREAD
               ? { name: "sandbox-policy-identity", uid: "identity-sandbox-policy-identity" }
               : undefined,
-        createdAt: fixtureSessionCreatedAt.get(thread.metadata.threadId) ?? thread.metadata.createdAt,
+        createdAt: fixtureSessionCreatedAt.get(thread.metadata.sessionId) ?? thread.metadata.createdAt,
         placement: thread.summary.attached?.spec?.placement ?? {
           kind: {
             case: "environmentHosted",
@@ -273,19 +273,19 @@ function sessionInventoryFrames(threadState: SessionThreadState, flags: Readonly
         status: {
           materialization: SessionStatus_Materialization.ACCEPTED,
           requiredEnvironment:
-            requiredEnvironmentOverrides.get(thread.metadata.threadId) ?? SessionStatus_RequiredEnvironment.AVAILABLE,
+            requiredEnvironmentOverrides.get(thread.metadata.sessionId) ?? SessionStatus_RequiredEnvironment.AVAILABLE,
           // A stale inventory alone does not establish deletion.
-          detached: thread.metadata.threadId === DELETED_SANDBOX_THREAD && !flags.has("watchStale"),
-          acceptsDetachedInput: thread.metadata.threadId === DELETED_SANDBOX_THREAD && !flags.has("watchStale"),
-          hasNativeContinuation: thread.metadata.threadId === DELETED_SANDBOX_THREAD && !flags.has("watchStale"),
-          activity: defaultSessionActivity(thread.metadata.threadId),
+          detached: thread.metadata.sessionId === DELETED_SANDBOX_THREAD && !flags.has("watchStale"),
+          acceptsDetachedInput: thread.metadata.sessionId === DELETED_SANDBOX_THREAD && !flags.has("watchStale"),
+          hasNativeContinuation: thread.metadata.sessionId === DELETED_SANDBOX_THREAD && !flags.has("watchStale"),
+          activity: defaultSessionActivity(thread.metadata.sessionId),
           archived: thread.metadata.archived,
           admission:
-            thread.metadata.archived || (flags.has("closedThreadSession") && thread.metadata.threadId === IDLE_THREAD)
+            thread.metadata.archived || (flags.has("closedThreadSession") && thread.metadata.sessionId === IDLE_THREAD)
               ? SessionStatus_Admission.CLOSED
               : SessionStatus_Admission.OPEN,
           // The retained HarnessStore volume in visual_app.tsx, so its row shows the linked Session.
-          harnessStoreUid: thread.metadata.threadId === RUNNING_THREAD ? "de124a9d-f271-4533-a721-b15667023ab2" : "",
+          harnessStoreUid: thread.metadata.sessionId === RUNNING_THREAD ? "de124a9d-f271-4533-a721-b15667023ab2" : "",
         },
       })
     );

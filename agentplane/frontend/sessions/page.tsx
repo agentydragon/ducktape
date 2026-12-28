@@ -19,7 +19,7 @@ import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../environments
 import { useRequiredSessionsLive } from "./live";
 import { ChronologicalDebugProvider } from "./history/chronological_debug";
 import { BackToThread, useThreadAttachment } from "../thread_sessions/links";
-import { ThreadRenameFailure, ThreadTitle } from "./session_title";
+import { SessionRenameFailure, SessionTitle } from "./session_title";
 import { SessionStatusIndicator } from "./session_status_indicator";
 import { installThreadFavicon } from "./session_favicon";
 import { sessionActivityFresh, sessionMaterializationLabel, threadDisplayStatus } from "./session_status";
@@ -91,11 +91,14 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
   const showInput = attachment?.guarded === false || direct;
   const openDeliveryHistory = () => setHistorySession(sessionId);
   const sessionsLive = useRequiredSessionsLive();
-  const snapshotThread = sessionsLive.snapshot?.threads.find((candidate) => candidate.metadata.threadId === sessionId);
+  const snapshotThread = sessionsLive.snapshot?.threads.find((candidate) => candidate.metadata.sessionId === sessionId);
   const threadWindowReady = sessionsLive.snapshot !== null;
   const [thread, setThread] = useState<SessionListItem | null>(snapshotThread ?? null);
-  const delivery = useThreadDelivery(sessionId, !thread?.historical && thread?.metadata.threadId === sessionId);
-  const drafts = useComposerDrafts(sessionId, readDraftReceipts, submittedDrafts(delivery.local));
+  const delivery = useThreadDelivery(sessionId, !thread?.historical && thread?.metadata.sessionId === sessionId);
+  const drafts = useComposerDrafts(
+    { kind: "session", id: sessionId, receipts: readDraftReceipts },
+    submittedDrafts(delivery.local)
+  );
   const notices = useThreadNotices(thread === null || thread.historical ? [] : [sessionId]);
   const environment = useRequiredSandboxesLive();
   const inventoryFresh = sandboxInventoryFresh(environment);
@@ -135,7 +138,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
     materialization === SessionStatus_Materialization.UNKNOWN;
   const showConversation = !materializationUnconfirmed || Boolean(thread?.summary.projectionEpoch);
   const detached =
-    thread?.metadata.threadId === sessionId &&
+    thread?.metadata.sessionId === sessionId &&
     !thread.historical &&
     thread.session?.status?.acceptsDetachedInput === true;
   const [destination, setDestination] = useState<string | null>(null);
@@ -242,19 +245,19 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
               label={topbarStatus.label}
               stale={topbarStatus.stale}
               closed={topbarStatus.closed}
-              status={notices.bySession.get(thread.metadata.threadId)}
-              live={notices.live.has(thread.metadata.threadId)}
+              status={notices.bySession.get(thread.metadata.sessionId)}
+              live={notices.live.has(thread.metadata.sessionId)}
             />
           )}
           {attachment?.id && <BackToThread session={sessionId} id={attachment.id} />}
           <Box className="agentplane-thread-heading">
-            <ThreadTitle
+            <SessionTitle
               className="agentplane-thread-heading-name"
-              threadId={sessionId}
+              sessionId={sessionId}
               thread={thread}
               onRenamed={(metadata) =>
                 setThread((current) =>
-                  current && current.metadata.threadId === metadata.threadId
+                  current && current.metadata.sessionId === metadata.sessionId
                     ? { ...current, metadata: { ...metadata, archived: current.metadata.archived } }
                     : current
                 )
@@ -281,7 +284,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
           </Text>
         )}
         {/* The rename in the header and the composer's Resume Environment report here. */}
-        <ThreadRenameFailure threadId={sessionId} />
+        <SessionRenameFailure sessionId={sessionId} />
         {sandbox && <LifecycleFailure sandbox={sandbox} />}
         {thread && materializationUnconfirmed && (
           <Text role="alert" c="red">

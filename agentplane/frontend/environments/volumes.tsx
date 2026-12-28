@@ -213,7 +213,7 @@ function VolumeTable({
   );
   const liveThreads = useOptionalSessionsLive();
   const sessionNames = new Map(
-    (liveThreads?.snapshot?.threads ?? []).map((thread) => [thread.metadata.threadId, thread.metadata.name])
+    (liveThreads?.snapshot?.threads ?? []).map((thread) => [thread.metadata.sessionId, thread.metadata.name])
   );
   const visible = items.filter((v) =>
     [

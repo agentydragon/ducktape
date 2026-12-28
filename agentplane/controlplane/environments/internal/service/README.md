@@ -15,8 +15,8 @@ Its discovery and resume method paths are:
 
 The receiver admits workload SVIDs naming the live Identity and exact service SVID role grants.
 It rejects Kubernetes bearers and performs no TokenReview. Actions delegation uses a service SVID
-and typed effective-Identity/provenance metadata on explicitly configured methods. Read, management,
-launcher and operator grants remain independent. Identity callers can list/get/watch only Environments
+and typed effective-Identity/provenance metadata on explicitly configured methods. Read, management
+and operator grants remain independent. Identity callers can list/get/watch only Environments
 whose current acting Identity pin exactly matches their live name and UID. Recreating an Identity
 under the same name does not transfer access; the Environment must be explicitly rebound to the new UID.
 Credentials for the old UID are refused.
@@ -78,8 +78,8 @@ unique names; the store assigns each template a UID. A create may carry an idemp
 with the same spec returns the template it made, and a key whose template is gone stays spent.
 Update and delete name the UID and fail `FAILED_PRECONDITION` once the name holds another template.
 Specs decode strictly into `EnvironmentTemplateSpec` and must pass the controller's own template checks.
-Environments start from these rows, and `ListEnvironmentTemplates`, for Environment launchers and managers,
-lists their names. The template-writer RPCs have no HTTP facade.
+Environments start from these rows, and `ListEnvironmentTemplates`, for Environment managers, lists
+their names. The template-writer RPCs have no HTTP facade.
 
 Call `EnvironmentService.ResumeEnvironment` explicitly, then observe the same target again.
 `REQUESTED` confirms acceptance of desired running state, not readiness; no Session or input is

@@ -54,7 +54,7 @@ During shutdown the fold stops and hands back its leases while existing ingress 
 already acknowledged remain committed in raw history, and a restarted fold projects any remaining
 history from its checkpoint.
 
-The app's Thread reads and command retries, Action Service session orchestration, and Notification
+The app's Thread reads and command retries, Action Service Session reads, and Notification
 Service deliveries wait for History. A movable Session can outlive its Environment. Its HarnessStore must retain the unexported tail. The egress proxy, Policy Controller and LLM ingress do not call it.
 
 ## Runner ingress

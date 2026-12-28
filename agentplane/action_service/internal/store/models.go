@@ -228,6 +228,7 @@ type ProviderVote struct {
 
 // Admission is what admission settled about a submission before the store sees it.
 type Admission struct {
+	RPCMethod             string
 	PresentationContract  string
 	PresentationBindingID string
 	// RequestID is the ID the request is stored under.
@@ -378,6 +379,7 @@ type ExecutionClaim struct {
 
 // ExecutionRequest is the payload handed to the one executor dispatch, as stored.
 type ExecutionRequest struct {
+	RPCMethod string
 	RequestID uuid.UUID
 	// ExecutionID is the UUID of the durable action_execution row, not its lease token.
 	ExecutionID      uuid.UUID

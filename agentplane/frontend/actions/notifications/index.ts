@@ -112,22 +112,6 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
     ]),
   ],
   [
-    "orchestration_v1",
-    new Map([
-      ["change_model", fixedActionNotification("Change Sandbox Session model")],
-      ["change_reasoning_effort", fixedActionNotification("Change Sandbox Session reasoning effort")],
-      ["create_session", fixedActionNotification("Create Session in Sandbox")],
-      ["get_session", fixedActionNotification("Inspect Sandbox Session")],
-      ["interrupt_turn", fixedActionNotification("Interrupt Sandbox Session turn")],
-      ["launch_sandbox", fixedActionNotification("Launch Session Sandbox")],
-      ["list_launch_presets", fixedActionNotification("List launch presets")],
-      ["list_sessions", fixedActionNotification("List Sandbox Sessions")],
-      ["read_turns", fixedActionNotification("Read Sandbox Session turns")],
-      ["submit_input", fixedActionNotification("Submit Sandbox Session input")],
-      ["wait_for_turn", fixedActionNotification("Wait for Sandbox Session turn")],
-    ]),
-  ],
-  [
     "sandbox",
     new Map([
       ["exec", sandboxExecNotification],

@@ -63,7 +63,7 @@ VMs, image choice, placement and retained Volumes come later as new fields.
    [storage](task_dag.md#action_build_box_storage--size-storage-for-build-boxes) needs on
    Environments. Watch a `claude-ai` conversation do its work on the new path. Then delete the group,
    its executor and the Action Service's own Pod and `pods/exec` permissions.
-6. **Later: launch workers with their own Identity.** `launch_sandbox` is being deleted without a
+6. **Later: launch workers with their own Identity.** `launch_sandbox` was deleted without a
    replacement for this (operator, 2026-12-28). Until then, use manually approved `environments/create`
    with an existing Identity. [`AGENT_IDENTITY_PROVISIONING`](task_dag.md#agent_identity_provisioning--let-agents-request-new-identities-and-permissions) covers the rest.
 
@@ -79,7 +79,7 @@ VMs, image choice, placement and retained Volumes come later as new fields.
    before requiring pools on historical records that are still active. Preserve
    their retries, reattachment and cleanup until then.
 3. **Retire implicit allocation.** Staging already refuses a launch that omits a
-   required slot. Once `launch_sandbox` is gone, remove the template claim lifecycle that applies with
+   required slot. Nothing launches that way now. Remove the template claim lifecycle that applies with
    `independent_volume_defaults` off. Leave omitted optional slots empty.
 
 ### Enable the builder workflow

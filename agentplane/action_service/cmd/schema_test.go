@@ -38,14 +38,10 @@ func podGroup(key, extra string) string {
 }
 
 const (
-	orchestrationGroup = "action_groups:\n  orchestration_v1:\n    title: Test group\n    description: A test group.\n" +
-		"    executor: {executor_kind: EXECUTOR_KIND_ORCHESTRATION_V1, description: A test executor., namespace: test-agentplane}\n"
 	directTool   = "    actions:\n      get: {description: A direct tool., allowed_profiles: [test-caller, test-service]}\n    direct_tools: [get]\n"
 	testServer   = "mcp_servers:\n  test-server: {server_id: test-server, server_url: \"https://mcp.test/mcp\", redirect_uri: \"https://app.test/callback\""
 	testMetadata = "mcp_client_metadata: {url: \"https://actions.test/oauth/client-metadata.json\", client_name: Test}\n"
 )
-
-var orchestration = orchestrationGroup + svidPeer("session_dispatcher", peertls.SessionDispatcherURI, peertls.ActionsURI)
 
 // violatedRules is the rule IDs config.proto's protovalidate rules report for schemaBase plus document.
 func violatedRules(t *testing.T, document string) []string {
@@ -82,8 +78,7 @@ func validationRules(t *testing.T, settings *actionconfig.Settings) []string {
 
 func TestTheSchemaAcceptsEachKindOfConfiguration(t *testing.T) {
 	for name, document := range map[string]string{
-		"no groups":                    "",
-		"orchestration with its peers": orchestration,
+		"no groups": "",
 		"service groups": "action_groups:\n" + group("sessions", "session_dispatcher") + group("history", "history") +
 			group("environments", "environments"),
 		"mcp, pod and direct tools": "action_groups:\n" +
@@ -100,6 +95,7 @@ func TestTheSchemaAcceptsEachKindOfConfiguration(t *testing.T) {
 		"combined control plane":        svidPeer("environment_service", peertls.SessionDispatcherURI, peertls.ActionsURI),
 		"pinned SVID peers": svidPeer("environment_service", peertls.SandboxControllerURI, peertls.ActionsURI) +
 			svidPeer("session_service_dispatcher", peertls.SessionDispatcherURI, peertls.ActionsURI) +
+			svidPeer("subscription_dispatcher", peertls.SessionDispatcherURI, peertls.ActionsURI) +
 			svidPeer("session_service_history", peertls.HistoryIngressURI, peertls.ActionsURI) +
 			svidPeer("session_delegation_dispatcher", peertls.SessionDispatcherURI, peertls.ActionsURI),
 	} {
@@ -115,11 +111,6 @@ func TestTheSchemaRefusesInconsistentConfiguration(t *testing.T) {
 	for _, test := range []struct {
 		name, document, rule string
 	}{
-		{"orchestration without session_dispatcher", orchestrationGroup, "settings.session_dispatcher"},
-		{
-			"orchestration in another namespace", strings.Replace(orchestration, "namespace: test-agentplane", "namespace: other-test", 1),
-			"settings.orchestration_namespace",
-		},
 		{"service executor under another group", "action_groups:\n" + group("history", "session_dispatcher"), "settings.service_group"},
 		{
 			"separator in a direct-tool group key", "action_groups:\n" + group("test__group", "mcp", directTool),
@@ -140,6 +131,10 @@ func TestTheSchemaRefusesInconsistentConfiguration(t *testing.T) {
 		{
 			"session_service_dispatcher at another service",
 			svidPeer("session_service_dispatcher", peertls.HistoryIngressURI, peertls.ActionsURI), "settings.session_service_dispatcher",
+		},
+		{
+			"subscription_dispatcher at another service",
+			svidPeer("subscription_dispatcher", peertls.HistoryIngressURI, peertls.ActionsURI), "settings.subscription_dispatcher",
 		},
 		{
 			"peer presenting another service's SVID",
@@ -175,10 +170,6 @@ func TestTheSchemaRefusesInconsistentConfiguration(t *testing.T) {
 			"    executor: {executor_kind: EXECUTOR_KIND_MCP, description: A test executor., max_output_bytes: 10}\n", "executor.pod_fields"},
 		{"mcp executor with a namespace", "action_groups:\n  test-group:\n    title: Test group\n    description: A test group.\n" +
 			"    executor: {executor_kind: EXECUTOR_KIND_MCP, description: A test executor., namespace: test-boxes}\n", "executor.namespace"},
-		{
-			"pod executor with presets", "action_groups:\n" + podGroup("test-group", ", templates: {test-box: A box.}, presets: {test-preset: {}}"),
-			"executor.presets",
-		},
 		{"Action without a description or profiles", "action_groups:\n" + group("test-group", "mcp",
 			"    actions:\n      get: {title: Get}\n"), "action.profile_override"},
 		{"client_id and shared CIMD", testServer + ", client_id: test-client, use_shared_cimd: true}\n", "mcp_server.client"},

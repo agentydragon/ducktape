@@ -9,7 +9,6 @@ _SRCS = [
     "environments.go",
     "identities.go",
     "identity_watch.go",
-    "launcher.go",
     "policy_crud.go",
     "policy_objects.go",
     "registration_backend.go",
@@ -37,6 +36,7 @@ _DEPS = [
     "//agentplane/policy/api:policy_types_go_proto",
     "//agentplane/policy/client/resolution",
     "//agentplane/policy/client/sessionaccess/sessionrule",
+    "//agentplane/action_service/approval",
     "//agentplane/policy/grants",
     "//agentplane/policy/api:policy_service_go_proto",
     "//agentplane/policy/internal/identitystore",
@@ -55,7 +55,6 @@ _DEPS = [
     "@org_golang_google_protobuf//types/known/emptypb",
     "@org_golang_google_protobuf//types/known/structpb",
     "@org_golang_google_protobuf//types/known/timestamppb",
-    "//agentplane/controlplane/environments/client/reference",
 ]
 
 go_library(

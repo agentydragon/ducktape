@@ -35,7 +35,7 @@ export function threadListWatchRoutes(
       watch.send({
         frame: {
           case: "thread",
-          value: { sessionId: thread.metadata.threadId, archived: thread.metadata.archived },
+          value: { sessionId: thread.metadata.sessionId, archived: thread.metadata.archived },
         },
         resumeToken: "test-historical-snapshot",
       });
@@ -45,7 +45,7 @@ export function threadListWatchRoutes(
   const summaries = rpcWatchRoute(HistoryService.method.watchSessionSummaries, (watch) => {
     const selectedIds = watch.request.selected?.sessionIds ?? [];
     const fieldMask = watch.request.selected?.fieldMask?.paths ?? [];
-    for (const thread of threads().filter((thread) => selectedIds.includes(thread.metadata.threadId)))
+    for (const thread of threads().filter((thread) => selectedIds.includes(thread.metadata.sessionId)))
       watch.send({ observation: { case: "upsert", value: maskSessionSummary(thread.summary, fieldMask) } });
     watch.send({ observation: { case: "caughtUp", value: {} } });
   });

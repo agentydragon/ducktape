@@ -2,17 +2,17 @@ import { create } from "@bufbuild/protobuf";
 import { readIfFound } from "../transport/client";
 import { TurnStatusSchema } from "../../proto/event_pb";
 import { Harness, HarnessSchema } from "../../proto/session_pb";
-import { ThreadMetadataSchema, type ThreadMetadata } from "../../app/api/app_service_pb";
+import { SessionMetadataSchema, type SessionMetadata } from "../../app/api/app_service_pb";
 import { SessionSummarySchema } from "../../history_service/api/history_service_pb";
 import { type Session, type HistoricalThread } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { type ThreadSummary } from "./summary_fields";
 import { sessionEnvironmentUid } from "./placement";
-import { getThreadMetadata } from "./app_client";
+import { getSessionMetadata } from "./app_client";
 import { getSessionSummary } from "./history_client";
 
 /** App metadata and its History projection stay in their generated wire shapes. */
 export interface SessionListItem {
-  metadata: ThreadMetadata & { archived: boolean };
+  metadata: SessionMetadata & { archived: boolean };
   summary: ThreadSummary;
   session?: Session;
   /** This row is retained history without a Dispatcher Session and has no runtime controls. */
@@ -26,17 +26,17 @@ export interface SessionListing {
 }
 export type SessionListPage = { threads: SessionListItem[]; more: boolean; archived_count: number };
 
-export async function getThread(threadId: string): Promise<SessionListItem> {
-  const thread = await findThread(threadId);
-  if (!thread) throw new Error(`Thread ${threadId} not found`);
+export async function getThread(sessionId: string): Promise<SessionListItem> {
+  const thread = await findThread(sessionId);
+  if (!thread) throw new Error(`Thread ${sessionId} not found`);
   return thread;
 }
 
 /** Join app-owned metadata with History's generated Session summary at the browser boundary. */
-export async function findThread(threadId: string, signal?: AbortSignal): Promise<SessionListItem | null> {
+export async function findThread(sessionId: string, signal?: AbortSignal): Promise<SessionListItem | null> {
   const [metadata, summary] = await Promise.all([
-    readIfFound(() => getThreadMetadata(threadId, signal)),
-    readIfFound(() => getSessionSummary(threadId, signal)),
+    readIfFound(() => getSessionMetadata(sessionId, signal)),
+    readIfFound(() => getSessionSummary(sessionId, signal)),
   ]);
   if (!metadata || !summary || (!summary.environmentUid && !summary.environmentName)) return null;
   validateThread(metadata, summary);
@@ -53,8 +53,8 @@ function assertKnownEnum(
   }
 }
 
-function validateThread(metadata: ThreadMetadata, summary: ThreadSummary): void {
-  if (!metadata.createdAt) throw new Error("App returned Thread metadata without created_at");
+function validateThread(metadata: SessionMetadata, summary: ThreadSummary): void {
+  if (!metadata.createdAt) throw new Error("App returned Session metadata without created_at");
   validateSummary(summary);
 }
 
@@ -62,7 +62,7 @@ export function selectSessionListPage(
   listing: SessionListing,
   openThreadId: string | null,
   sessions: readonly Session[],
-  metadata: ReadonlyMap<string, ThreadMetadata>,
+  metadata: ReadonlyMap<string, SessionMetadata>,
   summaries: ReadonlyMap<string, ThreadSummary>,
   historical: ReadonlyMap<string, HistoricalThread> = new Map(),
   historicalOverrides: ReadonlyMap<string, boolean> = new Map()
@@ -76,7 +76,7 @@ export function selectSessionListPage(
     .filter((record) => !sessionIds.has(record.sessionId))
     .map((record) => {
       const row = {
-        ...(metadata.get(record.sessionId) ?? create(ThreadMetadataSchema, { threadId: record.sessionId })),
+        ...(metadata.get(record.sessionId) ?? create(SessionMetadataSchema, { sessionId: record.sessionId })),
         archived: historicalOverrides.get(record.sessionId) ?? record.archived,
       };
       const summary = summaries.get(record.sessionId) ?? create(SessionSummarySchema, { sessionId: record.sessionId });
@@ -85,7 +85,7 @@ export function selectSessionListPage(
       return { metadata: row, summary, historical: true } satisfies SessionListItem;
     });
   const candidates = [...liveCandidates, ...historicalCandidates].filter((thread) => {
-    const id = thread.metadata.threadId;
+    const id = thread.metadata.sessionId;
     const environment = sessionEnvironmentUid(thread.session);
     if (listing.sandboxUID && environment !== listing.sandboxUID) return false;
     return (
@@ -101,15 +101,16 @@ export function selectSessionListPage(
     const l = left.session?.createdAt ?? left.metadata.createdAt,
       r = right.session?.createdAt ?? right.metadata.createdAt;
     if (l?.seconds !== r?.seconds) return (l?.seconds ?? 0n) > (r?.seconds ?? 0n) ? -1 : 1;
-    return (r?.nanos ?? 0) - (l?.nanos ?? 0) || right.metadata.threadId.localeCompare(left.metadata.threadId);
+    return (r?.nanos ?? 0) - (l?.nanos ?? 0) || right.metadata.sessionId.localeCompare(left.metadata.sessionId);
   });
   const archivedCount = candidates.filter((thread) => thread.metadata.archived).length;
   const filtered = candidates.filter((thread) => listing.includeArchived || !thread.metadata.archived);
   const visible = filtered.slice(0, listing.limit);
   const opened = [...liveCandidates, ...historicalCandidates].find(
-    (thread) => thread.metadata.threadId === openThreadId
+    (thread) => thread.metadata.sessionId === openThreadId
   );
-  if (opened && !visible.some((thread) => thread.metadata.threadId === opened.metadata.threadId)) visible.push(opened);
+  if (opened && !visible.some((thread) => thread.metadata.sessionId === opened.metadata.sessionId))
+    visible.push(opened);
   const threads = visible.map((thread) => {
     if (thread.historical) return thread;
     const session = thread.session!;
@@ -144,9 +145,13 @@ export function summaryEnvironment(
     : { name: summary.environmentName, uid: summary.environmentUid };
 }
 
-export function sessionListItem(session: Session, metadata?: ThreadMetadata, summary?: ThreadSummary): SessionListItem {
+export function sessionListItem(
+  session: Session,
+  metadata?: SessionMetadata,
+  summary?: ThreadSummary
+): SessionListItem {
   const row = {
-    ...(metadata ?? create(ThreadMetadataSchema, { threadId: session.sessionId, createdAt: session.createdAt })),
+    ...(metadata ?? create(SessionMetadataSchema, { sessionId: session.sessionId, createdAt: session.createdAt })),
     archived: session.status?.archived ?? false,
   };
   const resolved = summary ?? create(SessionSummarySchema, { sessionId: session.sessionId });

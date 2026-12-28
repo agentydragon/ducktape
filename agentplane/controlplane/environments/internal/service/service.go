@@ -61,7 +61,6 @@ type Service struct {
 	volumeManagers         sets.Set[string]
 	directCreators         sets.Set[string]
 	deleters               sets.Set[string]
-	serviceLaunchers       sets.Set[string]
 	wakeExecutors          sets.Set[string]
 	templateWriters        sets.Set[string]
 	storagePoolWriters     sets.Set[string]
@@ -108,7 +107,6 @@ func New(
 		volumeManagers:         options.VolumeManagers,
 		directCreators:         options.DirectCreators,
 		deleters:               options.Deleters,
-		serviceLaunchers:       options.ServiceLaunchers,
 		wakeExecutors:          options.WakeExecutors,
 		templateWriters:        options.TemplateWriters,
 		storagePoolWriters:     options.StoragePoolWriters,
@@ -136,7 +134,6 @@ type Options struct {
 	VolumeManagers    sets.Set[string]
 	DirectCreators    sets.Set[string]
 	Deleters          sets.Set[string]
-	ServiceLaunchers  sets.Set[string]
 	// WakeExecutors may call WakeEnvironment for the requester a waiting delivery names.
 	WakeExecutors             sets.Set[string]
 	IndependentVolumeDefaults bool

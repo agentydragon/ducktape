@@ -184,8 +184,8 @@ service EnvironmentService {
 message CreateEnvironmentRequest {
   string name = 1 [(buf.validate.field).string.min_len = 1];
   string template = 2 [(buf.validate.field).string.min_len = 1];
-  reserved 7;
-  reserved "bootstrap";
+  reserved 7, 13;
+  reserved "bootstrap", "launch_origin";
   string acting_identity_uid = 17 [(buf.validate.field).string.min_len = 1];
   // The app's preset this Environment was made from. The controller never resolves it.
   optional string preset = 9 [(agentplane.proto.action_omit) = true];
@@ -195,22 +195,10 @@ message CreateEnvironmentRequest {
   google.protobuf.Duration idle_suspend_after = 11 [(agentplane.proto.agent_field_description) = "Idle time before suspension, in seconds such as 1800s. Omit to disable automatic suspension."];
   // The Environment's initial `spec.inboxTags`.
   repeated string inbox_tags = 12;
-  // Present only for an authorized Action Service launch. Included in the create intent;
-  // the Action Service separately owns the launcher policy grants.
-  EnvironmentLaunchOrigin launch_origin = 13 [(agentplane.proto.action_omit) = true];
   // With independent storage, supply a HarnessStore UID and a workspace
   // UID if the template declares a workspace. Allocate new Volumes before launch.
   string workspace_volume_uid = 18;
   string harness_store_uid = 19;
-}
-
-message EnvironmentLaunchOrigin {
-  // Exactly one caller variant is required. The broker remains the authenticated platform actor.
-  agentplane.proto.ServiceAccount caller = 1;
-  string action_group = 2;
-  repeated string launcher_grants = 3;
-  // Required UID, optional name checked against the Identity on launch or the receipt on retry.
-  agentplane.proto.Identity caller_identity = 4;
 }
 
 // Tags match EnvironmentTarget, which CreateEnvironment returned before: replicas of either form interoperate.

@@ -25,7 +25,7 @@ test fixtures, and HTTP test clients; app integration tests start the real Go ex
 The Go app runs embedded Goose migrations under its stable advisory lock before opening the
 HTTP listener. [Baseline 12](migrations/00012_baseline.sql) creates the schema on
 an empty database. Goose skips it where version 12 is already applied, retaining operator sessions
-and Thread metadata. Later migrations must support older replicas still serving during the roll.
+and Session metadata. Later migrations must support older replicas still serving during the roll.
 
 The API image contains no browser assets. The separate [static frontend](../frontend/serving/README.md)
 serves the SPA and service worker on the same public origin through Gateway path routing; API,
@@ -96,7 +96,7 @@ The app is a client of each service for its distinct operation. The browser's pu
 use binary Connect under `/upstream/history/`. The app forwards them to
 History over gRPC using its App service SVID. History grants that exact SVID its configured read
 scope, while browser-session authorization stays at the App boundary. These reads do not require an
-app Thread row. The app's Thread metadata routes have their own checks. History streams end when the
+app Session metadata row. The app's Session metadata routes have their own checks. History streams end when the
 app drains and, for a browser session, when it logs out.
 GitHub Observer depends on the Dispatcher, not this app. The app's own state is browser
 sessions and its `thread` table: each Thread, keyed by its Session's ID, with the name an operator
@@ -126,7 +126,8 @@ keep working. Browser History watches reconnect and refresh summaries when the s
 
 - `internal/server/`: route registration, the HTTP server and service composition.
 - `cmd/`: process signal handling, CLI selection and the `agentplane-app` executable.
-- `internal/threads/`: operator-owned Thread metadata. Generated Dispatcher HTTP routes own command submissions.
+- `internal/drafts/` and `internal/httpapi/drafts/`: shared storage and App routes for Session and authored Thread drafts.
+- `internal/threads/`: operator-owned Session metadata. Generated Dispatcher HTTP routes own command submissions.
   History owns event storage, folding and evidence.
 - `internal/upstream/`: streaming HTTP and in-process facade forwarding to backend services.
   App forwards Connect RPCs over native gRPC with request-bound credentials.
@@ -222,7 +223,7 @@ It is an interface for the app's human frontend, not an API for in-cluster servi
 use the [Session Dispatcher](../controlplane/session_dispatcher/dispatcher/README.md) directly with a complete
 `SessionSpec` and do not depend on app orchestration. The app interface resolves the Environment's
 configured preset, applies the caller's overrides, validates the current Environment UID, expands the
-Session ID in `cwd`, and creates app-owned Thread metadata before submitting the resolved spec to
+Session ID in `cwd`, and creates app-owned Session metadata before submitting the resolved spec to
 the Dispatcher with `CreateSession`. Dispatcher owns the durable logical Session, delivery and
 materialization status. Session reads use `SessionDispatcherService.GetSession`, which
 the app exposes only to an authenticated operator browser session and forwards with the app's
@@ -234,7 +235,7 @@ response codecs are generated from the proto; the nested override map intentiona
 presence rather than duplicating the `SessionSpec` scalar schema.
 The resolved preset carries the placement: native presets use `environment_hosted` with the exact
 current Environment identity and harness, while the central-sampler offer uses `central_sampler_v1`
-with that same fixed executor environment. Before writing Thread metadata, the app checks that
+with that same fixed executor environment. Before writing Session metadata, the app checks that
 the merged placement targets the requested Environment UID. Missing, cleared or mismatched
 targets return `invalid_argument`. After dispatch, a missing Session or a reply with the wrong Session ID
 or Environment target leaves the outcome uncertain. Reconcile using the original Session ID.
@@ -310,7 +311,7 @@ receives its request. Archive readers capture History's `committed_cursor`, inde
 lagging folded Thread view. The History Service's fold-commit notices and the app's transactional
 `NOTIFY` wake Thread and inventory readers; both are hints, and durable reads remain authoritative.
 
-`/#/sessions/{id}` combines app-owned Thread metadata from `AppService.GetThreadMetadata` with the
+`/#/sessions/{id}` combines app-owned Session metadata from `AppService.GetSessionMetadata` with the
 result of `HistoryService.GetSessionSummary`, using generated protobuf
 TypeScript schemas, and loads the thread's tail independently of runner discovery. The
 browser lists the thread's newest turns, follows its Events from History and folds them into rows;
@@ -350,9 +351,13 @@ Staging runs two app replicas on separate nodes with `RollingUpdate` (`maxUnavai
 
 ### Composer draft retention
 
-The composer uses the revision UUID as the Dispatcher command ID. On Send, the browser keeps the
+The composer identifies each draft target as a Session or an authored Thread. Their storage,
+replay and watch keys remain distinct even if both IDs match. An authored Thread can have
+drafts before it has any Session. Its composer retires a draft after publication succeeds.
+
+For a Session, the composer uses the revision UUID as the Dispatcher command ID. On Send, the browser keeps the
 draft until a live receipt matches the Session, command and original text. It checks saved drafts
-when the Thread opens, including after the browser relinquishes its outbox copy. Missing receipts
+when the Session opens, including after the browser relinquishes its outbox copy. Missing receipts
 and lookup failures leave the draft available. A closed browser can defer retirement until reopen.
 
 [Draft compaction](migrations/00012_baseline.sql) retires a UUIDv8 revision when a
@@ -759,8 +764,8 @@ access through its valid sets; verify actual access through the proxy in use.
   direct experiment calls use the isolated `cheap-experiments` key. Environment Pods hold no
   provider key: see [LLM ingress](../llm_ingress/README.md) and the
   [egress design](../egress/docs/adr_sandbox_proxy_gateway.md).
-- The browser reads Thread titles from `AppService.WatchThreadMetadata`, over binary Connect under
-  `/upstream/app`. Each connection opens with every Thread and then `caught_up`; the sidebar keeps
+- The browser reads Session titles from `AppService.WatchSessionMetadata`, over binary Connect under
+  `/upstream/app`. Each connection opens with every Session and then `caught_up`; the sidebar keeps
   the last titles through a reconnect until the new opening completes.
 - **Deletion takes only a suspended Environment:** it removes the Pod and the volume with everything on
   it, and nothing brings that back. The rule lives in the API rather than in the browser, so it also

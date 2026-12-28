@@ -135,7 +135,7 @@ flowchart LR
     notif -->|GitHub watches and events: mTLS| gw
     actions -->|Repository visibility and refresh hints: mTLS| notif
     actions -->|sessions:8080; Actions SVID mTLS: Session commands; typed envelope for delegation| gw
-    actions -->|sessions:8080; EnvironmentService: Actions SVID mTLS for orchestration launches and reads; typed delegation for list/get/resume| sandboxctl
+    actions -->|sessions:8080; EnvironmentService: Actions SVID mTLS for service-profile Actions; typed delegation for list/get/resume| sandboxctl
     actions -->|Actions SVID mTLS: Session reads; typed envelope for delegation| hs
     app -->|service SVID mTLS: admin reads| egress
     app --> k8s
@@ -155,14 +155,14 @@ flowchart LR
     sampler -->|Responses HTTPS or WebSocket: sampler SVID mTLS + typed Identity/Session delegation| llm -->|model API| responses
     sampler -->|direct Anthropic Messages API| anthropic
     actions -->|Action Pods| k8s
-    actions -->|policy watches, launcher grants, workload credential resolution: Actions SVID mTLS| policy
+    actions -->|policy watches, workload credential resolution: Actions SVID mTLS| policy
     egress -->|policy watches and workload credential resolution: Egress Proxy SVID mTLS| policy
     hs -->|History SVID mTLS: check native journal exporter| dispatcher
     hs -->|Identity watches and workload credential resolution: History SVID mTLS| policy
     gw -->|workload resolution, policy watches, mailbox and environment readiness: Sessions SVID mTLS| policy
     sandboxctl -->|policy watches, EnvironmentReady and workload resolution: Environment Controller SVID mTLS| policy
     policy -->|workload Certificates, native account resources and RBAC reconciliation| k8s
-    policy -->|EnvironmentService GetEnvironment for launcher grants, Environment grants and registrations: Policy Controller SVID mTLS via sessions:8080| sandboxctl
+    policy -->|EnvironmentService GetEnvironment for Environment grants and registrations: Policy Controller SVID mTLS via sessions:8080| sandboxctl
     policy -->|policy, Identities, claims and workload registrations| policydb
     k8s -->|declared Identities, policy records and EnvironmentTemplates| xprovider
     xprovider -->|PolicyService declarations: provider SVID mTLS| policy
@@ -332,7 +332,7 @@ flowchart LR
     app -->|Session creation + commands| dispatcher
     app -->|plain browser proxy: Dispatch, Session watches and archive mutations: gRPC| dispatcher
     app -->|EnvironmentService exact reader/manager/operator roles: App SVID mTLS| sandboxctl
-    actions -->|sessions:8080; caller-delegated EnvironmentService list/get/resume; reviewed launches and orchestration reads: Actions SVID mTLS| sandboxctl
+    actions -->|sessions:8080; caller-delegated EnvironmentService list/get/resume; service-profile Actions: Actions SVID mTLS| sandboxctl
     actions -->|sessions:8080; Actions SVID mTLS: Session commands; typed envelope for delegation| dispatcher
     actions -->|Actions SVID mTLS: Session reads; typed envelope for delegation| history
     app -->|EnvironmentService: inventory + on-demand diagnostics| sandboxctl
@@ -387,8 +387,7 @@ attempt, then calls `WakeEnvironment` at the generation it observed. Environment
 row requests as the Actions service actor while retaining its effective Identity. Environments does
 not call Sessions. Conflicts reread and reauthorize, while an uncertain patch outcome is never replayed.
 The opt-in Session tools also forward the effective caller to Dispatcher commands and retained
-History reads. Those receivers enforce their own same-principal checks; the existing
-`orchestration_v1` broker path retains its separate authority.
+History reads. Those receivers enforce their own same-principal checks.
 
 Managed Pod and VM CLIs also receive `AGENTPLANE_HISTORY_URL`, set to the shared local
 platform gRPC listener at `http://<local gateway>:3130`. Its History method route connects to
@@ -402,29 +401,26 @@ uses no History bearer credential or projected audience token and adds no `reade
 Sessions admits exact service SVIDs for Dispatcher component calls. Runtime Gateway grants native
 HarnessHost to Sessions and Executor to Central Sampler.
 Dispatcher also admits live workload Identity SVIDs and configured service delegation.
-EnvironmentService has its own receiver and separate reader, manager, launcher and operator grants.
+EnvironmentService has its own receiver and separate reader, manager, creator and operator grants.
 App and GitHub Observer have exact service-SVID automatic wake-broker grants, separately from
 explicit operator resume. Actions is also a service wake broker for rows carrying its Action proof.
 Environments holds these grants in `wake_service_callers` and admits Sessions to `WakeEnvironment`
 through `wake_executors`. Notification wake remains conditional on the target's wake-on-send policy.
-When `orchestration_v1` is configured, the exact `spiffe://agentplane/actions` SVID also receives
-Dispatcher component authority and EnvironmentService launcher and reader authority. These grants follow the
-existing `actions.orchestration_callers` map; session delegation alone does not enable them. The
-launcher handler allows template listing and environment creation with a complete Action launch
-origin, and the reader grant covers every Environment an orchestration Action names, while the Dispatcher role remains separate from operator authority. History's exact reader
-SVID list includes Actions. Actions presents that SVID for both direct orchestration and
-caller-delegated Dispatcher/History requests. Delegated calls retain their typed Action/Identity
-envelope and the receiver checks the effective caller's authority. Sessions and Environments use
+The exact `spiffe://agentplane/actions` SVID has Dispatcher component authority, to deliver subscribed Action
+events. It receives the EnvironmentService reader grant and a place on History's exact reader SVID list when
+an `action_service` profile calls them; session delegation alone enables neither. The Dispatcher role remains
+separate from operator authority. Actions presents that SVID for both `action_service` and caller-delegated
+Dispatcher/History requests. Delegated calls retain their typed Action/Identity envelope and the receiver checks the effective caller's authority. Sessions and Environments use
 SVID admission without service-token projections or TokenReview RBAC. History's read and journal
 paths admit workload or exact service SVIDs only.
 
 ```mermaid
 flowchart LR
     app[App service] -->|service mTLS: read, manage and direct create grants| environments[EnvironmentService]
-    actions[Action service] -->|sessions:8080; direct service mTLS: orchestration Dispatcher role| dispatcher[Dispatcher / Sessions role]
+    actions[Action service] -->|sessions:8080; direct service mTLS: subscribed Action events and service-profile Actions| dispatcher[Dispatcher / Sessions role]
     actions -->|sessions:8080; service mTLS + typed Identity envelope: session delegation| dispatcher
-    actions -->|service mTLS: direct orchestration reads or typed Identity envelope| history[History]
-    actions -->|sessions:8080; direct service mTLS: orchestration launcher and reader roles| environments
+    actions -->|service mTLS: service-profile reads or typed Identity envelope| history[History]
+    actions -->|sessions:8080; direct service mTLS: service-profile Actions| environments
     actions -->|sessions:8080; service mTLS + typed Identity envelope: session delegation| environments
     dispatcher -->|HarnessHost| gateway[Runtime Gateway]
     controller[Environment Controller service] -->|controller methods| proxy[Environments lifecycle proxy]
@@ -794,7 +790,7 @@ flowchart LR
     nonSandbox[Action boxes] -->|mTLS box SVID :8888| egress
     standing[Haku UI and Anki sidecars] -->|mTLS standing SVID :8888| egress
     app -->|EgressAdminService mTLS gRPC :8081; App SVID| egress
-    actions -->|policy watches, launcher grants, workload credential resolution: Actions SVID mTLS| policy[PolicyService]
+    actions -->|policy watches, workload credential resolution: Actions SVID mTLS| policy[PolicyService]
     egress -->|policy watches and workload credential resolution: Egress Proxy SVID mTLS| policy
     policy -->|issue workload Certificates and reconcile native grants| k8s
     egress -->|credential Secret watches and impersonated API requests| k8s
@@ -888,7 +884,7 @@ flowchart LR
 ## Dispatcher and EnvironmentService service grants
 
 The Sessions listener admits the exact App and GitHub Observer service SVIDs to the
-Dispatcher, and Actions when `orchestration_v1` grants it the component role. Its live workload
+Dispatcher, and Actions, which delivers subscribed Action events. Its live workload
 Identity SVID path and typed service delegation remain; Kubernetes
 bearers grant no admission. The App SVID separately has EnvironmentService
 inventory and management grants. Staging explicitly grants the App SVID resume and automatic

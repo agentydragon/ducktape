@@ -9,7 +9,7 @@ import grpc
 import pytest
 import pytest_bazel
 
-from agentplane.net.peertls.config import ACTIONS_URI, EGRESS_PROXY_URI
+from agentplane.net.peertls.config import EGRESS_PROXY_URI
 from agentplane.policy.api import policy_service_pb2 as pb, policy_service_pb2_grpc as rpc
 from agentplane.policy.testing.policy_controller_process import (
     POLICY_MANAGER_URI,
@@ -34,7 +34,7 @@ async def catalog(tmp_path: Path, empty_postgres_url: str) -> AsyncIterator[Poli
         policy_namespace="catalog",
         directory=tmp_path / "policy-service",
         client_uris={WRITER_URI, EGRESS_PROXY_URI},
-        writer_uris=frozenset({WRITER_URI, ACTIONS_URI}),
+        writer_uris=frozenset({WRITER_URI}),
         database_url=go_postgres_url(empty_postgres_url),
     ) as controller:
         yield controller
@@ -146,19 +146,12 @@ async def test_identity_policy_watch(catalog: PolicyController) -> None:
         assert await catalog.get_identity(identity.identity.name) is None
 
 
-async def test_sandbox_grants_require_live_cluster_evidence(catalog: PolicyController) -> None:
-    async with catalog.channel(ACTIONS_URI) as channel:
-        actions = rpc.PolicyServiceStub(channel)
+async def test_sandbox_grant_revocation_requires_live_cluster_evidence(catalog: PolicyController) -> None:
+    async with catalog.channel(WRITER_URI) as channel:
+        writer = rpc.PolicyServiceStub(channel)
         sandbox_uid = str(uuid4())
-        launcher = pb.PutSandboxLauncherGrantRequest(environment_uid=sandbox_uid, grants=["get_session"])
-        launcher.subject.namespace = catalog.namespace
-        launcher.subject.name = "test-account"
         with pytest.raises(grpc.aio.AioRpcError) as unavailable:
-            await actions.PutSandboxLauncherGrant(launcher, timeout=_TIMEOUT)
-        assert unavailable.value.code() == grpc.StatusCode.UNAVAILABLE
-
-        with pytest.raises(grpc.aio.AioRpcError) as unavailable:
-            await actions.RevokeSandboxPolicyBinding(
+            await writer.RevokeSandboxPolicyBinding(
                 pb.RevokeSandboxPolicyBindingRequest(environment_uid=sandbox_uid, binding_uid=str(uuid4())),
                 timeout=_TIMEOUT,
             )

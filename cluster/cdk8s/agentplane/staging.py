@@ -5,6 +5,8 @@ Google Calendar MCP action groups.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from agentplane_m_policybinding_crds.works.allegedly.m.agentplane import (
     PolicyBinding,
     PolicyBindingSpecForProviderSubject,
@@ -83,7 +85,6 @@ from cluster.cdk8s import (
 from cluster.cdk8s.agentplane import (
     actions,
     app as app_component,
-    app_settings,
     central_sampler,
     command_sandbox,
     control_plane_workload,
@@ -129,7 +130,6 @@ from cluster.cdk8s.agentplane.environment import (
     GitHubAppProps,
     LlmIngressProps,
     McpEdgeProps,
-    OrchestrationProps,
     ReplicaProfile,
     ServiceActionGroupProps,
     WebPushProps,
@@ -183,26 +183,9 @@ _HOSTNAME = "agentplane-staging.allegedly.works"
 _ACTIONS_HOSTNAME = "agentplane-actions-staging.allegedly.works"
 _CALLER_IDENTITY_PROFILE = "caller_identity"
 _ACTION_SERVICE_PROFILE = "action_service"
-_ENVIRONMENT_ACTIONS = ("get", "list", "resume")
-# Service-backed Actions configured for caller-Identity execution and exposed as direct tools pinned to that Identity.
-_CALLER_ACTIONS = {
-    "environments": [*_ENVIRONMENT_ACTIONS, *POOL_READ_ACTIONS],
-    "sessions": [
-        "cancel_dispatch",
-        "change_model",
-        "change_reasoning_effort",
-        "create",
-        "get_dispatch",
-        "get_session",
-        "interrupt_turn",
-        "list_sessions",
-        "submit_input",
-    ],
-    "threads": ["read_thread", "read_message", "post_message", "edit_message"],
-    "history": ["get_session_summary", "list_session_turns", "read_session_events", "wait_for_turn"],
-}
-_SESSION_PROFILE_IDS = frozenset({_CALLER_IDENTITY_PROFILE, _ACTION_SERVICE_PROFILE})
-
+_DELEGATED_GROUP = ServiceActionGroupProps(
+    caller_profile_id=_CALLER_IDENTITY_PROFILE, service_profile_id=_ACTION_SERVICE_PROFILE
+)
 _ACTION_EXECUTION_PROFILES = {
     _CALLER_IDENTITY_PROFILE: action_config_pb2.ExecutionProfile(
         execution_mode=execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_CALLER_IDENTITY,
@@ -801,7 +784,7 @@ def _chat_model(route: Route) -> sampler_config.Model:
 
 
 def environment() -> Environment:
-    """Build staging with Identity grants for both app and orchestration presets."""
+    """Build staging with Identity grants for the app presets."""
     # Subscription routes follow Codex's pinned route metadata. Direct API routes
     # use OpenAI's published input budget in _OPENAI_API_AUTO_COMPACT_TOKENS above.
     subscription_compaction_tokens = codex_auto_compact_tokens(
@@ -819,7 +802,7 @@ def environment() -> Environment:
         app_origin=app_origin,
         oidc_issuer=oidc_issuer,
     )
-    # Only the operator app allocates Volumes. Orchestration still launches by template.
+    # Only the operator app allocates Volumes.
     pod_pools = {POD_TEMPLATE: _HDD_POOL, SSD_POD_TEMPLATE: _SSD_POOL}
     for preset in config.sandbox_preset_list:
         for slot, size_gib in (
@@ -1012,8 +995,11 @@ def environment() -> Environment:
         ),
         egress=EgressProps(
             basic_action_rules=(
-                # Static preset discovery has no execution profile. Launches still require approval.
-                AutoApproveIf.exact_actions(actions={actions.ORCHESTRATION_GROUP: ["list_launch_presets"]}),
+                # The group no longer exists, so this approves nothing. A PolicySet needs at least one grant and this
+                # is the only one `basic` has here.
+                # CLEANUP(added 2026-12-28): delete this rule together with staging's `basic` PolicySet once no
+                #   PolicyBinding in the policy database and no preset in staging_config.py names `basic`.
+                AutoApproveIf.exact_actions(actions={"orchestration_v1": ["list_launch_presets"]}),
             ),
             feature_gates=FeatureGates(git_smart_http=True),
             github_api=GitHubAPI(author_timeout=duration_pb2.Duration(seconds=5), stack_pr_lookup_parallelism=4),
@@ -1080,39 +1066,18 @@ def environment() -> Environment:
                 cilium.egress_via_gateway("grocy-mcp-sf.allegedly.works"),
                 EgressRule.to_endpoints(cilium.AUTHENTIK_SERVER_LABELS, 9000, server_names=["auth.allegedly.works"]),
             ],
-            # Session operations use the caller-scoped sessions and history groups.
-            orchestration_v1=OrchestrationProps(
-                action_profiles={"launch_sandbox": frozenset({_ACTION_SERVICE_PROFILE})},
-                presets=app_settings.orchestration_presets(
-                    sandbox_presets=config.sandbox_preset_list, thread_presets=config.thread_presets
-                ),
-                direct_tools=frozenset({"list_launch_presets"}),
-            ),
-            environments=ServiceActionGroupProps(
-                direct_tools=frozenset(_CALLER_ACTIONS["environments"]),
+            environments=replace(
+                _DELEGATED_GROUP,
                 action_profiles={
-                    **dict.fromkeys(_ENVIRONMENT_ACTIONS, _SESSION_PROFILE_IDS),
                     **dict.fromkeys(POOL_READ_ACTIONS, frozenset({_CALLER_IDENTITY_PROFILE})),
-                    **dict.fromkeys(VOLUME_ACTIONS, frozenset({_ACTION_SERVICE_PROFILE})),
-                    **dict.fromkeys(DIRECT_ENVIRONMENT_ACTIONS, frozenset({_ACTION_SERVICE_PROFILE})),
+                    **dict.fromkeys(
+                        (*VOLUME_ACTIONS, *DIRECT_ENVIRONMENT_ACTIONS), frozenset({_ACTION_SERVICE_PROFILE})
+                    ),
                 },
-                direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["environments"], _CALLER_IDENTITY_PROFILE),
             ),
-            sessions=ServiceActionGroupProps(
-                direct_tools=frozenset(_CALLER_ACTIONS["sessions"]),
-                action_profiles=dict.fromkeys(_CALLER_ACTIONS["sessions"], _SESSION_PROFILE_IDS),
-                direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["sessions"], _CALLER_IDENTITY_PROFILE),
-            ),
-            threads=ServiceActionGroupProps(
-                direct_tools=frozenset(_CALLER_ACTIONS["threads"]),
-                action_profiles=dict.fromkeys(_CALLER_ACTIONS["threads"], frozenset({_CALLER_IDENTITY_PROFILE})),
-                direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["threads"], _CALLER_IDENTITY_PROFILE),
-            ),
-            history=ServiceActionGroupProps(
-                direct_tools=frozenset(_CALLER_ACTIONS["history"]),
-                action_profiles=dict.fromkeys(_CALLER_ACTIONS["history"], _SESSION_PROFILE_IDS),
-                direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["history"], _CALLER_IDENTITY_PROFILE),
-            ),
+            sessions=_DELEGATED_GROUP,
+            threads=ServiceActionGroupProps(caller_profile_id=_CALLER_IDENTITY_PROFILE),
+            history=_DELEGATED_GROUP,
         ),
         mcp_edge=McpEdgeProps(
             operator_oidc=_OPERATOR_OIDC,

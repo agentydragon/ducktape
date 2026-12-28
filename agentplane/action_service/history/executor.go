@@ -3,7 +3,6 @@ package history
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strconv"
 	"time"
 
@@ -27,31 +26,17 @@ type waitForTurnArgs struct {
 
 const waitAction = "wait_for_turn"
 
-func RequiredServicePeers(action string) serviceexec.ServicePeerRequirements {
-	return serviceexec.ServicePeerRequirements{History: true}
-}
-
-func NewExecutor(delegated, service serviceexec.Peers, budget time.Duration) (*serviceexec.Executor, error) {
-	bindings, err := serviceexec.Bindings(delegated.Descriptor(&historypb.HistoryService_ServiceDesc), "history")
-	if err != nil {
-		return nil, err
-	}
+func RegisterWait(group *serviceexec.Group, budget time.Duration) error {
 	wait, err := catalog.NewServiceInput[waitForTurnArgs](budget, waitAction,
 		"Wait for the first completed turn after `after_cursor` in one exact Session retained History, for at most `wait_seconds`. History Service authorizes that Session for the selected authority. A reply with `completed` false reports `resume_after_cursor`; repeat with that cursor. A completed turn is a model-turn fact, not proof that the requested task was correct. This wait neither cancels nor replays work.",
 		"Wait for session turn", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)})
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if _, exists := bindings[waitAction]; exists {
-		return nil, fmt.Errorf("duplicate action %s", waitAction)
-	}
-	bindings[waitAction] = serviceexec.Binding{
-		Definition: func(time.Duration) (catalog.ActionDefinition, error) { return wait.Definition(), nil },
-		Invoke: func(ctx context.Context, conn grpc.ClientConnInterface, raw json.RawMessage) (any, error) {
+	return group.Register(waitAction, wait.Definition(),
+		func(ctx context.Context, conn grpc.ClientConnInterface, raw json.RawMessage) (any, error) {
 			return waitForTurn(ctx, historypb.NewHistoryServiceClient(conn), raw)
-		},
-	}
-	return serviceexec.NewBound(delegated, service, budget, RequiredServicePeers, bindings, func(p serviceexec.Peers) grpc.ClientConnInterface { return p.History })
+		})
 }
 
 // TurnWait is one bounded History follow: whether a turn completed, which one, and the cursor to

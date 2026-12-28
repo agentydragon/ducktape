@@ -96,7 +96,7 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
     }
     return current.map((session, index) => {
       const view =
-        live.snapshot?.threads.find((t) => t.metadata.threadId === session.sessionId) ?? sessionListItem(session);
+        live.snapshot?.threads.find((t) => t.metadata.sessionId === session.sessionId) ?? sessionListItem(session);
       return (
         <span
           key={session.sessionId}

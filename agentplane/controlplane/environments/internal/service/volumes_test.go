@@ -128,7 +128,7 @@ func TestIndependentVolumeClasses(t *testing.T) {
 	objects := baseReader(t)
 	rpc := serveDiscovery(t, objects.reading(claimServer{objects.objects}), runtimeconfig.Catalog{})
 	ctx := serviceContext(t, peertls.ActionsURI)
-	launcher := serviceContext(t, peertls.RuntimeProxyURI)
+	ungranted := serviceContext(t, peertls.RuntimeProxyURI)
 	for _, tt := range []struct {
 		purpose volumepb.VolumePurpose
 		layout  volumepb.VolumeLayout
@@ -140,8 +140,8 @@ func TestIndependentVolumeClasses(t *testing.T) {
 		{volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, volumepb.VolumeLayout_VOLUME_LAYOUT_RAW_DISK_IMAGE, "piraeus-ssd-local", corev1.PersistentVolumeFilesystem, 10 << 30},
 	} {
 		r := &pb.CreateVolumeRequest{Uid: uuid.NewString(), Purpose: tt.purpose, Layout: tt.layout, PoolUid: createVolumePool(t, rpc, tt.class), CapacityBytes: tt.size}
-		if _, err := rpc.CreateVolume(launcher, r); status.Code(err) != codes.PermissionDenied {
-			t.Fatalf("launcher create: %v", err)
+		if _, err := rpc.CreateVolume(ungranted, r); status.Code(err) != codes.PermissionDenied {
+			t.Fatalf("ungranted create: %v", err)
 		}
 		gotResponse, err := rpc.CreateVolume(ctx, r)
 		got := gotResponse.GetVolume()
@@ -164,8 +164,8 @@ func TestIndependentVolumeClasses(t *testing.T) {
 			t.Fatalf("retry %v %v", retry, err)
 		}
 		del := &pb.DeleteVolumeRequest{Uid: r.Uid}
-		if _, err := rpc.DeleteVolume(launcher, del); status.Code(err) != codes.PermissionDenied {
-			t.Fatalf("launcher delete: %v", err)
+		if _, err := rpc.DeleteVolume(ungranted, del); status.Code(err) != codes.PermissionDenied {
+			t.Fatalf("ungranted delete: %v", err)
 		}
 		if tt.purpose == volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE {
 			if err := objects.objects.Delete(ctx, &pvc); err != nil {
@@ -375,7 +375,7 @@ func TestStoragePoolLastAllocation(t *testing.T) {
 	const size int64 = 20 << 30
 	create := testPool("builds", new(5*size))
 	if _, err := rpc.CreateStoragePool(serviceContext(t, peertls.RuntimeProxyURI), create); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("launcher: %v", err)
+		t.Fatalf("ungranted: %v", err)
 	}
 	resp, err := rpc.CreateStoragePool(ctx, create)
 	if err != nil {

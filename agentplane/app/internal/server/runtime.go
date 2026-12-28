@@ -10,34 +10,32 @@ import (
 	"net/url"
 	"time"
 
-	apppb "github.com/agentydragon/ducktape/agentplane/app/api/appservicepb"
-
-	"github.com/agentydragon/ducktape/agentplane/app/internal/journalcache"
-	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
-	statspb "github.com/agentydragon/ducktape/agentplane/journal/stats/journalstatspb"
-
-	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
-	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
-
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
-
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/linkage_servicepb"
+	apppb "github.com/agentydragon/ducktape/agentplane/app/api/appservicepb"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth/session"
+	"github.com/agentydragon/ducktape/agentplane/app/internal/drafts"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/environments"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/federation"
 	apphttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi"
+	drafthttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/drafts"
 	sessionhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/sessions"
 	streamhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/streams"
 	threadhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/threads"
+	"github.com/agentydragon/ducktape/agentplane/app/internal/journalcache"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/sessionclient"
+	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/status"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/threads"
 	"github.com/agentydragon/ducktape/agentplane/app/migrations"
+	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
+	statspb "github.com/agentydragon/ducktape/agentplane/journal/stats/journalstatspb"
 	"github.com/agentydragon/ducktape/agentplane/kubeclient"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
@@ -69,7 +67,7 @@ func Run(ctx context.Context, config settings.Config) error {
 	defer db.Close()
 	db.SetConnMaxLifetime(30 * time.Minute)
 
-	wakeupHub, err := wakeups.Listen(ctx, config.DatabaseURL, threads.UpdatesChannel, threads.DraftChannel, threads.OperatorThreadStateChannel, session.SessionUpdatesChannel)
+	wakeupHub, err := wakeups.Listen(ctx, config.DatabaseURL, threads.UpdatesChannel, drafts.DraftChannel, threads.OperatorThreadStateChannel, session.SessionUpdatesChannel)
 	if err != nil {
 		return fmt.Errorf("start PostgreSQL update listener: %w", err)
 	}
@@ -176,9 +174,10 @@ func Run(ctx context.Context, config settings.Config) error {
 	sessionHandlers := sessionhttp.NewHandler(sessionhttp.Dependencies{
 		EnvironmentPresets: environmentPresetsByName,
 		ThreadPresets:      s.GetThreadPresets(), Environments: environmentClient, Identities: policySetNames, Dispatcher: dispatcher,
-		ThreadOpener: threadStore,
+		SessionMetadataOpener: threadStore,
 	})
-	threadMetadata := threadhttp.NewHandler(threadhttp.Dependencies{
+	draftHandler := &drafthttp.Handler{Store: drafts.NewStore(db), Dispatcher: dispatcher, Updates: wakeupHub, DrainDone: server.DrainDone()}
+	sessionMetadata := threadhttp.NewHandler(threadhttp.Dependencies{
 		ThreadPageSize: int(s.GetThreadPageSize()), NoticePageSize: s.GetNoticePageSize(),
 		Store: threadStore, Dispatcher: dispatcher,
 		Updates: wakeupHub, DrainDone: server.DrainDone(),
@@ -193,7 +192,7 @@ func Run(ctx context.Context, config settings.Config) error {
 		return err
 	}
 	registerRoutes(server, routeOwners{
-		appConfig: appConfigHandler, sessions: sessionHandlers, threads: threadMetadata,
+		appConfig: appConfigHandler, sessions: sessionHandlers, threads: sessionMetadata, drafts: draftHandler,
 		operatorLinkage: linkageClient, systemStatus: statusHandler,
 		traceRelay: traceRelayHandler(), streams: streams,
 	})

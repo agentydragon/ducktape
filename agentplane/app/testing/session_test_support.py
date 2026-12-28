@@ -10,7 +10,7 @@ import httpx
 from agentplane.app.api import app_service_pb2
 from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.connect_stream import results, rpc_stream
-from agentplane.app.testing.models import ThreadMetadata
+from agentplane.app.testing.models import SessionMetadata
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.history_service.api import history_service_pb2
 from agentplane.testing.retry import assertion_attempts
@@ -33,8 +33,8 @@ class SessionHTTP:
                 assert summary.status_code == 200, summary.text
 
     async def rename(self, session_id: UUID, name: str) -> None:
-        request = app_service_pb2.RenameThreadRequest(thread_id=str(session_id), name=name)
-        response = await rpc(self.http, "app", "RenameThread", request)
+        request = app_service_pb2.RenameSessionRequest(session_id=str(session_id), name=name)
+        response = await rpc(self.http, "app", "RenameSession", request)
         response.raise_for_status()
 
     async def archive(self, session_id: UUID) -> None:
@@ -46,25 +46,25 @@ class SessionHTTP:
         )
         response.raise_for_status()
 
-    async def metadata(self) -> list[ThreadMetadata]:
+    async def metadata(self) -> list[SessionMetadata]:
         """App metadata for each Session, newest first: the opening of a fresh metadata watch."""
-        threads: list[ThreadMetadata] = []
-        async with asyncio.timeout(15), rpc_stream(self.http, "app", "WatchThreadMetadata") as response:
+        threads: list[SessionMetadata] = []
+        async with asyncio.timeout(15), rpc_stream(self.http, "app", "WatchSessionMetadata") as response:
             assert response.status_code == httpx.codes.OK, await response.aread()
             async for frame in results(response):
                 if "caughtUp" in frame:
                     return threads
-                threads.append(ThreadMetadata.model_validate(frame["upsert"]))
-        raise AssertionError("Thread metadata watch ended before caught_up")
+                threads.append(SessionMetadata.model_validate(frame["upsert"]))
+        raise AssertionError("Session metadata watch ended before caught_up")
 
-    async def list_sessions(self, *, sandbox: str | None = None) -> list[ThreadMetadata]:
-        threads: list[ThreadMetadata] = []
+    async def list_sessions(self, *, sandbox: str | None = None) -> list[SessionMetadata]:
+        threads: list[SessionMetadata] = []
         for metadata in await self.metadata():
             summary = await rpc(
                 self.http,
                 "history",
                 "GetSessionSummary",
-                history_service_pb2.GetSessionSummaryRequest(session_id=str(metadata.thread_id)),
+                history_service_pb2.GetSessionSummaryRequest(session_id=str(metadata.session_id)),
             )
             if summary.status_code == httpx.codes.NOT_FOUND:
                 continue

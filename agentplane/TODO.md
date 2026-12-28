@@ -39,8 +39,8 @@
       Remaining:
   - [Runtime and app consumers](plans/environment_uid_consumers.md): `sandbox_uid` in
     `env/api/executor.proto` (`SandboxIncarnationChanged`); `sandbox_identity{,_uid}_metadata_key` in `app/public_config.proto`.
-  - RPCs and messages named for Sandbox: `RevokeSandboxPolicyBinding` and
-    `PutSandboxLauncherGrant` (`policy/api/policy_service.proto`); `ListSandboxPresets`,
+  - RPCs and messages named for Sandbox: `RevokeSandboxPolicyBinding`
+    (`policy/api/policy_service.proto`); `ListSandboxPresets`,
     `GetSandboxForm`, `SandboxPreset` and `NewSandboxDefaults` (`app/`); `SandboxDestination`
     (`proto/identity.proto`).
   - Dispatcher columns: `mailbox_entry.sender_sandbox{,_uid}` and the `environment_name`/`sandbox_uid`

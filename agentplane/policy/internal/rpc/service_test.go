@@ -296,9 +296,6 @@ func TestNewPolicyMethodsHaveNarrowServiceAdmission(t *testing.T) {
 				t.Errorf("%s admission of %s: %v", method, id, err)
 			}
 		}
-		if _, err := methods.AdmitContext(ctx, policypb.PolicyService_PutSandboxLauncherGrant_FullMethodName, time.Second); (err == nil) != (id == peertls.ActionsURI) {
-			t.Errorf("launcher grant admission of %s: %v", id, err)
-		}
 		if _, err := methods.AdmitContext(ctx, policypb.PolicyService_WatchEgressCredentials_FullMethodName, time.Second); (err == nil) != (id == peertls.EgressProxyURI) {
 			t.Errorf("credential definition watch admission of %s: %v", id, err)
 		}
@@ -337,6 +334,15 @@ func policySet(name string) *identitystore.PolicyRecord {
 	return &identitystore.PolicyRecord{Kind: identitystore.Set, Name: name, UID: uuid.New(), Proto: &recordspb.PolicySet{
 		Generation: 1, Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{exactActions(nil, "inspect", "write")}},
 	}}
+}
+
+func TestRejectInvalidApprovalSchema(t *testing.T) {
+	grant := exactActions(nil, "write")
+	grant.GetAutoApprove().Evaluator = &resourcepb.ActionPolicy_ArgumentSchema{ArgumentSchema: &structpb.Struct{Fields: map[string]*structpb.Value{"type": structpb.NewStringValue("invalid")}}}
+	err := checkedPolicySet("schema", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{grant}})
+	if status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "grants[0].autoApprove") {
+		t.Fatalf("invalid schema: %v", err)
+	}
 }
 
 // exactActions auto-approves the named actions of group for the execution profile.
@@ -469,6 +475,8 @@ func TestGrantDiagnosticsIdentifyInvalidPermissionWithoutValues(t *testing.T) {
 	mixed.GetAutoApprove().ProtoReflect().SetUnknown([]byte{0x0a, 0x01, 0x78}) // retired type field
 	empty := exactActions(nil, "change")
 	empty.GetAutoApprove().Actions["group"].Values = nil
+	badService := exactActions(nil, "ha_call_service")
+	badService.GetAutoApprove().Evaluator = &resourcepb.ActionPolicy_HomeAssistantEntityControl{HomeAssistantEntityControl: &resourcepb.ActionPolicy_EntityControl{Entities: map[string]*structpb.ListValue{"light.office": {Values: []*structpb.Value{structpb.NewStringValue("light.turn_on")}}}}}
 	badAction := exactActions(nil, "private-action")
 	badAction.GetAutoApprove().Actions["group"].Values[0] = structpb.NewNumberValue(42)
 	for _, tc := range []struct {
@@ -485,6 +493,7 @@ func TestGrantDiagnosticsIdentifyInvalidPermissionWithoutValues(t *testing.T) {
 		{mixed, "grants[1]: unrecognized grant constraint"},
 		{exactActions(new("private*profile"), "change"), "grants[1].autoApprove: executionProfileId: invalid profile ID"},
 		{empty, "grants[1].autoApprove: actions: group lists no actions"},
+		{badService, "grants[1].autoApprove: invalid Home Assistant service name"},
 		{badAction, "grants[1].autoApprove: actions: expected lists of strings"},
 		{&resourcepb.Grant{}, "grants[1]: missing permission"},
 	} {
@@ -591,18 +600,13 @@ func TestBindingChangesReachEveryOpenStream(t *testing.T) {
 }
 
 func TestListPolicySetNamesReturnsOneSortedCallerVisibleSnapshot(t *testing.T) {
-	private := policySet("z-private")
-	private.Proto.(*recordspb.PolicySet).EnvironmentOwner = &policypb.PolicyEnvironmentOwner{Uid: uuid.NewString()}
-	api, _ := fixture(t, binding("one", "alice", "base"), private, policySet("base"), policySet("alpha"))
+	api, _ := fixture(t, binding("one", "alice", "base"), policySet("zeta"), policySet("base"), policySet("alpha"))
 
 	response, err := api["app"].ListPolicySetNames(testContext(t), &policypb.ListPolicySetNamesRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(response.GetLauncherNames(), []string{"z-private"}) {
-		t.Errorf("launcher names = %v", response.GetLauncherNames())
-	}
-	if want := []string{"alpha", "base", "z-private"}; !slices.Equal(response.GetNames(), want) {
+	if want := []string{"alpha", "base", "zeta"}; !slices.Equal(response.GetNames(), want) {
 		t.Errorf("names = %v, want %v", response.GetNames(), want)
 	}
 }

@@ -99,7 +99,7 @@ export function SandboxThreadsTable({
       <Table.Tbody>
         {threads.map((thread) => (
           <SandboxThreadRow
-            key={thread.metadata.threadId}
+            key={thread.metadata.sessionId}
             thread={thread}
             traceSearch={traceSearch}
             fresh={fresh}
@@ -124,7 +124,7 @@ function SandboxThreadRow({
   fresh: boolean;
   onOpen: (threadId: string) => void;
 }): JSX.Element {
-  const threadId = thread.metadata.threadId;
+  const threadId = thread.metadata.sessionId;
   const change = threadArchiveChange(thread);
   const archive = useMutation({ ...change, mutationFn: (archived: boolean) => archiveThread(threadId, archived) });
   const archiving = useMutationProgress(change.mutationKey);

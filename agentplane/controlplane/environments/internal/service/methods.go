@@ -17,7 +17,6 @@ type Callers struct {
 	VolumeManagers     []string
 	DirectCreators     []string
 	Deleters           []string
-	Launchers          []string
 	Operators          []string
 	WakeExecutors      []string
 	TemplateWriters    []string
@@ -41,12 +40,6 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 	if err != nil {
 		return nil, fmt.Errorf("volume managers: %w", err)
 	}
-	launchers := slices.Concat(c.Managers, c.Launchers)
-	slices.Sort(launchers)
-	templates, err := auth.Services(slices.Compact(launchers))
-	if err != nil {
-		return nil, fmt.Errorf("environment launchers: %w", err)
-	}
 	wake, err := auth.Services(c.WakeExecutors)
 	if err != nil {
 		return nil, fmt.Errorf("wake executors: %w", err)
@@ -59,7 +52,7 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 	if err != nil {
 		return nil, fmt.Errorf("environment operators: %w", err)
 	}
-	creators := slices.Concat(c.Managers, c.Launchers, c.DirectCreators)
+	creators := slices.Concat(c.Managers, c.DirectCreators)
 	slices.Sort(creators)
 	create, err := auth.Services(slices.Compact(creators))
 	if err != nil {
@@ -122,7 +115,7 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 		environmentpb.EnvironmentService_SetEnvironmentWakeOnSend_FullMethodName:          managers,
 		environmentpb.EnvironmentService_SetEnvironmentIdleSuspend_FullMethodName:         managers,
 		environmentpb.EnvironmentService_SetEnvironmentIdentity_FullMethodName:            managers,
-		environmentpb.EnvironmentService_ListEnvironmentTemplates_FullMethodName:          templates,
+		environmentpb.EnvironmentService_ListEnvironmentTemplates_FullMethodName:          managers,
 		environmentpb.EnvironmentService_CreateEnvironment_FullMethodName:                 create,
 		environmentpb.EnvironmentService_CreateStoragePool_FullMethodName:                 poolManagers,
 		environmentpb.EnvironmentService_GetStoragePool_FullMethodName:                    poolReaders,

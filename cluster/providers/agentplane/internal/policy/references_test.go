@@ -257,14 +257,18 @@ func TestBindingAlwaysMigratesAndReconcilesByUID(t *testing.T) {
 
 func TestBindingExplicitUIDsNeedNoNames(t *testing.T) {
 	cr := &v1alpha1.PolicyBinding{Spec: v1alpha1.PolicyBindingSpec{ForProvider: v1alpha1.PolicyBindingParameters{
-		Subject:       v1alpha1.Subject{Identity: &v1alpha1.IdentityRef{UID: "i"}},
-		PolicySetRefs: []v1alpha1.SetReference{{UID: "b"}, {UID: "a"}},
+		Subject:       v1alpha1.Subject{Identity: &v1alpha1.IdentityRef{UID: "CCCCCCCC-1111-2222-3333-000000000000"}},
+		PolicySetRefs: []v1alpha1.SetReference{{UID: "CCCCCCCC-1111-2222-3333-000000000002"}, {UID: "CCCCCCCC-1111-2222-3333-000000000001"}},
 	}}}
 	service := &referenceService{}
 	got, err := bindingDesired(context.Background(), service, cr, nil)
-	want := &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: "i"}}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: "b"}, {Uid: "a"}}}
+	want := &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: "cccccccc-1111-2222-3333-000000000000"}}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: "cccccccc-1111-2222-3333-000000000002"}, {Uid: "cccccccc-1111-2222-3333-000000000001"}}}
 	if err != nil || !proto.Equal(got, want) || len(service.lookups) != 0 {
 		t.Fatalf("direct refs: %v, %v, %v", got, err, service.lookups)
+	}
+	again, err := bindingDesired(t.Context(), service, cr, want)
+	if err != nil || !proto.Equal(again, want) {
+		t.Fatalf("observe drift: %v, %v", again, err)
 	}
 	cr.Spec.ForProvider.PolicySetRefs = []v1alpha1.SetReference{{Name: "other"}}
 	if _, err := bindingDesired(context.Background(), service, cr, want); err == nil {
@@ -308,7 +312,7 @@ func TestBindingDesiredHonorsExplicitPinsAndRejectsMissingTargets(t *testing.T) 
 func TestBindingDesiredPreservesDuplicateSetNames(t *testing.T) {
 	service := &referenceService{policySets: map[string]string{"access": "set-access", "write": "set-write"}}
 	cr := &v1alpha1.PolicyBinding{Spec: v1alpha1.PolicyBindingSpec{ForProvider: v1alpha1.PolicyBindingParameters{
-		Subject:       v1alpha1.Subject{Namespace: "team", Name: "agent"},
+		Subject:       v1alpha1.Subject{AllIdentities: true},
 		PolicySetRefs: []v1alpha1.SetReference{{Name: "access"}, {Name: "write"}, {Name: "access"}},
 	}}}
 	got, err := bindingDesired(context.Background(), service, cr, nil)
@@ -329,7 +333,7 @@ func TestBindingDesiredPreservesDuplicateSetNames(t *testing.T) {
 func TestBindingDoesNotLookUpAmbiguousStoredReferences(t *testing.T) {
 	ctx := context.Background()
 	cr := &v1alpha1.PolicyBinding{Spec: v1alpha1.PolicyBindingSpec{ForProvider: v1alpha1.PolicyBindingParameters{
-		Subject: v1alpha1.Subject{Namespace: "team", Name: "agent"}, PolicySetRefs: []v1alpha1.SetReference{{Name: "access"}},
+		Subject: v1alpha1.Subject{AllIdentities: true}, PolicySetRefs: []v1alpha1.SetReference{{Name: "access"}},
 	}}}
 	service := &referenceService{policySets: map[string]string{"access": "replacement"}}
 	for _, refs := range [][]*resourcepb.SetReference{
@@ -414,9 +418,9 @@ func TestPolicySetPinsSurviveObservation(t *testing.T) {
 }
 
 func TestConflictingBindingPins(t *testing.T) {
-	params := v1alpha1.PolicyBindingParameters{PolicySetRefs: []v1alpha1.SetReference{{Name: "one", UID: "original"}, {Name: "one", UID: "replacement"}}}
+	refs := []*resourcepb.SetReference{{Name: "one", Uid: "original"}, {Name: "one", Uid: "replacement"}}
 	service := &referenceService{}
-	if _, err := bindingSets(t.Context(), service, params, nil, nil, nil); err == nil || len(service.lookups) != 0 {
+	if err := resolveBindingSets(t.Context(), service, refs, nil, nil, nil); err == nil || len(service.lookups) != 0 {
 		t.Fatal("expected conflicting pins to fail before lookup")
 	}
 }

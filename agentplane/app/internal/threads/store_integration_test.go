@@ -1,7 +1,6 @@
 package threads
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"os"
@@ -9,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/app/internal/preferences"
 	"github.com/agentydragon/ducktape/agentplane/app/migrations"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/agentydragon/ducktape/agentplane/testing/wakeups"
@@ -40,7 +40,7 @@ func TestOpenRenameAndNotifications(t *testing.T) {
 	store.now = func() time.Time { return createdAt }
 	id := uuid.New()
 	open := func() {
-		if err := store.OpenThread(t.Context(), id); err != nil {
+		if err := store.OpenSessionMetadata(t.Context(), id); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -51,7 +51,7 @@ func TestOpenRenameAndNotifications(t *testing.T) {
 		t.Fatal("reopening the thread notified subscribers")
 	}
 
-	thread, err := store.GetThread(t.Context(), id)
+	thread, err := store.GetSessionMetadata(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestOpenRenameAndNotifications(t *testing.T) {
 		t.Fatalf("unexpected opened metadata: %+v", *thread)
 	}
 
-	name := "Operator title"
+	name := "preferences.Operator title"
 	changes := observe(func() {
 		renamed, err := store.Rename(t.Context(), id, &name)
 		if err != nil {
@@ -91,14 +91,14 @@ func TestRenameCreatesMetadataAndListPageOrdersByCursor(t *testing.T) {
 	createdAt = createdAt.Add(time.Minute)
 	// Two rows share the timestamp at a page boundary. The older row has a larger UUID.
 	for _, id := range []uuid.UUID{second, third} {
-		if err := store.OpenThread(t.Context(), id); err != nil {
+		if err := store.OpenSessionMetadata(t.Context(), id); err != nil {
 			t.Fatal(err)
 		}
 	}
 	var cursor *PageCursor
 	for i, want := range []uuid.UUID{third, second, first} {
 		page, err := store.ListPage(t.Context(), 1, cursor)
-		if err != nil || len(page.Threads) != 1 || page.Threads[0].ID != want || (page.Next == nil) != (want == first) {
+		if err != nil || len(page.Sessions) != 1 || page.Sessions[0].ID != want || (page.Next == nil) != (want == first) {
 			t.Fatalf("page %d after %v: got %+v, %v, want %v", i, cursor, page, err, want)
 		}
 		cursor = page.Next
@@ -108,9 +108,9 @@ func TestRenameCreatesMetadataAndListPageOrdersByCursor(t *testing.T) {
 func TestCommandNoticeAcknowledgementsRemainScopedToExactRevisions(t *testing.T) {
 	store, _, _ := openStore(t)
 	ctx := t.Context()
-	session := OperatorScope{ThreadID: uuid.New(), Operator: Operator{Issuer: "https://operator.test/identity", Subject: "user/1"}}
+	session := SessionScope{SessionID: uuid.New(), Operator: preferences.Operator{Issuer: "https://operator.test/identity", Subject: "user/1"}}
 	otherSession := session
-	otherSession.ThreadID = uuid.New()
+	otherSession.SessionID = uuid.New()
 	secondOperator := session
 	secondOperator.Subject = "user/2"
 	otherIssuer := session
@@ -175,7 +175,7 @@ func TestCommandNoticeAcknowledgementsRemainScopedToExactRevisions(t *testing.T)
 	if err != nil || len(page) != 2 || page[0].NoticeRevision != changed || page[1].NoticeRevision != other {
 		t.Fatalf("first page and lookahead: %v, %v", page, err)
 	}
-	for _, scope := range []OperatorScope{otherSession, secondOperator, otherIssuer} {
+	for _, scope := range []SessionScope{otherSession, secondOperator, otherIssuer} {
 		if _, err := store.ListNoticeAcknowledgements(ctx, scope, &page[0].ID, 2); !errors.Is(err, ErrNoticeCursor) {
 			t.Fatalf("cross-scope cursor: %v", err)
 		}
@@ -193,335 +193,24 @@ func TestCommandNoticeAcknowledgementsRemainScopedToExactRevisions(t *testing.T)
 	}
 }
 
-func TestDraftsForkWithoutResurrectingRetiredText(t *testing.T) {
-	store, _, _ := openStore(t)
-	ctx := t.Context()
-	scope := OperatorScope{ThreadID: uuid.New(), Operator: Operator{Issuer: "https://issuer.example", Subject: "operator"}}
-	root := uuid.MustParse("11111111-1111-8111-8111-111100000001")
-	left := uuid.MustParse("11111111-1111-8111-8111-111100000002")
-	right := uuid.MustParse("22222222-2222-8222-8222-222200000001")
-
-	write := func(base, id uuid.UUID, text string, wantSeparated bool) {
-		t.Helper()
-		if separated, err := store.WriteDraft(ctx, scope, base, id, text); err != nil || separated != wantSeparated {
-			t.Fatalf("write separated=%v, err=%v; want separated=%v", separated, err, wantSeparated)
-		}
-	}
-	assertTexts := func(scope OperatorScope, want ...string) {
-		t.Helper()
-		drafts, err := store.ListDrafts(ctx, scope)
-		if err != nil || len(drafts) != len(want) {
-			t.Fatalf("list drafts=%v, err=%v; want %v", drafts, err, want)
-		}
-		for i, draft := range drafts {
-			if draft.Text != want[i] {
-				t.Fatalf("list draft %d=%q; want %q", i, draft.Text, want[i])
-			}
-		}
-	}
-
-	if _, err := store.WriteDraft(ctx, scope, root, left, "out of order"); !errors.Is(err, ErrDraftBaseUnknown) {
-		t.Fatalf("unknown base: %v", err)
-	}
-	assertTexts(scope)
-	write(uuid.Nil, root, "starting draft", false)
-	write(root, left, "laptop edit", false)
-	write(root, right, "phone edit", true)
-	assertTexts(scope, "phone edit", "laptop edit")
-	write(left, uuid.New(), "", false)
-	write(root, left, "laptop edit", false) // Delayed retry of the original write.
-	write(root, right, "phone edit", true)
-	write(root, uuid.New(), "", false) // A stale discard cannot remove either successor.
-	assertTexts(scope, "phone edit")
-	other := scope
-	other.Subject = "another operator"
-	assertTexts(other)
-	other = scope
-	other.ThreadID = uuid.New()
-	assertTexts(other)
-	ids, err := store.DraftTargetIDs(ctx, scope.Operator)
-	if err != nil || len(ids) != 1 || ids[0] != scope.ThreadID.String() {
-		t.Fatalf("draft presence=%v, err=%v", ids, err)
-	}
-	ids, err = store.DraftTargetIDs(ctx, Operator{Issuer: scope.Issuer, Subject: "another operator"})
-	if err != nil || len(ids) != 0 {
-		t.Fatalf("other operator presence=%v, err=%v", ids, err)
-	}
-	write(right, uuid.MustParse("22222222-2222-8222-8222-222200000002"), "  \t\n", false)
-	ids, err = store.DraftTargetIDs(ctx, scope.Operator)
-	if err != nil || len(ids) != 0 {
-		t.Fatalf("blank draft presence=%v, err=%v", ids, err)
-	}
-}
-
-func TestCompactDraftReplay(t *testing.T) {
-	store, db, _ := openStore(t)
-	ctx := t.Context()
-	scope := OperatorScope{ThreadID: uuid.New(), Operator: Operator{Issuer: "https://issuer.example", Subject: "operator"}}
-	revision := func(n byte) uuid.UUID {
-		id := uuid.MustParse("77777777-7777-8777-8777-777700000000")
-		id[15] = n
-		return id
-	}
-	write := func(base, id uuid.UUID, text string, wantSeparated bool) {
-		t.Helper()
-		if separated, err := store.WriteDraft(ctx, scope, base, id, text); err != nil || separated != wantSeparated {
-			t.Fatalf("write %v separated=%v, err=%v; want separated=%v", id, separated, err, wantSeparated)
-		}
-	}
-	root, gap, child, fork := revision(1), revision(2), revision(3), revision(4)
-	write(uuid.Nil, root, "starting draft", false)
-	write(root, child, "sent", false)
-	write(child, uuid.New(), "", false)
-	write(uuid.Nil, root, "starting draft", false)
-	write(root, child, "sent", false)
-	if _, err := store.WriteDraft(ctx, scope, gap, fork, "out of order"); !errors.Is(err, ErrDraftBaseUnknown) {
-		t.Fatalf("unseen base in a sequence gap: %v", err)
-	}
-	write(root, fork, "stale edit", true)
-	write(fork, uuid.New(), "", false)
-	write(root, fork, "stale edit", true)
-	write(uuid.Nil, gap, "unseen offline draft", false)
-	if _, err := store.WriteDraft(ctx, scope, root, uuid.New(), "obsolete save"); err == nil {
-		t.Fatal("accepted a UUIDv4 save from an old writer")
-	}
-	write(root, revision(5), "other tab edit", true)
-	write(root, uuid.New(), "", false)
-	drafts, err := store.ListDrafts(ctx, scope)
-	if err != nil || len(drafts) != 2 || drafts[0].Text != "other tab edit" || drafts[1].Text != "unseen offline draft" {
-		t.Fatalf("surviving unsent drafts=%v, err=%v", drafts, err)
-	}
-
-	// Simulate the old App binary's SQL, including its replay of the original
-	// creation. It must not be able to bypass the fence after a rolling update.
-	if _, err := db.ExecContext(ctx, `UPDATE thread_draft_revision SET body=NULL WHERE revision_id=$1`, gap); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(ctx, `INSERT INTO thread_draft_revision
-		(thread_id, operator_issuer, operator_subject, revision_id, body)
-		VALUES ($1,$2,$3,$4,'resurrected') ON CONFLICT DO NOTHING`,
-		scope.ThreadID, scope.Issuer, scope.Subject, root); err == nil {
-		t.Fatal("old writer replayed a compacted revision")
-	}
-	var revisions, ranges int
-	if err := db.QueryRowContext(ctx, `SELECT
-		(SELECT count(*) FROM thread_draft_revision),
-		(SELECT count(*) FROM thread_draft_replay, unnest(retired))`).Scan(&revisions, &ranges); err != nil {
-		t.Fatal(err)
-	}
-	if revisions != 1 || ranges != 1 {
-		t.Fatalf("expected the other tab draft and a single compact range, got %d revisions and %d ranges", revisions, ranges)
-	}
-	other := scope
-	other.Subject = "another operator"
-	if _, err := store.WriteDraft(ctx, other, uuid.Nil, root, "independent"); err != nil {
-		t.Fatal(err)
-	}
-	if drafts, err := store.ListDrafts(ctx, other); err != nil || len(drafts) != 1 || drafts[0].Text != "independent" {
-		t.Fatalf("other operator's draft=%v, err=%v", drafts, err)
-	}
-}
-
-func TestDraftReplayWaitingForRetirement(t *testing.T) {
-	store, db, _ := openStore(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	scope := OperatorScope{ThreadID: uuid.New(), Operator: Operator{Issuer: "https://issuer.example", Subject: "operator"}}
-	id := uuid.MustParse("77777777-7777-8777-8777-7777ffffffff")
-	if _, err := store.WriteDraft(ctx, scope, uuid.Nil, id, "original"); err != nil {
-		t.Fatal(err)
-	}
-	retirement, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer retirement.Rollback()
-	if _, err := retirement.ExecContext(ctx, "UPDATE thread_draft_revision SET body=NULL WHERE revision_id=$1", id); err != nil {
-		t.Fatal(err)
-	}
-	replay, err := db.Conn(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer replay.Close()
-	blocked := postgres.BackendPID(t, ctx, replay)
-	blocker := postgres.BackendPID(t, ctx, retirement)
-	done := make(chan error, 1)
-	go func() {
-		_, err := replay.ExecContext(ctx, `INSERT INTO thread_draft_revision
-			(thread_id, operator_issuer, operator_subject, revision_id, body)
-			VALUES ($1,$2,$3,$4,'original') ON CONFLICT DO NOTHING`,
-			scope.ThreadID, scope.Issuer, scope.Subject, id)
-		done <- err
-	}()
-	postgres.WaitForBlocker(t, ctx, db, blocked, blocker)
-	if err := retirement.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-done; err == nil {
-		t.Fatal("replay accepted after the unique-index conflict disappeared")
-	}
-	if _, err := store.WriteDraft(ctx, scope, uuid.Nil, id, "original"); err != nil {
-		t.Fatal(err)
-	}
-	if drafts, err := store.ListDrafts(ctx, scope); err != nil || len(drafts) != 0 {
-		t.Fatalf("contending replay resurrected drafts=%v, err=%v", drafts, err)
-	}
-}
-
-func TestDraftSequence(t *testing.T) {
-	store, db, _ := openStore(t)
-	ctx := t.Context()
-	scope := OperatorScope{ThreadID: uuid.New(), Operator: Operator{Issuer: "issuer", Subject: "operator"}}
-	id := func(n byte) uuid.UUID {
-		revision := uuid.MustParse("77777777-7777-8777-8777-777700000000")
-		revision[15] = n
-		return revision
-	}
-	write := func(base, revision uuid.UUID, text string, wantSeparated bool) {
-		t.Helper()
-		if separated, err := store.WriteDraft(ctx, scope, base, revision, text); err != nil || separated != wantSeparated {
-			t.Fatalf("write %v separated=%v, err=%v; want separated=%v", revision, separated, err, wantSeparated)
-		}
-	}
-	sequence := func(base, first, last uuid.UUID, text string, wantSeparated bool, wantErr error) {
-		t.Helper()
-		separated, err := store.WriteDraftSequence(ctx, scope, base, first, last, text)
-		if !errors.Is(err, wantErr) || separated != wantSeparated {
-			t.Fatalf("sequence %v..%v separated=%v, err=%v; want separated=%v err=%v", first, last, separated, err, wantSeparated, wantErr)
-		}
-	}
-	sequence(uuid.Nil, id(2), id(1), "reversed", false, ErrDraftSequenceInvalid)
-	sequence(uuid.Nil, id(1), uuid.New(), "other writer", false, ErrDraftSequenceInvalid)
-	sequence(id(2), id(1), id(3), "cycle", false, ErrDraftSequenceInvalid)
-	sequence(id(0), id(1), id(3), "missing parent", false, ErrDraftBaseUnknown)
-	sequence(uuid.Nil, id(1), id(100), "tip", false, nil)
-	var revisions, ranges int
-	if err := db.QueryRowContext(ctx, `SELECT
-		(SELECT count(*) FROM thread_draft_revision),
-		(SELECT count(*) FROM thread_draft_replay, unnest(retired))`).Scan(&revisions, &ranges); err != nil {
-		t.Fatal(err)
-	}
-	if revisions != 1 || ranges != 1 {
-		t.Fatalf("got %d revisions, %d ranges, want one tip and one compact range", revisions, ranges)
-	}
-	// A lost reply or competing drain replays the immutable individual edits.
-	sequence(uuid.Nil, id(1), id(100), "tip", false, ErrDraftSequenceOverlap)
-	sequence(uuid.Nil, id(35), id(110), "retired overlap", false, ErrDraftSequenceOverlap)
-	sequence(uuid.Nil, id(100), id(110), "live overlap", false, ErrDraftSequenceOverlap)
-	write(uuid.Nil, id(1), "first", false)
-	write(id(49), id(50), "intermediate", false)
-	write(id(99), id(100), "tip", false)
-	// A sibling pinned the middle of the burst before this tab synced.
-	sequence(id(50), id(101), id(103), "sibling", true, nil)
-	write(id(50), id(101), "s", true)
-	write(id(101), id(102), "si", false)
-	write(id(102), id(103), "sibling", false)
-	sequence(id(100), id(104), id(105), "new tip", false, nil)
-	write(id(105), uuid.New(), "", false)
-	write(id(104), id(105), "new tip", false)
-	drafts, err := store.ListDrafts(ctx, scope)
-	if err != nil || len(drafts) != 1 || drafts[0].Text != "sibling" {
-		t.Fatalf("surviving drafts=%v, err=%v", drafts, err)
-	}
-}
-
-// An older replica can be inserting a skipped ID while a sequence is
-// committing. Its INSERT must wait even though the two primary keys differ.
-func TestDraftSequenceFencesConcurrentInsert(t *testing.T) {
-	store, db, _ := openStore(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	scope := OperatorScope{ThreadID: uuid.New(), Operator: Operator{Issuer: "issuer", Subject: "operator"}}
-	first := uuid.MustParse("77777777-7777-8777-8777-777700000000")
-	last := uuid.MustParse("77777777-7777-8777-8777-777700000001")
-	sequence, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer sequence.Rollback()
-	const insert = `INSERT INTO thread_draft_revision
-		(thread_id, operator_issuer, operator_subject, revision_id, body)
-		VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`
-	if _, err := sequence.ExecContext(ctx, insert, scope.ThreadID, scope.Issuer, scope.Subject, last, "tip"); err != nil {
-		t.Fatal(err)
-	}
-	replay, err := db.Conn(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer replay.Close()
-	blocked := postgres.BackendPID(t, ctx, replay)
-	blocker := postgres.BackendPID(t, ctx, sequence)
-	done := make(chan error, 1)
-	go func() {
-		_, err := replay.ExecContext(ctx, insert, scope.ThreadID, scope.Issuer, scope.Subject, first, "intermediate")
-		done <- err
-	}()
-	postgres.WaitForBlocker(t, ctx, db, blocked, blocker)
-	if _, err := sequence.ExecContext(ctx, `INSERT INTO thread_draft_replay
-		(thread_id, operator_issuer, operator_subject, writer, retired, separated)
-		VALUES ($1,$2,$3,substring(uuid_send($4) FOR 12),'{[0,1)}','{}')`, scope.ThreadID, scope.Issuer, scope.Subject, first); err != nil {
-		t.Fatal(err)
-	}
-	if err := sequence.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-done; err == nil {
-		t.Fatal("concurrent insert resurrected skipped text")
-	}
-	if drafts, err := store.ListDrafts(ctx, scope); err != nil || len(drafts) != 1 || drafts[0].RevisionID != last {
-		t.Fatalf("surviving drafts=%v, err=%v", drafts, err)
-	}
-}
-
-func TestDraftWakeups(t *testing.T) {
-	store, db, url := openStore(t)
-	scope := OperatorScope{ThreadID: uuid.New(), Operator: Operator{Issuer: "https://issuer.example", Subject: "operator"}}
-	other := scope
-	other.Subject = "other"
-	sibling := scope
-	sibling.ThreadID = uuid.New()
-	observe := wakeups.ObserveKeys(t, db, url, DraftChannel, OperatorKey(scope.Operator), DraftKey(scope), OperatorKey(other.Operator), DraftKey(other), DraftKey(sibling))
-	write := func(base, id uuid.UUID, text string, changed bool) {
-		t.Helper()
-		woke := observe(func() {
-			if _, err := store.WriteDraft(t.Context(), scope, base, id, text); err != nil {
-				t.Fatal(err)
-			}
-		})
-		for key, got := range woke {
-			want := changed && (key == OperatorKey(scope.Operator) || key == DraftKey(scope))
-			if got != want {
-				t.Errorf("draft wakeup %q = %t, want %t", key, got, want)
-			}
-		}
-	}
-	id := uuid.MustParse("11111111-1111-8111-8111-111100000001")
-	write(uuid.Nil, id, "hello", true)
-	write(uuid.Nil, id, "hello", false)
-	write(id, uuid.Nil, "", true)
-	write(id, uuid.Nil, "", false)
-}
-
 func TestThreadSeenIsMonotonicAndPrivate(t *testing.T) {
 	store, _, _ := openStore(t)
 	ctx := t.Context()
-	scope := OperatorScope{Operator: Operator{Issuer: "issuer", Subject: "alice"}, ThreadID: uuid.New()}
+	scope := OperatorScope{Operator: preferences.Operator{Issuer: "issuer", Subject: "alice"}, ThreadID: uuid.New()}
 	for _, change := range []int64{2, 7, 4, 7} {
 		if err := store.AdvanceThreadSeen(ctx, scope, change); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, tc := range []struct {
-		operator Operator
+		operator preferences.Operator
 		id       uuid.UUID
 		want     int64
 	}{
 		{scope.Operator, scope.ThreadID, 7},
 		{scope.Operator, uuid.New(), 0},
-		{Operator{Issuer: "issuer", Subject: "bob"}, scope.ThreadID, 0},
-		{Operator{Issuer: "other", Subject: "alice"}, scope.ThreadID, 0},
+		{preferences.Operator{Issuer: "issuer", Subject: "bob"}, scope.ThreadID, 0},
+		{preferences.Operator{Issuer: "other", Subject: "alice"}, scope.ThreadID, 0},
 	} {
 		seen, err := store.OperatorThreadStates(ctx, tc.operator)
 		if err != nil || seen[tc.id.String()].SeenChange != tc.want {
@@ -534,8 +223,8 @@ func TestThreadTitlesArePrivate(t *testing.T) {
 	store, db, _ := openStore(t)
 	ctx := t.Context()
 	id := uuid.New()
-	alice := OperatorScope{Operator: Operator{Issuer: "issuer", Subject: "alice"}, ThreadID: id}
-	bob := OperatorScope{Operator: Operator{Issuer: "issuer", Subject: "bob"}, ThreadID: id}
+	alice := OperatorScope{Operator: preferences.Operator{Issuer: "issuer", Subject: "alice"}, ThreadID: id}
+	bob := OperatorScope{Operator: preferences.Operator{Issuer: "issuer", Subject: "bob"}, ThreadID: id}
 	set := func(scope OperatorScope, title string) {
 		t.Helper()
 		if err := store.SetThreadTitle(ctx, scope, title); err != nil {
@@ -550,8 +239,13 @@ func TestThreadTitlesArePrivate(t *testing.T) {
 		}
 	}
 	set(alice, "First")
+	name := "Session title"
+	if _, err := store.Rename(ctx, id, &name); err != nil {
+		t.Fatal(err)
+	}
+	check(alice, OperatorThreadState{Title: "First"})
 	check(bob, OperatorThreadState{})
-	check(OperatorScope{Operator: Operator{Issuer: "other", Subject: "alice"}, ThreadID: id}, OperatorThreadState{})
+	check(OperatorScope{Operator: preferences.Operator{Issuer: "other", Subject: "alice"}, ThreadID: id}, OperatorThreadState{})
 	set(bob, "Private")
 	if err := store.AdvanceThreadSeen(ctx, alice, 7); err != nil {
 		t.Fatal(err)
@@ -572,9 +266,9 @@ func TestThreadTitlesArePrivate(t *testing.T) {
 
 func TestOperatorThreadStateWakeups(t *testing.T) {
 	store, db, url := openStore(t)
-	scope := OperatorScope{ThreadID: uuid.New(), Operator: Operator{Issuer: "issuer", Subject: "alice"}}
-	key := OperatorKey(scope.Operator)
-	observe := wakeups.ObserveKeys(t, db, url, OperatorThreadStateChannel, key, OperatorKey(Operator{Issuer: "issuer", Subject: "bob"}))
+	scope := OperatorScope{ThreadID: uuid.New(), Operator: preferences.Operator{Issuer: "issuer", Subject: "alice"}}
+	key := preferences.OperatorKey(scope.Operator)
+	observe := wakeups.ObserveKeys(t, db, url, OperatorThreadStateChannel, key, preferences.OperatorKey(preferences.Operator{Issuer: "issuer", Subject: "bob"}))
 	check := func(changed bool, write func() error) {
 		t.Helper()
 		woke := observe(func() {

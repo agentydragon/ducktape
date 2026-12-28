@@ -287,11 +287,11 @@ async def test_draft_presence_requires_the_requested_session(http: httpx.AsyncCl
     for thread in (visible, hidden):
         peer.service.sessions[thread] = session_dispatcher_pb2.Session(session_id=thread)
         target = {"attachment": {"sessionId": thread}}
-        assert (await rpc(http, "app", "ListThreadDrafts", target)).raise_for_status().json()["accountKey"] == account
+        assert (await rpc(http, "app", "ListDrafts", target)).raise_for_status().json()["accountKey"] == account
         body = {"accountKey": account, "revisionId": str(uuid4()), "text": "unsent"}
-        assert (await rpc(http, "app", "WriteThreadDraft", {**target, **body})).status_code == 400
+        assert (await rpc(http, "app", "WriteDraft", {**target, **body})).status_code == 400
         body["revisionId"] = "11111111-1111-8111-8111-111100000001"
-        (await rpc(http, "app", "WriteThreadDraft", {**target, **body})).raise_for_status()
+        (await rpc(http, "app", "WriteDraft", {**target, **body})).raise_for_status()
     assert set((await rpc(http, "app", "ListDraftPresence")).raise_for_status().json()["sessionIds"]) == {
         visible,
         hidden,
@@ -305,27 +305,41 @@ async def test_draft_presence_requires_the_requested_session(http: httpx.AsyncCl
 async def test_authored_drafts_are_independent_of_sessions(http: httpx.AsyncClient, peer: Peer) -> None:
     thread = str(uuid4())
     target = {"attachment": {"authoredThreadId": thread}}
-    listing = (await rpc(http, "app", "ListThreadDrafts", target)).raise_for_status().json()
+    listing = (await rpc(http, "app", "ListDrafts", target)).raise_for_status().json()
     body = {**target, "revisionId": "11111111-1111-8111-8111-111100000001", "text": "private"}
-    assert (await rpc(http, "app", "WriteThreadDraft", {**body, "accountKey": "other"})).status_code == 403
+    assert (await rpc(http, "app", "WriteDraft", {**body, "accountKey": "other"})).status_code == 403
     body["accountKey"] = listing["accountKey"]
-    (await rpc(http, "app", "WriteThreadDraft", body)).raise_for_status()
+    (await rpc(http, "app", "WriteDraft", body)).raise_for_status()
     peer.service.sessions[thread] = session_dispatcher_pb2.Session(session_id=thread)
-    assert (await rpc(http, "app", "ListThreadDrafts")).status_code == 400
+    assert (await rpc(http, "app", "ListDrafts")).status_code == 400
     for invalid in ({}, {"sessionId": thread, "authoredThreadId": thread}):
-        assert (await rpc(http, "app", "WriteThreadDraft", {**body, "attachment": invalid})).status_code == 400
+        assert (await rpc(http, "app", "WriteDraft", {**body, "attachment": invalid})).status_code == 400
     presence = (await rpc(http, "app", "ListDraftPresence")).raise_for_status().json()
     assert presence["authoredThreadIds"] == [thread]
     assert not presence.get("sessionIds")
     for other in ({"sessionId": thread}, {"authoredThreadId": str(uuid4())}):
-        assert (
-            not (await rpc(http, "app", "ListThreadDrafts", {"attachment": other}))
-            .raise_for_status()
-            .json()
-            .get("drafts")
-        )
-    (draft,) = (await rpc(http, "app", "ListThreadDrafts", target)).raise_for_status().json()["drafts"]
+        assert not (await rpc(http, "app", "ListDrafts", {"attachment": other})).raise_for_status().json().get("drafts")
+    (draft,) = (await rpc(http, "app", "ListDrafts", target)).raise_for_status().json()["drafts"]
     assert draft["text"] == "private"
+
+    # Reuse both the target UUID and revision ID. Retiring and replaying the
+    # Session draft must leave the authored draft visible and unchanged.
+    session = {"attachment": {"sessionId": thread}}
+    edit = {**body, **session, "text": "session only"}
+    (await rpc(http, "app", "WriteDraft", edit)).raise_for_status()
+    presence = (await rpc(http, "app", "ListDraftPresence")).raise_for_status().json()
+    assert presence["sessionIds"] == presence["authoredThreadIds"] == [thread]
+    (saved,) = (await rpc(http, "app", "ListDrafts", session)).raise_for_status().json()["drafts"]
+    assert saved["text"] == "session only"
+
+    retire = {**edit, "baseRevisionId": edit["revisionId"], "revisionId": str(uuid4()), "text": ""}
+    (await rpc(http, "app", "WriteDraft", retire)).raise_for_status()
+    (await rpc(http, "app", "WriteDraft", edit)).raise_for_status()
+    assert not (await rpc(http, "app", "ListDrafts", session)).raise_for_status().json().get("drafts")
+    presence = (await rpc(http, "app", "ListDraftPresence")).raise_for_status().json()
+    assert not presence.get("sessionIds")
+    assert presence["authoredThreadIds"] == [thread]
+    assert (await rpc(http, "app", "ListDrafts", target)).raise_for_status().json()["drafts"] == [draft]
 
 
 async def test_notice_acknowledgements_follow_only_the_same_operator_across_logins_and_replicas(
@@ -344,19 +358,19 @@ async def test_notice_acknowledgements_follow_only_the_same_operator_across_logi
     peer.service.sessions[other_id] = session_dispatcher_pb2.Session(session_id=other_id)
 
     async def acknowledge(client: httpx.AsyncClient, notice: dict[str, str]) -> httpx.Response:
-        return await rpc(client, "app", "AcknowledgeCommandNotice", {"threadId": session_id, "notice": notice})
+        return await rpc(client, "app", "AcknowledgeCommandNotice", {"sessionId": session_id, "notice": notice})
 
     async def lookup(
         client: httpx.AsyncClient, notices: list[dict[str, str]], thread: str = session_id
     ) -> httpx.Response:
         return await rpc(
-            client, "app", "BatchGetCommandNoticeAcknowledgements", {"threadId": thread, "notices": notices}
+            client, "app", "BatchGetCommandNoticeAcknowledgements", {"sessionId": thread, "notices": notices}
         )
 
     async def page(
         client: httpx.AsyncClient, params: dict[str, object] | None = None, thread: str = session_id
     ) -> httpx.Response:
-        return await rpc(client, "app", "ListCommandNoticeAcknowledgements", {"threadId": thread, **(params or {})})
+        return await rpc(client, "app", "ListCommandNoticeAcknowledgements", {"sessionId": thread, **(params or {})})
 
     # Adjacent int64 values past JavaScript's maximum exact integer must stay distinct.
     older = {"commandId": "shared-command", "receiptVersion": "40000000000000001"}
@@ -470,12 +484,14 @@ async def test_session_watch_flushes_snapshot_and_updates_through_dispatcher_fac
 
 async def test_metadata_first_write_without_history(http: httpx.AsyncClient) -> None:
     session_id = "10000000-0000-4000-8000-000000000032"
-    thread = {"threadId": session_id}
+    thread = {"sessionId": session_id}
     assert (await rpc(http, "history", "GetSessionSummary", {"sessionId": session_id})).status_code == 404
-    assert (await rpc(http, "app", "GetThreadMetadata", thread)).status_code == 404
-    response = await rpc(http, "app", "RenameThread", {**thread, "name": "Test unrecorded Session"})
+    assert (await rpc(http, "app", "GetSessionMetadata", thread)).status_code == 404
+    response = await rpc(http, "app", "RenameSession", {**thread, "name": "Test unrecorded Session"})
     assert response.status_code == 200, response.text
-    assert (await rpc(http, "app", "GetThreadMetadata", thread)).json()["metadata"]["name"] == "Test unrecorded Session"
+    assert (await rpc(http, "app", "GetSessionMetadata", thread)).json()["metadata"][
+        "name"
+    ] == "Test unrecorded Session"
 
 
 if __name__ == "__main__":

@@ -113,6 +113,12 @@ sessions:
     change: {description: Choose an authority, allowed_profiles: [delegated, caller_identity]}
     future: {description: Use the configured authority, allowed_profiles: [delegated]}
     legacy: {description: No profile}
+threads:
+  title: Threads
+  description: Caller-only posts
+  executor: {executor_kind: EXECUTOR_KIND_THREADS, description: Threads}
+  available: true
+  caller_profile_id: delegated
 `, map[string]*actionconfig.ExecutionProfile{
 		"delegated":       {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Uses caller authority")},
 		"caller_identity": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE), Description: new("Uses service authority despite its ID")},
@@ -124,6 +130,13 @@ sessions:
 	if err != nil {
 		t.Fatal(err)
 	}
+	configured.Update("threads", func(group *catalog.Group) {
+		group.Discover = func(context.Context) (map[string]catalog.ActionDefinition, error) {
+			actions := map[string]catalog.ActionDefinition{"post": {AllowedProfiles: []string{"delegated"}}}
+			configured.Update("threads", func(g *catalog.Group) { g.ObservedActions = actions })
+			return actions, nil
+		}
+	})
 	s := serveWith(t, configured)
 	s.namespace.identities.SeedDatabasePolicySet(t, "delegated", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{actionPolicy(&resourcepb.ActionPolicy{Evaluator: &resourcepb.ActionPolicy_CallerIdentity{CallerIdentity: &resourcepb.ActionPolicy_CallerIdentityMode{}}})}})
 	s.removeCallerBinding(t)
@@ -145,7 +158,7 @@ sessions:
 		t.Fatalf("caller-mode policies = %v", rules)
 	}
 	candidates := effective.GetActionPolicy().GetAutoApprovalCandidates()
-	if len(candidates) != 2 || candidates[0].GetName() != "change" || candidates[1].GetName() != "future" || candidates[0].GetExecutionProfileId() != "delegated" || candidates[1].GetExecutionProfileId() != "delegated" {
+	if len(candidates) != 3 || candidates[2].GetName() != "post" || candidates[2].GetExecutionProfileId() != "delegated" || candidates[0].GetName() != "change" || candidates[1].GetName() != "future" || candidates[0].GetExecutionProfileId() != "delegated" || candidates[1].GetExecutionProfileId() != "delegated" {
 		t.Fatalf("caller-mode discovery candidates = %v", candidates)
 	}
 	for _, tc := range []struct {

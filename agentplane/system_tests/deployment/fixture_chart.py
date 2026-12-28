@@ -150,7 +150,6 @@ from cluster.cdk8s.agentplane.environment import (
     Environment,
     LlmIngressProps,
     McpEdgeProps,
-    OrchestrationProps,
     ReplicaProfile,
     ServiceActionGroupProps,
 )
@@ -402,12 +401,7 @@ def actions_props(
             )
         },
         oauth_secret_items=oauth_secret_items,
-        orchestration_v1=OrchestrationProps(
-            presets=app_settings.orchestration_presets(
-                sandbox_presets=_ENVIRONMENT_PRESETS, thread_presets=_THREAD_PRESETS
-            )
-        ),
-        # A launcher drives the Session it opens in its launched Sandbox through these groups.
+        # One Identity drives a Session of another through these groups.
         sessions=ServiceActionGroupProps(),
         history=ServiceActionGroupProps(),
     )
@@ -690,7 +684,6 @@ def add_backend_services(
         if include_history
         else {}
     )
-    orchestration_caller = actions.orchestration_callers(env)
     actions_actor = ServiceAccountRef(namespace=env.namespace, name=actions.NAME)
     gateway_callers = platform_callers | observer_caller
     sessions_url = Database.SESSION_DISPATCHER.url(chart, namespace=env.namespace)
@@ -699,8 +692,7 @@ def add_backend_services(
         chart,
         "sessions",
         env,
-        dispatcher_callers=gateway_callers | orchestration_caller | actions.session_dispatcher_callers(env),
-        orchestration_callers=orchestration_caller,
+        dispatcher_callers=gateway_callers | actions.subscription_callers(env),
         delegation_actor=actions_actor if actions.session_dispatcher_delegation_enabled(env) else None,
         database_url=sessions_url,
         # Closing a detached Session leaves its Identity claim until the next sync. Use the
@@ -721,7 +713,7 @@ def add_backend_services(
             "history-service",
             env,
             database_url=Database.HISTORY.url(chart, namespace=env.namespace),
-            callers=platform_callers | observer_caller | orchestration_caller | actions.history_service_callers(env),
+            callers=platform_callers | observer_caller | actions.history_service_callers(env),
             delegation_actor=actions_actor if actions.history_service_delegation_enabled(env) else None,
             placement=None,
             registry_secret_name=None,

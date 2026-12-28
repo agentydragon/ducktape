@@ -281,21 +281,12 @@ func checkBindings(t *testing.T, a admission) {
 		valid   bool
 		subject object
 	}{
-		{"service-account", true, account},
+		{"service-account", false, account},
 		{"identity", true, identity},
 		{"all", true, object{"allIdentities": true}},
 		{"all-false", false, object{"allIdentities": false}},
 		{"all-identity", false, object{"allIdentities": true, "identity": identity["identity"]}},
-		{"all-service-account", false, object{"allIdentities": true, "namespace": "test", "name": "test-workload"}},
-		{"all-name", false, object{"allIdentities": true, "name": "test-workload"}},
-		{"all-namespace", false, object{"allIdentities": true, "namespace": "test"}},
-		{"both", false, object{"namespace": "test", "name": "test-workload", "identity": identity["identity"]}},
-		{"identity-namespace", false, object{"namespace": "test", "identity": identity["identity"]}},
 		{"empty-subject", false, object{}},
-		{"missing-name", false, object{"namespace": "test"}},
-		{"missing-namespace", false, object{"name": "test-workload"}},
-		{"empty-name", false, object{"namespace": "test", "name": ""}},
-		{"empty-namespace", false, object{"namespace": "", "name": "test-workload"}},
 		{"empty-identity-name", false, object{"identity": object{"name": ""}}},
 	} {
 		a.check(t, tc.name, object{"subject": tc.subject, "policySetRefs": sets}, nil, tc.valid)
@@ -304,9 +295,9 @@ func checkBindings(t *testing.T, a admission) {
 	a.check(t, "direct-pins", object{"subject": object{"identity": pin}, "policySetRefs": []any{pin}}, nil, true)
 	a.check(t, "empty-refs", object{"subject": identity, "policySetRefs": []any{}}, nil, false)
 	a.check(t, "missing-subject", object{"policySetRefs": sets}, nil, false)
-	a.check(t, "missing-sets", object{"subject": account}, nil, false)
-	a.check(t, "empty-sets", object{"subject": account, "policySetRefs": []any{}}, nil, false)
-	a.check(t, "empty-set-name", object{"subject": account, "policySetRefs": []any{object{"name": ""}}}, nil, false)
+	a.check(t, "missing-sets", object{"subject": identity}, nil, false)
+	a.check(t, "empty-sets", object{"subject": identity, "policySetRefs": []any{}}, nil, false)
+	a.check(t, "empty-set-name", object{"subject": identity, "policySetRefs": []any{object{"name": ""}}}, nil, false)
 	fields := object{"subject": identity, "policySetRefs": sets}
 	a.check(t, "identity-resolution", fields, object{
 		"identity":   object{"resolve": "IfNotPresent"},

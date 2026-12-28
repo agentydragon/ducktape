@@ -20,9 +20,9 @@ import { type Live, type WatchHealth } from "../transport/live";
 import { type StreamConnection } from "../transport/stream_reader";
 import { type StreamStatus, useStreamStatus } from "../transport/stream_status";
 import { followSessionSummaries } from "../transport/history_service_client";
-import { followThreadMetadata } from "../transport/thread_metadata";
+import { followSessionMetadata } from "../transport/session_metadata";
 import { WatchCollection } from "../transport/watch_collection";
-import type { ThreadMetadata } from "../../app/api/app_service_pb";
+import type { SessionMetadata } from "../../app/api/app_service_pb";
 
 import { type SessionListItem, selectSessionListPage, type SessionListing } from "./inventory";
 import {
@@ -147,8 +147,11 @@ export function useSessionsLive(
     let updatesConnected = false;
     let disconnectedSince: number | null = null;
     // The last complete metadata, kept through a reconnect until the next opening completes.
-    let metadata: ReadonlyMap<string, ThreadMetadata> | null = null;
-    const metadataWatch = new WatchCollection<ThreadMetadata>({ kind: "Thread metadata", key: (row) => row.threadId });
+    let metadata: ReadonlyMap<string, SessionMetadata> | null = null;
+    const metadataWatch = new WatchCollection<SessionMetadata>({
+      kind: "Session metadata",
+      key: (row) => row.sessionId,
+    });
     const historicalThreads = new Map<string, HistoricalThread>();
     let historicalStaging = new Map<string, HistoricalThread>();
     let historicalSnapshotPending = false;
@@ -194,7 +197,7 @@ export function useSessionsLive(
                   ? previous.snapshot.threads
                   : previous.snapshot.threads.map((thread) => ({
                       ...thread,
-                      session: complete.get(thread.metadata.threadId),
+                      session: complete.get(thread.metadata.sessionId),
                     })),
               },
             }
@@ -239,7 +242,7 @@ export function useSessionsLive(
       const selection = currentWindow();
       if (!selection) return;
       const { data, openThreadId: open, detailedListing: detailed } = selection;
-      const ids = data.threads.map((thread) => thread.metadata.threadId).sort();
+      const ids = data.threads.map((thread) => thread.metadata.sessionId).sort();
       const groups: { ids: string[]; fields: readonly string[] }[] = [];
       const common = [...THREAD_SUMMARY_FIELDS, ...(detailed ? THREAD_LIST_ACTIVITY_FIELDS : [])];
       const others = ids.filter((id) => id !== open);
@@ -360,7 +363,7 @@ export function useSessionsLive(
         publishActivity();
       },
     });
-    const stopMetadata = followThreadMetadata({
+    const stopMetadata = followSessionMetadata({
       onOpen: () => metadataWatch.beginSnapshot(),
       onFrame: (frame) => {
         metadataWatch.apply(frame.frame);

@@ -138,7 +138,6 @@ def test_haku_and_claude_account_policy_order(staging_manifests: list[dict[str, 
     claude_only = {
         "buildbuddy",
         "mimir-reads",
-        "orchestration-presets",
         kubernetes_account_ref.account(staging.ENV.namespace, "claude-ai").credential_name,
     }
     haku_only = {"cluster-diagnostics", "ovh-billing"}

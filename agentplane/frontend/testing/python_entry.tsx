@@ -108,7 +108,7 @@ import {
 } from "./environment_fixtures";
 
 function withDormantSession(thread: SessionListItem): SessionListItem {
-  return thread.metadata.threadId === RUNNING_THREAD
+  return thread.metadata.sessionId === RUNNING_THREAD
     ? {
         ...thread,
         metadata: { ...thread.metadata, name: "Dormant harness thread" },
@@ -122,7 +122,7 @@ function withDormantSession(thread: SessionListItem): SessionListItem {
 
 /** The `failedTurn` scenarios: the idle thread's history ends in a failed turn, which is also its last completed one. */
 function withFailedTurn(thread: SessionListItem): SessionListItem {
-  return thread.metadata.threadId === IDLE_THREAD
+  return thread.metadata.sessionId === IDLE_THREAD
     ? {
         ...thread,
         metadata: { ...thread.metadata, name: "Failed-turn thread" },
@@ -172,7 +172,7 @@ function realisticRolloutRows(threadId: string, entries: typeof rollout | typeof
 /** Serves the idle Thread as a finished Codex run named `name`, whose history is `entries`. */
 function serveRollout(name: string, entries: typeof rollout | typeof reportedRollout): void {
   threadState.mapThread = (thread) =>
-    thread.metadata.threadId === IDLE_THREAD
+    thread.metadata.sessionId === IDLE_THREAD
       ? {
           ...thread,
           metadata: { ...thread.metadata, name },
@@ -241,7 +241,7 @@ const visualHarness = {
   nameThread(threadId: string, name: string): void {
     const thread = requiredThread(threadId);
     thread.metadata.name = name;
-    publishStreams(AppService.method.watchThreadMetadata);
+    publishStreams(AppService.method.watchSessionMetadata);
   },
   centralSamplerOnSandbox(threadId: string, sandboxName: string): void {
     centralSamplerOnSandbox(threadId, sandboxName, (sessionId, activity) => {
@@ -351,7 +351,7 @@ const visualHarness = {
   },
   shortThreadSwitchHistory(): void {
     threadState.mapThread = (thread) =>
-      thread.metadata.threadId === IDLE_THREAD
+      thread.metadata.sessionId === IDLE_THREAD
         ? { ...thread, metadata: { ...thread.metadata, name: "Short thread arriving" } }
         : thread;
     threadState.threadEntityRows = shortThreadSwitchRows;
