@@ -1,10 +1,26 @@
+load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_filegroup", "pkg_files", "strip_prefix")
+load("//devinfra/js:ts_library.bzl", "ts_library")
+
+ts_config(
+    name = "tsconfig",
+    src = "tsconfig.json",
+)
+
+ts_library(
+    name = "dbus_ts",
+    srcs = [
+        "dbus.ts",
+        "declarations.d.ts",
+    ],
+    tsconfig = ":tsconfig",
+)
 
 pkg_files(
     name = "dbus_modules",
     srcs = [
-        "dbus.js",
         "shellTest.js",
+        ":dbus_ts",
     ],
     strip_prefix = strip_prefix.files_only(),
 )

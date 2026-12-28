@@ -19,6 +19,8 @@ ts_config(
     src = "tsconfig.json",
 )
 
+exports_files(["declarations.d.ts"])
+
 ts_library(
     name = "status",
     srcs = [
@@ -40,6 +42,16 @@ ts_library(
     deps = [":status"],
 )
 
+ts_library(
+    name = "session",
+    srcs = [
+        "declarations.d.ts",
+        "session.ts",
+    ],
+    tsconfig = ":tsconfig",
+    visibility = ["//dashboard/gnome:__pkg__"],
+)
+
 pkg_files(
     name = "extension_files",
     srcs = [
@@ -48,9 +60,9 @@ pkg_files(
         "metadata.json",
         "prefs.js",
         "schemas/org.gnome.shell.extensions.dashboard.gschema.xml",
-        "session.js",
         "settings.js",
         ":lifecycle",
+        ":session",
         ":status",
         ":stylesheet.css",
     ],

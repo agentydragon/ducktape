@@ -19,32 +19,42 @@ declare module "gi://Gio" {
     const AUTHENTICATION_CLIENT: number;
     const MESSAGE_BUS_CONNECTION: number;
   }
+  export namespace BusNameOwnerFlags {
+    const NONE: number;
+  }
+  export const DBus: { session: unknown };
+  export function bus_own_name(
+    busType: number,
+    name: string,
+    flags: number,
+    acquireCallback: unknown,
+    nameAcquiredCallback: unknown,
+    nameLostCallback: unknown
+  ): number;
+  export function bus_unown_name(ownerId: number): void;
+  export class File {
+    static new_for_uri(uri: string): File;
+    get_parent(): File;
+    get_child(name: string): File;
+    load_contents(cancellable: unknown): [boolean, Uint8Array];
+  }
+  export class DBusNodeInfo {
+    static new_for_xml(xml: string): { interfaces: { name: string }[] };
+  }
+  export class DBusExportedObject {
+    static wrapJSObject(xml: string, methods: Record<string, (...args: never[]) => unknown>): DBusExportedObject;
+    get_info(): { name: string };
+    export(connection: unknown, path: string): void;
+    unexport(): void;
+  }
   export class Cancellable {
     cancel(): void;
     is_cancelled(): boolean;
   }
   export class DBusProxy {
-    static new_for_bus(
-      busType: number,
-      flags: number,
-      info: unknown,
-      name: string,
-      objectPath: string,
-      interfaceName: string,
-      cancellable: Cancellable | null,
-      callback: (source: unknown, result: unknown) => void
-    ): void;
+    static new_for_bus(busType: number, ...args: unknown[]): void;
     static new_for_bus_finish(result: unknown): DBusProxy;
-    static new(
-      connection: DBusConnection,
-      flags: number,
-      info: unknown,
-      name: string,
-      objectPath: string,
-      interfaceName: string,
-      cancellable: Cancellable | null,
-      callback: (proxy: unknown, result: unknown) => void
-    ): void;
+    static new(connection: DBusConnection, ...args: unknown[]): void;
     static new_finish(result: unknown): DBusProxy;
     call(
       methodName: string,
@@ -56,6 +66,8 @@ declare module "gi://Gio" {
     ): void;
     call_finish(result: unknown): unknown;
     readonly g_name_owner: string | null;
+    connect(signal: string, callback: (...args: unknown[]) => void): number;
+    disconnect(id: number): void;
     get_cached_property(name: string): { deep_unpack(): unknown } | null;
   }
   export class DBusConnection {
@@ -68,7 +80,8 @@ declare module "gi://Gio" {
     ): void;
     static new_for_address_finish(result: unknown): DBusConnection;
     set_exit_on_close(setting: boolean): void;
-    close(cancellable: Cancellable | null, callback: (source: unknown, result: unknown) => void): void;
+    connect(signal: string, callback: () => void): number;
+    close(cancellable: unknown, callback: unknown): void;
   }
 }
 
@@ -88,3 +101,12 @@ declare module "resource:///org/gnome/shell/ui/popupMenu.js" {
 }
 
 declare function logError(error: unknown, message?: string): void;
+
+declare class TextDecoder {
+  constructor(encoding?: string);
+  decode(data: Uint8Array): string;
+}
+
+interface ImportMeta {
+  readonly url: string;
+}
