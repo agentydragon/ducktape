@@ -2,7 +2,7 @@ import { THREAD_STATUS_MARKS, type ThreadStatusKind } from "../ui/status_mark";
 
 export const DEFAULT_APP_TITLE = "Agentplane";
 
-export interface ThreadTabStatus {
+export interface SessionTabStatus {
   kind: ThreadStatusKind;
   label: string;
   tabLabel: string;
@@ -33,7 +33,7 @@ export function appDocumentTitle(pathname: string, settingsOpen: boolean): strin
 }
 
 /** What a thread's tab title needs of its status: the kind picks the leading glyph, the label is the text. */
-type ThreadTabTitleStatus = Pick<ThreadTabStatus, "kind" | "tabLabel" | "closed">;
+type ThreadTabTitleStatus = Pick<SessionTabStatus, "kind" | "tabLabel" | "closed">;
 
 /** The glyph leads because a narrow tab truncates the end of a title, and the status label with it. */
 export function threadDocumentTitle(

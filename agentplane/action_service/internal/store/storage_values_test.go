@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/actionstate"
@@ -90,6 +91,21 @@ func TestValidateActor(t *testing.T) {
 	} {
 		if err := validateActor(actor); !errors.Is(err, errInvalidActor) {
 			t.Errorf("validateActor(%v) = %v", actor, err)
+		}
+	}
+}
+
+func TestActionIdentityAllowsMixedCaseNamesButKeepsGroupKeysLowercase(t *testing.T) {
+	if err := (ActionIdentity{Group: "sessions", Name: "ReadMailbox"}).Validate(); err != nil {
+		t.Fatalf("mixed-case Action name rejected: %v", err)
+	}
+	for _, action := range []ActionIdentity{
+		{Group: "Sessions", Name: "ReadMailbox"},
+		{Group: "sessions", Name: "read mailbox"},
+		{Group: "sessions", Name: strings.Repeat("A", 201)},
+	} {
+		if err := action.Validate(); err == nil {
+			t.Errorf("accepted invalid identity %+v", action)
 		}
 	}
 }

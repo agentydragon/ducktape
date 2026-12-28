@@ -5,9 +5,9 @@ import {
   EGRESS_SIDECAR,
   POD_EXECUTOR,
   POD_RUNTIME,
-  SANDBOXES,
-  requiredSandbox,
-  sandboxNamed,
+  ENVIRONMENTS,
+  requiredEnvironment,
+  environmentNamed,
   runningContainerStatus,
   visualNativeSpec,
 } from "../environments/testing/environment_inventory";
@@ -37,9 +37,9 @@ import {
 import { FeedStatus, type ThreadEntity } from "../../history_service/api/history_service_pb";
 import { type SessionListItem } from "../sessions/inventory";
 import { identities } from "./identities";
-import { interleavedRows } from "./thread_rows";
-import { IDLE_THREAD, RUNNING_THREAD, UNNAMED_STOPPED_THREAD } from "./thread_ids";
-import { requiredThread } from "./threads";
+import { interleavedRows } from "./session_rows";
+import { IDLE_SESSION, RUNNING_SESSION, UNNAMED_STOPPED_SESSION } from "./session_ids";
+import { requiredSession } from "./session_fixtures";
 
 const VM_APP_CONTAINERS: string[] = ["compute", EGRESS_SIDECAR];
 const VM_SIDECARS: string[] = [
@@ -48,16 +48,18 @@ const VM_SIDECARS: string[] = [
   "virtiofs-agentplane-environment-runtime-tls",
 ];
 
-export const RETAINED_IDENTITY_RECORDS: Map<string, string> = new Map([["ready-sandbox", "sandbox-policy-identity"]]);
+export const RETAINED_IDENTITY_RECORDS: Map<string, string> = new Map([
+  ["ready-environment", "environment-policy-identity"],
+]);
 
-export type SandboxThreadFixtureState = {
-  threadEntityRows: (threadId: string) => ThreadEntity[];
-  mapThread: (thread: SessionListItem) => SessionListItem;
+export type EnvironmentSessionFixtureState = {
+  sessionViewRows: (sessionId: string) => ThreadEntity[];
+  mapSession: (session: SessionListItem) => SessionListItem;
 };
 
-export function visualResources(sandbox: EnvironmentDescriptor): WatchEnvironmentResourcesResponse {
-  const pod = sandbox.kubernetesDiagnostics?.pod;
-  const environmentUid = sandbox.uid;
+export function visualResources(environment: EnvironmentDescriptor): WatchEnvironmentResourcesResponse {
+  const pod = environment.kubernetesDiagnostics?.pod;
+  const environmentUid = environment.uid;
   if (pod?.status?.phase !== "Running") {
     return create(WatchEnvironmentResourcesResponseSchema, { environmentUid, status: ResourceStatus.UNAVAILABLE });
   }
@@ -150,43 +152,43 @@ export function visualResources(sandbox: EnvironmentDescriptor): WatchEnvironmen
   });
 }
 
-export function autosuspendCountdown(state: SandboxThreadFixtureState): void {
-  const sandbox = requiredSandbox("ready-sandbox");
-  sandbox.configuration!.idleSuspendAfter = create(DurationSchema, { seconds: 900n });
-  sandbox.observedState!.idleSuspendAt = timestampAgo(-12 * 60_000);
-  state.threadEntityRows = interleavedRows;
-  state.mapThread = (thread) =>
-    thread.metadata.threadId === IDLE_THREAD
+export function autosuspendCountdown(state: EnvironmentSessionFixtureState): void {
+  const environment = requiredEnvironment("ready-environment");
+  environment.configuration!.idleSuspendAfter = create(DurationSchema, { seconds: 900n });
+  environment.observedState!.idleSuspendAt = timestampAgo(-12 * 60_000);
+  state.sessionViewRows = interleavedRows;
+  state.mapSession = (session) =>
+    session.metadata.sessionId === IDLE_SESSION
       ? {
-          ...thread,
-          metadata: { ...thread.metadata, name: "Idle thread awaiting autosuspend" },
+          ...session,
+          metadata: { ...session.metadata, name: "Idle session awaiting autosuspend" },
           summary: {
-            ...thread.summary,
+            ...session.summary,
             lastModelActivityAt: timestampAgo(13 * 60_000 + 25_000),
             idleSince: timestampAgo(13 * 60_000 + 5_000),
-            attached: { ...thread.summary.attached!, activeTurnId: "" },
+            attached: { ...session.summary.attached!, activeTurnId: "" },
           },
         }
-      : thread;
+      : session;
 }
 
-export function autosuspendBusy(state: SandboxThreadFixtureState): void {
+export function autosuspendBusy(state: EnvironmentSessionFixtureState): void {
   autosuspendCountdown(state);
-  const sandbox = requiredSandbox("ready-sandbox");
+  const environment = requiredEnvironment("ready-environment");
   // Exercise busy facts taking precedence over a retained idle deadline.
-  sandbox.observedState!.autosuspendBlockers = [
-    create(AutosuspendBlockerSchema, { reason: "ActiveTurn", sessionId: RUNNING_THREAD }),
-    create(AutosuspendBlockerSchema, { reason: "Setup", sessionId: UNNAMED_STOPPED_THREAD }),
+  environment.observedState!.autosuspendBlockers = [
+    create(AutosuspendBlockerSchema, { reason: "ActiveTurn", sessionId: RUNNING_SESSION }),
+    create(AutosuspendBlockerSchema, { reason: "Setup", sessionId: UNNAMED_STOPPED_SESSION }),
     create(AutosuspendBlockerSchema, { reason: "Admission" }),
   ];
-  const countdownThread = state.mapThread;
-  state.mapThread = (thread) => {
-    const mapped = countdownThread(thread);
-    if (thread.metadata.threadId === IDLE_THREAD)
-      return { ...mapped, metadata: { ...mapped.metadata, name: "Idle thread sharing a busy Environment" } };
-    if (thread.metadata.threadId === RUNNING_THREAD)
+  const countdownSession = state.mapSession;
+  state.mapSession = (session) => {
+    const mapped = countdownSession(session);
+    if (session.metadata.sessionId === IDLE_SESSION)
+      return { ...mapped, metadata: { ...mapped.metadata, name: "Idle session sharing a busy Environment" } };
+    if (session.metadata.sessionId === RUNNING_SESSION)
       return { ...mapped, metadata: { ...mapped.metadata, name: "Session running a turn" } };
-    if (thread.metadata.threadId === UNNAMED_STOPPED_THREAD) {
+    if (session.metadata.sessionId === UNNAMED_STOPPED_SESSION) {
       return {
         ...mapped,
         metadata: { ...mapped.metadata, name: "Session running setup" },
@@ -198,14 +200,14 @@ export function autosuspendBusy(state: SandboxThreadFixtureState): void {
 }
 
 export async function autosuspendStarting(
-  state: SandboxThreadFixtureState,
-  rememberDispatch: (threadId?: string) => Promise<void>
+  state: EnvironmentSessionFixtureState,
+  rememberDispatch: (sessionId?: string) => Promise<void>
 ): Promise<void> {
   autosuspendCountdown(state);
-  const ready = requiredSandbox("ready-sandbox");
-  SANDBOXES.push(
+  const ready = requiredEnvironment("ready-environment");
+  ENVIRONMENTS.push(
     Object.assign(clone(EnvironmentDescriptorSchema, ready), {
-      name: "starting-sandbox",
+      name: "starting-environment",
       uid: "0f9c1d2e-0000-4000-8000-000000000077",
       observedState: {
         ...ready.observedState,
@@ -217,58 +219,58 @@ export async function autosuspendStarting(
       kubernetesDiagnostics: { ...ready.kubernetesDiagnostics, pod: undefined },
     })
   );
-  const countdownThread = state.mapThread;
-  state.mapThread = (thread) => {
-    const mapped = countdownThread(thread);
-    return thread.metadata.threadId === IDLE_THREAD
+  const countdownSession = state.mapSession;
+  state.mapSession = (session) => {
+    const mapped = countdownSession(session);
+    return session.metadata.sessionId === IDLE_SESSION
       ? {
           ...mapped,
           metadata: { ...mapped.metadata, name: "Thread waiting for Environment startup" },
           summary: {
             ...mapped.summary,
-            environmentName: "starting-sandbox",
+            environmentName: "starting-environment",
             environmentUid: "0f9c1d2e-0000-4000-8000-000000000077",
             feedStatus: FeedStatus.ENDED,
             attached: {
               ...mapped.summary.attached!,
-              spec: visualNativeSpec(Harness.CLAUDE, "starting-sandbox"),
+              spec: visualNativeSpec(Harness.CLAUDE, "starting-environment"),
               harnessState: HarnessState.STOPPED,
             },
           },
         }
       : mapped;
   };
-  await rememberDispatch(IDLE_THREAD);
+  await rememberDispatch(IDLE_SESSION);
 }
 
-export function enableSuspendedSandboxWakeOnMessage(): void {
-  const sandbox = requiredSandbox("suspended-sandbox");
-  sandbox.configuration!.wakeOnSend = true;
-  sandbox.observedState!.suspendedBy = "Requested";
+export function enableSuspendedEnvironmentWakeOnMessage(): void {
+  const environment = requiredEnvironment("suspended-environment");
+  environment.configuration!.wakeOnSend = true;
+  environment.observedState!.suspendedBy = "Requested";
 }
 
-export function asVmSandbox(name: string): void {
-  const sandbox = sandboxNamed(name);
-  if (!sandbox?.kubernetesDiagnostics?.pod) throw new Error(`Environment ${name} has no running Pod fixture`);
-  const pod = sandbox.kubernetesDiagnostics.pod;
+export function asVmEnvironment(name: string): void {
+  const environment = environmentNamed(name);
+  if (!environment?.kubernetesDiagnostics?.pod) throw new Error(`Environment ${name} has no running Pod fixture`);
+  const pod = environment.kubernetesDiagnostics.pod;
   if (pod.status) {
     pod.status.containerStatuses = VM_APP_CONTAINERS.map(runningContainerStatus);
     pod.status.initContainerStatuses = VM_SIDECARS.map(runningContainerStatus);
   }
-  sandbox.kubernetesDiagnostics.pod.ownerReferences = [
+  environment.kubernetesDiagnostics.pod.ownerReferences = [
     create(OwnerReferenceSchema, {
       apiVersion: "kubevirt.io/v1",
       kind: "VirtualMachineInstance",
       name,
-      uid: `${sandbox.uid}-vmi`,
+      uid: `${environment.uid}-vmi`,
       controller: true,
     }),
   ];
 }
 
-export function setRunningSandboxConditions(name: string): void {
-  const sandbox = requiredSandbox(name);
-  const diagnostics = sandbox.kubernetesDiagnostics;
+export function setRunningEnvironmentConditions(name: string): void {
+  const environment = requiredEnvironment(name);
+  const diagnostics = environment.kubernetesDiagnostics;
   if (!diagnostics?.pod?.status) throw new Error("Expected running Pod");
   const conditions = [
     ["Running", "PodRunning", `Pod ${name} is running`, 240],
@@ -276,7 +278,7 @@ export function setRunningSandboxConditions(name: string): void {
     ["EnvironmentRuntimeConnected", "Connected", "The controller recently observed this incarnation", 45],
     ["Ready", "Connected", "The controller recently observed this incarnation", 45],
   ] as const;
-  sandbox.observedState!.conditions = conditions.map(([type, reason, message, seconds]) =>
+  environment.observedState!.conditions = conditions.map(([type, reason, message, seconds]) =>
     create(EnvironmentConditionSchema, {
       type,
       reason,
@@ -298,31 +300,31 @@ export function setRunningSandboxConditions(name: string): void {
   }));
 }
 
-export function setSandboxPreset(sandboxName: string, preset: string): void {
-  const sandbox = sandboxNamed(sandboxName);
-  if (!sandbox?.configuration) throw new Error(`Environment ${sandboxName} has no configuration fixture`);
-  sandbox.configuration.preset = preset;
+export function setEnvironmentPreset(environmentName: string, preset: string): void {
+  const environment = environmentNamed(environmentName);
+  if (!environment?.configuration) throw new Error(`Environment ${environmentName} has no configuration fixture`);
+  environment.configuration.preset = preset;
 }
 
-export function bindSandboxIdentity(sandboxName: string, identityName: string): void {
-  const sandbox = requiredSandbox(sandboxName);
-  sandbox.identityName = identityName;
-  sandbox.identityUid =
+export function bindEnvironmentIdentity(environmentName: string, identityName: string): void {
+  const environment = requiredEnvironment(environmentName);
+  environment.identityName = identityName;
+  environment.identityUid =
     identities.find((item) => item.identity?.name === identityName)?.identity?.uid ?? `identity-${identityName}`;
 }
 
-export function centralSamplerOnSandbox(
-  threadId: string,
-  sandboxName: string,
-  setSessionActivityOverride: (threadId: string, activity: SessionActivity) => void
+export function centralSamplerOnEnvironment(
+  sessionId: string,
+  environmentName: string,
+  setSessionActivityOverride: (sessionId: string, activity: SessionActivity) => void
 ): void {
-  const thread = requiredThread(threadId);
-  const target = requiredSandbox(sandboxName);
-  const spec = thread.summary.attached?.spec;
-  if (!spec) throw new Error(`Thread fixture ${threadId} has no attached Session spec`);
+  const session = requiredSession(sessionId);
+  const target = requiredEnvironment(environmentName);
+  const spec = session.summary.attached?.spec;
+  if (!spec) throw new Error(`Thread fixture ${sessionId} has no attached Session spec`);
   // New central admissions retain the executor UID without a routing name.
-  thread.summary.environmentName = undefined;
-  thread.summary.environmentUid = target.uid;
+  session.summary.environmentName = undefined;
+  session.summary.environmentUid = target.uid;
   spec.placement = create(SessionPlacementSchema, {
     kind: {
       case: "centralSamplerV1",
@@ -333,13 +335,13 @@ export function centralSamplerOnSandbox(
   });
   spec.model = "harness-codex-model";
   setSessionActivityOverride(
-    threadId,
+    sessionId,
     create(SessionActivitySchema, {
       recordedAt: timestampAgo(1_000),
       kind: {
         case: "observed",
         value: {
-          sessionId: threadId,
+          sessionId,
           activeTurnId: "turn-visual",
           pendingCommands: 0,
           host: { case: "centralSamplerV1", value: { setup: SetupState.NOT_REQUIRED } },

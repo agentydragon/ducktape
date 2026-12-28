@@ -40,7 +40,7 @@ func TestOpenRenameAndNotifications(t *testing.T) {
 	store.now = func() time.Time { return createdAt }
 	id := uuid.New()
 	open := func() {
-		if err := store.OpenThread(t.Context(), id); err != nil {
+		if err := store.OpenSessionMetadata(t.Context(), id); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -51,7 +51,7 @@ func TestOpenRenameAndNotifications(t *testing.T) {
 		t.Fatal("reopening the thread notified subscribers")
 	}
 
-	thread, err := store.GetThread(t.Context(), id)
+	thread, err := store.GetSessionMetadata(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,14 +91,14 @@ func TestRenameCreatesMetadataAndListPageOrdersByCursor(t *testing.T) {
 	createdAt = createdAt.Add(time.Minute)
 	// Two rows share the timestamp at a page boundary. The older row has a larger UUID.
 	for _, id := range []uuid.UUID{second, third} {
-		if err := store.OpenThread(t.Context(), id); err != nil {
+		if err := store.OpenSessionMetadata(t.Context(), id); err != nil {
 			t.Fatal(err)
 		}
 	}
 	var cursor *PageCursor
 	for i, want := range []uuid.UUID{third, second, first} {
 		page, err := store.ListPage(t.Context(), 1, cursor)
-		if err != nil || len(page.Threads) != 1 || page.Threads[0].ID != want || (page.Next == nil) != (want == first) {
+		if err != nil || len(page.Sessions) != 1 || page.Sessions[0].ID != want || (page.Next == nil) != (want == first) {
 			t.Fatalf("page %d after %v: got %+v, %v, want %v", i, cursor, page, err, want)
 		}
 		cursor = page.Next
@@ -108,9 +108,9 @@ func TestRenameCreatesMetadataAndListPageOrdersByCursor(t *testing.T) {
 func TestCommandNoticeAcknowledgementsRemainScopedToExactRevisions(t *testing.T) {
 	store, _, _ := openStore(t)
 	ctx := t.Context()
-	session := OperatorScope{ThreadID: uuid.New(), Operator: preferences.Operator{Issuer: "https://operator.test/identity", Subject: "user/1"}}
+	session := SessionScope{SessionID: uuid.New(), Operator: preferences.Operator{Issuer: "https://operator.test/identity", Subject: "user/1"}}
 	otherSession := session
-	otherSession.ThreadID = uuid.New()
+	otherSession.SessionID = uuid.New()
 	secondOperator := session
 	secondOperator.Subject = "user/2"
 	otherIssuer := session
@@ -175,7 +175,7 @@ func TestCommandNoticeAcknowledgementsRemainScopedToExactRevisions(t *testing.T)
 	if err != nil || len(page) != 2 || page[0].NoticeRevision != changed || page[1].NoticeRevision != other {
 		t.Fatalf("first page and lookahead: %v, %v", page, err)
 	}
-	for _, scope := range []OperatorScope{otherSession, secondOperator, otherIssuer} {
+	for _, scope := range []SessionScope{otherSession, secondOperator, otherIssuer} {
 		if _, err := store.ListNoticeAcknowledgements(ctx, scope, &page[0].ID, 2); !errors.Is(err, ErrNoticeCursor) {
 			t.Fatalf("cross-scope cursor: %v", err)
 		}
@@ -239,6 +239,11 @@ func TestThreadTitlesArePrivate(t *testing.T) {
 		}
 	}
 	set(alice, "First")
+	name := "Session title"
+	if _, err := store.Rename(ctx, id, &name); err != nil {
+		t.Fatal(err)
+	}
+	check(alice, OperatorThreadState{Title: "First"})
 	check(bob, OperatorThreadState{})
 	check(OperatorScope{Operator: preferences.Operator{Issuer: "other", Subject: "alice"}, ThreadID: id}, OperatorThreadState{})
 	set(bob, "Private")

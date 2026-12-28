@@ -24,7 +24,7 @@ import { useFrontendConfig } from "../app_config/frontend_config";
 import { useSessionInventory } from "../sessions/live";
 import { ThreadIndex } from "../threads/index";
 import { SessionList } from "../sessions/session_list";
-import { threadViewRecorder } from "../sessions/history/view_recorder";
+import { sessionViewRecorder } from "../sessions/history/view_recorder";
 
 // Matches sidebar.css's own phone breakpoint.
 const PHONE_QUERY = "(max-width: 560px)";
@@ -191,9 +191,9 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
       <div className="agentplane-sidebar-footer">
         <div className="agentplane-sidebar-recorder">
           <HistoryRecorderTools
-            recorder={threadViewRecorder}
+            recorder={sessionViewRecorder}
             label="Session view recorder"
-            downloadPrefix="agentplane-thread-view-recording"
+            downloadPrefix="agentplane-session-view-recording"
             position="top-start"
           />
         </div>

@@ -7,7 +7,7 @@ import { decisionFixture, type DecisionFixture } from "../egress/decision_fixtur
 import { create } from "@bufbuild/protobuf";
 import { ago } from "./clock";
 
-/** What the Action Service auto-decides for ready-sandbox, from the sets those bindings name. */
+/** What the Action Service auto-decides for ready-environment, from the sets those bindings name. */
 export function actionPolicy(
   subject: { namespace: string; name: string } | { name: string; uid: string }
 ): WatchActionPolicyResponse {
@@ -28,9 +28,9 @@ export function actionPolicy(
           index: 0,
           policy: { kind: { case: "callerIdentity", value: {} } },
         },
-        policy("ready-sandbox-k2m9x", "test-coder", 0, ["get_file_contents", "list_commits", "search_code"]),
+        policy("ready-environment-k2m9x", "test-coder", 0, ["get_file_contents", "list_commits", "search_code"]),
         {
-          binding: "ready-sandbox-k2m9x",
+          binding: "ready-environment-k2m9x",
           policySet: "test-coder",
           index: 1,
           policy: {
@@ -46,9 +46,9 @@ export function actionPolicy(
             },
           },
         },
-        policy("ready-sandbox-k2m9x", "harness-reviews", 0, ["pull_request_read", "list_pull_requests"]),
+        policy("ready-environment-k2m9x", "harness-reviews", 0, ["pull_request_read", "list_pull_requests"]),
         {
-          binding: "ready-sandbox-push-afternoon",
+          binding: "ready-environment-push-afternoon",
           policySet: "harness-push",
           index: 0,
           policy: {
@@ -70,7 +70,7 @@ const GITHUB_ADMITTED = {
   host: "api.github.com",
   outcome: Decision_Outcome.ALLOW,
   address: "140.82.116.5",
-  binding: "ready-sandbox-github-public",
+  binding: "ready-environment-github-public",
   policy: "github-public",
   rule: 0,
 } satisfies Omit<DecisionFixture, "at">;

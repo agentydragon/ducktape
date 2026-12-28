@@ -29,7 +29,7 @@ from agentplane.testing.retry import assertion_attempts
 pytest_plugins = ("agentplane.app.testing.integration_fixtures", "agentplane.testing.runtime_fixtures")
 
 
-async def test_history_openings_do_not_create_app_thread_metadata(
+async def test_history_openings_do_not_create_app_session_metadata(
     sandbox: EnvironmentCluster,
     session_dispatcher: SessionDispatcherClient,
     runner: RunningRunner,
@@ -51,7 +51,7 @@ async def test_history_openings_do_not_create_app_thread_metadata(
             assert summary.status_code == 200, summary.text
             assert summary.json()["summary"]["environmentName"] == ENVIRONMENT
     metadata = await rpc(
-        http, "app", "GetThreadMetadata", app_service_pb2.GetThreadMetadataRequest(thread_id=str(session_id))
+        http, "app", "GetSessionMetadata", app_service_pb2.GetSessionMetadataRequest(session_id=str(session_id))
     )
     assert metadata.status_code == 404
     client = Client(http)
@@ -61,7 +61,9 @@ async def test_history_openings_do_not_create_app_thread_metadata(
     assert session_id in {thread.id async for thread in client.threads(sandbox_uid=sandbox.destination.target.uid)}
     # Client-side defaults must not create an App metadata row.
     assert (
-        await rpc(http, "app", "GetThreadMetadata", app_service_pb2.GetThreadMetadataRequest(thread_id=str(session_id)))
+        await rpc(
+            http, "app", "GetSessionMetadata", app_service_pb2.GetSessionMetadataRequest(session_id=str(session_id))
+        )
     ).status_code == 404
 
 
@@ -98,10 +100,10 @@ async def test_app_session_route_records_the_exact_dispatcher_session_and_thread
     async for attempt in assertion_attempts(timeout=10, interval=0.1):
         with attempt:
             metadata = await rpc(
-                http, "app", "GetThreadMetadata", app_service_pb2.GetThreadMetadataRequest(thread_id=str(session_id))
+                http, "app", "GetSessionMetadata", app_service_pb2.GetSessionMetadataRequest(session_id=str(session_id))
             )
             assert metadata.status_code == 200, metadata.text
-            assert metadata.json()["metadata"]["threadId"] == str(session_id)
+            assert metadata.json()["metadata"]["sessionId"] == str(session_id)
 
             summary = await rpc(
                 http,

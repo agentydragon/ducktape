@@ -7,22 +7,22 @@ import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { cleanupMounted, mountWithMantine } from "../../../util/frontend/testing/react";
-import { AppService, RenameThreadRequestSchema, ThreadMetadataSchema } from "../../app/api/app_service_pb";
+import { AppService, RenameSessionRequestSchema, SessionMetadataSchema } from "../../app/api/app_service_pb";
 import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import { createAppQueryClient } from "../transport/query";
 import { type SessionListItem } from "./inventory";
-import { ThreadRenameFailure, ThreadTitle } from "./session_title";
-import { threadView } from "./testing/state";
+import { SessionRenameFailure, SessionTitle } from "./session_title";
+import { sessionListFixture } from "./testing/state";
 
-const THREAD: SessionListItem = threadView({
+const THREAD: SessionListItem = sessionListFixture({
   metadata: {
-    threadId: "10000000-0000-4000-8000-000000000001",
+    sessionId: "10000000-0000-4000-8000-000000000001",
     createdAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
     name: "Test stored name",
   },
   summary: { environment: { name: "title-test" } },
 });
-const renameRequests: MessageShape<typeof RenameThreadRequestSchema>[] = [];
+const renameRequests: MessageShape<typeof RenameSessionRequestSchema>[] = [];
 let refusal: ConnectError | null = null;
 let container: HTMLDivElement;
 beforeEach(() => {
@@ -31,11 +31,11 @@ beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute(AppService.method.renameThread, (body) => {
+      rpcRoute(AppService.method.renameSession, (body) => {
         renameRequests.push(body);
         if (refusal) throw refusal;
         return {
-          metadata: create(ThreadMetadataSchema, { ...THREAD.metadata, threadId: body.threadId, name: body.name }),
+          metadata: create(SessionMetadataSchema, { ...THREAD.metadata, sessionId: body.sessionId, name: body.name }),
         };
       }),
     ])
@@ -46,7 +46,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function render(thread: SessionListItem | null): Promise<{
+async function render(sessionItem: SessionListItem | null): Promise<{
   input: HTMLInputElement;
   onRenamed: ReturnType<typeof vi.fn>;
   rerender: (next: SessionListItem) => Promise<void>;
@@ -55,11 +55,11 @@ async function render(thread: SessionListItem | null): Promise<{
   const client = createAppQueryClient();
   const view = (next: SessionListItem | null) => (
     <QueryClientProvider client={client}>
-      <ThreadTitle threadId={THREAD.metadata.threadId} thread={next} onRenamed={onRenamed} />
-      <ThreadRenameFailure threadId={THREAD.metadata.threadId} />
+      <SessionTitle sessionId={THREAD.metadata.sessionId} sessionItem={next} onRenamed={onRenamed} />
+      <SessionRenameFailure sessionId={THREAD.metadata.sessionId} />
     </QueryClientProvider>
   );
-  const mounted = await mountWithMantine(view(thread));
+  const mounted = await mountWithMantine(view(sessionItem));
   container = mounted.container;
   const rerender = (next: SessionListItem | null): Promise<void> => mounted.rerender(view(next));
   return { input: container.querySelector<HTMLInputElement>('input[aria-label="Session name"]')!, onRenamed, rerender };
@@ -79,12 +79,12 @@ async function press(input: HTMLInputElement, key: string): Promise<void> {
   });
 }
 
-it("waits for the thread before taking typing, with the thread id as its placeholder", async () => {
+it("waits for the Session before taking typing, with the Session id as its placeholder", async () => {
   const { input } = await render(null);
 
   expect(input.disabled).toBe(true);
-  expect(input.placeholder).toBe(THREAD.metadata.threadId);
-  expect(container.textContent).not.toContain(THREAD.metadata.threadId);
+  expect(input.placeholder).toBe(THREAD.metadata.sessionId);
+  expect(container.textContent).not.toContain(THREAD.metadata.sessionId);
 });
 
 it("focuses the field when its frame is pressed", async () => {
@@ -100,17 +100,17 @@ it("focuses the field when its frame is pressed", async () => {
 
 it("commits the trimmed name on Enter", async () => {
   const { input, onRenamed } = await render(THREAD);
-  expect(container.textContent).not.toContain(THREAD.metadata.threadId);
+  expect(container.textContent).not.toContain(THREAD.metadata.sessionId);
 
   await type(input, "  Test typed name  ");
   await press(input, "Enter");
 
   expect(renameRequests).toEqual([
-    create(RenameThreadRequestSchema, { threadId: THREAD.metadata.threadId, name: "Test typed name" }),
+    create(RenameSessionRequestSchema, { sessionId: THREAD.metadata.sessionId, name: "Test typed name" }),
   ]);
   await vi.waitFor(() =>
     expect(onRenamed).toHaveBeenCalledWith(
-      expect.objectContaining({ threadId: THREAD.metadata.threadId, name: "Test typed name" })
+      expect.objectContaining({ sessionId: THREAD.metadata.sessionId, name: "Test typed name" })
     )
   );
 });
@@ -149,7 +149,7 @@ it("sends nothing when the committed name is the stored one", async () => {
 });
 
 it("keeps historical Session names read only", async () => {
-  const historical = threadView({
+  const historical = sessionListFixture({
     metadata: { ...THREAD.metadata, name: "Historical name" },
     summary: { environment: undefined },
     historical: true,
@@ -170,9 +170,9 @@ it("clears the name when a blank one is committed by moving away", async () => {
   await type(input, "   ");
   await act(async () => input.blur());
 
-  expect(renameRequests).toEqual([create(RenameThreadRequestSchema, { threadId: THREAD.metadata.threadId })]);
+  expect(renameRequests).toEqual([create(RenameSessionRequestSchema, { sessionId: THREAD.metadata.sessionId })]);
   await vi.waitFor(() =>
-    expect(onRenamed).toHaveBeenCalledWith(expect.objectContaining({ threadId: THREAD.metadata.threadId }))
+    expect(onRenamed).toHaveBeenCalledWith(expect.objectContaining({ sessionId: THREAD.metadata.sessionId }))
   );
   expect(onRenamed.mock.calls[0]?.[0].name).toBeUndefined();
 });
@@ -181,11 +181,13 @@ it("shows a rename from elsewhere unless a name is being typed", async () => {
   const { input, rerender } = await render(THREAD);
 
   await rerender(
-    threadView({ metadata: { ...THREAD.metadata, name: "Test renamed elsewhere" }, summary: THREAD.summary })
+    sessionListFixture({ metadata: { ...THREAD.metadata, name: "Test renamed elsewhere" }, summary: THREAD.summary })
   );
   expect(input.value).toBe("Test renamed elsewhere");
 
   await type(input, "Test typed name");
-  await rerender(threadView({ metadata: { ...THREAD.metadata, name: "Test renamed again" }, summary: THREAD.summary }));
+  await rerender(
+    sessionListFixture({ metadata: { ...THREAD.metadata, name: "Test renamed again" }, summary: THREAD.summary })
+  );
   expect(input.value).toBe("Test typed name");
 });

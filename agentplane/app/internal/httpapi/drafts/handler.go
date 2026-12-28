@@ -32,8 +32,8 @@ type Handler struct {
 
 func (h *Handler) RegisterRoutes(server httpapi.RouteRegistrar) {
 	httpapi.RegisterUnary(server, apppb.AppService_ListDraftPresence_FullMethodName, h.ListDraftPresence, true)
-	httpapi.RegisterUnary(server, apppb.AppService_ListThreadDrafts_FullMethodName, h.ListThreadDrafts, true)
-	httpapi.RegisterUnary(server, apppb.AppService_WriteThreadDraft_FullMethodName, h.WriteThreadDraft, true)
+	httpapi.RegisterUnary(server, apppb.AppService_ListDrafts_FullMethodName, h.ListDrafts, true)
+	httpapi.RegisterUnary(server, apppb.AppService_WriteDraft_FullMethodName, h.WriteDraft, true)
 	const watch = apppb.AppService_WatchDraftChanges_FullMethodName
 	server.RegisterRawRoute("POST /upstream/app"+watch, connect.NewServerStreamHandler(watch, h.watchDrafts), true)
 }
@@ -101,7 +101,7 @@ func (h *Handler) draftScope(ctx context.Context, attachment *apppb.DraftAttachm
 	return scope, preferences.OperatorKey(op), nil
 }
 
-func (h *Handler) ListThreadDrafts(ctx context.Context, request *apppb.ListThreadDraftsRequest) (*apppb.ListThreadDraftsResponse, error) {
+func (h *Handler) ListDrafts(ctx context.Context, request *apppb.ListDraftsRequest) (*apppb.ListDraftsResponse, error) {
 	scope, account, err := h.draftScope(ctx, request.GetAttachment())
 	if err != nil {
 		return nil, err
@@ -110,16 +110,16 @@ func (h *Handler) ListThreadDrafts(ctx context.Context, request *apppb.ListThrea
 	if err != nil {
 		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Could not list drafts", err)
 	}
-	response := &apppb.ListThreadDraftsResponse{AccountKey: account}
+	response := &apppb.ListDraftsResponse{AccountKey: account}
 	for _, d := range drafts {
-		response.Drafts = append(response.Drafts, &apppb.ThreadDraft{
+		response.Drafts = append(response.Drafts, &apppb.ComposerDraft{
 			RevisionId: d.RevisionID.String(), Text: d.Text, UpdatedAt: timestamppb.New(d.UpdatedAt),
 		})
 	}
 	return response, nil
 }
 
-func (h *Handler) WriteThreadDraft(ctx context.Context, request *apppb.WriteThreadDraftRequest) (*apppb.WriteThreadDraftResponse, error) {
+func (h *Handler) WriteDraft(ctx context.Context, request *apppb.WriteDraftRequest) (*apppb.WriteDraftResponse, error) {
 	scope, account, err := h.draftScope(ctx, request.GetAttachment())
 	if err != nil {
 		return nil, err
@@ -165,7 +165,7 @@ func (h *Handler) WriteThreadDraft(ctx context.Context, request *apppb.WriteThre
 	if err != nil {
 		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Could not save draft", err)
 	}
-	return &apppb.WriteThreadDraftResponse{Separated: separated}, nil
+	return &apppb.WriteDraftResponse{Separated: separated}, nil
 }
 
 func (h *Handler) watchDrafts(ctx context.Context, request *connect.Request[apppb.WatchDraftChangesRequest], stream *connect.ServerStream[apppb.WatchDraftChangesResponse]) error {

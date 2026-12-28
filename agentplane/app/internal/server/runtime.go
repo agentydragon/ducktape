@@ -174,10 +174,10 @@ func Run(ctx context.Context, config settings.Config) error {
 	sessionHandlers := sessionhttp.NewHandler(sessionhttp.Dependencies{
 		EnvironmentPresets: environmentPresetsByName,
 		ThreadPresets:      s.GetThreadPresets(), Environments: environmentClient, Identities: policySetNames, Dispatcher: dispatcher,
-		ThreadOpener: threadStore,
+		SessionMetadataOpener: threadStore,
 	})
 	draftHandler := &drafthttp.Handler{Store: drafts.NewStore(db), Dispatcher: dispatcher, Updates: wakeupHub, DrainDone: server.DrainDone()}
-	threadMetadata := threadhttp.NewHandler(threadhttp.Dependencies{
+	sessionMetadata := threadhttp.NewHandler(threadhttp.Dependencies{
 		ThreadPageSize: int(s.GetThreadPageSize()), NoticePageSize: s.GetNoticePageSize(),
 		Store: threadStore, Dispatcher: dispatcher,
 		Updates: wakeupHub, DrainDone: server.DrainDone(),
@@ -192,7 +192,7 @@ func Run(ctx context.Context, config settings.Config) error {
 		return err
 	}
 	registerRoutes(server, routeOwners{
-		appConfig: appConfigHandler, sessions: sessionHandlers, threads: threadMetadata, drafts: draftHandler,
+		appConfig: appConfigHandler, sessions: sessionHandlers, threads: sessionMetadata, drafts: draftHandler,
 		operatorLinkage: linkageClient, systemStatus: statusHandler,
 		traceRelay: traceRelayHandler(), streams: streams,
 	})

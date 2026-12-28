@@ -79,8 +79,8 @@ agentplane_vitest_test(
 )
 
 ts_library(
-    name = "thread_list_watch_routes",
-    srcs = ["thread_list_watch_routes.ts"],
+    name = "session_list_watch_routes",
+    srcs = ["session_list_watch_routes.ts"],
     tsconfig = TSCONFIG,
     deps = [
         ":session_summary_mask",
@@ -118,8 +118,8 @@ ts_library(
 )
 
 ts_library(
-    name = "thread_metadata",
-    srcs = ["thread_metadata.ts"],
+    name = "session_metadata",
+    srcs = ["session_metadata.ts"],
     tsconfig = TSCONFIG,
     deps = [
         "//agentplane/app/api:app_service_pb",

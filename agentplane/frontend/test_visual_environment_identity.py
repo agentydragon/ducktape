@@ -13,9 +13,9 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 @DESKTOP_AND_MOBILE
 async def test_running_environment_shows_identity_without_change(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/sandboxes/ready-sandbox?tab=status")
+    await app.mount_app("/sandboxes/ready-environment?tab=status")
     panel = view.page.get_by_role("region", name="Environment identity")
-    await expect(panel.get_by_text("Credential at last check: sandbox-policy-identity")).to_be_visible()
+    await expect(panel.get_by_text("Credential at last check: environment-policy-identity")).to_be_visible()
     await expect(panel.get_by_role("button", name="Change identity")).to_have_count(0)
     await view.check(context="running identity and credential record loaded")
     await view.capture(target=panel)
@@ -23,7 +23,7 @@ async def test_running_environment_shows_identity_without_change(view: VisualPag
 
 @DESKTOP_AND_MOBILE
 async def test_stopped_environment_can_change_identity(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/sandboxes/suspended-sandbox?tab=status")
+    await app.mount_app("/sandboxes/suspended-environment?tab=status")
     panel = view.page.get_by_role("region", name="Environment identity")
     await expect(panel.get_by_text("At last check, no retained credential named an Identity.")).to_be_visible()
     await expect(panel.get_by_role("combobox", name="Identity for next start")).to_be_enabled()
@@ -41,11 +41,11 @@ async def test_stopped_environment_can_change_identity(view: VisualPage, app: Ag
 
 
 async def test_running_environment_identity_change_is_refused(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/sandboxes/ready-sandbox?tab=status")
+    await app.mount_app("/sandboxes/ready-environment?tab=status")
     error = await view.page.evaluate("""async () => {
       try {
         await window.agentplaneVisual.setEnvironmentIdentity(
-          {name: "ready-sandbox", uid: "0f9c1d2e-0000-4000-8000-00000000a1b2"},
+          {name: "ready-environment", uid: "0f9c1d2e-0000-4000-8000-00000000a1b2"},
           {name: "unreferenced-identity", uid: "unreferenced-uid"}
         );
       } catch (error) {
@@ -56,7 +56,7 @@ async def test_running_environment_identity_change_is_refused(view: VisualPage, 
 
 
 async def test_stopped_environment_shows_session_refusal(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/sandboxes/suspended-sandbox?tab=status")
+    await app.mount_app("/sandboxes/suspended-environment?tab=status")
     panel = view.page.get_by_role("region", name="Environment identity")
     await expect(panel.get_by_text("At last check, no retained credential named an Identity.")).to_be_visible()
     await panel.get_by_role("combobox", name="Identity for next start").click()
@@ -68,7 +68,7 @@ async def test_stopped_environment_shows_session_refusal(view: VisualPage, app: 
 
 
 async def test_stop_state_changes_during_save_keeps_refusal_visible(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/sandboxes/suspended-sandbox?tab=status")
+    await app.mount_app("/sandboxes/suspended-environment?tab=status")
     panel = view.page.get_by_role("region", name="Environment identity")
     await expect(panel.get_by_text("At last check, no retained credential named an Identity.")).to_be_visible()
     await panel.get_by_role("combobox", name="Identity for next start").click()

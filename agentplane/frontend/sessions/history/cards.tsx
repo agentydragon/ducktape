@@ -163,7 +163,7 @@ function FormattedBody({
  * gutter before the bubble, so the bubble reads the same when they go; local text
  * uses no event evidence until runner admission gives it an ordered Event. */
 export function UserInputBubble({
-  threadId,
+  sessionId,
   entity,
   commandId,
   text,
@@ -174,7 +174,7 @@ export function UserInputBubble({
   phase,
   action,
 }: {
-  threadId?: string;
+  sessionId?: string;
   entity?: ThreadEntity;
   commandId?: string;
   /** Null while the text is still being read. */
@@ -222,7 +222,7 @@ export function UserInputBubble({
           <VerbatimText text={text} />
         ) : null}
       </UserMessage>
-      {entity && threadId && <EvidencePanel threadId={threadId} entity={entity} />}
+      {entity && sessionId && <EvidencePanel sessionId={sessionId} entity={entity} />}
     </Stack>
   );
 }
@@ -471,13 +471,13 @@ function ShellCallControls({
  * and a command's Raw switch shows the recorded arguments and output. All of it is kept where it is
  * left, since rows leave the DOM as the history scrolls. */
 function ToolCard({
-  threadId,
+  sessionId,
   entity,
   item,
   live,
   discardedId,
 }: {
-  threadId: string;
+  sessionId: string;
   entity: ThreadEntity;
   item: ThreadItem;
   live: boolean;
@@ -579,7 +579,7 @@ function ToolCard({
                 </Group>
               </DisclosureBody>
               {detail}
-              <EvidencePanel threadId={threadId} entity={entity} />
+              <EvidencePanel sessionId={sessionId} entity={entity} />
             </DiscardedCard>
           );
         }
@@ -624,7 +624,7 @@ function ToolCard({
             >
               {detail}
             </StepLine>
-            <EvidencePanel threadId={threadId} entity={entity} />
+            <EvidencePanel sessionId={sessionId} entity={entity} />
           </DisclosureCard>
         );
       }}
@@ -633,14 +633,14 @@ function ToolCard({
 }
 
 export function EntityCard({
-  threadId,
+  sessionId,
   entity,
   live,
   fallbackText,
   onFallbackLoaded,
   deliveryProgress,
 }: {
-  threadId: string;
+  sessionId: string;
   entity: ThreadEntity;
   live: boolean;
   fallbackText?: string;
@@ -660,7 +660,7 @@ export function EntityCard({
   if (entity.entity.case === "confirmedInput") {
     return (
       <UserInputBubble
-        threadId={threadId}
+        sessionId={sessionId}
         entity={entity}
         fallbackText={fallbackText}
         onFallbackLoaded={onFallbackLoaded}
@@ -671,7 +671,7 @@ export function EntityCard({
   if (pendingSentMessage(entity)) {
     return (
       <UserInputBubble
-        threadId={threadId}
+        sessionId={sessionId}
         entity={entity}
         fallbackText={fallbackText}
         onFallbackLoaded={onFallbackLoaded}
@@ -707,7 +707,7 @@ export function EntityCard({
               {diagnostic}
             </Text>
           )}
-          <EvidencePanel threadId={threadId} entity={entity} />
+          <EvidencePanel sessionId={sessionId} entity={entity} />
         </Stack>
       );
     }
@@ -724,13 +724,13 @@ export function EntityCard({
           </Text>
           {diagnostic && ` ${diagnostic}`}
         </Text>
-        <EvidencePanel threadId={threadId} entity={entity} />
+        <EvidencePanel sessionId={sessionId} entity={entity} />
       </Alert>
     );
   }
   if (entity.entity.case === "command" || entity.entity.case === "viewState" || !item) return <></>;
   if (item.kind === ItemKind.TOOL_CALL) {
-    return <ToolCard threadId={threadId} entity={entity} item={item} live={live} discardedId={discardedId} />;
+    return <ToolCard sessionId={sessionId} entity={entity} item={item} live={live} discardedId={discardedId} />;
   }
   const reasoning = item.kind === ItemKind.REASONING;
   const textRef = item.textRef ?? null;
@@ -790,7 +790,7 @@ export function EntityCard({
           <Body reference={textRef} format="markdown" streaming={streamingText} />
         ))
       )}
-      <EvidencePanel threadId={threadId} entity={entity} />
+      <EvidencePanel sessionId={sessionId} entity={entity} />
     </>
   );
   if (discardedId !== null) {

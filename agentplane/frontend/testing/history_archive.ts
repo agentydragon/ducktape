@@ -10,7 +10,7 @@ import {
   fixtureStderr,
   interleavedInput,
   interruptedTurnEvent,
-} from "./thread_rows";
+} from "./session_rows";
 
 // The drawer lists identities first and fetches the raw payload only on expansion.
 // Derive both responses from the same sparse archive, in ascending cursor order.

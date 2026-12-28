@@ -40,22 +40,22 @@ class ThreadView(BaseModel):
     last_turn_status: str | None = None
 
 
-class ThreadMetadata(BaseModel):
+class SessionMetadata(BaseModel):
     model_config = ConfigDict(extra="forbid", alias_generator=AliasGenerator(validation_alias=to_camel))
 
-    thread_id: UUID
+    session_id: UUID
     created_at: datetime
     name: str | None = None
 
     @property
     def id(self) -> UUID:
-        return self.thread_id
+        return self.session_id
 
 
 def thread_view_from_proto_json(
     metadata: dict[str, object], summary: dict[str, object], *, archived: bool = False
 ) -> ThreadView:
-    """Compose the generated App Thread metadata and History summary for test clients."""
+    """Compose the generated App Session metadata and History summary for test clients."""
     attached = summary.get("attached")
     attachment = attached if isinstance(attached, dict) else {}
     spec_value = attachment.get("spec")
@@ -75,7 +75,7 @@ def thread_view_from_proto_json(
     feed_status = feed_statuses.get(str(summary.get("feedStatus"))) if attached is not None else None
     return ThreadView.model_validate(
         {
-            "id": metadata["threadId"],
+            "id": metadata["sessionId"],
             "sandbox": summary.get("environmentName", ""),
             "sandbox_uid": summary.get("environmentUid"),
             "harness": harness,

@@ -64,7 +64,7 @@ function validateObservationPage(
     throw new Error("History Service returned an invalid observation page");
   }
 }
-export async function threadObservationEntry(
+export async function sessionObservationEntry(
   request: ReadSessionEventsRequest,
   signal?: AbortSignal
 ): Promise<ReadSessionEventsResponse> {
@@ -73,7 +73,7 @@ export async function threadObservationEntry(
   }
   const requestedCursor = request.select.value + 1n;
   if (requestedCursor < 1n) {
-    throw new ConnectError(`no observation at ${requestedCursor} in this thread`, Code.NotFound);
+    throw new ConnectError(`no observation at ${requestedCursor} in this sessionItem`, Code.NotFound);
   }
 
   const { sessionId } = request;
@@ -83,13 +83,13 @@ export async function threadObservationEntry(
     if (requestedCursor <= summary.foldedThrough) {
       throw new Error(`History Service has not committed cursor ${requestedCursor} used by its fold`);
     }
-    throw new ConnectError(`no observation at ${requestedCursor} in this thread`, Code.NotFound);
+    throw new ConnectError(`no observation at ${requestedCursor} in this sessionItem`, Code.NotFound);
   }
 
   const page = await historyServiceClient.readSessionEvents(request, { signal });
   const unstored = [...page.settlements.flatMap((settlement) => settlement.ranges), ...page.removed];
   if (nextStored(requestedCursor - 1n, unstored) !== requestedCursor) {
-    throw new ConnectError(`no observation at ${requestedCursor} in this thread`, Code.NotFound);
+    throw new ConnectError(`no observation at ${requestedCursor} in this sessionItem`, Code.NotFound);
   }
   if (page.entries.length !== 1 || page.entries[0]!.cursor !== requestedCursor) {
     throw new Error(`History Service did not return requested cursor ${requestedCursor}`);
@@ -97,7 +97,7 @@ export async function threadObservationEntry(
   return page;
 }
 
-export async function threadObservations(
+export async function sessionObservations(
   request: ReadSessionObservationsRequest,
   signal?: AbortSignal
 ): Promise<ReadSessionObservationsResponse> {
@@ -106,14 +106,14 @@ export async function threadObservations(
   return response;
 }
 
-export function threadEvidence(
+export function sessionEvidence(
   request: ReadEntityEvidenceRequest,
   signal?: AbortSignal
 ): Promise<ReadEntityEvidenceResponse> {
   return historyServiceClient.readEntityEvidence(request, { signal });
 }
 
-export function threadNativeFrames(
+export function sessionNativeFrames(
   request: ReadNativeFramesRequest,
   signal?: AbortSignal
 ): Promise<ReadNativeFramesResponse> {
@@ -121,14 +121,14 @@ export function threadNativeFrames(
 }
 
 export async function readThreadCommands(
-  threadId: string,
+  sessionId: string,
   commandIds: readonly string[],
   signal: AbortSignal
 ): Promise<ThreadEntity[]> {
   if (!commandIds.length) return [];
   const response = await historyServiceClient.readThreadEntities(
     {
-      sessionId: threadId,
+      sessionId,
       window: {
         case: "keys",
         value: { keys: commandIds.map((entityId) => ({ entityKind: ThreadEntityKind.COMMAND, entityId })) },
@@ -136,5 +136,5 @@ export async function readThreadCommands(
     },
     { signal }
   );
-  return response.entities.filter((row) => row.sessionId === threadId && row.entity.case === "command");
+  return response.entities.filter((row) => row.sessionId === sessionId && row.entity.case === "command");
 }

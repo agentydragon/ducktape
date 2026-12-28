@@ -213,6 +213,22 @@ Stop for operator review on other singletons. Preserve the existing PVC.
   during any node roll. It is a disposable view derived from Restic, with no replica or
   database backup.
 
+**Deviation:** pause Flux at both levels first. The root `flux-system/flux-system` applies the owning
+Kustomization, which applies the Cluster. With only the owner paused, the root can undo that within
+10 minutes. Flux then removes the maintenance setting and CNPG recreates the PDB. The owner is
+`ai-session-archive` for `session-archive-db-hdd` and `home-assistant` for `home-assistant-db`.
+
+```bash
+flux suspend kustomization flux-system -n flux-system &&
+flux suspend kustomization "${owner:?set owning Kustomization}" -n ducktape-flux
+```
+
+Pausing the root holds back new and changed Kustomizations cluster-wide. The others keep
+reconciling. Keep the pause short. Use `flux suspend`, not `kubectl patch`: Flux drops fields set by
+`kubectl`. Pausing both levels has not been tried yet, so check both pauses and the maintenance
+setting immediately before the drain. After the node returns, run `maintenance unset`, then resume
+the owner and the root.
+
 ```bash
 kubectl cnpg -n "${ns:?set namespace}" maintenance set "${db:?set approved singleton}" --reusePVC -y
 ```
@@ -223,6 +239,43 @@ same from `maintenance unset`.
 
 Require `spec.nodeMaintenanceWindow.inProgress: true`, `reusePVC: true` and
 operator removal of the blocking PDB.
+
+### Replicated Piraeus volumes
+
+`piraeus-hdd-2` and `piraeus-ssd-2-autodiskful` start a full local copy once a Pod has
+used its volume for a minute on a node without one. On HDD volumes this can saturate the
+source node's network for a long time. Before draining, list the target's Pods that use
+these classes and where each volume's copies are.
+
+For large HDD volumes, raise the wait on the live `piraeus-hdd-2` resource group to 60
+minutes, only for the roll. Find the group with `linstor resource-group list-properties`.
+Move the Pods back to a node with a copy within that hour. Restore the normal value after
+the last node.
+
+```bash
+linstor resource-group set-property "${group:?set HDD resource group}" DrbdOptions/auto-diskful 60
+```
+
+If a new copy ends up `StandAlone` with `Unrelated data` in the kernel log, the HA
+controller can keep evicting the volume from a healthy node. With operator approval, and
+only after confirming two other `UpToDate` copies connected to each other, delete the
+incomplete copy with `linstor resource delete`. See the
+[v1.14.9 roll notes](../../debug/talos_1_14_9_roll/README.md).
+
+### GitLab web service and registry
+
+`gitlab-webservice-default` and `gitlab-registry` each run one replica (`minReplicas` and
+`maxReplicas` are 1 in [`gitlab/app.py`](../../cdk8s/gitlab/app.py)). The web service issues the
+registry's pull tokens. While either is down, new pulls from `registry-gitlab.allegedly.works` fail,
+including for Pods the same drain just displaced. The web service took 7–8 minutes to become ready.
+
+Check whether either Pod is on the target. If so, warn the operator before draining: Pods whose
+image is not already on their new node stay in `ImagePullBackOff` until GitLab is ready, then
+recover without intervention.
+
+```bash
+kubectl -n gitlab get pods -l 'app in (webservice,registry)' -o wide
+```
 
 ### Drain
 
@@ -246,6 +299,14 @@ talosctl --endpoints "${ip:?set target Nebula IP}" --nodes "$ip" \
 
 Never pass `--force`. If reboot interrupts the stream, inspect the node's Talos
 version, boot and machined health and Kubernetes state before considering a retry.
+
+**Gotchas:**
+
+- HDD workers can take about 5 minutes to start containerd after a reboot
+  ([containerd#14887](https://github.com/containerd/containerd/issues/14887)).
+- If containerd restarts during boot, the kubelet can stay `Failed` while `upgrade --wait`
+  keeps waiting. Check `talosctl services`. Once `cri` is healthy, run
+  `talosctl service kubelet start`.
 
 ## 5. Verify and return the node to service
 

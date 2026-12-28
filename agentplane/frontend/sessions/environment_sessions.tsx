@@ -1,7 +1,7 @@
 import { ActionIcon, Button, Group, Menu, Skeleton, Stack, Table, Text } from "@mantine/core";
 import type { TraceSearch } from "../../app/public_config_pb";
 import { useMutation } from "@tanstack/react-query";
-import { archiveThread } from "./dispatcher_client";
+import { archiveSession } from "./dispatcher_client";
 import { type SessionListItem } from "./inventory";
 import { GrafanaIcon } from "../ui/brand_icons";
 import { IconArchive, IconArchiveOff, IconDotsVertical } from "../ui/icons";
@@ -12,7 +12,7 @@ import { attachedHarness } from "./harness_behavior";
 import { traceSearchUrl } from "../observability/trace_search";
 
 import { TimeAgo } from "../ui/time_ago";
-import { archiveBlockReason, threadArchiveChange, threadDisplayStatus } from "./session_status";
+import { archiveBlockReason, sessionArchiveChange, sessionDisplayStatus } from "./session_status";
 import { useMutationProgress } from "../transport/query";
 import type { StreamStatus } from "../transport/stream_status";
 import { ChangeFailure } from "../ui/change_failure";
@@ -20,7 +20,7 @@ import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { SessionStatusIndicator } from "./session_status_indicator";
 import { timestampLabel } from "./session_presentation";
 
-function SandboxThreadsHead(): JSX.Element {
+function EnvironmentSessionsHead(): JSX.Element {
   return (
     <Table.Thead>
       <Table.Tr>
@@ -34,11 +34,11 @@ function SandboxThreadsHead(): JSX.Element {
   );
 }
 
-/** A `SandboxThreadsTable` whose rows wait on `status`. */
-export function SandboxThreadsPlaceholder({ status }: { status: StreamStatus }): JSX.Element {
+/** A `EnvironmentSessionsTable` whose rows wait on `status`. */
+export function EnvironmentSessionsPlaceholder({ status }: { status: StreamStatus }): JSX.Element {
   return (
     <Table>
-      <SandboxThreadsHead />
+      <EnvironmentSessionsHead />
       <Placeholder
         waitingFor={status.name}
         since={status.connection.since}
@@ -80,27 +80,27 @@ export function SandboxThreadsPlaceholder({ status }: { status: StreamStatus }):
   );
 }
 
-/** An Environment's Threads, newest activity as History last projected it. */
-export function SandboxThreadsTable({
-  threads,
+/** An Environment's Sessions, newest activity as History last projected it. */
+export function EnvironmentSessionsTable({
+  sessionItems,
   traceSearch,
   fresh,
   onOpen,
 }: {
-  threads: SessionListItem[];
+  sessionItems: SessionListItem[];
   traceSearch: TraceSearch | null;
-  /** Whether the snapshot's Thread states are being kept current. */
+  /** Whether the snapshot's Session states are being kept current. */
   fresh: boolean;
-  onOpen: (threadId: string) => void;
+  onOpen: (sessionId: string) => void;
 }): JSX.Element {
   return (
     <Table>
-      <SandboxThreadsHead />
+      <EnvironmentSessionsHead />
       <Table.Tbody>
-        {threads.map((thread) => (
-          <SandboxThreadRow
-            key={thread.metadata.threadId}
-            thread={thread}
+        {sessionItems.map((sessionItem) => (
+          <EnvironmentSessionRow
+            key={sessionItem.metadata.sessionId}
+            sessionItem={sessionItem}
             traceSearch={traceSearch}
             fresh={fresh}
             onOpen={onOpen}
@@ -111,35 +111,35 @@ export function SandboxThreadsTable({
   );
 }
 
-/** One Thread's row; its archive or unarchive holds and reports only this row. No refresh after one: the live
- * stream carries the Thread's new state back. */
-function SandboxThreadRow({
-  thread,
+/** One Session's row; its archive or unarchive holds and reports only this row. No refresh after one: the live
+ * stream carries the Session's new state back. */
+function EnvironmentSessionRow({
+  sessionItem,
   traceSearch,
   fresh,
   onOpen,
 }: {
-  thread: SessionListItem;
+  sessionItem: SessionListItem;
   traceSearch: TraceSearch | null;
   fresh: boolean;
-  onOpen: (threadId: string) => void;
+  onOpen: (sessionId: string) => void;
 }): JSX.Element {
-  const threadId = thread.metadata.threadId;
-  const change = threadArchiveChange(thread);
-  const archive = useMutation({ ...change, mutationFn: (archived: boolean) => archiveThread(threadId, archived) });
+  const sessionId = sessionItem.metadata.sessionId;
+  const change = sessionArchiveChange(sessionItem);
+  const archive = useMutation({ ...change, mutationFn: (archived: boolean) => archiveSession(sessionId, archived) });
   const archiving = useMutationProgress(change.mutationKey);
-  const metadata = thread.metadata;
-  const summary = thread.summary;
+  const metadata = sessionItem.metadata;
+  const summary = sessionItem.summary;
   const spec = summary.attached?.spec;
-  const status = threadDisplayStatus(thread, fresh);
-  const archiveBlock = archiveBlockReason(thread, fresh);
+  const status = sessionDisplayStatus(sessionItem, fresh);
+  const archiveBlock = archiveBlockReason(sessionItem, fresh);
   const lastEventAt = timestampLabel(summary.lastEventAt);
   const activity = lastEventAt ? <TimeAgo value={lastEventAt} /> : "No events yet";
   return (
     <Table.Tr>
       <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
         <SessionStatusIndicator
-          sessionId={threadId}
+          sessionId={sessionId}
           kind={status.kind}
           label={status.label}
           stale={status.stale}
@@ -147,10 +147,10 @@ function SandboxThreadRow({
         />
       </Table.Td>
       <Table.Td>
-        {/* The id is only useful once you're in the Thread's own detail view (which
+        {/* The id is only useful once you're in the Session's own detail view (which
           shows it beside the name); the list links by name where one exists. */}
-        <Button variant="subtle" px="xs" onClick={() => onOpen(threadId)}>
-          {metadata.name ?? threadId}
+        <Button variant="subtle" px="xs" onClick={() => onOpen(sessionId)}>
+          {metadata.name ?? sessionId}
         </Button>
         {/* On a phone the other columns fold under the name, leaving room for the actions. */}
         <Stack gap={0} px="xs" hiddenFrom="sm">
@@ -181,7 +181,7 @@ function SandboxThreadRow({
               <ActionIcon
                 ref={archiving.shownBy}
                 variant="subtle"
-                aria-label={`More actions for ${threadId}`}
+                aria-label={`More actions for ${sessionId}`}
                 loading={archiving.pending}
               >
                 <IconDotsVertical />
@@ -191,7 +191,7 @@ function SandboxThreadRow({
               {traceSearch && (
                 <Menu.Item
                   component="a"
-                  href={traceSearchUrl(traceSearch, { kind: "session", id: threadId })}
+                  href={traceSearchUrl(traceSearch, { kind: "session", id: sessionId })}
                   target="_blank"
                   rel="noreferrer"
                   leftSection={<GrafanaIcon />}

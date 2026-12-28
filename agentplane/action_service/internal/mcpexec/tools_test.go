@@ -80,6 +80,16 @@ func TestAListOfOnlyToolsWithUnusableSchemasIsOffered(t *testing.T) {
 	}
 }
 
+func TestMixedCaseMCPToolNamesAreMirrored(t *testing.T) {
+	tools, skipped, err := testMirror([]*mcp.Tool{{Name: "ReadMailbox", InputSchema: json.RawMessage(`{"type":"object"}`)}})
+	if err != nil || len(skipped) != 0 || len(tools) != 1 {
+		t.Fatalf("mixed-case tool = %v, skipped %v, error %v", tools, skipped, err)
+	}
+	if _, ok := tools["ReadMailbox"]; !ok {
+		t.Fatalf("tools = %v, want ReadMailbox", tools)
+	}
+}
+
 // The pattern is from Tana search_nodes' published schema. Addresses here are synthetic.
 func TestSearchNodesPatternIsOfferedAndChecked(t *testing.T) {
 	const schema = `{"$schema":"http://json-schema.org/draft-07/schema#","type":"object","properties":{"query":{"type":"object","properties":{"edited":{"type":"object","properties":{"by":{"type":"string","pattern":"^(?!\\.)(?!.*\\.\\.)([A-Za-z0-9_'+\\-\\.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"}}}}}}}`

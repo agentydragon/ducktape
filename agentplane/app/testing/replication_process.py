@@ -533,7 +533,7 @@ class BrowserProxy:
         headers = [
             (key, value) for key, value in scope["headers"] if key not in (b"host", b"connection", b"accept-encoding")
         ]
-        if path in (procedure("app", "ListThreadDrafts"), procedure("app", "WriteThreadDraft")):
+        if path in (procedure("app", "ListDrafts"), procedure("app", "WriteDraft")):
             # Match a pending draft request to App's auth and session phases, even if the
             # browser closes before upstream headers arrive or a Dispatcher span finishes.
             headers.append((b"x-agentplane-auth-trace", request_id.encode("ascii")))

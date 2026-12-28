@@ -50,7 +50,7 @@ import {
   selectedHistoryCommands,
   type LocalNotice,
 } from "./commands/outcomes";
-import { useThreadCommands } from "./commands/command_delivery";
+import { useSessionCommands } from "./commands/command_delivery";
 import { sameCommand } from "./commands/local_commands";
 import { useDispatchOriginals } from "./commands/delivery_notice";
 import {
@@ -59,9 +59,9 @@ import {
   matchingLocalIssue,
   useNoticeAcknowledgements,
 } from "./commands/command_notice_attention";
-import type { ThreadDeliveryState } from "./commands/session_delivery";
+import type { SessionDeliveryState } from "./commands/session_delivery";
 import { useOpenChronologicalDebug } from "./history/chronological_debug";
-import { observedSession, sessionActivityFresh, threadStatusFromSnapshot } from "./session_status";
+import { observedSession, sessionActivityFresh, sessionStatusFromSnapshot } from "./session_status";
 import { timestampLabel } from "./session_presentation";
 import { isoTime, timeAgo } from "../ui/format_time";
 import { LastSeen } from "../ui/last_seen";
@@ -149,20 +149,20 @@ function ModelActivityHint({
 function AutosuspendHint({
   hint,
   className,
-  threadId,
+  sessionId,
 }: {
   hint: ReturnType<typeof autosuspendHint>;
   className: string;
-  threadId: string;
+  sessionId: string;
 }): JSX.Element | null {
   const live = useRequiredSessionsLive();
   if (!hint) return null;
   const title = "Autosuspend waits until all sessions on this Environment are idle; new work resets the timer.";
   if (hint.blockers?.length) {
-    const sibling = hint.blockers.find((blocker) => blocker.sessionId && blocker.sessionId !== threadId);
+    const sibling = hint.blockers.find((blocker) => blocker.sessionId && blocker.sessionId !== sessionId);
     const siblingId = sibling?.sessionId;
     const sessionName = (id: string) =>
-      live.snapshot?.threads.find((thread) => thread.metadata.threadId === id)?.metadata.name ||
+      live.snapshot?.sessionItems.find((sessionItem) => sessionItem.metadata.sessionId === id)?.metadata.name ||
       `Session ${id.slice(0, 8)}`;
     return (
       <Text component="div" className={className} size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
@@ -222,8 +222,8 @@ function AutosuspendHint({
 interface ThreadConversationProps {
   showInput: boolean;
   drafts: SessionComposerProps["drafts"];
-  threadId: string;
-  thread: SessionListItem;
+  sessionId: string;
+  sessionItem: SessionListItem;
   available: boolean;
   canQueueCommands: boolean;
   resumeControl: SessionComposerProps["resumeControl"];
@@ -234,14 +234,14 @@ interface ThreadConversationProps {
   sandbox?: EnvironmentDescriptor;
   sandboxLabel: string;
   inventoryFresh: boolean;
-  delivery: ThreadDeliveryState;
+  delivery: SessionDeliveryState;
 }
 
 function ConversationBody({
   showInput,
-  threadId,
+  sessionId,
   drafts,
-  thread,
+  sessionItem,
   history,
   available,
   canQueueCommands,
@@ -257,12 +257,12 @@ function ConversationBody({
   stream,
 }: ThreadConversationProps & {
   history: HistoryWindow;
-  /** The thread stream as the topbar reports it; null once the window has stopped following. */
+  /** The Session stream as the topbar reports it; null once the window has stopped following. */
   stream: StreamStatus | null;
 }): JSX.Element {
   const entities = history.rows;
   const now = useNow();
-  const summary = thread.summary;
+  const summary = sessionItem.summary;
   const attachment = summary.attached;
   const spec = attachment?.spec;
   const lastModelActivityAt = timestampLabel(summary.lastModelActivityAt);
@@ -270,9 +270,9 @@ function ConversationBody({
   const activityAge = modelActivityAge(lastModelActivityAt, now);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [admissionError, setAdmissionError] = useState<string | null>(null);
-  const sessionClosed = thread.session?.status?.admission === SessionStatus_Admission.CLOSED;
+  const sessionClosed = sessionItem.session?.status?.admission === SessionStatus_Admission.CLOSED;
   const { confirmedIds } = history;
-  const commands = useThreadCommands(thread, confirmedIds, delivery);
+  const commands = useSessionCommands(sessionItem, confirmedIds, delivery);
   const onInputEchoLoaded = useCallback(
     (commandId: string) => void commands.store.acknowledgeEcho(commandId),
     [commands.store]
@@ -284,13 +284,15 @@ function ConversationBody({
   const syncWritable = history.caughtUp && history.error === null;
   const sessionsLive = useRequiredSessionsLive();
   const activityFresh = sessionActivityFresh(sessionsLive);
-  const snapshotThread = sessionsLive.snapshot?.threads.find((candidate) => candidate.metadata.threadId === threadId);
-  const observed = observedSession(snapshotThread, activityFresh);
+  const snapshotItem = sessionsLive.snapshot?.sessionItems.find(
+    (candidate) => candidate.metadata.sessionId === sessionId
+  );
+  const observed = observedSession(snapshotItem, activityFresh);
   const setup = observed?.host.value?.setup;
   const threadCanAcceptInput =
     syncWritable &&
-    !thread.historical &&
-    !thread.metadata.archived &&
+    !sessionItem.historical &&
+    !sessionItem.metadata.archived &&
     setup !== SetupState.FAILED &&
     setup !== SetupState.INTERRUPTED &&
     operational?.status !== ThreadFeedStatus.FAILED &&
@@ -304,7 +306,7 @@ function ConversationBody({
   // Dispatcher admission does not require a running native harness or a current observation.
   const canSend = threadCanAcceptInput && (available || canQueueCommands);
   const activeTurn = observed?.activeTurnId || null;
-  const status = threadStatusFromSnapshot(snapshotThread, activityFresh);
+  const status = sessionStatusFromSnapshot(snapshotItem, activityFresh);
   const confirmedIdle = status.kind === "idle" || status.kind === "turn_error";
   const harness = attachedHarness(attachment);
   const { llmTraceScope } = harnessBehavior(harness);
@@ -313,7 +315,7 @@ function ConversationBody({
   const langfuseTraceUrl = !langfuseSearch
     ? null
     : llmTraceScope === "session"
-      ? langfuseSessionTraceUrl(langfuseSearch, thread.metadata.threadId)
+      ? langfuseSessionTraceUrl(langfuseSearch, sessionItem.metadata.sessionId)
       : sandboxTraceIdentity
         ? langfuseSandboxTraceUrl(langfuseSearch, sandboxTraceIdentity)
         : null;
@@ -341,7 +343,7 @@ function ConversationBody({
         renderOption={picker.renderOption}
         value={appliedModel}
         placeholder={modelPlaceholder}
-        // Until the thread has caught up, its model is not known yet.
+        // Until the Session has caught up, its model is not known yet.
         rightSection={
           !modelUnavailable && !history.caughtUp && stream !== null ? (
             <Placeholder waitingFor={stream.name} since={stream.connection.since} shape="dot" />
@@ -404,14 +406,14 @@ function ConversationBody({
     return attemptedLocalIds.has(id) &&
       issue &&
       isDeliveryIssue(issue.state) &&
-      !matchingLocalIssue(command, threadId, [issue])
+      !matchingLocalIssue(command, sessionId, [issue])
       ? [id]
       : [];
   });
   const localOriginals = useDispatchOriginals(delivery.readReceipts, uncertainLocalIds);
   const localNotice: LocalNotice = (command) => {
     const id = command.command.commandId;
-    const exact = matchingLocalIssue(command, threadId, deliveryAttention.issues);
+    const exact = matchingLocalIssue(command, sessionId, deliveryAttention.issues);
     const item = exact ?? (delivery.workset.stale || !attemptedLocalIds.has(id) ? undefined : byCommand.get(id));
     if (!item) return;
     const original = localOriginals.commands?.get(id);
@@ -440,7 +442,7 @@ function ConversationBody({
     [...localSendRows, ...entities].filter((row) => row.entity.case === "command").map((row) => [row.entityId, row])
   );
   const executionNotices = Array.from(projectedCommands.values()).flatMap((row) => executionNotice(row) ?? []);
-  const executionAttention = useNoticeAcknowledgements(threadId, executionNotices);
+  const executionAttention = useNoticeAcknowledgements(sessionId, executionNotices);
   const dismissedExecutionIds = new Set(
     executionNotices.filter((notice) => executionAttention.acknowledged(notice)).map((notice) => notice.commandId)
   );
@@ -539,13 +541,17 @@ function ConversationBody({
       {!history.caughtUp && !history.error && history.connection.phase !== "reconnecting" && entities.length === 0 && (
         <Placeholder waitingFor="Session" since={history.connection.since} shape="lines" count={6} />
       )}
-      <Stack className="agentplane-thread-tail-activity" gap={0}>
-        <AutosuspendHint threadId={threadId} hint={sandboxAutosuspend} className="agentplane-thread-tail-autosuspend" />
+      <Stack className="agentplane-session-tail-activity" gap={0}>
+        <AutosuspendHint
+          sessionId={sessionId}
+          hint={sandboxAutosuspend}
+          className="agentplane-session-tail-autosuspend"
+        />
         <ModelActivityHint
           at={lastModelActivityAt}
           age={activityAge}
           idleSince={confirmedIdle ? idleSince : null}
-          className="agentplane-thread-tail-model-activity"
+          className="agentplane-session-tail-model-activity"
         />
       </Stack>
     </Stack>
@@ -553,7 +559,7 @@ function ConversationBody({
 
   const historyView = (
     <VirtualizedHistory
-      threadId={threadId}
+      sessionId={sessionId}
       rows={rows}
       inputEchoes={inputEchoes}
       onInputEchoLoaded={onInputEchoLoaded}
@@ -604,8 +610,8 @@ function ConversationBody({
         )}
         {commands.local.dispatchWatchCoverageLost && (
           <Text role="alert" c="red">
-            Some earlier delivery updates or deletions may be missing because deletion records expired. Check thread
-            history for command outcomes.
+            Some earlier delivery updates or deletions may be missing because deletion records expired. Check
+            sessionItem history for command outcomes.
           </Text>
         )}
         {modelError && (
@@ -636,7 +642,7 @@ function ConversationBody({
           activity={
             <Stack className="agentplane-composer-activity" align="flex-end" gap={0}>
               <AutosuspendHint
-                threadId={threadId}
+                sessionId={sessionId}
                 hint={sandboxAutosuspend}
                 className="agentplane-composer-autosuspend"
               />
@@ -679,17 +685,17 @@ function ConversationBody({
             <Stack gap="sm">{modelSettings(true)}</Stack>
           </Modal>
           <TopbarActions>
-            {!thread.historical && (
+            {!sessionItem.historical && (
               <>
                 <Button size="xs" variant="subtle" visibleFrom="sm" onClick={() => setNotificationsOpen(true)}>
                   Notifications
                 </Button>
                 <NotificationStatus
                   sandbox={sandboxLabel}
-                  sessionIds={[thread.metadata.threadId]}
+                  sessionIds={[sessionItem.metadata.sessionId]}
                   deletedEnvironmentSessionIds={
-                    thread.session?.status?.requiredEnvironment === SessionStatus_RequiredEnvironment.DELETED
-                      ? [thread.metadata.threadId]
+                    sessionItem.session?.status?.requiredEnvironment === SessionStatus_RequiredEnvironment.DELETED
+                      ? [sessionItem.metadata.sessionId]
                       : []
                   }
                   opened={notificationsOpen}
@@ -704,31 +710,31 @@ function ConversationBody({
                 </ActionIcon>
               </Menu.Target>
               <Menu.Dropdown>
-                <Menu.Label style={{ overflowWrap: "anywhere" }}>Session ID: {threadId}</Menu.Label>
-                {thread.historical ? (
+                <Menu.Label style={{ overflowWrap: "anywhere" }}>Session ID: {sessionId}</Menu.Label>
+                {sessionItem.historical ? (
                   <Menu.Label>Historical record · no live Session</Menu.Label>
                 ) : (
                   <>
-                    {/* Always here: the topbar drops the same label when the thread's name leaves it no room. */}
+                    {/* Always here: the topbar drops the same label when the Session's name leaves it no room. */}
                     <Menu.Label style={{ overflowWrap: "anywhere" }}>Environment: {sandboxLabel}</Menu.Label>
                     <Menu.Label>Harness: {harnessLabel(harness)}</Menu.Label>
                   </>
                 )}
                 <Menu.Divider />
-                {!thread.historical && (
+                {!sessionItem.historical && (
                   <Menu.Item hiddenFrom="sm" onClick={() => setNotificationsOpen(true)}>
                     Notifications
                   </Menu.Item>
                 )}
-                {!thread.historical && <Menu.Item onClick={onOpenDeliveryHistory}>Delivery history</Menu.Item>}
-                {!thread.historical && (
+                {!sessionItem.historical && <Menu.Item onClick={onOpenDeliveryHistory}>Delivery history</Menu.Item>}
+                {!sessionItem.historical && (
                   <Menu.Item
                     color={sessionClosed ? undefined : "red"}
                     leftSection={<SessionBox open={sessionClosed} />}
                     closeMenuOnClick={false}
                     onClick={() => {
                       setAdmissionError(null);
-                      setSessionAdmission(threadId, sessionClosed ? "reopen" : "close").catch((cause: unknown) =>
+                      setSessionAdmission(sessionId, sessionClosed ? "reopen" : "close").catch((cause: unknown) =>
                         setAdmissionError(displayableError(cause))
                       );
                     }}
@@ -747,7 +753,7 @@ function ConversationBody({
                 {traceSearch && (
                   <Menu.Item
                     component="a"
-                    href={traceSearchUrl(traceSearch, { kind: "session", id: thread.metadata.threadId })}
+                    href={traceSearchUrl(traceSearch, { kind: "session", id: sessionItem.metadata.sessionId })}
                     target="_blank"
                     rel="noreferrer"
                     leftSection={<GrafanaIcon />}
@@ -779,10 +785,10 @@ function ConversationBody({
 export function ThreadConversation(props: ThreadConversationProps): JSX.Element {
   const { drafts, delivery, onOpenDeliveryHistory } = props;
   const { window: shown, error } = useSessionHistorySync().useHistory();
-  // A stopped window is not following the thread at all, and its alert says so.
+  // A stopped window is not following the Session at all, and its alert says so.
   const stream = useOptionalStreamStatus("Session", shown !== null && shown.error === null ? shown.connection : null);
-  const [waiting, setWaiting] = useState(() => ({ threadId: props.threadId, since: streamRegistry.now() }));
-  if (waiting.threadId !== props.threadId) setWaiting({ threadId: props.threadId, since: streamRegistry.now() });
+  const [waiting, setWaiting] = useState(() => ({ sessionId: props.sessionId, since: streamRegistry.now() }));
+  if (waiting.sessionId !== props.sessionId) setWaiting({ sessionId: props.sessionId, since: streamRegistry.now() });
   if (!shown) {
     return (
       <>

@@ -1,7 +1,7 @@
 /* The topbar heading: the thread's name and its Sandbox and harness beside it. The row wraps and clips
    everything past its first line, so the label goes exactly when it does not fit beside the whole
    name, and the name then takes the row. The More menu always lists both. */
-.agentplane-thread-heading {
+.agentplane-session-heading {
   display: flex;
   flex: 1;
   flex-wrap: wrap;
@@ -15,12 +15,12 @@
   overflow-y: clip;
 }
 
-.agentplane-thread-heading-name {
+.agentplane-session-heading-name {
   flex: 1 1 auto;
   min-width: 0;
 }
 
-.agentplane-thread-heading-sandbox {
+.agentplane-session-heading-environment {
   flex: none;
   white-space: nowrap;
 }

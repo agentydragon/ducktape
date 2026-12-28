@@ -30,7 +30,7 @@ export const draftRoutes: RpcRoute[] = [
       .filter(([, drafts]) => [...drafts.values()].some((draft) => draft.text.trim()))
       .map(([id]) => id),
   })),
-  rpcRoute(AppService.method.listThreadDrafts, (input) => {
+  rpcRoute(AppService.method.listDrafts, (input) => {
     requireOnline();
     const { collection, id } = draftTarget(input.attachment);
     return {
@@ -38,7 +38,7 @@ export const draftRoutes: RpcRoute[] = [
       drafts: [...(collection.get(id)?.values() ?? [])],
     };
   }),
-  rpcRoute(AppService.method.writeThreadDraft, (input) => {
+  rpcRoute(AppService.method.writeDraft, (input) => {
     requireOnline();
     const { baseRevisionId, text } = input;
     const revisionId = input.sequence?.lastRevisionId ?? input.revisionId;

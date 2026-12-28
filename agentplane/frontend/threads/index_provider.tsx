@@ -1,7 +1,7 @@
 import { useQueries } from "@tanstack/react-query";
 import type { Thread } from "../../thread_service/api/threads_pb";
 import { type Context, createContext, type ReactNode, type JSX, useCallback, useState, useEffect } from "react";
-import { type ThreadNotices, useThreadNotices } from "../notifications/thread_notices";
+import { type SessionNotices, useSessionNotices } from "../notifications/session_notices";
 import { followDispatcherSubscriptions } from "../notifications/dispatcher_subscriptions";
 import {
   type Session,
@@ -64,7 +64,7 @@ interface IndexState {
   confirmClose: ReadonlySet<string>;
   setOpenThread: (thread: { id: string; uid: string } | undefined) => void;
   setLinkedSession: (session: string | undefined) => void;
-  notices: ThreadNotices;
+  notices: SessionNotices;
   candidates: readonly Session[];
   items: readonly { thread: Thread; preview: string }[];
   subscriptions: ReadonlyMap<string, MailboxSubscription[]>;
@@ -137,7 +137,7 @@ function useIndexDetails(): IndexState {
     )
       confirmClose.add(openThread.id);
   }
-  const notices = useThreadNotices([...linked]);
+  const notices = useSessionNotices([...linked]);
   return {
     subscribe,
     confirmClose,

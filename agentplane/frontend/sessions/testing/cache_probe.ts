@@ -1,4 +1,4 @@
-// Inspect the saved thread cache independently of the app's in-memory window.
+// Inspect the saved Session cache independently of the app's in-memory window.
 interface Saved {
   entries: Uint8Array[];
   start: string;
@@ -32,8 +32,8 @@ async function openCache(): Promise<IDBDatabase | undefined> {
   return read(indexedDB.open(name));
 }
 
-/** What the cache holds of `thread`; null if nothing, false if there is no cache database. */
-async function saved(thread: string): Promise<Held | null | false> {
+/** What the cache holds of `Session`; null if nothing, false if there is no cache database. */
+async function saved(sessionId: string): Promise<Held | null | false> {
   const db = await openCache();
   if (!db) return false;
   try {
@@ -41,8 +41,8 @@ async function saved(thread: string): Promise<Held | null | false> {
       id: string;
       value: Saved;
     }[];
-    // Records are keyed by [account, thread].
-    const record = records.find(({ id }) => (JSON.parse(id) as [string, string])[1] === thread);
+    // Records are keyed by [account, Session].
+    const record = records.find(({ id }) => (JSON.parse(id) as [string, string])[1] === sessionId);
     if (record === undefined) return null;
     const { entries, start, through, olderAvailable } = record.value;
     return { entries: entries.length, start, through, olderAvailable };
@@ -54,8 +54,8 @@ async function saved(thread: string): Promise<Held | null | false> {
 Object.assign(window, {
   cacheProbe: {
     saved,
-    populated: async ({ thread, through }: { thread: string; through: number }) => {
-      const held = await saved(thread);
+    populated: async ({ sessionId, through }: { sessionId: string; through: number }) => {
+      const held = await saved(sessionId);
       return held ? BigInt(held.through) >= BigInt(through) : false;
     },
   },

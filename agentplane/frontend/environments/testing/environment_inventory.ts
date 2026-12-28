@@ -10,7 +10,7 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { Harness, SessionSpecSchema, type SessionSpec } from "../../../proto/session_pb";
 import { HOUR, ago, timestampAgo } from "../../testing/clock";
 
-function visualSandbox(
+function visualEnvironment(
   init: MessageInitShape<typeof EnvironmentDescriptorSchema>,
   ready = false
 ): EnvironmentDescriptor {
@@ -38,10 +38,10 @@ export function runningContainerStatus(name: string): {
   return { name, state: { running: { startedAt: ago(HOUR) } }, ready: true, restartCount: 0 };
 }
 
-export const SANDBOXES: EnvironmentDescriptor[] = [
-  visualSandbox(
+export const ENVIRONMENTS: EnvironmentDescriptor[] = [
+  visualEnvironment(
     {
-      name: "ready-sandbox",
+      name: "ready-environment",
       uid: "0f9c1d2e-0000-4000-8000-00000000a1b2",
       observedState: {
         conditions: [{ type: "Ready", status: "True", reason: "PodReady", lastTransitionTime: timestampAgo(HOUR) }],
@@ -49,12 +49,12 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
         operatingMode: OperatingMode.RUNNING,
         phase: EnvironmentPhase.RUNNING,
       },
-      identityName: "sandbox-policy-identity",
-      identityUid: "identity-sandbox-policy-identity",
+      identityName: "environment-policy-identity",
+      identityUid: "identity-environment-policy-identity",
       configuration: { wakeOnSend: true, idleSuspendAfter: { seconds: 3600n } },
       kubernetesDiagnostics: {
         pod: {
-          name: "ready-sandbox",
+          name: "ready-environment",
           namespace: "agentplane-visual",
           uid: "visual-pod-a1b2",
           deleting: false,
@@ -62,7 +62,7 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
             {
               apiVersion: "agentplane.allegedly.works/v1alpha1",
               kind: "Sandbox",
-              name: "ready-sandbox",
+              name: "ready-environment",
               uid: "0f9c1d2e-0000-4000-8000-00000000a1b2",
               controller: true,
             },
@@ -85,8 +85,8 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
     },
     true
   ),
-  visualSandbox({
-    name: "pending-sandbox",
+  visualEnvironment({
+    name: "pending-environment",
     uid: "0f9c1d2e-0000-4000-8000-00000000c3d4",
     observedState: {
       conditions: [
@@ -94,7 +94,7 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
           type: "Ready",
           status: "False",
           reason: "PodPending",
-          message: "Waiting for the sandbox Pod to become ready",
+          message: "Waiting for the Environment Pod to become ready",
           lastTransitionTime: timestampAgo(2 * 60_000),
         },
         {
@@ -107,7 +107,7 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
       readiness: {
         state: ReadinessState.NOT_READY,
         reason: "PodPending",
-        detail: "Waiting for the sandbox Pod to become ready",
+        detail: "Waiting for the Environment Pod to become ready",
       },
       createdAt: timestampAgo(2 * 60_000),
       operatingMode: OperatingMode.RUNNING,
@@ -116,7 +116,7 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
     configuration: { wakeOnSend: false },
     kubernetesDiagnostics: {
       pod: {
-        name: "pending-sandbox",
+        name: "pending-environment",
         namespace: "agentplane-visual",
         uid: "visual-pod-c3d4",
         deleting: false,
@@ -124,7 +124,7 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
           {
             apiVersion: "agentplane.allegedly.works/v1alpha1",
             kind: "Sandbox",
-            name: "pending-sandbox",
+            name: "pending-environment",
             uid: "0f9c1d2e-0000-4000-8000-00000000c3d4",
             controller: true,
           },
@@ -172,8 +172,8 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
       },
     },
   }),
-  visualSandbox({
-    name: "suspended-sandbox",
+  visualEnvironment({
+    name: "suspended-environment",
     uid: "0f9c1d2e-0000-4000-8000-00000000e5f6",
     observedState: {
       conditions: [{ type: "Ready", status: "False", reason: "Suspended" }],
@@ -188,23 +188,23 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
   }),
 ];
 
-export const sandboxNamed = (name: string): EnvironmentDescriptor | undefined =>
-  SANDBOXES.find((sandbox) => sandbox.name === name);
+export const environmentNamed = (name: string): EnvironmentDescriptor | undefined =>
+  ENVIRONMENTS.find((environment) => environment.name === name);
 
-export const sandboxByUid = (uid: string): EnvironmentDescriptor | undefined =>
-  SANDBOXES.find((sandbox) => sandbox.uid === uid);
+export const environmentByUid = (uid: string): EnvironmentDescriptor | undefined =>
+  ENVIRONMENTS.find((environment) => environment.uid === uid);
 
-export function requiredSandbox(name: string): EnvironmentDescriptor {
-  const sandbox = sandboxNamed(name);
-  if (!sandbox) throw new Error(`Missing Environment fixture ${name}`);
-  return sandbox;
+export function requiredEnvironment(name: string): EnvironmentDescriptor {
+  const environment = environmentNamed(name);
+  if (!environment) throw new Error(`Missing Environment fixture ${name}`);
+  return environment;
 }
 
 /** One Environment suspended because its runner was idle, and one because a requester suspended it. */
-export function addSuspendedSandboxes(): void {
-  SANDBOXES.push(
-    visualSandbox({
-      name: "idle-suspended-sandbox",
+export function addSuspendedEnvironments(): void {
+  ENVIRONMENTS.push(
+    visualEnvironment({
+      name: "idle-suspended-environment",
       uid: "0f9c1d2e-0000-4000-8000-00000000b7c8",
       observedState: {
         conditions: [{ type: "Ready", status: "False", reason: "Stopped" }],
@@ -215,8 +215,8 @@ export function addSuspendedSandboxes(): void {
       },
       configuration: { wakeOnSend: true, idleSuspendAfter: { seconds: 1800n } },
     }),
-    visualSandbox({
-      name: "requested-suspended-sandbox",
+    visualEnvironment({
+      name: "requested-suspended-environment",
       uid: "0f9c1d2e-0000-4000-8000-00000000d9e0",
       observedState: {
         conditions: [{ type: "Ready", status: "False", reason: "Stopped" }],
@@ -230,9 +230,9 @@ export function addSuspendedSandboxes(): void {
   );
 }
 
-export function addProvisioningSandbox(): void {
-  SANDBOXES.push(
-    visualSandbox({
+export function addProvisioningEnvironment(): void {
+  ENVIRONMENTS.push(
+    visualEnvironment({
       name: "test-provisioning",
       uid: "0f9c1d2e-0000-4000-8000-000000000007",
       observedState: {
@@ -244,8 +244,8 @@ export function addProvisioningSandbox(): void {
     })
   );
 }
-export function visualNativeSpec(harness: Harness, sandboxName: string): SessionSpec {
-  const target = requiredSandbox(sandboxName);
+export function visualNativeSpec(harness: Harness, environmentName: string): SessionSpec {
+  const target = requiredEnvironment(environmentName);
   return create(SessionSpecSchema, {
     placement: {
       kind: {

@@ -8,14 +8,14 @@ const groups = {
 } as const;
 type SummaryKey = (typeof groups)[keyof typeof groups][number];
 
-export type ThreadSummary = Pick<SessionSummary, "sessionId" | SummaryKey>;
+export type SessionListSummary = Pick<SessionSummary, "sessionId" | SummaryKey>;
 
 function protoName(key: SummaryKey): string {
   return SessionSummarySchema.field[key].name;
 }
 
 // History replaces the selected parts of attached together. Requesting the whole
-// field would also subscribe every visible Thread to changes in its live cursor.
+// field would also subscribe every visible Session to changes in its live cursor.
 export const THREAD_SUMMARY_FIELDS: readonly string[] = groups.common.flatMap((key) =>
   key === "attached"
     ? [

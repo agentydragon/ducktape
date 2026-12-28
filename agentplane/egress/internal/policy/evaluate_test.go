@@ -670,7 +670,7 @@ func TestCredentialledHTTPRulesRefuseASameNameSuccessor(t *testing.T) {
 		}}}}, "/graphql"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			ref := &resourcepb.CredentialRef{Name: credential.Name, Uid: credential.UID}
+			ref := &resourcepb.CredentialRef{Uid: credential.UID}
 			if h := test.rule.GetHttp(); h != nil {
 				h.CredentialRef = ref
 			} else if git := test.rule.GetGit(); git != nil {

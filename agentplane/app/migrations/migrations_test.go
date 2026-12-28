@@ -38,14 +38,14 @@ func TestUpFreshDatabaseCreatesCurrentSchema(t *testing.T) {
 			SELECT 1
 			  FROM information_schema.columns
 			 WHERE table_schema = current_schema()
-			   AND table_name = 'thread'
+			   AND table_name = 'session_metadata'
 			   AND column_name = 'archived'
 		)
 	`).Scan(&archivedColumnExists); err != nil {
 		t.Fatal(err)
 	}
 	if archivedColumnExists {
-		t.Fatal("current thread schema retains the legacy archived column")
+		t.Fatal("current Session metadata schema retains the legacy archived column")
 	}
 
 	if err := Up(t.Context(), db); err != nil {
@@ -106,12 +106,12 @@ func assertGooseVersion(t *testing.T, db *sql.DB) {
 	t.Helper()
 	var applied int
 	if err := db.QueryRowContext(t.Context(), `
-		SELECT count(*) FROM agentplane_app_goose_version WHERE version_id = 15 AND is_applied
+		SELECT count(*) FROM agentplane_app_goose_version WHERE version_id = 17 AND is_applied
 	`).Scan(&applied); err != nil {
 		t.Fatal(err)
 	}
 	if applied != 1 {
-		t.Fatalf("expected Goose version 15 applied once, got %d rows", applied)
+		t.Fatalf("expected Goose version 17 applied once, got %d rows", applied)
 	}
 }
 
@@ -211,5 +211,42 @@ func TestCompactDraftsAcrossUpgrade(t *testing.T) {
  WHERE draft_replay('00000000-0000-4000-8000-000000000001','issuer','subject',id)
  IS DISTINCT FROM forked`) != 0 {
 		t.Fatal("compaction lost a fork decision or filled a gap")
+	}
+}
+
+func TestSessionMetadataRollingUpgrade(t *testing.T) {
+	db := openDatabase(t)
+	migratetest.UpTo(t, db, schema, 16)
+	const id = "00000000-0000-4000-8000-000000000001"
+	const rename = `INSERT INTO thread(id,created_at,name) VALUES ($1,now(),$2)
+ ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name RETURNING id,created_at,name`
+	const receipt = `INSERT INTO command_notice_acknowledgement
+ (thread_id,operator_issuer,operator_subject,command_id,receipt_version)
+ VALUES ($1,'issuer','subject','cmd',1)
+ ON CONFLICT (thread_id,operator_issuer,operator_subject,command_id,receipt_version) DO NOTHING`
+	const failure = `INSERT INTO execution_failure_acknowledgement
+ (thread_id,operator_issuer,operator_subject,command_id,outcome_cursor)
+ VALUES ($1,'issuer','subject','cmd',2) ON CONFLICT DO NOTHING`
+	postgres.Exec(t, db, rename, id, "before")
+	postgres.Exec(t, db, receipt, id)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if postgres.Count(t, db, "SELECT count(*) FROM session_metadata WHERE name='before'") != 1 {
+		t.Fatal("lost pre-upgrade Session")
+	}
+	postgres.Exec(t, db, rename, id, "legacy")
+	postgres.Exec(t, db, "UPDATE session_metadata SET name='current' WHERE name='legacy'")
+	if postgres.Count(t, db, "SELECT count(*) FROM thread WHERE name='current'") != 1 {
+		t.Fatal("replicas disagree on Session name")
+	}
+	postgres.Exec(t, db, receipt, id)
+	postgres.Exec(t, db, `INSERT INTO session_execution_failure_acknowledgement
+ (session_id,operator_issuer,operator_subject,command_id,outcome_cursor)
+ VALUES ($1,'issuer','subject','cmd',2)`, id)
+	postgres.Exec(t, db, failure, id)
+	if postgres.Count(t, db, "SELECT count(*) FROM session_command_notice_acknowledgement") != 1 ||
+		postgres.Count(t, db, "SELECT count(*) FROM execution_failure_acknowledgement") != 1 {
+		t.Fatal("lost or duplicated acknowledgements")
 	}
 }

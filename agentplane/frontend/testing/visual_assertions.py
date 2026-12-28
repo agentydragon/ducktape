@@ -76,7 +76,7 @@ async def _open_phone_navigation(page: Page) -> None:
 async def _expect_notice_badges(page: Page, *, stale: bool) -> None:
     """The fixture's unprocessed-count and failed-delivery badges in the sidebar, all
     painted, and faded exactly when the notice stream is down."""
-    badges = page.get_by_role("navigation").locator(".agentplane-thread-list-row-notices")
+    badges = page.get_by_role("navigation").locator(".agentplane-sidebar-list-row-notices")
     for state, count in [("pending", 4), ("error", 2)]:
         await expect(badges.and_(page.locator(f'[data-state="{state}"]'))).to_have_count(count)
     for badge in await badges.all():
@@ -212,7 +212,7 @@ async def _open_debug_history(page: Page) -> None:
 
 
 async def _assert_phone_composer_layout(page: Page) -> None:
-    await expect(page.locator(".agentplane-topbar-title .agentplane-thread-status-indicator")).to_be_visible()
+    await expect(page.locator(".agentplane-topbar-title .agentplane-session-status-indicator")).to_be_visible()
     controls = page.locator(".agentplane-composer-controls")
     buttons = [
         controls.get_by_role("button", name=name, exact=exact)

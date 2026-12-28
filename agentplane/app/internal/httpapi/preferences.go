@@ -20,7 +20,7 @@ type SessionReader interface {
 func PreferenceTargetID(value string) (uuid.UUID, error) {
 	id, err := canonicaluuid.ParseCanonical(value)
 	if err != nil {
-		return uuid.Nil, status.Error(codes.InvalidArgument, "thread_id must be a canonical UUID")
+		return uuid.Nil, status.Error(codes.InvalidArgument, "target ID must be a canonical UUID")
 	}
 	return id, nil
 }

@@ -338,7 +338,7 @@ it("reads the commands it does not hold, however old", async () => {
   ]);
 });
 
-it.each(["before", "after"])("recovers a command read cancelled %s resuming the thread", async (when) => {
+it.each(["before", "after"])("recovers a command read cancelled %s resuming the Session", async (when) => {
   const { history, view } = open();
   const read = vi.spyOn(history, "readSessionEvents").mockImplementationOnce(untilCancelled);
   history.page = () => ({

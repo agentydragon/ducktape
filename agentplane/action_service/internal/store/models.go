@@ -417,7 +417,10 @@ func unknownOutcomeError(reason action_servicepb.ExecutionErrorKind) []byte {
 	return document
 }
 
-var keyPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
+var (
+	keyPattern        = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
+	actionNamePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`)
+)
 
 // invalid is ErrInvalid with the bound or pattern a value breaks.
 func invalid(format string, args ...any) error {
@@ -439,13 +442,18 @@ func validateServiceAccount(a ServiceAccount) error {
 	return nil
 }
 
-// Validate checks the group and name have the stored form: lowercase letters, digits, `_` and `-`, starting with a
-// letter, 1 to 200 characters.
+// Validate checks the group is a lowercase key and the Action name is an ASCII identifier, each 1 to 200 characters.
 func (a ActionIdentity) Validate() error {
 	if err := validateKey("group", a.Group); err != nil {
 		return err
 	}
-	return validateKey("name", a.Name)
+	if err := bounded("name", a.Name, 1, 200); err != nil {
+		return err
+	}
+	if !actionNamePattern.MatchString(a.Name) {
+		return invalid("name must match %s", actionNamePattern)
+	}
+	return nil
 }
 
 func validateKey(field, value string) error {

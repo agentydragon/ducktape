@@ -16,7 +16,7 @@ import (
 func TestPostgresGrantSelectsOneCredential(t *testing.T) {
 	credential := secretCredential("db-reader", "token", resources.PostgresPassword{})
 	credential.UID = "00000000-0000-4000-8000-000000000001"
-	rule := &resourcepb.Grant{Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{CredentialRef: &resourcepb.CredentialRef{Name: credential.Name, Uid: credential.UID}, Endpoint: &resourcepb.PostgresRule{Host: "db.example.com", Port: 5432, Username: "reader", Databases: []string{"app"}}}}}
+	rule := &resourcepb.Grant{Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{CredentialRef: &resourcepb.CredentialRef{Uid: credential.UID}, Endpoint: &resourcepb.PostgresRule{Host: "db.example.com", Port: 5432, Username: "reader", Databases: []string{"app"}}}}}
 	index := newIndex([]*policypb.PolicySet{policySet("db", rule)}, []*policypb.PolicyBinding{binding("grant", "db")}, []resources.Credential{credential}, patSecret)
 	request := PostgresRequest{Host: "db.example.com", Username: "reader", Database: "app"}
 	allowed, denial := index.EvaluatePostgres(caller, request, false)

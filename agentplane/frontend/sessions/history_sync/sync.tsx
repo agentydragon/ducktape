@@ -1,9 +1,9 @@
 /**
- * The thread view's rows and bodies, folded in the browser from History's Events.
+ * The Session view's rows and bodies, folded in the browser from History's Events.
  *
- * Opening a thread lists its newest turns, then follows its Events from the oldest turn that fills
+ * Opening a Session lists its newest turns, then follows its Events from the oldest turn that fills
  * a screen, or folds the Events this browser saved of it and follows on from where they end. A
- * reader who leaves a thread keeps its window, suspended, and comes back to it following on.
+ * reader who leaves a Session keeps its window, suspended, and comes back to it following on.
  */
 import {
   createContext,
@@ -39,7 +39,7 @@ interface SessionState {
   error: string | null;
 }
 
-/** A thread's window, once History has the Session and the window has opened. */
+/** A Session's window, once History has the Session and the window has opened. */
 class HistoryReader extends Listeners {
   readonly #sessionId: string;
   readonly #reads: HistoryReads;
@@ -102,7 +102,7 @@ class HistoryReader extends Listeners {
     try {
       const { listing, cacheAccount } = await this.#reads.listSessionTurns(this.#sessionId, signal);
       if (signal.aborted || this.#closed) return;
-      // A Session without Events is no thread yet, whatever its runner reports.
+      // A Session without Events is no Session yet, whatever its runner reports.
       if (listing.throughCursor === 0n) return this.#awaitSession();
       const cache = await openSessionCache(cacheAccount, this.#sessionId);
       const saved = (await cache?.read()) ?? null;
@@ -167,8 +167,8 @@ const noSubscription = (): (() => void) => () => undefined;
 const HistoryContext = createContext<HistoryReader | null>(null);
 
 function useSession(): SessionState {
-  const thread = useContext(HistoryContext);
-  return useSyncExternalStore(thread?.subscribe ?? noSubscription, thread?.getState ?? (() => NO_SESSION));
+  const sessionItem = useContext(HistoryContext);
+  return useSyncExternalStore(sessionItem?.subscribe ?? noSubscription, sessionItem?.getState ?? (() => NO_SESSION));
 }
 
 function useWindow(): HistoryWindow {
@@ -177,16 +177,16 @@ function useWindow(): HistoryWindow {
   return shown;
 }
 
-// How many threads a reader can leave and come back to without their windows being read again.
+// How many Sessions a reader can leave and come back to without their windows being read again.
 const RETAINED_THREADS = 8;
 
-/** The threads a reader has left, least recently left first, each suspended. */
+/** The Sessions a reader has left, least recently left first, each suspended. */
 class RetainedThreads {
   readonly #left = new Map<string, HistoryReader>();
 
   constructor(private readonly reads: HistoryReads) {}
 
-  /** The thread's retained session, resumed, or else a new one. */
+  /** The Session's retained session, resumed, or else a new one. */
   open(sessionId: string): HistoryReader {
     const retained = this.#left.get(sessionId);
     if (retained === undefined) return new HistoryReader(sessionId, this.reads);
@@ -208,7 +208,7 @@ class RetainedThreads {
   }
 }
 
-/** A thread sync over `reads`, with a cache of left threads' windows of its own, so instances (a
+/** A Session sync over `reads`, with a cache of left Sessions' windows of its own, so instances (a
  * test's, say) share none. */
 export function createSessionHistorySync(reads: HistoryReads = historyReads): SessionHistorySync {
   const retained = new RetainedThreads(reads);
@@ -227,13 +227,13 @@ export function createSessionHistorySync(reads: HistoryReads = historyReads): Se
 }
 
 function useHistory(): SessionHistoryState {
-  const thread = useContext(HistoryContext);
+  const sessionItem = useContext(HistoryContext);
   const { window: shown, error } = useSession();
   const state = useSyncExternalStore(shown?.subscribe ?? noSubscription, shown?.getState ?? (() => NO_WINDOW));
   const confirmedIds = useMemo(() => confirmedCommandIds(state.held), [state.held]);
   return {
     window:
-      thread === null || shown === null
+      sessionItem === null || shown === null
         ? null
         : {
             position: shown.position,

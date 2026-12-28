@@ -8,7 +8,7 @@ import {
 import { HarnessAttachment_State, type Session } from "../../harness_host/harness_host_pb";
 import { SetupState } from "../../proto/session_pb";
 import type { Live } from "../transport/live";
-import type { ThreadTabStatus } from "../shell/tab_metadata";
+import type { SessionTabStatus } from "../shell/tab_metadata";
 import { type SessionListItem } from "./inventory";
 import { turnErrorLabel } from "./history/rows";
 import { itemMutation } from "../transport/query";
@@ -18,12 +18,13 @@ export function sessionActivityFresh(live: Live<{ activity_current: boolean }>):
   return live.snapshot?.activity_current === true;
 }
 
-export function observedSession(thread: SessionListItem | undefined, fresh: boolean): Session | undefined {
-  const activity = thread?.session?.status?.activity?.kind;
-  if (!fresh || activity?.case !== "observed" || activity.value.sessionId !== thread?.metadata.threadId)
+export function observedSession(sessionItem: SessionListItem | undefined, fresh: boolean): Session | undefined {
+  const activity = sessionItem?.session?.status?.activity?.kind;
+  if (!fresh || activity?.case !== "observed" || activity.value.sessionId !== sessionItem?.metadata.sessionId)
     return undefined;
   const session = activity.value;
-  if (session.host.case === undefined || session.host.case !== thread.session?.placement?.kind.case) return undefined;
+  if (session.host.case === undefined || session.host.case !== sessionItem.session?.placement?.kind.case)
+    return undefined;
   if (
     ![
       SetupState.NOT_REQUIRED,
@@ -44,17 +45,17 @@ export function observedSession(thread: SessionListItem | undefined, fresh: bool
   return session;
 }
 
-/** The `useMutation` key and scope of archiving or unarchiving one Thread, from whichever view shows it. */
-export function threadArchiveChange(thread: SessionListItem): ReturnType<typeof itemMutation> {
-  const { threadId, name, archived } = thread.metadata;
-  return itemMutation("thread", threadId, "archive", `${archived ? "Unarchive" : "Archive"} ${name ?? threadId}`);
+/** The `useMutation` key and scope of archiving or unarchiving one Session, from whichever view shows it. */
+export function sessionArchiveChange(sessionItem: SessionListItem): ReturnType<typeof itemMutation> {
+  const { sessionId, name, archived } = sessionItem.metadata;
+  return itemMutation("session", sessionId, "archive", `${archived ? "Unarchive" : "Archive"} ${name ?? sessionId}`);
 }
 
-export function archiveBlockReason(thread: SessionListItem, fresh: boolean): string | null {
-  if (thread.historical) return null;
-  const status = threadStatusFromSnapshot(thread, fresh);
+export function archiveBlockReason(sessionItem: SessionListItem, fresh: boolean): string | null {
+  if (sessionItem.historical) return null;
+  const status = sessionStatusFromSnapshot(sessionItem, fresh);
   if (status.kind === "unknown") return "Wait for Session activity to be known before archiving";
-  const session = observedSession(thread, fresh);
+  const session = observedSession(sessionItem, fresh);
   if (!session) return null; // A confirmed EnvironmentDown has no live host work.
   if (session.activeTurnId) return "Wait for the active turn to finish before archiving";
   if (session.pendingCommands > 0) return "Wait for pending commands to finish before archiving";
@@ -67,21 +68,21 @@ export function archiveBlockReason(thread: SessionListItem, fresh: boolean): str
   return null;
 }
 
-const unknown = (reason: string): ThreadTabStatus => ({
+const unknown = (reason: string): SessionTabStatus => ({
   kind: "unknown",
   label: `Session activity unknown · ${reason}`,
   tabLabel: "Unknown",
 });
 
 /** Dispatcher owns current activity. History contributes only the last completed turn's outcome. */
-export function threadStatusFromSnapshot(thread: SessionListItem | undefined, fresh: boolean): ThreadTabStatus {
-  if (thread?.historical) {
-    return thread.metadata.archived
+export function sessionStatusFromSnapshot(sessionItem: SessionListItem | undefined, fresh: boolean): SessionTabStatus {
+  if (sessionItem?.historical) {
+    return sessionItem.metadata.archived
       ? { kind: "archived", label: "Historical transcript archived · read only", tabLabel: "Archived history" }
       : { kind: "stopped", label: "Historical transcript · read only", tabLabel: "Historical" };
   }
-  const status = threadActivityFromSnapshot(thread, fresh);
-  if (!fresh || thread?.session?.status?.admission !== Admission.CLOSED) return status;
+  const status = sessionActivityFromSnapshot(sessionItem, fresh);
+  if (!fresh || sessionItem?.session?.status?.admission !== Admission.CLOSED) return status;
   return {
     ...status,
     closed: true,
@@ -91,11 +92,11 @@ export function threadStatusFromSnapshot(thread: SessionListItem | undefined, fr
 }
 
 /** Display only. Controls must use the current observation, never the last-seen mark. */
-export function threadDisplayStatus(thread: SessionListItem | undefined, fresh: boolean): ThreadTabStatus {
-  if (thread?.historical || (thread && fresh)) return threadStatusFromSnapshot(thread, fresh);
-  if (!thread?.session?.status?.activity)
+export function sessionDisplayStatus(sessionItem: SessionListItem | undefined, fresh: boolean): SessionTabStatus {
+  if (sessionItem?.historical || (sessionItem && fresh)) return sessionStatusFromSnapshot(sessionItem, fresh);
+  if (!sessionItem?.session?.status?.activity)
     return { kind: "unobserved", label: "Waiting for Session activity", tabLabel: "Waiting" };
-  const last = threadStatusFromSnapshot(thread, true);
+  const last = sessionStatusFromSnapshot(sessionItem, true);
   return {
     ...last,
     stale: true,
@@ -104,12 +105,12 @@ export function threadDisplayStatus(thread: SessionListItem | undefined, fresh: 
   };
 }
 
-function threadActivityFromSnapshot(thread: SessionListItem | undefined, fresh: boolean): ThreadTabStatus {
+function sessionActivityFromSnapshot(sessionItem: SessionListItem | undefined, fresh: boolean): SessionTabStatus {
   if (!fresh) return unknown("Dispatcher watch is not current");
-  if (thread?.metadata.archived) return { kind: "archived", label: "Session archived", tabLabel: "Archived" };
-  if (thread?.session?.status?.detached)
+  if (sessionItem?.metadata.archived) return { kind: "archived", label: "Session archived", tabLabel: "Archived" };
+  if (sessionItem?.session?.status?.detached)
     return { kind: "environment_down", label: "Session detached · previous Environment deleted", tabLabel: "Detached" };
-  const activity = thread?.session?.status?.activity?.kind;
+  const activity = sessionItem?.session?.status?.activity?.kind;
   if (activity?.case === "unknown")
     return unknown(
       activity.value.reason === SessionActivity_Unknown_Reason.NOT_YET_OBSERVED
@@ -126,7 +127,7 @@ function threadActivityFromSnapshot(thread: SessionListItem | undefined, fresh: 
         return unknown("unrecognised Environment state");
     }
   }
-  const session = observedSession(thread, fresh);
+  const session = observedSession(sessionItem, fresh);
   if (!session) return unknown("no compatible host observation");
   if (session.activeTurnId) return { kind: "running", label: "Turn running", tabLabel: "Running" };
   if (session.pendingCommands > 0)
@@ -158,8 +159,8 @@ function threadActivityFromSnapshot(thread: SessionListItem | undefined, fresh: 
       label: `Session blocked${host.value.blocked.detail ? ` · ${host.value.blocked.detail}` : ""}`,
       tabLabel: "Blocked",
     };
-  if (thread?.summary.lastTurnStatus !== undefined) {
-    const outcome = turnErrorLabel(thread.summary.lastTurnStatus);
+  if (sessionItem?.summary.lastTurnStatus !== undefined) {
+    const outcome = turnErrorLabel(sessionItem.summary.lastTurnStatus);
     if (outcome.kind === "error") return { kind: "turn_error", label: outcome.label, tabLabel: outcome.label };
     if (outcome.kind === "unrecognised") return unknown("unrecognised last turn outcome");
   }
@@ -171,11 +172,11 @@ function threadActivityFromSnapshot(thread: SessionListItem | undefined, fresh: 
 }
 
 /** Dispatcher-owned facts; these labels make no claim about a native harness's running state. */
-export function sessionMaterializationLabel(thread: SessionListItem): string | null {
-  const status = thread.session?.status;
+export function sessionMaterializationLabel(sessionItem: SessionListItem): string | null {
+  const status = sessionItem.session?.status;
   if (!status) return null;
   if (
-    thread.summary.attached &&
+    sessionItem.summary.attached &&
     status.materialization === Materialization.ACCEPTED &&
     status.requiredEnvironment !== RequiredEnvironment.DELETED
   )

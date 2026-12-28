@@ -79,12 +79,12 @@ async function dispatcherCommand(
   return confirmedDispatch(receipt.dispatch, sessionId, commandId);
 }
 
-function confirmedDispatch(dispatch: Dispatch | undefined, threadId: string, commandId: string): Dispatch {
+function confirmedDispatch(dispatch: Dispatch | undefined, sessionId: string, commandId: string): Dispatch {
   if (!dispatch) throw new Error("Command receipt could not be verified: missing Dispatch");
   const state = normalizeDeliveryState(dispatch.state);
   if (
     dispatch.commandId !== commandId ||
-    dispatch.sessionId !== threadId ||
+    dispatch.sessionId !== sessionId ||
     dispatch.state === DeliveryState.UNSPECIFIED
   )
     throw new Error("Command receipt could not be verified: mismatched Dispatcher destination or command");
@@ -141,9 +141,13 @@ export async function batchGetDispatches(
 }
 
 /** A missing current receipt leaves any earlier submission unconfirmed. */
-export async function getDispatch(threadId: string, commandId: string, signal?: AbortSignal): Promise<Dispatch | null> {
+export async function getDispatch(
+  sessionId: string,
+  commandId: string,
+  signal?: AbortSignal
+): Promise<Dispatch | null> {
   const receipt = await readIfFound(() => sessionDispatcherClient.getDispatch({ commandId }, { signal }));
-  return receipt === null ? null : confirmedDispatch(receipt.dispatch, threadId, commandId);
+  return receipt === null ? null : confirmedDispatch(receipt.dispatch, sessionId, commandId);
 }
 
 export async function attachSession(sessionId: string, expectedGeneration: bigint, uid: string): Promise<void> {
@@ -160,42 +164,42 @@ export async function attachSession(sessionId: string, expectedGeneration: bigin
     throw new Error("Attachment unconfirmed. Check this Session before retrying.");
 }
 
-export function submitInput(threadId: string, commandId: string, text: string): Promise<Dispatch> {
+export function submitInput(sessionId: string, commandId: string, text: string): Promise<Dispatch> {
   return dispatcherCommand(
-    () => sessionDispatcherClient.submitInput({ sessionId: threadId, commandId, text }),
-    threadId,
+    () => sessionDispatcherClient.submitInput({ sessionId, commandId, text }),
+    sessionId,
     commandId
   );
 }
 
-export function changeModel(threadId: string, commandId: string, model: string): Promise<Dispatch> {
+export function changeModel(sessionId: string, commandId: string, model: string): Promise<Dispatch> {
   return dispatcherCommand(
-    () => sessionDispatcherClient.changeModel({ sessionId: threadId, commandId, model }),
-    threadId,
+    () => sessionDispatcherClient.changeModel({ sessionId, commandId, model }),
+    sessionId,
     commandId
   );
 }
 
-export function changeReasoningEffort(threadId: string, commandId: string, effort: string): Promise<Dispatch> {
+export function changeReasoningEffort(sessionId: string, commandId: string, effort: string): Promise<Dispatch> {
   return dispatcherCommand(
-    () => sessionDispatcherClient.changeReasoningEffort({ sessionId: threadId, commandId, effort }),
-    threadId,
+    () => sessionDispatcherClient.changeReasoningEffort({ sessionId, commandId, effort }),
+    sessionId,
     commandId
   );
 }
 
-export function interruptTurn(threadId: string, commandId: string, turnId: string): Promise<Dispatch> {
+export function interruptTurn(sessionId: string, commandId: string, turnId: string): Promise<Dispatch> {
   return dispatcherCommand(
-    () => sessionDispatcherClient.interruptTurn({ sessionId: threadId, commandId, turnId }),
-    threadId,
+    () => sessionDispatcherClient.interruptTurn({ sessionId, commandId, turnId }),
+    sessionId,
     commandId
   );
 }
 
 /** Closes or reopens the Session's admission. Closing stops its current turn and holds queued commands. */
-export async function setSessionAdmission(threadId: string, action: "close" | "reopen"): Promise<void> {
+export async function setSessionAdmission(sessionId: string, action: "close" | "reopen"): Promise<void> {
   try {
-    const request = { sessionId: threadId };
+    const request = { sessionId };
     if (action === "close") await sessionDispatcherClient.closeSession(request);
     else await sessionDispatcherClient.reopenSession(request);
   } catch (cause) {
@@ -204,23 +208,23 @@ export async function setSessionAdmission(threadId: string, action: "close" | "r
   }
 }
 
-export async function archiveThread(
-  threadId: string,
+export async function archiveSession(
+  sessionId: string,
   archived: boolean,
   historical = false
 ): Promise<HistoricalThread | undefined> {
   const action = archived ? "archive" : "unarchive";
-  const request = { sessionId: threadId };
+  const request = { sessionId };
   if (!historical) {
     if (archived) await sessionDispatcherClient.archiveSession(request);
     else await sessionDispatcherClient.unarchiveSession(request);
     return undefined;
   }
-  const { thread } = await (archived
+  const { thread: sessionItem } = await (archived
     ? sessionDispatcherClient.archiveHistoricalThread(request)
     : sessionDispatcherClient.unarchiveHistoricalThread(request));
-  if (!thread || thread.sessionId !== threadId || thread.archived !== archived) {
-    throw new Error(`Dispatcher returned an invalid historical Thread after ${action}`);
+  if (!sessionItem || sessionItem.sessionId !== sessionId || sessionItem.archived !== archived) {
+    throw new Error(`Dispatcher returned an invalid historical Session after ${action}`);
   }
-  return thread;
+  return sessionItem;
 }
