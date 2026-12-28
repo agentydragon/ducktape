@@ -318,7 +318,7 @@ class Environment:
     storage_pool_writers: frozenset[str] = frozenset()
     # This grants all four unary Volume RPCs, independently of any Action profile.
     volume_managers: frozenset[str] = frozenset()
-    # Services trusted to authorize an explicit Volume pair before creation.
+    # Services trusted to authorize any supplied Volumes before creation.
     direct_creators: frozenset[str] = frozenset()
     service_deleters: frozenset[str] = frozenset()
     native_session_handoff: bool = False

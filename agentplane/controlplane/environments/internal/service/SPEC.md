@@ -58,9 +58,9 @@ binding, not proof that a current or prior runtime used that Identity.
   request cannot adopt its name. Create returns the persisted object's exact target handle. A
   successful write retains the UID assigned by the record store even if the name is later replaced;
   an uncertain write succeeds only after the same create intent is found in the live record.
-- A service in `direct_creators` may create with an existing acting Identity, two distinct
-  explicit Volume UIDs and no launch origin. The service must authorize the exact Identity,
-  template and Volumes before submitting the request. Identity claims prevent deletion;
+- Services in `direct_creators` and managers may create without a launch origin under
+  the same storage requirements. The service must authorize the exact acting Identity,
+  template and any supplied Volumes before creation. Identity claims prevent deletion;
   they neither confer authority nor exclude another Environment from using the Identity.
   Creation grants no deletion authority.
 - A service in `service_deleters` may request deletion by exact UID regardless of
@@ -207,10 +207,11 @@ HarnessStore even after the Environment is deleted or the Session is archived.
 HarnessStore deletion returns `Unavailable` until the Dispatcher migration verifies
 the continuation index and enforces it on writes.
 
-Direct managers may set `workspace_volume_uid` and/or `harness_store_uid` on
+Managers and direct creators may set `workspace_volume_uid` and/or `harness_store_uid` on
 `CreateEnvironment`.
-Each supplied Volume must have a pinned claim in the managed namespace and match
-the purpose and layout of its template slot. Its own storage class and size apply.
+Supplied UIDs must be canonical and distinct. Each Volume must have a pinned
+claim in the managed namespace and match the purpose and layout of its template
+slot. Its own storage class and size apply.
 With `environment_service.independent_volume_defaults` enabled, new Environments
 require `harness_store_uid` and, for a template declaring a workspace,
 `workspace_volume_uid`. Allocate each new Volume in a pool with `CreateVolume`
@@ -220,7 +221,7 @@ An exact retry of an older launch still returns its recorded result.
 
 The legacy `orchestration_v1/launch_sandbox` request omits both UIDs and
 cannot create a new Environment in this mode. Use the app or a reviewed
-`environments/create` with the explicit pair and an existing Identity.
+`environments/create` with the required Volume UIDs and an existing Identity.
 
 This option defaults off, leaving omitted slots on the template claim lifecycle. Changing it does not
 migrate existing Environments.
