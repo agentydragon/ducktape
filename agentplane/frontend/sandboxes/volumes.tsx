@@ -26,6 +26,10 @@ function canDeleteVolume(v: Volume): boolean {
   );
 }
 
+function storageClass(volume?: Volume): string {
+  return volume?.backing.case === "kubernetes" ? volume.backing.value.storageClass : "—";
+}
+
 export function useVolumeChoices(
   workspace: string | null,
   store: string | null
@@ -113,7 +117,7 @@ function VolumeTable({
   const visible = items.filter((v) =>
     [
       v.request?.uid,
-      v.request?.storageClass,
+      storageClass(v),
       v.request?.layout,
       v.request?.purpose,
       v.environmentName,
@@ -239,7 +243,7 @@ function VolumeTable({
                         <Attachment volume={v} />
                       </Table.Td>
                     )}
-                    <Table.Td>{r.storageClass}</Table.Td>
+                    <Table.Td>{storageClass(v)}</Table.Td>
                     <Table.Td>{r.layout}</Table.Td>
                     <Table.Td>{v.backingState || "Unknown"}</Table.Td>
                   </Table.Tr>
@@ -431,7 +435,8 @@ export function VolumesPage(): JSX.Element {
                   </Text>
                   <Text size="sm" c="dimmed">
                     {target.purpose === "HarnessStore" ? "Harness store" : target.purpose} ·{" "}
-                    {formatBytes(target.capacityBytes)} · {target.storageClass} · {target.layout}
+                    {formatBytes(target.capacityBytes)} ·{" "}
+                    {storageClass(items?.find((item) => item.request?.uid === target.uid))} · {target.layout}
                   </Text>
                 </Stack>
               ))}

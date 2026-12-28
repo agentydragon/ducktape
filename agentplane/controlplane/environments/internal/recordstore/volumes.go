@@ -35,10 +35,16 @@ const volumeAllocationLease = time.Minute
 
 type Volume struct {
 	UID           uuid.UUID
+	PoolUID       uuid.UUID
 	Purpose       VolumePurpose
 	Layout        templatespec.VolumeLayout
-	StorageClass  string
+	Kubernetes    KubernetesVolume
 	CapacityBytes int64
+}
+
+// KubernetesVolume holds the resolved PVC configuration, even before a claim is pinned.
+type KubernetesVolume struct {
+	StorageClass string
 }
 
 // ClaimPin identifies the PVC originally bound to a Volume. It says nothing
@@ -49,32 +55,58 @@ type ClaimPin struct {
 
 // CreateVolume accepts a stable caller-assigned UID so retries after a lost
 // response cannot allocate another Volume or change the original intent.
-func (s *Store) CreateVolume(ctx context.Context, v Volume) (bool, error) {
-	result, err := s.queries.InsertVolume(ctx, sqlcdb.InsertVolumeParams{
-		UID:           v.UID,
-		Purpose:       string(v.Purpose),
-		Layout:        string(v.Layout.Type),
-		Filesystem:    v.Layout.Filesystem,
-		StorageClass:  v.StorageClass,
-		CapacityBytes: v.CapacityBytes,
+func (s *Store) CreateVolume(ctx context.Context, v Volume) (Volume, error) {
+	return s.createVolume(ctx, v)
+}
+
+func (s *Store) CreatePoolVolume(ctx context.Context, v Volume) (Volume, error) {
+	if v.PoolUID == uuid.Nil || v.Kubernetes.StorageClass != "" {
+		return Volume{}, ErrPoolPlacement
+	}
+	return s.createVolume(ctx, v)
+}
+
+func (s *Store) createVolume(ctx context.Context, v Volume) (Volume, error) {
+	err := s.transaction(ctx, func(_ *sql.Tx, q *sqlcdb.Queries) error {
+		var pool StoragePool
+		var poolUID *uuid.UUID
+		if v.PoolUID != uuid.Nil {
+			var err error
+			pool, err = lockPool(ctx, q, v.PoolUID)
+			if err != nil {
+				return err
+			}
+			poolUID = &v.PoolUID
+			v.Kubernetes.StorageClass = pool.Kubernetes.StorageClass
+		}
+		inserted, err := q.InsertVolume(ctx, sqlcdb.InsertVolumeParams{
+			UID: v.UID, Purpose: string(v.Purpose), Layout: string(v.Layout.Type), Filesystem: v.Layout.Filesystem, StorageClass: v.Kubernetes.StorageClass, CapacityBytes: v.CapacityBytes, PoolUID: poolUID,
+		})
+		if err != nil {
+			return err
+		}
+		if inserted == 1 {
+			// Only a new row spends capacity. A rejected insert rolls back before any PVC call.
+			if poolUID != nil {
+				return pool.checkCapacity(v.CapacityBytes)
+			}
+			return nil
+		}
+		existing, _, err := volume(ctx, q, v.UID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrVolumeConflict
+		}
+		if err != nil {
+			return err
+		}
+		// Pool identity is part of the original request, even if the class
+		// matches an unpooled Volume or another pool.
+		if existing != v {
+			return ErrVolumeConflict
+		}
+		return nil
 	})
-	if err != nil {
-		return false, err
-	}
-	if result == 1 {
-		return true, nil
-	}
-	existing, _, err := s.Volume(ctx, v.UID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, ErrVolumeConflict
-	}
-	if err != nil {
-		return false, err
-	}
-	if existing != v {
-		return false, ErrVolumeConflict
-	}
-	return false, nil
+	return v, err
 }
 
 // PinClaim never changes a pin, even if a new PVC now occupies the same name.
@@ -104,11 +136,18 @@ func (s *Store) PinClaim(ctx context.Context, uid uuid.UUID, p ClaimPin) error {
 // Volume returns sql.ErrNoRows for an unknown UID and a nil pin for a Volume
 // that has not yet been bound.
 func (s *Store) Volume(ctx context.Context, uid uuid.UUID) (Volume, *ClaimPin, error) {
-	row, err := s.queries.Volume(ctx, uid)
+	return volume(ctx, s.queries, uid)
+}
+
+func volume(ctx context.Context, q *sqlcdb.Queries, uid uuid.UUID) (Volume, *ClaimPin, error) {
+	row, err := q.Volume(ctx, uid)
 	if err != nil {
 		return Volume{}, nil, err
 	}
-	v := Volume{UID: uid, Purpose: VolumePurpose(row.Purpose), StorageClass: row.StorageClass, CapacityBytes: row.CapacityBytes}
+	v := Volume{UID: uid, Purpose: VolumePurpose(row.Purpose), Kubernetes: KubernetesVolume{StorageClass: row.StorageClass}, CapacityBytes: row.CapacityBytes}
+	if row.PoolUID != nil {
+		v.PoolUID = *row.PoolUID
+	}
 	v.Layout.Type, v.Layout.Filesystem = templatespec.VolumeLayoutType(row.Layout), row.Filesystem
 	if row.ClaimUID == nil {
 		return v, nil, nil

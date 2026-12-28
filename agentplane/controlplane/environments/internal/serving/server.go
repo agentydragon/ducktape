@@ -191,6 +191,7 @@ func New(
 		WakeExecutors:             sets.New(settings.GetWakeExecutors()...),
 		IndependentVolumeDefaults: settings.GetIndependentVolumeDefaults(),
 		TemplateWriters:           sets.New(settings.GetTemplateWriters()...),
+		StoragePoolWriters:        sets.New(settings.GetStoragePoolWriters()...),
 		MinimumIdleSuspendAfter:   settings.GetMinimumIdleSuspendAfter().AsDuration(),
 	}
 	if proxy != nil {
@@ -205,12 +206,13 @@ func New(
 		return nil, err
 	}
 	methods, err := environmentservice.Callers{
-		Readers:         settings.GetServiceReaders(),
-		Managers:        settings.GetServiceManagers(),
-		Launchers:       settings.GetServiceLaunchers(),
-		Operators:       settings.GetServiceOperators(),
-		WakeExecutors:   settings.GetWakeExecutors(),
-		TemplateWriters: settings.GetTemplateWriters(),
+		Readers:            settings.GetServiceReaders(),
+		Managers:           settings.GetServiceManagers(),
+		Launchers:          settings.GetServiceLaunchers(),
+		Operators:          settings.GetServiceOperators(),
+		WakeExecutors:      settings.GetWakeExecutors(),
+		TemplateWriters:    settings.GetTemplateWriters(),
+		StoragePoolWriters: settings.GetStoragePoolWriters(),
 	}.Methods(svids)
 	if err != nil {
 		return nil, err

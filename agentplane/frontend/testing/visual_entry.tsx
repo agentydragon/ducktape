@@ -343,10 +343,10 @@ type Flag =
   | "actionsWaiting";
 const retainedVolumes = [
   {
+    backing: { case: "kubernetes" as const, value: { storageClass: "hdd" } },
     request: {
       uid: "98f6fba0-f271-4533-a721-b15667023ab1",
       purpose: "Workspace",
-      storageClass: "hdd",
       capacityBytes: 107374182400n,
       layout: "DirectoryTree",
     },
@@ -354,10 +354,10 @@ const retainedVolumes = [
     backingState: "Bound",
   },
   {
+    backing: { case: "kubernetes" as const, value: { storageClass: "ssd" } },
     request: {
       uid: "de124a9d-f271-4533-a721-b15667023ab2",
       purpose: "HarnessStore",
-      storageClass: "ssd",
       capacityBytes: 10737418240n,
       layout: "DirectoryTree",
     },
@@ -367,10 +367,10 @@ const retainedVolumes = [
     environmentUid: "ready-sandbox-uid",
   },
   {
+    backing: { case: "kubernetes" as const, value: { storageClass: "ssd" } },
     request: {
       uid: "fc25c091-bb49-4553-8bed-f4d704ed26c5",
       purpose: "HarnessStore",
-      storageClass: "ssd",
       capacityBytes: 10737418240n,
       layout: "RawDiskImage",
     },
@@ -645,8 +645,14 @@ registerRoutes(
       flags.has("volumeStreamDropped")
     );
   }),
+  rpcRoute(EnvironmentService.method.listStoragePools, () => ({ pools: [{ uid: "test-pool-uid", name: "builds" }] })),
   rpcRoute(EnvironmentService.method.createVolume, (request) => {
-    const volume = create(VolumeSchema, { request, claimUid: "created-claim", backingState: "Pending" });
+    const volume = create(VolumeSchema, {
+      request,
+      backing: { case: "kubernetes", value: { storageClass: "test-storage" } },
+      claimUid: "created-claim",
+      backingState: "Pending",
+    });
     retainedVolumes.push(volume);
     publishStreams(EnvironmentService.method.watchVolumes);
     return { volume };

@@ -25,6 +25,13 @@ message Settings {
   bool standing_workload_registrations = 2;
   // Where EnvironmentTemplate declarations are written; without it the provider does not reconcile them.
   EnvironmentServicePeer environment_service = 3;
+  option (buf.validate.message).cel = {
+    id: "settings.storage_pools"
+    message: "storage_pools requires environment_service"
+    expression: "!this.storage_pools || has(this.environment_service)"
+  };
+  // Enable after rolling out EnvironmentService, writer access and the pool CRD.
+  bool storage_pools = 4;
 }
 
 // EnvironmentService over mutual TLS with the provider's SVID.

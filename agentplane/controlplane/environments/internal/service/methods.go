@@ -12,12 +12,13 @@ import (
 // Callers grants direct service access at the RPC boundary. Handlers independently
 // check the matching role before returning inventory or making a mutation.
 type Callers struct {
-	Readers         []string
-	Managers        []string
-	Launchers       []string
-	Operators       []string
-	WakeExecutors   []string
-	TemplateWriters []string
+	Readers            []string
+	Managers           []string
+	Launchers          []string
+	Operators          []string
+	WakeExecutors      []string
+	TemplateWriters    []string
+	StoragePoolWriters []string
 }
 
 // Methods admits workload Identities only for inventory and resume. Reading the
@@ -48,6 +49,12 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 	resume, err := allowWorkload(c.Operators)
 	if err != nil {
 		return nil, fmt.Errorf("environment operators: %w", err)
+	}
+	poolServices := slices.Concat(c.Managers, c.StoragePoolWriters)
+	slices.Sort(poolServices)
+	poolManagers, err := auth.Services(slices.Compact(poolServices))
+	if err != nil {
+		return nil, fmt.Errorf("storage pool managers: %w", err)
 	}
 	writers, err := auth.Services(c.TemplateWriters)
 	if err != nil {
@@ -87,6 +94,11 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 		environmentpb.EnvironmentService_SetEnvironmentIdentity_FullMethodName:            managers,
 		environmentpb.EnvironmentService_ListEnvironmentTemplates_FullMethodName:          create,
 		environmentpb.EnvironmentService_CreateEnvironment_FullMethodName:                 create,
+		environmentpb.EnvironmentService_CreateStoragePool_FullMethodName:                 poolManagers,
+		environmentpb.EnvironmentService_GetStoragePool_FullMethodName:                    poolManagers,
+		environmentpb.EnvironmentService_ListStoragePools_FullMethodName:                  managers,
+		environmentpb.EnvironmentService_UpdateStoragePool_FullMethodName:                 poolManagers,
+		environmentpb.EnvironmentService_DeleteStoragePool_FullMethodName:                 poolManagers,
 		environmentpb.EnvironmentService_CreateVolume_FullMethodName:                      managers,
 		environmentpb.EnvironmentService_GetVolume_FullMethodName:                         managers,
 		environmentpb.EnvironmentService_ListVolumes_FullMethodName:                       managers,

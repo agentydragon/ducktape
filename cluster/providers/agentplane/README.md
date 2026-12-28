@@ -1,7 +1,7 @@
 # Agentplane Crossplane provider
 
 Manages Agentplane Identity, policy and Kubernetes account intent records through PolicyService, and Sandbox templates
-through EnvironmentService. The managed kinds are in the `agentplane.m.allegedly.works` group. Build, codegen and image follow
+and storage pools through EnvironmentService. The managed kinds are in the `agentplane.m.allegedly.works` group. Build, codegen and image follow
 [the BuildBuddy provider](../buildbuddy/README.md); the types are adapted from the
 [Crossplane provider template](https://github.com/crossplane/provider-template), licensed under
 [Apache 2.0](LICENSE-APACHE-2.0).
@@ -102,6 +102,39 @@ GitOps owns account RBAC. PolicyBindings grant use of an account through the egr
   (`INVALID_ARGUMENT`), reported as `Synced=False`.
 - The provider reconciles them only when its settings have the optional `environment_service` block (the Sandbox
   Controller's EnvironmentService). Environments must list the provider SVID in `environment_service.template_writers`.
+
+## StoragePool
+
+Roll out the [pool-aware EnvironmentService](../../../agentplane/controlplane/environments/internal/service/SPEC.md#storage-pools)
+first. After all replicas can read the new settings, add the provider SVID to
+`environment_service.storage_pool_writers`. These exact service SPIFFE IDs
+can create, get, update and delete pools. Listing pools and all Volume RPCs
+still require a manager.
+Install the generated StoragePool CRD and upgrade the provider before setting
+`storage_pools: true` alongside its existing `environment_service` peer.
+
+Example declaration:
+
+```yaml
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: StoragePool
+metadata:
+  name: builds
+spec:
+  forProvider:
+    kubernetes:
+      storageClass: piraeus-ssd-local-delete
+    ceilingBytes: 107374182400
+```
+
+The service owns the pool UID. Check `status.atProvider.uid` against
+`GetStoragePool` before using it. Placement is immutable. Omit `ceilingBytes`
+for no ceiling. A conflicting name, ceiling below usage or deletion with active
+Volumes leaves reconciliation blocked. Never delete claims to clear the finalizer.
+For rollback disable reconciliation before reverting the provider, leave
+declarations and service records in place, and follow the
+[service rollout notes](../../../agentplane/controlplane/environments/internal/service/SPEC.md#roll-out-storage-pools).
+Existing unpooled Volumes remain usable until the operator retires them.
 
 ## Layout and adding a kind
 

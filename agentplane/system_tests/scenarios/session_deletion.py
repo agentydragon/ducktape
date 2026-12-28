@@ -256,7 +256,7 @@ async def deployed_session_command_cannot_cross_deletion(
                 uid=store_uid,
                 purpose="HarnessStore",
                 layout="DirectoryTree",
-                storage_class="local-path",
+                pool_uid=await environment.create_storage_pool("local-path"),
                 capacity_bytes=10 << 30,
             ),
         )

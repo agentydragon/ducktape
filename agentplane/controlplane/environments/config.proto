@@ -169,6 +169,16 @@ message EnvironmentService {
     }
   }];
 
+  // Exact service SPIFFE IDs allowed to call CreateStoragePool, GetStoragePool,
+  // UpdateStoragePool and DeleteStoragePool. This role grants neither ListStoragePools
+  // nor any Volume RPC. Managers already have these permissions.
+  repeated string storage_pool_writers = 20 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
+    }
+  }];
+
   // How long a Sandbox claim lasts. A pass renews it when it starts, so it must outlast that pass and the next renewal.
   google.protobuf.Duration sandbox_ownership_duration = 17 [
     (buf.validate.field).required = true,

@@ -60,6 +60,7 @@ func TestAdmission(t *testing.T) {
 		{"Identity", object{"description": "A test agent"}, object{"description": ""}},
 		{"StandingWorkloadRegistration", object{"identityName": "test-agent", "identityUid": "identity-uid"}, object{"identityName": ""}},
 		{"PolicySet", object{"rules": []any{action}}, object{"rules": []any{object{"type": "egress"}}}},
+		{"StoragePool", object{"kubernetes": object{"storageClass": "ssd"}, "ceilingBytes": int64(0)}, object{"kubernetes": object{"storageClass": "ssd"}, "ceilingBytes": int64(-1)}},
 		{"EnvironmentTemplate", object{"pod": pod, "stateVolume": volume}, object{"pod": pod, "vm": object{}, "stateVolume": volume}},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {

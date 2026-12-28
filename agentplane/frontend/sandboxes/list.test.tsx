@@ -867,29 +867,29 @@ it("passes only available retained slots to the launch request", async () => {
     [],
     [
       create(VolumeSchema, {
+        backing: { case: "kubernetes", value: { storageClass: "hdd" } },
         request: {
           uid: "tree",
           purpose: "Workspace",
           layout: "DirectoryTree",
-          storageClass: "hdd",
           capacityBytes: 10737418240n,
         },
         claimUid: "a",
         backingState: "Bound",
       }),
       create(VolumeSchema, {
+        backing: { case: "kubernetes", value: { storageClass: "ssd" } },
         request: {
           uid: "store",
           purpose: "HarnessStore",
           layout: "DirectoryTree",
-          storageClass: "ssd",
           capacityBytes: 10737418240n,
         },
         claimUid: "b",
         backingState: "Pending",
       }),
       create(VolumeSchema, {
-        request: { uid: "busy", purpose: "HarnessStore", layout: "DirectoryTree", storageClass: "ssd" },
+        request: { uid: "busy", purpose: "HarnessStore", layout: "DirectoryTree" },
         claimUid: "c",
         backingState: "Bound",
         environmentUid: "other",
