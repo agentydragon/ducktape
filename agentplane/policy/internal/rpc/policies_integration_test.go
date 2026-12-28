@@ -68,6 +68,14 @@ func TestStoragePoolReadPolicy(t *testing.T) {
 	if err != nil || result.PolicySet.Spec.Rules[0].Type != "storage_pool" {
 		t.Fatalf("pool read: %v, %v", result, err)
 	}
+	request.Spec = &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{
+		Permission: &resourcepb.Grant_ReadStoragePoolInventory{ReadStoragePoolInventory: &resourcepb.ReadStoragePoolInventory{}},
+	}}}
+	retry, err := f.provider.CreatePolicySet(t.Context(), request)
+	if err != nil || retry.GetPolicySet().GetIdentity().GetUid() != result.GetPolicySet().GetIdentity().GetUid() {
+		t.Fatalf("typed retry: %v, %v", retry, err)
+	}
+	request.Spec = &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{rule}}
 	rule.Operations = []string{"write"}
 	request.Name = "pool-write"
 	request.IdempotencyKey = "write"

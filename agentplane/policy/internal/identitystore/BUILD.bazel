@@ -27,6 +27,7 @@ go_library(
         "//agentplane/policy/api:policy_service_go_proto",
         "//agentplane/policy/api:policy_types_go_proto",
         "//agentplane/policy/client/resolution",
+        "//agentplane/policy/grants",
         "//agentplane/policy/internal/identitystore/records:records_go_proto",
         "//agentplane/policy/internal/sqlcdb",
         "//agentplane/policy/migrations",

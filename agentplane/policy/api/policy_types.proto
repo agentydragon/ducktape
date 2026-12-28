@@ -98,7 +98,9 @@ message ActionPolicy {
 }
 
 message PolicySetSpec {
+  // During rollout a set has rules or grants, never both.
   repeated Rule rules = 1 [json_name = "rules"];
+  repeated Grant grants = 2;
 }
 
 message MissingRole {
@@ -202,4 +204,68 @@ message PostgresRule {
 message SessionIdentity {
   string name = 1 [json_name = "name"];
   string uid = 2 [json_name = "uid"];
+}
+
+// Each entry occupies exactly one position for grant provenance and diagnostics.
+message Grant {
+  oneof permission {
+    HttpAccess http = 1;
+    ActionPolicy auto_approve = 2;
+    SandboxTargets send_message = 3;
+    SessionAccess session = 4;
+    EnvironmentAccess environment = 5;
+    ReadStoragePoolInventory read_storage_pool_inventory = 6;
+    GitAccess git = 7;
+    GitHubAccess github = 8;
+    PostgresAccess postgres = 9;
+  }
+}
+
+message ReadStoragePoolInventory {}
+
+message HttpAccess {
+  repeated string hosts = 1;
+  repeated string methods = 2;
+  repeated string paths = 3;
+  CredentialRef credential_ref = 4;
+  bool cluster_internal = 5;
+}
+
+message GitAccess {
+  CredentialRef credential_ref = 1;
+  GitSmartHTTPRule repository = 2;
+}
+
+message GitHubAccess {
+  CredentialRef credential_ref = 1;
+  GitHubAPIRule repository = 2;
+}
+
+message PostgresAccess {
+  CredentialRef credential_ref = 1;
+  PostgresRule endpoint = 2;
+}
+
+message SessionAccess {
+  enum Operation {
+    UNSPECIFIED = 0;
+    READ = 1;
+    CONTROL = 2;
+    CREATE = 3;
+  }
+  repeated Operation operations = 1;
+  SessionIdentity target_identity = 2;
+}
+
+// Every operation applies to every listed selector. Constraints within
+// a selector are conjunctive. BIND_SESSION requires a bound identity.
+message EnvironmentAccess {
+  enum Operation {
+    UNSPECIFIED = 0;
+    READ = 1;
+    RESUME = 2;
+    BIND_SESSION = 3;
+  }
+  repeated Operation operations = 1;
+  repeated EnvironmentSelector environments = 2;
 }
