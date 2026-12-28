@@ -30,21 +30,21 @@ import (
 )
 
 type inventory struct {
-	catalogpb.UnimplementedCatalogServer
+	catalogpb.UnimplementedCatalogServiceServer
 }
 
-func (inventory) ReadItem(_ context.Context, lookup *catalogpb.Lookup) (*catalogpb.Item, error) {
-	if id, ok := lookup.Key.(*catalogpb.Lookup_ItemId); !ok || id.ItemId != 0 {
+func (inventory) ReadItem(_ context.Context, req *catalogpb.ReadItemRequest) (*catalogpb.ReadItemResponse, error) {
+	if id, ok := req.Key.(*catalogpb.ReadItemRequest_ItemId); !ok || id.ItemId != 0 {
 		return nil, status.Error(codes.NotFound, "unknown item")
 	}
-	return &catalogpb.Item{DisplayName: "pear", Quantity: 3}, nil
+	return &catalogpb.ReadItemResponse{Item: &catalogpb.Item{DisplayName: "pear", Quantity: 3}}, nil
 }
 
-func (inventory) PutItem(_ context.Context, item *catalogpb.Item) (*catalogpb.Item, error) {
-	if item.DisplayName == "reserved" {
+func (inventory) PutItem(_ context.Context, req *catalogpb.PutItemRequest) (*catalogpb.PutItemResponse, error) {
+	if req.DisplayName == "reserved" {
 		return nil, status.Error(codes.PermissionDenied, "reserved name")
 	}
-	return item, nil
+	return &catalogpb.PutItemResponse{Item: &catalogpb.Item{DisplayName: req.DisplayName, Quantity: req.Quantity}}, nil
 }
 
 // Simulate rolling out PutItem on a running peer. Only reflection changes;
@@ -63,7 +63,7 @@ func (r *rollout) FindDescriptorByName(name protoreflect.FullName) (protoreflect
 }
 
 func TestReflectedActions(t *testing.T) {
-	linked := serviceexec.Local(&catalogpb.Catalog_ServiceDesc)
+	linked := serviceexec.Local(&catalogpb.CatalogService_ServiceDesc)
 	file := protodesc.ToFileDescriptorProto(linked.ParentFile())
 	svc := file.Service[linked.Index()]
 	i := linked.Methods().ByName("PutItem").Index()
@@ -74,7 +74,7 @@ func TestReflectedActions(t *testing.T) {
 	}
 	peer := &rollout{Files: protoregistry.GlobalFiles, old: old.Services().ByName(linked.Name())}
 	server := grpc.NewServer(grpc.UnaryInterceptor(actionstatus.Mark))
-	catalogpb.RegisterCatalogServer(server, inventory{})
+	catalogpb.RegisterCatalogServiceServer(server, inventory{})
 	v1.RegisterServerReflectionServer(server, reflection.NewServerV1(reflection.ServerOptions{Services: server, DescriptorResolver: peer}))
 	conn := grpcserver.ConnectInMemory(t, server)
 
@@ -167,8 +167,8 @@ func TestReflectedActions(t *testing.T) {
 		args         map[string]any
 		want         string
 	}{
-		{"explicit zero in oneof", "read_item", map[string]any{"item_id": "0"}, `{"display_name":"pear","quantity":3}`},
-		{"renamed write", "save", map[string]any{"display_name": "plum", "quantity": 2}, `{"display_name":"plum","quantity":2}`},
+		{"explicit zero in oneof", "read_item", map[string]any{"item_id": "0"}, `{"item":{"display_name":"pear","quantity":3}}`},
+		{"renamed write", "save", map[string]any{"display_name": "plum", "quantity": 2}, `{"item":{"display_name":"plum","quantity":2}}`},
 		{"confirmed rejection", "save", map[string]any{"display_name": "reserved", "quantity": 1}, `{"rpc_error":{"code":"PERMISSION_DENIED","message":"reserved name"}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -185,7 +185,7 @@ func TestReflectedActions(t *testing.T) {
 }
 
 func TestMissingActionDescription(t *testing.T) {
-	linked := serviceexec.Local(&catalogpb.Catalog_ServiceDesc)
+	linked := serviceexec.Local(&catalogpb.CatalogService_ServiceDesc)
 	file := protodesc.ToFileDescriptorProto(linked.ParentFile())
 	method := file.Service[linked.Index()].Method[linked.Methods().ByName("ReadItem").Index()]
 	proto.SetExtension(method.Options, actionpb.E_Action, &actionpb.Action{Effect: actionpb.Action_EFFECT_READ})
