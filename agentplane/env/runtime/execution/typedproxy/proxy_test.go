@@ -37,7 +37,12 @@ func nativeBackend(t *testing.T) *native.Server {
 
 func testProxy(t *testing.T, backend pb.ExecutorServer) *Proxy {
 	t.Helper()
-	p, err := New(t.Context(), connect(t, backend), 32, func(ctx context.Context, _ *pb.ExecutionScope) error {
+	return testProxyWithCallLimit(t, backend, 64)
+}
+
+func testProxyWithCallLimit(t *testing.T, backend pb.ExecutorServer, limit int) *Proxy {
+	t.Helper()
+	p, err := New(t.Context(), connect(t, backend), Limits{MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: limit}, func(ctx context.Context, _ *pb.ExecutionScope) error {
 		return nil
 	})
 	if err != nil {
@@ -99,7 +104,7 @@ func active(p *Proxy) bool {
 func TestProxyRetainsScopedSessionAndRunsProcess(t *testing.T) {
 	core := nativeBackend(t)
 	backend := connect(t, typedbackend.New(core, &pb.ExecutionShell{Name: "sh", Path: "/bin/sh"}))
-	p, err := New(context.Background(), backend, 32, func(ctx context.Context, scope *pb.ExecutionScope) error {
+	p, err := New(context.Background(), backend, Limits{MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64}, func(ctx context.Context, scope *pb.ExecutionScope) error {
 		if scope.GetSessionId() == "" {
 			return status.Error(codes.PermissionDenied, "missing scope")
 		}
@@ -163,6 +168,40 @@ func (b *delayedBackend) StartProcess(ctx context.Context, _ *pb.StartProcessReq
 	case <-ctx.Done():
 		b.finished <- ctx.Err()
 		return nil, ctx.Err()
+	}
+}
+
+func (b *delayedBackend) ReadProcess(context.Context, *pb.ReadProcessRequest) (*pb.ReadProcessResponse, error) {
+	return &pb.ReadProcessResponse{Status: &pb.ExecutionStatus{Outcome: pb.ExecutionStatus_OUTCOME_COMPLETED}}, nil
+}
+
+func TestOutstandingCallLimit(t *testing.T) {
+	b := &delayedBackend{entered: make(chan struct{}), release: make(chan struct{}), finished: make(chan error, 1)}
+	client := connect(t, testProxyWithCallLimit(t, b, 1))
+	scope := &pb.ExecutionScope{Attribution: &pb.ExecutionScope_SessionId{SessionId: "one"}}
+	_, opened := openSession(t, t.Context(), client, scope)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := client.StartProcess(ctx, &pb.StartProcessRequest{Scope: scope, ExecutionSessionId: opened.ExecutionSessionId, RequestId: "start", ProcessId: "p", Argv: []string{"/bin/sh"}, Cwd: "file:///work"})
+		done <- err
+	}()
+	channeltest.ClosedWithin(t, 5*time.Second, b.entered, "process start")
+	read := func(id string) error {
+		_, err := client.ReadProcess(ctx, &pb.ReadProcessRequest{Scope: scope, ExecutionSessionId: opened.ExecutionSessionId, RequestId: id, ProcessId: "p", MaxBytes: 1})
+		return err
+	}
+	err := read("excess")
+	close(b.release)
+	if status.Code(err) != codes.ResourceExhausted {
+		t.Fatalf("excess read = %v, want ResourceExhausted", err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if err := read("after"); err != nil {
+		t.Fatalf("read after completion: %v", err)
 	}
 }
 

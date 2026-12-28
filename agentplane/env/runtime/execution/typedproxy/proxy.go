@@ -31,8 +31,13 @@ type (
 	}
 )
 
+type Limits struct {
+	MaxOpenConnections               int
+	MaxOutstandingCallsPerConnection int
+}
+
 type Proxy struct {
-	maxOpenConnections int
+	limits Limits
 
 	pb.UnimplementedExecutorServer
 	client   pb.ExecutorClient
@@ -47,15 +52,18 @@ type Proxy struct {
 	workers  sync.WaitGroup
 }
 
-func New(ctx context.Context, client pb.ExecutorClient, maxOpenConnections int, admit Admit) (*Proxy, error) {
+func New(ctx context.Context, client pb.ExecutorClient, limits Limits, admit Admit) (*Proxy, error) {
 	if ctx == nil || client == nil || admit == nil {
 		return nil, errors.New("context, backend client and admission are required")
 	}
-	if maxOpenConnections <= 0 {
+	if limits.MaxOpenConnections <= 0 {
 		return nil, errors.New("max open connections must be positive")
 	}
+	if limits.MaxOutstandingCallsPerConnection <= 0 {
+		return nil, errors.New("max outstanding calls per connection must be positive")
+	}
 	ctx, cancel := context.WithCancel(ctx)
-	return &Proxy{maxOpenConnections: maxOpenConnections, client: client, admit: admit, ctx: ctx, cancel: cancel, sessions: map[string]*session{}, poisoned: map[string]error{}}, nil
+	return &Proxy{limits: limits, client: client, admit: admit, ctx: ctx, cancel: cancel, sessions: map[string]*session{}, poisoned: map[string]error{}}, nil
 }
 
 func (p *Proxy) Close() error {
@@ -85,7 +93,7 @@ func (p *Proxy) reserveOpen(r *pb.OpenSessionRequest) (*session, error) {
 
 		count--
 	}
-	if count >= p.maxOpenConnections {
+	if count >= p.limits.MaxOpenConnections {
 		return nil, status.Error(codes.ResourceExhausted, "environment has too many open execution connections")
 	}
 
@@ -178,7 +186,7 @@ func (p *Proxy) OpenSession(r *pb.OpenSessionRequest, stream pb.Executor_OpenSes
 		if first.ExecutionSessionId == "" || (r.ResumeSessionId != nil && first.ExecutionSessionId != r.GetResumeSessionId()) {
 			return errors.New("backend returned unexpected execution session ID")
 		}
-		current = &session{scope: proto.CloneOf(r.Scope), ctx: c, cancel: cancel, done: make(chan struct{}), calls: make(chan struct{}, 64), handles: make(map[string]uint64), id: first.ExecutionSessionId}
+		current = &session{scope: proto.CloneOf(r.Scope), ctx: c, cancel: cancel, done: make(chan struct{}), calls: make(chan struct{}, p.limits.MaxOutstandingCallsPerConnection), handles: make(map[string]uint64), id: first.ExecutionSessionId}
 		p.mu.Lock()
 		if p.closed || c.Err() != nil || p.sessions[first.ExecutionSessionId] != nil {
 			p.mu.Unlock()
@@ -260,7 +268,6 @@ func startCall[T any](p *Proxy, r request, fn func(context.Context) (*T, error),
 	go func() {
 		defer p.workers.Done()
 		defer s.pending.Done()
-		defer func() { <-s.calls }()
 		v, err := fn(s.ctx)
 		if response, ok := any(v).(*pb.OpenFileResponse); ok && err == nil && response.GetStatus().GetOutcome() == pb.ExecutionStatus_OUTCOME_REJECTED && !openHadHandle {
 			p.mu.Lock()
@@ -276,6 +283,7 @@ func startCall[T any](p *Proxy, r request, fn func(context.Context) (*T, error),
 			}
 			p.mu.Unlock()
 		}
+		<-s.calls
 		done <- callResult[T]{v, err}
 	}()
 	return nil

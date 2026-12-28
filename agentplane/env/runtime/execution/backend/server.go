@@ -118,7 +118,8 @@ func (s Shell) ValidateExecutable() error {
 
 // Config describes the executor's process owner separately from command placement.
 type Config struct {
-	MaxOpenConnections int
+	MaxOpenConnections               int
+	MaxOutstandingCallsPerConnection int
 
 	Shell            *Shell
 	Owner            Owner
