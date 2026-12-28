@@ -218,11 +218,9 @@ func TestRequireMigratedPolicySets(t *testing.T) {
 func TestGitSelectorMigration(t *testing.T) {
 	push := &resourcepb.GitPushRule{Refs: "refs/heads/test/*"}
 	push.ProtoReflect().SetUnknown([]byte("\x12\x06create\x12\x09forcePush\x12\x06delete"))
-	edit := &resourcepb.GitHubPRAuthor{}
-	member := &resourcepb.GitHubStackMemberSelector{HeadRefs: []string{"refs/heads/test/*"}}
-	edit.ProtoReflect().SetUnknown([]byte("\x0a\x13credentialPrincipal"))
-	member.ProtoReflect().SetUnknown([]byte("\x0a\x13credentialPrincipal"))
-	repo := &resourcepb.GitHubAPIRule{PullRequests: &resourcepb.GitHubPullRequestRule{Edit: edit}, Stacks: &resourcepb.GitHubStackRule{MemberPullRequests: member}}
+	repo := &resourcepb.GitHubAPIRule{PullRequests: &resourcepb.GitHubPullRequestRule{}, Stacks: &resourcepb.GitHubStackRule{}}
+	repo.PullRequests.ProtoReflect().SetUnknown([]byte("\x1a\x15\x0a\x13credentialPrincipal"))
+	repo.Stacks.ProtoReflect().SetUnknown([]byte("\x2a\x28\x0a\x13credentialPrincipal\x12\x11refs/heads/test/*"))
 	set := &recordspb.PolicySet{Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{
 		{Permission: &resourcepb.Grant_Git{Git: &resourcepb.GitAccess{Repository: &resourcepb.GitSmartHTTPRule{Push: []*resourcepb.GitPushRule{push}}}}},
 		{Permission: &resourcepb.Grant_Github{Github: &resourcepb.GitHubAccess{Repository: repo}}},
@@ -231,7 +229,7 @@ func TestGitSelectorMigration(t *testing.T) {
 		t.Fatalf("migration: %v, %v", changed, err)
 	}
 	want := &resourcepb.GitPushRule{Refs: "refs/heads/test/*", Operations: []resourcepb.GitPushRule_Operation{resourcepb.GitPushRule_OPERATION_CREATE, resourcepb.GitPushRule_OPERATION_FORCE_PUSH, resourcepb.GitPushRule_OPERATION_DELETE}}
-	if !proto.Equal(push, want) || edit.AuthoredByCredentialPrincipal == nil || member.AuthoredByCredentialPrincipal == nil {
+	if !proto.Equal(push, want) || !repo.PullRequests.EditOwn || repo.PullRequests.CloseOwn || len(repo.Stacks.MemberHeadRefs) != 1 || repo.Stacks.MemberHeadRefs[0] != "refs/heads/test/*" {
 		t.Fatalf("lost restrictions: %v", set)
 	}
 	if changed, err := convertGitSelectors(set); changed || err != nil {

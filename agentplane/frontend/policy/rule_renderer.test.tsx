@@ -166,7 +166,10 @@ it("renders every supported rule family with its configured scope and restrictio
     create(GrantSchema, {
       permission: {
         case: "session",
-        value: { operations: [SessionAccess_Operation.READ], targetIdentity: { name: "test-session-owner" } },
+        value: {
+          operations: [SessionAccess_Operation.READ],
+          targetIdentity: { name: "test-session-owner", uid: "00000000-0000-4000-8000-000000000001" },
+        },
       },
     }),
     create(GrantSchema, { permission: { case: "readStoragePoolInventory", value: {} } }),
@@ -195,10 +198,11 @@ it("renders every supported rule family with its configured scope and restrictio
             pullRequests: {
               read: true,
               create: { headRefs: ["test-*"] },
-              edit: { authoredByCredentialPrincipal: {} },
-              close: { authoredByCredentialPrincipal: {} },
+              editOwn: true,
+              closeOwn: true,
             },
             credentialPrincipalId: "123456789",
+            stacks: { append: true, memberHeadRefs: ["refs/heads/member-*"] },
           },
         },
       },
@@ -220,6 +224,7 @@ it("renders every supported rule family with its configured scope and restrictio
       "refs/heads/test-*",
       "https://api.github.com",
       "credential principal",
+      "refs/heads/member-*",
       "123456789",
     ]) {
       expect(container.textContent).toContain(label);

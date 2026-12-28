@@ -182,15 +182,15 @@ Review all rules referencing the same credential when adding a destination.
   including across slashes. `refs/heads/agent/*` covers both `agent/fix`
   and `agent/finance/fix`. Exclude the source and `+` from the
   [push refspec](https://git-scm.com/docs/git-push) when defining the pattern.
-  [Policy operations](resources/resources.go) are `create`, `forcePush`
-  (any update to an existing branch) and `delete`. There is no
+  [Policy operations](resources/resources.go) are `OPERATION_CREATE`, `OPERATION_FORCE_PUSH`
+  (any update to an existing branch) and `OPERATION_DELETE`. There is no
   fast-forward-only grant. One denied command rejects the entire request.
 - [REST](internal/github_api/pull_requests.go) uses `repository`.
   Grant PR reads separately. Creation requires a same-repo head matching
   `headRefs`. The base may be any valid branch, including a previous PR's
   head. Opening or retargeting a PR confers no push or merge rights.
-- For `edit` (title, body, base) or `close` (`state: closed`), grant each
-  operation with `author: credentialPrincipal`. No reopen. Set
+- `editOwn` (title, body, base) and `closeOwn` (`state: closed`) apply only to PRs
+  authored by the credential principal. No reopen. Set
   `credentialPrincipalId` to the numeric GitHub account ID (the bot user
   ID for an App) and configure the lookup timeout. Missing or mismatched
   authors fail closed. All callers sharing the credential act as that
@@ -230,7 +230,7 @@ rule. GitHub CLI displays its message, including the link to this section.
 
 ### GitHub native stacks
 
-GitHub native stack access is opt-in under `githubApi.stacks`. Grant `read`, `create`, `append`, and
+GitHub native stack access is opt-in under `github.repository.stacks`. Grant `read`, `create`, `append`, and
 `unstack` separately. Stack writes require an explicit member selector and the rule's
 `credentialPrincipalId`:
 
@@ -240,9 +240,7 @@ stacks:
   create: true
   append: true
   unstack: true
-  memberPullRequests:
-    author: credentialPrincipal
-    headRefs: ["refs/heads/agent/*"]
+  memberHeadRefs: ["refs/heads/agent/*"]
 ```
 
 The selector applies to every affected PR, including existing stack members for append and

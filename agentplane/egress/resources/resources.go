@@ -456,21 +456,10 @@ func parseProtocolRule(g *resourcepb.Grant) (Rule, error) {
 				}
 				p.CreateHeadRefs = pr.Create.HeadRefs
 			}
-			for _, auth := range []*resourcepb.GitHubPRAuthor{pr.Edit, pr.Close} {
-				if auth != nil && auth.AuthoredByCredentialPrincipal == nil {
-					return Rule{}, errors.New("unsupported PR author selector")
-				}
-			}
-			p.EditOwn, p.CloseOwn = pr.Edit != nil, pr.Close != nil
+			p.EditOwn, p.CloseOwn = pr.EditOwn, pr.CloseOwn
 		}
 		if stacks := cfg.Stacks; stacks != nil {
-			p.Stacks = &githubapi.StackPolicy{Read: stacks.Read, Create: stacks.Create, Append: stacks.Append, Unstack: stacks.Unstack}
-			if members := stacks.MemberPullRequests; members != nil {
-				if members.AuthoredByCredentialPrincipal == nil {
-					return Rule{}, errors.New("unsupported stack member author selector")
-				}
-				p.Stacks.MemberPullRequests = &githubapi.StackMemberSelector{HeadRefs: members.HeadRefs}
-			}
+			p.Stacks = &githubapi.StackPolicy{Read: stacks.Read, Create: stacks.Create, Append: stacks.Append, Unstack: stacks.Unstack, MemberHeadRefs: stacks.MemberHeadRefs}
 		}
 		rule.Endpoint, err = p.Endpoint()
 		if err != nil {

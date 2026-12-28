@@ -18,31 +18,19 @@ const maxStackMembers = 100
 
 type StackPolicy struct {
 	Read, Create, Append, Unstack bool
-	MemberPullRequests            *StackMemberSelector
-}
-
-// StackMemberSelector always requires the credential principal as author.
-type StackMemberSelector struct {
-	HeadRefs []string
+	MemberHeadRefs                []string
 }
 
 func (s StackPolicy) validate(principal int64) error {
 	if !s.Read && !s.Create && !s.Append && !s.Unstack {
 		return errors.New("stack policy needs at least one permission")
 	}
-	if s.Create || s.Append || s.Unstack {
-		if s.MemberPullRequests == nil || principal <= 0 {
-			return errors.New("stack writes require memberPullRequests and a credential principal ID")
-		}
+	if (s.Create || s.Append || s.Unstack) && (len(s.MemberHeadRefs) == 0 || principal <= 0) {
+		return errors.New("stack writes require memberHeadRefs and a credential principal ID")
 	}
-	if selector := s.MemberPullRequests; selector != nil {
-		if len(selector.HeadRefs) == 0 {
-			return errors.New("stack member selector requires head ref patterns")
-		}
-		for _, pattern := range selector.HeadRefs {
-			if !gitref.ValidPattern(pattern) {
-				return errors.New("invalid stack head ref pattern")
-			}
+	for _, pattern := range s.MemberHeadRefs {
+		if !gitref.ValidPattern(pattern) {
+			return errors.New("invalid stack head ref pattern")
 		}
 	}
 	return nil
@@ -269,7 +257,7 @@ func (p PullRequestPolicy) checkStackPR(ctx context.Context, target url.URL, id 
 	if attaching && len(pr.AutoMerge) > 0 && string(pr.AutoMerge) != "null" {
 		return errors.New("stack member has auto-merge enabled")
 	}
-	for _, pattern := range p.Stacks.MemberPullRequests.HeadRefs {
+	for _, pattern := range p.Stacks.MemberHeadRefs {
 		if gitref.MatchBranch(pattern, "refs/heads/"+pr.Head.Ref) {
 			return nil
 		}

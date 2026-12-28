@@ -28,14 +28,8 @@ from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySetSpecForProviderGrantsGithubCredentialRef,
     PolicySetSpecForProviderGrantsGithubRepository,
     PolicySetSpecForProviderGrantsGithubRepositoryPullRequests,
-    PolicySetSpecForProviderGrantsGithubRepositoryPullRequestsClose,
-    PolicySetSpecForProviderGrantsGithubRepositoryPullRequestsCloseAuthor,
     PolicySetSpecForProviderGrantsGithubRepositoryPullRequestsCreate,
-    PolicySetSpecForProviderGrantsGithubRepositoryPullRequestsEdit,
-    PolicySetSpecForProviderGrantsGithubRepositoryPullRequestsEditAuthor,
     PolicySetSpecForProviderGrantsGithubRepositoryStacks,
-    PolicySetSpecForProviderGrantsGithubRepositoryStacksMemberPullRequests,
-    PolicySetSpecForProviderGrantsGithubRepositoryStacksMemberPullRequestsAuthor,
     PolicySetSpecForProviderGrantsGitRepository,
     PolicySetSpecForProviderGrantsGitRepositoryPush,
     PolicySetSpecForProviderGrantsGitRepositoryPushOperations,
@@ -418,9 +412,9 @@ def _github_contributor_rules(credential_name: str, repository: str) -> list[Pol
                         PolicySetSpecForProviderGrantsGitRepositoryPush(
                             refs=agent_refs,
                             operations=[
-                                PolicySetSpecForProviderGrantsGitRepositoryPushOperations.CREATE,
-                                PolicySetSpecForProviderGrantsGitRepositoryPushOperations.FORCE_PUSH,
-                                PolicySetSpecForProviderGrantsGitRepositoryPushOperations.DELETE,
+                                PolicySetSpecForProviderGrantsGitRepositoryPushOperations.OPERATION_UNDERSCORE_CREATE,
+                                PolicySetSpecForProviderGrantsGitRepositoryPushOperations.OPERATION_UNDERSCORE_FORCE_UNDERSCORE_PUSH,
+                                PolicySetSpecForProviderGrantsGitRepositoryPushOperations.OPERATION_UNDERSCORE_DELETE,
                             ],
                         )
                     ],
@@ -436,22 +430,11 @@ def _github_contributor_rules(credential_name: str, repository: str) -> list[Pol
                     pull_requests=PolicySetSpecForProviderGrantsGithubRepositoryPullRequests(
                         read=True,
                         create=PolicySetSpecForProviderGrantsGithubRepositoryPullRequestsCreate(head_refs=[agent_refs]),
-                        edit=PolicySetSpecForProviderGrantsGithubRepositoryPullRequestsEdit(
-                            author=PolicySetSpecForProviderGrantsGithubRepositoryPullRequestsEditAuthor.CREDENTIAL_PRINCIPAL
-                        ),
-                        close=PolicySetSpecForProviderGrantsGithubRepositoryPullRequestsClose(
-                            author=PolicySetSpecForProviderGrantsGithubRepositoryPullRequestsCloseAuthor.CREDENTIAL_PRINCIPAL
-                        ),
+                        edit_own=True,
+                        close_own=True,
                     ),
                     stacks=PolicySetSpecForProviderGrantsGithubRepositoryStacks(
-                        read=True,
-                        create=True,
-                        append=True,
-                        unstack=True,
-                        member_pull_requests=PolicySetSpecForProviderGrantsGithubRepositoryStacksMemberPullRequests(
-                            author=PolicySetSpecForProviderGrantsGithubRepositoryStacksMemberPullRequestsAuthor.CREDENTIAL_PRINCIPAL,
-                            head_refs=[agent_refs],
-                        ),
+                        read=True, create=True, append=True, unstack=True, member_head_refs=[agent_refs]
                     ),
                 ),
             )

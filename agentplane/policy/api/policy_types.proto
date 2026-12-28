@@ -152,22 +152,15 @@ message GitHubAPIRule {
 message GitHubPullRequestRule {
   bool read = 1 [json_name = "read"];
   GitHubPRCreate create = 2 [json_name = "create"];
-  GitHubPRAuthor edit = 3 [json_name = "edit"];
-  GitHubPRAuthor close = 4 [json_name = "close"];
+  reserved 3, 4;
+  reserved "edit", "close";
+  // Own means the PR author must be the credential principal.
+  bool edit_own = 5;
+  bool close_own = 6;
 }
 
 message GitHubPRCreate {
   repeated string head_refs = 1 [json_name = "headRefs"];
-}
-
-// Required on PR edit/close and stack member selector. The credential
-// principal is the only permitted author; omission never means any author.
-message AuthoredByCredentialPrincipal {}
-
-message GitHubPRAuthor {
-  reserved 1;
-  reserved "author";
-  AuthoredByCredentialPrincipal authored_by_credential_principal = 3;
 }
 
 message GitHubStackRule {
@@ -175,14 +168,11 @@ message GitHubStackRule {
   bool read = 1 [json_name = "read"];
   bool create = 2 [json_name = "create"];
   bool append = 3 [json_name = "append"];
-  GitHubStackMemberSelector member_pull_requests = 5 [json_name = "memberPullRequests"];
-}
-
-message GitHubStackMemberSelector {
-  reserved 1;
-  reserved "author";
-  AuthoredByCredentialPrincipal authored_by_credential_principal = 3;
-  repeated string head_refs = 2 [json_name = "headRefs"];
+  reserved 5;
+  reserved "member_pull_requests";
+  // Every member touched by a write must be authored by the credential
+  // principal and match one of these head refs.
+  repeated string member_head_refs = 7;
 }
 
 message PostgresRule {

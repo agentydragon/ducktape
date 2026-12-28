@@ -7,6 +7,7 @@ import { TargetSchema, type Credential, type Target } from "../../egress/api/egr
 import {
   GrantSchema,
   GitPushRule_Operation,
+  type GitHubStackRule,
   EnvironmentAccess_Operation,
   SessionAccess_Operation,
   type SessionAccess,
@@ -206,7 +207,22 @@ function sessionScope(session: SessionAccess): string {
   const operations = session.operations.map(
     (op) => SessionAccess_Operation[op]?.replace(/^OPERATION_/, "").toLowerCase() ?? String(op)
   );
-  return `Operations ${valueList(operations, "none configured")}; target Identity ${session.targetIdentity?.name || session.targetIdentity?.uid || "not configured"}`;
+  return `Operations ${valueList(operations, "none configured")}; target Identity ${session.targetIdentity?.name || "unnamed"} (UID ${session.targetIdentity?.uid || "not configured"})`;
+}
+
+function stackAccess(stacks: GitHubStackRule | undefined): string {
+  if (!stacks) return "none configured";
+  const operations = [
+    stacks.read && "read",
+    stacks.create && "create",
+    stacks.append && "append",
+    stacks.unstack && "unstack",
+  ]
+    .filter(Boolean)
+    .join(", ");
+  return stacks.create || stacks.append || stacks.unstack
+    ? `${operations}; writes require PRs authored by the credential principal on ${valueList(stacks.memberHeadRefs, "no configured heads")}`
+    : operations;
 }
 
 function summarizeRule(rule: Grant): { type: string; scope: string; truncated: boolean } {
@@ -361,16 +377,12 @@ function summarizeRule(rule: Grant): { type: string; scope: string; truncated: b
       const operations = [
         pullRequests?.read ? "read" : undefined,
         pullRequests?.create ? `create on ${headRefs.value}` : undefined,
-        pullRequests?.edit
-          ? `edit by ${pullRequests.edit.authoredByCredentialPrincipal ? "credential principal" : "missing author restriction"}`
-          : undefined,
-        pullRequests?.close
-          ? `close by ${pullRequests.close.authoredByCredentialPrincipal ? "credential principal" : "missing author restriction"}`
-          : undefined,
+        pullRequests?.editOwn ? "edit own" : undefined,
+        pullRequests?.closeOwn ? "close own" : undefined,
       ].filter((operation): operation is string => operation !== undefined);
       return {
         type: "GitHub API",
-        scope: `API ${api.apiBaseUrl || DEFAULT_GITHUB_API_BASE_URL}; repository ${api.repository}; pull requests ${valueList(operations, "none configured")}; credential principal ${api.credentialPrincipalId || "not configured"}; credential ${p.value.credentialRef?.name ?? "not configured"}`,
+        scope: `API ${api.apiBaseUrl || DEFAULT_GITHUB_API_BASE_URL}; repository ${api.repository}; pull requests ${valueList(operations, "none configured")}; stacks ${stackAccess(api.stacks)}; credential principal ${api.credentialPrincipalId || "not configured"}; credential ${p.value.credentialRef?.name ?? "not configured"}`,
         truncated: headRefs.truncated,
       };
     }
@@ -704,19 +716,12 @@ function renderRuleDetails({
               : "not configured"}
           </Detail>
           <Detail label="Pull request edits">
-            {p.value.repository.pullRequests?.edit
-              ? p.value.repository.pullRequests.edit.authoredByCredentialPrincipal
-                ? "credential principal"
-                : "missing author restriction"
-              : "not configured"}
+            {p.value.repository.pullRequests?.editOwn ? "PRs authored by the credential principal" : "not configured"}
           </Detail>
           <Detail label="Pull request closing">
-            {p.value.repository.pullRequests?.close
-              ? p.value.repository.pullRequests.close.authoredByCredentialPrincipal
-                ? "credential principal"
-                : "missing author restriction"
-              : "not configured"}
+            {p.value.repository.pullRequests?.closeOwn ? "PRs authored by the credential principal" : "not configured"}
           </Detail>
+          <Detail label="Stacks">{stackAccess(p.value.repository.stacks)}</Detail>
           <Detail label="Credential principal ID">
             {p.value.repository.credentialPrincipalId || "not configured"}
           </Detail>

@@ -70,88 +70,11 @@ func egressCredentialUID(service PolicyService) getReferenceUID {
 	}
 }
 
-// The installed CRD uses lower-camel operation names and an author selector.
-// Translate those fields here; protobuf JSON handles the other permissions.
-func encodePolicySet(params v1alpha1.PolicySetParameters) (*resourcepb.PolicySetSpec, error) {
-	spec := &resourcepb.PolicySetSpec{}
-	for i, g := range params.Grants {
-		git, github := g.Git, g.GitHub
-		g.Git, g.GitHub = nil, nil
-		grant, err := resourceproto.Encode(g, &resourcepb.Grant{})
-		if err != nil {
-			return nil, err
-		}
-		if (git != nil || github != nil) && grant.Permission != nil || git != nil && github != nil {
-			return nil, fmt.Errorf("grants[%d]: multiple permissions", i)
-		}
-		if git != nil {
-			repo := &resourcepb.GitSmartHTTPRule{RepositoryUrl: git.Repository.RepositoryURL, Fetch: git.Repository.Fetch}
-			for _, rule := range git.Repository.Push {
-				push := &resourcepb.GitPushRule{Refs: rule.Refs}
-				for _, op := range rule.Operations {
-					switch op {
-					case "create":
-						push.Operations = append(push.Operations, resourcepb.GitPushRule_OPERATION_CREATE)
-					case "forcePush":
-						push.Operations = append(push.Operations, resourcepb.GitPushRule_OPERATION_FORCE_PUSH)
-					case "delete":
-						push.Operations = append(push.Operations, resourcepb.GitPushRule_OPERATION_DELETE)
-					default:
-						return nil, fmt.Errorf("grants[%d]: unknown Git push operation", i)
-					}
-				}
-				repo.Push = append(repo.Push, push)
-			}
-			grant.Permission = &resourcepb.Grant_Git{Git: &resourcepb.GitAccess{CredentialRef: &resourcepb.CredentialRef{Name: git.CredentialRef.Name, Uid: git.CredentialRef.UID}, Repository: repo}}
-		}
-		if github != nil {
-			repo, err := encodeGitHubRepository(github.Repository)
-			if err != nil {
-				return nil, fmt.Errorf("grants[%d]: %w", i, err)
-			}
-			grant.Permission = &resourcepb.Grant_Github{Github: &resourcepb.GitHubAccess{CredentialRef: &resourcepb.CredentialRef{Name: github.CredentialRef.Name, Uid: github.CredentialRef.UID}, Repository: repo}}
-		}
-		spec.Grants = append(spec.Grants, grant)
-	}
-	return spec, nil
-}
-
-func encodeGitHubRepository(in v1alpha1.GitHubAPIRule) (*resourcepb.GitHubAPIRule, error) {
-	out := &resourcepb.GitHubAPIRule{ApiBaseUrl: in.APIBaseURL, Repository: in.Repository, CredentialPrincipalId: in.CredentialPrincipalID}
-	if pr := in.PullRequests; pr != nil {
-		out.PullRequests = &resourcepb.GitHubPullRequestRule{Read: pr.Read}
-		if pr.Create != nil {
-			out.PullRequests.Create = &resourcepb.GitHubPRCreate{HeadRefs: pr.Create.HeadRefs}
-		}
-		for _, a := range []*v1alpha1.GitHubPRAuthor{pr.Edit, pr.Close} {
-			if a != nil && a.Author != "credentialPrincipal" {
-				return nil, fmt.Errorf("expected credentialPrincipal PR author")
-			}
-		}
-		if pr.Edit != nil {
-			out.PullRequests.Edit = &resourcepb.GitHubPRAuthor{AuthoredByCredentialPrincipal: &resourcepb.AuthoredByCredentialPrincipal{}}
-		}
-		if pr.Close != nil {
-			out.PullRequests.Close = &resourcepb.GitHubPRAuthor{AuthoredByCredentialPrincipal: &resourcepb.AuthoredByCredentialPrincipal{}}
-		}
-	}
-	if stacks := in.Stacks; stacks != nil {
-		out.Stacks = &resourcepb.GitHubStackRule{Read: stacks.Read, Create: stacks.Create, Append: stacks.Append, Unstack: stacks.Unstack}
-		if members := stacks.MemberPullRequests; members != nil {
-			if members.Author != "credentialPrincipal" {
-				return nil, fmt.Errorf("expected credentialPrincipal stack member author")
-			}
-			out.Stacks.MemberPullRequests = &resourcepb.GitHubStackMemberSelector{AuthoredByCredentialPrincipal: &resourcepb.AuthoredByCredentialPrincipal{}, HeadRefs: members.HeadRefs}
-		}
-	}
-	return out, nil
-}
-
 func policySetDesired(ctx context.Context, service PolicyService, cr *v1alpha1.PolicySet, previous *resourcepb.PolicySetSpec) (*resourcepb.PolicySetSpec, error) {
 	if len(cr.Spec.ForProvider.Grants) == 0 {
 		return nil, fmt.Errorf("specify at least one grant")
 	}
-	spec, err := encodePolicySet(cr.Spec.ForProvider)
+	spec, err := resourceproto.Encode(cr.Spec.ForProvider, &resourcepb.PolicySetSpec{})
 	if err != nil {
 		return nil, err
 	}

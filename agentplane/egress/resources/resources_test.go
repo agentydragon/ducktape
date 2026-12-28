@@ -206,19 +206,23 @@ func TestSecretValueIsNotPrinted(t *testing.T) {
 	}
 }
 
-func TestGitHubAuthorRequired(t *testing.T) {
-	edit := &resourcepb.GitHubPRAuthor{AuthoredByCredentialPrincipal: &resourcepb.AuthoredByCredentialPrincipal{}}
-	member := &resourcepb.GitHubStackMemberSelector{AuthoredByCredentialPrincipal: &resourcepb.AuthoredByCredentialPrincipal{}, HeadRefs: []string{"refs/heads/test/*"}}
-	repo := &resourcepb.GitHubAPIRule{Repository: "test/project", CredentialPrincipalId: "123", PullRequests: &resourcepb.GitHubPullRequestRule{Edit: edit}, Stacks: &resourcepb.GitHubStackRule{Append: true, MemberPullRequests: member}}
+func TestGitHubWriteConstraints(t *testing.T) {
+	repo := &resourcepb.GitHubAPIRule{Repository: "test/project", CredentialPrincipalId: "123", PullRequests: &resourcepb.GitHubPullRequestRule{CloseOwn: true}, Stacks: &resourcepb.GitHubStackRule{Append: true, MemberHeadRefs: []string{"refs/heads/test/*"}}}
 	g := &resourcepb.Grant{Permission: &resourcepb.Grant_Github{Github: &resourcepb.GitHubAccess{CredentialRef: &resourcepb.CredentialRef{Name: "github"}, Repository: repo}}}
-	if _, err := ParseRule(g); err != nil {
+	got, err := ParseRule(g)
+	if err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []**resourcepb.AuthoredByCredentialPrincipal{&edit.AuthoredByCredentialPrincipal, &member.AuthoredByCredentialPrincipal} {
-		*field = nil
-		if _, err := ParseRule(g); err == nil {
-			t.Errorf("accepted missing author restriction %v", g)
-		}
-		*field = &resourcepb.AuthoredByCredentialPrincipal{}
+	if !got.GitHubAPI.CloseOwn || got.GitHubAPI.EditOwn {
+		t.Fatal("close-only grant changed")
+	}
+	repo.CredentialPrincipalId = ""
+	if _, err := ParseRule(g); err == nil {
+		t.Fatal("accepted writes without principal")
+	}
+	repo.CredentialPrincipalId = "123"
+	repo.Stacks.MemberHeadRefs = nil
+	if _, err := ParseRule(g); err == nil {
+		t.Fatal("accepted stack writes without member head refs")
 	}
 }

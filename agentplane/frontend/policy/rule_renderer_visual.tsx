@@ -234,7 +234,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
             case: "session",
             value: {
               operations: [SessionAccess_Operation.READ],
-              targetIdentity: { name: "test-session-owner" },
+              targetIdentity: { name: "test-session-owner", uid: "00000000-0000-4000-8000-000000000001" },
             },
           },
         }),
@@ -277,10 +277,11 @@ const groups: { name: string; rules: RuleExample[] }[] = [
                 pullRequests: {
                   read: true,
                   create: { headRefs: ["test-feature-*"] },
-                  edit: { authoredByCredentialPrincipal: {} },
-                  close: { authoredByCredentialPrincipal: {} },
+                  editOwn: true,
+                  closeOwn: true,
                 },
                 credentialPrincipalId: "123456789",
+                stacks: { append: true, memberHeadRefs: ["refs/heads/member-*"] },
               },
             },
           },

@@ -20432,9 +20432,9 @@ spec:
             fetch: true
             push:
               - operations:
-                  - create
-                  - forcePush
-                  - delete
+                  - OPERATION_CREATE
+                  - OPERATION_FORCE_PUSH
+                  - OPERATION_DELETE
                 refs: refs/heads/agent/*
             repositoryUrl: https://github.com/agentydragon/gaffer-private.git
       - github:
@@ -20443,22 +20443,18 @@ spec:
           repository:
             credentialPrincipalId: "281469510"
             pullRequests:
-              close:
-                author: credentialPrincipal
+              closeOwn: true
               create:
                 headRefs:
                   - refs/heads/agent/*
-              edit:
-                author: credentialPrincipal
+              editOwn: true
               read: true
             repository: agentydragon/gaffer-private
             stacks:
               append: true
               create: true
-              memberPullRequests:
-                author: credentialPrincipal
-                headRefs:
-                  - refs/heads/agent/*
+              memberHeadRefs:
+                - refs/heads/agent/*
               read: true
               unstack: true
       - git:
@@ -20468,9 +20464,9 @@ spec:
             fetch: true
             push:
               - operations:
-                  - create
-                  - forcePush
-                  - delete
+                  - OPERATION_CREATE
+                  - OPERATION_FORCE_PUSH
+                  - OPERATION_DELETE
                 refs: refs/heads/agent/*
             repositoryUrl: https://github.com/agentydragon/ducktape.git
       - github:
@@ -20479,22 +20475,18 @@ spec:
           repository:
             credentialPrincipalId: "281469510"
             pullRequests:
-              close:
-                author: credentialPrincipal
+              closeOwn: true
               create:
                 headRefs:
                   - refs/heads/agent/*
-              edit:
-                author: credentialPrincipal
+              editOwn: true
               read: true
             repository: agentydragon/ducktape
             stacks:
               append: true
               create: true
-              memberPullRequests:
-                author: credentialPrincipal
-                headRefs:
-                  - refs/heads/agent/*
+              memberHeadRefs:
+                - refs/heads/agent/*
               read: true
               unstack: true
   referencePolicies:

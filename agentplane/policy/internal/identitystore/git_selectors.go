@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/grants"
@@ -57,22 +58,20 @@ func migrateGitSelectors(ctx context.Context, tx *sql.Tx) error {
 
 // Only migration 44 reads the retired length-delimited fields. Reject any
 // other unknown field rather than dropping a constraint during the rewrite.
-func retiredStrings(m proto.Message, field protowire.Number) ([]string, error) {
-	raw := m.ProtoReflect().GetUnknown()
-	var values []string
+func retiredFields(raw []byte, fields ...protowire.Number) (map[protowire.Number][]string, error) {
+	values := map[protowire.Number][]string{}
 	for len(raw) > 0 {
 		number, typ, n := protowire.ConsumeTag(raw)
-		if n < 0 || number != field || typ != protowire.BytesType {
-			return nil, fmt.Errorf("unexpected field in %T", m)
+		if n < 0 || !slices.Contains(fields, number) || typ != protowire.BytesType {
+			return nil, fmt.Errorf("unexpected Git selector field %d", number)
 		}
 		value, size := protowire.ConsumeString(raw[n:])
 		if size < 0 {
 			return nil, protowire.ParseError(size)
 		}
-		values = append(values, value)
+		values[number] = append(values[number], value)
 		raw = raw[n+size:]
 	}
-	m.ProtoReflect().SetUnknown(nil)
 	return values, nil
 }
 
@@ -83,7 +82,9 @@ func convertGitSelectors(set *recordspb.PolicySet) (bool, error) {
 			continue
 		}
 		for _, p := range g.GetGit().GetRepository().GetPush() {
-			ops, err := retiredStrings(p, 2)
+			fields, err := retiredFields(p.ProtoReflect().GetUnknown(), 2)
+			ops := fields[2]
+			p.ProtoReflect().SetUnknown(nil)
 			if err != nil {
 				return false, err
 			}
@@ -107,38 +108,40 @@ func convertGitSelectors(set *recordspb.PolicySet) (bool, error) {
 			}
 		}
 		repo := g.GetGithub().GetRepository()
-		pr := repo.GetPullRequests()
-		for _, auth := range []*resourcepb.GitHubPRAuthor{pr.GetEdit(), pr.GetClose()} {
-			if auth != nil {
-				if err := convertAuthor(auth, &auth.AuthoredByCredentialPrincipal, &changed); err != nil {
-					return false, err
-				}
-			}
-		}
-		if member := repo.GetStacks().GetMemberPullRequests(); member != nil {
-			if err := convertAuthor(member, &member.AuthoredByCredentialPrincipal, &changed); err != nil {
+		if pr := repo.GetPullRequests(); pr != nil && len(pr.ProtoReflect().GetUnknown()) != 0 {
+			fields, err := retiredFields(pr.ProtoReflect().GetUnknown(), 3, 4)
+			if err != nil {
 				return false, err
 			}
+			for number, values := range fields {
+				if len(values) != 1 || values[0] != "\x0a\x13credentialPrincipal" {
+					return false, fmt.Errorf("invalid PR author constraint")
+				}
+				if number == 3 {
+					pr.EditOwn = true
+				} else {
+					pr.CloseOwn = true
+				}
+			}
+			pr.ProtoReflect().SetUnknown(nil)
+			changed = true
+		}
+		if stacks := repo.GetStacks(); stacks != nil && len(stacks.ProtoReflect().GetUnknown()) != 0 {
+			fields, err := retiredFields(stacks.ProtoReflect().GetUnknown(), 5)
+			if err != nil || len(fields[5]) != 1 || len(stacks.MemberHeadRefs) != 0 {
+				return false, fmt.Errorf("invalid stack member selector")
+			}
+			member, err := retiredFields([]byte(fields[5][0]), 1, 2)
+			if err != nil || len(member[1]) != 1 || member[1][0] != "credentialPrincipal" || len(member[2]) == 0 {
+				return false, fmt.Errorf("invalid stack member constraints")
+			}
+			stacks.MemberHeadRefs = member[2]
+			stacks.ProtoReflect().SetUnknown(nil)
+			changed = true
 		}
 		if err := grants.Check(g); err != nil {
 			return false, err
 		}
 	}
 	return changed, nil
-}
-
-func convertAuthor(m proto.Message, author **resourcepb.AuthoredByCredentialPrincipal, changed *bool) error {
-	values, err := retiredStrings(m, 1)
-	if err != nil {
-		return err
-	}
-	if len(values) == 0 && *author != nil {
-		return nil
-	}
-	if len(values) != 1 || values[0] != "credentialPrincipal" || *author != nil {
-		return fmt.Errorf("invalid GitHub author restriction")
-	}
-	*author = &resourcepb.AuthoredByCredentialPrincipal{}
-	*changed = true
-	return nil
 }
