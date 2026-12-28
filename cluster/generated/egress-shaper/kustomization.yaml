@@ -55,5 +55,14 @@ configMapGenerator:
           done <"$limits"
         done
       - |
+        ovh-ns102453=eno1 470
+        nebula1 445
+      - |
+        ovh-ns103656=eno1 470
+        nebula1 445
+      - |
+        ovh-ns103711=eno1 470
+        nebula1 445
+      - |
         ovh-ns104963=eno1 285
         nebula1 270

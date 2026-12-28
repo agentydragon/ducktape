@@ -40,7 +40,14 @@ class _Limits:
 
 # Only the listed nodes are shaped. ovh-ns104952 is sold with the same 300 Mbit/s as
 # ovh-ns104963 but is not held to it.
-_LIMITS = {"ovh-ns104963": _Limits(nebula1=270, eno1=285)}
+_LIMITS = {
+    # Sold with 500 Mbit/s.
+    "ovh-ns102453": _Limits(nebula1=445, eno1=470),
+    "ovh-ns103656": _Limits(nebula1=445, eno1=470),
+    "ovh-ns103711": _Limits(nebula1=445, eno1=470),
+    # Sold with 300 Mbit/s.
+    "ovh-ns104963": _Limits(nebula1=270, eno1=285),
+}
 
 
 def config_map() -> ConfigMapArgs:
