@@ -143,19 +143,19 @@ func TestCompactDraftReplay(t *testing.T) {
 
 	// Simulate the old App binary's SQL, including its replay of the original
 	// creation. It must not be able to bypass the fence after a rolling update.
-	if _, err := db.ExecContext(ctx, `UPDATE thread_draft_revision SET body=NULL WHERE revision_id=$1`, gap); err != nil {
+	if _, err := db.ExecContext(ctx, `UPDATE draft_revision SET body=NULL WHERE revision_id=$1`, gap); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(ctx, `INSERT INTO thread_draft_revision
-		(thread_id, operator_issuer, operator_subject, revision_id, body)
+	if _, err := db.ExecContext(ctx, `INSERT INTO draft_revision
+		(target_id, operator_issuer, operator_subject, revision_id, body)
 		VALUES ($1,$2,$3,$4,'resurrected') ON CONFLICT DO NOTHING`,
 		scope.TargetID, scope.Issuer, scope.Subject, root); err == nil {
 		t.Fatal("old writer replayed a compacted revision")
 	}
 	var revisions, ranges int
 	if err := db.QueryRowContext(ctx, `SELECT
-		(SELECT count(*) FROM thread_draft_revision),
-		(SELECT count(*) FROM thread_draft_replay, unnest(retired))`).Scan(&revisions, &ranges); err != nil {
+		(SELECT count(*) FROM draft_revision),
+		(SELECT count(*) FROM draft_replay, unnest(retired))`).Scan(&revisions, &ranges); err != nil {
 		t.Fatal(err)
 	}
 	if revisions != 1 || ranges != 1 {
@@ -185,7 +185,7 @@ func TestDraftReplayWaitingForRetirement(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer retirement.Rollback()
-	if _, err := retirement.ExecContext(ctx, "UPDATE thread_draft_revision SET body=NULL WHERE revision_id=$1", id); err != nil {
+	if _, err := retirement.ExecContext(ctx, "UPDATE draft_revision SET body=NULL WHERE revision_id=$1", id); err != nil {
 		t.Fatal(err)
 	}
 	replay, err := db.Conn(ctx)
@@ -197,8 +197,8 @@ func TestDraftReplayWaitingForRetirement(t *testing.T) {
 	blocker := postgres.BackendPID(t, ctx, retirement)
 	done := make(chan error, 1)
 	go func() {
-		_, err := replay.ExecContext(ctx, `INSERT INTO thread_draft_revision
-			(thread_id, operator_issuer, operator_subject, revision_id, body)
+		_, err := replay.ExecContext(ctx, `INSERT INTO draft_revision
+			(target_id, operator_issuer, operator_subject, revision_id, body)
 			VALUES ($1,$2,$3,$4,'original') ON CONFLICT DO NOTHING`,
 			scope.TargetID, scope.Issuer, scope.Subject, id)
 		done <- err
@@ -247,8 +247,8 @@ func TestDraftSequence(t *testing.T) {
 	sequence(uuid.Nil, id(1), id(100), "tip", false, nil)
 	var revisions, ranges int
 	if err := db.QueryRowContext(ctx, `SELECT
-		(SELECT count(*) FROM thread_draft_revision),
-		(SELECT count(*) FROM thread_draft_replay, unnest(retired))`).Scan(&revisions, &ranges); err != nil {
+		(SELECT count(*) FROM draft_revision),
+		(SELECT count(*) FROM draft_replay, unnest(retired))`).Scan(&revisions, &ranges); err != nil {
 		t.Fatal(err)
 	}
 	if revisions != 1 || ranges != 1 {
@@ -289,8 +289,8 @@ func TestDraftSequenceFencesConcurrentInsert(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sequence.Rollback()
-	const insert = `INSERT INTO thread_draft_revision
-		(thread_id, operator_issuer, operator_subject, revision_id, body)
+	const insert = `INSERT INTO draft_revision
+		(target_id, operator_issuer, operator_subject, revision_id, body)
 		VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`
 	if _, err := sequence.ExecContext(ctx, insert, scope.TargetID, scope.Issuer, scope.Subject, last, "tip"); err != nil {
 		t.Fatal(err)
@@ -308,8 +308,8 @@ func TestDraftSequenceFencesConcurrentInsert(t *testing.T) {
 		done <- err
 	}()
 	postgres.WaitForBlocker(t, ctx, db, blocked, blocker)
-	if _, err := sequence.ExecContext(ctx, `INSERT INTO thread_draft_replay
-		(thread_id, operator_issuer, operator_subject, writer, retired, separated)
+	if _, err := sequence.ExecContext(ctx, `INSERT INTO draft_replay
+		(target_id, operator_issuer, operator_subject, writer, retired, separated)
 		VALUES ($1,$2,$3,substring(uuid_send($4) FOR 12),'{[0,1)}','{}')`, scope.TargetID, scope.Issuer, scope.Subject, first); err != nil {
 		t.Fatal(err)
 	}

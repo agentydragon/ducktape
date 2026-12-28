@@ -388,11 +388,16 @@ Migration 14 removes the packed UUIDv4 replay groups, lookup and guard. Deploy i
 only after all App replicas and rollback images use the migration 13 queries.
 
 [Migration 15](migrations/00015_compact_all_draft_retirements.sql) extends
-compaction to all retired revisions in `thread_draft_replay`, including
+compaction to all retired revisions in `draft_replay`, including
 rows retired after migration 11 that still have a null body. The 12-byte writer key
 and 4-byte ordinal preserve the entire ID even for an older random revision.
 Visible drafts keep their IDs for pending edits and submission receipts. Once
 retired, they follow the same compaction path as new drafts.
+
+[Migration 18](migrations/00018_draft_targets.sql) renames the shared tables to
+`draft_revision` and `draft_replay`. Their `target_id` identifies a Session or
+authored Thread in the operator namespace. Older replicas can still insert,
+retire and replay revisions through updatable views over the same rows.
 
 ### Inventory snapshots
 
