@@ -958,7 +958,8 @@ caller-chosen executor URL crosses the API. The Runner's adapter holds its local
 `OpenSession` connection. An active stream blocks executor Sandbox autosuspend until it closes.
 Dispatcher does not relay tools.
 
-The adapter permits at most eight open or opening `OpenSession` streams per Runner. This is a limit
+The adapter limits open or opening `OpenSession` streams per Runner via
+`environment.executor.max_open_connections` (default 32). This is a limit
 on live adapter connections, not Codex native sessions, sampler conversations, or the sampler's
 `max_live_sessions` setting. The sampler releases its connection when no live cells or processes
 require it; Runner drain or observer fencing closes it as well. A stream loss leaves the native Codex session detached for up

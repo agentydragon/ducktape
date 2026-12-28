@@ -30,6 +30,9 @@ type nativeRequest struct {
 	Method string          `json:"method"`
 	Params json.RawMessage `json:"params"`
 }
+
+const maxOpenConnections = 3
+
 type peer struct {
 	mu          sync.Mutex
 	requests    []nativeRequest
@@ -129,7 +132,7 @@ func fixture(t *testing.T, p *peer) (*Adapter, executorpb.ExecutorClient) {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(p.serve))
 	t.Cleanup(server.Close)
-	adapter, err := New(Config{Context: t.Context(), Admit: func(ctx context.Context, _ *executorpb.ExecutionScope) error {
+	adapter, err := New(Config{MaxOpenConnections: maxOpenConnections, Context: t.Context(), Admit: func(ctx context.Context, _ *executorpb.ExecutionScope) error {
 		return ctx.Err()
 	}, Acquire: func(ctx context.Context) (string, error) {
 		p.mu.Lock()
@@ -716,7 +719,8 @@ func TestCloseReturnsWhenOpenSessionSendStalls(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(peer.serve))
 	defer server.Close()
 	adapter, err := New(Config{
-		Context: context.Background(),
+		MaxOpenConnections: maxOpenConnections,
+		Context:            context.Background(),
 		Admit: func(ctx context.Context, _ *executorpb.ExecutionScope) error {
 			return nil
 		},

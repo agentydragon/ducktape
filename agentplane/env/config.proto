@@ -340,6 +340,11 @@ message Executor {
     }
   ];
   ExecutionLimits limits = 6;
+  // Open or opening adapter connections per Runtime, for both native and Codex.
+  int32 max_open_connections = 7 [
+    default = 32,
+    (buf.validate.field).int32.gt = 0
+  ];
 }
 
 // `companion` claims a separate container's executor through its ownership socket; `systemd` starts it in the guest.

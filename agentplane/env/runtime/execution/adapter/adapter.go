@@ -14,10 +14,9 @@ import (
 
 const maxNativeBytes = 1 << 20
 
-// maxOpenConnections is an inherited Runtime resource guard, not a Codex protocol limit.
-const maxOpenConnections = 8
-
 type Config struct {
+	MaxOpenConnections int
+
 	Context context.Context
 	// Admit checks the immutable execution scope before session or call reservation.
 	Admit func(context.Context, *executorpb.ExecutionScope) error
@@ -39,6 +38,9 @@ type Adapter struct {
 func New(config Config) (*Adapter, error) {
 	if config.Context == nil || config.Admit == nil || config.Acquire == nil {
 		return nil, errors.New("execution context, admission and acquisition are required")
+	}
+	if config.MaxOpenConnections <= 0 {
+		return nil, errors.New("max open connections must be positive")
 	}
 	ctx, cancel := context.WithCancel(config.Context)
 	return &Adapter{config: config, ctx: ctx, cancel: cancel, sessions: map[string]*connection{}}, nil

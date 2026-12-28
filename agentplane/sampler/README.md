@@ -236,8 +236,8 @@ During shutdown the service stops starting Session work and claiming unowned or 
 wakes idle residents to release their leases, then joins drivers and completes ownership release
 before stopping the shared host. The gRPC server can durably admit commands until graceful stop;
 other replicas continue admitting throughout. Active effects retain the existing bounded drain and
-uncertain outcome handling. The Executor adapter separately limits each Runner to eight open or opening
-streams; that is a connection limit, not a limit on resident sampler Sessions or active execution.
+uncertain outcome handling. The Executor adapter separately limits each Runner to a configured number of
+open or opening streams (default 32); that is a connection limit, not a limit on resident sampler Sessions or active execution.
 See the [Executor API resource and lifecycle contract](../env/runtime/execution/SPEC.md).
 
 Host failure interrupts pending work for every attached Session; later code-mode work may start a
