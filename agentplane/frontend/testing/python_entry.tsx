@@ -1,3 +1,19 @@
+// Load the app and its styles before Python-only component fixtures.
+import {
+  archive,
+  postKeys,
+  sessionHistorySync,
+  threadState,
+  mountApp,
+  otherThreadReply,
+  holdPosts,
+  showActionPreview,
+  ageOutage,
+  pendingCommands,
+  rememberPendingInput,
+  setFlag,
+  publishFlag,
+} from "./visual_app";
 import { registerRoutes } from "./fetch_mock";
 import {
   addProvisioningSandbox,
@@ -90,22 +106,6 @@ import {
   setRunningSandboxConditions,
   setSandboxPreset,
 } from "./environment_fixtures";
-
-import {
-  archive,
-  postKeys,
-  sessionHistorySync,
-  threadState,
-  mountApp,
-  otherThreadReply,
-  holdPosts,
-  showActionPreview,
-  ageOutage,
-  pendingCommands,
-  rememberPendingInput,
-  setFlag,
-  publishFlag,
-} from "./visual_app";
 
 function withDormantSession(thread: SessionListItem): SessionListItem {
   return thread.metadata.threadId === RUNNING_THREAD
