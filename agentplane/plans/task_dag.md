@@ -26,6 +26,7 @@ Launch from a typed spec, not a template. `launch_sandbox` is being deleted. Kee
 Also wanted in the short to medium term, unranked:
 
 - [One map of callers to RPCs](#service_caller_method_map--one-map-of-callers-to-rpcs).
+- [Thinner gRPC Actions](#action_grpc_bridge_thin--derive-grpc-actions-from-their-rpcs).
 - [A consistent title bar](#page_title_bar--one-title-bar-layout-across-pages).
 
 ### Operator interests, 2026-11-22
@@ -592,8 +593,9 @@ does not grant history read, messaging, credentials or execution of another prin
 **Later; operator, 2026-12-28.** Deleting `launch_sandbox` leaves agents no way to give a worker its
 own Identity. Until this lands, a worker runs as an existing Identity and holds all its permissions.
 
-- **TODO: create an Identity.** Expose PolicyService [`CreateIdentity`](../policy/api/policy_service.proto)
-  as a manually approved Action.
+- **TODO: create an Identity.** [#28702](https://github.com/agentydragon/ducktape/pull/28702), in review,
+  exposes PolicyService create and delete as Actions. It adds no staging grant; enable it there with
+  manual approval.
 - **TODO: bind permissions.** Expose `GrantIdentityPolicyBinding` the same way. Show the reviewer every
   PolicySet and the target Identity UID. Decide which PolicySets a caller may request.
 - **TODO: give the requester access to the worker.** Use ordinary [Session access](../policy/client/sessionaccess/README.md)
@@ -799,6 +801,7 @@ flowchart LR
     ENVIRONMENT_BULK_DELETE[Unscheduled: delete selected Environments]
     SERVICE_CALLER_METHOD_MAP[Candidate: one map of callers to RPCs]
     PAGE_TITLE_BAR[Candidate: one title bar layout across pages]
+    ACTION_GRPC_BRIDGE_THIN[Candidate: derive gRPC Actions from their RPCs]
     VM_STARTUP_LATENCY[Later: measure production VM startup]
     ACTION_SURFACES_DESIGN[Decision: where and in what states Actions render]
     EGRESS_RELAY_RENAME[Deferred: rename egress sidecar to relay]
@@ -913,6 +916,35 @@ files outlive a rollout, so add the map, move writers, then remove the lists.
 
 **Exit:** delegating an existing delegatable RPC to Actions changes one settings entry. Denied
 callers, unknown methods and direct use of a delegated-only method are tested.
+
+### `ACTION_GRPC_BRIDGE_THIN` — derive gRPC Actions from their RPCs
+
+**Candidate; operator, 2026-12-28.** Publishing an RPC as an Action should need only its annotation.
+Today a group also needs an executor package, an [executor kind](../action_service/api/executor_kind.proto),
+settings rules, a [Python roster](../action_service/catalog.py) and per-Action lists in
+[staging](../../cluster/cdk8s/agentplane/staging.py). [#28702](https://github.com/agentydragon/ducktape/pull/28702)
+touches 28 files to publish two RPCs. The lists also drift: `sessions/attach` is annotated but missing
+from staging's, so it is not a direct tool.
+
+Proposed order:
+
+1. **One gRPC executor.** Settings list each service and its address. The service's descriptor supplies
+   its Actions. Remove the per-service packages, kinds and rosters. `history/wait_for_turn` stays
+   handwritten until notifications replace it.
+2. **Caller authority by default.** Every published RPC runs as the caller, as an Action without a
+   profile already does. Annotate only the RPCs that may also run with the Action Service's authority.
+   A deployment must still allow that authority, and the receiving service still authorizes the call.
+3. **Direct tools by default.** The MCP edge already lists only tools that policy approves for the
+   caller, so `direct_tools` need not repeat the choice. Check the tool count agents then see.
+4. **Names from the RPC.** Use the full method name in requests and policies, and `Service__Method` for
+   tools. Check MCP clients' name length limits. Accept old names until policies, the frontend and
+   agent guides have moved. Stored requests keep their old names and stay readable.
+
+Keep in deployment settings: service addresses, whether a service is offered, and use of the Action
+Service's authority. Keep approval in policy: an annotation must not grant access.
+
+**Exit:** annotating one more RPC on a published service makes it an Action with no other source or
+settings change.
 
 ### `PAGE_TITLE_BAR` — one title bar layout across pages
 
