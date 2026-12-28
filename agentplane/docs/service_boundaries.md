@@ -90,7 +90,7 @@ remain HTTP at their owning components. They are protocol endpoints, not alterna
 - **Action Service:** Action authorization and Decisions, execution lifecycle, and canonical Action
   history.
 
-[`app/internal/threads/`](../app/internal/threads/) owns Session display metadata, drafts and notice acknowledgements.
+[`app/internal/metadata/`](../app/internal/metadata/) owns Session display metadata, operator Thread state and notice acknowledgements.
 The browser combines that metadata with History summaries. The [Thread service](../thread_service/README.md)
 owns authored messages and membership. Thread IDs stay out of Runner control-stream metadata.
 The app neither reconciles Sandboxes nor connects directly to runners.

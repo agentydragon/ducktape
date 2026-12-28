@@ -19,7 +19,7 @@ go_test(
     embed = [":migrations"],
     tags = ["requires_docker"],
     deps = [
-        "//agentplane/app/internal/threads",
+        "//agentplane/app/internal/metadata",
         "//agentplane/postgres/migrate/migratetest",
         "//agentplane/testing/postgres",
         "@com_github_google_uuid//:uuid",
