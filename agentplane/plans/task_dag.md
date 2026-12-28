@@ -406,7 +406,7 @@ flowchart TD
     SESSION_TOOL_SURFACE_CONVERGENCE_DESIGN[Decision recorded; remaining interface review open]
     ACTION_SERVICE_RPC_SCOPING[Maybe later: limit direct Actions service authority by RPC]
     ENVIRONMENT_SHARED_IDENTITY[Blocked: environments sharing an Identity]
-    ENVIRONMENT_TEMPLATE_CATALOGUE_DESIGN[Later decision: catalogue ownership and publication]
+    ENVIRONMENT_TEMPLATE_CATALOGUE_DESIGN[Later decision: can agents read named launch configurations?]
     ENVIRONMENT_MANAGEMENT[Deferred: environment catalogue and creation]
     THREAD_CREATE_AUTHORIZATION[Operator follow-up: usable caller-privilege delegation]
     PUBLIC_CODER_WORKER_CREATE[Complete self-service worker creation in public-coder]
@@ -417,7 +417,6 @@ flowchart TD
     THREAD_READ_POLICY_DESIGN --> THREAD_READ_POLICY
     SESSION_ACCESS_GROUPING_DESIGN --> HISTORY_SANDBOX_RECORD
     SESSION_ACCESS_GROUPING_DESIGN --> THREAD_READ_POLICY
-    ENVIRONMENT_TEMPLATE_CATALOGUE_DESIGN --> ENVIRONMENT_MANAGEMENT
     ENVIRONMENT_SHARED_IDENTITY --> ENVIRONMENT_MANAGEMENT
     SCHEDULED_AGENT_WAKE[Unscheduled: durable scheduled wake]
     DAILY_CI_AGENT[Unscheduled capstone: daily CI-maintenance agent]
@@ -548,16 +547,16 @@ Preserve [paged discovery](../controlplane/environments/internal/service/service
 same-name replacements by UID. Naming an Identity creates no grant. Existing grants follow
 that Identity into every Environment acting as it.
 
-### `ENVIRONMENT_TEMPLATE_CATALOGUE_DESIGN` — catalogue ownership and publication
+### `ENVIRONMENT_TEMPLATE_CATALOGUE_DESIGN` — whether agents can read named launch configurations
 
-**Deferred until fresh creation** (operator, 2026-10-31). Combine Git-authored
-`EnvironmentTemplate` records with launch defaults. Decide where to publish complete configurations,
-how to retain approved snapshots and how updates work. [Template names](../controlplane/environments/internal/service/management.go)
-alone do not give callers the published catalogue. Keep reuse independent of this decision.
+**Undecided, deferred** (operator, 2026-12-28). Named launch configurations live in the app's presets.
+Decide whether agents and the CLI also get a list they can read. If so, choose its owner and how it is
+published. Callers would copy a configuration into a full spec; `CreateEnvironment` never takes its
+name. [Splitting up templates](unified_environment_api.md#split-up-templates) does not wait for this.
 
 ### `ENVIRONMENT_MANAGEMENT` — dedicated environment tools and creation
 
-**Deferred. Requires catalogue review and `ENVIRONMENT_SHARED_IDENTITY`.** Environment and Volume
+**Deferred. Requires `ENVIRONMENT_SHARED_IDENTITY`.** Environment and Volume
 Actions exist, with creation and deletion behind operator approval in staging. The
 [unified API plan](unified_environment_api.md) owns caller-authorized creation and builder use.
 Here, implement the remaining [approved workflow and recovery cases](session_delegation_workflows.md#accepted-choices-2026-10-31)
@@ -2736,7 +2735,7 @@ in one ADR for `SANDBOX_DELETE_OPEN_SESSIONS`, `POLICY_DELETE_REFERENCED` and
 **Unscheduled.** Git declares no [Environments](../controlplane/environments/README.md)
 today. The operator, 2026-12-05: "The move of those templates - and probably environments too - should come with xplane
 CRs that configure them in DB, that's how the current ones should be managed". Templates have their
-kind. Add an Environment kind to `crossplane-provider-agentplane` that writes through the
+kind until they are [split up](unified_environment_api.md#split-up-templates). Add an Environment kind to `crossplane-provider-agentplane` that writes through the
 EnvironmentService API, beside API-created Environments. Preserve existing Environment UIDs:
 Dispatcher placement, queued work and History use them. Whether the declaration carries run state is
 [open](session_lifecycle.md#stop-and-start-versus-crossplane-reconciliation).
