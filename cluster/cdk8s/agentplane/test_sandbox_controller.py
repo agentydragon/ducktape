@@ -19,6 +19,7 @@ from agentplane.controlplane.environments.config_pb2 import RuntimeGatewaySettin
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
+    CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     POLICY_CONTROLLER_URI,
     RUNTIME_PROXY_URI,
     SANDBOX_CONTROLLER_URI,
@@ -187,6 +188,7 @@ def test_environment_receiver_owns_authority_on_shared_listener(
     assert controller_settings.lifecycle_gateway_target
     assert set(receiver.service_readers) == {ACTIONS_URI, APP_URI, SESSIONS_URI, POLICY_CONTROLLER_URI}
     assert set(receiver.service_managers) == {APP_URI}
+    assert list(receiver.storage_pool_writers) == [CROSSPLANE_PROVIDER_AGENTPLANE_URI]
     assert set(receiver.service_launchers) == {ACTIONS_URI}
     # The direct operator role admits only ResumeEnvironment; service managers own other lifecycle writes.
     assert set(receiver.service_operators) == {APP_URI, ACTIONS_URI}
