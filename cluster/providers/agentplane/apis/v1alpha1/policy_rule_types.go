@@ -162,13 +162,8 @@ type IdentityRef struct {
 }
 
 // Subject is the exclusive recipient of the binding.
-// +kubebuilder:validation:XValidation:rule="!has(self.namespace) && !has(self.name)",message="ServiceAccount subject fields are forbidden."
 // +kubebuilder:validation:XValidation:rule="has(self.allIdentities) ? self.allIdentities && !has(self.identity) : has(self.identity)",message="Specify an Identity or allIdentities: true."
 type Subject struct {
-	// Forbidden. Declared so Kubernetes rejects mixed subjects instead of pruning the namespace.
-	Namespace string `json:"namespace,omitempty"`
-	// Forbidden. Declared so Kubernetes rejects mixed subjects instead of pruning the name.
-	Name     string       `json:"name,omitempty"`
 	Identity *IdentityRef `json:"identity,omitempty"`
 	// AllIdentities grants to every live Identity, including future ones.
 	AllIdentities bool `json:"allIdentities,omitempty"`

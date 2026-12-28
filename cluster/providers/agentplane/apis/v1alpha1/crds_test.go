@@ -286,16 +286,7 @@ func checkBindings(t *testing.T, a admission) {
 		{"all", true, object{"allIdentities": true}},
 		{"all-false", false, object{"allIdentities": false}},
 		{"all-identity", false, object{"allIdentities": true, "identity": identity["identity"]}},
-		{"all-service-account", false, object{"allIdentities": true, "namespace": "test", "name": "test-workload"}},
-		{"all-name", false, object{"allIdentities": true, "name": "test-workload"}},
-		{"all-namespace", false, object{"allIdentities": true, "namespace": "test"}},
-		{"both", false, object{"namespace": "test", "name": "test-workload", "identity": identity["identity"]}},
-		{"identity-namespace", false, object{"namespace": "test", "identity": identity["identity"]}},
 		{"empty-subject", false, object{}},
-		{"missing-name", false, object{"namespace": "test"}},
-		{"missing-namespace", false, object{"name": "test-workload"}},
-		{"empty-name", false, object{"namespace": "test", "name": ""}},
-		{"empty-namespace", false, object{"namespace": "", "name": "test-workload"}},
 		{"empty-identity-name", false, object{"identity": object{"name": ""}}},
 	} {
 		a.check(t, tc.name, object{"subject": tc.subject, "policySetRefs": sets}, nil, tc.valid)
