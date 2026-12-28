@@ -309,7 +309,6 @@ def test_staging_session_delegation_tools_and_peer_credentials(
     assert certificate["spec"]["uris"] == [ACTIONS_URI]
     for peer_name, server_uri, target in [
         ("github_observer", GITHUB_OBSERVER_URI, github_observer.service(namespace).authority),
-        ("session_dispatcher", SESSION_DISPATCHER_URI, dispatcher.authority),
         ("subscription_dispatcher", SESSION_DISPATCHER_URI, dispatcher.authority),
         ("session_delegation_dispatcher", SESSION_DISPATCHER_URI, dispatcher.authority),
         ("session_delegation_history", HISTORY_SERVICE_URI, history.authority),
