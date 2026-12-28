@@ -103,7 +103,9 @@ func TestEnvironmentWatchWriteTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, err = rule.AdmitContext(transporttesting.PeerContext(t, ctx, files), time.Second)
+	const method = environmentpb.EnvironmentService_WatchEnvironment_FullMethodName
+	methods := auth.Methods{method: rule}
+	ctx, err = methods.AdmitContext(transporttesting.PeerContext(t, ctx, files), method, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
