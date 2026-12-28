@@ -2854,7 +2854,7 @@ Feed `KUBERNETES_DECOUPLING_DESIGN`.
 [Sandbox deletion and cleanup](../frontend/SPEC.md#environment-deletion-and-identity-cleanup)
 contracts. Remaining slices, each independent:
 
-- Track the [permission approval card](#agent_permission_requests--an-action-type-and-approval-view-for-permission-requests)
+- Track the [permission approval card](#agent_permission_requests--request-and-manage-permissions-on-an-identity)
   with its Action. It needs `ACTION_SURFACES_DESIGN`.
 - Offer Identity cleanup on Thread finish once `SESSION_AND_INBOX_LIFETIME` and
   `SESSION_LIFETIME_IMPLEMENTATION` define the backend operation. Default cleanup to selected
