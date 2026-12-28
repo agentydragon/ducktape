@@ -21,14 +21,14 @@ type RoleRef struct {
 
 // Rule is shared by policy consumers; each consumer handles its own Type.
 // +kubebuilder:validation:XValidation:rule="!has(self.hosts) || !self.hosts.exists(h, h == '*') || (!has(self.credentialRef) && (!has(self.clusterInternal) || !self.clusterInternal))",message="A blanket host rule cannot set clusterInternal or credentialRef."
-// +kubebuilder:validation:XValidation:rule="self.type == 'kubernetes_role_binding' ? (has(self.role) && has(self.namespaces) && !has(self.clusterRole) && !has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.credentialRef) && !has(self.policy) && !has(self.targets) && !has(self.environments)) : self.type == 'kubernetes_cluster_role_binding' ? (has(self.clusterRole) && !has(self.role) && !has(self.namespaces) && !has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.credentialRef) && !has(self.policy) && !has(self.targets) && !has(self.environments)) : self.type in ['gitSmartHttp', 'githubApi', 'postgres'] ? (has(self.credentialRef) && !has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.role) && !has(self.clusterRole) && !has(self.namespaces) && !has(self.policy) && !has(self.targets) && !has(self.environments)) : self.type == 'egress' ? (has(self.hosts) && !has(self.role) && !has(self.namespaces) && !has(self.clusterRole) && !has(self.policy) && !has(self.targets) && !has(self.environments)) : (self.type in ['session_inbox_access', 'session_access', 'environment']) ? (!has(self.role) && !has(self.namespaces) && !has(self.clusterRole) && !has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.credentialRef) && !has(self.policy)) : has(self.policy) && !has(self.role) && !has(self.namespaces) && !has(self.clusterRole) && !has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.credentialRef) && !has(self.targets) && !has(self.environments)",message="Rule fields must match type."
-// +kubebuilder:validation:XValidation:rule="self.type == 'session_access' ? (has(self.operations) && !has(self.targets) && !has(self.environments) && self.operations.all(o, o in ['read','control','create'])) : self.type == 'session_inbox_access' ? (has(self.operations) && has(self.targets) && !has(self.environments) && self.operations.all(o, o == 'send_message')) : self.type == 'environment' ? (has(self.operations) && has(self.environments) && !has(self.targets) && self.operations.all(o, o == 'read' || o == 'resume' || o == 'bind_session')) : (!has(self.operations) && !has(self.targets) && !has(self.environments))",message="Rule fields must match type."
+// +kubebuilder:validation:XValidation:rule="self.type == 'kubernetes_role_binding' ? (has(self.role) && has(self.namespaces) && !has(self.clusterRole) && !has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.credentialRef) && !has(self.policy) && !has(self.targets) && !has(self.environments)) : self.type == 'kubernetes_cluster_role_binding' ? (has(self.clusterRole) && !has(self.role) && !has(self.namespaces) && !has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.credentialRef) && !has(self.policy) && !has(self.targets) && !has(self.environments)) : self.type in ['gitSmartHttp', 'githubApi', 'postgres'] ? (has(self.credentialRef) && !has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.role) && !has(self.clusterRole) && !has(self.namespaces) && !has(self.policy) && !has(self.targets) && !has(self.environments)) : self.type == 'egress' ? (has(self.hosts) && !has(self.role) && !has(self.namespaces) && !has(self.clusterRole) && !has(self.policy) && !has(self.targets) && !has(self.environments)) : (self.type in ['session_inbox_access', 'session_access', 'environment', 'storage_pool']) ? (!has(self.role) && !has(self.namespaces) && !has(self.clusterRole) && !has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.credentialRef) && !has(self.policy)) : has(self.policy) && !has(self.role) && !has(self.namespaces) && !has(self.clusterRole) && !has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.credentialRef) && !has(self.targets) && !has(self.environments)",message="Rule fields must match type."
+// +kubebuilder:validation:XValidation:rule="self.type == 'storage_pool' ? (has(self.operations) && self.operations == ['read'] && !has(self.targets) && !has(self.environments)) : self.type == 'session_access' ? (has(self.operations) && !has(self.targets) && !has(self.environments) && self.operations.all(o, o in ['read','control','create'])) : self.type == 'session_inbox_access' ? (has(self.operations) && has(self.targets) && !has(self.environments) && self.operations.all(o, o == 'send_message')) : self.type == 'environment' ? (has(self.operations) && has(self.environments) && !has(self.targets) && self.operations.all(o, o == 'read' || o == 'resume' || o == 'bind_session')) : (!has(self.operations) && !has(self.targets) && !has(self.environments))",message="Rule fields must match type."
 // +kubebuilder:validation:XValidation:rule="self.type != 'environment' || !self.operations.exists(o, o == 'bind_session') || self.environments.all(e, !has(e.sandbox) || has(e.boundIdentity))",message="bind_session on a named Sandbox must name its bound Identity."
 // +kubebuilder:validation:XValidation:rule="has(self.gitSmartHttp) == (self.type == 'gitSmartHttp') && has(self.githubApi) == (self.type == 'githubApi') && has(self.postgres) == (self.type == 'postgres')",message="Protocol settings must match rule type."
 // +kubebuilder:validation:XValidation:rule="has(self.targetIdentity) == (self.type == 'session_access')",message="Only session_access requires a target Identity."
 type Rule struct {
 	// Type selects the consumer that handles this rule.
-	// +kubebuilder:validation:Enum=kubernetes_role_binding;kubernetes_cluster_role_binding;egress;action_auto_approve;session_inbox_access;session_access;environment;gitSmartHttp;githubApi;postgres
+	// +kubebuilder:validation:Enum=kubernetes_role_binding;kubernetes_cluster_role_binding;egress;action_auto_approve;session_inbox_access;session_access;environment;storage_pool;gitSmartHttp;githubApi;postgres
 	Type string `json:"type"`
 	// Role names the Role or ClusterRole to bind; the named object must already exist.
 	Role *RoleRef `json:"role,omitempty"`
@@ -61,7 +61,7 @@ type Rule struct {
 	ClusterInternal bool `json:"clusterInternal,omitempty"`
 	// Policy configures the Action evaluator for an auto-approval rule.
 	Policy *ActionPolicy `json:"policy,omitempty"`
-	// Operations lists what a session_access, session_inbox_access or environment rule allows on its targets.
+	// Operations lists the allowed operations. A storage_pool rule permits only read, across all pools.
 	// +listType=set
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:MaxItems=3
@@ -276,15 +276,16 @@ type IdentityRef struct {
 	UID string `json:"uid,omitempty"`
 }
 
-// Subject is who a binding grants to: a ServiceAccount by namespace and name, or an Identity
-// in the binding's namespace.
-// +kubebuilder:validation:XValidation:rule="has(self.identity) ? !has(self.namespace) && !has(self.name) : has(self.namespace) && has(self.name)",message="Name either a ServiceAccount (namespace and name) or an identity."
+// Subject is the exclusive recipient of the binding.
+// +kubebuilder:validation:XValidation:rule="has(self.allIdentities) ? self.allIdentities && !has(self.identity) && !has(self.namespace) && !has(self.name) : has(self.identity) ? !has(self.namespace) && !has(self.name) : has(self.namespace) && has(self.name)",message="Specify only one of a ServiceAccount (namespace and name), an Identity or allIdentities: true."
 type Subject struct {
 	// +kubebuilder:validation:MinLength=1
 	Namespace string `json:"namespace,omitempty"`
 	// +kubebuilder:validation:MinLength=1
 	Name     string       `json:"name,omitempty"`
 	Identity *IdentityRef `json:"identity,omitempty"`
+	// AllIdentities grants to every live Identity, including future ones.
+	AllIdentities bool `json:"allIdentities,omitempty"`
 }
 
 // SetReference identifies a set by UID. Name is retained for authoring and diagnostics.
