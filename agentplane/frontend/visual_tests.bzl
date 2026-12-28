@@ -30,7 +30,7 @@ def agentplane_ts_visual_test(suite, title):
         name = suite + "_bundle",
         entry_point = suite + "_entry.js",
         output_dir = suite,
-        deps = [":visual_entry_lib"],
+        deps = [":" + suite + "_entry"],
     )
     copy_file(
         name = suite + "_index",
@@ -44,7 +44,7 @@ def agentplane_ts_visual_test(suite, title):
         harness = ":" + suite + "_index",
         test_rule = agentplane_vitest_test,
         title = "Agentplane: " + title,
-        deps = [":visual_entry_lib"],
+        deps = [":" + suite + "_entry"],
     )
 
 def agentplane_visual_test(

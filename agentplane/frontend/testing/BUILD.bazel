@@ -145,20 +145,16 @@ agentplane_vitest_test(
 )
 
 ts_library(
-    name = "visual_entry_lib",
+    name = "visual_app",
     srcs = [
-        "command_delivery_entry.ts",
         "disclosure_visual.tsx",
         "dispatch_fixtures.ts",
         "dispatcher_inventory_fixtures.ts",
         "draft_fixtures.ts",
         "environment_fixtures.ts",
         "fixture_history_sync.tsx",
-        "history_connection_entry.ts",
         "live_thread.ts",
-        "notifications_entry.ts",
         "paged_history.ts",
-        "python_entry.ts",
         "visual_app.tsx",
     ],
     tsconfig = TSCONFIG,
@@ -252,11 +248,38 @@ ts_library(
     ],
 )
 
+[
+    ts_library(
+        name = entry + "_entry",
+        srcs = [entry + "_entry.ts"],
+        tsconfig = TSCONFIG,
+        deps = [":visual_app"] + deps,
+    )
+    for entry, deps in [
+        ("python", []),
+        ("history_connection", []),
+        (
+            "command_delivery",
+            [
+                ":thread_ids",
+                ":thread_rows",
+            ],
+        ),
+        (
+            "notifications",
+            [
+                ":thread_ids",
+                "//agentplane/frontend/notifications/testing:notification_fixtures",
+            ],
+        ),
+    ]
+]
+
 agentplane_visual_bundle(
     name = "visual_bundle",
     entry_point = "python_entry.js",
     output_dir = "visual",
-    deps = [":visual_entry_lib"],
+    deps = [":python_entry"],
 )
 
 ts_library(
