@@ -59,6 +59,9 @@ def _router_config() -> str:
                     "conversation-cache-slots": 4,
                     "conversation-cache-eviction": "value",
                     "conversation-cache-min-tokens": 32768,
+                    # Page-locking is off: the container memlock cap is 8 MiB and this cdk8s_plus
+                    # version cannot raise it, so parked pages are pageable by design.
+                    "conversation-cache-page-lock": "off",
                     # Keep the low-effort fallback for clients that omit effort. Agentplane requests high.
                     "reasoning-effort": "low",
                 },
