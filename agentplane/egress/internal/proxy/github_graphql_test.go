@@ -98,7 +98,7 @@ func TestGitHubCLIDraft(t *testing.T) {
 		return &resourcepb.Grant{Permission: &resourcepb.Grant_Github{Github: &resourcepb.GitHubAccess{CredentialRef: &resourcepb.CredentialRef{Name: credential.Name, Uid: credential.UID}, Repository: &resourcepb.GitHubAPIRule{
 			ApiBaseUrl: origin + "/api/v3", Repository: repo, CredentialPrincipalId: "42",
 			PullRequests: &resourcepb.GitHubPullRequestRule{
-				Read: true, Edit: &resourcepb.GitHubPRAuthor{Author: "credentialPrincipal"},
+				Read: true, EditOwn: true,
 			},
 		}}}}
 	}

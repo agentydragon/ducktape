@@ -1,0 +1,84 @@
+syntax = "proto3";
+
+package agentplane.action_service.policies.golden;
+
+import "agentplane/action_service/api/action_service.proto";
+import "agentplane/policy/api/policy_types.proto";
+import "google/protobuf/struct.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies/goldenpb";
+
+message Golden {
+  map<string, ParseCase> grants = 1;
+  map<string, EvaluationCase> evaluations = 2;
+  map<string, DecisionCase> decisions = 3;
+}
+
+message ParseCase {
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    OUTCOME_ACCEPTED = 1;
+    OUTCOME_REFUSED = 2;
+  }
+  agentplane.policy.resource.v1.Grant grant = 1;
+  Outcome outcome = 2;
+}
+
+message Visibility {
+  message Repository {
+    string owner = 1;
+    string repository = 2;
+  }
+  repeated Repository public = 1;
+  bool unavailable = 2;
+}
+
+message EvaluationCase {
+  agentplane.policy.resource.v1.Grant grant = 1;
+  ActionIdentity action = 2;
+  oneof input {
+    google.protobuf.Struct arguments = 3;
+    // Struct stores numbers as doubles. Keep exact JSON for precision tests.
+    string arguments_json = 6;
+  }
+  Visibility visibility = 4;
+  EvaluationOutcome outcome = 5;
+}
+
+message EvaluationOutcome {
+  message Match {
+    string explanation = 1;
+    MatchedRepository repository = 2;
+  }
+  oneof result {
+    Match matched = 1;
+    string not_matched = 2;
+    string raised = 3;
+  }
+}
+
+message DecisionCase {
+  message Binding {
+    string name = 1;
+    string resource_version = 2;
+    repeated PolicySet policy_sets = 3;
+  }
+  message PolicySet {
+    string name = 1;
+    int64 generation = 2;
+    agentplane.policy.resource.v1.PolicySetSpec spec = 3;
+  }
+  string namespace = 1;
+  repeated Binding bindings = 2;
+  ActionIdentity action = 3;
+  google.protobuf.Struct arguments = 4;
+  Visibility visibility = 5;
+  DecisionOutcome outcome = 6;
+}
+
+message DecisionOutcome {
+  oneof result {
+    PolicyDecision allow = 1;
+    string no_opinion = 2;
+  }
+}

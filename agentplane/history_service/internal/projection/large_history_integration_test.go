@@ -162,7 +162,7 @@ func TestAnUpdateToAnOldItemReadsTheSameRowsHoweverLongTheHistory(t *testing.T) 
 					t.Fatal(err)
 				}
 				defer tx.Rollback()
-				if err := RecordThreadFold(context.Background(), tx, threadID, testSource, pageOf(update), testEpoch); err != nil {
+				if err := RecordSessionFold(context.Background(), tx, threadID, testSource, pageOf(update), testEpoch); err != nil {
 					t.Fatal(err)
 				}
 				if err := tx.Commit(); err != nil {

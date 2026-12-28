@@ -14,8 +14,8 @@ import { Harness } from "../../proto/session_pb";
 import { SessionStatus_Materialization } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { attachedHarness, harnessBehavior } from "./harness_behavior";
 import { harnessLabel } from "./model_catalog";
-import { LifecycleFailure, ResumeSandboxButton } from "../sandboxes/lifecycle";
-import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../sandboxes/live";
+import { LifecycleFailure, ResumeSandboxButton } from "../environments/lifecycle";
+import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../environments/live";
 import { useRequiredSessionsLive } from "./live";
 import { ChronologicalDebugProvider } from "./history/chronological_debug";
 import { BackToThread, useThreadAttachment } from "../thread_sessions/links";
@@ -29,7 +29,7 @@ import {
   sandboxSummary,
   sandboxSuspended,
   suspensionReason,
-} from "../sandboxes/sandbox_status";
+} from "../environments/environment_status";
 import { useThreadNotices } from "../notifications/thread_notices";
 import { TopbarTitle } from "../shell/topbar";
 import { finishSessionCreate, withinSessionCreate } from "../observability/tracing";

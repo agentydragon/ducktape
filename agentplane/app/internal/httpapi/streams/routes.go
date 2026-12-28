@@ -16,10 +16,10 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth"
+	"github.com/agentydragon/ducktape/agentplane/app/internal/environments"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/federation"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/httpapi"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/httpresponse"
-	"github.com/agentydragon/ducktape/agentplane/app/internal/sandboxes"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -61,7 +61,7 @@ type Dependencies struct {
 	ThreadsHTTP          Upstream
 	HistoryHTTP          Upstream
 	SamplerHTTP          Upstream
-	Console              *sandboxes.ConsoleConnector
+	Console              *environments.ConsoleConnector
 	Logger               *slog.Logger
 }
 
@@ -281,7 +281,7 @@ func (r *streamingRoutes) console(w http.ResponseWriter, request *http.Request) 
 }
 
 func (r *streamingRoutes) consoleError(w http.ResponseWriter, ctx context.Context, message string, err error) {
-	var unavailable *sandboxes.ConsoleUnavailableError
+	var unavailable *environments.ConsoleUnavailableError
 	if errors.As(err, &unavailable) {
 		_ = writeSSE(w, "unavailable", err.Error())
 		return

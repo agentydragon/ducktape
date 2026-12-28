@@ -12,7 +12,7 @@ import {
   requiredSandbox,
   sandboxByUid,
   visualNativeSpec,
-} from "./sandbox_inventory";
+} from "./environment_inventory";
 import { BINDINGS, POLICY_SETS, TEST_CODER_POLICY_SETS } from "./policies";
 import { deleteIdentity, identities, identityBindings } from "./identities";
 import { realisticPolicyGrants } from "./realistic_policy_grants";
@@ -129,8 +129,8 @@ import {
 import { actionIntegrationSummaryRoutes, actionPreview } from "../actions/testing/visual_fixtures";
 import { maskSessionSummary } from "../sessions/testing/session_summary_mask";
 import { NotificationStatus } from "../notifications/notification_status";
-import { SandboxStatusTrigger } from "../sandboxes/status_tooltip";
-import { StatusView } from "../sandboxes/sandbox_status_view";
+import { SandboxStatusTrigger } from "../environments/status_tooltip";
+import { StatusView } from "../environments/environment_status_view";
 import { mount } from "./mount";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createAppQueryClient } from "../transport/query";
@@ -143,7 +143,7 @@ import {
   ShellCallVisual,
   ToolRunVisual,
 } from "./disclosure_visual";
-import { setEnvironmentIdentity } from "../sandboxes/client";
+import { setEnvironmentIdentity } from "../environments/client";
 import { EnvironmentIdentity } from "../sessions/environment_identity";
 import { rememberRowHeight } from "../../../util/frontend/transcript/history_sizes";
 import { streamRegistry } from "../transport/stream_status";
@@ -182,7 +182,7 @@ import {
   setRunningSandboxConditions,
   setSandboxPreset,
   visualResources,
-} from "./sandbox_fixtures";
+} from "./environment_fixtures";
 
 // Each test owns its local-command fixtures.
 localStorage.clear();

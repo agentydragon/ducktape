@@ -114,6 +114,11 @@ func TestPolicyCatalogUsesFencedCRUDAndWatches(t *testing.T) {
 	if frame, err := ss.Recv(); err != nil || frame.GetUpsert().GetGeneration() != 2 {
 		t.Fatalf("updated policy event = %v, %v", frame, err)
 	}
+	if retry, err := f.provider.CreatePolicySet(ctx, create); err != nil || !proto.Equal(retry.GetPolicySet(), update.GetPolicySet()) {
+		t.Fatalf("original create after update = %v, %v", retry, err)
+	}
+	_, err = f.provider.CreatePolicySet(ctx, changed)
+	wantCode(t, "update does not replace create receipt", err, codes.AlreadyExists)
 	deleteSet := &policypb.DeletePolicySetRequest{Name: create.Name, RecordUid: uid}
 	if _, err := f.provider.DeletePolicySet(ctx, deleteSet); err != nil {
 		t.Fatal(err)

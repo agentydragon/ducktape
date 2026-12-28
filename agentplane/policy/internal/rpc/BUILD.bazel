@@ -14,7 +14,7 @@ _SRCS = [
     "policy_objects.go",
     "registration_backend.go",
     "registration_issuer.go",
-    "sandbox_bindings.go",
+    "environment_bindings.go",
     "service.go",
     "standing_workloads.go",
     "watches.go",

@@ -10,9 +10,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sessionfold"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/settledcursors"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
-	"github.com/agentydragon/ducktape/agentplane/history_service/internal/threadfold"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/google/uuid"
@@ -63,8 +63,8 @@ func (p *Projector) ProjectBatch(ctx context.Context, threadID uuid.UUID, lease 
 // a database failure that a retry may clear.
 func isUnfoldable(err error) bool {
 	var replicationError *ReplicationError
-	var notUnderstood *threadfold.ObservationNotUnderstoodError
-	var contractError *threadfold.ContractError
+	var notUnderstood *sessionfold.ObservationNotUnderstoodError
+	var contractError *sessionfold.ContractError
 	return errors.As(err, &replicationError) || errors.As(err, &notUnderstood) || errors.As(err, &contractError) ||
 		errors.Is(err, ErrInconsistentFold) || errors.Is(err, storage.ErrInvalidArgument)
 }
@@ -158,7 +158,7 @@ func (p *Projector) projectEmptyPage(
 	initialized := false
 	if after == 0 && page.GetFeedState().GetAttached() != nil {
 		var err error
-		if initialized, err = RecordEmptyThreadFold(ctx, tx, threadID, p.Epoch); err != nil {
+		if initialized, err = RecordEmptySessionFold(ctx, tx, threadID, p.Epoch); err != nil {
 			return Progress{}, err
 		}
 	}
@@ -196,7 +196,7 @@ func (p *Projector) projectEntries(
 			return Progress{}, replication(nil, "mixed source identities in projection page")
 		}
 	}
-	if err := RecordThreadFold(ctx, tx, threadID, sourceID, page, p.Epoch); err != nil {
+	if err := RecordSessionFold(ctx, tx, threadID, sourceID, page, p.Epoch); err != nil {
 		return Progress{}, err
 	}
 	if err := recordModelActivity(ctx, tx, threadID, entries); err != nil {

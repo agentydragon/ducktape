@@ -13,7 +13,7 @@ import {
 } from "../../history_service/api/history_service_pb";
 import { AutosuspendBlockerSchema } from "../../proto/environment_lifecycle_pb";
 import { DurationSchema, TimestampSchema, timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { changedSandbox, readySandbox, suspendedSandbox } from "../testing/sandbox";
+import { changedSandbox, readySandbox, suspendedSandbox } from "../testing/environment";
 import {
   EnvironmentConditionSchema,
   EnvironmentPhase,
@@ -56,7 +56,7 @@ import {
   type DispatchWorksetSchema,
   SessionStatus_Materialization,
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
-import type * as SandboxClientModule from "../sandboxes/client";
+import type * as SandboxClientModule from "../environments/client";
 import { LANGFUSE_SEARCH_SETTINGS } from "../observability/langfuse_search_fixture";
 import { threadMetadataRoute } from "../testing/thread_metadata";
 import * as appConfigClient from "../app_config/client";
@@ -69,9 +69,9 @@ import {
   listSessionDispatches,
 } from "./dispatcher_client";
 import { getThread } from "./inventory";
-import { resumeSandbox } from "../sandboxes/client";
+import { resumeSandbox } from "../environments/client";
 import { historyRows, rowKey } from "./history/rows";
-import { SandboxesLiveProvider, useRequiredSandboxesLive } from "../sandboxes/live";
+import { SandboxesLiveProvider, useRequiredSandboxesLive } from "../environments/live";
 import { SessionsLiveProvider, useRequiredSessionsLive } from "./live";
 import { LocalCommands } from "./commands/local_commands";
 import { STREAMING_CURSOR } from "../../../util/frontend/markdown";
@@ -120,7 +120,7 @@ vi.mock("./inventory", async (importOriginal) => ({
   ...(await importOriginal<typeof InventoryModule>()),
   getThread: vi.fn(),
 }));
-vi.mock("../sandboxes/client", async (importOriginal) => ({
+vi.mock("../environments/client", async (importOriginal) => ({
   ...(await importOriginal<typeof SandboxClientModule>()),
   resumeSandbox: vi.fn(),
 }));

@@ -14,6 +14,7 @@ from agentplane_m_environmenttemplate_crds.works.allegedly.m.agentplane import (
 from cdk8s_plus_34 import k8s
 
 STATE = "state"
+STATE_SIZE_GIB = 5
 WORKSPACE = "workspace"
 
 
@@ -36,7 +37,7 @@ def state_volume(
 ) -> EnvironmentTemplateSpecForProviderStateVolume:
     return EnvironmentTemplateSpecForProviderStateVolume(
         name=STATE,
-        claim=_claim(storage_class, "5Gi", volume_mode),
+        claim=_claim(storage_class, f"{STATE_SIZE_GIB}Gi", volume_mode),
         layout=EnvironmentTemplateSpecForProviderStateVolumeLayout(
             type=EnvironmentTemplateSpecForProviderStateVolumeLayoutType.DIRECTORY_TREE
         ),

@@ -142,25 +142,14 @@ def test_ducktape_contributor_is_fenced_to_the_repository_and_agent_branches(
     assert git["git"]["repository"] == {
         "repositoryUrl": "https://github.com/agentydragon/ducktape.git",
         "fetch": True,
-        "push": [{"refs": agent_refs, "operations": ["create", "forcePush", "delete"]}],
+        "push": [{"refs": agent_refs, "operations": ["OPERATION_CREATE", "OPERATION_FORCE_PUSH", "OPERATION_DELETE"]}],
     }
     assert set(api) == {"github"}
     assert api["github"]["repository"] == {
         "repository": "agentydragon/ducktape",
         "credentialPrincipalId": "281469510",
-        "pullRequests": {
-            "read": True,
-            "create": {"headRefs": [agent_refs]},
-            "edit": {"author": "credentialPrincipal"},
-            "close": {"author": "credentialPrincipal"},
-        },
-        "stacks": {
-            "read": True,
-            "create": True,
-            "append": True,
-            "unstack": True,
-            "memberPullRequests": {"author": "credentialPrincipal", "headRefs": [agent_refs]},
-        },
+        "pullRequests": {"read": True, "create": {"headRefs": [agent_refs]}, "editOwn": True, "closeOwn": True},
+        "stacks": {"read": True, "create": True, "append": True, "unstack": True, "memberHeadRefs": [agent_refs]},
     }
 
     [gaffer_api] = [

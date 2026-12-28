@@ -1,7 +1,7 @@
 # Remaining VM storage work
 
 The [legacy hold](#retained-legacy-vm) applies separately from
-[fresh VM trials](../controlplane/environments/docs/vm_sandboxes.md#fresh-vm-trial-readiness). Neither
+[fresh VM trials](../controlplane/environments/docs/vm_environments.md#fresh-vm-trial-readiness). Neither
 [Piraeus qualification](../../cluster/docs/plans/piraeus_production.md) nor a
 state layout change gates those trials.
 
@@ -12,7 +12,7 @@ compare strict-local placement with replicated auto-diskful storage within the O
 Check placement for both [state and workspace claims](../../cluster/cdk8s/agentplane/environment_sandbox.py).
 Measure placement flexibility under memory pressure against replica capacity and I/O.
 Check [journal sync and locking](../env/runtime/docs/retained_state.md#sqlite-storage).
-A template edit cannot move [retained volumes](../controlplane/environments/docs/sandbox_storage.md#retained-volume-identity).
+A template edit cannot move [retained volumes](../controlplane/environments/docs/environment_storage.md#retained-volume-identity).
 Propose any migration and activation separately for
 [operator review](task_dag.md#sandbox_autodiskful--consider-auto-diskful-storage-for-sandboxes).
 

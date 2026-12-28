@@ -36,7 +36,7 @@ ts_library(
         ":view",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/cockatiel",
-        "//agentplane/frontend/sessions/fold:thread_fold",
+        "//agentplane/frontend/sessions/fold:session_fold",
         "//agentplane/frontend/transport:client",
         "//agentplane/frontend/transport:listeners",
         "//agentplane/frontend/transport:stream_reader",

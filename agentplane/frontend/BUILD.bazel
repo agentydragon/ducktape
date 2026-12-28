@@ -44,7 +44,7 @@ typed_lint_sources(
         "//agentplane/frontend/notifications:typed_lint_srcs",
         "//agentplane/frontend/observability:typed_lint_srcs",
         "//agentplane/frontend/policy:typed_lint_srcs",
-        "//agentplane/frontend/sandboxes:typed_lint_srcs",
+        "//agentplane/frontend/environments:typed_lint_srcs",
         "//agentplane/frontend/sessions:typed_lint_srcs",
         "//agentplane/frontend/threads:typed_lint_srcs",
         "//agentplane/frontend/thread_sessions:typed_lint_srcs",

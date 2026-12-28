@@ -7,7 +7,7 @@ import {
   savedDeliveryIssueOutsideWorkset,
   outstandingCommandConversation,
 } from "./dispatch_fixtures";
-import { enableSuspendedSandboxWakeOnMessage } from "./sandbox_fixtures";
+import { enableSuspendedSandboxWakeOnMessage } from "./environment_fixtures";
 import { RUNNING_THREAD, SUSPENDED_THREAD } from "./thread_ids";
 import { commandProgressRows } from "./thread_rows";
 

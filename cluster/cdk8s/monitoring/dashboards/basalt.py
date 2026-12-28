@@ -133,7 +133,7 @@ def build_dashboard() -> dashboard.Dashboard:
             _chart(
                 6,
                 "KV cache",
-                "short",
+                "suffix: tok",
                 "Tokens of context held in the KV cache against the elastic ceiling, per model. Only reported while a "
                 "model is loaded. Near the ceiling, new prompts are refused or preempted.",
                 12,

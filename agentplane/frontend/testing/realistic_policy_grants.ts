@@ -34,7 +34,7 @@ const definitions: [string, JsonValue[]][] = [
     [
       {
         autoApprove: {
-          type: "exact_actions",
+          exactActions: {},
           actions: {
             environments: ["get", "list", "resume"],
             sessions: [
@@ -66,21 +66,17 @@ const definitions: [string, JsonValue[]][] = [
   [
     "github-public-read",
     [
-      { autoApprove: { type: "github_public_repository", actions: { github: githubReads } } },
+      { autoApprove: { githubPublicRepository: {}, actions: { github: githubReads } } },
       {
         autoApprove: {
-          type: "github_repository",
           actions: { github: githubReads },
-          owner: "example-org",
-          repository: "project",
+          githubRepository: { owner: "example-org", repository: "project" },
         },
       },
       {
         autoApprove: {
-          type: "github_repository",
           actions: { github: githubReads },
-          owner: "example-agent",
-          repository: "project",
+          githubRepository: { owner: "example-agent", repository: "project" },
         },
       },
     ],
@@ -90,9 +86,8 @@ const definitions: [string, JsonValue[]][] = [
     [
       {
         autoApprove: {
-          type: "argument_schema",
           actions: { github: ["actions_run_trigger"] },
-          schema: {
+          argumentSchema: {
             type: "object",
             properties: {
               method: { const: "rerun_failed_jobs" },
@@ -145,7 +140,7 @@ const definitions: [string, JsonValue[]][] = [
       },
     ],
   ],
-  ["identity-reads", [{ autoApprove: { type: "exact_actions", actions: { github: ["get_me"] } } }]],
+  ["identity-reads", [{ autoApprove: { exactActions: {}, actions: { github: ["get_me"] } } }]],
   [
     "inference",
     [
@@ -239,14 +234,14 @@ const definitions: [string, JsonValue[]][] = [
     [
       {
         autoApprove: {
-          type: "exact_actions",
+          exactActions: {},
           actions: { sandbox: ["create", "dispose", "exec", "get", "get_template", "list"] },
         },
       },
     ],
   ],
   ["send-to-coders", [{ sendMessage: { inboxTags: ["public-coder"] } }]],
-  ["ssh-reads", [{ autoApprove: { type: "exact_actions", actions: { ssh: ["list_targets"] } } }]],
+  ["ssh-reads", [{ autoApprove: { exactActions: {}, actions: { ssh: ["list_targets"] } } }]],
 ];
 
 export function realisticPolicyGrants(): {

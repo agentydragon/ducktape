@@ -11,7 +11,7 @@ import {
   type EnvironmentDescriptor,
 } from "../../controlplane/environments/api/environment_service_pb";
 
-import { changedSandbox, readySandbox, type SandboxChanges } from "../testing/sandbox";
+import { changedSandbox, readySandbox, type SandboxChanges } from "../testing/environment";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { type JSX, act } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
@@ -30,7 +30,7 @@ import {
 import { HarnessAttachment_State } from "../../harness_host/harness_host_pb";
 import { HarnessState, LaunchOutcome, SetupState, Harness } from "../../proto/session_pb";
 import { RoutedSessionsLiveProvider } from "../sessions/live";
-import { SandboxesLiveProvider } from "../sandboxes/live";
+import { SandboxesLiveProvider } from "../environments/live";
 import { Sidebar } from "./sidebar";
 import { threadViewRecorder } from "../sessions/history/view_recorder";
 import { threadListWatchRoutes } from "../sessions/testing/thread_list_watch_routes";

@@ -520,8 +520,8 @@ Prefer **Environment** in the design and phase out “Sandbox” as terminology 
 **Decision, 2026-12-14.** Keep a named Environment that combines an acting Identity,
 compute configuration and references to [independent Volumes](../controlplane/environments/internal/service/SPEC.md#independent-volumes).
 Releasing compute preserves the workspace and HarnessStore. See the
-[operator rollout](unified_environment_api.md#finish-operator-storage-rollout) for
-explicit allocation, paired launch and the transition from template defaults.
+[remaining rollout checks](unified_environment_api.md#finish-operator-storage-rollout)
+for launch retries and the transition from implicit allocation.
 
 **TODO (`LINKED_DELETE_RULES`):** Should the App's Environment deletion dialog offer an
 unchecked "Also delete Volumes" checkbox? Show which workspace and harness store would

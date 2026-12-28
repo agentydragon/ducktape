@@ -11,8 +11,8 @@ import (
 	"testing/iotest"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/app/internal/environments"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/federation"
-	"github.com/agentydragon/ducktape/agentplane/app/internal/sandboxes"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 )
@@ -39,7 +39,7 @@ func TestConsoleRelayFlushesBinaryOutputIncludingBytesReturnedWithEOF(t *testing
 func TestConsoleRelayReportsUnavailableAsJSONString(t *testing.T) {
 	response := httptest.NewRecorder()
 	routes := &streamingRoutes{}
-	refused := &sandboxes.ConsoleUnavailableError{Name: "demo", Status: http.StatusConflict}
+	refused := &environments.ConsoleUnavailableError{Name: "demo", Status: http.StatusConflict}
 	routes.relayConsole(response, t.Context(), iotest.ErrReader(refused))
 	want := "event: unavailable\ndata: \"" + refused.Error() + "\"\n\n"
 	if !response.Flushed || response.Body.String() != want {
