@@ -31,7 +31,7 @@ import {
 } from "@mantine/core";
 import { IconDotsVertical, IconTrash } from "../ui/icons";
 import { useMutation } from "@tanstack/react-query";
-import { Fragment, type JSX, useEffect, useState } from "react";
+import { Fragment, type JSX, useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import { displayableError } from "../transport/client";
@@ -137,6 +137,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   const [presets, setPresets] = useState<SandboxPreset[]>([]);
   const [selectedPreset, setSelectedPreset] = useState<string | null>(null);
   const storage = useLaunchStorage();
+  const { reset: resetStorage } = storage;
   // Read once, when the page opens; null until that read ends.
   const [templates, setTemplates] = useState<string[] | null>(null);
   const [templatesSince] = useState(() => streamRegistry.now());
@@ -180,32 +181,26 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   }
 
   /** Fill the Sandbox creation fields from a preset; session defaults remain app configuration. */
-  function pickPreset(preset: SandboxPreset | null): void {
-    setSelectedPreset(preset?.name ?? null);
-    storage.reset(preset?.workspace, preset?.harnessStore);
-    if (!preset) {
+  const pickPreset = useCallback(
+    (preset: SandboxPreset | null) => {
+      setSelectedPreset(preset?.name ?? null);
+      resetStorage(preset?.workspace, preset?.harnessStore);
       setForm((current) => ({
         ...current,
-        template: "",
-        policy_sets: [],
-        inbox_tags: [],
+        template: preset?.template ?? "",
+        policy_sets: preset?.policySets ?? [],
+        inbox_tags: preset?.inboxTags ?? [],
       }));
-      return;
-    }
-    setForm((current) => ({
-      ...current,
-      template: preset.template,
-      policy_sets: preset.policySets,
-      inbox_tags: preset.inboxTags,
-    }));
-  }
+    },
+    [resetStorage]
+  );
 
   // The URL names a preset the form has not taken yet: once the catalog is here, take it.
   useEffect(() => {
     if (requestedPreset === null || requestedPreset === selectedPreset) return;
     const preset = presets.find((candidate) => candidate.name === requestedPreset);
     if (preset) pickPreset(preset);
-  }, [requestedPreset, selectedPreset, presets]);
+  }, [requestedPreset, selectedPreset, presets, pickPreset]);
 
   useEffect(() => {
     void (async () => {
@@ -244,7 +239,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
       const params = new URLSearchParams(searchParams);
       params.delete(PRESET_PARAM);
       setSearchParams(params, { replace: true });
-      storage.reset();
+      resetStorage();
       onOpen(data.name);
     },
   });

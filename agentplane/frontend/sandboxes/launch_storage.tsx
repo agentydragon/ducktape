@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { Button, Group, Select, Stack, Text, TextInput } from "@mantine/core";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { type JSX, useState } from "react";
+import { type JSX, useCallback, useState } from "react";
 import { Link } from "react-router";
 
 import type { VolumeDefaults } from "../../app/public_config_pb";
@@ -63,6 +63,10 @@ export function useLaunchStorage(): {
 } {
   const [workspace, setWorkspace] = useState(slot);
   const [store, setStore] = useState(slot);
+  const reset = useCallback((workspaceDefaults?: VolumeDefaults, storeDefaults?: VolumeDefaults) => {
+    setWorkspace(slot(workspaceDefaults));
+    setStore(slot(storeDefaults));
+  }, []);
   const choices = useVolumeChoices(workspace.existing, store.existing);
   const [manual, setManual] = useState(false);
   const enabled = manual || !!workspace.draft || !!store.draft;
@@ -71,10 +75,7 @@ export function useLaunchStorage(): {
   const w = resolve(workspace, "Workspace", available);
   const h = resolve(store, "HarnessStore", available);
   return {
-    reset(workspaceDefaults?: VolumeDefaults, storeDefaults?: VolumeDefaults) {
-      setWorkspace(slot(workspaceDefaults));
-      setStore(slot(storeDefaults));
-    },
+    reset,
     selectionError: choices.selectionError,
     valid: !!w && !!h && !choices.selectionError,
     prepare() {
