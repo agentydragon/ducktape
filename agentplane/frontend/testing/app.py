@@ -268,9 +268,6 @@ class AgentplaneFixture:
             "props => window.agentplaneVisual.mountReasoning(props)", {"width": width, "steps": steps}
         )
 
-    async def mount_tool_run(self, *, width: int) -> None:
-        await self.page.evaluate("width => window.agentplaneVisual.mountToolRun(width)", width)
-
     async def mount_shell_call(
         self, *, width: int, steps: list[Literal["containerList", "holdings", "failedScript", "streaming", "reasoning"]]
     ) -> None:

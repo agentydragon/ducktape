@@ -121,35 +121,6 @@ export function ReasoningVisual({
   return <HistoryRowVisual width={width} entities={entities} bodies={bodies} />;
 }
 
-/** One mixed run with a streaming badge and a nested tool control, without a virtualized thread. */
-export function ToolRunVisual({ width }: { width: number }): JSX.Element {
-  const entities = [
-    testItem(
-      1,
-      ItemKind.TOOL_CALL,
-      { toolName: "Bash", completion: { case: "tool", value: { succeeded: true } } },
-      {
-        argumentsRef: reference("test-entity-1", ThreadPayloadField.ARGUMENTS),
-        outputRef: reference("test-entity-1", ThreadPayloadField.OUTPUT),
-      }
-    ),
-    testItem(2, ItemKind.REASONING, {}, { textRef: reference("test-entity-2", ThreadPayloadField.TEXT) }),
-    testItem(
-      3,
-      ItemKind.TOOL_CALL,
-      { toolName: "Bash", completion: { case: undefined } },
-      { argumentsRef: reference("test-entity-3", ThreadPayloadField.ARGUMENTS) }
-    ),
-  ];
-  const bodies = new Map([
-    ["test-entity-1:arguments", JSON.stringify({ command: "git status --short", description: "Check local changes" })],
-    ["test-entity-1:output", " M README.md"],
-    ["test-entity-2:text", "The changes are ready to review."],
-    ["test-entity-3:arguments", JSON.stringify({ command: "git diff --stat" })],
-  ]);
-  return <HistoryRowVisual width={width} entities={entities} bodies={bodies} />;
-}
-
 export type ShellCallVisualStep = ShellCallFixtureName | "reasoning";
 
 export function ShellCallVisual({ width, steps }: { width: number; steps: ShellCallVisualStep[] }): JSX.Element {

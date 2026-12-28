@@ -220,22 +220,60 @@ ts_library(
 )
 
 ts_library(
+    name = "disclosure_visual",
+    srcs = ["disclosure_visual.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":shell_call_data",
+        ":thread_ids",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/sessions:chronological_debug",
+        "//agentplane/frontend/sessions:history_evidence",
+        "//agentplane/frontend/sessions:history_row_views",
+        "//agentplane/frontend/sessions:history_rows",
+        "//agentplane/frontend/sessions:history_sync_context",
+        "//agentplane/frontend/sessions/testing:entity",
+        "//agentplane/frontend/sessions/testing:state",
+        "//agentplane/frontend/transport:query",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:event_pb",
+        "//util/frontend/transcript:retained_disclosures",
+    ],
+)
+
+agentplane_ts_visual_test(
+    srcs = ["tool_run_entry.tsx"],
+    suite = "tool_run",
+    title = "tool run",
+    deps = [
+        ":disclosure_visual",
+        ":fetch_mock",
+        ":history_archive",
+        ":mount",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+    ],
+)
+
+ts_library(
     name = "python_entry",
     srcs = [
-        "disclosure_visual.tsx",
         "live_thread.ts",
         "paged_history.ts",
         "python_entry.tsx",
     ],
     tsconfig = TSCONFIG,
     deps = [
+        ":disclosure_visual",
         ":fetch_mock",
         ":identities",
         ":mount",
         ":network",
         ":policies",
         ":realistic_policy_grants",
-        ":shell_call_data",
         ":stream_status",
         ":thread_fixture",
         ":thread_ids",
@@ -257,15 +295,9 @@ ts_library(
         "//agentplane/frontend/environments/testing:environment_inventory",
         "//agentplane/frontend/sessions:chronological_debug",
         "//agentplane/frontend/sessions:environment_identity",
-        "//agentplane/frontend/sessions:history_evidence",
-        "//agentplane/frontend/sessions:history_row_views",
-        "//agentplane/frontend/sessions:history_rows",
-        "//agentplane/frontend/sessions:history_sync_context",
         "//agentplane/frontend/sessions:inventory",
         "//agentplane/frontend/sessions/history_sync:sync",
         "//agentplane/frontend/sessions/history_sync:window",
-        "//agentplane/frontend/sessions/testing:entity",
-        "//agentplane/frontend/sessions/testing:state",
         "//agentplane/frontend/transport:query",
         "//agentplane/harness_host:harness_host_pb",
         "//agentplane/history_service/api:history_service_pb",
@@ -273,7 +305,6 @@ ts_library(
         "//agentplane/proto:event_pb",
         "//agentplane/proto:session_pb",
         "//util/frontend/transcript:history_sizes",
-        "//util/frontend/transcript:retained_disclosures",
     ],
 )
 

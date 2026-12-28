@@ -19,6 +19,7 @@ interface Viewport {
   height: number;
   scale: number;
   hasTouch?: boolean;
+  colorScheme?: "light" | "dark";
 }
 export const desktop: Viewport = { width: 1200, height: 900, scale: 1 };
 export const mobile: Viewport = { width: 412, height: 915, scale: 2.625 };
@@ -109,6 +110,7 @@ async function run(caseId: string, viewport: Viewport, body: VisualBody): Promis
     viewport: { width, height },
     deviceScaleFactor: scale,
     hasTouch,
+    colorScheme: viewport.colorScheme,
     locale: "en-US",
     timezoneId: "UTC",
     reducedMotion: "reduce",
