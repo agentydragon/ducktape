@@ -1,4 +1,4 @@
-// Package threads stores App-owned Thread metadata, drafts and notice acknowledgements.
+// Package threads stores App-owned Thread metadata and notice acknowledgements.
 package threads
 
 import (
@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/app/internal/preferences"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/sqlcdb"
-
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 )
@@ -19,16 +19,10 @@ const (
 	MaxPage        = 200
 )
 
-// Operator identifies the same OIDC account across browser logins and App replicas.
-type Operator struct {
-	Issuer  string
-	Subject string
-}
-
-// OperatorScope confines drafts and notice acknowledgements to one account and
-// Session, or private drafts to one account and authored Thread.
+// OperatorScope identifies an operator and the Session or authored Thread
+// referenced by a notice or private Thread state.
 type OperatorScope struct {
-	Operator
+	preferences.Operator
 	ThreadID uuid.UUID
 }
 

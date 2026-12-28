@@ -14,6 +14,7 @@ import (
 
 	"connectrpc.com/connect"
 	apppb "github.com/agentydragon/ducktape/agentplane/app/api/appservicepb"
+	drafthttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/drafts"
 	threadhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/threads"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/server/testauth"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/threads"
@@ -27,7 +28,6 @@ import (
 
 type threadReadStoreFake struct {
 	threadhttp.NoticeStore
-	threadhttp.DraftStore
 	threadhttp.OperatorThreadStateStore
 	mu sync.Mutex
 	// rows are in listing order, newest first.
@@ -275,7 +275,7 @@ func TestThreadMutationConnect(t *testing.T) {
 	}
 }
 
-// Each draft and notice operation requires both the requested Session and a verified operator.
+// Each Session draft and notice operation requires both the requested Session and a verified operator.
 func TestDraftAndNoticeScope(t *testing.T) {
 	id := uuid.New()
 	notice := &apppb.CommandNoticeRevision{CommandId: "c", ReceiptVersion: proto.Int64(40000000000000001)}
@@ -292,7 +292,9 @@ func TestDraftAndNoticeScope(t *testing.T) {
 		{"different Session", threadReadSession(uuid.New()), nil, codes.Unavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := threadhttp.NewHandler(threadhttp.Dependencies{Dispatcher: &threadReadDispatcherFake{wantID: id.String(), session: tc.session, err: tc.err}})
+			dispatcher := &threadReadDispatcherFake{wantID: id.String(), session: tc.session, err: tc.err}
+			h := threadhttp.NewHandler(threadhttp.Dependencies{Dispatcher: dispatcher})
+			draft := &drafthttp.Handler{Dispatcher: dispatcher}
 			_, err := h.AcknowledgeCommandNotice(t.Context(), &apppb.AcknowledgeCommandNoticeRequest{ThreadId: id.String(), Notice: notice})
 			if status.Code(err) != tc.code {
 				t.Fatalf("acknowledge: %v", err)
@@ -306,11 +308,11 @@ func TestDraftAndNoticeScope(t *testing.T) {
 				t.Fatalf("history: %v", err)
 			}
 			attachment := &apppb.DraftAttachment{Target: &apppb.DraftAttachment_SessionId{SessionId: id.String()}}
-			_, err = h.ListThreadDrafts(t.Context(), &apppb.ListThreadDraftsRequest{Attachment: attachment})
+			_, err = draft.ListThreadDrafts(t.Context(), &apppb.ListThreadDraftsRequest{Attachment: attachment})
 			if status.Code(err) != tc.code {
 				t.Fatalf("list drafts: %v", err)
 			}
-			_, err = h.WriteThreadDraft(t.Context(), &apppb.WriteThreadDraftRequest{Attachment: attachment})
+			_, err = draft.WriteThreadDraft(t.Context(), &apppb.WriteThreadDraftRequest{Attachment: attachment})
 			if status.Code(err) != tc.code {
 				t.Fatalf("write draft: %v", err)
 			}
@@ -323,6 +325,7 @@ func TestOperatorPreferencesRequireBrowserLogin(t *testing.T) {
 	server := newHTTPServer(fixture.Auth)
 	h := threadhttp.NewHandler(threadhttp.Dependencies{})
 	h.RegisterRoutes(server)
+	(&drafthttp.Handler{}).RegisterRoutes(server)
 	handler := server.Handler(fixture.Auth)
 	for _, procedure := range []string{
 		apppb.AppService_AcknowledgeCommandNotice_FullMethodName, apppb.AppService_ListCommandNoticeAcknowledgements_FullMethodName, apppb.AppService_BatchGetCommandNoticeAcknowledgements_FullMethodName,

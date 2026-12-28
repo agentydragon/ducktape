@@ -72,6 +72,10 @@ function sequences(ordered: Edit[]): Edit[][] {
 // Keep just the in-flight editor so its acknowledgement sees the latest selection.
 const posting = new Map<string, ComposerDrafts>();
 
+type DraftTarget =
+  | { kind: "session"; id: string; receipts: DraftReceiptReader }
+  | { kind: "authoredThread"; id: string; receipts?: never };
+
 export class ComposerDrafts extends Listeners {
   private writer = writerPrefix();
   private ordinal = 0;
@@ -91,14 +95,15 @@ export class ComposerDrafts extends Listeners {
   private readonly attachment: DraftAttachment;
 
   constructor(
-    private readonly threadId: string,
-    private readonly receipts: DraftReceiptReader | null,
+    private readonly target: DraftTarget,
     private readonly presence: ReturnType<typeof useDraftPresence> = null
   ) {
     super();
     this.attachment = create(DraftAttachmentSchema, {
       target:
-        receipts === null ? { case: "authoredThreadId", value: threadId } : { case: "sessionId", value: threadId },
+        target.kind === "authoredThread"
+          ? { case: "authoredThreadId", value: target.id }
+          : { case: "sessionId", value: target.id },
     });
     const account = presence?.verifiedAccount(this.scope);
     if (account) {
@@ -111,7 +116,7 @@ export class ComposerDrafts extends Listeners {
   }
 
   get scope(): string {
-    return this.attachment.target.case === "authoredThreadId" ? authoredDraftKey(this.threadId) : this.threadId;
+    return this.target.kind === "authoredThread" ? authoredDraftKey(this.target.id) : this.target.id;
   }
 
   private restorePartition(account: string): void {
@@ -250,14 +255,14 @@ export class ComposerDrafts extends Listeners {
   }
 
   static authored(id: string, presence: ReturnType<typeof useDraftPresence>): ComposerDrafts {
-    const store = new ComposerDrafts(id, null, presence);
+    const store = new ComposerDrafts({ kind: "authoredThread", id }, presence);
     const active = posting.get(store.prefix);
     return active?.getAccount() === store.account ? active : store;
   }
 
   sent = (revisionId: string | undefined = this.snapshot.editor?.revisionId): void => {
     if (!revisionId) return;
-    if (this.attachment.target.case === "authoredThreadId") {
+    if (this.target.kind === "authoredThread") {
       // PostThreadMessage has confirmed publication. Retire this revision
       // even if the editor has since moved on to another one.
       this.record(revisionId, "");
@@ -391,7 +396,7 @@ export class ComposerDrafts extends Listeners {
       window.clearTimeout(retry);
       // Neither an unacknowledged write nor a dispatch receipt wakes the draft watch.
       const awaitingReceipt =
-        this.attachment.target.case === "sessionId" &&
+        this.target.kind === "session" &&
         this.shared.some((draft) => this.recoverReceipts || this.submitted.has(draft.revisionId));
       if (this.snapshot.problem || this.snapshot.pendingSync || awaitingReceipt)
         retry = window.setTimeout(this.refresh, 15000);
@@ -474,14 +479,14 @@ export class ComposerDrafts extends Listeners {
   }
 
   private async checkReceipts(): Promise<void> {
-    if (!this.receipts || this.checkingReceipts) return;
+    if (this.target.kind !== "session" || this.checkingReceipts) return;
     // A reload can outlive the local command and its echo. Reconcile saved
     // drafts once at startup, then check only inputs this tab knows were sent.
     const account = this.account;
     const candidates = this.shared.filter((draft) => this.recoverReceipts || this.submitted.has(draft.revisionId));
     this.checkingReceipts = true;
     try {
-      for await (const id of this.receipts(this.threadId, candidates)) {
+      for await (const id of this.target.receipts(this.target.id, candidates)) {
         if (this.account !== account) return;
         this.record(id, "");
         this.submitted.delete(id);
@@ -507,7 +512,7 @@ export class ComposerDrafts extends Listeners {
       await this.list();
       if (navigator.locks) await navigator.locks.request(this.prefix, () => this.drain());
       else await this.drain();
-      if (this.attachment.target.case === "sessionId") void this.checkReceipts();
+      if (this.target.kind === "session") void this.checkReceipts();
       this.publish({ problem: this.storageFailed ? "Couldn’t save the draft on this device." : null });
     } catch {
       this.publish({
@@ -515,7 +520,7 @@ export class ComposerDrafts extends Listeners {
           ? "Couldn’t save the draft."
           : this.account
             ? "Draft sync unavailable"
-            : this.attachment.target.case === "authoredThreadId"
+            : this.target.kind === "authoredThread"
               ? "Draft sync unavailable · waiting to verify account"
               : "Draft sync unavailable · kept in this tab",
       });
@@ -541,8 +546,7 @@ export interface ComposerDraftState extends Snapshot {
 }
 
 export function useComposerDrafts(
-  threadId: string,
-  receipts: DraftReceiptReader | null,
+  { kind, id, receipts }: DraftTarget,
   submitted?: readonly string[]
 ): ComposerDraftState {
   // The draft-only composer unmounts when History arrives. Keep the picker with this tab's selection.
@@ -551,10 +555,10 @@ export function useComposerDrafts(
 
   const store = useMemo(
     () =>
-      receipts === null
-        ? ComposerDrafts.authored(threadId, presence)
-        : new ComposerDrafts(threadId, receipts, presence),
-    [threadId, presence, receipts]
+      kind === "authoredThread"
+        ? ComposerDrafts.authored(id, presence)
+        : new ComposerDrafts({ kind, id, receipts }, presence),
+    [kind, id, presence, receipts]
   );
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   useEffect(() => {

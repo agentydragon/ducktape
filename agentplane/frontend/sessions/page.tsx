@@ -95,7 +95,10 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
   const threadWindowReady = sessionsLive.snapshot !== null;
   const [thread, setThread] = useState<SessionListItem | null>(snapshotThread ?? null);
   const delivery = useThreadDelivery(sessionId, !thread?.historical && thread?.metadata.threadId === sessionId);
-  const drafts = useComposerDrafts(sessionId, readDraftReceipts, submittedDrafts(delivery.local));
+  const drafts = useComposerDrafts(
+    { kind: "session", id: sessionId, receipts: readDraftReceipts },
+    submittedDrafts(delivery.local)
+  );
   const notices = useThreadNotices(thread === null || thread.historical ? [] : [sessionId]);
   const environment = useRequiredSandboxesLive();
   const inventoryFresh = sandboxInventoryFresh(environment);
