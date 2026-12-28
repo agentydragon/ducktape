@@ -3,7 +3,7 @@
 ## Burndown
 
 **17 of 17 capacity and timeout groups have settings on `devel`** (previously 7).
-One of six API, storage and client groups has settings on `devel`. Count each checklist row once,
+Two of six API, storage and client groups have settings on `devel`. Count each checklist row once,
 even if it covers multiple fields. A check means the settings merged. Track rollout
 and remaining fixed constraints separately.
 
@@ -13,10 +13,10 @@ and remaining fixed constraints separately.
 | Controller, upstream pools, credential refresh and Runtime startup             |            4 |                         6 |
 | Executor transport, egress database, gateway, sampler, MCP and watches         |            6 |                         0 |
 
-**Rollout check (2026-12-28):** Staging ConfigMaps contain all six service watch deadlines
-and the new egress, gateway, sampler, MCP and operator settings. Running images
-included the egress, gateway, sampler, MCP and operator changes but still predated
-the watch deadlines. A Ready Deployment alone does not establish that a setting is active.
+**Rollout check (2026-12-28):** Staging images and ConfigMaps included the six service
+watch deadlines, History follow budgets, and egress, gateway, sampler, MCP and operator
+settings. The dispatcher workset limits were in the ConfigMap, but the running Sessions
+image predated the change.
 Check the running image revision against each merge and verify the mounted settings
 before retiring compatibility defaults. For example, [#28640](https://github.com/agentydragon/ducktape/pull/28640) removed the earlier ingress,
 database pool, wake, worker and decision queue fallbacks after their rollout.
@@ -64,7 +64,7 @@ return a 502 even when the model provider has spare capacity.
 Check readers and writers together before changing these bounds. A page size may be safe to tune
 independently, while a stored block size can affect whether older readers can load new data.
 
-- [ ] [Dispatcher workset](../controlplane/session_dispatcher/internal/store/dispatch_workset.go): [#28676](https://github.com/agentydragon/ducktape/pull/28676) proposes `dispatch_limits` for 1,024 active commands, 20 per recent category and 1,000 IDs per filter. Upgrade clients before lowering the filter limit.
+- [x] [Dispatcher workset](../controlplane/session_dispatcher/internal/store/dispatch_workset.go): [#28676](https://github.com/agentydragon/ducktape/pull/28676) added `dispatch_limits` for 1,024 active commands, 20 per recent category and 1,000 IDs per filter. Upgrade clients before lowering the filter limit.
 - [x] [History follow](../history_service/internal/storage/follow.go): [#28674](https://github.com/agentydragon/ducktape/pull/28674) added `follow_limits` (128 entries, 128 settlements and 1 MiB). One oversized entry can advance the cursor. Other fixed limits: body read 4 MiB, view body budget ceiling 256 KiB, evidence, summary and thread entity pages 200 each.
 - [ ] [Journal blocks](../journal/eventblock/block.go): 8 MiB / 256 entries.
 - [ ] [Sampler tools](../sampler/internal/executor/unified_exec.go): Yield ceilings 30 s foreground / 300 s background. [View image](../sampler/internal/executor/view_image.go) 32 MiB, [prompt image input](../sampler/internal/promptimage/image_preparation.go) 1 GiB.
