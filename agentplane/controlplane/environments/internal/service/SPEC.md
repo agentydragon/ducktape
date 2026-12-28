@@ -47,7 +47,7 @@ binding, not proof that a current or prior runtime used that Identity.
   authorize resume. Ordinary ServiceAccount self-resume remains retired. Missing grants are hidden
   as `NOT_FOUND` when the Identity cannot read the target, otherwise `PERMISSION_DENIED`. A matching
   grant can authorize a resume without granting inventory access.
-- Management methods require an exact service SVID explicitly listed as a manager.
+- General management requires an exact service SVID explicitly listed as a manager.
   The Action Service may be listed separately as a launcher, which permits only Create with a
   complete Action caller and group origin. For an Identity caller, the UID is required. New launches
   resolve its name from the current Identity view. Retries use the name saved in the receipt, even
@@ -58,6 +58,14 @@ binding, not proof that a current or prior runtime used that Identity.
   request cannot adopt its name. Create returns the persisted object's exact target handle. A
   successful write retains the UID assigned by the record store even if the name is later replaced;
   an uncertain write succeeds only after the same create intent is found in the live record.
+- A service in `direct_creators` may create with an existing acting Identity, two distinct
+  explicit Volume UIDs and no launch origin. The service must authorize the exact Identity,
+  template and Volumes before submitting the request. Identity claims prevent deletion;
+  they neither confer authority nor exclude another Environment from using the Identity.
+  The same service may request deletion of its own suspended direct creations. Each write
+  attempt checks the immutable receipt against the service SVID, acting Identity and both
+  Volume UIDs. Ownership is per service, so a shared broker must authorize each deletion.
+  This role grants neither suspend nor access to launch-origin creations.
 - Suspend, delete and policy changes [take an Environment UID](../../api/environment_service.proto)
   and fence writes on the live record UID and resourceVersion. Delete requires reported
   suspension. Reconcile uncertain outcomes against the same intent before retrying.
@@ -373,7 +381,7 @@ evaluated independently.
 Sandbox Controller remains responsible for startup and readiness.
 
 Direct service SVIDs have independent, exact-SPIFFE-ID grants through
-`service_readers`, `service_managers`,
+`service_readers`, `service_managers`, `direct_creators`,
 `service_launchers`, and `service_operators`. Managers may create directly;
 launchers may create only with an Action launch origin. Neither role implies the other. Service operators may
 explicitly resume, including a requested stop; delegated callers never inherit those roles.
