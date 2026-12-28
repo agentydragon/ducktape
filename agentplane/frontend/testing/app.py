@@ -41,7 +41,6 @@ class Flag(StrEnum):
     THREAD_STREAM_DROPPED = "threadStreamDropped"
     INVENTORY_STREAM_DROPPED = "inventoryStreamDropped"
     SESSION_HISTORY_SYNC_RECONNECTING = "sessionHistorySyncReconnecting"
-    THREAD_WINDOW_WAITING = "threadWindowWaiting"
     THREAD_CATCHING_UP = "threadCatchingUp"
     THREAD_SAVED_CATCHING_UP = "threadSavedCatchingUp"
     SESSION_HISTORY_SYNC_UNAVAILABLE = "sessionHistorySyncUnavailable"

@@ -725,31 +725,6 @@ async def test_dispatcher_queued_while_sandbox_wakes(
     await view.capture()
 
 
-@MOBILE_ONLY
-async def test_thread_waiting(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.set_flag(Flag.THREAD_WINDOW_WAITING)
-    await app.mount_thread(RUNNING_THREAD)
-    waiting = view.page.get_by_role("status", name="Waiting for Session", exact=True)
-    # The wait starts on the frozen clock when the thread mounts; aging the outage after that ages the wait.
-    await expect(waiting).to_be_attached()
-    await app.age_outage(6000)
-    await expect(view.page.get_by_text(re.compile(r"^Waiting for Session · \d+ s$"))).to_be_visible()
-    await view.capture()
-
-
-@DESKTOP_AND_MOBILE
-async def test_history_sync_unavailable(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.set_flag(Flag.SESSION_HISTORY_SYNC_RECONNECTING)
-    await app.age_outage(90000)
-    await app.mount_thread(RUNNING_THREAD)
-    kept = view.page.locator('.agentplane-last-seen[data-stale="true"]')
-    await expect(kept.get_by_role("region", name="Session history")).to_be_visible()
-    await expect(kept.get_by_text("Last seen", exact=False).first).to_be_visible()
-    await view.capture()
-    await app.set_flag(Flag.SESSION_HISTORY_SYNC_RECONNECTING, on=False)
-    await expect(kept).to_have_count(0, timeout=15000)
-
-
 @DESKTOP_AND_MOBILE
 async def test_dispatch_watch_interruption_and_recovery(view: VisualPage, app: AgentplaneFixture) -> None:
     """A stored queued command whose Dispatcher watch is out past the grace: dimmed under an undated Last seen."""

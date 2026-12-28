@@ -313,7 +313,6 @@ type Flag =
   | "threadStreamDropped"
   | "inventoryStreamDropped"
   | "sessionHistorySyncReconnecting"
-  | "threadWindowWaiting"
   | "threadCatchingUp"
   | "threadSavedCatchingUp"
   | "sessionHistorySyncUnavailable"
@@ -385,6 +384,8 @@ function droppedBefore(flag: Flag, method: { name: string }, resource = ""): boo
   return false;
 }
 
+type HistoryState = "waiting" | "reconnecting" | "live";
+let historyState: HistoryState | undefined;
 const sessionHistorySync = fixtureSessionHistorySync({
   rows: (threadId) => threadState.threadEntityRows(threadId),
   body: ({ ownerId, field, generation, chunkCount }) =>
@@ -393,17 +394,16 @@ const sessionHistorySync = fixtureSessionHistorySync({
       ?.chunks.slice(0, Number(chunkCount))
       .join("") ?? null,
   state: () =>
-    flags.has("sessionHistorySyncUnavailable")
+    historyState ??
+    (flags.has("sessionHistorySyncUnavailable")
       ? "unavailable"
       : flags.has("sessionHistorySyncReconnecting")
         ? "reconnecting"
-        : flags.has("threadWindowWaiting")
-          ? "waiting"
-          : flags.has("threadCatchingUp")
-            ? "catchingUp"
-            : flags.has("threadSavedCatchingUp")
-              ? "savedCatchingUp"
-              : "live",
+        : flags.has("threadCatchingUp")
+          ? "catchingUp"
+          : flags.has("threadSavedCatchingUp")
+            ? "savedCatchingUp"
+            : "live"),
 });
 let migrationWatchOpened = 0;
 
@@ -1599,15 +1599,15 @@ const visualHarness = {
 };
 export interface HistoryControls {
   mountRunningSession(): void;
-  setState(state: "waiting" | "reconnecting" | "live"): void;
+  setState(state: HistoryState): void;
   ageOutage(milliseconds: number): void;
 }
 
 const historyControls: HistoryControls = {
   mountRunningSession: () => visualHarness.mountApp(`/sessions/${RUNNING_THREAD}`),
   setState(state) {
-    visualHarness.set("threadWindowWaiting", state === "waiting");
-    visualHarness.set("sessionHistorySyncReconnecting", state === "reconnecting");
+    historyState = state;
+    sessionHistorySync.changed();
   },
   ageOutage: visualHarness.ageOutage,
 };

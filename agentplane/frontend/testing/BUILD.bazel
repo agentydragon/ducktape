@@ -518,16 +518,27 @@ filegroup(
     srcs = ["visual/index.html"],
 )
 
+ts_library(
+    name = "visual_page",
+    srcs = ["visual_page.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@types/node",
+        "//:node_modules/playwright-core",
+        "//:node_modules/vitest",
+    ],
+)
+
 agentplane_vitest_test(
-    name = "history_probe_test",
-    srcs = ["history_probe.test.ts"],
+    name = "visual_history_connection_test",
+    srcs = ["history_connection.test.ts"],
     copy_data_to_bin = False,
     data = [
         ":visual_bundle_css",
         ":visual_bundle_js",
         ":visual_index_html",
         "//testing/browser:chromium-flags.json",
-        "//testing/frontend_visual:ts_probe_assets",
+        "//testing/frontend_visual:browser_assets",
         "@chrome_headless_shell//:executable",
         "@visual_fallback_fonts//:ttf/DejaVuSans.ttf",
     ],
@@ -535,11 +546,10 @@ agentplane_vitest_test(
         "CHROME": "$(rlocationpath @chrome_headless_shell//:executable)",
         "DEJAVU": "$(rlocationpath @visual_fallback_fonts//:ttf/DejaVuSans.ttf)",
     },
-    tags = ["manual"],
+    tags = ["visual"],
     deps = [
         ":visual_entry_lib",
-        "//:node_modules/@types/node",
-        "//:node_modules/playwright-core",
+        ":visual_page",
         "//:node_modules/vitest",
     ],
 )
