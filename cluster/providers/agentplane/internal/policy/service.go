@@ -301,11 +301,19 @@ func sets(service PolicyService) records.Operations[*v1alpha1.PolicySet, *resour
 			return records.Record[*resourcepb.PolicySetSpec]{Key: keyOf(got.GetIdentity()), Spec: spec}, err
 		},
 		Create: func(ctx context.Context, name, key string, spec *resourcepb.PolicySetSpec) error {
-			_, err := service.CreatePolicySet(ctx, &policypb.CreatePolicySetRequest{Name: name, IdempotencyKey: key, Spec: spec})
+			typed, err := grants.Typed(spec)
+			if err != nil {
+				return err
+			}
+			_, err = service.CreatePolicySet(ctx, &policypb.CreatePolicySetRequest{Name: name, IdempotencyKey: key, Spec: typed})
 			return err
 		},
 		Update: func(ctx context.Context, uid string, spec *resourcepb.PolicySetSpec) error {
-			_, err := service.UpdatePolicySet(ctx, &policypb.UpdatePolicySetRequest{RecordUid: uid, Spec: spec})
+			typed, err := grants.Typed(spec)
+			if err != nil {
+				return err
+			}
+			_, err = service.UpdatePolicySet(ctx, &policypb.UpdatePolicySetRequest{RecordUid: uid, Spec: typed})
 			return err
 		},
 		Delete: func(ctx context.Context, uid string) error {

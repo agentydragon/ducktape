@@ -59,7 +59,7 @@ func TestWatchActionPolicyFollowsPolicyAndHealth(t *testing.T) {
 	until("binding and its policy", func(policy *action_servicepb.CallerActionPolicy) bool {
 		return policy.GetSynced() && len(policy.GetBindings()) == 1 && len(policy.GetAutoApproveIf()) == 1
 	})
-	set.Spec.Rules = []*resourcepb.Rule{exactActions(testGroup, "test-other-action")}
+	set.Spec.Grants = []*resourcepb.Grant{{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: exactActions(testGroup, "test-other-action").Policy}}}
 	namespace.identities.UpdateDatabasePolicySet(t, set)
 	until("updated PolicySet", func(policy *action_servicepb.CallerActionPolicy) bool {
 		actions := policy.GetAutoApprovalCandidates()

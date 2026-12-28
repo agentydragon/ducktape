@@ -90,6 +90,15 @@ func (p PolicyRecord) storedProto() ([]byte, error) {
 	if err := p.checkOwner(); err != nil {
 		return nil, err
 	}
+	if set, ok := p.Proto.(*recordspb.PolicySet); ok {
+		typed, err := grants.Typed(set.Spec)
+		if err != nil {
+			return nil, fmt.Errorf("store PolicySet %q: %w", p.Name, err)
+		}
+		copy := proto.CloneOf(set)
+		copy.Spec = typed
+		return proto.Marshal(copy)
+	}
 	return proto.Marshal(p.Proto)
 }
 

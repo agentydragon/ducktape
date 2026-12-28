@@ -65,7 +65,7 @@ func TestStoragePoolReadPolicy(t *testing.T) {
 	rule := &resourcepb.Rule{Kind: resourcepb.RuleKind_RULE_KIND_STORAGE_POOL, Operations: []string{"read"}}
 	request := &policypb.CreatePolicySetRequest{Name: "pool-read", IdempotencyKey: "pool", Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{rule}}}
 	result, err := f.provider.CreatePolicySet(t.Context(), request)
-	if err != nil || result.PolicySet.Spec.Rules[0].Type != "storage_pool" {
+	if err != nil || result.PolicySet.Spec.Grants[0].GetReadStoragePoolInventory() == nil {
 		t.Fatalf("pool read: %v, %v", result, err)
 	}
 	request.Spec = &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{
@@ -189,7 +189,7 @@ func TestBoundIdentityPinsSurviveReplacement(t *testing.T) {
 	}
 	check := func(set *policypb.PolicySet, want string) {
 		t.Helper()
-		if got := set.GetSpec().GetRules()[0].GetEnvironments()[0].GetBoundIdentity(); got.GetUid() != want || got.GetName() != "" {
+		if got := set.GetSpec().GetGrants()[0].GetEnvironment().GetEnvironments()[0].GetBoundIdentity(); got.GetUid() != want || got.GetName() != "" {
 			t.Fatalf("bound Identity = %v, want only UID %q", got, want)
 		}
 	}
@@ -221,7 +221,7 @@ func TestBoundIdentityPinsSurviveReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := changed.GetPolicySet().GetSpec().GetRules()[0].GetEnvironments()[0]
+	got := changed.GetPolicySet().GetSpec().GetGrants()[0].GetEnvironment().GetEnvironments()[0]
 	if !proto.Equal(got, spec.Rules[0].Environments[0]) {
 		t.Fatalf("UID-only selector changed on write: %v", got)
 	}
@@ -533,8 +533,8 @@ func TestLauncherGrantPinsTargetAndSubject(t *testing.T) {
 		t.Fatal(err)
 	}
 	current, err := f.provider.GetPolicySet(ctx, &policypb.GetPolicySetRequest{Name: "target.launcher"})
-	if err != nil || len(current.GetPolicySet().GetSpec().GetRules()) != 2 ||
-		current.GetPolicySet().GetSpec().GetRules()[0].GetTargets().GetSandboxes()[0].GetUid() != environment.uid {
+	if err != nil || len(current.GetPolicySet().GetSpec().GetGrants()) != 2 ||
+		current.GetPolicySet().GetSpec().GetGrants()[0].GetSendMessage().GetSandboxes()[0].GetUid() != environment.uid {
 		t.Fatalf("launcher rules = %v, %v", current, err)
 	}
 	retry, err := f.provider.GetPolicyBinding(ctx, &policypb.GetPolicyBindingRequest{Name: "target.launcher"})
@@ -701,8 +701,8 @@ func TestPolicySetCredentialPinsSurviveReplacementAndNameOnlyUpdates(t *testing.
 	}
 	checkPins := func(set *policypb.PolicySet, credential, later string) {
 		t.Helper()
-		rules := set.GetSpec().GetRules()
-		if len(rules) != 2 || rules[0].GetCredentialRef().GetUid() != credential || rules[1].GetCredentialRef().GetUid() != later {
+		rules := set.GetSpec().GetGrants()
+		if len(rules) != 2 || rules[0].GetHttp().GetCredentialRef().GetUid() != credential || rules[1].GetHttp().GetCredentialRef().GetUid() != later {
 			t.Fatalf("stored rules = %v, want credential UIDs %s and %s", rules, credential, later)
 		}
 	}
@@ -864,12 +864,12 @@ func TestLauncherSessionGrantsVerifyExecutionIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rules := current.GetPolicySet().GetSpec().GetRules()
-	if len(rules) != 2 || rules[0].GetTargetIdentity().GetUid() != child || rules[1].GetEnvironments()[0].GetSandbox().GetUid() != environment.uid {
+	rules := current.GetPolicySet().GetSpec().GetGrants()
+	if len(rules) != 2 || rules[0].GetSession().GetTargetIdentity().GetUid() != child || rules[1].GetEnvironment().GetEnvironments()[0].GetSandbox().GetUid() != environment.uid {
 		t.Fatalf("launcher grants: %v", rules)
 	}
-	env := rules[1].GetEnvironments()[0]
-	if rules[0].TargetIdentity.Name != "" || env.Sandbox.Name != "" || env.GetBoundIdentity().GetUid() != child || env.BoundIdentity.Name != "" {
+	env := rules[1].GetEnvironment().GetEnvironments()[0]
+	if rules[0].GetSession().TargetIdentity.Name != "" || env.Sandbox.Name != "" || env.GetBoundIdentity().GetUid() != child || env.BoundIdentity.Name != "" {
 		t.Fatalf("expected UID-only launcher targets: %v", rules)
 	}
 
@@ -880,7 +880,7 @@ func TestLauncherSessionGrantsVerifyExecutionIdentity(t *testing.T) {
 
 	// Names added to the request are authoring residue: pinning stores the
 	// grant UID-only, so the retry is the same grant, not a conflict.
-	rules[0].TargetIdentity.Name = environment.identity
+	rules[0].GetSession().TargetIdentity.Name = environment.identity
 	env.BoundIdentity.Name = environment.identity
 	env.Sandbox.Name = environment.name
 	update := &policypb.UpdatePolicySetRequest{Name: "target.launcher", RecordUid: current.PolicySet.Identity.Uid, Spec: current.PolicySet.Spec}
@@ -891,9 +891,9 @@ func TestLauncherSessionGrantsVerifyExecutionIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	storedEnv := stored.GetPolicySet().GetSpec().GetRules()[1].GetEnvironments()[0]
-	if storedEnv.Sandbox.Name != "" || storedEnv.BoundIdentity.Name != "" || stored.GetPolicySet().GetSpec().GetRules()[0].TargetIdentity.Name != "" {
-		t.Fatalf("pinning retained names: %v", stored.GetPolicySet().GetSpec().GetRules())
+	storedEnv := stored.GetPolicySet().GetSpec().GetGrants()[1].GetEnvironment().GetEnvironments()[0]
+	if storedEnv.Sandbox.Name != "" || storedEnv.BoundIdentity.Name != "" || stored.GetPolicySet().GetSpec().GetGrants()[0].GetSession().TargetIdentity.Name != "" {
+		t.Fatalf("pinning retained names: %v", stored.GetPolicySet().GetSpec().GetGrants())
 	}
 	if _, err := f.actions.PutSandboxLauncherGrant(ctx, req); err != nil {
 		t.Fatalf("retry after naming targets: %v", err)

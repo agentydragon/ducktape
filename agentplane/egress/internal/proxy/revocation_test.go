@@ -187,9 +187,7 @@ func TestLivePolicyRevocationClosesIdleKubernetesWatchesOnEachReplica(t *testing
 		})
 	}
 	set := l.policy.DatabasePolicySet(t, "revocable")
-	updatedRule := rule("/other", account)
-	updatedRule.CredentialRef.Uid = set.Spec.Rules[0].CredentialRef.Uid
-	set.Spec.Rules[0] = updatedRule
+	set.Spec.Grants[0].GetHttp().Paths = []string{"/other"}
 	revocation, stopRevocation := context.WithTimeout(t.Context(), settings.PolicyChangeBound)
 	defer stopRevocation()
 	l.policy.UpdateDatabasePolicySet(t, set)

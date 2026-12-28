@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "claims.go",
         "credential_refs.go",
+        "grant_backfill.go",
         "identities.go",
         "migrations.go",
         "policies.go",
