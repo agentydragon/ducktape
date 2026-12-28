@@ -1,6 +1,8 @@
+load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_files", "strip_prefix")
 load("@rules_pkg//pkg:zip.bzl", "pkg_zip")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+load("//devinfra/js:ts_library.bzl", "ts_library")
 
 genrule(
     name = "indicator_stylesheets",
@@ -12,18 +14,44 @@ genrule(
     cmd = "cat $(SRCS) > $@",
 )
 
+ts_config(
+    name = "tsconfig",
+    src = "tsconfig.json",
+)
+
+ts_library(
+    name = "status",
+    srcs = [
+        "declarations.d.ts",
+        "status.ts",
+    ],
+    tsconfig = ":tsconfig",
+    visibility = ["//dashboard/gnome:__pkg__"],
+)
+
+ts_library(
+    name = "lifecycle",
+    srcs = [
+        "declarations.d.ts",
+        "lifecycle.ts",
+    ],
+    tsconfig = ":tsconfig",
+    visibility = ["//dashboard/gnome:__pkg__"],
+    deps = [":status"],
+)
+
 pkg_files(
     name = "extension_files",
     srcs = [
         "extension.js",
         "indicator.js",
-        "lifecycle.js",
         "metadata.json",
         "prefs.js",
         "schemas/org.gnome.shell.extensions.dashboard.gschema.xml",
         "session.js",
         "settings.js",
-        "status.js",
+        ":lifecycle",
+        ":status",
         ":stylesheet.css",
     ],
     strip_prefix = strip_prefix.from_pkg(),
