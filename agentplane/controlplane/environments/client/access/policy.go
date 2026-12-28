@@ -55,11 +55,11 @@ func ParseRule(g *resourcepb.Grant) (Rule, error) {
 	for _, op := range rule.Operations {
 		var operation string
 		switch op {
-		case resourcepb.EnvironmentAccess_READ:
+		case resourcepb.EnvironmentAccess_OPERATION_READ:
 			operation = read
-		case resourcepb.EnvironmentAccess_RESUME:
+		case resourcepb.EnvironmentAccess_OPERATION_RESUME:
 			operation = resume
-		case resourcepb.EnvironmentAccess_BIND_SESSION:
+		case resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION:
 			operation = bindSession
 		default:
 			return Rule{}, fmt.Errorf("unsupported operation %v", op)

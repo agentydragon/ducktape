@@ -30,7 +30,7 @@ func TestIdentityGrants(t *testing.T) {
 		index.PutPolicySet(&policypb.PolicySet{
 			Identity: identity,
 			Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{
-				{Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{Operations: []resourcepb.SessionAccess_Operation{map[string]resourcepb.SessionAccess_Operation{"read": resourcepb.SessionAccess_READ, "control": resourcepb.SessionAccess_CONTROL, "create": resourcepb.SessionAccess_CREATE}[op]}, TargetIdentity: &resourcepb.SessionIdentity{Name: name, Uid: worker.UID}}}},
+				{Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{Operations: []resourcepb.SessionAccess_Operation{map[string]resourcepb.SessionAccess_Operation{"read": resourcepb.SessionAccess_OPERATION_READ, "control": resourcepb.SessionAccess_OPERATION_CONTROL, "create": resourcepb.SessionAccess_OPERATION_CREATE}[op]}, TargetIdentity: &resourcepb.SessionIdentity{Name: name, Uid: worker.UID}}}},
 			}},
 		})
 		index.PutBinding(&policypb.PolicyBinding{
@@ -62,12 +62,12 @@ func TestIdentityGrants(t *testing.T) {
 }
 
 func TestRejectsIncompleteOrAmbiguousRules(t *testing.T) {
-	for _, ops := range [][]resourcepb.SessionAccess_Operation{nil, {resourcepb.SessionAccess_READ, 999}, {resourcepb.SessionAccess_CREATE, resourcepb.SessionAccess_CREATE}} {
+	for _, ops := range [][]resourcepb.SessionAccess_Operation{nil, {resourcepb.SessionAccess_OPERATION_READ, 999}, {resourcepb.SessionAccess_OPERATION_CREATE, resourcepb.SessionAccess_OPERATION_CREATE}} {
 		if _, err := sessionrule.ParseRule(&resourcepb.Grant{Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{Operations: ops, TargetIdentity: &resourcepb.SessionIdentity{Name: "worker", Uid: "00000000-0000-4000-8000-000000000001"}}}}); err == nil {
 			t.Errorf("accepted %v", ops)
 		}
 	}
-	if _, err := sessionrule.ParseRule(&resourcepb.Grant{Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{Operations: []resourcepb.SessionAccess_Operation{resourcepb.SessionAccess_CONTROL}, TargetIdentity: &resourcepb.SessionIdentity{Name: "worker"}}}}); err == nil {
+	if _, err := sessionrule.ParseRule(&resourcepb.Grant{Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{Operations: []resourcepb.SessionAccess_Operation{resourcepb.SessionAccess_OPERATION_CONTROL}, TargetIdentity: &resourcepb.SessionIdentity{Name: "worker"}}}}); err == nil {
 		t.Error("accepted a name-only target")
 	}
 }
