@@ -4,6 +4,7 @@ The [task DAG](task_dag.md) owns status, prerequisites and release decisions. St
 
 ## Control plane and execution
 
+- [Operational limits](operational_limits.md) — review hardcoded capacities, timeouts and compatibility constraints.
 - [Architecture](architecture_overview.md) and [service and storage boundaries](service_and_storage_boundaries.md) — decide which capabilities need a common authority and which can run alone.
 - [Control plane interfaces](control_plane_components.md) and [Kubernetes decoupling](kubernetes_decoupling.md) — backend contracts and cluster-free workflows. See [current routing](../controlplane/README.md) and [rollout checks](../controlplane/README.md#rollout-with-active-sessions).
 - [Session and Environment model](session_environment_model.md) — attachments, placement and [record granularity](task_dag.md#environment_record_granularity--reconsider-the-environment-records-granularity). [Session lifecycle](session_lifecycle.md) covers restart, subscriptions, archive and deletion.
