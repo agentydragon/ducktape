@@ -46,10 +46,7 @@ import {
   WatchEnvironmentResourceSummariesResponseSchema,
 } from "../../controlplane/environments/api/environment_service_pb";
 import { TEST_REASONING_EFFORTS } from "../sessions/testing/model_catalog";
-import {
-  acknowledgedQuiescingLifecycleFixture,
-  runtimeDiagnosticsFixture,
-} from "../environments/testing/runtime_diagnostics";
+import { statusRoutes, visualResources } from "./environment_status_fixtures";
 import { clone, create, type JsonValue } from "@bufbuild/protobuf";
 import "@mantine/core/styles.css";
 import App from "../shell/app";
@@ -63,7 +60,7 @@ import {
   WatchOperatorThreadStatesResponseSchema,
 } from "../../app/api/app_service_pb";
 import { MigrationService } from "../../postgres/migrationstatus/migrations_pb";
-import { Harness, ProcessState } from "../../proto/session_pb";
+import { Harness } from "../../proto/session_pb";
 import {
   HistoryService,
   ReadSessionViewEntitiesResponseSchema,
@@ -71,7 +68,7 @@ import {
   SessionSummarySchema,
   WatchSessionSummariesResponseSchema,
 } from "../../history_service/api/history_service_pb";
-import { actionIntegrationSummaryRoutes, actionPreview } from "../actions/testing/visual_fixtures";
+import { actionIntegrationSummaryRoutes, actionPreview, type ActionKey } from "../actions/testing/visual_fixtures";
 import { maskSessionSummary } from "../sessions/testing/session_summary_mask";
 import { mount } from "./mount";
 import { streamRegistry } from "../transport/stream_status";
@@ -87,11 +84,7 @@ import { draftRoutes } from "./draft_fixtures";
 import { notificationRoutes } from "../notifications/testing/notification_fixtures";
 import { connectionRoutes, credentialRoutes } from "../connections/testing/connection_fixtures";
 import { commandRoutes, rememberInput } from "./dispatch_fixtures";
-import {
-  RETAINED_IDENTITY_RECORDS,
-  type EnvironmentSessionFixtureState,
-  visualResources,
-} from "./environment_fixtures";
+import { RETAINED_IDENTITY_RECORDS, type EnvironmentSessionFixtureState } from "./environment_fixtures";
 
 // Each test owns its local-command fixtures.
 localStorage.clear();
@@ -151,8 +144,6 @@ type Flag =
   | "unknownMcpStatus"
   | "mcpLinkageChanged"
   | "mcpHealthChanged"
-  | "identityWatchUnavailable"
-  | "identityBindingsUnavailable"
   | "identityStreamDropped"
   | "volumeStreamDropped"
   | "healthChecksWaiting"
@@ -608,10 +599,6 @@ registerRoutes(
       ? { actionRequest: create(ActionRequestSchema, { ...request, state: ActionState.ALLOWED, version: 2n }) }
       : fail(Code.NotFound, "Action request not found");
   }),
-  rpcRoute(EnvironmentService.method.watchEnvironmentResources, (input, signal) => {
-    const environment = environmentByUid(input.environmentUid);
-    return rpcWatch(environment ? [visualResources(environment)] : [], signal);
-  }),
   rpcRoute(EnvironmentService.method.watchEnvironmentResourceSummaries, (input, signal) => {
     const { environmentUids } = input;
     return rpcWatch(
@@ -632,34 +619,7 @@ registerRoutes(
       signal
     );
   }),
-  rpcRoute(EnvironmentService.method.watchRuntimeDiagnostics, (input, signal) =>
-    rpcWatch(
-      [
-        {
-          diagnostics: runtimeDiagnosticsFixture(environmentByUid(input.environmentUid)!.uid, {
-            environmentRuntimeBootId: "visual-runner-boot-01",
-            lifecycle: acknowledgedQuiescingLifecycleFixture({
-              generation: 3n,
-              sessionId: "ready-session",
-              journalSealUid: "visual-incarnation-01",
-              journalSealCursor: 19n,
-              acknowledgementCursor: 18n,
-            }),
-            processes: [
-              {
-                processId: "visual-claude-process-01",
-                pid: 18001n,
-                harness: Harness.CLAUDE,
-                state: ProcessState.RUNNING,
-                assignedSessionIds: ["ready-session"],
-              },
-            ],
-          }),
-        },
-      ],
-      signal
-    )
-  )
+  ...statusRoutes()
 );
 
 export const archive: ReturnType<typeof historyArchive> = historyArchive();
@@ -955,9 +915,6 @@ registerRoutes(
   rpcRoute(PolicyService.method.watchPolicyBindings, (input, signal) => {
     const subject = input.selector.case === "subject" ? input.selector.value : {};
     const identityUid = input.selector.case === "identityUid" ? input.selector.value : null;
-    if (identityUid !== null && flags.has("identityBindingsUnavailable")) {
-      return fail(Code.Unavailable, "the Policy Service identity bindings watch is unavailable");
-    }
     const bindings =
       input.selector.case === "everyIdentity"
         ? identityBindings
@@ -976,9 +933,6 @@ registerRoutes(
     );
   }),
   rpcRoute(PolicyService.method.watchIdentities, (_input, signal) => {
-    if (flags.has("identityWatchUnavailable")) {
-      return fail(Code.Unavailable, "the Policy Service identity watch is unavailable");
-    }
     if (droppedBefore("identityStreamDropped", PolicyService.method.watchIdentities))
       fail(Code.Unavailable, "the harness dropped this stream");
     return liveRpcWatch(
@@ -1116,7 +1070,7 @@ export function holdPosts(hold: boolean): void {
   else releasePost?.();
 }
 export function showActionPreview(
-  action: { group: string; name: string },
+  action: ActionKey,
   args: NonNullable<ActionRequest["arguments"]>,
   summaries: Record<string, JsonValue> | null
 ): void {

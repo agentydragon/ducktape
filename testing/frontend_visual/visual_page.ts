@@ -10,7 +10,10 @@ import { expect, it } from "vitest";
 declare global {
   interface Window {
     __visualNetworkLedger__?: { pending: string[]; violations: string[] };
-    captureDiagnostics(targets: [Element]): { clip: { x: number; y: number; width: number; height: number } };
+    captureDiagnostics(
+      targets: [Element],
+      extra?: { x: number; y: number; width: number; height: number } | null
+    ): { clip: { x: number; y: number; width: number; height: number } };
   }
 }
 
@@ -24,7 +27,12 @@ interface Viewport {
 export const desktop: Viewport = { width: 1200, height: 900, scale: 1 };
 export const mobile: Viewport = { width: 412, height: 915, scale: 2.625 };
 
-type Capture = (options?: { checkpoint?: string; target?: Locator; clearHover?: boolean }) => Promise<void>;
+type Capture = (options?: {
+  checkpoint?: string;
+  target?: Locator;
+  include?: Locator;
+  clearHover?: boolean;
+}) => Promise<void>;
 type VisualBody = (page: Page, capture: Capture, viewport: Viewport) => Promise<void>;
 
 export function visual(name: string, screens: Viewport | "both" | "touch", body: VisualBody): void {
@@ -137,7 +145,7 @@ window.captureDiagnostics = ${asset("capture_diagnostics.js")} })()`);
       await page.goto(pathToFileURL(join(root, env("HARNESS_PATH"))).href);
       await body(
         page,
-        async ({ checkpoint, target, clearHover } = {}) => {
+        async ({ checkpoint, target, include, clearHover } = {}) => {
           if (clearHover) await page.mouse.move(0, 0);
           await waitForStable(page);
           // Match testing/frontend_visual/page_capture.py: repaint after scrolling so
@@ -152,7 +160,12 @@ window.captureDiagnostics = ${asset("capture_diagnostics.js")} })()`);
           }
           expect(errors).toEqual([]);
           const path = join(profile, "capture.png");
-          const clip = await target?.evaluate((element) => window.captureDiagnostics([element]).clip);
+          const extra = await include?.boundingBox();
+          if (include && !extra) throw new Error("Missing capture bounds for " + include.toString());
+          const clip = await target?.evaluate(
+            (element, extra) => window.captureDiagnostics([element], extra).clip,
+            extra
+          );
           await page.screenshot({ path, clip, fullPage: clip !== undefined });
           publish("screenshot", path, checkpoint);
         },

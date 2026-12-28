@@ -145,6 +145,23 @@ agentplane_vitest_test(
 )
 
 ts_library(
+    name = "environment_status_fixtures",
+    srcs = ["environment_status_fixtures.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":clock",
+        ":connect_fetch",
+        ":fetch_mock",
+        ":network",
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/frontend/environments/testing:environment_inventory",
+        "//agentplane/frontend/environments/testing:runtime_diagnostics",
+        "//agentplane/proto:session_pb",
+    ],
+)
+
+ts_library(
     name = "visual_app",
     srcs = [
         "dispatch_fixtures.ts",
@@ -157,6 +174,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":egress",
+        ":environment_status_fixtures",
         ":fetch_mock",
         ":history_archive",
         ":identities",
@@ -187,7 +205,6 @@ ts_library(
         "//agentplane/frontend/environments:live",
         "//agentplane/frontend/environments/testing:environment",
         "//agentplane/frontend/environments/testing:environment_inventory",
-        "//agentplane/frontend/environments/testing:runtime_diagnostics",
         "//agentplane/frontend/notifications/testing:notification_fixtures",
         "//agentplane/frontend/policy:metadata",
         "//agentplane/frontend/sessions:inventory",
@@ -304,6 +321,53 @@ agentplane_ts_visual_test(
     ],
 )
 
+agentplane_ts_visual_test(
+    srcs = ["debug_history_entry.tsx"],
+    suite = "debug_history",
+    title = "debug history",
+    deps = [
+        ":fetch_mock",
+        ":history_archive",
+        ":mount",
+        ":session_ids",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/sessions:chronological_debug",
+        "//agentplane/history_service/api:history_service_pb",
+    ],
+)
+
+agentplane_ts_visual_test(
+    srcs = ["environment_display_entry.tsx"],
+    suite = "environment_display",
+    title = "environment display",
+    deps = [
+        ":environment_status_fixtures",
+        ":fetch_mock",
+        ":identities",
+        ":mount",
+        ":network",
+        ":stream_status",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//agentplane/app:public_config_pb",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/frontend/environments:environment_status",
+        "//agentplane/frontend/environments:environment_status_view",
+        "//agentplane/frontend/environments/testing:environment_inventory",
+        "//agentplane/frontend/sessions:environment_identity",
+        "//agentplane/frontend/transport:query",
+        "//agentplane/frontend/transport:stream_status",
+        "//agentplane/policy/api:policy_service_pb",
+    ],
+)
+
 ts_library(
     name = "python_entry",
     srcs = [
@@ -315,7 +379,6 @@ ts_library(
     deps = [
         ":fetch_mock",
         ":identities",
-        ":mount",
         ":network",
         ":policies",
         ":realistic_policy_grants",
@@ -323,27 +386,14 @@ ts_library(
         ":session_fixtures",
         ":session_ids",
         ":session_rows",
-        ":stream_status",
         ":visual_app",
         ":visual_rollouts",
         "//:node_modules/@bufbuild/protobuf",
-        "//:node_modules/@mantine/core",
-        "//:node_modules/@tanstack/react-query",
-        "//:node_modules/@types/react",
-        "//:node_modules/react",
-        "//:node_modules/react-router",
-        "//agentplane/app:public_config_pb",
         "//agentplane/app/api:app_service_pb",
-        "//agentplane/frontend/actions/testing:action_fixtures",
-        "//agentplane/frontend/environments:environment_status",
-        "//agentplane/frontend/environments:environment_status_view",
         "//agentplane/frontend/environments/testing:environment_inventory",
-        "//agentplane/frontend/sessions:chronological_debug",
-        "//agentplane/frontend/sessions:environment_identity",
         "//agentplane/frontend/sessions:inventory",
         "//agentplane/frontend/sessions/history_sync:sync",
         "//agentplane/frontend/sessions/history_sync:window",
-        "//agentplane/frontend/transport:query",
         "//agentplane/harness_host:harness_host_pb",
         "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:event_log_pb",
@@ -643,8 +693,6 @@ filegroup(
     srcs = ["visual/index.html"],
 )
 
-check_vitest_specs()
-
 ts_library(
     name = "realistic_policy_grants",
     srcs = ["realistic_policy_grants.ts"],
@@ -656,3 +704,41 @@ ts_library(
         "//agentplane/policy/api:policy_service_pb",
     ],
 )
+
+agentplane_ts_visual_test(
+    srcs = [
+        "action_presentation_controls.ts",
+        "action_presentation_entry.ts",
+    ],
+    suite = "action_presentation",
+    title = "action presentation",
+    deps = [":visual_app"],
+)
+
+agentplane_ts_visual_test(
+    srcs = [
+        "action_approvals_controls.ts",
+        "action_approvals_entry.ts",
+    ],
+    suite = "action_approvals",
+    title = "action approvals",
+    deps = [
+        ":visual_app",
+        "//agentplane/frontend/actions/testing:action_fixtures",
+    ],
+)
+
+agentplane_ts_visual_test(
+    srcs = [
+        "action_audit_controls.ts",
+        "action_audit_entry.ts",
+    ],
+    suite = "action_audit",
+    title = "action audit",
+    deps = [
+        ":visual_app",
+        "//agentplane/frontend/actions/testing:action_fixtures",
+    ],
+)
+
+check_vitest_specs()

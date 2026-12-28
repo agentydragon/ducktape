@@ -7,7 +7,6 @@ import {
   mountApp,
   otherThreadReply,
   holdPosts,
-  showActionPreview,
   ageOutage,
   pendingCommands,
   rememberPendingInput,
@@ -18,7 +17,6 @@ import { registerRoutes } from "./fetch_mock";
 import {
   addProvisioningEnvironment,
   addSuspendedEnvironments,
-  requiredEnvironment,
   visualNativeSpec,
 } from "../environments/testing/environment_inventory";
 import { POLICY_SETS } from "./policies";
@@ -59,28 +57,15 @@ import {
   viewState,
 } from "./session_rows";
 import { publishStreams } from "./network";
-import { Paper } from "@mantine/core";
-import { HashRouter } from "react-router";
-import { create } from "@bufbuild/protobuf";
 import { HarnessAttachment_State } from "../../harness_host/harness_host_pb";
 import { type SessionListItem } from "../sessions/inventory";
 import { AppService } from "../../app/api/app_service_pb";
-import { HeadlampSchema } from "../../app/public_config_pb";
 import { ItemKind, TurnStatus } from "../../proto/event_pb";
 import { Harness, HarnessState, SetupState } from "../../proto/session_pb";
 import { type SessionViewEntity } from "../../history_service/api/history_service_pb";
-import { EnvironmentStatusTrigger } from "../environments/status_tooltip";
-import { StatusView } from "../environments/environment_status_view";
-import { mount } from "./mount";
-import { QueryClientProvider } from "@tanstack/react-query";
-import { createAppQueryClient } from "../transport/query";
-import { ChronologicalDebugProvider, useOpenChronologicalDebug } from "../sessions/history/chronological_debug";
-import { EnvironmentIdentity } from "../sessions/environment_identity";
 import { rememberRowHeight } from "../../../util/frontend/transcript/history_sizes";
-import { liveStream } from "./stream_status";
 import rollout from "./realistic_rollout.json";
 import reportedRollout from "./reported_rollout.json";
-import { hiddenCodepoints, longPendingAction } from "../actions/testing/action_fixtures";
 import {
   recordDispatchCoverageLoss,
   rememberDispatch,
@@ -95,7 +80,6 @@ import {
   bindEnvironmentIdentity,
   centralSamplerOnEnvironment,
   setRunningEnvironmentConditions,
-  setEnvironmentPreset,
 } from "./environment_fixtures";
 
 function withDormantSession(session: SessionListItem): SessionListItem {
@@ -184,11 +168,6 @@ function serveRollout(name: string, entries: typeof rollout | typeof reportedRol
   sessionFixtures.sessionViewRows = (id) => realisticRolloutRows(id, entries);
 }
 
-function DebugHistoryTrigger() {
-  const open = useOpenChronologicalDebug();
-  return <button onClick={() => open()}>Debug history</button>;
-}
-
 /** Callable fixture builders, not a name-to-recipe dispatcher. Python owns their composition. */
 const visualHarness = {
   dispatcherActivityHost: addDispatcherActivityHost,
@@ -233,7 +212,6 @@ const visualHarness = {
       fixture.callerBinding
     );
   },
-  setEnvironmentPreset,
   bindEnvironmentIdentity,
   setHistoricalSession,
   nameSession(sessionId: string, name: string): void {
@@ -245,55 +223,6 @@ const visualHarness = {
     centralSamplerOnEnvironment(sessionId, environmentName, (sessionId, activity) => {
       sessionActivityOverrides.set(sessionId, activity);
     });
-  },
-  mountEnvironmentIdentity(identityName: string | null, width: number): void {
-    const identityUid = identityName
-      ? (identities.find((item) => item.identity?.name === identityName)?.identity?.uid ?? `identity-${identityName}`)
-      : null;
-    mount(
-      <HashRouter>
-        <Paper withBorder p="md" w={width} mx="auto">
-          <EnvironmentIdentity
-            identityName={identityName}
-            identityUid={identityUid}
-            environmentStream={liveStream("Environments")}
-          />
-        </Paper>
-      </HashRouter>
-    );
-  },
-  mountEnvironmentStatusTrigger(name: string): void {
-    const environment = requiredEnvironment(name);
-    mount(
-      <div style={{ display: "flex", justifyContent: "center", padding: 16 }}>
-        <EnvironmentStatusTrigger environment={environment} />
-      </div>
-    );
-  },
-  mountEnvironmentStatus(name: string, width: number): void {
-    const environment = requiredEnvironment(name);
-    mount(
-      <div style={{ width, marginInline: "auto" }}>
-        <QueryClientProvider client={createAppQueryClient()}>
-          <StatusView
-            environment={environment}
-            current
-            headlamp={create(HeadlampSchema, {
-              baseUrl: "https://headlamp.test.invalid",
-              clusterName: "test-cluster",
-            })}
-            active
-          />
-        </QueryClientProvider>
-      </div>
-    );
-  },
-  mountDebugHistory(): void {
-    mount(
-      <ChronologicalDebugProvider sessionId={IDLE_SESSION}>
-        <DebugHistoryTrigger />
-      </ChronologicalDebugProvider>
-    );
   },
   autosuspendCountdown(): void {
     autosuspendCountdown(sessionFixtures);
@@ -312,9 +241,6 @@ const visualHarness = {
   setDispatcherActivity,
   publish: publishFlag,
   ageOutage,
-  showActionPreview,
-  longPendingAction,
-  hiddenCodepoints,
   recovery(kind: "messages" | "tools" | "quiet"): void {
     sessionFixtures.sessionViewRows = (id) => recoveryRows(id, kind);
   },

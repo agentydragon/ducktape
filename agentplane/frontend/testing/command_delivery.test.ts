@@ -1,7 +1,7 @@
 import type { Locator, Page } from "playwright";
 import { expect } from "playwright/test";
 import { vi } from "vitest";
-import { visual, waitForStable } from "../../../testing/frontend_visual/visual_page";
+import { desktop, visual, waitForStable } from "../../../testing/frontend_visual/visual_page";
 import type * as DeliveryControls from "./command_delivery_controls";
 
 declare global {
@@ -454,4 +454,31 @@ visual("test_cancel_unsent_input", "touch", async (page, capture) => {
   await capture({ target: row });
   await row.getByRole("button", { name: "Cancel" }).click();
   await expect(row).toHaveCount(0);
+});
+
+visual("test_debug_history_latest_session_pending_raw", desktop, async (page, capture) => {
+  await mountDelivery(page, (h) => {
+    h.pendingCommands();
+    return h.rememberPendingInput();
+  });
+  await expect(page.locator('[data-thread-anchor="16"]')).toBeVisible();
+  const pending = page.locator('.transcript-user-bubble[data-message-phase="local"]');
+  await expect(pending).toContainText("Continue when ready.");
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Debug history" }).click();
+  const observations = page.getByLabel("Chronological observations");
+  await expect(observations).toBeVisible();
+  await expect(observations.locator("[data-debug-observation]").first()).toBeVisible();
+  await page.mouse.move(0, 0);
+  const drawer = page.getByRole("dialog", { name: "Chronological debug" });
+  const row = drawer.locator('[data-debug-observation="26"]');
+  const summary = row.locator(".ui-disclosure-summary");
+  await expect(summary).toHaveText("Observation 26 · command_admitted");
+  await summary.click();
+  await expect(row.locator(".ui-code-block")).toContainText("Continue past the failing test");
+  await capture();
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+  await expect(pending).toBeVisible();
+  await expect(pending).toContainText("Continue when ready.");
 });

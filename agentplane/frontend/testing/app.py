@@ -42,23 +42,12 @@ class Flag(StrEnum):
     INVENTORY_STREAM_DROPPED = "inventoryStreamDropped"
     COMMAND_ADMISSION_TIMED_OUT = "commandAdmissionTimedOut"
     COMMAND_SUBMISSION_REFUSED = "commandSubmissionRefused"
-    PENDING_ACTIONS = "pendingActions"
-    PROFILED_ACTION = "profiledAction"
-    # Two opted-in reads ahead of PENDING_ACTIONS: a queue that overflows the attention strip even
-    # after one decision.
-    PENDING_ACTION_OVERFLOW = "pendingActionOverflow"
-    COMPACT_POD_ACTION = "compactPodAction"
-    GMAIL_DRAFT_HISTORY = "gmailDraftHistory"
-    PAGED_ACTION_HISTORY = "pagedActionHistory"
-    ACTION_GROUPS_UNAVAILABLE = "actionGroupsUnavailable"
     NOTIFICATION_STREAM_DROPPED = "notificationStreamDropped"
     NOTIFICATION_EXTRA_ENTRY = "notificationExtraEntry"
     CONNECTION_RENAMED = "connectionRenamed"
     UNKNOWN_MCP_STATUS = "unknownMcpStatus"
     MCP_LINKAGE_CHANGED = "mcpLinkageChanged"
     MCP_HEALTH_CHANGED = "mcpHealthChanged"
-    IDENTITY_WATCH_UNAVAILABLE = "identityWatchUnavailable"
-    IDENTITY_BINDINGS_UNAVAILABLE = "identityBindingsUnavailable"
     # The identity watch sends its opening, then drops; every reconnect fails.
     IDENTITY_STREAM_DROPPED = "identityStreamDropped"
     # The volume watch sends its opening, then drops; every reconnect fails.
@@ -70,7 +59,6 @@ class Flag(StrEnum):
     # The Environments inventory watch opens and sends nothing.
     INVENTORY_WAITING = "inventoryWaiting"
     # The pending Action watch opens and sends nothing.
-    ACTIONS_WAITING = "actionsWaiting"
 
 
 class Scene(StrEnum):
@@ -78,8 +66,6 @@ class Scene(StrEnum):
 
     ADD_PROVISIONING_ENVIRONMENT = "addProvisioningEnvironment"
     ADD_SUSPENDED_ENVIRONMENTES = "addSuspendedEnvironments"
-    LONG_PENDING_ACTION = "longPendingAction"
-    HIDDEN_CODEPOINTS = "hiddenCodepoints"
     DORMANT_SESSION = "dormantSession"
     DISPATCHER_ACTIVITY_HOST = "dispatcherActivityHost"
     INTERLEAVED_EVENTS = "interleavedEvents"
@@ -203,12 +189,6 @@ class AgentplaneFixture:
     async def add_realistic_policy_grants(self) -> None:
         await self.page.evaluate("() => window.agentplaneVisual.addRealisticPolicyGrants()")
 
-    async def set_environment_preset(self, environment: str, preset: str) -> None:
-        await self.page.evaluate(
-            "([environment, preset]) => window.agentplaneVisual.setEnvironmentPreset(environment, preset)",
-            [environment, preset],
-        )
-
     async def bind_environment_identity(self, environment: str, identity: str) -> None:
         await self.page.evaluate(
             "([environment, identity]) => window.agentplaneVisual.bindEnvironmentIdentity(environment, identity)",
@@ -232,23 +212,6 @@ class AgentplaneFixture:
 
     async def mount_session(self, session_id: str) -> None:
         await self.mount_app(f"/sessions/{session_id}")
-
-    async def mount_environment_identity(self, name: str | None, *, width: int) -> None:
-        await self.page.evaluate(
-            "([name, width]) => window.agentplaneVisual.mountEnvironmentIdentity(name, width)", [name, width]
-        )
-
-    async def mount_environment_status_trigger(self, name: str) -> None:
-        await self.page.evaluate("name => window.agentplaneVisual.mountEnvironmentStatusTrigger(name)", name)
-
-    async def mount_environment_status(self, name: str, *, width: int) -> None:
-        await self.page.evaluate(
-            "([name, width]) => window.agentplaneVisual.mountEnvironmentStatus(name, width)", [name, width]
-        )
-        await expect(self.page.get_by_test_id("environment-environment-runtime-diagnostics")).to_be_attached()
-
-    async def mount_debug_history(self) -> None:
-        await self.page.evaluate("() => window.agentplaneVisual.mountDebugHistory()")
 
     async def mount_action_presentations(self, *, sidebar_width: int, detail_width: int, mcp: bool) -> None:
         await self.page.evaluate(

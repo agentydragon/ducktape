@@ -2,12 +2,11 @@
 
 import pytest
 import pytest_bazel
-from playwright.async_api import Locator, expect
+from playwright.async_api import expect
 
 from agentplane.frontend.testing.app import AgentplaneFixture, Flag
-from agentplane.frontend.testing.visual_fixtures import DESKTOP_AND_MOBILE, MOBILE_ONLY, routed_content_width
+from agentplane.frontend.testing.visual_fixtures import DESKTOP_AND_MOBILE, MOBILE_ONLY
 from testing.frontend_visual.capture import VisualPage
-from testing.frontend_visual.viewports import Viewport
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -164,57 +163,6 @@ async def test_session_form_shows_the_selected_environment_identity(view: Visual
     await expect(panel.get_by_role("list", name="Effective policy sets")).to_be_visible()
     await panel.scroll_into_view_if_needed()
     await view.capture("identity_policy_sets", target=panel)
-
-
-async def _mount_identity(app: AgentplaneFixture, viewport: Viewport, name: str | None) -> Locator:
-    await app.mount_environment_identity(name, width=routed_content_width(viewport))
-    return app.page.get_by_role("region", name="Environment identity")
-
-
-@DESKTOP_AND_MOBILE
-async def test_session_form_shows_when_the_environment_has_no_identity(
-    view: VisualPage, app: AgentplaneFixture, viewport: Viewport
-) -> None:
-    identity = await _mount_identity(app, viewport, None)
-    await expect(identity.get_by_text("No identity is assigned to this environment.")).to_be_visible()
-    await view.capture(target=identity)
-
-
-@DESKTOP_AND_MOBILE
-async def test_session_form_reports_a_missing_environment_identity(
-    view: VisualPage, app: AgentplaneFixture, viewport: Viewport
-) -> None:
-    identity = await _mount_identity(app, viewport, "missing-visual-identity")
-    await expect(identity.get_by_role("alert", name="Environment identity is missing")).to_contain_text(
-        "missing-visual-identity"
-    )
-    await view.capture(target=identity)
-
-
-@DESKTOP_AND_MOBILE
-async def test_session_form_waits_for_a_failing_identity_watch(
-    view: VisualPage, app: AgentplaneFixture, viewport: Viewport
-) -> None:
-    await app.set_flag(Flag.IDENTITY_WATCH_UNAVAILABLE)
-    await app.age_outage(10000)
-    identity = await _mount_identity(app, viewport, "environment-policy-identity")
-    await expect(identity.get_by_role("status", name="Waiting for Identities")).to_contain_text(
-        "Waiting for Identities · 10 s"
-    )
-    await view.capture(target=identity)
-
-
-@DESKTOP_AND_MOBILE
-async def test_session_form_waits_for_a_failing_bindings_watch(
-    view: VisualPage, app: AgentplaneFixture, viewport: Viewport
-) -> None:
-    await app.set_flag(Flag.IDENTITY_BINDINGS_UNAVAILABLE)
-    await app.age_outage(10000)
-    identity = await _mount_identity(app, viewport, "environment-policy-identity")
-    await expect(identity.get_by_role("status", name="Waiting for Policy bindings")).to_contain_text(
-        "Waiting for Policy bindings · 10 s"
-    )
-    await view.capture(target=identity)
 
 
 async def test_deleting_an_unreferenced_identity_returns_to_the_list(view: VisualPage, app: AgentplaneFixture) -> None:

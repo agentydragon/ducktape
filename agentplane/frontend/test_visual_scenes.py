@@ -18,8 +18,8 @@ from agentplane.frontend.testing.app import (
     Flag,
     Scene,
 )
-from agentplane.frontend.testing.visual_assertions import _focus, _open_phone_navigation
-from agentplane.frontend.testing.visual_fixtures import DESKTOP_AND_MOBILE, MOBILE_ONLY, routed_content_width
+from agentplane.frontend.testing.visual_assertions import _focus
+from agentplane.frontend.testing.visual_fixtures import DESKTOP_AND_MOBILE, MOBILE_ONLY
 from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.page_capture import wait_for_stable
 from testing.frontend_visual.viewports import DESKTOP, MOBILE, Viewport
@@ -59,24 +59,6 @@ async def test_running_environment_status_hover(view: VisualPage, app: Agentplan
     await preview.get_by_role("link", name="Open Status").press("Enter")
     await expect(view.page.get_by_role("tab", name="Status", exact=True)).to_have_attribute("aria-selected", "true")
     await expect(preview).to_be_hidden()
-
-
-@DESKTOP_AND_MOBILE
-async def test_starting_environment_status_hover(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_environment_status_trigger("pending-environment")
-    status = view.page.get_by_role("button", name="Environment status: Starting")
-    await status.hover()
-    tooltip = view.page.get_by_role("dialog", name="Environment status")
-    await expect(tooltip).to_contain_text("Waiting for the Environment Pod to become ready")
-    await expect(tooltip).to_be_in_viewport(ratio=1)
-    await status.click()
-    viewport = view.page.viewport_size
-    assert viewport is not None
-    await view.page.mouse.move(1, viewport["height"] - 1)
-    await expect(tooltip).to_be_visible()
-    await view.capture(target=status, include=tooltip)
-    await view.page.mouse.click(1, viewport["height"] - 1)
-    await expect(tooltip).to_be_hidden()
 
 
 @DESKTOP_AND_MOBILE
@@ -401,17 +383,6 @@ async def test_environment_create_session_suspended(view: VisualPage, app: Agent
     await view.capture(target=view.page.locator("#app"))
 
 
-@DESKTOP_AND_MOBILE
-async def test_environment_status_idle_suspended(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
-    await app.build(Scene.ADD_SUSPENDED_ENVIRONMENTES)
-    await app.mount_environment_status("idle-suspended-environment", width=routed_content_width(viewport))
-    minutes = view.page.get_by_label("Idle suspend minutes for idle-suspended-environment")
-    await expect(minutes).to_have_value("30")
-    diagnostics = view.page.get_by_test_id("environment-environment-runtime-diagnostics")
-    await expect(diagnostics).to_contain_text("Runtime diagnostics are unavailable until it is running.")
-    await view.capture(target=view.page.get_by_role("table").filter(has=minutes), include=diagnostics)
-
-
 async def test_environments_stale(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.WATCH_STALE)
     await app.age_outage(90000)
@@ -430,83 +401,6 @@ async def test_environment_status_last_seen(view: VisualPage, app: AgentplaneFix
     await expect(page.get_by_text("Credential at last check: environment-policy-identity")).to_be_visible()
     await expect(page.get_by_label("Wake on message for ready-environment")).to_be_disabled()
     await view.capture(target=page.locator("#app"))
-
-
-@DESKTOP_AND_MOBILE
-async def test_profiled_action_requires_full_review(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.set_flag(Flag.PROFILED_ACTION)
-    await app.mount_session(IDLE_SESSION)
-    page = view.page
-    await _open_phone_navigation(page)
-    section = page.locator(".agentplane-actions-sidebar")
-    await page.wait_for_selector('.agentplane-actions-sidebar-toggle[aria-expanded="true"]', state="attached")
-    await expect(
-        section.get_by_text("Execution profile · action_service. Review full details before deciding.")
-    ).to_be_visible()
-    await expect(section.get_by_role("button", name="Approve restart the test backup service")).to_have_count(0)
-    await view.capture("profiled-action-sidebar", target=section)
-
-    await section.get_by_role("link", name="View details for restart the test backup service").click()
-    await expect(
-        page.get_by_text("Selected principal · Agentplane Action Service workload", exact=True)
-    ).to_be_visible()
-    await expect(page.locator('[data-testid="action-execution-profile"]')).to_contain_text(
-        "Execution profile · action_service"
-    )
-    await expect(page.get_by_role("button", name="Approve", exact=True)).to_be_enabled()
-    await expect(page.get_by_role("button", name="Deny", exact=True)).to_be_enabled()
-    await view.capture("profiled-action-details", target=page.locator("#app"))
-
-
-@DESKTOP_AND_MOBILE
-async def test_action_request_audit_details(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.show_action_preview(
-        "github",
-        "create_pull_request",
-        {
-            "owner": "example",
-            "repo": "docs",
-            "title": "Document environment launch",
-            "head": "environment-guide",
-            "base": "devel",
-        },
-    )
-    await app.mount_app("/actions/70000000-0000-4000-8000-000000000009")
-    page = view.page
-    audit_toggle = page.get_by_role("button", name="ready-environment ·", exact=False)
-    await expect(audit_toggle).to_have_count(1)
-    await expect(audit_toggle.locator("time")).to_be_visible()
-    await expect(audit_toggle).to_have_attribute("aria-expanded", "false")
-    await expect(page.get_by_role("button", name="Approve", exact=True)).to_be_visible()
-    await expect(page.get_by_role("button", name="Deny", exact=True)).to_be_visible()
-    await view.check(context="fixture ready")
-    await audit_toggle.click()
-    audit_item = page.locator(".ui-disclosure-item").filter(has=audit_toggle).first
-    audit_body = audit_item.locator(".ui-disclosure-body")
-    await expect(audit_body.get_by_text("Requested by agentplane-visual/ready-environment", exact=True)).to_be_visible()
-    await expect(audit_body.get_by_text("70000000-0000-4000-8000-000000000009", exact=True)).to_be_visible()
-    await _focus(page, audit_body)
-    await page.mouse.move(0, 0)
-    await view.capture(target=page.locator("#app"))
-
-
-async def test_actions_history_groups_unavailable(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.set_flag(Flag.ACTION_GROUPS_UNAVAILABLE)
-    await app.set_flag(Flag.PENDING_ACTIONS)
-    await app.mount_app("/actions")
-    await view.page.wait_for_selector(".ui-disclosure-summary", state="attached")
-    await view.page.wait_for_selector('[role="alert"]', state="attached")
-    await view.capture(target=view.page.locator("#app"))
-
-
-async def test_actions_hidden_codepoints(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.build(Scene.HIDDEN_CODEPOINTS)
-    await app.set_flag(Flag.PENDING_ACTIONS)
-    await app.mount_app("/actions")
-    await view.page.wait_for_selector(".cm-ui-special-char-bidi", state="attached")
-    await view.page.wait_for_selector(".cm-ui-special-char-ignorable", state="attached")
-    await view.page.wait_for_selector(".cm-ui-special-char-control", state="attached")
-    await view.capture(target=view.page.locator("#app"))
 
 
 @DESKTOP_AND_MOBILE
@@ -666,61 +560,6 @@ async def test_environment_status(view: VisualPage, app: AgentplaneFixture) -> N
     await view.check(context="fixture ready")
     await expect(assignment).to_be_in_viewport()
     await view.capture(target=diagnostics)
-
-
-@DESKTOP_AND_MOBILE
-async def test_environment_status_details(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
-    await app.set_environment_preset("ready-environment", "test-coder")
-    await app.mount_environment_status("ready-environment", width=routed_content_width(viewport))
-    page = view.page
-    details = page.get_by_role("table").filter(has=page.get_by_role("rowheader", name="Launch preset"))
-    await expect(details.get_by_text("test-coder", exact=True)).to_be_visible()
-    await expect(details.get_by_role("rowheader", name="Wake on message")).to_be_visible()
-    await expect(page.get_by_text("Loading Runtime diagnostics…")).to_have_count(0)
-    await view.capture(target=details)
-
-
-@pytest.mark.parametrize("color_scheme", ["light", "dark"])
-async def test_environment_status_headlamp_links(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
-    await app.mount_environment_status("ready-environment", width=routed_content_width(viewport))
-    page = view.page
-    pod_row = page.get_by_role("row").filter(has=page.get_by_role("rowheader", name="Pod", exact=True))
-    icons = pod_row.get_by_role("link").filter(has=page.locator("img")).locator("img")
-    await expect(icons).to_have_count(2)
-    # An <img> that fails to decode (e.g. an SVG without xmlns) has naturalWidth 0 and draws nothing.
-    for icon in await icons.all():
-        await page.wait_for_function("img => img.complete && img.naturalWidth > 0", arg=await icon.element_handle())
-        box = await icon.bounding_box()
-        assert box is not None
-        assert box["width"] >= 8, f"{box=}"
-    # The icon must not move the link's text off the baseline of the text around it.
-    node_link = pod_row.get_by_role("link", name="harness-node")
-    offset = await node_link.evaluate(
-        """link => {
-            const box = node => { const r = document.createRange(); r.selectNodeContents(node); return r.getBoundingClientRect(); };
-            return box(link.lastChild).bottom - box(link.parentElement.firstChild).bottom;
-        }"""
-    )
-    assert abs(offset) < 0.5, f"{offset=}"
-    await view.capture(target=pod_row)
-
-
-@DESKTOP_AND_MOBILE
-async def test_environment_status_unmet_conditions(
-    view: VisualPage, app: AgentplaneFixture, viewport: Viewport
-) -> None:
-    await app.mount_environment_status("pending-environment", width=routed_content_width(viewport))
-    page = view.page
-    status = page.locator(".mantine-Accordion-root").filter(has_text="Environment conditions")
-    pending = status.get_by_role("cell", name="PodPending", exact=True)
-    failure = status.get_by_role("cell", name=re.compile("ImagePullBackOff"))
-    await expect(page.get_by_text("Loading Runtime diagnostics…")).to_have_count(0)
-    # Each table scrolls horizontally on phones. The capture spans the whole accordion
-    # vertically, so the two rows need not fit on screen at the same time.
-    for cell in (pending, failure):
-        await cell.scroll_into_view_if_needed()
-        await expect(cell).to_be_in_viewport(ratio=1)
-    await view.capture(target=status)
 
 
 @DESKTOP_AND_MOBILE
