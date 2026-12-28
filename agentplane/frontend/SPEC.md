@@ -520,7 +520,9 @@ the last choices stay visible but cannot be selected. Template defaults need no 
 
 Workspace and harness store each offer **Create new**, **Use existing** and the
 template default. A preset with storage settings starts that slot on **Create new**
-and fills the pool, layout and GiB. A missing pool blocks that allocation. An
+and fills the pool, layout and capacity. Whole GiB amounts appear in GiB;
+other capacities appear in bytes. Edits and retries preserve exact bytes.
+A missing pool blocks that allocation. An
 unspecified slot keeps the template default, even when there are no pools.
 
 **New sandbox** allocates fresh slots in order, then launches with the resulting

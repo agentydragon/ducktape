@@ -4,7 +4,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { type JSX, useCallback, useState } from "react";
 import { Link } from "react-router";
 
-import type { VolumeDefaults } from "../../app/public_config_pb";
+import { type VolumeDefaults, VolumeLayout } from "../../app/public_config_pb";
 import {
   type CreateVolumeRequest,
   CreateVolumeRequestSchema,
@@ -20,32 +20,49 @@ import { createVolume, listStoragePools } from "./client";
 import { useVolumeChoices, VolumePicker } from "./volumes";
 
 const VOLUME_CREATE = ["volume", "create"];
-const LAYOUTS = ["DirectoryTree", "RawDiskImage", "BlockFilesystem"];
+// EnvironmentService names these layouts with strings.
+const LAYOUTS = [
+  { layout: VolumeLayout.DIRECTORY_TREE, name: "DirectoryTree" },
+  { layout: VolumeLayout.RAW_DISK_IMAGE, name: "RawDiskImage" },
+  { layout: VolumeLayout.BLOCK_FILESYSTEM, name: "BlockFilesystem" },
+];
+const GIB = 1n << 30n;
+const MAX_BYTES = (1n << 63n) - 1n;
 
-type Draft = { poolName: string; poolUid?: string; layout: string; size: string };
+type Draft = { poolName: string; poolUid?: string; layout: VolumeLayout; size: string; unit: "GiB" | "bytes" };
 type Slot = { existing: string | null; draft: Draft | null };
 
-function slot(defaults?: VolumeDefaults): Slot {
+function volumeDraft(defaults?: VolumeDefaults): Draft {
+  const bytes = defaults?.capacityBytes ?? 10n * GIB;
+  const wholeGiB = bytes % GIB === 0n;
   return {
-    existing: null,
-    draft: defaults
-      ? { poolName: defaults.poolName, layout: defaults.layout, size: String(defaults.capacityGib) }
-      : null,
+    poolName: defaults?.poolName ?? "",
+    layout: defaults?.layout ?? VolumeLayout.DIRECTORY_TREE,
+    size: String(wholeGiB ? bytes / GIB : bytes),
+    unit: wholeGiB ? "GiB" : "bytes",
   };
+}
+
+function slot(defaults?: VolumeDefaults): Slot {
+  return { existing: null, draft: defaults ? volumeDraft(defaults) : null };
 }
 
 function selectedPool(draft: Draft, pools: StoragePool[] | undefined): StoragePool | undefined {
   return pools?.find((pool) => (draft.poolUid ? pool.uid === draft.poolUid : pool.name === draft.poolName));
 }
 
-function validSize(size: string): boolean {
-  return /^[1-9][0-9]{0,9}$/.test(size) && BigInt(size) < 1n << 33n;
+function capacity({ size, unit }: Draft): bigint | null {
+  if (!/^[1-9][0-9]{0,18}$/.test(size)) return null;
+  const bytes = BigInt(size) * (unit === "GiB" ? GIB : 1n);
+  return bytes <= MAX_BYTES ? bytes : null;
 }
 
 function allocation(purpose: string, draft: Draft, pools: StoragePool[] | undefined) {
   const pool = selectedPool(draft, pools);
-  if (!pool || !validSize(draft.size)) return null;
-  return { purpose, layout: draft.layout, poolUid: pool.uid, capacityBytes: BigInt(draft.size) << 30n };
+  const layout = LAYOUTS.find((item) => item.layout === draft.layout)?.name;
+  const capacityBytes = capacity(draft);
+  if (!pool || !layout || capacityBytes === null) return null;
+  return { purpose, layout, poolUid: pool.uid, capacityBytes };
 }
 
 function resolve(value: Slot, purpose: string, pools: StoragePool[] | undefined) {
@@ -141,7 +158,7 @@ function SlotFields({
             value={value.existing}
             onChange={(existing) => change({ ...value, existing })}
             fresh={!!value.draft}
-            onCreate={() => change({ existing: null, draft: { poolName: "", layout: "DirectoryTree", size: "10" } })}
+            onCreate={() => change({ existing: null, draft: volumeDraft() })}
             onDefault={() => change(slot())}
           />
         </LastSeen>
@@ -201,18 +218,19 @@ function VolumeFields({
         flex="1 1 10rem"
         allowDeselect={false}
         disabled={harness}
-        data={LAYOUTS}
-        value={draft.layout}
-        onChange={(layout) => {
-          if (layout) change({ ...draft, layout });
+        data={LAYOUTS.map(({ name }) => name)}
+        value={LAYOUTS.find((item) => item.layout === draft.layout)?.name ?? null}
+        onChange={(name) => {
+          const item = LAYOUTS.find((candidate) => candidate.name === name);
+          if (item) change({ ...draft, layout: item.layout });
         }}
       />
       <TextInput
-        label="Capacity (GiB)"
-        w="8rem"
+        label={`Capacity (${draft.unit})`}
+        w={draft.unit === "GiB" ? "8rem" : "14rem"}
         inputMode="numeric"
         value={draft.size}
-        error={!validSize(draft.size) && "Enter 1–8589934591"}
+        error={capacity(draft) === null && `Enter 1–${draft.unit === "GiB" ? MAX_BYTES / GIB : MAX_BYTES}`}
         onChange={(e) => change({ ...draft, size: e.currentTarget.value })}
       />
     </>
@@ -221,7 +239,7 @@ function VolumeFields({
 
 function ManualCreate({ pools }: { pools: Pools }): JSX.Element {
   const [purpose, setPurpose] = useState("Workspace");
-  const [draft, change] = useState<Draft>({ poolName: "", layout: "DirectoryTree", size: "10" });
+  const [draft, change] = useState<Draft>(volumeDraft);
   const spec = allocation(purpose, draft, pools.isSuccess ? pools.data : undefined);
   const allocate = useMutation({
     mutationKey: VOLUME_CREATE,

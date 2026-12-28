@@ -29,12 +29,15 @@ Set either or both storage defaults on a SandboxPreset to allocate retained
 volumes when the operator clicks **New sandbox**:
 
 ```yaml
-workspace: { pool_name: builds, layout: DirectoryTree, capacity_gib: 20 }
-harness_store: { pool_name: durable, layout: DirectoryTree, capacity_gib: 8 }
+workspace: { pool_name: builds, layout: VOLUME_LAYOUT_DIRECTORY_TREE, capacity_bytes: "21474836480" }
+harness_store: { pool_name: durable, layout: VOLUME_LAYOUT_DIRECTORY_TREE, capacity_bytes: "8000000000" }
 ```
 
-Match each layout to the runtime template. Harness stores require
-`DirectoryTree`. Omit a slot to keep its template default. The form resolves
+Use a positive byte count. The form displays the example workspace as 20 GiB
+and the harness store as 8000000000 bytes. Match each layout to the runtime
+template. Harness stores require `VOLUME_LAYOUT_DIRECTORY_TREE`. Workspaces
+also support `VOLUME_LAYOUT_RAW_DISK_IMAGE` and `VOLUME_LAYOUT_BLOCK_FILESYSTEM`.
+Omit a slot to keep its template default. The form resolves
 pool names to UIDs through the operator's pool inventory. A retry uses the
 original UIDs even if a pool name has since been reused. Roll out app support
 and provision the pools before enabling these defaults.
