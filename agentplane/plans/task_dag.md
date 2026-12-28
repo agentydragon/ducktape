@@ -22,7 +22,7 @@ intra-Sandbox hardening reminder here.
 
 **An agent connected through MCP starts a Pod and runs commands in it under automatic approval**
 ([plan](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging)).
-Launch from a typed spec, not a template. `launch_sandbox` is being deleted. Keep `sandbox/*` working for `claude-ai` until it has moved.
+Launch from a typed spec, not a template. Keep `sandbox/*` working for `claude-ai` until it has moved.
 Also wanted in the short to medium term, unranked:
 
 - [One map of callers to RPCs](#service_caller_method_map--one-map-of-callers-to-rpcs).
@@ -908,8 +908,7 @@ the lists with a map from caller to allowed gRPC methods.
 - Let each service declare which RPCs support delegation. Refuse unknown or non-delegatable methods
   at startup. The server already [expands its lists per method](../controlplane/environments/internal/service/methods.go);
   remove the handler checks that repeat them.
-- Some lists are not method access. `service_launchers` may assert a `launch_origin`,
-  `wake_service_callers` names accepted requesters, and `service_operators` feeds the lifecycle
+- Some lists are not method access. `wake_service_callers` names accepted requesters, and `service_operators` feeds the lifecycle
   policy. Decide each separately.
 
 Start with Environments. Policy, History, Sampler and Dispatcher have smaller versions. Settings
@@ -1558,6 +1557,8 @@ Decide:
   rule that ends with the grant.
 - **Automatic approval.** Later, perhaps for short grants of chosen sets to the caller itself.
 
+The older [PolicyBinding Actions proposal](identity_ownership.md#proposed-policybinding-actions) covers
+changing any binding by UID, whichever RPC created it.
 Draft [#26995](https://github.com/agentydragon/ducktape/pull/26995) works through the agent's side.
 Its expiry starts at submission. Take what is still useful and close it.
 
