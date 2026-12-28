@@ -186,8 +186,8 @@ async def test_notification_drawer_updates_without_reopening(view: VisualPage, a
     await expect(page.get_by_text('"event":"workflow_run"', exact=False)).to_be_visible()
 
 
-async def test_sandbox_notifications(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/sandboxes/ready-environment")
+async def test_environment_notifications(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.mount_app("/environments/ready-environment")
     page = view.page
     await page.get_by_role("button", name="Notifications", exact=True).click()
     await expect(page.get_by_text("Session 5f1c4a2e-0000-4000-8000-000000000000")).to_be_visible()
@@ -202,7 +202,7 @@ async def test_sandbox_notifications(view: VisualPage, app: AgentplaneFixture) -
 
 
 async def test_empty_notifications(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/sandboxes/suspended-environment")
+    await app.mount_app("/environments/suspended-environment")
     page = view.page
     await page.get_by_role("button", name="Notifications", exact=True).click()
     await expect(page.get_by_text("No inbox for Session", exact=False)).to_be_visible()
@@ -251,8 +251,8 @@ async def test_thread_notifications_mobile_menu(view: VisualPage, app: Agentplan
 
 
 @MOBILE_ONLY
-async def test_sandbox_notifications_mobile_menu(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/sandboxes/ready-environment")
+async def test_environment_notifications_mobile_menu(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.mount_app("/environments/ready-environment")
     page = view.page
     await expect(page.get_by_role("button", name="Notifications", exact=True)).to_have_count(0)
     await page.get_by_role("button", name="More Environment actions").click()
@@ -262,7 +262,7 @@ async def test_sandbox_notifications_mobile_menu(view: VisualPage, app: Agentpla
     await expect(page.get_by_text("Session 5f1c4a2e-0000-4000-8000-000000000000")).to_be_visible()
 
     await _hover_notification_drawer(page)
-    await view.capture(name="sandbox_notifications_mobile_drawer")
+    await view.capture(name="environment_notifications_mobile_drawer")
 
 
 if __name__ == "__main__":

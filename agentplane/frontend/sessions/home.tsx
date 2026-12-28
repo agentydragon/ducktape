@@ -19,8 +19,8 @@ export function Home(): JSX.Element {
         </Title>
       </TopbarTitle>
       <TopbarActions>
-        <Button component={Link} to="/sandboxes" size="xs" variant="light" leftSection={<IconPlus />}>
-          New sandbox
+        <Button component={Link} to="/environments" size="xs" variant="light" leftSection={<IconPlus />}>
+          New environment
         </Button>
       </TopbarActions>
       {/* The page is the route's whole content, so nothing stands in the way of a navigation. */}

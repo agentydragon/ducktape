@@ -6,7 +6,7 @@ import {
   type EnvironmentDescriptor,
 } from "../../controlplane/environments/api/environment_service_pb";
 
-import { sandboxReady, sandboxStarting, sandboxSuspended } from "../environments/environment_status";
+import { environmentReady, environmentStarting, environmentSuspended } from "../environments/environment_status";
 
 export interface AutosuspendHint {
   text: string;
@@ -41,41 +41,41 @@ function compactDuration(seconds: number): string {
   return remainingMinutes === 0 ? `${hours}h` : `${hours}h ${remainingMinutes}m`;
 }
 
-/** The sandbox inventory is authoritative for this hint; stale snapshots cannot tell the reader when it will act. */
+/** The environment inventory is authoritative for this hint; stale snapshots cannot tell the reader when it will act. */
 export function autosuspendHint(
-  sandbox: EnvironmentDescriptor | undefined,
+  environment: EnvironmentDescriptor | undefined,
   fresh: boolean,
   now: number
 ): AutosuspendHint | null {
-  if (!sandbox) return null;
+  if (!environment) return null;
   if (!fresh) return { text: "Autosuspend timing unavailable", deadline: null };
 
-  if (sandbox.observedState?.phase === EnvironmentPhase.SUSPENDING) {
+  if (environment.observedState?.phase === EnvironmentPhase.SUSPENDING) {
     return {
-      text: `Environment ${sandbox.observedState?.suspendedBy === "Idle" ? "suspending (idle)" : "suspending"}`,
+      text: `Environment ${environment.observedState?.suspendedBy === "Idle" ? "suspending (idle)" : "suspending"}`,
       deadline: null,
     };
   }
-  if (sandboxSuspended(sandbox)) {
+  if (environmentSuspended(environment)) {
     const reason =
-      sandbox.observedState?.suspendedBy === "Idle"
+      environment.observedState?.suspendedBy === "Idle"
         ? " (idle)"
-        : sandbox.observedState?.suspendedBy === "Requested"
+        : environment.observedState?.suspendedBy === "Requested"
           ? " (on request)"
           : "";
     return { text: `Environment suspended${reason}`, deadline: null };
   }
 
-  const duration = sandbox.configuration?.idleSuspendAfter;
+  const duration = environment.configuration?.idleSuspendAfter;
   if (duration === undefined) return { text: "Autosuspend off", deadline: null };
   const suspendAfter = durationMs(duration) / 1000;
   if (!Number.isFinite(suspendAfter) || suspendAfter < 60) {
     return { text: "Autosuspend timing unavailable", deadline: null };
   }
 
-  const timestamp = sandbox.observedState?.idleSuspendAt;
-  if (sandbox.observedState?.phase === EnvironmentPhase.RUNNING) {
-    const blockers = sandbox.observedState?.autosuspendBlockers ?? [];
+  const timestamp = environment.observedState?.idleSuspendAt;
+  if (environment.observedState?.phase === EnvironmentPhase.RUNNING) {
+    const blockers = environment.observedState?.autosuspendBlockers ?? [];
     const first = blockers[0];
     if (first) {
       const more = blockers.length > 1 ? ` · +${blockers.length - 1}` : "";
@@ -87,8 +87,8 @@ export function autosuspendHint(
     }
   }
 
-  if (sandboxStarting(sandbox)) return { text: "Autosuspend waiting: Environment starting", deadline: null };
-  if (sandbox.observedState?.phase !== EnvironmentPhase.RUNNING || !sandboxReady(sandbox)) {
+  if (environmentStarting(environment)) return { text: "Autosuspend waiting: Environment starting", deadline: null };
+  if (environment.observedState?.phase !== EnvironmentPhase.RUNNING || !environmentReady(environment)) {
     return { text: "Autosuspend timing unavailable", deadline: null };
   }
   if (timestamp === undefined) {

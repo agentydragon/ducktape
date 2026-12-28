@@ -12,7 +12,7 @@ from agentplane.frontend.testing.app import (
     IDLE_SESSION,
     RUNNING_SESSION,
     SUSPENDED_SESSION,
-    UNNAMED_THREAD,
+    UNNAMED_SESSION,
     AgentplaneFixture,
     Flag,
     Scene,
@@ -43,7 +43,7 @@ async def test_switching_to_short_thread_keeps_history_compact(view: VisualPage,
     page = view.page
 
     # Measure the exact same seven rows on a different Thread before seeding the target Thread.
-    await app.mount_session(UNNAMED_THREAD)
+    await app.mount_session(UNNAMED_SESSION)
     warmup_history = page.get_by_role("region", name="Session history", exact=True)
     await expect(warmup_history.locator("[data-history-row-key]")).to_have_count(7)
     await expect(warmup_history).to_have_attribute("data-layout-settled", "true")
@@ -699,7 +699,7 @@ async def test_command_progress_semantics(view: VisualPage, app: AgentplaneFixtu
 
 
 @DESKTOP_AND_MOBILE
-async def test_dispatcher_queued_while_sandbox_wakes(
+async def test_dispatcher_queued_while_environment_wakes(
     view: VisualPage, app: AgentplaneFixture, viewport: Viewport
 ) -> None:
     await app.build(Scene.PENDING_COMMANDS)
@@ -1157,7 +1157,7 @@ async def test_thread_setup_progress(view: VisualPage, app: AgentplaneFixture) -
     await app.mount_session(IDLE_SESSION)
     await view.check(context="fixture ready")
     page = view.page
-    setup = page.locator(".ui-disclosure-summary").filter(has_text="Thread setup running")
+    setup = page.locator(".ui-disclosure-summary").filter(has_text="Session setup running")
     await expect(setup.get_by_text("Cloning into project...")).to_be_visible()
     await expect(setup.get_by_text("Updating files: 100%")).to_be_visible()
     await expect(setup.get_by_text("Updating files: 10%")).to_have_count(0)
@@ -1171,7 +1171,7 @@ async def test_thread_setup_output(view: VisualPage, app: AgentplaneFixture) -> 
     await app.mount_session(IDLE_SESSION)
     await view.check(context="fixture ready")
     page = view.page
-    setup = page.locator(".ui-disclosure-summary").filter(has_text="Thread setup complete")
+    setup = page.locator(".ui-disclosure-summary").filter(has_text="Session setup complete")
     await setup.click()
     await expect(setup).to_have_attribute("aria-expanded", "true")
     await expect(page.get_by_text("Setup stdout")).to_be_visible()

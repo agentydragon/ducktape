@@ -12,24 +12,29 @@ import { setEnvironmentWakeOnSend } from "./client";
  * was asked for shows until the live list brings the stored value back; a refused change shows its failure here.
  */
 export function WakeOnSendCheckbox({
-  sandbox,
+  environment,
   disabled,
   label,
 }: {
-  sandbox: EnvironmentDescriptor;
+  environment: EnvironmentDescriptor;
   disabled: boolean;
   /** Shown beside the box; the box is named for assistive technology either way. */
   label?: string;
 }): JSX.Element {
-  const stored = sandbox.configuration?.wakeOnSend ?? false;
+  const stored = environment.configuration?.wakeOnSend ?? false;
   const [requested, setRequested] = useState<boolean | null>(null);
   useEffect(() => {
     if (requested === stored) setRequested(null);
   }, [requested, stored]);
-  const change = itemMutation("sandbox", sandbox.uid, "wake-on-send", `Change wake on message for ${sandbox.name}`);
+  const change = itemMutation(
+    "environment",
+    environment.uid,
+    "wake-on-send",
+    `Change wake on message for ${environment.name}`
+  );
   const { mutate } = useMutation({
     ...change,
-    mutationFn: (wakeOnSend: boolean) => setEnvironmentWakeOnSend(sandbox, wakeOnSend),
+    mutationFn: (wakeOnSend: boolean) => setEnvironmentWakeOnSend(environment, wakeOnSend),
     onError: () => setRequested(null),
   });
   const { pending, error, shownBy } = useMutationProgress(change.mutationKey);
@@ -39,7 +44,7 @@ export function WakeOnSendCheckbox({
       <Checkbox
         ref={shownBy}
         label={label}
-        aria-label={"Wake on message for " + sandbox.name}
+        aria-label={"Wake on message for " + environment.name}
         checked={requested ?? stored}
         disabled={disabled || pending}
         error={error}

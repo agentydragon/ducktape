@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { rpcFetch } from "../testing/connect_fetch";
 import { EnvironmentService } from "../../controlplane/environments/api/environment_service_pb";
-import { readySandbox } from "../environments/testing/environment";
+import { readyEnvironment } from "../environments/testing/environment";
 import { act } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
@@ -13,7 +13,7 @@ import { sessionMetadataRoute } from "./testing/session_metadata";
 import { SessionDispatcherService } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { Home } from "./home";
 import { RoutedSessionsLiveProvider } from "./live";
-import { SandboxesLiveProvider } from "../environments/live";
+import { EnvironmentsLiveProvider } from "../environments/live";
 import { Sidebar } from "../shell/sidebar";
 import { rpcWatchRoute } from "../testing/rpc_watch";
 import { sessionListWatchRoutes } from "./testing/session_list_watch_routes";
@@ -29,20 +29,20 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-const SANDBOX = readySandbox("test-sandbox", "00000000-0000-4000-8000-000000000001");
-SANDBOX.kubernetesDiagnostics!.pod = undefined;
+const ENVIRONMENT = readyEnvironment("test-environment", "00000000-0000-4000-8000-000000000001");
+ENVIRONMENT.kubernetesDiagnostics!.pod = undefined;
 
 const THREADS = [
   sessionListFixture({
     metadata: { sessionId: "t-1", name: "Alpha Session" },
     summary: {
-      environment: { name: SANDBOX.name, uid: SANDBOX.uid },
+      environment: { name: ENVIRONMENT.name, uid: ENVIRONMENT.uid },
       lastEventAt: timestampFromDate(new Date("2026-01-01T11:58:00Z")),
     },
   }),
   sessionListFixture({
     metadata: { sessionId: "t-2", name: "Beta Session" },
-    summary: { environment: { name: SANDBOX.name, uid: SANDBOX.uid } },
+    summary: { environment: { name: ENVIRONMENT.name, uid: ENVIRONMENT.uid } },
   }),
 ];
 
@@ -52,7 +52,7 @@ async function render() {
     watch.send({ frame: { case: "status", value: {} } });
   });
   const environmentsRoute = rpcWatchRoute(EnvironmentService.method.watchEnvironments, (watch) => {
-    for (const value of [SANDBOX]) watch.send({ frame: { case: "upsert", value } });
+    for (const value of [ENVIRONMENT]) watch.send({ frame: { case: "upsert", value } });
     watch.send({ frame: { case: "caughtUp", value: {} } });
   });
   const sessionWatches = sessionListWatchRoutes(() => THREADS);
@@ -65,10 +65,10 @@ async function render() {
     <QueryClientProvider client={createAppQueryClient()}>
       <MemoryRouter>
         <RoutedSessionsLiveProvider>
-          <SandboxesLiveProvider>
+          <EnvironmentsLiveProvider>
             <Sidebar settingsOpen={false} onOpenSettings={() => undefined} open onClose={() => undefined} />
             <Home />
-          </SandboxesLiveProvider>
+          </EnvironmentsLiveProvider>
         </RoutedSessionsLiveProvider>
       </MemoryRouter>
     </QueryClientProvider>

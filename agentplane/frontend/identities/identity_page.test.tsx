@@ -19,11 +19,11 @@ const mocks = vi.hoisted(() => ({
   check: vi.fn(),
   grant: vi.fn(),
   revoke: vi.fn(),
-  revokeSandbox: vi.fn(),
+  revokeEnvironment: vi.fn(),
 }));
 vi.mock("../environments/live", () => ({
-  useRequiredSandboxesLive: () => ({ snapshot: [] }),
-  sandboxInventoryFresh: () => true,
+  useRequiredEnvironmentsLive: () => ({ snapshot: [] }),
+  environmentInventoryFresh: () => true,
 }));
 vi.mock("../policy/watch", () => ({ useIdentities: mocks.identities, usePolicyResources: mocks.resources }));
 vi.mock("../egress/credential_watch", () => ({ useCredentialMetadata: () => new Map() }));
@@ -32,7 +32,7 @@ vi.mock("./client", () => ({
   checkIdentityDelete: mocks.check,
   grantIdentityPolicyBinding: mocks.grant,
   revokeIdentityPolicyBinding: mocks.revoke,
-  revokeSandboxPolicyBinding: mocks.revokeSandbox,
+  revokeEnvironmentPolicyBinding: mocks.revokeEnvironment,
 }));
 let container: HTMLDivElement;
 afterEach(async () => {
@@ -55,7 +55,7 @@ it("revokes an Identity-owned grant using its exact Identity and binding UIDs", 
 });
 
 it("revokes only typed operator grants despite matching Identity labels", async () => {
-  mocks.revokeSandbox.mockResolvedValue(undefined);
+  mocks.revokeEnvironment.mockResolvedValue(undefined);
   const subject = identity("shared");
   const owned = (name: string, controllerManaged: boolean) =>
     create(PolicyBindingSchema, {
@@ -75,7 +75,7 @@ it("revokes only typed operator grants despite matching Identity labels", async 
   expect(container.querySelector('[aria-label="Revoke legacy"]')).toBeNull();
   expect(container.querySelector('[aria-label="Revoke managed"]')).toBeNull();
   await act(async () => revokeButton("grant").click());
-  await vi.waitFor(() => expect(mocks.revokeSandbox.mock.calls).toEqual([["environment-uid", "uid-grant"]]));
+  await vi.waitFor(() => expect(mocks.revokeEnvironment.mock.calls).toEqual([["environment-uid", "uid-grant"]]));
   expect(mocks.revoke).not.toHaveBeenCalled();
 });
 

@@ -1,6 +1,6 @@
 import type { LangfuseSearch } from "../../app/public_config_pb";
 
-export type LangfuseSandboxIdentity = { name: string; uid: string };
+export type LangfuseEnvironmentIdentity = { name: string; uid: string };
 
 function metadataFilter(key: string, value: string): string {
   // Langfuse's filter grammar separates fields with semicolons and filters with commas. Encode both
@@ -9,7 +9,10 @@ function metadataFilter(key: string, value: string): string {
 }
 
 /** Build a Langfuse v4 trace-list URL filtered to the Environment's bound Identity incarnation. */
-export function langfuseSandboxTraceUrl(settings: LangfuseSearch, identity: LangfuseSandboxIdentity): string | null {
+export function langfuseEnvironmentTraceUrl(
+  settings: LangfuseSearch,
+  identity: LangfuseEnvironmentIdentity
+): string | null {
   if (
     !settings.sandboxIdentityMetadataKey ||
     !settings.sandboxIdentityUidMetadataKey ||

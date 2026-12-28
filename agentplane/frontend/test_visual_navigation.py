@@ -233,9 +233,9 @@ async def test_thread_row_archive_button_on_hover_or_keyboard_focus(view: Visual
     await view.check(context="fixture ready")
     page = view.page
     sidebar = page.get_by_role("navigation")
-    sandbox_link = sidebar.get_by_role("link", name="ready-environment", exact=True)
-    await sandbox_link.hover()
-    await view.capture(name="sandbox-row-hover", target=sidebar)
+    environment_link = sidebar.get_by_role("link", name="ready-environment", exact=True)
+    await environment_link.hover()
+    await view.capture(name="environment-row-hover", target=sidebar)
     row = sidebar.locator(".agentplane-sidebar-list-row").filter(has=page.get_by_text("Idle session", exact=True))
     archive = row.get_by_role("button", name="Archive Idle session", exact=True)
     text = row.locator(".agentplane-sidebar-list-row-text")
@@ -310,8 +310,8 @@ async def test_thread_notice_badges(view: VisualPage, app: AgentplaneFixture) ->
 
 
 @DESKTOP_AND_MOBILE
-async def test_current_sandbox_highlight(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/sandboxes/ready-environment?tab=status")
+async def test_current_environment_highlight(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.mount_app("/environments/ready-environment?tab=status")
     await view.check(context="fixture ready")
     page = view.page
     await _open_phone_navigation(page)
@@ -322,7 +322,7 @@ async def test_current_sandbox_highlight(view: VisualPage, app: AgentplaneFixtur
     status = group.get_by_role("button", name="Environment status: Ready")
     await expect(status.get_by_role("img", name="Low memory", exact=True)).to_be_visible()
     await expect(status.get_by_role("img", name="Low disk space", exact=True)).to_be_visible()
-    # Warning, healthy, and deleted sandbox rows should start their names in the same column.
+    # Warning, healthy, and deleted environment rows should start their names in the same column.
     names = page.locator(".agentplane-sidebar-list-group-name")
     starts = await names.evaluate_all("names => names.map(name => name.getBoundingClientRect().left)")
     assert len(starts) > 1
@@ -333,7 +333,7 @@ async def test_current_sandbox_highlight(view: VisualPage, app: AgentplaneFixtur
 async def test_vm_console_to_threads_tab(view: VisualPage, app: AgentplaneFixture) -> None:
     """Leaving the live VM console for Threads unmounts its stream and keeps the page mounted."""
     await app.as_vm_environment("ready-environment")
-    await app.mount_app("/sandboxes/ready-environment?tab=console")
+    await app.mount_app("/environments/ready-environment?tab=console")
     page = view.page
     await expect(page.get_by_role("tab", name="Console")).to_have_attribute("aria-selected", "true")
     await expect(page.get_by_label("Console output")).to_be_visible()
@@ -349,9 +349,9 @@ async def test_vm_console_to_threads_tab(view: VisualPage, app: AgentplaneFixtur
 
 
 @DESKTOP_AND_MOBILE
-async def test_pod_sandbox_hides_vm_console(view: VisualPage, app: AgentplaneFixture) -> None:
+async def test_pod_environment_hides_vm_console(view: VisualPage, app: AgentplaneFixture) -> None:
     """A Pod Environment has no Console tab, including when a link requests the VM-only tab."""
-    await app.mount_app("/sandboxes/ready-environment?tab=console")
+    await app.mount_app("/environments/ready-environment?tab=console")
     page = view.page
     await expect(
         page.locator(".agentplane-topbar-title").get_by_role("button", name="Environment status: Ready")
@@ -368,7 +368,7 @@ async def test_waiting_session_follows_live_projection_and_survives_return(
 ) -> None:
     """A waiting Session follows its History projection; the Environment table lists it on return."""
     await app.queue_create_response()
-    await app.mount_app("/sandboxes/ready-environment?tab=sessions")
+    await app.mount_app("/environments/ready-environment?tab=sessions")
     page = view.page
     await page.get_by_role("button", name="New session", exact=True).click()
     await page.get_by_role("button", name="Create session").click()
@@ -560,9 +560,9 @@ async def test_mobile_navigation_drawer_threads_failed_turn_phone_drawer(
 
 @MOBILE_ONLY
 async def test_mobile_navigation_drawer_threads_provisioning_phone(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.build(Scene.ADD_PROVISIONING_SANDBOX)
+    await app.build(Scene.ADD_PROVISIONING_ENVIRONMENT)
     page = await open_phone_drawer(view, app)
-    await expect(page.locator('.agentplane-sidebar-open a[href="#/sandboxes/test-provisioning"]')).to_be_visible()
+    await expect(page.locator('.agentplane-sidebar-open a[href="#/environments/test-provisioning"]')).to_be_visible()
     await view.capture(target=view.page.locator("#app"))
 
 
@@ -665,8 +665,8 @@ async def capture_paused_claude_harness_picker(view: VisualPage, app: Agentplane
     await view.capture(target=view.page.locator("#app"))
 
 
-async def test_paused_claude_in_sandbox_details(view: VisualPage, app: AgentplaneFixture) -> None:
-    await capture_paused_claude_harness_picker(view, app, "/sandboxes/ready-environment")
+async def test_paused_claude_in_environment_details(view: VisualPage, app: AgentplaneFixture) -> None:
+    await capture_paused_claude_harness_picker(view, app, "/environments/ready-environment")
 
 
 async def _expect_matching_composer_controls(page: Page) -> None:
@@ -703,7 +703,7 @@ async def test_composer_more_menu(view: VisualPage, app: AgentplaneFixture) -> N
 
 
 @MOBILE_ONLY
-async def test_uid_only_sandbox_menu_before_inventory(view: VisualPage, app: AgentplaneFixture) -> None:
+async def test_uid_only_environment_menu_before_inventory(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.CENTRAL_SAMPLER_ENABLED)
     await app.set_flag(Flag.INVENTORY_WAITING)
     await app.central_sampler_on_environment(IDLE_SESSION, _READY_ENVIRONMENT["name"])
@@ -715,7 +715,7 @@ async def test_uid_only_sandbox_menu_before_inventory(view: VisualPage, app: Age
 
 
 @DESKTOP_AND_MOBILE
-async def test_long_thread_name_sandbox_label(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
+async def test_long_thread_name_environment_label(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
     """A phone's topbar gives a long thread name the row and drops the Environment label, which the More
     menu still lists; a desktop topbar has room for both."""
     await app.name_session(
@@ -939,7 +939,7 @@ async def test_authored_sidebar(view: VisualPage, app: AgentplaneFixture) -> Non
 async def test_authored_launch(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.AUTHORED_THREADS)
     await app.set_flag(Flag.CENTRAL_SAMPLER_ENABLED)
-    await app.mount_app("/sandboxes/ready-environment")
+    await app.mount_app("/environments/ready-environment")
     page = view.page
     await page.get_by_role("button", name="New session", exact=True).click()
     await page.get_by_role("combobox", name="Harness", exact=True).click()

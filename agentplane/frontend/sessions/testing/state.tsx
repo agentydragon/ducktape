@@ -41,7 +41,7 @@ import { confirmedCommandIds, type SessionHistoryState, type SessionHistorySync 
 
 type PartialMessage<T extends { $typeName: string }> = Partial<Omit<T, "$typeName" | "$unknown">>;
 
-export type ThreadViewInit = {
+export type SessionListItemInit = {
   metadata?: PartialMessage<SessionMetadata> & { archived?: boolean };
   historical?: boolean;
   summary?: PartialMessage<Omit<SessionSummary, "attached" | "environmentName" | "environmentUid">> & {
@@ -123,17 +123,17 @@ export function sessionListFixture({
   summary = {},
   historical,
   ...init
-}: ThreadViewInit = {}): SessionListItem {
+}: SessionListItemInit = {}): SessionListItem {
   const sessionId = metadata.sessionId ?? summary.sessionId ?? "10000000-0000-4000-8000-000000000001";
-  const sandbox = { name: "composer-test", uid: "20000000-0000-4000-8000-000000000001" };
+  const defaultEnvironment = { name: "composer-test", uid: "20000000-0000-4000-8000-000000000001" };
   const { environment, ...summaryFields } = summary;
-  const sandboxInit = Object.hasOwn(summary, "environment") ? environment : sandbox;
+  const environmentInit = Object.hasOwn(summary, "environment") ? environment : defaultEnvironment;
   const spec = {
     placement: create(SessionPlacementSchema, {
       kind: {
         case: "environmentHosted" as const,
         value: {
-          environmentUid: sandboxInit?.uid ?? sandbox.uid,
+          environmentUid: environmentInit?.uid ?? defaultEnvironment.uid,
           harness: Harness.CLAUDE,
         },
       },
@@ -220,8 +220,8 @@ export function sessionListFixture({
     foldedThrough: 1n,
     feedStatus: FeedStatus.ACTIVE,
     ...summaryFields,
-    environmentName: sandboxInit?.name,
-    environmentUid: sandboxInit?.uid,
+    environmentName: environmentInit?.name,
+    environmentUid: environmentInit?.uid,
     attached,
   };
   return {

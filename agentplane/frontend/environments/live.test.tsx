@@ -5,11 +5,11 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { rpcFetch } from "../testing/connect_fetch";
 import { rpcWatchRoute, stubRpcWatchFetch } from "../testing/rpc_watch";
-import { testSandbox } from "./testing/environment";
+import { testEnvironment } from "./testing/environment";
 import { EnvironmentService } from "../../controlplane/environments/api/environment_service_pb";
 
 import type { EnvironmentRef } from "./client";
-import { SandboxesLiveProvider, useEnvironmentWatch, useRequiredSandboxesLive } from "./live";
+import { EnvironmentsLiveProvider, useEnvironmentWatch, useRequiredEnvironmentsLive } from "./live";
 
 const roots: Root[] = [];
 
@@ -32,9 +32,13 @@ async function mount(element: ReactNode): Promise<{ container: HTMLDivElement; r
 }
 
 function Inventory() {
-  const { snapshot } = useRequiredSandboxesLive();
+  const { snapshot } = useRequiredEnvironmentsLive();
   return (
-    <span>{snapshot === null ? "waiting" : snapshot.map((sandbox) => `${sandbox.name}:${sandbox.uid}`).join(",")}</span>
+    <span>
+      {snapshot === null
+        ? "waiting"
+        : snapshot.map((environment) => `${environment.name}:${environment.uid}`).join(",")}
+    </span>
   );
 }
 
@@ -42,13 +46,13 @@ it("publishes a complete snapshot then applies upserts and removals by UID", asy
   const { route, served } = rpcWatchRoute(EnvironmentService.method.watchEnvironments);
   vi.stubGlobal("fetch", rpcFetch([route]));
   const { container } = await mount(
-    <SandboxesLiveProvider>
+    <EnvironmentsLiveProvider>
       <Inventory />
-    </SandboxesLiveProvider>
+    </EnvironmentsLiveProvider>
   );
   expect(container.textContent).toBe("waiting");
   await act(async () => {
-    for (const value of [testSandbox("box", "old")]) served[0]?.send({ frame: { case: "upsert", value } });
+    for (const value of [testEnvironment("box", "old")]) served[0]?.send({ frame: { case: "upsert", value } });
   });
   expect(container.textContent).toBe("waiting");
   await act(async () => {
@@ -60,11 +64,11 @@ it("publishes a complete snapshot then applies upserts and removals by UID", asy
   });
   expect(container.textContent).toBe("");
   await act(async () => {
-    served[0]?.send({ frame: { case: "upsert", value: testSandbox("box", "new") } });
+    served[0]?.send({ frame: { case: "upsert", value: testEnvironment("box", "new") } });
   });
   expect(container.textContent).toBe("box:new");
   await act(async () => {
-    served[0]?.send({ frame: { case: "upsert", value: testSandbox("second", "u2") } });
+    served[0]?.send({ frame: { case: "upsert", value: testEnvironment("second", "u2") } });
   });
   expect(container.textContent).toBe("box:new,second:u2");
   await act(async () => {
@@ -78,12 +82,12 @@ it("retains the previous inventory until a reconnect snapshot is complete", asyn
   const { route, served: watches } = rpcWatchRoute(EnvironmentService.method.watchEnvironments);
   vi.stubGlobal("fetch", rpcFetch([route]));
   const { container } = await mount(
-    <SandboxesLiveProvider>
+    <EnvironmentsLiveProvider>
       <Inventory />
-    </SandboxesLiveProvider>
+    </EnvironmentsLiveProvider>
   );
   await act(async () => {
-    for (const value of [testSandbox("old", "u1")]) watches[0]?.send({ frame: { case: "upsert", value } });
+    for (const value of [testEnvironment("old", "u1")]) watches[0]?.send({ frame: { case: "upsert", value } });
     watches[0]?.send({ frame: { case: "caughtUp", value: {} } });
   });
   expect(container.textContent).toBe("old:u1");
@@ -95,8 +99,8 @@ it("retains the previous inventory until a reconnect snapshot is complete", asyn
   });
   expect(watches).toHaveLength(2);
   await act(async () => {
-    for (const value of [testSandbox("partial", "u2")]) watches[1]?.send({ frame: { case: "upsert", value } });
-    watches[1]?.send({ frame: { case: "upsert", value: testSandbox("partial-upsert", "u3") } });
+    for (const value of [testEnvironment("partial", "u2")]) watches[1]?.send({ frame: { case: "upsert", value } });
+    watches[1]?.send({ frame: { case: "upsert", value: testEnvironment("partial-upsert", "u3") } });
   });
   expect(container.textContent).toBe("old:u1");
   await act(async () => {
@@ -107,7 +111,7 @@ it("retains the previous inventory until a reconnect snapshot is complete", asyn
   });
   expect(watches).toHaveLength(3);
   await act(async () => {
-    for (const value of [testSandbox("new", "u4")]) watches[2]?.send({ frame: { case: "upsert", value } });
+    for (const value of [testEnvironment("new", "u4")]) watches[2]?.send({ frame: { case: "upsert", value } });
   });
   expect(container.textContent).toBe("old:u1");
   await act(async () => {
@@ -134,7 +138,7 @@ it("watches exact target identity and clears the old descriptor before observing
   const { container, root } = await mount(<Detail target={target} />);
   expect(served[0]?.request.environmentUid).toBe("old");
   await act(async () => {
-    served[0]?.send({ environment: testSandbox("test-box", "old") });
+    served[0]?.send({ environment: testEnvironment("test-box", "old") });
   });
   expect(container.textContent).toBe("old");
   const replacement = { ...target, uid: "new" };
@@ -143,7 +147,7 @@ it("watches exact target identity and clears the old descriptor before observing
   expect(container.textContent).toBe("waiting");
   expect(served[1]?.request.environmentUid).toBe("new");
   await act(async () => {
-    served[1]?.send({ environment: testSandbox("test-box", "new") });
+    served[1]?.send({ environment: testEnvironment("test-box", "new") });
   });
   expect(container.textContent).toBe("new");
 });
@@ -153,7 +157,7 @@ it("rejects a generated detail frame for a different target", async () => {
   const target = { name: "test-box", uid: "expected" };
   const { container } = await mount(<Detail target={target} />);
   await act(async () => {
-    served[0]?.send({ environment: testSandbox("test-box", "replacement") });
+    served[0]?.send({ environment: testEnvironment("test-box", "replacement") });
   });
   expect(container.textContent).toBe("waiting");
 });

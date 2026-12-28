@@ -67,7 +67,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
         typeof init?.body === "string" ? init.body : input instanceof Request ? await input.clone().text() : undefined;
       const body = await answer(match, url.searchParams, signal, requestBody);
       if (body instanceof Response) return body;
-      if (body === undefined) return Response.json({ detail: `no such sandbox ${match[1]}` }, { status: 404 });
+      if (body === undefined) return Response.json({ detail: `no such environment ${match[1]}` }, { status: 404 });
       return Response.json(body);
     }
     ledger.violations.push(`unmatched ${key}`);

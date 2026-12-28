@@ -20,7 +20,7 @@ import { PolicyService } from "../../policy/api/policy_service_pb";
 
 import {
   launchEnvironment,
-  resumeSandbox,
+  resumeEnvironment,
   suspendEnvironment,
   deleteEnvironment,
   deleteVolume,
@@ -115,14 +115,14 @@ it("launches through the operator APIs with the exact picked PolicySets and Iden
       }),
       rpcRoute(EnvironmentService.method.createEnvironment, (input) => {
         calls.push({ method: "CreateEnvironment", request: input });
-        return create(EnvironmentService.method.createEnvironment.output, { name: "launched", uid: "sandbox-uid" });
+        return create(EnvironmentService.method.createEnvironment.output, { name: "launched", uid: "environment-uid" });
       }),
     ])
   );
 
   await expect(launchEnvironment(request, request.name, ["test-basic", "test-packages"])).resolves.toEqual({
     name: "launched",
-    uid: "sandbox-uid",
+    uid: "environment-uid",
   });
 
   expect(calls.map(({ method }) => method)).toEqual([
@@ -238,7 +238,7 @@ it("sends the generated exact target to EnvironmentService over Connect", async 
     ])
   );
   await suspendEnvironment(target);
-  await resumeSandbox(target);
+  await resumeEnvironment(target);
   await setEnvironmentIdleSuspend(target, 90);
   await deleteEnvironment(target);
   expect(calls.map(({ method }) => method)).toEqual([

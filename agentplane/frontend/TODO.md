@@ -44,7 +44,7 @@ cross-tab recovery, an account switch with the same Session, and a lost reply du
 
 ## Preview the impact of changing an Identity's grants
 
-Before confirming a grant or revocation, list the Sandboxes sharing that Identity UID.
+Before confirming a grant or revocation, list the Environments sharing that Identity UID.
 Show which policy sets the Identity would gain or lose and which it would retain through
 other bindings. For example, if two bindings grant the same policy set, revoking one
 should show the remaining binding and its expiry.

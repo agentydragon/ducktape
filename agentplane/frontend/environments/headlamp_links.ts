@@ -16,19 +16,21 @@ export type HeadlampUrls = {
  * Where Headlamp shows the Environment's Pod (the KubeVirt launcher Pod for a VM), its Node, and for a VM the
  * VirtualMachine and its instance. Null while no Pod exists.
  */
-export function headlampUrls(settings: Headlamp, sandbox: EnvironmentDescriptor): HeadlampUrls | null {
-  const pod = sandbox.kubernetesDiagnostics?.pod;
+export function headlampUrls(settings: Headlamp, environment: EnvironmentDescriptor): HeadlampUrls | null {
+  const pod = environment.kubernetesDiagnostics?.pod;
   if (!pod) return null;
   const cluster = (...path: string[]): string => {
     const base = settings.baseUrl.endsWith("/") ? settings.baseUrl : `${settings.baseUrl}/`;
     return new URL(["c", settings.clusterName, ...path].map(encodeURIComponent).join("/"), base).toString();
   };
-  const vmi = launcherVmi(sandbox);
+  const vmi = launcherVmi(environment);
   return {
     pod: cluster("pods", pod.namespace, pod.name),
     node: pod.nodeName ? cluster("nodes", pod.nodeName) : null,
     // The Environment Controller names the VirtualMachine after the Environment; KubeVirt names its instance the same.
-    virtualMachine: vmi ? cluster("customresources", "virtualmachines.kubevirt.io", pod.namespace, sandbox.name) : null,
+    virtualMachine: vmi
+      ? cluster("customresources", "virtualmachines.kubevirt.io", pod.namespace, environment.name)
+      : null,
     virtualMachineInstance: vmi
       ? cluster("customresources", "virtualmachineinstances.kubevirt.io", pod.namespace, vmi.name)
       : null,
@@ -36,8 +38,8 @@ export function headlampUrls(settings: Headlamp, sandbox: EnvironmentDescriptor)
 }
 
 /** The menu's links to those objects. */
-export function headlampLinks(settings: Headlamp, sandbox: EnvironmentDescriptor): HeadlampLink[] {
-  const urls = headlampUrls(settings, sandbox);
+export function headlampLinks(settings: Headlamp, environment: EnvironmentDescriptor): HeadlampLink[] {
+  const urls = headlampUrls(settings, environment);
   if (!urls) return [];
   const vm = urls.virtualMachine !== null;
   return [

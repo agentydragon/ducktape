@@ -21,12 +21,12 @@ afterEach(async () => {
 it("shows the EnvironmentService Runtime assignment fields and opens its Environment", async () => {
   const assignment = create(RuntimeAssignmentSchema, {
     environmentUid: "environment-uid",
-    environmentName: "worker-sandbox",
+    environmentName: "worker-environment",
     generation: 42n,
     incarnationUid: "pod-incarnation-uid",
     host: "10.0.0.24",
     port: 7443,
-    expectedPeerUri: "spiffe://agentplane.test/ns/sandboxes/sa/worker",
+    expectedPeerUri: "spiffe://agentplane.test/ns/environments/sa/worker",
     admission: RuntimeAdmission.SERVING,
     acceptedBootId: "runtime-boot-42",
   });
@@ -39,20 +39,20 @@ it("shows the EnvironmentService Runtime assignment fields and opens its Environ
   const onOpen = vi.fn();
   const container = await renderWithMantine(<RuntimeAssignments onOpen={onOpen} />);
 
-  expect(container.textContent).toContain("worker-sandbox");
+  expect(container.textContent).toContain("worker-environment");
   expect(container.textContent).toContain("environment-uid");
   expect(container.textContent).toContain("42");
   expect(container.textContent).toContain("SERVING");
   expect(container.textContent).toContain("10.0.0.24:7443");
-  expect(container.textContent).toContain("spiffe://agentplane.test/ns/sandboxes/sa/worker");
+  expect(container.textContent).toContain("spiffe://agentplane.test/ns/environments/sa/worker");
   expect(container.textContent).toContain("runtime-boot-42");
 
   const environment = [...container.querySelectorAll("button")].find(
-    (button) => button.textContent === "worker-sandbox"
+    (button) => button.textContent === "worker-environment"
   );
   if (!environment) throw new Error("Missing Runtime assignment Environment link");
   await act(async () => environment.click());
-  expect(onOpen).toHaveBeenCalledExactlyOnceWith("worker-sandbox");
+  expect(onOpen).toHaveBeenCalledExactlyOnceWith("worker-environment");
   await act(async () => served[0]!.drop());
   await act(async () => {
     await vi.advanceTimersByTimeAsync(5000);
@@ -80,16 +80,16 @@ it("follows a stream that opens with upserts and then sends changes", async () =
   const container = await renderWithMantine(<RuntimeAssignments onOpen={vi.fn()} />);
   const watch = served[0]!;
 
-  await act(async () => watch.send({ frame: { case: "upsert", value: assignment("uid-a", "test-sandbox-a") } }));
+  await act(async () => watch.send({ frame: { case: "upsert", value: assignment("uid-a", "test-environment-a") } }));
   expect(container.querySelector('[role="status"]')?.getAttribute("aria-label")).toBe(
     "Waiting for Runtime assignments"
   );
   await act(async () => watch.send({ frame: { case: "caughtUp", value: {} } }));
-  expect(container.textContent).toContain("test-sandbox-a");
-  await act(async () => watch.send({ frame: { case: "upsert", value: assignment("uid-b", "test-sandbox-b") } }));
+  expect(container.textContent).toContain("test-environment-a");
+  await act(async () => watch.send({ frame: { case: "upsert", value: assignment("uid-b", "test-environment-b") } }));
   await act(async () => watch.send({ frame: { case: "removed", value: { environmentUid: "uid-a" } } }));
-  expect(container.textContent).toContain("test-sandbox-b");
-  expect(container.textContent).not.toContain("test-sandbox-a");
+  expect(container.textContent).toContain("test-environment-b");
+  expect(container.textContent).not.toContain("test-environment-a");
   await act(async () => watch.send({ frame: { case: "caughtUp", value: {} } }));
   expect(container.querySelectorAll("tbody tr")).toHaveLength(1);
 });

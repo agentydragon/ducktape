@@ -8,11 +8,11 @@ describe("browser tab titles", () => {
     ["/", false, "Agentplane"],
     ["/actions", false, "Actions — Agentplane"],
     ["/actions/request-1", false, "Actions — Agentplane"],
-    ["/sandboxes", false, "Environments — Agentplane"],
+    ["/environments", false, "Environments — Agentplane"],
     ["/system", false, "System — Agentplane"],
     ["/identities", false, "Identities — Agentplane"],
     ["/identities/fake-agent", false, "Identities — Agentplane"],
-    ["/sandboxes/work%20space", false, "work space — Agentplane"],
+    ["/environments/work%20space", false, "work space — Agentplane"],
     ["/connection-enrollments/handle", false, "Connect account — Agentplane"],
     ["/actions", true, "Settings — Agentplane"],
   ])("names %s with settings=%s", (path, settingsOpen, expected) => {
