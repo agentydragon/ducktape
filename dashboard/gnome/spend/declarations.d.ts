@@ -1,3 +1,6 @@
+// GENERATED COPY: the canonical declarations live in dashboard/gnome/declarations.d.ts.
+// ts_project requires ambient declarations in each target's own package srcs, so keep this
+// file byte-identical to that one (see the duplicate-declarations check in pre-commit).
 // Minimal ambient declarations for the GJS and GNOME Shell modules this
 // extension imports. There are no published types for resource:/// shell
 // modules; keep these stubs to the surface actually used.

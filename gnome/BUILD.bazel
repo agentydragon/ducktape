@@ -26,6 +26,7 @@ ts_library(
     name = "dbus_ts",
     srcs = [
         "dbus.ts",
+        "declarations.d.ts",
     ],
     isolated_typecheck = True,
     tsconfig = ":tsconfig",
@@ -33,6 +34,7 @@ ts_library(
         "//dashboard/gnome:__subpackages__",
         "//gnome/testing:__pkg__",
     ],
+    deps = [],
 )
 
 pkg_files(

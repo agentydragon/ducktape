@@ -24,11 +24,13 @@ ts_library(
 ts_library(
     name = "panelOrder",
     srcs = [
+        "declarations.d.ts",
         "panelOrder.ts",
     ],
     isolated_typecheck = True,
     tsconfig = ":tsconfig",
     visibility = ["//dashboard/gnome:__pkg__"],
+    deps = [],
 )
 
 ts_library(
