@@ -63,8 +63,19 @@ func (s *Service) CreateVolume(ctx context.Context, r *pb.CreateVolumeRequest) (
 	if v.Purpose != recordstore.Workspace && v.Purpose != recordstore.HarnessStore {
 		return nil, status.Error(codes.InvalidArgument, "expected Workspace or HarnessStore")
 	}
-	if len(validation.IsDNS1123Subdomain(v.StorageClass)) != 0 || v.CapacityBytes <= 0 {
-		return nil, status.Error(codes.InvalidArgument, "storage class and positive capacity required")
+	if v.CapacityBytes <= 0 {
+		return nil, status.Error(codes.InvalidArgument, "positive capacity required")
+	}
+	if r.PoolUid != nil {
+		if r.StorageClass != "" {
+			return nil, status.Error(codes.InvalidArgument, "storage class comes from the pool")
+		}
+		v.PoolUID, err = poolUID(*r.PoolUid)
+		if err != nil {
+			return nil, err
+		}
+	} else if len(validation.IsDNS1123Subdomain(v.StorageClass)) != 0 {
+		return nil, status.Error(codes.InvalidArgument, "storage pool or storage class required")
 	}
 	switch v.Layout.Type {
 	case templatespec.DirectoryTree:
@@ -73,11 +84,18 @@ func (s *Service) CreateVolume(ctx context.Context, r *pb.CreateVolumeRequest) (
 	default:
 		return nil, status.Error(codes.InvalidArgument, "unsupported volume layout")
 	}
-	_, err = s.records.CreateVolume(ctx, v)
+	if r.PoolUid != nil {
+		v, err = s.records.CreatePoolVolume(ctx, v, s.storageCluster)
+	} else {
+		v, err = s.records.CreateVolume(ctx, v)
+	}
 	if errors.Is(err, recordstore.ErrVolumeConflict) {
 		return nil, status.Error(codes.AlreadyExists, "volume UID already used")
 	}
 	if err != nil {
+		if r.PoolUid != nil {
+			return nil, poolError(ctx, err)
+		}
 		return nil, rpcerror.Fail(ctx, codes.Internal, "recording volume failed", err)
 	}
 	if _, err := volumebacking.Provision(ctx, s.records, s.objects, s.objects, s.namespace, v); err != nil {
@@ -133,6 +151,11 @@ func (s *Service) readVolume(ctx context.Context, id uuid.UUID) (*pb.Volume, err
 		state, _ := volumebacking.CheckClaim(ctx, s.objects, *pin)
 		out.BackingState = string(state)
 	}
+	if v.PoolUID != uuid.Nil {
+		out.PoolUid = new(v.PoolUID.String())
+		out.Request.PoolUid = out.PoolUid
+	}
+	out.Backing = &pb.Volume_Kubernetes{Kubernetes: &pb.KubernetesVolumeBacking{StorageClass: v.StorageClass, Namespace: out.Namespace, ClaimName: out.ClaimName, ClaimUid: out.ClaimUid, State: out.BackingState}}
 	return out, nil
 }
 

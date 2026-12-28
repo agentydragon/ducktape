@@ -191,6 +191,7 @@ func New(
 		WakeExecutors:             sets.New(settings.GetWakeExecutors()...),
 		IndependentVolumeDefaults: settings.GetIndependentVolumeDefaults(),
 		TemplateWriters:           sets.New(settings.GetTemplateWriters()...),
+		StorageCluster:            settings.GetStorageCluster(),
 		MinimumIdleSuspendAfter:   settings.GetMinimumIdleSuspendAfter().AsDuration(),
 	}
 	if proxy != nil {

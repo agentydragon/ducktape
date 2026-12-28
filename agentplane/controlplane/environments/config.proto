@@ -169,6 +169,10 @@ message EnvironmentService {
     }
   }];
 
+  // Stable operator identifier for the Kubernetes cluster this service manages.
+  // Omission disables pool allocation during rollout.
+  string storage_cluster = 20 [(buf.validate.field).string.hostname = true];
+
   // How long a Sandbox claim lasts. A pass renews it when it starts, so it must outlast that pass and the next renewal.
   google.protobuf.Duration sandbox_ownership_duration = 17 [
     (buf.validate.field).required = true,

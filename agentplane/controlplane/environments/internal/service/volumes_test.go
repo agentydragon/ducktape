@@ -244,3 +244,194 @@ func TestWatchVolumes(t *testing.T) {
 		}
 	}
 }
+
+func testPool(name string, ceiling *int64) *pb.CreateStoragePoolRequest {
+	return &pb.CreateStoragePoolRequest{Name: name, IdempotencyKey: uuid.NewString(), Spec: &pb.StoragePoolSpec{
+		Backend:      &pb.StoragePoolSpec_Kubernetes{Kubernetes: &pb.KubernetesStoragePool{Cluster: "test-cluster", StorageClass: "ssd-retain"}},
+		CeilingBytes: ceiling,
+	}}
+}
+
+func TestStoragePoolLastAllocation(t *testing.T) {
+	objects := baseReader(t)
+	rpc := serveDiscovery(t, objects.reading(claimServer{objects.objects}), runtimeconfig.Catalog{})
+	ctx := serviceContext(t, peertls.ActionsURI)
+	const size int64 = 20 << 30
+	create := testPool("builds", new(5*size))
+	if _, err := rpc.CreateStoragePool(serviceContext(t, peertls.RuntimeProxyURI), create); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("launcher: %v", err)
+	}
+	resp, err := rpc.CreateStoragePool(ctx, create)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uid := resp.Pool.Uid
+	request := func(n int64) *pb.CreateVolumeRequest {
+		return &pb.CreateVolumeRequest{Uid: uuid.NewString(), PoolUid: &uid, Purpose: "Workspace", Layout: "DirectoryTree", CapacityBytes: n}
+	}
+	usage := func(want int64) {
+		t.Helper()
+		list, err := rpc.ListStoragePools(ctx, &pb.ListStoragePoolsRequest{})
+		if err != nil || len(list.Pools) != 1 || list.Pools[0].Uid != uid || list.Pools[0].RequestedBytes != want {
+			t.Fatalf("want %d: %v %v", want, list, err)
+		}
+	}
+	if _, err := rpc.CreateVolume(ctx, request(4*size)); err != nil {
+		t.Fatal(err)
+	}
+	a, b := request(size), request(size)
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	go func() { <-start; _, err := rpc.CreateVolume(ctx, a); results <- err }()
+	close(start)
+	_, other := rpc.CreateVolume(ctx, b)
+	first := <-results
+	if first != nil {
+		first, other = other, first
+		a, b = b, a
+	}
+	if first != nil || status.Code(other) != codes.ResourceExhausted {
+		t.Fatalf("last allocation: %v, %v", first, other)
+	}
+	usage(5 * size)
+	// The winning client lost the response. Its retry must not need free capacity.
+	got, err := rpc.CreateVolume(ctx, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := got.Volume
+	if v.GetPoolUid() != uid || v.GetKubernetes().GetStorageClass() != "ssd-retain" || v.GetKubernetes().GetClaimUid() != v.ClaimUid || v.EnvironmentUid != "" {
+		t.Fatal(v)
+	}
+	if _, err := rpc.GetVolume(ctx, &pb.GetVolumeRequest{Uid: b.Uid}); status.Code(err) != codes.NotFound {
+		t.Fatalf("losing row: %v", err)
+	}
+	changed := request(size - 1)
+	changed.Uid = a.Uid
+	if _, err := rpc.CreateVolume(ctx, changed); status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("changed intent: %v", err)
+	}
+	if _, err := rpc.DeleteStoragePool(ctx, &pb.DeleteStoragePoolRequest{Uid: uid}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("in use: %v", err)
+	}
+	if _, err := rpc.UpdateStoragePool(ctx, &pb.UpdateStoragePoolRequest{Uid: uid, Spec: testPool("builds", new(size)).Spec}); status.Code(err) != codes.ResourceExhausted {
+		t.Fatalf("shrink: %v", err)
+	}
+	// The PVC protection finalizer blocks retirement. A retained PV does not.
+	var pvc corev1.PersistentVolumeClaim
+	if err := objects.objects.Get(ctx, client.ObjectKey{Namespace: discoveryNamespace, Name: v.ClaimName}, &pvc); err != nil {
+		t.Fatal(err)
+	}
+	pv := &corev1.PersistentVolume{}
+	pv.Name = "retained"
+	pv.Spec.PersistentVolumeReclaimPolicy = corev1.PersistentVolumeReclaimRetain
+	pv.Spec.ClaimRef = &corev1.ObjectReference{Name: pvc.Name, Namespace: pvc.Namespace, UID: pvc.UID}
+	if err := objects.objects.Create(ctx, pv); err != nil {
+		t.Fatal(err)
+	}
+	pvc.Finalizers = []string{"kubernetes.io/pvc-protection"}
+	if err := objects.objects.Update(ctx, &pvc); err != nil {
+		t.Fatal(err)
+	}
+	del := &pb.DeleteVolumeRequest{Uid: a.Uid}
+	if _, err := rpc.DeleteVolume(ctx, del); status.Code(err) != codes.Unavailable {
+		t.Fatalf("pending deletion: %v", err)
+	}
+	usage(5 * size)
+	if err := objects.objects.Get(ctx, client.ObjectKeyFromObject(&pvc), &pvc); err != nil {
+		t.Fatal(err)
+	}
+	pvc.Finalizers = nil
+	if err := objects.objects.Update(ctx, &pvc); err != nil {
+		t.Fatal(err)
+	}
+	usage(5 * size)
+	for range 2 {
+		if _, err := rpc.DeleteVolume(ctx, del); err != nil {
+			t.Fatal(err)
+		}
+		usage(4 * size)
+	}
+	if err := objects.objects.Get(ctx, client.ObjectKeyFromObject(pv), pv); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rpc.CreateVolume(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	usage(5 * size)
+}
+
+func TestStoragePoolPendingAndRecovery(t *testing.T) {
+	objects := baseReader(t)
+	rpc := serveDiscovery(t, objects.reading(lostReply{claimServer{objects.objects}}), runtimeconfig.Catalog{})
+	ctx := serviceContext(t, peertls.ActionsURI)
+	req := testPool("builds", new(int64(20<<30)))
+	got, err := rpc.CreateStoragePool(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uid := got.Pool.Uid
+	r := &pb.CreateVolumeRequest{Uid: uuid.NewString(), PoolUid: &uid, Purpose: "Workspace", Layout: "DirectoryTree", CapacityBytes: 20 << 30}
+	if _, err := rpc.CreateVolume(ctx, r); status.Code(err) != codes.Unavailable {
+		t.Fatalf("lost reply: %v", err)
+	}
+	check := func() {
+		t.Helper()
+		resp, err := rpc.GetStoragePool(ctx, &pb.GetStoragePoolRequest{Name: req.Name, CreateIdempotencyKey: req.IdempotencyKey})
+		if err != nil || resp.Pool.RequestedBytes != r.CapacityBytes {
+			t.Fatalf("usage: %v %v", resp, err)
+		}
+	}
+	check()
+	if _, err := rpc.CreateVolume(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	check()
+}
+
+func TestStoragePoolIncarnation(t *testing.T) {
+	rpc := serveDiscovery(t, baseReader(t), runtimeconfig.Catalog{})
+	ctx := serviceContext(t, peertls.ActionsURI)
+	create := testPool("archive", nil)
+	a, err := rpc.CreateStoragePool(ctx, create)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := testPool("archive", new(int64(0))).Spec
+	update := &pb.UpdateStoragePoolRequest{Uid: a.Pool.Uid, Spec: spec}
+	if _, err := rpc.UpdateStoragePool(ctx, update); err != nil {
+		t.Fatal(err)
+	}
+	retry, err := rpc.CreateStoragePool(ctx, create)
+	if err != nil || retry.Pool.Uid != a.Pool.Uid || retry.Pool.Spec.CeilingBytes == nil {
+		t.Fatalf("replay changed ceiling: %v %v", retry, err)
+	}
+	spec.GetKubernetes().StorageClass = "other"
+	if _, err := rpc.UpdateStoragePool(ctx, update); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("mutable placement: %v", err)
+	}
+	spec.GetKubernetes().Cluster = "remote"
+	if _, err := rpc.CreateStoragePool(ctx, &pb.CreateStoragePoolRequest{Name: "remote", IdempotencyKey: "remote", Spec: spec}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("foreign cluster: %v", err)
+	}
+	del := &pb.DeleteStoragePoolRequest{Uid: a.Pool.Uid}
+	if _, err := rpc.DeleteStoragePool(ctx, del); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rpc.CreateStoragePool(ctx, create); status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("resurrected key: %v", err)
+	}
+	b, err := rpc.CreateStoragePool(ctx, testPool("archive", nil))
+	if err != nil || b.Pool.Uid == a.Pool.Uid {
+		t.Fatalf("replacement: %v %v", b, err)
+	}
+	if _, err := rpc.DeleteStoragePool(ctx, del); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rpc.GetStoragePool(ctx, &pb.GetStoragePoolRequest{Name: create.Name, CreateIdempotencyKey: create.IdempotencyKey}); status.Code(err) != codes.NotFound {
+		t.Fatalf("adopted replacement: %v", err)
+	}
+	if _, err := rpc.GetStoragePool(ctx, &pb.GetStoragePoolRequest{Name: create.Name}); err != nil {
+		t.Fatal(err)
+	}
+}

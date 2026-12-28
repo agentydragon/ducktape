@@ -110,7 +110,39 @@ A HarnessStore supplies the state volume at `/state`. The controller passes its 
 in `launch.pb`. Suspension preserves the claim.
 A replacement can attach the retained HarnessStore and continue its Sessions.
 
-Each create supplies a stable UUID, purpose, layout, explicit Kubernetes storage class
+### Storage pools
+
+A manager can use `ListStoragePools` to find a UID and send `CreateVolume` with
+`poolUid` **instead of** `storageClass`. Send the same original request on retry.
+Inventory includes the current pool UID and typed Kubernetes backing; the legacy
+fields still show the resolved class and PVC so older readers can display them.
+A pool fixes its backend for life. In this release that is one Kubernetes cluster
+(the operator's stable `environment_service.storage_cluster` identifier for the
+configured client) and StorageClass. A different class requires another pool.
+
+`CreateStoragePool` requires a name, caller-scoped idempotency key and spec.
+`GetStoragePool` by name accepts the create key for recovery. Updates and deletion
+require the pool UID. Name reuse never reuses a UID. An absent `ceilingBytes`
+means unlimited; zero blocks new requests. A ceiling cannot fall below usage.
+A pool with any active Volume cannot be deleted.
+
+The pool serializes reservations in PostgreSQL before Kubernetes provisioning.
+`requestedBytes` sums active requests including unpinned, pending, detached,
+missing and deleting Volumes. Only retirement after confirmed PVC absence
+ends a charge. The service never waits for physical storage reclamation:
+a Retain PV may still hold data. A pool confers no authority to use a Volume.
+
+Roll out the additive schema and readers before setting `storage_cluster` or
+creating pools. Keep the identifier stable across replicas, restarts and restores.
+An older server rejects a pool request because it lacks a storage class. Never
+send both fields. Legacy explicit-class and template creates remain unassigned.
+For rollback stop new pool calls first; leave the schema, assignments and PVCs
+intact. Verify that old inventory shows the class and original claim UIDs.
+Recheck pool totals after restoring pool-aware readers.
+
+### Volume creation and recovery
+
+Each create supplies a stable UUID, purpose, layout, a pool or explicit Kubernetes storage class
 and positive capacity in bytes. For example, a workspace can request HDD storage
 and a harness store SSD storage. Both request ReadWriteOnce. BlockFilesystem uses
 block mode; DirectoryTree and RawDiskImage use filesystem mode.

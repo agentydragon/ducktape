@@ -12,6 +12,7 @@ go_library(
         "published.go",
         "records.go",
         "runtime_assignments.go",
+        "storage_pools.go",
         "store.go",
         "templates.go",
         "volumes.go",
