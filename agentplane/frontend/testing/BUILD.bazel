@@ -226,7 +226,6 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":session_ids",
-        ":shell_call_data",
         "//:node_modules/@tanstack/react-query",
         "//:node_modules/@types/react",
         "//:node_modules/react",
@@ -277,6 +276,20 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
+    srcs = ["shell_calls_entry.tsx"],
+    suite = "shell_calls",
+    title = "shell calls",
+    deps = [
+        ":disclosure_visual",
+        ":mount",
+        ":shell_call_data",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+    ],
+)
+
+agentplane_ts_visual_test(
     srcs = ["tool_run_entry.tsx"],
     suite = "tool_run",
     title = "tool run",
@@ -300,7 +313,6 @@ ts_library(
     ],
     tsconfig = TSCONFIG,
     deps = [
-        ":disclosure_visual",
         ":fetch_mock",
         ":identities",
         ":mount",

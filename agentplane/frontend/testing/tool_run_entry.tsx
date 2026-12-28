@@ -8,11 +8,8 @@ import { historyArchive } from "./history_archive";
 registerRoutes(...historyArchive().routes);
 
 function mountToolRun() {
-  // Match the routed page after the desktop sidebar, before the row gutters.
-  const width = window.innerWidth - (window.innerWidth <= 560 ? 0 : 240);
   mount(
     <ReasoningVisual
-      width={width}
       steps={[
         {
           tool: "Bash",

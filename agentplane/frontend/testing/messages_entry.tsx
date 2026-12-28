@@ -19,7 +19,6 @@ export function mountMessage({
   text: string;
   streaming?: boolean;
 }): void {
-  const width = window.innerWidth - (window.innerWidth <= 560 ? 0 : 240);
   const message =
     author === "user"
       ? testEntity(1, {
@@ -33,7 +32,7 @@ export function mountMessage({
           textRef: reference("test-entity-1", SessionViewPayloadField.TEXT),
         });
   const field = author === "user" ? "confirmed_input" : "text";
-  mount(<HistoryRowVisual width={width} entities={[message]} bodies={new Map([[`test-entity-1:${field}`, text]])} />);
+  mount(<HistoryRowVisual entities={[message]} bodies={new Map([[`test-entity-1:${field}`, text]])} />);
 }
 
 Object.assign(window, { mountMessage });

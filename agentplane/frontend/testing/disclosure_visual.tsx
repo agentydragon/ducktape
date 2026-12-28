@@ -4,7 +4,7 @@ import { type JSX, useState } from "react";
 import { RetainedDisclosureProvider } from "../../../util/frontend/transcript/retained_disclosures";
 import { type SessionViewEntity, SessionViewPayloadField } from "../../history_service/api/history_service_pb";
 import { ItemKind } from "../../proto/event_pb";
-import { ChronologicalDebugProvider, useOpenChronologicalDebug } from "../sessions/history/chronological_debug";
+import { ChronologicalDebugProvider } from "../sessions/history/chronological_debug";
 import { HistoryRowView } from "../sessions/history/row_views";
 import { historyRows } from "../sessions/history/rows";
 import { ProjectionEpochContext, revealEvidenceOnTap } from "../sessions/history/evidence";
@@ -12,18 +12,17 @@ import { testItem } from "../sessions/testing/entity";
 import { reference, serving } from "../sessions/testing/state";
 import { SessionHistorySyncContext } from "../sessions/history/sync_context";
 import { createAppQueryClient } from "../transport/query";
-import { shellCallFixtureData, type ShellCallFixtureName } from "./shell_call_data";
 import { IDLE_SESSION } from "./session_ids";
 
 export function HistoryRowVisual({
-  width,
   entities,
   bodies,
 }: {
-  width: number;
   entities: SessionViewEntity[];
   bodies: ReadonlyMap<string, string>;
 }): JSX.Element {
+  // Match the routed page after the desktop sidebar, before the row gutters.
+  const width = window.innerWidth - (window.innerWidth <= 560 ? 0 : 240);
   const [client] = useState(createAppQueryClient);
   const [row] = historyRows(entities);
   return (
@@ -52,10 +51,8 @@ export function HistoryRowVisual({
 
 /** Consecutive reasoning bodies group through the same historyRows logic as a full session. */
 export function ReasoningVisual({
-  width,
   steps,
 }: {
-  width: number;
   steps: (
     | string
     | {
@@ -91,31 +88,5 @@ export function ReasoningVisual({
       }
     );
   });
-  return <HistoryRowVisual width={width} entities={entities} bodies={bodies} />;
-}
-
-export type ShellCallVisualStep = ShellCallFixtureName | "reasoning";
-
-export function ShellCallVisual({ width, steps }: { width: number; steps: ShellCallVisualStep[] }): JSX.Element {
-  const calls = shellCallFixtureData();
-  const visualSteps = steps.map((step) => {
-    if (step === "reasoning") {
-      return "The containers are up, so the holdings query is next.";
-    }
-
-    const call = calls[step];
-    return {
-      tool: call.tool,
-      arguments: call.arguments,
-      output: call.output,
-      failed: call.failed,
-      complete: call.complete,
-    };
-  });
-  return <ReasoningVisual width={width} steps={visualSteps} />;
-}
-
-export function DebugHistoryTrigger(): JSX.Element {
-  const open = useOpenChronologicalDebug();
-  return <button onClick={() => open()}>Debug history</button>;
+  return <HistoryRowVisual entities={entities} bodies={bodies} />;
 }

@@ -74,8 +74,7 @@ import { StatusView } from "../environments/environment_status_view";
 import { mount } from "./mount";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createAppQueryClient } from "../transport/query";
-import { ChronologicalDebugProvider } from "../sessions/history/chronological_debug";
-import { DebugHistoryTrigger, ShellCallVisual } from "./disclosure_visual";
+import { ChronologicalDebugProvider, useOpenChronologicalDebug } from "../sessions/history/chronological_debug";
 import { EnvironmentIdentity } from "../sessions/environment_identity";
 import { rememberRowHeight } from "../../../util/frontend/transcript/history_sizes";
 import { liveStream } from "./stream_status";
@@ -185,6 +184,11 @@ function serveRollout(name: string, entries: typeof rollout | typeof reportedRol
   sessionFixtures.sessionViewRows = (id) => realisticRolloutRows(id, entries);
 }
 
+function DebugHistoryTrigger() {
+  const open = useOpenChronologicalDebug();
+  return <button onClick={() => open()}>Debug history</button>;
+}
+
 /** Callable fixture builders, not a name-to-recipe dispatcher. Python owns their composition. */
 const visualHarness = {
   dispatcherActivityHost: addDispatcherActivityHost,
@@ -290,9 +294,6 @@ const visualHarness = {
         <DebugHistoryTrigger />
       </ChronologicalDebugProvider>
     );
-  },
-  mountShellCall(props: Parameters<typeof ShellCallVisual>[0]): void {
-    mount(<ShellCallVisual {...props} />);
   },
   autosuspendCountdown(): void {
     autosuspendCountdown(sessionFixtures);

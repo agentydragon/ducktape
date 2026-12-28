@@ -250,13 +250,6 @@ class AgentplaneFixture:
     async def mount_debug_history(self) -> None:
         await self.page.evaluate("() => window.agentplaneVisual.mountDebugHistory()")
 
-    async def mount_shell_call(
-        self, *, width: int, steps: list[Literal["containerList", "holdings", "failedScript", "streaming", "reasoning"]]
-    ) -> None:
-        await self.page.evaluate(
-            "props => window.agentplaneVisual.mountShellCall(props)", {"width": width, "steps": steps}
-        )
-
     async def mount_action_presentations(self, *, sidebar_width: int, detail_width: int, mcp: bool) -> None:
         await self.page.evaluate(
             "([sidebar, detail, mcp]) => window.agentplaneVisual.mountActionPresentations(sidebar, detail, mcp)",
