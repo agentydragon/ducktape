@@ -1,34 +1,14 @@
-"""Action Service constants and validation for auto-approval PolicySet rules.
-
-`parse_action_grant` validates one rule during cdk8s synthesis. The Go runtime reads the PolicySets and
-derives missing, refused and resolved-set diagnostics from the same index used for admission.
-"""
+"""Validate typed auto-approval grants during cdk8s synthesis."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Literal
 
-from pydantic import JsonValue
+from pydantic import JsonValue, TypeAdapter
 
-from agentplane.action_service.policies.kind import Spec
 from agentplane.action_service.policies.registry import Policy
 
-ACTION_RULE_TYPE = "action_auto_approve"
-
-
-class AutoApproveRule(Spec):
-    """A PolicySet rule this service reads: a request `policy` matches is auto-approved."""
-
-    type: Literal["action_auto_approve"]
-    policy: Policy
-
-
-def parse_action_rule(raw: Mapping[str, JsonValue]) -> Policy | None:
-    """A PolicySet rule's auto-approve policy, or None for another reader's rule type."""
-    if raw["type"] != ACTION_RULE_TYPE:
-        return None
-    return AutoApproveRule.model_validate(raw).policy
+_POLICY = TypeAdapter(Policy)
 
 
 def parse_action_grant(raw: Mapping[str, JsonValue]) -> Policy | None:
@@ -58,6 +38,4 @@ def parse_action_grant(raw: Mapping[str, JsonValue]) -> Policy | None:
     params = {"schema": inputs} if name == "argumentSchema" else inputs
     if {"actions", "executionProfileId", "type"}.intersection(params):
         raise ValueError("unexpected evaluator fields")
-    return AutoApproveRule.model_validate(
-        {"type": ACTION_RULE_TYPE, "policy": {"type": kind, **common, **params}}
-    ).policy
+    return _POLICY.validate_python({"type": kind, **common, **params})
