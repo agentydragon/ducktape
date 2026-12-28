@@ -4,27 +4,10 @@ import json
 import re
 from textwrap import dedent
 
-from playwright.async_api import FloatRect, Locator, Page, expect
+from playwright.async_api import Locator, Page, expect
 
 from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.page_capture import wait_for_stable
-
-_SCROLL = "[data-disclosure-demo-scroll]"
-
-
-_HEADING = ".ui-disclosure-heading"
-
-
-_MAIN = f".demo-main .ui-disclosure-item > {_HEADING}"
-
-
-_OUTER = f".demo-outer > .ui-disclosure-item > {_HEADING}"
-
-
-_INNER = f".demo-inner > .ui-disclosure-item > {_HEADING}"
-
-
-_OUTPUT = f".demo-output > .ui-disclosure-item > {_HEADING}"
 
 
 async def _in_viewport(target: Locator) -> None:
@@ -154,50 +137,6 @@ async def _rollout_geometry(view: VisualPage, state: str) -> None:
     view.outputs.publish(
         checkpoint=f"geometry-{state}", role="diagnostics", data=json.dumps(geometry, ensure_ascii=False), suffix="json"
     )
-
-
-async def _box(page: Page, selector: str) -> FloatRect:
-    box = await page.locator(selector).bounding_box()
-    assert box is not None, f"missing box for {selector}"
-    return box
-
-
-async def _height(page: Page, selector: str) -> float:
-    return (await _box(page, selector))["height"]
-
-
-async def _scroll_to(page: Page, selector: str, screen_top: float) -> None:
-    await page.locator(selector).evaluate(
-        """(element, screenTop) => {
-            const viewport = element.closest('[data-disclosure-demo-scroll]');
-            if (!viewport) throw new Error('disclosure scroll viewport is missing');
-            viewport.scrollTop = 0;
-            const top = element.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
-            viewport.scrollTop = Math.max(0, top - screenTop);
-        }""",
-        screen_top,
-    )
-    await wait_for_stable(page)
-    assert await page.locator(_SCROLL).evaluate("element => element.scrollTop") > 0
-
-
-async def _scroll_to_copy(page: Page, target: str, screen_top: float) -> None:
-    await _scroll_to(page, f'[data-demo-target="{target}"]', screen_top)
-
-
-async def _heading_top(page: Page, selector: str) -> float:
-    return (await _box(page, selector))["y"] - (await _box(page, _SCROLL))["y"]
-
-
-async def _expect_at(page: Page, selector: str, offset: float) -> None:
-    actual = await _heading_top(page, selector)
-    assert abs(actual - offset) <= 4, f"{selector} at {actual}px; expected {offset}px"
-
-
-async def _expect_released(page: Page, selector: str) -> None:
-    box = await _box(page, selector)
-    viewport = await _box(page, _SCROLL)
-    assert box["y"] + box["height"] <= viewport["y"] + 1, f"{selector} remained visible past its block"
 
 
 async def _open_debug_history(page: Page) -> None:

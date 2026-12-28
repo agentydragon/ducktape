@@ -77,7 +77,6 @@ import { createAppQueryClient } from "../transport/query";
 import { ChronologicalDebugProvider } from "../sessions/history/chronological_debug";
 import {
   DebugHistoryTrigger,
-  DisclosureVisual,
   MessageVisual,
   ReasoningVisual,
   ShellCallVisual,
@@ -308,9 +307,6 @@ const visualHarness = {
   },
   mountShellCall(props: Parameters<typeof ShellCallVisual>[0]): void {
     mount(<ShellCallVisual {...props} />);
-  },
-  mountDisclosure(props: Parameters<typeof DisclosureVisual>[0]): void {
-    mount(<DisclosureVisual {...props} />);
   },
   autosuspendCountdown(): void {
     autosuspendCountdown(threadState);

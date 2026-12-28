@@ -273,8 +273,6 @@ ts_library(
         "//agentplane/proto:event_log_pb",
         "//agentplane/proto:event_pb",
         "//agentplane/proto:session_pb",
-        "//util/frontend:clamped_block",
-        "//util/frontend:disclosure",
         "//util/frontend/transcript:history_sizes",
         "//util/frontend/transcript:retained_disclosures",
     ],
@@ -323,6 +321,20 @@ ts_library(
     deps = [
         ":dispatch_workset",
         ":visual_app",
+    ],
+)
+
+ts_library(
+    name = "disclosures_entry",
+    srcs = ["disclosures_entry.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":mount",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//util/frontend:clamped_block",
+        "//util/frontend:disclosure",
     ],
 )
 
@@ -548,6 +560,7 @@ filegroup(
     for suite, title in [
         ("history_connection", "history"),
         ("command_delivery", "history"),
+        ("disclosures", "disclosure layout"),
         ("notifications", "notification diagnostics"),
     ]
 ]
