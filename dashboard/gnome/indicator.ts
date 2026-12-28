@@ -89,6 +89,8 @@ class DashboardIndicatorBase extends PanelMenu.Button {
       this._error = error as string;
     }
     if (status !== "live" && status !== "offline") {
+      this._sourceHealth = "unknown";
+      this._sourceDetail = "";
       this._freshness = this._hasView ? "cached" : "unknown";
     }
     this._render();
