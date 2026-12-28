@@ -559,9 +559,9 @@ func validateRules(rules []*resourcepb.Grant) error {
 			_, err := resources.ParseRule(rule)
 			valid = err == nil
 		case *resourcepb.Grant_AutoApprove:
-			policy := p.AutoApprove
-			valid = policy != nil && resolution.ValidExecutionProfileID(policy) && policy.Type != "" && len(policy.Actions) != 0 &&
-				stringLists(policy.Actions) && stringLists(policy.Entities)
+			policy, err := grants.TypedAction(p.AutoApprove)
+			valid = err == nil && resolution.ValidExecutionProfileID(policy) && len(policy.Actions) != 0 &&
+				stringLists(policy.Actions) && stringLists(policy.GetHomeAssistantEntityControl().GetEntities())
 		case *resourcepb.Grant_Session:
 			_, err := sessionrule.ParseRule(rule)
 			valid = err == nil

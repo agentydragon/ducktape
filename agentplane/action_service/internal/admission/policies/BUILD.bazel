@@ -21,6 +21,7 @@ go_library(
         "//agentplane/policy/api:policy_types_go_proto",
         "//agentplane/policy/client/reader",
         "//agentplane/policy/client/resolution",
+        "//agentplane/policy/grants",
         "@com_github_santhosh_tekuri_jsonschema_v6//:jsonschema",
         "@io_k8s_apimachinery//pkg/util/sets",
         "@org_golang_google_protobuf//encoding/protojson",
