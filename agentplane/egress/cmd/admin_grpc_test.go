@@ -133,7 +133,7 @@ func serveAdminTLS(t *testing.T, ca *peertesting.CA, caller string, records reso
 	server, err := newAdminServer(config{settings: &egressconfig.Settings{
 		Forward: testForward(t, ca), AdminGrpcServiceCallers: []string{caller},
 	}}, admin.ServiceOptions{
-		Decisions: noDecisions{}, Changes: quietChanges{}, HistoryHealth: idleHistory{}, Index: readyIndex{},
+		Decisions: noDecisions{}, WindowSubscriberQueue: 16, Changes: quietChanges{}, HistoryHealth: idleHistory{}, Index: readyIndex{},
 	}, rulesAuthenticator(t, records), index)
 	if err != nil {
 		t.Fatal(err)

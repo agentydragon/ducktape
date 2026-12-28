@@ -4030,6 +4030,10 @@ data:
     database_pool:
       max_open: 2
       max_idle: 2
+    decision_watch_queues:
+      listener: 2048
+      subscriber: 16
+      window_subscriber: 16
 immutable: false
 ---
 apiVersion: v1
