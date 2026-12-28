@@ -18,12 +18,11 @@ import (
 	"google.golang.org/grpc"
 )
 
-const runtimeWatchHeartbeatTimeout = 30 * time.Second
-
 // RuntimeWatcher binds the boot over workload mTLS before consuming gateway facts.
 type RuntimeWatcher struct {
-	Gateway  *LifecycleGateway
-	Security peertls.Security
+	Gateway          *LifecycleGateway
+	Security         peertls.Security
+	HeartbeatTimeout time.Duration
 }
 
 func (w RuntimeWatcher) Watch(ctx context.Context, pin sandboxcontroller.RuntimeTarget, receive func(*environmentruntimepb.WatchStateResponse) error) error {
@@ -50,7 +49,7 @@ func (w RuntimeWatcher) Watch(ctx context.Context, pin sandboxcontroller.Runtime
 	if err != nil {
 		return err
 	}
-	return streaming.ReceiveWithHeartbeat(streamCtx, runtimeWatchHeartbeatTimeout,
+	return streaming.ReceiveWithHeartbeat(streamCtx, w.HeartbeatTimeout,
 		errors.New("gateway Runtime observation timed out"), watch.Recv, nil,
 		func(observed *environmentruntimepb.GatewayLifecycleServiceObserveResponse) error {
 			frame := observed.GetState()
@@ -79,7 +78,7 @@ func (w RuntimeWatcher) bindBoot(ctx context.Context, pin sandboxcontroller.Runt
 	}
 	defer conn.Close()
 
-	watchCtx, cancel := context.WithTimeout(ctx, runtimeWatchHeartbeatTimeout)
+	watchCtx, cancel := context.WithTimeout(ctx, w.HeartbeatTimeout)
 	defer cancel()
 	watch, err := environmentruntimepb.NewEnvironmentRuntimeClient(conn).WatchState(watchCtx, &environmentruntimepb.WatchStateRequest{
 		EnvironmentUid: pin.EnvironmentUID, IncarnationUid: pin.IncarnationUID, ObserveOnly: true,

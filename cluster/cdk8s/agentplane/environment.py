@@ -297,6 +297,10 @@ class Environment:
     runtime_catalog: catalog_pb2.Catalog | None = None
     # Query the cluster Mimir gateway for Sandbox resource readings.
     resource_metrics_enabled: bool = False
+    runtime_watch_heartbeat_timeout: duration_pb2.Duration = field(
+        default_factory=lambda: duration_pb2.Duration(seconds=30)
+    )
+    quiesce_timeout: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=30))
     sandbox_ownership: SandboxOwnership = field(
         default_factory=lambda: SandboxOwnership(
             writer_timeout=duration_pb2.Duration(seconds=45), duration=duration_pb2.Duration(seconds=120)

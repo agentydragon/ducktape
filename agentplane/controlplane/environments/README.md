@@ -25,7 +25,10 @@ Deletion first has the runner seal every
 Session: the controller calls `GatewayLifecycleService.Quiesce` through the Runtime Gateway and sets the
 `Quiesced` condition. Suspension seals the same way before the Pod stops, recorded as
 `status.quiescedIncarnation`. The controller uses `lifecycle_gateway_target` with the client certificate
-from `runner_gateway_tls`.
+from `runner_gateway_tls`. The controller's `runtime_watch_heartbeat_timeout` bounds both the initial
+Runtime binding and silence between gateway observations. `quiesce_timeout` bounds each Quiesce RPC
+within the remaining Sandbox writer deadline. Both are positive durations and default independently
+to 30s when omitted. Wait for all controller replicas to upgrade before relying on overrides.
 `identity_claims` is a required setting (`disabled: {}`, or `enabled` with `request_timeout` and `sync_interval`) for the Sandboxes' claims on their Identities; see [SPEC](SPEC.md#identity).
 Storage layouts, compatible attachments and retained identities: [Sandbox storage](docs/sandbox_storage.md).
 
