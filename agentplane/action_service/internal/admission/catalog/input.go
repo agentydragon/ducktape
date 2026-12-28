@@ -53,8 +53,8 @@ func NewServiceInput[T any](patternBudget time.Duration, name, description, titl
 // explicit null. A pointer alone does neither.
 func NewInput[T any](options InputOptions) (Input[T], error) {
 	var empty Input[T]
-	if !IsKey(options.Name) {
-		return empty, fmt.Errorf("Action key %q is not a lowercase identifier of at most %d characters", options.Name, maxKeyLength)
+	if !IsActionName(options.Name) {
+		return empty, fmt.Errorf("Action name %q is not an identifier of at most %d characters", options.Name, maxKeyLength)
 	}
 	if err := checkLength("description", options.Description, 1, 20_000); err != nil {
 		return empty, err

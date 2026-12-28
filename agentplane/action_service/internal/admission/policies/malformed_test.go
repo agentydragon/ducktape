@@ -23,7 +23,7 @@ func TestRejectMalformedApprovals(t *testing.T) {
 		`{"autoApprove":{"githubRepository":{"owner":"o"},"actions":{"github":["x"]}}}`,
 		`{"autoApprove":{"githubPublicRepository":{"owner":"o"},"actions":{"github":["x"]}}}`,
 		`{"autoApprove":{"homeAssistantEntityControl":{},"actions":{"ha-test":["ha_call_service"]}}}`,
-		`{"autoApprove":{"exactActions":{},"actions":{"github":["Not-A-Key"]}}}`,
+		`{"autoApprove":{"exactActions":{},"actions":{"github":["Not.A.Key"]}}}`,
 		`{"autoApprove":{"exactActions":{},"argumentSchema":{},"actions":{"github":["x"]}}}`,
 		`{"autoApprove":{"callerIdentity":{}},"readStoragePoolInventory":{}}`,
 		`{"autoApprove":{"actions":{"ha-test":["ha_bulk_control"]},"homeAssistantEntityControl":{"entities":{"light.test":["toggle"]}}}}`,

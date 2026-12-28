@@ -10,7 +10,10 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-var actionKey = regexp.MustCompile("^[a-z][a-z0-9_-]{0,199}$")
+var (
+	actionKey  = regexp.MustCompile("^[a-z][a-z0-9_-]{0,199}$")
+	actionName = regexp.MustCompile("^[A-Za-z][A-Za-z0-9_-]{0,199}$")
+)
 
 // CheckAction requires a typed evaluator on all live grants.
 func CheckAction(in *pb.ActionPolicy) error {
@@ -48,7 +51,7 @@ func CheckAction(in *pb.ActionPolicy) error {
 			if !ok {
 				return errors.New("actions: expected lists of strings")
 			}
-			if !actionKey.MatchString(name.StringValue) {
+			if !actionName.MatchString(name.StringValue) {
 				return errors.New("actions: invalid action name")
 			}
 		}

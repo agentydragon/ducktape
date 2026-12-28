@@ -57,8 +57,8 @@ func mirror(listed []*mcp.Tool, patternBudget time.Duration) (map[string]tool, s
 	tools := map[string]tool{}
 	skip := skipped{}
 	for _, listed := range listed {
-		if !catalog.IsKey(listed.Name) {
-			slog.Warn("MCP tool name does not fit the catalog key pattern; skipping")
+		if !catalog.IsActionName(listed.Name) {
+			slog.Warn("MCP tool name does not fit the catalog Action-name pattern; skipping")
 			continue
 		}
 		if _, listedTwice := tools[listed.Name]; listedTwice {

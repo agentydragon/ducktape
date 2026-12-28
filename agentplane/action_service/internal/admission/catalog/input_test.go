@@ -88,6 +88,14 @@ func TestInputAdvertisementAndTypedDecode(t *testing.T) {
 	}
 }
 
+func TestInputAcceptsMixedCaseActionNames(t *testing.T) {
+	if _, err := NewInput[testInput](InputOptions{
+		PatternBudget: testPatternBudget, Name: "ReadMailbox", Description: "Read a mailbox",
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestInputBindingIsolation(t *testing.T) {
 	options := InputOptions{PatternBudget: testPatternBudget, Name: "bounded", Description: "Bounded input"}
 	newBounded := func(maximum string) Input[struct {
@@ -129,7 +137,7 @@ func TestNewInputRejectsInvalidContracts(t *testing.T) {
 	for _, options := range []InputOptions{
 		{Name: "valid", Description: "Valid description"},
 		{PatternBudget: testPatternBudget, Name: "", Description: "Valid description"},
-		{PatternBudget: testPatternBudget, Name: "Invalid", Description: "Valid description"},
+		{PatternBudget: testPatternBudget, Name: "Invalid.Name", Description: "Valid description"},
 		{PatternBudget: testPatternBudget, Name: "valid", Description: ""},
 		{PatternBudget: testPatternBudget, Name: "valid", Description: "Valid description", Configure: func(schema *jsonschema.Schema) error {
 			schema.Ref = "https://example.invalid/foreign-schema"

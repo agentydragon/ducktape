@@ -23,8 +23,11 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
-// keyPattern is what a group or Action key matches: a stable lowercase identifier.
+// keyPattern is what a group key and other stable identifiers match: a lowercase identifier.
 var keyPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
+
+// actionNamePattern also admits mixed-case RPC method names while keeping the existing ASCII identifier shape.
+var actionNamePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`)
 
 const maxKeyLength = 200
 
@@ -452,7 +455,7 @@ func ApplyActionProfileOverrides(group *Group, actions map[string]ActionDefiniti
 	result := make(map[string]ActionDefinition, len(actions))
 	for name, definition := range actions {
 		if group.CallerProfileID != "" {
-			if !IsKey(name) || strings.Contains(name, "__") {
+			if !IsActionName(name) || strings.Contains(name, "__") {
 				return nil, fmt.Errorf("invalid direct Action name %q", name)
 			}
 			definition.AllowedProfiles = []string{group.CallerProfileID}
@@ -499,7 +502,12 @@ func checkLength(name, value string, minimum, maximum int) error {
 	return nil
 }
 
-// IsKey is whether s is a group or Action key: a lowercase identifier of at most 200 characters.
+// IsKey is whether s is a lowercase key of at most 200 characters, such as a group or profile ID.
 func IsKey(s string) bool {
 	return utf8.RuneCountInString(s) <= maxKeyLength && keyPattern.MatchString(s)
+}
+
+// IsActionName is whether s is an Action identifier of at most 200 ASCII characters.
+func IsActionName(s string) bool {
+	return utf8.RuneCountInString(s) <= maxKeyLength && actionNamePattern.MatchString(s)
 }

@@ -54,6 +54,29 @@ func TestResolveFindsOnlyTheActionsOfAvailableGroups(t *testing.T) {
 	}
 }
 
+func TestActionNamesAllowRPCMethodCaseWithoutChangingKeyValidation(t *testing.T) {
+	for _, name := range []string{"ReadMailbox", "create_session", "A", "a1-B"} {
+		if !IsActionName(name) {
+			t.Errorf("IsActionName(%q) = false", name)
+		}
+	}
+	for _, name := range []string{"", "1Read", "read mailbox", "Read.Mailbox", "RéadMailbox", strings.Repeat("A", maxKeyLength+1)} {
+		if IsActionName(name) {
+			t.Errorf("IsActionName(%q) = true", name)
+		}
+	}
+	for _, name := range []string{"sessions", "test-group"} {
+		if !IsKey(name) {
+			t.Errorf("IsKey(%q) = false", name)
+		}
+	}
+	for _, name := range []string{"Sessions", "ReadMailbox"} {
+		if IsKey(name) {
+			t.Errorf("IsKey(%q) = true; group and profile keys remain lowercase", name)
+		}
+	}
+}
+
 func TestDirectToolsResolveTheConfiguredProfile(t *testing.T) {
 	profiles := map[string]*actionconfig.ExecutionProfile{
 		"user":     {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Use caller authority")},
