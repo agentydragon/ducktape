@@ -79,7 +79,7 @@ func TestUnauthorizedExecutorCallerCannotReadEnvironmentFailureState(t *testing.
 	stream, err := executorpb.NewExecutorClient(connection).OpenSession(bearing(t, ""), &executorpb.OpenSessionRequest{
 		Scope: &executorpb.ExecutionScope{
 			Destination: &identitypb.SandboxDestination{
-				Target: &identitypb.EnvironmentTarget{Namespace: f.namespace, Name: f.environment.Name, Uid: string(f.environment.UID)}, Owner: &identitypb.ServiceAccount{Namespace: f.namespace, Name: f.environment.Name},
+				Target: &identitypb.EnvironmentTarget{Uid: string(f.environment.UID)},
 			},
 			ExpectedIncarnationUid: string(f.pod.UID), Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "sampler-session"},
 		},

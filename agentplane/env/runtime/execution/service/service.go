@@ -253,7 +253,7 @@ func (c Config) admit(ctx context.Context, scope *executorpb.ExecutionScope) err
 		len(scope.GetSessionId()) > 128 || len(scope.GetIdentityUid()) > 128 {
 		return status.Error(codes.InvalidArgument, "execution scope is incomplete")
 	}
-	if err := ValidateScopeBinding(scope, c.LegacyNamespace, c.EnvironmentName, c.EnvironmentUID, c.IncarnationUID); err != nil {
+	if err := ValidateScopeBinding(scope, c.EnvironmentUID, c.IncarnationUID); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
@@ -265,11 +265,9 @@ func (c Config) admit(ctx context.Context, scope *executorpb.ExecutionScope) err
 // ValidateScopeBinding checks the request destination and expected incarnation
 // against one Sandbox. FailedPrecondition means the destination matched but
 // the incarnation differed. Each caller validates shape and proves its authority.
-func ValidateScopeBinding(scope *executorpb.ExecutionScope, legacyNamespace, name, environmentUID, incarnationUID string) error {
+func ValidateScopeBinding(scope *executorpb.ExecutionScope, environmentUID, incarnationUID string) error {
 	destination := scope.GetDestination()
-	target := destination.GetTarget()
-	if !sessionplacement.ValidExecutor(destination) || (target.GetName() != "" && target.GetName() != name) || target.GetUid() != environmentUID ||
-		(target.GetNamespace() != "" && target.GetNamespace() != legacyNamespace) {
+	if !sessionplacement.ValidExecutor(destination) || destination.GetTarget().GetUid() != environmentUID {
 		return status.Error(codes.PermissionDenied, "execution destination names another Sandbox")
 	}
 	if scope.GetExpectedIncarnationUid() != incarnationUID {

@@ -87,13 +87,3 @@ func ValidateControlURI(environment *envconfig.Sandbox, identity string) error {
 	}
 	return nil
 }
-
-// LegacyExecutionNamespace checks destinations from pre-upgrade samplers
-// against the launch credential, never against a caller-selected scope.
-func LegacyExecutionNamespace(environment *envconfig.Sandbox) string {
-	id, err := launchControlID(environment)
-	if err != nil {
-		return ""
-	}
-	return id.Namespace
-}

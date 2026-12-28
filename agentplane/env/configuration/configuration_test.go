@@ -1110,13 +1110,6 @@ func TestLaunchPinsControlCredential(t *testing.T) {
 			if err := ValidateControlURI(launch, tc.actual); (err == nil) != tc.want {
 				t.Fatalf("ValidateControlURI() = %v, want success %t", err, tc.want)
 			}
-			wantNamespace := ""
-			if tc.pin == uri {
-				wantNamespace = "backend"
-			}
-			if got := LegacyExecutionNamespace(launch); got != wantNamespace {
-				t.Fatalf("legacy scope = %q, want %q", got, wantNamespace)
-			}
 		})
 	}
 }

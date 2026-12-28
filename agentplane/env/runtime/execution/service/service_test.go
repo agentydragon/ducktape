@@ -37,7 +37,6 @@ import (
 func TestSystemdExecutionRequiresReconciledRuntimeScope(t *testing.T) {
 	config := Config{
 		Transport: backend.DefaultTransport(), MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
-		EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid",
 		IncarnationUID: "test-incarnation", StateDir: "/state/execution",
 		Binary: "/bin/codex", WorkingDirectory: "/state", ExecutorURL: "ws://127.0.0.1:4501", Owner: backend.OwnerSystemd, Placement: backend.PlacementDirect,
 	}
@@ -49,8 +48,7 @@ func TestSystemdExecutionRequiresReconciledRuntimeScope(t *testing.T) {
 func TestExecutionConfigResolvesCompatibleReadinessDefaultsAndRejectsInvalidWindows(t *testing.T) {
 	config := Config{
 		Transport: backend.DefaultTransport(), MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
-		EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid",
-		IncarnationUID: "test-incarnation", StateDir: "/state/execution",
+		EnvironmentUID: "test-sandbox-uid", IncarnationUID: "test-incarnation", StateDir: "/state/execution",
 		ContainerSocket: "/run/executor.sock", ExecutorURL: "ws://127.0.0.1:4501", Owner: backend.OwnerCompanion, Placement: backend.PlacementDirect,
 	}
 	resolved, err := config.Resolve()
@@ -96,7 +94,6 @@ func TestRunReturnsFencedBackendLossOnlyAfterCleanupFence(t *testing.T) {
 			stateDir := t.TempDir()
 			config := Config{
 				Transport: backend.DefaultTransport(), MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
-				EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid",
 				IncarnationUID: "test-incarnation", StateDir: stateDir,
 				ContainerSocket: filepath.Join(t.TempDir(), "companion.sock"), ExecutorURL: endpoint, Owner: backend.OwnerCompanion, Placement: backend.PlacementDirect,
 			}
@@ -152,7 +149,6 @@ func TestEmbeddedServicePublishesDirectAdapter(t *testing.T) {
 	endpoint := testExecutorEndpoint(t, readyShim(t))
 	config := Config{
 		Transport: backend.DefaultTransport(), MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
-		EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid",
 		IncarnationUID: "test-incarnation", StateDir: t.TempDir(),
 		ExecutorURL: endpoint, Owner: backend.OwnerCompanion, Placement: backend.PlacementDirect, ContainerSocket: filepath.Join(t.TempDir(), "companion.sock"),
 	}
@@ -533,12 +529,11 @@ func stalledProbe() (http.Handler, <-chan struct{}) {
 }
 
 func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
-	config := Config{LegacyNamespace: "test-namespace", EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid", IncarnationUID: "test-incarnation"}
+	config := Config{EnvironmentUID: "test-sandbox-uid", IncarnationUID: "test-incarnation"}
 	scope := &executorpb.ExecutionScope{
 		Destination: &identitypb.SandboxDestination{
-			Owner:  &identitypb.ServiceAccount{Namespace: config.LegacyNamespace, Name: config.EnvironmentName},
-			Target: &identitypb.EnvironmentTarget{Namespace: config.LegacyNamespace, Name: config.EnvironmentName, Uid: config.EnvironmentUID},
-		}, ExpectedIncarnationUid: config.IncarnationUID, Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "test-session"},
+			Target: &identitypb.EnvironmentTarget{Uid: config.EnvironmentUID},
+		}, ExpectedIncarnationUid: config.IncarnationUID, SessionId: "test-session",
 	}
 	connect := func(server executorpb.ExecutorServer) executorpb.ExecutorClient {
 		g := grpc.NewServer()
@@ -594,8 +589,10 @@ func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
 				change func(*executorpb.ExecutionScope)
 				code   codes.Code
 			}{
-				{"namespace", func(s *executorpb.ExecutionScope) { s.Destination.Owner.Namespace = "another-namespace" }, codes.PermissionDenied},
-				{"owner", func(s *executorpb.ExecutionScope) { s.Destination.Owner.Name = "another-owner" }, codes.PermissionDenied},
+				{"namespace", func(s *executorpb.ExecutionScope) { s.Destination.Target.Namespace = "another-namespace" }, codes.PermissionDenied},
+				{"owner", func(s *executorpb.ExecutionScope) {
+					s.Destination.Owner = &identitypb.ServiceAccount{Namespace: "another-namespace", Name: "another-owner"}
+				}, codes.PermissionDenied},
 				{"missing-target", func(s *executorpb.ExecutionScope) { s.Destination.Target = nil }, codes.PermissionDenied},
 				{"sandbox", func(s *executorpb.ExecutionScope) { s.Destination.Target.Name = "another-sandbox" }, codes.PermissionDenied},
 				{"uid", func(s *executorpb.ExecutionScope) { s.Destination.Target.Uid = "another-uid" }, codes.PermissionDenied},
@@ -627,33 +624,28 @@ func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
 }
 
 func TestExactExecutionDestination(t *testing.T) {
-	config := Config{EnvironmentName: "runner", EnvironmentUID: "uid", IncarnationUID: "pod"}
+	config := Config{EnvironmentUID: "uid", IncarnationUID: "pod"}
 	scope := &executorpb.ExecutionScope{
-		Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "session"}, ExpectedIncarnationUid: "pod",
-		Destination: &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Name: "runner", Uid: "uid"}},
+		SessionId: "session", ExpectedIncarnationUid: "pod",
+		Destination: &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: "uid"}},
 	}
 	if err := config.admit(t.Context(), scope); err != nil {
 		t.Fatal(err)
 	}
-	scope.Destination.Target.Name = ""
-	if err := config.admit(t.Context(), scope); err != nil {
-		t.Fatalf("UID-only destination: %v", err)
-	}
-	scope.Destination.Target.Name = "other"
-	if err := config.admit(t.Context(), scope); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("wrong supplied name = %v", err)
-	}
 	scope.Destination.Target.Name = "runner"
+	if err := config.admit(t.Context(), scope); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("named destination = %v", err)
+	}
+	scope.Destination.Target.Name = ""
 	scope.Destination.Owner = &identitypb.ServiceAccount{Name: "runner", Namespace: "foreign"}
 	if err := config.admit(t.Context(), scope); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("partial legacy = %v", err)
-	}
-	scope.Destination.Target.Namespace = "foreign"
-	config.LegacyNamespace = "expected"
-	if err := config.admit(t.Context(), scope); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("foreign legacy = %v", err)
+		t.Fatalf("owned destination = %v", err)
 	}
 	scope.Destination.Owner = nil
+	scope.Destination.Target.Namespace = "foreign"
+	if err := config.admit(t.Context(), scope); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("namespaced destination = %v", err)
+	}
 	scope.Destination.Target.Namespace = ""
 	scope.Destination.Target.Uid = "recreated"
 	if err := config.admit(t.Context(), scope); status.Code(err) != codes.PermissionDenied {
