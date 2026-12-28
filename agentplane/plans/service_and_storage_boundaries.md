@@ -210,7 +210,7 @@ promise that access or reconciliation has stopped.
 ### When does deletion favor keeping records together?
 
 Name the partial state a caller must never observe. Waiting for two successful
-deletes still exposes the interval between them. If a launcher grant must disappear
+deletes still exposes the interval between them. If a grant must disappear
 atomically with its Sandbox, favor one transactional owner. If checking the target's
 live UID prevents use after retirement, a sweep may suffice. Test the actual
 authorization window before relying on deferred cleanup.
@@ -218,7 +218,7 @@ authorization window before relying on deferred cleanup.
 ### Four kinds of link
 
 Compare these [candidate rules](#candidate-rules) with current behavior.
-A record may have several links. A launcher's binding can depend on both a
+A record may have several links. A binding can depend on both a
 Sandbox and an Identity.
 
 1. **Ownership.** A dependent exists only for its owner. Distinguish Sandbox-owned
@@ -248,7 +248,7 @@ execution. Importing outside execution histories has no identified use case.
 ### Candidate rules
 
 - **Cascade ownership.** Finish in the owner's transaction or wait in a finalizer.
-  Would the latter replace the launcher grant sweep? Avoid requiring operators
+  Would the latter replace the Environment owner sweep? Avoid requiring operators
   to remove records they never created.
 - **Refuse or revoke live use.** Name blocking users or let them lose access to
   the deleted UID. Compare an explicit cascade stopping them first with
@@ -279,10 +279,10 @@ storage release](#what-must-stop-before-an-environment-can-go-away) in either ca
 naming it as subject while the relation stays 1:N. [Bindings](../policy/SPEC.md#grants)
 have one Identity subject even when several share a PolicySet. This preference
 excludes ServiceAccount subjects. Compare refusal with transactional cascade or
-a finalizer. A Sandbox may still revoke a launcher grant earlier.
+a finalizer.
 
 For [binding Actions](identity_ownership.md#proposed-policybinding-actions), test
-deleting the launcher Identity, worker Identity and Environment individually.
+deleting the requesting Identity, target Identity and Environment individually.
 Which delete blocks, removes the binding or leaves it? Who may revoke the grant
 while all three exist? Decide before choosing the representation.
 
@@ -297,11 +297,9 @@ and cross-service sweeps must interpret the same links consistently.
   bindings atomically. Claims, unrevoked registrations and unowned bindings
   block deletion. The [Crossplane finalizer](identity_ownership.md#what-names-an-identity)
   waits on refusal.
-- [Launcher grants](../policy/internal/rpc/launcher.go) put an Environment owner
-  UID on the PolicySet and binding, plus the Identity label on the binding. Losing
-  the Identity can leave the set behind. The [owner sweep](../policy/internal/controller/database.go)
-  ignores that label, retains records while the Environment lives and defers
-  cleanup on lookup failure. A deleting Environment counts until its UID disappears.
+- Environment-owned grants carry an owner UID on the PolicySet and binding. The
+  [owner sweep](../policy/internal/controller/database.go) retains them while the
+  Environment lives and defers cleanup on lookup failure. A deleting Environment counts until its UID disappears.
 
 Test both orders. Does losing either party end the grant or must the last owner
 disappear? Moving the Identity label into the owner list could silently change
@@ -380,13 +378,6 @@ WorkloadCredential's controller owner. [History](../history_service/README.md#se
 pins both on first push. Central Sessions use the sampler service writer and announced
 Sandbox. Reassignment needs an authorized change of execution host that fences the old
 writer; sharing an Identity does not authorize a second host to append.
-
-**Launcher grants.** [PolicyService](../policy/internal/rpc/launcher.go)
-checks the launcher Identity UID as the grantee. The launched Sandbox owns the grant's
-lifetime and is the exact target for mail. Session read, control and create grants target
-the child execution Identity, so their scope can include other Sessions of that Identity.
-Create also grants Environment read and bind for the exact Sandbox and bound Identity.
-Preserve those placement and cleanup checks when decoupling Session lifetime from its host.
 
 [Follow-up inventory](task_dag.md#identity_subject_audit--find-operations-that-assume-a-sandbox-caller)
 
