@@ -9,7 +9,7 @@ import pytest_bazel
 from pydantic import JsonValue, ValidationError
 
 from agentplane.action_service.policies.exact_actions import ExactActions
-from agentplane.action_service.policies.resources import parse_action_rule
+from agentplane.action_service.policies.resources import parse_action_grant, parse_action_rule
 
 
 def rule(policy: dict[str, Any]) -> dict[str, Any]:
@@ -58,6 +58,21 @@ def test_execution_profile_selector(selector: str | None) -> None:
     assert parsed.execution_profile_id == selector
     if selector is None:
         assert parsed == parse_action_rule(rule(policy))
+
+
+def test_typed_grant_preserves_profile_and_rejects_multiple_evaluators() -> None:
+    policy: dict[str, JsonValue] = {
+        "actions": {"sessions": ["change_model"]},
+        "executionProfileId": "caller",
+        "exactActions": {},
+    }
+    exact = parse_action_grant({"autoApprove": policy})
+    assert isinstance(exact, ExactActions)
+    assert exact.execution_profile_id == "caller"
+    with pytest.raises(ValueError, match="one evaluator"):
+        parse_action_grant({"autoApprove": {**policy, "argumentSchema": {"type": "object"}}})
+    with pytest.raises(ValidationError, match="not a valid JSON Schema"):
+        parse_action_grant({"autoApprove": {"actions": policy["actions"], "argumentSchema": {"type": "bad"}}})
 
 
 if __name__ == "__main__":

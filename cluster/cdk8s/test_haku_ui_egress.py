@@ -57,15 +57,15 @@ def test_haku_ui_standing_access_stays_within_claude_ais_except_ankiweb(resource
         if policy["kind"] == "PolicySet"
         and policy["metadata"]["namespace"] == staging.ENV.namespace
         and policy["metadata"]["name"] in claude
-        for rule in policy["spec"]["forProvider"]["rules"]
-        if rule["type"] == "egress" and not rule.get("paths")
-        for host in rule["hosts"]
+        for rule in policy["spec"]["forProvider"]["grants"]
+        if "http" in rule and not rule["http"].get("paths")
+        for host in rule["http"]["hosts"]
         for method in rule.get("methods", read_methods)
     }
     notebook = find_resource(resources, "PolicySet", HAKU_NOTEBOOK_FETCH_POLICY, namespace=staging.ENV.namespace)
-    assert notebook["spec"]["forProvider"]["rules"]
-    for rule in notebook["spec"]["forProvider"]["rules"]:
-        assert rule["type"] == "egress"
+    assert notebook["spec"]["forProvider"]["grants"]
+    for grant in notebook["spec"]["forProvider"]["grants"]:
+        rule = grant["http"]
         assert rule["hosts"]
         assert rule["methods"]
         assert set(rule["methods"]) <= read_methods
@@ -76,9 +76,9 @@ def test_haku_ui_standing_access_stays_within_claude_ais_except_ankiweb(resource
 
 def test_ankiweb_policy_presents_no_credential_and_reaches_only_ankiweb(resources: list[dict[str, Any]]) -> None:
     policy = find_resource(resources, "PolicySet", ANKIWEB_SYNC_POLICY, namespace=staging.ENV.namespace)
-    (rule,) = policy["spec"]["forProvider"]["rules"]
+    (rule,) = policy["spec"]["forProvider"]["grants"]
 
-    assert rule["type"] == "egress"
+    rule = rule["http"]
     assert rule["hosts"] == ["*.ankiweb.net"]
     # The real AnkiWeb credentials stay in the Pod; nothing is substituted, narrowed or cluster-internal.
     for absent in ("credentialRef", "methods", "paths", "clusterInternal"):

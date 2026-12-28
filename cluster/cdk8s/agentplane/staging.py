@@ -1182,7 +1182,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         chart,
         "policy-set-storage-pool-read",
         metadata=ApiObjectMetadata(name="storage-pool-read", namespace=env.namespace),
-        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=[Rule.storage_pool_read()])),
+        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=[Rule.storage_pool_read()])),
     )
     PolicyBinding(
         chart,
@@ -1273,7 +1273,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
                 chart,
                 f"policy-set-{name}",
                 metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
-                spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=ASSIGNABLE_EGRESS_RULES[name])),
+                spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=ASSIGNABLE_EGRESS_RULES[name])),
             )
     profiles = {
         **_ASSIGNABLE_ROLE_SETS,
@@ -1299,7 +1299,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             chart,
             f"policy-set-{staging_config.send_to(group)}",
             metadata=ApiObjectMetadata(name=staging_config.send_to(group), namespace=env.namespace),
-            spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=[Rule.send_message(inbox_tags=[group])])),
+            spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=[Rule.send_message(inbox_tags=[group])])),
         )
     # The issuer serves Sandboxes' own namespace and every namespace holding standing registrations.
     workload_namespaces = {env.namespace, *env.egress.standing_workload_namespaces}

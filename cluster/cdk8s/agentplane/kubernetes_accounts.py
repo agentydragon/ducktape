@@ -98,7 +98,7 @@ class KubernetesAccount(Construct):
             "use",
             metadata=ApiObjectMetadata(name=account.credential_name, namespace=policy_namespace),
             spec=PolicySetSpec(
-                for_provider=PolicySetSpecForProvider(rules=[egress.kubernetes_account_rule(account)]),
+                for_provider=PolicySetSpecForProvider(grants=[egress.kubernetes_account_rule(account)]),
                 reference_policies=follow_git_credentials(self.credential.name),
             ),
         )

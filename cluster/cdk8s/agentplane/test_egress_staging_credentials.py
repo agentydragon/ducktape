@@ -84,17 +84,18 @@ def test_private_archive_token_scope_and_redirect(credentials: list[dict[str, An
         "secretRef"
     ]
     assert token == {"name": external["target"]["name"], "key": "token"}
-    rules = find_resource(credentials, "PolicySet", gaffer_archive.NAME)["spec"]["forProvider"]["rules"]
+    rules = [
+        grant["http"]
+        for grant in find_resource(credentials, "PolicySet", gaffer_archive.NAME)["spec"]["forProvider"]["grants"]
+    ]
     assert rules == [
         {
-            "type": "egress",
             "methods": ["GET"],
             "hosts": ["api.github.com"],
             "paths": ["/repos/agentydragon/gaffer-private/tarball/*"],
             "credentialRef": {"name": gaffer_archive.NAME},
         },
         {
-            "type": "egress",
             "methods": ["GET"],
             "hosts": ["codeload.github.com"],
             "paths": ["/agentydragon/gaffer-private/legacy.tar.gz/*"],
@@ -104,7 +105,7 @@ def test_private_archive_token_scope_and_redirect(credentials: list[dict[str, An
 
 def test_health_insurance_reader_can_fetch_git_and_lfs_but_not_push(credentials: list[dict[str, Any]]) -> None:
     name = "health-insurance-finance-agent"
-    rules = find_resource(credentials, "PolicySet", name)["spec"]["forProvider"]["rules"]
+    rules = [grant["http"] for grant in find_resource(credentials, "PolicySet", name)["spec"]["forProvider"]["grants"]]
     repo = "/agentydragon/health-insurance.git"
     assert {method: set(rule["paths"]) for rule in rules for method in rule["methods"]} == {
         "GET": {f"{repo}/info/refs", f"{repo}/gitlab-lfs/objects/**"},
@@ -130,16 +131,21 @@ def test_ducktape_contributor_is_fenced_to_the_repository_and_agent_branches(
     assert secret["target"]["name"] == name
 
     policy = find_resource(credentials, "PolicySet", GAFFER_CONTRIBUTE_POLICY)
-    git, api = [rule for rule in policy["spec"]["forProvider"]["rules"] if rule.get("credentialRef") == {"name": name}]
+    git, api = [
+        grant
+        for grant in policy["spec"]["forProvider"]["grants"]
+        for rule in grant.values()
+        if rule.get("credentialRef") == {"name": name}
+    ]
     agent_refs = "refs/heads/agent/*"
-    assert git["type"] == "gitSmartHttp"
-    assert git["gitSmartHttp"] == {
+    assert set(git) == {"git"}
+    assert git["git"]["repository"] == {
         "repositoryUrl": "https://github.com/agentydragon/ducktape.git",
         "fetch": True,
         "push": [{"refs": agent_refs, "operations": ["create", "forcePush", "delete"]}],
     }
-    assert api["type"] == "githubApi"
-    assert api["githubApi"] == {
+    assert set(api) == {"github"}
+    assert api["github"]["repository"] == {
         "repository": "agentydragon/ducktape",
         "credentialPrincipalId": "281469510",
         "pullRequests": {
@@ -158,18 +164,20 @@ def test_ducktape_contributor_is_fenced_to_the_repository_and_agent_branches(
     }
 
     [gaffer_api] = [
-        rule["githubApi"]
-        for rule in policy["spec"]["forProvider"]["rules"]
-        if rule["type"] == "githubApi" and rule["credentialRef"] == {"name": gaffer_archive.CONTRIBUTOR_TOKEN}
+        rule["github"]["repository"]
+        for rule in policy["spec"]["forProvider"]["grants"]
+        if "github" in rule and rule["github"]["credentialRef"] == {"name": gaffer_archive.CONTRIBUTOR_TOKEN}
     ]
-    assert gaffer_api["stacks"] == api["githubApi"]["stacks"]
+    assert gaffer_api["stacks"] == api["github"]["repository"]["stacks"]
 
 
 def test_aiquota_read_limits_egress_and_the_history_credential(credentials: list[dict[str, Any]]) -> None:
-    rules = find_resource(credentials, "PolicySet", AIQUOTA_READ_POLICY)["spec"]["forProvider"]["rules"]
+    rules = [
+        grant["http"]
+        for grant in find_resource(credentials, "PolicySet", AIQUOTA_READ_POLICY)["spec"]["forProvider"]["grants"]
+    ]
     history = clickhouse.AIQUOTA_HISTORY_CREDENTIALS
     [history_rule] = [rule for rule in rules if rule.get("credentialRef") == {"name": history}]
-    assert history_rule["type"] == "egress"
     assert history_rule["hosts"] == [clickhouse.HTTP.fqdn]
     assert history_rule["clusterInternal"]
     assert history_rule["methods"] == ["GET"]
@@ -199,7 +207,12 @@ def test_dashboard_spend_grant_uses_a_separate_bearer_with_summary_only(credenti
     assert spend["source"] != quota["source"]
     assert spend["source"] == {"secretRef": {"name": "dashboard-spend-read-bearer", "key": "token"}}
     assert spend["targets"] == [{"header": "Authorization", "method": "schemeToken", "scheme": "Bearer"}]
-    [rule] = find_resource(credentials, "PolicySet", DASHBOARD_SPEND_READ_POLICY)["spec"]["forProvider"]["rules"]
+    [rule] = [
+        grant["http"]
+        for grant in find_resource(credentials, "PolicySet", DASHBOARD_SPEND_READ_POLICY)["spec"]["forProvider"][
+            "grants"
+        ]
+    ]
     assert rule["credentialRef"] == {"name": DASHBOARD_SPEND_READ_POLICY}
     assert rule["hosts"] == ["dashboard.allegedly.works"]
     assert rule["methods"] == ["GET"]
@@ -211,11 +224,10 @@ def test_plaid_postgres_rule_binds_exact_read_only_endpoint(credentials: list[di
     assert find_resource(credentials, "EgressCredential", name)["spec"]["forProvider"]["targets"] == [
         {"method": "postgresPassword"}
     ]
-    assert find_resource(credentials, "PolicySet", name)["spec"]["forProvider"]["rules"] == [
+    assert [g["postgres"] for g in find_resource(credentials, "PolicySet", name)["spec"]["forProvider"]["grants"]] == [
         {
-            "type": "postgres",
             "credentialRef": {"name": name},
-            "postgres": {
+            "endpoint": {
                 "host": "plaid-mcp-db-rw.plaid-mcp.svc.cluster.local",
                 "port": 5432,
                 "databases": ["plaidmcp"],
@@ -235,11 +247,12 @@ def test_agentplane_postgres_is_replica_only(credentials: list[dict[str, Any]]) 
     credential = find_resource(credentials, "EgressCredential", name)["spec"]["forProvider"]
     assert credential["targets"] == [{"method": "postgresPassword"}]
     assert credential["source"] == {"secretRef": {"name": name, "key": "password"}}
-    [rule] = find_resource(credentials, "PolicySet", name)["spec"]["forProvider"]["rules"]
+    [rule] = [
+        grant["postgres"] for grant in find_resource(credentials, "PolicySet", name)["spec"]["forProvider"]["grants"]
+    ]
     assert rule == {
-        "type": "postgres",
         "credentialRef": {"name": name},
-        "postgres": {
+        "endpoint": {
             "host": "postgres-ro.agentplane-staging.svc.cluster.local",
             "port": 5432,
             "databases": [
