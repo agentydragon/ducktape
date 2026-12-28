@@ -97,21 +97,20 @@ func (f bindingService) DeletePolicyBinding(_ context.Context, in *policypb.Dele
 func TestPolicySetLifecycle(t *testing.T) {
 	recordstest.CheckLifecycle(t, func() *v1alpha1.PolicySet {
 		return &v1alpha1.PolicySet{Spec: v1alpha1.PolicySetSpec{
-			ForProvider: v1alpha1.PolicySetParameters{Rules: []v1alpha1.Rule{{Type: "egress", Hosts: []string{"one.test"}}}},
+			ForProvider: v1alpha1.PolicySetParameters{Grants: []v1alpha1.Grant{{HTTP: &v1alpha1.HTTPAccess{Hosts: []string{"one.test"}}}}},
 		}}
 	}, func(store *recordstest.Store[*resourcepb.PolicySetSpec]) records.Operations[*v1alpha1.PolicySet, *resourcepb.PolicySetSpec] {
 		return sets(setService{Store: store})
 	}, &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"one.test"}}}}}},
 		&resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"two.test"}}}}}},
-		func(cr *v1alpha1.PolicySet) { cr.Spec.ForProvider.Rules[0].Hosts = []string{"two.test"} })
+		func(cr *v1alpha1.PolicySet) { cr.Spec.ForProvider.Grants[0].HTTP.Hosts = []string{"two.test"} })
 }
 
 func TestPolicySetCarriesProfileScopeToPolicyService(t *testing.T) {
 	policySet := &v1alpha1.PolicySet{Spec: v1alpha1.PolicySetSpec{
-		ForProvider: v1alpha1.PolicySetParameters{Rules: []v1alpha1.Rule{{
-			Type: "action_auto_approve",
-			Policy: &v1alpha1.ActionPolicy{
-				Type: "exact_actions", Actions: map[string]v1alpha1.ActionNames{"sessions": {"change_model"}},
+		ForProvider: v1alpha1.PolicySetParameters{Grants: []v1alpha1.Grant{{
+			AutoApprove: &v1alpha1.ActionApproval{
+				ExactActions: &v1alpha1.Marker{}, Actions: map[string]v1alpha1.ActionNames{"sessions": {"change_model"}},
 				ExecutionProfileID: new("caller"),
 			},
 		}}},
@@ -127,7 +126,7 @@ func TestPolicySetCarriesProfileScopeToPolicyService(t *testing.T) {
 
 func TestStoragePoolReadForAllIdentities(t *testing.T) {
 	set := &v1alpha1.PolicySet{}
-	set.Spec.ForProvider.Rules = []v1alpha1.Rule{{Type: "storage_pool", Operations: []string{"read"}}}
+	set.Spec.ForProvider.Grants = []v1alpha1.Grant{{ReadStoragePoolInventory: &v1alpha1.Marker{}}}
 	wire, err := sets(nil).Desired(t.Context(), set, nil)
 	if err != nil {
 		t.Fatal(err)

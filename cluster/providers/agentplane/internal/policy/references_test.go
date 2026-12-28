@@ -356,8 +356,8 @@ func TestBindingDoesNotLookUpAmbiguousStoredReferences(t *testing.T) {
 
 func TestPolicySetDesiredResolvesCredentialReferences(t *testing.T) {
 	ctx := context.Background()
-	cr := &v1alpha1.PolicySet{Spec: v1alpha1.PolicySetSpec{ForProvider: v1alpha1.PolicySetParameters{Rules: []v1alpha1.Rule{{
-		Type: "egress", Hosts: []string{"api.example.test"}, CredentialRef: &v1alpha1.CredentialRef{Name: "api-token"},
+	cr := &v1alpha1.PolicySet{Spec: v1alpha1.PolicySetSpec{ForProvider: v1alpha1.PolicySetParameters{Grants: []v1alpha1.Grant{{
+		HTTP: &v1alpha1.HTTPAccess{Hosts: []string{"api.example.test"}, CredentialRef: &v1alpha1.CredentialRef{Name: "api-token"}},
 	}}}}}
 	service := &referenceService{credentials: map[string]string{"api-token": "credential-1"}}
 	got, err := policySetDesired(ctx, service, cr, nil)
@@ -369,7 +369,7 @@ func TestPolicySetDesiredResolvesCredentialReferences(t *testing.T) {
 		t.Fatalf("resolved PolicySet = %v, want %v", got, want)
 	}
 
-	cr.Spec.ForProvider.Rules[0].CredentialRef.UID = "credential-explicit"
+	cr.Spec.ForProvider.Grants[0].HTTP.CredentialRef.UID = "credential-explicit"
 	got, err = policySetDesired(ctx, service, cr, want)
 	if err != nil {
 		t.Fatal(err)
