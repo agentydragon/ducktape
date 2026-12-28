@@ -1,8 +1,5 @@
 // Package podsetup reads the part of an Environment Pod that Agentplane supplies: images, sidecar,
 // certificates and security settings.
-//
-// CLEANUP(added 2026-12-28): Remove this note once CreateEnvironment accepts a typed Pod spec, whose
-// rendering is the first caller of Load.
 package podsetup
 
 import (
@@ -18,6 +15,11 @@ import (
 // podKey holds the Pod template. Each image in it names another key of the ConfigMap, which holds the reference.
 const podKey = "pod.json"
 
+// InvalidError is a setup that no Pod can start from until the ConfigMap changes.
+type InvalidError struct{ Reason string }
+
+func (e *InvalidError) Error() string { return "invalid Environment Pod setup: " + e.Reason }
+
 // Load reads the setup from its ConfigMap. Call it for each start, with an uncached reader, so that a new
 // Pod gets the images current then.
 func Load(ctx context.Context, reader client.Reader, key client.ObjectKey) (*corev1.PodTemplateSpec, error) {
@@ -27,7 +29,7 @@ func Load(ctx context.Context, reader client.Reader, key client.ObjectKey) (*cor
 	}
 	pod, err := parse(stored.Data)
 	if err != nil {
-		return nil, fmt.Errorf("environment Pod setup %s: %w", key, err)
+		return nil, &InvalidError{Reason: err.Error()}
 	}
 	return pod, nil
 }

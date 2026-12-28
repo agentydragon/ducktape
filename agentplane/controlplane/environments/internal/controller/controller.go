@@ -86,6 +86,8 @@ type Reconciler struct {
 	Rows *recordstore.Store
 	// Templates holds the templates Sandboxes name; required.
 	Templates TemplateRecords
+	// PodSetup is the ConfigMap in Namespace with Agentplane's part of an Environment Pod (podsetup); required.
+	PodSetup string
 
 	idle idleTimers
 }
@@ -449,6 +451,9 @@ func claimConflict(pvc *corev1.PersistentVolumeClaim, environment *environmentap
 }
 
 func (r *Reconciler) template(ctx context.Context, environment *environmentapi.Environment) (*recordstore.Template, *unready, error) {
+	if environment.Spec.KubernetesPod != nil {
+		return r.kubernetesPodTemplate(ctx, environment)
+	}
 	if environment.Spec.TemplateUID == "" {
 		return nil, &unready{reason: "TemplateNotFound", message: fmt.Sprintf("Sandbox has no recorded UID for template %s", environment.Spec.Template)}, nil
 	}

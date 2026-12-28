@@ -656,6 +656,11 @@ data:
             workspace_provenance: DEPLOYMENT_CONFIG
             workspace_root_enforced: true
             creates_missing_cwd: true
+        kubernetes_pod:
+          workspace_root: /state/workspaces
+          workspace_provenance: DEPLOYMENT_CONFIG
+          workspace_root_enforced: true
+          creates_missing_cwd: true
       independent_volume_defaults: true
       template_writers:
         - spiffe://agentplane/crossplane-provider-agentplane
@@ -691,6 +696,7 @@ data:
     lifecycle_gateway_target: runtime-gateway.agentplane-staging.svc.cluster.local:8082
     runtime_watch_heartbeat_timeout: 30s
     quiesce_timeout: 30s
+    pod_setup_config_map: environment-pod-setup
 immutable: false
 ---
 apiVersion: v1

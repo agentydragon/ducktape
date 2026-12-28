@@ -1,8 +1,14 @@
 # Environment Controller
 
 Reconciles each Environment, a row of the Environments database, into a Pod or KubeVirt VirtualMachine, and its state and optional workspace PVCs. An Environment is its state,
-running or not; an **incarnation** is one Pod, or one run of the VM. The template UID it pins, a record in the
-Environments database, sets exactly one of `pod` or `vm`.
+running or not; an **incarnation** is one Pod, or one run of the VM. An Environment is created from either:
+
+- a template: the template UID it pins, a record in the Environments database, sets exactly one of `pod` or `vm`;
+- a [typed spec](internal/service/SPEC.md#typed-specs), stored in its own record and immutable.
+  For `kubernetes_pod`, the controller combines the spec with the ConfigMap named by `pod_setup_config_map`:
+  Agentplane's images, sidecar, certificates and security settings. It reads that through the Kubernetes API at each
+  start, so a running Environment keeps its images and picks up newer ones after suspend and resume. A missing or
+  invalid setup holds a start at `PodSetupInvalid`, rechecked every minute, and does not disturb a running Environment.
 
 ## Deployment settings
 

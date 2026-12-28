@@ -126,17 +126,16 @@ def runtime_catalog(
 ) -> catalog_pb2.Catalog:
     """Publish runtime choices and workspace guidance only for rendered templates. Every template's
     Runtime enforces `WORKSPACE_ROOT` (`workspace_root` in its configuration)."""
+    guidance = catalog_pb2.TemplateRuntimeConfig(
+        workspace_root=WORKSPACE_ROOT,
+        workspace_provenance="DEPLOYMENT_CONFIG",
+        workspace_root_enforced=True,
+        creates_missing_cwd=True,
+    )
     return catalog_pb2.Catalog(
         models=model_catalog(models, central_sampler_enabled=central_sampler_enabled).config(),
-        templates={
-            template: catalog_pb2.TemplateRuntimeConfig(
-                workspace_root=WORKSPACE_ROOT,
-                workspace_provenance="DEPLOYMENT_CONFIG",
-                workspace_root_enforced=True,
-                creates_missing_cwd=True,
-            )
-            for template in templates
-        },
+        templates=dict.fromkeys(templates, guidance),
+        kubernetes_pod=guidance,
     )
 
 

@@ -844,7 +844,9 @@ def add_runner_templates(chart: Chart, env: Environment) -> environment_pod.Runn
         name=CODEX_WEBSOCKETS_TEMPLATE,
         codex_config_values={**_CODEX_CONFIG, "model_providers.agentplane.supports_websockets": True},
     )
-    return _runner_template(scope, "runner-template", env, name=POD_TEMPLATE, codex_config_values=_CODEX_CONFIG)
+    runner = _runner_template(scope, "runner-template", env, name=POD_TEMPLATE, codex_config_values=_CODEX_CONFIG)
+    runner.add_pod_setup()
+    return runner
 
 
 def _runner_template(

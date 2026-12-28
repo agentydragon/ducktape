@@ -91,6 +91,7 @@ _EXECUTOR_DIR = "/run/agentplane/executor"
 _EXECUTOR_SOCKET = f"{_EXECUTOR_DIR}/control.sock"
 _EXECUTOR_URL = "ws://127.0.0.1:4501"
 _EXECUTOR_HEALTH_PORT = 4502
+# Also named in agentplane/controlplane/environments/internal/controller/kubernetes_pod.go.
 _EXECUTOR_CONTAINER_NAME = "codex-executor"
 _CONFIG_VOLUME = "environment-runtime-config"
 # Harness clients require an API-key environment value, but the exact-origin SVID route strips

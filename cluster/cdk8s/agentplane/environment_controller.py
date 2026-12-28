@@ -359,6 +359,7 @@ def mount_settings(
         runtime_watch_heartbeat_timeout=env.runtime_watch_heartbeat_timeout,
         quiesce_timeout=env.quiesce_timeout,
         lifecycle_gateway_target=runtime_gateway.service(namespace).authority,
+        pod_setup_config_map=environment_pod.POD_SETUP_NAME,
         record_store=config_pb2.RecordStore(database_max_connections=_DATABASE_CONNECTIONS),
     )
     SettingsFile(

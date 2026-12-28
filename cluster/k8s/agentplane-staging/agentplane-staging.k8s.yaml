@@ -8721,9 +8721,13 @@ data:
 
     - `acting_identity_uid`: an Identity that already exists. Creating a new Identity through Actions is
       not available yet; ask the operator for one.
-    - `template`: ask the operator for the name, or for an example Environment.
-    - `harness_store_uid`, and `workspace_volume_uid` if the template declares a workspace: Volumes from
-      `environments/create_volume`. Choose the pool with `environments__list_storage_pools`.
+    - `spec`: `workspace.volume_uid` and `harness_store_uid`, plus `kubernetes_pod.resources` with
+      `requests` and `limits` such as `{"cpu": "2", "memory": "8Gi"}`. Create both Volumes with
+      `environments/create_volume` and layout `VOLUME_LAYOUT_DIRECTORY_TREE`. Choose the pool with
+      `environments__list_storage_pools`.
+
+    For a VM, supply `template` instead of `spec`, with top-level `workspace_volume_uid` and
+    `harness_store_uid`. Ask the operator for the template's name.
 
     Creation grants nothing. To open a Session there, use `sessions/create` with that Identity UID. As
     yourself, you need `create` on the Identity and `bind_session` on the Environment. Without those

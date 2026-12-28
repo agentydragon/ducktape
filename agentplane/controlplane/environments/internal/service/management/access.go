@@ -98,7 +98,7 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 		return nil, &InvalidEnvironmentError{Reason: "unsupported Environment creation fields"}
 	}
 
-	workspace, harness := request.GetWorkspaceVolumeUid(), request.GetHarnessStoreUid()
+	workspace, harness := volumeUIDs(request)
 	if (workspace != "" && !canonicaluuid.Valid(workspace)) || (harness != "" && !canonicaluuid.Valid(harness)) {
 		return nil, &InvalidEnvironmentError{Reason: "supplied Volume UIDs must be canonical UUIDs"}
 	}
@@ -119,7 +119,10 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 	if expected := request.GetActingIdentityUid(); expected != identity.UID {
 		return nil, &InvalidEnvironmentError{Reason: fmt.Sprintf("Identity %s no longer has the requested UID", identity.Name)}
 	}
-	resource := environmentForCreate(request, a.namespace, identity)
+	resource, err := environmentForCreate(request, a.namespace, identity)
+	if err != nil {
+		return nil, err
+	}
 	if err := a.records.CreateWithReceipt(ctx, resource, a.actor.ServiceSPIFFEID, request); err != nil {
 		existing, retryErr := a.retry(ctx, request)
 		if retryErr != nil {
@@ -453,29 +456,60 @@ func environmentForCreate(
 	request *environmentpb.CreateEnvironmentRequest,
 	namespace string,
 	identity auth.Identity,
-) *environmentapi.Environment {
+) (*environmentapi.Environment, error) {
+	workspace, harness := volumeUIDs(request)
 	inboxTags := uniqueSorted(request.GetInboxTags())
 	resource := &environmentapi.Environment{
 		Namespace: namespace, Name: request.GetName(), Preset: request.Preset,
 		Spec: environmentapi.EnvironmentSpec{
-			WorkspaceVolumeUID: request.GetWorkspaceVolumeUid(), HarnessStoreUID: request.GetHarnessStoreUid(),
+			WorkspaceVolumeUID: workspace, HarnessStoreUID: harness,
 			Template: request.GetTemplate(), Running: true, Identity: &environmentapi.IdentityRef{Name: identity.Name, UID: identity.UID},
 			WakeOnSend: request.GetWakeOnSend(), InboxTags: inboxTags,
 		},
 	}
+	if spec := request.GetSpec(); spec != nil {
+		pod, err := environmentapi.ParseKubernetesPod(spec.GetKubernetesPod())
+		if err != nil {
+			return nil, &InvalidEnvironmentError{Reason: err.Error()}
+		}
+		resource.Spec.KubernetesPod = pod
+	}
 	if request.IdleSuspendAfter != nil {
 		resource.Spec.IdleSuspendAfter = &metav1.Duration{Duration: request.IdleSuspendAfter.AsDuration()}
 	}
-	return resource
+	return resource, nil
+}
+
+func volumeUIDs(request *environmentpb.CreateEnvironmentRequest) (workspace, harness string) {
+	if spec := request.GetSpec(); spec != nil {
+		return spec.GetWorkspace().GetVolumeUid(), spec.GetHarnessStoreUid()
+	}
+	return request.GetWorkspaceVolumeUid(), request.GetHarnessStoreUid()
+}
+
+func validateSource(request *environmentpb.CreateEnvironmentRequest) error {
+	spec := request.GetSpec()
+	if spec == nil {
+		if len(validation.IsDNS1123Subdomain(request.GetTemplate())) != 0 {
+			return &InvalidEnvironmentError{Reason: "a valid template or a spec is required"}
+		}
+		return nil
+	}
+	if request.GetTemplate() != "" || request.GetWorkspaceVolumeUid() != "" || request.GetHarnessStoreUid() != "" {
+		return &InvalidEnvironmentError{Reason: "spec replaces template, workspace_volume_uid and harness_store_uid"}
+	}
+	if spec.GetWorkspace().GetVolumeUid() == "" || spec.GetHarnessStoreUid() == "" {
+		return &InvalidEnvironmentError{Reason: "spec needs workspace.volume_uid and harness_store_uid"}
+	}
+	return nil
 }
 
 func validateCreate(request *environmentpb.CreateEnvironmentRequest, minimumIdleSuspend time.Duration) error {
-	if request == nil {
-		return &InvalidEnvironmentError{Reason: "valid name and template are required"}
+	if request == nil || !reference.IsValidEnvironmentName(request.GetName()) {
+		return &InvalidEnvironmentError{Reason: "a valid name is required"}
 	}
-	name := request.GetName()
-	if !reference.IsValidEnvironmentName(name) || len(validation.IsDNS1123Subdomain(request.GetTemplate())) != 0 {
-		return &InvalidEnvironmentError{Reason: "valid name and template are required"}
+	if err := validateSource(request); err != nil {
+		return err
 	}
 	if request.GetActingIdentityUid() == "" {
 		return &InvalidEnvironmentError{Reason: "the exact Identity name and UID the Environment acts as are required"}

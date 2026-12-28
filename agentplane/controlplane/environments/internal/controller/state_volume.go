@@ -35,7 +35,12 @@ func (r *Reconciler) ensureStateVolume(ctx context.Context, environment *environ
 	// may have changed or disappeared since launch.
 	stopping := binding != nil && environment.DeletionTimestamp.IsZero() && !environmentRunning(environment)
 	var volume *templatespec.StateVolume
-	if !stopping {
+	switch {
+	case stopping:
+	case environment.Spec.KubernetesPod != nil:
+		state := kubernetesPodStateVolume()
+		volume = &state
+	default:
 		template, blocked, err := r.template(ctx, environment)
 		if err != nil || blocked != nil {
 			return blocked, err

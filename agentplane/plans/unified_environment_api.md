@@ -200,8 +200,7 @@ CreateSession {sessionId: S, identity: {uid: I}, spec: {cwd: /state/workspaces/p
   `kubernetes_vm`. The Kubernetes variants expose Kubernetes-shaped details. Another backend, such as
   Docker, would be another variant.
 - Agentplane manages the images it ships, such as the Environment Runtime and executor, and keeps
-  them current. They are not caller fields. Flux image automation could write their versions to a
-  ConfigMap. Today it pins them [inside each template](../../cluster/k8s/agentplane-staging/image-pins/kustomization.yaml).
+  them current. They are not caller fields.
 - A running Environment picks up new images on suspend and resume, as today.
 - The workspace and HarnessStore sit beside the backend `oneof`, not inside it: they name Agentplane
   Volumes. The service checks that the chosen backend can attach each Volume's pool and layout.
@@ -260,20 +259,10 @@ This can finish on its own, before any [execution work](#first-milestone-run-a-c
 (operator, 2026-12-28). It covers only what the app launches today: Pods and VMs with a HarnessStore
 and retained workspace. Scratch storage and Pods without a HarnessStore come later.
 
-1. **Accept a typed Pod spec** as an alternative to a template name and store it on the Environment.
-   Include Kubernetes-style resource requests and limits, and today's Volume UIDs. The controller builds the Pod from the spec and one
-   ConfigMap holding Agentplane's setup. Generate the ConfigMap and the templates from the same code.
-   Leave templates and Environments launched from them unchanged.
-   - **Images:** the ConfigMap has one key per image. Flux keeps committing tags to
-     [`image-pins`](../../cluster/k8s/agentplane-staging/image-pins/kustomization.yaml), and Kustomize
-     fills them in there. The controller reads it through the Kubernetes API at each start. Do not mount
-     it: Reloader would restart `sessions` on every new image and reset idle timers.
-   - **Updates:** a running Environment keeps its images until it stops. Check that a new image arrives
-     on suspend and resume. Later, the app could show that a restart would apply newer ones.
-   - **BuildBuddy API key:** templates and the setup no longer mount it (operator, 2026-12-28).
-     [Agents get it another way](task_dag.md#buildbuddy_key_from_secret--give-agents-the-buildbuddy-key-through-kubernetes).
-   - **Check:** launch through the manually approved `environments/create` Action. The Pod must match a
-     template launch except for the choices made.
+1. **Check [typed Pod specs](../controlplane/environments/internal/service/SPEC.md#typed-specs) in staging.**
+   Launch one through the manually approved `environments/create` Action. The Pod must match a template
+   launch except for the choices made. Check that a new image arrives on suspend and resume. Later, the
+   app could show that a restart would apply newer ones.
 2. **Switch the app's Pod launches.** Presets hold specs and the form sends one. A preset has one
    name, such as `public-coder`, and no separate title (operator, 2026-12-28). Existing Environments
    store that name, so keep the current ones. Replace the
