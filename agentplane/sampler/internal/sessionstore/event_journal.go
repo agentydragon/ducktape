@@ -39,7 +39,7 @@ func (s *Store) Events(ctx context.Context, id string, after uint64, limit int) 
 			return nil
 		}
 		last := min(after+uint64(limit), bounds.tail)
-		entries, err = readJournalRange(ctx, tx, id, after+1, last)
+		entries, err = readJournalRange(ctx, s.eventBlockProfile.ReadLimits, tx, id, after+1, last)
 		return err
 	})
 	if err != nil {
@@ -69,13 +69,13 @@ type journalFrame struct {
 	wire     []byte
 }
 
-func readJournalRange(ctx context.Context, q sqlcdb.DBTX, sessionID string, first, last uint64) ([]*eventlogpb.EventEntry, error) {
+func readJournalRange(ctx context.Context, readLimits blockReadLimits, q sqlcdb.DBTX, sessionID string, first, last uint64) ([]*eventlogpb.EventEntry, error) {
 	if tx, ok := q.(*sql.Tx); ok {
 		if err := flushPendingJournalBeforeSessionRead(ctx, tx, sessionID); err != nil {
 			return nil, err
 		}
 	}
-	frames, err := journalFrames(ctx, q, sessionID, first, last)
+	frames, err := journalFrames(ctx, readLimits, q, sessionID, first, last)
 	if err != nil {
 		return nil, err
 	}
@@ -106,8 +106,8 @@ func decodeJournalEvent(wire []byte, sequence uint64) (*eventlogpb.EventEntry, e
 
 // Check the APB frame count against the PostgreSQL interval during replay
 // and before either writer installs a new block.
-func decodeAPBJournalBlock(wire []byte, first, last uint64) ([][]byte, error) {
-	frames, err := eventblock.Decode(wire)
+func decodeAPBJournalBlock(readLimits blockReadLimits, wire []byte, first, last uint64) ([][]byte, error) {
+	frames, err := readLimits.Decode(wire)
 	if err != nil {
 		return nil, err
 	}
@@ -117,14 +117,14 @@ func decodeAPBJournalBlock(wire []byte, first, last uint64) ([][]byte, error) {
 	return frames, nil
 }
 
-func decodeJournalBlock(wire []byte, first, last uint64) ([][]byte, JournalClassification, error) {
+func decodeJournalBlock(readLimits blockReadLimits, wire []byte, first, last uint64) ([][]byte, JournalClassification, error) {
 	if last < first {
 		return nil, journalInvalid, fmt.Errorf("reversed block interval %d–%d", first, last)
 	}
 	if !eventblock.IsBlock(wire) {
 		return nil, journalUnsupported, fmt.Errorf("unsupported event block encoding at cursors %d–%d", first, last)
 	}
-	frames, err := decodeAPBJournalBlock(wire, first, last)
+	frames, err := decodeAPBJournalBlock(readLimits, wire, first, last)
 	if errors.Is(err, eventblock.ErrUnsupportedVersion) {
 		return nil, journalUnsupported, fmt.Errorf("event block %d–%d: %w", first, last, err)
 	}
@@ -138,7 +138,7 @@ func earliestJournalBlockStart(first uint64) uint64 {
 	return max(first, eventblock.MaxEntries) - eventblock.MaxEntries + 1
 }
 
-func journalFrames(ctx context.Context, db sqlcdb.DBTX, sessionID string, first, last uint64) ([]journalFrame, error) {
+func journalFrames(ctx context.Context, readLimits blockReadLimits, db sqlcdb.DBTX, sessionID string, first, last uint64) ([]journalFrame, error) {
 	// One MVCC snapshot sees either a sealed block or all its former standalone rows.
 	rows, err := sqlcdb.New(db).JournalFrames(ctx, journalRange(sessionID, first, last))
 	if err != nil {
@@ -160,7 +160,7 @@ func journalFrames(ctx context.Context, db sqlcdb.DBTX, sessionID string, first,
 			frames = append(frames, journalFrame{sequence: start, wire: wire})
 			continue
 		}
-		block, _, err := decodeJournalBlock(wire, start, end)
+		block, _, err := decodeJournalBlock(readLimits, wire, start, end)
 		if err != nil {
 			return nil, err
 		}

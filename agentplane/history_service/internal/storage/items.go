@@ -64,7 +64,7 @@ func entryItemID(entry *eventlogpb.EventEntry) string {
 
 // itemWindows resolves item IDs into at most two windows: the selected items' spans, read for item kinds and
 // reconciliations, then the rest of the journal, read for reconciliations only. kinds narrows both.
-func itemWindows(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, last uint64, selection *historypb.ItemIds, kinds []historypb.EventKind) ([]cursorWindow, error) {
+func itemWindows(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID uuid.UUID, last uint64, selection *historypb.ItemIds, kinds []historypb.EventKind) ([]cursorWindow, error) {
 	ids := selection.GetItemIds()
 	if len(ids) == 0 || len(ids) > SelectedItemsLimit || slices.Contains(ids, "") {
 		return nil, invalid("item selection")
@@ -77,7 +77,7 @@ func itemWindows(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, last uint
 	for _, id := range ids {
 		missing[id] = true
 	}
-	err := scanBack(ctx, tx, sessionID, historypb.EventKind_EVENT_KIND_ITEM_STARTED, last, func(entry *eventlogpb.EventEntry) bool {
+	err := scanBack(ctx, readLimits, tx, sessionID, historypb.EventKind_EVENT_KIND_ITEM_STARTED, last, func(entry *eventlogpb.EventEntry) bool {
 		if id := entry.GetEvent().GetItemStarted().GetItemId(); missing[id] {
 			delete(missing, id)
 			items[id] = itemSpan{first: entry.GetCursor(), last: last}
@@ -94,7 +94,7 @@ func itemWindows(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, last uint
 	for _, span := range items {
 		first = min(first, span.first)
 	}
-	if err := endItems(ctx, tx, sessionID, items, first, last); err != nil {
+	if err := endItems(ctx, readLimits, tx, sessionID, items, first, last); err != nil {
 		return nil, err
 	}
 	spanKinds, reconciledKinds := itemKinds, []historypb.EventKind{historypb.EventKind_EVENT_KIND_CONVERSATION_RECONCILED}
@@ -119,10 +119,10 @@ func itemWindows(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, last uint
 }
 
 // endItems ends each item's span at its first ItemCompleted.
-func endItems(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, items itemSelection, after, last uint64) error {
+func endItems(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID uuid.UUID, items itemSelection, after, last uint64) error {
 	ended := map[string]bool{}
 	for len(ended) < len(items) && after < last {
-		completions, err := kindEntries(ctx, tx, sessionID, after, last, historypb.EventKind_EVENT_KIND_ITEM_COMPLETED, turnScanPage, false)
+		completions, err := kindEntries(ctx, readLimits, tx, sessionID, after, last, historypb.EventKind_EVENT_KIND_ITEM_COMPLETED, turnScanPage, false)
 		if err != nil {
 			return err
 		}

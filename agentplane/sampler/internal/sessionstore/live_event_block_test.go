@@ -488,7 +488,7 @@ func TestLiveJournalPackerReuse(t *testing.T) {
 				hold()
 			}
 			sealed = true
-			return verifyJournalBlock(payload, 1, 2, source)
+			return verifyJournalBlock(blockReadLimits{}, payload, 1, 2, source)
 		})
 		if err != nil {
 			return err

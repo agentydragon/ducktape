@@ -15,7 +15,10 @@ func (s Settings) PackingProfile() eventblock.Profile {
 	if file != nil && file.TargetEntries != nil {
 		entries = int(file.GetTargetEntries())
 	}
-	return eventblock.Profile{TargetBytes: int(file.GetTargetBytes()), TargetEntries: entries, Codec: eventBlockCodec(file), Level: int(file.GetLevel())}
+	return eventblock.Profile{
+		ReadLimits: blockLimits(file.GetReadLimits()), WriteLimits: blockLimits(file.GetWriteLimits()),
+		TargetBytes: int(file.GetTargetBytes()), TargetEntries: entries, Codec: eventBlockCodec(file), Level: int(file.GetLevel()),
+	}
 }
 
 // eventBlockCodec names the eventblock codec for compression; absent means zstd.
@@ -26,4 +29,11 @@ func eventBlockCodec(file *historyconfig.EventBlockProfile) string {
 	default:
 		return compression.String()
 	}
+}
+
+func blockLimits(file *historyconfig.EventBlockLimits) eventblock.Limits {
+	if file == nil {
+		return eventblock.Limits{}
+	}
+	return eventblock.Limits{MaxBytes: int(file.GetMaxBytes()), MaxEntries: int(file.GetMaxEntries())}
 }

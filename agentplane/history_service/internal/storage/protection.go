@@ -93,7 +93,7 @@ func (s *Store) ProtectPrefix(ctx context.Context, j SamplerJournal, storeID uui
 		if p.StoreID != storeID || p.Seal != nil || after > p.ProtectedThrough {
 			return conflict("destination changed, Session sealed or unprotected gap")
 		}
-		verified, err = verifyPrefix(ctx, tx, j, after, min(p.Cursor, after+uint64(len(digests))), digests)
+		verified, err = verifyPrefix(ctx, s.options.BlockReadLimits, tx, j, after, min(p.Cursor, after+uint64(len(digests))), digests)
 		if err != nil || verified <= p.ProtectedThrough {
 			return err
 		}
@@ -106,7 +106,7 @@ func (s *Store) ProtectPrefix(ctx context.Context, j SamplerJournal, storeID uui
 	return p, verified, nil
 }
 
-func verifyPrefix(ctx context.Context, tx *sql.Tx, j SamplerJournal, after, through uint64, digests [][]byte) (uint64, error) {
+func verifyPrefix(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, j SamplerJournal, after, through uint64, digests [][]byte) (uint64, error) {
 	// A tombstone is disqualifying even if a faulty repair left a payload too.
 	verifyPrefixRow, err := sqlcdb.New(tx).VerifyPrefix(ctx, j.SessionID, int64(after), int64(through))
 	through = uint64(verifyPrefixRow)
@@ -127,7 +127,7 @@ func verifyPrefix(ctx context.Context, tx *sql.Tx, j SamplerJournal, after, thro
 		}
 		size += ref.size
 	}
-	entries, err := loadEntries(ctx, tx, j.SessionID, refs)
+	entries, err := loadEntries(ctx, readLimits, tx, j.SessionID, refs)
 	if err != nil {
 		return 0, err
 	}

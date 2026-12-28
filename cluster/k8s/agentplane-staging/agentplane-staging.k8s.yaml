@@ -5538,6 +5538,13 @@ data:
       commit_byte_limit: 4194304
       frame_queue_limit: 16
       event_block_writes: true
+      event_block_profile:
+        read_limits:
+          max_bytes: 8388608
+          max_entries: 256
+        write_limits:
+          max_bytes: 8388608
+          max_entries: 256
       writer_namespaces:
         - agentplane-staging
       sampler_service_actor: spiffe://agentplane/central-sampler
@@ -6231,6 +6238,16 @@ data:
       "event_block_v2_writes": true,
       "history_export_page_entries": 512,
       "history_export_pages_per_turn": 4,
+      "event_block_profile": {
+        "read_limits": {
+          "max_bytes": 8388608,
+          "max_entries": 256
+        },
+        "write_limits": {
+          "max_bytes": 8388608,
+          "max_entries": 256
+        }
+      },
       "provider_read_buffer_bytes": 524288,
       "provider_attempt_budget": 10,
       "provider_response_header_timeout": "120s",

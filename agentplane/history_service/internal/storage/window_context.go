@@ -16,13 +16,13 @@ const openCommandScan = 256
 
 // scan visits the entries of the kinds after after and through through, ascending or descending, until visit returns
 // false.
-func scan(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, kinds []historypb.EventKind, after, through uint64, reverse bool, visit func(*eventlogpb.EventEntry) bool) error {
+func scan(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID uuid.UUID, kinds []historypb.EventKind, after, through uint64, reverse bool, visit func(*eventlogpb.EventEntry) bool) error {
 	for after < through {
 		references, err := eventReferences(ctx, tx, sessionID, after, through, kinds, turnScanPage, reverse)
 		if err != nil {
 			return err
 		}
-		entries, err := loadEntries(ctx, tx, sessionID, references)
+		entries, err := loadEntries(ctx, readLimits, tx, sessionID, references)
 		if err != nil {
 			return err
 		}
@@ -90,7 +90,7 @@ var turnEnds = []historypb.EventKind{
 // on: the latest model, reasoning effort and harness lifecycle entries; the latest TurnStarted and the latest one
 // naming a model, each with what ended it by start; the confirmed inputs of a turn open at start; and the admissions of
 // commands still open at start, looked for among the last openCommandScan. turn is the latest TurnStarted, if any.
-func windowState(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, start uint64) (entries []*eventlogpb.EventEntry, turn *eventlogpb.EventEntry, err error) {
+func windowState(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID uuid.UUID, start uint64) (entries []*eventlogpb.EventEntry, turn *eventlogpb.EventEntry, err error) {
 	held := map[uint64]*eventlogpb.EventEntry{}
 	add := func(entry *eventlogpb.EventEntry) {
 		if entry != nil {
@@ -102,12 +102,12 @@ func windowState(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, start uin
 		{historypb.EventKind_EVENT_KIND_REASONING_EFFORT_CHANGED},
 		{historypb.EventKind_EVENT_KIND_HARNESS_STARTED, historypb.EventKind_EVENT_KIND_HARNESS_EXITED, historypb.EventKind_EVENT_KIND_HARNESS_LOST},
 	} {
-		if err := scan(ctx, tx, sessionID, kinds, 0, start, true, func(entry *eventlogpb.EventEntry) bool { add(entry); return false }); err != nil {
+		if err := scan(ctx, readLimits, tx, sessionID, kinds, 0, start, true, func(entry *eventlogpb.EventEntry) bool { add(entry); return false }); err != nil {
 			return nil, nil, err
 		}
 	}
 	var previous, modelTurn *eventlogpb.EventEntry
-	err = scan(ctx, tx, sessionID, []historypb.EventKind{historypb.EventKind_EVENT_KIND_TURN_STARTED}, 0, start, true, func(entry *eventlogpb.EventEntry) bool {
+	err = scan(ctx, readLimits, tx, sessionID, []historypb.EventKind{historypb.EventKind_EVENT_KIND_TURN_STARTED}, 0, start, true, func(entry *eventlogpb.EventEntry) bool {
 		switch {
 		case turn == nil:
 			turn = entry
@@ -133,7 +133,7 @@ func windowState(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, start uin
 		}
 		add(started)
 		var end *eventlogpb.EventEntry
-		err := scan(ctx, tx, sessionID, turnEnds, started.GetCursor(), start, false, func(entry *eventlogpb.EventEntry) bool {
+		err := scan(ctx, readLimits, tx, sessionID, turnEnds, started.GetCursor(), start, false, func(entry *eventlogpb.EventEntry) bool {
 			if completed := entry.GetEvent().GetTurnCompleted(); completed == nil || completed.GetTurnId() == started.GetEvent().GetTurnStarted().GetTurnId() {
 				end = entry
 			}
@@ -152,7 +152,7 @@ func windowState(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, start uin
 		if previous != nil {
 			after = previous.GetCursor()
 		}
-		err := scan(ctx, tx, sessionID, []historypb.EventKind{historypb.EventKind_EVENT_KIND_HARNESS_USER_MESSAGE_CONFIRMED}, after, start, false, func(entry *eventlogpb.EventEntry) bool {
+		err := scan(ctx, readLimits, tx, sessionID, []historypb.EventKind{historypb.EventKind_EVENT_KIND_HARNESS_USER_MESSAGE_CONFIRMED}, after, start, false, func(entry *eventlogpb.EventEntry) bool {
 			if entry.GetEvent().GetHarnessUserMessageConfirmed().GetTurnId() == turn.GetEvent().GetTurnStarted().GetTurnId() {
 				add(entry)
 			}
@@ -164,7 +164,7 @@ func windowState(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, start uin
 	}
 	settled := map[string]bool{}
 	admissions := 0
-	err = scan(ctx, tx, sessionID, append([]historypb.EventKind{historypb.EventKind_EVENT_KIND_COMMAND_ADMITTED}, settlingKinds...), 0, start, true, func(entry *eventlogpb.EventEntry) bool {
+	err = scan(ctx, readLimits, tx, sessionID, append([]historypb.EventKind{historypb.EventKind_EVENT_KIND_COMMAND_ADMITTED}, settlingKinds...), 0, start, true, func(entry *eventlogpb.EventEntry) bool {
 		admitted := entry.GetEvent().GetCommandAdmitted()
 		if admitted == nil {
 			for _, commandID := range settledCommands(entry) {
@@ -201,9 +201,9 @@ func compareCursors(a, b uint64) int {
 // continuedItems maps the items started after after and neither completed nor reconciled by through to their
 // ItemStarted cursors. A reconciliation reports on an interrupted item, which streams no further; should an entry name
 // it later, that entry's dependencies bring its start.
-func continuedItems(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, after, through uint64) (map[string]uint64, error) {
+func continuedItems(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID uuid.UUID, after, through uint64) (map[string]uint64, error) {
 	started := map[string]uint64{}
-	err := scan(ctx, tx, sessionID, []historypb.EventKind{historypb.EventKind_EVENT_KIND_ITEM_STARTED}, after, through, false, func(entry *eventlogpb.EventEntry) bool {
+	err := scan(ctx, readLimits, tx, sessionID, []historypb.EventKind{historypb.EventKind_EVENT_KIND_ITEM_STARTED}, after, through, false, func(entry *eventlogpb.EventEntry) bool {
 		started[entry.GetEvent().GetItemStarted().GetItemId()] = entry.GetCursor()
 		return true
 	})
@@ -215,7 +215,7 @@ func continuedItems(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, after,
 		first = min(first, cursor)
 	}
 	ends := []historypb.EventKind{historypb.EventKind_EVENT_KIND_ITEM_COMPLETED, historypb.EventKind_EVENT_KIND_CONVERSATION_RECONCILED}
-	err = scan(ctx, tx, sessionID, ends, first, through, false, func(entry *eventlogpb.EventEntry) bool {
+	err = scan(ctx, readLimits, tx, sessionID, ends, first, through, false, func(entry *eventlogpb.EventEntry) bool {
 		for _, id := range namedItems(entry) {
 			delete(started, id)
 		}
