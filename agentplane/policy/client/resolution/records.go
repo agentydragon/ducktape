@@ -72,9 +72,10 @@ func EnvironmentTargetPinned(target *resourcepb.SandboxTarget) bool {
 	return target.GetUid() != "" && target.GetUid() != UnresolvedCredentialUID
 }
 
-// EnvironmentTargetMatches keeps both constraints on previously issued name-and-UID grants.
-func EnvironmentTargetMatches(target *resourcepb.SandboxTarget, name, uid string) bool {
-	return EnvironmentTargetPinned(target) && (target.GetName() == "" || target.GetName() == name) && target.GetUid() == uid
+// EnvironmentTargetMatches reports whether a pinned target names this incarnation.
+// A name on the target is authoring residue; only the UID matches.
+func EnvironmentTargetMatches(target *resourcepb.SandboxTarget, uid string) bool {
+	return EnvironmentTargetPinned(target) && target.GetUid() == uid
 }
 
 var executionProfileIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,199}$`)

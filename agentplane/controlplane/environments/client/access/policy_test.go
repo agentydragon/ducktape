@@ -38,13 +38,24 @@ func TestEvaluateMatchesEachSelectorAsAnAndAndTheListAsAnOr(t *testing.T) {
 		"wrong incarnation":      environment("test-target", otherUID, "test-worker"),
 		"wrong bound Identity":   environment("test-target", testTarget, "test-other"),
 		"missing bound Identity": environment("test-target", testTarget, ""),
-		"wrong Sandbox name":     environment("test-other", testTarget, "test-worker"),
 	} {
+		// Selectors match by UID only, so a wrong bound Identity must
+		// differ by UID, not just by name.
+		if name == "wrong bound Identity" {
+			environment.Identity.UID = testUID
+		}
+		if name == "wrong incarnation" {
+			environment.UID = types.UID(testSetUID)
+		}
 		t.Run(name, func(t *testing.T) {
 			if Denied != Evaluate(index, caller(), resume, environment) {
 				t.Error("a Sandbox that did not match every selector field was allowed")
 			}
 		})
+	}
+	// A different name with the matching UIDs is the same incarnation.
+	if Denied == Evaluate(index, caller(), resume, environment("test-other", testTarget, "test-worker")) {
+		t.Error("a Sandbox matching by UID only was refused")
 	}
 }
 
@@ -261,21 +272,26 @@ func TestEvaluateReportsWhetherOnlyBoundIdentitySelectorsGrant(t *testing.T) {
 		Sandbox: &resourcepb.SandboxTarget{Uid: testTarget}, BoundIdentity: &resourcepb.BoundIdentitySelector{Name: "test-worker", Uid: otherUID},
 	}
 	for name, tc := range map[string]struct {
-		selectors []*resourcepb.EnvironmentSelector
-		identity  string
-		want      Grant
+		selectors   []*resourcepb.EnvironmentSelector
+		identity    string
+		identityUID string
+		want        Grant
 	}{
-		"a Sandbox selector":                           {[]*resourcepb.EnvironmentSelector{byUID}, "test-worker", Granted},
-		"a bound Identity selector":                    {[]*resourcepb.EnvironmentSelector{bound}, "test-worker", GrantedViaBoundIdentity},
-		"boundIdentity:self":                           {[]*resourcepb.EnvironmentSelector{self}, testCaller, GrantedViaBoundIdentity},
-		"a Sandbox selector that also names the bound": {[]*resourcepb.EnvironmentSelector{namedAndBound}, "test-worker", GrantedViaBoundIdentity},
-		"a bound selector then a Sandbox selector":     {[]*resourcepb.EnvironmentSelector{bound, byUID}, "test-worker", Granted},
-		"a bound selector beside an unmatched Sandbox": {[]*resourcepb.EnvironmentSelector{bound, otherPin}, "test-worker", GrantedViaBoundIdentity},
-		"no matching selector":                         {[]*resourcepb.EnvironmentSelector{bound, otherPin}, "test-other", Denied},
+		"a Sandbox selector":                           {selectors: []*resourcepb.EnvironmentSelector{byUID}, identity: "test-worker", want: Granted},
+		"a bound Identity selector":                    {selectors: []*resourcepb.EnvironmentSelector{bound}, identity: "test-worker", want: GrantedViaBoundIdentity},
+		"boundIdentity:self":                           {selectors: []*resourcepb.EnvironmentSelector{self}, identity: testCaller, want: GrantedViaBoundIdentity},
+		"a Sandbox selector that also names the bound": {selectors: []*resourcepb.EnvironmentSelector{namedAndBound}, identity: "test-worker", want: GrantedViaBoundIdentity},
+		"a bound selector then a Sandbox selector":     {selectors: []*resourcepb.EnvironmentSelector{bound, byUID}, identity: "test-worker", want: Granted},
+		"a bound selector beside an unmatched Sandbox": {selectors: []*resourcepb.EnvironmentSelector{bound, otherPin}, identity: "test-worker", want: GrantedViaBoundIdentity},
+		"no matching selector":                         {selectors: []*resourcepb.EnvironmentSelector{bound, otherPin}, identity: "test-other", identityUID: testUID, want: Denied},
 	} {
 		t.Run(name, func(t *testing.T) {
 			index := indexFor(t, tc.selectors...)
-			if got := Evaluate(index, caller(), resume, environment("test-target", testTarget, tc.identity)); got != tc.want {
+			target := environment("test-target", testTarget, tc.identity)
+			if tc.identityUID != "" && target.Identity != nil {
+				target.Identity.UID = tc.identityUID
+			}
+			if got := Evaluate(index, caller(), resume, target); got != tc.want {
 				t.Errorf("Evaluate = %v, want %v", got, tc.want)
 			}
 		})
