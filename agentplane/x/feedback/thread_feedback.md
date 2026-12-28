@@ -2,6 +2,21 @@
 
 [Thread trial](../../plans/thread_spike.md) · Record date, Session link, expected and observed behavior, recovery and a check for the fix.
 
+## 2026-12-28 · Open: agent dismissed delivered Thread notices
+
+[Inspect Session `8202142a-15ed-48f2-8d34-592bb24b92ed`](https://agentplane-staging.allegedly.works/#/sessions/8202142a-15ed-48f2-8d34-592bb24b92ed)
+
+**Reported.** The operator saw the agent receive repeated Thread notices, assume they
+were unrelated to its work and leave the follow-up unanswered. Recovery is unknown.
+
+**Triage.** Check Session History for the last Thread change the agent read. Did it
+dismiss the inbox notice before opening the Thread, or read the follow-up and
+misjudge its relevance?
+
+**Check.** After several notices that require no reply, post a question in the
+attached Thread. Expect the agent to read the new change and answer once in the
+Thread without a separate prompt.
+
 ## 2026-12-23 · Open: find a Thread independently of its Sessions
 
 [Sidebar and Home](../../frontend/sessions/session_list.tsx) share a row for Session and
