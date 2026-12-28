@@ -2,17 +2,12 @@ package environments_test
 
 import (
 	"encoding/json"
-	"maps"
-	"slices"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/environments"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
-	"github.com/agentydragon/ducktape/agentplane/action_service/testing/executortest"
 	serviceexectest "github.com/agentydragon/ducktape/agentplane/action_service/testing/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
@@ -52,26 +47,6 @@ func TestEnvironmentReadsForwardRecordedCallerAndExactTarget(t *testing.T) {
 		t.Fatalf("ListEnvironments result = %s, want one item and next_page_token", listOutcome.Result)
 	}
 
-	pageTokenList := requestFor("list", map[string]any{"limit": 7, "page_token": "cursor-2"})
-	pageTokenList.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.CallerIdentity}
-	pageTokenOutcome, err := executor.Attempt(t.Context(), pageTokenList)
-	if err != nil || pageTokenOutcome.State != store.ExecutionSucceeded {
-		t.Fatalf("page_token list outcome=%+v error=%v", pageTokenOutcome, err)
-	}
-	if backend.GotList == nil || backend.GotList.GetLimit() != 7 || backend.GotList.GetPageToken() != "cursor-2" {
-		t.Fatalf("canonical ListEnvironments request = %v", backend.GotList)
-	}
-
-	legacyList := requestFor("list", map[string]any{"limit": 7, "after": "legacy-cursor"})
-	legacyList.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.CallerIdentity}
-	legacyOutcome, err := executor.Attempt(t.Context(), legacyList)
-	if err != nil || legacyOutcome.State != store.ExecutionFailed || legacyOutcome.Error == nil ||
-		legacyOutcome.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS {
-		t.Fatalf("legacy after outcome=%+v error=%v, want invalid arguments", legacyOutcome, err)
-	}
-	if backend.GotList == nil || backend.GotList.GetPageToken() != "cursor-2" {
-		t.Fatalf("legacy after request reached Environment Service with cursor %v", backend.GotList.GetPageToken())
-	}
 	getOutcome, err := executor.Attempt(t.Context(), requestFor("get", map[string]any{
 		"environment_uid": "sandbox-uid-1",
 	}))
@@ -181,37 +156,14 @@ func requestFor(action string, args any) store.ExecutionRequest {
 	return serviceexectest.RequestForGroup("environments", action, args)
 }
 
-func TestExecutorOffersOnlyEnvironmentActions(t *testing.T) {
+func TestEnvironmentExecutionProfiles(t *testing.T) {
 	executor, err := environments.NewExecutor(serviceexectest.Peers{}, serviceexectest.Peers{
 		Environment: new(grpc.ClientConn),
 	}, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
-	actions := executor.Actions()
-	executortest.AssertProperties(t, actions["get"].InputSchema, []string{"environment_uid"}, []string{"environment_uid"})
-	fields := []string{"environment_uid", "resume_token"}
-	executortest.AssertProperties(t, actions["resume"].InputSchema, fields, fields)
-	if actions["resume"].CheckArguments(t.Context(), map[string]any{"environment_uid": "uid", "resume_token": strings.Repeat("x", 2049)}) == nil {
-		t.Fatal("oversized resume token accepted")
-	}
-	list := actions["list"]
-	executortest.AssertProperties(t, list.InputSchema, []string{"limit", "page_token"}, []string{"limit"})
-	for _, args := range []map[string]any{{"limit": 1}, {"limit": 100, "page_token": "cursor-1"}, {"limit": 1, "page_token": ""}} {
-		if err := list.CheckArguments(t.Context(), args); err != nil {
-			t.Errorf("list rejected %v: %v", args, err)
-		}
-	}
-	for _, args := range []map[string]any{{"limit": 0}, {"limit": 101}, {"limit": 1, "after": "old"}, {"limit": 1, "page_token": "cursor-1", "after": "old"}} {
-		if list.CheckArguments(t.Context(), args) == nil {
-			t.Errorf("list admitted %v", args)
-		}
-	}
-	got := slices.Sorted(maps.Keys(actions))
-	if want := []string{"get", "list", "resume"}; !slices.Equal(got, want) {
-		t.Fatalf("offered actions = %v, want %v", got, want)
-	}
-	for _, action := range got {
+	for action := range executor.Actions() {
 		for _, mode := range []executionprofile.Mode{executionprofile.CallerIdentity, executionprofile.ActionService} {
 			if !executor.SupportsExecutionProfile(action, mode) {
 				t.Errorf("action %s does not support %s", action, mode)

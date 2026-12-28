@@ -15,6 +15,7 @@ import (
 	test "github.com/agentydragon/ducktape/agentplane/action_service/testing/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
 	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
+	"github.com/agentydragon/ducktape/agentplane/proto/actionpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 	"google.golang.org/grpc"
@@ -22,6 +23,7 @@ import (
 	"google.golang.org/grpc/reflection"
 	v1 "google.golang.org/grpc/reflection/grpc_reflection_v1"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
@@ -123,17 +125,32 @@ func TestReflectedActions(t *testing.T) {
 		if !strings.Contains(label, "Label on the shelf.") || !strings.Contains(label, "max_bytes") {
 			t.Errorf("missing field help or remaining byte rule: %s", label)
 		}
-		if q := schema.Properties["quantity"]; q.Minimum != 1 || q.Maximum != 10 {
+		if q := schema.Properties["quantity"]; q.Minimum != 1 || q.Maximum != 10 || q.Description != "" {
 			t.Errorf("quantity bounds: %+v", q)
 		}
 		for _, args := range []map[string]any{
 			{"item_id": 0},
+			{"item_id": "01"},
+			{"itemId": "1"},
 			{"item_id": "1", "alias": "pear"},
 			{"include_private": true},
 		} {
 			if err := read.Arguments.Validate(t.Context(), args); err == nil {
 				t.Errorf("read schema accepted %v", args)
 			}
+		}
+		for _, args := range []map[string]any{
+			{"display_name": "pear"},
+			{"quantity": 3},
+			{"display_name": "pear", "quantity": 11},
+		} {
+			if err := save.Arguments.Validate(t.Context(), args); err == nil {
+				t.Errorf("write schema accepted %v", args)
+			}
+		}
+		overflow := map[string]any{"item_id": "18446744073709551616"}
+		if err := read.CheckArguments(t.Context(), overflow); !errors.Is(err, catalog.ErrInvalidArguments) {
+			t.Errorf("uint64 overflow: %v", err)
 		}
 		// Five characters fit the schema but exceed the eight-byte RPC limit.
 		args := map[string]any{"display_name": "ééééé", "quantity": 1}
@@ -164,5 +181,19 @@ func TestReflectedActions(t *testing.T) {
 			}
 			jsonassert.RequireEqual(t, out.Result, []byte(tc.want))
 		})
+	}
+}
+
+func TestMissingActionDescription(t *testing.T) {
+	linked := serviceexec.Local(&catalogpb.Catalog_ServiceDesc)
+	file := protodesc.ToFileDescriptorProto(linked.ParentFile())
+	method := file.Service[linked.Index()].Method[linked.Methods().ByName("ReadItem").Index()]
+	proto.SetExtension(method.Options, actionpb.E_Action, &actionpb.Action{Effect: actionpb.Action_EFFECT_READ})
+	fd, err := protodesc.NewFile(file, protoregistry.GlobalFiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := serviceexec.Bindings(fd.Services().ByName(linked.Name()), "inventory"); err == nil || !strings.Contains(err.Error(), "missing action.description") {
+		t.Fatalf("missing description: %v", err)
 	}
 }
