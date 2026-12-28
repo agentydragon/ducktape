@@ -133,6 +133,11 @@ precaution based on a suspected, not proven, diskless-primary reattachment issue
   CRDs/operator**; an operator HelmRelease and its instances go in separate Kustomizations.
   Enforced by `validate_operator_dependencies` in
   `//cluster/validation:test_cluster_integration` (regression: `:test_crd_layering`).
+- Before merging manifests that first use a new CRD field, verify the **installed CRD**
+  in the target cluster supports it. Flux `dependsOn` can be satisfied by the previous
+  healthy operator. For Agentplane PolicySets, run the
+  [schema check](providers/agentplane/README.md#check-policyset-schema-compatibility-before-switching-writers)
+  against the proposed manifests after the provider rolls out.
 
 ### Migrating stateful Flux Kustomizations
 
