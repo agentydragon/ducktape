@@ -46,7 +46,7 @@ func (r *Reconciler) readIdentity(environment *environmentapi.Environment) (runt
 	if ref == nil || ref.UID == "" {
 		return runtimecredentials.MissingIdentity{}, nil
 	}
-	identity, found, err := r.Identities.Snapshot().Lookup(ref.Name)
+	identity, found, err := r.Identities.Snapshot().LookupUID(ref.UID)
 	switch {
 	case errors.Is(err, identitycache.ErrStale):
 		return runtimecredentials.UnknownIdentity{}, nil
