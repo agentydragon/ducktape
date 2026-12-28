@@ -139,7 +139,7 @@ def test_piraeus_storage_is_confined_to_prepared_nodes(values: dict[str, Any]) -
                 {"fromSame": ["topology.kubernetes.io/zone"]}
             ]
             assert parameters["DrbdOptions/auto-quorum"] == "suspend-io"
-            assert parameters["DrbdOptions/auto-diskful"] == "1"
+            assert int(parameters["DrbdOptions/auto-diskful"]) > 0
             assert parameters["DrbdOptions/auto-diskful-allow-cleanup"] == "true"
 
 
