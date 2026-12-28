@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -255,7 +256,7 @@ func TestAllIdentitiesBindingIsManagerOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := created.Binding
-	if !b.Spec.Subject.GetAllIdentities() || b.SubjectIdentityUid != "" || b.Spec.PolicySetRefs[0].Uid != set.PolicySet.Identity.Uid {
+	if !b.Spec.Subject.GetAllIdentities() || b.Spec.Subject.GetIdentity() != nil || b.Spec.PolicySetRefs[0].Uid != set.PolicySet.Identity.Uid {
 		t.Fatalf("unresolved all-Identities grant: %v", b)
 	}
 	update := &policypb.UpdatePolicyBindingRequest{Name: request.Name, RecordUid: b.Identity.Uid, Spec: b.Spec}
@@ -336,8 +337,8 @@ func TestPolicyBindingWatchesAndIdentityReference(t *testing.T) {
 		t.Fatal(err)
 	}
 	uid := first.GetBinding().GetIdentity().GetUid()
-	if got := first.GetBinding().GetSubjectIdentityUid(); got != subject.GetIdentity().GetIdentity().GetUid() {
-		t.Fatalf("binding subject Identity UID = %q, want %q", got, subject.GetIdentity().GetIdentity().GetUid())
+	if got := first.GetBinding().GetSpec().GetSubject().GetIdentity().GetUid(); got != subject.GetIdentity().GetIdentity().GetUid() {
+		t.Fatalf("typed binding subject Identity UID = %q, want %q", got, subject.GetIdentity().GetIdentity().GetUid())
 	}
 	if frame, err := stream.Recv(); err != nil || frame.GetUpsert().GetIdentity().GetUid() != uid {
 		t.Fatalf("new binding event = %v, %v", frame, err)
@@ -790,6 +791,46 @@ func TestBindingPreservesPinsThroughRetryAndUpdate(t *testing.T) {
 	wantCode(t, "stale rebind", err, codes.Aborted)
 }
 
+func TestPolicyBindingWatchFailsClosedOnSubjectUIDMismatch(t *testing.T) {
+	f := openPolicyFixture(t)
+	ctx := testContext(t)
+	subject, err := f.operator.CreateIdentity(ctx, &policypb.CreateIdentityRequest{Name: "subject", Description: "binding subject"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := f.operator.CreateIdentity(ctx, &policypb.CreateIdentityRequest{Name: "other", Description: "different Identity"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.provider.CreatePolicySet(ctx, &policypb.CreatePolicySetRequest{Name: "base", Spec: egressPolicySpec("example.org")}); err != nil {
+		t.Fatal(err)
+	}
+	created, err := f.provider.CreatePolicyBinding(ctx, &policypb.CreatePolicyBindingRequest{
+		Name: "mismatched-subject", Spec: &resourcepb.PolicyBindingSpec{
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "subject"}}},
+			PolicySetRefs: []*resourcepb.SetReference{{Name: "base"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := postgres.Open(t, f.database).ExecContext(ctx,
+		`UPDATE policy_object SET identity_uid = $1 WHERE kind = 'PolicyBinding' AND uid = $2`,
+		other.GetIdentity().GetIdentity().GetUid(), created.GetBinding().GetIdentity().GetUid()); err != nil {
+		t.Fatal(err)
+	}
+	stream, err := f.actions.WatchPolicyBindings(ctx, &policypb.WatchPolicyBindingsRequest{
+		Selector: &policypb.WatchPolicyBindingsRequest_EveryBinding{EveryBinding: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if frame, err := stream.Recv(); status.Code(err) != codes.Unavailable {
+		t.Fatalf("watch frame = %v, error = %v; want unavailable for SQL UID %s vs typed subject UID %s",
+			frame, err, other.GetIdentity().GetIdentity().GetUid(), subject.GetIdentity().GetIdentity().GetUid())
+	}
+}
+
 func TestRetiredSetFieldsStayReserved(t *testing.T) {
 	binding := (&resourcepb.PolicyBindingSpec{}).ProtoReflect().Descriptor()
 	if !binding.ReservedRanges().Has(2) || !binding.ReservedRanges().Has(4) ||
@@ -798,6 +839,11 @@ func TestRetiredSetFieldsStayReserved(t *testing.T) {
 	}
 	if refs := binding.Fields().ByName("policy_set_refs"); refs == nil || refs.Number() != 5 {
 		t.Error("policy_set_refs must remain field 5")
+	}
+	apiBinding := (&policypb.PolicyBinding{}).ProtoReflect().Descriptor()
+	if !apiBinding.ReservedRanges().Has(9) || !apiBinding.ReservedNames().Has("subject_identity_uid") ||
+		apiBinding.Fields().ByName("subject_identity_uid") != nil {
+		t.Error("the retired subject_identity_uid RPC field number and name must remain reserved")
 	}
 }
 

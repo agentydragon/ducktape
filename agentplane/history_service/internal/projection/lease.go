@@ -48,11 +48,11 @@ func ReleaseLease(ctx context.Context, tx *sql.Tx, held Lease) error {
 	return leaseTable.Release(ctx, tx, held.held)
 }
 
-// FenceLease fails with lease.ErrLost unless held owns threadID and is unexpired, and holds its row lock to the
+// FenceLease fails with lease.ErrLost unless held owns sessionID and is unexpired, and holds its row lock to the
 // end of tx, so a takeover or renewal waits until the fenced writes commit or roll back.
-func FenceLease(ctx context.Context, tx *sql.Tx, held Lease, threadID uuid.UUID) error {
-	if threadID != held.SessionID {
-		return fmt.Errorf("%w: lease for %s does not own %s", lease.ErrLost, held.SessionID, threadID)
+func FenceLease(ctx context.Context, tx *sql.Tx, held Lease, sessionID uuid.UUID) error {
+	if sessionID != held.SessionID {
+		return fmt.Errorf("%w: lease for %s does not own %s", lease.ErrLost, held.SessionID, sessionID)
 	}
 	return leaseTable.Fence(ctx, tx, held.held)
 }

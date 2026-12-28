@@ -81,6 +81,9 @@ func TestTheSchemaAcceptsEachKindOfConfiguration(t *testing.T) {
 		"no groups": "",
 		"service groups": "action_groups:\n" + group("sessions", "session_dispatcher") + group("history", "history") +
 			group("environments", "environments"),
+		"mixed-case Action names": "action_groups:\n" + group("test-direct", "mcp",
+			"    actions:\n      ReadMailbox: {description: Read a mailbox., allowed_profiles: [test-caller], direct_tool_profile_id: test-caller}\n"+
+				"    direct_tools: [ReadMailbox]\n    hidden_actions: [ListMailbox]\n"),
 		"mcp, pod and direct tools": "action_groups:\n" +
 			"  test-mcp:\n    title: Test group\n    description: A test group.\n" +
 			"    executor: {executor_kind: EXECUTOR_KIND_MCP, description: A test executor., presentation_binding_id: test-binding, presentation_contracts: {get: family.get}}\n" +
@@ -112,6 +115,7 @@ func TestTheSchemaRefusesInconsistentConfiguration(t *testing.T) {
 		name, document, rule string
 	}{
 		{"service executor under another group", "action_groups:\n" + group("history", "session_dispatcher"), "settings.service_group"},
+		{"mixed-case group key", "action_groups:\n" + group("Sessions", "session_dispatcher"), "string.pattern"},
 		{
 			"separator in a direct-tool group key", "action_groups:\n" + group("test__group", "mcp", directTool),
 			"settings.direct_tool_separator",

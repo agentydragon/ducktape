@@ -352,18 +352,18 @@ func sampleRecoveryFixture(t *testing.T, api protocol.APIStyle, id, cut string, 
 }
 
 type samplerProjectedHistory struct {
-	items     map[string]*historypb.ThreadItem
-	commands  map[string]*historypb.ThreadCommand
-	lifecycle []*historypb.ThreadLifecycle
+	items     map[string]*historypb.SessionViewItem
+	commands  map[string]*historypb.SessionViewCommand
+	lifecycle []*historypb.SessionViewLifecycle
 }
 
 func projectSamplerHistory(t *testing.T, fixture samplerExportFixture, sessionID string, sourceCursor uint64) samplerProjectedHistory {
 	t.Helper()
-	threadID, err := uuid.Parse(sessionID)
+	sessionUUID, err := uuid.Parse(sessionID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := fixture.history.ReadPage(t.Context(), threadID, 0, 1000)
+	page, err := fixture.history.ReadPage(t.Context(), sessionUUID, 0, 1000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -380,7 +380,7 @@ func projectSamplerHistory(t *testing.T, fixture samplerExportFixture, sessionID
 	}
 	var through uint64
 	if err := fixture.historyDB.QueryRowContext(t.Context(),
-		"SELECT through_cursor FROM thread_checkpoint WHERE thread_id = $1", threadID).Scan(&through); err != nil {
+		"SELECT through_cursor FROM thread_checkpoint WHERE thread_id = $1", sessionUUID).Scan(&through); err != nil {
 		t.Fatal(err)
 	}
 	if through != page.GetLastCursor() {
@@ -388,7 +388,7 @@ func projectSamplerHistory(t *testing.T, fixture samplerExportFixture, sessionID
 	}
 	var pending bool
 	if err := fixture.historyDB.QueryRowContext(t.Context(),
-		"SELECT EXISTS (SELECT 1 FROM session_fold_pending WHERE session_id = $1)", threadID).Scan(&pending); err != nil {
+		"SELECT EXISTS (SELECT 1 FROM session_fold_pending WHERE session_id = $1)", sessionUUID).Scan(&pending); err != nil {
 		t.Fatal(err)
 	}
 	if pending {
@@ -396,13 +396,13 @@ func projectSamplerHistory(t *testing.T, fixture samplerExportFixture, sessionID
 	}
 
 	rows, err := fixture.historyDB.QueryContext(t.Context(), `SELECT entity_kind, entity_id, state FROM thread_entity
-		WHERE thread_id = $1 AND projection_epoch = $2`, threadID, projection.FoldEpoch)
+		WHERE thread_id = $1 AND projection_epoch = $2`, sessionUUID, projection.FoldEpoch)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rows.Close()
 	projected := samplerProjectedHistory{
-		items: map[string]*historypb.ThreadItem{}, commands: map[string]*historypb.ThreadCommand{},
+		items: map[string]*historypb.SessionViewItem{}, commands: map[string]*historypb.SessionViewCommand{},
 	}
 	for rows.Next() {
 		var kind, id string
@@ -412,19 +412,19 @@ func projectSamplerHistory(t *testing.T, fixture samplerExportFixture, sessionID
 		}
 		switch kind {
 		case "item":
-			item := &historypb.ThreadItem{}
+			item := &historypb.SessionViewItem{}
 			if err := proto.Unmarshal(state, item); err != nil {
 				t.Fatal(err)
 			}
 			projected.items[id] = item
 		case "command":
-			command := &historypb.ThreadCommand{}
+			command := &historypb.SessionViewCommand{}
 			if err := proto.Unmarshal(state, command); err != nil {
 				t.Fatal(err)
 			}
 			projected.commands[id] = command
 		case "lifecycle":
-			lifecycle := &historypb.ThreadLifecycle{}
+			lifecycle := &historypb.SessionViewLifecycle{}
 			if err := proto.Unmarshal(state, lifecycle); err != nil {
 				t.Fatal(err)
 			}
@@ -437,16 +437,16 @@ func projectSamplerHistory(t *testing.T, fixture samplerExportFixture, sessionID
 	return projected
 }
 
-func samplerHistoryPayload(t *testing.T, fixture samplerExportFixture, sessionID string, reference *historypb.ThreadPayloadReference) string {
+func samplerHistoryPayload(t *testing.T, fixture samplerExportFixture, sessionID string, reference *historypb.SessionViewPayloadReference) string {
 	t.Helper()
-	if reference == nil || reference.GetField() != historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_OUTPUT {
+	if reference == nil || reference.GetField() != historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_OUTPUT {
 		t.Fatalf("History output reference=%v", reference)
 	}
-	threadID, err := uuid.Parse(sessionID)
+	sessionUUID, err := uuid.Parse(sessionID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return historytesting.PayloadText(t, fixture.historyDB, threadID, reference, "output")
+	return historytesting.PayloadText(t, fixture.historyDB, sessionUUID, reference, "output")
 }
 
 func TestFailedActiveInputProjectsSeparatelyFromItsTurnAndQueuedInput(t *testing.T) {
@@ -542,10 +542,10 @@ func TestFailedActiveInputProjectsSeparatelyFromItsTurnAndQueuedInput(t *testing
 			if activeCommand == nil {
 				t.Fatal("History did not project the admitted active input")
 			}
-			if got := activeCommand.GetOutcome(); got != historypb.ThreadCommandOutcome_THREAD_COMMAND_OUTCOME_EFFECTED {
+			if got := activeCommand.GetOutcome(); got != historypb.SessionViewCommandOutcome_SESSION_VIEW_COMMAND_OUTCOME_EFFECTED {
 				t.Fatalf("confirmed input History outcome=%q, want effected", got)
 			}
-			wantQueued := historypb.ThreadCommandOutcome_THREAD_COMMAND_OUTCOME_PENDING
+			wantQueued := historypb.SessionViewCommandOutcome_SESSION_VIEW_COMMAND_OUTCOME_PENDING
 			queuedCommand := projected.commands["queued-input"]
 			if queuedCommand == nil {
 				t.Fatal("History did not project the admitted queued input")

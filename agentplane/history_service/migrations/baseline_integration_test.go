@@ -154,7 +154,7 @@ func TestBinaryEntities(t *testing.T) {
 	if err := db.QueryRowContext(t.Context(), "SELECT state FROM thread_entity WHERE entity_kind='item'").Scan(&raw); err != nil {
 		t.Fatal(err)
 	}
-	var item historypb.ThreadItem
+	var item historypb.SessionViewItem
 	if err := proto.Unmarshal(raw, &item); err != nil || item.GetTurnId() != "retained" {
 		t.Fatalf("converted item %v: %v", &item, err)
 	}
@@ -195,7 +195,7 @@ func TestBinaryEntityBatches(t *testing.T) {
 		if err := rows.Scan(&id, &raw); err != nil {
 			t.Fatal(err)
 		}
-		var item historypb.ThreadItem
+		var item historypb.SessionViewItem
 		if err := proto.Unmarshal(raw, &item); err != nil || item.GetTurnId() != id {
 			t.Fatalf("entity %s: got %v: %v", id, &item, err)
 		}

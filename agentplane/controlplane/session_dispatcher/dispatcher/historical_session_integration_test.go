@@ -21,9 +21,9 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
-func TestHistoricalThreadLifecycle(t *testing.T) {
+func TestHistoricalSessionLifecycle(t *testing.T) {
 	queue, dsn := testStoreWithURL(t, 3)
-	service := sessionWatchService(queue, sessionWatchHub(t, dsn, "historical-threads"))
+	service := sessionWatchService(queue, sessionWatchHub(t, dsn, "historical-sessions"))
 	service.DispatcherServices = sets.New(peertls.AppURI, peertls.GitHubObserverURI)
 	rule, err := auth.Services(service.DispatcherServices.UnsortedList())
 	if err != nil {
@@ -43,52 +43,52 @@ func TestHistoricalThreadLifecycle(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	id := "00000000-0000-4000-8000-000000000001"
-	archive := &dispatcherpb.ArchiveHistoricalThreadRequest{SessionId: id}
-	unarchive := &dispatcherpb.UnarchiveHistoricalThreadRequest{SessionId: id}
+	archive := &dispatcherpb.ArchiveHistoricalSessionRequest{SessionId: id}
+	unarchive := &dispatcherpb.UnarchiveHistoricalSessionRequest{SessionId: id}
 
-	if _, err := app.ArchiveHistoricalThread(ctx, &dispatcherpb.ArchiveHistoricalThreadRequest{SessionId: "invalid"}); status.Code(err) != codes.InvalidArgument {
+	if _, err := app.ArchiveHistoricalSession(ctx, &dispatcherpb.ArchiveHistoricalSessionRequest{SessionId: "invalid"}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("noncanonical ID: %v", err)
 	}
-	if _, err := app.UnarchiveHistoricalThread(ctx, unarchive); status.Code(err) != codes.NotFound {
-		t.Fatalf("unarchive missing Thread: %v", err)
+	if _, err := app.UnarchiveHistoricalSession(ctx, unarchive); status.Code(err) != codes.NotFound {
+		t.Fatalf("unarchive missing Session: %v", err)
 	}
-	if _, err := other.ArchiveHistoricalThread(ctx, archive); status.Code(err) != codes.PermissionDenied {
+	if _, err := other.ArchiveHistoricalSession(ctx, archive); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("other service archive: %v", err)
 	}
-	if _, err := other.ListHistoricalThreads(ctx, &dispatcherpb.ListHistoricalThreadsRequest{}); status.Code(err) != codes.PermissionDenied {
+	if _, err := other.ListHistoricalSessions(ctx, &dispatcherpb.ListHistoricalSessionsRequest{}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("other service list: %v", err)
 	}
-	archived, err := app.ArchiveHistoricalThread(ctx, archive)
-	if err != nil || archived.GetThread().GetSessionId() != id || !archived.GetThread().GetArchived() {
+	archived, err := app.ArchiveHistoricalSession(ctx, archive)
+	if err != nil || archived.GetSession().GetSessionId() != id || !archived.GetSession().GetArchived() {
 		t.Fatalf("initial archive: %v, %v", archived, err)
 	}
-	watch, err := app.WatchHistoricalThreads(ctx, &dispatcherpb.WatchHistoricalThreadsRequest{})
+	watch, err := app.WatchHistoricalSessions(ctx, &dispatcherpb.WatchHistoricalSessionsRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	initial, err := watch.Recv()
-	if err != nil || initial.GetThread().GetSessionId() != id || !initial.GetThread().GetArchived() {
+	if err != nil || initial.GetSession().GetSessionId() != id || !initial.GetSession().GetArchived() {
 		t.Fatalf("initial frame: %v, %v", initial, err)
 	}
 	caughtUp, err := watch.Recv()
 	if err != nil || caughtUp.GetCaughtUp() == nil || caughtUp.GetResumeToken() == "" {
 		t.Fatalf("initial checkpoint: %v, %v", caughtUp, err)
 	}
-	if _, err := app.ArchiveHistoricalThread(ctx, archive); err != nil {
+	if _, err := app.ArchiveHistoricalSession(ctx, archive); err != nil {
 		t.Fatal(err)
 	}
-	unarchived, err := app.UnarchiveHistoricalThread(ctx, unarchive)
-	if err != nil || unarchived.GetThread().GetSessionId() != id || unarchived.GetThread().GetArchived() {
+	unarchived, err := app.UnarchiveHistoricalSession(ctx, unarchive)
+	if err != nil || unarchived.GetSession().GetSessionId() != id || unarchived.GetSession().GetArchived() {
 		t.Fatalf("unarchive: %v, %v", unarchived, err)
 	}
 	update, err := watch.Recv()
-	if err != nil || update.GetThread().GetSessionId() != id || update.GetThread().GetArchived() || update.GetResumeToken() == caughtUp.GetResumeToken() {
+	if err != nil || update.GetSession().GetSessionId() != id || update.GetSession().GetArchived() || update.GetResumeToken() == caughtUp.GetResumeToken() {
 		t.Fatalf("unarchive watch update: %v, %v", update, err)
 	}
-	if _, err := app.UnarchiveHistoricalThread(ctx, unarchive); err != nil {
+	if _, err := app.UnarchiveHistoricalSession(ctx, unarchive); err != nil {
 		t.Fatal(err)
 	}
-	resumed, err := app.WatchHistoricalThreads(ctx, &dispatcherpb.WatchHistoricalThreadsRequest{ResumeToken: update.GetResumeToken()})
+	resumed, err := app.WatchHistoricalSessions(ctx, &dispatcherpb.WatchHistoricalSessionsRequest{ResumeToken: update.GetResumeToken()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,48 +96,48 @@ func TestHistoricalThreadLifecycle(t *testing.T) {
 	if err != nil || checkpoint.GetCaughtUp() == nil || checkpoint.GetResumeToken() != update.GetResumeToken() {
 		t.Fatalf("no-op unarchive advanced checkpoint: %v, %v", checkpoint, err)
 	}
-	if got := postgres.Count(t, queue.DB, "SELECT version FROM historical_thread_watch_version WHERE singleton"); got != 2 {
+	if got := postgres.Count(t, queue.DB, "SELECT version FROM historical_session_watch_version WHERE singleton"); got != 2 {
 		t.Fatalf("two distinct archive decisions advanced the version to %d", got)
 	}
 
 	second := "00000000-0000-4000-8000-000000000002"
-	if _, err := app.ArchiveHistoricalThread(ctx, &dispatcherpb.ArchiveHistoricalThreadRequest{SessionId: second}); err != nil {
+	if _, err := app.ArchiveHistoricalSession(ctx, &dispatcherpb.ArchiveHistoricalSessionRequest{SessionId: second}); err != nil {
 		t.Fatal(err)
 	}
-	firstPage, err := app.ListHistoricalThreads(ctx, &dispatcherpb.ListHistoricalThreadsRequest{Limit: 1})
-	if err != nil || len(firstPage.GetThreads()) != 1 || firstPage.Threads[0].GetSessionId() != id || firstPage.Threads[0].GetArchived() || firstPage.GetNextPageToken() == "" {
-		t.Fatalf("unarchived Thread on first page: %v, %v", firstPage, err)
+	firstPage, err := app.ListHistoricalSessions(ctx, &dispatcherpb.ListHistoricalSessionsRequest{Limit: 1})
+	if err != nil || len(firstPage.GetSessions()) != 1 || firstPage.Sessions[0].GetSessionId() != id || firstPage.Sessions[0].GetArchived() || firstPage.GetNextPageToken() == "" {
+		t.Fatalf("unarchived Session on first page: %v, %v", firstPage, err)
 	}
-	nextPage, err := app.ListHistoricalThreads(ctx, &dispatcherpb.ListHistoricalThreadsRequest{Limit: 1, PageToken: firstPage.NextPageToken})
-	if err != nil || len(nextPage.GetThreads()) != 1 || nextPage.Threads[0].GetSessionId() != second || nextPage.NextPageToken != "" {
+	nextPage, err := app.ListHistoricalSessions(ctx, &dispatcherpb.ListHistoricalSessionsRequest{Limit: 1, PageToken: firstPage.NextPageToken})
+	if err != nil || len(nextPage.GetSessions()) != 1 || nextPage.Sessions[0].GetSessionId() != second || nextPage.NextPageToken != "" {
 		t.Fatalf("second page: %v, %v", nextPage, err)
 	}
 
 	if _, err := app.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: id}); status.Code(err) != codes.NotFound {
-		t.Fatalf("get Session for unarchived Thread: %v", err)
+		t.Fatalf("get Session for unarchived Session: %v", err)
 	}
 	if _, err := app.ReopenSession(ctx, &dispatcherpb.ReopenSessionRequest{SessionId: id}); status.Code(err) != codes.NotFound {
-		t.Fatalf("reopen historical Thread: %v", err)
+		t.Fatalf("reopen historical Session: %v", err)
 	}
 	if _, err := app.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{SessionId: id, CommandId: uuid.NewString(), Text: "hello"}); status.Code(err) != codes.NotFound {
-		t.Fatalf("submit input to historical Thread: %v", err)
+		t.Fatalf("submit input to historical Session: %v", err)
 	}
-	if _, err := createSession(queue, ctx, id, "test-sandbox", environmentUID, &sessionpb.SessionSpec{}, nil); !errors.Is(err, store.ErrThreadIDInUse) {
-		t.Fatalf("open Session over unarchived Thread: %v", err)
+	if _, err := createSession(queue, ctx, id, "test-sandbox", environmentUID, &sessionpb.SessionSpec{}, nil); !errors.Is(err, store.ErrSessionIDInUse) {
+		t.Fatalf("open Session over unarchived Session: %v", err)
 	}
 	list, err := app.ListSessions(ctx, &dispatcherpb.ListSessionsRequest{})
 	if err != nil || len(list.GetSessions()) != 0 {
 		t.Fatalf("Session list: %v, %v", list, err)
 	}
-	rearchived, err := app.ArchiveHistoricalThread(ctx, archive)
-	if err != nil || !rearchived.GetThread().GetArchived() {
+	rearchived, err := app.ArchiveHistoricalSession(ctx, archive)
+	if err != nil || !rearchived.GetSession().GetArchived() {
 		t.Fatalf("rearchive: %v, %v", rearchived, err)
 	}
 }
 
 // Hold CreateSession under its Session lock, then start a historical import on another connection.
 // An import after the Session commits must see its reservation and leave no catalog record.
-func TestHistoricalThreadImportRacesSessionCreation(t *testing.T) {
+func TestHistoricalSessionImportRacesSessionCreation(t *testing.T) {
 	queue, dsn := testStoreWithURL(t, 3)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
@@ -174,7 +174,7 @@ func TestHistoricalThreadImportRacesSessionCreation(t *testing.T) {
 	}
 	imported := make(chan error, 1)
 	go func() {
-		_, err := importer.SetHistoricalThreadArchived(ctx, id, true)
+		_, err := importer.SetHistoricalSessionArchived(ctx, id, true)
 		imported <- err
 	}()
 	observer := postgres.Open(t, dsn)
@@ -183,10 +183,10 @@ func TestHistoricalThreadImportRacesSessionCreation(t *testing.T) {
 	if err := <-created; err != nil {
 		t.Fatal(err)
 	}
-	if err := <-imported; !errors.Is(err, store.ErrThreadIDInUse) {
+	if err := <-imported; !errors.Is(err, store.ErrSessionIDInUse) {
 		t.Fatalf("historical import over concurrently created Session: %v", err)
 	}
-	if got := postgres.Count(t, observer, "SELECT count(*) FROM historical_thread"); got != 0 {
+	if got := postgres.Count(t, observer, "SELECT count(*) FROM historical_session"); got != 0 {
 		t.Fatalf("lost exclusion: %d historical rows", got)
 	}
 }

@@ -4,11 +4,11 @@ import { describe, expect, it } from "vitest";
 import { EventSchema, ItemKind, TurnStatus } from "../../../proto/event_pb";
 import { historyRows, rowKey, summarizeLifecycleGroup, summarizeRun, setupPreview } from "./rows";
 import { testEntity, testItem } from "../testing/entity";
-import type { ThreadEntity } from "../../../history_service/api/history_service_pb";
+import type { SessionViewEntity } from "../../../history_service/api/history_service_pb";
 
 /** A lifecycle entity carrying a real, parseable `Event`: grouping a lifecycle observation depends
  * on what it says, not just its kind. */
-function lifecycleItem(cursor: number, value: MessageInitShape<typeof EventSchema>["observation"]): ThreadEntity {
+function lifecycleItem(cursor: number, value: MessageInitShape<typeof EventSchema>["observation"]): SessionViewEntity {
   return testEntity(cursor, { case: "lifecycle", value: { event: create(EventSchema, { observation: value }) } });
 }
 

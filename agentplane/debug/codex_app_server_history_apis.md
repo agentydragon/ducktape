@@ -92,7 +92,7 @@ the target of tag `rust-v0.157.0`.
   selects paginated history for a persisted thread when its store supports it. Paginated mode
   saves completed items, and its
   [projector](https://github.com/openai/codex/blob/00c972ed5d6ff6499317fd41b7f23605b8e6850d/codex-rs/app-server-protocol/src/protocol/thread_history_projection.rs#L76-L102)
-  preserves their IDs through `ThreadItem::from`.
+  preserves their IDs through `SessionViewItem::from`.
 - [Model-context loading](https://github.com/openai/codex/blob/00c972ed5d6ff6499317fd41b7f23605b8e6850d/codex-rs/thread-store/src/local/model_context.rs#L35-L79)
   reads rollout history separately from these display items. The actual captured next request
   establishes which records survive into model input in this scenario.
@@ -138,9 +138,9 @@ verify the experimental handshake and exact store's runtime support; do not add 
 to methods solely on the basis of the current public docs.
 
 The 0.157.0 list schemas leave page size uncapped; the implementation defaults to 25 and clamps
-requests to 1–100. Treat that as implementation behavior, not a schema guarantee. A `ThreadItem` is
+requests to 1–100. Treat that as implementation behavior, not a schema guarantee. A `SessionViewItem` is
 Codex's persisted display projection, not a raw Responses API `response_item` journal record;
-`itemsView: "full"` means full projected `ThreadItem` values available from app-server history.
+`itemsView: "full"` means full projected `SessionViewItem` values available from app-server history.
 The 0.157.0 item-list cursor is an opaque string and entries carry optional timestamps.
 
 ## Runner regression coverage

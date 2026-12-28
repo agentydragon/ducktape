@@ -64,7 +64,7 @@ func TestRegisterRoutesUsesOnlyAdvertisedConnectProcedures(t *testing.T) {
 		environmentpb.EnvironmentService_ListVolumes_FullMethodName:    {OperatorOnly: true},
 	}
 	action := Upstream{"/test.actions.v1.ActionService/ListActionGroups": {OperatorOnly: true}}
-	history := Upstream{"/test.history.v1.HistoryService/ReadThreadEntities": {}}
+	history := Upstream{"/test.history.v1.HistoryService/ReadSessionViewEntities": {}}
 	sampler := Upstream{"/test.migrations.v1.MigrationService/WatchMigrations": {OperatorOnly: true}}
 	registrar := &routeRecorder{routes: make(map[string]recordedRoute)}
 	RegisterRoutes(registrar, nil, Dependencies{
@@ -78,7 +78,7 @@ func TestRegisterRoutesUsesOnlyAdvertisedConnectProcedures(t *testing.T) {
 		"POST /upstream/environments" + environmentpb.EnvironmentService_GetEnvironment_FullMethodName: false,
 		"POST /upstream/environments" + environmentpb.EnvironmentService_ListVolumes_FullMethodName:    true,
 		"POST /upstream/actions/test.actions.v1.ActionService/ListActionGroups":                        true,
-		"POST /upstream/history/test.history.v1.HistoryService/ReadThreadEntities":                     false,
+		"POST /upstream/history/test.history.v1.HistoryService/ReadSessionViewEntities":                false,
 		"POST /upstream/sampler/test.migrations.v1.MigrationService/WatchMigrations":                   true,
 		"GET /environment-uids/{uid}/console/stream":                                                   true,
 	}

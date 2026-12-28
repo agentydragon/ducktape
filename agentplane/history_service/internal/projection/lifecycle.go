@@ -21,7 +21,7 @@ import (
 // attachment snapshot the page carries, the Events after it, and whether the stream has ended. It updates
 // summary in place and reports whether the summary or the operational state changed.
 func projectLifecycle(
-	ctx context.Context, tx *sql.Tx, threadID uuid.UUID, summary *summary,
+	ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, summary *summary,
 	page *historypb.ReadSessionEventsResponse, throughCursor uint64,
 ) (bool, error) {
 	previous := *summary
@@ -51,7 +51,7 @@ func projectLifecycle(
 	if attached == nil {
 		// Successful projection clears an earlier projection error even if imported history has no Environment Runtime
 		// lifecycle snapshot. This does not manufacture EOF.
-		return SetOperational(ctx, tx, threadID, historypb.ThreadFeedStatus_THREAD_FEED_STATUS_ACTIVE, nil, nil)
+		return SetOperational(ctx, tx, sessionID, historypb.SessionViewFeedStatus_SESSION_VIEW_FEED_STATUS_ACTIVE, nil, nil)
 	}
 	for _, entry := range page.GetEntries() {
 		if entry.GetCursor() <= attached.GetLastCursor() {
@@ -64,7 +64,7 @@ func projectLifecycle(
 	if len(end) == 0 {
 		// An admitted input owns work while its harness starts. Process absence alone cannot end the stream
 		// before that input's startup/delivery outcome arrives.
-		pendingCommand, err := sqlcdb.New(tx).HasLifecycle(ctx, threadID, string(sessionfold.KindCommand))
+		pendingCommand, err := sqlcdb.New(tx).HasLifecycle(ctx, sessionID, string(sessionfold.KindCommand))
 		if err != nil {
 			return false, err
 		}
@@ -81,17 +81,17 @@ func projectLifecycle(
 		return false, err
 	}
 
-	status, message := historypb.ThreadFeedStatus_THREAD_FEED_STATUS_ACTIVE, (*string)(nil)
+	status, message := historypb.SessionViewFeedStatus_SESSION_VIEW_FEED_STATUS_ACTIVE, (*string)(nil)
 	switch {
 	case len(end) > 0:
-		status = historypb.ThreadFeedStatus_THREAD_FEED_STATUS_FAILED
+		status = historypb.SessionViewFeedStatus_SESSION_VIEW_FEED_STATUS_FAILED
 		if text, ok := end["message"]; ok {
 			message = &text
 		}
 	case end != nil:
-		status = historypb.ThreadFeedStatus_THREAD_FEED_STATUS_ENDED
+		status = historypb.SessionViewFeedStatus_SESSION_VIEW_FEED_STATUS_ENDED
 	}
-	operationalChanged, err := SetOperational(ctx, tx, threadID, status, message, nil)
+	operationalChanged, err := SetOperational(ctx, tx, sessionID, status, message, nil)
 	if err != nil {
 		return false, err
 	}

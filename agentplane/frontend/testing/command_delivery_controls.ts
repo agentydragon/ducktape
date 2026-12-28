@@ -1,6 +1,6 @@
 import { timestampAgo } from "./clock";
 import { DeliveryState } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
-import { ThreadCommandOutcome } from "../../history_service/api/history_service_pb";
+import { SessionViewCommandOutcome } from "../../history_service/api/history_service_pb";
 import { Operation } from "../../proto/command_pb";
 import { ItemKind } from "../../proto/event_pb";
 import { RUNNING_SESSION, SUSPENDED_SESSION } from "./session_ids";
@@ -126,7 +126,7 @@ export function outstandingCommandConversation(): {
             ItemKind.ASSISTANT_TEXT,
             "The previous deployment is healthy. I can check the pending changes next."
           ),
-          command(37, projectedId, Operation.SUBMIT_INPUT, ThreadCommandOutcome.PENDING, {
+          command(37, projectedId, Operation.SUBMIT_INPUT, SessionViewCommandOutcome.PENDING, {
             text: "Save a deployment summary.",
           }),
         ]

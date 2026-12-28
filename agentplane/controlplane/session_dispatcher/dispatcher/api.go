@@ -349,7 +349,7 @@ func apiError(err error) error {
 		return nil
 	case errors.Is(err, store.ErrCommandConflict):
 		return status.Error(codes.AlreadyExists, "command_id was used for other work")
-	case errors.Is(err, store.ErrThreadIDInUse):
+	case errors.Is(err, store.ErrSessionIDInUse):
 		return status.Error(codes.AlreadyExists, err.Error())
 	case errors.Is(err, store.ErrHandoff):
 		return status.Error(codes.FailedPrecondition, err.Error())
@@ -610,7 +610,7 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		row, err = commit(ctx)
 	}
 	if err != nil {
-		if errors.Is(err, store.ErrThreadIDInUse) && !isAppCaller(caller) {
+		if errors.Is(err, store.ErrSessionIDInUse) && !isAppCaller(caller) {
 			return nil, status.Error(codes.NotFound, "session not found")
 		}
 		if isIdentityCaller && errors.Is(err, store.ErrEnvironmentDeleted) {

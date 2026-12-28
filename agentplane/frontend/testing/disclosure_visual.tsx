@@ -2,7 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { type JSX, useState } from "react";
 
 import { RetainedDisclosureProvider } from "../../../util/frontend/transcript/retained_disclosures";
-import { type ThreadEntity, ThreadPayloadField } from "../../history_service/api/history_service_pb";
+import { type SessionViewEntity, SessionViewPayloadField } from "../../history_service/api/history_service_pb";
 import { ItemKind } from "../../proto/event_pb";
 import { ChronologicalDebugProvider, useOpenChronologicalDebug } from "../sessions/history/chronological_debug";
 import { HistoryRowView } from "../sessions/history/row_views";
@@ -21,7 +21,7 @@ export function HistoryRowVisual({
   bodies,
 }: {
   width: number;
-  entities: ThreadEntity[];
+  entities: SessionViewEntity[];
   bodies: ReadonlyMap<string, string>;
 }): JSX.Element {
   const [client] = useState(createAppQueryClient);
@@ -73,7 +73,7 @@ export function ReasoningVisual({
     const id = `test-entity-${cursor}`;
     if (typeof step === "string") {
       bodies.set(`${id}:text`, step);
-      return testItem(cursor, ItemKind.REASONING, {}, { textRef: reference(id, ThreadPayloadField.TEXT) });
+      return testItem(cursor, ItemKind.REASONING, {}, { textRef: reference(id, SessionViewPayloadField.TEXT) });
     }
     bodies.set(`${id}:arguments`, typeof step.arguments === "string" ? step.arguments : JSON.stringify(step.arguments));
     if (step.output !== undefined) bodies.set(`${id}:output`, step.output);
@@ -86,8 +86,8 @@ export function ReasoningVisual({
           step.complete === false ? { case: undefined } : { case: "tool", value: { succeeded: step.failed !== true } },
       },
       {
-        argumentsRef: reference(id, ThreadPayloadField.ARGUMENTS),
-        outputRef: step.output === undefined ? undefined : reference(id, ThreadPayloadField.OUTPUT),
+        argumentsRef: reference(id, SessionViewPayloadField.ARGUMENTS),
+        outputRef: step.output === undefined ? undefined : reference(id, SessionViewPayloadField.OUTPUT),
       }
     );
   });

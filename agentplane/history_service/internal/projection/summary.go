@@ -37,8 +37,8 @@ type summary struct {
 	IdleSince      sql.NullTime
 }
 
-func loadSummary(ctx context.Context, tx *sql.Tx, threadID uuid.UUID) (*summary, error) {
-	row, err := sqlcdb.New(tx).LoadSummary(ctx, threadID)
+func loadSummary(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) (*summary, error) {
+	row, err := sqlcdb.New(tx).LoadSummary(ctx, sessionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -56,7 +56,7 @@ func loadSummary(ctx context.Context, tx *sql.Tx, threadID uuid.UUID) (*summary,
 }
 
 // store writes the columns the projection derives from events. last_model_activity_at has its own writer.
-func (s *summary) store(ctx context.Context, tx *sql.Tx, threadID uuid.UUID) error {
+func (s *summary) store(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) error {
 	var attached []byte
 	var err error
 	if s.Attached != nil {
@@ -70,7 +70,7 @@ func (s *summary) store(ctx context.Context, tx *sql.Tx, threadID uuid.UUID) err
 		}
 	}
 	return sqlcdb.New(tx).StoreSummary(ctx, sqlcdb.StoreSummaryParams{
-		ThreadID: threadID, FirstEventAt: s.FirstEventAt, LastEventAt: s.LastEventAt, LastTurnStatus: s.LastTurnStatus,
+		ThreadID: sessionID, FirstEventAt: s.FirstEventAt, LastEventAt: s.LastEventAt, LastTurnStatus: s.LastTurnStatus,
 		Attached: attached, EndState: s.End, IdleSince: s.IdleSince,
 	})
 }
@@ -139,10 +139,10 @@ func isModelActivity(event *eventpb.Event) bool {
 }
 
 // recordModelActivity updates the Thread's last model activity from a newly admitted batch.
-func recordModelActivity(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, entries []*eventlogpb.EventEntry) error {
+func recordModelActivity(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, entries []*eventlogpb.EventEntry) error {
 	for index := len(entries) - 1; index >= 0; index-- {
 		if isModelActivity(entries[index].GetEvent()) {
-			return sqlcdb.New(tx).RecordModelActivity(ctx, threadID, sql.NullTime{Time: eventTime(entries[index].GetEvent()), Valid: true})
+			return sqlcdb.New(tx).RecordModelActivity(ctx, sessionID, sql.NullTime{Time: eventTime(entries[index].GetEvent()), Valid: true})
 		}
 	}
 	return nil

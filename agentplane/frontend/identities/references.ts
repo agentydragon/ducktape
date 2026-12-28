@@ -1,13 +1,12 @@
 import type { Identity, PolicyBinding } from "../../policy/api/policy_service_pb";
 import type { EnvironmentDescriptor } from "../../controlplane/environments/api/environment_service_pb";
 import type { Session } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
-import { IDENTITY_UID_LABEL, unsupportedEnvironmentOwner } from "../policy/metadata";
+import { bindingSubjectIdentityUid, IDENTITY_UID_LABEL, unsupportedEnvironmentOwner } from "../policy/metadata";
 
 /**
  * The bindings naming an identity, split by what a delete does to them. An identity's own bindings
- * (identity-uid label matching its UID) are deleted with it. The PolicyBinding response carries
- * its resolved subject Identity UID separately from the writable spec, so a later Identity with
- * the same name does not inherit its references.
+ * (identity-uid label matching its UID) are deleted with it. Their typed subject UID keeps a later
+ * Identity with the same name from inheriting the reference.
  */
 export interface IdentityBindings {
   own: PolicyBinding[];
@@ -16,7 +15,7 @@ export interface IdentityBindings {
 
 export function identityBindings(identity: Identity, bindings: readonly PolicyBinding[]): IdentityBindings {
   const uid = identity.identity?.uid;
-  const naming = bindings.filter((binding) => !!uid && binding.subjectIdentityUid === uid);
+  const naming = bindings.filter((binding) => !!uid && bindingSubjectIdentityUid(binding) === uid);
   const owned = (binding: PolicyBinding): boolean =>
     !!uid && !unsupportedEnvironmentOwner(binding) && binding.labels[IDENTITY_UID_LABEL] === uid;
   return {

@@ -5,11 +5,11 @@ import type * as InventoryModule from "./inventory";
 import type * as Dispatcher from "./dispatcher_client";
 import { Code, ConnectError } from "@connectrpc/connect";
 import {
-  ThreadPayloadField,
-  ThreadCommandOutcome,
-  ThreadFeedStatus,
+  SessionViewPayloadField,
+  SessionViewCommandOutcome,
+  SessionViewFeedStatus,
   FeedStatus,
-  type ThreadEntity,
+  type SessionViewEntity,
 } from "../../history_service/api/history_service_pb";
 import { AutosuspendBlockerSchema } from "../../proto/environment_lifecycle_pb";
 import { DurationSchema, TimestampSchema, timestampFromDate } from "@bufbuild/protobuf/wkt";
@@ -860,7 +860,7 @@ it("sends the draft on Enter and clears it", async () => {
 });
 
 function stoppedSession(): SessionHistoryState {
-  return sessionPageState({ rows: [viewState({ harness: "stopped", status: ThreadFeedStatus.ENDED })] });
+  return sessionPageState({ rows: [viewState({ harness: "stopped", status: SessionViewFeedStatus.ENDED })] });
 }
 
 function sessionDuringSetup(): typeof sharedSession {
@@ -1062,7 +1062,7 @@ it("queues input while one-shot setup runs", async () => {
 });
 
 it.each([
-  ["a failed Thread operation", sessionPageState({ rows: [viewState({ status: ThreadFeedStatus.FAILED })] })],
+  ["a failed Thread operation", sessionPageState({ rows: [viewState({ status: SessionViewFeedStatus.FAILED })] })],
   ["failed Session synchronization", sessionPageState({ windowError: "shape unavailable" })],
 ] as const)("allows drafting but blocks sending during %s", async (_label, state) => {
   await expectDraftRetained(await render(state));
@@ -1299,7 +1299,7 @@ it("does not infer Dispatcher activity from missing Environment inventory", asyn
   sharedSession = { metadata: { archived: false } };
   sandboxes = [];
   const indicator = (
-    await render(sessionPageState({ rows: [viewState({ status: ThreadFeedStatus.FAILED })] }))
+    await render(sessionPageState({ rows: [viewState({ status: SessionViewFeedStatus.FAILED })] }))
   ).querySelector(".agentplane-session-status-indicator");
   expect(indicator?.getAttribute("aria-label")).toBe("Harness attached · ready for input");
   expect(indicator?.getAttribute("data-status")).toBe("idle");
@@ -1459,7 +1459,7 @@ it.each(["running", "dormant", "setup", "suspended", "waking"])(
 it.each([
   [{ caughtUp: false }, "Model", true],
   [{ windowError: "test shape gone" }, "Model unavailable", false],
-  [{ rows: [viewState({ status: ThreadFeedStatus.FAILED, model: null })] }, "Model unavailable", false],
+  [{ rows: [viewState({ status: SessionViewFeedStatus.FAILED, model: null })] }, "Model unavailable", false],
   [{ rows: [viewState({ model: null })] }, "Model", false],
 ])("names why %o shows no model: %s", async (state, placeholder, waiting) => {
   const container = await render(sessionPageState(state));
@@ -1848,7 +1848,7 @@ it("shows server delivery for a fresh browser and defers to settled History", as
     case: "command",
     value: {
       operation: Operation.CHANGE_MODEL,
-      outcome: ThreadCommandOutcome.EFFECTED,
+      outcome: SessionViewCommandOutcome.EFFECTED,
       outcomeCursor: 2n,
       outcomeReason: undefined,
       requestedValue: "test-model",
@@ -1927,7 +1927,7 @@ it("shows server delivery for a fresh browser and defers to settled History", as
 it("keeps one History bubble for an unresolved receipt across dismissal and a newer revision", async () => {
   const input = entity({
     case: "command",
-    value: { operation: Operation.SUBMIT_INPUT, outcome: ThreadCommandOutcome.PENDING },
+    value: { operation: Operation.SUBMIT_INPUT, outcome: SessionViewCommandOutcome.PENDING },
   });
   input.entityId = "projected-unknown";
   const { container, rerender } = await mountWithTopbar(page({ window: null, error: null }));
@@ -1955,7 +1955,7 @@ it("keeps one History bubble for an unresolved receipt across dismissal and a ne
 it("shows the Dispatcher input when an unspecified History command has no rendered bubble", async () => {
   const command = entity({
     case: "command",
-    value: { operation: Operation.SUBMIT_INPUT, outcome: ThreadCommandOutcome.UNSPECIFIED },
+    value: { operation: Operation.SUBMIT_INPUT, outcome: SessionViewCommandOutcome.UNSPECIFIED },
   });
   command.entityId = "unprojected-input";
   const container = await render(sessionPageState({ rows: [viewState(), command] }));
@@ -2770,7 +2770,7 @@ it("moves a local control into chronological history once projected and retains 
     case: "command",
     value: {
       operation: Operation.CHANGE_MODEL,
-      outcome: ThreadCommandOutcome.EFFECTED,
+      outcome: SessionViewCommandOutcome.EFFECTED,
       outcomeCursor: 2n,
       outcomeReason: undefined,
       requestedValue: "next-model",
@@ -2793,7 +2793,7 @@ it("moves a local control into chronological history once projected and retains 
 
 it("shows a server-only pending command as saved, not as a local delivery", async () => {
   const section = await renderServerOnlyChangeModelSection({
-    outcome: ThreadCommandOutcome.PENDING,
+    outcome: SessionViewCommandOutcome.PENDING,
     outcomeCursor: undefined,
     outcomeReason: undefined,
     requestedValue: "next-model",
@@ -2822,7 +2822,7 @@ it.each([
           case: "command",
           value: {
             operation,
-            outcome: ThreadCommandOutcome.FAILED,
+            outcome: SessionViewCommandOutcome.FAILED,
             outcomeCursor: 1n,
             outcomeReason: "Command refused",
           },
@@ -2840,7 +2840,7 @@ it.each([
 
 it("renders a server-only no-op control as a settled label, not a progress light", async () => {
   const section = await renderServerOnlyChangeModelSection({
-    outcome: ThreadCommandOutcome.NOOP,
+    outcome: SessionViewCommandOutcome.NOOP,
     outcomeCursor: 1n,
     outcomeReason: "model already selected",
     requestedValue: "current-model",
@@ -2855,7 +2855,7 @@ it("renders a server-only no-op control as a settled label, not a progress light
 it("does not repeat a confirmed input at the tail when its message precedes the displayed window", async () => {
   const command = entity({
     case: "command",
-    value: { operation: Operation.SUBMIT_INPUT, outcome: ThreadCommandOutcome.EFFECTED, outcomeCursor: 2n },
+    value: { operation: Operation.SUBMIT_INPUT, outcome: SessionViewCommandOutcome.EFFECTED, outcomeCursor: 2n },
   });
   const confirmation = entity({
     case: "confirmedInput",
@@ -2882,14 +2882,14 @@ it.each([
             operation: Operation.SUBMIT_INPUT,
             outcome:
               outcome === "failed"
-                ? ThreadCommandOutcome.FAILED
+                ? SessionViewCommandOutcome.FAILED
                 : outcome === "noop"
-                  ? ThreadCommandOutcome.NOOP
-                  : ThreadCommandOutcome.EFFECTED,
+                  ? SessionViewCommandOutcome.NOOP
+                  : SessionViewCommandOutcome.EFFECTED,
             outcomeCursor: 2n,
             outcomeReason: reason,
             requestedValue: undefined,
-            inputRef: reference("failed-input", ThreadPayloadField.COMMAND_INPUT),
+            inputRef: reference("failed-input", SessionViewPayloadField.COMMAND_INPUT),
           },
         }),
       ],
@@ -2918,9 +2918,9 @@ it.each([
 });
 
 it.each([
-  [Operation.SUBMIT_INPUT, ThreadCommandOutcome.FAILED],
-  [Operation.SUBMIT_INPUT, ThreadCommandOutcome.NOOP],
-  [Operation.CHANGE_MODEL, ThreadCommandOutcome.FAILED],
+  [Operation.SUBMIT_INPUT, SessionViewCommandOutcome.FAILED],
+  [Operation.SUBMIT_INPUT, SessionViewCommandOutcome.NOOP],
+  [Operation.CHANGE_MODEL, SessionViewCommandOutcome.FAILED],
 ] as const)(
   "hides the exact dismissed History outcome for operation %s and outcome %s across reloads",
   async (operation, outcome) => {
@@ -2963,11 +2963,11 @@ it("keeps a still-pending sent message out of the pending-commands box, since it
           case: "command",
           value: {
             operation: Operation.SUBMIT_INPUT,
-            outcome: ThreadCommandOutcome.PENDING,
+            outcome: SessionViewCommandOutcome.PENDING,
             outcomeCursor: undefined,
             outcomeReason: undefined,
             requestedValue: undefined,
-            inputRef: reference("test-message", ThreadPayloadField.COMMAND_INPUT),
+            inputRef: reference("test-message", SessionViewPayloadField.COMMAND_INPUT),
           },
         }),
       ],
@@ -2978,7 +2978,7 @@ it("keeps a still-pending sent message out of the pending-commands box, since it
 
 /** One element per history row, each holding what the Session view renders for it. */
 async function renderHistory(
-  segments: ThreadEntity[],
+  segments: SessionViewEntity[],
   live: boolean,
   bodies: Record<string, string> = {},
   inputEchoes: ReadonlyMap<string, string> = new Map(),
@@ -3006,7 +3006,7 @@ async function renderHistory(
 }
 
 async function renderServerOnlyChangeModelSection(value: {
-  outcome: ThreadCommandOutcome;
+  outcome: SessionViewCommandOutcome;
   outcomeCursor: bigint | undefined;
   outcomeReason: string | undefined;
   requestedValue: string | undefined;
@@ -3023,16 +3023,16 @@ async function renderServerOnlyChangeModelSection(value: {
   return section;
 }
 
-function pendingInput(id: string, cursor: string): ThreadEntity {
+function pendingInput(id: string, cursor: string): SessionViewEntity {
   const row = entity({
     case: "command",
     value: {
       operation: Operation.SUBMIT_INPUT,
-      outcome: ThreadCommandOutcome.PENDING,
+      outcome: SessionViewCommandOutcome.PENDING,
       outcomeCursor: undefined,
       outcomeReason: undefined,
       requestedValue: undefined,
-      inputRef: reference(id, ThreadPayloadField.COMMAND_INPUT),
+      inputRef: reference(id, SessionViewPayloadField.COMMAND_INPUT),
     },
   });
   row.entityId = id;
@@ -3085,7 +3085,7 @@ it.each(["Bash", "commandExecution"])(
           toolName: toolName,
           completion: { case: "tool", value: { succeeded: false } },
         }),
-        testItem(2, ItemKind.REASONING, {}, { textRef: reference("entity-2", ThreadPayloadField.TEXT) }),
+        testItem(2, ItemKind.REASONING, {}, { textRef: reference("entity-2", SessionViewPayloadField.TEXT) }),
       ],
       false,
       { "entity-2:text": "A command may exit nonzero as part of normal investigation." }
@@ -3103,7 +3103,7 @@ it("folds a run of tool calls and reasoning behind its summary until it is opene
         toolName: "test-read",
         completion: { case: "tool", value: { succeeded: true } },
       }),
-      testItem(2, ItemKind.REASONING, {}, { textRef: reference("test-entity-2", ThreadPayloadField.TEXT) }),
+      testItem(2, ItemKind.REASONING, {}, { textRef: reference("test-entity-2", SessionViewPayloadField.TEXT) }),
       testItem(3, ItemKind.TOOL_CALL, {
         toolName: "test-shell",
         completion: { case: "tool", value: { succeeded: false } },
@@ -3145,7 +3145,7 @@ it("puts a live assistant-text cursor inline after its Markdown body", async () 
         1,
         ItemKind.ASSISTANT_TEXT,
         { completion: { case: undefined } },
-        { textRef: reference("streaming-reply", ThreadPayloadField.TEXT) }
+        { textRef: reference("streaming-reply", SessionViewPayloadField.TEXT) }
       ),
     ],
     true,
@@ -3167,7 +3167,7 @@ it("shows a lone tool call directly and opens its details with one click", async
         ItemKind.TOOL_CALL,
         { toolName: "test-read", completion: { case: "tool", value: { succeeded: true } } },
         {
-          argumentsRef: reference("single-tool", ThreadPayloadField.ARGUMENTS),
+          argumentsRef: reference("single-tool", SessionViewPayloadField.ARGUMENTS),
         }
       ),
     ],
@@ -3192,7 +3192,7 @@ describe("recovery presentation", () => {
             1,
             ItemKind.ASSISTANT_TEXT,
             { completion: { case: undefined }, recovery },
-            { textRef: reference("recovered-reply", ThreadPayloadField.TEXT) }
+            { textRef: reference("recovered-reply", SessionViewPayloadField.TEXT) }
           ),
         ],
         true,

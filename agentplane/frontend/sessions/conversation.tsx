@@ -34,7 +34,7 @@ import { listModels } from "../app_config/client";
 import { langfuseSandboxTraceUrl, langfuseSessionTraceUrl } from "../observability/langfuse_search";
 import { traceSearchUrl } from "../observability/trace_search";
 import { useSessionHistorySync, type HistoryWindow } from "./history/sync_context";
-import { ThreadCommandOutcome, ThreadFeedStatus } from "../../history_service/api/history_service_pb";
+import { SessionViewCommandOutcome, SessionViewFeedStatus } from "../../history_service/api/history_service_pb";
 import { historyRows } from "./history/rows";
 import { useRequiredSessionsLive } from "./live";
 import { streamRegistry, type StreamStatus, useOptionalStreamStatus } from "../transport/stream_status";
@@ -295,7 +295,7 @@ function ConversationBody({
     !sessionItem.metadata.archived &&
     setup !== SetupState.FAILED &&
     setup !== SetupState.INTERRUPTED &&
-    operational?.status !== ThreadFeedStatus.FAILED &&
+    operational?.status !== SessionViewFeedStatus.FAILED &&
     !(observed?.host.case === "centralSamplerV1" && observed.host.value.blocked);
   const running =
     available &&
@@ -327,7 +327,7 @@ function ConversationBody({
   const [modelSettingsOpen, setModelSettingsOpen] = useState(false);
   const appliedModel = controls?.appliedModel ?? null;
   const appliedEffort = controls?.appliedReasoningEffort ?? spec?.reasoningEffort ?? null;
-  const modelUnavailable = history.error || operational?.status === ThreadFeedStatus.FAILED;
+  const modelUnavailable = history.error || operational?.status === SessionViewFeedStatus.FAILED;
   const modelPlaceholder = modelUnavailable ? "Model unavailable" : "Model";
   const modelLabel = appliedModel ? (picker.labels.get(appliedModel) ?? appliedModel) : modelPlaceholder;
   const modelSettings = (inDialog: boolean): JSX.Element => (
@@ -472,7 +472,7 @@ function ConversationBody({
         const entity = projectedCommands.get(item.commandId)?.entity;
         return (
           entity?.case === "command" &&
-          entity.value.outcome === ThreadCommandOutcome.PENDING &&
+          entity.value.outcome === SessionViewCommandOutcome.PENDING &&
           isDeliveryIssue(item.state)
         );
       })

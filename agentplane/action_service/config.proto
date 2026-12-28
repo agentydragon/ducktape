@@ -322,7 +322,7 @@ message ActionGroup {
   // Whether the group is offered now.
   bool available = 4 [default = true];
   map<string, Action> actions = 5 [(buf.validate.field).map.keys.string = {
-    pattern: "^[a-z][a-z0-9_-]*$"
+    pattern: "^[A-Za-z][A-Za-z0-9_-]*$"
     max_len: 200
   }];
   // Reflected groups make delegated methods direct tools pinned to the caller.
@@ -336,7 +336,7 @@ message ActionGroup {
     unique: true
     items: {
       string: {
-        pattern: "^[a-z][a-z0-9_-]*$"
+        pattern: "^[A-Za-z][A-Za-z0-9_-]*$"
         max_len: 200
       }
     }
@@ -346,7 +346,7 @@ message ActionGroup {
     unique: true
     items: {
       string: {
-        pattern: "^[a-z][a-z0-9_-]*$"
+        pattern: "^[A-Za-z][A-Za-z0-9_-]*$"
         max_len: 200
       }
     }

@@ -3,10 +3,10 @@ import { Operation } from "../../../proto/command_pb";
 import { ItemKind, RecoveryDisposition } from "../../../proto/event_pb";
 import { type CSSProperties, type JSX, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
-  ThreadCommandOutcome,
-  type ThreadEntity,
-  type ThreadItem,
-  type ThreadPayloadReference,
+  SessionViewCommandOutcome,
+  type SessionViewEntity,
+  type SessionViewItem,
+  type SessionViewPayloadReference,
 } from "../../../history_service/api/history_service_pb";
 
 import { InlineCode } from "../../../../util/frontend/code_block";
@@ -26,7 +26,7 @@ import { StepLine, type StepMark } from "../../../../util/frontend/transcript/st
 import { useSessionHistorySync, type Payload, type PayloadExtent } from "./sync_context";
 import { SuspensePlaceholder } from "../../ui/placeholder";
 
-function inputReference(entity: ThreadEntity): ThreadPayloadReference | null {
+function inputReference(entity: SessionViewEntity): SessionViewPayloadReference | null {
   switch (entity.entity.case) {
     case "confirmedInput":
     case "command":
@@ -47,7 +47,7 @@ export function Body({
   fallbackText,
   onBodyLoaded,
 }: {
-  reference: ThreadPayloadReference | null;
+  reference: SessionViewPayloadReference | null;
   format: BodyFormat;
   streaming?: boolean;
   fallbackText?: string;
@@ -75,7 +75,7 @@ function PayloadView({
   fallbackText,
   onBodyLoaded,
 }: {
-  reference: ThreadPayloadReference;
+  reference: SessionViewPayloadReference;
   children: (body: string) => ReactNode;
   fallbackText?: string;
   onBodyLoaded?: () => void;
@@ -115,7 +115,7 @@ function OptionalPayload({
   extent,
   children,
 }: {
-  reference: ThreadPayloadReference | null;
+  reference: SessionViewPayloadReference | null;
   extent: PayloadExtent;
   children: (payload: Payload | null) => ReactNode;
 }): JSX.Element {
@@ -133,7 +133,7 @@ function LoadedPayload({
   extent,
   children,
 }: {
-  reference: ThreadPayloadReference;
+  reference: SessionViewPayloadReference;
   extent: PayloadExtent;
   children: (payload: Payload) => ReactNode;
 }): JSX.Element {
@@ -175,7 +175,7 @@ export function UserInputBubble({
   action,
 }: {
   sessionId?: string;
-  entity?: ThreadEntity;
+  entity?: SessionViewEntity;
   commandId?: string;
   /** Null while the text is still being read. */
   text?: string | null;
@@ -227,7 +227,7 @@ export function UserInputBubble({
   );
 }
 
-function payloadDisclosureId(reference: ThreadPayloadReference): string {
+function payloadDisclosureId(reference: SessionViewPayloadReference): string {
   return `${reference.projectionEpoch}:${reference.ownerId}:${reference.field}`;
 }
 
@@ -236,7 +236,7 @@ function LazyBody({
   ...body
 }: {
   label: string;
-  reference: ThreadPayloadReference;
+  reference: SessionViewPayloadReference;
   format: BodyFormat;
 }): JSX.Element {
   const id = payloadDisclosureId(body.reference);
@@ -259,7 +259,7 @@ function ReasoningPreview({
   onOverflowChange,
   summaryAside,
 }: {
-  reference: ThreadPayloadReference;
+  reference: SessionViewPayloadReference;
   /** How the step stands, shown on its title while it is folded. */
   mark: StepMark | undefined;
   /** The same, as badges, once it is open. */
@@ -362,16 +362,16 @@ function ReasoningPreview({
  * own confirmed_input entity lands -- the moment the message is fully ordered in history (it has a
  * cursor) and no longer needs the composer's delivery affordances, so it can read as the
  * eventual bubble rather than as a command awaiting an outcome. */
-export function pendingSentMessage(entity: ThreadEntity): boolean {
+export function pendingSentMessage(entity: SessionViewEntity): boolean {
   return (
     entity.entity.case === "command" &&
     entity.entity.value.operation === Operation.SUBMIT_INPUT &&
-    entity.entity.value.outcome === ThreadCommandOutcome.PENDING
+    entity.entity.value.outcome === SessionViewCommandOutcome.PENDING
   );
 }
 
 /** What a recovery leaves unsaid about whether an item's content is in the model's context. */
-function RecoveryNotes({ state, tool }: { state: ThreadItem; tool: boolean }): JSX.Element {
+function RecoveryNotes({ state, tool }: { state: SessionViewItem; tool: boolean }): JSX.Element {
   return (
     <>
       {state.recovery === RecoveryDisposition.UNKNOWN && (
@@ -478,8 +478,8 @@ function ToolCard({
   discardedId,
 }: {
   sessionId: string;
-  entity: ThreadEntity;
-  item: ThreadItem;
+  entity: SessionViewEntity;
+  item: SessionViewItem;
   live: boolean;
   discardedId: string | null;
 }): JSX.Element {
@@ -641,7 +641,7 @@ export function EntityCard({
   deliveryProgress,
 }: {
   sessionId: string;
-  entity: ThreadEntity;
+  entity: SessionViewEntity;
   live: boolean;
   fallbackText?: string;
   onFallbackLoaded?: () => void;
@@ -825,7 +825,7 @@ function isShellCall(toolName: string): boolean {
 
 /** A badge says how items differ from the ordinary case -- ran to completion, still in the model's
  * context, no failure -- which wears none. */
-function statusBadges(items: ThreadEntity[], live: boolean, titleMarked: boolean): StatusBadge[] {
+function statusBadges(items: SessionViewEntity[], live: boolean, titleMarked: boolean): StatusBadge[] {
   const states = items.flatMap((entity) => (entity.entity.case === "item" ? [entity.entity.value] : []));
   const badges: StatusBadge[] = [
     ...(!titleMarked && states.some((state) => state.completion.case === undefined && state.recovery === undefined)
@@ -865,7 +865,7 @@ function compactStatusLabel(label: string): string {
 }
 
 export function itemStatus(
-  items: ThreadEntity[],
+  items: SessionViewEntity[],
   live: boolean,
   titleMarked = false,
   compactLabels = false

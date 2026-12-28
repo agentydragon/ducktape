@@ -16,22 +16,22 @@ import { clone, create, type MessageInitShape } from "@bufbuild/protobuf";
 
 import {
   BodyField,
-  ThreadCommandOutcome,
-  ThreadCommandSchema,
-  ThreadEntitySchema,
-  ThreadFeedStatus,
-  ThreadItemSchema,
-  ThreadItemTextCompletionSchema,
-  ThreadItemToolCompletionSchema,
-  ThreadPayloadField,
-  ThreadPayloadReferenceSchema,
+  SessionViewCommandOutcome,
+  SessionViewCommandSchema,
+  SessionViewEntitySchema,
+  SessionViewFeedStatus,
+  SessionViewItemSchema,
+  SessionViewItemTextCompletionSchema,
+  SessionViewItemToolCompletionSchema,
+  SessionViewPayloadField,
+  SessionViewPayloadReferenceSchema,
   type BodyCut,
   type CursorRange,
-  type ThreadCommand,
-  type ThreadControlsSchema,
-  type ThreadEntity,
-  type ThreadItem,
-  type ThreadPayloadReference,
+  type SessionViewCommand,
+  type SessionViewControlsSchema,
+  type SessionViewEntity,
+  type SessionViewItem,
+  type SessionViewPayloadReference,
 } from "../../../history_service/api/history_service_pb";
 import { Operation, type Command } from "../../../proto/command_pb";
 import { ItemKind, RecoveryDisposition, type ConversationReconciled } from "../../../proto/event_pb";
@@ -77,7 +77,7 @@ export class SessionFold {
   // How many of #entries are folded: all of them, unless the fold failed at the next one.
   #folded = 0;
   #state: FoldState;
-  #rows: readonly ThreadEntity[] = [];
+  #rows: readonly SessionViewEntity[] = [];
 
   constructor(sessionId: string) {
     this.#sessionId = sessionId;
@@ -87,7 +87,7 @@ export class SessionFold {
   /** The folded rows, in no particular order. The array changes only when an `add` or `drop`
    * changes the entries held. Once the fold has failed, the rows stay as the entries before the
    * failing one left them, and the view state reports the failure as a failed feed. */
-  get rows(): readonly ThreadEntity[] {
+  get rows(): readonly SessionViewEntity[] {
     return this.#rows;
   }
 
@@ -155,17 +155,17 @@ export class SessionFold {
 
   /** The text of the referenced body revision; null unless the fold holds that revision. A cut
    * body's text is the part that came. */
-  body(reference: ThreadPayloadReference): string | null {
+  body(reference: SessionViewPayloadReference): string | null {
     return this.#body(reference)?.text ?? null;
   }
 
   /** The cut that leaves the referenced body revision short of its whole text; null when it is
    * whole or the fold does not hold that revision. */
-  cut(reference: ThreadPayloadReference): BodyCut | null {
+  cut(reference: SessionViewPayloadReference): BodyCut | null {
     return this.#body(reference)?.cut ?? null;
   }
 
-  #body(reference: ThreadPayloadReference): Body | null {
+  #body(reference: SessionViewPayloadReference): Body | null {
     const held = this.#state.bodies.get(bodyKey(reference.field, reference.ownerCursor, reference.ownerId));
     return held?.reference.revisionCursor === reference.revisionCursor &&
       held.reference.generation === reference.generation
@@ -174,7 +174,7 @@ export class SessionFold {
   }
 
   /** The cursors of the entries that made or changed a row, ascending. */
-  evidence(entity: ThreadEntity): readonly bigint[] {
+  evidence(entity: SessionViewEntity): readonly bigint[] {
     return this.#state.evidence.get(entityKey(entity.entity.case, entity.entityId))?.slice() ?? [];
   }
 
@@ -213,42 +213,42 @@ function byCursor(a: EventEntry, b: EventEntry): number {
   return a.cursor < b.cursor ? -1 : a.cursor > b.cursor ? 1 : 0;
 }
 
-function entityKey(kind: ThreadEntity["entity"]["case"], entityId: string): string {
+function entityKey(kind: SessionViewEntity["entity"]["case"], entityId: string): string {
   return `${kind}/${entityId}`;
 }
 
 // The owner's cursor and identity name a body, with the field; its revisions differ in their cursor
 // and generation.
-function bodyKey(field: ThreadPayloadField, ownerCursor: bigint, ownerId: string): string {
+function bodyKey(field: SessionViewPayloadField, ownerCursor: bigint, ownerId: string): string {
   return `${field}/${ownerCursor}/${ownerId}`;
 }
 
 interface Body {
-  reference: ThreadPayloadReference;
+  reference: SessionViewPayloadReference;
   text: string;
   cut: BodyCut | null;
 }
 
 const CUT_FIELD = {
-  [ThreadPayloadField.UNSPECIFIED]: BodyField.UNSPECIFIED,
-  [ThreadPayloadField.TEXT]: BodyField.TEXT,
-  [ThreadPayloadField.ARGUMENTS]: BodyField.TOOL_ARGUMENTS,
-  [ThreadPayloadField.OUTPUT]: BodyField.TOOL_OUTPUT,
-  [ThreadPayloadField.CONFIRMED_INPUT]: BodyField.INPUT,
-  [ThreadPayloadField.COMMAND_INPUT]: BodyField.INPUT,
+  [SessionViewPayloadField.UNSPECIFIED]: BodyField.UNSPECIFIED,
+  [SessionViewPayloadField.TEXT]: BodyField.TEXT,
+  [SessionViewPayloadField.ARGUMENTS]: BodyField.TOOL_ARGUMENTS,
+  [SessionViewPayloadField.OUTPUT]: BodyField.TOOL_OUTPUT,
+  [SessionViewPayloadField.CONFIRMED_INPUT]: BodyField.INPUT,
+  [SessionViewPayloadField.COMMAND_INPUT]: BodyField.INPUT,
 } as const;
 
 interface ItemState {
   readonly id: string;
   readonly cursor: bigint;
   revisionCursor: bigint;
-  readonly value: ThreadItem;
+  readonly value: SessionViewItem;
 }
 
 interface CommandState {
   readonly id: string;
   readonly admissionCursor: bigint;
-  readonly value: ThreadCommand;
+  readonly value: SessionViewCommand;
 }
 
 // How a write meets the body it writes to: a streamed delta appends; an authoritative value
@@ -259,12 +259,12 @@ enum Write {
   CONFIRM,
 }
 
-type ItemField = ThreadPayloadField.TEXT | ThreadPayloadField.ARGUMENTS | ThreadPayloadField.OUTPUT;
+type ItemField = SessionViewPayloadField.TEXT | SessionViewPayloadField.ARGUMENTS | SessionViewPayloadField.OUTPUT;
 
 const ITEM_REFERENCE = {
-  [ThreadPayloadField.TEXT]: "textRef",
-  [ThreadPayloadField.ARGUMENTS]: "argumentsRef",
-  [ThreadPayloadField.OUTPUT]: "outputRef",
+  [SessionViewPayloadField.TEXT]: "textRef",
+  [SessionViewPayloadField.ARGUMENTS]: "argumentsRef",
+  [SessionViewPayloadField.OUTPUT]: "outputRef",
 } as const;
 
 /** One pass of the fold over entries in cursor order: History's `sessionfold.folder`, kept in memory. */
@@ -277,9 +277,9 @@ class FoldState {
   readonly #commands = new Map<string, CommandState>();
   // Rows by entity key. Items and commands change after they are made; the keys in #changed
   // name the rows to make again.
-  readonly #rows = new Map<string, ThreadEntity>();
+  readonly #rows = new Map<string, SessionViewEntity>();
   readonly #changed = new Set<string>();
-  readonly #controls: MessageInitShape<typeof ThreadControlsSchema> = {};
+  readonly #controls: MessageInitShape<typeof SessionViewControlsSchema> = {};
   // The last entry folded; entries start at cursor 1.
   #through = 0n;
   // The entry being folded, and the cuts of its bodies.
@@ -307,33 +307,33 @@ class FoldState {
         break;
       }
       case "textDelta":
-        this.#append(observation.value.itemId, ThreadPayloadField.TEXT, observation.value.text);
+        this.#append(observation.value.itemId, SessionViewPayloadField.TEXT, observation.value.text);
         break;
       case "toolArgumentsDelta":
-        this.#append(observation.value.itemId, ThreadPayloadField.ARGUMENTS, observation.value.partialJson);
+        this.#append(observation.value.itemId, SessionViewPayloadField.ARGUMENTS, observation.value.partialJson);
         break;
       case "toolArguments":
         this.#saveItem(
-          this.#complete(observation.value.itemId, ThreadPayloadField.ARGUMENTS, observation.value.argumentsJson)
+          this.#complete(observation.value.itemId, SessionViewPayloadField.ARGUMENTS, observation.value.argumentsJson)
         );
         break;
       case "toolOutputDelta":
-        this.#append(observation.value.itemId, ThreadPayloadField.OUTPUT, observation.value.text);
+        this.#append(observation.value.itemId, SessionViewPayloadField.OUTPUT, observation.value.text);
         break;
       case "itemCompleted": {
         const { itemId, outcome } = observation.value;
         switch (outcome.case) {
           case "text": {
-            const item = this.#complete(itemId, ThreadPayloadField.TEXT, outcome.value);
-            item.value.completion = { case: "text", value: create(ThreadItemTextCompletionSchema) };
+            const item = this.#complete(itemId, SessionViewPayloadField.TEXT, outcome.value);
+            item.value.completion = { case: "text", value: create(SessionViewItemTextCompletionSchema) };
             this.#saveItem(item);
             break;
           }
           case "tool": {
-            const item = this.#complete(itemId, ThreadPayloadField.OUTPUT, outcome.value.output);
+            const item = this.#complete(itemId, SessionViewPayloadField.OUTPUT, outcome.value.output);
             item.value.completion = {
               case: "tool",
-              value: create(ThreadItemToolCompletionSchema, { succeeded: outcome.value.succeeded }),
+              value: create(SessionViewItemToolCompletionSchema, { succeeded: outcome.value.succeeded }),
             };
             this.#saveItem(item);
             break;
@@ -360,7 +360,7 @@ class FoldState {
               inputRef: this.#write(
                 entry.cursor,
                 confirmed.harnessMessageId || `confirmed:${entry.cursor}`,
-                ThreadPayloadField.CONFIRMED_INPUT,
+                SessionViewPayloadField.CONFIRMED_INPUT,
                 confirmed.text,
                 Write.REPLACE
               ),
@@ -368,7 +368,7 @@ class FoldState {
           })
         );
         for (const commandId of confirmed.originCommandIds) {
-          this.#settle(commandId, ThreadCommandOutcome.EFFECTED, undefined);
+          this.#settle(commandId, SessionViewCommandOutcome.EFFECTED, undefined);
         }
         this.#recordEvidence(entityKey("confirmedInput", id));
         break;
@@ -382,7 +382,7 @@ class FoldState {
         if (
           command.operation === Operation.SUBMIT_INPUT &&
           command.inputRef !== undefined &&
-          command.outcome === ThreadCommandOutcome.EFFECTED &&
+          command.outcome === SessionViewCommandOutcome.EFFECTED &&
           command.outcomeCursor !== undefined &&
           command.outcomeCursor < entry.cursor &&
           failed.reason === BLOCKED_INPUT_FAILURE_REASON
@@ -391,11 +391,11 @@ class FoldState {
           this.#recordEvidence(entityKey("command", failed.commandId));
           break;
         }
-        this.#settle(failed.commandId, ThreadCommandOutcome.FAILED, failed.reason);
+        this.#settle(failed.commandId, SessionViewCommandOutcome.FAILED, failed.reason);
         break;
       }
       case "commandNoop":
-        this.#settle(observation.value.commandId, ThreadCommandOutcome.NOOP, observation.value.reason);
+        this.#settle(observation.value.commandId, SessionViewCommandOutcome.NOOP, observation.value.reason);
         break;
       case "turnStarted":
         this.#lifecycle(entry);
@@ -406,7 +406,7 @@ class FoldState {
         const completed = observation.value;
         this.#lifecycle(entry);
         if (completed.interruptedByCommandId !== "") {
-          this.#settle(completed.interruptedByCommandId, ThreadCommandOutcome.EFFECTED, undefined);
+          this.#settle(completed.interruptedByCommandId, SessionViewCommandOutcome.EFFECTED, undefined);
         }
         if (this.#controls.activeTurnId === completed.turnId) this.#controls.activeTurnId = undefined;
         break;
@@ -414,14 +414,14 @@ class FoldState {
       case "modelChanged":
         this.#lifecycle(entry);
         if (observation.value.commandId !== "") {
-          this.#settle(observation.value.commandId, ThreadCommandOutcome.EFFECTED, undefined);
+          this.#settle(observation.value.commandId, SessionViewCommandOutcome.EFFECTED, undefined);
         }
         this.#controls.appliedModel = observation.value.model;
         break;
       case "reasoningEffortChanged":
         this.#lifecycle(entry);
         if (observation.value.commandId !== "") {
-          this.#settle(observation.value.commandId, ThreadCommandOutcome.EFFECTED, undefined);
+          this.#settle(observation.value.commandId, SessionViewCommandOutcome.EFFECTED, undefined);
         }
         this.#controls.appliedReasoningEffort = observation.value.effort;
         break;
@@ -460,7 +460,7 @@ class FoldState {
     this.#through = entry.cursor;
   }
 
-  rows(): ThreadEntity[] {
+  rows(): SessionViewEntity[] {
     for (const key of this.#changed) {
       const item = this.#items.get(key);
       if (item !== undefined) {
@@ -468,7 +468,7 @@ class FoldState {
           entityKey("item", key),
           this.#entity(key, item.cursor, item.revisionCursor, {
             case: "item",
-            value: clone(ThreadItemSchema, item.value),
+            value: clone(SessionViewItemSchema, item.value),
           })
         );
         continue;
@@ -479,7 +479,7 @@ class FoldState {
         entityKey("command", key),
         this.#entity(key, command.admissionCursor, command.value.outcomeCursor || command.admissionCursor, {
           case: "command",
-          value: clone(ThreadCommandSchema, command.value),
+          value: clone(SessionViewCommandSchema, command.value),
         })
       );
     }
@@ -494,9 +494,9 @@ class FoldState {
           controls: { ...this.#controls },
           operational:
             this.failure === null
-              ? { status: ThreadFeedStatus.ACTIVE, lastVerifiedCursor: through }
+              ? { status: SessionViewFeedStatus.ACTIVE, lastVerifiedCursor: through }
               : {
-                  status: ThreadFeedStatus.FAILED,
+                  status: SessionViewFeedStatus.FAILED,
                   lastVerifiedCursor: through,
                   feedError: { cursor: this.failure.cursor, message: this.failure.message },
                 },
@@ -510,9 +510,9 @@ class FoldState {
     entityId: string,
     cursor: bigint,
     revisionCursor: bigint,
-    entity: MessageInitShape<typeof ThreadEntitySchema>["entity"]
-  ): ThreadEntity {
-    return create(ThreadEntitySchema, { sessionId: this.#sessionId, entityId, cursor, revisionCursor, entity });
+    entity: MessageInitShape<typeof SessionViewEntitySchema>["entity"]
+  ): SessionViewEntity {
+    return create(SessionViewEntitySchema, { sessionId: this.#sessionId, entityId, cursor, revisionCursor, entity });
   }
 
   #contract(message: string): FoldContractError {
@@ -542,7 +542,7 @@ class FoldState {
         id: itemId,
         cursor: this.#cursor,
         revisionCursor: this.#cursor,
-        value: create(ThreadItemSchema, { turnId: this.#controls.activeTurnId }),
+        value: create(SessionViewItemSchema, { turnId: this.#controls.activeTurnId }),
       };
       this.#items.set(itemId, item);
     }
@@ -584,10 +584,10 @@ class FoldState {
   #write(
     ownerCursor: bigint,
     ownerId: string,
-    field: ThreadPayloadField,
+    field: SessionViewPayloadField,
     text: string,
     write: Write
-  ): ThreadPayloadReference {
+  ): SessionViewPayloadReference {
     const key = bodyKey(field, ownerCursor, ownerId);
     const held = this.bodies.get(key);
     const cursor = this.#cursor;
@@ -598,13 +598,13 @@ class FoldState {
         // The body's revision is this entry's own write, so only an empty append leaves it as it is.
         if (text !== "") {
           throw this.#contract(
-            `payload ${ThreadPayloadField[field]} of ${ownerId} already written at revision ${cursor}`
+            `payload ${SessionViewPayloadField[field]} of ${ownerId} already written at revision ${cursor}`
           );
         }
         held.cut = cut;
         return held.reference;
       }
-      const reference = create(ThreadPayloadReferenceSchema, {
+      const reference = create(SessionViewPayloadReferenceSchema, {
         ownerCursor,
         ownerId,
         field,
@@ -614,7 +614,7 @@ class FoldState {
       this.bodies.set(key, { reference, text: held.text + text, cut });
       return reference;
     }
-    const reference = create(ThreadPayloadReferenceSchema, {
+    const reference = create(SessionViewPayloadReferenceSchema, {
       ownerCursor,
       ownerId,
       field,
@@ -635,7 +635,7 @@ class FoldState {
     const commandId = command?.commandId ?? "";
     if (commandId === "") throw this.#contract("command admitted without an identity");
     if (this.#commands.has(commandId)) throw this.#contract(`duplicate command admission: ${commandId}`);
-    const value = create(ThreadCommandSchema, { outcome: ThreadCommandOutcome.PENDING });
+    const value = create(SessionViewCommandSchema, { outcome: SessionViewCommandOutcome.PENDING });
     const operation = command?.operation ?? { case: undefined };
     switch (operation.case) {
       case "submitInput":
@@ -643,7 +643,7 @@ class FoldState {
         value.inputRef = this.#write(
           this.#cursor,
           commandId,
-          ThreadPayloadField.COMMAND_INPUT,
+          SessionViewPayloadField.COMMAND_INPUT,
           operation.value.text,
           Write.REPLACE
         );
@@ -670,9 +670,9 @@ class FoldState {
     this.#recordEvidence(entityKey("command", commandId));
   }
 
-  #settle(commandId: string, outcome: ThreadCommandOutcome, reason: string | undefined): void {
+  #settle(commandId: string, outcome: SessionViewCommandOutcome, reason: string | undefined): void {
     const command = this.#command(commandId);
-    if (command.value.outcome !== ThreadCommandOutcome.PENDING) {
+    if (command.value.outcome !== SessionViewCommandOutcome.PENDING) {
       throw this.#contract(`command already settled: ${commandId}`);
     }
     command.value.outcome = outcome;
@@ -710,10 +710,10 @@ class FoldState {
       }
       if (content !== undefined) {
         if (item.value.kind === ItemKind.TOOL_CALL) {
-          this.#complete(item.id, ThreadPayloadField.ARGUMENTS, content.argumentsJson);
-          item = this.#complete(item.id, ThreadPayloadField.OUTPUT, content.output);
+          this.#complete(item.id, SessionViewPayloadField.ARGUMENTS, content.argumentsJson);
+          item = this.#complete(item.id, SessionViewPayloadField.OUTPUT, content.output);
         } else {
-          item = this.#complete(item.id, ThreadPayloadField.TEXT, content.text);
+          item = this.#complete(item.id, SessionViewPayloadField.TEXT, content.text);
         }
       }
       item.value.recovery = disposition;

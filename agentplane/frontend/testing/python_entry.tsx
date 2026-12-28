@@ -68,7 +68,7 @@ import { AppService } from "../../app/api/app_service_pb";
 import { HeadlampSchema } from "../../app/public_config_pb";
 import { ItemKind, TurnStatus } from "../../proto/event_pb";
 import { Harness, HarnessState, SetupState } from "../../proto/session_pb";
-import { type ThreadEntity } from "../../history_service/api/history_service_pb";
+import { type SessionViewEntity } from "../../history_service/api/history_service_pb";
 import { SandboxStatusTrigger } from "../environments/status_tooltip";
 import { StatusView } from "../environments/environment_status_view";
 import { mount } from "./mount";
@@ -126,7 +126,10 @@ function withFailedTurn(session: SessionListItem): SessionListItem {
 let currentLiveSession: LiveSession | null = null;
 let currentPagedHistory: ReturnType<typeof pagedHistory> | null = null;
 
-function realisticRolloutRows(sessionId: string, entries: typeof rollout | typeof reportedRollout): ThreadEntity[] {
+function realisticRolloutRows(
+  sessionId: string,
+  entries: typeof rollout | typeof reportedRollout
+): SessionViewEntity[] {
   const rows = entries.map((entry, index) => {
     const cursor = index + 1;
     const id = `rollout-${cursor}`;

@@ -189,6 +189,7 @@ ts_library(
         "//agentplane/frontend/environments/testing:environment_inventory",
         "//agentplane/frontend/environments/testing:runtime_diagnostics",
         "//agentplane/frontend/notifications/testing:notification_fixtures",
+        "//agentplane/frontend/policy:metadata",
         "//agentplane/frontend/sessions:inventory",
         "//agentplane/frontend/sessions:live",
         "//agentplane/frontend/sessions:local_commands",

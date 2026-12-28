@@ -189,7 +189,7 @@ def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manif
         "/agentplane.history_service.HistoryService/ReadSessionObservations",
         "/agentplane.history_service.HistoryService/GetSessionSummary",
         "/agentplane.history_service.HistoryService/BatchGetSessionSummaries",
-        "/agentplane.history_service.HistoryService/ReadThreadEntities",
+        "/agentplane.history_service.HistoryService/ReadSessionViewEntities",
         "/agentplane.history_service.HistoryService/ReadEntityEvidence",
         "/agentplane.history_service.HistoryService/ReadNativeFrames",
         "/agentplane.history_service.HistoryService/FindSessions",

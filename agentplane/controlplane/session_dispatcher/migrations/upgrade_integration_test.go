@@ -208,3 +208,31 @@ WHERE command_id='retained' AND command='payload' RETURNING version`).Scan(&vers
 		t.Fatalf("retained command version %d after floor %d: %v", version, floor, err)
 	}
 }
+
+func TestHistoricalSessionRollout(t *testing.T) {
+	db := openMigrationDatabase(t)
+	ctx := t.Context()
+	if err := schema.Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	const id = "00000000-0000-4000-8000-000000000001"
+	var version int64
+	if err := db.QueryRowContext(ctx, `INSERT INTO historical_thread (session_id, archived) VALUES ($1,true) RETURNING version`, id).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	var current int64
+	if err := db.QueryRowContext(ctx, `UPDATE historical_session SET archived=false WHERE session_id=$1 RETURNING version`, id).Scan(&current); err != nil {
+		t.Fatal(err)
+	}
+	var archived bool
+	var observed int64
+	if err := db.QueryRowContext(ctx, `SELECT archived, w.version FROM historical_thread, historical_thread_watch_version w WHERE session_id=$1`, id).Scan(&archived, &observed); err != nil {
+		t.Fatal(err)
+	}
+	if archived || current != version+1 || observed != current {
+		t.Fatalf("legacy reader saw archived=%v, watch=%d after versions %d and %d", archived, observed, version, current)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO dispatcher_session_id (session_id) VALUES ($1)`, id); err == nil {
+		t.Fatal("legacy import did not reserve its Session ID")
+	}
+}

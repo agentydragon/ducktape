@@ -1,13 +1,13 @@
 import { Divider } from "@mantine/core";
 import { type JSX, type ReactNode, memo, useCallback } from "react";
 import { VirtualizedHistory as History } from "../../../../util/frontend/transcript/virtualized_history";
-import type { ThreadEntity } from "../../../history_service/api/history_service_pb";
+import type { SessionViewEntity } from "../../../history_service/api/history_service_pb";
 import { type HistoryWindow } from "./sync_context";
 import { entityRowKey, rowKey, type HistoryRow } from "./rows";
 import { HistoryRowView } from "./row_views";
 import { revealEvidenceOnTap } from "./evidence";
 import { sessionViewRecorder } from "./view_recorder";
-import { threadEntityKind, threadEntityTurnId } from "./entity";
+import { sessionViewEntityKind, threadEntityTurnId } from "./entity";
 import { Placeholder } from "../../ui/placeholder";
 
 const MemoizedHistoryRowView = memo(HistoryRowView);
@@ -39,7 +39,7 @@ export function VirtualizedHistory({
   history,
 }: VirtualizedHistoryProps): JSX.Element {
   const live = useCallback(
-    (entity: ThreadEntity) => running && threadEntityTurnId(entity) === activeTurn,
+    (entity: SessionViewEntity) => running && threadEntityTurnId(entity) === activeTurn,
     [running, activeTurn]
   );
   const boundary = history.leftAt;
@@ -70,7 +70,7 @@ export function VirtualizedHistory({
           row.entities
             .map(
               (entity) =>
-                `${entity.projectionEpoch}:${threadEntityKind(entity)}:${entity.entityId}:${entity.revisionCursor}`
+                `${entity.projectionEpoch}:${sessionViewEntityKind(entity)}:${entity.entityId}:${entity.revisionCursor}`
             )
             .join("|"),
         value: row,

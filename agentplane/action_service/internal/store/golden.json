@@ -1761,8 +1761,17 @@
     "idempotency_key": "test-key",
     "title": "test title"
    },
-   "name": "uppercase name",
-   "valid": false
+   "name": "mixed-case name",
+   "valid": true,
+   "stored": {
+    "action": {
+     "group": "test-group",
+     "name": "tesT"
+    },
+    "arguments": {},
+    "description": null,
+    "title": "test title"
+   }
   },
   {
    "input": {

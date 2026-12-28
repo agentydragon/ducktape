@@ -273,8 +273,8 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
             entry.event.item_completed.tool.succeeded and "after" in entry.event.item_completed.tool.output
             for entry in completed
         )
-        entities = await history.reader.read_thread_entities(
-            history_service_pb2.ReadThreadEntitiesRequest(
+        entities = await history.reader.read_session_view_entities(
+            history_service_pb2.ReadSessionViewEntitiesRequest(
                 session_id=session_id, range=history_service_pb2.EntityRange(limit=200)
             )
         )

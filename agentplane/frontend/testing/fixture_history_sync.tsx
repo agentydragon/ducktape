@@ -4,7 +4,7 @@
  */
 import { createContext, type JSX, type ReactNode, useContext, useSyncExternalStore } from "react";
 
-import type { ThreadEntity, ThreadPayloadReference } from "../../history_service/api/history_service_pb";
+import type { SessionViewEntity, SessionViewPayloadReference } from "../../history_service/api/history_service_pb";
 import {
   confirmedCommandIds,
   type Payload,
@@ -32,9 +32,9 @@ export type FixtureSyncState =
 export const FIXTURE_SYNC_ERROR = "thread stream is temporarily unavailable";
 
 export interface FixtureThreads {
-  rows(sessionId: string): ThreadEntity[];
+  rows(sessionId: string): SessionViewEntity[];
   /** The body a reference names, as far as its revision reaches; null if it has none yet. */
-  body(reference: ThreadPayloadReference): string | null;
+  body(reference: SessionViewPayloadReference): string | null;
   state(): FixtureSyncState;
 }
 
@@ -80,12 +80,12 @@ export function fixtureSessionHistorySync(threads: FixtureThreads): { sync: Sess
     };
   }
 
-  function useCommandRows(commandIds: readonly string[]): ThreadEntity[] {
+  function useCommandRows(commandIds: readonly string[]): SessionViewEntity[] {
     const selected = new Set(commandIds);
     return threads.rows(useSessionId()).filter((row) => row.entity.case === "command" && selected.has(row.entityId));
   }
 
-  function usePayload(reference: ThreadPayloadReference): Payload {
+  function usePayload(reference: SessionViewPayloadReference): Payload {
     useSessionId();
     return { body: threads.body(reference), error: null, retry: () => undefined };
   }

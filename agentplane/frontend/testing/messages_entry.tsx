@@ -1,5 +1,5 @@
 import "@mantine/core/styles.css";
-import { ThreadPayloadField } from "../../history_service/api/history_service_pb";
+import { SessionViewPayloadField } from "../../history_service/api/history_service_pb";
 import { ItemKind } from "../../proto/event_pb";
 import { testEntity, testItem } from "../sessions/testing/entity";
 import { reference } from "../sessions/testing/state";
@@ -26,11 +26,11 @@ export function mountMessage({
           case: "confirmedInput",
           value: {
             harnessMessageId: "test-entity-1",
-            inputRef: reference("test-entity-1", ThreadPayloadField.CONFIRMED_INPUT),
+            inputRef: reference("test-entity-1", SessionViewPayloadField.CONFIRMED_INPUT),
           },
         })
       : testItem(1, ItemKind.ASSISTANT_TEXT, streaming ? { completion: { case: undefined } } : {}, {
-          textRef: reference("test-entity-1", ThreadPayloadField.TEXT),
+          textRef: reference("test-entity-1", SessionViewPayloadField.TEXT),
         });
   const field = author === "user" ? "confirmed_input" : "text";
   mount(<HistoryRowVisual width={width} entities={[message]} bodies={new Map([[`test-entity-1:${field}`, text]])} />);

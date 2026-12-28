@@ -324,8 +324,7 @@ func (i *Index[R]) names(binding *policypb.PolicyBinding, subject Subject) bool 
 	if bound.GetAllIdentities() {
 		caller, ok := subject.(Identity)
 		return ok && i.knowsIdentity(caller) && resolution.AllIdentities(bound) &&
-			!resolution.HasOwner(binding) && binding.GetLabels()[resolution.IdentityUIDLabel] == "" &&
-			binding.GetSubjectIdentityUid() == ""
+			!resolution.HasOwner(binding) && binding.GetLabels()[resolution.IdentityUIDLabel] == ""
 	}
 	switch subject := subject.(type) {
 	case ServiceAccount:

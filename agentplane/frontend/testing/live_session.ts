@@ -1,13 +1,13 @@
 import { clone, create } from "@bufbuild/protobuf";
 import type { ItemKind } from "../../proto/event_pb";
 import {
-  ThreadItemSchema,
-  ThreadItemTextCompletionSchema,
-  ThreadItemToolCompletionSchema,
-  ThreadPayloadField,
-  ThreadPayloadReferenceSchema,
-  type ThreadEntity,
-  type ThreadItem,
+  SessionViewItemSchema,
+  SessionViewItemTextCompletionSchema,
+  SessionViewItemToolCompletionSchema,
+  SessionViewPayloadField,
+  SessionViewPayloadReferenceSchema,
+  type SessionViewEntity,
+  type SessionViewItem,
 } from "../../history_service/api/history_service_pb";
 import { CONVERSATION_EPOCH } from "./session_fixture";
 import { entity, inSession, payloadKey, payloadBodies, viewState } from "./session_rows";
@@ -15,7 +15,7 @@ import { entity, inSession, payloadKey, payloadBodies, viewState } from "./sessi
 interface LiveItem {
   cursor: number;
   index: number;
-  item: ThreadItem;
+  item: SessionViewItem;
 }
 
 /**
@@ -24,7 +24,7 @@ interface LiveItem {
  * event's cursor, which the history's projection cursor reaches once the app has applied it.
  */
 export class LiveSession {
-  readonly #rows: ThreadEntity[] = [];
+  readonly #rows: SessionViewEntity[] = [];
   readonly #items = new Map<string, LiveItem>();
   #through = 0;
 
@@ -37,7 +37,7 @@ export class LiveSession {
   }
 
   /** The session's entity rows in the order they were first written. */
-  rows(): ThreadEntity[] {
+  rows(): SessionViewEntity[] {
     return this.#rows;
   }
 
@@ -47,48 +47,48 @@ export class LiveSession {
     const live = {
       cursor,
       index: this.#rows.length,
-      item: create(ThreadItemSchema, { kind, toolName, turnId: this.turnId }),
+      item: create(SessionViewItemSchema, { kind, toolName, turnId: this.turnId }),
     };
     this.#items.set(itemId, live);
     return this.#commit(itemId, live);
   }
 
   textDelta(itemId: string, text: string): number {
-    return this.#payload(itemId, ThreadPayloadField.TEXT, text, "append");
+    return this.#payload(itemId, SessionViewPayloadField.TEXT, text, "append");
   }
 
   toolArguments(itemId: string, argumentsJson: string): number {
-    return this.#payload(itemId, ThreadPayloadField.ARGUMENTS, argumentsJson, "replace");
+    return this.#payload(itemId, SessionViewPayloadField.ARGUMENTS, argumentsJson, "replace");
   }
 
   toolOutputDelta(itemId: string, text: string): number {
-    return this.#payload(itemId, ThreadPayloadField.OUTPUT, text, "append");
+    return this.#payload(itemId, SessionViewPayloadField.OUTPUT, text, "append");
   }
 
   /** A text item's final text: History keeps the streamed body when it is the same, else replaces it. */
   textCompleted(itemId: string, text: string): number {
-    return this.#payload(itemId, ThreadPayloadField.TEXT, text, "complete", (item) => {
-      item.completion = { case: "text", value: create(ThreadItemTextCompletionSchema, {}) };
+    return this.#payload(itemId, SessionViewPayloadField.TEXT, text, "complete", (item) => {
+      item.completion = { case: "text", value: create(SessionViewItemTextCompletionSchema, {}) };
     });
   }
 
   toolCompleted(itemId: string, output: string, succeeded: boolean): number {
-    return this.#payload(itemId, ThreadPayloadField.OUTPUT, output, "complete", (item) => {
-      item.completion = { case: "tool", value: create(ThreadItemToolCompletionSchema, { succeeded }) };
+    return this.#payload(itemId, SessionViewPayloadField.OUTPUT, output, "complete", (item) => {
+      item.completion = { case: "tool", value: create(SessionViewItemToolCompletionSchema, { succeeded }) };
     });
   }
 
   #payload(
     itemId: string,
-    field: ThreadPayloadField,
+    field: SessionViewPayloadField,
     text: string,
     write: "append" | "replace" | "complete",
-    finish: (item: ThreadItem) => void = () => {}
+    finish: (item: SessionViewItem) => void = () => {}
   ): number {
     const live = this.#items.get(itemId);
     if (live === undefined) throw new Error(`item ${itemId} has not started`);
     const cursor = ++this.#through;
-    const name = ThreadPayloadField[field].toLowerCase();
+    const name = SessionViewPayloadField[field].toLowerCase();
     const reference = this.#reference(live.item, field);
     const held =
       reference === undefined
@@ -108,7 +108,7 @@ export class LiveSession {
     this.#setReference(
       live.item,
       field,
-      create(ThreadPayloadReferenceSchema, {
+      create(SessionViewPayloadReferenceSchema, {
         projectionEpoch: CONVERSATION_EPOCH,
         ownerCursor: BigInt(live.cursor),
         ownerId: itemId,
@@ -122,32 +122,32 @@ export class LiveSession {
     return this.#commit(itemId, live);
   }
 
-  #reference(item: ThreadItem, field: ThreadPayloadField) {
+  #reference(item: SessionViewItem, field: SessionViewPayloadField) {
     switch (field) {
-      case ThreadPayloadField.TEXT:
+      case SessionViewPayloadField.TEXT:
         return item.textRef;
-      case ThreadPayloadField.ARGUMENTS:
+      case SessionViewPayloadField.ARGUMENTS:
         return item.argumentsRef;
-      case ThreadPayloadField.OUTPUT:
+      case SessionViewPayloadField.OUTPUT:
         return item.outputRef;
       default:
-        throw new Error(`items hold no ${ThreadPayloadField[field]} payload`);
+        throw new Error(`items hold no ${SessionViewPayloadField[field]} payload`);
     }
   }
 
-  #setReference(item: ThreadItem, field: ThreadPayloadField, reference: ThreadItem["textRef"]): void {
+  #setReference(item: SessionViewItem, field: SessionViewPayloadField, reference: SessionViewItem["textRef"]): void {
     switch (field) {
-      case ThreadPayloadField.TEXT:
+      case SessionViewPayloadField.TEXT:
         item.textRef = reference;
         return;
-      case ThreadPayloadField.ARGUMENTS:
+      case SessionViewPayloadField.ARGUMENTS:
         item.argumentsRef = reference;
         return;
-      case ThreadPayloadField.OUTPUT:
+      case SessionViewPayloadField.OUTPUT:
         item.outputRef = reference;
         return;
       default:
-        throw new Error(`items hold no ${ThreadPayloadField[field]} payload`);
+        throw new Error(`items hold no ${SessionViewPayloadField[field]} payload`);
     }
   }
 
@@ -157,7 +157,7 @@ export class LiveSession {
       ...entity(
         itemId,
         live.cursor,
-        { case: "item", value: clone(ThreadItemSchema, live.item) },
+        { case: "item", value: clone(SessionViewItemSchema, live.item) },
         { sessionId: this.sessionId }
       ),
       revisionCursor: BigInt(this.#through),
@@ -167,7 +167,7 @@ export class LiveSession {
     return this.#through;
   }
 
-  #viewState(): ThreadEntity {
+  #viewState(): SessionViewEntity {
     return inSession(this.sessionId, viewState(this.#through, this.turnId));
   }
 }

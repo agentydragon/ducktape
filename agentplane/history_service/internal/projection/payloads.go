@@ -29,23 +29,23 @@ type payloadPlan struct {
 type payloadOwnerField struct {
 	ownerCursor uint64
 	ownerID     string
-	field       historypb.ThreadPayloadField
+	field       historypb.SessionViewPayloadField
 }
 
 var payloadFieldSQLNames = [...]struct {
-	field historypb.ThreadPayloadField
+	field historypb.SessionViewPayloadField
 	name  string
 }{
-	{historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_TEXT, "text"},
-	{historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_ARGUMENTS, "arguments"},
-	{historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_OUTPUT, "output"},
-	{historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_CONFIRMED_INPUT, "confirmed_input"},
-	{historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_COMMAND_INPUT, "command_input"},
+	{historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_TEXT, "text"},
+	{historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_ARGUMENTS, "arguments"},
+	{historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_OUTPUT, "output"},
+	{historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_CONFIRMED_INPUT, "confirmed_input"},
+	{historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_COMMAND_INPUT, "command_input"},
 }
 
 // payloadFieldSQLName translates the canonical protobuf value at the physical schema boundary. The
 // payload tables retain their existing text field names.
-func payloadFieldSQLName(field historypb.ThreadPayloadField) (string, error) {
+func payloadFieldSQLName(field historypb.SessionViewPayloadField) (string, error) {
 	for _, entry := range payloadFieldSQLNames {
 		if entry.field == field {
 			return entry.name, nil
@@ -54,7 +54,7 @@ func payloadFieldSQLName(field historypb.ThreadPayloadField) (string, error) {
 	return "", fmt.Errorf("unknown payload field %d", field)
 }
 
-func payloadFieldFromSQLName(name string) (historypb.ThreadPayloadField, error) {
+func payloadFieldFromSQLName(name string) (historypb.SessionViewPayloadField, error) {
 	for _, entry := range payloadFieldSQLNames {
 		if entry.name == name {
 			return entry.field, nil
@@ -66,7 +66,7 @@ func payloadFieldFromSQLName(name string) (historypb.ThreadPayloadField, error) 
 // writePayloads stores a batch's payload bodies insert-only: a manifest row per revision and a chunk row per
 // generation, so a body once written never changes. Of the writes to one body in a batch only the last
 // revision is stored, holding everything the earlier ones added.
-func writePayloads(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, writes []sessionfold.PayloadWrite) error {
+func writePayloads(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, writes []sessionfold.PayloadWrite) error {
 	plansByReference := map[sessionfold.PayloadRef]*payloadPlan{}
 	var finalOrder []payloadOwnerField
 	finalPlans := map[payloadOwnerField]*payloadPlan{}
@@ -88,7 +88,7 @@ func writePayloads(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, writes [
 			}
 			plan = &payloadPlan{reference: write.Reference, body: &strings.Builder{}}
 			if write.Base != nil {
-				chunks, bytes, err := manifestExtent(ctx, tx, threadID, *write.Base)
+				chunks, bytes, err := manifestExtent(ctx, tx, sessionID, *write.Base)
 				if err != nil {
 					return err
 				}
@@ -106,20 +106,20 @@ func writePayloads(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, writes [
 		finalPlans[key] = plan
 	}
 	for _, key := range finalOrder {
-		if err := storePayload(ctx, tx, threadID, finalPlans[key]); err != nil {
+		if err := storePayload(ctx, tx, sessionID, finalPlans[key]); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func manifestExtent(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, reference sessionfold.PayloadRef) (chunks, bytes uint64, err error) {
+func manifestExtent(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, reference sessionfold.PayloadRef) (chunks, bytes uint64, err error) {
 	field, err := payloadFieldSQLName(reference.Field)
 	if err != nil {
 		return 0, 0, err
 	}
 	payloadExtentRow, err := sqlcdb.New(tx).PayloadExtent(ctx, sqlcdb.PayloadExtentParams{
-		ThreadID:        threadID,
+		ThreadID:        sessionID,
 		ProjectionEpoch: reference.ProjectionEpoch,
 		OwnerCursor:     int64(reference.OwnerCursor),
 		OwnerID:         reference.OwnerID,
@@ -135,7 +135,7 @@ func manifestExtent(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, referen
 	return chunks, bytes, err
 }
 
-func storePayload(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, plan *payloadPlan) error {
+func storePayload(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, plan *payloadPlan) error {
 	text := plan.body.String()
 	chunkCount := plan.prefixChunks
 	if text != "" {
@@ -151,7 +151,7 @@ func storePayload(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, plan *pay
 		return err
 	}
 	if err := sqlcdb.New(tx).InsertManifest(ctx, sqlcdb.InsertManifestParams{
-		ThreadID:        threadID,
+		ThreadID:        sessionID,
 		ProjectionEpoch: reference.ProjectionEpoch,
 		OwnerCursor:     int64(reference.OwnerCursor),
 		OwnerID:         reference.OwnerID,
@@ -171,7 +171,7 @@ func storePayload(ctx context.Context, tx *sql.Tx, threadID uuid.UUID, plan *pay
 		return err
 	}
 	return sqlcdb.New(tx).InsertChunk(ctx, sqlcdb.InsertChunkParams{
-		ThreadID:        threadID,
+		ThreadID:        sessionID,
 		ProjectionEpoch: reference.ProjectionEpoch,
 		OwnerCursor:     int64(reference.OwnerCursor),
 		OwnerID:         reference.OwnerID,

@@ -2,8 +2,8 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { historyServiceClient } from "../transport/history_service_client";
 import { required } from "../transport/response_fields";
 import {
-  ThreadEntityKind,
-  type ThreadEntity,
+  SessionViewEntityKind,
+  type SessionViewEntity,
   type ReadEntityEvidenceRequest,
   type ReadEntityEvidenceResponse,
   type ReadNativeFramesRequest,
@@ -120,18 +120,18 @@ export function sessionNativeFrames(
   return historyServiceClient.readNativeFrames(request, { signal });
 }
 
-export async function readThreadCommands(
+export async function readSessionViewCommands(
   sessionId: string,
   commandIds: readonly string[],
   signal: AbortSignal
-): Promise<ThreadEntity[]> {
+): Promise<SessionViewEntity[]> {
   if (!commandIds.length) return [];
-  const response = await historyServiceClient.readThreadEntities(
+  const response = await historyServiceClient.readSessionViewEntities(
     {
       sessionId,
       window: {
         case: "keys",
-        value: { keys: commandIds.map((entityId) => ({ entityKind: ThreadEntityKind.COMMAND, entityId })) },
+        value: { keys: commandIds.map((entityId) => ({ entityKind: SessionViewEntityKind.COMMAND, entityId })) },
       },
     },
     { signal }

@@ -485,7 +485,7 @@ spec:
               GRANT USAGE ON SCHEMA public TO agentplane_reader;
               DO $grants$
               DECLARE
-                  allowed constant name[] := ARRAY['agentplane_app_goose_version', 'command_notice_acknowledgement', 'execution_failure_acknowledgement', 'thread', 'thread_draft_replay', 'thread_draft_revision']::name[];
+                  allowed constant name[] := ARRAY['agentplane_app_goose_version', 'session_command_notice_acknowledgement', 'session_execution_failure_acknowledgement', 'session_metadata', 'thread_draft_replay', 'thread_draft_revision']::name[];
                   relation_name name;
               BEGIN
                   FOREACH relation_name IN ARRAY allowed LOOP
@@ -1339,7 +1339,7 @@ spec:
               GRANT USAGE ON SCHEMA public TO agentplane_reader;
               DO $grants$
               DECLARE
-                  allowed constant name[] := ARRAY['deleted_sandbox', 'dispatch', 'dispatch_watch_retention', 'dispatcher_thread_id', 'historical_thread', 'historical_thread_watch_version', 'mailbox_content', 'mailbox_delivery', 'mailbox_subscription', 'runner_gateway_dispatcher_goose_version', 'sandbox_activity_watch', 'service_wake_attempt', 'session', 'session_delivery_lease', 'session_mailbox', 'session_watch_version', 'wake_attempt']::name[];
+                  allowed constant name[] := ARRAY['deleted_sandbox', 'dispatch', 'dispatch_watch_retention', 'dispatcher_session_id', 'historical_session', 'historical_session_watch_version', 'mailbox_content', 'mailbox_delivery', 'mailbox_subscription', 'runner_gateway_dispatcher_goose_version', 'sandbox_activity_watch', 'service_wake_attempt', 'session', 'session_delivery_lease', 'session_mailbox', 'session_watch_version', 'wake_attempt']::name[];
                   relation_name name;
               BEGIN
                   FOREACH relation_name IN ARRAY allowed LOOP
@@ -5512,7 +5512,7 @@ data:
         - /agentplane.history_service.HistoryService/ReadSessionObservations
         - /agentplane.history_service.HistoryService/GetSessionSummary
         - /agentplane.history_service.HistoryService/BatchGetSessionSummaries
-        - /agentplane.history_service.HistoryService/ReadThreadEntities
+        - /agentplane.history_service.HistoryService/ReadSessionViewEntities
         - /agentplane.history_service.HistoryService/ReadEntityEvidence
         - /agentplane.history_service.HistoryService/ReadNativeFrames
         - /agentplane.history_service.HistoryService/FindSessions

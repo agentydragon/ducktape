@@ -11,17 +11,17 @@ import (
 
 func TestStoredEntitiesRoundTrip(t *testing.T) {
 	const cursor uint64 = 1<<53 + 7
-	ref := &historypb.ThreadPayloadReference{ProjectionEpoch: "epoch", OwnerCursor: cursor, OwnerId: "id", Field: historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_TEXT, RevisionCursor: cursor + 1, Generation: cursor, ChunkCount: 2}
+	ref := &historypb.SessionViewPayloadReference{ProjectionEpoch: "epoch", OwnerCursor: cursor, OwnerId: "id", Field: historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_TEXT, RevisionCursor: cursor + 1, Generation: cursor, ChunkCount: 2}
 	examples := []struct {
 		kind    EntityKind
-		entity  *historypb.ThreadEntity
+		entity  *historypb.SessionViewEntity
 		pending bool
 	}{
-		{KindViewState, &historypb.ThreadEntity{Entity: &historypb.ThreadEntity_ViewState{ViewState: &historypb.ThreadViewState{Controls: &historypb.ThreadControls{}, Operational: &historypb.ThreadOperational{Status: historypb.ThreadFeedStatus_THREAD_FEED_STATUS_ACTIVE}}}}, false},
-		{KindItem, &historypb.ThreadEntity{Entity: &historypb.ThreadEntity_Item{Item: &historypb.ThreadItem{Kind: eventpb.ItemKind_ITEM_KIND_ASSISTANT_TEXT, TextRef: ref, Completion: &historypb.ThreadItem_Tool{Tool: &historypb.ThreadItemToolCompletion{Succeeded: false}}}}}, false},
-		{KindConfirmedInput, &historypb.ThreadEntity{Entity: &historypb.ThreadEntity_ConfirmedInput{ConfirmedInput: &historypb.ThreadConfirmedInput{HarnessMessageId: "message", InputRef: &historypb.ThreadPayloadReference{ProjectionEpoch: "epoch", OwnerCursor: cursor, OwnerId: "message", Field: historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_CONFIRMED_INPUT, RevisionCursor: cursor, Generation: cursor}}}}, false},
-		{KindLifecycle, &historypb.ThreadEntity{Entity: &historypb.ThreadEntity_Lifecycle{Lifecycle: &historypb.ThreadLifecycle{Event: &eventpb.Event{Observation: &eventpb.Event_HarnessStarted{HarnessStarted: &eventpb.HarnessStarted{}}}}}}, false},
-		{KindCommand, &historypb.ThreadEntity{Entity: &historypb.ThreadEntity_Command{Command: &historypb.ThreadCommand{Outcome: historypb.ThreadCommandOutcome_THREAD_COMMAND_OUTCOME_PENDING, OutcomeCursor: proto.Uint64(cursor)}}}, true},
+		{KindViewState, &historypb.SessionViewEntity{Entity: &historypb.SessionViewEntity_ViewState{ViewState: &historypb.SessionViewState{Controls: &historypb.SessionViewControls{}, Operational: &historypb.SessionViewOperational{Status: historypb.SessionViewFeedStatus_SESSION_VIEW_FEED_STATUS_ACTIVE}}}}, false},
+		{KindItem, &historypb.SessionViewEntity{Entity: &historypb.SessionViewEntity_Item{Item: &historypb.SessionViewItem{Kind: eventpb.ItemKind_ITEM_KIND_ASSISTANT_TEXT, TextRef: ref, Completion: &historypb.SessionViewItem_Tool{Tool: &historypb.SessionViewItemToolCompletion{Succeeded: false}}}}}, false},
+		{KindConfirmedInput, &historypb.SessionViewEntity{Entity: &historypb.SessionViewEntity_ConfirmedInput{ConfirmedInput: &historypb.SessionViewConfirmedInput{HarnessMessageId: "message", InputRef: &historypb.SessionViewPayloadReference{ProjectionEpoch: "epoch", OwnerCursor: cursor, OwnerId: "message", Field: historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_CONFIRMED_INPUT, RevisionCursor: cursor, Generation: cursor}}}}, false},
+		{KindLifecycle, &historypb.SessionViewEntity{Entity: &historypb.SessionViewEntity_Lifecycle{Lifecycle: &historypb.SessionViewLifecycle{Event: &eventpb.Event{Observation: &eventpb.Event_HarnessStarted{HarnessStarted: &eventpb.HarnessStarted{}}}}}}, false},
+		{KindCommand, &historypb.SessionViewEntity{Entity: &historypb.SessionViewEntity_Command{Command: &historypb.SessionViewCommand{Outcome: historypb.SessionViewCommandOutcome_SESSION_VIEW_COMMAND_OUTCOME_PENDING, OutcomeCursor: proto.Uint64(cursor)}}}, true},
 	}
 	for _, example := range examples {
 		t.Run(string(example.kind), func(t *testing.T) {
@@ -40,7 +40,7 @@ func TestStoredEntitiesRoundTrip(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			decoded := &historypb.ThreadEntity{SessionId: original.SessionId, ProjectionEpoch: original.ProjectionEpoch, EntityId: original.EntityId, Cursor: original.Cursor, RevisionCursor: original.RevisionCursor, EntityIndex: original.EntityIndex}
+			decoded := &historypb.SessionViewEntity{SessionId: original.SessionId, ProjectionEpoch: original.ProjectionEpoch, EntityId: original.EntityId, Cursor: original.Cursor, RevisionCursor: original.RevisionCursor, EntityIndex: original.EntityIndex}
 			if err := ParseEntity(decoded, example.kind, example.pending, encoded); err != nil {
 				t.Fatal(err)
 			}
@@ -52,8 +52,8 @@ func TestStoredEntitiesRoundTrip(t *testing.T) {
 }
 
 func TestStoredEntityRejectsInvalidState(t *testing.T) {
-	entity := &historypb.ThreadEntity{EntityId: "id"}
-	if err := ParseEntity(entity, KindCommand, true, []byte(`{"outcome":"THREAD_COMMAND_OUTCOME_FAILED"}`)); err == nil {
+	entity := &historypb.SessionViewEntity{EntityId: "id"}
+	if err := ParseEntity(entity, KindCommand, true, []byte(`{"outcome":"SESSION_VIEW_COMMAND_OUTCOME_FAILED"}`)); err == nil {
 		t.Fatal("pending index disagrees with outcome")
 	}
 	if err := ParseEntity(entity, KindItem, false, []byte{0xff}); err == nil {
@@ -65,7 +65,7 @@ func TestStoredEntityRejectsInvalidState(t *testing.T) {
 }
 
 func TestOrderedEntityRowsRejectsUnknownPayloadFields(t *testing.T) {
-	for _, field := range []historypb.ThreadPayloadField{historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_UNSPECIFIED, 99} {
+	for _, field := range []historypb.SessionViewPayloadField{historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_UNSPECIFIED, 99} {
 		ref := PayloadRef{Field: field}
 		batch := ProjectionBatch{ItemUpserts: []Item{{Text: &ref}}}
 		if _, err := OrderedEntityRows(uuid.Nil, batch, map[PayloadRef]uint64{ref: 1}, nil); err == nil {

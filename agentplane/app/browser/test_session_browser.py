@@ -1186,10 +1186,10 @@ async def test_archive_closes_session_and_historical_sessions_keep_archive_state
     await session_browser.history.record(historical_id, source.entries, attached=source.attached)
     await session_browser.store.rename(historical_id, "Test historical thread")
     archive_historical = await rpc(
-        session_browser.store.http, "dispatcher", "ArchiveHistoricalThread", {"sessionId": str(historical_id)}
+        session_browser.store.http, "dispatcher", "ArchiveHistoricalSession", {"sessionId": str(historical_id)}
     )
     assert archive_historical.status_code == 200, archive_historical.text
-    assert archive_historical.json()["thread"] == {"sessionId": str(historical_id), "archived": True}
+    assert archive_historical.json()["session"] == {"sessionId": str(historical_id), "archived": True}
 
     sessions = await session_dispatcher.unary(
         session_dispatcher.stub.ListSessions, session_dispatcher_pb2.ListSessionsRequest(limit=100)
@@ -1201,22 +1201,22 @@ async def test_archive_closes_session_and_historical_sessions_keep_archive_state
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
     await expect(sidebar.get_by_role("button", name="Unarchive Test historical thread", exact=True)).to_be_visible()
     async with page.expect_response(
-        lambda response: response.request.method == "POST" and response.url.endswith("/UnarchiveHistoricalThread")
+        lambda response: response.request.method == "POST" and response.url.endswith("/UnarchiveHistoricalSession")
     ) as historical_unarchive_response:
         await sidebar.get_by_role("button", name="Unarchive Test historical thread", exact=True).click()
     historical_unarchive = await historical_unarchive_response.value
     assert historical_unarchive.status == 200
     assert (
-        session_dispatcher_pb2.UnarchiveHistoricalThreadResponse.FromString(
+        session_dispatcher_pb2.UnarchiveHistoricalSessionResponse.FromString(
             await historical_unarchive.body()
-        ).thread.archived
+        ).session.archived
         is False
     )
 
-    historical_threads = await session_dispatcher.unary(
-        session_dispatcher.stub.ListHistoricalThreads, session_dispatcher_pb2.ListHistoricalThreadsRequest(limit=100)
+    historical_sessions = await session_dispatcher.unary(
+        session_dispatcher.stub.ListHistoricalSessions, session_dispatcher_pb2.ListHistoricalSessionsRequest(limit=100)
     )
-    historical = next(row for row in historical_threads.threads if row.session_id == str(historical_id))
+    historical = next(row for row in historical_sessions.sessions if row.session_id == str(historical_id))
     assert historical.archived is False
     assert await session_browser.event_logs.events(historical_id, limit=100) == source.entries
 

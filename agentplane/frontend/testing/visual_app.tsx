@@ -35,6 +35,7 @@ import {
 } from "../../policy/api/policy_service_pb";
 import { EgressAdminService, WatchDecisionsResponseSchema } from "../../egress/api/egress_admin_pb";
 import { SubjectSchema } from "../../policy/api/policy_types_pb";
+import { bindingSubjectIdentityUid } from "../policy/metadata";
 import { ConnectionService } from "../../mcp_edge/api/connection_service_pb";
 import {
   EnvironmentService,
@@ -65,8 +66,8 @@ import { MigrationService } from "../../postgres/migrationstatus/migrations_pb";
 import { Harness, ProcessState } from "../../proto/session_pb";
 import {
   HistoryService,
-  ReadThreadEntitiesResponseSchema,
-  ThreadEntityKind,
+  ReadSessionViewEntitiesResponseSchema,
+  SessionViewEntityKind,
   SessionSummarySchema,
   WatchSessionSummariesResponseSchema,
 } from "../../history_service/api/history_service_pb";
@@ -666,15 +667,15 @@ export const archive: ReturnType<typeof historyArchive> = historyArchive();
 registerRoutes(
   ...commandRoutes(flags),
   // The delivery history reads old commands' rows from History's own fold.
-  rpcRoute(HistoryService.method.readThreadEntities, ({ sessionId, window }) => {
+  rpcRoute(HistoryService.method.readSessionViewEntities, ({ sessionId, window }) => {
     if (window.case !== "keys") throw new Error("the app reads History's fold only by command key");
     const ids = new Set(
       window.value.keys
-        .filter(({ entityKind }) => entityKind === ThreadEntityKind.COMMAND)
+        .filter(({ entityKind }) => entityKind === SessionViewEntityKind.COMMAND)
         .map(({ entityId }) => entityId)
     );
     const rows = sessionFixtures.sessionViewRows(sessionId);
-    return create(ReadThreadEntitiesResponseSchema, {
+    return create(ReadSessionViewEntitiesResponseSchema, {
       projectionEpoch: CONVERSATION_EPOCH,
       throughCursor: rows.find((row) => row.entity.case === "viewState")?.revisionCursor ?? 0n,
       entities: rows
@@ -961,9 +962,8 @@ registerRoutes(
       input.selector.case === "everyIdentity"
         ? identityBindings
         : identityUid !== null
-          ? identityBindings.filter((item) => item.subjectIdentityUid === identityUid)
+          ? identityBindings.filter((item) => bindingSubjectIdentityUid(item) === identityUid)
           : BINDINGS.map((item) => clone(PolicyBindingSchema, item)).map((item) => {
-              item.subjectIdentityUid = "";
               item.spec!.subject = create(SubjectSchema, subject);
               return item;
             });

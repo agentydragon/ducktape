@@ -11,7 +11,7 @@ import { clone, create } from "@bufbuild/protobuf";
 import { PERSONAL_IDENTITY_UID } from "../connections/testing/fixture";
 import { HOUR, ago } from "./clock";
 import { BINDINGS, POLICY_SETS } from "./policies";
-import { IDENTITY_UID_LABEL } from "../policy/metadata";
+import { bindingSubjectIdentityUid, IDENTITY_UID_LABEL } from "../policy/metadata";
 
 function identityFixture(name: string, description: string, gitOrigin = false): Identity {
   return create(IdentitySchema, {
@@ -59,7 +59,6 @@ export let identityBindings: PolicyBinding[] = [
   .map(({ name, identity, subjectUid, source, refs, expires }) =>
     create(PolicyBindingSchema, {
       identity: { namespace: "agentplane-visual", name, uid: `binding-${name}` },
-      subjectIdentityUid: subjectUid,
       generation: 1n,
       labels:
         source === "git"
@@ -103,7 +102,9 @@ export function deleteIdentity(uid: string, validateOnly: boolean): Record<strin
   if ("kustomize.toolkit.fluxcd.io/name" in identity.labels)
     throw new ConnectError("Identity is managed by Flux", Code.FailedPrecondition);
   const owned = (binding: PolicyBinding): boolean => !!uid && binding.labels[IDENTITY_UID_LABEL] === uid;
-  const referencing = identityBindings.filter((binding) => binding.subjectIdentityUid === uid && !owned(binding));
+  const referencing = identityBindings.filter(
+    (binding) => bindingSubjectIdentityUid(binding) === uid && !owned(binding)
+  );
   const credentials = identityCredentials.filter((item) => item.identity === name);
   if (referencing.length || credentials.length)
     throw new ConnectError(

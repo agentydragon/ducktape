@@ -68,7 +68,7 @@ type goldenWrite struct {
 
 func goldenPayloadRef(t *testing.T, data json.RawMessage) PayloadRef {
 	t.Helper()
-	var reference historypb.ThreadPayloadReference
+	var reference historypb.SessionViewPayloadReference
 	if err := protojson.Unmarshal(data, &reference); err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func goldenPayloadRef(t *testing.T, data json.RawMessage) PayloadRef {
 
 func refJSON(t *testing.T, reference PayloadRef) json.RawMessage {
 	t.Helper()
-	encoded, err := protojson.Marshal(&historypb.ThreadPayloadReference{
+	encoded, err := protojson.Marshal(&historypb.SessionViewPayloadReference{
 		ProjectionEpoch: reference.ProjectionEpoch,
 		OwnerCursor:     reference.OwnerCursor,
 		OwnerId:         reference.OwnerID,
@@ -120,9 +120,9 @@ func evidenceJSON(evidence EvidenceAssociation) map[string]any {
 }
 
 // Golden rows use the same protobuf representation as the runtime fold.
-func goldenEntity(t *testing.T, raw json.RawMessage) *historypb.ThreadEntity {
+func goldenEntity(t *testing.T, raw json.RawMessage) *historypb.SessionViewEntity {
 	t.Helper()
-	entity := &historypb.ThreadEntity{}
+	entity := &historypb.SessionViewEntity{}
 	if err := protojson.Unmarshal(raw, entity); err != nil {
 		t.Fatal(err)
 	}
@@ -132,9 +132,9 @@ func goldenEntity(t *testing.T, raw json.RawMessage) *historypb.ThreadEntity {
 // goldenRows keeps the rows a scenario's golden batches stored, which the next batch's prior state is read from.
 type goldenRows struct {
 	sourceID string
-	view     *historypb.ThreadEntity
-	items    map[string]*historypb.ThreadEntity
-	commands map[string]*historypb.ThreadEntity
+	view     *historypb.SessionViewEntity
+	items    map[string]*historypb.SessionViewEntity
+	commands map[string]*historypb.SessionViewEntity
 	payloads map[PayloadRef]string
 }
 
@@ -205,11 +205,11 @@ func (g *goldenRows) store(t *testing.T, batch goldenBatch) {
 	for _, raw := range batch.Expected.Rows {
 		row := goldenEntity(t, raw)
 		switch row.Entity.(type) {
-		case *historypb.ThreadEntity_ViewState:
+		case *historypb.SessionViewEntity_ViewState:
 			g.view = row
-		case *historypb.ThreadEntity_Item:
+		case *historypb.SessionViewEntity_Item:
 			g.items[row.EntityId] = row
-		case *historypb.ThreadEntity_Command:
+		case *historypb.SessionViewEntity_Command:
 			g.commands[row.EntityId] = row
 		}
 	}
@@ -235,8 +235,8 @@ func TestGoldenVectors(t *testing.T) {
 		t.Run(scenario.Name, func(t *testing.T) {
 			stored := &goldenRows{
 				sourceID: vectors.SourceID,
-				items:    map[string]*historypb.ThreadEntity{},
-				commands: map[string]*historypb.ThreadEntity{},
+				items:    map[string]*historypb.SessionViewEntity{},
+				commands: map[string]*historypb.SessionViewEntity{},
 				payloads: map[PayloadRef]string{},
 			}
 			for number, golden := range scenario.Batches {
@@ -278,9 +278,9 @@ func TestGoldenVectors(t *testing.T) {
 				for _, extent := range golden.Extents {
 					extents[goldenPayloadRef(t, extent.Ref)] = extent.Count
 				}
-				var operational *historypb.ThreadOperational
+				var operational *historypb.SessionViewOperational
 				if len(golden.Operational) != 0 && string(golden.Operational) != "null" {
-					operational = &historypb.ThreadOperational{}
+					operational = &historypb.SessionViewOperational{}
 					if err := protojson.Unmarshal(golden.Operational, operational); err != nil {
 						t.Fatal(err)
 					}
