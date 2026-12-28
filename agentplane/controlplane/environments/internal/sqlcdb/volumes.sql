@@ -7,17 +7,13 @@ INSERT INTO environment_volume_kubernetes_claim (volume_uid, namespace, name, cl
 VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING;
 
 -- name: Volume :one
-SELECT v.purpose, v.layout, v.filesystem, v.storage_class, v.capacity_bytes, v.pool_uid, v.legacy_pool_assignment, c.namespace, c.name, c.claim_uid
+SELECT v.purpose, v.layout, v.filesystem, v.storage_class, v.capacity_bytes, v.pool_uid, c.namespace, c.name, c.claim_uid
 FROM environment_volume v LEFT JOIN environment_volume_kubernetes_claim c ON c.volume_uid = v.uid
 WHERE v.uid = $1 AND NOT v.retired;
 
 -- name: LockVolume :one
 SELECT purpose, sandbox_uid, deleting, retired, allocation_started_at, allocation_uncertain
 FROM environment_volume WHERE uid=$1 FOR UPDATE;
-
--- name: AssignVolumePool :execrows
-UPDATE environment_volume SET pool_uid=$2, legacy_pool_assignment=true
-WHERE uid=$1 AND pool_uid IS NULL AND NOT retired AND NOT deleting;
 
 -- name: MarkDeleting :exec
 UPDATE environment_volume SET deleting=true WHERE uid=$1 AND NOT retired;

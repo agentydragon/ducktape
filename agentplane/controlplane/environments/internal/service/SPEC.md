@@ -113,7 +113,7 @@ A replacement can attach the retained HarnessStore and continue its Sessions.
 ### Storage pools
 
 A manager selects a UID from `ListStoragePools`. Every explicit `CreateVolume`
-requires `poolUid`. Retry with the original request. Read the current assignment
+requires `poolUid`. Retry with the original request. Read the original pool UID
 from `volume.poolUid` and the resolved class from `volume.kubernetes.storageClass`.
 A pool fixes its StorageClass for life on the service's single Kubernetes client.
 A different class requires another pool.
@@ -130,39 +130,30 @@ missing and deleting Volumes. Only retirement after confirmed PVC absence
 ends a charge. The service never waits for physical storage reclamation:
 a Retain PV may still hold data. A pool confers no authority to use a Volume.
 
-Deploy the app and service together. Explicit allocation can fail until both
-images reconcile and an operator creates pools. Older clients send a class in
-reserved field 4 and lack a pool UID; older servers require a class. For a
-pre-upgrade request with a lost reply, look up the original UID with `GetVolume`
-before deciding whether to allocate. Assignment never rewrites the original
-request to make a legacy UID replayable with a pool.
+### Roll out storage pools
 
-Existing Volumes and template defaults can remain unassigned. Before requiring
-a pool in the database, configure pools, switch implicit allocation to pools,
-assign existing Volumes as below and verify no unassigned rows remain.
+1. Deploy the app and service together. Explicit allocation can fail until both
+   images reconcile and an operator creates pools. Older clients send a class in
+   reserved field 4 and lack a pool UID; older servers require a class. For a
+   pre-upgrade request with a lost reply, look up the original UID with `GetVolume`.
+   A pooled request cannot reuse an unpooled UID, even for the same class.
+2. Verify new pooled creates, retries, attachment and requested capacity accounting.
+   Existing Volumes and implicit template defaults stay usable without a pool.
+   No pool is inferred from the class or backfilled. For rollback, revert the
+   clients and service together, keep the additive schema and check the original
+   claim UIDs before resuming writes.
+3. In a later release, switch template defaults to pools. Once all writers use
+   pools, inventory every `ListVolumes` page for active Volumes without a pool UID.
+   Have the operator review each one for retained data and Session dependencies.
+   Retire only those explicitly approved, through the normal deletion flow.
+4. Require a pool on active records only after no active unpooled Volumes remain.
+   Keep retired rows, including those with no pool, to prevent late retries from
+   recreating storage under an old UID.
 
 The existing database still requires a resolved class on every Volume. Move
 it to Kubernetes-specific storage and retire that constraint before adding a
 second backend. A PVC pin is optional during provisioning, so the resolved
 class must be available even without a pin.
-
-### Assign existing Volumes
-
-After every replica and rollback reader supports assignments, inventory all
-`ListVolumes` pages. For each unassigned Volume verify the original PVC UID,
-class, request and any Environment reservation. Have the operator choose a
-pool explicitly. A class can serve several pools. For unknown provenance,
-ask for an operator-only pool matching the existing cluster and class; an
-unlimited ceiling is valid. Leave ambiguous, missing or inconsistent claims
-unassigned for investigation. Never derive a creator or grants from the pool.
-
-A direct manager calls `AssignVolumePool` with `volumeUid` and `poolUid`.
-The service reads the pinned PVC without changing it. Assignment requires a
-matching UID, class and size and sufficient headroom. It can charge an attached
-Volume and never moves an assigned one. Retry the same pair after a lost reply.
-Verify the original claim, reservation and pool total, then repeat the inventory
-while legacy writers remain. If a check fails, pause assignments, keep the
-schema and investigate. There is no automatic unassign or PVC cleanup.
 
 ### Volume creation and recovery
 

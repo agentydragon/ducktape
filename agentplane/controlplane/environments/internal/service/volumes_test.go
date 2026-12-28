@@ -446,7 +446,7 @@ func TestStoragePoolIncarnation(t *testing.T) {
 	}
 }
 
-func TestAssignLegacyVolumePool(t *testing.T) {
+func TestUnpooledVolumeKeepsItsUID(t *testing.T) {
 	objects := baseReader(t)
 	rpc := serveDiscovery(t, objects.reading(claimServer{objects.objects}), runtimeconfig.Catalog{})
 	ctx := serviceContext(t, peertls.ActionsURI)
@@ -468,38 +468,34 @@ func TestAssignLegacyVolumePool(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	makePool := func(name, class string, ceiling *int64) string {
+	pool, err := rpc.CreateStoragePool(ctx, testPool("builds", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy.PoolUid = pool.Pool.Uid
+	rejectReplay := func() {
 		t.Helper()
-		req := testPool(name, ceiling)
-		req.Spec.GetKubernetes().StorageClass = class
-		p, err := rpc.CreateStoragePool(ctx, req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return p.Pool.Uid
-	}
-	assign := func(uid string, want codes.Code) {
-		t.Helper()
-		response, err := rpc.AssignVolumePool(ctx, &pb.AssignVolumePoolRequest{VolumeUid: legacy.Uid, PoolUid: uid})
-		if status.Code(err) != want {
-			t.Fatalf("assignment: got %v, want %v", err, want)
-		}
-		if err == nil && (response.Volume.ClaimUid != pin.UID || response.Volume.GetPoolUid() != uid) {
-			t.Fatalf("unexpected migration: %v", response)
+		if _, err := rpc.CreateVolume(ctx, legacy); status.Code(err) != codes.AlreadyExists {
+			t.Fatalf("pool request adopted legacy UID: %v", err)
 		}
 	}
-	assign(makePool("wrong", "hdd", nil), codes.FailedPrecondition)
-	assign(makePool("full", class, new(int64(0))), codes.ResourceExhausted)
-	uid := makePool("operator", class, nil)
-	assign(uid, codes.OK)
-	assign(uid, codes.OK)
-	assign(makePool("same-class", class, nil), codes.FailedPrecondition)
-	legacy.PoolUid = uid
-	if _, err := rpc.CreateVolume(ctx, legacy); status.Code(err) != codes.AlreadyExists {
-		t.Fatalf("pool request adopted legacy UID: %v", err)
+	rejectReplay()
+	got, err := rpc.GetVolume(ctx, &pb.GetVolumeRequest{Uid: legacy.Uid})
+	if err != nil {
+		t.Fatal(err)
 	}
-	usage, err := rpc.GetStoragePool(ctx, &pb.GetStoragePoolRequest{Name: "operator"})
-	if err != nil || usage.Pool.RequestedBytes != legacy.CapacityBytes {
-		t.Fatalf("charge: %v %v", usage, err)
+	if vol := got.Volume; vol.PoolUid != nil || vol.Request.PoolUid != "" || vol.GetKubernetes().GetStorageClass() != class || vol.ClaimUid != pin.UID || vol.BackingState != "Bound" {
+		t.Fatalf("legacy inventory changed: %v", vol)
+	}
+	usage, err := rpc.GetStoragePool(ctx, &pb.GetStoragePoolRequest{Name: "builds"})
+	if err != nil || usage.Pool.RequestedBytes != 0 {
+		t.Fatalf("unpooled Volume charged: %v %v", usage, err)
+	}
+	if _, err := rpc.DeleteVolume(ctx, &pb.DeleteVolumeRequest{Uid: legacy.Uid}); err != nil {
+		t.Fatal(err)
+	}
+	rejectReplay()
+	if _, err := rpc.GetVolume(ctx, &pb.GetVolumeRequest{Uid: legacy.Uid}); status.Code(err) != codes.NotFound {
+		t.Fatalf("retired Volume: %v", err)
 	}
 }

@@ -132,9 +132,9 @@ The service owns the pool UID. Check `status.atProvider.uid` against
 for no ceiling. A conflicting name, ceiling below usage or deletion with active
 Volumes leaves reconciliation blocked. Never delete claims to clear the finalizer.
 For rollback disable reconciliation before reverting the provider, leave
-declarations and service records in place, and follow the service rollback notes.
-[Existing Volume assignments](../../../agentplane/controlplane/environments/internal/service/SPEC.md#assign-existing-volumes)
-are a separate operator step.
+declarations and service records in place, and follow the
+[service rollout notes](../../../agentplane/controlplane/environments/internal/service/SPEC.md#roll-out-storage-pools).
+Existing unpooled Volumes remain usable until the operator retires them.
 
 ## Layout and adding a kind
 

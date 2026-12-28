@@ -34,13 +34,12 @@ var ErrVolumeAllocationInProgress = errors.New("volume claim allocation is in pr
 const volumeAllocationLease = time.Minute
 
 type Volume struct {
-	UID                  uuid.UUID
-	PoolUID              uuid.UUID
-	LegacyPoolAssignment bool
-	Purpose              VolumePurpose
-	Layout               templatespec.VolumeLayout
-	Kubernetes           KubernetesVolume
-	CapacityBytes        int64
+	UID           uuid.UUID
+	PoolUID       uuid.UUID
+	Purpose       VolumePurpose
+	Layout        templatespec.VolumeLayout
+	Kubernetes    KubernetesVolume
+	CapacityBytes int64
 }
 
 // KubernetesVolume holds the resolved PVC configuration, even before a claim is pinned.
@@ -100,8 +99,8 @@ func (s *Store) createVolume(ctx context.Context, v Volume) (Volume, error) {
 		if err != nil {
 			return err
 		}
-		// A migrated Volume was never created through the pool API. Do not
-		// adopt its UID, even when the new request matches its current pool.
+		// Pool identity is part of the original request, even if the class
+		// matches an unpooled Volume or another pool.
 		if existing != v {
 			return ErrVolumeConflict
 		}
@@ -148,7 +147,6 @@ func volume(ctx context.Context, q *sqlcdb.Queries, uid uuid.UUID) (Volume, *Cla
 	v := Volume{UID: uid, Purpose: VolumePurpose(row.Purpose), Kubernetes: KubernetesVolume{StorageClass: row.StorageClass}, CapacityBytes: row.CapacityBytes}
 	if row.PoolUID != nil {
 		v.PoolUID = *row.PoolUID
-		v.LegacyPoolAssignment = row.LegacyPoolAssignment
 	}
 	v.Layout.Type, v.Layout.Filesystem = templatespec.VolumeLayoutType(row.Layout), row.Filesystem
 	if row.ClaimUID == nil {

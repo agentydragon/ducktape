@@ -185,8 +185,8 @@ func TestPoolWriterCannotManageVolumes(t *testing.T) {
 	if _, err := rpc.ListVolumes(writer, &environmentpb.ListVolumesRequest{}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("pool writer saw volumes: %v", err)
 	}
-	if _, err := rpc.AssignVolumePool(writer, &environmentpb.AssignVolumePoolRequest{PoolUid: pool.Pool.Uid}); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("pool writer reached assignment: %v", err)
+	if _, err := rpc.CreateVolume(writer, &environmentpb.CreateVolumeRequest{PoolUid: pool.Pool.Uid}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("pool writer reached volume creation: %v", err)
 	}
 	if _, err := rpc.DeleteStoragePool(serviceContext(t, templateWriter), &environmentpb.DeleteStoragePoolRequest{Uid: pool.Pool.Uid}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("template writer deleted pool: %v", err)
