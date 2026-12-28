@@ -163,11 +163,17 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
             className="agentplane-navigation-tabs"
           >
             <Tabs.List grow aria-label="Conversations and execution">
-              <Tabs.Tab value="threads" title="Experimental" leftSection={<IconMessages aria-hidden="true" />}>
-                Threads
+              <Tabs.Tab value="threads" title="Experimental">
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <IconMessages aria-hidden="true" />
+                  Threads
+                </span>
               </Tabs.Tab>
-              <Tabs.Tab value="sessions" leftSection={<IconLogs aria-hidden="true" />}>
-                Sessions{running === undefined ? "" : " · " + running + " running"}
+              <Tabs.Tab value="sessions">
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <IconLogs aria-hidden="true" />
+                  Sessions{running === undefined ? "" : " · " + running + " running"}
+                </span>
               </Tabs.Tab>
             </Tabs.List>
             <Tabs.Panel value="threads">
