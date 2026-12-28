@@ -13294,6 +13294,13 @@ data:
       executor_health_timeout: 45s
       drain: 20s
       stop: 5s
+    linkage_timing:
+      claim_ttl: 30s
+      sweep_interval: 30s
+      first_retry_delay: 30s
+      max_retry_delay: 900s
+      discovery_timeout: 10s
+      token_timeout: 15s
 immutable: false
 ---
 apiVersion: rbac.authorization.k8s.io/v1
