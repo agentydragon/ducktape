@@ -36,17 +36,17 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
         "system_test.launch_preset.resolve", record_exception=False, set_status_on_exception=False
     ):
         presets = await client.presets()
-        preset = {preset.name: preset for preset in presets.presets}[launch_preset.SANDBOX_PRESET]
-        thread = presets.thread_presets[preset.thread_preset]
+        preset = {preset.name: preset for preset in presets.presets}[launch_preset.ENVIRONMENT_PRESET]
+        thread = presets.session_presets[preset.session_preset]
     assert thread.harness == session_pb2.HARNESS_CODEX
 
     view = await sandbox(
         "systest-test-preset",
         template=preset.template,
-        preset=launch_preset.SANDBOX_PRESET,
+        preset=launch_preset.ENVIRONMENT_PRESET,
         policies=list(preset.policy_sets),
     )
-    assert view.configuration.preset == launch_preset.SANDBOX_PRESET
+    assert view.configuration.preset == launch_preset.ENVIRONMENT_PRESET
 
     with tracer.start_as_current_span(
         "system_test.launch_preset.admit_first_session", record_exception=False, set_status_on_exception=False
@@ -83,7 +83,7 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
                 request, ShellCall(call_id="read-ready-marker", command=f"cat {launch_preset.READY_MARKER}")
             )
             request = await model.request()
-            # The Thread preset's setup script ran before the first command.
+            # The Session preset's setup script ran before the first command.
             assert any(output.contains(launch_preset.READY_TEXT) for output in request.tool_outputs), (
                 request.tool_outputs
             )

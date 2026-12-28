@@ -11,8 +11,12 @@ import * as sessionsLive from "../sessions/live";
 import { SessionSchema } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import * as environmentClient from "./client";
 import * as appConfigClient from "../app_config/client";
-import { GetSandboxFormResponseSchema, ListSandboxPresetsResponseSchema } from "../../app/api/app_service_pb";
-import { NewSandboxDefaultsSchema, SandboxPresetSchema, type NewSandboxDefaults } from "../../app/public_config_pb";
+import { GetEnvironmentFormResponseSchema, ListEnvironmentPresetsResponseSchema } from "../../app/api/app_service_pb";
+import {
+  NewEnvironmentDefaultsSchema,
+  EnvironmentPresetSchema,
+  type NewEnvironmentDefaults,
+} from "../../app/public_config_pb";
 import { Harness } from "../../proto/session_pb";
 import { nextWarnings } from "./resources";
 import { EnvironmentList } from "./list";
@@ -64,10 +68,10 @@ CREATED_INVENTORY.observedState!.operatingMode = OperatingMode.RUNNING;
 CREATED_INVENTORY.observedState!.phase = EnvironmentPhase.CREATING;
 
 // What the app serves when its configuration leaves the new-Environment defaults unset.
-const UNSET_DEFAULTS: NewSandboxDefaults = create(NewSandboxDefaultsSchema);
+const UNSET_DEFAULTS: NewEnvironmentDefaults = create(NewEnvironmentDefaultsSchema);
 
 async function render(
-  newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS,
+  newEnvironmentDefaults: NewEnvironmentDefaults = UNSET_DEFAULTS,
   identityNames: string[] = [],
   initialVolumes: Volume[] = [],
   templates: Promise<string[]> = Promise.resolve(["test-template", "other-template"]),
@@ -108,7 +112,7 @@ async function render(
     rpcFetch([bindings.route, sets.route, identities.route, inventory.route, assignments.route, volumes.route])
   );
   const onOpen = vi.fn();
-  const preset = create(SandboxPresetSchema, {
+  const preset = create(EnvironmentPresetSchema, {
     workspace:
       pooled === "both"
         ? { poolName: "durable", layout: VolumeLayout.RAW_DISK_IMAGE, capacityBytes: 20n << 30n }
@@ -121,20 +125,20 @@ async function render(
     template: "test-template",
     policySets: ["test-basic"],
     inboxTags: ["test-group"],
-    threadPreset: "test-session-preset",
+    sessionPreset: "test-session-preset",
   });
-  vi.spyOn(appConfigClient, "listSandboxPresets").mockResolvedValue(
-    create(ListSandboxPresetsResponseSchema, {
+  vi.spyOn(appConfigClient, "listEnvironmentPresets").mockResolvedValue(
+    create(ListEnvironmentPresetsResponseSchema, {
       presets: [preset],
-      threadPresets: {
+      sessionPresets: {
         "test-session-preset": { harness: Harness.CODEX, model: "test-codex-b", cwd: "/state/workspaces/test" },
       },
     })
   );
   vi.spyOn(environmentClient, "listEnvironmentTemplates").mockReturnValue(templates);
-  vi.spyOn(appConfigClient, "getSandboxForm").mockResolvedValue({
-    ...create(GetSandboxFormResponseSchema, { policySets: ["test-basic", "test-packages"] }),
-    newSandboxDefaults,
+  vi.spyOn(appConfigClient, "getEnvironmentForm").mockResolvedValue({
+    ...create(GetEnvironmentFormResponseSchema, { policySets: ["test-basic", "test-packages"] }),
+    newEnvironmentDefaults,
   });
   const container = await renderWithMantine(
     <QueryClientProvider client={createAppQueryClient()}>
@@ -408,7 +412,10 @@ it("lets an operator opt a new Environment into wake on message", async () => {
 
 it("starts a new Environment with the app's wake and idle suspension defaults whatever the preset", async () => {
   const { container } = await render(
-    create(NewSandboxDefaultsSchema, { wakeOnSend: true, idleSuspendAfter: create(DurationSchema, { seconds: 900n }) })
+    create(NewEnvironmentDefaultsSchema, {
+      wakeOnSend: true,
+      idleSuspendAfter: create(DurationSchema, { seconds: 900n }),
+    })
   );
   const wakeCheckbox = container.querySelector<HTMLInputElement>('input[type="checkbox"]');
   if (!wakeCheckbox) throw new Error("Missing Wake on message checkbox");

@@ -290,7 +290,7 @@ async def test_client_propagates_active_trace_context() -> None:
         await _respond(
             writer,
             "200 OK",
-            ParseDict({"presets": []}, app_service_pb2.ListSandboxPresetsResponse()).SerializeToString(),
+            ParseDict({"presets": []}, app_service_pb2.ListEnvironmentPresetsResponse()).SerializeToString(),
             "application/proto",
         )
 
@@ -398,10 +398,10 @@ async def test_app_config_client_decodes_generated_protobuf() -> None:
                             "template": "linux",
                             "policySets": [],
                             "inboxTags": [],
-                            "threadPreset": "default",
+                            "sessionPreset": "default",
                         }
                     ],
-                    "threadPresets": {
+                    "sessionPresets": {
                         "default": {
                             "title": "Default",
                             "harness": "HARNESS_CODEX",
@@ -413,7 +413,7 @@ async def test_app_config_client_decodes_generated_protobuf() -> None:
                         }
                     },
                 },
-                app_service_pb2.ListSandboxPresetsResponse(),
+                app_service_pb2.ListEnvironmentPresetsResponse(),
             ).SerializeToString(),
             "application/proto",
         )
@@ -427,7 +427,7 @@ async def test_app_config_client_decodes_generated_protobuf() -> None:
     assert catalog.models[0].display_name == "Model A"
     assert catalog.harnesses == {session_pb2.HARNESS_CODEX: ["model-a"]}
     (preset,) = presets_response.presets
-    thread = presets_response.thread_presets[preset.thread_preset]
+    thread = presets_response.session_presets[preset.session_preset]
     assert thread.harness == session_pb2.HARNESS_CODEX
     assert not thread.HasField("reasoning_effort")
 

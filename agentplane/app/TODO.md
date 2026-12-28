@@ -2,7 +2,7 @@
 
 - [ ] Share and incrementally maintain PolicyService’s watches: each open stream currently rereads
       its whole catalog from PostgreSQL on every revision. Preserve authorization and stale-data fencing.
-- [ ] Decide whether Sandbox presets are durable Environment metadata or app-owned creation and
+- [ ] Decide whether Environment presets are durable Environment metadata or app-owned creation and
       Session configuration. The Environment service stores the preset label and the app resolves Session
       defaults from it; preserve that behavior until the ownership and replacement data flow are settled.
 - [ ] Investigate generated HTTP clients and reusable per-language reducers for protobuf watches.

@@ -422,7 +422,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
         automount_token=False,
     )
 
-    # A dedicated identity for the "haku" sandbox preset (staging_config.py), which clones
+    # A dedicated identity for the "haku" environment preset (staging_config.py), which clones
     # haku-state and works from there the way Haku itself does. Separate from claude-ai
     # rather than reusing it: claude-ai is the Claude.ai MCP connector's principal, and
     # Haku's own credentials (haku-gitlab, haku-mailbox) are bound to claude-ai today only
@@ -438,7 +438,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
             name=HAKU_AGENT.service_account.name,
             namespace=HAKU_AGENT.service_account.namespace,
             annotations={
-                "description": "The principal for the 'haku' sandbox preset: agents that clone haku-state and work from it, the way Haku itself does."
+                "description": "The principal for the 'haku' environment preset: agents that clone haku-state and work from it, the way Haku itself does."
             },
         ),
         automount_token=False,

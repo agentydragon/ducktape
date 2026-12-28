@@ -68,7 +68,7 @@ def static_resources(scratch_app_factory: Callable[[], App]) -> list[dict[str, A
 @pytest.fixture(scope="module")
 def rendering(static_resources: list[dict[str, Any]], staging_manifests: list[dict[str, Any]]) -> Rendering:
     docs = static_resources + staging_manifests
-    presets = mounted_settings.app(docs)["sandbox_preset_list"]
+    presets = mounted_settings.app(docs)["environment_preset_list"]
     bindings = [doc for doc in docs if doc["kind"] == "PolicyBinding"]
     assert len({doc["metadata"]["name"] for doc in bindings}) == len(bindings)
     return Rendering(

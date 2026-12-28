@@ -429,8 +429,8 @@ registerRoutes(
         baseUrl: "https://langfuse.test.invalid",
         projectId: "langfuse-visual-test",
         sessionMetadataKey: "attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id",
-        sandboxIdentityMetadataKey: "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity",
-        sandboxIdentityUidMetadataKey: "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity_uid",
+        environmentIdentityMetadataKey: "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity",
+        environmentIdentityUidMetadataKey: "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity_uid",
       },
     },
   })),
@@ -601,7 +601,7 @@ registerRoutes(
       ),
     "sampler"
   ),
-  rpcRoute(AppService.method.listSandboxPresets, () => ({
+  rpcRoute(AppService.method.listEnvironmentPresets, () => ({
     presets: [
       {
         name: "test-coder",
@@ -609,12 +609,12 @@ registerRoutes(
         template: "runner",
         policySets: [...TEST_CODER_POLICY_SETS],
         inboxTags: [],
-        threadPreset: "test-coder-session",
+        sessionPreset: "test-coder-session",
         workspace: { poolName: "builds", layout: VolumeLayout.DIRECTORY_TREE, capacityBytes: 20n << 30n },
         harnessStore: { poolName: "builds", layout: VolumeLayout.DIRECTORY_TREE, capacityBytes: 8_000_000_000n },
       },
     ],
-    threadPresets: {
+    sessionPresets: {
       "test-coder-session": {
         title: "Test coder session",
         harness: Harness.CODEX,
@@ -706,9 +706,9 @@ registerRoutes(
     )
   ),
   rpcRoute(EnvironmentService.method.listEnvironmentTemplates, () => ({ names: ["runner"] })),
-  rpcRoute(AppService.method.getSandboxForm, () => ({
+  rpcRoute(AppService.method.getEnvironmentForm, () => ({
     policySets: [...TEST_CODER_POLICY_SETS, "pypi", "github-public"],
-    newSandboxDefaults: { wakeOnSend: false },
+    newEnvironmentDefaults: { wakeOnSend: false },
   })),
   rpcRoute(ActionService.method.watchActionRequests, (_input, signal) => {
     if (flags.has("actionsWaiting")) return rpcWatch([], signal);

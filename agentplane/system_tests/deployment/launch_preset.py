@@ -7,30 +7,30 @@ from __future__ import annotations
 from agentplane.app import public_config_pb2
 from agentplane.proto import session_pb2
 
-SANDBOX_PRESET = "test-scripted-sandbox-preset"
-THREAD_PRESET = "test-scripted-thread-preset"
-# The file the Thread preset's setup script writes, and what it writes there.
+ENVIRONMENT_PRESET = "test-scripted-environment-preset"
+SESSION_PRESET = "test-scripted-session-preset"
+# The file the Session preset's setup script writes, and what it writes there.
 READY_MARKER = "scripted-preset-ready"
 READY_TEXT = "test scripted preset workspace initialized"
 
 
-def thread_preset(*, model: str) -> public_config_pb2.ThreadPreset:
-    return public_config_pb2.ThreadPreset(
-        title="Test scripted thread preset",
+def session_preset(*, model: str) -> public_config_pb2.SessionPreset:
+    return public_config_pb2.SessionPreset(
+        title="Test scripted session preset",
         harness=session_pb2.HARNESS_CODEX,
         model=model,
         cwd="/state/workspaces/{session_id}",
         reasoning_effort="medium",
-        instructions="Test scripted thread preset instructions.",
+        instructions="Test scripted session preset instructions.",
         setup_script=f"printf '%s\\n' '{READY_TEXT}' > {READY_MARKER}\n",
     )
 
 
-def environment_preset(*, template: str, policy_sets: list[str]) -> public_config_pb2.SandboxPreset:
-    return public_config_pb2.SandboxPreset(
-        name=SANDBOX_PRESET,
-        title="Test scripted sandbox preset",
+def environment_preset(*, template: str, policy_sets: list[str]) -> public_config_pb2.EnvironmentPreset:
+    return public_config_pb2.EnvironmentPreset(
+        name=ENVIRONMENT_PRESET,
+        title="Test scripted environment preset",
         template=template,
         policy_sets=policy_sets,
-        thread_preset=THREAD_PRESET,
+        session_preset=SESSION_PRESET,
     )

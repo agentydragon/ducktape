@@ -16,8 +16,8 @@ import {
   type ListModelsResponse,
 } from "../../app/api/app_service_pb";
 import {
-  SandboxPresetSchema,
-  ThreadPresetSchema,
+  EnvironmentPresetSchema,
+  SessionPresetSchema,
   HeadlampSchema,
   TraceSearchSchema,
   type Headlamp,
@@ -211,14 +211,14 @@ function failedCreate(message = "stop", code = Code.InvalidArgument) {
     throw new ConnectError(message, code);
   });
 }
-type ThreadPresetInit = MessageInitShape<typeof ThreadPresetSchema>;
-const DEFAULT_PRESET_DEFAULTS: ThreadPresetInit = {
+type SessionPresetInit = MessageInitShape<typeof SessionPresetSchema>;
+const DEFAULT_PRESET_DEFAULTS: SessionPresetInit = {
   harness: Harness.CLAUDE,
   model: "test-model",
   reasoningEffort: "low",
 };
 let centralSamplerEnabled = false;
-let presetDefaults: ThreadPresetInit = { ...DEFAULT_PRESET_DEFAULTS };
+let presetDefaults: SessionPresetInit = { ...DEFAULT_PRESET_DEFAULTS };
 let modelCatalogResponse: Promise<ListModelsResponse> | null = null;
 let availablePolicySets: string[] = [];
 const TRACE_SEARCH_SETTINGS: TraceSearch = create(TraceSearchSchema, {
@@ -332,9 +332,9 @@ async function render({
         }
         return catalog;
       }),
-      rpcRoute(appMethods.getSandboxForm, () => ({
+      rpcRoute(appMethods.getEnvironmentForm, () => ({
         policySets: availablePolicySets,
-        newSandboxDefaults: { wakeOnSend: false },
+        newEnvironmentDefaults: { wakeOnSend: false },
       })),
       rpcRoute(appMethods.getFrontendConfig, () => ({
         frontendConfig: {
@@ -343,15 +343,15 @@ async function render({
           headlamp: headlampSettings ?? undefined,
         },
       })),
-      rpcRoute(appMethods.listSandboxPresets, () => {
-        const preset = create(SandboxPresetSchema, {
+      rpcRoute(appMethods.listEnvironmentPresets, () => {
+        const preset = create(EnvironmentPresetSchema, {
           name: "test-preset",
           title: "Test preset",
           template: "runner",
-          threadPreset: "test-session-preset",
+          sessionPreset: "test-session-preset",
         });
-        const session = create(ThreadPresetSchema, { harness: Harness.CLAUDE, ...presetDefaults });
-        return { presets: [preset], threadPresets: { "test-session-preset": session } };
+        const session = create(SessionPresetSchema, { harness: Harness.CLAUDE, ...presetDefaults });
+        return { presets: [preset], sessionPresets: { "test-session-preset": session } };
       }),
       rpcWatchRoute(environments.watchRuntimeDiagnostics, (watch) => {
         diagnostics = watch;

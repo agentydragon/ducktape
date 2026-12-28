@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from "vitest";
 
-import { getFrontendConfig, getSandboxForm, listModels, listSandboxPresets } from "./client";
+import { getFrontendConfig, getEnvironmentForm, listModels, listEnvironmentPresets } from "./client";
 import { Harness } from "../../proto/session_pb";
 import { create } from "@bufbuild/protobuf";
 import { WireType } from "@bufbuild/protobuf/wire";
@@ -42,20 +42,20 @@ it("reads AppService replies with unknown binary fields", async () => {
             langfuseSearch: {
               baseUrl: "https://langfuse.example.test/",
               projectId: "fixture-project",
-              sandboxIdentityMetadataKey: "identity",
-              sandboxIdentityUidMetadataKey: "identity_uid",
+              environmentIdentityMetadataKey: "identity",
+              environmentIdentityUidMetadataKey: "identity_uid",
             },
           },
         })
       ),
-      rpcRoute(methods.getSandboxForm, () =>
-        create(methods.getSandboxForm.output, {
+      rpcRoute(methods.getEnvironmentForm, () =>
+        create(methods.getEnvironmentForm.output, {
           policySets: ["alpha", "zeta"],
-          newSandboxDefaults: { wakeOnSend: true, idleSuspendAfter: { seconds: 900n } },
+          newEnvironmentDefaults: { wakeOnSend: true, idleSuspendAfter: { seconds: 900n } },
         })
       ),
-      rpcRoute(methods.listSandboxPresets, () =>
-        create(methods.listSandboxPresets.output, {
+      rpcRoute(methods.listEnvironmentPresets, () =>
+        create(methods.listEnvironmentPresets.output, {
           presets: [
             {
               name: "work",
@@ -63,10 +63,10 @@ it("reads AppService replies with unknown binary fields", async () => {
               template: "linux",
               policySets: ["baseline"],
               inboxTags: [],
-              threadPreset: "default",
+              sessionPreset: "default",
             },
           ],
-          threadPresets: {
+          sessionPresets: {
             default: {
               title: "Default",
               harness: Harness.CODEX,
@@ -97,15 +97,15 @@ it("reads AppService replies with unknown binary fields", async () => {
   expect(config.langfuseSearch?.sessionMetadataKey).toBe(
     "attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id"
   );
-  expect(config.langfuseSearch?.sandboxIdentityMetadataKey).toBe("identity");
-  expect(config.langfuseSearch?.sandboxIdentityUidMetadataKey).toBe("identity_uid");
-  const { presets, threadPresets } = await listSandboxPresets();
-  const thread = threadPresets[presets[0]?.threadPreset ?? ""];
-  expect(thread?.harness).toBe(Harness.CODEX);
-  expect(thread?.reasoningEffort).toBe("medium");
-  const form = await getSandboxForm();
+  expect(config.langfuseSearch?.environmentIdentityMetadataKey).toBe("identity");
+  expect(config.langfuseSearch?.environmentIdentityUidMetadataKey).toBe("identity_uid");
+  const { presets, sessionPresets } = await listEnvironmentPresets();
+  const sessionPreset = sessionPresets[presets[0]?.sessionPreset ?? ""];
+  expect(sessionPreset?.harness).toBe(Harness.CODEX);
+  expect(sessionPreset?.reasoningEffort).toBe("medium");
+  const form = await getEnvironmentForm();
   expect(form.policySets).toEqual(["alpha", "zeta"]);
-  expect(form.newSandboxDefaults.idleSuspendAfter?.seconds).toBe(900n);
+  expect(form.newEnvironmentDefaults.idleSuspendAfter?.seconds).toBe(900n);
   expect(
     fetch.mock.calls.map(([input]) => {
       const url = new URL(input instanceof Request ? input.url : String(input), "http://test");
@@ -114,8 +114,8 @@ it("reads AppService replies with unknown binary fields", async () => {
   ).toEqual([
     "/upstream/app/agentplane.app.AppService/ListModels",
     "/upstream/app/agentplane.app.AppService/GetFrontendConfig",
-    "/upstream/app/agentplane.app.AppService/ListSandboxPresets",
-    "/upstream/app/agentplane.app.AppService/GetSandboxForm",
+    "/upstream/app/agentplane.app.AppService/ListEnvironmentPresets",
+    "/upstream/app/agentplane.app.AppService/GetEnvironmentForm",
   ]);
 });
 
@@ -142,12 +142,12 @@ it.each([
     ),
   },
   {
-    label: "preset ThreadPresets",
-    read: listSandboxPresets,
-    route: rpcRoute(AppService.method.listSandboxPresets, () =>
-      create(AppService.method.listSandboxPresets.output, {
-        presets: [{ name: "no-harness", threadPreset: "empty" }],
-        threadPresets: { empty: {} },
+    label: "preset SessionPresets",
+    read: listEnvironmentPresets,
+    route: rpcRoute(AppService.method.listEnvironmentPresets, () =>
+      create(AppService.method.listEnvironmentPresets.output, {
+        presets: [{ name: "no-harness", sessionPreset: "empty" }],
+        sessionPresets: { empty: {} },
       })
     ),
   },
@@ -156,14 +156,16 @@ it.each([
   await expect(read()).rejects.toThrow("unknown harness");
 });
 
-it("rejects a preset naming a ThreadPreset the response lacks", async () => {
+it("rejects a preset naming a SessionPreset the response lacks", async () => {
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute(AppService.method.listSandboxPresets, () =>
-        create(AppService.method.listSandboxPresets.output, { presets: [{ name: "orphan", threadPreset: "missing" }] })
+      rpcRoute(AppService.method.listEnvironmentPresets, () =>
+        create(AppService.method.listEnvironmentPresets.output, {
+          presets: [{ name: "orphan", sessionPreset: "missing" }],
+        })
       ),
     ])
   );
-  await expect(listSandboxPresets()).rejects.toThrow("unknown ThreadPreset");
+  await expect(listEnvironmentPresets()).rejects.toThrow("unknown SessionPreset");
 });

@@ -14,10 +14,10 @@ import "google/protobuf/timestamp.proto";
 // AppService defines the integration app's human-facing interface. In-cluster services
 // call backend gRPC APIs directly rather than depending on this app facade.
 service AppService {
-  // Browser-visible model and Sandbox preset configuration.
+  // Browser-visible model and Environment preset configuration.
   rpc ListModels(ListModelsRequest) returns (ListModelsResponse);
 
-  rpc ListSandboxPresets(ListSandboxPresetsRequest) returns (ListSandboxPresetsResponse);
+  rpc ListEnvironmentPresets(ListEnvironmentPresetsRequest) returns (ListEnvironmentPresetsResponse);
 
   // Read the health checks for services the app depends on.
   rpc GetSystemStatus(GetSystemStatusRequest) returns (GetSystemStatusResponse);
@@ -30,7 +30,7 @@ service AppService {
   rpc GetFrontendConfig(GetFrontendConfigRequest) returns (GetFrontendConfigResponse);
 
   // The create form's app defaults and the policy set names visible to the app.
-  rpc GetSandboxForm(GetSandboxFormRequest) returns (GetSandboxFormResponse);
+  rpc GetEnvironmentForm(GetEnvironmentFormRequest) returns (GetEnvironmentFormResponse);
 
   // App-owned Session names. History owns Session summaries.
   // Get App metadata for a Session.
@@ -68,7 +68,7 @@ service AppService {
 
   // User-facing composition for the integration app's human frontend, not an API for
   // in-cluster services. Backend callers use SessionDispatcher directly with a complete
-  // SessionSpec. The app resolves Sandbox presets, applies spec and setup-script overrides,
+  // SessionSpec. The app resolves Environment presets, applies spec and setup-script overrides,
   // expands the Session ID in cwd, and creates app-owned Session metadata before calling
   // Dispatcher, which owns durable admission, delivery, and opening status.
   rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse);
@@ -96,13 +96,13 @@ message HarnessModelOffers {
   repeated string models = 2;
 }
 
-message ListSandboxPresetsRequest {}
+message ListEnvironmentPresetsRequest {}
 
-message ListSandboxPresetsResponse {
+message ListEnvironmentPresetsResponse {
   // In the launch form's order.
-  repeated agentplane.app.config.SandboxPreset presets = 1;
-  // The ThreadPresets the presets name, by name.
-  map<string, agentplane.app.config.ThreadPreset> thread_presets = 2;
+  repeated agentplane.app.config.EnvironmentPreset presets = 1;
+  // The SessionPresets the presets name, by name.
+  map<string, agentplane.app.config.SessionPreset> session_presets = 2;
 }
 
 message WatchJournalStatsRequest {}
@@ -152,11 +152,11 @@ message GetFrontendConfigResponse {
   agentplane.app.config.FrontendConfig frontend_config = 1;
 }
 
-message GetSandboxFormRequest {}
+message GetEnvironmentFormRequest {}
 
-message GetSandboxFormResponse {
+message GetEnvironmentFormResponse {
   repeated string policy_sets = 1;
-  agentplane.app.config.NewSandboxDefaults new_sandbox_defaults = 2;
+  agentplane.app.config.NewEnvironmentDefaults new_environment_defaults = 2;
 }
 
 message GetSessionMetadataRequest {
@@ -260,7 +260,7 @@ message CreateSessionRequest {
   google.protobuf.Struct spec = 4;
   // Omitted selects the preset; null clears it; a string (including empty) replaces it.
   google.protobuf.Value setup_script = 5;
-  // Expected Sandbox binding, confirmed against PolicyService before opening a Session.
+  // Expected Environment binding, confirmed against PolicyService before opening a Session.
   string identity_uid = 7;
 }
 

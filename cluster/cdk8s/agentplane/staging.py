@@ -795,7 +795,7 @@ def environment() -> Environment:
     )
     # Only the operator app allocates Volumes.
     pod_pools = {POD_TEMPLATE: _HDD_POOL, SSD_POD_TEMPLATE: _SSD_POOL}
-    for preset in config.sandbox_preset_list:
+    for preset in config.environment_preset_list:
         for slot, size_gib in (
             (preset.workspace, _WORKSPACE_SIZE_GIB),
             (preset.harness_store, template_storage.STATE_SIZE_GIB),

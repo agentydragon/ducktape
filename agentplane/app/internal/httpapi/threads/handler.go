@@ -44,8 +44,8 @@ type Updates interface {
 
 // Dependencies are the concrete inputs needed to serve app-owned Session metadata.
 type Dependencies struct {
-	ThreadPageSize int
-	NoticePageSize uint32
+	SessionPageSize int
+	NoticePageSize  uint32
 
 	Store      Store
 	Dispatcher httpapi.SessionReader
@@ -55,8 +55,8 @@ type Dependencies struct {
 
 // Handler implements the app's Session metadata RPCs and its typed watch stream.
 type Handler struct {
-	threadPageSize int
-	noticePageSize uint32
+	sessionPageSize int
+	noticePageSize  uint32
 
 	store      Store
 	dispatcher httpapi.SessionReader
@@ -67,8 +67,8 @@ type Handler struct {
 // NewHandler creates a Session metadata handler from its owning stores and readers.
 func NewHandler(dependencies Dependencies) *Handler {
 	return &Handler{
-		threadPageSize: dependencies.ThreadPageSize,
-		noticePageSize: dependencies.NoticePageSize,
+		sessionPageSize: dependencies.SessionPageSize,
+		noticePageSize:  dependencies.NoticePageSize,
 
 		store:      dependencies.Store,
 		dispatcher: dependencies.Dispatcher,
@@ -133,7 +133,7 @@ func (h *Handler) readSessionMetadata(ctx context.Context) ([]*apppb.SessionMeta
 	var rows []*apppb.SessionMetadata
 	var after *threadstore.PageCursor
 	for {
-		page, err := h.store.ListPage(ctx, h.threadPageSize, after)
+		page, err := h.store.ListPage(ctx, h.sessionPageSize, after)
 		if err != nil {
 			return nil, err
 		}

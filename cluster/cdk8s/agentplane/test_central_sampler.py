@@ -215,9 +215,10 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert app_config["policy_service_tls"]["server_uri"] == POLICY_CONTROLLER_URI
     search = app_config["frontend_config"]["langfuse_search"]
     assert (
-        search["sandbox_identity_metadata_key"] == "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity"
+        search["environment_identity_metadata_key"]
+        == "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity"
     )
-    assert search["sandbox_identity_uid_metadata_key"] == (
+    assert search["environment_identity_uid_metadata_key"] == (
         "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity_uid"
     )
 
@@ -318,7 +319,7 @@ def test_staging_picker_and_presets_offer_models_the_harness_can_run() -> None:
             if model_id != model.provider_model:
                 assert model_id not in harnesses["HARNESS_CODEX"]
     options = {option.model: option for option in app.models.models}
-    for name, preset in app.thread_presets.items():
+    for name, preset in app.session_presets.items():
         assert preset.model in harnesses[session_pb2.Harness.Name(preset.harness)], name
         if preset.HasField("reasoning_effort"):
             assert preset.reasoning_effort in options[preset.model].reasoning_efforts, name
@@ -348,7 +349,7 @@ def test_qwen4_chat_picker_and_context() -> None:
     assert model.HasField("chat_compaction")
     assert (model.chat_compaction.max_tokens, model.chat_compaction.keep_recent_tokens) == (QWEN4_OUTPUT_TOKENS, 16_000)
     assert "medium" not in model.reasoning_efforts
-    haku = next(preset for preset in staging.ENV.app.config.thread_presets.values() if preset.title == "Haku")
+    haku = next(preset for preset in staging.ENV.app.config.session_presets.values() if preset.title == "Haku")
     assert (haku.model, haku.reasoning_effort) == (BASALT_MUSE.id, "high")
 
 
