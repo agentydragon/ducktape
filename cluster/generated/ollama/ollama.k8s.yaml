@@ -492,6 +492,10 @@ data:
           "vram-reserve-mib": 1792,
           "max-context": 1048576,
           "kv": "int8",
+          "conversation-cache-mib": 6144,
+          "conversation-cache-slots": 4,
+          "conversation-cache-eviction": "value",
+          "conversation-cache-min-tokens": 32768,
           "reasoning-effort": "low"
         },
         {
@@ -538,7 +542,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: 27b4f68affd923ba4963e94019a2fdd1767696eea94046d4cf35fe456c2b13de
+        checksum/config: 735ff0572e7a632f3b44d302d95e6c2aee216e38e415652fc198de133818aed8
       labels:
         app.kubernetes.io/name: basalt
     spec:
