@@ -108,6 +108,9 @@ message Settings {
   reserved 1, 3, 4, 14, 15, 16;
   reserved kubernetes_enabled, subject_namespaces, accounts_namespace;
   reserved workload_issuer, workload_namespaces, environment_service;
+
+  // Bounds each watch response write to a slow reader. Defaults to 5s.
+  google.protobuf.Duration watch_write_timeout = 24 [(buf.validate.field).duration.gt = {}];
 }
 
 message Namespaces {

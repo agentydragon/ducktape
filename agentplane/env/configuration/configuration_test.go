@@ -566,23 +566,31 @@ func TestRuntimeDeadlines(t *testing.T) {
 	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
 	value, path, launch := configurationFixture(t)
 	value["environment"] = map[string]any{"supervision": "pid1", "executor": configurationPodExecutor()}
-	check := func(session time.Duration, commands supervision.CommandTimeouts) {
+	check := func(session, watch time.Duration, commands supervision.CommandTimeouts) {
 		t.Helper()
 		writeJSONFixture(t, path, value)
 		got, _, _, err := load(path, launch)
 		if err != nil {
 			t.Fatal(err)
 		}
+		if got.SessionWatchWriteTimeout != watch {
+			t.Fatalf("session watch write timeout %v, want %v", got.SessionWatchWriteTimeout, watch)
+		}
 		if got.SessionStartupTimeout != session || got.ExecutionBackend.CommandTimeouts != commands {
 			t.Fatalf("session startup %v, commands %+v", got.SessionStartupTimeout, got.ExecutionBackend.CommandTimeouts)
 		}
 	}
-	check(90*time.Second, supervision.CommandTimeouts{Startup: 30 * time.Second, Message: 5 * time.Second, Fence: 90 * time.Second})
+	check(90*time.Second, 10*time.Second, supervision.CommandTimeouts{Startup: 30 * time.Second, Message: 5 * time.Second, Fence: 90 * time.Second})
 	deadlines := map[string]any{"session_startup": "110s", "command_startup": "40s", "command_message": "250ms", "command_fence": "150s"}
 	value["deadlines"] = deadlines
-	check(110*time.Second, supervision.CommandTimeouts{Startup: 40 * time.Second, Message: 250 * time.Millisecond, Fence: 150 * time.Second})
+	check(110*time.Second, 10*time.Second, supervision.CommandTimeouts{Startup: 40 * time.Second, Message: 250 * time.Millisecond, Fence: 150 * time.Second})
+	deadlines["session_watch_write_timeout"] = "50ms"
+	check(110*time.Second, 50*time.Millisecond, supervision.CommandTimeouts{Startup: 40 * time.Second, Message: 250 * time.Millisecond, Fence: 150 * time.Second})
 	for key, original := range deadlines {
 		for _, invalid := range []any{"0s", "-1s", "9223372037s", "invalid", nil} {
+			if key == "session_watch_write_timeout" && invalid == nil {
+				continue // Omitted by earlier versions.
+			}
 			deadlines[key] = invalid
 			writeJSONFixture(t, path, value)
 			if _, _, _, err := load(path, launch); err == nil {

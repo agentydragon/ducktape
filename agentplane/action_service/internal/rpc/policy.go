@@ -75,7 +75,7 @@ func (s *Service) WatchActionPolicy(request *action_servicepb.WatchActionPolicyR
 			return err
 		}
 		if !proto.Equal(previous, current) {
-			if err := send(ctx, writeCtx, s.gate, stream, &action_servicepb.WatchActionPolicyResponse{ActionPolicy: current}); err != nil {
+			if err := send(ctx, writeCtx, s.gate, s.WatchWriteTimeout, stream, &action_servicepb.WatchActionPolicyResponse{ActionPolicy: current}); err != nil {
 				return err
 			}
 			previous = current

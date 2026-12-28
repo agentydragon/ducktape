@@ -58,7 +58,7 @@ func (s *OperatorService) WatchMcpServers(_ *operator_action_servicepb.WatchMcpS
 		}
 		for _, current := range linkages {
 			if held, sent := shown[current.GetServerId()]; sent && !proto.Equal(held, current) {
-				if err := send(ctx, writeCtx, s.gate, stream, &operator_action_servicepb.WatchMcpServersResponse{
+				if err := send(ctx, writeCtx, s.gate, s.WatchWriteTimeout, stream, &operator_action_servicepb.WatchMcpServersResponse{
 					Frame: &operator_action_servicepb.WatchMcpServersResponse_Upsert{Upsert: current},
 				}); err != nil {
 					return err
@@ -71,7 +71,7 @@ func (s *OperatorService) WatchMcpServers(_ *operator_action_servicepb.WatchMcpS
 		stop()
 		if errors.Is(err, grpcgate.ErrDraining) {
 			// A planned renewal, as for WatchActionRequests.
-			return send(ctx, ctx, s.gate, stream, &operator_action_servicepb.WatchMcpServersResponse{
+			return send(ctx, ctx, s.gate, s.WatchWriteTimeout, stream, &operator_action_servicepb.WatchMcpServersResponse{
 				Frame: &operator_action_servicepb.WatchMcpServersResponse_ReconnectRequired{ReconnectRequired: &emptypb.Empty{}},
 			})
 		}
@@ -84,13 +84,13 @@ func (s *OperatorService) WatchMcpServers(_ *operator_action_servicepb.WatchMcpS
 // sendLinkageOpening sends an upsert of each linkage, then caught_up.
 func (s *OperatorService) sendLinkageOpening(ctx, writeCtx context.Context, stream grpc.ServerStreamingServer[operator_action_servicepb.WatchMcpServersResponse], linkages []*operator_action_servicepb.McpServerLinkage) error {
 	for _, item := range linkages {
-		if err := send(ctx, writeCtx, s.gate, stream, &operator_action_servicepb.WatchMcpServersResponse{
+		if err := send(ctx, writeCtx, s.gate, s.WatchWriteTimeout, stream, &operator_action_servicepb.WatchMcpServersResponse{
 			Frame: &operator_action_servicepb.WatchMcpServersResponse_Upsert{Upsert: item},
 		}); err != nil {
 			return err
 		}
 	}
-	return send(ctx, writeCtx, s.gate, stream, &operator_action_servicepb.WatchMcpServersResponse{
+	return send(ctx, writeCtx, s.gate, s.WatchWriteTimeout, stream, &operator_action_servicepb.WatchMcpServersResponse{
 		Frame: &operator_action_servicepb.WatchMcpServersResponse_CaughtUp{CaughtUp: &emptypb.Empty{}},
 	})
 }

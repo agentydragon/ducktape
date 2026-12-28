@@ -97,6 +97,7 @@ type Service struct {
 	PolicyReady        func() error
 	Hub                *wakeups.Hub
 	WatchLease         time.Duration
+	WatchWriteTimeout  time.Duration
 	CentralTarget      *dispatcherconfig.CentralSampler
 	// MailboxLimits bound direct messages appended through AppendMailboxMessage.
 	MailboxLimits store.MailboxLimits

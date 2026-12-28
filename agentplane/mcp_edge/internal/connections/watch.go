@@ -19,8 +19,6 @@ const (
 	listPage = 64
 	// recheckInterval is how often a watch with nothing to send checks its bearer again.
 	recheckInterval = 5 * time.Second
-	// watchWriteTimeout bounds waiting for a watch Send to clear transport backpressure.
-	watchWriteTimeout = 5 * time.Second
 )
 
 // WatchConnections sends every Connection, then each one again whenever it changes. A NOTIFY only wakes the watch:
@@ -96,7 +94,7 @@ func (w *watch) sendReconnect(frame *pb.WatchConnectionsResponse) error {
 }
 
 func (w *watch) sendWithin(ctx context.Context, frame *pb.WatchConnectionsResponse) error {
-	return streaming.SendWithinStatus(ctx, watchWriteTimeout, w.stream.Send, frame, "Connection watch write deadline expired")
+	return streaming.SendWithinStatus(ctx, cmp.Or(w.service.WatchWriteTimeout, 5*time.Second), w.stream.Send, frame, "Connection watch write deadline expired")
 }
 
 // open sends an upsert of every Connection, oldest first, then caught_up.

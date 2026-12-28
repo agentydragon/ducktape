@@ -31,7 +31,10 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 
-const DefaultSessionStartupTimeout = 90 * time.Second
+const (
+	DefaultSessionStartupTimeout    = 90 * time.Second
+	DefaultSessionWatchWriteTimeout = 10 * time.Second
+)
 
 const DefaultSessionReconcileConcurrency = 16
 
@@ -346,6 +349,7 @@ func compose(f *envconfig.Configuration, launchPath string) (Resolved, map[strin
 		Control:                     f.GetControl(),
 		StateDir:                    f.GetStateDir(),
 		SessionStartupTimeout:       sessionStartup,
+		SessionWatchWriteTimeout:    protosettings.DurationOr(f.GetDeadlines().GetSessionWatchWriteTimeout(), DefaultSessionWatchWriteTimeout),
 		SessionReconcileConcurrency: sessionReconcileConcurrency,
 		WorkspaceRoot:               f.GetWorkspaceRoot(),
 		Launch:                      launch,

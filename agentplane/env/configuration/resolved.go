@@ -25,6 +25,7 @@ type Resolved struct {
 	ModelConfigTarget           *string
 	StateDir                    string
 	SessionStartupTimeout       time.Duration
+	SessionWatchWriteTimeout    time.Duration
 	SessionReconcileConcurrency int
 	Launch                      *envconfig.Launch
 	// HarnessStoreUID is the optional HarnessStore Volume UID in the binary launch file.

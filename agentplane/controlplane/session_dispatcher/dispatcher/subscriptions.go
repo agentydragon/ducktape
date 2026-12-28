@@ -276,7 +276,7 @@ func (s *Service) WatchSubscriptions(r *dispatcherpb.WatchSubscriptionsRequest, 
 	lease, end := context.WithTimeout(ctx, s.WatchLease)
 	defer end()
 	send := func(frame *dispatcherpb.WatchSubscriptionsResponse) error {
-		err := streaming.SendWithin(lease, watchWriteTimeout, stream.Send, frame)
+		err := streaming.SendWithin(lease, s.watchWriteTimeout(), stream.Send, frame)
 		if errors.Is(err, streaming.ErrSendTimeout) {
 			return status.Error(codes.DeadlineExceeded, "subscription watch write deadline expired")
 		}

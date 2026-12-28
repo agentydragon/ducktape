@@ -819,6 +819,8 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	actionAPI := rpc.NewService(requests, hub, c.actionGroups, admission, policy, rpc.Submissions{
 		Executors: actions, Provider: policies.NewProvider(visibility),
 	})
+	watchWriteTimeout := c.settings.GetWatchWriteTimeout().AsDuration()
+	actionAPI.WatchWriteTimeout = watchWriteTimeout
 	action_servicepb.RegisterActionServiceServer(grpcServer, actionAPI)
 	if err := discovery.Register(grpcServer, &action_servicepb.ActionService_ServiceDesc); err != nil {
 		return err
@@ -837,10 +839,14 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			previews.Grocy[binding.PresentationBindingID] = supervisors[key]
 		}
 	}
-	operator_action_servicepb.RegisterOperatorActionServiceServer(grpcServer, rpc.NewOperatorService(requests, hub, admission, linkages, previews))
+	operatorAPI := rpc.NewOperatorService(requests, hub, admission, linkages, previews)
+	operatorAPI.WatchWriteTimeout = watchWriteTimeout
+	operator_action_servicepb.RegisterOperatorActionServiceServer(grpcServer, operatorAPI)
 	// The callback is public: its single-use state, not a bearer, authorizes completion.
 	linkage_servicepb.RegisterLinkageServiceServer(grpcServer, linkage.NewService(linkages))
-	web_push_servicepb.RegisterWebPushServiceServer(grpcServer, rpc.NewPushService(push.NewSubscriptions(db), pushIdentity, hub, admission))
+	pushAPI := rpc.NewPushService(push.NewSubscriptions(db), pushIdentity, hub, admission)
+	pushAPI.WatchWriteTimeout = watchWriteTimeout
+	web_push_servicepb.RegisterWebPushServiceServer(grpcServer, pushAPI)
 	working, drain := context.WithCancel(ctx)
 	var supervising sync.WaitGroup
 	if hintClient != nil {

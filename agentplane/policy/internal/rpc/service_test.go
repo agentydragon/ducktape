@@ -825,7 +825,7 @@ func TestPolicyWatchRevalidatesServiceCertificateBeforeEachFrame(t *testing.T) {
 	}
 	stream := &bindingFrames{}
 	frame := &policypb.WatchPolicyBindingsResponse{}
-	if err := send(ctx, stream, frame); err != nil {
+	if err := send(ctx, 5*time.Second, stream, frame); err != nil {
 		t.Fatal(err)
 	}
 	remote, ok := peer.FromContext(ctx)
@@ -833,7 +833,7 @@ func TestPolicyWatchRevalidatesServiceCertificateBeforeEachFrame(t *testing.T) {
 		t.Fatal("peer context missing after admission")
 	}
 	remote.AuthInfo.(credentials.TLSInfo).State.PeerCertificates[0].NotAfter = time.Now().Add(-time.Minute)
-	if err := send(ctx, stream, frame); status.Code(err) != codes.Unauthenticated {
+	if err := send(ctx, 5*time.Second, stream, frame); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("expired watch: %v", err)
 	}
 	if len(stream.frames) != 1 {

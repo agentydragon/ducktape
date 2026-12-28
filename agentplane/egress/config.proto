@@ -138,6 +138,9 @@ message Settings {
   google.protobuf.Duration database_operation_timeout = 35 [(buf.validate.field).duration.gt = {}];
   int32 pgcancel_worker_limit = 36 [(buf.validate.field).int32.gt = 0];
   agentplane.proto.DatabasePool database_pool = 32 [(buf.validate.field).required = true];
+
+  // Bounds each watch response write to a slow reader. Defaults to 5s.
+  google.protobuf.Duration watch_write_timeout = 37 [(buf.validate.field).duration.gt = {}];
 }
 
 message FeatureGates {

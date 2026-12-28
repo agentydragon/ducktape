@@ -428,6 +428,21 @@ func TestWatchDispatchesPublishesWakeOnlyReceiptChanges(t *testing.T) {
 	}
 }
 
+func TestWatchDispatchesWriteTimeout(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	release := make(chan struct{})
+	stream := &blockedDispatchWatch{
+		ctx: ctx, started: make(chan struct{}), finished: make(chan struct{}), release: release,
+	}
+	defer close(release)
+	service := &Service{WatchWriteTimeout: 25 * time.Millisecond}
+	err := service.sendWatchDispatch(ctx, stream, &dispatcherpb.WatchDispatchesResponse{})
+	if status.Code(err) != codes.DeadlineExceeded || ctx.Err() != nil {
+		t.Fatalf("blocked dispatch write: %v, caller: %v", err, ctx.Err())
+	}
+}
+
 func TestWatchDispatchesEndsBlockedWriteOnLeaseOrCancellation(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -462,7 +477,7 @@ func TestWatchDispatchesEndsBlockedWriteOnLeaseOrCancellation(t *testing.T) {
 				// End the send's lease after Send starts, independent of how long a
 				// PostgreSQL connection or initial snapshot would take to acquire.
 				go func() {
-					err := sendWatchDispatch(leaseCtx, stream, &dispatcherpb.WatchDispatchesResponse{
+					err := (&Service{}).sendWatchDispatch(leaseCtx, stream, &dispatcherpb.WatchDispatchesResponse{
 						Frame: &dispatcherpb.WatchDispatchesResponse_CaughtUp{CaughtUp: &dispatcherpb.CaughtUp{}},
 					})
 					if status.Code(err) != codes.Canceled {

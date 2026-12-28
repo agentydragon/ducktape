@@ -1,6 +1,7 @@
 package dispatcher
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"time"
@@ -17,15 +18,16 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// watchWriteTimeout bounds how long a slow reader can hold a Dispatcher watch.
-const watchWriteTimeout = 5 * time.Second
+func (s *Service) watchWriteTimeout() time.Duration {
+	return cmp.Or(s.WatchWriteTimeout, 5*time.Second)
+}
 
-func sendWatchDispatch(
+func (s *Service) sendWatchDispatch(
 	ctx context.Context,
 	stream grpc.ServerStreamingServer[dispatcherpb.WatchDispatchesResponse],
 	frame *dispatcherpb.WatchDispatchesResponse,
 ) error {
-	return streaming.SendWithinStatus(ctx, watchWriteTimeout, stream.Send, frame, "dispatcher watch write deadline expired")
+	return streaming.SendWithinStatus(ctx, s.watchWriteTimeout(), stream.Send, frame, "dispatcher watch write deadline expired")
 }
 
 // subscribeDispatches registers before the initial read. A reconnect wakes both
@@ -116,7 +118,7 @@ func (s *Service) WatchDispatches(request *dispatcherpb.WatchDispatchesRequest, 
 			return watchEnd(ctx, leaseCtx, apiError(err))
 		}
 		for _, change := range batch.Changes {
-			if err := sendWatchDispatch(leaseCtx, stream, &dispatcherpb.WatchDispatchesResponse{
+			if err := s.sendWatchDispatch(leaseCtx, stream, &dispatcherpb.WatchDispatchesResponse{
 				Frame:       &dispatcherpb.WatchDispatchesResponse_Dispatch{Dispatch: change.Dispatch},
 				ResumeToken: resumetoken.Encode(change.Version, digest),
 			}); err != nil {
@@ -124,7 +126,7 @@ func (s *Service) WatchDispatches(request *dispatcherpb.WatchDispatchesRequest, 
 			}
 		}
 		if first || batch.Through > last {
-			if err := sendWatchDispatch(leaseCtx, stream, &dispatcherpb.WatchDispatchesResponse{
+			if err := s.sendWatchDispatch(leaseCtx, stream, &dispatcherpb.WatchDispatchesResponse{
 				Frame:       &dispatcherpb.WatchDispatchesResponse_CaughtUp{CaughtUp: &dispatcherpb.CaughtUp{}},
 				ResumeToken: resumetoken.Encode(batch.Through, digest),
 			}); err != nil {

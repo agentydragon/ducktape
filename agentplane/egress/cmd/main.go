@@ -330,6 +330,7 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 		return err
 	}
 	adminServer, err := newAdminServer(c, admin.ServiceOptions{
+		WatchWriteTimeout:     c.settings.GetWatchWriteTimeout().AsDuration(),
 		WindowSubscriberQueue: int(queues.GetWindowSubscriber()),
 		Decisions:             store, Changes: changes, HistoryHealth: decisions, Index: index.Health, Credentials: index,
 	}, authentication, index)
