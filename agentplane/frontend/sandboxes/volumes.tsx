@@ -131,7 +131,8 @@ function VolumeTableHead({ picking }: { picking: boolean }): JSX.Element {
     <Table.Thead>
       <Table.Tr>
         {picking ? <Table.Th>Choose</Table.Th> : <Table.Th>Purpose</Table.Th>}
-        <Table.Th>{picking ? "Volume ID" : "Volume ID / Pool"}</Table.Th>
+        <Table.Th>Volume ID</Table.Th>
+        {!picking && <Table.Th>Pool</Table.Th>}
         {!picking && <Table.Th>Actions</Table.Th>}
         <Table.Th ta="right">Capacity</Table.Th>
         {!picking && <Table.Th>Attachment</Table.Th>}
@@ -252,15 +253,14 @@ function VolumeTable({
                           {v.environmentUid && <Text size="xs">Sandbox UID: {v.environmentUid}</Text>}
                         </Stack>
                       </details>
-                      {onDelete && (
-                        <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
-                          {!v.poolUid
-                            ? "Unpooled"
-                            : (poolNames?.get(v.poolUid) ??
-                              (poolNames ? "Unknown pool · " : "Pool UID · ") + v.poolUid)}
-                        </Text>
-                      )}
                     </Table.Td>
+                    {onDelete && (
+                      <Table.Td style={{ overflowWrap: "anywhere" }}>
+                        {!v.poolUid
+                          ? "Unpooled"
+                          : (poolNames?.get(v.poolUid) ?? (poolNames ? "Unknown pool · " : "Pool UID · ") + v.poolUid)}
+                      </Table.Td>
+                    )}
                     {onDelete && (
                       <Table.Td>
                         {needsSessions && !references && referencesStatus && (
@@ -465,6 +465,7 @@ export function VolumesPage(): JSX.Element {
           <Title order={2} size="h5">
             Storage pools
           </Title>
+          {/* TODO: Remove Refresh pools when storage pools support a watch. */}
           <Button size="compact-sm" variant="subtle" loading={pools.isFetching} onClick={() => void pools.refetch()}>
             Refresh pools
           </Button>
