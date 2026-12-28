@@ -439,7 +439,7 @@ async def seed(server: KubernetesApiServer, policy: PolicyController, *, vmi_onl
         for name in (SUBJECT_A, SUBJECT_B)
     }
     async with policy.client(POLICY_MANAGER_URI) as manager:
-        await manager.create_egress_credential(
+        credential = await manager.create_egress_credential(
             _CONTRACT_CREDENTIAL,
             {
                 "source": {"secretRef": {"name": _CONTRACT_CREDENTIAL, "key": "key"}},
@@ -455,7 +455,7 @@ async def seed(server: KubernetesApiServer, policy: PolicyController, *, vmi_onl
                         "http": {
                             "hosts": [UPSTREAM_HOST],
                             "paths": ["/contract", "/contract-sse", "/contract-ws", _CONTRACT_PATH],
-                            "credentialRef": {"name": _CONTRACT_CREDENTIAL},
+                            "credentialRef": {"uid": credential.identity.uid},
                         }
                     },
                     {"http": {"hosts": [UPSTREAM_HOST], "paths": ["/public/**"]}},
@@ -745,7 +745,7 @@ async def test_postgres_uses_secret_for_the_matching_role_and_database_through_s
             ),
         )
         async with egress.policy.client(POLICY_MANAGER_URI) as manager:
-            await manager.create_egress_credential(
+            credential = await manager.create_egress_credential(
                 credential_name,
                 {
                     "source": {"secretRef": {"name": credential_name, "key": "password"}},
@@ -766,7 +766,7 @@ async def test_postgres_uses_secret_for_the_matching_role_and_database_through_s
                         "grants": [
                             {
                                 "postgres": {
-                                    "credentialRef": {"name": credential_name},
+                                    "credentialRef": {"uid": credential.identity.uid},
                                     "endpoint": {
                                         "host": UPSTREAM_HOST,
                                         "port": local_upstream_port,

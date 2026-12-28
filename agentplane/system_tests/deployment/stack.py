@@ -11,6 +11,7 @@ OIDC redirects name it.
 import asyncio
 import contextlib
 import contextvars
+import copy
 import json
 import logging
 import os
@@ -217,11 +218,24 @@ def _pod_template_images(objects: list[dict[str, Any]]) -> set[str]:
 
 async def _seed_policies(cluster: Cluster, objects: list[dict[str, Any]]) -> None:
     async with policy_manager_client(cluster) as client:
+        # This fixture seeds the catalog without the Crossplane reconciler.
+        credentials = {}
         for obj in objects:
             if obj["kind"] == "EgressCredential":
-                await client.create_egress_credential(obj["metadata"]["name"], obj["spec"]["forProvider"])
-            elif obj["kind"] == "PolicySet":
-                await client.create_policy_set(obj["metadata"]["name"], obj["spec"]["forProvider"])
+                name = obj["metadata"]["name"]
+                record = await client.create_egress_credential(name, obj["spec"]["forProvider"])
+                credentials[name] = record.identity.uid
+        for obj in objects:
+            if obj["kind"] == "PolicySet":
+                spec = copy.deepcopy(obj["spec"]["forProvider"])
+                for grant in spec["grants"]:
+                    for protocol in ("http", "git", "github", "postgres"):
+                        ref = grant.get(protocol, {}).get("credentialRef")
+                        if ref is not None and "name" in ref:
+                            uid = credentials[ref.pop("name")]
+                            if ref.setdefault("uid", uid) != uid:
+                                raise ValueError("credential UID mismatch in test fixture")
+                await client.create_policy_set(obj["metadata"]["name"], spec)
         for obj in objects:
             if obj["kind"] == "PolicyBinding":
                 await client.create_policy_binding(obj["metadata"]["name"], obj["spec"]["forProvider"])
