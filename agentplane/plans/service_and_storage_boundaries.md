@@ -816,6 +816,24 @@ Responses show selected fields. The new create and Volume rules extend today's
 [Environment rules](../docs/adr_environment_rules.md); see
 [current restrictions](#implementation-and-open-questions).
 
+###### Presets, grants and templates
+
+An **app preset** fills editable fields. A **service grant** limits what the
+caller can submit successfully. For example, the Build preset might fill in
+2 CPUs and a 20 GiB workspace. The operator can select it and change the CPU
+limit to 4. A builder with the exact grant below can launch at 2 CPUs without
+selecting any preset, but gets a refusal at 4 even if it sends `preset: Build`.
+Treat the preset name as optional provenance. The Volume grant separately
+checks the pool, purpose, layout and size when the workspace is created.
+
+Today's [EnvironmentTemplate](../controlplane/environments/templatespec/types.go)
+also supplies the actual Pod or VM definition. Keep that construction in the
+backend. For example, callers need not specify how to mount credentials or
+connect a proxy sidecar. Start with one service implementation per supported
+case. If operators need several implementations for the same caller options,
+decide whether their differences warrant another typed option. Avoid requiring
+callers to name a mutable template to get the requested behavior.
+
 ###### Which agents can launch a build Pod?
 
 An operator gives builders A and B the same role. Each can launch only as
