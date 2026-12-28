@@ -73,7 +73,7 @@ def test_thread_view_preserves_typed_or_historical_harness(
     if historical_harness is not None:
         attachment["historicalHarness"] = historical_harness
     view = thread_view_from_proto_json(
-        {"threadId": str(uuid4()), "createdAt": "2026-11-04T00:00:00Z"},
+        {"sessionId": str(uuid4()), "createdAt": "2026-11-04T00:00:00Z"},
         {"attached": attachment, "sandbox": {"name": "sandbox", "uid": "uid"}},
     )
     assert view.harness == want
@@ -109,20 +109,20 @@ async def test_thread_projection_uses_dispatcher_membership_with_optional_metada
                     ).SerializeToString(),
                     headers={"Content-Type": "application/proto"},
                 )
-            case path if path == procedure("app", "GetThreadMetadata"):
+            case path if path == procedure("app", "GetSessionMetadata"):
                 return httpx.Response(
                     200 if has_metadata else 404,
                     content=ParseDict(
                         {
                             "metadata": {
-                                "threadId": str(session_id),
+                                "sessionId": str(session_id),
                                 "createdAt": "2026-11-02T00:00:00Z",
                                 "name": "Test title",
                             }
                         }
                         if has_metadata
                         else {},
-                        app_service_pb2.GetThreadMetadataResponse(),
+                        app_service_pb2.GetSessionMetadataResponse(),
                     ).SerializeToString(),
                     headers={"Content-Type": "application/proto"},
                 )
@@ -204,7 +204,7 @@ async def test_artifact_inventory_pages_dispatcher_sessions_without_app_metadata
             return httpx.Response(
                 404 if session_id == pending else 200, content=b"", headers={"Content-Type": "application/proto"}
             )
-        if request.url.path == procedure("app", "GetThreadMetadata"):
+        if request.url.path == procedure("app", "GetSessionMetadata"):
             return httpx.Response(404, json={})
         raise AssertionError(f"unexpected request {request.url}")
 
@@ -230,7 +230,7 @@ async def test_native_dispatcher_transport_avoids_operator_only_http_facade() ->
     def respond(request: httpx.Request) -> httpx.Response:
         if request.url.path == procedure("history", "GetSessionSummary"):
             return httpx.Response(200, content=b"", headers={"Content-Type": "application/proto"})
-        if request.url.path == procedure("app", "GetThreadMetadata"):
+        if request.url.path == procedure("app", "GetSessionMetadata"):
             return httpx.Response(404, json={})
         raise AssertionError(f"native client must not use the operator HTTP facade: {request.url}")
 

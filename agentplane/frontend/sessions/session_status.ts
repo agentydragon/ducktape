@@ -20,7 +20,7 @@ export function sessionActivityFresh(live: Live<{ activity_current: boolean }>):
 
 export function observedSession(thread: SessionListItem | undefined, fresh: boolean): Session | undefined {
   const activity = thread?.session?.status?.activity?.kind;
-  if (!fresh || activity?.case !== "observed" || activity.value.sessionId !== thread?.metadata.threadId)
+  if (!fresh || activity?.case !== "observed" || activity.value.sessionId !== thread?.metadata.sessionId)
     return undefined;
   const session = activity.value;
   if (session.host.case === undefined || session.host.case !== thread.session?.placement?.kind.case) return undefined;
@@ -46,8 +46,8 @@ export function observedSession(thread: SessionListItem | undefined, fresh: bool
 
 /** The `useMutation` key and scope of archiving or unarchiving one Thread, from whichever view shows it. */
 export function threadArchiveChange(thread: SessionListItem): ReturnType<typeof itemMutation> {
-  const { threadId, name, archived } = thread.metadata;
-  return itemMutation("thread", threadId, "archive", `${archived ? "Unarchive" : "Archive"} ${name ?? threadId}`);
+  const { sessionId, name, archived } = thread.metadata;
+  return itemMutation("session", sessionId, "archive", `${archived ? "Unarchive" : "Archive"} ${name ?? sessionId}`);
 }
 
 export function archiveBlockReason(thread: SessionListItem, fresh: boolean): string | null {

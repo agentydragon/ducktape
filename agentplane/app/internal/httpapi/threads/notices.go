@@ -17,10 +17,10 @@ import (
 )
 
 type NoticeStore interface {
-	AcknowledgeNotice(context.Context, threadstore.OperatorScope, threadstore.NoticeRevision) error
-	FindNoticeAcknowledgements(context.Context, threadstore.OperatorScope, []threadstore.NoticeRevision) ([]threadstore.NoticeAcknowledgement, error)
-	ListNoticeAcknowledgements(context.Context, threadstore.OperatorScope, *int64, int) ([]threadstore.NoticeAcknowledgement, error)
-	ListExecutionFailureAcknowledgements(context.Context, threadstore.OperatorScope, *int64, int) ([]threadstore.NoticeAcknowledgement, error)
+	AcknowledgeNotice(context.Context, threadstore.SessionScope, threadstore.NoticeRevision) error
+	FindNoticeAcknowledgements(context.Context, threadstore.SessionScope, []threadstore.NoticeRevision) ([]threadstore.NoticeAcknowledgement, error)
+	ListNoticeAcknowledgements(context.Context, threadstore.SessionScope, *int64, int) ([]threadstore.NoticeAcknowledgement, error)
+	ListExecutionFailureAcknowledgements(context.Context, threadstore.SessionScope, *int64, int) ([]threadstore.NoticeAcknowledgement, error)
 }
 
 func noticeRevision(n *apppb.CommandNoticeRevision) (threadstore.NoticeRevision, error) {
@@ -38,7 +38,7 @@ func (h *Handler) AcknowledgeCommandNotice(ctx context.Context, request *apppb.A
 	if err != nil {
 		return nil, err
 	}
-	scope, err := h.operatorScope(ctx, request.GetThreadId())
+	scope, err := h.sessionScope(ctx, request.GetSessionId())
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +60,7 @@ func (h *Handler) BatchGetCommandNoticeAcknowledgements(ctx context.Context, req
 		}
 		notices = append(notices, notice)
 	}
-	scope, err := h.operatorScope(ctx, request.GetThreadId())
+	scope, err := h.sessionScope(ctx, request.GetSessionId())
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +80,7 @@ func (h *Handler) ListCommandNoticeAcknowledgements(ctx context.Context, request
 		size = 25
 	}
 	size = min(size, h.noticePageSize)
-	scope, err := h.operatorScope(ctx, request.GetThreadId())
+	scope, err := h.sessionScope(ctx, request.GetSessionId())
 	if err != nil {
 		return nil, err
 	}

@@ -15,10 +15,10 @@ const ID = "10000000-0000-4000-8000-000000000001";
 type Activity = NonNullable<NonNullable<MessageInitShape<typeof SessionSchema>["status"]>["activity"]>;
 
 const thread = (activity: Activity) =>
-  threadView({ metadata: { threadId: ID }, session: { sessionId: ID, status: { activity } } });
+  threadView({ metadata: { sessionId: ID }, session: { sessionId: ID, status: { activity } } });
 
 const hosted = (init: ObservedHostedSessionInit = {}) =>
-  threadView({ metadata: { threadId: ID }, session: observedHostedSession(ID, init) });
+  threadView({ metadata: { sessionId: ID }, session: observedHostedSession(ID, init) });
 
 describe("Dispatcher activity owns current Thread status", () => {
   it.each([
@@ -157,7 +157,7 @@ it.each([
 
 it("presents a historical record as read only without requiring a current Dispatcher watch", () => {
   const historical = threadView({
-    metadata: { threadId: ID },
+    metadata: { sessionId: ID },
     summary: { environment: undefined },
     historical: true,
     session: undefined,

@@ -31,11 +31,11 @@ type threadReadStoreFake struct {
 	threadhttp.OperatorThreadStateStore
 	mu sync.Mutex
 	// rows are in listing order, newest first.
-	rows   []threads.Thread
+	rows   []threads.SessionMetadata
 	limits []int
 }
 
-func (f *threadReadStoreFake) GetThread(_ context.Context, id uuid.UUID) (*threads.Thread, error) {
+func (f *threadReadStoreFake) GetSessionMetadata(_ context.Context, id uuid.UUID) (*threads.SessionMetadata, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, row := range f.rows {
@@ -53,10 +53,10 @@ func (f *threadReadStoreFake) ListPage(_ context.Context, limit int, after *thre
 	f.limits = append(f.limits, limit)
 	start := 0
 	if after != nil {
-		start = slices.IndexFunc(f.rows, func(row threads.Thread) bool { return row.ID == after.ID }) + 1
+		start = slices.IndexFunc(f.rows, func(row threads.SessionMetadata) bool { return row.ID == after.ID }) + 1
 	}
 	end := min(start+limit, len(f.rows))
-	page := threads.Page{Threads: slices.Clone(f.rows[start:end])}
+	page := threads.Page{Sessions: slices.Clone(f.rows[start:end])}
 	if end < len(f.rows) {
 		last := f.rows[end-1]
 		page.Next = &threads.PageCursor{CreatedAt: last.CreatedAt, ID: last.ID}
@@ -64,7 +64,7 @@ func (f *threadReadStoreFake) ListPage(_ context.Context, limit int, after *thre
 	return page, nil
 }
 
-func (f *threadReadStoreFake) Rename(_ context.Context, id uuid.UUID, name *string) (threads.Thread, error) {
+func (f *threadReadStoreFake) Rename(_ context.Context, id uuid.UUID, name *string) (threads.SessionMetadata, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for index, row := range f.rows {
@@ -73,8 +73,8 @@ func (f *threadReadStoreFake) Rename(_ context.Context, id uuid.UUID, name *stri
 			return f.rows[index], nil
 		}
 	}
-	row := threads.Thread{ID: id, CreatedAt: time.Now(), Name: name}
-	f.rows = append([]threads.Thread{row}, f.rows...)
+	row := threads.SessionMetadata{ID: id, CreatedAt: time.Now(), Name: name}
+	f.rows = append([]threads.SessionMetadata{row}, f.rows...)
 	return row, nil
 }
 
@@ -95,31 +95,31 @@ func threadReadSession(id uuid.UUID) *dispatcherpb.Session {
 	return &dispatcherpb.Session{SessionId: id.String()}
 }
 
-type threadMetadataChangesFake struct {
+type sessionMetadataChangesFake struct {
 	connected    atomic.Bool
 	updates      chan struct{}
 	unsubscribed chan struct{}
 }
 
-func (f *threadMetadataChangesFake) SubscribeKey(string, ...string) (<-chan struct{}, func(), error) {
+func (f *sessionMetadataChangesFake) SubscribeKey(string, ...string) (<-chan struct{}, func(), error) {
 	return f.Subscribe()
 }
-func (f *threadMetadataChangesFake) Connected() bool { return f.connected.Load() }
+func (f *sessionMetadataChangesFake) Connected() bool { return f.connected.Load() }
 
-func (f *threadMetadataChangesFake) Subscribe(...string) (<-chan struct{}, func(), error) {
+func (f *sessionMetadataChangesFake) Subscribe(...string) (<-chan struct{}, func(), error) {
 	return f.updates, func() { close(f.unsubscribed) }, nil
 }
 
-func TestThreadMetadataConnect(t *testing.T) {
+func TestSessionMetadataConnect(t *testing.T) {
 	for _, stop := range []string{"cancel", "drain"} {
 		t.Run(stop, func(t *testing.T) {
 			fixture := testauth.New(t)
-			changes := &threadMetadataChangesFake{updates: make(chan struct{}, 1), unsubscribed: make(chan struct{})}
+			changes := &sessionMetadataChangesFake{updates: make(chan struct{}, 1), unsubscribed: make(chan struct{})}
 			changes.connected.Store(true)
 			// Equal timestamps exercise the ID tiebreaker across three short pages.
 			store := &threadReadStoreFake{}
 			for range 5 {
-				store.rows = append(store.rows, threads.Thread{ID: uuid.New(), CreatedAt: time.Unix(1, 0).UTC()})
+				store.rows = append(store.rows, threads.SessionMetadata{ID: uuid.New(), CreatedAt: time.Unix(1, 0).UTC()})
 			}
 			server := newHTTPServer(fixture.Auth)
 			handler := threadhttp.NewHandler(threadhttp.Dependencies{ThreadPageSize: 2, Store: store, Updates: changes, DrainDone: server.DrainDone()})
@@ -128,9 +128,9 @@ func TestThreadMetadataConnect(t *testing.T) {
 			t.Cleanup(httpServer.Close)
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
-			watch := connect.NewClient[apppb.WatchThreadMetadataRequest, apppb.WatchThreadMetadataResponse](
-				httpServer.Client(), httpServer.URL+"/upstream/app"+apppb.AppService_WatchThreadMetadata_FullMethodName)
-			unauthenticated, err := watch.CallServerStream(ctx, connect.NewRequest(&apppb.WatchThreadMetadataRequest{}))
+			watch := connect.NewClient[apppb.WatchSessionMetadataRequest, apppb.WatchSessionMetadataResponse](
+				httpServer.Client(), httpServer.URL+"/upstream/app"+apppb.AppService_WatchSessionMetadata_FullMethodName)
+			unauthenticated, err := watch.CallServerStream(ctx, connect.NewRequest(&apppb.WatchSessionMetadataRequest{}))
 			if err == nil && !unauthenticated.Receive() {
 				err = unauthenticated.Err()
 			}
@@ -138,7 +138,7 @@ func TestThreadMetadataConnect(t *testing.T) {
 				t.Fatalf("unauthenticated watch: %v", err)
 			}
 
-			subscribe := connect.NewRequest(&apppb.WatchThreadMetadataRequest{})
+			subscribe := connect.NewRequest(&apppb.WatchSessionMetadataRequest{})
 			fixture.Authorize(&http.Request{Header: subscribe.Header()})
 			stream, err := watch.CallServerStream(ctx, subscribe)
 			if err != nil {
@@ -163,7 +163,7 @@ func TestThreadMetadataConnect(t *testing.T) {
 					if frame.GetUpsert() == nil {
 						t.Fatalf("unexpected frame %v", frame)
 					}
-					upserts = append(upserts, frame.GetUpsert().GetThreadId()+" "+frame.GetUpsert().GetName())
+					upserts = append(upserts, frame.GetUpsert().GetSessionId()+" "+frame.GetUpsert().GetName())
 				}
 			}
 			var opening []string
@@ -171,7 +171,7 @@ func TestThreadMetadataConnect(t *testing.T) {
 				opening = append(opening, row.ID.String()+" ")
 			}
 			if got := batch(true); !slices.Equal(got, opening) {
-				t.Fatalf("opening: got %d upserts, want every Thread newest first", len(got))
+				t.Fatalf("opening: got %d upserts, want every Session newest first", len(got))
 			}
 
 			store.mu.Lock()
@@ -215,35 +215,35 @@ func TestThreadMetadataConnect(t *testing.T) {
 	}
 }
 
-func TestThreadRenameWithoutHistorySession(t *testing.T) {
+func TestSessionRenameWithoutHistorySession(t *testing.T) {
 	id := uuid.New()
 	store := &threadReadStoreFake{}
 	handler := threadhttp.NewHandler(threadhttp.Dependencies{Store: store})
-	if _, err := handler.RenameThread(t.Context(), &apppb.RenameThreadRequest{ThreadId: id.String(), Name: proto.String("test-renamed")}); err != nil {
+	if _, err := handler.RenameSession(t.Context(), &apppb.RenameSessionRequest{SessionId: id.String(), Name: proto.String("test-renamed")}); err != nil {
 		t.Fatal(err)
 	}
-	metadata, err := handler.GetThreadMetadata(t.Context(), &apppb.GetThreadMetadataRequest{ThreadId: id.String()})
+	metadata, err := handler.GetSessionMetadata(t.Context(), &apppb.GetSessionMetadataRequest{SessionId: id.String()})
 	if err != nil || metadata.GetMetadata().GetName() != "test-renamed" {
 		t.Fatalf("metadata %v, %v", metadata, err)
 	}
 }
 
-func TestThreadMutationConnect(t *testing.T) {
+func TestSessionMutationConnect(t *testing.T) {
 	id := uuid.New()
-	store := &threadReadStoreFake{rows: []threads.Thread{{ID: id, CreatedAt: time.Now()}}}
+	store := &threadReadStoreFake{rows: []threads.SessionMetadata{{ID: id, CreatedAt: time.Now()}}}
 	fixture := testauth.New(t)
 	authentication := fixture.Auth
 	server := newHTTPServer(authentication)
-	threadMetadata := threadhttp.NewHandler(threadhttp.Dependencies{Store: store})
-	threadMetadata.RegisterRoutes(server)
+	sessionMetadata := threadhttp.NewHandler(threadhttp.Dependencies{Store: store})
+	sessionMetadata.RegisterRoutes(server)
 	handler := server.Handler(authentication)
 	call := func(name *string, authorized bool) *httptest.ResponseRecorder {
 		t.Helper()
-		data, err := proto.Marshal(&apppb.RenameThreadRequest{ThreadId: id.String(), Name: name})
+		data, err := proto.Marshal(&apppb.RenameSessionRequest{SessionId: id.String(), Name: name})
 		if err != nil {
 			t.Fatal(err)
 		}
-		req := httptest.NewRequest(http.MethodPost, "/upstream/app"+apppb.AppService_RenameThread_FullMethodName, bytes.NewReader(data))
+		req := httptest.NewRequest(http.MethodPost, "/upstream/app"+apppb.AppService_RenameSession_FullMethodName, bytes.NewReader(data))
 		req.Header.Set("Content-Type", "application/proto")
 		req.Header.Set("Connect-Protocol-Version", "1")
 		if authorized {
@@ -261,8 +261,8 @@ func TestThreadMutationConnect(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("rename: %d %s", response.Code, response.Body.String())
 	}
-	var renamed apppb.RenameThreadResponse
-	if err := proto.Unmarshal(response.Body.Bytes(), &renamed); err != nil || renamed.GetMetadata().GetThreadId() != id.String() || renamed.GetMetadata().GetName() != "title" {
+	var renamed apppb.RenameSessionResponse
+	if err := proto.Unmarshal(response.Body.Bytes(), &renamed); err != nil || renamed.GetMetadata().GetSessionId() != id.String() || renamed.GetMetadata().GetName() != "title" {
 		t.Fatalf("renamed metadata = %s: %v", response.Body.String(), err)
 	}
 	response = call(nil, true)
@@ -295,24 +295,24 @@ func TestDraftAndNoticeScope(t *testing.T) {
 			dispatcher := &threadReadDispatcherFake{wantID: id.String(), session: tc.session, err: tc.err}
 			h := threadhttp.NewHandler(threadhttp.Dependencies{Dispatcher: dispatcher})
 			draft := &drafthttp.Handler{Dispatcher: dispatcher}
-			_, err := h.AcknowledgeCommandNotice(t.Context(), &apppb.AcknowledgeCommandNoticeRequest{ThreadId: id.String(), Notice: notice})
+			_, err := h.AcknowledgeCommandNotice(t.Context(), &apppb.AcknowledgeCommandNoticeRequest{SessionId: id.String(), Notice: notice})
 			if status.Code(err) != tc.code {
 				t.Fatalf("acknowledge: %v", err)
 			}
-			_, err = h.BatchGetCommandNoticeAcknowledgements(t.Context(), &apppb.BatchGetCommandNoticeAcknowledgementsRequest{ThreadId: id.String(), Notices: []*apppb.CommandNoticeRevision{notice}})
+			_, err = h.BatchGetCommandNoticeAcknowledgements(t.Context(), &apppb.BatchGetCommandNoticeAcknowledgementsRequest{SessionId: id.String(), Notices: []*apppb.CommandNoticeRevision{notice}})
 			if status.Code(err) != tc.code {
 				t.Fatalf("lookup: %v", err)
 			}
-			_, err = h.ListCommandNoticeAcknowledgements(t.Context(), &apppb.ListCommandNoticeAcknowledgementsRequest{ThreadId: id.String()})
+			_, err = h.ListCommandNoticeAcknowledgements(t.Context(), &apppb.ListCommandNoticeAcknowledgementsRequest{SessionId: id.String()})
 			if status.Code(err) != tc.code {
 				t.Fatalf("history: %v", err)
 			}
 			attachment := &apppb.DraftAttachment{Target: &apppb.DraftAttachment_SessionId{SessionId: id.String()}}
-			_, err = draft.ListThreadDrafts(t.Context(), &apppb.ListThreadDraftsRequest{Attachment: attachment})
+			_, err = draft.ListDrafts(t.Context(), &apppb.ListDraftsRequest{Attachment: attachment})
 			if status.Code(err) != tc.code {
 				t.Fatalf("list drafts: %v", err)
 			}
-			_, err = draft.WriteThreadDraft(t.Context(), &apppb.WriteThreadDraftRequest{Attachment: attachment})
+			_, err = draft.WriteDraft(t.Context(), &apppb.WriteDraftRequest{Attachment: attachment})
 			if status.Code(err) != tc.code {
 				t.Fatalf("write draft: %v", err)
 			}
@@ -330,7 +330,7 @@ func TestOperatorPreferencesRequireBrowserLogin(t *testing.T) {
 	for _, procedure := range []string{
 		apppb.AppService_AcknowledgeCommandNotice_FullMethodName, apppb.AppService_ListCommandNoticeAcknowledgements_FullMethodName, apppb.AppService_BatchGetCommandNoticeAcknowledgements_FullMethodName,
 		apppb.AppService_WatchOperatorThreadStates_FullMethodName, apppb.AppService_MarkThreadSeen_FullMethodName, apppb.AppService_SetThreadTitle_FullMethodName,
-		apppb.AppService_ListDraftPresence_FullMethodName, apppb.AppService_ListThreadDrafts_FullMethodName, apppb.AppService_WriteThreadDraft_FullMethodName,
+		apppb.AppService_ListDraftPresence_FullMethodName, apppb.AppService_ListDrafts_FullMethodName, apppb.AppService_WriteDraft_FullMethodName,
 	} {
 		for _, authorized := range []bool{false, true} {
 			r := httptest.NewRequest(http.MethodPost, "/upstream/app"+procedure, nil)

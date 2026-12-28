@@ -134,7 +134,7 @@ Exceptions for now:
 - `WatchThread`: its starting state would be every message of the Thread, so its client reads a
   window with `ReadThread` and watches after that read's `last_change`.
 - App `WatchDraftChanges` only announces that the operator's drafts changed. Its client rereads
-  them with `ListDraftPresence` or `ListThreadDrafts` around its own writes and checks the account
+  them with `ListDraftPresence` or `ListDrafts` around its own writes and checks the account
   each read names, so streaming the drafts would not remove those reads.
 - Dispatcher `WatchSubscriptions` resumes after an integer `after_version`, where zero starts fresh,
   instead of a `resume_token`. Its lease ends with OK and no `reconnect_required`; its client

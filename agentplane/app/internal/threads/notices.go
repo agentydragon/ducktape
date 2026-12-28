@@ -25,10 +25,10 @@ type NoticeAcknowledgement struct {
 	AcknowledgedAt time.Time
 }
 
-func (s *Store) AcknowledgeNotice(ctx context.Context, scope OperatorScope, notice NoticeRevision) error {
+func (s *Store) AcknowledgeNotice(ctx context.Context, scope SessionScope, notice NoticeRevision) error {
 	if notice.OutcomeCursor > 0 {
 		return sqlcdb.New(s.db).AckFailure(ctx, sqlcdb.AckFailureParams{
-			ThreadID:        scope.ThreadID,
+			SessionID:       scope.SessionID,
 			OperatorIssuer:  scope.Issuer,
 			OperatorSubject: scope.Subject,
 			CommandID:       notice.CommandID,
@@ -36,7 +36,7 @@ func (s *Store) AcknowledgeNotice(ctx context.Context, scope OperatorScope, noti
 		})
 	}
 	return sqlcdb.New(s.db).AckReceipt(ctx, sqlcdb.AckReceiptParams{
-		ThreadID:        scope.ThreadID,
+		SessionID:       scope.SessionID,
 		OperatorIssuer:  scope.Issuer,
 		OperatorSubject: scope.Subject,
 		CommandID:       notice.CommandID,
@@ -44,7 +44,7 @@ func (s *Store) AcknowledgeNotice(ctx context.Context, scope OperatorScope, noti
 	})
 }
 
-func (s *Store) FindNoticeAcknowledgements(ctx context.Context, scope OperatorScope, notices []NoticeRevision) ([]NoticeAcknowledgement, error) {
+func (s *Store) FindNoticeAcknowledgements(ctx context.Context, scope SessionScope, notices []NoticeRevision) ([]NoticeAcknowledgement, error) {
 	if len(notices) == 0 || len(notices) > MaxNoticePage {
 		return nil, fmt.Errorf("expected 1 to %d notice revisions", MaxNoticePage)
 	}
@@ -55,7 +55,7 @@ func (s *Store) FindNoticeAcknowledgements(ctx context.Context, scope OperatorSc
 		commands[i], versions[i], outcomes[i] = n.CommandID, n.Version, n.OutcomeCursor
 	}
 	rows, err := sqlcdb.New(s.db).FindNotices(ctx, sqlcdb.FindNoticesParams{
-		ThreadID:        scope.ThreadID,
+		SessionID:       scope.SessionID,
 		OperatorIssuer:  scope.Issuer,
 		OperatorSubject: scope.Subject,
 		Commands:        commands,
@@ -74,22 +74,22 @@ func (s *Store) FindNoticeAcknowledgements(ctx context.Context, scope OperatorSc
 
 // ListNoticeAcknowledgements returns at most limit+1 records, newest insert first.
 // The immutable ID distinguishes simultaneous acknowledgements across browser tabs.
-func (s *Store) ListNoticeAcknowledgements(ctx context.Context, scope OperatorScope, before *int64, limit int) ([]NoticeAcknowledgement, error) {
+func (s *Store) ListNoticeAcknowledgements(ctx context.Context, scope SessionScope, before *int64, limit int) ([]NoticeAcknowledgement, error) {
 	return s.listAcknowledgements(ctx, scope, before, limit, false)
 }
 
-func (s *Store) ListExecutionFailureAcknowledgements(ctx context.Context, scope OperatorScope, before *int64, limit int) ([]NoticeAcknowledgement, error) {
+func (s *Store) ListExecutionFailureAcknowledgements(ctx context.Context, scope SessionScope, before *int64, limit int) ([]NoticeAcknowledgement, error) {
 	return s.listAcknowledgements(ctx, scope, before, limit, true)
 }
 
-func (s *Store) listAcknowledgements(ctx context.Context, scope OperatorScope, before *int64, limit int, execution bool) ([]NoticeAcknowledgement, error) {
+func (s *Store) listAcknowledgements(ctx context.Context, scope SessionScope, before *int64, limit int, execution bool) ([]NoticeAcknowledgement, error) {
 	if limit < 1 || limit > MaxNoticePage {
 		return nil, fmt.Errorf("expected a page of 1 to %d notices", MaxNoticePage)
 	}
 	// Include the cursor record so we can verify its ownership in the same snapshot.
 	// The token itself contains only its immutable row ID.
 	rowLimit := limit + 1
-	params := sqlcdb.ListNoticesParams{ThreadID: scope.ThreadID, OperatorIssuer: scope.Issuer, OperatorSubject: scope.Subject, Execution: execution}
+	params := sqlcdb.ListNoticesParams{SessionID: scope.SessionID, OperatorIssuer: scope.Issuer, OperatorSubject: scope.Subject, Execution: execution}
 	if before != nil {
 		rowLimit++
 		params.BeforeID, params.HasBefore = *before, true

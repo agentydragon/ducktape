@@ -9,7 +9,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanupMounted, renderWithMantine } from "../../../util/frontend/testing/react";
 import { createAppQueryClient } from "../transport/query";
-import { threadMetadataRoute } from "./testing/thread_metadata";
+import { sessionMetadataRoute } from "./testing/session_metadata";
 import { SessionDispatcherService } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { Home } from "./home";
 import { RoutedSessionsLiveProvider } from "./live";
@@ -34,14 +34,14 @@ SANDBOX.kubernetesDiagnostics!.pod = undefined;
 
 const THREADS = [
   threadView({
-    metadata: { threadId: "t-1", name: "Alpha thread" },
+    metadata: { sessionId: "t-1", name: "Alpha thread" },
     summary: {
       environment: { name: SANDBOX.name, uid: SANDBOX.uid },
       lastEventAt: timestampFromDate(new Date("2026-01-01T11:58:00Z")),
     },
   }),
   threadView({
-    metadata: { threadId: "t-2", name: "Beta thread" },
+    metadata: { sessionId: "t-2", name: "Beta thread" },
     summary: { environment: { name: SANDBOX.name, uid: SANDBOX.uid } },
   }),
 ];
@@ -56,7 +56,7 @@ async function render() {
     watch.send({ frame: { case: "caughtUp", value: {} } });
   });
   const threadWatches = threadListWatchRoutes(() => THREADS);
-  const metadata = threadMetadataRoute(() => THREADS.map((row) => row.metadata));
+  const metadata = sessionMetadataRoute(() => THREADS.map((row) => row.metadata));
   vi.stubGlobal(
     "fetch",
     rpcFetch([metadata.route, mailboxRoute.route, environmentsRoute.route, ...threadWatches.routes])

@@ -101,8 +101,8 @@ function thread({ metadata = {}, summary = {}, ...init }: ThreadViewInit): Sessi
   });
 }
 
-function sandboxThread(threadId: string, name: string, sandboxName: string): SessionListItem {
-  return thread({ metadata: { threadId, name }, summary: { environment: { name: sandboxName } } });
+function sandboxThread(sessionId: string, name: string, sandboxName: string): SessionListItem {
+  return thread({ metadata: { sessionId, name }, summary: { environment: { name: sandboxName } } });
 }
 
 function LocationProbe(): JSX.Element {
@@ -110,7 +110,7 @@ function LocationProbe(): JSX.Element {
   return <div data-testid="location">{location.pathname}</div>;
 }
 
-type ThreadWatchEnd = ServedRpcWatch<typeof AppService.method.watchThreadMetadata>[];
+type ThreadWatchEnd = ServedRpcWatch<typeof AppService.method.watchSessionMetadata>[];
 type InventoryWatches = ServedRpcWatch<typeof EnvironmentService.method.watchEnvironments>[];
 let listedThreads: SessionListItem[] = [];
 let sessionWatches: ServedRpcWatch<typeof dispatcher.watchSessions>[] = [];
@@ -130,7 +130,7 @@ async function pushSessionChange(session: NonNullable<ThreadViewInit["session"]>
   const sessionId = session.sessionId;
   if (!sessionId) throw new Error("Expected a Session id");
   const updated = threadView({
-    metadata: { threadId: sessionId },
+    metadata: { sessionId: sessionId },
     session,
   }).session;
   if (!updated) throw new Error("Expected Dispatcher Session activity");
@@ -208,7 +208,7 @@ async function render(
     for (const value of Object.values(sandboxes)) watch.send({ frame: { case: "upsert", value } });
     watch.send({ frame: { case: "caughtUp", value: {} } });
   });
-  const metadata = rpcWatchRoute(AppService.method.watchThreadMetadata, (watch) => {
+  const metadata = rpcWatchRoute(AppService.method.watchSessionMetadata, (watch) => {
     if (!metadata.served.some((previous) => previous.dropped)) sendListedThreads(watch, true);
   });
   const threadWatches = threadListWatchRoutes(() => listedThreads);
@@ -279,7 +279,7 @@ function location(): string | null | undefined {
 it("applies pushed renames and Environment state without marking a suspended harness live", async () => {
   const running = thread({
     metadata: {
-      threadId: "t-1",
+      sessionId: "t-1",
       name: "Before rename",
     },
     summary: {
@@ -376,7 +376,7 @@ it("marks a group whose Environment the inventory has not shown with a dot named
 it("shows chevrons in the shared status indicator when a fresh sidebar thread has an active turn", async () => {
   const active = thread({
     metadata: {
-      threadId: "t-1",
+      sessionId: "t-1",
       name: "Active thread",
     },
     summary: {
@@ -404,7 +404,7 @@ it("keeps Dispatcher activity live while retained History rows reconnect", async
   const threads = [
     thread({
       metadata: {
-        threadId: "t-1",
+        sessionId: "t-1",
         name: "Retained thread",
       },
       summary: {
@@ -451,7 +451,7 @@ it("groups threads by sandbox, showing each group's state and name", async () =>
       sandboxThread("t-2", "Clean up the stale branch", "demo-a1b2"),
       thread({
         metadata: {
-          threadId: "t-3",
+          sessionId: "t-3",
           name: "Investigate flaky CI",
         },
         summary: {
@@ -544,7 +544,7 @@ it("dims only the rows of threads whose harness is stopped", async () => {
   await render(
     [
       thread({
-        metadata: { threadId: "t-1", name: "Idle thread" },
+        metadata: { sessionId: "t-1", name: "Idle thread" },
         summary: {
           environment: { name: "test-sandbox" },
           attached: { harnessState: HarnessState.RUNNING },
@@ -552,7 +552,7 @@ it("dims only the rows of threads whose harness is stopped", async () => {
         },
       }),
       thread({
-        metadata: { threadId: "t-2", name: "Stopped thread" },
+        metadata: { sessionId: "t-2", name: "Stopped thread" },
         summary: {
           environment: { name: "test-sandbox" },
           attached: { harnessState: HarnessState.RUNNING },
@@ -648,7 +648,7 @@ it("shows archived threads through the expanded filters and archives a thread fr
       sandboxThread("t-1", "Active thread", "demo-a1b2"),
       thread({
         metadata: {
-          threadId: "t-2",
+          sessionId: "t-2",
           name: "Old spike",
           archived: true,
         },
@@ -714,7 +714,7 @@ it("keeps the open Thread in the list while it is archived and the archive filte
       sandboxThread("t-1", "Active thread", "demo-a1b2"),
       thread({
         metadata: {
-          threadId: "t-2",
+          sessionId: "t-2",
           name: "Open archive",
           archived: true,
         },
@@ -726,7 +726,7 @@ it("keeps the open Thread in the list while it is archived and the archive filte
       }),
       thread({
         metadata: {
-          threadId: "t-3",
+          sessionId: "t-3",
           name: "Other archive",
           archived: true,
         },
@@ -766,7 +766,7 @@ it.each([
     [
       thread({
         metadata: {
-          threadId: "t-1",
+          sessionId: "t-1",
           name,
         },
         summary: {
@@ -800,7 +800,7 @@ it.each([
   await render(
     [
       thread({
-        metadata: { threadId: "t-1", name: "Live thread" },
+        metadata: { sessionId: "t-1", name: "Live thread" },
         summary: {
           environment: { name: "demo" },
           attached: { harnessState: HarnessState.STOPPED },
@@ -1048,7 +1048,7 @@ it("counts each listed thread's unprocessed notifications and flags failed deliv
     },
   });
   await act(async () => {});
-  expect(noticeSessionIds.sort()).toEqual(threads.map(({ metadata }) => metadata.threadId).sort());
+  expect(noticeSessionIds.sort()).toEqual(threads.map(({ metadata }) => metadata.sessionId).sort());
   const badge = (name: string): [string | null, string | null] | undefined => {
     const element = row(name).querySelector(".agentplane-thread-list-row-notices");
     return element === null ? undefined : [element.getAttribute("data-state"), element.textContent];

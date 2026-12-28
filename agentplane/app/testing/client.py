@@ -417,16 +417,18 @@ class Client:
         )
         try:
             metadata = MessageToDict(
-                app_service_pb2.GetThreadMetadataResponse.FromString(
+                app_service_pb2.GetSessionMetadataResponse.FromString(
                     await self._rpc(
-                        "app", "GetThreadMetadata", app_service_pb2.GetThreadMetadataRequest(thread_id=str(thread_id))
+                        "app",
+                        "GetSessionMetadata",
+                        app_service_pb2.GetSessionMetadataRequest(session_id=str(thread_id)),
                     )
                 ).metadata
             )
         except httpx.HTTPStatusError as error:
             if error.response.status_code != HTTPStatus.NOT_FOUND:
                 raise
-            metadata = {"threadId": thread_id}
+            metadata = {"sessionId": thread_id}
         metadata["createdAt"] = session.created_at.ToJsonString()
         return thread_view_from_proto_json(metadata, summary, archived=session.status.archived)
 

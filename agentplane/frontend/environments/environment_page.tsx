@@ -240,7 +240,7 @@ export function SandboxPage({
   }, [requestedTab, sandbox, setSearchParams, vmConsoleAvailable]);
   // History's retained Thread projection, keyed by its ID.
   const threadById: Record<string, SessionListItem> = Object.fromEntries(
-    threads.map((thread) => [thread.metadata.threadId, thread])
+    threads.map((thread) => [thread.metadata.sessionId, thread])
   );
   const pendingThreadId = pendingCreate?.threadId;
   const projectedPendingThread = pendingThreadId ? threadById[pendingThreadId] : undefined;
@@ -367,7 +367,7 @@ export function SandboxPage({
         }
         rememberCreateAttempt(null);
       }
-      onOpenThread(thread.metadata.threadId);
+      onOpenThread(thread.metadata.sessionId);
     } catch (reason: unknown) {
       if (attempt) resolvingCreateAttempt.current = null;
       setError(displayableError(reason));
@@ -404,7 +404,7 @@ export function SandboxPage({
           </Button>
           <NotificationStatus
             sandbox={name}
-            sessionIds={visibleThreads.map((thread) => thread.metadata.threadId)}
+            sessionIds={visibleThreads.map((thread) => thread.metadata.sessionId)}
             opened={notificationsOpen}
             onClose={() => setNotificationsOpen(false)}
           />

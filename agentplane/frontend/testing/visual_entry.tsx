@@ -115,7 +115,7 @@ import {
   JournalStore,
   SystemComponentState,
   ListModelsResponseSchema,
-  WatchThreadMetadataResponseSchema,
+  WatchSessionMetadataResponseSchema,
   WatchOperatorThreadStatesResponseSchema,
 } from "../../app/api/app_service_pb";
 import { HeadlampSchema } from "../../app/public_config_pb";
@@ -202,7 +202,7 @@ function fail(code: Code, message: string): never {
 }
 
 function withDormantSession(thread: SessionListItem): SessionListItem {
-  return thread.metadata.threadId === RUNNING_THREAD
+  return thread.metadata.sessionId === RUNNING_THREAD
     ? {
         ...thread,
         metadata: { ...thread.metadata, name: "Dormant harness thread" },
@@ -216,7 +216,7 @@ function withDormantSession(thread: SessionListItem): SessionListItem {
 
 /** The `failedTurn` scenarios: the idle thread's history ends in a failed turn, which is also its last completed one. */
 function withFailedTurn(thread: SessionListItem): SessionListItem {
-  return thread.metadata.threadId === IDLE_THREAD
+  return thread.metadata.sessionId === IDLE_THREAD
     ? {
         ...thread,
         metadata: { ...thread.metadata, name: "Failed-turn thread" },
@@ -231,7 +231,7 @@ let currentPagedHistory: ReturnType<typeof pagedHistory> | null = null;
 const threadState: SandboxThreadFixtureState = {
   mapThread: (thread) => thread,
   threadEntityRows: (threadId) =>
-    threadId === THREADS[2].metadata.threadId ? statesRows(threadId) : standardRows(threadId),
+    threadId === THREADS[2].metadata.sessionId ? statesRows(threadId) : standardRows(threadId),
 };
 
 function realisticRolloutRows(threadId: string, entries: typeof rollout | typeof reportedRollout): ThreadEntity[] {
@@ -272,7 +272,7 @@ function realisticRolloutRows(threadId: string, entries: typeof rollout | typeof
 /** Serves the idle Thread as a finished Codex run named `name`, whose history is `entries`. */
 function serveRollout(name: string, entries: typeof rollout | typeof reportedRollout): void {
   threadState.mapThread = (thread) =>
-    thread.metadata.threadId === IDLE_THREAD
+    thread.metadata.sessionId === IDLE_THREAD
       ? {
           ...thread,
           metadata: { ...thread.metadata, name },
@@ -880,8 +880,8 @@ registerRoutes(
         .map((row) => inThread(sessionId, row)),
     });
   }),
-  rpcRoute(AppService.method.getThreadMetadata, (input) => {
-    const thread = threadById(input.threadId);
+  rpcRoute(AppService.method.getSessionMetadata, (input) => {
+    const thread = threadById(input.sessionId);
     return thread === undefined
       ? fail(Code.NotFound, "thread not found")
       : { metadata: threadState.mapThread(thread).metadata };
@@ -1215,23 +1215,23 @@ registerRoutes(
       signal
     )
   ),
-  rpcRoute(AppService.method.watchThreadMetadata, (_input, signal) => {
+  rpcRoute(AppService.method.watchSessionMetadata, (_input, signal) => {
     if (flags.has("threadsWaiting")) return rpcWatch([], signal);
     // Each publish resends every Thread, which is a valid batch of changes.
     const frames = () => {
       const updatesConnected = !flags.has("threadDatabaseDisconnected");
       return [
         ...THREADS_WITH_SANDBOXES.map((thread) =>
-          create(WatchThreadMetadataResponseSchema, {
+          create(WatchSessionMetadataResponseSchema, {
             frame: { case: "upsert", value: threadState.mapThread(thread).metadata },
             updatesConnected,
           })
         ),
-        create(WatchThreadMetadataResponseSchema, { frame: { case: "caughtUp", value: {} }, updatesConnected }),
+        create(WatchSessionMetadataResponseSchema, { frame: { case: "caughtUp", value: {} }, updatesConnected }),
       ];
     };
     return liveRpcWatch(
-      AppService.method.watchThreadMetadata,
+      AppService.method.watchSessionMetadata,
       frames(),
       frames,
       signal,
@@ -1243,7 +1243,7 @@ registerRoutes(
     const fields = input.selected?.fieldMask?.paths ?? [];
     const frames = () => [
       ...THREADS_WITH_SANDBOXES.map(threadState.mapThread)
-        .filter((thread) => wanted.has(thread.metadata.threadId))
+        .filter((thread) => wanted.has(thread.metadata.sessionId))
         .map((thread) =>
           create(WatchSessionSummariesResponseSchema, {
             observation: { case: "upsert", value: maskSessionSummary(thread.summary, fields) },
@@ -1331,7 +1331,7 @@ const visualHarness = {
   nameThread(threadId: string, name: string): void {
     const thread = requiredThread(threadId);
     thread.metadata.name = name;
-    publishStreams(AppService.method.watchThreadMetadata);
+    publishStreams(AppService.method.watchSessionMetadata);
   },
   centralSamplerOnSandbox(threadId: string, sandboxName: string): void {
     centralSamplerOnSandbox(threadId, sandboxName, (sessionId, activity) => {
@@ -1470,7 +1470,7 @@ const visualHarness = {
   },
   shortThreadSwitchHistory(): void {
     threadState.mapThread = (thread) =>
-      thread.metadata.threadId === IDLE_THREAD
+      thread.metadata.sessionId === IDLE_THREAD
         ? { ...thread, metadata: { ...thread.metadata, name: "Short thread arriving" } }
         : thread;
     threadState.threadEntityRows = shortThreadSwitchRows;

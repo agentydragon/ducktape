@@ -19,7 +19,7 @@ function sandbox(name: string, uid = `00000000-0000-4000-8000-${name.padStart(12
 
 function thread(id: string, sandboxName: string, uid: string, archived = false) {
   return threadView({
-    metadata: { threadId: id, archived },
+    metadata: { sessionId: id, archived },
     summary: { environment: { name: sandboxName, uid } },
   });
 }
@@ -82,7 +82,7 @@ it.each([
 it("groups historical Threads by retained Environment facts without attaching them to a live Environment", () => {
   const uid = `00000000-0000-4000-8000-${"sb-a".padStart(12, "0")}`;
   const retained = threadView({
-    metadata: { threadId: "historical" },
+    metadata: { sessionId: "historical" },
     summary: { environment: { name: "sb-a", uid } },
     historical: true,
     session: undefined,
@@ -99,7 +99,7 @@ it("groups historical Threads by retained Environment facts without attaching th
 
 it("gives historical Threads without a summary an explicit ownerless group", () => {
   const retained = threadView({
-    metadata: { threadId: "historical-without-summary" },
+    metadata: { sessionId: "historical-without-summary" },
     summary: { environment: undefined },
     historical: true,
   });

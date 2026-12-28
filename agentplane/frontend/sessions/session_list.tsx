@@ -97,7 +97,7 @@ function SessionRow({
   onOpen: (thread: SessionListItem) => void;
   setArchived: (thread: SessionListItem, archived: boolean) => Promise<void>;
 }): JSX.Element {
-  const threadId = thread.metadata.threadId;
+  const threadId = thread.metadata.sessionId;
   const change = threadArchiveChange(thread);
   const archive = useMutation({ ...change, mutationFn: (archived: boolean) => setArchived(thread, archived) });
   const archiving = useMutationProgress(change.mutationKey);
@@ -257,11 +257,11 @@ function ThreadGroupSection({
       </div>
       {group.threads.map((thread) => (
         <SessionRow
-          key={thread.metadata.threadId}
+          key={thread.metadata.sessionId}
           thread={thread}
           sandbox={group.sandbox}
           fresh={fresh}
-          current={current === thread.metadata.threadId}
+          current={current === thread.metadata.sessionId}
           detailed={detailed}
           notices={notices}
           onOpen={onOpen}
@@ -308,19 +308,19 @@ export function SessionList({
   const archived = data?.archived_count ?? 0;
   const hasArchiveFilter = archived > 0 || listing.includeArchived;
   const notices = useThreadNotices(
-    threads.filter((thread) => !thread.historical).map((thread) => thread.metadata.threadId)
+    threads.filter((thread) => !thread.historical).map((thread) => thread.metadata.sessionId)
   );
 
   // No refresh after an archive: the live stream carries the Thread's new state back, and a historical Thread's
   // comes in the answer.
   async function setArchived(thread: SessionListItem, archived: boolean): Promise<void> {
-    const updated = await archiveThread(thread.metadata.threadId, archived, thread.historical);
+    const updated = await archiveThread(thread.metadata.sessionId, archived, thread.historical);
     if (updated) setHistoricalArchived(updated.sessionId, updated.archived);
   }
 
   function openSession(thread: SessionListItem): void {
     onNavigate();
-    void navigate("/sessions/" + encodeURIComponent(thread.metadata.threadId));
+    void navigate("/sessions/" + encodeURIComponent(thread.metadata.sessionId));
   }
 
   const archiveFilter = (
