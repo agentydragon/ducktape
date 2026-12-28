@@ -152,27 +152,49 @@ async function makeRoom(db: IDBDatabase): Promise<void> {
     await trim(db, estimate.usage - estimate.quota * 0.8);
 }
 
-export class ThreadCache {
+export class ThreadCache<T = SavedEvents> {
   private constructor(
     private db: IDBDatabase,
-    private id: string
+    private id: string,
+    private size: (value: T) => number
   ) {}
   // The version last read or written; a save replaces only that one.
   private version: string | null = null;
   private writable = true;
 
   static async open(account: string | null, threadId: string): Promise<ThreadCache | null> {
+    return ThreadCache.entry(account, [threadId], (saved: SavedEvents) =>
+      [saved, ...(saved.earlier ?? [])].reduce(
+        (sum, range) =>
+          range.cuts.reduce(
+            (n, cut) => n + cut.byteLength,
+            range.entries.reduce((n, entry) => n + entry.byteLength, sum)
+          ),
+        0
+      )
+    );
+  }
+
+  static openAuthored(account: string | null, threadId: string): Promise<ThreadCache<Uint8Array> | null> {
+    return ThreadCache.entry(account, ["authored-v1", threadId], (bytes: Uint8Array) => bytes.byteLength);
+  }
+
+  private static async entry<V>(
+    account: string | null,
+    key: string[],
+    size: (value: V) => number
+  ): Promise<ThreadCache<V> | null> {
     if (!account) return null;
     try {
-      return new ThreadCache(await database(), JSON.stringify([account, threadId]));
+      return new ThreadCache(await database(), JSON.stringify([account, ...key]), size);
     } catch (error) {
       console.warn("Thread cache unavailable", error);
       return null;
     }
   }
 
-  /** The thread's saved Events, marked as used now. */
-  async read(): Promise<SavedEvents | null> {
+  /** The thread's snapshot, marked as used now. */
+  async read(): Promise<T | null> {
     try {
       const tx = this.db.transaction(["entries", "usage"], "readwrite");
       const store = tx.objectStore("usage");
@@ -184,26 +206,18 @@ export class ThreadCache {
       const [entry] = await Promise.all([result<Entry | undefined>(reading), finished(tx)]);
       // Read even an entry this reader cannot use, so a save knows its version and can replace it.
       this.version = entry?.version ?? null;
-      return (entry?.value as SavedEvents | undefined) ?? null;
+      return (entry?.value as T | undefined) ?? null;
     } catch (error) {
       console.warn("Could not read the saved thread", error);
       return null;
     }
   }
 
-  /** Replaces the thread's saved Events in one transaction, unless another tab replaced them
-   * since this one read or wrote them: then this one stops saving. */
-  async save(saved: SavedEvents): Promise<void> {
+  /** Replace or discard the snapshot only if another tab hasn't replaced it since our read. */
+  async save(saved: T | null): Promise<void> {
     if (!this.writable) return;
-    const bytes = [saved, ...(saved.earlier ?? [])].reduce(
-      (sum, range) =>
-        range.cuts.reduce(
-          (n, cut) => n + cut.byteLength,
-          range.entries.reduce((n, entry) => n + entry.byteLength, sum)
-        ),
-      0
-    );
-    const version = crypto.randomUUID();
+    const bytes = saved === null ? 0 : this.size(saved);
+    const version = saved === null ? null : crypto.randomUUID();
     const commit = async () => {
       const tx = this.db.transaction(["entries", "usage", "totals"], "readwrite");
       const done = finished(tx);
@@ -219,10 +233,15 @@ export class ThreadCache {
         meta.onsuccess = () => {
           const previous = meta.result as UsageRow | undefined;
           updateTotals(tx, (total) => {
-            total.threads += previous ? 0 : 1;
+            total.threads += Number(saved !== null) - Number(!!previous);
             total.bytes += bytes - (previous?.bytes ?? 0);
           });
         };
+        if (saved === null) {
+          entries.delete(this.id);
+          tx.objectStore("usage").delete(this.id);
+          return;
+        }
         entries.put({ id: this.id, version, value: saved });
         tx.objectStore("usage").put({ id: this.id, used: Date.now(), bytes });
       };

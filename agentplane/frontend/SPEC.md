@@ -67,7 +67,10 @@ icons. Scrolling up loads older messages automatically. Only the author
 can edit a message; earlier revisions remain readable. A failed send keeps the draft and retry key
 until the draft changes. Session activity and Interrupt require a matching subscription.
 The messenger watches delivery subscriptions and applies message edits and revocation at
-Thread checkpoints. Reconnecting reloads the requested window before resuming changes.
+Thread checkpoints. Reconnecting resumes after the last complete checkpoint. The messenger saves the
+latest 50 messages and their checkpoint together in the signed-in operator’s IndexedDB History cache.
+On return it shows saved messages while catching up and waits for a live checkpoint before sending or
+editing. Without a saved copy it reads the latest page. Loading earlier messages keeps the watch open.
 Under the title, a line says when the Thread's subscription is waiting for notifications, declined or
 stopped, or that the Thread has none; it says nothing until the subscriptions watch has caught up.
 

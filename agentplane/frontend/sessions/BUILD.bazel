@@ -1272,6 +1272,8 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":session_client",
+        ":thread_cache",
+        "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@connectrpc/connect",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/frontend/transport:connect",
@@ -1287,6 +1289,7 @@ agentplane_vitest_test(
     deps = [
         ":authored_client",
         "//:node_modules/@connectrpc/connect",
+        "//:node_modules/fake-indexeddb",
         "//:node_modules/vitest",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/frontend/testing:connect_fetch",
@@ -1394,6 +1397,7 @@ ts_library(
         ":client",
         ":composer",
         ":composer_drafts",
+        ":draft_presence",
         ":live",
         ":operator_thread_states",
         ":thread_inventory",
