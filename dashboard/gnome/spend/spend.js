@@ -12,11 +12,11 @@ import { panelOrder } from "./panelOrder.js";
 
 const TEST_START_NOW_MS = (() => {
   if (GLib.getenv("DASHBOARD_TEST") !== "1") return null;
-  const value = GLib.getenv("PLAID_SPEND_TEST_NOW");
+  const value = GLib.getenv("DASHBOARD_SPEND_TEST_NOW");
   if (value === null) return null;
   const timestamp = Date.parse(value);
   if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString() !== value) {
-    throw new Error("PLAID_SPEND_TEST_NOW must be a valid UTC timestamp in YYYY-MM-DDTHH:mm:ss.sssZ form");
+    throw new Error("DASHBOARD_SPEND_TEST_NOW must be a valid UTC timestamp in YYYY-MM-DDTHH:mm:ss.sssZ form");
   }
   return timestamp;
 })();
@@ -229,13 +229,13 @@ export const PlaidSpendIndicator = GObject.registerClass(
       this._historyGetter = new DBusGetter("GetPaceHistory");
       this._history = null;
       this._historyError = false;
-      const fixturePath = GLib.getenv("PLAID_SPEND_FIXTURE");
+      const fixturePath = GLib.getenv("DASHBOARD_SPEND_FIXTURE");
       this._fixtureMode = Boolean(fixturePath);
       this._testMode = GLib.getenv("DASHBOARD_TEST") === "1" || this._fixtureMode;
       this._statusItem = null;
       this._timingRefreshId = 0;
 
-      this._box = new St.BoxLayout({ y_align: Clutter.ActorAlign.CENTER, style_class: "plaid-spend-panel" });
+      this._box = new St.BoxLayout({ y_align: Clutter.ActorAlign.CENTER, style_class: "spend-panel" });
       this._icon = new St.Icon({ icon_name: "credit-card-symbolic", style_class: "system-status-icon" });
       this._label = new St.Label({ text: "Loading…", y_align: Clutter.ActorAlign.CENTER });
       this._paceWindowLabel = new St.Label({ y_align: Clutter.ActorAlign.CENTER });
@@ -244,7 +244,7 @@ export const PlaidSpendIndicator = GObject.registerClass(
       this._sparkline = new St.DrawingArea({ width: 60, height: 16, y_align: Clutter.ActorAlign.CENTER });
       this._sparklineColors = Object.fromEntries(
         ["good", "caution", "danger"].map((level) => {
-          const actor = new St.Widget({ visible: false, style_class: `plaid-spend-${level}` });
+          const actor = new St.Widget({ visible: false, style_class: `spend-${level}` });
           this._sparkline.add_child(actor);
           return [level, actor];
         })
@@ -347,8 +347,8 @@ export const PlaidSpendIndicator = GObject.registerClass(
         })
       );
       if (hasCurrentData(this._status, this._sourceHealth, this._freshness))
-        this._statusItem.label.add_style_class_name("plaid-spend-live");
-      else this._statusItem.label.remove_style_class_name("plaid-spend-live");
+        this._statusItem.label.add_style_class_name("spend-live");
+      else this._statusItem.label.remove_style_class_name("spend-live");
     }
 
     _canRefreshHistory() {
@@ -579,8 +579,8 @@ export const PlaidSpendIndicator = GObject.registerClass(
         this._sparklineUnavailable,
       ]) {
         for (const level of ["good", "caution", "danger", "unknown", "offline"])
-          actor.remove_style_class_name(`plaid-spend-${level}`);
-        actor.add_style_class_name(`plaid-spend-${signal.level}`);
+          actor.remove_style_class_name(`spend-${level}`);
+        actor.add_style_class_name(`spend-${signal.level}`);
       }
       this._label.set_text(fallback ?? formatCompactMoney(allowance?.available_minor_units, allowance?.currency));
       this._paceWindowLabel.set_text(window);
@@ -667,7 +667,7 @@ export const PlaidSpendIndicator = GObject.registerClass(
 
     _addReadOnly(text, styleClass = null) {
       const item = new PopupMenu.PopupMenuItem(text, { reactive: false, can_focus: false });
-      item.add_style_class_name("plaid-spend-read-only");
+      item.add_style_class_name("spend-read-only");
       if (styleClass) item.label.add_style_class_name(styleClass);
       this.menu.addMenuItem(item);
       return item;
@@ -685,17 +685,16 @@ export const PlaidSpendIndicator = GObject.registerClass(
       const cards = Array.isArray(this._view?.cards) ? this._view.cards : [];
       const current = hasCurrentData(this._status, this._sourceHealth, this._freshness);
       const cached = this._hasView && !current;
-      this._statusItem = this._addReadOnly("", "plaid-spend-status");
+      this._statusItem = this._addReadOnly("", "spend-status");
       this._statusItem.label.clutter_text.line_wrap = true;
       this._updateTimingItem();
       if (cached && this._view.generated_at) {
         const generated = `View generated ${formatTimestamp(this._view.generated_at)}`;
         this._addReadOnly(
           this._observedAt > 0 ? generated : `${generated} · observation time unknown`,
-          "plaid-spend-caption"
+          "spend-caption"
         );
-      } else if (this._status === "live" && !configured)
-        this._addReadOnly("Statement-cycle spend", "plaid-spend-header");
+      } else if (this._status === "live" && !configured) this._addReadOnly("Statement-cycle spend", "spend-header");
 
       if (allowance?.status === "active") {
         const window = this._settings.get_string("spend-pace-window");
@@ -703,24 +702,23 @@ export const PlaidSpendIndicator = GObject.registerClass(
         const label = signal.label.startsWith("Pace") ? `${window} ${signal.label.toLowerCase()}` : signal.label;
         this._addReadOnly(
           `${formatMoney(allowance.available_minor_units, allowance.currency)} available · ${label}`,
-          `plaid-spend-${signal.level}`
+          `spend-${signal.level}`
         );
         if (allowance.spending_signal === "warning") {
           const basis = allowance.forecast?.basis_period?.id === "rolling_30d" ? "30d" : "7d";
-          this._addReadOnly(`Overall warning · ${basis} forecast or pace`, "plaid-spend-caution");
+          this._addReadOnly(`Overall warning · ${basis} forecast or pace`, "spend-caution");
         }
         this._addReadOnly(
           `${formatPaceSummary(allowance, recent, "7d")} · ${formatPaceSummary(allowance, recent, "30d")}`
         );
         const daily = allowance.daily_reference_minor_units;
-        this._addReadOnly(`Leash ~${formatDaily(daily, allowance.currency)}`, "plaid-spend-caption");
+        this._addReadOnly(`Leash ~${formatDaily(daily, allowance.currency)}`, "spend-caption");
       } else if (partial || allowance?.status === "pending_activation") {
         this._addReadOnly(
           partial ? "Recorded flexible spending · partial coverage" : `Allowance starts ${allowance.activation_at}`,
-          partial ? "plaid-spend-caution" : "plaid-spend-header"
+          partial ? "spend-caution" : "spend-header"
         );
-        for (const issue of spending.account_issues ?? [])
-          this._addReadOnly(coverageIssueText(issue), "plaid-spend-caution");
+        for (const issue of spending.account_issues ?? []) this._addReadOnly(coverageIssueText(issue), "spend-caution");
         for (const window of ["7d", "30d"]) {
           const report = recentPeriod(recent, window);
           const total = formatMoney(report?.recorded_spend_minor_units, recent.currency);
@@ -728,10 +726,10 @@ export const PlaidSpendIndicator = GObject.registerClass(
             `${window} recorded: ${total} · ${formatDaily(report?.observed_daily_minor_units, recent.currency)}`
           );
         }
-        if (partial) this._addReadOnly("Allowance balance and forecast unavailable", "plaid-spend-caption");
+        if (partial) this._addReadOnly("Allowance balance and forecast unavailable", "spend-caption");
       } else if (spending?.status === "unavailable") {
-        this._addReadOnly("Spending unavailable", "plaid-spend-caution");
-        for (const issue of spending.account_issues) this._addReadOnly(coverageIssueText(issue), "plaid-spend-caution");
+        this._addReadOnly("Spending unavailable", "spend-caution");
+        for (const issue of spending.account_issues) this._addReadOnly(coverageIssueText(issue), "spend-caution");
         this._addReadOnly(
           spending.reason === "source_unavailable"
             ? "The spending source could not be read."
@@ -745,17 +743,14 @@ export const PlaidSpendIndicator = GObject.registerClass(
         const points = this._historyPoints();
         if (points.length > 0) this._addReadOnly(`Sparkline: last ${points.length} days of ${window} averages`);
         if (this._history && (cached || this._historyError))
-          this._addReadOnly(
-            `Pace history cached from ${formatTimestamp(this._history.generated_at)}`,
-            "plaid-spend-caption"
-          );
-        if (!this._history && this._historyError) this._addReadOnly("Pace history unavailable", "plaid-spend-caution");
+          this._addReadOnly(`Pace history cached from ${formatTimestamp(this._history.generated_at)}`, "spend-caption");
+        if (!this._history && this._historyError) this._addReadOnly("Pace history unavailable", "spend-caution");
         else if (this._history && points.filter((point) => point?.observed_daily_minor_units != null).length < 2)
-          this._addReadOnly("Pace history lacks coverage", "plaid-spend-caution");
+          this._addReadOnly("Pace history lacks coverage", "spend-caution");
         else if (points.some((point) => point?.coverage_complete === false))
-          this._addReadOnly("Shaded sparkline ranges have incomplete coverage", "plaid-spend-caution");
+          this._addReadOnly("Shaded sparkline ranges have incomplete coverage", "spend-caution");
         else if (points.some((point) => point?.observed_daily_minor_units == null))
-          this._addReadOnly("Pace history has coverage gaps", "plaid-spend-caption");
+          this._addReadOnly("Pace history has coverage gaps", "spend-caption");
       }
       if (recent) {
         const unmatchedSummaries = ["7d", "30d"].flatMap((window) => {
@@ -767,10 +762,10 @@ export const PlaidSpendIndicator = GObject.registerClass(
             : [];
         });
         if (unmatchedSummaries.length)
-          this._addReadOnly(`Unmatched: ${unmatchedSummaries.join(" · ")}`, "plaid-spend-caution");
+          this._addReadOnly(`Unmatched: ${unmatchedSummaries.join(" · ")}`, "spend-caution");
       }
       if (recent?.last_synced_at)
-        this._addReadOnly(`Oldest linked sync ${formatSyncAge(recent.last_synced_at)} ago`, "plaid-spend-caption");
+        this._addReadOnly(`Oldest linked sync ${formatSyncAge(recent.last_synced_at)} ago`, "spend-caption");
       if (allowance?.status !== "active") {
         const loading = !this._hasView && isConnecting(this._status);
         if (cards.length === 0 && !loading && this._status !== "authentication-required")
