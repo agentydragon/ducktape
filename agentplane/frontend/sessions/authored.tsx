@@ -44,7 +44,17 @@ import { InlineName } from "../ui/inline_name";
 import { PendingMark } from "../ui/pending_mark";
 import { ChangeFailure } from "../ui/change_failure";
 import { IconWithBadges } from "../ui/icon_with_badges";
-import { IconArchive, IconArchiveOff, IconDotsVertical, IconMessageCircle, IconPencil } from "../ui/icons";
+import {
+  IconArchive,
+  IconArchiveOff,
+  IconArrowLeft,
+  IconArrowRight,
+  IconDotsVertical,
+  IconLogs,
+  IconMessageCircle,
+  IconMessages,
+  IconPencil,
+} from "../ui/icons";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonText } from "../ui/placeholder";
 import { Composer } from "./composer";
@@ -101,8 +111,16 @@ export function useThreadAttachment(session: string): ThreadAttachment | undefin
 
 export function BackToThread({ session, id }: { session: string; id: string }): JSX.Element {
   return (
-    <Anchor size="sm" component={Link} to={threadPath(id, session)}>
-      Back to Thread
+    <Anchor
+      size="sm"
+      component={Link}
+      to={threadPath(id, session)}
+      aria-label="Back to Thread"
+      title="Back to Thread"
+      style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+    >
+      <IconMessages aria-hidden="true" />
+      <IconArrowLeft aria-hidden="true" />
     </Anchor>
   );
 }
@@ -523,6 +541,7 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
                 underline="never"
               >
                 <Group wrap="nowrap" gap="xs" w="100%">
+                  <IconMessages aria-hidden="true" />
                   <span className="agentplane-thread-list-row-name">{rowName}</span>
                   {closed}
                   {progress}
@@ -542,6 +561,7 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
           <Paper className="authored-thread-row" key={thread.threadId} p="md" withBorder>
             <Group gap="xs">
               {leading}
+              <IconMessages aria-hidden="true" />
               <Anchor component={Link} to={path}>
                 {rowName}
               </Anchor>
@@ -615,9 +635,12 @@ function InspectLink({
       to={"/sessions/" + encodeURIComponent(session)}
       state={{ fromThread: id }}
       size="sm"
-      style={{ whiteSpace: "nowrap" }}
+      aria-label={label}
+      title={label}
+      style={{ display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}
     >
-      {label}
+      <IconLogs aria-hidden="true" />
+      <IconArrowRight aria-hidden="true" />
     </Anchor>
   );
 }

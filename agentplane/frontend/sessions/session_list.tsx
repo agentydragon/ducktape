@@ -6,7 +6,15 @@ import { SandboxStatusTrigger } from "../sandboxes/status_tooltip";
 import { ActionIcon, Button, Skeleton, Switch, Text, TextInput, Tooltip } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 import type { EnvironmentDescriptor } from "../../controlplane/environments/api/environment_service_pb";
-import { IconArchive, IconArchiveOff, IconChevronDown, IconFingerprint, IconHistory, IconSearch } from "../ui/icons";
+import {
+  IconArchive,
+  IconArchiveOff,
+  IconChevronDown,
+  IconFingerprint,
+  IconHistory,
+  IconLogs,
+  IconSearch,
+} from "../ui/icons";
 import { type JSX, useId, useState } from "react";
 import { Link, useLocation, useMatch, useNavigate } from "react-router";
 
@@ -145,6 +153,7 @@ function SessionRow({
         live={notices.live.has(threadId)}
       />
       <span className="agentplane-thread-list-row-text">
+        <IconLogs aria-hidden="true" />
         <span className="agentplane-thread-list-row-name">{label}</span>
         {sessionMaterializationLabel(thread) && (
           <span className="agentplane-thread-list-row-detail">{sessionMaterializationLabel(thread)}</span>
