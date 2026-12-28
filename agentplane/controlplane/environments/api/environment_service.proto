@@ -28,7 +28,7 @@ service EnvironmentService {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
       name: "create"
-      description: "Create an Environment with an existing acting Identity and explicit workspace and harness store Volume UIDs. No policies or grants are created. Retry with the same name and identical arguments after an uncertain result."
+      description: "Create an Environment with an existing acting Identity. Independent storage requires a harness store UID and, if the template declares a workspace, a workspace volume UID. No policies or grants are created. Retry with the same name and identical arguments after an uncertain result."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
@@ -197,6 +197,8 @@ message CreateEnvironmentRequest {
   repeated string inbox_tags = 12;
   // Present only for an authorized Action Service launch. Included in the create intent;
   // the Action Service separately owns the launcher policy grants.
+  // CLEANUP(added 2026-12-28): retire with service_launchers once every running Action Service image
+  //   (`kubectl -n agentplane-staging get pods -l app.kubernetes.io/name=actions -o yaml`) has no orchestration_v1.
   EnvironmentLaunchOrigin launch_origin = 13 [(agentplane.proto.action_omit) = true];
   // With independent storage, supply a HarnessStore UID and a workspace
   // UID if the template declares a workspace. Allocate new Volumes before launch.

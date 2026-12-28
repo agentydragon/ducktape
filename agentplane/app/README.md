@@ -331,7 +331,7 @@ live inventory snapshot; suspended/deleted Environments disable runner controls.
 retained items are labelled incomplete rather than actively streaming. Environments
 owns Runtime attachment; loading a thread never rebuilds its history.
 
-`browser/test_thread_browser.py` loads the built SPA in hermetic Chromium against real application
+`browser/test_session_browser.py` loads the built SPA in hermetic Chromium against real application
 processes, PostgreSQL and History through a real HTTP/2 ingress. Only the runner source,
 Kubernetes and authentication boundaries are controlled. Its cases are split across Bazel
 shards. Traces and screenshots are test artifacts; inspect the images as well as results.

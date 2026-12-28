@@ -366,8 +366,17 @@ func ParseRule(g *resourcepb.Grant) (Rule, error) {
 	if len(rule.Hosts) == 0 || len(rule.Hosts) > maxHostsPerRule {
 		return Rule{}, fmt.Errorf("hosts needs 1 to %d entries", maxHostsPerRule)
 	}
+	// Methods and header field names both use the HTTP token grammar.
+	for _, method := range rule.Methods {
+		if !httpguts.ValidHeaderFieldName(method) {
+			return Rule{}, errors.New("method must be an HTTP token")
+		}
+	}
 	blanket := false
 	for _, host := range rule.Hosts {
+		if host == "" {
+			return Rule{}, errors.New("host must not be empty")
+		}
 		if len(host) > maxHostLength {
 			return Rule{}, fmt.Errorf("a host is longer than %d characters", maxHostLength)
 		}

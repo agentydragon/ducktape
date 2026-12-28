@@ -135,13 +135,15 @@ message EnvironmentService {
       string: {[agentplane.net.peertls.service_spiffe_id]: true}
     }
   }];
+  // CLEANUP(added 2026-12-28): no caller is configured; remove with launch_origin once every running Action Service image
+  //   (`kubectl -n agentplane-staging get pods -l app.kubernetes.io/name=actions -o yaml`) has no orchestration_v1.
   repeated string service_launchers = 5 [(buf.validate.field).repeated = {
     unique: true
     items: {
       string: {[agentplane.net.peertls.service_spiffe_id]: true}
     }
   }];
-  // Authorize the acting Identity and both Volume UIDs before creation.
+  // Authorize the acting Identity and any supplied Volume UIDs before creation.
   repeated string direct_creators = 24 [(buf.validate.field).repeated = {
     unique: true
     items: {

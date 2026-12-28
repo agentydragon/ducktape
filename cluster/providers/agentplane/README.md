@@ -50,9 +50,11 @@ names for creation and discovery and sends the observed record UID for mutations
   provider's SVID in both lists to manage policy sets and bindings.
 - `status.atProvider.uid` shows the PolicyService record UID. A name collision with a different owner surfaces as a reconcile
   error. A deleted declaration releases its finalizer without touching a foreign record.
-- The provider resolves `subject.identity.name` and each `policySets` name to service record UIDs before writing the
+- The provider resolves `subject.identity.name` and each `policySetRefs[].name` to service record UIDs before writing the
   binding. PolicySet grants with `credentialRef.name` are resolved to EgressCredential UIDs in the same way.
-- A `readStoragePoolInventory: {}` grant takes no selectors. It covers lookup and listing
+- Session and environment targets require explicit UIDs unless selecting self. Identity names, when given,
+  must match the pin. Sandbox names are descriptive only. The provider compares UID-only selectors.
+- `readStoragePoolInventory: {}` grant takes no selectors. It covers lookup and listing
   across all pools. To grant a set to every live Identity, including future ones, use
   `subject: {allIdentities: true}` alone and omit `spec.referencePolicies.identity`. This subject applies
   to **all** rules in the bound sets. Set references still resolve to UIDs.
@@ -60,15 +62,14 @@ names for creation and discovery and sends the observed record UID for mutations
   resolved UIDs to PolicyService, including when reconciling an older named binding. If a lookup fails, reconciliation
   retries without changing the binding.
 - To pin a binding directly, set `subject.identity.uid` and list the UIDs in `policySetRefs` (one `{uid: ...}` per
-  entry). Omit `policySets`, `policySetUids`, and name-based resolution policies for those sets. Named
+  entry). Omit name-based resolution policies for those sets. Named
   `IfNotPresent` references also become UID-only in PolicyService. Crossplane status associates names with
   observed UIDs so edits and reordered sets keep the original pins. If status is lost, recovery requires a
   live match with a stored UID. Supply explicit UIDs for ambiguous edits. List position does not establish a match.
 - `spec.referencePolicies` accepts per-reference `resolve: IfNotPresent|Always`; omission means `IfNotPresent`. That default
   keeps the first successful UID pin across reconciles. A new name-only reference waits and retries while its target is
   missing. Use `uid` on an Identity or on each entry in `policySetRefs` or `roleSetRefs` to pin a target explicitly.
-  Keep the ordered names in `policySets` or `roleSets` consistent with the references. Declarations can also supply
-  `policySetUids` and `roleSetUids` maps. Changing an explicit UID in the declaration
+  Changing an explicit UID in the declaration
   can rebind the reference. `Always` follows the current record behind the name and updates the pin when the target is
   replaced. A stored all-zero UUID is a known-missing pin and is not adopted under `IfNotPresent`; use `Always` to adopt a
   later target. `Always` cannot be combined with an explicit UID.

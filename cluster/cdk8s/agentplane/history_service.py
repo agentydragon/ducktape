@@ -147,10 +147,7 @@ class HistoryService(Construct):
             tls=serving_tls.client_tls(POLICY_CONTROLLER_URI, client_uri=HISTORY_SERVICE_URI),
         )
         reader_service_callers = {APP_URI} | (
-            {ACTIONS_URI}
-            if env.actions.orchestration_v1 is not None
-            or "session_service_history" in actions.service_profile_peers(env)
-            else set()
+            {ACTIONS_URI} if "session_service_history" in actions.service_profile_peers(env) else set()
         )
         # The defaults are written out so the ConfigMap states every value the service runs with.
         settings = config_pb2.Settings(

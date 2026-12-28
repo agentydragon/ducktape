@@ -156,7 +156,7 @@ func TestGetRulesTellsTheCallerHowToPresentEveryCredential(t *testing.T) {
 func TestGetRulesDiscoversPostgresTargetWithoutCredentialMaterial(t *testing.T) {
 	workload := rulesWorkload(t, "db-reader")
 	index := policy.NewIndex()
-	index.Rules.PutIdentity(workload.Identity)
+	index.Rules.PutIdentity(workload.Identity.UID)
 	index.Rules.PutPolicySet(policytest.Set(workload.policy.Namespace(), "database", &resourcepb.Grant{Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{CredentialRef: &resourcepb.CredentialRef{Name: "db-reader", Uid: "credential-uid"}, Endpoint: &resourcepb.PostgresRule{
 		Host: "postgres.example.test", Port: 6432, Databases: []string{"application", "analytics"},
 		Username: "app-reader", ClusterInternal: true,
@@ -205,7 +205,7 @@ func TestGetRulesDoesNotAdvertiseUnpinnedCredential(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			workload := rulesWorkload(t, "sb")
 			index := policy.NewIndex()
-			index.Rules.PutIdentity(workload.Identity)
+			index.Rules.PutIdentity(workload.Identity.UID)
 			index.Rules.PutPolicySet(policytest.Set(workload.policy.Namespace(), "github", &resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"api.github.com"}, CredentialRef: &resourcepb.CredentialRef{Name: githubCredential.Name, Uid: uid}}}}))
 			index.Rules.PutBinding(binding(workload.policy.Namespace(), workload.Identity, "grant", "github"))
 			index.PutCredential(githubCredential)
@@ -225,7 +225,7 @@ func TestGetRulesDoesNotAdvertiseUnpinnedCredential(t *testing.T) {
 func TestGetRulesNamesEachTargetByItsOwnFields(t *testing.T) {
 	workload := rulesWorkload(t, "sb")
 	index := policy.NewIndex()
-	index.Rules.PutIdentity(workload.Identity)
+	index.Rules.PutIdentity(workload.Identity.UID)
 	index.Rules.PutPolicySet(policytest.Set(workload.policy.Namespace(), "all-targets", githubRule))
 	index.Rules.PutBinding(binding(workload.policy.Namespace(), workload.Identity, "b", "all-targets"))
 	index.PutCredential(resources.Credential{
@@ -268,7 +268,7 @@ func TestGetRulesNamesEachTargetByItsOwnFields(t *testing.T) {
 func TestGetRulesKeepsAnEmptyListDistinctFromAnAbsentOne(t *testing.T) {
 	workload := rulesWorkload(t, "sb")
 	index := policy.NewIndex()
-	index.Rules.PutIdentity(workload.Identity)
+	index.Rules.PutIdentity(workload.Identity.UID)
 	index.Rules.PutPolicySet(policytest.Set(workload.policy.Namespace(), "none", &resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"a.example.com"}, Methods: []string{}, Paths: []string{}}}}))
 	index.Rules.PutBinding(binding(workload.policy.Namespace(), workload.Identity, "b", "none"))
 	fixture := serveGRPC(t, workload, index)
@@ -287,7 +287,7 @@ func TestGetRulesKeepsAnEmptyListDistinctFromAnAbsentOne(t *testing.T) {
 func TestGetRulesAnswersNoEgressWithNoPolicies(t *testing.T) {
 	workload := rulesWorkload(t, "nobody")
 	index := policy.NewIndex()
-	index.Rules.PutIdentity(workload.Identity)
+	index.Rules.PutIdentity(workload.Identity.UID)
 	fixture := serveGRPC(t, workload, index)
 
 	got, err := fixture.client.GetRules(t.Context(), &egressrulespb.GetRulesRequest{})

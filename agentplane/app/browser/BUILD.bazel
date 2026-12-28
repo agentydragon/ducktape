@@ -25,7 +25,7 @@ py_test(
         "//:conftest",
         "//agentplane/app/testing:connect",
         "//agentplane/app/testing:replication_process",
-        "//agentplane/app/testing:thread_browser",
+        "//agentplane/app/testing:session_browser",
         "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/controlplane/environments/testing:controller_site",
         "//testing/frontend_visual:capture",
@@ -37,15 +37,15 @@ py_test(
 )
 
 py_test(
-    name = "test_thread_browser",
+    name = "test_session_browser",
     size = "medium",
-    srcs = ["test_thread_browser.py"],
+    srcs = ["test_session_browser.py"],
     # A shard once hung after its cases passed until Bazel's 300 s kill; dump every stack first.
     args = [
         "-o",
         "faulthandler_timeout=200",
     ],
-    data = ["//agentplane/frontend/testing:bundled/cache_probe.js"],
+    data = ["//agentplane/frontend/sessions/testing:bundled/cache_probe.js"],
     exec_properties = _BROWSER_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
     shard_count = 12,
@@ -59,9 +59,9 @@ py_test(
         "//agentplane/app/testing:history_requests",
         "//agentplane/app/testing:http2_proxy",
         "//agentplane/app/testing:replication_source",
-        "//agentplane/app/testing:thread_browser",
-        "//agentplane/app/testing:thread_test_support",
-        "//agentplane/app/testing:thread_view_marks",
+        "//agentplane/app/testing:session_browser",
+        "//agentplane/app/testing:session_test_support",
+        "//agentplane/app/testing:session_view_marks",
         "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/controlplane/environments/api:environment_service_pb2_grpc",
         "//agentplane/controlplane/environments/testing/environmentcluster:kubernetes",
@@ -69,7 +69,7 @@ py_test(
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/controlplane/session_dispatcher/testing:dispatcher_process",
-        "//agentplane/frontend/testing:history_interactions",
+        "//agentplane/frontend/sessions/testing:history_interactions",
         "//agentplane/history_service/api:history_service_pb2",
         "//agentplane/history_service/testing:go_service",
         "//agentplane/history_service/testing:history",
@@ -92,9 +92,9 @@ py_test(
 )
 
 py_test(
-    name = "test_thread_window_browser",
+    name = "test_session_window_browser",
     size = "medium",
-    srcs = ["test_thread_window_browser.py"],
+    srcs = ["test_session_window_browser.py"],
     exec_properties = _BROWSER_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
     shard_count = 2,
@@ -102,8 +102,8 @@ py_test(
         ":conftest",
         "//:conftest",
         "//agentplane/app/testing:history_requests",
-        "//agentplane/app/testing:thread_browser",
-        "//agentplane/frontend/testing:history_interactions",
+        "//agentplane/app/testing:session_browser",
+        "//agentplane/frontend/sessions/testing:history_interactions",
         "//agentplane/history_service/api:history_service_pb2",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//playwright",
@@ -118,8 +118,8 @@ py_library(
     srcs = ["conftest.py"],
     deps = [
         "//agentplane/app/testing:integration_fixtures",
-        "//agentplane/app/testing:thread_browser",
-        "//agentplane/app/testing:thread_browser_backends",
+        "//agentplane/app/testing:session_browser",
+        "//agentplane/app/testing:session_browser_backends",
         "//agentplane/history_service/testing:browser_postgres",
         "//agentplane/history_service/testing:fixtures",
         "//agentplane/policy/testing:fixtures",

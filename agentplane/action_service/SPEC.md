@@ -53,7 +53,7 @@ the environment's rolling deployment profile, and a startup probe waits for migr
 initialization before normal health checks begin. Goose serializes concurrent starts with its
 PostgreSQL session lock. Schema changes must remain compatible with old and new replicas during a
 roll. Empty databases start at the version 23 baseline and run the remaining migrations.
-Populated databases must complete the [result migration](../plans/migration_census.md#actions-actions)
+Populated databases must complete the [result migration](README.md#upgrading-past-the-binary-results)
 before the cleanup release. After Goose 36, roll back only to a JSON-only reader (Goose 34
 or later). Older readers query columns that no longer exist.
 
@@ -205,8 +205,7 @@ cannot tell, as readiness reports, every Identity caller is refused `UNAVAILABLE
 name and UID on its requests and cancellation events, and owns,
 reads, cancels and spends idempotency keys by incarnation: a later Identity of the same name shares
 nothing with it, as it shares none of its bindings. Its policy is the bindings naming its Identity.
-`orchestration_v1` can launch for an Identity caller and records that caller on the resulting
-resources. The [Session delegation executor](#session-delegation-actions) uses the recorded Identity
+The [Session delegation executor](#session-delegation-actions) uses the recorded Identity
 incarnation or the Action Service principal according to the selected execution profile. MCP groups
 run for the Identity, and the `sandbox` group gives it boxes of its own. If an older release cannot
 interpret a stored caller kind, its receipt omits the caller and has no workload owner. Executors
@@ -444,14 +443,6 @@ name is refused while that box exists. Dispose deletes the record before the Pod
 stops resolving before the Pod has stopped. A new box of the same name gets a fresh credential ID,
 so the earlier box's SVID never resolves against it.
 
-## Orchestration Actions (v1)
-
-The `orchestration_v1` group lists launch presets and provisions an Environment and Identity
-under service authority after an Action decision. The authenticated caller can request
-[launcher grants](orchestration_v1/README.md#the-contract). The Environment owns the binding.
-The same caller can retry the same launch; competing launches cannot adopt it. A launch cannot
-bind a Sandbox-owned PolicySet. Use `sessions` and `history` for Session operations.
-
 ## Session delegation Actions
 
 Unprofiled Actions and `caller_identity` profiles forward the recorded caller's exact Identity
@@ -505,12 +496,13 @@ the first task separately. `spec.instructions` supplies an additive standing bri
 Actions operate on existing Environments under existing grants.
 
 `environments/create` and `environments/delete` forward one Environment Service RPC each.
-Create names an existing acting Identity and two existing Volumes. It does not create
-an Identity, assign policies or grant the caller access. The app's preset label and the
-launcher's origin are not Action arguments. Review the exact Identity, template and
-Volume UIDs before authorizing a service profile. Delete requires the exact Environment
-UID and requests teardown after suspension. With the Environment Service's `service_deleters`
-grant, an approved request can target an Environment created by any service.
+Create names an existing acting Identity and the Volumes required by the template
+and storage mode. It does not create an Identity, assign policies or grant the caller
+access. The app's preset label is not an Action argument.
+Review the exact Identity, template and Volume UIDs before authorizing a service profile.
+Delete requires the exact Environment UID and requests teardown after suspension.
+With the Environment Service's `service_deleters` grant, an approved request can target
+an Environment created by any service.
 It does not suspend the Environment or delete its Identity or Volumes.
 
 Storage Actions use the same profile selection as other `environments` Actions. Without

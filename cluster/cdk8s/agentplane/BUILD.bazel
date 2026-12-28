@@ -827,7 +827,6 @@ py_library(
         ":kubernetes_account_ref",
         ":standing_caller",
         "//agentplane:subjects",
-        "//agentplane/action_service/policies:resources",
         "//agentplane/action_service/sandbox/contract:actions",
         "//cluster/cdk8s:agent_access_profiles",
         "//cluster/cdk8s:external_creds",
@@ -1312,8 +1311,14 @@ py_test(
     # Synth imports the agentplane services' Settings, and with them their runtime modules.
     size = "medium",
     srcs = ["test_egress.py"],
-    data = ["@nodejs_linux_amd64//:bin/node"],
-    env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
+    data = [
+        "//agentplane/action_service/internal/admission/policies/check",
+        "@nodejs_linux_amd64//:bin/node",
+    ],
+    env = {
+        "CHECK_APPROVALS": "$(rlocationpath //agentplane/action_service/internal/admission/policies/check)",
+        "JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)",
+    },
     deps = [
         ":conftest",
         ":egress",
@@ -1334,6 +1339,7 @@ py_test(
         "@pypi//more_itertools",
         "@pypi//pytest_bazel",
         "@pypi//pyyaml",
+        "@rules_python//python/runfiles",
     ],
 )
 
@@ -1686,15 +1692,12 @@ py_test(
         ":session_dispatcher",
         ":staging",
         "//:conftest",
-        "//agentplane/action_service:config_pb2",
-        "//agentplane/action_service/api:execution_profile_mode_pb2",
         "//agentplane/net/peertls:config",
         "//cluster/cdk8s:conftest",
         "//cluster/cdk8s/testing:manifests",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//more_itertools",
-        "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//pyyaml",

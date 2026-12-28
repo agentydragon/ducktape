@@ -271,7 +271,7 @@ func selfResumeRules(caller auth.Identity, expiresAt *timestamppb.Timestamp) *re
 
 func identityResumeRules(identity auth.Identity, selectors []*resourcepb.EnvironmentSelector, expiresAt *timestamppb.Timestamp) *reader.Index[access.Rule] {
 	rules := access.NewIndex()
-	rules.PutIdentity(identity)
+	rules.PutIdentity(identity.UID)
 	rules.PutPolicySet(&policypb.PolicySet{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: testNamespace, Name: "resume-targets", Uid: resumePolicySetUID},
 		Spec:     &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Operations: []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_RESUME}, Environments: selectors}}}}},
@@ -865,7 +865,7 @@ func TestAutomaticWakeAuthorizesTheEnvironmentsOwnIdentity(t *testing.T) {
 		"own Identity":         {allowOwn, "agent", own, environmentlifecyclepb.WakeState_WAKE_STATE_ELIGIBLE, environmentlifecyclepb.WakeReason_WAKE_REASON_UNSPECIFIED},
 		"policy disabled":      {nil, "agent", own, environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_RESUME_POLICY_DISABLED},
 		"another Identity":     {allowOwn, "agent", other("other", "other-uid"), environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED},
-		"replaced incarnation": {allowOwn, "agent", other("agent", "old-identity-uid"), environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_EXECUTION_ACCOUNT_CHANGED},
+		"replaced incarnation": {allowOwn, "agent", other("agent", "old-identity-uid"), environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED},
 		"Sandbox acts as none": {allowOwn, "", own, environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED},
 	} {
 		t.Run(name, func(t *testing.T) {

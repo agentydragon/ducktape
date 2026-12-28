@@ -496,8 +496,8 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(full_fixture: rend
     assert observer["session_dispatcher"]["target"] == endpoint
     assert observer["session_dispatcher"]["tls"]["server_uri"] == SESSION_DISPATCHER_URI
     actions_config = mounted_settings.actions(docs)
-    assert actions_config["session_dispatcher"]["target"] == endpoint
-    assert actions_config["session_dispatcher"]["tls"]["server_uri"] == SESSION_DISPATCHER_URI
+    assert actions_config["subscription_dispatcher"]["target"] == endpoint
+    assert actions_config["subscription_dispatcher"]["tls"]["server_uri"] == SESSION_DISPATCHER_URI
     assert actions_config["environment_service"]["target"] == endpoint
     assert actions_config["environment_service"]["tls"]["server_uri"] == SESSION_DISPATCHER_URI
     assert "resolve_workloads_via_policy_service" not in sessions_config

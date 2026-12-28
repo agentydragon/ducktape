@@ -58,9 +58,6 @@ COMPACT_SCOPED_READS = {
     "sessions.list_sessions": ("Up to 20 Sessions",),
     "history.list_session_turns": (EXAMPLE_SESSION, "Up to 20 turns before turn turn-9"),
     "history.wait_for_turn": (EXAMPLE_SESSION, "Wait up to 15 seconds", "After cursor 12"),
-    "orchestration_v1.get_session": ("Sandbox review-box", EXAMPLE_SESSION),
-    "orchestration_v1.list_sessions": ("Sandbox review-box",),
-    "orchestration_v1.read_turns": ("Sandbox review-box", EXAMPLE_SESSION, "Up to 5 recent turns"),
 }
 
 TANA_READ_LIMITS = {
@@ -142,7 +139,7 @@ class ActionPresentationCases:
                 "gmail-resource-summaries": {"labels": [{"id": GMAIL_LABEL["id"], "title": GMAIL_LABEL["name"]}]}
             }
         # Native results are stored directly. MCP results use the actual wire envelope.
-        mcp = example.group not in {"environments", "history", "orchestration_v1", "sandbox", "sessions"}
+        mcp = example.group not in {"environments", "history", "sandbox", "sessions"}
         result = (
             example.result
             if not mcp
@@ -222,10 +219,6 @@ class ActionPresentationCases:
         elif example.key == "kubernetes_admin.pods_run":
             await expect(sidebar).to_contain_text("Expose TCP port 8080 through a ClusterIP Service.")
             await expect(sidebar).not_to_contain_text("OpenShift Route")
-        elif example.key == "orchestration_v1.launch_sandbox":
-            await expect(sidebar).to_contain_text("review-box")
-            await expect(sidebar).to_contain_text("docs-read")
-            await expect(sidebar).to_contain_text("Send inbox messages")
         elif example.key == "gmail.threads_modify_labels":
             thread = sidebar.get_by_role("link", name="Deployment review", exact=True)
             await expect(thread).to_have_attribute("href", "https://mail.google.com/mail/u/0/#all/thread-123")

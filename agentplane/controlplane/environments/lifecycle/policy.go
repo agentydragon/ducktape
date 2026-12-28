@@ -7,6 +7,8 @@ import (
 	"math"
 	"time"
 
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/access"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
@@ -259,11 +261,11 @@ func (s *Policy) identityWakeAssessment(ctx context.Context, view *environmentap
 		return failureAssessment(codes.Unavailable, "execution Identity state is unavailable", environmentlifecyclepb.WakeReason_WAKE_REASON_BACKEND_STATE_UNAVAILABLE, generation)
 	}
 	switch {
-	case !found || named == nil || named.GetName() != caller.GetName():
-		// The Sandbox acts as no live Identity, or as another: the caller is not its execution principal.
+	case !found || named == nil:
+		// The Sandbox acts as no live Identity: the caller is not its execution principal.
 		return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED, generation)
 	case named.GetUid() != caller.GetUid():
-		return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_EXECUTION_ACCOUNT_CHANGED, generation)
+		return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED, generation)
 	case view.Spec.ResumePolicy == nil || !view.Spec.ResumePolicy.AllowOwnServiceAccount:
 		return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_RESUME_POLICY_DISABLED, generation)
 	}
@@ -314,12 +316,12 @@ func (s *Policy) identityEligibility(ctx context.Context, view *environmentapi.E
 	if err := s.policyReady(); err != nil {
 		return nil, rpcerror.Fail(ctx, codes.Unavailable, "environment policy is unavailable", err)
 	}
-	policyCaller := reader.Identity{Name: caller.GetName(), UID: caller.GetUid()}
+	policyCaller := reader.Identity{UID: caller.GetUid()}
 	environment := access.Environment{Name: view.Name, UID: view.UID}
 	if view.Spec.Identity != nil {
-		environment.Identity = &reader.Identity{Name: view.Spec.Identity.Name, UID: view.Spec.Identity.UID}
+		environment.Identity = &reader.Identity{UID: view.Spec.Identity.UID}
 	}
-	grant := access.Evaluate(s.environmentRules, policyCaller, "resume", environment)
+	grant := access.Evaluate(s.environmentRules, policyCaller, resourcepb.EnvironmentAccess_OPERATION_RESUME, environment)
 	granted := grant != access.Denied
 	if grant == access.GrantedViaBoundIdentity {
 		bound, found, err := s.environments.ExecutionIdentity(ctx, &environmentreader.Identity{
@@ -374,13 +376,13 @@ func (s *Policy) AdmittedResumeCaller(ctx context.Context) (WakeCaller, bool, er
 		wakeCaller := ServiceWakeCaller{SPIFFEID: caller.Caller.SPIFFEID}
 		return wakeCaller, s.explicitOperator(ctx, wakeCaller), nil
 	case auth.IdentityAdmission:
-		identity := &identitypb.Identity{Name: caller.Caller.Identity.Name, Uid: caller.Caller.Identity.UID}
+		identity := &identitypb.Identity{Uid: caller.Caller.Identity.UID}
 		if !validIdentity(identity) {
 			return nil, false, status.Error(codes.Unauthenticated, errInvalidCaller.Error())
 		}
 		return IdentityWakeCaller{Identity: identity}, false, nil
 	case auth.DelegatedServiceIdentityAdmission:
-		identity := &identitypb.Identity{Name: caller.EffectiveCaller.Name, Uid: caller.EffectiveCaller.UID}
+		identity := &identitypb.Identity{Uid: caller.EffectiveCaller.UID}
 		if !validIdentity(identity) {
 			return nil, false, status.Error(codes.Unauthenticated, errInvalidCaller.Error())
 		}
@@ -408,12 +410,12 @@ func (s *Policy) callerIdentityCurrent(ctx context.Context, caller *identitypb.I
 	if !validIdentity(caller) {
 		return false, nil
 	}
-	// Resolve by UID: the name only confirms the incarnation the UID names.
-	name, found, err := s.identities.GetIdentityName(ctx, caller.GetUid())
+	// Resolve by UID alone: the UID names the incarnation.
+	_, found, err := s.identities.GetIdentityName(ctx, caller.GetUid())
 	if err != nil {
 		return false, err
 	}
-	return found && name == caller.GetName(), nil
+	return found, nil
 }
 
 // ResumeDenial hides a foreign target when the denied Identity cannot read it.
@@ -454,7 +456,7 @@ func (s *Policy) CheckStoragePoolRead(ctx context.Context, caller *identitypb.Id
 		return status.Error(codes.Unavailable, "storage pool caller unavailable")
 	}
 	if live {
-		for _, grant := range s.environmentRules.Grants(reader.Identity{Name: caller.Name, UID: caller.Uid}) {
+		for _, grant := range s.environmentRules.Grants(reader.Identity{UID: caller.Uid}) {
 			for _, set := range grant.Sets {
 				for _, rule := range set.Rules {
 					if rule.Rule.StoragePoolRead {
@@ -472,7 +474,7 @@ func (s *Policy) IdentityCanReadTarget(ctx context.Context, target *Target, call
 	if !validIdentity(caller) {
 		return false, nil
 	}
-	if bound != nil && bound.GetName() == caller.GetName() && bound.GetUid() == caller.GetUid() {
+	if bound != nil && bound.GetUid() == caller.GetUid() {
 		return true, nil
 	}
 	if s.environmentRules == nil || s.policyReady == nil || s.policyReady() != nil {
@@ -484,9 +486,9 @@ func (s *Policy) IdentityCanReadTarget(ctx context.Context, target *Target, call
 	}
 	env := access.Environment{Name: target.Name, UID: types.UID(target.Uid)}
 	if bound != nil {
-		env.Identity = &reader.Identity{Name: bound.GetName(), UID: bound.GetUid()}
+		env.Identity = &reader.Identity{UID: bound.GetUid()}
 	}
-	return access.Evaluate(s.environmentRules, reader.Identity{Name: caller.Name, UID: caller.Uid}, "read", env) != access.Denied, nil
+	return access.Evaluate(s.environmentRules, reader.Identity{UID: caller.Uid}, resourcepb.EnvironmentAccess_OPERATION_READ, env) != access.Denied, nil
 }
 
 // ReadTarget reads one exact live UID from the configured namespace without a cache.
@@ -516,7 +518,7 @@ func validServiceAccount(account *ServiceAccountIdentity) bool {
 }
 
 func validIdentity(identity *identitypb.Identity) bool {
-	return identity != nil && identity.GetName() != "" && identity.GetUid() != ""
+	return identity != nil && identity.GetUid() != ""
 }
 
 func validWakeCaller(caller WakeCaller) bool {
@@ -524,7 +526,7 @@ func validWakeCaller(caller WakeCaller) bool {
 	case AccountWakeCaller:
 		return validServiceAccount(caller.Account)
 	case IdentityWakeCaller:
-		return caller.Identity.GetName() != "" && caller.Identity.GetUid() != ""
+		return caller.Identity.GetUid() != ""
 	case ServiceWakeCaller:
 		return auth.ValidateServiceCallers([]string{caller.SPIFFEID}) == nil
 	default:

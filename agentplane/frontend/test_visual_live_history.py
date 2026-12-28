@@ -16,9 +16,8 @@ import pytest_asyncio
 import pytest_bazel
 from playwright.async_api import Locator, Page, TimeoutError as PlaywrightTimeoutError, expect
 
-from agentplane.app.testing import thread_view_marks
-from agentplane.frontend.testing.app import RUNNING_THREAD, AgentplaneFixture, Flag, LiveThread
-from agentplane.frontend.testing.history_interactions import (
+from agentplane.app.testing import session_view_marks
+from agentplane.frontend.sessions.testing.history_interactions import (
     capture_reading_anchor,
     expect_history_bottom,
     expect_projected_cursor,
@@ -32,6 +31,7 @@ from agentplane.frontend.testing.history_interactions import (
     wheel,
     wheel_and_capture_anchor_at_scrollend,
 )
+from agentplane.frontend.testing.app import RUNNING_THREAD, AgentplaneFixture, Flag, LiveThread
 from agentplane.proto import event_pb2
 from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.viewports import DESKTOP, MOBILE, MOBILE_TOUCH, SMALL_MOBILE, Viewport
@@ -315,7 +315,7 @@ async def test_a_row_resizing_above_an_upward_scroll_keeps_the_readers_place(
     assert outcome["connected"], outcome
     # Only the requested scroll should move the line, irrespective of the 600px resize.
     assert abs(outcome["movement"] - gesture_distance) <= 2, (
-        f"{outcome}; recent history decisions:\n{await thread_view_marks.recent(page, 60)}"
+        f"{outcome}; recent history decisions:\n{await session_view_marks.recent(page, 60)}"
     )
 
 
@@ -636,21 +636,21 @@ async def test_an_older_page_landing_mid_gesture_does_not_move_the_reader(
         await gesture.evaluate("gesture => gesture.ended")
     await gesture.dispose()
     await expect_reading_anchor(page, anchor)
-    events = await thread_view_marks.events(page, since=began)
+    events = await session_view_marks.events(page, since=began)
     touched = next(
         entry.at
         for entry in events
-        if isinstance(entry.event, thread_view_marks.Input)
+        if isinstance(entry.event, session_view_marks.Input)
         and entry.event.source == "touch"
         and entry.event.direction == "up"
     )
     landed = next(
         entry.at
         for entry in events
-        if isinstance(entry.event, thread_view_marks.OlderState) and not entry.event.loading
+        if isinstance(entry.event, session_view_marks.OlderState) and not entry.event.loading
     )
-    ended = next(entry.at for entry in events if isinstance(entry.event, thread_view_marks.ScrollEnd))
-    assert touched < landed < ended, thread_view_marks.as_json_lines(events)
+    ended = next(entry.at for entry in events if isinstance(entry.event, session_view_marks.ScrollEnd))
+    assert touched < landed < ended, session_view_marks.as_json_lines(events)
     await view.capture(label="Reading position after earlier messages arrive")
 
 
@@ -690,21 +690,21 @@ async def test_scrolling_up_continuously_through_a_landing_older_page_does_not_j
     await expect(history).to_have_attribute("data-layout-settled", "true")
     await expect(history).to_have_attribute("data-scroll-mode", "reading")
     assert await history.evaluate("area => area.scrollHeight - area.clientHeight - area.scrollTop") > 24
-    events = await thread_view_marks.events(page, since=began)
+    events = await session_view_marks.events(page, since=began)
     landed = next(
         entry.at
         for entry in events
-        if isinstance(entry.event, thread_view_marks.OlderState) and not entry.event.loading
+        if isinstance(entry.event, session_view_marks.OlderState) and not entry.event.loading
     )
     wheels = [
         entry.at
         for entry in events
-        if isinstance(entry.event, thread_view_marks.Input)
+        if isinstance(entry.event, session_view_marks.Input)
         and entry.event.source == "wheel"
         and entry.event.direction == "up"
     ]
-    assert wheels[0] < landed < wheels[-1], thread_view_marks.as_json_lines(events)
-    assert not any(isinstance(entry.event, thread_view_marks.Follow) and entry.event.following for entry in events)
+    assert wheels[0] < landed < wheels[-1], session_view_marks.as_json_lines(events)
+    assert not any(isinstance(entry.event, session_view_marks.Follow) and entry.event.following for entry in events)
 
 
 async def test_repeated_pagination_through_wildly_uneven_row_heights_keeps_the_reader_s_place(
@@ -733,7 +733,7 @@ async def test_repeated_pagination_through_wildly_uneven_row_heights_keeps_the_r
         try:
             await expect_reading_anchor(page, anchor)
         except PlaywrightTimeoutError:
-            trace = thread_view_marks.as_json_lines(await thread_view_marks.events(page, since=began))
+            trace = session_view_marks.as_json_lines(await session_view_marks.events(page, since=began))
             raise AssertionError(f"cycle {cycle} anchor={anchor}\n{trace}") from None
     await view.capture(label="Reader anchored among uneven earlier messages")
 

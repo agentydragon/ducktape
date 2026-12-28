@@ -14,7 +14,7 @@ from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySetSp
 from cdk8s import Duration
 from cdk8s_plus_34 import DeploymentStrategy
 from cilium_crds.io.cilium import CiliumNetworkPolicySpecEgress
-from google.protobuf import duration_pb2, struct_pb2
+from google.protobuf import duration_pb2
 
 # Aliased: the LLM ingress's config_pb2 is also imported.
 from agentplane.action_service import config_pb2 as action_config_pb2
@@ -191,19 +191,6 @@ class WebPushProps:
 
 
 @dataclass(frozen=True)
-class OrchestrationProps:
-    presets: struct_pb2.Struct
-
-    # The group's Actions external Connections also see as MCP tools of their own; None offers none.
-    direct_tools: frozenset[Key] | None = None
-    hidden_actions: frozenset[Key] | None = None
-    # Profile IDs are the per-Action authority choices. Profile-selected Actions need request_action, which carries
-    # execution_profile_id; direct MCP tools have no profile selector.
-    action_profiles: Mapping[Key, frozenset[Key]] = field(default_factory=dict)
-    direct_tool_profiles: Mapping[Key, Key] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
 class ServiceActionGroupProps:
     """Reflected group defaults; explicit Action profiles replace the defaults."""
 
@@ -239,8 +226,6 @@ class ActionsProps:
     # CiliumNetworkPolicy egress rules appended after the shared DNS/kube-apiserver/
     # postgres rules: this environment's OIDC provider, MCP servers, ...
     extra_egress: Sequence[CiliumNetworkPolicySpecEgress] = field(default_factory=tuple)
-    # None offers no orchestration_v1 group.
-    orchestration_v1: OrchestrationProps | None = None
     # Each service-backed group is independently optional.
     environments: ServiceActionGroupProps | None = None
     sessions: ServiceActionGroupProps | None = None
@@ -321,7 +306,7 @@ class Environment:
     storage_pool_writers: frozenset[str] = frozenset()
     # This grants all four unary Volume RPCs, independently of any Action profile.
     volume_managers: frozenset[str] = frozenset()
-    # Services trusted to authorize an explicit Volume pair before creation.
+    # Services trusted to authorize any supplied Volumes before creation.
     direct_creators: frozenset[str] = frozenset()
     service_deleters: frozenset[str] = frozenset()
     native_session_handoff: bool = False

@@ -638,9 +638,7 @@ def chart(app: App) -> Chart:
         chart,
         "replication-repair",
         schedule="17 * * * *",
-        # CLEANUP(added 2026-12-28): Resume once all six OVH nodes run Talos v1.14.9 and the
-        #   per-volume check passes (cluster/docs/runbooks/talos_cluster_upgrades.md).
-        suspend=True,
+        suspend=False,
         description="Hourly copy-only repair of SeaweedFS volume replica placement, then disk-usage balance.",
         # Keep the boolean value attached: `-doDelete false` parses as true. The CLI
         # otherwise also deletes excess/misplaced replicas. Pruning after a node returns

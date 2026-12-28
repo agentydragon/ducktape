@@ -103,13 +103,6 @@ func (c *config) workerTiming() worker.Timing {
 	}
 }
 
-func (c *config) directWait() time.Duration {
-	if wait := c.settings.GetDirectWait(); wait != nil {
-		return wait.AsDuration()
-	}
-	return 30 * time.Second
-}
-
 func requestTimeout(p *actionconfig.ServicePeer) time.Duration {
 	return p.GetRequestTimeout().AsDuration()
 }
@@ -183,8 +176,7 @@ func (c *config) validateServicePeers() error {
 	registry := services.ByGroup(c.settings)
 	required := map[string]bool{}
 	for key, group := range c.actionGroups.Groups() {
-		switch group.Executor.(type) {
-		case catalog.ServiceBinding:
+		if _, ok := group.Executor.(catalog.ServiceBinding); ok {
 			service, ok := registry[key]
 			if !ok {
 				return fmt.Errorf("no service for ActionGroup %s", key)
@@ -196,16 +188,9 @@ func (c *config) validateServicePeers() error {
 				}
 				required[service.Direct.Key] = true
 			}
-		case catalog.OrchestrationBinding:
-			if c.usesMode(group, executionprofile.CallerIdentity) {
-				for _, name := range []string{"sessions", "history", "environments"} {
-					required[registry[name].Caller.Key] = true
-				}
-			}
 		}
 	}
-	// Check missing peers first, in stable order. The Environment endpoint
-	// may also serve orchestration independently of these groups.
+	// Check missing peers first, in stable order.
 	peers := map[string]*actionconfig.ServicePeer{}
 	for _, service := range registry {
 		peers[service.Caller.Key] = service.Caller.Config

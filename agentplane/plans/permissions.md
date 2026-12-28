@@ -1,8 +1,10 @@
 # Agentplane permissions
 
 **Proposal for review.** Use UIDs for exact references and explicit alternatives for
-dynamic selectors. The [current policy types](../policy/api/policy_types.proto) still
-include name-based matches. The YAML below illustrates the proposed contract.
+dynamic selectors. Evaluators already [match UIDs alone](../policy/SPEC.md#where-names-still-matter),
+but the [current policy types](../policy/api/policy_types.proto) keep name fields, conjunctive
+Environment selectors and a separate `send_message` grant. The YAML below illustrates the
+proposed contract, not the current typed grants.
 
 ## Who can do what
 
@@ -106,12 +108,12 @@ Session's execution Identity, generation and exact destination.
    selector. Compare allowed and denied requests under both evaluators, including
    same-name replacement, rebind, revocation, shared hosts and detached Sessions.
    A missing policy snapshot must fail closed.
-2. Deploy readers before writers. Backfill only verified pins. For a legacy name-only
-   Sandbox selector, ask the owner to pin one reviewed incarnation or explicitly manage
+2. Deploy readers before writers. Backfill only verified pins. A legacy name-only
+   Sandbox selector [no longer matches](../policy/client/resolution/records.go). Ask its owner to pin one reviewed incarnation or explicitly manage
    replacement via a reconciler. Neither resolving today's name nor dropping a
    conjunction preserves the old contract.
 3. Add `send_message` as an independent Session operation. Continue evaluating existing
-   `session_inbox_access` rules against live placement. Require explicit approval for
+   `send_message` grants with Environment targets against live placement. Require explicit approval for
    Identity-wide grants. A tag or `allSandboxes` grant has no automatic translation.
    Review who can change group membership before replacing tag-based workflows.
 4. Retire each old rule form only after its last consumer, writer and rollback

@@ -132,7 +132,6 @@ def environment_chart(
             callers=[app_component.service(env.namespace).pods, actions.service(env.namespace).pods],
         )
     app_caller = {app_account: app_component.service(env.namespace).pods}
-    orchestration_callers = actions.orchestration_callers(env)
     history_delegation_actor = (
         ServiceAccountRef(namespace=env.namespace, name=actions.NAME)
         if actions.history_service_delegation_enabled(env)
@@ -144,9 +143,8 @@ def environment_chart(
         "history-service",
         env,
         database_url=Database.HISTORY.url(chart, namespace=env.namespace),
-        # The app reads Threads; orchestration keeps its direct grant and
-        # History groups use the explicitly configured Action delegation actor.
-        callers=app_caller | orchestration_callers | actions.history_service_callers(env),
+        # The app reads Threads; History groups use the explicitly configured Action delegation actor.
+        callers=app_caller | actions.history_service_callers(env),
         delegation_actor=history_delegation_actor,
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=image_automation.GITLAB_PULL_SECRET,

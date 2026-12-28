@@ -14,7 +14,6 @@ from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySetSpec,
     PolicySetSpecForProvider,
     PolicySetSpecForProviderGrants,
-    PolicySetSpecForProviderGrantsHttpMethods,
 )
 from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import Role, RoleBinding, RolePolicyRule, Secret, ServiceAccount
@@ -24,12 +23,11 @@ from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecTargetDeletionPolicy,
 )
 
-from agentplane.action_service.policies.resources import parse_action_grant
 from agentplane.action_service.sandbox.contract.actions import Action
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import agent_access_profiles as access, external_creds
 from cluster.cdk8s.agentplane import kubernetes_account_ref
-from cluster.cdk8s.agentplane.actions import ORCHESTRATION_GROUP, SANDBOX_GROUP
+from cluster.cdk8s.agentplane.actions import SANDBOX_GROUP
 from cluster.cdk8s.agentplane.egress import (
     BASIC_POLICY,
     BUILDBUDDY_POLICY,
@@ -87,7 +85,6 @@ HAKU_NOTEBOOK_FETCH_POLICY = "haku-notebook-fetch"
 # bindings below bind by name.
 GITHUB_IDENTITY_READS_SET = "github-identity-reads"
 SSH_READS_SET = "ssh-reads"
-ORCHESTRATION_PRESETS_SET = "orchestration-presets"
 
 CLAUDE_AI = StandingCaller(ServiceAccountRef(namespace=_NAMESPACE, name="claude-ai"), identity="claude-ai")
 HAKU_AGENT = StandingCaller(ServiceAccountRef(namespace=_NAMESPACE, name="haku-agent"), identity="haku-agent")
@@ -95,13 +92,11 @@ HAKU_AGENT = StandingCaller(ServiceAccountRef(namespace=_NAMESPACE, name="haku-a
 
 # Pure-egress rules for assignable Kubernetes role sets that also grant API access.
 ASSIGNABLE_EGRESS_RULES = {
-    access.COINBASE_POLICY: [
-        Rule.egress(hosts=["api.coinbase.com"], methods=[PolicySetSpecForProviderGrantsHttpMethods.GET])
-    ],
+    access.COINBASE_POLICY: [Rule.egress(hosts=["api.coinbase.com"], methods=["GET"])],
     access.OVH_BILLING_POLICY: [
         Rule.egress(
             hosts=["api.us.ovhcloud.com"],
-            methods=[PolicySetSpecForProviderGrantsHttpMethods.GET],
+            methods=["GET"],
             paths=["/1.0/auth/time", "/1.0/me/bill", "/1.0/me/bill/**", "/1.0/service", "/1.0/service/**"],
         )
     ],
@@ -174,10 +169,7 @@ def _policy_set(
     rules: Sequence[PolicySetSpecForProviderGrants],
     git_owned_credentials: Sequence[str] = (),
 ) -> None:
-    # The Action Service parses a rule more strictly than the CRD schema (an unknown policy
-    # kind or key, an invalid JSON Schema); a set it refuses grants nothing on the cluster, so
-    # it fails here instead.
-    policy_set_object = PolicySet(
+    PolicySet(
         scope,
         name,
         metadata=ApiObjectMetadata(name=name, namespace=_NAMESPACE, annotations={"description": description}),
@@ -186,8 +178,6 @@ def _policy_set(
             reference_policies=follow_git_credentials(*git_owned_credentials),
         ),
     )
-    for rule in policy_set_object.to_json()["spec"]["forProvider"]["grants"]:
-        parse_action_grant(rule)
 
 
 def _exact_actions_policy_set(
@@ -710,10 +700,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
                             # Raw file content off a ref, e.g. `raw.githubusercontent.com/<owner>/<repo>/<ref>/<path>`.
                             "raw.githubusercontent.com",
                         ],
-                        methods=[
-                            PolicySetSpecForProviderGrantsHttpMethods.GET,
-                            PolicySetSpecForProviderGrantsHttpMethods.HEAD,
-                        ],
+                        methods=["GET", "HEAD"],
                     )
                 ]
             )
@@ -732,7 +719,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
                 grants=[
                     Rule.egress(
                         hosts=[mimir.GATEWAY.fqdn],
-                        methods=[PolicySetSpecForProviderGrantsHttpMethods.GET],
+                        methods=["GET"],
                         paths=["/prometheus/api/v1/**"],
                         cluster_internal=True,
                     )
@@ -768,8 +755,6 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
             *shared_policies,
             BUILDBUDDY_POLICY,
             MIMIR_READS_POLICY,
-            # claude-ai is the account that launches orchestration_v1 workers.
-            ORCHESTRATION_PRESETS_SET,
             *HAKU_SHARED_ACTION_SETS,
             # Read-only PostScan Mail: Haku's Claude threads read the operator's scanned mail too.
             POSTSCANMAIL_READ_POLICY,
@@ -817,10 +802,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
                             "registry.npmjs.org",
                             # keep-sorted end
                         ],
-                        methods=[
-                            PolicySetSpecForProviderGrantsHttpMethods.GET,
-                            PolicySetSpecForProviderGrantsHttpMethods.HEAD,
-                        ],
+                        methods=["GET", "HEAD"],
                     )
                 ]
             )
@@ -870,10 +852,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
                             "releases.bazel.build",
                             # keep-sorted end
                         ],
-                        methods=[
-                            PolicySetSpecForProviderGrantsHttpMethods.GET,
-                            PolicySetSpecForProviderGrantsHttpMethods.HEAD,
-                        ],
+                        methods=["GET", "HEAD"],
                     )
                 ]
             )
@@ -972,16 +951,6 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
         SSH_READS_SET,
         description="Auto-approves the SSH MCP backend's list_targets, which only names configured targets and key availability; every other SSH Action stays on the human path.",
         actions={"ssh": ["list_targets"]},
-    )
-
-    _exact_actions_policy_set(
-        scope,
-        ORCHESTRATION_PRESETS_SET,
-        description=(
-            "Auto-approves orchestration_v1's list_launch_presets, which only lists the reviewed launch "
-            "presets; a launch always waits for the operator."
-        ),
-        actions={ORCHESTRATION_GROUP: ["list_launch_presets"]},
     )
 
     _exact_actions_policy_set(

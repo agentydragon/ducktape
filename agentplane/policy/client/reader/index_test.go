@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
@@ -171,8 +170,8 @@ func TestExpiryNotifiesWatchers(t *testing.T) {
 func TestAnExpiredIdentityBindingStopsGrantingWithoutADelete(t *testing.T) {
 	index := NewIndex(testRuleType, parseHosts)
 	index.PutPolicySet(testSet("test-own", 1))
-	agent := Identity{Name: "test-agent", UID: "test-uid"}
-	index.PutIdentity(auth.Identity(agent))
+	agent := Identity{UID: "test-uid"}
+	index.PutIdentity(agent.UID)
 	expiresAt := timestamppb.New(time.Now().Add(time.Second))
 	index.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Name: "test-expiring"},
@@ -203,15 +202,15 @@ func TestAnIdentityChangeSignalsReaders(t *testing.T) {
 			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: "test-uid"}}}, PolicySetRefs: testRefs("test-own"),
 		},
 	})
-	agent := Identity{Name: "test-agent", UID: "test-uid"}
+	agent := Identity{UID: "test-uid"}
 
 	changed := index.Changed()
-	index.PutIdentity(auth.Identity(agent))
+	index.PutIdentity(agent.UID)
 	if !closed(changed) || len(index.Grants(agent)) != 1 {
 		t.Errorf("after the Identity appeared: signalled %v, grants %+v", closed(changed), index.Grants(agent))
 	}
 	changed = index.Changed()
-	index.DeleteIdentity(agent.Name)
+	index.DeleteIdentity(agent.UID)
 	if !closed(changed) || len(index.Grants(agent)) != 0 {
 		t.Errorf("after the Identity was deleted: signalled %v, grants %+v", closed(changed), index.Grants(agent))
 	}
@@ -237,12 +236,12 @@ func testSet(name string, rules int) *policypb.PolicySet {
 func TestRetiredIdentityOwnerReferenceDoesNotGrantByName(t *testing.T) {
 	index := NewIndex(testRuleType, parseHosts)
 	index.PutPolicySet(testSet("test-own", 1))
-	original := Identity{Name: "test-agent", UID: "first-identity"}
-	index.PutIdentity(auth.Identity(original))
+	original := Identity{UID: "first-identity"}
+	index.PutIdentity(original.UID)
 	binding := &policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Name: "test-launcher"},
 		OwnerReferences: []*kubernetespb.OwnerReference{
-			{ApiVersion: resolution.IdentityOwnerAPIVersion, Kind: "Identity", Name: original.Name, Uid: original.UID},
+			{ApiVersion: resolution.IdentityOwnerAPIVersion, Kind: "Identity", Name: "test-agent", Uid: original.UID},
 		},
 		Spec: &resourcepb.PolicyBindingSpec{
 			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: original.UID}}}, PolicySetRefs: testRefs("test-own"),
@@ -252,8 +251,8 @@ func TestRetiredIdentityOwnerReferenceDoesNotGrantByName(t *testing.T) {
 	if len(index.Grants(original)) != 0 {
 		t.Fatal("a retired Identity owner reference granted access")
 	}
-	replacement := Identity{Name: original.Name, UID: "replacement-identity"}
-	index.PutIdentity(auth.Identity(replacement))
+	replacement := Identity{UID: "replacement-identity"}
+	index.PutIdentity(replacement.UID)
 	if len(index.Grants(replacement)) != 0 || len(index.Bindings(replacement)) != 0 {
 		t.Fatal("a same-named successor inherited a grant through a retired Identity owner reference")
 	}
@@ -262,8 +261,8 @@ func TestRetiredIdentityOwnerReferenceDoesNotGrantByName(t *testing.T) {
 func TestLabelOwnedBindingDoesNotGrantToASameNamedSuccessor(t *testing.T) {
 	index := NewIndex(testRuleType, parseHosts)
 	index.PutPolicySet(testSet("test-own", 1))
-	original := Identity{Name: "test-agent", UID: "first-identity"}
-	index.PutIdentity(auth.Identity(original))
+	original := Identity{UID: "first-identity"}
+	index.PutIdentity(original.UID)
 	index.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Name: "test-grant"},
 		Labels:   map[string]string{resolution.IdentityUIDLabel: original.UID},
@@ -274,8 +273,8 @@ func TestLabelOwnedBindingDoesNotGrantToASameNamedSuccessor(t *testing.T) {
 	if len(index.Grants(original)) != 1 {
 		t.Fatal("original Identity did not receive its grant")
 	}
-	replacement := Identity{Name: original.Name, UID: "replacement-identity"}
-	index.PutIdentity(auth.Identity(replacement))
+	replacement := Identity{UID: "replacement-identity"}
+	index.PutIdentity(replacement.UID)
 	if len(index.Grants(replacement)) != 0 || len(index.Bindings(replacement)) != 0 {
 		t.Fatal("a retained binding granted after its owning Identity was replaced")
 	}
@@ -299,14 +298,15 @@ func TestAllIdentitiesBinding(t *testing.T) {
 			t.Fatalf("caller %v: grants %v, bindings %v, want %d", caller, index.Grants(caller), index.Bindings(caller), want)
 		}
 	}
-	original := Identity{Name: "agent", UID: "old"}
+	original := Identity{UID: "old"}
 	check(original, 0)
-	index.PutIdentity(auth.Identity(original))
+	index.PutIdentity(original.UID)
 	check(original, 1)
 	check(ServiceAccount{}, 0)
 	check(ServiceAccount{Namespace: "ns", Name: "agent"}, 0)
-	next := Identity{Name: "agent", UID: "replacement"}
-	index.PutIdentity(auth.Identity(next))
+	next := Identity{UID: "replacement"}
+	index.DeleteIdentity(original.UID)
+	index.PutIdentity(next.UID)
 	check(original, 0)
 	check(next, 1)
 	shared := binding.Spec.Subject
@@ -341,8 +341,8 @@ func TestAllIdentitiesBinding(t *testing.T) {
 
 func TestUIDOnlyBindingDoesNotFollowReplacements(t *testing.T) {
 	index := NewIndex(testRuleType, parseHosts)
-	agent := Identity{Name: "agent", UID: "original"}
-	index.PutIdentity(auth.Identity(agent))
+	agent := Identity{UID: "original"}
+	index.PutIdentity(agent.UID)
 	set := testSet("test-own", 1)
 	index.PutPolicySet(set)
 	binding := &policypb.PolicyBinding{
@@ -356,12 +356,13 @@ func TestUIDOnlyBindingDoesNotFollowReplacements(t *testing.T) {
 	if len(index.Grants(agent)) != 1 {
 		t.Fatal("live UID-only binding did not grant")
 	}
-	replacement := Identity{Name: agent.Name, UID: "replacement"}
-	index.PutIdentity(auth.Identity(replacement))
+	replacement := Identity{UID: "replacement"}
+	index.DeleteIdentity(agent.UID)
+	index.PutIdentity(replacement.UID)
 	if len(index.Grants(replacement)) != 0 || len(index.Grants(agent)) != 0 {
 		t.Fatal("grant survived subject replacement")
 	}
-	index.PutIdentity(auth.Identity(agent))
+	index.PutIdentity(agent.UID)
 	original := string(set.GetIdentity().GetUid())
 	set.Identity.Uid = "new-set"
 	index.PutPolicySet(set)
@@ -372,7 +373,7 @@ func TestUIDOnlyBindingDoesNotFollowReplacements(t *testing.T) {
 }
 
 func TestPolicyServiceWatchBindingOwnerReferenceMustMatchUIDLabel(t *testing.T) {
-	original := Identity{Name: "test-agent", UID: "identity-uid"}
+	original := Identity{UID: "identity-uid"}
 	for _, test := range []struct {
 		name       string
 		ownerName  string
@@ -380,11 +381,11 @@ func TestPolicyServiceWatchBindingOwnerReferenceMustMatchUIDLabel(t *testing.T) 
 		apiVersion string
 		wantGrant  bool
 	}{
-		{name: "matching synthetic reference", ownerName: original.Name, ownerUID: original.UID, apiVersion: resolution.IdentityOwnerAPIVersion, wantGrant: true},
-		{name: "conflicting Identity UID", ownerName: original.Name, ownerUID: "previous-identity-uid", apiVersion: resolution.IdentityOwnerAPIVersion},
-		{name: "missing Identity UID", ownerName: original.Name, apiVersion: resolution.IdentityOwnerAPIVersion},
-		{name: "wrong Identity name", ownerName: "other-agent", ownerUID: original.UID, apiVersion: resolution.IdentityOwnerAPIVersion},
-		{name: "malformed Identity API version", ownerName: original.Name, ownerUID: original.UID, apiVersion: "v1"},
+		{name: "matching synthetic reference", ownerName: "test-agent", ownerUID: original.UID, apiVersion: resolution.IdentityOwnerAPIVersion, wantGrant: true},
+		{name: "conflicting Identity UID", ownerName: "test-agent", ownerUID: "previous-identity-uid", apiVersion: resolution.IdentityOwnerAPIVersion},
+		{name: "missing Identity UID", ownerName: "test-agent", apiVersion: resolution.IdentityOwnerAPIVersion},
+		{name: "owner name is not consulted", ownerName: "other-agent", ownerUID: original.UID, apiVersion: resolution.IdentityOwnerAPIVersion, wantGrant: true},
+		{name: "malformed Identity API version", ownerName: "test-agent", ownerUID: original.UID, apiVersion: "v1"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			watchBinding := &policypb.PolicyBinding{
@@ -402,14 +403,14 @@ func TestPolicyServiceWatchBindingOwnerReferenceMustMatchUIDLabel(t *testing.T) 
 			// reader puts as it arrives.
 			index := NewIndex(testRuleType, parseHosts)
 			index.PutPolicySet(testSet("test-own", 1))
-			index.PutIdentity(auth.Identity(original))
+			index.PutIdentity(original.UID)
 			index.PutBinding(watchBinding)
 			if got := len(index.Grants(original)) == 1; got != test.wantGrant {
 				t.Fatalf("grant from watch binding = %v, want %v", got, test.wantGrant)
 			}
 			if test.wantGrant {
-				replacement := Identity{Name: original.Name, UID: "replacement-identity-uid"}
-				index.PutIdentity(auth.Identity(replacement))
+				replacement := Identity{UID: "replacement-identity-uid"}
+				index.PutIdentity(replacement.UID)
 				if len(index.Grants(replacement)) != 0 {
 					t.Fatal("same-named successor inherited the watch binding")
 				}
@@ -420,8 +421,8 @@ func TestPolicyServiceWatchBindingOwnerReferenceMustMatchUIDLabel(t *testing.T) 
 
 func TestBindingPinsSubjectAndEachSetIndependently(t *testing.T) {
 	index := NewIndex(testRuleType, parseHosts)
-	caller := Identity{Name: "agent", UID: "first"}
-	index.PutIdentity(auth.Identity(caller))
+	caller := Identity{UID: "first"}
+	index.PutIdentity(caller.UID)
 	set := testSet("web", 1)
 	set.Identity.Uid = "old"
 	index.PutPolicySet(set)
@@ -449,8 +450,8 @@ func TestBindingPinsSubjectAndEachSetIndependently(t *testing.T) {
 	if bindings := index.Bindings(caller); len(bindings) != 1 || !slices.Equal(bindings[0].Missing, []string{"old", "late"}) {
 		t.Fatalf("diagnostics: %+v", bindings)
 	}
-	index.PutIdentity(auth.Identity{Name: caller.Name, UID: "second"})
-	if len(index.Grants(Identity{Name: caller.Name, UID: "second"})) != 0 {
+	index.PutIdentity("second")
+	if len(index.Grants(Identity{UID: "second"})) != 0 {
 		t.Fatal("replacement inherited a grant")
 	}
 }
@@ -464,9 +465,9 @@ func testRefs(names ...string) []*resourcepb.SetReference {
 }
 
 func TestMissingPinsNeverGrant(t *testing.T) {
-	caller := Identity{Name: "agent", UID: "current"}
+	caller := Identity{UID: "current"}
 	index := NewIndex(testRuleType, parseHosts)
-	index.PutIdentity(auth.Identity(caller))
+	index.PutIdentity(caller.UID)
 	index.PutPolicySet(testSet("web", 1))
 	for _, tc := range []struct {
 		subject string
@@ -497,8 +498,8 @@ func TestMissingPinsNeverGrant(t *testing.T) {
 func TestEnvironmentGrantRejectsUnsupportedWatchUpdate(t *testing.T) {
 	index := NewIndex(testRuleType, parseHosts)
 	index.PutPolicySet(testSet("test-own", 1))
-	subject := Identity{Name: "test-agent", UID: "subject-uid"}
-	index.PutIdentity(auth.Identity(subject))
+	subject := Identity{UID: "subject-uid"}
+	index.PutIdentity(subject.UID)
 	binding := &policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Name: "test-grant"},
 		Labels:   map[string]string{resolution.IdentityUIDLabel: subject.UID},

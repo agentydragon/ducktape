@@ -4,15 +4,12 @@ from dataclasses import replace
 from pathlib import PurePosixPath
 from typing import Any
 
-import pytest
 import pytest_bazel
 import yaml
 from cdk8s import App
 from cdk8s_plus_34 import ConfigMap
 from more_itertools import one
 
-from agentplane.action_service import config_pb2
-from agentplane.action_service.api import execution_profile_mode_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
@@ -213,26 +210,11 @@ def test_dispatcher_subscription_limits(scratch_app: App) -> None:
     assert settings["subscription_limits"] == {"active_per_session": 64, "sessions_per_identity": 64}
 
 
-@pytest.mark.parametrize("service_profile", [False, True])
-def test_dispatcher_component_role_for_a_service_profile(scratch_app: App, service_profile: bool) -> None:
+def test_dispatcher_admits_action_events_without_an_action_service_profile(scratch_app: App) -> None:
     env = replace(
         staging.ENV,
         actions=replace(
-            staging.ENV.actions,
-            orchestration_v1=None,
-            execution_profiles={
-                "broker-reviewed": config_pb2.ExecutionProfile(
-                    execution_mode=execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_ACTION_SERVICE,
-                    description="Request an operator-reviewed model or effort change.",
-                )
-            },
-            environments=None,
-            sessions=ServiceActionGroupProps(
-                direct_tools=frozenset(),
-                action_profiles={"change_model": frozenset({"broker-reviewed"})} if service_profile else {},
-            ),
-            history=None,
-            threads=None,
+            staging.ENV.actions, environments=None, sessions=ServiceActionGroupProps(), history=None, threads=None
         ),
     )
     chart = control_plane_workload.serving_chart(scratch_app, env=env)
@@ -242,9 +224,7 @@ def test_dispatcher_component_role_for_a_service_profile(scratch_app: App, servi
         if isinstance(node, ConfigMap) and node.name == f"{session_dispatcher.NAME}-settings"
     )
     settings = yaml.safe_load(config.data["settings.yaml"])
-    assert set(settings["dispatcher_service_callers"]) == {APP_URI, GITHUB_OBSERVER_URI} | (
-        {ACTIONS_URI} if service_profile else set()
-    )
+    assert set(settings["dispatcher_service_callers"]) == {APP_URI, GITHUB_OBSERVER_URI, ACTIONS_URI}
     assert settings["dispatcher_service_delegation"]["actors"] == [{"spiffe_id": ACTIONS_URI}]
 
 

@@ -48,7 +48,13 @@ func View(index *informer.Index, subject reader.Subject, viewer Reader, actions 
 	case reader.ServiceAccount:
 		view.Subject = &identitypb.ServiceAccount{Namespace: subject.Namespace, Name: subject.Name}
 	case reader.Identity:
-		view.Identity = &identitypb.Identity{Name: subject.Name, Uid: subject.UID}
+		// The name is display only: the resolution above matched by UID.
+		view.Identity = &identitypb.Identity{Uid: subject.UID}
+		if index.Identities != nil {
+			if identity, ok, err := index.Identities.LookupUID(subject.UID); err == nil && ok {
+				view.Identity.Name = identity.Name
+			}
+		}
 	default:
 		panic(fmt.Sprintf("unknown policy subject %T", subject))
 	}

@@ -18,7 +18,7 @@ from agentplane.system_tests.scenarios import (
     egress,
     idle_resume,
     launch_presets,
-    orchestration,
+    session_delegation,
     suspend_resume,
 )
 from agentplane.system_tests.suites.pod_worker import Worker
@@ -59,12 +59,12 @@ async def the_model_call_goes_through_the_proxy_and_a_live_policy_grant_takes_ef
         )
 
 
-async def a_launcher_drives_only_the_sandbox_it_launched(worker: Worker) -> None:
-    # The launched Sandbox's harness does not matter to the orchestration Actions; the harness suites cover both.
+async def an_identity_drives_a_session_it_was_granted(worker: Worker) -> None:
+    # The worker's harness does not matter to the Session Actions; the harness suites cover both.
     harness = session_pb2.HARNESS_CODEX
     async with worker.fresh_sandboxes() as case, PolicyObjects(worker.cluster) as policies:
         models = await models_offered_for(case.client, [harness])
-        await orchestration.launcher_drives_only_the_sandbox_it_launched(
+        await session_delegation.an_identity_drives_a_session_it_was_granted(
             worker.cluster,
             case.client,
             worker.dispatcher,
@@ -73,7 +73,7 @@ async def a_launcher_drives_only_the_sandbox_it_launched(worker: Worker) -> None
             models[harness],
             worker.scripted,
             policies,
-            "systest-launcher",
+            "systest-delegation",
         )
 
 
@@ -125,7 +125,7 @@ SCENARIOS = (
         marks=[pytest.mark.scripted_model, pytest.mark.case_timeout(600)],
     ),
     pytest.param(a_preset_launches_an_initialized_editable_codex_thread, marks=pytest.mark.scripted_model),
-    pytest.param(a_launcher_drives_only_the_sandbox_it_launched, marks=pytest.mark.scripted_model),
+    pytest.param(an_identity_drives_a_session_it_was_granted, marks=pytest.mark.scripted_model),
     pytest.param(two_harness_threads_keep_their_context_after_sandbox_suspend_resume, marks=pytest.mark.scripted_model),
     pytest.param(codex_continues_both_turns_on_one_attributed_socket, marks=pytest.mark.scripted_model),
 )

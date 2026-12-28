@@ -13,7 +13,7 @@ import {
 } from "../../history_service/api/history_service_pb";
 import { AutosuspendBlockerSchema } from "../../proto/environment_lifecycle_pb";
 import { DurationSchema, TimestampSchema, timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { changedSandbox, readySandbox, suspendedSandbox } from "../testing/environment";
+import { changedSandbox, readySandbox, suspendedSandbox } from "../environments/testing/environment";
 import {
   EnvironmentConditionSchema,
   EnvironmentPhase,
@@ -58,7 +58,7 @@ import {
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import type * as SandboxClientModule from "../environments/client";
 import { LANGFUSE_SEARCH_SETTINGS } from "../observability/langfuse_search_fixture";
-import { threadMetadataRoute } from "../testing/thread_metadata";
+import { threadMetadataRoute } from "./testing/thread_metadata";
 import * as appConfigClient from "../app_config/client";
 import {
   submitInput,

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+
 	"google.golang.org/protobuf/proto"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
@@ -169,7 +171,7 @@ func Methods(rule auth.Rule) auth.Methods {
 }
 
 func identityKey(id *identitypb.Identity) reader.Identity {
-	return reader.Identity{Name: id.GetName(), UID: id.GetUid()}
+	return reader.Identity{UID: id.GetUid()}
 }
 
 // sessionCaller augments the row filter for this operation only. The caller
@@ -184,7 +186,7 @@ func (s *Service) sessionCaller(ctx context.Context, permission sessionaccess.Pe
 	scope := sessionaccess.Resolve(s.SessionRules, self)
 	for target := range scope {
 		if target != self && scope.Allows(target, permission) {
-			c.AdditionalOwners = append(c.AdditionalOwners, &identitypb.Identity{Name: target.Name, Uid: target.UID})
+			c.AdditionalOwners = append(c.AdditionalOwners, &identitypb.Identity{Uid: target.UID})
 		}
 	}
 	// Resume token digests must be stable across map iteration orders.
@@ -280,7 +282,7 @@ func (s *Service) authorizeIdentityPlacement(
 	policyCaller := identityKey(caller.Identity)
 	executionIdentity := identityKey(identity)
 	bound := access.Environment{Name: environment.GetName(), UID: types.UID(environment.GetUid()), Identity: &executionIdentity}
-	if access.Evaluate(s.EnvironmentRules, policyCaller, "bind_session", bound) == access.Denied ||
+	if access.Evaluate(s.EnvironmentRules, policyCaller, resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION, bound) == access.Denied ||
 		!sessionaccess.Resolve(s.SessionRules, policyCaller).Allows(executionIdentity, sessionaccess.Create) {
 		if store.SameIdentity(identity, caller.Identity) {
 			return nil, status.Error(codes.PermissionDenied, "caller may not bind a Session to this sandbox")

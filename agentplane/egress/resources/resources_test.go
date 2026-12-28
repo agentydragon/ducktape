@@ -140,6 +140,13 @@ func TestParseRuleRefusesABlanketThatSubstitutesOrReachesIn(t *testing.T) {
 	}
 }
 
+func TestExtensionMethod(t *testing.T) {
+	rule, err := ParseRule(&resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"a.test"}, Methods: []string{"M-SEARCH"}}}})
+	if err != nil || len(rule.Methods) != 1 || rule.Methods[0] != "M-SEARCH" {
+		t.Fatalf("extension method = %v, %v", rule.Methods, err)
+	}
+}
+
 func TestParseRuleKeepsAbsentDistinctFromEmpty(t *testing.T) {
 	rule, err := ParseRule(&resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"a.test"}, Methods: []string{}, Paths: nil}}})
 	if err != nil {

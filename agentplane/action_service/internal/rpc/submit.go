@@ -170,7 +170,7 @@ func policySubject(owner store.Owner) reader.Subject {
 	case store.CallerPrincipal:
 		return reader.ServiceAccount{Namespace: owner.Account.Namespace, Name: owner.Account.Name}
 	case store.IdentityPrincipal:
-		return reader.Identity(owner.Identity)
+		return reader.Identity{UID: owner.Identity.UID}
 	default:
 		panic(fmt.Sprintf("unknown owner %T", owner))
 	}

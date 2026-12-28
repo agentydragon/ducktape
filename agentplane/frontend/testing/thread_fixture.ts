@@ -4,7 +4,7 @@ import { ThreadMetadataSchema } from "../../app/api/app_service_pb";
 import type { Harness, HarnessState, LaunchOutcome, SetupState } from "../../proto/session_pb";
 import { FeedStatus, SessionSummarySchema } from "../../history_service/api/history_service_pb";
 import { timestampAgo } from "./clock";
-import { sandboxNamed, visualNativeSpec } from "./environment_inventory";
+import { sandboxNamed, visualNativeSpec } from "../environments/testing/environment_inventory";
 
 export function threadView(
   metadata: MessageInitShape<typeof ThreadMetadataSchema>,

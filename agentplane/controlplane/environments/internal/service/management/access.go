@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
@@ -95,6 +96,14 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 	// receipt above, but never acknowledge a new launch we cannot perform.
 	if len(request.ProtoReflect().GetUnknown()) != 0 {
 		return nil, &InvalidEnvironmentError{Reason: "unsupported Environment creation fields"}
+	}
+
+	workspace, harness := request.GetWorkspaceVolumeUid(), request.GetHarnessStoreUid()
+	if (workspace != "" && !canonicaluuid.Valid(workspace)) || (harness != "" && !canonicaluuid.Valid(harness)) {
+		return nil, &InvalidEnvironmentError{Reason: "supplied Volume UIDs must be canonical UUIDs"}
+	}
+	if workspace != "" && workspace == harness {
+		return nil, &InvalidEnvironmentError{Reason: "workspace and harness store must use distinct Volumes"}
 	}
 
 	// A retry can recover the recorded result even after the Identity is gone.

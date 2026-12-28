@@ -52,7 +52,7 @@ func (s *Service) actionPolicy(ctx context.Context, account *identitypb.ServiceA
 		if !canonicaluuid.Valid(*identityUID) {
 			return nil, invalidRequest("identity_uid must be a canonical UUID")
 		}
-		subject = s.policy.Rules.IdentityByUID(*identityUID)
+		subject, _ = s.policy.Rules.IdentityByUID(*identityUID)
 	case subject == nil:
 		return nil, invalidRequest("an operator must name a ServiceAccount or Identity")
 	}

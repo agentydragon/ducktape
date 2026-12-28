@@ -18,7 +18,6 @@ var catalogGoldenRlocation string
 var executorKindNames = map[action_servicepb.ExecutorKind]string{
 	action_servicepb.ExecutorKind_EXECUTOR_KIND_MCP:                "mcp",
 	action_servicepb.ExecutorKind_EXECUTOR_KIND_POD:                "pod",
-	action_servicepb.ExecutorKind_EXECUTOR_KIND_ORCHESTRATION_V1:   "orchestration_v1",
 	action_servicepb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS:       "environments",
 	action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER: "session_dispatcher",
 	action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY:            "history",

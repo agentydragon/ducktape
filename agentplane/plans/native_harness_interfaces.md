@@ -114,8 +114,7 @@ mismatch from the Session record. Review content retention independently.
 **Held separately.** A proposed `CommandSettled` would carry command ID,
 outcome (`EFFECTED`, `FAILED` or `NOOP`), reason and turn ID at the existing
 terminal journal write. Keep `HarnessUserMessageConfirmed` as evidence.
-Check History, notices, `session_client` and remaining `orchestration_v1`
-consumers. Upgrade readers before sampler and Runtime writers. Continue reading earlier
+Check History, notices and `session_client` consumers. Upgrade readers before sampler and Runtime writers. Continue reading earlier
 [terminal events](../env/runtime/docs/session_protocol.md#commands-and-effects)
 throughout mixed-image operation.
 

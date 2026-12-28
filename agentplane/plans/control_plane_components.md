@@ -76,64 +76,19 @@ read-only catalog and validates it. Do not resolve a mutable template name on re
 
 ## Go boundaries
 
-These are interface sketches. The identifiers below are distinct types even when stored
-as strings. Persist provider-specific evidence in typed backend records keyed by assignment.
-Only the backend interprets a Pod UID, VM UID, PVC name or Docker ID.
+[Compute and Storage](../controlplane/environments/internal/compute/compute.go) define the
+backend contracts, and the [lifecycle engine](../controlplane/environments/internal/lifecycle/engine.go)
+drives Compute. Remaining:
 
-```go
-type Assignment struct {
-    Environment EnvironmentID
-    Backend     InstallationID
-    Epoch       AssignmentID  // changes on reassignment, even to the same installation
-}
-
-type Compute interface {
-    Capabilities(ctx context.Context, profile ProfileRevision) (Capabilities, error)
-    Observe(ctx context.Context, a Assignment) (ComputeState, error)
-    Reconcile(ctx context.Context, intent ComputeIntent) (Progress, error)
-}
-
-// Explicit volumes survive a cold restart through Storage. Compute describes
-// what else must survive suspend and resume.
-type Continuity struct {
-    WritableFilesystem bool // writes outside explicitly attached volumes
-    LiveProcesses      bool // running processes and their memory
-}
-
-type ComputeIntent struct {
-    Assignment
-    Generation uint64
-    Goal       Goal             // Running, Suspended or Removed
-    Preserve   Continuity       // zero permits a cold restart
-    Launch     *Launch          // fresh start only
-    Expected   *WorkloadRef     // pins existing workload and incarnation
-    Permit     *StopPermit      // required before disruptive steps
-}
-
-type Launch struct {
-    Profile     ProfileRevision
-    Credential  CredentialRef
-    Mounts      []ReservedMount
-}
-
-type ComputeState struct {
-    Phase       Phase            // Absent, Starting, Running, Stopping, Suspended, RecoveryRequired
-    Workload    *WorkloadRef     // resource identity can outlive execution
-    Candidate   *RuntimeCandidate
-    ObservedAt  time.Time
-}
-
-type Storage interface {
-    Ensure(ctx context.Context, allocation Allocation) (BackingPin, error)
-    Observe(ctx context.Context, pin BackingPin) (BackingState, error)
-    ReleaseEvidence(ctx context.Context, a Assignment, pin BackingPin) (ReleaseState, error)
-    Delete(ctx context.Context, pin BackingPin) (Progress, error)
-}
-
-type HostResources interface {
-    ReadBatch(ctx context.Context, targets []ResourceTarget) ([]ResourceResult, error)
-}
-```
+- The only Compute implementation is an [adapter inside the controller](../controlplane/environments/internal/controller/compute_adapter.go).
+  It reports every accepted step as submitted and leaves `Expected`, `Permit` and `Launch`
+  empty. Installation is the namespace, epoch the Environment UID and profile revision
+  the template UID. Give each its real value.
+- Nothing implements Storage. [Claim code](../controlplane/environments/internal/volumebacking/)
+  still interprets PVCs itself.
+- Use distinct types for the string identifiers. Persist provider-specific evidence in typed
+  backend records keyed by assignment. Only the backend interprets a Pod UID, VM UID, PVC
+  name or Docker ID.
 
 `Capabilities` describes supported suspend guarantees, storage layouts, placement constraints
 and available readings. Effective permissions also require the caller's grant and the

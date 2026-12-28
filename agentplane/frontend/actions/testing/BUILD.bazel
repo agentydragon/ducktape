@@ -48,6 +48,21 @@ ts_library(
     ],
 )
 
+ts_library(
+    name = "action_fixtures",
+    srcs = ["action_fixtures.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":visual_fixtures",
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/action_service/api:action_service_pb",
+        "//agentplane/action_service/api:execution_profile_mode_pb",
+        "//agentplane/action_service/api:executor_kind_pb",
+        "//agentplane/action_service/api:operator_action_service_pb",
+        "//agentplane/frontend/testing:clock",
+    ],
+)
+
 typed_lint_sources(
     name = "typed_lint_srcs",
     visibility = ["//agentplane/frontend:__pkg__"],

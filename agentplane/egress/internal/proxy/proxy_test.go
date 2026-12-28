@@ -240,7 +240,7 @@ func newLabWithPolicy(t *testing.T, identityPolicy *policyservice.Fixture, idleT
 
 func (l *lab) seedEgress() {
 	l.index.Health.MarkSynced()
-	l.index.Rules.PutIdentity(l.workload.Identity)
+	l.index.Rules.PutIdentity(l.workload.Identity.UID)
 	l.index.PutCredential(keyCredential)
 	l.index.PutSecret(resources.NewSecret("keys", map[string]string{"key": "real-secret"}))
 	l.allow(&resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{fixtureHost}, CredentialRef: &resourcepb.CredentialRef{Name: "key", Uid: keyCredential.UID}, Paths: []string{"/allowed", "/stream", "/sse", "/ws", "/cancel"}}}})

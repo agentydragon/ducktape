@@ -741,10 +741,12 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 			Host: "db.example.org", Port: 5432, Username: "app_reader", Databases: []string{"app"},
 		}}}},
 	}})
-	bad := createSet("bad", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{
+	// Invalid historical records still need diagnostics, even though Create now refuses them.
+	bad := newRecord(identitystore.Set, "bad", &recordspb.PolicySet{Generation: 1, Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{
 		{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"not-allowed.example.org"}}}},
 		{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{strings.Repeat("x", 257)}}}},
-	}})
+	}}})
+	seedPolicy(t, f.store, &bad)
 	absent := createSet("absent", egressPolicySpec("original.example.org")).GetIdentity().GetUid()
 	created, err := f.provider.CreatePolicyBinding(ctx, &policypb.CreatePolicyBindingRequest{
 		Name: "mixed", Spec: &resourcepb.PolicyBindingSpec{
@@ -800,7 +802,7 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 	// A later creation cannot satisfy the deleted pin. Fix a live set in
 	// place to force diagnostics to refresh without editing the binding.
 	createSet("absent", egressPolicySpec("later.example.org"))
-	if _, err := f.provider.UpdatePolicySet(ctx, &policypb.UpdatePolicySetRequest{Name: "bad", RecordUid: bad.GetIdentity().GetUid(), Spec: egressPolicySpec("restored.example.org")}); err != nil {
+	if _, err := f.provider.UpdatePolicySet(ctx, &policypb.UpdatePolicySetRequest{Name: "bad", RecordUid: bad.UID.String(), Spec: egressPolicySpec("restored.example.org")}); err != nil {
 		t.Fatal(err)
 	}
 	frame, err = operator.Recv()

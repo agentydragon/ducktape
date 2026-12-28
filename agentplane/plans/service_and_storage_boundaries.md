@@ -139,8 +139,7 @@ CloudNativePG cluster still lack a shared transaction.
   Which objects merit GitOps declarations? [Kubernetes access](#who-owns-requests-for-kubernetes-accounts-and-access)
 - **Actions and MCP.** Which approval writes commit together? Should the public listener,
   OAuth and Connection records share the service or store? Which executors need separate
-  credentials or isolation? Preserve compute approval and preset discovery through
-  [broker replacement](../action_service/orchestration_v1/README.md).
+  credentials or isolation? Preserve compute approval.
 - **Sessions and providers.** Which commands, leases, mail, acknowledgements and
   [subscriptions](#who-matches-observations-and-who-delivers-them) share admission and
   deletion? Compare retained events and settlements, rebuildable views, provider
@@ -292,17 +291,17 @@ while all three exist? Decide before choosing the representation.
 Choose one authoritative representation and migrate the others. Local transactions
 and cross-service sweeps must interpret the same links consistently.
 
-- [Identity ownership](../policy/internal/rpc/sandbox_bindings.go) derives
+- [Identity ownership](../policy/internal/rpc/environment_bindings.go) derives
   `identity_owned` from the label matching the pinned subject UID.
   [Identity deletion](../policy/SPEC.md#deleting-an-identity) removes owned
   bindings atomically. Claims, unrevoked registrations and unowned bindings
   block deletion. The [Crossplane finalizer](identity_ownership.md#what-names-an-identity)
   waits on refusal.
-- [Launcher grants](../policy/internal/rpc/launcher.go) put a Sandbox owner reference
-  on the PolicySet and binding, plus the Identity label on the binding. Losing
+- [Launcher grants](../policy/internal/rpc/launcher.go) put an Environment owner
+  UID on the PolicySet and binding, plus the Identity label on the binding. Losing
   the Identity can leave the set behind. The [owner sweep](../policy/internal/controller/database.go)
-  ignores that label, retains records while any recognized owner lives and defers
-  cleanup on lookup failure. A deleting Sandbox counts until its UID disappears.
+  ignores that label, retains records while the Environment lives and defers
+  cleanup on lookup failure. A deleting Environment counts until its UID disappears.
 
 Test both orders. Does losing either party end the grant or must the last owner
 disappear? Moving the Identity label into the owner list could silently change
@@ -354,19 +353,19 @@ an old sender UID from a current name or let a caller supply its own verified pr
 
 **Direct messages.** [Dispatcher admission](../controlplane/session_dispatcher/dispatcher/mailbox.go)
 rejects caller-supplied attribution from an Identity workload. It takes the sender Identity
-from authentication and requires a named Sandbox controller owner even when the recipient
-Session runs as that same Identity. The trusted service path supplies the sender and Sandbox
-name itself. Both the [store](../controlplane/session_dispatcher/internal/store/mailbox.go) and the
-[mailbox schema](https://github.com/agentydragon/ducktape/blob/c687ba7c4c3294be82c59c51084d943aafcce025/agentplane/session_dispatcher/migrations/dispatcher/00042_baseline.sql) require the
-name. Only the Sandbox UID is optional today.
+from authentication and requires the workload's Environment UID even when the recipient
+Session runs as that same Identity. The trusted service path supplies the sender Identity UID
+and an Environment name or UID. The [store](../controlplane/session_dispatcher/internal/store/mailbox.go)
+refuses a message without an Environment, and the
+[mailbox schema](../controlplane/session_dispatcher/migrations/00056_baseline.sql) requires its name.
 
-- **Sender and receipts.** Within a Session mailbox, the sender Identity name and UID scope
+- **Sender and receipts.** Within a Session mailbox, the sender Identity UID scopes
   the pending-message quota and idempotency key. An authorized retry from another Sandbox
   with that Identity, key, body and `from_session` label returns the original entry and its
   original provenance. Changing the body or label conflicts. An Identity caller retrieves
-  a receipt by message ID and sender Identity pair, independent of the sending Sandbox.
+  a receipt by message ID and sender Identity UID, independent of the sending Sandbox.
 - **Recipient.** The Session's execution Identity can send to itself without a grant.
-  Other senders need `send_message` under `session_inbox_access`. Dispatcher checks the live
+  Other senders need a `send_message` grant. Dispatcher checks the live
   Environment against the Session's Sandbox UID and evaluates the target and inbox tags.
   Removing the sender owner check would expand admission even for self-mail. Decide who may
   send to an unattached Session before changing these rules.
@@ -433,9 +432,8 @@ where simpler. Housekeeping purges can wait.
 
 ### Which deployment routes a Session?
 
-[Sessions](../controlplane/README.md) serves Dispatcher and EnvironmentService on `sessions:8080`. A delivery worker holds a Session lease. The Sandbox owner reconciles workloads, binds incarnations and publishes assignments. [Schema ownership](../controlplane/session_dispatcher/README.md#schema-changes).
-
-For hosted Sessions, Dispatcher calls HarnessHost through [Runtime Gateway](../runtime_gateway/SPEC.md) on `runtime-gateway:8082`. For central Sessions, Dispatcher calls Sampler directly. Sampler uses the gateway for Executor operations. The gateway also relays controller lifecycle calls and observations. A restart loses local connections without moving Sessions or authorizing replay.
+Current routing: [control plane](../controlplane/README.md) and
+[Runtime Gateway](../runtime_gateway/SPEC.md). Open: the [boundary below](#control-plane-kubernetes-backend-and-runtime-gateway).
 
 ### Control plane, Kubernetes backend and Runtime gateway
 
@@ -848,14 +846,9 @@ RPCs to publish explicitly. Handwritten facades can converge before the generato
 Reads under `sessions` call only the Session Dispatcher and `history` wraps the History Service, so a client
 that wants the live record and the retained view asks each service for its own fact:
 `sessions/get_session` for the Dispatcher record, `history/get_session_summary` for the retained
-summary, and `history/wait_for_turn` for the next turn completion. `orchestration_v1` still composes
-reads and owns launch.
+summary, and `history/wait_for_turn` for the next turn completion.
 
-Retire `orchestration_v1` operation by operation once ordinary service Actions and backend-enforced
-RBAC can express its workflows. For launch, specify who can create the child Identity, bind which
-PolicySets, create the Environment and grant the launcher access to that exact incarnation. Preserve
-retry/recovery and cleanup across those steps. An approved call under service authority alone does
-not supply that delegation model. [Migration candidates and retirement criteria](task_dag.md#session_tool_surface_consolidation--consolidate-orchestration-and-session-delegation)
+Agents cannot yet create an Identity or bind permissions to it. [`AGENT_IDENTITY_PROVISIONING`](task_dag.md#agent_identity_provisioning--let-agents-request-new-identities-and-permissions) records what to decide.
 
 ### How should an Action choose its authority?
 
@@ -871,7 +864,7 @@ profile. Pin selection at admission, match the exact profile, Action and argumen
 expose no credentials and never fall back after refusal. Keep unprofiled Actions
 working. Compare [direct MCP tools](../action_service/README.md#direct-tools)
 with generic `request_action` when no bound policy decides.
-[Backend checks](../action_service/SPEC.md#session-delegation-actions) · [Orchestration](../action_service/orchestration_v1/README.md)
+[Backend checks](../action_service/SPEC.md#session-delegation-actions)
 
 ## Identity references and ownership
 
@@ -1020,84 +1013,27 @@ compare [existing claims](#when-is-a-distributed-identity-claim-worth-keeping) w
 
 ### Must History participate when a native Session changes hosts?
 
-**Design decision, 2026-12-21.** A native Session should be able to move while
-History is offline. The current Runtime exports the retained journal, including
-earlier hosts' backlog. History checks placement at ingestion. New Sessions on scoped HarnessStores use this path. Older records keep the handshake below.
+New native Sessions on scoped HarnessStores [move while History is offline](../controlplane/session_dispatcher/README.md#reattaching-a-native-session)
+([#27196](https://github.com/agentydragon/ducktape/pull/27196)). Older records still wait for
+a sealed History acknowledgement and [transfer](../history_service/internal/storage/store.go).
+Retire that route only after the last such record and pending transfer drain.
 
 A headless agent or an agent using [authored Threads](thread_spike.md#history-while-threads-mature)
 may need no central transcript. Keep the operator's History view available during
 the experiment. Whether an installation needs History and which Sessions record
 to it remain separate questions.
 
-#### What the legacy handshake protects
-
-A native move from A to B involves two kinds of writes:
-
-- **HarnessStore writes.** Before B resumes the conversation, A must no longer be able
-  to modify its files. B's [Runtime](../env/runtime/internal/coordinator/session_admission.go)
-  checks the retained state, including the source database lock and seal. A History
-  acknowledgement cannot stop a process or prove a disk detached.
-- **History appends.** History checks the [authenticated writer and execution host](../history_service/README.md#session-writer-and-execution-environment).
-  Two Environments acting as the same Identity cannot freely append to each other's
-  Sessions. Central sampler ingress has a different writer; this example concerns
-  native Sessions.
-
-For legacy records Runtime quiescence waits for acknowledgement of the sealed journal. Without a
-History client, [Dispatcher disables reattachment](../controlplane/session_dispatcher/dispatcher/attach.go).
-With one, it pins B and asks History to [transfer the sealed journal](../history_service/internal/storage/store.go).
-History checks the Identity, host, seal and final cursor, then changes the authorized
-host without reopening the journal or rewriting earlier events. Dispatcher records
-success, asks B to restore and commits the next placement generation.
-
-If History commits but its reply is lost, retrying the same transfer while sealed
-is safe. If B disappears, a missing reply cannot tell us whether B ever reopened
-the journal. Removing the transfer RPC alone would still leave the wait at quiescence.
-
-#### Protocol for new native Sessions
-
-Keep local closure and export progress separate. Suppose A owns placement
-generation 7. History goes offline after acknowledging event 480.
-
-1. **Record locally.** Runtime appends events in Session cursor order to the
-   HarnessStore and preserves the generation that produced them. A background
-   exporter reads from that journal. It retries later if History or the placement
-   lookup is unavailable.
-2. **Close locally.** The control plane stops dispatching input and asks A to
-   quiesce. A drains, saves recovery state, closes its journal at 500 and reports
-   completion. The control plane authenticates that report. It records neither
-   journal cursors nor seal fingerprints.
-3. **Restore on B.** The control plane verifies A can no longer write the store.
-   B inspects the retained state and checks the local seal. Once granted generation
-   8, B restores and can append 501. Release queued input after successful restore.
-   Neither a sealed History acknowledgement nor a `TransferSealed` call is required.
-4. **Resume export.** B opens [`SessionJournalIngress.Push`](../history_service/api/session_ingress.proto)
-   through the [existing CONNECT tunnel](../env/runtime/stream/tunnel.go). The local
-   egress sidecar or VM relay and the central egress proxy carry end-to-end mTLS
-   between Runtime and History. B announces the Session, store and current generation.
-   History authenticates B and asks the control plane whether this exact host and execution
-   Identity may export that Session from that store at generation 8. History returns
-   its committed cursor (480 here, zero on first contact).
-5. **Catch up in order.** B sends 481–500 from generation 7, then 501 from
-   generation 8. History rechecks authorization before each batch commit. Serialize
-   generation changes and appends per Session so an old stream cannot commit once
-   History admits B. Accept identical retries, reject gaps and conflicts, and
-   acknowledge only a contiguous committed prefix.
-
-History trusts the authorized Runtime to relay earlier events faithfully. Keep
-the producing generation distinct from the uploader. This trust has a cost: if a
-consistent snapshot ends at 490 and B resumes at 491, History could miss the loss
-of A's last ten events. Revisit independent evidence of the seal if diagnostic
-logs must detect rollback or rewriting by the successor.
-
-For lossless recording, retain the last unacknowledged copy across moves and pause
-before the disk fills. Decide how to drain the store when no successor takes over.
-Disabling recording skips export but still preserves continuation, command receipts
-and uncertain outcomes.
+- **Undetected loss.** History trusts the authorized Runtime to relay earlier events
+  faithfully. If a consistent snapshot ends at 490 and the successor resumes at 491,
+  History could miss the loss of the previous host's last ten events. Revisit independent
+  evidence of the seal if diagnostic logs must detect rollback or rewriting by the successor.
+- **Backlog.** For lossless recording, retain the last unacknowledged copy across moves
+  and pause before the disk fills. Decide how to drain the store when no successor takes over.
+- **No recording.** Disabling it skips export but must still preserve continuation, command
+  receipts and uncertain outcomes.
 
 #### Alternatives and trade-offs
 
-- Keeping the legacy handshake simplifies writer checks but delays moves during
-  an outage.
 - A durable placement feed could avoid a lookup per batch. History would have to
   detect gaps and hold unverifiable writes until caught up. Offline grants would
   need a way to reject superseded uploaders.
@@ -1111,7 +1047,7 @@ A separate History worker could consume those decisions without putting log queu
 large event writes and retention jobs on the Session admission path. Combining both
 services could simplify startup and remove an RPC, but a log backlog or storage outage
 could then delay placement and delivery. Compare process and database choices separately.
-Test an installation without recording, the move above with a delayed write from A,
+Test an installation without recording, a move during an outage with a delayed write from the old host,
 a lost upload acknowledgement and a restore behind an acknowledged cursor. Check the next input,
 exclusive host access and the evidence visible to an authorized reader in each case.
 

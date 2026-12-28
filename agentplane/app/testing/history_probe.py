@@ -1,7 +1,7 @@
 """Opt-in per-frame thread-history probe and optional browser CPU throttle.
 
 Set AGENTPLANE_HISTORY_PROBE=1 to collect expensive layout diagnostics; the lightweight
-User Timing marks are collected independently by thread_view_marks.js.
+User Timing marks are collected independently by session_view_marks.js.
 """
 
 import asyncio

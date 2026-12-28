@@ -11,7 +11,6 @@ from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySetSpecForProviderGrantsAutoApproveGithubRepository,
     PolicySetSpecForProviderGrantsHttp,
     PolicySetSpecForProviderGrantsHttpCredentialRef,
-    PolicySetSpecForProviderGrantsHttpMethods,
     PolicySetSpecForProviderGrantsSendMessage,
     PolicySetSpecReferencePolicies,
     PolicySetSpecReferencePoliciesCredentials,
@@ -39,7 +38,7 @@ class Rule:
     def egress(
         *,
         hosts: Sequence[str],
-        methods: Sequence[PolicySetSpecForProviderGrantsHttpMethods] | None = None,
+        methods: Sequence[str] | None = None,
         paths: Sequence[str] | None = None,
         cluster_internal: bool | None = None,
         credential_ref: PolicySetSpecForProviderGrantsHttpCredentialRef | None = None,

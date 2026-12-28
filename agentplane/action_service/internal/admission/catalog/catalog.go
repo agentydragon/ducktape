@@ -61,8 +61,7 @@ type ToolAnnotations struct {
 	OpenWorldHint   *bool
 }
 
-// Binding is where a group's Actions run: an MCPBinding, a PodBinding, an OrchestrationBinding or a
-// ServiceBinding.
+// Binding is where a group's Actions run: an MCPBinding, a PodBinding or a ServiceBinding.
 type Binding interface{ isBinding() }
 
 // MCPBinding reaches a reviewed upstream MCP server.
@@ -97,26 +96,15 @@ type PodBinding struct {
 	MaxOutputBytes    int
 }
 
-// OrchestrationBinding lists presets and launches Session Sandboxes under service authority.
-type OrchestrationBinding struct {
-	// Description is the executor as a caller sees it.
-	Description string
-	// Namespace is where Sandboxes are launched and their launcher grants written.
-	Namespace string
-	// Presets are the reviewed launch presets, a JSON object the executor reads.
-	Presets json.RawMessage
-}
-
 // ServiceBinding selects the executor for one native service.
 type ServiceBinding struct {
 	Kind        action_servicepb.ExecutorKind
 	Description string
 }
 
-func (MCPBinding) isBinding()           {}
-func (PodBinding) isBinding()           {}
-func (OrchestrationBinding) isBinding() {}
-func (ServiceBinding) isBinding()       {}
+func (MCPBinding) isBinding()     {}
+func (PodBinding) isBinding()     {}
+func (ServiceBinding) isBinding() {}
 
 // Group is the unit of discovery and ownership: one executor binding, many Actions.
 type Group struct {
@@ -422,12 +410,6 @@ func binding(key string, s *actionconfig.Executor) (Binding, error) {
 			Description: s.GetDescription(), Namespace: s.GetNamespace(), Templates: maps.Clone(s.GetTemplates()),
 			MaxTimeoutSeconds: int(protosettings.DurationOr(s.GetMaxTimeout(), 30*time.Minute) / time.Second), MaxOutputBytes: int(s.GetMaxOutputBytes()),
 		}, nil
-	case action_servicepb.ExecutorKind_EXECUTOR_KIND_ORCHESTRATION_V1:
-		presets, err := jsonObject(s.GetPresets())
-		if err != nil {
-			return nil, fmt.Errorf("presets %w", err)
-		}
-		return OrchestrationBinding{Description: s.GetDescription(), Namespace: s.GetNamespace(), Presets: presets}, nil
 	case action_servicepb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS,
 		action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER,
 		action_servicepb.ExecutorKind_EXECUTOR_KIND_THREADS,

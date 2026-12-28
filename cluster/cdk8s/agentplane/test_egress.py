@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 from typing import Any
 
 import pytest_bazel
 import yaml
 from more_itertools import one
+from python.runfiles import Runfiles
 
 from agentplane.egress.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
 from agentplane.net.peertls.config import (
@@ -42,6 +45,11 @@ from cluster.cdk8s.agentplane.egress import (
     admin,
 )
 from cluster.cdk8s.testing.manifests import find_resource
+
+
+def test_staging_auto_approvals(staging_manifests: list[dict[str, Any]], runfiles: Runfiles) -> None:
+    specs = {m["metadata"]["name"]: m["spec"]["forProvider"] for m in staging_manifests if m["kind"] == "PolicySet"}
+    subprocess.run([runfiles.root() / os.environ["CHECK_APPROVALS"]], input=json.dumps(specs), text=True, check=True)
 
 
 def test_egress_proxy_settings_and_credentials(staging_manifests: list[dict[str, Any]]) -> None:
@@ -145,23 +153,9 @@ def test_tls_hop_and_rules_add_only_bound_sandbox_readers_and_tls_ports(
     assert PROXY_PORT in ingress_ports
 
 
-def test_caller_identity_approval_and_static_preset_listing(staging_manifests: list[dict[str, Any]]) -> None:
-    basic = find_resource(staging_manifests, "PolicySet", BASIC_POLICY)
+def test_caller_identity_approval_never_selects_service_authority(staging_manifests: list[dict[str, Any]]) -> None:
     settings = mounted_settings.actions(staging_manifests)
     profiles = settings["execution_profiles"]
-    grants = [r["autoApprove"] for r in basic["spec"]["forProvider"]["grants"] if "autoApprove" in r]
-    unprofiled = one(grants)
-    assert unprofiled == {"exactActions": {}, "actions": {"orchestration_v1": ["list_launch_presets"]}}
-    orchestration = settings["action_groups"]["orchestration_v1"]
-    assert orchestration["available"]
-    assert orchestration["direct_tools"] == ["list_launch_presets"]
-    assert "list_launch_presets" not in orchestration.get("hidden_actions", [])
-    assert "allowed_profiles" not in orchestration["actions"].get("list_launch_presets", {})
-    presets = orchestration["executor"]["presets"]
-    assert presets
-    for name, preset in presets.items():
-        assert BASIC_POLICY in preset["launch"]["policy_sets"], name
-
     grant = "auto-approve-caller-identity"
     policy_set = find_resource(staging_manifests, "PolicySet", grant)
     assert policy_set["spec"]["forProvider"]["grants"] == [{"autoApprove": {"callerIdentity": {}}}]
@@ -180,7 +174,6 @@ def test_caller_identity_approval_and_static_preset_listing(staging_manifests: l
         settings_group = settings["action_groups"][group]
         assert settings_group["caller_profile_id"] == caller_profile
         assert settings_group.get("service_profile_id") == (None if group == "threads" else service_profile)
-    assert orchestration["actions"]["launch_sandbox"]["allowed_profiles"] == [service_profile]
 
     # Any other standing grant selecting service authority for these groups would bypass operator review.
     for obj in staging_manifests:
@@ -200,11 +193,6 @@ def test_caller_identity_approval_and_static_preset_listing(staging_manifests: l
                         assert override is None or caller_profile in override["allowed_profiles"]
                 if policy.get("executionProfileId") == service_profile:
                     assert groups.isdisjoint(approved)
-
-    # Preset discovery still comes from the basic policy.
-    for account in ("claude-ai", "haku-agent"):
-        binding = find_resource(staging_manifests, "PolicyBinding", account)
-        assert BASIC_POLICY in [ref["name"] for ref in binding["spec"]["forProvider"]["policySetRefs"]]
 
 
 def test_public_internet_is_available_but_never_implicitly_granted(staging_manifests: list[dict[str, Any]]) -> None:

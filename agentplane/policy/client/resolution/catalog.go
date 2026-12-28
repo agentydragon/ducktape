@@ -59,7 +59,7 @@ func (c *Catalog[R]) Parse(set *policypb.PolicySet) ParsedSet[R] {
 		rule, err := c.parse(raw)
 		if err != nil {
 			parsed.Rules = nil
-			return ParsedSet[R]{set: parsed, err: fmt.Errorf("rules[%d]: %w", number, err)}
+			return ParsedSet[R]{set: parsed, err: fmt.Errorf("grants[%d]: %w", number, err)}
 		}
 		parsed.Rules = append(parsed.Rules, NumberedRule[R]{Number: number, Rule: rule})
 	}

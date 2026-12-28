@@ -45,8 +45,7 @@ integration app presents the operator UI ([consent UI](../app/README.md)). See t
 
 EnvironmentService calls use the Sandbox Controller's every-replica `environments:8082`
 listener, presenting the Actions service SVID and verifying the Controller SVID. Delegated
-list/get/resume keep their typed effective-Identity envelope; reviewed orchestration launch uses
-the separate direct launcher grant and validated launch origin. Session Dispatcher and History
+list/get/resume keep their typed effective-Identity envelope. Session Dispatcher and History
 connections keep their existing peers and authentication.
 
 The executable contract is deliberately small:
@@ -217,7 +216,8 @@ result-delivery surface. `after_sequence` is the last sequence number the caller
 polling with it is a cheap, idempotent no-op once no new events exist, so a caller can safely poll
 from submission to a terminal state without missing or duplicating a transition.
 
-Actions publishes this sequence to Dispatcher for [Action subscriptions](../subscriptions/docs/api.md).
+Actions publishes this sequence to the `subscription_dispatcher` peer for
+[Action subscriptions](../subscriptions/docs/api.md), whichever Action groups are configured.
 
 `ActionService.GetActionRequest` reads a receipt once; `WatchActionRequest` sends its current
 receipt and follows committed changes until the requested Decision or terminal state, or the client
@@ -419,13 +419,10 @@ single-Execution claim and lease token, not the MCP connection, fence dispatch a
 attempt from being replayed.
 
 `cmd/main.go` builds a supervised `mcpexec.Executor` for each `catalog.MCPBinding`, a
-`sandbox.Executor` for each `catalog.PodBinding`, an `orchestrationv1.Executor` for each
-`catalog.OrchestrationBinding` and the owning service executor for each
+`sandbox.Executor` for each `catalog.PodBinding` and the owning service executor for each
 `catalog.ServiceBinding`. The MCP executor discovers upstream tools through
 its Go SDK session; Sandbox Actions come from the configured template roster and are offered after
-startup validation ([sandbox Actions](sandbox/README.md)). The orchestration Actions launch Session
-Sandboxes and drive their Sessions through the Session Dispatcher, a stopgap that acts with this
-service's own authority on each request's Decision ([orchestration Actions](orchestration_v1/README.md)).
+startup validation ([sandbox Actions](sandbox/README.md)).
 [Service Actions](session_delegation/README.md) use the selected execution profile for every backend call.
 Echo is only an explicitly injected test executor, never a production default.
 
@@ -447,10 +444,20 @@ the claim's row locks, so revocation still fails unstarted work. Removed groups/
 incompatible schemas remain terminal. New requests to known unavailable groups return an explicit
 `UNAVAILABLE` error, not unknown-action. Replica-local health is never stored in Postgres.
 
+### Authoring RPC-backed Actions
+
+The `environments`, `sessions`, `history` and `threads` groups publish annotated gRPC methods.
+Set `action_group` on the service and [`action`](../proto/action.proto) on each published unary
+method, with an effect and an agent-facing description. [`serviceexec`](internal/serviceexec/binding.go)
+derives the input schema from the request message and its protovalidate rules, using the peer's
+reflected descriptor when available. Use `agent_field_description` for guidance the type and rules
+do not convey and `action_omit` for fields that have no meaning in the Action. A write that fails
+without a definite backend refusal ends with an unknown outcome.
+
 ### Authoring built-in inputs
 
-Keep Action names, wire input structs, constraints and metadata in the group's lightweight
-`contract` package. Construct `catalog.Input[T]` with `catalog.NewInput[T]`: reflection uses `T`,
+For Actions without an annotated RPC, keep names, wire input structs, constraints and metadata in
+the group's lightweight `contract` package. Construct `catalog.Input[T]` with `catalog.NewInput[T]`: reflection uses `T`,
 and `Decode` returns that same type after schema validation. Use `json`/`jsonschema` field tags for
 presence, nullability and constraints, and plain `int` fields for integers. A deployment
 constraint belongs in the contract builder's schema configuration, applied to a fresh schema.
@@ -556,9 +563,8 @@ Go informer and provider. Actions calls [GitHub Observer](../github_observer/REA
 over mTLS for anonymous repository visibility. If the peer is missing or cannot confirm public
 visibility, the public-repository rule cannot auto-approve the request.
 
-The end-to-end proof is the `test_pod` launcher case ([scenario](../system_tests/scenarios/orchestration.py)), which
-launches a Sandbox through `orchestration_v1`, then creates and drives a Session in it with the grants the launch
-wrote (see [the system tests README](../system_tests/README.md)). The Go service's startup, MCP execution recovery
+The end-to-end proof is the `test_pod` Session delegation case ([scenario](../system_tests/scenarios/session_delegation.py)),
+in which one Identity creates and drives a Session of another under a PolicySet grant (see [the system tests README](../system_tests/README.md)). The Go service's startup, MCP execution recovery
 and OAuth edge composition are covered by `//agentplane/action_service/cmd:integration_test`.
 
 ## Authentication boundaries
@@ -583,7 +589,7 @@ remote MCP Action groups. In that mode Actions does not load Kubernetes configur
 calls are refused, while service SVID authentication and the MCP edge's Connection delegation remain
 available. When workload namespaces are configured, every workload SVID is resolved through
 PolicyService and those namespaces bound the lookup. Pod groups still require Kubernetes at startup
-for execution, inventory and provisioning; `orchestration_v1` reaches Sandboxes through EnvironmentService. The namespace setting defaults to
+for execution, inventory and provisioning. The namespace setting defaults to
 an empty list and should be omitted in service-only mode.
 
 Operator/BFF calls use `OperatorActionService`, gated by the configured OIDC verifier. Without
@@ -598,8 +604,23 @@ separate from the integration app's database. Schema versions, adoption and roll
 
 Actions stores the public JSON result at completion for every group, including Threads.
 Retries and history reads return that document even if the backend RPC schema changes.
-For populated databases older than Goose 36, follow the
-[staged upgrade](../plans/migration_census.md#actions-actions).
+
+#### Upgrading past the binary results
+
+An empty database needs none of this. To take a populated database older than Goose 36 through
+the binary result retirement:
+
+1. Deploy the [JSON writer](https://github.com/agentydragon/ducktape/pull/28520) everywhere.
+2. Run the [Goose 31 backfill](https://github.com/agentydragon/ducktape/pull/28522)
+   until System shows `action_result_json` finished. Before the next
+   release, check for late writes with `SELECT count(*) FROM action_execution WHERE result_proto IS NOT NULL`.
+   If any remain, stop and schedule a repair pass.
+3. Deploy the [Goose 34 reader](https://github.com/agentydragon/ducktape/pull/28531).
+   This release requires completion, rejects new binary results,
+   validates existing rows and stops reading the binary columns.
+4. Wait until every replica and rollback candidate uses the JSON-only reader. Then deploy
+   [Goose 35 and 36](https://github.com/agentydragon/ducktape/pull/28543) to retire the
+   job and remove both obsolete columns. Keep the Goose 34 reader as the oldest rollback target.
 
 ### Service certificate admission
 

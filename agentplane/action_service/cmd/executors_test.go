@@ -130,33 +130,6 @@ func TestAStartupCheckRefusesASandboxGroup(t *testing.T) {
 	}
 }
 
-func TestAnOrchestrationGroupOffersItsActionsAndRunsThem(t *testing.T) {
-	groups := newCatalog(t, `{
-		"test-orchestration": {"title": "t", "description": "d", "direct_tools": ["launch_sandbox"],
-			"executor": {"executor_kind": "EXECUTOR_KIND_ORCHESTRATION_V1", "description": "e", "namespace": "test-agentplane"}},
-		"test-unknown-tool": {"title": "t", "description": "d", "direct_tools": ["test-unoffered"],
-			"executor": {"executor_kind": "EXECUTOR_KIND_ORCHESTRATION_V1", "description": "e", "namespace": "test-agentplane"}}
-	}`)
-	if _, err := orchestrationExecutors(groups, nil, nil, 30*time.Second, time.Second); err == nil {
-		t.Error("a group whose direct tools name an Action it does not offer was accepted")
-	}
-	groups = newCatalog(t, `{"test-orchestration": {"hidden_actions":["submit_input"], "title": "t", "description": "d", "direct_tools": ["launch_sandbox"],
-		"executor": {"executor_kind": "EXECUTOR_KIND_ORCHESTRATION_V1", "description": "e", "namespace": "test-agentplane"}}}`)
-	if _, err := orchestrationExecutors(groups, nil, nil, 30*time.Second, time.Second); err == nil || !strings.Contains(err.Error(), "hidden_actions names Action submit_input") {
-		t.Errorf("hiding a retired broker Action returned %v, want an unknown hidden Action error", err)
-	}
-	groups = newCatalog(t, `{"test-orchestration": {"hidden_actions":["list_launch_presets"], "title": "t", "description": "d", "direct_tools": ["launch_sandbox"],
-		"executor": {"executor_kind": "EXECUTOR_KIND_ORCHESTRATION_V1", "description": "e", "namespace": "test-agentplane"}}}`)
-	byGroup, err := orchestrationExecutors(groups, nil, nil, 30*time.Second, time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	router := executors{catalog: groups, byGroup: byGroup}
-	if executor, ready := router.Route(store.ActionIdentity{Group: "test-orchestration", Name: "launch_sandbox"}); executor == nil || !ready {
-		t.Errorf("launch_sandbox routes to %v, %t; want the orchestration group's executor, ready", executor, ready)
-	}
-}
-
 type pushResult struct{ result string }
 
 func (p pushResult) Execute(context.Context, store.ExecutionRequest, *worker.Lease) (store.ExecutionOutcome, error) {

@@ -4,13 +4,11 @@ go_library(
     name = "servicetest",
     testonly = True,
     srcs = [
-        "launcher.go",
         "records.go",
         "sessions.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/servicetest",
     visibility = [
-        "//agentplane/action_service/orchestration_v1:__pkg__",
         "//agentplane/controlplane/session_dispatcher/dispatcher:__pkg__",
         "//agentplane/controlplane/session_dispatcher/internal/environmentinventory:__pkg__",
     ],
@@ -37,6 +35,5 @@ go_library(
         "@io_k8s_apimachinery//pkg/util/sets",
         "@io_k8s_sigs_controller_runtime//pkg/client",
         "@org_golang_google_grpc//:grpc",
-        "@org_golang_google_protobuf//proto",
     ],
 )

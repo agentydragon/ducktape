@@ -1,6 +1,6 @@
 // Command actions is the Go Action Service, over the Action Service's PostgreSQL database. It serves Action,
 // operator, linkage, Web Push and health APIs over gRPC. It runs the dispatch worker, which
-// runs the Actions of the sandbox, orchestration_v1, native service and MCP groups, refreshes linked OAuth tokens,
+// runs the Actions of the sandbox, native service and MCP groups, refreshes linked OAuth tokens,
 // pushes requests awaiting a Decision to operators' browsers when Web Push is configured, and keeps its policy index
 // equal to the API server's.
 package main
@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"net"
 	"net/http"
 	"slices"
@@ -47,9 +46,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/subscriptions"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/migrations"
-	orchestrationv1 "github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1"
 	"github.com/agentydragon/ducktape/agentplane/action_service/sandbox"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 
@@ -269,15 +266,6 @@ func offer(key string, group *catalog.Group, executor interface {
 		return fmt.Errorf("ActionGroup %s direct_tools names Actions it does not offer: %q", key, unoffered)
 	}
 	return nil
-}
-
-func orchestrationExecutors(
-	groups *catalog.Catalog, policy policypb.PolicyServiceClient,
-	environment environmentpb.EnvironmentServiceClient, directWait, patternBudget time.Duration,
-) (map[string]worker.Executor, error) {
-	return declaredExecutors(groups, func(key string, binding catalog.OrchestrationBinding) (declaredExecutor, error) {
-		return orchestrationv1.NewExecutor(key, binding, policy, environment, directWait, patternBudget)
-	})
 }
 
 func newSchemaCache(c config, key string, group *catalog.Group, service services.Service, connections serviceexec.Connections, cc grpc.ClientConnInterface) *schemaCache {
@@ -604,24 +592,15 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	if err != nil {
 		return err
 	}
-	var orchestrationEnvironment environmentpb.EnvironmentServiceClient
-	var orchestrationDispatcher dispatcherpb.SessionDispatcherServiceClient
-	if c.settings.GetSessionDispatcher() != nil {
-		dispatcher, err := dial(c.settings.GetSessionDispatcher())
+	subscriptionPeer := c.settings.GetSubscriptionDispatcher()
+	var subscriptionDispatcher dispatcherpb.SessionDispatcherServiceClient
+	if subscriptionPeer != nil {
+		conn, err := dial(subscriptionPeer)
 		if err != nil {
-			return err
+			return fmt.Errorf("dial subscription Dispatcher: %w", err)
 		}
-		defer dispatcher.Close()
-		environmentConnection := dispatcher
-		if c.settings.GetEnvironmentService() != nil {
-			environmentConnection, err = dial(c.settings.GetEnvironmentService())
-			if err != nil {
-				return fmt.Errorf("dial Environment Service: %w", err)
-			}
-			defer environmentConnection.Close()
-		}
-		orchestrationEnvironment = environmentpb.NewEnvironmentServiceClient(environmentConnection)
-		orchestrationDispatcher = dispatcherpb.NewSessionDispatcherServiceClient(dispatcher)
+		defer conn.Close()
+		subscriptionDispatcher = dispatcherpb.NewSessionDispatcherServiceClient(conn)
 	}
 	var visibility policies.ObserverVisibility
 	var hintClient readspb.GitHubHintsServiceClient
@@ -673,14 +652,6 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		cache := newSchemaCache(c, key, group, service, connections, conn)
 		group.Discover = cache.discover
 		byGroup[key] = cache
-	}
-	if c.settings.GetSessionDispatcher() != nil {
-		orchestrators, err := orchestrationExecutors(c.actionGroups, policyClient,
-			orchestrationEnvironment, c.directWait(), c.argumentPatternBudget())
-		if err != nil {
-			return err
-		}
-		maps.Copy(byGroup, orchestrators)
 	}
 	requests := store.New(db)
 	supervisors, err := mcpExecutors(c.actionGroups, linkages, c.argumentPatternBudget())
@@ -797,9 +768,9 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	if hintClient != nil {
 		supervising.Go(func() { hints.run(working, hintClient) })
 	}
-	if orchestrationDispatcher != nil {
+	if subscriptionDispatcher != nil {
 		supervising.Go(func() {
-			subscriptions.Run(working, db, orchestrationDispatcher, requestTimeout(c.settings.GetSessionDispatcher()))
+			subscriptions.Run(working, db, subscriptionDispatcher, requestTimeout(subscriptionPeer))
 		})
 	}
 	for _, executor := range supervisors {
