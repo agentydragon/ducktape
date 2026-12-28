@@ -34,13 +34,28 @@ py_library(
     ],
 )
 
+ts_config(
+    name = "tsconfig",
+    src = "tsconfig.json",
+)
+
+ts_library(
+    name = "hide_clock",
+    srcs = [
+        "declarations.d.ts",
+        "hide_clock/extension.ts",
+    ],
+    isolated_typecheck = True,
+    tsconfig = ":tsconfig",
+)
+
 py_library(
     name = "session",
     srcs = ["session.py"],
     data = [
-        "hide_clock/extension.js",
         "hide_clock/metadata.json",
         ":fake_daemon_js",
+        ":hide_clock",
     ],
     visibility = ["//visibility:public"],
     deps = [
@@ -75,11 +90,6 @@ py_test(
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
-)
-
-ts_config(
-    name = "tsconfig",
-    src = "tsconfig.json",
 )
 
 ts_library(

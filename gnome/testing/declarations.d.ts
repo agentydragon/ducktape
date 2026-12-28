@@ -187,6 +187,7 @@ declare module "resource:///org/gnome/shell/extensions/extension.js" {
 declare module "resource:///org/gnome/shell/ui/main.js" {
   export function notifyError(title: string, message: string): void;
   export const panel: {
+    statusArea: { dateMenu: { hide(): void; show(): void } };
     addToStatusArea(role: string, indicator: unknown, position?: number, box?: string): unknown;
   };
 }
