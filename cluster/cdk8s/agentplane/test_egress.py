@@ -185,8 +185,10 @@ def test_caller_identity_approval_and_static_preset_listing(staging_manifests: l
         }
         for name in names:
             action = definitions[name]
-            # Threads never acts as the service principal, even with operator approval.
-            expected = {caller_profile} if group == "threads" else {caller_profile, service_profile}
+            caller_only = group == "threads" or (
+                group == "environments" and name in {"get_storage_pool", "list_storage_pools"}
+            )
+            expected = {caller_profile} if caller_only else {caller_profile, service_profile}
             assert set(action["allowed_profiles"]) == expected
             assert action["direct_tool_profile_id"] == caller_profile
     assert orchestration["actions"]["launch_sandbox"]["allowed_profiles"] == [service_profile]
@@ -194,9 +196,21 @@ def test_caller_identity_approval_and_static_preset_listing(staging_manifests: l
     # Any other standing grant selecting service authority for these groups would bypass operator review.
     for obj in staging_manifests:
         if obj["kind"] == "PolicySet":
-            for rule in obj["spec"]["forProvider"]["grants"]:
-                if "autoApprove" in rule and rule["autoApprove"].get("executionProfileId") == service_profile:
-                    assert groups.isdisjoint(rule["autoApprove"]["actions"])
+            for entry in obj["spec"]["forProvider"]["grants"]:
+                if "autoApprove" not in entry:
+                    continue
+                policy = entry["autoApprove"]
+                if "callerIdentity" in policy:
+                    continue
+                approved = policy["actions"]
+                assert "*" not in approved
+                if "environments" in approved:
+                    assert policy["executionProfileId"] == caller_profile
+                    assert set(approved["environments"]) <= set(
+                        settings["action_groups"]["environments"]["direct_tools"]
+                    )
+                if policy.get("executionProfileId") == service_profile:
+                    assert groups.isdisjoint(approved)
 
     # Preset discovery still comes from the basic policy.
     for account in ("claude-ai", "haku-agent"):

@@ -314,6 +314,8 @@ class Environment:
     minimum_idle_suspend_after: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=60))
     independent_volume_defaults: bool = False
     storage_pool_writers: frozenset[str] = frozenset()
+    # This grants all four unary Volume RPCs, independently of any Action profile.
+    volume_managers: frozenset[str] = frozenset()
     native_session_handoff: bool = False
     # Static services that should retain replicas across hosts.
     hostname_spread_services: frozenset[str] = frozenset()
