@@ -2,11 +2,11 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runtime-gateway
-    newTag: devel-20261228063735-2c8feac # {"$imagepolicy": "flux-system:agentplane-runtime-gateway:tag"}
+    newTag: devel-20261228082049-d8be1d4 # {"$imagepolicy": "flux-system:agentplane-runtime-gateway:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-frontend
     newTag: devel-20261228081829-d8be1d4 # {"$imagepolicy": "flux-system:agentplane-frontend:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-policy-controller
-    newTag: devel-20261228071214-f5384c4 # {"$imagepolicy": "flux-system:agentplane-policy-controller:tag"}
+    newTag: devel-20261228082041-d8be1d4 # {"$imagepolicy": "flux-system:agentplane-policy-controller:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-llm-ingress
     newTag: devel-20261228082021-d8be1d4 # {"$imagepolicy": "flux-system:agentplane-llm-ingress:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-egress-proxy
@@ -16,7 +16,7 @@ images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-app
     newTag: devel-20261228081901-d8be1d4 # {"$imagepolicy": "flux-system:agentplane-app:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-control-plane
-    newTag: devel-20261228070603-7ecfa48 # {"$imagepolicy": "flux-system:agentplane-control-plane:tag"}
+    newTag: devel-20261228082015-d8be1d4 # {"$imagepolicy": "flux-system:agentplane-control-plane:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/environment-tools
     newTag: devel-20261219122739-703fab8 # {"$imagepolicy": "flux-system:environment-tools:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sandbox
@@ -34,7 +34,7 @@ images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-thread-service
     newTag: devel-20261228082031-d8be1d4 # {"$imagepolicy": "flux-system:agentplane-thread-service:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-history-service
-    newTag: devel-20261228070552-7ecfa48 # {"$imagepolicy": "flux-system:agentplane-history-service:tag"}
+    newTag: devel-20261228082031-d8be1d4 # {"$imagepolicy": "flux-system:agentplane-history-service:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environment-vm
     newTag: devel-20261227073637-61177fe # {"$imagepolicy": "flux-system:agentplane-environment-vm:tag"}
   # The `agentplane` command disk beside the VM guest and as an image volume in the environment Pod.
