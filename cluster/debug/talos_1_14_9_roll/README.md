@@ -19,8 +19,15 @@ Times are UTC.
 
 ## Before the next nodes
 
-- [ ] Decide how to stop automatic DRBD copies during a roll. Needed before `ovh-ns102453`:
-      `oci-cache/zot-cache` (100 GiB) and `llm-archive/langfuse-archive` (400 GiB) both have a copy there.
+- [x] Limit automatic DRBD copies during the roll. Needed before `ovh-ns102453`: `oci-cache/zot-cache`
+      (100 GiB) and `llm-archive/langfuse-archive` (400 GiB) both have a copy there. Set to 60 minutes
+      at 18:02 on 2026-12-28, on the live `piraeus-hdd-2` resource group
+      `sc-b7d4d3d9-5345-5ff1-86ff-e8f17b32f612`. Not exercised by a drain yet.
+- [ ] **After the last node: set that group to 10 minutes.** The operator wants 60 only during rolls and
+      5–10 minutes otherwise. It was 1 before.
+      `linstor resource-group set-property sc-b7d4d3d9-5345-5ff1-86ff-e8f17b32f612 DrbdOptions/auto-diskful 10`
+- [ ] Set the same 10 minutes for `piraeus-hdd-2` in `cluster/cdk8s/piraeus.py`. StorageClass parameters are
+      immutable, so this means deleting the StorageClass before the HelmRelease upgrade.
 - [ ] Repair the volumes marked out of sync between `ovh-ns104952` and `ovh-ns104963` although
       `UpToDate`: `grocy-{sf,vallejo}/grocy-config-piraeus-backup` and `haku-sandbox/wal-haku-ui-1`
       (1.1–1.8 GB each). Establish which copy is good first.

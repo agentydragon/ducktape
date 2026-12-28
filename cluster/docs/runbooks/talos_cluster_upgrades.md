@@ -233,8 +233,16 @@ operator removal of the blocking PDB.
 `piraeus-hdd-2` and `piraeus-ssd-2-autodiskful` start a full local copy once a Pod has
 used its volume for a minute on a node without one. On HDD volumes this can saturate the
 source node's network for a long time. Before draining, list the target's Pods that use
-these classes and where each volume's copies are. Stop if a large volume's Pod could move
-to a node without a copy.
+these classes and where each volume's copies are.
+
+For large HDD volumes, raise the wait on the live `piraeus-hdd-2` resource group to 60
+minutes, only for the roll. Find the group with `linstor resource-group list-properties`.
+Move the Pods back to a node with a copy within that hour. Restore the normal value after
+the last node.
+
+```bash
+linstor resource-group set-property "${group:?set HDD resource group}" DrbdOptions/auto-diskful 60
+```
 
 If a new copy ends up `StandAlone` with `Unrelated data` in the kernel log, the HA
 controller can keep evicting the volume from a healthy node. With operator approval, and
