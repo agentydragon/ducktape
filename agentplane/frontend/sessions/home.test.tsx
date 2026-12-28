@@ -84,7 +84,7 @@ async function render() {
 }
 
 function home(): HTMLElement {
-  const found = container.querySelector<HTMLElement>('section[aria-label="Sandboxes and sessions"]');
+  const found = container.querySelector<HTMLElement>('section[aria-label="Environments and sessions"]');
   if (!found) throw new Error("missing Home");
   return found;
 }

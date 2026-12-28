@@ -114,7 +114,7 @@ does not establish deployed cgroup OOM behavior or storage-service recovery guar
 The Sandbox is the security isolation boundary, not an individual Session or native harness. A VM
 places the Runner, its Sessions, native harnesses and tool children in one guest trust domain. The
 same boundary applies to Pod-backed Sandboxes: co-resident Sessions share the Sandbox filesystem,
-credentials and bound Identity authority ([contract](../../../docs/thread_layering.md#sandbox-isolation-boundary)).
+credentials and bound Identity authority ([contract](../../../docs/thread_layering.md#environment-isolation-boundary)).
 Use separate Sandboxes when workloads need different trust or credential boundaries.
 
 Within a VM, the Runner runs as guest root and native harnesses run as uid/gid 107. Virtiofs presents

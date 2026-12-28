@@ -144,7 +144,7 @@ func TestCreateSessionFromEnvironmentNamePinsEnvironmentUIDAndIdentity(t *testin
 	}
 	request := onlyRequest[*dispatcherpb.CreateSessionRequest](t, &sessions.unaryLog)
 	if target := request.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironmentUid(); target != "sandbox-uid-1" {
-		t.Fatalf("Session placement target = %v; want the resolved Sandbox", target)
+		t.Fatalf("Session placement target = %v; want the resolved Environment", target)
 	}
 	if identity := request.GetIdentity(); identity.GetName() != "" || identity.GetUid() != "acting-uid" {
 		t.Fatalf("Session acting Identity = %v; want the bound Identity", identity)

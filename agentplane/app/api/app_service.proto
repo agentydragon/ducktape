@@ -55,7 +55,8 @@ service AppService {
   // Presence only: the sidebar never needs the contents of another Session's drafts.
   // Initial and subsequent invalidations scoped to the authenticated operator.
   rpc WatchDraftChanges(WatchDraftChangesRequest) returns (stream WatchDraftChangesResponse);
-  rpc ListDraftThreads(ListDraftThreadsRequest) returns (ListDraftThreadsResponse);
+  // List Sessions and authored Threads with nonblank drafts for the current operator.
+  rpc ListDraftPresence(ListDraftPresenceRequest) returns (ListDraftPresenceResponse);
   rpc ListThreadDrafts(ListThreadDraftsRequest) returns (ListThreadDraftsResponse);
   rpc WriteThreadDraft(WriteThreadDraftRequest) returns (WriteThreadDraftResponse);
 
@@ -311,10 +312,10 @@ message WatchDraftChangesRequest {
   DraftAttachment attachment = 1; // Omit for the operator’s Session and authored Thread draft presence index.
 }
 message WatchDraftChangesResponse {}
-message ListDraftThreadsRequest {}
+message ListDraftPresenceRequest {}
 
-message ListDraftThreadsResponse {
-  repeated string thread_ids = 1;
+message ListDraftPresenceResponse {
+  repeated string session_ids = 1;
   string account_key = 2;
   repeated string authored_thread_ids = 3;
 }

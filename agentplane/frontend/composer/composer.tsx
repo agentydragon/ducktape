@@ -14,7 +14,7 @@ export interface SessionComposerProps {
   canSend: boolean;
   running: boolean;
   activeTurn: string | null;
-  /** Offered in place of Send while commands wait for the Sandbox to be resumed by hand. */
+  /** Offered in place of Send while commands wait for the Environment to be resumed by hand. */
   resumeControl: JSX.Element | null;
   composerPlaceholder: string;
   onSubmit: (text: string, commandId?: string) => boolean | Promise<boolean>;

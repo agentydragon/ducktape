@@ -109,7 +109,7 @@ function useReceiptReason(readReceipts: ReadDispatchReceipts, item: DispatchWork
   };
   const fullReason = result && "reason" in result ? result.reason : undefined;
   const message = fullReason ?? item.reason;
-  const reason = message === "sandbox_deleted" ? "Sandbox was deleted" : message;
+  const reason = message === "sandbox_deleted" ? "Environment was deleted" : message;
   const showFullReason = item.reasonTruncated && fullReason === undefined;
 
   return {

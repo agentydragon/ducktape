@@ -268,7 +268,7 @@ function DecisionsTable({ decisions, stream }: { decisions: Decision[] | null; s
   );
 }
 
-/** Complete recent windows for one Identity incarnation across its Sandboxes. */
+/** Complete recent windows for one Identity incarnation across its Environments. */
 function useEgressDecisions({ name, uid }: Pick<Identity, "name" | "uid">): {
   decisions: Decision[] | null;
   stream: StreamStatus;
@@ -305,14 +305,14 @@ function useEgressDecisions({ name, uid }: Pick<Identity, "name" | "uid">): {
   return { decisions, stream };
 }
 
-/** The Identity incarnation's recent Egress decisions across all its Sandboxes. */
+/** The Identity incarnation's recent Egress decisions across all its Environments. */
 export function EgressLog({ identity }: { identity: Pick<Identity, "name" | "uid"> }): JSX.Element {
   const { decisions, stream } = useEgressDecisions(identity);
   return (
     <Stack gap="xs">
       <Title order={5}>Recent decisions</Title>
       <Text size="xs" c="dimmed">
-        Requests made as Identity {identity.name}, across all Sandboxes using this incarnation.
+        Requests made as Identity {identity.name}, across all Environments using this incarnation.
       </Text>
       <DecisionsTable decisions={decisions} stream={stream} />
     </Stack>

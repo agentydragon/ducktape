@@ -1,4 +1,4 @@
-"""App client contracts and event-driven Sandbox inventory subscriptions."""
+"""App client contracts and event-driven Environment inventory subscriptions."""
 
 from __future__ import annotations
 

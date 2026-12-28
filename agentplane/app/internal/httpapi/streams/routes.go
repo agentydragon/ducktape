@@ -246,7 +246,7 @@ func writeUpstreamOpenError(w http.ResponseWriter, request *http.Request, err er
 
 func (r *streamingRoutes) console(w http.ResponseWriter, request *http.Request) {
 	if r.deps.Environments == nil || r.deps.Console == nil {
-		httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, "Sandbox console is unavailable")
+		httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, "Environment console is unavailable")
 		return
 	}
 	uid := request.PathValue("uid")
@@ -273,7 +273,7 @@ func (r *streamingRoutes) console(w http.ResponseWriter, request *http.Request) 
 	startSSE(w)
 	console, err := r.deps.Console.Open(ctx, &identitypb.EnvironmentTarget{Namespace: r.deps.EnvironmentNamespace, Name: environment.GetName(), Uid: uid})
 	if err != nil {
-		r.consoleError(w, ctx, "Sandbox console stream failed", err)
+		r.consoleError(w, ctx, "Environment console stream failed", err)
 		return
 	}
 	defer console.Close()
@@ -303,7 +303,7 @@ func (r *streamingRoutes) relayConsole(w http.ResponseWriter, ctx context.Contex
 		}
 		if err != nil {
 			if err != io.EOF {
-				r.consoleError(w, ctx, "Sandbox console stream ended", err)
+				r.consoleError(w, ctx, "Environment console stream ended", err)
 			}
 			return
 		}
@@ -315,7 +315,7 @@ func environmentHTTPErrorToRaw(w http.ResponseWriter, err error) {
 	case status.Code(err) == codes.NotFound:
 		httpresponse.WriteDetailError(w, http.StatusNotFound, err.Error())
 	default:
-		httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, "Sandbox inventory is unavailable")
+		httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, "Environment inventory is unavailable")
 	}
 }
 

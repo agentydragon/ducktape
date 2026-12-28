@@ -21,7 +21,7 @@ export async function createSession(
     sessionId,
     environmentUid: target.uid,
     identityUid,
-    // The app overlays omitted fields from the Sandbox preset; the form owns every field.
+    // The app overlays omitted fields from the Environment preset; the form owns every field.
     spec: toJson(SessionSpecSchema, spec, { alwaysEmitImplicit: true }) as JsonObject,
     setupScript: setupScript === undefined ? undefined : fromJson(ValueSchema, setupScript),
   });

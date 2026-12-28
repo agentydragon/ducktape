@@ -18,7 +18,7 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-it("shows the EnvironmentService Runtime assignment fields and opens its Sandbox", async () => {
+it("shows the EnvironmentService Runtime assignment fields and opens its Environment", async () => {
   const assignment = create(RuntimeAssignmentSchema, {
     environmentUid: "environment-uid",
     environmentName: "worker-sandbox",

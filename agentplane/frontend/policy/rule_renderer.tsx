@@ -189,7 +189,7 @@ function selectorSummary(selector: EnvironmentSelector): string {
   const fields: string[] = [];
   if (selector.sandbox) {
     fields.push(
-      `Sandbox ${selector.sandbox.name}${selector.sandbox.uid ? ` (UID ${selector.sandbox.uid})` : " (no UID pin)"}`
+      `Environment ${selector.sandbox.name}${selector.sandbox.uid ? ` (UID ${selector.sandbox.uid})` : " (no UID pin)"}`
     );
   }
   if (selector.boundIdentity) {
@@ -303,10 +303,10 @@ function summarizeRule(rule: Grant): { type: string; scope: string; truncated: b
     case "sendMessage": {
       const targets = p.value;
       const targetValues = [
-        ...(targets?.allSandboxes ? ["all current and future Sandboxes"] : []),
+        ...(targets?.allSandboxes ? ["all current and future Environments"] : []),
         ...(targets?.sandboxes.map(
           (sandbox) =>
-            `Sandbox ${sandbox.name}${sandbox.uid ? ` (UID ${sandbox.uid})` : " (name can include a recreated Sandbox)"}`
+            `Environment ${sandbox.name}${sandbox.uid ? ` (UID ${sandbox.uid})` : " (name can include a recreated Environment)"}`
         ) ?? []),
         ...(targets?.inboxTags.map((tag) => `inbox tag ${tag}`) ?? []),
       ];
@@ -590,18 +590,18 @@ function renderRuleDetails({
       return (
         <Stack gap="xs">
           <Detail label="Configured operations">send_message</Detail>
-          <Detail label="Sandbox targets">
+          <Detail label="Environment targets">
             {targets ? (
               <Stack gap={2}>
                 {targets.allSandboxes && (
-                  <Text size="sm">every Sandbox in the PolicySet namespace, including future Sandboxes</Text>
+                  <Text size="sm">every Environment in the PolicySet namespace, including future Environments</Text>
                 )}
                 {targets.sandboxes.map((sandbox) => (
                   <Text key={`${sandbox.name}:${sandbox.uid}`} size="sm" style={{ overflowWrap: "anywhere" }}>
-                    Sandbox {sandbox.name}
+                    Environment {sandbox.name}
                     {sandbox.uid
                       ? `, pinned to UID ${sandbox.uid}`
-                      : ", including a recreated Sandbox with the same name"}
+                      : ", including a recreated Environment with the same name"}
                   </Text>
                 ))}
                 {targets.inboxTags.map((tag) => (
@@ -627,7 +627,7 @@ function renderRuleDetails({
           <Detail label="Configured operations">
             {valueList(p.value.operations.map(environmentOperation), "none configured")}
           </Detail>
-          <Detail label="Sandbox selectors">
+          <Detail label="Environment selectors">
             {p.value.environments.length ? (
               <Stack gap="sm">
                 <Text size="sm">Any selector can match; all populated fields in a selector must match.</Text>
@@ -638,10 +638,10 @@ function renderRuleDetails({
                     </Text>
                     {selector.sandbox && (
                       <Text size="sm" style={{ overflowWrap: "anywhere" }}>
-                        Sandbox {selector.sandbox.name}
+                        Environment {selector.sandbox.name}
                         {selector.sandbox.uid
                           ? `, pinned to UID ${selector.sandbox.uid}`
-                          : ", including a recreated Sandbox with the same name"}
+                          : ", including a recreated Environment with the same name"}
                       </Text>
                     )}
                     {selector.boundIdentity && (

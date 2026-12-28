@@ -1,4 +1,4 @@
-"""Notification diagnostics seen from a Thread and the owning Sandbox."""
+"""Notification diagnostics seen from a Thread and the owning Environment."""
 
 import re
 
@@ -255,9 +255,9 @@ async def test_sandbox_notifications_mobile_menu(view: VisualPage, app: Agentpla
     await app.mount_app("/sandboxes/ready-sandbox")
     page = view.page
     await expect(page.get_by_role("button", name="Notifications", exact=True)).to_have_count(0)
-    await page.get_by_role("button", name="More Sandbox actions").click()
+    await page.get_by_role("button", name="More Environment actions").click()
     await expect(page.get_by_role("menuitem", name="Notifications")).to_be_visible()
-    await view.check(context="Sandbox notifications menu")
+    await view.check(context="Environment notifications menu")
     await page.get_by_role("menuitem", name="Notifications").click()
     await expect(page.get_by_text("Session 5f1c4a2e-0000-4000-8000-000000000000")).to_be_visible()
 

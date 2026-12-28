@@ -119,9 +119,9 @@ function threadActivityFromSnapshot(thread: SessionListItem | undefined, fresh: 
   if (activity?.case === "environmentDown") {
     switch (activity.value.cause) {
       case SessionActivity_EnvironmentDown_Cause.SUSPENDED:
-        return { kind: "suspended", label: "Environment down · Sandbox suspended", tabLabel: "Environment down" };
+        return { kind: "suspended", label: "Environment suspended", tabLabel: "Environment down" };
       case SessionActivity_EnvironmentDown_Cause.DELETED:
-        return { kind: "environment_down", label: "Environment down · Sandbox deleted", tabLabel: "Environment down" };
+        return { kind: "environment_down", label: "Environment deleted", tabLabel: "Environment down" };
       default:
         return unknown("unrecognised Environment state");
     }

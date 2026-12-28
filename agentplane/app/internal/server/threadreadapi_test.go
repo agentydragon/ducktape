@@ -327,7 +327,7 @@ func TestOperatorPreferencesRequireBrowserLogin(t *testing.T) {
 	for _, procedure := range []string{
 		apppb.AppService_AcknowledgeCommandNotice_FullMethodName, apppb.AppService_ListCommandNoticeAcknowledgements_FullMethodName, apppb.AppService_BatchGetCommandNoticeAcknowledgements_FullMethodName,
 		apppb.AppService_WatchOperatorThreadStates_FullMethodName, apppb.AppService_MarkThreadSeen_FullMethodName, apppb.AppService_SetThreadTitle_FullMethodName,
-		apppb.AppService_ListDraftThreads_FullMethodName, apppb.AppService_ListThreadDrafts_FullMethodName, apppb.AppService_WriteThreadDraft_FullMethodName,
+		apppb.AppService_ListDraftPresence_FullMethodName, apppb.AppService_ListThreadDrafts_FullMethodName, apppb.AppService_WriteThreadDraft_FullMethodName,
 	} {
 		for _, authorized := range []bool{false, true} {
 			r := httptest.NewRequest(http.MethodPost, "/upstream/app"+procedure, nil)

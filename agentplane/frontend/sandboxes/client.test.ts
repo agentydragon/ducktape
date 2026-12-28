@@ -131,7 +131,7 @@ it("launches through the operator APIs with the exact picked PolicySets and Iden
     "CreateEnvironment",
   ]);
   expect(calls.map(({ request }) => request)).toMatchObject([
-    { name: "launched", description: "Agent of Sandbox launched, launched from the app." },
+    { name: "launched", description: "Agent of Environment launched, launched from the app." },
     { identityUid: "identity-uid", policySets: ["test-basic", "test-packages"] },
     {
       name: "launched",

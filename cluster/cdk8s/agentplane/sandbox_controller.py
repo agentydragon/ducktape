@@ -13,7 +13,12 @@ from google.protobuf.duration_pb2 import Duration
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 
 from agentplane.action_service.api import execution_profile_mode_pb2
-from agentplane.action_service.catalog import POOL_READ_ACTIONS, SERVICE_PROFILE_PEERS_BY_GROUP, VOLUME_ACTIONS
+from agentplane.action_service.catalog import (
+    DIRECT_ENVIRONMENT_ACTIONS,
+    POOL_READ_ACTIONS,
+    SERVICE_PROFILE_PEERS_BY_GROUP,
+    VOLUME_ACTIONS,
+)
 from agentplane.controlplane.environments import config_pb2
 from agentplane.identity.auth import delegation_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
@@ -74,6 +79,7 @@ class EnvironmentServiceAuthority:
     service_readers: frozenset[str]
     service_managers: frozenset[str]
     volume_managers: frozenset[str]
+    direct_creators: frozenset[str]
     service_launchers: frozenset[str]
     service_operators: frozenset[str]
     wake_service_callers: frozenset[str]
@@ -97,11 +103,14 @@ def environment_service_authority(
         else frozenset()
     )
     service_actions = actions.service_profile_actions(env)
-    storage_actions = {(actions.ENVIRONMENTS_GROUP, name) for name in (*VOLUME_ACTIONS, *POOL_READ_ACTIONS)}
-    # Storage Actions use the same endpoint but need no Environment inventory grant.
+    # Storage and direct creation/cleanup use the endpoint without reading Environment inventory.
+    scoped_actions = {
+        (actions.ENVIRONMENTS_GROUP, name)
+        for name in (*VOLUME_ACTIONS, *POOL_READ_ACTIONS, *DIRECT_ENVIRONMENT_ACTIONS)
+    }
     needs_reader = any(
         "environment_service" in SERVICE_PROFILE_PEERS_BY_GROUP[group][name]
-        for group, name in service_actions - storage_actions
+        for group, name in service_actions - scoped_actions
     )
     delegated_methods = list(_ENVIRONMENT_SERVICE_DELEGATED_METHODS)
     if env.actions.environments is not None:
@@ -120,6 +129,7 @@ def environment_service_authority(
         | (frozenset({ACTIONS_URI}) if needs_reader else frozenset()),
         service_managers=frozenset({APP_URI}),
         volume_managers=env.volume_managers,
+        direct_creators=env.direct_creators,
         service_launchers=orchestration,
         service_operators=operator_service_callers
         | (frozenset({ACTIONS_URI}) if (actions.ENVIRONMENTS_GROUP, "resume") in service_actions else frozenset()),
@@ -315,6 +325,7 @@ def mount_settings(
         service_readers=sorted(authority.service_readers),
         service_managers=sorted(authority.service_managers),
         volume_managers=sorted(authority.volume_managers),
+        direct_creators=sorted(authority.direct_creators),
         service_launchers=sorted(authority.service_launchers),
         service_operators=sorted(authority.service_operators),
         wake_service_callers=sorted(authority.wake_service_callers),

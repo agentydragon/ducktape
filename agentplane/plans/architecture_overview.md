@@ -197,7 +197,7 @@ Deleting a Sandbox today is an archive without History's record of the Sandbox. 
 stop existing without the History Service records disappearing", but "I'm not sure if sandbox
 controller should be involved". It need not be: History already records each Session's writer
 namespace, name and UID on the first push ([History
-README](../history_service/README.md#session-writer-and-execution-sandbox)) and lacks only the
+README](../history_service/README.md#session-writer-and-execution-environment)) and lacks only the
 tags, and a purge can be a History call the app makes after removing the CR; the operator deferred
 purging (23:33). The operator keeps two kinds of tag apart (2026-10-20 00:21): "recipient tags" and
 "history reader tags" are "permission gates for different services", since renamed inbox tags and
@@ -226,9 +226,9 @@ reconciler if needed between those and live sandboxes", which the history-tag wa
 ## Right under every direction
 
 Already landed under every direction: History records and checks the writing Sandbox's UID on every
-push, keyed by the global Session ID ([History README](../history_service/README.md#session-writer-and-execution-sandbox)),
+push, keyed by the global Session ID ([History README](../history_service/README.md#session-writer-and-execution-environment)),
 and inbox tags live on the Sandbox as `spec.inboxTags`
-([Sandbox records](../controlplane/environments/README.md#sandbox-records)). The remaining candidates still
+([Environment records](../controlplane/environments/README.md#environment-records)). The remaining candidates still
 need the operator's go.
 
 - **History's record of the Sandbox and history tags** (`HISTORY_SANDBOX_RECORD`), per the
@@ -308,7 +308,7 @@ Held until one is chosen:
 - **Which Sandbox wrote a Session.** History records the Sandbox namespace, name and UID as writer
   provenance. The runner authenticates with its workload SVID, resolved through PolicyService;
   History checks its accepted binding and keeps the globally unique Session ID
-  key ([History README](../history_service/README.md#session-writer-and-execution-sandbox)).
+  key ([History README](../history_service/README.md#session-writer-and-execution-environment)).
 - **Thread** (the app's link and metadata for a Session). The app database, keyed by Session ID with
   no Sandbox column. The app carries the recorded History UID in Thread views, filters Sandbox pages by
   UID, and sends Session commands to Dispatcher by Session ID; Dispatcher resolves and fences the

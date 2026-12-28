@@ -180,7 +180,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
     name: "Session inbox and environment rules",
     rules: [
       {
-        title: "Inbox access to named Sandbox and inbox tag",
+        title: "Inbox access to named Environment and inbox tag",
         rule: create(GrantSchema, {
           permission: {
             case: "sendMessage",
@@ -192,7 +192,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
         }),
       },
       {
-        title: "Inbox access to all current and future Sandboxes",
+        title: "Inbox access to all current and future Environments",
         rule: create(GrantSchema, { permission: { case: "sendMessage", value: { allSandboxes: true } } }),
       },
       {

@@ -3,10 +3,10 @@
 The durable command queue is the Dispatcher role of the
 [Sessions binary](../README.md). The Go integration app and GitHub Observer use the
 Session Dispatcher gRPC contract; the stable `sessions` Service maps port `8080` to the binary's
-shared TLS listener. The credential-holding Sandbox relay reaches that same listener through
+shared TLS listener. The credential-holding Environment relay reaches that same listener through
 central-proxy CONNECT and presents its Runner SVID. Dispatcher methods retain their caller rules,
 exact service grants and typed delegation policy. EnvironmentService has its own listener. The worker
-delivers through the standalone Runtime Gateway once the exact Sandbox is ready, with a
+delivers through the standalone Runtime Gateway once the exact Environment is ready, with a
 per-Session PostgreSQL delivery lease.
 
 [Queue recovery](queue_recovery_integration_test.go) uses two authenticated Dispatcher replicas and PostgreSQL.
@@ -27,7 +27,7 @@ Pod replacement, and wake with deployed services.
   changes. A checkpoint advances even when a change is outside the filter. Tokens carry no caller
   identity, so every request is authorized normally. Reusing a token with a different filter returns
   `INVALID_ARGUMENT`; a token below the retained legacy cursor floor returns `OUT_OF_RANGE`. List and
-  watch select one Session ID or Sandbox UID. `DispatchFilter.command_ids` (up to `dispatch_limits.filter_commands`, default 1000) narrows either
+  watch select one Session ID or Environment UID. `DispatchFilter.command_ids` (up to `dispatch_limits.filter_commands`, default 1000) narrows either
   scope to those commands. `GetDispatch`, `ListDispatches`, and `WatchDispatches` read current rows.
   The App persists a cursor with its applied local receipts; `session_client` carries one in the input
   observation token. A cursor below the legacy floor triggers a fresh snapshot and a coverage-loss warning.
@@ -35,7 +35,7 @@ Pod replacement, and wake with deployed services.
 - **Delivery states** say where a command is: `DELIVERY_STATE_QUEUED_IN_DISPATCHER`,
   `DELIVERY_STATE_DELIVERING_TO_RUNNER`, `DELIVERY_STATE_RUNNER_ADMITTED`,
   `DELIVERY_STATE_FAILED`, `DELIVERY_STATE_CANCELLED_IN_DISPATCHER`, and
-  `DELIVERY_STATE_UNKNOWN` (an unconfirmed effect or a deleted Sandbox's command).
+  `DELIVERY_STATE_UNKNOWN` (an unconfirmed effect or a deleted Environment's command).
   The `reason` describes queue or terminal state; `delivery_blocker` and `wake_assessment` separately
   expose the current environment blocker and latest typed wake observation. A denied or disabled wake
   leaves delivery queued.
@@ -53,12 +53,12 @@ Pod replacement, and wake with deployed services.
   Dispatcher reads the live Environment by UID. A same-name replacement cannot satisfy the
   request. A missing UID in live inventory returns `NOT_FOUND`.
   An exact retry uses retained Session-read authority and returns the same Session without reading live
-  Sandbox or execution-account inventory. It compares the same immutable placement, exact target, spec and
+  Environment or execution-account inventory. It compares the same immutable placement, exact target, spec and
   optional `setup_script` as transactional creation; a mismatch is `ALREADY_EXISTS` only for an authorized
   caller. Unauthorized retries return `NOT_FOUND` before comparing the request. A retry never updates
   attribution, binds an identity, wakes, requeues or materializes work, including failed or uncertain
   Sessions. If the row has been cleaned up, ordinary fresh-admission checks apply; the retry is not evidence
-  that it still exists. Once the Sandbox is `Ready` the placement owner's `CreateSession` receives
+  that it still exists. Once the Environment is `Ready` the placement owner's `CreateSession` receives
   the logical Session before any of its commands; a central sampler Session bypasses executor
   readiness. The separate streaming `Executor.OpenSession` handshake opens an execution connection
   when needed; it is not the logical Session creation call. A
@@ -94,7 +94,7 @@ Pod replacement, and wake with deployed services.
   execution-Identity binding behavior. Delivery still rechecks the live target and exact ownership;
   receiver retirement does not adopt unowned rows or change attachment cardinality.
 - **Queue**: no TTL; at most `max_queued_per_session` queued commands per Session, then
-  `RESOURCE_EXHAUSTED`. A command for a Sandbox that does not exist is refused `NOT_FOUND` and stores nothing.
+  `RESOURCE_EXHAUSTED`. A command for an Environment that does not exist is refused `NOT_FOUND` and stores nothing.
 - **Mailbox**: each Session has one mailbox, created with it, holding provider events and direct
   messages under one gapless cursor. Appends are for Dispatcher service callers; reads, watches and
   acknowledgements follow Session owner scope. A direct message is limited to
@@ -103,9 +103,9 @@ Pod replacement, and wake with deployed services.
 - **[Session admission](SPEC.md#session-admission-state)** governs who may close, reopen, archive
   and unarchive a Session. Closing holds queued commands, stops new work and interrupts the visible
   turn. Reopening resumes the held commands in order.
-- **Messages**: an Identity workload sends to a Session's mailbox as itself, with the sender and its Sandbox
+- **Messages**: an Identity workload sends to a Session's mailbox as itself, with the sender and its Environment
   taken from its credential. A Session takes messages from its own Identity without a grant; any other Identity
-  needs a `session_inbox_access` rule allowing `send_message` to the Session's Sandbox, which the Dispatcher
+  needs a `session_inbox_access` rule allowing `send_message` to the Session's Environment, which the Dispatcher
   watches and reports as `SessionMailboxAccessReady` on each binding. Revoking a grant never withdraws an
   accepted message.
   A configured Dispatcher service supplies the verified sender Identity UID and, when available,
@@ -121,7 +121,7 @@ Pod replacement, and wake with deployed services.
   confirmation is not tracked.
   `WatchMailboxStatus` streams the mailbox counters and the latest notice with its delivery state and why the next
   one waits (debounce, previous notice in flight, or due); entries come from `FollowMailbox`.
-- **Sandbox deletion** leaves Session admission unchanged. Check
+- **Environment deletion** leaves Session admission unchanged. Check
   [reachable states](SPEC.md#reachable-states) before closing a detached
   Session. Eligible native Sessions keep unattempted input in order.
   [Settlement](SPEC.md#possible-command-forwarding-and-deletion-outcomes)
@@ -138,15 +138,15 @@ Pod replacement, and wake with deployed services.
   worker write locks and checks that live token. A successor requeues only that Session's
   in-flight work and preserves `delivery_attempted` and command IDs. The lease key needs no
   Environment. Current Session creation still requires an Environment.
-  No replica owns a Sandbox or queue. Environment deletion serializes with
+  No replica owns an Environment or queue. Environment deletion serializes with
   worker attempts and settlements through the deletion advisory lock and Session lease rows.
   Why a Session key and a timed lease: [decision record](../docs/adr_session_delivery_lease.md).
-- **Runner statuses**: `ABORTED` (quiescing) returns the command to the queue until the Sandbox has a new
+- **Runner statuses**: `ABORTED` (quiescing) returns the command to the queue until the Environment has a new
   incarnation; `UNAVAILABLE` and deadline retry with backoff;
   other command errors are `FAILED` with the runner's status. The runner deduplicates redelivery on `command_id`.
   Native Session materialization uses the separate outcome contract above; an arbitrary error is not
   proof of rejection.
-- **Automatic wake**: `wakeOnSend` opts a Sandbox into wake attempts; it is not a permission grant.
+- **Automatic wake**: `wakeOnSend` opts an Environment into wake attempts; it is not a permission grant.
   Each automatic attempt calls `WakeEnvironment`, where Environments checks the live target UID and
   expected generation and the row's retained caller or a configured service broker. Action-attributed
   rows request as their Actions service actor; the effective Identity remains stored for Session
@@ -159,15 +159,15 @@ Pod replacement, and wake with deployed services.
   uncertain wake outcomes; those observations never become command failures. `observed_at`, target
   generation, optional retry time and structured status details describe the latest decision. A
   rate-limited result is retried at its shared-budget `retry_at`. After an uncertain wake, the worker
-  waits for a newer Sandbox generation before retrying. A replica may still see an older generation.
+  waits for a newer Environment generation before retrying. A replica may still see an older generation.
   A failed `WakeEnvironment` call is a failed assessment, retried with backoff: Environments writes
   only at the expected generation, so a repeat cannot wake twice.
   The deployment sets `wake_budget.attempts_per_caller` to 10 distinct guarded wake generations
   per caller in a rolling `wake_budget.window` of 60 seconds. The reservation precedes Environments' decision, so a denied attempt
   spends its generation's reservation. Identities use their
   namespace/name/UID and services use their SPIFFE ID; every reservation
-  is scoped by target Sandbox UID and generation. Retries of a generation reuse its reservation. After a successful wake
-  request, delivery waits for the Sandbox to become `Ready`; if it remains unready for
+  is scoped by target Environment UID and generation. Retries of a generation reuse its reservation. After a successful wake
+  request, delivery waits for the Environment to become `Ready`; if it remains unready for
   `wake_budget.deadline` (ten minutes in staging),
   the existing queue deadline fails the work with the current Ready condition details. A central
   sampler Session bypasses execution-Sandbox readiness and wake so its input remains deliverable
@@ -180,7 +180,7 @@ that a longer window would still count. A changed deadline applies to pending wa
 original request time.
 
 Delivery enqueues the affected Session on a committed command or Session change (keyed PostgreSQL
-`NOTIFY`), a Sandbox inventory event, or a per-Session retry deadline. Startup and listener reconnect
+`NOTIFY`), an Environment inventory event, or a per-Session retry deadline. Startup and listener reconnect
 resync pending and in-flight Sessions; there is no periodic delivery rescan. A held lease schedules
 that Session at expiry; transient claim errors use exponential backoff. Active steps renew their
 Session lease every ten seconds; a lease lasts thirty seconds. See the
@@ -190,7 +190,7 @@ Session lease every ten seconds; a lease lasts thirty seconds. See the
 
 - A Dispatcher admission proves only that the Runner journaled the command. History owns command outcomes,
   including its separate `no_op` outcome.
-- Sandbox Pods keep their proxy-only egress. The relay reaches the shared TLS gRPC listener through
+- Environment Pods keep their proxy-only egress. The relay reaches the shared TLS gRPC listener through
   central CONNECT and authenticates with its Runner SVID; the configured CLI credential string remains
   inert. Dispatcher certificate admission and exact service grants remain unchanged. A concrete
   MCP/client caller and History provenance propagation remain outside this transport change.

@@ -51,7 +51,7 @@ export function SandboxStatusTrigger({
           type="button"
           className={className}
           data-status={summary.kind}
-          aria-label={[`Sandbox status: ${stale ? "Last seen: " : ""}${summary.label}`, ...reasons].join(" · ")}
+          aria-label={[`Environment status: ${stale ? "Last seen: " : ""}${summary.label}`, ...reasons].join(" · ")}
           aria-expanded={mode !== null}
           onPointerEnter={(event) => {
             if (event.pointerType !== "mouse") return;
@@ -98,7 +98,7 @@ export function SandboxStatusTrigger({
       </Popover.Target>
       <Popover.Dropdown
         role="dialog"
-        aria-label="Sandbox status"
+        aria-label="Environment status"
         onPointerEnter={() => window.clearTimeout(timer.current)}
         onPointerLeave={leave}
         style={{
@@ -111,7 +111,7 @@ export function SandboxStatusTrigger({
       >
         <Stack gap={4}>
           <Text fw={600} size="sm">
-            Sandbox: {stale ? "Last seen: " : ""}
+            Environment: {stale ? "Last seen: " : ""}
             {summary.label}
           </Text>
           {detail && (

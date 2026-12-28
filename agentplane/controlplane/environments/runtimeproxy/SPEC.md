@@ -4,22 +4,22 @@ Environments replicas serve EnvironmentRuntime on `sessions:8080`. Callers pin
 `spiffe://agentplane/session-dispatcher`. The standalone [Runtime Gateway](../../../runtime_gateway/SPEC.md)
 serves HarnessHost and Executor on `runtime-gateway:8082`. Clients pin
 `spiffe://agentplane/runtime-proxy`. Both deployments dial Runtimes, independently of the
-Sandbox owner's binding observer.
+Environment owner's binding observer.
 
 ## Runtime observation and independent replica connections
 
-Every Environments replica resolves the current Sandbox and workload independently and opens a direct
-`WatchState` to the Runtime on private port `9090`. It uses the Sandbox UID and current workload Pod
+Every Environments replica resolves the current Environment and workload independently and opens a direct
+`WatchState` to the Runtime on private port `9090`. It uses the Environment UID and current workload Pod
 UID from Kubernetes and requires the response to match both identities and return a nonempty Runtime
 boot ID. A VM's workload Pod is its current virt-launcher Pod. A watch can only observe the
-incarnation already bound by the Sandbox Controller's authenticated direct watch; the proxy
+incarnation already bound by the Environment Controller's authenticated direct watch; the proxy
 cannot establish or advance that binding. Each replica can then serve the Runtime connection
 locally.
 
-Each forwarded RPC is fenced by the current Sandbox UID, workload Pod UID and Runtime boot ID.
+Each forwarded RPC is fenced by the current Environment UID, workload Pod UID and Runtime boot ID.
 Environments resolves the target from its inventory. The gateway uses a bounded assignment
 snapshot from EnvironmentService. Both verify the Runtime observation locally.
-Runtime rejects a stale Sandbox, workload incarnation or
+Runtime rejects a stale Environment, workload incarnation or
 process boot before admitting work. Loss of one replica's observation closes that replica's local
 connection; it does not revoke another replica's connection or cancel Runtime-owned admitted work.
 An uncertain mutation is never replayed after reconnect or failover.
@@ -57,7 +57,7 @@ Admission uses mTLS. Bearer metadata is refused even alongside an admitted certi
   on named Executor methods only. Neither grant admits a direct service call.
 
 For each Identity call, including operations on held handles, Environments matches the live
-effective Identity UID to the current Sandbox row before disclosing routing state.
+effective Identity UID to the current Environment row before disclosing routing state.
 A missing binding or empty UID denies access. The Identity name is for display only.
 The same row must have a serving assignment matching the ready workload and authenticated
 Runtime endpoint, peer, incarnation and boot. A queued command sent after rebind fails this
@@ -81,7 +81,7 @@ quiescence: every Session has closed final admission, sealed its journal and rec
 acknowledgement before the controller removes the workload. A request already past proxy routing
 must still pass Runtime's admission gate. Runtime's initial lameduck permits exact-turn interrupts;
 its final Session cutoff refuses new command IDs, including interrupts. Existing command IDs retain
-journal reconciliation. Deleting a Sandbox's record or children by hand bypasses this managed
+journal reconciliation. Deleting an Environment's record or children by hand bypasses this managed
 protocol and supplies no such proof. The
 [deletion system test](../../../system_tests/scenarios/session_deletion.py) holds an interrupt after
 routing, completes the seal, and verifies the receiver rejects it while preserving sealed History
@@ -89,7 +89,7 @@ and fencing a same-name replacement.
 
 ### Executor routing
 
-A fresh Executor `OpenSession` may omit `scope.expected_incarnation_uid`. After exact Sandbox
+A fresh Executor `OpenSession` may omit `scope.expected_incarnation_uid`. After exact Environment
 resolution, the proxy verifies the current Runtime connection against the observed incarnation,
 sets the forwarded scope to that incarnation, and returns it as `incarnation_uid` in the first
 response. This permits initial binding without a caller-supplied incarnation. Resuming an execution
@@ -100,7 +100,7 @@ explicit fence forwarded by the proxy.
 ## Internal diagnostic reads
 
 EnvironmentService uses `RuntimeStatus` internally with the exact Environment and an incarnation
-from an uncached Sandbox read. This reuses the existing ready-Pod route and authenticated watch,
+from an uncached Environment read. This reuses the existing ready-Pod route and authenticated watch,
 replaces outgoing metadata with the transport fence, and rejects a mismatched response boot ID or
 an observation replaced/lost during the read. It grants no extra Runtime method to external callers.
 
@@ -118,7 +118,7 @@ an old Runtime appear compatible. Unavailable status must remain unknown to thos
 
 EnvironmentRuntime forwards only `GetStatus` and `Quiesce`;
 `WatchState` remains the private observation transport. Session creation, commands and inventory
-use HarnessHost exclusively. An old Runtime can keep serving until its Sandbox restarts: its
+use HarnessHost exclusively. An old Runtime can keep serving until its Environment restarts: its
 HarnessHost, lifecycle and diagnostic methods remain compatible. Calls to the removed
 EnvironmentRuntime Session paths stop at Environments with `UNIMPLEMENTED` and never reach that
 Runtime. An old Runtime's `GetStatus` can still contain field 2 (Session rows); Environments selects

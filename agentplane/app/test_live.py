@@ -47,7 +47,7 @@ pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
 @pytest.fixture
 async def seeded(namespace: EnvironmentNamespace, policy_controllers: PolicyControllers) -> None:
     policy = await policy_controllers.serving(namespace.name)
-    # PolicyService registers a Sandbox's runner only for the Identity the Sandbox names.
+    # PolicyService registers an Environment's runner only for the Identity the Environment names.
     runner = await policy.create_identity("test-live-runner-identity", "Test runner Identity")
     shelved = await policy.create_identity("test-live-shelved-identity", "Test shelved Identity")
     await namespace.site.run_pod(await namespace.site.create("runner-1", runner.identity.uid))

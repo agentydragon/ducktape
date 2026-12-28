@@ -16,14 +16,14 @@ function urls(links: { label: string; url: string }[]): Record<string, string> {
   return Object.fromEntries(links.map((link) => [link.label, link.url]));
 }
 
-it("links a Pod Sandbox's Pod and Node", () => {
+it("links a Pod Environment's Pod and Node", () => {
   expect(urls(headlampLinks(settings, readySandbox("pod-sandbox", UID)))).toEqual({
     Pod: "https://headlamp.test.invalid/ui/c/test%20cluster/pods/agentplane-test/pod-sandbox",
     Node: "https://headlamp.test.invalid/ui/c/test%20cluster/nodes/test-node",
   });
 });
 
-it("links a VM Sandbox's VirtualMachine, instance, launcher Pod and Node", () => {
+it("links a VM Environment's VirtualMachine, instance, launcher Pod and Node", () => {
   const vm = changedSandbox(readySandbox("vm-sandbox", UID), {
     kubernetesDiagnostics: {
       pod: create(EnvironmentPodSchema, {
@@ -54,7 +54,7 @@ it("links a VM Sandbox's VirtualMachine, instance, launcher Pod and Node", () =>
   });
 });
 
-it("links nothing while the Sandbox has no Pod, and no Node while it is unplaced", () => {
+it("links nothing while the Environment has no Pod, and no Node while it is unplaced", () => {
   expect(headlampLinks(settings, suspendedSandbox("suspended-sandbox", UID))).toEqual([]);
   const unplaced = changedSandbox(readySandbox("unplaced-sandbox", UID), {
     kubernetesDiagnostics: {

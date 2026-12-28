@@ -1,7 +1,7 @@
 # Environment lifecycle manager
 
-For who may resume a Sandbox, see the [authority contract](SPEC.md#authority).
-For stale tokens, conflicts, uncertain writes or a wake accepted before the Sandbox is ready,
+For who may resume an Environment, see the [authority contract](SPEC.md#authority).
+For stale tokens, conflicts, uncertain writes or a wake accepted before the Environment is ready,
 see [concurrency and outcomes](SPEC.md#concurrency-and-outcomes).
 
 Trace a request through these packages.

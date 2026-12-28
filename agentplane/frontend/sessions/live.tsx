@@ -32,7 +32,7 @@ import {
   type ThreadSummary,
 } from "./summary_fields";
 
-/** The Thread window. Sandboxes come from the EnvironmentService inventory watch (`SandboxesLiveProvider`), their one source. */
+/** The Thread window. Environments come from the EnvironmentService inventory watch (`SandboxesLiveProvider`), their one source. */
 export type SessionsSnapshot = {
   threads: SessionListItem[];
   more: boolean;

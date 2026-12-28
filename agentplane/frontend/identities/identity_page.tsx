@@ -208,8 +208,8 @@ export function IdentityPage({
                 <OriginBadge origin={identityOrigin(identity)} />
               </Group>
             </Stack>
-            <Stack component="section" aria-label="Sandboxes using this identity" gap={4}>
-              <Title order={5}>Sandboxes using this identity</Title>
+            <Stack component="section" aria-label="Environments using this identity" gap={4}>
+              <Title order={5}>Environments using this identity</Title>
               {!sandboxInventoryFresh(inventory) && (
                 <Text size="sm" c="dimmed">
                   Waiting for current sandbox inventory…

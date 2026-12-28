@@ -8,7 +8,7 @@ import { PendingMark } from "../ui/pending_mark";
 import { setEnvironmentWakeOnSend } from "./client";
 
 /**
- * Whether a message to a suspended Sandbox resumes it, saved on each change to the incarnation shown. What
+ * Whether a message to a suspended Environment resumes it, saved on each change to the incarnation shown. What
  * was asked for shows until the live list brings the stored value back; a refused change shows its failure here.
  */
 export function WakeOnSendCheckbox({

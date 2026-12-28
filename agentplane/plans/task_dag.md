@@ -472,7 +472,7 @@ and catch-up. Recording a UID alone leaves grouping open.
 
 ### `HISTORY_SANDBOX_ASSOCIATION_SOURCE` — an authoritative Sandbox UID source for History
 
-**Unscheduled TODO (operator, #11835).** [History](../history_service/README.md#session-writer-and-execution-sandbox)
+**Unscheduled TODO (operator, #11835).** [History](../history_service/README.md#session-writer-and-execution-environment)
 uses the WorkloadCredential's Sandbox controller owner for Runtime pushes. The ServiceAccount
 owner lookup applied to legacy writers. Decide how to prove a new attachment and reject stale
 writers during Session reassignment. Keep the current writer and Sandbox UID checks until
@@ -2808,7 +2808,7 @@ Feed `KUBERNETES_DECOUPLING_DESIGN`.
 
 **Paused.** Shipped slices are in the app's
 [Thread creation](../frontend/SPEC.md#thread-creation) and
-[Sandbox deletion and cleanup](../frontend/SPEC.md#sandbox-deletion-and-identity-cleanup)
+[Sandbox deletion and cleanup](../frontend/SPEC.md#environment-deletion-and-identity-cleanup)
 contracts. Remaining slices, each independent:
 
 - Track the [permission approval card](#agent_permission_requests--an-action-type-and-approval-view-for-permission-requests)

@@ -19,7 +19,7 @@ const maxEnvironmentPage = 100
 
 func (a *commands) environmentsCommand() *cobra.Command {
 	return invocation.Group("environments", "Discover existing environments this account may use",
-		`Discovers Sandboxes and refreshes exact Sandbox identities for the authenticated caller.
+		`Discovers Environments and refreshes exact Environment identities for the authenticated caller.
 Uses AGENTPLANE_ENVIRONMENTS_URL and its optional AGENTPLANE_ENVIRONMENTS_CREDENTIAL bearer.
 For manager commands use https and configure AGENTPLANE_ENVIRONMENTS_CA_FILE,
 AGENTPLANE_ENVIRONMENTS_CERT_FILE, AGENTPLANE_ENVIRONMENTS_KEY_FILE and
@@ -50,7 +50,7 @@ func (a *commands) resumeEnvironmentCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "resume UID --resume-token TOKEN",
 		Short: "Request resume of one exact eligible environment",
-		Long: `Requests desired running state for the exact existing Sandbox using a fresh opaque token from environments get.
+		Long: `Requests desired running state for the exact existing Environment using a fresh opaque token from environments get.
 The token binds the request to the Sandbox UID and observed wake generation; the backend rechecks current caller policy.
 REQUESTED is acceptance, not readiness. Refresh with environments get to read current readiness before issuing new
 work. If the reply is uncertain, refresh the exact target and use only a fresh descriptor's token for another explicit
@@ -66,7 +66,7 @@ request. This command never retries the mutation or replays an earlier command.`
 			return resume(cmd, args)
 		},
 	}
-	command.Flags().StringVar(&resumeToken, "resume-token", "", "opaque precondition returned by environments get for this exact Sandbox generation")
+	command.Flags().StringVar(&resumeToken, "resume-token", "", "opaque precondition returned by environments get for this exact Environment generation")
 	_ = command.MarkFlagRequired("resume-token")
 	return command
 }
@@ -113,9 +113,9 @@ func (a *commands) getEnvironmentCommand() *cobra.Command {
 	var byUID bool
 	cmd := &cobra.Command{
 		Use:   "get {NAME | --uid UID}",
-		Short: "Discover a Sandbox by name or refresh an exact UID",
+		Short: "Discover an Environment by name or refresh an exact UID",
 		Long: `Fetch current readiness, explicit-resume eligibility, token and runtime facts.
-Use the returned UID for follow-up operations on the same Sandbox.`,
+Use the returned UID for follow-up operations on the same Environment.`,
 		Args: cobra.ExactArgs(1),
 		RunE: a.environmentCommand(func(ctx context.Context, client environmentpb.EnvironmentServiceClient, args []string) error {
 			if args[0] == "" {

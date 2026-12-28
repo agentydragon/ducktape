@@ -1,4 +1,4 @@
-"""App Environment routes against the real Sandbox reconciler."""
+"""App Environment routes against the real Environment reconciler."""
 
 from uuid import uuid4
 

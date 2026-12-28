@@ -14,13 +14,13 @@ closes admission when it archives a Session. Sessions uses
 PostgreSQL leases for delivery and `spiffe://agentplane/sessions` for outbound HarnessHost calls.
 
 Environments serves EnvironmentService and the [lifecycle proxy](#environment-control-and-native-sessions)
-at `sessions:8080`. Each Sandbox Controller replica watches Runtime lifecycle facts for the Sandboxes it owns.
-PostgreSQL records the controller and expiry on each Sandbox. EnvironmentService answers Get, List and Watch from the `environment_records`
-schema's Sandbox rows, woken by PostgreSQL notifications. Its mutations and the ownership checks
+at `sessions:8080`. Each Environment Controller replica watches Runtime lifecycle facts for the Environments it owns.
+PostgreSQL records the controller and expiry on each Environment. EnvironmentService answers Get, List and Watch from the `environment_records`
+schema's Environment rows, woken by PostgreSQL notifications. Its mutations and the ownership checks
 behind them use uncached Kubernetes reads. The Runtime proxy routes from the same rows, with Pods and
 VMs from its own informers. EnvironmentService applies exact service roles. It always resolves caller workload credentials
-through PolicyService using the Sandbox Controller SVID scoped to its own namespace. Native
-registration reads still serve Sandbox provisioning and the Environment identity-record RPC.
+through PolicyService using the Environment Controller SVID scoped to its own namespace. Native
+registration reads still serve Environment provisioning and the Environment identity-record RPC.
 Actions retains typed delegation. The App-only `GetRuntimeDiagnostics` reads through the
 replica-local Runtime transport with incarnation and boot fences and never wakes an environment.
 
@@ -28,8 +28,8 @@ The standalone [Runtime Gateway](../runtime_gateway/SPEC.md) serves HarnessHost
 for Sessions and Executor for Central Sampler at `runtime-gateway:8082`. Each replica watches
 assignments from Environments and authenticates the assigned Runtime boots locally.
 
-Managed Sandbox CLIs use `AGENTPLANE_ENVIRONMENTS_URL` on the local platform listener. Its
-EnvironmentService route presents the Sandbox SVID through central CONNECT to
+Managed Environment CLIs use `AGENTPLANE_ENVIRONMENTS_URL` on the local platform listener. Its
+EnvironmentService route presents the Environment SVID through central CONNECT to
 `sessions:8080`. Managed Session calls use the separately configured
 `AGENTPLANE_SESSIONS_URL` through central CONNECT to `sessions:8080`.
 
@@ -67,9 +67,9 @@ flowchart LR
         policydb[(Policy Controller PostgreSQL)]
         environmentsdb[(Environments PostgreSQL)]
     end
-    subgraph runtimes[Sandbox environments]
+    subgraph runtimes[Environment environments]
       direction LR
-      subgraph sandbox[Sandbox Pod]
+      subgraph Environment[Environment Pod]
         subgraph pod_runtime[Environment Runtime process: PID1]
           runtime[Environment lifecycle]
           runner[Runtime Session components + native drivers]
@@ -160,16 +160,16 @@ flowchart LR
     hs -->|History SVID mTLS: check native journal exporter| dispatcher
     hs -->|Identity watches and workload credential resolution: History SVID mTLS| policy
     gw -->|workload resolution, policy watches, mailbox and environment readiness: Sessions SVID mTLS| policy
-    sandboxctl -->|policy watches, EnvironmentReady and workload resolution: Sandbox Controller SVID mTLS| policy
+    sandboxctl -->|policy watches, EnvironmentReady and workload resolution: Environment Controller SVID mTLS| policy
     policy -->|workload Certificates, native account resources and RBAC reconciliation| k8s
-    policy -->|EnvironmentService GetEnvironment for launcher grants, Sandbox grants and registrations: Policy Controller SVID mTLS via sessions:8080| sandboxctl
+    policy -->|EnvironmentService GetEnvironment for launcher grants, Environment grants and registrations: Policy Controller SVID mTLS via sessions:8080| sandboxctl
     policy -->|policy, Identities, claims and workload registrations| policydb
     k8s -->|declared Identities, policy records and EnvironmentTemplates| xprovider
     xprovider -->|PolicyService declarations: provider SVID mTLS| policy
     xprovider -->|EnvironmentService template RPCs: provider SVID mTLS via sessions:8080| sandboxctl
-    sandboxctl -->|optional Prometheus instant queries for Sandbox resources| resource_metrics[Prometheus-compatible metrics endpoint]
+    sandboxctl -->|optional Prometheus instant queries for Environment resources| resource_metrics[Prometheus-compatible metrics endpoint]
     sandboxctl --> k8s
-    sandboxctl -->|Sandbox records: EnvironmentService writes them, the controller writes status, all read them, woken by NOTIFY| environmentsdb
+    sandboxctl -->|Environment records: EnvironmentService writes them, the controller writes status, all read them, woken by NOTIFY| environmentsdb
     sandboxctl -->|Quiesce and suspend admission: service SVID mTLS to every-replica proxy| sandboxctl
     gw -->|EnvironmentService inventory and WakeEnvironment| sandboxctl
     gw -->|native HarnessHost| runtimeGateway
@@ -202,7 +202,7 @@ flowchart LR
     guest_agent -.->|guide HTTP via relay| relay
     egress -.->|opaque guide TLS| docsserver
     egress -.->|opaque Action gRPC TLS, verified by the service| actions
-    egress -.->|opaque Sandbox SVID TLS: EnvironmentService via sessions:8080| sandboxctl
+    egress -.->|opaque Environment SVID TLS: EnvironmentService via sessions:8080| sandboxctl
     runner -.->|OTLP/gRPC telemetry route| sidecar
     sidecar -->|OTLP/gRPC| alloy
     guest -.->|OTLP/gRPC telemetry route| relay
@@ -211,14 +211,14 @@ flowchart LR
     sidecar -.->|opaque History TLS| egress
     egress -.->|opaque SessionJournalIngress.Push TLS| hs
     agent -.->|managed CLI History gRPC :3130| sidecar
-    sidecar -.->|Sandbox SVID TLS through CONNECT; verifies History SVID| egress
+    sidecar -.->|Environment SVID TLS through CONNECT; verifies History SVID| egress
     agent -.->|Session gRPC through HTTPS_PROXY/CONNECT; EnvironmentService gRPC :3130| sidecar
     guest -.->|History mTLS through CONNECT| relay
     relay -.->|opaque History TLS| egress
     guest_agent -.->|managed CLI History gRPC :3130| relay
-    relay -.->|Sandbox SVID TLS through CONNECT; verifies History SVID| egress
+    relay -.->|Environment SVID TLS through CONNECT; verifies History SVID| egress
     guest_agent -.->|Session gRPC through HTTPS_PROXY/CONNECT; EnvironmentService gRPC :3130| relay
-    egress -.->|opaque Sandbox SVID TLS via sessions:8080| gw
+    egress -.->|opaque Environment SVID TLS via sessions:8080| gw
 
     egress -.->|opaque TLS; Rules verifies SVID :8081| egressRules
     runner -.->|local model configuration gRPC :3130| sidecar
@@ -235,7 +235,7 @@ flowchart LR
     click actions href "../action_service/api/action_service.proto" "Action Service API"
     click edge href "../mcp_edge/api/connection_service.proto" "Connection API"
     click policy href "../policy/README.md" "Policy Controller"
-    click sandboxctl href "../controlplane/environments/internal/controller/controller.go" "Sandbox Controller"
+    click sandboxctl href "../controlplane/environments/internal/controller/controller.go" "Environment Controller"
     click runtimeGateway href "../runtime_gateway/SPEC.md" "Runtime Gateway"
     click egress href "../egress/internal/proxy/proxy.go" "Egress proxy"
     click llm href "../llm_ingress/internal/server/server.go" "LLM ingress"
@@ -246,8 +246,8 @@ First-party backend calls use mounted service SVIDs and the workload trust bundl
 do not project destination-audience ServiceAccount tokens and have no TokenReview RBAC grants.
 Kubernetes API credentials remain separate.
 
-Each runner incarnation has one Secret, issued by the Policy Controller for the Sandbox's
-workload registration. The Sandbox Controller projects it to Environment Runtime and the egress
+Each runner incarnation has one Secret, issued by the Policy Controller for the Environment's
+workload registration. The Environment Controller projects it to Environment Runtime and the egress
 sidecar only; workload containers have no mount. The KubeVirt launcher relay gets that same Secret
 through Kyverno injection after checking the VM and VMI against the controller's accepted-credential
 annotations. Staging uses the SVID hop; TLS mode never falls back to token mode.
@@ -267,13 +267,13 @@ embeds files through an embedding endpoint and owns its own PostgreSQL database
   store explicit posts and revisions independently of Sessions.
 - **Runner control uses native gRPC.** Every Environments proxy replica independently dials each current
   Runtime's private server using mTLS and opens a state watch. Its calls carry the live
-  Sandbox UID, accepted workload Pod UID and observed Runtime boot ID. The Sandbox Controller's
+  Environment UID, accepted workload Pod UID and observed Runtime boot ID. The Environment Controller's
   direct mTLS `observe_only` watch binds the workload UID before the first facts snapshot; the
-  Controller keeps those facts in memory per Sandbox, incarnation and boot. Proxy watches cannot
+  Controller keeps those facts in memory per Environment, incarnation and boot. Proxy watches cannot
   select or replace that binding. Gateway replicas verify assigned endpoints independently. Each proxy replica owns its
   Runtime calls through the live incarnation and boot fences.
   Loss of one observation does not revoke another proxy replica's calls or Runtime-owned admitted
-  work. History push and ordinary Sandbox egress retain
+  work. History push and ordinary Environment egress retain
   their sidecar or VM relay paths; History terminates and verifies the Runtime SVID itself.
 - **Telemetry uses Alloy as its collector.** SDK-instrumented services export OTLP/gRPC to Alloy.
   Browser spans post to the same-origin App relay, which forwards OTLP/HTTP to Alloy. Runner spans use
@@ -284,18 +284,18 @@ embeds files through an embedding endpoint and owns its own PostgreSQL database
 Each service owns a database on one shared CNPG cluster: `app`, `sandbox_service`
 (Session history, owned by the History Service), `actions`, `egress`, `notifications` and
 `session_dispatcher` (including the Sessions queue), `policy` (Identity, PolicySet, PolicyBinding
-and claim records) and `environments` (the templates Sandboxes start from, which crossplane-provider-agentplane
-writes from `EnvironmentTemplate` declarations, and a copy of each Sandbox record; the `Sandbox` resources stay the
+and claim records) and `environments` (the templates Environments start from, which crossplane-provider-agentplane
+writes from `EnvironmentTemplate` declarations, and a copy of each Environment record; the `Sandbox` resources stay the
 authority). The optional central sampler owns its separate continuation database and uses
 PostgreSQL notifications for resident Session work and History export wakeups.
 
-### Sandbox lifecycle and runner control
+### Environment lifecycle and runner control
 
-The App sends Sandbox management requests to EnvironmentService. Every Environments replica
-can write Sandbox desired state. The elected Controller reconciles it, owns `Sandbox.status` and
-waits for Runtime to seal its Sessions before deleting the Sandbox. Sessions reads Sandbox
+The App sends Environment management requests to EnvironmentService. Every Environments replica
+can write Environment desired state. The elected Controller reconciles it, owns `Sandbox.status` and
+waits for Runtime to seal its Sessions before deleting the Environment. Sessions reads Environment
 inventory and requests automatic wake through EnvironmentService. Sessions admits and delivers Dispatcher commands. The App
-reads live Runtime diagnostics through Environments, which verifies the current Sandbox,
+reads live Runtime diagnostics through Environments, which verifies the current Environment,
 incarnation and boot. Runtime starts and resumes its local harnesses.
 
 ## Focused diagrams
@@ -346,13 +346,13 @@ flowchart LR
     sandboxctl -->|lifecycle and diagnostics| runtime
     sandboxctl -->|passive WatchState binds workload UID and observes facts: mTLS gRPC| runtime
     dispatcher -->|resolve workload credential, environment-policy watches: Sessions SVID mTLS| policy[PolicyService]
-    sandboxctl -->|workload resolution: Sandbox Controller SVID mTLS| policy
+    sandboxctl -->|workload resolution: Environment Controller SVID mTLS| policy
     pod -.->|Session gRPC over HTTPS_PROXY/CONNECT; EnvironmentService gRPC :3130| sidecar
     guest -.->|Session gRPC over HTTPS_PROXY/CONNECT; EnvironmentService gRPC :3130| relay
     sidecar -.->|mTLS proxy hop and CONNECT| egress
     relay -.->|mTLS proxy hop and CONNECT| egress
     egress -.->|Opaque Runner SVID TLS to sessions:8080| rpc
-    egress -.->|Sandbox SVID TLS to sessions:8080| sandboxctl
+    egress -.->|Environment SVID TLS to sessions:8080| sandboxctl
     rpc -->|Method-authorized Session calls| dispatcher
 ```
 
@@ -362,19 +362,19 @@ origin through central CONNECT and presents its Runner SVID to the Sessions list
 proxy carries the destination TLS bytes opaquely. In staging, Sessions uses its outbound service SVID
 to resolve the live workload credential through PolicyService in `agentplane-staging`, which holds the
 registration in its own database. EnvironmentService resolves the workload credential via
-its own Sandbox Controller service SVID, with the same staging namespace scope. The receiver still
-checks the exact Sandbox UID and current ownership through EnvironmentService. The Dispatcher checks the exact
+its own Environment Controller service SVID, with the same staging namespace scope. The receiver still
+checks the exact Environment UID and current ownership through EnvironmentService. The Dispatcher checks the exact
 Identity UID before applying the Session method rules. No Dispatcher audience token is projected
-into Sandbox Pods. Backend checks of the Sandbox identity and object UID remain authoritative;
+into Environment Pods. Backend checks of the Environment identity and object UID remain authoritative;
 network reachability grants no Session authority. The Action Service
 presents its service SVID on Dispatcher, History and EnvironmentService calls, including the opted-in
 `EnvironmentService` list/get methods and its separately configured
 `EnvironmentService.ResumeEnvironment` method. The receiver applies the caller identity from the
-shared delegation envelope, then checks the current Sandbox and explicit Identity resume grant.
+shared delegation envelope, then checks the current Environment and explicit Identity resume grant.
 Environments builds its policy index from PolicyService watches of PolicySets, PolicyBindings and
 Identities. A failed policy watch refuses explicit Identity resume while implied self-reads remain available.
 Dispatcher constructs its own environment-policy index and watches for native Identity `CreateSession`
-with `bind_session`; it records the placed Sandbox's exact live Identity as the Session principal,
+with `bind_session`; it records the placed Environment's exact live Identity as the Session principal,
 and retains the effective creator and actor separately. These consumers share an evaluator library,
 not an in-process index. The integration app uses its own Pod-bound
 token as a distinct operator broker; it does not forward browser identity. Resume acceptance is not
@@ -392,7 +392,7 @@ History reads. Those receivers enforce their own same-principal checks; the exis
 
 Managed Pod and VM CLIs also receive `AGENTPLANE_HISTORY_URL`, set to the shared local
 platform gRPC listener at `http://<local gateway>:3130`. Its History method route connects to
-`history-service.<namespace>.svc.cluster.local:8080` with TLS. The sidecar presents the Sandbox
+`history-service.<namespace>.svc.cluster.local:8080` with TLS. The sidecar presents the Environment
 Workload SVID and verifies `HISTORY_SERVICE_URI`; the central proxy carries that TLS connection
 opaquely. History authorizes the read against the exact Identity name and UID in the SVID. This path
 uses no History bearer credential or projected audience token and adds no `reader_service_callers` grant.
@@ -427,7 +427,7 @@ flowchart LR
     actions -->|sessions:8080; direct service mTLS: orchestration launcher and reader roles| environments
     actions -->|sessions:8080; service mTLS + typed Identity envelope: session delegation| environments
     dispatcher -->|HarnessHost| gateway[Runtime Gateway]
-    controller[Sandbox Controller service] -->|controller methods| proxy[Environments lifecycle proxy]
+    controller[Environment Controller service] -->|controller methods| proxy[Environments lifecycle proxy]
     sampler[Central sampler service] -->|Executor| gateway
     gateway -->|fenced mTLS| runtime[Native Runtime]
     proxy -->|fenced mTLS| runtime
@@ -494,9 +494,9 @@ Runtime Gateway proxies the sandbox-owned [Executor service](../env/api/executor
 whose adapter uses typed gRPC with the native backend or JSON-RPC over WebSocket with Codex
 `exec-server`. A held `OpenSession` stream owns the backend session. Process and file operations use
 unary RPCs. The Codex adapter also returns native frames for the sampler's journal. No new persistence or operation receipts are introduced, and a lost
-reply can still leave an operation outcome unknown. Dispatcher is absent from that tool path. Sandbox UID and incarnation fence the executor binding; v1 does
+reply can still leave an operation outcome unknown. Dispatcher is absent from that tool path. Environment UID and incarnation fence the executor binding; v1 does
 not replace an executor. An unavailable executor does not remove the sampler's persisted history
-or prevent its control RPCs. Existing Dispatcher routing still requires the bound Sandbox object.
+or prevent its control RPCs. Existing Dispatcher routing still requires the bound Environment object.
 
 History retains source evidence and derives the lossy Thread display. Its entries are not a
 provider continuation format: the sampler owns that state in its database. Wrapped native
@@ -549,7 +549,7 @@ Runtime Gateway. The gateway watches assignments; the controller binds the workl
 flowchart LR
     app[App service SVID] -->|EnvironmentService.GetRuntimeDiagnostics| sandboxctl
     dispatcher[Sessions service SVID] -->|HarnessHost creation, commands and watches| runtimeGateway
-    controller[Sandbox Controller SVID] -->|lifecycle operations| sandboxctl
+    controller[Environment Controller SVID] -->|lifecycle operations| sandboxctl
     sampler[Central sampler SVID] -->|Executor| runtimeGateway
     subgraph environment_runtime[Environment Runtime process]
       runtime[Runtime admission and lifecycle]
@@ -575,14 +575,14 @@ Runtime owns the components and one desired lifecycle revision. Native Session a
 that accepted revision and the fenced caller identity before durable work. Component observations
 prove native cleanup; Execution fencing precedes journal sealing, and exact durable History ACKs
 precede delivery/journal closure and owner release. Calls use the immutable Controller-bound
-Sandbox and incarnation identity plus the Runtime boot ID. Central sampler remains
+Environment and incarnation identity plus the Runtime boot ID. Central sampler remains
 a separate control-plane process.
 
-## Codex execution inside a Sandbox
+## Codex execution inside an Environment
 
 ```mermaid
 flowchart LR
-    subgraph pod[Sandbox Pod]
+    subgraph pod[Environment Pod]
         subgraph pod_runtime[Environment Runtime process: PID1]
           runtime[Environment lifecycle]
           host[Session and harness components]
@@ -615,14 +615,14 @@ flowchart LR
 ```
 
 The Pod executor has a private PID namespace and Kubernetes resource limits. VM native processes use
-separate service scopes and slice budgets. Both share Sandbox identity and filesystem paths with the
+separate service scopes and slice budgets. Both share Environment identity and filesystem paths with the
 harness. Runtime aggregates process fence proof; Host cannot restart or fence Execution. An abnormal
 Runtime exit requires the outer container fence before replacement. Local tools remain a deployment
 mode. See [executor isolation](../env/runtime/execution/docs/codex_executor.md).
 
 ## Telemetry
 
-The App reads current Sandbox resource diagnostics through EnvironmentService. When configured,
+The App reads current Environment resource diagnostics through EnvironmentService. When configured,
 EnvironmentService queries a Prometheus-compatible endpoint for cAdvisor and kubelet samples;
 it does not require the metrics endpoint for lifecycle operations.
 
@@ -632,7 +632,7 @@ flowchart LR
     app[Integration App and OTLP relay]
     services[[Instrumented Agentplane services]]
     alloy[Alloy OTLP receiver]
-    subgraph sandbox[Sandbox Pod]
+    subgraph Environment[Environment Pod]
         runner[Runner]
         sidecar[Egress sidecar]
     end
@@ -688,7 +688,7 @@ flowchart LR
     probe[Opt-in packing probe]
     policy[Policy Controller]
     history_db[(History PostgreSQL)]
-    subgraph pod[Sandbox Pod]
+    subgraph pod[Environment Pod]
         runner[Runner]
         sidecar[Egress sidecar]
     end
@@ -760,7 +760,7 @@ flowchart LR
         workload[Box workload]
         box_sidecar[Egress sidecar]
     end
-    subgraph sandbox[Sandbox Pod]
+    subgraph Environment[Environment Pod]
         runner[Runner]
         sidecar[Egress sidecar]
     end
@@ -829,8 +829,8 @@ EgressAdminService admits only the exact configured service identities over mTLS
 Action command/build boxes present their own registration's SVID, subject their caller's
 Identity; Haku UI/Anki present their standing records' SVIDs, subject `haku-ui`. Their
 sidecars alone hold credentials. The later shared
-identity and SVID lifecycle is independent of Sandboxes; no Identity/account cutover is included
-here. Existing Sandbox processes need recreation to read the new mode/route configuration; image
+identity and SVID lifecycle is independent of Environments; no Identity/account cutover is included
+here. Existing Environment processes need recreation to read the new mode/route configuration; image
 updates alone do not replace running Pods.
 The app has independent `action_federation.service_url` and `connection_service_url` settings.
 Both tiers send operator Connection calls and gRPC health probes to the [MCP edge](../mcp_edge/README.md).
@@ -868,7 +868,7 @@ flowchart LR
 
 - gRPC: [Actions](../action_service/api/action_service.proto), [operator Actions](../action_service/api/operator_action_service.proto), [Connections](../mcp_edge/api/connection_service.proto), [Web Push](../action_service/api/web_push_service.proto), [Environment Service](../controlplane/environments/api/environment_service.proto), [Environment Runtime](../env/api/environment_runtime.proto), [HarnessHost](../harness_host/harness_host.proto), [Executor](../env/api/executor.proto), [SessionJournalIngress](../history_service/api/session_ingress.proto), [Session Dispatcher](../controlplane/session_dispatcher/api/session_dispatcher.proto), [History Service](../history_service/api/history_service.proto), and the [shared notifications](../subscriptions/api/notifications.proto) API (the browser calls Dispatcher over Connect and workloads use native gRPC). Sessions serves Dispatcher and standard gRPC health, and Environments serves the lifecycle proxy. Runtime Gateway forwards HarnessHost and Executor over mTLS.
 - HTTP and streaming APIs: [Integration app](../app/) (Bazel target: `//agentplane/app/cmd:agentplane-app`), [Action Service generated facade](../action_service/api/action_service.proto), [LLM ingress](../llm_ingress/internal/server/server.go), and [Git index](../x/indexing/app.py).
-- Controllers and egress: [Sandbox Controller](../controlplane/environments/internal/controller/controller.go), [Policy Controller](../policy/cmd/main.go), [central egress proxy](../egress/internal/proxy/proxy.go), [Go sidecar](../egress/sidecar/cmd/main.go), and [sidecar settings schema](../egress/sidecar/config.proto).
+- Controllers and egress: [Environment Controller](../controlplane/environments/internal/controller/controller.go), [Policy Controller](../policy/cmd/main.go), [central egress proxy](../egress/internal/proxy/proxy.go), [Go sidecar](../egress/sidecar/cmd/main.go), and [sidecar settings schema](../egress/sidecar/config.proto).
 
 ## Policy and Egress Admin certificate admission
 

@@ -60,7 +60,7 @@ const COMMAND_REFUSAL_CODES = new Set([
   Code.Unauthenticated,
 ]);
 
-/** A timeout, lost response, stale destination, or missing Sandbox does not prove an earlier
+/** A timeout, lost response, stale destination, or missing Environment does not prove an earlier
  * attempt was never admitted. Only invariant/auth rejections are known refusals. */
 async function dispatcherCommand(
   send: () => Promise<{ dispatch?: Dispatch }>,

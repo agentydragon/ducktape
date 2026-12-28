@@ -10,11 +10,13 @@ from agentplane.action_service.api import executor_kind_pb2
 
 VOLUME_ACTIONS = ("create_volume", "get_volume", "list_volumes", "delete_volume")
 POOL_READ_ACTIONS = ("get_storage_pool", "list_storage_pools")
+DIRECT_ENVIRONMENT_ACTIONS = ("create", "delete")
 
 # The service peers each Action of a service-backed group calls under an action_service profile.
 SERVICE_PROFILE_PEERS_BY_GROUP: dict[str, dict[str, set[str]]] = {
     "environments": {
-        name: {"environment_service"} for name in ("list", "get", "resume", *VOLUME_ACTIONS, *POOL_READ_ACTIONS)
+        name: {"environment_service"}
+        for name in ("list", "get", "resume", *VOLUME_ACTIONS, *POOL_READ_ACTIONS, *DIRECT_ENVIRONMENT_ACTIONS)
     },
     # Sessions calls only the Session Dispatcher: retained turns and completion status are History questions.
     "sessions": {

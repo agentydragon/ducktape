@@ -70,7 +70,7 @@ it("revokes only typed operator grants despite matching Identity labels", async 
   });
   await render(subject, [owned("grant", false), owned("managed", true), legacy]);
   await act(async () => bindingsTab().click());
-  expect(container.textContent).toContain("Sandbox grant");
+  expect(container.textContent).toContain("Environment grant");
   expect(container.textContent).toContain("Unsupported owner");
   expect(container.querySelector('[aria-label="Revoke legacy"]')).toBeNull();
   expect(container.querySelector('[aria-label="Revoke managed"]')).toBeNull();

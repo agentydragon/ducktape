@@ -16,7 +16,7 @@ func TestEnvironmentTextShowsBoundIdentity(t *testing.T) {
 		t.Fatalf("environment text = %q; want bound Identity", text)
 	}
 	if strings.Contains(text, "account=") {
-		t.Fatalf("environment text = %q; must not imply the Identity-backed Sandbox runs as its ServiceAccount", text)
+		t.Fatalf("environment text = %q; must not imply the Identity-backed Environment runs as its ServiceAccount", text)
 	}
 }
 

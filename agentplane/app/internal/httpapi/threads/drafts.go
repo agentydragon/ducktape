@@ -15,22 +15,22 @@ import (
 )
 
 type DraftStore interface {
-	DraftThreads(context.Context, threadstore.Operator) ([]string, error)
+	DraftTargetIDs(context.Context, threadstore.Operator) ([]string, error)
 	ListDrafts(context.Context, threadstore.OperatorScope) ([]threadstore.Draft, error)
 	WriteDraft(context.Context, threadstore.OperatorScope, uuid.UUID, uuid.UUID, string) (bool, error)
 	WriteDraftSequence(context.Context, threadstore.OperatorScope, uuid.UUID, uuid.UUID, uuid.UUID, string) (bool, error)
 }
 
-func (h *Handler) ListDraftThreads(ctx context.Context, _ *apppb.ListDraftThreadsRequest) (*apppb.ListDraftThreadsResponse, error) {
+func (h *Handler) ListDraftPresence(ctx context.Context, _ *apppb.ListDraftPresenceRequest) (*apppb.ListDraftPresenceResponse, error) {
 	operator, err := verifiedOperator(ctx)
 	if err != nil {
 		return nil, err
 	}
-	ids, err := h.store.DraftThreads(ctx, operator)
+	ids, err := h.store.DraftTargetIDs(ctx, operator)
 	if err != nil {
 		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Could not list draft presence", err)
 	}
-	result := &apppb.ListDraftThreadsResponse{AccountKey: threadstore.OperatorKey(operator)}
+	result := &apppb.ListDraftPresenceResponse{AccountKey: threadstore.OperatorKey(operator)}
 	for _, id := range ids {
 		if _, err := h.requireSession(ctx, id); err != nil {
 			switch status.Code(err) {
@@ -40,9 +40,9 @@ func (h *Handler) ListDraftThreads(ctx context.Context, _ *apppb.ListDraftThread
 				return nil, err
 			}
 		}
-		result.ThreadIds = append(result.ThreadIds, id)
+		result.SessionIds = append(result.SessionIds, id)
 	}
-	result.AuthoredThreadIds, err = h.store.DraftThreads(ctx, threadstore.Operator{Subject: result.AccountKey})
+	result.AuthoredThreadIds, err = h.store.DraftTargetIDs(ctx, threadstore.Operator{Subject: result.AccountKey})
 	if err != nil {
 		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Could not list authored draft presence", err)
 	}

@@ -1,4 +1,4 @@
-/** The serial console of a VM Sandbox, read-only: the output from the moment this view attaches. */
+/** The serial console of a VM Environment, read-only: the output from the moment this view attaches. */
 import { Code, ScrollArea, Stack, Text } from "@mantine/core";
 import { type JSX, useEffect, useRef, useState } from "react";
 

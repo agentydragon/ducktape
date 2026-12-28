@@ -301,7 +301,7 @@ function VolumeTable({
                             </Text>
                           )}
                           {claim?.claimUid && <Text size="xs">Claim UID: {claim.claimUid}</Text>}
-                          {v.environmentUid && <Text size="xs">Sandbox UID: {v.environmentUid}</Text>}
+                          {v.environmentUid && <Text size="xs">Environment UID: {v.environmentUid}</Text>}
                         </Stack>
                       </details>
                     </Table.Td>
@@ -536,7 +536,9 @@ export function VolumesPage(): JSX.Element {
       <Title order={2} size="h5">
         Retained volumes
       </Title>
-      <Text size="sm">These volumes survive sandbox deletion. Storage owned by a sandbox is not listed here.</Text>
+      <Text size="sm">
+        These volumes survive Environment deletion. Storage owned by an Environment is not listed here.
+      </Text>
       {failures.map((failure) => (
         <Text key={failure} role="alert" c="red" style={{ overflowWrap: "anywhere" }}>
           {failure}

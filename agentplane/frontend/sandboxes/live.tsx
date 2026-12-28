@@ -46,7 +46,7 @@ export function SandboxesLiveProvider({ children }: { children: ReactNode }): JS
     () => (items === null ? null : [...items].sort((a, b) => a.name.localeCompare(b.name))),
     [items]
   );
-  const stream = useStreamStatus("Sandboxes", connection);
+  const stream = useStreamStatus("Environments", connection);
   const live: Live<EnvironmentDescriptor[]> = {
     snapshot,
     health: snapshot === null ? null : { healthy: ready, failing: {} },
@@ -59,14 +59,14 @@ export function SandboxesLiveProvider({ children }: { children: ReactNode }): JS
   );
 }
 
-/** Whether the inventory stream is current and the server's watch behind it healthy, so its Sandboxes are live. */
+/** Whether the inventory stream is current and the server's watch behind it healthy, so its Environments are live. */
 export function sandboxInventoryFresh(live: Live<EnvironmentDescriptor[]>): boolean {
   return live.stream.standing === "current" && live.health?.healthy === true;
 }
 
 export function useRequiredSandboxesLive(): Live<EnvironmentDescriptor[]> {
   const live = useContext(SandboxesLiveContext);
-  if (!live) throw new Error("Sandbox status requires SandboxesLiveProvider");
+  if (!live) throw new Error("Environment status requires SandboxesLiveProvider");
   return live;
 }
 

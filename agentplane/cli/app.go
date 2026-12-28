@@ -52,7 +52,7 @@ its result says (a script's exit code, an MCP isError).
 func (a *app) root() *cobra.Command {
 	root := &cobra.Command{
 		Use:           "agentplane",
-		Short:         "Call Agentplane APIs and discover existing environments from a Sandbox",
+		Short:         "Call Agentplane APIs and discover Environments",
 		Long:          rootHelp,
 		SilenceUsage:  true,
 		SilenceErrors: true,

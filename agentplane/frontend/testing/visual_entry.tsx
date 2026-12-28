@@ -893,7 +893,7 @@ registerRoutes(
 
 registerRoutes(
   ...dispatcherInventoryRoutes(threadState, flags),
-  // The current WorkloadCredential record is independent of a Sandbox's configured Identity.
+  // The current WorkloadCredential record is independent of an Environment's configured Identity.
   rpcRoute(EnvironmentService.method.watchEnvironmentIdentityRecord, (input, signal) => {
     const sandbox = sandboxByUid(input.environmentUid);
     if (!sandbox) return fail(Code.NotFound, "environment not found");
@@ -1118,8 +1118,8 @@ registerRoutes(
   }),
   rpcRoute(EnvironmentService.method.deleteEnvironment, (input) => {
     const sandbox = sandboxByUid(input.environmentUid);
-    if (!sandbox) return fail(Code.Aborted, "Sandbox changed");
-    // The controller removes a Sandbox asynchronously; keep it in the watch until the test advances it.
+    if (!sandbox) return fail(Code.Aborted, "Environment changed");
+    // The controller removes an Environment asynchronously; keep it in the watch until the test advances it.
     return {};
   }),
   rpcRoute(EgressAdminService.method.watchDecisions, (input, signal) => {
@@ -1345,7 +1345,7 @@ const visualHarness = {
           <EnvironmentIdentity
             identityName={identityName}
             identityUid={identityUid}
-            environmentStream={liveStream("Sandboxes")}
+            environmentStream={liveStream("Environments")}
           />
         </Paper>
       </HashRouter>
@@ -1379,7 +1379,7 @@ const visualHarness = {
   },
   mountNotificationStatus(threadId: string, deleted: boolean): void {
     const sandbox = threadById(threadId)?.summary.environmentName;
-    if (sandbox === undefined) throw new Error(`Missing Sandbox for Thread ${threadId}`);
+    if (sandbox === undefined) throw new Error(`Missing Environment for Thread ${threadId}`);
     mount(
       <NotificationStatus
         sandbox={sandbox}
