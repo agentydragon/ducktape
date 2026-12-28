@@ -448,6 +448,14 @@ func TestEnvironmentPresetsKeepTheListOrder(t *testing.T) {
 			func(s map[string]any) { s["sandbox_preset_list"] = []any{preset("alpha"), preset("alpha")} },
 			"settings.sandbox_preset_names",
 		},
+		"disk layout for harness store": {
+			func(s map[string]any) {
+				entry := preset("disk")
+				entry["harness_store"] = map[string]any{"pool_name": "builds", "layout": "RawDiskImage", "capacity_gib": 8}
+				s["sandbox_preset_list"] = []any{entry}
+			},
+			"sandbox_preset.harness_store_layout",
+		},
 		"unnamed entry": {
 			func(s map[string]any) { s["sandbox_preset_list"] = []any{preset("")} },
 			"settings.sandbox_preset_names",

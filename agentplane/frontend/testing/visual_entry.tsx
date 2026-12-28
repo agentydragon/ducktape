@@ -612,6 +612,8 @@ registerRoutes(
         policySets: [...TEST_CODER_POLICY_SETS],
         inboxTags: [],
         threadPreset: "test-coder-thread",
+        workspace: { poolName: "builds", layout: "DirectoryTree", capacityGib: 20 },
+        harnessStore: { poolName: "builds", layout: "DirectoryTree", capacityGib: 8 },
       },
     ],
     threadPresets: {
@@ -647,6 +649,7 @@ registerRoutes(
   }),
   rpcRoute(EnvironmentService.method.listStoragePools, () => ({ pools: [{ uid: "test-pool-uid", name: "builds" }] })),
   rpcRoute(EnvironmentService.method.createVolume, (request) => {
+    if (request.capacityBytes > 64n << 30n) return fail(Code.ResourceExhausted, "Pool capacity exceeded");
     const volume = create(VolumeSchema, {
       request,
       backing: { case: "kubernetes", value: { storageClass: "test-storage" } },

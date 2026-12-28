@@ -25,6 +25,7 @@ import { readySandbox, testSandbox } from "../testing/sandbox";
 import {
   EnvironmentService,
   VolumeSchema,
+  StoragePoolSchema,
   type Volume,
   EnvironmentResourceSummarySchema,
   ResourceStatus,
@@ -66,7 +67,8 @@ async function render(
   newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS,
   identityNames: string[] = [],
   initialVolumes: Volume[] = [],
-  templates: Promise<string[]> = Promise.resolve(["test-template", "other-template"])
+  templates: Promise<string[]> = Promise.resolve(["test-template", "other-template"]),
+  pooled = false
 ) {
   const volumes = rpcWatchRoute(EnvironmentService.method.watchVolumes, (watch) => {
     for (const value of initialVolumes) watch.send({ frame: { case: "upsert", value } });
@@ -104,6 +106,8 @@ async function render(
   );
   const onOpen = vi.fn();
   const preset = create(SandboxPresetSchema, {
+    workspace: pooled ? { poolName: "durable", layout: "DirectoryTree", capacityGib: 20 } : undefined,
+    harnessStore: pooled ? { poolName: "fast", layout: "DirectoryTree", capacityGib: 8 } : undefined,
     name: "test-preset",
     title: "Test preset",
     template: "test-template",
@@ -911,4 +915,110 @@ it("passes only available retained slots to the launch request", async () => {
   await type(input(container, "Name"), "picked");
   await click("New sandbox");
   expect(post.mock.calls[0]?.[0]).toMatchObject({ workspaceVolumeUid: "tree", harnessStoreUid: "store" });
+});
+
+function launchButton(container: HTMLElement, name = "New sandbox") {
+  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === name);
+  if (!button) throw new Error("Missing " + name);
+  return button;
+}
+
+async function pooledForm(initial: Volume[] = []) {
+  const pools = [
+    create(StoragePoolSchema, { name: "durable", uid: "pool-a" }),
+    create(StoragePoolSchema, { name: "fast", uid: "pool-b" }),
+  ];
+  vi.spyOn(sandboxClient, "listStoragePools").mockResolvedValue(pools);
+  const form = await render(undefined, [], initial, undefined, true);
+  await vi.waitFor(() => expect(launchButton(form.container).disabled).toBe(false));
+  return { ...form, pools };
+}
+
+it("replays a lost volume reply then retries the same launch without allocating twice", async () => {
+  const { container, onOpen, pools } = await pooledForm();
+  const allocated = new Set<string>();
+  let lost = true;
+  const allocate = vi.spyOn(sandboxClient, "createVolume").mockImplementation(async (request) => {
+    allocated.add(request.uid);
+    if (request.purpose === "HarnessStore" && lost) {
+      lost = false;
+      throw new Error("Reply lost");
+    }
+    return create(VolumeSchema, {
+      request,
+      backing: { case: "kubernetes", value: { storageClass: "resolved-storage" } },
+    });
+  });
+  const launch = vi
+    .spyOn(sandboxClient, "launchEnvironment")
+    .mockRejectedValueOnce(new Error("Launch failed"))
+    .mockResolvedValue(CREATED);
+  await act(async () => launchButton(container).click());
+  await vi.waitFor(() => expect(container.textContent).toContain("Reply lost"));
+  expect(launch).not.toHaveBeenCalled();
+  const workspace = allocate.mock.calls[0]![0];
+  const store = allocate.mock.calls[1]![0];
+  expect(workspace).toMatchObject({
+    purpose: "Workspace",
+    poolUid: "pool-a",
+    layout: "DirectoryTree",
+    capacityBytes: 20n << 30n,
+  });
+  expect(store).toMatchObject({
+    purpose: "HarnessStore",
+    poolUid: "pool-b",
+    layout: "DirectoryTree",
+    capacityBytes: 8n << 30n,
+  });
+  expect(container.textContent).toContain(workspace.uid);
+  expect(container.textContent).toContain("Created · resolved-storage");
+  expect(container.textContent).toContain(store.uid);
+  expect(container.textContent).toContain("Unconfirmed");
+  pools[1]!.uid = "replacement";
+  await act(async () => launchButton(container, "Retry launch").click());
+  await vi.waitFor(() => expect(container.textContent).toContain("Launch failed"));
+  expect(allocate.mock.calls[2]![0]).toEqual(store);
+  expect(allocate.mock.calls[2]![0].poolUid).toBe("pool-b");
+  expect(launch.mock.calls[0]![0]).toMatchObject({ workspaceVolumeUid: workspace.uid, harnessStoreUid: store.uid });
+  await act(async () => launchButton(container, "Retry launch").click());
+  expect(launch.mock.calls[1]).toEqual(launch.mock.calls[0]);
+  expect(allocated.size).toBe(2);
+  expect(allocate).toHaveBeenCalledTimes(3);
+  expect(onOpen).toHaveBeenCalledExactlyOnceWith(CREATED.name);
+});
+
+it.each(["Workspace", "HarnessStore"])("skips the reused %s and creates only its peer", async (purpose) => {
+  const { container } = await pooledForm([
+    create(VolumeSchema, { request: { uid: "retained", purpose }, claimUid: "claim", backingState: "Bound" }),
+  ]);
+  const allocate = vi
+    .spyOn(sandboxClient, "createVolume")
+    .mockImplementation(async (request) => create(VolumeSchema, { request }));
+  const launch = vi.spyOn(sandboxClient, "launchEnvironment").mockResolvedValue(CREATED);
+  const workspace = purpose === "Workspace";
+  await act(async () =>
+    volumeButton(container, workspace ? "Choose Workspace volume" : "Choose Harness store").click()
+  );
+  await act(async () => volumeButton(container, "Select retained").click());
+  await act(async () => launchButton(container).click());
+  expect(allocate).toHaveBeenCalledOnce();
+  const created = allocate.mock.calls[0]![0];
+  expect(created.purpose).toBe(workspace ? "HarnessStore" : "Workspace");
+  expect(launch.mock.calls[0]![0]).toMatchObject({
+    workspaceVolumeUid: workspace ? "retained" : created.uid,
+    harnessStoreUid: workspace ? created.uid : "retained",
+  });
+});
+
+it("does not silently launch with template storage when a preset pool is missing", async () => {
+  vi.spyOn(sandboxClient, "listStoragePools").mockResolvedValue([]);
+  const { container } = await render(undefined, [], [], undefined, true);
+  await vi.waitFor(() => expect(container.textContent).toContain("No storage pools configured"));
+  expect(launchButton(container).disabled).toBe(true);
+  await act(async () => launchButton(container, "Use template default").click());
+  expect(launchButton(container).disabled).toBe(true);
+  await act(async () => launchButton(container, "Use template default").click());
+  const post = vi.spyOn(sandboxClient, "launchEnvironment").mockResolvedValue(CREATED);
+  await act(async () => launchButton(container).click());
+  expect(post.mock.calls[0]![0]).toMatchObject({ workspaceVolumeUid: "", harnessStoreUid: "" });
 });

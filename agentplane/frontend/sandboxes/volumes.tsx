@@ -26,7 +26,7 @@ function canDeleteVolume(v: Volume): boolean {
   );
 }
 
-function storageClass(volume?: Volume): string {
+export function storageClass(volume?: Volume): string {
   return volume?.backing.case === "kubernetes" ? volume.backing.value.storageClass : "—";
 }
 
@@ -261,12 +261,18 @@ export function VolumePicker({
   items,
   current,
   purpose,
+  fresh,
+  onCreate,
+  onDefault,
   value,
   onChange,
 }: {
   items: Volume[];
   current: boolean;
   purpose: "Workspace" | "HarnessStore";
+  fresh: boolean;
+  onCreate: () => void;
+  onDefault: () => void;
   value: string | null;
   onChange: (uid: string | null) => void;
 }): JSX.Element {
@@ -286,13 +292,33 @@ export function VolumePicker({
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
-          {open ? "Close" : value ? "Change" : "Choose"}
+          {open ? "Close" : value ? "Change" : "Use existing"}
         </Button>
         <Text size="sm" style={{ overflowWrap: "anywhere" }}>
-          {value ?? "Template default"}
+          {value ?? (fresh ? "Create new" : "Template default")}
         </Text>
-        {value && (
-          <Button variant="subtle" size="compact-xs" onClick={() => onChange(null)}>
+        {(value || !fresh) && (
+          <Button
+            variant="light"
+            size="compact-sm"
+            onClick={() => {
+              setOpen(false);
+              if (fresh) onChange(null);
+              else onCreate();
+            }}
+          >
+            Create new
+          </Button>
+        )}
+        {(value || fresh) && (
+          <Button
+            variant="subtle"
+            size="compact-xs"
+            onClick={() => {
+              setOpen(false);
+              onDefault();
+            }}
+          >
             Use template default
           </Button>
         )}

@@ -518,6 +518,18 @@ retry over JSON. Both launch pickers share a watch. An unavailable selection sta
 and blocks launch until it becomes available again or the operator changes it. During reconnect,
 the last choices stay visible but cannot be selected. Template defaults need no inventory.
 
+Workspace and harness store each offer **Create new**, **Use existing** and the
+template default. A preset with storage settings starts that slot on **Create new**
+and fills the pool, layout and GiB. A missing pool blocks that allocation. An
+unspecified slot keeps the template default, even when there are no pools.
+
+**New sandbox** allocates fresh slots in order, then launches with the resulting
+and reused IDs. A failure shows each requested ID and whether creation was
+confirmed. In the same form **Retry launch** keeps the original settings and
+IDs, skips confirmed allocations and repeats any unconfirmed request exactly.
+**Edit launch** starts a new attempt. Allocated volumes remain in the inventory
+for reuse or deletion, including after leaving the page.
+
 The manual create form lists storage pools by name and submits the selected UID.
 It disables creation when no pools are configured. The inventory gets the
 StorageClass from the Kubernetes backing, including for unassigned Volumes.

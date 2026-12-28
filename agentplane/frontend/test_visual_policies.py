@@ -1186,14 +1186,13 @@ async def test_volumes_picker(view: VisualPage, app: AgentplaneFixture) -> None:
     await expect(picker).to_be_visible()
     await expect(picker.get_by_role("button", name="Delete")).to_have_count(0)
     await view.capture(target=view.page.locator("#app"))
-    await view.page.get_by_text("Create a retained volume", exact=True).click()
+    allocation = view.page.locator("details").filter(has=view.page.locator('summary:text-is("Create volume")'))
+    await allocation.locator("summary").click()
     await view.page.get_by_role("combobox", name="Storage pool", exact=True).click()
     await view.page.get_by_role("option", name="builds", exact=True).click()
-    await view.capture(
-        name="pool-allocation", target=view.page.locator("details").filter(has_text="Create a retained volume")
-    )
+    await view.capture(name="pool-allocation", target=allocation)
     await view.page.get_by_label("Capacity (GiB)", exact=True).fill("42")
-    await view.page.get_by_role("button", name="Create volume", exact=True).click()
+    await allocation.locator("button").filter(has_text="Create volume").click()
     await expect(picker.get_by_text("test-storage", exact=True)).to_be_visible()
 
 
@@ -1254,6 +1253,9 @@ async def test_volumes_inventory(view: VisualPage, app: AgentplaneFixture) -> No
 async def test_sandbox_form_test_coder_preset_layout(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_app("/sandboxes?preset=test-coder")
     await expect(view.page.get_by_role("combobox", name="Launch preset")).to_be_visible()
+    workspace = view.page.get_by_role("group", name="Workspace volume")
+    await expect(workspace.get_by_role("combobox", name="Storage pool")).to_have_value("builds")
+    await expect(workspace.get_by_label("Capacity (GiB)")).to_have_value("20")
     await expect(view.page.get_by_role("combobox", name="Runtime template")).to_be_visible()
     await expect(
         view.page.get_by_text(
@@ -1326,3 +1328,26 @@ async def test_action_history_filter(view: VisualPage, app: AgentplaneFixture) -
 
 if __name__ == "__main__":
     pytest_bazel.main()
+
+
+@DESKTOP_AND_MOBILE
+async def test_launch_storage_recovery(view: VisualPage, app: AgentplaneFixture) -> None:
+    page = view.page
+    await app.mount_app("/sandboxes?preset=test-coder")
+    store = page.get_by_role("group", name="Harness store")
+    await expect(store.get_by_role("combobox", name="Storage pool")).to_have_value("builds")
+    await store.get_by_label("Capacity (GiB)").fill("100")
+    await page.get_by_role("button", name="New sandbox", exact=True).click()
+    recovery = page.get_by_role("group", name=re.compile("Launch interrupted"))
+    await expect(recovery).to_contain_text("Pool capacity exceeded")
+    await expect(recovery).to_contain_text("Created · test-storage")
+    await expect(recovery).to_contain_text("Unconfirmed")
+    await view.capture(target=recovery)
+    await recovery.get_by_role("button", name="Edit launch").click()
+    await page.get_by_role("button", name="Choose Workspace volume").click()
+    picker = page.get_by_role("table", name="Available volumes")
+    await picker.get_by_role("row").filter(has_text="test-storage").get_by_role("button").click()
+    workspace = page.get_by_role("group", name="Workspace volume")
+    await expect(workspace.get_by_role("combobox", name="Storage pool")).to_have_count(0)
+    await expect(store.get_by_label("Capacity (GiB)")).to_have_value("100")
+    await view.capture(name="reused-workspace", target=workspace)
