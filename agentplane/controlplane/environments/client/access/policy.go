@@ -11,12 +11,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
-const (
-	Read        = resourcepb.EnvironmentAccess_OPERATION_READ
-	Resume      = resourcepb.EnvironmentAccess_OPERATION_RESUME
-	BindSession = resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION
-)
-
 // Ready is the condition kept on bindings whose environment rules this reader enforces.
 var Ready = reader.Condition{
 	Type: "EnvironmentReady", Rules: "environment rules",
@@ -77,7 +71,7 @@ type Environment struct {
 // Evaluate reports how the caller's current Identity grants operation on this Environment as it is now.
 // Callers check policy readiness and live target/Identity facts separately.
 func Evaluate(index *reader.Index[Rule], caller reader.Identity, operation resourcepb.EnvironmentAccess_Operation, environment Environment) Grant {
-	if index == nil || environment.Name == "" || environment.UID == "" || caller.Name == "" || caller.UID == "" || (operation != Read && operation != Resume && operation != BindSession) {
+	if index == nil || environment.Name == "" || environment.UID == "" || caller.Name == "" || caller.UID == "" || (operation != resourcepb.EnvironmentAccess_OPERATION_READ && operation != resourcepb.EnvironmentAccess_OPERATION_RESUME && operation != resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION) {
 		return Denied
 	}
 	grant := Denied

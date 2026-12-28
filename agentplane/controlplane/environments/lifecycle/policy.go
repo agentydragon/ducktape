@@ -7,6 +7,8 @@ import (
 	"math"
 	"time"
 
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/access"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
@@ -319,7 +321,7 @@ func (s *Policy) identityEligibility(ctx context.Context, view *environmentapi.E
 	if view.Spec.Identity != nil {
 		environment.Identity = &reader.Identity{Name: view.Spec.Identity.Name, UID: view.Spec.Identity.UID}
 	}
-	grant := access.Evaluate(s.environmentRules, policyCaller, access.Resume, environment)
+	grant := access.Evaluate(s.environmentRules, policyCaller, resourcepb.EnvironmentAccess_OPERATION_RESUME, environment)
 	granted := grant != access.Denied
 	if grant == access.GrantedViaBoundIdentity {
 		bound, found, err := s.environments.ExecutionIdentity(ctx, &environmentreader.Identity{
@@ -486,7 +488,7 @@ func (s *Policy) IdentityCanReadTarget(ctx context.Context, target *Target, call
 	if bound != nil {
 		env.Identity = &reader.Identity{Name: bound.GetName(), UID: bound.GetUid()}
 	}
-	return access.Evaluate(s.environmentRules, reader.Identity{Name: caller.Name, UID: caller.Uid}, access.Read, env) != access.Denied, nil
+	return access.Evaluate(s.environmentRules, reader.Identity{Name: caller.Name, UID: caller.Uid}, resourcepb.EnvironmentAccess_OPERATION_READ, env) != access.Denied, nil
 }
 
 // ReadTarget reads one exact live UID from the configured namespace without a cache.
