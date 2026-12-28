@@ -78,7 +78,7 @@ def test_staging_database_reader_role(staging_manifests: list[dict[str, Any]]) -
 @pytest.mark.parametrize(
     ("database", "reviewed_table", "credential_tables"),
     [
-        (Database.APP, "thread", {"operator_browser_session"}),
+        (Database.APP, "session_metadata", {"operator_browser_session"}),
         (
             Database.ACTIONS,
             "action_request",
