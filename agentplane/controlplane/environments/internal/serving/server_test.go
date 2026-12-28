@@ -95,7 +95,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	policyIdentity := created
 	policySet := &policypb.PolicySet{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: servingTestNamespace, Name: "delegated-resume"},
-		Spec:     &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Operations: []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_RESUME}, Environments: []*resourcepb.EnvironmentSelector{{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}}}}}}}},
+		Spec:     &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Operations: []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_RESUME}, Environments: []*resourcepb.EnvironmentSelector{{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}}}}}}}},
 	}
 	policyFixture.SeedPolicies(t, policySet)
 	policyBinding := &policypb.PolicyBinding{

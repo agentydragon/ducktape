@@ -37,11 +37,11 @@ func ParseRule(g *resourcepb.Grant) (Rule, error) {
 	for _, op := range r.Operations {
 		var bit Permission
 		switch op {
-		case resourcepb.SessionAccess_READ:
+		case resourcepb.SessionAccess_OPERATION_READ:
 			bit = Read
-		case resourcepb.SessionAccess_CONTROL:
+		case resourcepb.SessionAccess_OPERATION_CONTROL:
 			bit = Control
-		case resourcepb.SessionAccess_CREATE:
+		case resourcepb.SessionAccess_OPERATION_CREATE:
 			bit = Create
 		default:
 			return Rule{}, fmt.Errorf("unknown session_access operation %q", op)

@@ -40,7 +40,7 @@ async def _resume_grant(cluster: Cluster, view: environment_service_pb2.Environm
     rules: list[dict[str, Any]] = [
         {
             "environment": {
-                "operations": ["RESUME"],
+                "operations": ["OPERATION_RESUME"],
                 "environments": [{"sandbox": {"uid": view.uid}, "boundIdentity": {"self": True}}],
             }
         }

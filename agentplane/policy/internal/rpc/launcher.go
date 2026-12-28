@@ -93,11 +93,11 @@ func launcherPolicySpec(uid uuid.UUID, target *resourcepb.SessionIdentity, grant
 	for _, grant := range grants {
 		switch grant {
 		case "session_read":
-			operations = append(operations, resourcepb.SessionAccess_READ)
+			operations = append(operations, resourcepb.SessionAccess_OPERATION_READ)
 		case "session_control":
-			operations = append(operations, resourcepb.SessionAccess_CONTROL)
+			operations = append(operations, resourcepb.SessionAccess_OPERATION_CONTROL)
 		case "session_create":
-			operations = append(operations, resourcepb.SessionAccess_CREATE)
+			operations = append(operations, resourcepb.SessionAccess_OPERATION_CREATE)
 		case "send_message":
 			spec.Grants = []*resourcepb.Grant{{Permission: &resourcepb.Grant_SendMessage{SendMessage: &resourcepb.SandboxTargets{Sandboxes: []*resourcepb.SandboxTarget{{Uid: uid.String()}}}}}}
 		default:
@@ -107,9 +107,9 @@ func launcherPolicySpec(uid uuid.UUID, target *resourcepb.SessionIdentity, grant
 	if len(operations) > 0 {
 		slices.Sort(operations)
 		spec.Grants = append(spec.Grants, &resourcepb.Grant{Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{Operations: slices.Compact(operations), TargetIdentity: target}}})
-		if slices.Contains(operations, resourcepb.SessionAccess_CREATE) {
+		if slices.Contains(operations, resourcepb.SessionAccess_OPERATION_CREATE) {
 			spec.Grants = append(spec.Grants, &resourcepb.Grant{Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{
-				Operations: []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_BIND_SESSION, resourcepb.EnvironmentAccess_READ},
+				Operations: []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION, resourcepb.EnvironmentAccess_OPERATION_READ},
 				Environments: []*resourcepb.EnvironmentSelector{{
 					Sandbox: &resourcepb.SandboxTarget{Uid: uid.String()}, BoundIdentity: &resourcepb.BoundIdentitySelector{Uid: target.GetUid()},
 				}},

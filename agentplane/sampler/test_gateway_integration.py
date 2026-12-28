@@ -472,13 +472,13 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                 "grants": [
                     {
                         "session": {
-                            "operations": ["CREATE"],
+                            "operations": ["OPERATION_CREATE"],
                             "targetIdentity": MessageToDict(sandbox.execution_identity),
                         }
                     },
                     {
                         "environment": {
-                            "operations": ["BIND_SESSION"],
+                            "operations": ["OPERATION_BIND_SESSION"],
                             "environments": [
                                 {"sandbox": {"name": sandbox.name, "uid": sandbox.uid}, "boundIdentity": {"self": True}}
                             ],
