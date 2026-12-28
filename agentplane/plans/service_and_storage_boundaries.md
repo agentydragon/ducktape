@@ -916,8 +916,9 @@ scope names. Neither path holds stored data.
   volume, and the Runtime opens its Session store there before it starts supervision. Could a box
   run without persistent storage?
 - **Suspend and resume.** Do they apply to a box?
-- **Volume authorization.** Which grants allow an agent to create a Volume and
-  attach it to an Environment acting as a particular Identity?
+- **Volume authorization.** Beyond [reuse by the creator](#which-volumes-can-an-agent-reuse),
+  how should an operator grant another Identity access to a Volume? What should
+  happen to attached Volumes when the Environment changes Identity?
 - **Lifecycle authorization.** The operator: "We would just need to think a bit about how the rbac
   for them would work - how would we know whether a identity is allowed to delete an environment".
   Today Environment rules grant Identity callers only `read`, `resume` and `bind_session`; deletion
@@ -983,6 +984,16 @@ UID and release the CPU and RAM reservation once compute stops. Both explicit
 resume and automatic wake must reserve capacity again. If another Identity
 wakes the Environment, does wake authority suffice or must that Identity also
 have permission to allocate from the pool?
+
+##### Which Volumes can an agent reuse?
+
+Start with a standing `attach` grant for Volumes the caller created. On
+`CreateEnvironment`, check each supplied Volume against the effective caller's
+Identity UID and the proposed Environment binding. All three UIDs (creator,
+caller and acting Identity) must match for self-service. This lets another Session
+of the same Identity reuse the checkout. An operator-created checkout or one with
+unknown provenance does not match. Check compatibility and exclusive reservation
+as usual. Attachment and deletion require separate grants.
 
 ##### Which Volumes can an agent delete?
 
