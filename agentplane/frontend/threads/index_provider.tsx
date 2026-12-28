@@ -10,10 +10,10 @@ import {
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { useOptionalStreamStatus } from "../transport/stream_status";
 import type { StreamConnection } from "../transport/stream_reader";
-import { useThreadInventory } from "./thread_inventory";
-import { useSessionInventory } from "./live";
-import { attachedID, deliveryStopped } from "./attachments";
-import { readThread } from "./authored_client";
+import { useThreadInventory } from "./inventory";
+import { useSessionInventory } from "../sessions/live";
+import { attachedID, deliveryStopped } from "../thread_sessions/attachments";
+import { readThread } from "./client";
 
 // One watch per candidate Session, independent of how many loaded Threads share its Identity.
 function SessionLinks({

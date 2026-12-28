@@ -30,7 +30,7 @@ import { SandboxConsole } from "./sandbox_console";
 import { StatusView } from "./sandbox_status_view";
 import { containerStatuses, hasVmConsole, sandboxReady, sandboxSummary, sandboxSuspended } from "./sandbox_status";
 import { sessionActivityFresh } from "../sessions/thread_status";
-import { pendingThread, threadPath } from "../sessions/attachments";
+import { pendingThread, threadPath } from "../thread_sessions/attachments";
 import { NewThreadForm } from "../sessions/new_thread_form";
 import { SandboxThreadsPlaceholder, SandboxThreadsTable } from "../sessions/sandbox_threads";
 import { useSessionsLive } from "../sessions/live";

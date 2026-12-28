@@ -27,8 +27,8 @@ Consider generated titles.
 
 [LocalCommands](sessions/local_commands.ts) keys unsent commands, retained input echoes and watch
 recovery state by Session. Two tabs for one operator can recover the same submission after a lost
-reply. The stored records do not identify that operator. In contrast, [history](sessions/thread_cache.ts)
-requires a verified account scope, and [drafts](sessions/composer_drafts.ts) keep unverified edits
+reply. The stored records do not identify that operator. In contrast, [history](storage/history_cache.ts)
+requires a verified account scope, and [drafts](composer/drafts.ts) keep unverified edits
 in the originating tab. Explicit logout clears the history storage bucket, not the outbox.
 
 Proposal: key new outbox records and their storage-event subscriptions by verified account and

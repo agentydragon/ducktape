@@ -29,7 +29,7 @@ import {
 } from "../../../history_service/api/history_service_pb";
 import { EventEntrySchema, type EventEntry } from "../../../proto/event_log_pb";
 import { ThreadFold } from "../fold/thread_fold";
-import type { SavedEvents, SavedRange, ThreadCache } from "../thread_cache";
+import type { SavedEvents, SavedRange, SessionCache } from "./cache";
 import { bodyText, isDelta, itemOf, utf8Bytes, viewFilter, VIEW_KINDS, withBodyText } from "./view";
 
 /** History's reads, as a window makes them. */
@@ -141,7 +141,7 @@ export const NO_WINDOW: WindowState = {
 export class HistoryWindow extends Listeners {
   readonly #sessionId: string;
   readonly #reads: HistoryReads;
-  readonly #cache: ThreadCache | null;
+  readonly #cache: SessionCache | null;
   #fold: ThreadFold;
   readonly position: ReadingPosition = {};
   #earlier: SavedRange[] = [];
@@ -278,7 +278,7 @@ export class HistoryWindow extends Listeners {
   #save: number | undefined;
   #state: WindowState = NO_WINDOW;
 
-  constructor(sessionId: string, reads: HistoryReads, cache: ThreadCache | null, start: Opening) {
+  constructor(sessionId: string, reads: HistoryReads, cache: SessionCache | null, start: Opening) {
     super();
     this.#sessionId = sessionId;
     this.#reads = reads;

@@ -22,7 +22,7 @@ import "./sidebar.css";
 import { useRequiredSandboxesLive } from "../sandboxes/live";
 import { useFrontendConfig } from "../app_config/frontend_config";
 import { useSessionInventory } from "../sessions/live";
-import { ThreadIndex } from "../sessions/thread_index";
+import { ThreadIndex } from "../threads/index";
 import { SessionList } from "../sessions/session_list";
 import { threadViewRecorder } from "../sessions/thread_view_recorder";
 

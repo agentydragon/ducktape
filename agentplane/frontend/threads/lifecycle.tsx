@@ -5,8 +5,8 @@ import type { Thread } from "../../thread_service/api/threads_pb";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
 import { IconArchive, IconArchiveOff, IconDotsVertical } from "../ui/icons";
-import { threads } from "./authored_client";
-import { IndexDetails } from "./thread_index_provider";
+import { threads } from "./client";
+import { IndexDetails } from "./index_provider";
 
 function lifecycleChange(id: string, closed: boolean) {
   return itemMutation("authored-thread", id, "lifecycle", `${closed ? "Reopen" : "Close"} Thread ${id.slice(0, 8)}`);
