@@ -2040,7 +2040,7 @@ it("acknowledges only the exact revision, including a matching local notice, and
   expect(container.querySelectorAll(`[data-command-id="${local.commandId}"]`)).toHaveLength(1);
   await act(async () => buttonIn(localRow!, "Dismiss")!.click());
   expect(writes).toMatchObject([
-    { threadId: THREAD.metadata.sessionId, notice: { commandId: local.commandId, receiptVersion: 9007199254740993n } },
+    { sessionId: THREAD.metadata.sessionId, notice: { commandId: local.commandId, receiptVersion: 9007199254740993n } },
   ]);
   expect(container.querySelector(`[data-command-id="${local.commandId}"]`)).toBeNull();
   expect((await restoredStore(THREAD.metadata.sessionId)).getSnapshot().commands).toHaveLength(1);
@@ -2088,7 +2088,7 @@ it("reconciles a missing receipt by exact ID and original content", async () => 
   expect((await openDeliveryDetails(bubble)).textContent).toContain(exact.reason);
   await act(async () => buttonIn(bubble, "Dismiss")!.click());
   expect(writes).toMatchObject([
-    { threadId: THREAD.metadata.sessionId, notice: { commandId: local.commandId, receiptVersion: 91n } },
+    { sessionId: THREAD.metadata.sessionId, notice: { commandId: local.commandId, receiptVersion: 91n } },
   ]);
   expect(container.querySelector(`[data-command-id="${local.commandId}"]`)).toBeNull();
   const unmatched = pendingRow(container, unrelated.commandId);
@@ -2273,7 +2273,7 @@ it("keeps older issues actionable after every recent issue is acknowledged", asy
   await act(async () => buttonIn(dialog, "Dismiss")!.click());
   expect(writes).toMatchObject([
     {
-      threadId: THREAD.metadata.sessionId,
+      sessionId: THREAD.metadata.sessionId,
       notice: { commandId: prior.commandId, receiptVersion: prior.receiptVersion },
     },
   ]);
