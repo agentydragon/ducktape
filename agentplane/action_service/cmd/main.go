@@ -268,7 +268,7 @@ func offer(key string, group *catalog.Group, executor declaredExecutor, groups *
 	if binding, ok := group.Executor.(catalog.ServiceBinding); ok {
 		requirements := serviceFactories[binding.Kind].requirements
 		for name, action := range offered {
-			if len(action.AllowedProfiles) == 0 && requirements(name).RequiredMode != "" {
+			if len(action.AllowedProfiles) == 0 && requirements(name).RequireProfile {
 				delete(offered, name)
 			}
 		}

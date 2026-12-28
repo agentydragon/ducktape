@@ -490,10 +490,11 @@ the first task separately. `spec.instructions` supplies an additive standing bri
 Actions operate on existing Environments under existing grants.
 
 The `environments` group offers six storage Actions only when their profile allowlists are
-configured. `list_storage_pools` and `get_storage_pool` (by name) require `caller_identity`.
-Use the pool UID returned by these reads for allocation. `create_volume`, `get_volume`,
-`list_volumes` and `delete_volume` require `action_service` and direct Volume access for
-the Action Service. Each list accepts the previous page's `next_after_uid` as `after_uid`.
+configured. Each allowlist can select `caller_identity`, `action_service` or both.
+The Environment Service checks the selected principal's grants on every call.
+Use the pool UID returned by `list_storage_pools` or `get_storage_pool` (by name) for
+`create_volume`. The other Volume Actions are `get_volume`, `list_volumes` and
+`delete_volume`. Each list accepts the previous page's `next_after_uid` as `after_uid`.
 These Actions grant no streaming, pool mutation or attachment capability.
 
 Review a creation as a single request with a caller-minted UUID, immutable pool UID, purpose,

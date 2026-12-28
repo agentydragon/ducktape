@@ -34,12 +34,12 @@ type Peers struct {
 // ServicePeerRequirements names which direct clients an Action uses with a service profile.
 type ServicePeerRequirements struct {
 	CallerOnly bool
-	// RequiredMode excludes unprofiled execution and profiles with any other mode.
-	RequiredMode executionprofile.Mode
-	Environment  bool
-	Dispatcher   bool
-	Threads      bool
-	History      bool
+	// RequireProfile excludes unprofiled execution. Settings select the allowed profiles.
+	RequireProfile bool
+	Environment    bool
+	Dispatcher     bool
+	Threads        bool
+	History        bool
 }
 
 type Executor struct {
@@ -68,7 +68,7 @@ type SelectedPeers struct {
 // SupportsExecutionProfile reports the profile modes this executor can apply to the Action.
 func (e *Executor) SupportsExecutionProfile(action string, mode executionprofile.Mode) bool {
 	needs := e.requirements(action)
-	if needs == (ServicePeerRequirements{}) || (needs.RequiredMode != "" && needs.RequiredMode != mode) {
+	if needs == (ServicePeerRequirements{}) {
 		return false
 	}
 	switch mode {
@@ -129,8 +129,8 @@ func Attempt[Backend any](
 // selectExecution chooses the context and every backend client from the admitted authority.
 func (e *Executor) selectExecution(ctx context.Context, request store.ExecutionRequest) (context.Context, SelectedPeers, error) {
 	needs := e.requirements(request.Action.Name)
-	if mode := needs.RequiredMode; mode != "" && (request.ExecutionProfile == nil || request.ExecutionProfile.Mode != mode) {
-		return nil, SelectedPeers{}, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "this Action requires a %s profile", mode)
+	if needs.RequireProfile && request.ExecutionProfile == nil {
+		return nil, SelectedPeers{}, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "this Action requires an execution profile")
 	}
 	if profile := request.ExecutionProfile; profile != nil {
 		if needs == (ServicePeerRequirements{}) {

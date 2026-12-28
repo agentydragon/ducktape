@@ -116,14 +116,14 @@ service EnvironmentService {
   rpc GetStoragePool(GetStoragePoolRequest) returns (GetStoragePoolResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Read a storage pool by name as the caller Identity. Use its UID for volume allocation."
+      description: "Read a storage pool by name. Use its UID for volume allocation."
     };
   }
   // Lists all pools for a manager or an Identity with storage_pool read.
   rpc ListStoragePools(ListStoragePoolsRequest) returns (ListStoragePoolsResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "List storage pools as the caller Identity. Pass next_after_uid as after_uid to continue."
+      description: "List storage pools. Pass next_after_uid as after_uid to continue."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
@@ -133,21 +133,21 @@ service EnvironmentService {
   rpc CreateVolume(CreateVolumeRequest) returns (CreateVolumeResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Allocate a retained volume using the Action Service. Choose a fresh UUID. After an uncertain result, retry with the same UUID and identical pool, purpose, layout and byte count. Does not attach the volume."
+      description: "Allocate a retained volume. Choose a fresh UUID. After an uncertain result, retry with the same UUID and identical pool, purpose, layout and byte count. Does not attach the volume."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc GetVolume(GetVolumeRequest) returns (GetVolumeResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Read the exact retained volume by UID using the Action Service, including its pool, backing and attachment."
+      description: "Read the exact retained volume by UID, including its pool, backing and attachment."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc ListVolumes(ListVolumesRequest) returns (ListVolumesResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "List retained volumes using the Action Service. Pass next_after_uid as after_uid to continue."
+      description: "List retained volumes. Pass next_after_uid as after_uid to continue."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
@@ -157,7 +157,7 @@ service EnvironmentService {
   rpc DeleteVolume(DeleteVolumeRequest) returns (DeleteVolumeResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Permanently delete the unattached volume and its data by exact UID using the Action Service. If deletion is unconfirmed, check the same UID before retrying."
+      description: "Permanently delete the unattached volume and its data by exact UID. If deletion is unconfirmed, check the same UID before retrying."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }

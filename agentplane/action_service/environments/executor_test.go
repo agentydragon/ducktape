@@ -188,15 +188,15 @@ func volumeArguments() map[string]any {
 	}
 }
 
-func TestVolumeRetriesUseServiceAndExactReviewedRequest(t *testing.T) {
+func TestServiceProfileForwardsPoolReadsAndExactVolumeRetries(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t}
 	executor := serviceexectest.NewServiceProfileExecutor(t, backend, environments.NewExecutor, false)
 	request := requestFor("create_volume", volumeArguments())
 	request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}
 	pool := requestFor("get_storage_pool", map[string]any{"name": "builds"})
 	pool.ExecutionProfile = request.ExecutionProfile
-	if outcome, err := executor.Attempt(t.Context(), pool); err != nil || outcome.State != store.ExecutionFailed || backend.GotPool != nil {
-		t.Fatalf("service profile read pool: outcome=%+v error=%v request=%v", outcome, err, backend.GotPool)
+	if outcome, err := executor.Attempt(t.Context(), pool); err != nil || outcome.State != store.ExecutionSucceeded || backend.GotPool.GetName() != "builds" {
+		t.Fatalf("outcome=%+v error=%v GetStoragePool request=%v", outcome, err, backend.GotPool)
 	}
 	want := &environmentpb.CreateVolumeRequest{
 		Uid: serviceexectest.CommandID, PoolUid: serviceexectest.SessionID,
@@ -214,22 +214,26 @@ func TestVolumeRetriesUseServiceAndExactReviewedRequest(t *testing.T) {
 	}
 }
 
-func TestPoolReadsDelegateButVolumeRequestsNeverDelegate(t *testing.T) {
+func TestStorageRequiresProfileBeforeDelegating(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t}
 	executor := serviceexectest.NewDelegatedExecutor(t, backend, environments.NewExecutor, false)
 	request := requestFor("get_storage_pool", map[string]any{"name": "builds"})
+	create := requestFor("create_volume", volumeArguments())
+	for _, unprofiled := range []store.ExecutionRequest{request, create} {
+		outcome, err := executor.Attempt(t.Context(), unprofiled)
+		if err != nil || outcome.State != store.ExecutionFailed || backend.CreatedVolume != nil || backend.GotPool != nil {
+			t.Fatalf("unprofiled %s: outcome=%+v error=%v", unprofiled.Action.Name, outcome, err)
+		}
+	}
 	request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.CallerIdentity}
 	outcome, err := executor.Attempt(t.Context(), request)
 	if err != nil || outcome.State != store.ExecutionSucceeded || backend.GotPool.GetName() != "builds" {
 		t.Fatalf("outcome=%+v error=%v GetStoragePool request=%v", outcome, err, backend.GotPool)
 	}
-	create := requestFor("create_volume", volumeArguments())
-	for _, profile := range []*executionprofile.Profile{nil, request.ExecutionProfile} {
-		create.ExecutionProfile = profile
-		outcome, err := executor.Attempt(t.Context(), create)
-		if err != nil || outcome.State != store.ExecutionFailed || backend.CreatedVolume != nil {
-			t.Fatalf("profile=%v outcome=%+v error=%v CreateVolume request=%v", profile, outcome, err, backend.CreatedVolume)
-		}
+	create.ExecutionProfile = request.ExecutionProfile
+	outcome, err = executor.Attempt(t.Context(), create)
+	if err != nil || outcome.State != store.ExecutionSucceeded || backend.CreatedVolume.GetUid() != serviceexectest.CommandID {
+		t.Fatalf("outcome=%+v error=%v CreateVolume request=%v", outcome, err, backend.CreatedVolume)
 	}
 }
 
@@ -288,15 +292,8 @@ func TestExecutorOffersOnlyEnvironmentActions(t *testing.T) {
 	}
 	for _, action := range got {
 		for _, mode := range []executionprofile.Mode{executionprofile.CallerIdentity, executionprofile.ActionService} {
-			want := true
-			switch action {
-			case "create_volume", "delete_volume", "get_volume", "list_volumes":
-				want = mode == executionprofile.ActionService
-			case "get_storage_pool", "list_storage_pools":
-				want = mode == executionprofile.CallerIdentity
-			}
-			if executor.SupportsExecutionProfile(action, mode) != want {
-				t.Errorf("action %s support for %s: want %t", action, mode, want)
+			if !executor.SupportsExecutionProfile(action, mode) {
+				t.Errorf("action %s does not support %s", action, mode)
 			}
 		}
 	}
