@@ -187,7 +187,8 @@ func runtimeExecutionServiceConfig(config Config, incarnationUID string, process
 		return service.Config{}, errors.New("Execution service requires a configured execution backend")
 	}
 	serviceConfig := service.Config{
-		ProcessHost: processes, Supervisor: supervisor, CommandSupervisor: commandSupervisor,
+		MaxOpenConnections: config.ExecutionBackend.MaxOpenConnections,
+		ProcessHost:        processes, Supervisor: supervisor, CommandSupervisor: commandSupervisor,
 		Owner: config.ExecutionBackend.Owner, Placement: config.ExecutionBackend.Placement, Shell: config.ExecutionBackend.Shell,
 		LegacyNamespace: configuration.LegacyExecutionNamespace(config.Launch.GetSandbox()), EnvironmentName: config.Launch.GetSandbox().GetName(),
 		EnvironmentUID: config.Launch.GetSandbox().GetUid(), IncarnationUID: incarnationUID,

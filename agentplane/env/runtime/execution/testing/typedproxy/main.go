@@ -82,7 +82,7 @@ func main() {
 		log.Fatal(err)
 	}
 	defer connection.Close()
-	proxy, err := typedproxy.New(ctx, executorpb.NewExecutorClient(connection), func(ctx context.Context, _ *executorpb.ExecutionScope) error {
+	proxy, err := typedproxy.New(ctx, executorpb.NewExecutorClient(connection), 32, func(ctx context.Context, _ *executorpb.ExecutionScope) error {
 		return nil
 	})
 	if err != nil {

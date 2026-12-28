@@ -145,6 +145,10 @@ persistence, operation receipts or execution configuration.
 - `"systemd"` requires `resources`, non-root `agent_uid` and `agent_gid`, and absolute
   `block_devices`. `console_autologin` defaults to false.
 
+Set `environment.executor.max_open_connections` to a positive integer to limit open and opening
+executor connections per Runtime (default 32). Both native and Codex reject excess opens with
+`ResourceExhausted`. This budget is independent of the native session limit.
+
 Both supervision modes support an optional `executor` with required loopback `url`, `owner` and
 `placement`. The `owner` starts and fences the executor service process. `placement` controls
 where that executor runs native commands. The native implementation also requires `shell` with

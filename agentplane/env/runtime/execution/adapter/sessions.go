@@ -32,7 +32,7 @@ func (a *Adapter) reserveOpen(r *executorpb.OpenSessionRequest) (*connection, er
 		}
 		delete(a.sessions, previous.id)
 	}
-	if a.opening+len(a.sessions) >= maxOpenConnections {
+	if a.opening+len(a.sessions) >= a.config.MaxOpenConnections {
 		return nil, status.Error(codes.ResourceExhausted, "environment has too many open execution connections")
 	}
 	a.opening++

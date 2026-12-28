@@ -32,6 +32,8 @@ type (
 )
 
 type Proxy struct {
+	maxOpenConnections int
+
 	pb.UnimplementedExecutorServer
 	client   pb.ExecutorClient
 	admit    Admit
@@ -45,12 +47,15 @@ type Proxy struct {
 	workers  sync.WaitGroup
 }
 
-func New(ctx context.Context, client pb.ExecutorClient, admit Admit) (*Proxy, error) {
+func New(ctx context.Context, client pb.ExecutorClient, maxOpenConnections int, admit Admit) (*Proxy, error) {
 	if ctx == nil || client == nil || admit == nil {
 		return nil, errors.New("context, backend client and admission are required")
 	}
+	if maxOpenConnections <= 0 {
+		return nil, errors.New("max open connections must be positive")
+	}
 	ctx, cancel := context.WithCancel(ctx)
-	return &Proxy{client: client, admit: admit, ctx: ctx, cancel: cancel, sessions: map[string]*session{}, poisoned: map[string]error{}}, nil
+	return &Proxy{maxOpenConnections: maxOpenConnections, client: client, admit: admit, ctx: ctx, cancel: cancel, sessions: map[string]*session{}, poisoned: map[string]error{}}, nil
 }
 
 func (p *Proxy) Close() error {
@@ -80,7 +85,7 @@ func (p *Proxy) reserveOpen(r *pb.OpenSessionRequest) (*session, error) {
 
 		count--
 	}
-	if count >= 8 {
+	if count >= p.maxOpenConnections {
 		return nil, status.Error(codes.ResourceExhausted, "environment has too many open execution connections")
 	}
 
