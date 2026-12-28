@@ -4,7 +4,7 @@ import { followConnect } from "../transport/connect";
 import { WatchCollection } from "../transport/watch_collection";
 import type { StreamConnection } from "../transport/stream_reader";
 import { useStreamStatus, type StreamStatus } from "../transport/stream_status";
-import { threads } from "./authored_client";
+import { threads } from "./client";
 
 const PAGE_SIZE = 10;
 interface Inventory {

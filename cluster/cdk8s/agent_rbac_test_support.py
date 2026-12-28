@@ -72,7 +72,11 @@ class Rbac:
             elif kind in {"RoleBinding", "ClusterRoleBinding"}:
                 self.bindings.append(resource)
             elif kind == "PolicySet":
-                _add_unique(self.policy_sets, metadata["name"], resource["spec"]["forProvider"]["rules"])
+                _add_unique(
+                    self.policy_sets,
+                    metadata["name"],
+                    [value for grant in resource["spec"]["forProvider"]["grants"] for value in grant.values()],
+                )
             elif kind == "EgressCredential":
                 _add_unique(self.credentials, metadata["name"], resource["spec"]["forProvider"]["source"])
 

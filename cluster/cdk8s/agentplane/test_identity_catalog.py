@@ -45,10 +45,11 @@ def test_no_policy_set_carries_a_kubernetes_rule(staging_manifests: list[dict[st
     assert not _of(staging_manifests, "KubernetesRoleSet")
     assert not _of(staging_manifests, "ServiceAccountGrant")
     assert [
-        (doc["metadata"]["name"], rule["type"])
+        (doc["metadata"]["name"], key)
         for doc in _of(staging_manifests, "PolicySet")
-        for rule in doc["spec"]["forProvider"]["rules"]
-        if rule["type"].startswith("kubernetes_")
+        for rule in doc["spec"]["forProvider"]["grants"]
+        for key in rule
+        if key.startswith("kubernetes")
     ] == []
 
 
@@ -88,29 +89,38 @@ def test_every_standing_registration_names_a_rendered_identity(staging_manifests
         assert (policy_namespace, identity) in identities, registration["metadata"]
 
 
-def test_only_pool_reads_apply_to_all_identities(staging_manifests: list[dict[str, Any]]) -> None:
-    bindings = _of(staging_manifests, "PolicyBinding")
-    shared = one(b for b in bindings if b["spec"]["forProvider"]["subject"] == {"allIdentities": True})
-    assert "identity" not in shared["spec"]["referencePolicies"]
-    name = one(shared["spec"]["forProvider"]["policySets"])
-    policy = one(doc for doc in _of(staging_manifests, "PolicySet") if doc["metadata"]["name"] == name)
-    assert policy["spec"]["forProvider"]["rules"] == [{"type": "storage_pool", "operations": ["read"]}]
-
+def test_only_pool_reads_and_caller_approval_apply_to_all_identities(staging_manifests: list[dict[str, Any]]) -> None:
+    expected = {
+        "storage-pool-read": {"readStoragePoolInventory": {}},
+        "auto-approve-caller-identity": {"autoApprove": {"callerIdentity": {}}},
+    }
+    shared = []
     identities = _names(staging_manifests, "Identity")
-    for binding in bindings:
-        if binding is shared:
-            continue
+    for binding in _of(staging_manifests, "PolicyBinding"):
         subject = binding["spec"]["forProvider"]["subject"]
+        if subject == {"allIdentities": True}:
+            assert "identity" not in binding["spec"]["referencePolicies"]
+            name = one(binding["spec"]["forProvider"]["policySets"])
+            shared.append(name)
+            policy = one(doc for doc in _of(staging_manifests, "PolicySet") if doc["metadata"]["name"] == name)
+            assert policy["spec"]["forProvider"]["grants"] == [expected[name]]
+            continue
         assert set(subject) == {"identity"}, binding["metadata"]["name"]
         assert (binding["metadata"]["namespace"], subject["identity"]["name"]) in identities, binding["metadata"]
         assert binding["spec"]["referencePolicies"]["identity"] == {"resolve": "Always"}, binding["metadata"]
+    assert sorted(shared) == sorted(expected)
 
 
 def test_policy_sets_follow_only_rendered_credentials(staging_manifests: list[dict[str, Any]]) -> None:
     credentials = _names(staging_manifests, "EgressCredential")
     for resource in _of(staging_manifests, "PolicySet"):
         spec = resource["spec"]
-        names = {rule["credentialRef"]["name"] for rule in spec["forProvider"]["rules"] if "credentialRef" in rule}
+        names = {
+            rule["credentialRef"]["name"]
+            for grant in spec["forProvider"]["grants"]
+            for rule in grant.values()
+            if "credentialRef" in rule
+        }
         namespace = resource["metadata"]["namespace"]
         assert spec.get("referencePolicies", {}).get("credentials", {}) == {
             name: {"resolve": "Always"} for name in names if (namespace, name) in credentials
@@ -122,7 +132,10 @@ def test_api_server_is_reached_only_as_rendered_accounts(staging_manifests: list
     and is its account's one-rule use set. Every launch holds the shared account's use set.
     test_agent_rbac checks the proxy's effective impersonation permissions."""
     docs = staging_manifests
-    policy_sets = {doc["metadata"]["name"]: doc["spec"]["forProvider"]["rules"] for doc in _of(docs, "PolicySet")}
+    policy_sets = {
+        doc["metadata"]["name"]: [value for grant in doc["spec"]["forProvider"]["grants"] for value in grant.values()]
+        for doc in _of(docs, "PolicySet")
+    }
     assert not [rule for rule in policy_sets[BASIC_POLICY] if KUBERNETES_HOST in rule.get("hosts", [])]
     credentials = {
         doc["metadata"]["name"]: doc["spec"]["forProvider"]["source"] for doc in _of(docs, "EgressCredential")

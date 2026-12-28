@@ -141,6 +141,7 @@ const (
 type PolicyKind string
 
 const (
+	PolicyCallerIdentity             PolicyKind = "caller_identity"
 	PolicyExactActions               PolicyKind = "exact_actions"
 	PolicyArgumentSchema             PolicyKind = "argument_schema"
 	PolicyGitHubRepository           PolicyKind = "github_repository"
@@ -149,7 +150,7 @@ const (
 )
 
 var policyKinds = []PolicyKind{
-	PolicyExactActions, PolicyArgumentSchema, PolicyGitHubRepository, PolicyGitHubPublicRepository,
+	PolicyCallerIdentity, PolicyExactActions, PolicyArgumentSchema, PolicyGitHubRepository, PolicyGitHubPublicRepository,
 	PolicyHomeAssistantEntityControl,
 }
 

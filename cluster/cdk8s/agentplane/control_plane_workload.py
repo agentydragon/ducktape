@@ -283,12 +283,14 @@ class ControlPlane(Construct):
             dispatcher_service_delegation=dispatcher_service_delegation,
             # The defaults the file has always spelled out.
             max_queued_per_session=1000,
+            dispatch_limits=config_pb2.DispatchLimits(active=1024, recent_per_category=20, filter_commands=1000),
             wake_budget=config_pb2.WakeBudget(
                 attempts_per_caller=10,
                 window=duration_pb2.Duration(seconds=60),
                 deadline=duration_pb2.Duration(seconds=600),
             ),
             dispatcher_watch_lease=duration_pb2.Duration(seconds=300),
+            watch_write_timeout=duration_pb2.Duration(seconds=5),
             mailbox_message_body_limit_bytes=32 * 1024,
             mailbox_notice_quiet=duration_pb2.Duration(seconds=2),
             mailbox_notice_max_wait=duration_pb2.Duration(seconds=10),

@@ -131,8 +131,7 @@ func TestLostExecutorNoticeFollowsPendingToolResultForEachProvider(t *testing.T)
 				request := &sessionconfig.Configuration{
 					SessionId: uuid.NewString(),
 					Executor: &identitypb.SandboxDestination{
-						Owner:  &identitypb.ServiceAccount{Namespace: "fixture", Name: "fixture-sandbox"},
-						Target: &identitypb.EnvironmentTarget{Namespace: "fixture", Name: "fixture-sandbox", Uid: "sandbox-uid"},
+						Target: &identitypb.EnvironmentTarget{Uid: "sandbox-uid"},
 					},
 					ExpectedIncarnationUid: "original",
 					Spec:                   &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"},

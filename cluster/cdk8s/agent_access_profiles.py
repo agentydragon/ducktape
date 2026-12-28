@@ -13,8 +13,8 @@ from dataclasses import dataclass
 from typing import Literal
 
 from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
-    PolicySetSpecForProviderRules,
-    PolicySetSpecForProviderRulesMethods,
+    PolicySetSpecForProviderGrants,
+    PolicySetSpecForProviderGrantsHttpMethods,
 )
 from cdk8s_plus_34 import Group, ISubject, ServiceAccount, k8s
 from constructs import Construct
@@ -152,7 +152,7 @@ def policy_set_grants() -> dict[str, tuple[KubernetesGrant, ...]]:
     return {name: tuple(_GRANTS[grant] for grant in grants) for name, grants in POLICY_SETS.items()}
 
 
-def seaweedfs_status_egress_rules() -> list[PolicySetSpecForProviderRules]:
+def seaweedfs_status_egress_rules() -> list[PolicySetSpecForProviderGrants]:
     """SeaweedFS topology, volume status and metrics reads; part of the cluster diagnostics PolicySet.
 
     The master and volume HTTP servers have no authentication, and these exact GET paths are the
@@ -177,9 +177,9 @@ def seaweedfs_status_egress_rules() -> list[PolicySetSpecForProviderRules]:
     expressible here, with that port added to the proxy CNP.
     """
 
-    def get(hosts: Sequence[str], paths: Sequence[str]) -> PolicySetSpecForProviderRules:
+    def get(hosts: Sequence[str], paths: Sequence[str]) -> PolicySetSpecForProviderGrants:
         return Rule.egress(
-            hosts=hosts, methods=[PolicySetSpecForProviderRulesMethods.GET], paths=paths, cluster_internal=True
+            hosts=hosts, methods=[PolicySetSpecForProviderGrantsHttpMethods.GET], paths=paths, cluster_internal=True
         )
 
     return [

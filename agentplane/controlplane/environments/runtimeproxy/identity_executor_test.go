@@ -109,7 +109,7 @@ func TestIdentityExecutor(t *testing.T) {
 	// A stale display name matches B. Only A holds the bound UID.
 	bind(auth.Identity{Name: b.Identity.Name, UID: a.Identity.UID})
 	f.serveIdentityRuntime(t, g, "first-boot")
-	target := &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Name: f.environment.Name, Uid: string(f.environment.UID)}}
+	target := &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: string(f.environment.UID)}}
 	open := func(ctx context.Context) *executorpb.StartProcessRequest {
 		t.Helper()
 		stream, err := client.OpenSession(ctx, &executorpb.OpenSessionRequest{Scope: &executorpb.ExecutionScope{Destination: target}, RequestId: "open"})

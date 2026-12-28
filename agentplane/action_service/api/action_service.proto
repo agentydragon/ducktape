@@ -631,6 +631,7 @@ enum PolicyKind {
   POLICY_KIND_GITHUB_REPOSITORY = 3;
   POLICY_KIND_GITHUB_PUBLIC_REPOSITORY = 4;
   POLICY_KIND_HOME_ASSISTANT_ENTITY_CONTROL = 5;
+  POLICY_KIND_CALLER_IDENTITY = 6;
 }
 
 // One attempt to run an allowed request. There is at most one: it is never replayed.
@@ -901,7 +902,8 @@ message CallerActionPolicy {
   // In evaluation order; the first match approves.
   repeated EffectivePolicy auto_approve_if = 4;
   // Distinct (group, name, execution profile ID) combinations named by at least one rule in auto_approve_if,
-  // sorted by those fields. Used for discovery even if the catalog does not currently offer the Action.
+  // sorted by those fields. Includes explicitly listed Actions even when absent from the catalog,
+  // plus the catalog's matching Action/profile pairs for caller_identity.
   // An individual request is auto-approved only when it satisfies all conditions of a rule for that combination.
   repeated AutoApprovalCandidate auto_approval_candidates = 5;
 }
@@ -967,7 +969,8 @@ message EffectivePolicy {
 
 // An auto-approve policy: a request that matches it is allowed. Its evaluator and optional profile selector must both match.
 message Policy {
-  // Omission matches only requests without a profile. A value matches only that exact profile ID.
+  // For listed Actions, omission matches only unprofiled requests; a value matches that exact profile ID.
+  // Unused by caller_identity.
   optional string execution_profile_id = 6;
   oneof kind {
     ExactActionsPolicy exact_actions = 1;
@@ -975,6 +978,7 @@ message Policy {
     GitHubRepositoryPolicy github_repository = 3;
     GitHubPublicRepositoryPolicy github_public_repository = 4;
     HomeAssistantEntityControlPolicy home_assistant_entity_control = 5;
+    CallerIdentityPolicy caller_identity = 7;
   }
 }
 
@@ -994,8 +998,10 @@ message EntityPermission {
   repeated string services = 2;
 }
 
-// Matches a listed Action by name alone. Every policy kind lists its Actions the same way: each group once, in
-// group order.
+// Matches any Action running under the caller's own delegated authority, regardless of profile ID.
+message CallerIdentityPolicy {}
+
+// Matches a listed Action by name alone. Groups appear once each, in group order.
 message ExactActionsPolicy {
   repeated GroupActions actions = 1;
 }

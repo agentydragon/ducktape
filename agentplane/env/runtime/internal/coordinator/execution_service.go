@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
-	"github.com/agentydragon/ducktape/agentplane/env/configuration"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/service"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
@@ -64,7 +63,6 @@ func newExecutionServiceHandle(config service.Config, run func(context.Context, 
 			// process-domain fencing have completed.
 			zap.L().Warn(
 				"embedded Execution backend loss fenced",
-				zap.String("sandbox_name", config.EnvironmentName),
 				zap.String("sandbox_uid", config.EnvironmentUID),
 				zap.String("incarnation_uid", config.IncarnationUID),
 				zap.String("backend", string(config.Owner)),
@@ -193,7 +191,6 @@ func runtimeExecutionServiceConfig(config Config, incarnationUID string, process
 
 		ProcessHost: processes, Supervisor: supervisor, CommandSupervisor: commandSupervisor,
 		Owner: config.ExecutionBackend.Owner, Placement: config.ExecutionBackend.Placement, Shell: config.ExecutionBackend.Shell,
-		LegacyNamespace: configuration.LegacyExecutionNamespace(config.Launch.GetSandbox()), EnvironmentName: config.Launch.GetSandbox().GetName(),
 		EnvironmentUID: config.Launch.GetSandbox().GetUid(), IncarnationUID: incarnationUID,
 		StateDir:    filepath.Join(config.StateDir, "execution"),
 		ExecutorURL: config.ExecutionBackend.URL, LimitsJSON: config.ExecutionBackend.LimitsJSON, Environment: config.HarnessEnvironment,

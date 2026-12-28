@@ -146,17 +146,6 @@ class RoleResource(K8sResource):
     rules: list[RbacRule] = Field(default_factory=list)
 
 
-class AgentplanePolicyRule(BaseModel):
-    type: str
-    namespaces: list[str] = Field(default_factory=list)
-
-
-class AgentplanePolicySetResource(K8sResource):
-    """A Crossplane-managed PolicySet."""
-
-    rules: list[AgentplanePolicyRule] = Field(validation_alias=AliasPath("spec", "forProvider", "rules"))
-
-
 class RbacRoleRef(CamelCaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -289,7 +278,6 @@ _KIND_MODELS: dict[str, type[K8sResource]] = {
 _GROUP_KIND_MODELS: dict[tuple[str, str], type[K8sResource]] = {
     ("helm.toolkit.fluxcd.io", "HelmRelease"): FluxControllerResource,
     ("infra.contrib.fluxcd.io", "Terraform"): FluxControllerResource,
-    ("agentplane.m.allegedly.works", "PolicySet"): AgentplanePolicySetResource,
     ("agentplane.m.allegedly.works", "EnvironmentTemplate"): EnvironmentTemplateResource,
 }
 

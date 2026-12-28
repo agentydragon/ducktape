@@ -538,15 +538,27 @@ images must serve versioned watches and keep migration `00024` installed.
 ### Session delivery workset
 
 `WatchDispatches` accepts `workset_session_id` in place of its ordinary filter. The workset
-uses the same Session authorization and includes metadata for up to 1,024 queued or delivering
-commands, 20 recent failed or unknown receipts, and 20 recent admissions or cancellations.
+uses the same Session authorization. `dispatch_limits.active` bounds queued or delivering commands
+(default 1,024). `dispatch_limits.recent_per_category` bounds each of two groups: recent failed
+or unknown receipts, and recent admissions or cancellations (default 20 each).
 The last group lets the browser bridge the interval between delivery and History projection.
 Each group indicates overflow. Recent issues are current Dispatch rows. A reason excerpt
 carries `reason_truncated` when a command-ID-filtered ordinary watch is needed to show the
 full retained reason. Payloads and journal entries remain available through their existing
 reads. History determines command effects. Each item includes its positive Dispatcher receipt version.
 
-The first frame on every connection replaces the previous workset. Later replacements follow
+Each replacement includes its effective bounds. Clients set `accept_dispatch_limits` to accept
+larger snapshots. For older clients, the Dispatcher clips each group at the smaller of the
+configured and original bounds, with the same overflow flags.
+
+`dispatch_limits.filter_commands` caps the number of command IDs per ordinary List or Watch
+request (default 1,000, before deduplication). An oversized watch with `accept_dispatch_limits`
+gets a single `filter_limit` frame and no checkpoint. Split the request into smaller filters;
+only reuse a token for the identical filter. Other oversized requests get `INVALID_ARGUMENT`.
+Upgrade clients before lowering this limit. Wait for all Dispatcher replicas to upgrade before
+depending on larger limits.
+
+The first workset frame on every connection replaces the previous workset. Later replacements follow
 Session-specific Dispatch changes. A PostgreSQL listener interruption ends the stream with
 `UNAVAILABLE`. A resume token is scoped to the workset and Session; a token below the retained
 legacy cursor floor returns `OUT_OF_RANGE`. Clearing the token requests a new current snapshot.

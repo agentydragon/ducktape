@@ -102,6 +102,11 @@ message RuntimeDeadlines {
       lte: {seconds: 2147483647}
     }
   ];
+  // Bounds each WatchSessions response write. Defaults to 10s.
+  google.protobuf.Duration session_watch_write_timeout = 5 [(buf.validate.field).duration = {
+    gt: {}
+    lte: {seconds: 2147483647}
+  }];
 }
 
 // The Environment Runtime gRPC server the Gateway dials.

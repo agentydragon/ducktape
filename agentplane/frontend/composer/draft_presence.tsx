@@ -9,6 +9,9 @@ type Observation = { account: string; any: boolean; other: boolean; pending: boo
 
 class DraftPresence extends Listeners {
   private account = "";
+  private attempted = false;
+  // Only server responses establish this partition, never an offline draft hint.
+  cacheAccount = (): string | null | undefined => this.account || (this.attempted ? null : undefined);
   // Only a successful per-Thread draft read authorizes a warm restore in this document.
   private verifiedThreads = new Set<string>();
   private setAccount(account: string): void {
@@ -75,6 +78,10 @@ class DraftPresence extends Listeners {
       } catch {
         if (!controller.signal.aborted) retry = window.setTimeout(onRefresh, 5000);
       } finally {
+        if (!this.attempted && !controller.signal.aborted) {
+          this.attempted = true;
+          this.notify();
+        }
         busy = false;
         if (again && !controller.signal.aborted) {
           again = false;
@@ -110,4 +117,9 @@ const noopSubscribe = () => () => {};
 export function useHasDraft(thread: string | undefined): boolean {
   const presence = useDraftPresence();
   return useSyncExternalStore(presence?.subscribe ?? noopSubscribe, () => !!thread && !!presence?.has(thread));
+}
+
+export function useCacheAccount(): string | null | undefined {
+  const presence = useDraftPresence();
+  return useSyncExternalStore(presence?.subscribe ?? noopSubscribe, presence?.cacheAccount ?? (() => null));
 }

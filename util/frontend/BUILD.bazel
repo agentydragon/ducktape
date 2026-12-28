@@ -298,6 +298,7 @@ ts_library(
         "//agentplane/frontend/sessions:__pkg__",
         "//agentplane/frontend/shell:__pkg__",
         "//agentplane/frontend/testing:__pkg__",
+        "//agentplane/frontend/threads:__pkg__",
         "//agentplane/frontend/transport:__pkg__",
         "//agentplane/frontend/ui:__pkg__",
         "//ai_session_archive/frontend:__pkg__",

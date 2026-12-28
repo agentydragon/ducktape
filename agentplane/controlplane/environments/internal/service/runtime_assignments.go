@@ -77,7 +77,7 @@ func (s *Service) WatchRuntimeAssignments(_ *environmentpb.WatchRuntimeAssignmen
 	}
 	defer stop()
 	send := func(frame *environmentpb.WatchRuntimeAssignmentsResponse) error {
-		return sendEnvironmentWatch(ctx, stream.Send, frame)
+		return sendEnvironmentWatch(ctx, s.watchWriteTimeout, stream.Send, frame)
 	}
 	sent := map[string]*environmentpb.RuntimeAssignment{}
 	for {

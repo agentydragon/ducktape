@@ -4,9 +4,9 @@ import St from "gi://St";
 import Clutter from "gi://Clutter";
 
 import { DBusGetter } from "./dbus.js";
-import { DashboardIndicator } from "./indicator.js";
+import { DashboardIndicator, decodeBytes } from "./indicator.js";
 import { exportSpendShellTest } from "./spendTest.js";
-import { addDashboardMenuActions, dashboardStatusText, hasCurrentData, isConnecting } from "./status.js";
+import { addDashboardMenuActions, hasCurrentData, isConnecting } from "./status.js";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 import { panelOrder } from "./panelOrder.js";
 
@@ -21,10 +21,6 @@ const TEST_START_NOW_MS = (() => {
   return timestamp;
 })();
 let TEST_NOW_MS = TEST_START_NOW_MS;
-
-function decodeBytes(bytes) {
-  return new TextDecoder().decode(typeof bytes.get_data === "function" ? bytes.get_data() : bytes);
-}
 
 function relativeNowMs() {
   return TEST_NOW_MS ?? Date.now();
@@ -238,7 +234,6 @@ export const PlaidSpendIndicator = GObject.registerClass(
       this._fixtureMode = Boolean(fixturePath);
       this._testMode = GLib.getenv("DASHBOARD_TEST") === "1" || this._fixtureMode;
       this._statusItem = null;
-      this._timingRefreshId = 0;
 
       this._box = new St.BoxLayout({ y_align: Clutter.ActorAlign.CENTER, style_class: "spend-panel" });
       this._icon = new St.Icon({ icon_name: "credit-card-symbolic", style_class: "system-status-icon" });
@@ -287,39 +282,17 @@ export const PlaidSpendIndicator = GObject.registerClass(
     }
 
     _startTimingRefresh() {
-      if (this._timingRefreshId) return;
-      this._timingRefreshId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
-        if (this._destroyed) {
-          this._timingRefreshId = 0;
-          return GLib.SOURCE_REMOVE;
-        }
-        this._updateTimingItem();
-        return GLib.SOURCE_CONTINUE;
-      });
+      this._startTick(() => this._updateTimingItem());
     }
 
     _stopTimingRefresh() {
-      if (!this._timingRefreshId) return;
-      GLib.source_remove(this._timingRefreshId);
-      this._timingRefreshId = 0;
+      this._stopTick();
     }
 
     _updateTimingItem() {
       if (!this._statusItem) return;
       const now = relativeNowMs() / 1000;
-      this._statusItem.label.set_text(
-        dashboardStatusText({
-          status: this._status,
-          hasView: this._hasView,
-          sourceHealth: this._sourceHealth,
-          sourceDetail: this._sourceDetail,
-          freshness: this._freshness,
-          observedAt: this._observedAt,
-          lastAttemptAt: this._lastAttemptAt,
-          nextRetryAt: this._nextRetryAt,
-          nowSeconds: now,
-        })
-      );
+      this._statusItem.label.set_text(this._statusText(this._hasView, now));
       if (hasCurrentData(this._status, this._sourceHealth, this._freshness))
         this._statusItem.label.add_style_class_name("spend-live");
       else this._statusItem.label.remove_style_class_name("spend-live");

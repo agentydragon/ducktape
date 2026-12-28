@@ -71,7 +71,6 @@ func TestAuditJournalRejectsDifferentHistoryBinding(t *testing.T) {
 		{"source", "UPDATE session_history SET source_id='other-source'"},
 		{"service", "UPDATE session_history SET writer_service_uri='spiffe://agentplane/other'"},
 		{"identity successor", "UPDATE session_history SET execution_identity_uid='other-uid'"},
-		{"environment name", "UPDATE session_history SET environment_name='other-name'"},
 		{"environment successor", "UPDATE session_history SET environment_uid='other-uid'"},
 		{"missing environment", "UPDATE session_history SET environment_name=NULL, environment_uid=NULL"},
 	} {

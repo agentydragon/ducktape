@@ -26,6 +26,7 @@ const (
 )
 
 type Service struct {
+	WatchWriteTimeout time.Duration
 	policypb.UnimplementedPolicyServiceServer
 	namespace string
 	// workloadNamespaces are where the workload-identity issuer serves registrations; none

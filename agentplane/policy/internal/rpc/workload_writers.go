@@ -342,7 +342,7 @@ func (s *Service) WatchSandboxWorkloadIdentity(request *policypb.WatchSandboxWor
 		}
 		current := &policypb.WatchSandboxWorkloadIdentityResponse{Subject: record.GetSubject(), CredentialReady: ready}
 		if !proto.Equal(current, previous) {
-			if err := send(ctx, stream, current); err != nil {
+			if err := send(ctx, s.WatchWriteTimeout, stream, current); err != nil {
 				return err
 			}
 			previous = current

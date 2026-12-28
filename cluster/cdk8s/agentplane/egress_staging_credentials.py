@@ -21,24 +21,29 @@ from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySet,
     PolicySetSpec,
     PolicySetSpecForProvider,
-    PolicySetSpecForProviderRules,
-    PolicySetSpecForProviderRulesCredentialRef,
-    PolicySetSpecForProviderRulesGithubApi,
-    PolicySetSpecForProviderRulesGithubApiPullRequests,
-    PolicySetSpecForProviderRulesGithubApiPullRequestsClose,
-    PolicySetSpecForProviderRulesGithubApiPullRequestsCloseAuthor,
-    PolicySetSpecForProviderRulesGithubApiPullRequestsCreate,
-    PolicySetSpecForProviderRulesGithubApiPullRequestsEdit,
-    PolicySetSpecForProviderRulesGithubApiPullRequestsEditAuthor,
-    PolicySetSpecForProviderRulesGithubApiStacks,
-    PolicySetSpecForProviderRulesGithubApiStacksMemberPullRequests,
-    PolicySetSpecForProviderRulesGithubApiStacksMemberPullRequestsAuthor,
-    PolicySetSpecForProviderRulesGitSmartHttp,
-    PolicySetSpecForProviderRulesGitSmartHttpPush,
-    PolicySetSpecForProviderRulesGitSmartHttpPushOperations,
-    PolicySetSpecForProviderRulesMethods,
-    PolicySetSpecForProviderRulesPostgres,
-    PolicySetSpecForProviderRulesType,
+    PolicySetSpecForProviderGrants,
+    PolicySetSpecForProviderGrantsGit,
+    PolicySetSpecForProviderGrantsGitCredentialRef,
+    PolicySetSpecForProviderGrantsGithub,
+    PolicySetSpecForProviderGrantsGithubCredentialRef,
+    PolicySetSpecForProviderGrantsGithubRepository,
+    PolicySetSpecForProviderGrantsGithubRepositoryPullRequests,
+    PolicySetSpecForProviderGrantsGithubRepositoryPullRequestsClose,
+    PolicySetSpecForProviderGrantsGithubRepositoryPullRequestsCloseAuthor,
+    PolicySetSpecForProviderGrantsGithubRepositoryPullRequestsCreate,
+    PolicySetSpecForProviderGrantsGithubRepositoryPullRequestsEdit,
+    PolicySetSpecForProviderGrantsGithubRepositoryPullRequestsEditAuthor,
+    PolicySetSpecForProviderGrantsGithubRepositoryStacks,
+    PolicySetSpecForProviderGrantsGithubRepositoryStacksMemberPullRequests,
+    PolicySetSpecForProviderGrantsGithubRepositoryStacksMemberPullRequestsAuthor,
+    PolicySetSpecForProviderGrantsGitRepository,
+    PolicySetSpecForProviderGrantsGitRepositoryPush,
+    PolicySetSpecForProviderGrantsGitRepositoryPushOperations,
+    PolicySetSpecForProviderGrantsHttpCredentialRef,
+    PolicySetSpecForProviderGrantsHttpMethods,
+    PolicySetSpecForProviderGrantsPostgres,
+    PolicySetSpecForProviderGrantsPostgresCredentialRef,
+    PolicySetSpecForProviderGrantsPostgresEndpoint,
 )
 from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import ServiceAccount
@@ -132,13 +137,13 @@ def add_staging_egress_credentials(scope: Construct, *, env: Environment) -> Non
             _rule(
                 archive,
                 "api.github.com",
-                method=PolicySetSpecForProviderRulesMethods.GET,
+                method=PolicySetSpecForProviderGrantsHttpMethods.GET,
                 paths=["/repos/agentydragon/gaffer-private/tarball/*"],
             ),
             # GitHub redirects private archives to a signed URL on codeload.
             Rule.egress(
                 hosts=["codeload.github.com"],
-                methods=[PolicySetSpecForProviderRulesMethods.GET],
+                methods=[PolicySetSpecForProviderGrantsHttpMethods.GET],
                 paths=["/agentydragon/gaffer-private/legacy.tar.gz/*"],
             ),
         ],
@@ -265,14 +270,14 @@ def _postscanmail_read(scope: Construct, *, reader: ServiceAccount, namespace: s
             _rule(
                 POSTSCANMAIL_READ_POLICY,
                 "api.postscanmail.com",
-                method=PolicySetSpecForProviderRulesMethods.GET,
+                method=PolicySetSpecForProviderGrantsHttpMethods.GET,
                 paths=["/api/account-docs/**"],
             ),
             # Item listings return signed URLs for the scanned content and cover image.
             # These requests authenticate with the URL signature, not the API key.
             Rule.egress(
                 hosts=["api.postscanmail.com"],
-                methods=[PolicySetSpecForProviderRulesMethods.GET],
+                methods=[PolicySetSpecForProviderGrantsHttpMethods.GET],
                 paths=["/account-docs/v2/items/*/pdf-content", "/account-docs/v2/items/*/cover-image"],
             ),
         ],
@@ -308,16 +313,16 @@ def _copy_secret(
 def _rule(
     credential: str,
     *hosts: str,
-    method: PolicySetSpecForProviderRulesMethods | None = None,
+    method: PolicySetSpecForProviderGrantsHttpMethods | None = None,
     paths: Sequence[str] | None = None,
     cluster_internal: bool | None = None,
-) -> PolicySetSpecForProviderRules:
+) -> PolicySetSpecForProviderGrants:
     return Rule.egress(
         hosts=list(hosts),
         cluster_internal=cluster_internal,
         methods=None if method is None else [method],
         paths=None if paths is None else list(paths),
-        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=credential),
+        credential_ref=PolicySetSpecForProviderGrantsHttpCredentialRef(name=credential),
     )
 
 
@@ -348,7 +353,7 @@ def _present(
     description: str,
     source: EgressCredentialSpecForProviderSource,
     targets: Sequence[EgressCredentialSpecForProviderTargets],
-    rules: Sequence[PolicySetSpecForProviderRules],
+    rules: Sequence[PolicySetSpecForProviderGrants],
 ) -> None:
     """The EgressCredential `credential`, read from `source`, and the egress PolicySet `policy`
     that scopes where the proxy presents it."""
@@ -366,7 +371,7 @@ def _present(
         f"egresspolicy-{policy}",
         metadata=ApiObjectMetadata(name=policy, namespace=namespace),
         spec=PolicySetSpec(
-            for_provider=PolicySetSpecForProvider(rules=rules), reference_policies=follow_git_credentials(credential)
+            for_provider=PolicySetSpecForProvider(grants=rules), reference_policies=follow_git_credentials(credential)
         ),
     )
 
@@ -394,60 +399,62 @@ def _gaffer_contributor(scope: Construct, *, namespace: str) -> None:
         f"egresspolicy-{GAFFER_CONTRIBUTE_POLICY}",
         metadata=ApiObjectMetadata(name=GAFFER_CONTRIBUTE_POLICY, namespace=namespace),
         spec=PolicySetSpec(
-            for_provider=PolicySetSpecForProvider(rules=rules), reference_policies=follow_git_credentials(*repositories)
+            for_provider=PolicySetSpecForProvider(grants=rules),
+            reference_policies=follow_git_credentials(*repositories),
         ),
     )
 
 
-def _github_contributor_rules(credential_name: str, repository: str) -> list[PolicySetSpecForProviderRules]:
-    credential = PolicySetSpecForProviderRulesCredentialRef(name=credential_name)
+def _github_contributor_rules(credential_name: str, repository: str) -> list[PolicySetSpecForProviderGrants]:
     agent_refs = "refs/heads/agent/*"
     return [
-        PolicySetSpecForProviderRules(
-            type=PolicySetSpecForProviderRulesType.GIT_SMART_HTTP,
-            credential_ref=credential,
-            git_smart_http=PolicySetSpecForProviderRulesGitSmartHttp(
-                repository_url=f"https://github.com/{repository}.git",
-                fetch=True,
-                push=[
-                    PolicySetSpecForProviderRulesGitSmartHttpPush(
-                        refs=agent_refs,
-                        operations=[
-                            PolicySetSpecForProviderRulesGitSmartHttpPushOperations.CREATE,
-                            PolicySetSpecForProviderRulesGitSmartHttpPushOperations.FORCE_PUSH,
-                            PolicySetSpecForProviderRulesGitSmartHttpPushOperations.DELETE,
-                        ],
-                    )
-                ],
-            ),
+        PolicySetSpecForProviderGrants(
+            git=PolicySetSpecForProviderGrantsGit(
+                credential_ref=PolicySetSpecForProviderGrantsGitCredentialRef(name=credential_name),
+                repository=PolicySetSpecForProviderGrantsGitRepository(
+                    repository_url=f"https://github.com/{repository}.git",
+                    fetch=True,
+                    push=[
+                        PolicySetSpecForProviderGrantsGitRepositoryPush(
+                            refs=agent_refs,
+                            operations=[
+                                PolicySetSpecForProviderGrantsGitRepositoryPushOperations.CREATE,
+                                PolicySetSpecForProviderGrantsGitRepositoryPushOperations.FORCE_PUSH,
+                                PolicySetSpecForProviderGrantsGitRepositoryPushOperations.DELETE,
+                            ],
+                        )
+                    ],
+                ),
+            )
         ),
-        PolicySetSpecForProviderRules(
-            type=PolicySetSpecForProviderRulesType.GITHUB_API,
-            credential_ref=credential,
-            github_api=PolicySetSpecForProviderRulesGithubApi(
-                repository=repository,
-                credential_principal_id="281469510",  # ducktape-automation[bot] user ID, not App ID.
-                pull_requests=PolicySetSpecForProviderRulesGithubApiPullRequests(
-                    read=True,
-                    create=PolicySetSpecForProviderRulesGithubApiPullRequestsCreate(head_refs=[agent_refs]),
-                    edit=PolicySetSpecForProviderRulesGithubApiPullRequestsEdit(
-                        author=PolicySetSpecForProviderRulesGithubApiPullRequestsEditAuthor.CREDENTIAL_PRINCIPAL
+        PolicySetSpecForProviderGrants(
+            github=PolicySetSpecForProviderGrantsGithub(
+                credential_ref=PolicySetSpecForProviderGrantsGithubCredentialRef(name=credential_name),
+                repository=PolicySetSpecForProviderGrantsGithubRepository(
+                    repository=repository,
+                    credential_principal_id="281469510",  # ducktape-automation[bot] user ID, not App ID.
+                    pull_requests=PolicySetSpecForProviderGrantsGithubRepositoryPullRequests(
+                        read=True,
+                        create=PolicySetSpecForProviderGrantsGithubRepositoryPullRequestsCreate(head_refs=[agent_refs]),
+                        edit=PolicySetSpecForProviderGrantsGithubRepositoryPullRequestsEdit(
+                            author=PolicySetSpecForProviderGrantsGithubRepositoryPullRequestsEditAuthor.CREDENTIAL_PRINCIPAL
+                        ),
+                        close=PolicySetSpecForProviderGrantsGithubRepositoryPullRequestsClose(
+                            author=PolicySetSpecForProviderGrantsGithubRepositoryPullRequestsCloseAuthor.CREDENTIAL_PRINCIPAL
+                        ),
                     ),
-                    close=PolicySetSpecForProviderRulesGithubApiPullRequestsClose(
-                        author=PolicySetSpecForProviderRulesGithubApiPullRequestsCloseAuthor.CREDENTIAL_PRINCIPAL
+                    stacks=PolicySetSpecForProviderGrantsGithubRepositoryStacks(
+                        read=True,
+                        create=True,
+                        append=True,
+                        unstack=True,
+                        member_pull_requests=PolicySetSpecForProviderGrantsGithubRepositoryStacksMemberPullRequests(
+                            author=PolicySetSpecForProviderGrantsGithubRepositoryStacksMemberPullRequestsAuthor.CREDENTIAL_PRINCIPAL,
+                            head_refs=[agent_refs],
+                        ),
                     ),
                 ),
-                stacks=PolicySetSpecForProviderRulesGithubApiStacks(
-                    read=True,
-                    create=True,
-                    append=True,
-                    unstack=True,
-                    member_pull_requests=PolicySetSpecForProviderRulesGithubApiStacksMemberPullRequests(
-                        author=PolicySetSpecForProviderRulesGithubApiStacksMemberPullRequestsAuthor.CREDENTIAL_PRINCIPAL,
-                        head_refs=[agent_refs],
-                    ),
-                ),
-            ),
+            )
         ),
     ]
 
@@ -525,13 +532,13 @@ def _gitlab_git(
                 _rule(
                     credential,
                     "gitlab.allegedly.works",
-                    method=PolicySetSpecForProviderRulesMethods.GET,
+                    method=PolicySetSpecForProviderGrantsHttpMethods.GET,
                     paths=[f"{repo}/info/refs", *([f"{repo}/gitlab-lfs/objects/**"] if read_only else [])],
                 ),
                 _rule(
                     credential,
                     "gitlab.allegedly.works",
-                    method=PolicySetSpecForProviderRulesMethods.POST,
+                    method=PolicySetSpecForProviderGrantsHttpMethods.POST,
                     paths=[
                         f"{repo}/git-upload-pack",
                         *([f"{repo}/info/lfs/objects/batch"] if read_only else [f"{repo}/git-receive-pack"]),
@@ -575,21 +582,21 @@ def _google_readonly(scope: Construct, *, namespace: str) -> None:
                 "tasks.googleapis.com",
                 "youtube.googleapis.com",
                 # keep-sorted end
-                method=PolicySetSpecForProviderRulesMethods.GET,
+                method=PolicySetSpecForProviderGrantsHttpMethods.GET,
             ),
             # www.googleapis.com serves many Google APIs, so paths pick the ones meant here.
             # YouTube is reachable on both hosts; client libraries differ on which they use.
             _rule(
                 credential,
                 "www.googleapis.com",
-                method=PolicySetSpecForProviderRulesMethods.GET,
+                method=PolicySetSpecForProviderGrantsHttpMethods.GET,
                 paths=["/calendar/v3/**", "/drive/v3/**", "/youtube/v3/**"],
             ),
             # Drive Activity's only read is a POST query.
             _rule(
                 credential,
                 "driveactivity.googleapis.com",
-                method=PolicySetSpecForProviderRulesMethods.POST,
+                method=PolicySetSpecForProviderGrantsHttpMethods.POST,
                 paths=["/v2/activity:query"],
             ),
         ],
@@ -628,7 +635,7 @@ def _grocy_sf_readonly(scope: Construct, *, reader: ServiceAccount, namespace: s
     )
 
 
-def grocy_sf_read_egress_rules() -> list[PolicySetSpecForProviderRules]:
+def grocy_sf_read_egress_rules() -> list[PolicySetSpecForProviderGrants]:
     """Where the proxy presents `grocy-sf-readonly`; part of the `grocy-sf-reads` PolicySet."""
     return [
         # Talks to Grocy's own REST API (grocy-sf.allegedly.works/api/...) rather than
@@ -641,7 +648,7 @@ def grocy_sf_read_egress_rules() -> list[PolicySetSpecForProviderRules]:
         _rule(
             GROCY_SF_READONLY_CREDENTIAL,
             "grocy-sf.allegedly.works",
-            method=PolicySetSpecForProviderRulesMethods.GET,
+            method=PolicySetSpecForProviderGrantsHttpMethods.GET,
             paths=[
                 # keep-sorted start
                 "/api/files/**",
@@ -689,7 +696,7 @@ def _home_assistant_readonly(
     )
 
 
-def home_assistant_read_egress_rules() -> list[PolicySetSpecForProviderRules]:
+def home_assistant_read_egress_rules() -> list[PolicySetSpecForProviderGrants]:
     """Where the proxy presents `home-assistant-readonly`; part of the `home-assistant-reads` PolicySet."""
     return [
         # A path rule sees no query string, so `/api/history/period/*` admits every entity's
@@ -699,7 +706,7 @@ def home_assistant_read_egress_rules() -> list[PolicySetSpecForProviderRules]:
             HOME_ASSISTANT_READONLY_CREDENTIAL,
             HOME_ASSISTANT_HOST,
             cluster_internal=True,
-            method=PolicySetSpecForProviderRulesMethods.GET,
+            method=PolicySetSpecForProviderGrantsHttpMethods.GET,
             paths=["/api/states", "/api/states/*", "/api/history/period/*"],
         )
     ]
@@ -736,7 +743,7 @@ def _activitywatch_read(
         targets=[_BEARER],
         rules=[
             # The API half of what the read route admits; its web UI stays unreachable.
-            _rule(credential, host, method=PolicySetSpecForProviderRulesMethods.GET, paths=["/api/0/**"]),
+            _rule(credential, host, method=PolicySetSpecForProviderGrantsHttpMethods.GET, paths=["/api/0/**"]),
             # Both spellings of the query endpoint, as the route answers both (its anchored block in
             # cluster/k8s/activitywatch/bearer-proxy.conf.template): a spelling this fence refuses
             # dies with `403 denied; reason=no-rule` before the route could redirect it. Two paths
@@ -746,7 +753,7 @@ def _activitywatch_read(
             _rule(
                 credential,
                 host,
-                method=PolicySetSpecForProviderRulesMethods.POST,
+                method=PolicySetSpecForProviderGrantsHttpMethods.POST,
                 paths=["/api/0/query", "/api/0/query/"],
             ),
         ],
@@ -796,11 +803,11 @@ def _aiquota_read(scope: Construct, *, reader: ServiceAccount, namespace: str, c
         metadata=ApiObjectMetadata(name=AIQUOTA_READ_POLICY, namespace=namespace),
         spec=PolicySetSpec(
             for_provider=PolicySetSpecForProvider(
-                rules=[
+                grants=[
                     _rule(
                         credential,
                         DASHBOARD_HOST,
-                        method=PolicySetSpecForProviderRulesMethods.GET,
+                        method=PolicySetSpecForProviderGrantsHttpMethods.GET,
                         paths=[
                             "/api/quota/v1/quotas",
                             "/api/quota/v1/events",
@@ -814,7 +821,7 @@ def _aiquota_read(scope: Construct, *, reader: ServiceAccount, namespace: str, c
                         credential,
                         DASHBOARD.fqdn,
                         cluster_internal=True,
-                        method=PolicySetSpecForProviderRulesMethods.GET,
+                        method=PolicySetSpecForProviderGrantsHttpMethods.GET,
                         paths=["/api/quota/v1/quotas", "/api/quota/v1/providers/*/raw"],
                     ),
                     # The database's readonly profile and per-table grants (clickhouse/installation.py) bound
@@ -823,7 +830,7 @@ def _aiquota_read(scope: Construct, *, reader: ServiceAccount, namespace: str, c
                         history,
                         clickhouse.HTTP.fqdn,
                         cluster_internal=True,
-                        method=PolicySetSpecForProviderRulesMethods.GET,
+                        method=PolicySetSpecForProviderGrantsHttpMethods.GET,
                         paths=["/"],
                     ),
                 ]
@@ -847,7 +854,7 @@ def _dashboard_spend_read(scope: Construct, *, namespace: str) -> None:
             _rule(
                 DASHBOARD_SPEND_READ_POLICY,
                 DASHBOARD_HOST,
-                method=PolicySetSpecForProviderRulesMethods.GET,
+                method=PolicySetSpecForProviderGrantsHttpMethods.GET,
                 paths=["/api/spend/v2/view", "/api/spend/v2/events", "/api/spend/v1/pace-history"],
             )
         ],
@@ -887,10 +894,10 @@ def _haku_mailbox(scope: Construct, *, reader: ServiceAccount, namespace: str, c
             _rule(
                 credential,
                 host,
-                method=PolicySetSpecForProviderRulesMethods.GET,
+                method=PolicySetSpecForProviderGrantsHttpMethods.GET,
                 paths=["/.well-known/jmap", "/jmap/**"],
             ),
-            _rule(credential, host, method=PolicySetSpecForProviderRulesMethods.POST, paths=["/jmap/**"]),
+            _rule(credential, host, method=PolicySetSpecForProviderGrantsHttpMethods.POST, paths=["/jmap/**"]),
         ],
     )
 
@@ -962,16 +969,17 @@ def _postgres_read(
             )
         ],
         rules=[
-            PolicySetSpecForProviderRules(
-                type=PolicySetSpecForProviderRulesType.POSTGRES,
-                credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=name),
-                postgres=PolicySetSpecForProviderRulesPostgres(
-                    host=endpoint.fqdn,
-                    port=endpoint.port.number,
-                    databases=databases,
-                    username=username,
-                    cluster_internal=True,
-                ),
+            PolicySetSpecForProviderGrants(
+                postgres=PolicySetSpecForProviderGrantsPostgres(
+                    credential_ref=PolicySetSpecForProviderGrantsPostgresCredentialRef(name=name),
+                    endpoint=PolicySetSpecForProviderGrantsPostgresEndpoint(
+                        host=endpoint.fqdn,
+                        port=endpoint.port.number,
+                        databases=databases,
+                        username=username,
+                        cluster_internal=True,
+                    ),
+                )
             )
         ],
     )

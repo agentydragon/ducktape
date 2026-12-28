@@ -24,7 +24,7 @@ import { RETRY_BACKOFF } from "../../transport/stream_reader";
 import { followSessionSummaries } from "../../transport/history_service_client";
 import { historyReads } from "./reads";
 import type { ThreadEntity, ThreadPayloadReference } from "../../../history_service/api/history_service_pb";
-import { ThreadCache } from "../thread_cache";
+import { openSessionCache } from "./cache";
 import {
   confirmedCommandIds,
   type Payload,
@@ -104,7 +104,7 @@ class ThreadSession extends Listeners {
       if (signal.aborted || this.#closed) return;
       // A Session without Events is no thread yet, whatever its runner reports.
       if (listing.throughCursor === 0n) return this.#awaitSession();
-      const cache = await ThreadCache.open(cacheAccount, this.#threadId);
+      const cache = await openSessionCache(cacheAccount, this.#threadId);
       const saved = (await cache?.read()) ?? null;
       if (signal.aborted || this.#closed) return;
       this.#stopWatch?.();

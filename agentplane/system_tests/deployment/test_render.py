@@ -64,8 +64,8 @@ def test_fixture_policy_sets_only_grant_identity_rules(full_fixture: rendered_fi
     policies = [obj for obj in full_fixture.objects if obj["kind"] == "PolicySet"]
     assert policies
     for policy in policies:
-        for rule in policy["spec"]["forProvider"]["rules"]:
-            assert not rule["type"].startswith("kubernetes_"), policy["metadata"]["name"]
+        for rule in policy["spec"]["forProvider"]["grants"]:
+            assert not any(key.startswith("kubernetes") for key in rule), policy["metadata"]["name"]
 
 
 def test_fixture_grants_no_tokenreviews(full_fixture: rendered_fixture.RenderedFixture) -> None:

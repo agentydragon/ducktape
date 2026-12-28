@@ -39,7 +39,11 @@ func grant(r *pb.Rule) (*pb.Grant, error) {
 	case "storage_pool":
 		return &pb.Grant{Permission: &pb.Grant_ReadStoragePoolInventory{ReadStoragePoolInventory: &pb.ReadStoragePoolInventory{}}}, nil
 	case "action_auto_approve":
-		return &pb.Grant{Permission: &pb.Grant_AutoApprove{AutoApprove: r.Policy}}, nil
+		policy, err := TypedAction(r.Policy)
+		if err != nil {
+			return nil, err
+		}
+		return &pb.Grant{Permission: &pb.Grant_AutoApprove{AutoApprove: policy}}, nil
 	case "session_inbox_access":
 		return &pb.Grant{Permission: &pb.Grant_SendMessage{SendMessage: r.Targets}}, nil
 	case "session_access":
@@ -78,7 +82,7 @@ func rule(g *pb.Grant) *pb.Rule {
 	case *pb.Grant_ReadStoragePoolInventory:
 		return &pb.Rule{Type: "storage_pool", Operations: []string{"read"}}
 	case *pb.Grant_AutoApprove:
-		return &pb.Rule{Type: "action_auto_approve", Policy: v.AutoApprove}
+		return &pb.Rule{Type: "action_auto_approve", Policy: actionDeclaration(v.AutoApprove)}
 	case *pb.Grant_SendMessage:
 		return &pb.Rule{Type: "session_inbox_access", Operations: []string{"send_message"}, Targets: v.SendMessage}
 	case *pb.Grant_Session:

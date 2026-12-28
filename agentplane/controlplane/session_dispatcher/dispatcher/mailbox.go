@@ -317,7 +317,7 @@ func (s *Service) FollowMailbox(request *dispatcherpb.FollowMailboxRequest, stre
 	defer endLease()
 	last := request.GetAfterCursor()
 	send := func(sendCtx context.Context, frame *dispatcherpb.FollowMailboxResponse) error {
-		err := streaming.SendWithin(sendCtx, watchWriteTimeout, stream.Send, frame)
+		err := streaming.SendWithin(sendCtx, s.watchWriteTimeout(), stream.Send, frame)
 		if errors.Is(err, streaming.ErrSendTimeout) {
 			return status.Error(codes.DeadlineExceeded, "mailbox watch write deadline expired")
 		}
@@ -433,7 +433,7 @@ func (s *Service) WatchMailboxStatus(request *dispatcherpb.WatchMailboxStatusReq
 			described := describeMailboxStatus(current)
 			if last == nil || !proto.Equal(last, described) {
 				last = described
-				err := streaming.SendWithin(leaseCtx, watchWriteTimeout, stream.Send, &dispatcherpb.WatchMailboxStatusResponse{
+				err := streaming.SendWithin(leaseCtx, s.watchWriteTimeout(), stream.Send, &dispatcherpb.WatchMailboxStatusResponse{
 					Frame: &dispatcherpb.WatchMailboxStatusResponse_Status{Status: described},
 				})
 				if errors.Is(err, streaming.ErrSendTimeout) {
@@ -449,7 +449,7 @@ func (s *Service) WatchMailboxStatus(request *dispatcherpb.WatchMailboxStatusReq
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			return streaming.SendWithin(ctx, watchWriteTimeout, stream.Send, &dispatcherpb.WatchMailboxStatusResponse{
+			return streaming.SendWithin(ctx, s.watchWriteTimeout(), stream.Send, &dispatcherpb.WatchMailboxStatusResponse{
 				Frame: &dispatcherpb.WatchMailboxStatusResponse_ReconnectRequired{ReconnectRequired: &emptypb.Empty{}},
 			})
 		case <-mailboxChanged:

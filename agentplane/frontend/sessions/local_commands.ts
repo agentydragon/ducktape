@@ -83,9 +83,13 @@ interface Echo {
   commandId: string;
   text: string;
 }
-interface WatchState {
+interface WatchCursor {
   commandIds: string[];
   token: string | null;
+}
+interface WatchState extends WatchCursor {
+  // Keep the latest cursor in the original fields for older tabs. Only retain siblings of the current partition.
+  siblings?: WatchCursor[];
   coverageLost: boolean;
 }
 interface Outbox {
@@ -523,13 +527,26 @@ export class LocalCommands {
 
   dispatchWatchResumeToken(sessionId: string, ids: readonly string[]): string | null {
     if (sessionId !== this.threadId) throw new Error("Dispatcher watch belongs to a different Session");
-    return sameFilter(this.watch, ids) ? this.watch.token : null;
+    return [this.watch, ...(this.watch.siblings ?? [])].find((cursor) => sameFilter(cursor, ids))?.token ?? null;
   }
-  async saveDispatchWatchResumeToken(sessionId: string, ids: readonly string[], token: string): Promise<boolean> {
+  async saveDispatchWatchResumeToken(
+    sessionId: string,
+    ids: readonly string[],
+    token: string,
+    filters?: ReadonlySet<string>
+  ): Promise<boolean> {
     if (sessionId !== this.threadId || !token) throw new Error("Invalid Dispatcher watch cursor");
     try {
       await this.transaction((data) => {
-        data.watch = { ...data.watch, commandIds: canonicalDispatchCommandIds(ids), token };
+        const { siblings = [], ...latest } = data.watch;
+        data.watch = {
+          commandIds: canonicalDispatchCommandIds(ids),
+          token,
+          coverageLost: latest.coverageLost,
+          siblings: [latest, ...siblings].filter(
+            (cursor) => cursor.token && filters?.has(JSON.stringify(cursor.commandIds)) && !sameFilter(cursor, ids)
+          ),
+        };
       });
       return true;
     } catch (error) {
@@ -548,6 +565,7 @@ export class LocalCommands {
           ...data.watch,
           coverageLost: true,
           token: sameFilter(data.watch, ids) ? null : data.watch.token,
+          siblings: data.watch.siblings?.filter((cursor) => !sameFilter(cursor, ids)),
         };
       });
     } catch (error) {
@@ -590,7 +608,7 @@ export class LocalCommands {
   }
 }
 
-function sameFilter(watch: WatchState, ids: readonly string[]) {
+function sameFilter(watch: WatchCursor, ids: readonly string[]) {
   const canonical = canonicalDispatchCommandIds(ids);
   return canonical.length === watch.commandIds.length && canonical.every((id, i) => id === watch.commandIds[i]);
 }

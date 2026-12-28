@@ -512,7 +512,7 @@ type auditHistoryMetadata struct {
 func auditHistoryBinding(ctx context.Context, tx *sql.Tx, h auditHeader, through uint64) (auditHistoryMetadata, string, error) {
 	identity, executor := h.configuration.GetExecutionIdentity(), h.configuration.GetExecutor().GetTarget()
 	if h.sourceID == "" || identity == nil || identity.GetName() == "" || identity.GetUid() == "" ||
-		!sessionplacement.ValidExecutor(h.configuration.GetExecutor()) {
+		!sessionplacement.ValidExecutorLegacy(h.configuration.GetExecutor()) {
 		return auditHistoryMetadata{}, "history_sampler_identity_incomplete", nil
 	}
 	binding, err := historyaudit.New(tx).SessionBinding(ctx, h.id)

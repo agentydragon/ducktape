@@ -3,7 +3,6 @@ package coordinator
 import (
 	"context"
 
-	"github.com/agentydragon/ducktape/agentplane/env/configuration"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
@@ -93,7 +92,7 @@ func validateExecutionScope(scope *executorpb.ExecutionScope, environment *envco
 	if environmentUID != environment.GetUid() {
 		return status.Error(codes.PermissionDenied, "execution destination names another Sandbox")
 	}
-	err := service.ValidateScopeBinding(scope, configuration.LegacyExecutionNamespace(environment), environment.GetName(), environment.GetUid(), incarnationUID)
+	err := service.ValidateScopeBinding(scope, environment.GetUid(), incarnationUID)
 	if status.Code(err) != codes.FailedPrecondition || incarnationUID == "" {
 		return err
 	}

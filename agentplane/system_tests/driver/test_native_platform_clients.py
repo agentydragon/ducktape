@@ -37,9 +37,7 @@ async def test_runner_proxy_names_the_environment_uid(monkeypatch: pytest.Monkey
         environment_runtime_pb2_grpc, "EnvironmentRuntimeStub", lambda _channel: SimpleNamespace(GetStatus=get_status)
     )
 
-    destination = identity_pb2.SandboxDestination(
-        target=identity_pb2.EnvironmentTarget(name="sandbox", uid="sandbox-uid")
-    )
+    destination = identity_pb2.SandboxDestination(target=identity_pb2.EnvironmentTarget(uid="sandbox-uid"))
     client = EnvironmentControlClient(control_target="sessions.test.svc:8080", request_timeout_s=10)
     await client.runner_unary(
         destination,
@@ -51,12 +49,7 @@ async def test_runner_proxy_names_the_environment_uid(monkeypatch: pytest.Monkey
     assert observed == [((ENVIRONMENT_UID_HEADER, "sandbox-uid"), (INCARNATION_UID_HEADER, "incarnation-uid"))]
 
     destination.target.namespace = "other"
-    destination.owner.namespace = "other"
-    destination.owner.name = "sandbox"
-    await client.runner_unary(destination, lambda stub: stub.GetStatus, session_pb2.GetStatusRequest())
-    assert observed[-1] == ((ENVIRONMENT_UID_HEADER, "sandbox-uid"),)
-    destination.owner.name = "conflict"
-    with pytest.raises(ValueError, match="inconsistent legacy"):
+    with pytest.raises(ValueError, match="exact Environment UID"):
         await client.runner_unary(destination, lambda stub: stub.GetStatus, session_pb2.GetStatusRequest())
     with pytest.raises(ValueError, match="resolved"):
         EnvironmentControlClient(control_target="sessions.{namespace}.svc:8080", request_timeout_s=10)

@@ -3,7 +3,7 @@ import { type JSX, type KeyboardEvent, type ReactNode, type Ref, useEffect, useR
 
 import { IconPencil, IconPlayerStop, IconSend } from "../ui/icons";
 
-import { countUnsentDrafts, type ComposerDraftState } from "./composer_drafts";
+import { countUnsentDrafts, type ComposerDraftState } from "./drafts";
 
 export const COMPOSER_MIN_ROWS = 4;
 export const DEFAULT_COMPOSER_PLACEHOLDER = "Enter sends, Shift+Enter or Ctrl+Enter for a new line";

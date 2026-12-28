@@ -215,34 +215,13 @@ def _pod_template_images(objects: list[dict[str, Any]]) -> set[str]:
     return {image for doc in objects if doc["kind"] == "PodTemplate" for image in _pod_images(doc["template"]["spec"])}
 
 
-def _fixture_grant(rule: dict[str, Any]) -> dict[str, Any]:
-    """Compile the Crossplane declarations used by the fixture chart."""
-    fields = rule.copy()
-    kind = fields.pop("type")
-    if kind == "egress":
-        return {"http": fields}
-    if kind == "action_auto_approve" and fields.keys() == {"policy"}:
-        return {"autoApprove": fields["policy"]}
-    if kind in ("session_access", "environment"):
-        fields["operations"] = [f"OPERATION_{op.upper()}" for op in fields["operations"]]
-        return {"session" if kind == "session_access" else "environment": fields}
-    if (
-        kind == "session_inbox_access"
-        and fields.keys() == {"operations", "targets"}
-        and fields["operations"] == ["send_message"]
-    ):
-        return {"sendMessage": fields["targets"]}
-    raise ValueError(f"Unsupported fixture permission: {kind}")
-
-
 async def _seed_policies(cluster: Cluster, objects: list[dict[str, Any]]) -> None:
     async with policy_manager_client(cluster) as client:
         for obj in objects:
             if obj["kind"] == "EgressCredential":
                 await client.create_egress_credential(obj["metadata"]["name"], obj["spec"]["forProvider"])
             elif obj["kind"] == "PolicySet":
-                grants = [_fixture_grant(rule) for rule in obj["spec"]["forProvider"]["rules"]]
-                await client.create_policy_set(obj["metadata"]["name"], {"grants": grants})
+                await client.create_policy_set(obj["metadata"]["name"], obj["spec"]["forProvider"])
         for obj in objects:
             if obj["kind"] == "PolicyBinding":
                 await client.create_policy_binding(obj["metadata"]["name"], obj["spec"]["forProvider"])

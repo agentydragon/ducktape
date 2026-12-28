@@ -13,7 +13,7 @@ import (
 // Background tracks resumable migrations for this database.
 var Background = background.Set{
 	Table:      "central_sampler_background_migration",
-	Migrations: []background.Migration{background.New(executorUIDsName, executorUIDs(16))},
+	Migrations: []background.Migration{background.New(executorUIDsName, executorUIDs(16)), background.New(executorUIDsHistoricalName, executorUIDsHistorical(16))},
 }
 
 //go:embed *.sql
@@ -28,6 +28,7 @@ var schema = migrate.Schema{
 		)}, nil),
 		// Report the empty initial pass to the App. Only reviewed selections can supply work.
 		goose.NewGoMigration(80, &goose.GoFunc{RunTx: Background.Enqueue(executorUIDsName)}, nil),
+		goose.NewGoMigration(83, &goose.GoFunc{RunTx: Background.Enqueue(executorUIDsHistoricalName)}, nil),
 	},
 	Files: migrationFiles, Table: "central_sampler_goose_version", LockID: 7241821,
 }

@@ -7,7 +7,7 @@ import { WatchThreadsResponseSchema, type WatchThreadsResponse } from "../../thr
 import { mountWithTopbar } from "../testing/topbar";
 import type * as ConnectModule from "../transport/connect";
 import type { CollectionWatchHandlers } from "../transport/watch_collection";
-import { ThreadInventoryProvider, useThreadInventory } from "./thread_inventory";
+import { ThreadInventoryProvider, useThreadInventory } from "./inventory";
 
 const watches = vi.hoisted(() => [] as CollectionWatchHandlers<WatchThreadsResponse>[]);
 vi.mock("../transport/connect", async (importOriginal) => ({
