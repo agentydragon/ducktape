@@ -7,33 +7,32 @@ Times are UTC.
 
 ## Status
 
-| Node            | State   | Notes                                                                                |
-| --------------- | ------- | ------------------------------------------------------------------------------------ |
-| `ovh-ns103656`  | done    | Cordoned 16:06, upgraded 16:18–16:25, uncordoned 16:26                               |
-| `ovh-ns103711`  | done    | Cordoned 17:21, upgraded 17:22–17:32, uncordoned 17:34, backup service back by 17:56 |
-| `ovh-ns1001419` | done    | Cordoned 18:08, upgraded 18:13–18:15, uncordoned 18:17, recovered by 18:19           |
-| `ovh-ns104963`  | waiting | Ready to plan; 9 primaries, BuildBuddy worker VM                                     |
-| `ovh-ns104952`  | waiting | Ready to plan; 10 primaries, etcd leader                                             |
-| `ovh-ns102453`  | done    | Cordoned 18:45, upgraded 18:47–18:54, uncordoned 18:57                               |
-| `optiplex`      | done    | Cordoned 18:27, upgraded 18:28–18:29, uncordoned 18:31, recovered by 18:33           |
+| Node            | State | Notes                                                                                |
+| --------------- | ----- | ------------------------------------------------------------------------------------ |
+| `ovh-ns103656`  | done  | Cordoned 16:06, upgraded 16:18–16:25, uncordoned 16:26                               |
+| `ovh-ns103711`  | done  | Cordoned 17:21, upgraded 17:22–17:32, uncordoned 17:34, backup service back by 17:56 |
+| `ovh-ns1001419` | done  | Cordoned 18:08, upgraded 18:13–18:15, uncordoned 18:17, recovered by 18:19           |
+| `ovh-ns104963`  | done  | Cordoned 19:14, upgraded 19:15–19:17, uncordoned 19:19, recovered by 19:20           |
+| `ovh-ns104952`  | done  | Cordoned 19:36, upgraded 19:41–19:43, uncordoned 19:45, recovered by 19:47           |
+| `ovh-ns102453`  | done  | Cordoned 18:45, upgraded 18:47–18:54, uncordoned 18:57                               |
+| `optiplex`      | done  | Cordoned 18:27, upgraded 18:28–18:29, uncordoned 18:31, recovered by 18:33           |
 
-## Before the next nodes
+## Follow-up
 
 - [x] Limit automatic DRBD copies during the roll. Needed before `ovh-ns102453`: `oci-cache/zot-cache`
       (100 GiB) and `llm-archive/langfuse-archive` (400 GiB) both have a copy there. Set to 60 minutes
       at 18:02 on 2026-12-28, on the live `piraeus-hdd-2` resource group
       `sc-b7d4d3d9-5345-5ff1-86ff-e8f17b32f612`. During the `ovh-ns102453` drain, `zot-cache` moved to a node that already had a copy, so the wait itself was not tested.
-- [ ] **After the last node: set that group to 10 minutes.** The operator wants 60 only during rolls and
+- [x] Set that group to 10 minutes after the last node (done 19:48). The operator wants 60 only during rolls and
       5–10 minutes otherwise. It was 1 before.
-      `linstor resource-group set-property sc-b7d4d3d9-5345-5ff1-86ff-e8f17b32f612 DrbdOptions/auto-diskful 10`
 - [ ] Set the same 10 minutes for `piraeus-hdd-2` in `cluster/cdk8s/piraeus.py`. StorageClass parameters are
       immutable, so this means deleting the StorageClass before the HelmRelease upgrade.
 - [x] Repair the volumes marked out of sync between `ovh-ns104952` and `ovh-ns104963` although
       `UpToDate`: `grocy-{sf,vallejo}/grocy-config-piraeus-backup` and `haku-sandbox/wal-haku-ui-1`
       (1.1–1.8 GB each). Establish which copy is good first.
-- [ ] Operator decision: run two replicas of GitLab's web service and registry, or serve cluster images from
-      another repository.
-- [ ] After the last OVH node: resume SeaweedFS `replication-repair`.
+- [ ] Run two replicas of GitLab's web service and registry. The operator wants required spreading across nodes and
+      is fine with control planes. Needs about 3 GB of memory and no persistent storage.
+- [ ] Resume SeaweedFS `replication-repair`: [#28744](https://github.com/agentydragon/ducktape/pull/28744).
 - [ ] After that: review the surplus SeaweedFS copies. At least three volumes gained slightly stale
       copies on `ovh-ns103656` (337, 1275, 1702). Pruning must keep the complete copies.
 
@@ -127,7 +126,30 @@ It happened again on `ovh-ns102453`. The Pod was replaced at 18:45:38 and ready 
 `ImagePullBackOff`, including Agentplane `threads` and `mcp-edge`, Haku Console, LiteLLM and Study Casino. None were
 still failing to pull at 18:57.
 
+### Drain cut short by local DNS (`ovh-ns104952`)
+
+DNS lookups on the operator's machine failed intermittently from about 19:37, so `kubectl drain` exited with one
+Kyverno Pod left. The API and etcd were healthy when checked. A second drain finished. Scripts must treat a failed
+`kubectl` call as unknown, not as an empty node.
+
+### Metrics catch-up saturates the distributor's node
+
+After each reboot of a node with a Mimir ingester (`ovh-ns104963`, `ovh-ns104952`), agents sent their buffered samples
+at once. The distributor on `ovh-ns103711` sent up to 362 Mbit/s and the node reached its 500 Mbit/s allowance. It
+lost probes on both the Nebula and public paths. `nebula1` dropped nothing.
+
 ### Network results so far
 
-`nebula1` queue length is 5000 on all upgraded nodes, with no transmit drops in the first minutes after
-each return. The workers carried light traffic then, and `ovh-ns1001419` has not been measured separately yet. Compare again after a day with normal load.
+`nebula1` transmit drops, against the 7 days before the roll:
+
+| Node            | Before, per million packets | Packets since return | Expected at old rate | Seen |
+| --------------- | --------------------------- | -------------------- | -------------------- | ---- |
+| `ovh-ns103656`  | 166                         | 87.3 M               | 14,500               | 0    |
+| `ovh-ns103711`  | 107                         | 46.5 M               | 5,000                | 0    |
+| `ovh-ns1001419` | 117                         | 24.2 M               | 2,800                | 0    |
+| `ovh-ns102453`  | 76                          | 12.6 M               | 950                  | 0    |
+| `ovh-ns104952`  | 469                         | too few yet          | -                    | 0    |
+
+`ovh-ns104963` and `optiplex` dropped too little before to compare. Measured at 19:48. Compare again after a full day,
+at the same hours, for these drops, `ovh_path_probe_lost` on both paths and DNS failures. Loss on both paths while
+egress is near a node's allowance is the provider limit, which this upgrade does not change.
