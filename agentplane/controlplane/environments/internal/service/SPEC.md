@@ -140,6 +140,24 @@ For rollback stop new pool calls first; leave the schema, assignments and PVCs
 intact. Verify that old inventory shows the class and original claim UIDs.
 Recheck pool totals after restoring pool-aware readers.
 
+### Assign existing Volumes
+
+After every replica and rollback reader supports assignments, inventory all
+`ListVolumes` pages. For each unassigned Volume verify the original PVC UID,
+class, request and any Environment reservation. Have the operator choose a
+pool explicitly. A class can serve several pools. For unknown provenance,
+ask for an operator-only pool matching the existing cluster and class; an
+unlimited ceiling is valid. Leave ambiguous, missing or inconsistent claims
+unassigned for investigation. Never derive a creator or grants from the pool.
+
+A direct manager calls `AssignVolumePool` with `volumeUid` and `poolUid`.
+The service reads the pinned PVC without changing it. Assignment requires a
+matching UID, class and size and sufficient headroom. It can charge an attached
+Volume and never moves an assigned one. Retry the same pair after a lost reply.
+Verify the original claim, reservation and pool total, then repeat the inventory
+while legacy writers remain. If a check fails, pause assignments, keep the
+schema and investigate. There is no automatic unassign or PVC cleanup.
+
 ### Volume creation and recovery
 
 Each create supplies a stable UUID, purpose, layout, a pool or explicit Kubernetes storage class

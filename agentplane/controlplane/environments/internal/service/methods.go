@@ -92,6 +92,7 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 		environmentpb.EnvironmentService_ListStoragePools_FullMethodName:                  managers,
 		environmentpb.EnvironmentService_UpdateStoragePool_FullMethodName:                 managers,
 		environmentpb.EnvironmentService_DeleteStoragePool_FullMethodName:                 managers,
+		environmentpb.EnvironmentService_AssignVolumePool_FullMethodName:                  managers,
 		environmentpb.EnvironmentService_CreateVolume_FullMethodName:                      managers,
 		environmentpb.EnvironmentService_GetVolume_FullMethodName:                         managers,
 		environmentpb.EnvironmentService_ListVolumes_FullMethodName:                       managers,

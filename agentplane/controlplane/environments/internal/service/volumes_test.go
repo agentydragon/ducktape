@@ -435,3 +435,48 @@ func TestStoragePoolIncarnation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAssignLegacyVolumePool(t *testing.T) {
+	objects := baseReader(t)
+	rpc := serveDiscovery(t, objects.reading(claimServer{objects.objects}), runtimeconfig.Catalog{})
+	ctx := serviceContext(t, peertls.ActionsURI)
+	legacy := &pb.CreateVolumeRequest{Uid: uuid.NewString(), Purpose: "Workspace", Layout: "DirectoryTree", StorageClass: "ssd-retain", CapacityBytes: 20 << 30}
+	before, err := rpc.CreateVolume(ctx, legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	makePool := func(name, class string, ceiling *int64) string {
+		t.Helper()
+		req := testPool(name, ceiling)
+		req.Spec.GetKubernetes().StorageClass = class
+		p, err := rpc.CreateStoragePool(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.Pool.Uid
+	}
+	assign := func(uid string, want codes.Code) {
+		t.Helper()
+		response, err := rpc.AssignVolumePool(ctx, &pb.AssignVolumePoolRequest{VolumeUid: legacy.Uid, PoolUid: uid})
+		if status.Code(err) != want {
+			t.Fatalf("assignment: got %v, want %v", err, want)
+		}
+		if err == nil && (response.Volume.ClaimUid != before.Volume.ClaimUid || response.Volume.GetPoolUid() != uid) {
+			t.Fatalf("unexpected migration: %v", response)
+		}
+	}
+	assign(makePool("wrong", "hdd", nil), codes.FailedPrecondition)
+	assign(makePool("full", legacy.StorageClass, new(int64(0))), codes.ResourceExhausted)
+	uid := makePool("operator", legacy.StorageClass, nil)
+	assign(uid, codes.OK)
+	assign(uid, codes.OK)
+	assign(makePool("same-class", legacy.StorageClass, nil), codes.FailedPrecondition)
+	retry, err := rpc.CreateVolume(ctx, legacy)
+	if err != nil || retry.Volume.GetPoolUid() != uid || retry.Volume.ClaimUid != before.Volume.ClaimUid || retry.Volume.Request.PoolUid != nil {
+		t.Fatalf("changed legacy retry: %v %v", retry, err)
+	}
+	usage, err := rpc.GetStoragePool(ctx, &pb.GetStoragePoolRequest{Name: "operator"})
+	if err != nil || usage.Pool.RequestedBytes != legacy.CapacityBytes {
+		t.Fatalf("charge: %v %v", usage, err)
+	}
+}

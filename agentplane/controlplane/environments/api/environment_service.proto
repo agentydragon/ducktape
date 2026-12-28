@@ -116,6 +116,8 @@ service EnvironmentService {
   rpc ListStoragePools(ListStoragePoolsRequest) returns (ListStoragePoolsResponse);
   rpc UpdateStoragePool(UpdateStoragePoolRequest) returns (UpdateStoragePoolResponse);
   rpc DeleteStoragePool(DeleteStoragePoolRequest) returns (DeleteStoragePoolResponse);
+  // Manager-only migration. Never creates, replaces or deletes backing data.
+  rpc AssignVolumePool(AssignVolumePoolRequest) returns (AssignVolumePoolResponse);
   // Direct Environment managers only. Each Volume has its own storage request.
   rpc CreateVolume(CreateVolumeRequest) returns (CreateVolumeResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
@@ -798,6 +800,12 @@ message KubernetesVolumeBacking {
   string claim_uid = 4;
   string state = 5;
 }
+
+message AssignVolumePoolRequest {
+  string volume_uid = 1;
+  string pool_uid = 2;
+}
+message AssignVolumePoolResponse { Volume volume = 1; }
 
 message CreateVolumeResponse { Volume volume = 1; }
 message GetVolumeRequest { string uid = 1; }

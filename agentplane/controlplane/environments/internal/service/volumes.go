@@ -153,7 +153,9 @@ func (s *Service) readVolume(ctx context.Context, id uuid.UUID) (*pb.Volume, err
 	}
 	if v.PoolUID != uuid.Nil {
 		out.PoolUid = new(v.PoolUID.String())
-		out.Request.PoolUid = out.PoolUid
+		if !v.LegacyPoolAssignment {
+			out.Request.PoolUid = out.PoolUid
+		}
 	}
 	out.Backing = &pb.Volume_Kubernetes{Kubernetes: &pb.KubernetesVolumeBacking{StorageClass: v.StorageClass, Namespace: out.Namespace, ClaimName: out.ClaimName, ClaimUid: out.ClaimUid, State: out.BackingState}}
 	return out, nil
@@ -385,4 +387,46 @@ func (s *Service) WatchVolumes(_ *pb.WatchVolumesRequest, stream grpc.ServerStre
 			}
 		}
 	}
+}
+
+func (s *Service) AssignVolumePool(ctx context.Context, r *pb.AssignVolumePoolRequest) (*pb.AssignVolumePoolResponse, error) {
+	if err := s.volumeManager(ctx); err != nil {
+		return nil, err
+	}
+	id, err := volumeUID(r.GetVolumeUid())
+	if err != nil {
+		return nil, err
+	}
+	pool, err := poolUID(r.PoolUid)
+	if err != nil {
+		return nil, err
+	}
+	v, pin, err := s.records.Volume(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, status.Error(codes.NotFound, "volume not found")
+	}
+	if err != nil {
+		return nil, rpcerror.Fail(ctx, codes.Internal, "reading volume failed", err)
+	}
+	if pin == nil || pin.Namespace != s.namespace {
+		return nil, status.Error(codes.FailedPrecondition, "no confirmed PVC in managed namespace")
+	}
+	var pvc corev1.PersistentVolumeClaim
+	if err := s.objects.Get(ctx, client.ObjectKey{Namespace: pin.Namespace, Name: pin.Name}, &pvc); err != nil {
+		return nil, rpcerror.Fail(ctx, codes.Unavailable, "cannot verify pinned PVC", err)
+	}
+	if string(pvc.UID) != pin.UID || pvc.DeletionTimestamp != nil || pvc.Spec.StorageClassName == nil || *pvc.Spec.StorageClassName != v.StorageClass || pvc.Spec.Resources.Requests.Storage().Value() != v.CapacityBytes {
+		return nil, status.Error(codes.FailedPrecondition, "PVC does not match active volume pin and request")
+	}
+	if err := s.records.AssignVolumePool(ctx, id, pool, s.storageCluster); err != nil {
+		if errors.Is(err, recordstore.ErrVolumeConflict) {
+			return nil, status.Error(codes.FailedPrecondition, "volume already assigned or deleting")
+		}
+		return nil, poolError(ctx, err)
+	}
+	out, err := s.readVolume(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return &pb.AssignVolumePoolResponse{Volume: out}, nil
 }

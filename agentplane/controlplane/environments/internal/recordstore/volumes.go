@@ -34,12 +34,13 @@ var ErrVolumeAllocationInProgress = errors.New("volume claim allocation is in pr
 const volumeAllocationLease = time.Minute
 
 type Volume struct {
-	UID           uuid.UUID
-	PoolUID       uuid.UUID
-	Purpose       VolumePurpose
-	Layout        templatespec.VolumeLayout
-	StorageClass  string
-	CapacityBytes int64
+	UID                  uuid.UUID
+	PoolUID              uuid.UUID
+	LegacyPoolAssignment bool
+	Purpose              VolumePurpose
+	Layout               templatespec.VolumeLayout
+	StorageClass         string
+	CapacityBytes        int64
 }
 
 // ClaimPin identifies the PVC originally bound to a Volume. It says nothing
@@ -97,6 +98,11 @@ func (s *Store) createVolume(ctx context.Context, v Volume, cluster string) (Vol
 		if err != nil {
 			return err
 		}
+		if existing.LegacyPoolAssignment {
+			// Only the original class-based request can replay a migrated create.
+			existing.PoolUID = uuid.Nil
+			existing.LegacyPoolAssignment = false
+		}
 		if existing != v {
 			return ErrVolumeConflict
 		}
@@ -143,6 +149,7 @@ func volume(ctx context.Context, q *sqlcdb.Queries, uid uuid.UUID) (Volume, *Cla
 	v := Volume{UID: uid, Purpose: VolumePurpose(row.Purpose), StorageClass: row.StorageClass, CapacityBytes: row.CapacityBytes}
 	if row.PoolUID != nil {
 		v.PoolUID = *row.PoolUID
+		v.LegacyPoolAssignment = row.LegacyPoolAssignment
 	}
 	v.Layout.Type, v.Layout.Filesystem = templatespec.VolumeLayoutType(row.Layout), row.Filesystem
 	if row.ClaimUID == nil {
