@@ -7,12 +7,12 @@ import type {
   StoragePool,
   Volume,
 } from "../../controlplane/environments/api/environment_service_pb";
-import { useSessionInventory } from "../sessions/live";
+import { useOptionalSessionsLive, useSessionInventory } from "../sessions/live";
 import { useVolumeInventory } from "./live";
 import { TopbarTitle } from "../shell/topbar";
 import { displayableError } from "../transport/client";
 import { streamRegistry, type StreamStatus } from "../transport/stream_status";
-import { IconX } from "../ui/icons";
+import { IconLogs, IconX } from "../ui/icons";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { deleteVolume, listStoragePools } from "./client";
@@ -164,6 +164,10 @@ function VolumeTable({
     }
 )): JSX.Element {
   const [query, setQuery] = useState("");
+  const liveThreads = useOptionalSessionsLive();
+  const sessionNames = new Map(
+    (liveThreads?.snapshot?.threads ?? []).map((thread) => [thread.metadata.threadId, thread.metadata.name])
+  );
   const visible = items.filter((v) =>
     [
       v.request?.uid,
@@ -277,8 +281,10 @@ function VolumeTable({
                             size="xs"
                             component={Link}
                             to={"/sessions/" + encodeURIComponent(id)}
+                            style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
                           >
-                            Session {id.slice(0, 8)}
+                            <IconLogs aria-hidden="true" />
+                            {sessionNames.get(id) ?? id.slice(0, 8)}
                           </Anchor>
                         ))}
                         {deletable(v, references) && (

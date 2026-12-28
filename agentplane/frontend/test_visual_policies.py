@@ -1261,6 +1261,17 @@ async def test_volumes_inventory(view: VisualPage, app: AgentplaneFixture) -> No
 
 
 @DESKTOP_AND_MOBILE
+async def test_volumes_session_link_shows_name(view: VisualPage, app: AgentplaneFixture) -> None:
+    """A HarnessStore row links to its Session by IconLogs and the Session name, not the raw id."""
+    await app.mount_app("/volumes")
+    table = view.page.get_by_role("table", name="Retained volumes")
+    link = table.get_by_role("link", name="Running thread")
+    await expect(link).to_be_visible()
+    await expect(link).to_have_attribute("href", "#/sessions/5f1c4a2e-0000-4000-8000-000000000002")
+    await view.capture(target=table)
+
+
+@DESKTOP_AND_MOBILE
 async def test_sandbox_form_test_coder_preset_layout(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_app("/sandboxes?preset=test-coder")
     await expect(view.page.get_by_role("combobox", name="Launch preset")).to_be_visible()
