@@ -14,8 +14,8 @@ default_spend_fixture="$3"
 shift 3
 
 mode=""
-quota_fixture="${AI_QUOTA_FIXTURE:-}"
-spend_fixture="${PLAID_SPEND_FIXTURE:-}"
+quota_fixture="${DASHBOARD_QUOTA_FIXTURE:-}"
+spend_fixture="${DASHBOARD_SPEND_FIXTURE:-}"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --live | --host-daemon)
@@ -46,7 +46,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-unset DASHBOARD_DEVKIT_HOST_BUS_ADDRESS AI_QUOTA_FIXTURE PLAID_SPEND_FIXTURE
+unset DASHBOARD_DEVKIT_HOST_BUS_ADDRESS DASHBOARD_QUOTA_FIXTURE DASHBOARD_SPEND_FIXTURE
 case "$mode" in
   host-daemon)
     if [[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
@@ -66,15 +66,15 @@ case "$mode" in
       printf '%s' "$path"
     }
     if [[ -n "$quota_fixture" ]]; then
-      AI_QUOTA_FIXTURE="$(fixture_path "$quota_fixture")"
-      export AI_QUOTA_FIXTURE
+      DASHBOARD_QUOTA_FIXTURE="$(fixture_path "$quota_fixture")"
+      export DASHBOARD_QUOTA_FIXTURE
     fi
     if [[ -n "$spend_fixture" ]]; then
-      PLAID_SPEND_FIXTURE="$(fixture_path "$spend_fixture")"
+      DASHBOARD_SPEND_FIXTURE="$(fixture_path "$spend_fixture")"
     else
-      PLAID_SPEND_FIXTURE="$(rlocation "$default_spend_fixture")"
+      DASHBOARD_SPEND_FIXTURE="$(rlocation "$default_spend_fixture")"
     fi
-    export PLAID_SPEND_FIXTURE
+    export DASHBOARD_SPEND_FIXTURE
     ;;
 esac
 

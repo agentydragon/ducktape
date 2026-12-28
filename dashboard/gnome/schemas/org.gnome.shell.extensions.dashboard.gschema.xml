@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.dashboard" path="/org/gnome/shell/extensions/dashboard/">
+    <key name="panel-position" type="s">
+      <choices>
+        <choice value=""/>
+        <choice value="left"/>
+        <choice value="center"/>
+        <choice value="right"/>
+      </choices>
+      <default>''</default>
+      <summary>Panel box for the indicators</summary>
+      <description>Empty uses the GNOME Shell default (right). Otherwise the indicators are appended to the left, center, or right panel box. Takes effect when the extension is restarted.</description>
+    </key>
+    <key name="quota-show-indicator" type="b">
+      <default>true</default>
+      <summary>Show the AI quota indicator in the top bar</summary>
+    </key>
+    <key name="quota-panel-show-pace-unit" type="b">
+      <default>true</default>
+      <summary>Show the percentage-point unit in the panel</summary>
+      <description>Show pace as +21 pp instead of +21 in the top bar.</description>
+    </key>
+    <key name="quota-popup-use-exhaustion-icon" type="b">
+      <default>false</default>
+      <summary>Use an icon for the time until exhaustion</summary>
+      <description>Show 📉 ~2d 17h instead of 0% left in ~2d 17h.</description>
+    </key>
+    <key name="quota-popup-show-reset-in" type="b">
+      <default>true</default>
+      <summary>Show “in” before the reset duration</summary>
+      <description>Show ↻ in 4d 2h instead of ↻ 4d 2h.</description>
+    </key>
+    <key name="spend-show-indicator" type="b">
+      <default>true</default>
+      <summary>Show the spending indicator in the top bar</summary>
+    </key>
+    <key name="spend-panel-order" type="as">
+      <default>['status', 'balance', 'pace-window', 'pace', 'sparkline']</default>
+      <summary>Panel item order</summary>
+    </key>
+    <key name="spend-panel-visible" type="as">
+      <default>['status', 'balance']</default>
+      <summary>Visible panel items</summary>
+    </key>
+    <key name="spend-pace-window" type="s">
+      <choices>
+        <choice value="7d"/>
+        <choice value="30d"/>
+      </choices>
+      <default>'7d'</default>
+      <summary>Rolling pace window</summary>
+    </key>
+    <key name="spend-pace-format" type="s">
+      <choices>
+        <choice value="percent"/>
+        <choice value="offset"/>
+      </choices>
+      <default>'offset'</default>
+      <summary>Format for the pace relative to the leash</summary>
+      <description>“percent” shows the pace as a percentage of the leash (123%). “offset” shows the signed percentage-point offset from the leash (+23, -30).</description>
+    </key>
+    <key name="spend-sparkline-anchor-zero" type="b">
+      <default>true</default>
+      <summary>Anchor sparkline scale at zero</summary>
+    </key>
+    <key name="spend-sparkline-show-leash" type="b">
+      <default>true</default>
+      <summary>Show the daily leash on the sparkline</summary>
+    </key>
+    <key name="spend-sparkline-leash-color" type="s">
+      <default>''</default>
+      <summary>Leash line color, or empty to use the panel foreground</summary>
+    </key>
+    <key name="spend-sparkline-history-days" type="s">
+      <choices>
+        <choice value="7"/>
+        <choice value="14"/>
+        <choice value="30"/>
+      </choices>
+      <default>'30'</default>
+      <summary>Number of days shown in the sparkline</summary>
+    </key>
+  </schema>
+</schemalist>

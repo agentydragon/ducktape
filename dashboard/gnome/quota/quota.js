@@ -6,11 +6,9 @@ import Clutter from "gi://Clutter";
 import Pango from "gi://Pango";
 import Atk from "gi://Atk";
 
-import { ViewDaemon } from "./dbus.js";
-import { DashboardViewLifecycle } from "./lifecycle.js";
+import { DashboardIndicator } from "./indicator.js";
 import { exportQuotaShellTest } from "./quotaTest.js";
 import { addDashboardMenuActions, dashboardStatusText, hasCurrentData } from "./status.js";
-import * as PanelMenu from "resource:///org/gnome/shell/ui/panelMenu.js";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 import {
   formatAge as sharedFormatAge,
@@ -235,23 +233,10 @@ const PROVIDER_DEFS = [
 ];
 
 export const QuotaIndicator = GObject.registerClass(
-  class QuotaIndicator extends PanelMenu.Button {
+  class QuotaIndicator extends DashboardIndicator {
     _init(settings, extensionPath, openPreferences, busAddress, session) {
-      super._init(0.0, "AI Quota Tracker", false);
-
-      this._iconsDir = `${extensionPath}/icons`;
-      this._openPreferences = openPreferences;
-      this._session = session;
-      this._settings = settings;
-      this._viewLifecycle = new DashboardViewLifecycle();
-      this._settingsChangedId = this._settings.connect("changed", (_settings, key) => {
-        if (key === "panel-show-pace-unit") this._renderPanel();
-        if (key === "popup-use-exhaustion-icon" || key === "popup-show-reset-in") this._renderPopup();
-      });
-      this._displayTickId = null;
-      this._destroyed = false;
       const disconnected = (error) => this._setStreamState("offline", errorMessage(error));
-      this._daemon = new ViewDaemon({
+      super._init("AI Quota Tracker", settings, openPreferences, session, {
         name: "works.allegedly.Dashboard",
         path: "/works/allegedly/Dashboard/Quota",
         interfaceFile: "quota.xml",
@@ -269,19 +254,19 @@ export const QuotaIndicator = GObject.registerClass(
         onConnectError: disconnected,
         onReadError: disconnected,
       });
+      this._iconsDir = `${extensionPath}/icons`;
+      this._settingsChangedId = this._settings.connect("changed", (_settings, key) => {
+        if (key === "quota-panel-show-pace-unit") this._renderPanel();
+        if (key === "quota-popup-use-exhaustion-icon" || key === "quota-popup-show-reset-in") this._renderPopup();
+      });
+      this._displayTickId = null;
       this._streamStatus = "starting";
       this._streamError = "";
-      this._sourceHealth = "unknown";
-      this._sourceDetail = "";
-      this._observedAt = 0;
-      this._freshness = "unknown";
-      this._lastAttemptAt = 0;
-      this._nextRetryAt = 0;
       this._testNow = null;
       this._remoteView = "";
       this._statusRow = null;
 
-      const fixturePath = GLib.getenv("AI_QUOTA_FIXTURE");
+      const fixturePath = GLib.getenv("DASHBOARD_QUOTA_FIXTURE");
       if (fixturePath) {
         this._fixtureMode = true;
         this._streamStatus = "live";
@@ -305,7 +290,7 @@ export const QuotaIndicator = GObject.registerClass(
       // the remote API) is never shown as a misleading empty entry.
       this._initUI({});
       if (GLib.getenv("DASHBOARD_TEST") === "1") this._exportTestInterface();
-      this._daemon.connect();
+      this._connectDaemon();
     }
 
     // Set up per-provider state, build panel + popup, wire menu open handler.
@@ -958,7 +943,9 @@ export const QuotaIndicator = GObject.registerClass(
             : state.summaryTint;
       this._setTint(icon, paceLabel, tint);
       const fullPace = state.summaryIndex == null ? "" : (liveWindows[state.summaryIndex]?.pace ?? "");
-      const paceText = this._settings.get_boolean("panel-show-pace-unit") ? fullPace : fullPace.replace(/ pp$/, "");
+      const paceText = this._settings.get_boolean("quota-panel-show-pace-unit")
+        ? fullPace
+        : fullPace.replace(/ pp$/, "");
       const burning = state.burn?.in_peak === true ? "🔥" : "";
       if (resetPending) {
         paceLabel.set_text(`↻?${stale ? " ~" : ""}${burning}`);
@@ -1165,10 +1152,10 @@ export const QuotaIndicator = GObject.registerClass(
       item._usageLabel.clutter_text.set_markup(`<b>${escapeMarkup(liveState.used)}%</b>`);
       const reset = liveState.resetPending
         ? liveState.reset
-        : `↻ ${liveState.resetAtMs != null && this._settings.get_boolean("popup-show-reset-in") ? "in " : ""}${liveState.reset}`;
+        : `↻ ${liveState.resetAtMs != null && this._settings.get_boolean("quota-popup-show-reset-in") ? "in " : ""}${liveState.reset}`;
       item._resetLabel.set_text(reset);
       let forecast = staleAgeSeconds == null ? (liveState.forecast ?? "") : "";
-      if (forecast && liveState.exhaustionDuration && this._settings.get_boolean("popup-use-exhaustion-icon"))
+      if (forecast && liveState.exhaustionDuration && this._settings.get_boolean("quota-popup-use-exhaustion-icon"))
         forecast = `📉 ~${liveState.exhaustionDuration}`;
       item._forecastLabel.set_text(forecast);
       if (forecast && liveState.exhausted && !liveState.resetPending)
@@ -1214,17 +1201,8 @@ export const QuotaIndicator = GObject.registerClass(
     }
 
     destroy() {
-      this._destroyed = true;
       if (this._fixtureMode) fixtureNowMs = null;
-      this._daemon.destroy();
-      this._unexportTestInterface?.();
-      this._unexportTestInterface = null;
-      this._settings.disconnect(this._settingsChangedId);
       this._stopDisplayTick();
-      if (this._menuOpenId) {
-        this.menu.disconnect(this._menuOpenId);
-        this._menuOpenId = null;
-      }
       super.destroy();
     }
   }

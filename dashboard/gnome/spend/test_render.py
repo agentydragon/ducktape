@@ -41,7 +41,7 @@ from gnome.testing.session import (
 pytest_plugins = ("gnome.testing.fixtures",)
 
 _GALLERY_TITLE = "Dashboard GNOME spending menu and preferences"
-_SETTINGS_SCHEMA = "org.gnome.shell.extensions.plaid-spend"
+_SETTINGS_SCHEMA = "org.gnome.shell.extensions.dashboard"
 _FIXTURE_NAMES = (
     "ready_allowance",
     "ready_two_cards",
@@ -90,7 +90,7 @@ def allowance_scenarios() -> dict[str, SpendView]:
 def fixture_json_dir(
     runfiles: Runfiles, tmp_path_factory: pytest.TempPathFactory, allowance_scenarios: dict[str, SpendView]
 ) -> Path:
-    dest = tmp_path_factory.mktemp("plaid-spend-fixtures")
+    dest = tmp_path_factory.mktemp("spend-fixtures")
     runfiles_root = runfiles.root()
     for fixture_name in _FIXTURE_NAMES:
         source = runfiles_root / f"{_FIXTURE_DIR}/{fixture_name}.json"
@@ -188,7 +188,7 @@ def plaid_gnome_session(
 def session(plaid_gnome_session: PlaidGnomeSession, tmp_path_factory: pytest.TempPathFactory) -> Iterator[GnomeSession]:
     with plaid_gnome_session(
         screenshot_dir=tmp_path_factory.mktemp("gnome-renders"),
-        environment={"DASHBOARD_TEST": "1", "PLAID_SPEND_TEST_NOW": "2026-10-15T12:00:00.000Z"},
+        environment={"DASHBOARD_TEST": "1", "DASHBOARD_SPEND_TEST_NOW": "2026-10-15T12:00:00.000Z"},
         display_size=(1920, 900),
         activate_display=True,
     ) as session:
@@ -215,7 +215,7 @@ def test_fixture_preview_starts_without_daemon(
     with (
         plaid_gnome_session(
             screenshot_dir=tmp_path_factory.mktemp("gnome-fixture-preview"),
-            environment={"PLAID_SPEND_FIXTURE": "/fixtures/ready_allowance.json"},
+            environment={"DASHBOARD_SPEND_FIXTURE": "/fixtures/ready_allowance.json"},
         ) as session,
         session.override_gsettings(_SETTINGS_SCHEMA) as set_value,
     ):
@@ -224,17 +224,17 @@ def test_fixture_preview_starts_without_daemon(
         def panel_state() -> dict[str, Any]:
             return cast(dict[str, Any], json.loads(string_reply(session.call("GetPanelState"))))
 
-        set_value("panel-visible", json.dumps(["pace", "sparkline"]))
+        set_value("spend-panel-visible", json.dumps(["pace", "sparkline"]))
         wait_until(lambda: panel_state()["items"] == ["pace", "sparkline"], "fixture settings were not applied")
-        set_value("pace-format", json.dumps("percent"))
+        set_value("spend-pace-format", json.dumps("percent"))
         wait_until(lambda: string_reply(session.call("GetPanelLabel")) == "90%", "percent pace format was not applied")
         assert string_reply(session.call("GetPanelLabel")) == "90%"
-        set_value("pace-format", json.dumps("offset"))
+        set_value("spend-pace-format", json.dumps("offset"))
         wait_until(lambda: string_reply(session.call("GetPanelLabel")) == "-10", "offset pace format was not applied")
         assert string_reply(session.call("GetPanelLabel")) == "-10"
-        set_value("panel-visible", json.dumps(["pace"]))
+        set_value("spend-panel-visible", json.dumps(["pace"]))
         wait_until(lambda: panel_state()["items"] == ["pace"], "sparkline was not hidden")
-        set_value("panel-visible", json.dumps(["pace", "sparkline"]))
+        set_value("spend-panel-visible", json.dumps(["pace", "sparkline"]))
         wait_until(lambda: panel_state()["items"] == ["pace", "sparkline"], "fixture history was not retained")
         _assert_no_extension_error(session)
 
@@ -542,7 +542,7 @@ def test_partial_spending_keeps_pace_and_named_warning(
     session: GnomeSession, capture_menu: GnomeMenuCapture, panel_settings: PanelSettings
 ) -> None:
     session.close_menu()
-    panel_settings({"panel-visible": ["sparkline"]})
+    panel_settings({"spend-panel-visible": ["sparkline"]})
     session.reload("/fixtures/partial_spending.json")
     assert "7d " in string_reply(session.call("GetPanelLabel"))
     assert "sparkline" in json.loads(string_reply(session.call("GetPanelState")))["items"]
@@ -586,7 +586,9 @@ def test_allowance_exhausted(
 def test_desktop_retry_timing_ticks_and_stays_separate_from_server_sync(
     session: GnomeSession, capture_menu: GnomeMenuCapture, panel_settings: PanelSettings
 ) -> None:
-    panel_settings({"panel-visible": ["balance", "pace-window", "pace", "sparkline"], "pace-format": "percent"})
+    panel_settings(
+        {"spend-panel-visible": ["balance", "pace-window", "pace", "sparkline"], "spend-pace-format": "percent"}
+    )
     with _menu(session, "retrying", "$12.3k 7d 110%") as geometry:
         state = json.loads(string_reply(session.call("GetPanelState")))
         assert state["level"] == "offline"
@@ -645,10 +647,10 @@ def test_custom_panel_items_and_pace_window(
     # A saved order can predate current items, repeat one, or name a retired item.
     panel_settings(
         {
-            "panel-order": ["pace-window", "pace", "retired", "pace", "sparkline"],
-            "panel-visible": ["status", "balance", "pace-window", "pace", "sparkline"],
-            "pace-window": "7d",
-            "pace-format": "percent",
+            "spend-panel-order": ["pace-window", "pace", "retired", "pace", "sparkline"],
+            "spend-panel-visible": ["status", "balance", "pace-window", "pace", "sparkline"],
+            "spend-pace-window": "7d",
+            "spend-pace-format": "percent",
         }
     )
     with _menu(session, "panel_composition", "7d 110% $12.3k") as geometry:
@@ -664,25 +666,27 @@ def test_custom_panel_items_and_pace_window(
         assert "Use 30-day pace" not in string_reply(session.call("GetMenuText"))
         assert "Pace history has coverage gaps" in string_reply(session.call("GetMenuText"))
         capture_menu.capture(geometry, label="custom panel 7d with sparkline", checkpoint="7d", left_padding=160)
-    panel_settings({"pace-window": "30d"})
+    panel_settings({"spend-pace-window": "30d"})
     assert string_reply(session.call("GetPanelLabel")) == "30d 140% $12.3k"
     assert state()["level"] == "danger"
     geometry = session.open_menu()
     capture_menu.capture(geometry, label="custom panel 30d with sparkline", checkpoint="30d", left_padding=160)
     session.close_menu()
-    panel_settings({"panel-visible": ["pace-window"]})
+    panel_settings({"spend-panel-visible": ["pace-window"]})
     assert state()["items"] == ["pace-window"]
     assert string_reply(session.call("GetPanelLabel")) == "30d"
-    panel_settings({"panel-visible": ["pace"]})
+    panel_settings({"spend-panel-visible": ["pace"]})
     assert state()["items"] == ["pace"]
     assert string_reply(session.call("GetPanelLabel")) == "140%"
-    panel_settings({"panel-order": ["sparkline", "pace", "balance", "status"], "panel-visible": ["sparkline", "pace"]})
+    panel_settings(
+        {"spend-panel-order": ["sparkline", "pace", "balance", "status"], "spend-panel-visible": ["sparkline", "pace"]}
+    )
     session.reload("/fixtures/panel_composition.json")
     assert state()["items"] == ["sparkline", "pace"]
     session.reload("/fixtures/allowance_paced.json")
     assert state()["items"] == ["sparkline-unavailable", "pace"]
     assert state()["level"] == "good"
-    panel_settings({"panel-visible": []})
+    panel_settings({"spend-panel-visible": []})
     assert state()["items"] == ["status"]
     _assert_no_extension_error(session)
 
@@ -691,18 +695,18 @@ def test_pace_panel_setting_is_preserved_across_restart(
     plaid_gnome_session: PlaidGnomeSession, tmp_path_factory: pytest.TempPathFactory
 ) -> None:
     def set_panel_settings(session: GnomeSession) -> None:
-        session.gsettings("set", _SETTINGS_SCHEMA, "panel-visible", json.dumps(["pace"]))
-        session.gsettings("set", _SETTINGS_SCHEMA, "pace-format", json.dumps("percent"))
+        session.gsettings("set", _SETTINGS_SCHEMA, "spend-panel-visible", json.dumps(["pace"]))
+        session.gsettings("set", _SETTINGS_SCHEMA, "spend-pace-format", json.dumps("percent"))
         session.gsettings(
             "set",
             _SETTINGS_SCHEMA,
-            "panel-order",
+            "spend-panel-order",
             json.dumps(["sparkline", "pace-window", "pace", "status", "balance"]),
         )
 
     with plaid_gnome_session(
         screenshot_dir=tmp_path_factory.mktemp("gnome-panel-settings"),
-        environment={"PLAID_SPEND_FIXTURE": "/fixtures/ready_allowance.json"},
+        environment={"DASHBOARD_SPEND_FIXTURE": "/fixtures/ready_allowance.json"},
         before_start=set_panel_settings,
     ) as session:
         assert json.loads(string_reply(session.call("GetPanelState")))["items"] == ["pace"]
@@ -727,11 +731,11 @@ def test_sparkline_options(
     try:
         panel_settings(
             {
-                "panel-visible": ["sparkline"],
-                "pace-window": "30d",
-                "sparkline-anchor-zero": True,
-                "sparkline-show-leash": True,
-                "sparkline-history-days": "30",
+                "spend-panel-visible": ["sparkline"],
+                "spend-pace-window": "30d",
+                "spend-sparkline-anchor-zero": True,
+                "spend-sparkline-show-leash": True,
+                "spend-sparkline-history-days": "30",
             }
         )
         session.reload("/fixtures/panel_composition.json")
@@ -739,7 +743,7 @@ def test_sparkline_options(
         assert "Sparkline: last 30 days of 30d averages" in string_reply(session.call("GetMenuText"))
         zero_with_leash = sparkline_image()
         capture_menu.capture(geometry, label="sparkline at zero with leash", checkpoint="zero-leash", left_padding=160)
-        panel_settings({"sparkline-leash-color": "#00ffff"})
+        panel_settings({"spend-sparkline-leash-color": "#00ffff"})
         custom_leash = sparkline_image()
         assert ImageChops.difference(zero_with_leash, custom_leash).getbbox() is not None
         pixels = cast(list[tuple[int, int, int]], list(custom_leash.get_flattened_data()))
@@ -747,12 +751,12 @@ def test_sparkline_options(
         capture_menu.capture(
             geometry, label="sparkline custom leash color", checkpoint="custom-leash", left_padding=160
         )
-        panel_settings({"sparkline-leash-color": ""})
-        panel_settings({"sparkline-anchor-zero": False})
+        panel_settings({"spend-sparkline-leash-color": ""})
+        panel_settings({"spend-sparkline-anchor-zero": False})
         fitted_with_leash = sparkline_image()
         assert ImageChops.difference(zero_with_leash, fitted_with_leash).getbbox() is not None
         capture_menu.capture(geometry, label="sparkline fitted with leash", checkpoint="fitted-leash", left_padding=160)
-        panel_settings({"sparkline-show-leash": False})
+        panel_settings({"spend-sparkline-show-leash": False})
         fitted_without_leash = sparkline_image()
         assert ImageChops.difference(fitted_with_leash, fitted_without_leash).getbbox() is not None
         pixels = cast(list[tuple[int, int, int]], list(fitted_without_leash.get_flattened_data()))
@@ -760,7 +764,7 @@ def test_sparkline_options(
         assert any(r > g + 10 and g > b + 20 for r, g, b in pixels)
         assert any(r > g + 30 and r > b + 30 for r, g, b in pixels)
         capture_menu.capture(geometry, label="sparkline fitted without leash", checkpoint="fitted", left_padding=160)
-        panel_settings({"sparkline-history-days": "7"})
+        panel_settings({"spend-sparkline-history-days": "7"})
         assert "Sparkline: last 7 days of 30d averages" in string_reply(session.call("GetMenuText"))
         assert ImageChops.difference(fitted_without_leash, sparkline_image()).getbbox() is not None
         capture_menu.capture(geometry, label="sparkline seven-day history", checkpoint="seven-days", left_padding=160)
@@ -778,7 +782,7 @@ def test_history_recovers_when_health_follows_view(
 ) -> None:
     fixture = json.loads((fixture_json_dir / "panel_composition.json").read_text())
     session.reload("/fixtures/connecting_no_view.json")
-    panel_settings({"panel-visible": ["sparkline"]})
+    panel_settings({"spend-panel-visible": ["sparkline"]})
     with fake_daemon(session) as daemon:
         wait_until(lambda: daemon.counters()[2] == 1, "extension did not request the initial view")
         daemon.call("EmitSourceState", "unavailable", "Plaid request failed", "0", "unknown")
@@ -816,7 +820,7 @@ def test_history_from_daemon_drops_stale_replies(
         wait_until(lambda: bool(string_reply(session.call("GetDaemonOwner"))), "daemon did not connect")
         daemon.call("SetView", json.dumps(fixture["view"]))
         daemon.call("SetHistory", json.dumps(fixture["pace_history"]))
-        panel_settings({"panel-visible": ["sparkline"]})
+        panel_settings({"spend-panel-visible": ["sparkline"]})
 
         def pending() -> int:
             return int(string_reply(daemon.call("GetHistoryPending")))
@@ -874,13 +878,13 @@ def test_indicators_toggle_independently(session: GnomeSession) -> None:
     assert quota_visible()
     assert spend_visible()
     with session.override_gsettings(_SETTINGS_SCHEMA) as set_spend:
-        set_spend("show-indicator", "false")
+        set_spend("spend-show-indicator", "false")
         wait_until(lambda: not spend_visible(), "spending indicator stayed visible")
         assert quota_visible()
     wait_until(spend_visible, "spending indicator did not return")
 
-    with session.override_gsettings("org.gnome.shell.extensions.aiquota") as set_quota:
-        set_quota("show-indicator", "false")
+    with session.override_gsettings("org.gnome.shell.extensions.dashboard") as set_quota:
+        set_quota("quota-show-indicator", "false")
         wait_until(lambda: not quota_visible(), "quota indicator stayed visible")
         assert spend_visible()
     wait_until(quota_visible, "quota indicator did not return")
@@ -917,7 +921,7 @@ def test_preferences_window_opens(
         title=_GALLERY_TITLE,
     )
     disabled = Image.open(BytesIO(session.screenshot())).convert("RGB").crop((480, 80, 1440, 820))
-    panel_settings({"panel-visible": ["status", "balance", "sparkline"]})
+    panel_settings({"spend-panel-visible": ["status", "balance", "sparkline"]})
 
     def sparkline_controls_enabled() -> bool:
         enabled = Image.open(BytesIO(session.screenshot())).convert("RGB").crop((480, 80, 1440, 820))
