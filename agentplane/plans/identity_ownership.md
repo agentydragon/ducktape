@@ -372,8 +372,8 @@ that Identity's grants.
 ### Proposed PolicyBinding Actions
 
 Expose one `policy_bindings` Action group with `list`, `get`, `create`, `update` and `delete`.
-Callers should be able to inspect and revoke a binding by name and record UID without knowing
-which RPC created it. PolicyService must still check who may grant which PolicySets to which
+Callers should be able to inspect and revoke a binding by record UID (a name is
+optional confirmation only) without knowing which RPC created it. PolicyService must still check who may grant which PolicySets to which
 subjects and who may change or revoke each binding. Permission to grant a particular PolicySet
 does not imply general binding administration.
 

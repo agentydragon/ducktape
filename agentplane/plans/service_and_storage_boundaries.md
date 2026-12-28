@@ -938,6 +938,8 @@ Use the [Identity inventory](identity_ownership.md#what-names-an-identity) and
 - **Policy catalog.** [Bindings](../policy/SPEC.md#reference-resolution) store UID-only
   subject and ordered PolicySet references. Egress rules look up credentials by
   name and check the UID. A credential's Secret may rotate under one name.
+  Matching is UID-only: environment targets, bound identities and stored subject
+  refs match on the UID alone, and a stored name is authoring residue.
   [PolicySet deletion](../policy/internal/rpc/policy_crud.go) can leave stale pins.
   [EgressCredential deletion](../policy/internal/rpc/egress_credentials.go) also
   checks ownership and refuses managed credentials. Neither checks all referrers.
