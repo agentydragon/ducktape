@@ -27,21 +27,29 @@ message ThreadPreset {
   string setup_script = 7 [(buf.validate.field).string.max_len = 65536];
 }
 
+enum VolumeLayout {
+  VOLUME_LAYOUT_UNSPECIFIED = 0;
+  VOLUME_LAYOUT_DIRECTORY_TREE = 1;
+  VOLUME_LAYOUT_RAW_DISK_IMAGE = 2;
+  VOLUME_LAYOUT_BLOCK_FILESYSTEM = 3;
+}
+
 // The app resolves the pool name to a UID before allocation.
 message VolumeDefaults {
   string pool_name = 1 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
-  string layout = 2 [
+  VolumeLayout layout = 2 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.in = "DirectoryTree",
-    (buf.validate.field).string.in = "RawDiskImage",
-    (buf.validate.field).string.in = "BlockFilesystem"
+    (buf.validate.field).enum = {
+      defined_only: true
+      not_in: [0]
+    }
   ];
-  uint32 capacity_gib = 3 [
+  int64 capacity_bytes = 3 [
     (buf.validate.field).required = true,
-    (buf.validate.field).uint32.gt = 0
+    (buf.validate.field).int64.gt = 0
   ];
 }
 
@@ -65,7 +73,7 @@ message SandboxPreset {
   VolumeDefaults harness_store = 9 [(buf.validate.field).cel = {
     id: "sandbox_preset.harness_store_layout"
     message: "harness stores require DirectoryTree"
-    expression: "this.layout == 'DirectoryTree'"
+    expression: "this.layout == 1"
   }];
 }
 
