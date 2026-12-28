@@ -77,9 +77,9 @@ async def an_identity_drives_a_session_it_was_granted(worker: Worker) -> None:
         )
 
 
-async def a_preset_launches_an_initialized_editable_codex_thread(worker: Worker) -> None:
+async def a_preset_launches_an_initialized_editable_codex_session(worker: Worker) -> None:
     async with worker.fresh_sandboxes() as case:
-        await launch_presets.a_preset_launches_an_initialized_editable_codex_thread(
+        await launch_presets.a_preset_launches_an_initialized_editable_codex_session(
             case.client, worker.dispatcher, case.sandboxes, worker.scripted
         )
 
@@ -124,7 +124,7 @@ SCENARIOS = (
         operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_control,
         marks=[pytest.mark.scripted_model, pytest.mark.case_timeout(600)],
     ),
-    pytest.param(a_preset_launches_an_initialized_editable_codex_thread, marks=pytest.mark.scripted_model),
+    pytest.param(a_preset_launches_an_initialized_editable_codex_session, marks=pytest.mark.scripted_model),
     pytest.param(an_identity_drives_a_session_it_was_granted, marks=pytest.mark.scripted_model),
     pytest.param(two_harness_threads_keep_their_context_after_sandbox_suspend_resume, marks=pytest.mark.scripted_model),
     pytest.param(codex_continues_both_turns_on_one_attributed_socket, marks=pytest.mark.scripted_model),

@@ -237,12 +237,12 @@ async def test_a_one_word_turn_answers_and_its_thread_opens_in_time(
     async with httpx.AsyncClient(
         base_url=base_url, headers={"Authorization": f"Bearer {token}"}, timeout=REQUEST_SECONDS
     ) as http:
-        opened = await _open_thread(http, agent.thread_id)
+        opened = await _open_thread(http, agent.session_id)
 
     timings = Timings(
         harness=session_pb2.Harness.Name(harness),
         model=model,
-        thread_id=agent.thread_id,
+        thread_id=agent.session_id,
         turn_seconds=turn_seconds,
         harness_seconds=harness_seconds,
         open=opened.seconds,

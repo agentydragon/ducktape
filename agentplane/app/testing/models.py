@@ -15,12 +15,12 @@ from agentplane.proto import session_pb2
 SUBSET_ROW_LIMIT = 200
 
 
-class ThreadView(BaseModel):
+class SessionView(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: UUID
-    sandbox: str
-    sandbox_uid: str | None = None
+    environment_name: str
+    environment_uid: str | None = None
     harness: HarnessField | None
     model: str | None
     cwd: str | None
@@ -52,9 +52,9 @@ class SessionMetadata(BaseModel):
         return self.session_id
 
 
-def thread_view_from_proto_json(
+def session_view_from_proto_json(
     metadata: dict[str, object], summary: dict[str, object], *, archived: bool = False
-) -> ThreadView:
+) -> SessionView:
     """Compose the generated App Session metadata and History summary for test clients."""
     attached = summary.get("attached")
     attachment = attached if isinstance(attached, dict) else {}
@@ -73,11 +73,11 @@ def thread_view_from_proto_json(
     harness = None if harness_name == "HARNESS_UNSPECIFIED" else harness_name
     feed_statuses = {"FEED_STATUS_ACTIVE": "active", "FEED_STATUS_ENDED": "ended", "FEED_STATUS_FAILED": "failed"}
     feed_status = feed_statuses.get(str(summary.get("feedStatus"))) if attached is not None else None
-    return ThreadView.model_validate(
+    return SessionView.model_validate(
         {
             "id": metadata["sessionId"],
-            "sandbox": summary.get("environmentName", ""),
-            "sandbox_uid": summary.get("environmentUid"),
+            "environment_name": summary.get("environmentName", ""),
+            "environment_uid": summary.get("environmentUid"),
             "harness": harness,
             "model": spec.get("model"),
             "cwd": spec.get("cwd"),

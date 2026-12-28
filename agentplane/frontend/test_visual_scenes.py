@@ -112,14 +112,14 @@ async def test_session_recovery_tools(view: VisualPage, app: AgentplaneFixture) 
 async def test_session_recovery_quiet(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.recovery("quiet")
     await app.mount_session(IDLE_SESSION)
-    await view.page.wait_for_selector('[data-thread-anchor="50"]', state="attached")
+    await view.page.wait_for_selector('[data-session-anchor="50"]', state="attached")
     await view.capture()
 
 
 async def test_session_error(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.failed_turn(after_content=False)
     await app.mount_session(IDLE_SESSION)
-    await view.page.wait_for_selector('[data-thread-anchor="6"]', state="attached")
+    await view.page.wait_for_selector('[data-session-anchor="6"]', state="attached")
     await view.page.wait_for_selector(
         '.agentplane-session-status-indicator[data-status="turn_error"]', state="attached"
     )
@@ -130,7 +130,7 @@ async def test_session_error(view: VisualPage, app: AgentplaneFixture) -> None:
 async def test_session_error_phone(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.failed_turn(after_content=True)
     await app.mount_session(IDLE_SESSION)
-    await view.page.wait_for_selector('[data-thread-anchor="8"]', state="attached")
+    await view.page.wait_for_selector('[data-session-anchor="8"]', state="attached")
     await view.page.wait_for_selector(
         '.agentplane-session-status-indicator[data-status="turn_error"]', state="attached"
     )
@@ -140,14 +140,14 @@ async def test_session_error_phone(view: VisualPage, app: AgentplaneFixture) -> 
 async def test_session_interleaved(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.INTERLEAVED_EVENTS)
     await app.mount_session(IDLE_SESSION)
-    await view.page.wait_for_selector('[data-thread-anchor="18"]', state="attached")
+    await view.page.wait_for_selector('[data-session-anchor="18"]', state="attached")
     await view.capture()
 
 
 async def test_session_lifecycle_group(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.LIFECYCLE_GROUP)
     await app.mount_session(IDLE_SESSION)
-    await view.page.wait_for_selector('[data-thread-anchor="50"]', state="attached")
+    await view.page.wait_for_selector('[data-session-anchor="50"]', state="attached")
     await view.capture()
 
 
@@ -804,7 +804,7 @@ async def test_identity_bindings_refused_binding_hover(view: VisualPage, app: Ag
 @DESKTOP_AND_MOBILE
 async def test_session(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_session(IDLE_SESSION)
-    await view.page.wait_for_selector('[data-thread-anchor="34"]', state="attached")
+    await view.page.wait_for_selector('[data-session-anchor="34"]', state="attached")
     await view.capture()
 
 
@@ -835,7 +835,7 @@ async def test_session_suspended_environment(view: VisualPage, app: AgentplaneFi
     await expect(view.page.get_by_role("button", name="Interrupt")).to_have_count(0)
     await expect(view.page.get_by_role("button", name="Send")).to_have_count(0)
     await expect(view.page.get_by_role("button", name="Resume Environment")).to_be_visible()
-    await view.page.wait_for_selector('[data-thread-anchor="34"]', state="attached")
+    await view.page.wait_for_selector('[data-session-anchor="34"]', state="attached")
     await field.fill("Pick up the rollout review after resuming.")
     await field.press("Enter")
     await expect(field).to_have_value("Pick up the rollout review after resuming.")
@@ -847,7 +847,7 @@ async def test_session_inventory_stale(view: VisualPage, app: AgentplaneFixture)
     await app.age_outage(90000)
     await app.mount_session(IDLE_SESSION)
     await view.page.wait_for_selector('[data-connection="stale"]', state="attached")
-    await view.page.wait_for_selector('[data-thread-anchor="34"]', state="attached")
+    await view.page.wait_for_selector('[data-session-anchor="34"]', state="attached")
     await view.capture()
 
 
@@ -857,7 +857,7 @@ async def test_session_inventory_stale_phone(view: VisualPage, app: AgentplaneFi
     await app.age_outage(90000)
     await app.mount_session(DELETED_ENVIRONMENT_SESSION)
     await view.page.wait_for_selector(':text("Current availability unknown")', state="attached")
-    await view.page.wait_for_selector('[data-thread-anchor="34"]', state="attached")
+    await view.page.wait_for_selector('[data-session-anchor="34"]', state="attached")
     await view.capture()
 
 
@@ -867,14 +867,14 @@ async def test_session_inventory_dropped(view: VisualPage, app: AgentplaneFixtur
     await app.age_outage(90000)
     await app.mount_session(IDLE_SESSION)
     await view.page.wait_for_selector('[data-connection="stale"]', state="attached")
-    await view.page.wait_for_selector('[data-thread-anchor="34"]', state="attached")
+    await view.page.wait_for_selector('[data-session-anchor="34"]', state="attached")
     await view.capture()
 
 
 @DESKTOP_AND_MOBILE
 async def test_session_unnamed(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_session(UNNAMED_SESSION)
-    await view.page.wait_for_selector('[data-thread-anchor="34"]', state="attached")
+    await view.page.wait_for_selector('[data-session-anchor="34"]', state="attached")
     await view.capture()
 
 
@@ -1091,7 +1091,7 @@ async def test_session_unfinished_reasoning(view: VisualPage, app: AgentplaneFix
 
 async def test_session_states(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_session(RUNNING_SESSION)
-    await view.page.wait_for_selector('[data-thread-anchor="16"]', state="attached")
+    await view.page.wait_for_selector('[data-session-anchor="16"]', state="attached")
     await view.page.wait_for_selector('.transcript-user-bubble[data-message-phase="failed"]', state="attached")
     await view.page.wait_for_selector('.transcript-user-bubble[data-message-phase="noop"]', state="attached")
     await view.page.wait_for_selector('.agentplane-session-status-indicator[data-status="running"]', state="attached")
@@ -1128,7 +1128,7 @@ async def test_session_pending(view: VisualPage, app: AgentplaneFixture) -> None
     await app.build(Scene.REMEMBER_PENDING_INPUT)
     await app.mount_session(RUNNING_SESSION)
     await view.page.wait_for_selector('[data-command-id="queued-model"]', state="attached")
-    await view.page.wait_for_selector('[data-thread-anchor="16"]', state="attached")
+    await view.page.wait_for_selector('[data-session-anchor="16"]', state="attached")
     await view.page.wait_for_selector('.transcript-user-bubble[data-message-phase="local"]', state="attached")
     await view.capture()
 
@@ -1178,7 +1178,7 @@ async def test_session_pending_failed(
     await expect(details).to_contain_text(reason)
     await view.page.keyboard.press("Escape")
     await expect(details).to_have_count(0)
-    await view.page.wait_for_selector('[data-thread-anchor="16"]', state="attached")
+    await view.page.wait_for_selector('[data-session-anchor="16"]', state="attached")
     await view.page.wait_for_selector('.transcript-user-bubble[data-message-phase="local"]', state="attached")
     await view.page.locator(".transcript-user-message-aside").get_by_role("button", name="Retry").wait_for()
     await outcome.scroll_into_view_if_needed()
@@ -1189,7 +1189,7 @@ async def test_session_pending_failed(
 async def test_session_pending_controls(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.PENDING_COMMANDS)
     await app.mount_session(RUNNING_SESSION)
-    await view.page.wait_for_selector('[data-thread-anchor="16"]', state="attached")
+    await view.page.wait_for_selector('[data-session-anchor="16"]', state="attached")
     model = view.page.locator('[data-command-id="queued-model"]')
     interrupt = view.page.locator('[data-command-id="queued-interrupt"]')
     await expect(model).to_be_in_viewport(ratio=1)
@@ -1206,7 +1206,7 @@ async def test_session_command_outcomes_phone(view: VisualPage, app: AgentplaneF
     await app.build(Scene.REMEMBER_SETTLED_COMMANDS)
     await app.mount_session(RUNNING_SESSION)
     await view.page.wait_for_selector('[data-command-id="queued-model"]', state="attached")
-    await view.page.wait_for_selector('[data-thread-anchor="16"]', state="attached")
+    await view.page.wait_for_selector('[data-session-anchor="16"]', state="attached")
     await view.page.wait_for_selector('.transcript-user-bubble[data-message-phase="failed"]', state="attached")
     await view.page.wait_for_selector('.transcript-user-bubble[data-message-phase="noop"]', state="attached")
     await view.capture()
@@ -1217,7 +1217,7 @@ async def test_session_catching_up(view: VisualPage, app: AgentplaneFixture) -> 
     await app.set_flag(Flag.SESSION_CATCHING_UP)
     await app.age_outage(6000)
     await app.mount_session(IDLE_SESSION)
-    await view.page.wait_for_selector('[data-thread-catchup="true"]', state="attached")
+    await view.page.wait_for_selector('[data-session-catchup="true"]', state="attached")
     await expect(
         view.page.get_by_role("status", name="Waiting for Session", exact=True).filter(
             has_text="Waiting for Session · 6 s"
@@ -1231,8 +1231,8 @@ async def test_session_saved_rows_catching_up(view: VisualPage, app: AgentplaneF
     await app.set_flag(Flag.SESSION_SAVED_CATCHING_UP)
     await app.age_outage(6000)
     await app.mount_session(IDLE_SESSION)
-    await view.page.wait_for_selector('[data-thread-catchup="true"]', state="attached")
-    await view.page.wait_for_selector('[data-thread-anchor="34"]', state="attached")
+    await view.page.wait_for_selector('[data-session-catchup="true"]', state="attached")
+    await view.page.wait_for_selector('[data-session-anchor="34"]', state="attached")
     await expect(
         view.page.locator('.agentplane-last-seen[data-stale="true"] .agentplane-last-seen-label')
     ).to_have_text("Last seen")
@@ -1252,7 +1252,7 @@ async def test_session_sync_reconnecting(view: VisualPage, app: AgentplaneFixtur
     await app.mount_session(IDLE_SESSION)
     await view.page.wait_for_selector('[aria-label="Harness attached · ready for input"]', state="attached")
     await view.page.wait_for_selector('[data-connection="degraded"]', state="attached")
-    await view.page.wait_for_selector('[data-thread-anchor="34"]', state="attached")
+    await view.page.wait_for_selector('[data-session-anchor="34"]', state="attached")
     await view.capture()
 
 
@@ -1263,14 +1263,14 @@ async def test_session_sync_reconnecting_phone(view: VisualPage, app: Agentplane
     await app.mount_session(IDLE_SESSION)
     await view.page.wait_for_selector('[aria-label="Harness attached · ready for input"]', state="attached")
     await view.page.wait_for_selector('[data-connection="stale"]', state="attached")
-    await view.page.wait_for_selector('[data-thread-anchor="34"]', state="attached")
+    await view.page.wait_for_selector('[data-session-anchor="34"]', state="attached")
     await view.capture()
 
 
 @MOBILE_ONLY
 async def test_session_states_phone(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_session(RUNNING_SESSION)
-    await view.page.wait_for_selector('[data-thread-anchor="16"]', state="attached")
+    await view.page.wait_for_selector('[data-session-anchor="16"]', state="attached")
     await view.capture()
 
 

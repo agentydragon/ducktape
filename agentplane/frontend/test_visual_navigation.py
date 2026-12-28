@@ -698,7 +698,7 @@ async def test_composer_more_menu(view: VisualPage, app: AgentplaneFixture) -> N
     await expect(page.get_by_role("menuitem", name="Debug history")).to_be_visible()
     await expect(page.get_by_role("menuitem", name="Session traces Grafana")).to_be_visible()
     await expect(page.get_by_role("menu")).to_be_visible()
-    await expect(page.locator('[data-thread-anchor="34"]')).to_be_attached()
+    await expect(page.locator('[data-session-anchor="34"]')).to_be_attached()
     await view.capture()
 
 

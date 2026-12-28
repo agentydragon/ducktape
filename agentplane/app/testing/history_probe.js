@@ -8,7 +8,7 @@
 // before all of those and would report a state the frame never shows.
 (() => {
   const AREA = '[aria-label="Session history"]';
-  const ROW = "[data-thread-anchor]";
+  const ROW = "[data-session-anchor]";
   const LONG_FRAME_MS = 50;
   const MAX_EVENTS = 3000;
   const STORAGE_KEY = "historyProbe";
@@ -47,7 +47,7 @@
   const describe = (node) => {
     if (!(node instanceof Element)) return "";
     const row = node.closest(ROW);
-    return row ? `row ${row.dataset.threadAnchor}` : node.tagName.toLowerCase();
+    return row ? `row ${row.dataset.sessionAnchor}` : node.tagName.toLowerCase();
   };
 
   new PerformanceObserver((list) => {
@@ -134,7 +134,7 @@
     // already the first one visible in the previous frame.
     let shift = 0;
     if (last) {
-      const index = rows.findIndex((row) => row.dataset.threadAnchor === last.key);
+      const index = rows.findIndex((row) => row.dataset.sessionAnchor === last.key);
       if (index >= 0) {
         shift = rects[index].top - areaRect.top - last.offset + (area.scrollTop - last.scrollTop);
       }
@@ -143,7 +143,7 @@
     last =
       firstVisible >= 0
         ? {
-            key: rows[firstVisible].dataset.threadAnchor,
+            key: rows[firstVisible].dataset.sessionAnchor,
             offset: rects[firstVisible].top - areaRect.top,
             scrollTop: area.scrollTop,
           }
@@ -193,7 +193,7 @@
     };
   };
   const estimateErrors = () => {
-    const all = window.__threadViewTiming?.estimateErrors() ?? [];
+    const all = window.__sessionViewTiming?.estimateErrors() ?? [];
     return {
       guessed: errorStats(all.filter((entry) => !entry.remembered)),
       remembered: errorStats(all.filter((entry) => entry.remembered)),

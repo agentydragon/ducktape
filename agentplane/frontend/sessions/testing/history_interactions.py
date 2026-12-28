@@ -15,16 +15,16 @@ from agentplane.app.testing import session_view_marks
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 
-def thread_page_script() -> Path:
-    """`window.__threadPage`, the page-side half of the reading-anchor and gesture helpers."""
-    return Runfiles.CreateOrRaise().root() / "ducktape/agentplane/frontend/sessions/testing/thread_page.js"
+def session_page_script() -> Path:
+    """`window.__sessionPage`, the page-side half of the reading-anchor and gesture helpers."""
+    return Runfiles.CreateOrRaise().root() / "ducktape/agentplane/frontend/sessions/testing/session_page.js"
 
 
 async def install_history_recorders(page: Page) -> None:
-    """Load `window.__threadPage` and the thread-view mark recorder into a page whose app is not
+    """Load `window.__sessionPage` and the session-view mark recorder into a page whose app is not
     mounted yet, as the integration browser tests install them before each page loads."""
     await page.add_script_tag(path=session_view_marks.script_path())
-    await page.add_script_tag(path=thread_page_script())
+    await page.add_script_tag(path=session_page_script())
 
 
 async def frames(page: Page) -> None:
@@ -159,7 +159,7 @@ async def capture_reading_anchor(area: Locator) -> dict[str, str | float]:
     """The first row whose bottom is below the viewport top, and its position -- the reader's
     place, sampled once two consecutive frames agree so a pending re-measure right after a
     just-ended gesture cannot register as a false position."""
-    return cast("dict[str, str | float]", await area.evaluate("area => window.__threadPage.settledAnchor(area)"))
+    return cast("dict[str, str | float]", await area.evaluate("area => window.__sessionPage.settledAnchor(area)"))
 
 
 async def wheel_and_capture_anchor_at_scrollend(page: Page, area: Locator, delta_y: float) -> dict[str, str | float]:
@@ -167,7 +167,7 @@ async def wheel_and_capture_anchor_at_scrollend(page: Page, area: Locator, delta
     instant the app adopts it. capture_reading_anchor samples frames later, which is too late when
     older pages land right after the scrollend: it can catch the position part-way through the
     scroll restorations they trigger, not the one the reader left."""
-    gesture = await area.evaluate_handle("area => window.__threadPage.anchorAtScrollend(area)")
+    gesture = await area.evaluate_handle("area => window.__sessionPage.anchorAtScrollend(area)")
     await page.mouse.wheel(0, delta_y)
     async with asyncio.timeout(30):
         anchor = cast("dict[str, str | float]", await gesture.evaluate("gesture => gesture.anchor"))
@@ -180,7 +180,7 @@ async def expect_reading_anchor(page: Page, anchor: dict[str, str | float]) -> N
         await page.wait_for_function(
             """anchor => {
             const area = document.querySelector('[aria-label="Session history"]');
-            const item = area.querySelector(`[data-thread-anchor="${anchor.cursor}"]`);
+            const item = area.querySelector(`[data-session-anchor="${anchor.cursor}"]`);
             return item !== null && Math.abs(
                 item.getBoundingClientRect().top - area.getBoundingClientRect().top - anchor.offset
             ) <= 2;
@@ -198,8 +198,8 @@ async def expect_reading_anchor(page: Page, anchor: dict[str, str | float]) -> N
                     scrollHeight: area.scrollHeight,
                     viewportHeight: area.clientHeight,
                     viewportWidth: area.clientWidth,
-                    rows: [...area.querySelectorAll('[data-thread-anchor]')].map(item => ({
-                        cursor: item.dataset.threadAnchor,
+                    rows: [...area.querySelectorAll('[data-session-anchor]')].map(item => ({
+                        cursor: item.dataset.sessionAnchor,
                         offset: item.getBoundingClientRect().top - top,
                         height: item.getBoundingClientRect().height,
                     })),
@@ -207,8 +207,8 @@ async def expect_reading_anchor(page: Page, anchor: dict[str, str | float]) -> N
             }""",
             anchor,
         )
-        thread_id = urlsplit(page.url).fragment.split("/")[-1]
-        (undeclared_outputs_dir() / f"reading-anchor-{thread_id}.json").write_text(json.dumps(geometry, indent=2))
+        session_id = urlsplit(page.url).fragment.split("/")[-1]
+        (undeclared_outputs_dir() / f"reading-anchor-{session_id}.json").write_text(json.dumps(geometry, indent=2))
         raise
 
 

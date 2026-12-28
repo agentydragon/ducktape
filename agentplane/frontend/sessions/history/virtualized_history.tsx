@@ -77,7 +77,7 @@ export function VirtualizedHistory({
         // An older page can prepend entities to the first row's group, which then takes their key:
         // the reader anchored on the row finds it again by its entities' keys.
         anchorKeys: row.entities.map(entityRowKey),
-        dataAttributes: { "data-thread-anchor": row.entities[0].cursor.toString() },
+        dataAttributes: { "data-session-anchor": row.entities[0].cursor.toString() },
         presentation: { kind: row.kind, entityCount: row.entities.length },
       }))}
       renderRow={(row) => (

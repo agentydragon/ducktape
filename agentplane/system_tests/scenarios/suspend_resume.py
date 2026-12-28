@@ -159,14 +159,14 @@ class _ResumeRun:
         async for attempt in assertion_attempts(timeout=30, interval=0.1):
             with attempt:
                 reserved = next(
-                    (row for row in await self._host_sessions() if row.session_id == str(agent.thread_id)), None
+                    (row for row in await self._host_sessions() if row.session_id == str(agent.session_id)), None
                 )
                 assert reserved is not None, "Dispatcher accepted a Session before the Runtime reserved it"
                 assert reserved.WhichOneof("host") == "environment_hosted"
                 assert reserved.environment_hosted.harness.state != harness_host_pb2.HarnessAttachment.STATE_ATTACHED
                 diagnostics = await self.client.runtime_diagnostics(self.view)
                 assert not any(
-                    str(agent.thread_id) in process.assigned_session_ids for process in diagnostics.processes
+                    str(agent.session_id) in process.assigned_session_ids for process in diagnostics.processes
                 ), "CreateSession unexpectedly started a native harness"
         self.agents[harness] = agent
         return agent
@@ -175,9 +175,9 @@ class _ResumeRun:
         """Check the seed turn and the native session it started."""
         assert seed.input_confirmed, f"{session_pb2.Harness.Name(harness)} did not confirm the seed input"
         agent = self.agents[harness]
-        self.seeded_history[harness] = await history_through_turn(self.client, agent.thread_id, completed_turns=1)
+        self.seeded_history[harness] = await history_through_turn(self.client, agent.session_id, completed_turns=1)
         snapshot = await self.client.runtime_diagnostics(self.view)
-        ready = next(row for row in await self._host_sessions() if row.session_id == str(agent.thread_id))
+        ready = next(row for row in await self._host_sessions() if row.session_id == str(agent.session_id))
         assert ready.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_ATTACHED
         assert not ready.active_turn_id
         assert not ready.pending_commands
@@ -189,12 +189,12 @@ class _ResumeRun:
             "system_test.sandbox.suspend_resume",
             attributes={"sandbox.name": self.view.name, "sandbox.uid": str(self.view.uid)},
         ):
-            assert len({agent.thread_id for agent in self.agents.values()}) == len(self.agents)
-            await self.client.suspend_sandbox(self.view)
+            assert len({agent.session_id for agent in self.agents.values()}) == len(self.agents)
+            await self.client.suspend_environment(self.view)
             await wait_until_suspended_without_pod(self.client, self.view)
             assert _storage_volumes(self.cluster, self.view.uid) == self.storage_volumes
             for harness, agent in self.agents.items():
-                self.suspended_history[harness] = await _committed_history(self.client, agent.thread_id)
+                self.suspended_history[harness] = await _committed_history(self.client, agent.session_id)
                 assert_history_prefix(self.seeded_history[harness], self.suspended_history[harness])
                 # Dispatcher returns its durable receipt without contacting the suspended runner.
                 (seed,) = [entry for entry in self.seeded_history[harness] if entry.event.HasField("command_admitted")]
@@ -211,7 +211,7 @@ class _ResumeRun:
                 ]
             )
             self.save()
-            await self.client.resume_sandbox(self.view)
+            await self.client.resume_environment(self.view)
 
             resumed = await wait_until_running(self.client, self.view)
             assert resumed.uid == self.view.uid
@@ -233,7 +233,7 @@ class _ResumeRun:
                     snapshot = await self.client.runtime_diagnostics(self.view)
             assert snapshot.environment_runtime_boot_id != self.initial_boot_id
             sessions = await self._host_sessions()
-            assert {row.session_id for row in sessions} == {str(agent.thread_id) for agent in self.agents.values()}
+            assert {row.session_id for row in sessions} == {str(agent.session_id) for agent in self.agents.values()}
             assert all(
                 row.WhichOneof("host") == "environment_hosted"
                 and row.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_DETACHED
@@ -258,7 +258,7 @@ class _ResumeRun:
         assert turn.resumed, f"{harness_name} did not report native session resume"
         assert turn.input_confirmed, f"{harness_name} did not confirm the resumed input"
         agent = self.agents[harness]
-        history = await history_through_turn(self.client, agent.thread_id, completed_turns=2)
+        history = await history_through_turn(self.client, agent.session_id, completed_turns=2)
         before = self.suspended_history[harness]
         assert_history_prefix(before, history)
         # History may settle streamed deltas; retained entries must still be ordered and unique.
@@ -274,7 +274,7 @@ class _ResumeRun:
         self.sessions.append(
             {
                 "harness": harness_name,
-                "thread_id": str(agent.thread_id),
+                "thread_id": str(agent.session_id),
                 "sealed_cursor": before[-1].cursor,
                 "reopened_cursor": continued[0].cursor,
                 "continued_cursor": history[-1].cursor,
@@ -294,7 +294,7 @@ class _ResumeRun:
             "old_credential": self.original_credential,
             "new_credential": self.resumed_credential,
             "threads": {
-                session_pb2.Harness.Name(harness): str(agent.thread_id) for harness, agent in self.agents.items()
+                session_pb2.Harness.Name(harness): str(agent.session_id) for harness, agent in self.agents.items()
             },
             "sessions": self.sessions,
             "checks": self.checks,

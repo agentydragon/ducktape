@@ -30,11 +30,11 @@ async def open_resources(
         if native_diagnostics:
 
             async def diagnostics() -> None:
-                for uid in client.opened_sandbox_uids:
+                for uid in client.opened_environment_uids:
                     with phase_tracer.start_as_current_span(
                         "system_test.diagnostics", attributes={"sandbox.uid": str(uid)}
                     ):
-                        await native_artifacts.capture(client, sandbox_uid=uid)
+                        await native_artifacts.capture(client, environment_uid=uid)
 
             # ExitStack runs diagnostics before deleting guests, and closes their client last.
             resources.push_async_callback(diagnostics)
