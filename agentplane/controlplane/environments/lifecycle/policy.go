@@ -408,11 +408,12 @@ func (s *Policy) callerIdentityCurrent(ctx context.Context, caller *identitypb.I
 	if !validIdentity(caller) {
 		return false, nil
 	}
-	uid, found, err := s.identities.GetIdentityUID(ctx, caller.GetName())
+	// Resolve by UID: the name only confirms the incarnation the UID names.
+	name, found, err := s.identities.GetIdentityName(ctx, caller.GetUid())
 	if err != nil {
 		return false, err
 	}
-	return found && uid != "" && uid == caller.GetUid(), nil
+	return found && name == caller.GetName(), nil
 }
 
 // ResumeDenial hides a foreign target when the denied Identity cannot read it.

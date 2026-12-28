@@ -113,11 +113,12 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 		return nil, status.Error(codes.FailedPrecondition, "the selected Identity is not the Identity the Sandbox runs as")
 	}
 	// Confirm the recorded binding against PolicyService before creating Thread metadata.
-	identity, err := h.identities.GetIdentity(ctx, &policypb.GetIdentityRequest{Name: environment.GetIdentityName()})
+	// Resolve by UID: the name only confirms the incarnation the UID names.
+	identity, err := h.identities.GetIdentity(ctx, &policypb.GetIdentityRequest{Uid: environment.GetIdentityUid()})
 	if err != nil {
 		return nil, sessionRPCError(err, "Policy service could not look up the Identity")
 	}
-	if environment.GetIdentityUid() == "" || identity.GetIdentity().GetDeletionTimestamp() != nil || identity.GetIdentity().GetIdentity().GetUid() != environment.GetIdentityUid() {
+	if environment.GetIdentityUid() == "" || identity.GetIdentity().GetDeletionTimestamp() != nil || identity.GetIdentity().GetIdentity().GetName() != environment.GetIdentityName() || identity.GetIdentity().GetIdentity().GetUid() != environment.GetIdentityUid() {
 		return nil, status.Error(codes.FailedPrecondition, "the Sandbox's bound Identity incarnation is unavailable")
 	}
 	defaults, setupScript, err := sessionDefaults(h.environmentPresets, h.threadPresets, environment, request.GetSetupScript() != nil, setupScript)
