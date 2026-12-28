@@ -48,7 +48,7 @@ func actionPolicy(policy *resourcepb.ActionPolicy) *resourcepb.Grant {
 }
 
 func exactActions(group string, names ...string) *resourcepb.Grant {
-	return actionPolicy(&resourcepb.ActionPolicy{Type: "exact_actions", Actions: map[string]*structpb.ListValue{group: policyspec.ActionNames(names...)}})
+	return actionPolicy(&resourcepb.ActionPolicy{Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, Actions: map[string]*structpb.ListValue{group: policyspec.ActionNames(names...)}})
 }
 
 // bind grants the caller the rules through one PolicySet and one PolicyBinding in the served API's policy namespace,
@@ -125,7 +125,7 @@ sessions:
 		t.Fatal(err)
 	}
 	s := serveWith(t, configured)
-	s.namespace.identities.SeedDatabasePolicySet(t, "delegated", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{actionPolicy(&resourcepb.ActionPolicy{Type: "caller_identity"})}})
+	s.namespace.identities.SeedDatabasePolicySet(t, "delegated", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{actionPolicy(&resourcepb.ActionPolicy{Evaluator: &resourcepb.ActionPolicy_CallerIdentity{CallerIdentity: &resourcepb.ActionPolicy_CallerIdentityMode{}}})}})
 	s.removeCallerBinding(t)
 	s.namespace.identities.SeedDatabasePolicyBinding(t, "everyone", &resourcepb.PolicyBindingSpec{
 		Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}}, PolicySetRefs: policyspec.RequestedSets("delegated"),
@@ -194,9 +194,9 @@ sessions:
 	callerRule := exactActions("sessions", "change", "single")
 	callerRule.GetAutoApprove().ExecutionProfileId = new("caller")
 	serviceRule := &resourcepb.Grant{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
-		Type: "argument_schema", Actions: map[string]*structpb.ListValue{"sessions": policyspec.ActionNames("change")},
+		Actions:            map[string]*structpb.ListValue{"sessions": policyspec.ActionNames("change")},
 		ExecutionProfileId: new("service"),
-		Schema:             policyspec.Object(`{"properties":{"target":{"const":"reviewed"}},"required":["target"]}`),
+		Evaluator:          &resourcepb.ActionPolicy_ArgumentSchema{ArgumentSchema: policyspec.Object(`{"properties":{"target":{"const":"reviewed"}},"required":["target"]}`)},
 	}}}
 	s.bind(t, exactActions("sessions", "change"), callerRule, serviceRule)
 
@@ -301,7 +301,7 @@ func TestASubmissionAPolicyAllowsArrivesAllowedWithTheObjectsItWasDecidedOn(t *t
 func TestAPublicRepositoryPolicyAllowsOnlyWhatGitHubConfirmsPublic(t *testing.T) {
 	s := serve(t)
 	s.bind(t, actionPolicy(&resourcepb.ActionPolicy{
-		Type: "github_public_repository", Actions: map[string]*structpb.ListValue{"test-github": policyspec.ActionNames("get_file_contents")},
+		Evaluator: &resourcepb.ActionPolicy_GithubPublicRepository{GithubPublicRepository: &resourcepb.ActionPolicy_GitHubPublicRepository{}}, Actions: map[string]*structpb.ListValue{"test-github": policyspec.ActionNames("get_file_contents")},
 	}))
 	submit := func(key, owner, repository string) *action_servicepb.ActionRequest {
 		t.Helper()
@@ -364,8 +364,8 @@ func TestUnvalidatedToolStillEnforcesArgumentPolicy(t *testing.T) {
 		t.Fatalf("unvalidated Action status = %v, %v", inspected, err)
 	}
 	s.bind(t, actionPolicy(&resourcepb.ActionPolicy{
-		Type: "argument_schema", Actions: map[string]*structpb.ListValue{"test-broken": policyspec.ActionNames("test-action")},
-		Schema: policyspec.Object(`{"type":"object","properties":{"safe":{"const":true}},"required":["safe"]}`),
+		Actions:   map[string]*structpb.ListValue{"test-broken": policyspec.ActionNames("test-action")},
+		Evaluator: &resourcepb.ActionPolicy_ArgumentSchema{ArgumentSchema: policyspec.Object(`{"type":"object","properties":{"safe":{"const":true}},"required":["safe"]}`)},
 	}))
 	denied := envelope(t, "test-unvalidated-denied", "test-broken", "test-action", map[string]any{"safe": false})
 	denied.DecidedOnly = true
@@ -564,8 +564,8 @@ func TestPolicyEvaluationFailureStopsLaterAutoApproval(t *testing.T) {
 	const definitions = `{"test-group":{"title":"t","description":"d","executor":{"executor_kind":"EXECUTOR_KIND_MCP","description":"e"},"actions":{"test-action":{"description":"d","input_schema":{"type":"object"}}}}}`
 	s := serveWith(t, newCatalog(t, definitions))
 	s.bind(t, actionPolicy(&resourcepb.ActionPolicy{
-		Type: "argument_schema", Actions: map[string]*structpb.ListValue{"test-group": policyspec.ActionNames("test-action")},
-		Schema: policyspec.Object(`{"properties":{"value":{"not":{"pattern":"^(?=a)(a+)+$"}}}}`),
+		Actions:   map[string]*structpb.ListValue{"test-group": policyspec.ActionNames("test-action")},
+		Evaluator: &resourcepb.ActionPolicy_ArgumentSchema{ArgumentSchema: policyspec.Object(`{"properties":{"value":{"not":{"pattern":"^(?=a)(a+)+$"}}}}`)},
 	}), exactActions("test-group", "test-action"))
 	args := map[string]any{"value": strings.Repeat("a", 96) + "!"}
 	request := envelope(t, "test-policy-pattern-timeout", "test-group", "test-action", args)

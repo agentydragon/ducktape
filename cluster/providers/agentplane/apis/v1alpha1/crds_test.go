@@ -49,7 +49,7 @@ func (a admission) check(t *testing.T, name string, fields, policies object, val
 					t.Fatal(err)
 				}
 				if policy := g.GetAutoApprove(); policy != nil {
-					if _, err := grants.TypedAction(policy); err != nil {
+					if err := grants.CheckAction(policy); err != nil {
 						t.Fatal(err)
 					}
 				}

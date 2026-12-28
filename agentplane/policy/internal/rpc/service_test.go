@@ -350,7 +350,7 @@ func exactActions(profile *string, actions ...string) *resourcepb.Grant {
 		panic(err)
 	}
 	return &resourcepb.Grant{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
-		Type: "exact_actions", Actions: map[string]*structpb.ListValue{"group": listed}, ExecutionProfileId: profile,
+		Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, Actions: map[string]*structpb.ListValue{"group": listed}, ExecutionProfileId: profile,
 	}}}
 }
 

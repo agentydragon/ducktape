@@ -103,10 +103,9 @@
                   "actions": {
                     "test-group": ["test-a"]
                   },
-                  "schema": {
+                  "argumentSchema": {
                     "type": 5
-                  },
-                  "type": "argument_schema"
+                  }
                 }
               }
             ]
@@ -276,7 +275,7 @@
                   "actions": {
                     "test-group": ["test-read", "test-a"]
                   },
-                  "type": "exact_actions"
+                  "exactActions": {}
                 }
               }
             ]
@@ -297,10 +296,9 @@
                   "actions": {
                     "test-group": ["test-a"]
                   },
-                  "schema": {
+                  "argumentSchema": {
                     "type": 5
-                  },
-                  "type": "argument_schema"
+                  }
                 }
               }
             ]
@@ -509,7 +507,7 @@
                   "actions": {
                     "test-group": ["test-read", "test-a"]
                   },
-                  "type": "exact_actions"
+                  "exactActions": {}
                 }
               }
             ]
@@ -637,7 +635,7 @@
                   "actions": {
                     "test-group": ["test-read", "test-a"]
                   },
-                  "type": "exact_actions"
+                  "exactActions": {}
                 }
               }
             ]
@@ -721,7 +719,7 @@
                   "actions": {
                     "test-group": ["test-read", "test-a"]
                   },
-                  "type": "exact_actions"
+                  "exactActions": {}
                 }
               }
             ]
@@ -1044,7 +1042,7 @@
                   "actions": {
                     "test-group": ["test-read", "test-a"]
                   },
-                  "type": "exact_actions"
+                  "exactActions": {}
                 }
               }
             ]
@@ -1071,7 +1069,7 @@
                     "test-another-group": ["test-c"],
                     "test-group": ["test-b", "test-a"]
                   },
-                  "type": "exact_actions"
+                  "exactActions": {}
                 }
               },
               {
@@ -1079,7 +1077,7 @@
                   "actions": {
                     "test-group": ["test-echo"]
                   },
-                  "schema": {
+                  "argumentSchema": {
                     "additionalProperties": false,
                     "properties": {
                       "count": {
@@ -1092,8 +1090,7 @@
                     },
                     "required": ["message"],
                     "type": "object"
-                  },
-                  "type": "argument_schema"
+                  }
                 }
               },
               {
@@ -1101,9 +1098,10 @@
                   "actions": {
                     "test-github": ["search_code", "get_file_contents"]
                   },
-                  "owner": "test-owner",
-                  "repository": "test-repo",
-                  "type": "github_repository"
+                  "githubRepository": {
+                    "owner": "test-owner",
+                    "repository": "test-repo"
+                  }
                 }
               },
               {
@@ -1111,7 +1109,7 @@
                   "actions": {
                     "test-github": ["get_file_contents"]
                   },
-                  "type": "github_public_repository"
+                  "githubPublicRepository": {}
                 }
               },
               {
@@ -1119,11 +1117,12 @@
                   "actions": {
                     "test-home-assistant": ["ha_call_service"]
                   },
-                  "entities": {
-                    "fan.test_fan": ["turn_off"],
-                    "light.test_lamp": ["turn_on", "toggle"]
-                  },
-                  "type": "home_assistant_entity_control"
+                  "homeAssistantEntityControl": {
+                    "entities": {
+                      "fan.test_fan": ["turn_off"],
+                      "light.test_lamp": ["turn_on", "toggle"]
+                    }
+                  }
                 }
               }
             ]
@@ -1540,7 +1539,7 @@
                     "test-another-group": ["test-c"],
                     "test-group": ["test-b", "test-a"]
                   },
-                  "type": "exact_actions"
+                  "exactActions": {}
                 }
               },
               {
@@ -1548,7 +1547,7 @@
                   "actions": {
                     "test-group": ["test-echo"]
                   },
-                  "schema": {
+                  "argumentSchema": {
                     "additionalProperties": false,
                     "properties": {
                       "count": {
@@ -1561,8 +1560,7 @@
                     },
                     "required": ["message"],
                     "type": "object"
-                  },
-                  "type": "argument_schema"
+                  }
                 }
               },
               {
@@ -1570,9 +1568,10 @@
                   "actions": {
                     "test-github": ["search_code", "get_file_contents"]
                   },
-                  "owner": "test-owner",
-                  "repository": "test-repo",
-                  "type": "github_repository"
+                  "githubRepository": {
+                    "owner": "test-owner",
+                    "repository": "test-repo"
+                  }
                 }
               },
               {
@@ -1580,7 +1579,7 @@
                   "actions": {
                     "test-github": ["get_file_contents"]
                   },
-                  "type": "github_public_repository"
+                  "githubPublicRepository": {}
                 }
               },
               {
@@ -1588,11 +1587,12 @@
                   "actions": {
                     "test-home-assistant": ["ha_call_service"]
                   },
-                  "entities": {
-                    "fan.test_fan": ["turn_off"],
-                    "light.test_lamp": ["turn_on", "toggle"]
-                  },
-                  "type": "home_assistant_entity_control"
+                  "homeAssistantEntityControl": {
+                    "entities": {
+                      "fan.test_fan": ["turn_off"],
+                      "light.test_lamp": ["turn_on", "toggle"]
+                    }
+                  }
                 }
               }
             ]
