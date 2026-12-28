@@ -541,7 +541,6 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
                 underline="never"
               >
                 <Group wrap="nowrap" gap="xs" w="100%">
-                  <IconMessages aria-hidden="true" />
                   <span className="agentplane-thread-list-row-name">{rowName}</span>
                   {closed}
                   {progress}
@@ -561,7 +560,6 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
           <Paper className="authored-thread-row" key={thread.threadId} p="md" withBorder>
             <Group gap="xs">
               {leading}
-              <IconMessages aria-hidden="true" />
               <Anchor component={Link} to={path}>
                 {rowName}
               </Anchor>
