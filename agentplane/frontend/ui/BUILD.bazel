@@ -257,6 +257,16 @@ ts_library(
 )
 
 ts_library(
+    name = "stream_detail",
+    srcs = ["stream_detail.ts"],
+    tsconfig = "//agentplane/frontend:tsconfig",
+    deps = [
+        ":format_time",
+        "//agentplane/frontend/transport:stream_status",
+    ],
+)
+
+ts_library(
     name = "last_seen",
     srcs = ["last_seen.tsx"],
     tsconfig = "//agentplane/frontend:tsconfig",
@@ -264,6 +274,7 @@ ts_library(
         ":format_time",
         ":icons",
         ":last_seen_css",
+        ":stream_detail",
         ":time_ago",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",

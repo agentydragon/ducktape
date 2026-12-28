@@ -70,6 +70,7 @@ agentplane_vitest_test(
     name = "sidebar_test",
     srcs = ["sidebar.test.tsx"],
     deps = [
+        ":connection_indicator",
         ":sidebar",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@connectrpc/connect",
@@ -114,12 +115,27 @@ ts_library(
 )
 
 ts_library(
+    name = "connection_indicator",
+    srcs = ["connection_indicator.tsx"],
+    tsconfig = "//agentplane/frontend:tsconfig",
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/transport:stream_status",
+        "//agentplane/frontend/ui:format_time",
+        "//agentplane/frontend/ui:stream_detail",
+    ],
+)
+
+ts_library(
     name = "app",
     srcs = [
         "app.tsx",
     ],
     tsconfig = "//agentplane/frontend:tsconfig",
     deps = [
+        ":connection_indicator",
         ":lazy_screen",
         ":new_version",
         ":shell_css",
@@ -160,7 +176,6 @@ ts_library(
         "//agentplane/frontend/threads:operator_thread_states",
         "//agentplane/frontend/transport:change_views",
         "//agentplane/frontend/transport:query",
-        "//agentplane/frontend/transport:stream_status",
         "//agentplane/frontend/ui:icons",
         "//agentplane/frontend/ui:placeholder",
     ],
