@@ -54,7 +54,7 @@ func (r *Runtime) GetStatus(ctx context.Context, _ *sessionpb.GetStatusRequest) 
 		return nil, err
 	}
 	result := &sessionpb.GetStatusResponse{EnvironmentRuntimeBootId: r.bootID}
-	for _, s := range r.sessions.Inventory() {
+	for _, s := range r.sessionList() {
 		process := s.ProcessStatus()
 		if process != nil {
 			result.Processes = append(result.Processes, process)
@@ -174,14 +174,23 @@ func sessionLifecycleBlocker(blocker lifecycle.Blocker) *sessionpb.EnvironmentRu
 	}
 }
 
+func (r *Runtime) sessionList() []*session.Session {
+	if r.sessions == nil {
+		return nil
+	}
+	return r.sessions.Inventory()
+}
+
 func (r *Runtime) sessionFacts(ctx context.Context) (*environmentruntimestatepb.EnvironmentRuntimeFacts, error) {
 	r.mu.Lock()
 	manager := r.sessions
 	r.mu.Unlock()
-	if manager == nil {
+	var sessions []*session.Session
+	if manager != nil {
+		sessions = manager.Inventory()
+	} else if r.config.hasHarnessStore() {
 		return &environmentruntimestatepb.EnvironmentRuntimeFacts{}, nil
 	}
-	sessions := manager.Inventory()
 	var blockers []*environmentlifecyclepb.AutosuspendBlocker
 	setup := false
 	for _, s := range sessions {

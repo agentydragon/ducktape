@@ -56,6 +56,31 @@ func workspaceTemplate(kind string, layout templatespec.VolumeLayoutType) *recor
 	return template
 }
 
+func TestPodWithoutHarnessStoreMountsOnlyWorkspace(t *testing.T) {
+	t.Parallel()
+	template := workspaceTemplate("pod", templatespec.DirectoryTree)
+	workspace := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "external-workspace", UID: "original"}}
+	r, c := newReconciler(t, true, template, workspace)
+	box := getEnvironment(t, r)
+	box.Spec.Attachments = &environmentapi.VolumeAttachments{WorkspaceVolumeUID: uuid.NewString()}
+	box.Status.Volumes = &environmentapi.EnvironmentVolumes{Workspace: &environmentapi.WorkspaceBinding{Name: workspace.Name, UID: string(workspace.UID), Layout: template.Spec.WorkspaceVolume.Layout}}
+	recordLegacyEnvironment(t, r, box)
+	reconcileOnce(t, r)
+	if getPVC(t, c) != nil || getRuntimePVC(t, c) != nil || getWorkspacePVC(t, c) != nil {
+		t.Fatal("expected only a workspace claim")
+	}
+	_, launch := getLaunch(t, c)
+	if launch.GetSandbox() != nil || launch.GetWorkspace().GetSandbox().GetUid() != string(box.UID) || launch.GetWorkspace().GetVolumeUid() != box.Spec.Attachments.WorkspaceVolumeUID || launch.GetHarnessStoreUid() != "" {
+		t.Fatalf("unexpected launch: %v", launch)
+	}
+	pod := getPod(t, c)
+	if pod == nil || !slices.ContainsFunc(pod.Spec.Volumes, func(v corev1.Volume) bool {
+		return v.Name == template.Spec.StateVolume.Name && v.EmptyDir != nil
+	}) {
+		t.Fatalf("expected Pod with ephemeral state mount: %v", pod)
+	}
+}
+
 func TestWorkspaceCreationRecordsLayoutAndRendersSupportedAttachments(t *testing.T) {
 	t.Parallel()
 	for _, scenario := range []struct {

@@ -15,12 +15,13 @@ import grpc
 from kubernetes_asyncio import client as k8s
 from kubernetes_asyncio.client.exceptions import ApiException
 
-from agentplane.controlplane.environments.api.environment_service_pb2 import CreateEnvironmentRequest
+from agentplane.controlplane.environments.api import environment_service_pb2 as env_pb2
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2_grpc
 from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient, EnvironmentRunner
 from agentplane.grpc.calls import ServiceError, dial
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
 from agentplane.history_service.client import HistoryServiceClient
+from agentplane.proto import volume_pb2
 from agentplane.proto.identity_pb2 import EnvironmentTarget, Identity, SandboxDestination
 from agentplane.system_tests.driver import environment_cleanup
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
@@ -70,7 +71,7 @@ class CentralStack:
         async with asyncio.timeout(15):
             while True:
                 try:
-                    await self.runner.list_sessions(expected_incarnation_uid=incarnation_uid)
+                    await self.runner.status(expected_incarnation_uid=incarnation_uid)
                     return
                 except ServiceError as error:
                     if error.code not in (grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.ABORTED):
@@ -91,14 +92,19 @@ async def _address(cluster: Cluster, core: k8s.CoreV1Api, service: str, port: in
 
 @asynccontextmanager
 async def _owned_native_environment(
-    cluster: Cluster, environment: EnvironmentServiceClient, name: str, template: str
+    cluster: Cluster, environment: EnvironmentServiceClient, name: str, template: str, workspace_uid: str
 ) -> AsyncIterator[tuple[EnvironmentTarget, Identity]]:
     """Own the acknowledged native Sandbox before readiness work and release its Identity last.
 
     Yields the Sandbox and the exact Identity incarnation it runs as."""
     async with AsyncExitStack() as cleanup:
         identity = await create_scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS))
-        request = CreateEnvironmentRequest(name=name, template=template, acting_identity_uid=identity["uid"])
+        request = env_pb2.CreateEnvironmentRequest(
+            name=name,
+            template=template,
+            acting_identity_uid=identity["uid"],
+            attachments=env_pb2.VolumeAttachments(workspace_volume_uid=workspace_uid),
+        )
         try:
             target = await environment.create_environment(request)
         except ServiceError as error:
@@ -221,8 +227,31 @@ async def central_stack(cluster: Cluster, *, template: str) -> AsyncIterator[Cen
             core = k8s.CoreV1Api(connection)
             sandbox = "systest-central-" + uuid4().hex[:8]
             environment = await cleanup.enter_async_context(native_environment_client(cluster))
+            workspace = env_pb2.CreateVolumeRequest(
+                uid=str(uuid4()),
+                purpose=volume_pb2.VOLUME_PURPOSE_WORKSPACE,
+                layout=volume_pb2.VOLUME_LAYOUT_DIRECTORY_TREE,
+                pool_uid=await environment.create_storage_pool("local-path"),
+                capacity_bytes=10 << 30,
+            )
+            await environment.unary(environment.stub.CreateVolume, workspace)
+
+            async def delete_workspace() -> None:
+                async with asyncio.timeout(60):
+                    while True:
+                        try:
+                            await environment.unary(
+                                environment.stub.DeleteVolume, env_pb2.DeleteVolumeRequest(uid=workspace.uid)
+                            )
+                            return
+                        except ServiceError as error:
+                            if error.code != grpc.StatusCode.UNAVAILABLE:
+                                raise
+                            await asyncio.sleep(1)
+
+            cleanup.push_async_callback(delete_workspace)
             sandbox_target, sandbox_identity = await cleanup.enter_async_context(
-                _owned_native_environment(cluster, environment, sandbox, template)
+                _owned_native_environment(cluster, environment, sandbox, template, workspace.uid)
             )
             sandbox, uid = sandbox_target.name, sandbox_target.uid
             with tracer.start_as_current_span(
@@ -254,12 +283,6 @@ async def central_stack(cluster: Cluster, *, template: str) -> AsyncIterator[Cen
                 request_timeout_s=2,
                 channel_credentials=await service_svid_credentials(cluster, RUNTIME_PROXY_TEST_READER_SECRET),
                 server_name=f"sessions.{cluster.namespace}.svc.cluster.local",
-            )
-            host = EnvironmentControlClient(
-                control_target=await _address(cluster, core, "runtime-gateway", 8082),
-                request_timeout_s=2,
-                channel_credentials=sampler_credentials,
-                server_name=f"runtime-gateway.{cluster.namespace}.svc.cluster.local",
             )
             destination = SandboxDestination(target=EnvironmentTarget(uid=uid))
             sampler_channel = await stack.enter_async_context(
@@ -294,7 +317,7 @@ async def central_stack(cluster: Cluster, *, template: str) -> AsyncIterator[Cen
                 environment=environment,
                 identity=sandbox_identity,
                 incarnation_uid=incarnation,
-                runner=EnvironmentRunner(gateway, destination, host_control=host),
+                runner=EnvironmentRunner(gateway, destination),
             )
         await deployed.wait_for_runner(incarnation)
         yield deployed

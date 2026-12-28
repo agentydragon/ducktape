@@ -122,11 +122,13 @@ func (s *Server) Listen(executor executorpb.ExecutorServer) (net.Listener, *grpc
 	healthServer := health.NewServer()
 	healthServer.SetServingStatus("", grpc_health_v1.HealthCheckResponse_SERVING)
 	healthServer.SetServingStatus(environmentruntimepb.EnvironmentRuntime_ServiceDesc.ServiceName, grpc_health_v1.HealthCheckResponse_SERVING)
-	healthServer.SetServingStatus(harnesshostpb.HarnessHost_ServiceDesc.ServiceName, grpc_health_v1.HealthCheckResponse_SERVING)
 	healthServer.SetServingStatus(executorpb.Executor_ServiceDesc.ServiceName, grpc_health_v1.HealthCheckResponse_SERVING)
 	grpc_health_v1.RegisterHealthServer(server, healthServer)
 	environmentruntimepb.RegisterEnvironmentRuntimeServer(server, s)
-	harnesshostpb.RegisterHarnessHostServer(server, s.harnessHost)
+	if s.harnessHost != nil {
+		healthServer.SetServingStatus(harnesshostpb.HarnessHost_ServiceDesc.ServiceName, grpc_health_v1.HealthCheckResponse_SERVING)
+		harnesshostpb.RegisterHarnessHostServer(server, s.harnessHost)
+	}
 	executorpb.RegisterExecutorServer(server, executor)
 	return listener, server, nil
 }

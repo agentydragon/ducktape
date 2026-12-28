@@ -75,6 +75,7 @@ type EnvironmentSnapshot struct {
 	WakeOnSend     bool
 	WakeGeneration int64
 	ManualStop     bool
+	Attachments    *environmentpb.VolumeAttachments
 	Incarnation    string
 	Deleting       bool
 	ReadyDetail    string
@@ -578,6 +579,9 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 	}
 	if !store.SameIdentity(named, execution.Identity) {
 		return nil, status.Error(codes.FailedPrecondition, "the named Identity is not the Identity the Sandbox runs as")
+	}
+	if sessionPlacement == placement.EnvironmentHosted && current.Attachments != nil && current.Attachments.GetHarnessStoreUid() == "" {
+		return nil, status.Error(codes.FailedPrecondition, "native Sessions require a HarnessStore")
 	}
 	commit := func(ctx context.Context) (*store.Session, error) {
 		return s.Store.CreateSessionWithAdmissionCheck(ctx, request.GetSessionId(), current.Name, current.UID, sessionPlacement,

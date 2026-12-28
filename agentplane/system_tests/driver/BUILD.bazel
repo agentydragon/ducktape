@@ -270,6 +270,7 @@ py_library(
         "//agentplane/harness_host:harness_host_pb2_grpc",
         "//agentplane/history_service:client",
         "//agentplane/proto:identity_pb2",
+        "//agentplane/proto:volume_pb2",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//grpcio",
         "@pypi//kubernetes_asyncio",

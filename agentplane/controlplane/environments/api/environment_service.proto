@@ -201,6 +201,14 @@ message CreateEnvironmentRequest {
   // Direct managers can attach independent storage at creation. Empty selects template defaults.
   string workspace_volume_uid = 18;
   string harness_store_uid = 19;
+  // Complete list for direct managers. Mutually exclusive with the flat fields above.
+  VolumeAttachments attachments = 20 [(agentplane.proto.action_omit) = true];
+}
+
+// A workspace is required. Without a HarnessStore only a Pod Executor can run.
+message VolumeAttachments {
+  string workspace_volume_uid = 1;
+  string harness_store_uid = 2;
 }
 
 message EnvironmentLaunchOrigin {
@@ -570,6 +578,8 @@ message EnvironmentConfiguration {
   bool running = 11;
   // Independently managed state Volume, when configured.
   string harness_store_uid = 12;
+  // Absent for legacy requests, whose state is managed or template-owned.
+  VolumeAttachments attachments = 13;
 }
 
 message EnvironmentObservedState {

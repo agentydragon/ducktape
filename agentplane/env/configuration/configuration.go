@@ -398,6 +398,17 @@ func loadLaunch(path string, launch *envconfig.Launch) error {
 	if err := protosettings.Validate(launch); err != nil {
 		return err
 	}
+	// Normalize the identity only after validating the wire contract. Legacy
+	// binaries require the top-level identity and reject explicit attachments.
+	if w := launch.GetWorkspace(); w != nil {
+		if launch.Sandbox != nil || !canonicaluuid.Valid(w.GetVolumeUid()) {
+			return errors.New("invalid workspace launch")
+		}
+		launch.Sandbox = w.Sandbox
+	}
+	if launch.Sandbox == nil {
+		return errors.New("missing Sandbox launch identity")
+	}
 	// No controller wrote both forms. Reject a second, potentially conflicting
 	// identity pin without interpreting it. Ignore unrelated unknown fields.
 	sandbox := launch.GetSandbox().ProtoReflect()

@@ -166,20 +166,25 @@ func TestServiceProfileCreatesAndDeletesWithoutLauncherAuthority(t *testing.T) {
 		"idle_suspend_after": "1800s",
 	}
 	profile := &executionprofile.Profile{Mode: executionprofile.ActionService}
-	args["launch_origin"] = map[string]any{"action_group": "forged"}
-	spoof := requestFor("create", args)
-	spoof.ExecutionProfile = profile
-	if out, err := executor.Attempt(t.Context(), spoof); backend.GotCreate != nil || err == nil && out.State == store.ExecutionSucceeded {
-		t.Fatalf("forwarded forged origin: %+v, %v", out, err)
+	for field, value := range map[string]any{
+		"launch_origin": map[string]any{"action_group": "forged"},
+		"attachments":   map[string]any{"workspace_volume_uid": serviceexectest.SessionID},
+	} {
+		args[field] = value
+		spoof := requestFor("create", args)
+		spoof.ExecutionProfile = profile
+		if out, err := executor.Attempt(t.Context(), spoof); backend.GotCreate != nil || err == nil && out.State == store.ExecutionSucceeded {
+			t.Fatalf("forwarded forbidden %s: %+v, %v", field, out, err)
+		}
+		delete(args, field)
 	}
-	delete(args, "launch_origin")
 	create := requestFor("create", args)
 	create.ExecutionProfile = profile
 	out, err := executor.Attempt(t.Context(), create)
 	got := backend.GotCreate
 	if err != nil || out.State != store.ExecutionSucceeded || got == nil || got.Name != "work" || got.Template != "pod" ||
 		got.ActingIdentityUid != serviceexectest.CallerUID || got.WorkspaceVolumeUid != serviceexectest.SessionID ||
-		got.HarnessStoreUid != serviceexectest.CommandID || got.IdleSuspendAfter.AsDuration() != 30*time.Minute || got.LaunchOrigin != nil {
+		got.HarnessStoreUid != serviceexectest.CommandID || got.IdleSuspendAfter.AsDuration() != 30*time.Minute || got.LaunchOrigin != nil || got.Attachments != nil {
 		t.Fatalf("create: %+v, %v, request %v", out, err, got)
 	}
 	remove := requestFor("delete", map[string]any{"environment_uid": serviceexectest.CommandID})

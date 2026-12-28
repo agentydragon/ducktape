@@ -4,6 +4,9 @@ import asyncio
 import json
 from uuid import uuid4
 
+import grpc
+import pytest
+
 from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.env.native.codex.testing import responses_sse
@@ -43,6 +46,38 @@ async def pod_exec_session_rebinds_after_sandbox_suspend_resume(
         target = identity_pb2.EnvironmentTarget(
             namespace=cluster.namespace, name=deployed.sandbox, uid=deployed.sandbox_uid
         )
+        initial = await environments.get_environment(target)
+        assert initial.configuration.attachments.workspace_volume_uid
+        assert not initial.configuration.attachments.harness_store_uid
+        assert not initial.configuration.harness_store_uid
+        workspace = initial.observed_state.workspace_binding
+        assert workspace.uid
+        assert not await cluster.kubectl("get", "pvc", f"{target.name}-state", "--ignore-not-found", "-o", "name")
+        pod = await cluster.get_object("pod", target.name)
+        claims = [
+            v["persistentVolumeClaim"]["claimName"] for v in pod["spec"]["volumes"] if "persistentVolumeClaim" in v
+        ]
+        assert claims == [workspace.name]
+
+        with pytest.raises(grpc.aio.AioRpcError) as refused:
+            await deployed.dispatcher.CreateSession(
+                session_dispatcher_pb2.CreateSessionRequest(
+                    session_id=str(uuid4()),
+                    identity=deployed.identity,
+                    spec=session_pb2.SessionSpec(
+                        placement=session_pb2.SessionPlacement(
+                            environment_hosted=session_pb2.EnvironmentHostedPlacement(
+                                environment_uid=target.uid, harness=session_pb2.HARNESS_CODEX
+                            )
+                        ),
+                        cwd=cwd,
+                        model=model_id,
+                    ),
+                ),
+                timeout=15,
+            )
+        assert refused.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+        assert "HarnessStore" in (refused.value.details() or "")
         model = scripted.session_model(session_id, session_pb2.HARNESS_CODEX)
         assert isinstance(model, CodexModel)
         created = await create_exact_codex_session(deployed, session_id, model_id=model_id, cwd=cwd, setup_script=":\n")
@@ -123,6 +158,7 @@ async def pod_exec_session_rebinds_after_sandbox_suspend_resume(
         await environments.resume_environment(target)
         resumed = await wait_until_running(environments, target)
         assert resumed.uid == deployed.sandbox_uid
+        assert resumed.observed_state.workspace_binding == workspace
         assert resumed.kubernetes_diagnostics.HasField("pod")
         assert resumed.kubernetes_diagnostics.pod.uid != previous_incarnation
         # Controller readiness precedes the Gateway's independent Runtime watch. The scenario

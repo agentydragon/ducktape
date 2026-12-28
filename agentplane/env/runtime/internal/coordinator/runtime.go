@@ -28,6 +28,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/scripts"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/session"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
+	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/llm_ingress/api/modelconfigpb"
 	environmentruntimetransport "github.com/agentydragon/ducktape/agentplane/net/peertls"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
@@ -35,6 +36,7 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	cosiruntime "github.com/cosi-project/runtime/pkg/controller/runtime"
 	"github.com/cosi-project/runtime/pkg/state"
+	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
@@ -45,6 +47,11 @@ const (
 	RuntimeScopeID supervision.SystemdScopeID = supervision.SystemdEnvironmentRuntimeScopeID
 	HarnessScopeID supervision.SystemdScopeID = "harness"
 )
+
+// A legacy launch without a managed UID still has template-owned state.
+func (c Config) hasHarnessStore() bool {
+	return c.Launch.GetWorkspace() == nil || c.Launch.HarnessStoreUid != nil
+}
 
 // Config contains the resolved environment configuration.
 type Config struct {
@@ -177,7 +184,14 @@ func sessionStore(dir string) cosistate.Store {
 // selects the production Runtime lifecycle store; a nonnil one lets focused tests inject controller
 // state without changing the production process topology.
 func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Runtime, error) {
-	if !filepath.IsAbs(config.StateDir) {
+	if !config.hasHarnessStore() {
+		if config.Supervision != "pid1" || config.ExecutionBackend == nil {
+			return nil, errors.New("a workspace without a HarnessStore requires a Pod Executor")
+		}
+		if config.Launch.GetScopeRuntimeState() || config.Launch.HarnessStoreUid != nil || config.HarnessStoreUID != "" {
+			return nil, errors.New("workspace launch has inconsistent HarnessStore settings")
+		}
+	} else if !filepath.IsAbs(config.StateDir) {
 		return nil, errors.New("environment state directory must be absolute")
 	}
 	if config.Launch.GetSandbox().GetName() == "" || config.Launch.GetSandbox().GetUid() == "" {
@@ -202,9 +216,7 @@ func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Ru
 	if config.ExecutionBackend != nil && (config.HarnessEnvironment == nil) {
 		return nil, errors.New("execution service requires a resolved harness environment")
 	}
-	if err := retained.EnsureDirectory(config.StateDir); err != nil {
-		return nil, err
-	}
+
 	security, err := controlSecurity.Open(context.Background())
 	if err != nil {
 		return nil, fmt.Errorf("open Environment Runtime control security: %w", err)
@@ -228,7 +240,12 @@ func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Ru
 	// BoltDB lock excludes another Runtime for the lifetime of this state.
 	lifecycleState := injectedState
 	var lifecycleStore io.Closer
-	if lifecycleState == nil {
+	if !config.hasHarnessStore() {
+		lifecycleState = state.WrapCore(inmem.NewState())
+	} else if lifecycleState == nil {
+		if err := retained.EnsureDirectory(config.StateDir); err != nil {
+			return nil, err
+		}
 		// A retained state volume can move between Environments. Each needs its
 		// own Session records and quiescence seal there.
 		sessionDir := config.StateDir
@@ -285,13 +302,17 @@ func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Ru
 		}
 		return nil, err
 	}
+	var host harnesshostpb.HarnessHostServer
+	if config.hasHarnessStore() {
+		host = &harnessHost{runtime: r}
+	}
 	r.control = control.New(control.Config{
 		EnvironmentUID: config.Launch.GetSandbox().GetUid(), BootID: r.bootID,
 		ListenAddress: config.Control.GetListenAddress(), Security: security,
 		IsClosing: r.isClosing, AdoptIncarnation: r.adoptIncarnation,
 		Facts: r.facts, Changes: r.changesSince,
 		Interceptor: config.ControlInterceptor,
-	}, r, &harnessHost{runtime: r})
+	}, r, host)
 	r.executorProxy = newExecutionProxy(r)
 	securityTransferred = true
 	return r, nil

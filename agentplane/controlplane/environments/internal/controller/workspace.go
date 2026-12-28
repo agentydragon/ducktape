@@ -36,7 +36,7 @@ func (r *Reconciler) ensureWorkspaceVolume(ctx context.Context, environment *env
 	if environment.Status.Volumes != nil {
 		binding = environment.Status.Volumes.Workspace
 	}
-	if environment.Spec.WorkspaceVolumeUID != "" {
+	if environment.Spec.Volumes().WorkspaceVolumeUID != "" {
 		if binding == nil || workspace == nil || binding.Layout != workspace.Layout {
 			return layoutMismatch("attached workspace layout differs from the template"), nil
 		}

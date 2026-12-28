@@ -329,6 +329,19 @@ func TestDirectCreatorOwnsOnlyItsPairedCreates(t *testing.T) {
 	create(origin, codes.PermissionDenied)
 	origin.Name = "launched"
 	origin.WorkspaceVolumeUid, origin.HarnessStoreUid = "", ""
+	explicit := proto.CloneOf(origin)
+	explicit.Attachments = &environmentpb.VolumeAttachments{WorkspaceVolumeUid: req.WorkspaceVolumeUid}
+	create(explicit, codes.PermissionDenied)
+	explicit.LaunchOrigin = nil
+	create(explicit, codes.PermissionDenied)
+	explicit.Attachments.HarnessStoreUid = req.HarnessStoreUid
+	create(explicit, codes.PermissionDenied)
+	mixed := proto.CloneOf(req)
+	mixed.Attachments = explicit.Attachments
+	create(mixed, codes.PermissionDenied)
+	if _, err := rpc.CreateEnvironment(serviceContext(t, peertls.ActionsURI), mixed); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("manager mixed storage forms: %v", err)
+	}
 	check(broker, create(origin, codes.OK), codes.PermissionDenied)
 	for _, uid := range []string{"", uuid.Nil.String(), "{" + req.WorkspaceVolumeUid + "}", req.HarnessStoreUid} {
 		bad := proto.CloneOf(req)

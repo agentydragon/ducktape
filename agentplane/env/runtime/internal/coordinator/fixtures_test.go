@@ -149,6 +149,9 @@ func newLifecycleRuntimeWithState(t *testing.T, config runtimeTestConfig, store 
 			}
 			return
 		}
+		if r.sessionWorkerDone == nil {
+			return
+		}
 		select {
 		case <-r.sessionWorkerDone:
 			if r.sessionWorkerErr != nil && !config.expectCloseError {

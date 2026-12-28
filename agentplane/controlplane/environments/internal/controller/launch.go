@@ -44,10 +44,14 @@ func (r *KubernetesBackend) ensureLaunch(ctx context.Context, environment *envir
 	file := &envconfig.Launch{
 		Sandbox: &envconfig.Sandbox{ControlUri: proto.String(issued.URI), Name: proto.String(environment.Name), Uid: proto.String(string(environment.UID))},
 	}
+	if a := environment.Spec.Attachments; a != nil {
+		file.Workspace = &envconfig.WorkspaceLaunch{Sandbox: file.Sandbox, VolumeUid: proto.String(a.WorkspaceVolumeUID)}
+		file.Sandbox = nil
+	}
 	if environment.Spec.ScopeRuntimeState {
 		file.ScopeRuntimeState = proto.Bool(true)
 	}
-	if uid := environment.Spec.HarnessStoreUID; uid != "" {
+	if uid := environment.Spec.Volumes().HarnessStoreUID; uid != "" {
 		file.HarnessStoreUid = proto.String(uid)
 	}
 	binary, err := proto.MarshalOptions{Deterministic: true}.Marshal(file)

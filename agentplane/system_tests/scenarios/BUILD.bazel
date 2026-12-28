@@ -33,7 +33,9 @@ py_library(
         "//agentplane/testing:codex_model",
         "//agentplane/testing:scripted_model",
         "//devinfra/testing:undeclared_outputs",
+        "@pypi//grpcio",
         "@pypi//protobuf",
+        "@pypi//pytest",
     ],
 )
 

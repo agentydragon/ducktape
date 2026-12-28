@@ -34,6 +34,9 @@ func (s *Service) managementAccess(caller string) (*management.Access, error) {
 }
 
 func (s *Service) authorizeCreate(caller string, request *environmentpb.CreateEnvironmentRequest) error {
+	if request.GetAttachments() != nil && (request.GetLaunchOrigin() != nil || !s.serviceManagers.Has(caller) || s.directCreators.Has(caller)) {
+		return status.Error(codes.PermissionDenied, "only direct managers may specify attachments")
+	}
 	workspace, harness := request.GetWorkspaceVolumeUid(), request.GetHarnessStoreUid()
 	if origin := request.GetLaunchOrigin(); origin != nil {
 		if !s.serviceLaunchers.Has(caller) || workspace != "" || harness != "" {

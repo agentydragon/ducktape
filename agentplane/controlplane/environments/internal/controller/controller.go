@@ -239,12 +239,12 @@ func (r *Reconciler) finalize(ctx context.Context, environment *environmentapi.E
 		return w, nil, err
 	}
 	own := pvc != nil && ownedBy(pvc, environment)
-	if environment.Spec.HarnessStoreUID != "" {
+	if environment.Spec.Volumes().HarnessStoreUID != "" {
 		// A retained store is not labelled as a Sandbox child. A previously
 		// published incarnation still has to seal before the reservation is released.
 		own = true
 	}
-	// Without an owned state PVC the Sandbox never had an Environment Runtime. A retained published
+	// Execution-only Pods have no native Sessions to seal. A retained published
 	// incarnation still needs sealing even when its Pod disappeared before deletion.
 	needsQuiesce := own && !environmentSessionsQuiesced(environment)
 	var runtimeUID string
@@ -254,7 +254,7 @@ func (r *Reconciler) finalize(ctx context.Context, environment *environmentapi.E
 	}
 	if needsQuiesce {
 		var blocked *unready
-		if environment.Spec.HarnessStoreUID != "" {
+		if environment.Spec.Volumes().HarnessStoreUID != "" {
 			if blocked, err := r.ensureStateVolume(ctx, environment, &w); blocked != nil || err != nil {
 				return w, blocked, err
 			}
@@ -587,12 +587,12 @@ func render(environment *environmentapi.Environment, template *recordstore.Templ
 		return nil, blocked
 	}
 	for _, volume := range managed {
-		spec.Volumes = append(spec.Volumes, corev1.Volume{
-			Name: volume.name,
-			VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
-				ClaimName: volume.claim,
-			}},
-		})
+		source := corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: volume.claim}}
+		if !environment.Spec.HasHarnessStore() && volume.name == template.Spec.StateVolume.Name {
+			// Keep the template's working directory and nested workspace mount.
+			source = corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}
+		}
+		spec.Volumes = append(spec.Volumes, corev1.Volume{Name: volume.name, VolumeSource: source})
 	}
 	annotations := maps.Clone(podTemplate.Annotations)
 	if annotations == nil {
