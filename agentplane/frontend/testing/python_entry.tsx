@@ -75,7 +75,7 @@ import { mount } from "./mount";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createAppQueryClient } from "../transport/query";
 import { ChronologicalDebugProvider } from "../sessions/history/chronological_debug";
-import { DebugHistoryTrigger, ReasoningVisual, ShellCallVisual } from "./disclosure_visual";
+import { DebugHistoryTrigger, ShellCallVisual } from "./disclosure_visual";
 import { EnvironmentIdentity } from "../sessions/environment_identity";
 import { rememberRowHeight } from "../../../util/frontend/transcript/history_sizes";
 import { liveStream } from "./stream_status";
@@ -290,9 +290,6 @@ const visualHarness = {
         <DebugHistoryTrigger />
       </ChronologicalDebugProvider>
     );
-  },
-  mountReasoning(props: Parameters<typeof ReasoningVisual>[0]): void {
-    mount(<ReasoningVisual {...props} />);
   },
   mountShellCall(props: Parameters<typeof ShellCallVisual>[0]): void {
     mount(<ShellCallVisual {...props} />);

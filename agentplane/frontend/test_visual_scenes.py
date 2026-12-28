@@ -19,13 +19,7 @@ from agentplane.frontend.testing.app import (
     Scene,
 )
 from agentplane.frontend.testing.visual_assertions import _focus, _open_phone_navigation
-from agentplane.frontend.testing.visual_fixtures import (
-    DESKTOP_AND_MOBILE,
-    LINKED_REASONING,
-    MOBILE_ONLY,
-    routed_content_width,
-    routed_width,
-)
+from agentplane.frontend.testing.visual_fixtures import DESKTOP_AND_MOBILE, MOBILE_ONLY, routed_content_width
 from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.page_capture import wait_for_stable
 from testing.frontend_visual.viewports import DESKTOP, MOBILE, Viewport
@@ -867,24 +861,6 @@ async def test_session_unnamed(view: VisualPage, app: AgentplaneFixture) -> None
     await app.mount_session(UNNAMED_THREAD)
     await view.page.wait_for_selector('[data-thread-anchor="34"]', state="attached")
     await view.capture()
-
-
-async def test_session_standalone_reasoning(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
-    text = "Weighing which path to try next."
-    await app.mount_reasoning(width=routed_width(viewport), steps=[text])
-    await expect(view.page.locator(".transcript-step-preview .ui-markdown--single-line")).to_have_text(text)
-    await view.capture(target=view.page.get_by_test_id("history-row-frame"))
-
-
-@MOBILE_ONLY
-async def test_session_standalone_reasoning_preview(
-    view: VisualPage, app: AgentplaneFixture, viewport: Viewport
-) -> None:
-    await app.mount_reasoning(width=routed_width(viewport), steps=[LINKED_REASONING])
-    summary = view.page.locator(".transcript-step-details .ui-disclosure-summary")
-    await expect(summary).to_contain_text("projection path")
-    await expect(summary.locator("a")).to_have_count(0)
-    await view.capture(target=view.page.get_by_test_id("history-row-frame"))
 
 
 @DESKTOP_AND_MOBILE

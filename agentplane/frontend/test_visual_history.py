@@ -21,7 +21,7 @@ from agentplane.frontend.testing.visual_assertions import (
     _rollout_start,
     _tool_steps,
 )
-from agentplane.frontend.testing.visual_fixtures import DESKTOP_AND_MOBILE, LINKED_REASONING, MOBILE_ONLY, routed_width
+from agentplane.frontend.testing.visual_fixtures import DESKTOP_AND_MOBILE, MOBILE_ONLY, routed_width
 from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.page_capture import wait_for_stable
 from testing.frontend_visual.viewports import DESKTOP, MOBILE, MOBILE_TOUCH, Viewport
@@ -677,75 +677,6 @@ async def test_revised_recovery_tool_output(recovery_tools: VisualPage, viewport
 
 @DESKTOP_AND_MOBILE
 @pytest.mark.parametrize("color_scheme", ["light", "dark"])
-async def test_reasoning_inside_tool_run(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
-    await app.mount_reasoning(
-        width=routed_width(viewport),
-        steps=[
-            {
-                "tool": "Read",
-                "arguments": {"path": "README.md"},
-                "output": "# test-repository\n\nRepository instructions are available.",
-            },
-            (
-                "I will compare the projected row with its source payload. **The streamed body must retain its Markdown "
-                "formatting** while the one-line preview clips what does not fit. I will verify the fetch path and "
-                "expanded content before changing behavior. "
-            )
-            * 2,
-        ],
-    )
-    page = view.page
-    await _open_run(page)
-    reasoning = page.locator(".transcript-step-details").filter(
-        has=page.locator(".transcript-step-title:text-is('Reasoning')")
-    )
-    title_size = await reasoning.locator(".transcript-step-title").evaluate("el => getComputedStyle(el).fontSize")
-    preview_size = await reasoning.locator(".ui-markdown--single-line").evaluate("el => getComputedStyle(el).fontSize")
-    assert title_size == preview_size
-    await reasoning.locator(".ui-disclosure-summary").first.click()
-    await expect(reasoning.locator(".ui-disclosure-panel .ui-markdown")).to_be_visible()
-    await page.mouse.move(0, 0)
-    await view.capture(target=page.get_by_test_id("history-row-frame"))
-
-
-@DESKTOP_AND_MOBILE
-@pytest.mark.parametrize("color_scheme", ["light", "dark"])
-async def test_consecutive_reasoning_group_inside_tool_run(
-    view: VisualPage, app: AgentplaneFixture, viewport: Viewport
-) -> None:
-    # Three empty reasoning summaries should fold into one group between the tool calls.
-    await app.mount_reasoning(
-        width=routed_width(viewport),
-        steps=[
-            {"tool": "Bash", "arguments": {"command": "agentplane actions submit sandbox/exec"}},
-            "",
-            "",
-            "",
-            {"tool": "Bash", "arguments": {"command": "agentplane actions submit kubernetes_admin/pods_log"}},
-        ],
-    )
-    page = view.page
-    await _open_run(page)
-    steps = page.locator(".transcript-steps").first
-    reasoning_group = steps.locator(":scope > .ui-collapsible-card").nth(1)
-    summary = reasoning_group.locator(".ui-disclosure-summary").first
-    await expect(summary).to_have_attribute("aria-expanded", "false")
-    await expect(reasoning_group.locator(".transcript-step-title")).to_have_text("Reasoning")
-    await expect(reasoning_group.locator(".transcript-step-preview .ui-markdown--single-line")).to_be_attached()
-    await page.mouse.move(0, 0)
-    await view.capture(target=page.get_by_test_id("history-row-frame"))
-
-    await summary.click()
-    await expect(summary).to_have_attribute("aria-expanded", "true")
-    await expect(reasoning_group.locator(".ui-disclosure-panel .transcript-step-title")).to_have_text(
-        ["Reasoning", "Reasoning", "Reasoning"]
-    )
-    await page.mouse.move(0, 0)
-    await view.capture(name="reasoning_items", target=page.get_by_test_id("history-row-frame"))
-
-
-@DESKTOP_AND_MOBILE
-@pytest.mark.parametrize("color_scheme", ["light", "dark"])
 async def test_reasoning_heading_sticks_at_history_bottom(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.LONG_STANDALONE_REASONING)
     await app.mount_session(IDLE_SESSION)
@@ -768,62 +699,6 @@ async def test_reasoning_heading_sticks_at_history_bottom(view: VisualPage, app:
     await expect(control).to_have_attribute("aria-expanded", "false")
     await page.mouse.move(0, 0)
     await view.capture(name="collapsed", target=page.locator("#app"))
-
-
-async def test_standalone_reasoning_opens_session_standalone_reasoning_open(
-    view: VisualPage, app: AgentplaneFixture, viewport: Viewport
-) -> None:
-    await app.mount_reasoning(width=routed_width(viewport), steps=[LINKED_REASONING])
-    page = view.page
-    reasoning = page.locator(".transcript-step-details")
-    summary = reasoning.locator(".ui-disclosure-summary")
-    await summary.click()
-    await expect(summary).to_have_attribute("aria-expanded", "true")
-    await expect(reasoning.locator(".ui-disclosure-panel .ui-markdown")).to_be_visible()
-    await expect(reasoning.locator('a[href="https://example.test/projection"]')).to_have_text("projection path")
-    await page.mouse.move(0, 0)
-    await view.capture(target=page.get_by_test_id("history-row-frame"))
-
-
-@DESKTOP_AND_MOBILE
-async def test_standalone_reasoning_compact_markdown_and_code_fence(
-    view: VisualPage, app: AgentplaneFixture, viewport: Viewport
-) -> None:
-    markdown = """> Check
-
-| State | Count |
-| --- | --- |
-| Ready | 2 |
-
-- Parsed
-- Complete
-
-```python
-def greet(name: str) -> str:
-    return f"Hello, {name}!"
-```
-
-The complete result remains available when expanded."""
-    await app.mount_reasoning(width=routed_width(viewport), steps=[markdown])
-    page = view.page
-    reasoning = page.locator(".transcript-step-details")
-    summary = reasoning.locator(".ui-disclosure-summary").first
-    preview = reasoning.locator(".transcript-step-preview .ui-markdown--single-line")
-    await expect(summary).to_have_attribute("aria-expanded", "false")
-    await expect(preview.locator(".ui-code-inline")).to_be_attached()
-    await expect(preview).to_contain_text("> Check")
-    await expect(preview).to_contain_text("State | Count ; Ready | 2")
-    await expect(preview).to_contain_text("• Parsed • Complete")
-    await wait_for_stable(page)
-    await view.capture(target=page.get_by_test_id("history-row-frame"))
-
-    await summary.click()
-    await expect(summary).to_have_attribute("aria-expanded", "true")
-    await expect(reasoning.locator(".ui-disclosure-panel .ui-markdown")).to_be_visible()
-    await expect(reasoning.locator(".ui-code-block .cm-content")).to_be_attached()
-    await wait_for_stable(page)
-    await page.mouse.move(0, 0)
-    await view.capture(name="expanded", target=page.get_by_test_id("history-row-frame"))
 
 
 @DESKTOP_AND_MOBILE

@@ -264,6 +264,19 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
+    srcs = ["reasoning_entry.tsx"],
+    suite = "reasoning",
+    title = "reasoning rows",
+    deps = [
+        ":disclosure_visual",
+        ":mount",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+    ],
+)
+
+agentplane_ts_visual_test(
     srcs = ["tool_run_entry.tsx"],
     suite = "tool_run",
     title = "tool run",

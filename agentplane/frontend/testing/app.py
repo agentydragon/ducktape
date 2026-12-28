@@ -5,7 +5,7 @@ the route before mounting React; subsequent interactions use ordinary Playwright
 """
 
 from enum import StrEnum
-from typing import Literal, NotRequired, TypedDict
+from typing import Literal
 
 from playwright.async_api import Page, expect
 
@@ -105,12 +105,6 @@ class Scene(StrEnum):
     REMEMBER_SETTLED_COMMANDS = "rememberSettledCommands"
     COMPLETED_ROLLOUT = "completedRollout"
     REPORTED_ROLLOUT = "reportedRollout"
-
-
-class ToolCall(TypedDict):
-    tool: str
-    arguments: dict[str, str]
-    output: NotRequired[str]
 
 
 class LiveSession:
@@ -255,12 +249,6 @@ class AgentplaneFixture:
 
     async def mount_debug_history(self) -> None:
         await self.page.evaluate("() => window.agentplaneVisual.mountDebugHistory()")
-
-    async def mount_reasoning(self, *, width: int, steps: list[str | ToolCall]) -> None:
-        """Render reasoning Markdown and any adjacent tool calls as one history row."""
-        await self.page.evaluate(
-            "props => window.agentplaneVisual.mountReasoning(props)", {"width": width, "steps": steps}
-        )
 
     async def mount_shell_call(
         self, *, width: int, steps: list[Literal["containerList", "holdings", "failedScript", "streaming", "reasoning"]]
