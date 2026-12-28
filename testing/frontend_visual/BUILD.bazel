@@ -1,17 +1,37 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 package(default_testonly = True)
+
+ts_library(
+    name = "visual_page",
+    srcs = ["visual_page.ts"],
+    tsconfig = "//util/frontend:tsconfig",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//:node_modules/@types/node",
+        "//:node_modules/playwright",
+        "//:node_modules/vitest",
+    ],
+)
+
+typed_lint_sources(
+    name = "typed_lint_srcs",
+    visibility = ["//visibility:public"],
+)
 
 filegroup(
     name = "browser_assets",
     srcs = [
         "assets/chromium_font_preferences.json",
-        "assets/frozen_clock.js",
         ":capture_diagnostics_js",
+        ":frozen_clock_js",
         ":noto_color_emoji",
+        "//testing/browser:chromium-flags.json",
     ],
-    visibility = ["//agentplane/frontend/testing:__pkg__"],
+    visibility = ["//visibility:public"],
 )
 
 # Reuse the GNOME test image's snapshot-pinned package without depending on its desktop layer.

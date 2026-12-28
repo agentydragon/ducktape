@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import * as fs from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium, type Locator, type Page } from "playwright";
 import { createHash } from "node:crypto";
@@ -60,7 +60,7 @@ function publish(caseId: string, role: "trace" | "screenshot", source: string, c
     role,
     path,
     label: checkpoint ?? caseId,
-    title: "Agentplane: history",
+    title: env("VISUAL_TITLE"),
   };
   fs.copyFileSync(source, join(root, path), fs.constants.COPYFILE_EXCL);
   const temp = join(root, key + ".tmp");
@@ -135,7 +135,7 @@ window.captureDiagnostics = ${asset("capture_diagnostics.js")} })()`);
       (!process.env.VISUAL_TRACE_CAPTURE_NAME || process.env.VISUAL_TRACE_CAPTURE_NAME === caseId);
     if (trace) await context.tracing.start({ screenshots: true, snapshots: true, title: caseId });
     try {
-      await page.goto(pathToFileURL(resolve("testing/visual/index.html")).href);
+      await page.goto(pathToFileURL(join(root, env("HARNESS_PATH"))).href);
       await body(
         page,
         async ({ checkpoint, target, clearHover } = {}) => {

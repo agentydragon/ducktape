@@ -1,4 +1,4 @@
-import { desktop, mobile, visual } from "./visual_page";
+import { desktop, mobile, visual } from "../../../testing/frontend_visual/visual_page";
 import { vi } from "vitest";
 import { expect } from "playwright/test";
 import type { HistoryControls } from "./visual_entry";

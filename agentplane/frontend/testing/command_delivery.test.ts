@@ -1,7 +1,7 @@
 import type { Locator, Page } from "playwright";
 import { expect } from "playwright/test";
 import { vi } from "vitest";
-import { visual, waitForStable } from "./visual_page";
+import { visual, waitForStable } from "../../../testing/frontend_visual/visual_page";
 import type { HistoryControls } from "./visual_entry";
 
 declare global {

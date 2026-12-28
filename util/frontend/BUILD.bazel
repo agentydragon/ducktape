@@ -65,7 +65,10 @@ typed_eslint_test(
 ts_config(
     name = "tsconfig",
     src = "tsconfig.json",
-    visibility = ["//util/frontend/transcript:__pkg__"],
+    visibility = [
+        "//testing/frontend_visual:__pkg__",
+        "//util/frontend/transcript:__pkg__",
+    ],
 )
 
 ts_library(

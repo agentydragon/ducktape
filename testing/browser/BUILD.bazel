@@ -4,7 +4,7 @@ package(default_testonly = True)
 
 exports_files(
     ["chromium-flags.json"],
-    visibility = ["//agentplane/frontend/testing:__pkg__"],
+    visibility = ["//testing/frontend_visual:__pkg__"],
 )
 
 py_library(

@@ -108,11 +108,13 @@ typed_eslint_test(
     extra_data = [
         "//agentplane/frontend/shell:app",
         ":typed_lint_program_data",
+        "//:node_modules/playwright",
         "//agentplane/frontend/actions/push/service_worker:typed_lint_tsconfigs",
         "//util/frontend:typed_lint_program_data",
     ],
     source_data = [
         "//agentplane/frontend/ui:brand_icon_data.ts",
+        "//testing/frontend_visual:typed_lint_srcs",
         "//util/frontend:typed_lint_srcs",
     ],
     tsconfig = "tsconfig.json",
