@@ -14476,6 +14476,26 @@ spec:
       app.kubernetes.io/name: history-service
       io.cilium.k8s.policy.serviceaccount: history-service
 ---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: StoragePool
+metadata:
+  name: hdd-local
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    kubernetes:
+      storageClass: piraeus-hdd-local
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: StoragePool
+metadata:
+  name: ssd-local
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    kubernetes:
+      storageClass: piraeus-ssd-local
+---
 apiVersion: v1
 kind: ConfigMap
 metadata:

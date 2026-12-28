@@ -95,6 +95,17 @@ def test_staging_catalog_and_presets_use_rendered_templates(staging_manifests: l
     assert {preset.template for preset in env.app.config.sandbox_preset_list} <= rendered
 
 
+def test_operator_pools_use_uncapped_local_retain_classes(staging_manifests: list[dict[str, Any]]) -> None:
+    pools = [doc for doc in staging_manifests if workload_kind(doc) == ("agentplane.m.allegedly.works", "StoragePool")]
+    assert len(pools) == 2
+    for pool in pools:
+        assert pool["metadata"]["namespace"] == staging.ENV.namespace
+    assert {pool["metadata"]["name"]: pool["spec"]["forProvider"] for pool in pools} == {
+        "hdd-local": {"kubernetes": {"storageClass": "piraeus-hdd-local"}},
+        "ssd-local": {"kubernetes": {"storageClass": "piraeus-ssd-local"}},
+    }
+
+
 def test_staging_pod_templates_offer_local_ssd_for_new_claims(staging_manifests: list[dict[str, Any]]) -> None:
     hdd = find_resource(staging_manifests, "EnvironmentTemplate", staging.POD_TEMPLATE)["spec"]["forProvider"]
     ssd = find_resource(staging_manifests, "EnvironmentTemplate", staging.SSD_POD_TEMPLATE)["spec"]["forProvider"]

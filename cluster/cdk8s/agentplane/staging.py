@@ -6,6 +6,12 @@ Google Calendar MCP action groups.
 from __future__ import annotations
 
 from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySet, PolicySetSpec, PolicySetSpecForProvider
+from agentplane_m_storagepool_crds.works.allegedly.m.agentplane import (
+    StoragePool,
+    StoragePoolSpec,
+    StoragePoolSpecForProvider,
+    StoragePoolSpecForProviderKubernetes,
+)
 from cdk8s import ApiObjectMetadata, App, Chart, Duration
 from cdk8s_plus_34 import DeploymentStrategy, PercentOrAbsolute, ServiceAccount
 from cilium_crds.io.cilium import (
@@ -1162,6 +1168,17 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         egress_upstream_ca_secrets=POSTGRES_CA_COPIES,
     )
     _allow_http_body_job_mimir_queries(chart, env)
+    for name, storage_class in (("hdd-local", piraeus_storage.HDD_LOCAL), ("ssd-local", piraeus_storage.SSD_LOCAL)):
+        StoragePool(
+            chart,
+            f"storage-pool-{name}",
+            metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
+            spec=StoragePoolSpec(
+                for_provider=StoragePoolSpecForProvider(
+                    kubernetes=StoragePoolSpecForProviderKubernetes(storage_class=storage_class)
+                )
+            ),
+        )
     EnvironmentSandboxTemplate(
         chart,
         "runner-template-ssd",
