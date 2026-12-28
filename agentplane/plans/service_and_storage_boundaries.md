@@ -823,14 +823,15 @@ can come with compute. It grants neither root privileges nor a retained workspac
 `CreateEnvironment` accepts existing Volume UIDs. An omitted optional slot stays empty;
 a missing required UID fails validation. Neither omission nor a template allocates
 storage. Defer a portable scratch Volume with automatic deletion. `DeleteEnvironment`
-releases attachments after teardown; it never deletes Volumes. Leave deletion of
-retained data to the operator.
+releases attachments after teardown; it never deletes Volumes. An agent can
+[separately delete a disposable workspace](#which-volumes-can-an-agent-delete)
+with the appropriate grant.
 
 **Agent building a checkout.** Given caller Identity `I`, a build spec and permission
 to create, attach, execute and dispose:
 
 ```text
-W = CreateVolume(workspaceRequest, layout, storageClass, purpose=Workspace, capacity=20GiB)
+W = CreateVolume(workspaceRequest, poolUid=builds, layout=DirectoryTree, purpose=Workspace, capacity=20GiB)
 E = CreateEnvironment(launchRequest, actingIdentity=I, compute=buildSpec, workspace=W)
 GetEnvironment(E) until ready for execution or blocked
 P = StartProcess(E, argv)
@@ -838,9 +839,10 @@ ReadProcess(P, cursor) until exit
 DeleteEnvironment(E)
 ```
 
-Reuse an existing compatible `W` by skipping the first call. If launch fails, the
-caller still has `W` for retry or inspection. Recover a lost create reply with the
-same request key and arguments. Keep time and output bounds on
+On the next build, find `W` in `ListVolumes` and reuse it without another allocation.
+If launch fails, the caller still has `W` for retry or inspection.
+Recover a lost create reply with the same request key and arguments.
+Keep time and output bounds on
 [one-shot commands](../action_service/sandbox/README.md#tool-surface). Never
 replay a command with an unknown outcome.
 A shell that needs only the CLI could omit both Volumes if the Runtime supports it;
@@ -934,9 +936,11 @@ unattended creation, consider the aggregate: a 20 GiB per-request limit still le
 an agent fill a disk with repeated requests. A per-Identity quota bounds one agent.
 A shared pool can bound a group even as workers acquire new Identities.
 
-**Storage pool proposal.** If we adopt pools, prefer configuring them through
-Crossplane. Declare each pool's capacity ceiling and allowed storage classes.
-Environments tracks reservations. Pools can share physical storage.
+**Storage pool proposal.** Configure pools through Crossplane. Bind each pool to
+one backend instance. For Kubernetes, start with one cluster and one StorageClass
+per storage pool. For Docker, a pool could select a daemon and volume driver.
+The caller chooses the pool; the pool determines placement and reclaim behavior.
+Pools can share physical storage. Environments tracks reservations.
 
 For example, give agents permission to allocate from a `builds` pool with a 100 GiB
 ceiling. An operator can choose `builds` or `general` even when creating a workspace
@@ -949,12 +953,49 @@ for the same agent.
 - Keep the pool UID on the Volume. Detaching it, deleting the Environment or
   deleting the creator's Identity frees no space. Return capacity when storage is
   released. Permission to allocate grants no access to other Volumes in the pool.
+- At Environment creation, check that the compute backend can attach the requested
+  Volumes. Even within one cluster, [node affinity](../controlplane/environments/docs/sandbox_storage.md)
+  can pin a workspace to a node the compute pool excludes.
 
-**Possible later extension: compute pools.** An Environment could keep its compute
-pool UID across suspension while releasing its CPU and RAM reservation once compute
-stops. A resume or automatic wake would need capacity again. If another Identity
+**Possible later extension: compute pools.** Count reserved CPU and RAM. An idle
+machine still reserves resources, and a single machine can run multiple builds.
+Suspended Environments count against storage pools only. Keep the compute pool
+UID and release the CPU and RAM reservation once compute stops. Both explicit
+resume and automatic wake must reserve capacity again. If another Identity
 wakes the Environment, does wake authority suffice or must that Identity also
 have permission to allocate from the pool?
+
+##### Which Volumes can an agent delete?
+
+Give agents a standing [PolicySet](../docs/adr_environment_rules.md) rule for
+disposable build workspaces. Keep durable workspaces and HarnessStores under
+operator control. Example proposed syntax:
+
+```yaml
+rules:
+  - type: volume
+    operations: [delete]
+    volumes:
+      - pool: { uid: <builds-pool-uid> }
+        purpose: Workspace
+        createdBy: { self: true }
+```
+
+Environments records the effective caller's Identity UID at creation, including
+through Actions. On `DeleteVolume(W)`, check the current grant against the stored
+pool UID, purpose and creator together. Two Sessions acting as the same Identity
+can clean up each other's builds. This rule excludes a workspace an operator
+created for them. Require an explicit `createdBy: { any: true }` for pool-wide
+cleanup. Reject an omitted creator selector. Block deletion while the Volume is
+reserved (including during suspension) or held for inspection.
+
+Kubernetes `Retain` leaves the data behind after PVC deletion. Refunding quota
+then would let repeated builds exhaust the disk. Use a reclaiming class for
+disposable builds (e.g. [`piraeus-ssd-local-delete`](../../cluster/cdk8s/piraeus_storage.py))
+and confirm reclamation before crediting the pool. Keep execution and deletion
+records outside the writable workspace.
+
+##### Environment lifetime and current Action boxes
 
 **Working preference.** When the last compute and storage resources are gone, avoid
 keeping an empty Environment just to hold a name and configuration. Revisit this if
