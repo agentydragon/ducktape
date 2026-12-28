@@ -554,8 +554,10 @@ func validateRules(rules []*resourcepb.Grant) error {
 			h := p.Http
 			valid = len(h.GetHosts()) > 0 && len(h.Hosts) <= 256 && !slices.Contains(h.Hosts, "") && (!slices.Contains(h.Hosts, "*") || (!h.ClusterInternal && h.CredentialRef == nil))
 		case *resourcepb.Grant_Git, *resourcepb.Grant_Github, *resourcepb.Grant_Postgres:
-			_, err := resources.ParseRule(rule)
-			valid = err == nil
+			if _, err := resources.ParseRule(rule); err != nil {
+				return status.Errorf(codes.InvalidArgument, "grants[%d]: %v", i, err)
+			}
+			valid = true
 		case *resourcepb.Grant_AutoApprove:
 			policy := p.AutoApprove
 			if err := grants.CheckAction(policy); err != nil {
@@ -572,8 +574,10 @@ func validateRules(rules []*resourcepb.Grant) error {
 			}
 			valid = true
 		case *resourcepb.Grant_Session:
-			_, err := sessionrule.ParseRule(rule)
-			valid = err == nil
+			if _, err := sessionrule.ParseRule(rule); err != nil {
+				return status.Errorf(codes.InvalidArgument, "grants[%d].session: %v", i, err)
+			}
+			valid = true
 		case *resourcepb.Grant_SendMessage:
 			targets := p.SendMessage
 			valid = targets != nil && (targets.AllSandboxes || len(targets.Sandboxes) != 0 || len(targets.InboxTags) != 0)
