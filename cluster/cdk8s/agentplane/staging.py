@@ -40,7 +40,7 @@ from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpe
 # Aliased: the LLM ingress's config_pb2 is also imported.
 from agentplane.action_service import config_pb2 as action_config_pb2
 from agentplane.action_service.api import execution_profile_mode_pb2, executor_kind_pb2
-from agentplane.action_service.catalog import POOL_READ_ACTIONS, VOLUME_ACTIONS
+from agentplane.action_service.catalog import DIRECT_ENVIRONMENT_ACTIONS, POOL_READ_ACTIONS, VOLUME_ACTIONS
 from agentplane.action_service.sandbox.contract.actions import Action
 
 # Aliased: several packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
@@ -832,6 +832,7 @@ def environment() -> Environment:
         independent_volume_defaults=True,
         storage_pool_writers=frozenset({CROSSPLANE_PROVIDER_AGENTPLANE_URI}),
         volume_managers=frozenset({ACTIONS_URI}),
+        direct_creators=frozenset({ACTIONS_URI}),
         native_session_handoff=True,
         hostname_spread_services=frozenset(
             {
@@ -1077,6 +1078,7 @@ def environment() -> Environment:
                     **dict.fromkeys(_ENVIRONMENT_ACTIONS, _SESSION_PROFILE_IDS),
                     **dict.fromkeys(POOL_READ_ACTIONS, frozenset({_CALLER_IDENTITY_PROFILE})),
                     **dict.fromkeys(VOLUME_ACTIONS, frozenset({_ACTION_SERVICE_PROFILE})),
+                    **dict.fromkeys(DIRECT_ENVIRONMENT_ACTIONS, frozenset({_ACTION_SERVICE_PROFILE})),
                 },
                 direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["environments"], _CALLER_IDENTITY_PROFILE),
             ),

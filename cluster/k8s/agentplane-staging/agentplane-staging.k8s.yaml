@@ -11917,7 +11917,13 @@ data:
           executor_kind: EXECUTOR_KIND_ENVIRONMENTS
         available: true
         actions:
+          create:
+            allowed_profiles:
+              - action_service
           create_volume:
+            allowed_profiles:
+              - action_service
+          delete:
             allowed_profiles:
               - action_service
           delete_volume:
