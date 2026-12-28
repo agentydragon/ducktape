@@ -9549,9 +9549,16 @@ data:
 
     ## Retrieve and account for entries
 
-    Use your Session ID from `AGENTPLANE_SESSION_ID` to address your inbox. The notice identifies `inbox_id` and preparation-time snapshots `acknowledged_at_preparation` and
+    Use the Session ID from your instructions or `AGENTPLANE_SESSION_ID` to address your inbox. The notice identifies `inbox_id` and preparation-time snapshots `acknowledged_at_preparation` and
     `through_at_preparation`. They describe when the notice was prepared, not current inbox state.
     Acknowledgement may already have advanced and entries newer than the coverage snapshot may exist.
+
+    In Code Mode, call the Session Actions directly, even without a shell or an attached Environment.
+    Use `sessions__read_mailbox` with `session_id`, `after_cursor` and optional `limit`,
+    `sessions__get_mailbox_status` with `session_id`, and `sessions__acknowledge_mailbox` with
+    `session_id` and `through_cursor` only after handling the entries. Pass cursors as decimal strings.
+    Action results use snake_case field names. Run these calls independently of shell commands
+    so a shell error cannot hide the inbox result.
 
     1. Read a page with `agentplane rpc sessions ReadMailbox '{"sessionId":"SESSION_ID","afterCursor":"CURSOR","limit":100}'`,
        starting from `acknowledged_at_preparation` or a later acknowledgement already verified from
@@ -9586,7 +9593,7 @@ data:
     ## Acknowledge only handled entries
 
     Run `agentplane rpc sessions AcknowledgeMailbox '{"sessionId":"SESSION_ID","throughCursor":"CURSOR"}'` after handling the contiguous prefix.
-    The command requires an explicit `--through` cursor and prints the updated inbox. Replace `CURSOR` with
+    The command prints the updated inbox. Replace `CURSOR` with
     the last cursor of the contiguous prefix you actually handled. A cursor beyond the inbox's last entry is refused with `OUT_OF_RANGE`. This acknowledges
     **every** entry through it, including entries for other Actions or subscriptions; do not skip
     unhandled entries. Reads and runner delivery receipts never acknowledge. Handling and acknowledging
