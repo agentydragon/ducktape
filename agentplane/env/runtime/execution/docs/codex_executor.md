@@ -30,7 +30,7 @@ for it on port 0 is refused. Pods keep a fixed port.
 `RunnerPodTemplate.executor_resources` overrides only the companion's Kubernetes
 requests and limits. Runtime's overrides apply to its own container. Both run as UID and GID 1000
 and share writable workspace, home and temporary paths. They also mount the same
-read-only runner disk and use the same proxy and trust settings. The companion shares the optional BuildBuddy key.
+read-only runner disk and use the same proxy and trust settings.
 Model credentials are withheld from the executor, and projected workload tokens stay with the
 egress sidecar. Only Runtime mounts the state claim (Session journals, `CODEX_HOME`, Claude
 configuration); the companion starts in the workspace root, and Execution Service strips
