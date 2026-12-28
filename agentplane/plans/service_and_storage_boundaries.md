@@ -952,9 +952,11 @@ for the same agent.
   caller's grant on that pool and reserves the requested capacity atomically with
   accepting the create. Concurrent requests compete for the remaining capacity;
   an exact retry consumes it only once. Apply this to direct RPCs and Actions alike.
-- Keep the pool UID on the Volume. Detaching it, deleting the Environment or
-  deleting the creator's Identity frees no space. Return capacity when storage is
-  released. Permission to allocate grants no access to other Volumes in the pool.
+- Keep the pool UID on the Volume. Count the requested capacity of all active
+  claims, including detached Volumes and pending deletions. Release the charge when
+  Environments [retires the Volume](../controlplane/environments/internal/service/SPEC.md#independent-volumes)
+  after confirming the claim is gone. Permission to allocate grants no access to
+  other Volumes in the pool.
 - At Environment creation, check that the compute backend can attach the requested
   Volumes. Even within one cluster, [node affinity](../controlplane/environments/docs/sandbox_storage.md)
   can pin a workspace to a node the compute pool excludes.
@@ -999,11 +1001,11 @@ created for them. Require an explicit `createdBy: { any: true }` for pool-wide
 cleanup. Reject an omitted creator selector. Block deletion while the Volume is
 reserved (including during suspension) or held for inspection.
 
-Kubernetes `Retain` leaves the data behind after PVC deletion. Refunding quota
-then would let repeated builds exhaust the disk. Use a reclaiming class for
-disposable builds (e.g. [`piraeus-ssd-local-delete`](../../cluster/cdk8s/piraeus_storage.py))
-and confirm reclamation before crediting the pool. Keep execution and deletion
-records outside the writable workspace.
+Pool usage measures active claims. Environments does not track physical
+reclamation after PVC deletion. With Kubernetes `Retain`, the data can still
+occupy disk after the charge ends. For disposable builds, prefer a class with
+the `Delete` reclaim policy (e.g. [`piraeus-ssd-local-delete`](../../cluster/cdk8s/piraeus_storage.py)).
+Keep execution and deletion records outside the writable workspace.
 
 ##### Environment lifetime and current Action boxes
 
