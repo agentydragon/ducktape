@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
 
@@ -21,9 +20,6 @@ import (
 )
 
 const maxSummaries = 200
-
-// likeEscaper makes text match itself in a LIKE pattern.
-var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
 func (r *Reader) GetSessionSummary(ctx context.Context, request *historypb.GetSessionSummaryRequest) (*historypb.SessionSummary, error) {
 	sessionID, err := parseSessionID(request.GetSessionId())
@@ -64,24 +60,13 @@ func (r *Reader) BatchGetSessionSummaries(ctx context.Context, request *historyp
 // ErrSearchNeedsLimit prevents pre-pagination clients from accepting a truncated result.
 var ErrSearchNeedsLimit = errors.New("too many sessions for an unpaged search")
 
-// FindSessions reads a bounded page ordered by Session ID.
+// FindSessions reads a bounded page ordered by Session ID, by environment UID alone.
 func (r *Reader) FindSessions(ctx context.Context, request *historypb.FindSessionsRequest) (*historypb.FindSessionsResponse, error) {
-	var name string
 	var p sqlcdb.FindSessionsParams
-	switch environment := request.GetEnvironment().(type) {
-	case *historypb.FindSessionsRequest_EnvironmentName:
-		name = environment.EnvironmentName
-		p.ExactName = &name
-	case *historypb.FindSessionsRequest_EnvironmentNameContains:
-		name = likeEscaper.Replace(environment.EnvironmentNameContains)
-		p.PartialName = &name
-	case *historypb.FindSessionsRequest_EnvironmentUid:
-		name = environment.EnvironmentUid
-		p.ExactUID = &name
+	if request.GetEnvironmentUid() == "" {
+		return nil, invalid("a non-empty environment UID match is required")
 	}
-	if name == "" {
-		return nil, invalid("a non-empty environment name or UID match is required")
-	}
+	p.ExactUID = &request.EnvironmentUid
 	limit := request.GetLimit()
 	if limit > maxSummaries {
 		return nil, invalid("too many Sessions in one search")
