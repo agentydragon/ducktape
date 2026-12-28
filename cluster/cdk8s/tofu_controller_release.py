@@ -62,7 +62,11 @@ def chart(app: App) -> Chart:
             "allowCrossNamespaceRefs": terraform.NAMESPACE != flux.NAMESPACE,
             "runner": {
                 # Upgrade the runner and chart together (cluster/tf_runner/README.md).
-                "image": {"repository": RUNNER_IMAGE, "tag": "devel-20261120070342-4f193ce"},
+                # Re-pinned 2026-12-28: the Nov 20 runner carried talos provider
+                # 0.11.0, so infra-drift could not marshal state written after
+                # the Dec 1 bump to 0.12.0 (disk_image_format). This build
+                # (Dec 17) carries the current provider mirror.
+                "image": {"repository": RUNNER_IMAGE, "tag": "devel-20261217181558-76e47e1"},
                 "grpc": {"maxMessageSize": 50},  # MB, default 4 — defense against repo growth
                 "serviceAccount": {"annotations": {"eks.amazonaws.com/role-arn": ""}},  # Not needed for on-prem
             },
