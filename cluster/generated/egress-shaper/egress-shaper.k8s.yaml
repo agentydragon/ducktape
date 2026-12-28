@@ -35,6 +35,9 @@ spec:
                   - key: kubernetes.io/hostname
                     operator: In
                     values:
+                      - ovh-ns102453
+                      - ovh-ns103656
+                      - ovh-ns103711
                       - ovh-ns104963
       automountServiceAccountToken: false
       containers:
