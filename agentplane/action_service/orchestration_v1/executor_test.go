@@ -264,6 +264,42 @@ func TestRefusedNewLaunchRollsBackItsNewIdentity(t *testing.T) {
 	}
 }
 
+type recordingLaunchEnvironment struct {
+	environmentpb.EnvironmentServiceClient
+	requests []*environmentpb.CreateEnvironmentRequest
+}
+
+func (e *recordingLaunchEnvironment) CreateEnvironment(_ context.Context, request *environmentpb.CreateEnvironmentRequest, _ ...grpc.CallOption) (*environmentpb.CreateEnvironmentResponse, error) {
+	e.requests = append(e.requests, proto.CloneOf(request))
+	return &environmentpb.CreateEnvironmentResponse{Name: request.Name, Uid: "worker-uid"}, nil
+}
+
+func (e *recordingLaunchEnvironment) GetEnvironment(_ context.Context, request *environmentpb.GetEnvironmentRequest, _ ...grpc.CallOption) (*environmentpb.GetEnvironmentResponse, error) {
+	return &environmentpb.GetEnvironmentResponse{Environment: &environmentpb.EnvironmentDescriptor{Name: "test-worker", Uid: request.EnvironmentUid}}, nil
+}
+
+func TestLaunchReplaysReviewedVolumePairWithIdentityOrigin(t *testing.T) {
+	f := newFixture(t)
+	recorder := &recordingLaunchEnvironment{EnvironmentServiceClient: f.executor.environment}
+	f.executor.environment = recorder
+	const workspace = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	const harness = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	args := fmt.Sprintf(`{"name":"test-worker","template":"test-template","workspace_volume_uid":%q,"harness_store_uid":%q}`, workspace, harness)
+	for range 2 {
+		executortest.Result[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, args))
+	}
+	if len(recorder.requests) != 2 || !proto.Equal(recorder.requests[0], recorder.requests[1]) {
+		t.Fatalf("launch replay changed: %v", recorder.requests)
+	}
+	r := recorder.requests[0]
+	origin := r.GetLaunchOrigin()
+	if r.GetWorkspaceVolumeUid() != workspace || r.GetHarnessStoreUid() != harness || r.GetTemplate() != "test-template" ||
+		r.GetActingIdentityUid() != f.getIdentity(t, "test-worker").UID || origin.GetActionGroup() != testGroup ||
+		!proto.Equal(origin.GetCallerIdentity(), &identitypb.Identity{Uid: f.caller.Identity.UID}) {
+		t.Fatalf("launch intent = %v", r)
+	}
+}
+
 type competingLaunchEnvironment struct {
 	environmentpb.EnvironmentServiceClient
 }

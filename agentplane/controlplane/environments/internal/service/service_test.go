@@ -24,6 +24,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/resume"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
@@ -32,8 +33,10 @@ import (
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
+	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -253,6 +256,87 @@ func environmentObject(uid types.UID) *environmentapi.Environment {
 			Template: "runner-vm", Running: true, ResumePolicy: &environmentapi.ResumePolicy{AllowOwnServiceAccount: true},
 		},
 		Status: environmentapi.EnvironmentStatus{OperatingMode: environmentapi.OperatingModeRunning},
+	}
+}
+
+func TestDeleteOwnPooledLaunch(t *testing.T) {
+	ctx := t.Context()
+	objects := baseReader(t)
+	const broker = peertls.RuntimeProxyURI
+	const other = peertls.GitHubObserverURI
+	callers := fixtureCallers()
+	callers.PooledLaunchDeleters = []string{broker, other}
+	methods, err := callers.Methods(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{
+		Claims: environmentclaims.Disabled(), ServiceManagers: sets.New(peertls.ActionsURI),
+		PooledLaunchDeleters: sets.New(broker, other),
+	})
+	rpc := environmentpb.NewEnvironmentServiceClient(serveFixture(t, methods, func(server *grpc.Server) {
+		environmentpb.RegisterEnvironmentServiceServer(server, service)
+	}))
+	check := func(actor, uid string, want codes.Code) {
+		t.Helper()
+		_, err := rpc.DeleteEnvironment(serviceContext(t, actor), &environmentpb.DeleteEnvironmentRequest{EnvironmentUid: uid})
+		if status.Code(err) != want {
+			t.Fatalf("delete as %s: %v, want %s", actor, err, want)
+		}
+	}
+	check(broker, environmentUID, codes.PermissionDenied) // No receipt.
+	layout := templatespec.VolumeLayout{Type: templatespec.DirectoryTree}
+	_, err = objects.rows.CreateTemplate(ctx, "pod", &templatespec.EnvironmentTemplateSpec{
+		Pod: &corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{
+			Name: "runner", VolumeMounts: []corev1.VolumeMount{{Name: "work", MountPath: "/work"}},
+		}}}},
+		StateVolume:     templatespec.StateVolume{Name: "state", Layout: layout},
+		WorkspaceVolume: &templatespec.WorkspaceVolume{Name: "work", Layout: layout},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := uuid.MustParse(createVolumePool(t, rpc, "fast"))
+	volume := func(purpose volumepb.VolumePurpose) string {
+		t.Helper()
+		v, err := objects.rows.CreatePoolVolume(ctx, recordstore.Volume{UID: uuid.New(), Purpose: purpose, PoolUID: pool, Layout: layout, CapacityBytes: 1 << 30})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := objects.rows.PinClaim(ctx, v.UID, recordstore.ClaimPin{Namespace: discoveryNamespace, Name: "claim-" + v.UID.String(), UID: uuid.NewString()}); err != nil {
+			t.Fatal(err)
+		}
+		return v.UID.String()
+	}
+	env := &environmentapi.Environment{Namespace: discoveryNamespace, Name: "paired", Spec: environmentapi.EnvironmentSpec{
+		Template: "pod", Running: true, Identity: &environmentapi.IdentityRef{Name: "acting", UID: uuid.NewString()},
+		WorkspaceVolumeUID: volume(volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE),
+		HarnessStoreUID:    volume(volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE),
+	}}
+	req := &environmentpb.CreateEnvironmentRequest{
+		Name: env.Name, Template: env.Spec.Template, ActingIdentityUid: env.Spec.Identity.UID,
+		WorkspaceVolumeUid: env.Spec.WorkspaceVolumeUID, HarnessStoreUid: env.Spec.HarnessStoreUID,
+		LaunchOrigin: &environmentpb.EnvironmentLaunchOrigin{CallerIdentity: &identitypb.Identity{Name: "caller", Uid: uuid.NewString()}, ActionGroup: "environments"},
+	}
+	if err := objects.records().CreateWithReceipt(ctx, env, broker, req); err != nil {
+		t.Fatal(err)
+	}
+	uid := string(env.UID)
+	if _, err := rpc.SuspendEnvironment(serviceContext(t, broker), &environmentpb.SuspendEnvironmentRequest{EnvironmentUid: uid}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("broker gained suspend: %v", err)
+	}
+	check(broker, uid, codes.FailedPrecondition)
+	env.Status.OperatingMode = environmentapi.OperatingModeSuspended
+	env.Status.SuspendedBy = new(observedstate.SuspendedByIdle)
+	env.Status.SuspendedAtWakeGeneration = new(env.Spec.WakeGeneration)
+	if err := objects.rows.WriteStatus(ctx, env); err != nil {
+		t.Fatal(err)
+	}
+	check(other, uid, codes.PermissionDenied)
+	check(broker, uid, codes.OK)
+	check(broker, uid, codes.OK)
+	if objects.environment(t, env.Name).DeletionTimestamp == nil {
+		t.Fatal("teardown not requested")
 	}
 }
 

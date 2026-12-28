@@ -141,6 +141,14 @@ message EnvironmentService {
       string: {[agentplane.net.peertls.service_spiffe_id]: true}
     }
   }];
+  // Only effective for service_launchers. Trust these exact service SVIDs to
+  // authorize an Identity's explicit pair of pooled Volumes on a Pod launch.
+  repeated string pooled_volume_launchers = 24 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
+    }
+  }];
   repeated string service_operators = 6 [(buf.validate.field).repeated = {
     unique: true
     items: {
@@ -178,6 +186,15 @@ message EnvironmentService {
   // Exact service SPIFFE IDs allowed to create, get, list and delete Volumes.
   // No watch, pool or Environment authority. Managers already have this access.
   repeated string volume_managers = 22 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
+    }
+  }];
+
+  // Direct brokers that may delete their own suspended, Identity-originated
+  // launches with the original acting Identity and explicit pooled Volume pair.
+  repeated string pooled_launch_deleters = 25 [(buf.validate.field).repeated = {
     unique: true
     items: {
       string: {[agentplane.net.peertls.service_spiffe_id]: true}

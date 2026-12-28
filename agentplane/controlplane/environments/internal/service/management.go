@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/service/management"
@@ -20,14 +21,14 @@ func (s *Service) manager(ctx context.Context) (*management.Access, error) {
 	return s.managementAccess(ctx, nil)
 }
 
-func (s *Service) managementAccess(ctx context.Context, origin *environmentpb.EnvironmentLaunchOrigin) (*management.Access, error) {
+func (s *Service) managementAccess(ctx context.Context, request *environmentpb.CreateEnvironmentRequest) (*management.Access, error) {
 	admission, err := auth.Admitted(ctx)
 	if err != nil {
 		return nil, err
 	}
 	switch admitted := admission.(type) {
 	case auth.ServiceAdmission:
-		if origin == nil {
+		if origin := request.GetLaunchOrigin(); origin == nil {
 			if !s.serviceManagers.Has(admitted.Caller.SPIFFEID) {
 				return nil, status.Error(codes.PermissionDenied, "service caller cannot manage environments")
 			}
@@ -38,11 +39,30 @@ func (s *Service) managementAccess(ctx context.Context, origin *environmentpb.En
 			if err := validateLaunchOrigin(origin); err != nil {
 				return nil, err
 			}
+			if err := s.authorizeLaunchVolumes(admitted.Caller.SPIFFEID, request); err != nil {
+				return nil, err
+			}
 		}
 		return management.New(s.namespace, s.writes, s.identities, s.claims, management.Actor{ServiceSPIFFEID: admitted.Caller.SPIFFEID}, s.minimumIdleSuspend)
 	default:
 		return nil, status.Error(codes.PermissionDenied, "environment management requires a direct caller")
 	}
+}
+
+func (s *Service) authorizeLaunchVolumes(caller string, request *environmentpb.CreateEnvironmentRequest) error {
+	workspace, harness := request.GetWorkspaceVolumeUid(), request.GetHarnessStoreUid()
+	if workspace == "" && harness == "" {
+		return nil
+	}
+	if !s.pooledVolumeLaunchers.Has(caller) || request.GetLaunchOrigin().GetCallerIdentity() == nil {
+		return status.Error(codes.PermissionDenied, "explicit launch volumes require a trusted launcher and an Identity origin")
+	}
+	_, workspaceErr := canonicaluuid.ParseCanonical(workspace)
+	_, harnessErr := canonicaluuid.ParseCanonical(harness)
+	if workspaceErr != nil || harnessErr != nil || workspace == harness {
+		return status.Error(codes.InvalidArgument, "launch requires two distinct canonical workspace and harness store UIDs")
+	}
+	return nil
 }
 
 func validateLaunchOrigin(origin *environmentpb.EnvironmentLaunchOrigin) error {
@@ -84,10 +104,7 @@ func (s *Service) ListEnvironmentTemplates(ctx context.Context, _ *environmentpb
 }
 
 func (s *Service) CreateEnvironment(ctx context.Context, request *environmentpb.CreateEnvironmentRequest) (*environmentpb.CreateEnvironmentResponse, error) {
-	if request.GetLaunchOrigin() != nil && (request.GetHarnessStoreUid() != "" || request.GetWorkspaceVolumeUid() != "") {
-		return nil, status.Error(codes.PermissionDenied, "only direct managers may attach independent volumes")
-	}
-	access, err := s.managementAccess(ctx, request.GetLaunchOrigin())
+	access, err := s.managementAccess(ctx, request)
 	if err != nil {
 		return nil, err
 	}
@@ -133,9 +150,36 @@ func (s *Service) SuspendEnvironment(ctx context.Context, request *environmentpb
 }
 
 func (s *Service) DeleteEnvironment(ctx context.Context, request *environmentpb.DeleteEnvironmentRequest) (*environmentpb.DeleteEnvironmentResponse, error) {
-	return mutated(&environmentpb.DeleteEnvironmentResponse{}, s.mutateEnvironment(ctx, request, func(access *management.Access, name, uid string) error {
-		return access.Delete(ctx, name, uid)
-	}))
+	admission, err := auth.Admitted(ctx)
+	if err != nil {
+		return nil, err
+	}
+	service, ok := admission.(auth.ServiceAdmission)
+	if !ok {
+		return nil, status.Error(codes.PermissionDenied, "environment deletion requires a direct service")
+	}
+	caller := service.Caller.SPIFFEID
+	manager := s.serviceManagers.Has(caller)
+	if !manager && !s.pooledLaunchDeleters.Has(caller) {
+		return nil, status.Error(codes.PermissionDenied, "service caller cannot delete environments")
+	}
+	access, err := management.New(s.namespace, s.writes, s.identities, s.claims, management.Actor{ServiceSPIFFEID: caller}, s.minimumIdleSuspend)
+	if err != nil {
+		return nil, err
+	}
+	target, err := s.requestTarget(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	if manager {
+		err = access.Delete(ctx, target.Name, target.Uid)
+	} else {
+		err = access.DeletePooledLaunch(ctx, target.Name, target.Uid)
+	}
+	if err != nil {
+		return nil, managementError(ctx, err)
+	}
+	return &environmentpb.DeleteEnvironmentResponse{}, nil
 }
 
 func (s *Service) SetEnvironmentWakeOnSend(ctx context.Context, request *environmentpb.SetEnvironmentWakeOnSendRequest) (*environmentpb.SetEnvironmentWakeOnSendResponse, error) {
@@ -187,7 +231,7 @@ func managementError(ctx context.Context, err error) error {
 	var teardown *management.EnvironmentTearingDownError
 	var notStopped *management.EnvironmentNotStoppedError
 	switch {
-	case status.Code(err) == codes.Unavailable || status.Code(err) == codes.InvalidArgument:
+	case status.Code(err) == codes.Unavailable || status.Code(err) == codes.InvalidArgument || status.Code(err) == codes.PermissionDenied:
 		return err
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return status.FromContextError(err).Err()

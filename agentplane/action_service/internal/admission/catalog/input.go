@@ -24,6 +24,8 @@ type InputOptions struct {
 	Title       *string
 	Annotations *ToolAnnotations
 	Configure   func(*jsonschema.Schema) error
+	// Validate checks constraints beyond JSON Schema at admission and execution.
+	Validate func(json.RawMessage) error
 	// PatternBudget bounds the schema's regex matches, as CompileSchema takes it.
 	PatternBudget time.Duration
 }
@@ -101,6 +103,7 @@ func NewInput[T any](options InputOptions) (Input[T], error) {
 			InputSchema:           document,
 			InputSchemaValidation: &action_servicepb.InputSchemaValidation{Status: action_servicepb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_ENFORCED},
 			Arguments:             compiled,
+			ValidateRPC:           options.Validate,
 			Title:                 options.Title,
 			Annotations:           options.Annotations,
 		},
@@ -118,6 +121,9 @@ func (input Input[T]) Decode(ctx context.Context, arguments json.RawMessage) (T,
 	var value T
 	if err := DecodeArguments(ctx, input.definition.Arguments, arguments, &value); err != nil {
 		return value, err
+	}
+	if validate := input.definition.ValidateRPC; validate != nil {
+		return value, validate(arguments)
 	}
 	return value, nil
 }

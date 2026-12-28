@@ -164,6 +164,17 @@ func volumeArguments() map[string]any {
 	}
 }
 
+func TestServiceProfileDeletesExactEnvironment(t *testing.T) {
+	backend := &serviceexectest.RecordingBackend{T: t}
+	executor := serviceexectest.NewServiceProfileExecutor(t, backend, environments.NewExecutor, false)
+	request := requestFor("delete", map[string]any{"environment_uid": serviceexectest.CommandID})
+	request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}
+	outcome, err := executor.Attempt(t.Context(), request)
+	if err != nil || outcome.State != store.ExecutionSucceeded || backend.DeletedEnvironment.GetEnvironmentUid() != serviceexectest.CommandID {
+		t.Fatalf("outcome=%+v error=%v DeleteEnvironment request=%v", outcome, err, backend.DeletedEnvironment)
+	}
+}
+
 func TestServiceProfileForwardsPoolReadsAndExactVolumeRetries(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t}
 	executor := serviceexectest.NewServiceProfileExecutor(t, backend, environments.NewExecutor, false)

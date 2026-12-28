@@ -2,6 +2,7 @@
 package contract
 
 import (
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -25,6 +26,8 @@ type EnvironmentRef struct {
 }
 
 type LaunchArgs struct {
+	WorkspaceVolumeUID      string   `json:"workspace_volume_uid,omitempty" jsonschema_description:"Existing pooled workspace Volume UUID. Supply both Volume UUIDs or neither. They must be distinct." jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
+	HarnessStoreUID         string   `json:"harness_store_uid,omitempty" jsonschema_description:"Existing pooled harness store Volume UUID. Required with workspace_volume_uid and distinct from it." jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
 	Name                    string   `json:"name" jsonschema_description:"The new Sandbox's name, a DNS label no Sandbox in the namespace has." jsonschema:"minLength=1,maxLength=57,pattern=^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"`
 	Template                string   `json:"template" jsonschema_description:"The SandboxTemplate it runs from. When using a reviewed launch preset, copy its launch fields from list_launch_presets; Actions do not infer or merge a preset." jsonschema:"minLength=1"`
 	PolicySets              []string `json:"policy_sets,omitempty" jsonschema_description:"The complete PolicySet grant list for the new Sandbox Identity. No implicit deployment defaults are added." jsonschema:"uniqueItems=true"`
@@ -67,7 +70,24 @@ func launchInput(patternBudget time.Duration) (catalog.Input[LaunchArgs], error)
 		Description: "Launch a Session Sandbox running from a template, with an acting Identity bound to the PolicySets named, and grant yourself what launcher_grants names on it. This workflow writes Identity, PolicySet and PolicyBinding records through the Action Service's PolicyService authority; it does not accept a caller_identity execution profile. Answers with its name and UID once it exists, before it is Ready; Use sessions/create to open a Session. Repeating the same launch as the same caller answers with the same Sandbox; any other launch of a taken name is refused.",
 		Annotations: &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)},
 		Configure:   configureLauncherGrants,
+		Validate:    validateVolumes,
 	})
+}
+
+func validateVolumes(raw json.RawMessage) error {
+	var args LaunchArgs
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return catalog.ErrInvalidArguments
+	}
+	workspace, store := args.WorkspaceVolumeUID, args.HarnessStoreUID
+	if workspace == "" && store == "" {
+		return nil
+	}
+	const zero = "00000000-0000-0000-0000-000000000000"
+	if workspace == "" || store == "" || workspace == store || workspace == zero || store == zero {
+		return catalog.ErrInvalidArguments
+	}
+	return nil
 }
 
 func configureLauncherGrants(schema *jsonschema.Schema) error {

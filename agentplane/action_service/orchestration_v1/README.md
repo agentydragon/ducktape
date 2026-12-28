@@ -13,6 +13,11 @@ See [retirement checks](retirement.md) before rolling back to a broker with Sess
 for `sessions/create`. `launch_sandbox` provisions an Environment, Identity and grants with
 service authority following an Action decision. The caller must explicitly request each grant.
 
+To launch with existing pooled Volumes, include both `workspace_volume_uid` and
+`harness_store_uid` in the request. Review these two distinct lowercase UUIDs alongside
+`template`: the broker forwards each UID in its named slot. Omitting both keeps the
+template's storage defaults. Retry with the same template and the same pair in the same slots.
+
 Roll out UID-aware EnvironmentService readers before this broker. The launch origin sends
 only the authenticated caller Identity UID. EnvironmentService retains the resolved name
 in the creation receipt. The broker keeps the verified name and UID for the existing

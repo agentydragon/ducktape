@@ -100,6 +100,11 @@ service EnvironmentService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc DeleteEnvironment(DeleteEnvironmentRequest) returns (DeleteEnvironmentResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      name: "delete"
+      description: "Begin teardown of a suspended Environment by exact UID. Its retained Volumes become available after teardown."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc SetEnvironmentWakeOnSend(SetEnvironmentWakeOnSendRequest) returns (SetEnvironmentWakeOnSendResponse) {
@@ -188,7 +193,8 @@ message CreateEnvironmentRequest {
   // Present only for an authorized Action Service launch. Included in the create intent;
   // the Action Service separately owns the launcher policy grants.
   EnvironmentLaunchOrigin launch_origin = 13;
-  // Direct managers can attach independent storage at creation. Empty selects template defaults.
+  // Direct managers may supply either or both UIDs. Trusted launchers may
+  // supply a pooled pair for an Identity's Pod. Omission selects defaults.
   string workspace_volume_uid = 18;
   string harness_store_uid = 19;
 }
@@ -219,7 +225,7 @@ message SuspendEnvironmentRequest {
 }
 message SuspendEnvironmentResponse {}
 message DeleteEnvironmentRequest {
-  string environment_uid = 3;
+  string environment_uid = 3 [(buf.validate.field).string.min_len = 1];
 }
 
 message DeleteEnvironmentResponse {}

@@ -33,6 +33,7 @@ UPDATE environment_volume v SET sandbox_uid=$1
 FROM environment_volume_kubernetes_claim c
 WHERE v.uid=$2 AND v.uid=c.volume_uid AND c.namespace=$3
 AND v.purpose=$4 AND v.layout=$5 AND v.filesystem=$6
+AND (NOT sqlc.arg(require_pool)::boolean OR v.pool_uid IS NOT NULL)
 AND v.sandbox_uid IS NULL AND NOT v.deleting AND NOT v.retired
 RETURNING c.namespace,c.name,c.claim_uid;
 

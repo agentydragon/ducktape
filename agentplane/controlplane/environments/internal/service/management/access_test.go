@@ -25,6 +25,8 @@ import (
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
 	"github.com/google/uuid"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 	corev1 "k8s.io/api/core/v1"
@@ -348,6 +350,28 @@ func TestMutationsRefuseTeardown(t *testing.T) {
 	var tearingDown *EnvironmentTearingDownError
 	if err := access.SetWakeOnSend(context.Background(), "deleting", environmentUID, true); !errors.As(err, &tearingDown) {
 		t.Fatalf("wake policy during deletion = %v", err)
+	}
+}
+
+// Drop the binding between the first receipt check and the versioned delete.
+type unbindBeforeDelete struct{ Records }
+
+func (r unbindBeforeDelete) MatchesPooledLaunch(ctx context.Context, env *environmentapi.Environment, caller string) (bool, error) {
+	if env.Spec.Identity == nil {
+		return false, nil
+	}
+	return true, r.WriteSpec(ctx, env.DeepCopy(), func(spec *environmentapi.EnvironmentSpec) { spec.Identity = nil })
+}
+
+func TestPooledDeleteRechecksAuthorizationAfterConflict(t *testing.T) {
+	env := testEnvironment("paused", environmentUID, environmentapi.OperatingModeSuspended)
+	env.Spec.Identity = &environmentapi.IdentityRef{Name: "original", UID: uuid.NewString()}
+	access, rows := newAccess(t, env)
+	access.records = unbindBeforeDelete{access.records}
+	err := access.DeletePooledLaunch(t.Context(), env.Name, environmentUID)
+	current := rows.read(t, env.Name)
+	if status.Code(err) != codes.PermissionDenied || current.Spec.Identity != nil || current.DeletionTimestamp != nil {
+		t.Fatalf("delete after concurrent unbind: %v, current=%v", err, current)
 	}
 }
 

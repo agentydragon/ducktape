@@ -26,6 +26,29 @@ func TestNumericInputBounds(t *testing.T) {
 	}
 }
 
+func TestLaunchRequiresDistinctCanonicalVolumePairOrNeither(t *testing.T) {
+	inputs, err := NewInputs(time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := inputFor(inputs.LaunchEnvironment)
+	const base = `{"name":"test-worker","template":"test-template"`
+	const workspace = `,"workspace_volume_uid":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"`
+	const harness = `,"harness_store_uid":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"`
+	checkInputBoundary(t, input, base+"}", true)
+	checkInputBoundary(t, input, base+workspace+harness+"}", true)
+	for _, fields := range []string{
+		workspace, harness, workspace + strings.Replace(workspace, "workspace_volume_uid", "harness_store_uid", 1),
+		strings.ReplaceAll(workspace, "aaaa", "AAAA") + harness,
+		workspace + strings.ReplaceAll(harness, "-", ""),
+		workspace + `,"harness_store_uid":"00000000-0000-0000-0000-000000000000"`,
+		workspace + `,"harness_store_uid":null`,
+		`,"workspace_volume_uid":"","harness_store_uid":""`,
+	} {
+		checkInputBoundary(t, input, base+fields+"}", false)
+	}
+}
+
 func TestLaunchRejectsRetiredScript(t *testing.T) {
 	inputs, err := NewInputs(time.Second)
 	if err != nil {

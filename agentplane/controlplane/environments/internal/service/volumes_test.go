@@ -12,12 +12,14 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
@@ -121,6 +123,116 @@ func TestCreateVolumeRejectsUnspecifiedAndUnknownEnums(t *testing.T) {
 		if _, err := rpc.CreateVolume(ctx, r); status.Code(err) != codes.InvalidArgument {
 			t.Fatalf("layout %d: %v", value, err)
 		}
+	}
+}
+
+func TestPooledVolumeLauncher(t *testing.T) {
+	ctx := t.Context()
+	objects := readerWithEnvironments(t)
+	layout := templatespec.VolumeLayout{Type: templatespec.DirectoryTree}
+	spec := &templatespec.EnvironmentTemplateSpec{
+		Pod: &corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{
+			Name: "runner", VolumeMounts: []corev1.VolumeMount{{Name: "work", MountPath: "/work"}},
+		}}}},
+		StateVolume:     templatespec.StateVolume{Name: "state", Layout: layout},
+		WorkspaceVolume: &templatespec.WorkspaceVolume{Name: "work", Layout: layout},
+	}
+	if _, err := objects.rows.CreateTemplate(ctx, "pod", spec, nil); err != nil {
+		t.Fatal(err)
+	}
+	policy := newPolicy(t)
+	actor := policy.CreateIdentityAndWait(t, "actor")
+	caller := policy.CreateIdentityAndWait(t, "caller")
+	s := newService(t, policy, objects, runtimeconfig.Catalog{}, Options{
+		Claims: environmentclaims.Disabled(), ServiceManagers: sets.New(peertls.ActionsURI),
+		ServiceLaunchers:      sets.New(peertls.RuntimeProxyURI, peertls.AppURI),
+		PooledVolumeLaunchers: sets.New(peertls.RuntimeProxyURI),
+	})
+	callers := fixtureCallers()
+	callers.Launchers = append(callers.Launchers, peertls.AppURI)
+	methods, err := callers.Methods(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rpc := pb.NewEnvironmentServiceClient(serveFixture(t, methods, func(server *grpc.Server) { pb.RegisterEnvironmentServiceServer(server, s) }))
+	pool := uuid.MustParse(createVolumePool(t, rpc, "ssd-retain"))
+	volume := func(purpose volumepb.VolumePurpose, poolUID uuid.UUID) string {
+		t.Helper()
+		v, err := objects.rows.CreateVolume(ctx, recordstore.Volume{
+			UID: uuid.New(), Purpose: purpose, PoolUID: poolUID, Layout: layout,
+			Kubernetes: recordstore.KubernetesVolume{StorageClass: "ssd-retain"}, CapacityBytes: 1 << 30,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		pin := recordstore.ClaimPin{Namespace: discoveryNamespace, Name: "claim-" + v.UID.String(), UID: uuid.NewString()}
+		if err := objects.rows.PinClaim(ctx, v.UID, pin); err != nil {
+			t.Fatal(err)
+		}
+		return v.UID.String()
+	}
+	launch := serviceContext(t, peertls.RuntimeProxyURI)
+	req := &pb.CreateEnvironmentRequest{
+		Name: "paired", Template: "pod", ActingIdentityUid: actor.UID,
+		LaunchOrigin:    &pb.EnvironmentLaunchOrigin{CallerIdentity: &identitypb.Identity{Uid: caller.UID}, ActionGroup: "orchestration_v1"},
+		HarnessStoreUid: volume(volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, pool), WorkspaceVolumeUid: volume(volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, pool),
+	}
+	if _, err := rpc.CreateEnvironment(serviceContext(t, peertls.AppURI), req); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("ordinary launcher: %v", err)
+	}
+	if _, err := rpc.GetVolume(launch, &pb.GetVolumeRequest{Uid: req.HarnessStoreUid}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("launcher gained Volume access: %v", err)
+	}
+	reject := func(r *pb.CreateEnvironmentRequest, want codes.Code) {
+		t.Helper()
+		if _, err := rpc.CreateEnvironment(launch, r); status.Code(err) != want {
+			t.Fatalf("create %v: got %v, want %v", r, err, want)
+		}
+	}
+	account := proto.CloneOf(req)
+	account.LaunchOrigin.CallerIdentity = nil
+	account.LaunchOrigin.Caller = &identitypb.ServiceAccount{Namespace: discoveryNamespace, Name: "legacy"}
+	reject(account, codes.PermissionDenied)
+	for _, uid := range []string{"", uuid.Nil.String(), "{" + req.WorkspaceVolumeUid + "}", req.HarnessStoreUid} {
+		bad := proto.CloneOf(req)
+		bad.WorkspaceVolumeUid = uid
+		reject(bad, codes.InvalidArgument)
+	}
+	// State is reserved first. Each failed workspace must roll back the
+	// Environment and that reservation, so the next create can still succeed.
+	legacy := volume(volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, uuid.Nil)
+	for _, uid := range []string{legacy, uuid.NewString(), volume(volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, pool)} {
+		bad := proto.CloneOf(req)
+		bad.WorkspaceVolumeUid = uid
+		reject(bad, codes.FailedPrecondition)
+	}
+	created, err := rpc.CreateEnvironment(launch, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := objects.environment(t, req.Name)
+	if got.Spec.HarnessStoreUID != req.HarnessStoreUid || got.Spec.WorkspaceVolumeUID != req.WorkspaceVolumeUid {
+		t.Fatalf("stored wrong pair: %v", got.Spec)
+	}
+	if retry, err := rpc.CreateEnvironment(launch, req); err != nil || retry.GetUid() != created.Uid {
+		t.Fatalf("retry: %v, %v", retry, err)
+	}
+	changed := proto.CloneOf(req)
+	changed.WorkspaceVolumeUid = uuid.NewString()
+	reject(changed, codes.AlreadyExists)
+	changed = proto.CloneOf(req)
+	changed.HarnessStoreUid = uuid.NewString()
+	reject(changed, codes.AlreadyExists)
+	other := proto.CloneOf(req)
+	other.Name = "second"
+	reject(other, codes.FailedPrecondition)
+
+	// A direct manager can still attach just one unpooled Volume.
+	other.LaunchOrigin = nil
+	other.WorkspaceVolumeUid = legacy
+	other.HarnessStoreUid = ""
+	if _, err := rpc.CreateEnvironment(serviceContext(t, peertls.ActionsURI), other); err != nil {
+		t.Fatalf("direct manager: %v", err)
 	}
 }
 
