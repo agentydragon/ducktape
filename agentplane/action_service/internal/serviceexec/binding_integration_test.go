@@ -95,12 +95,24 @@ func TestReflectedActions(t *testing.T) {
 	if len(before) != 1 || before["read_item"].Description != "Read one item." {
 		t.Fatalf("expected only the reflected read before rollout, got %v", before)
 	}
+	if got := before["read_item"].Aliases; len(got) != 1 || got[0] != "ReadItem" {
+		t.Fatalf("read alias = %v, want ReadItem", got)
+	}
+	if _, duplicate := before["ReadItem"]; duplicate {
+		t.Fatal("RPC alias appeared as a second discovery Action")
+	}
 	peer.upgraded.Store(true)
 	ex := discover()
 	actions := ex.Actions()
 	read, save := actions["read_item"], actions["save"]
 	if len(actions) != 2 || save.Description != "Save an item." || save.Title == nil || *save.Title != "PutItem" {
 		t.Fatalf("expected read_item and renamed save, got %v", actions)
+	}
+	if len(read.Aliases) != 1 || read.Aliases[0] != "ReadItem" || len(save.Aliases) != 1 || save.Aliases[0] != "PutItem" {
+		t.Fatalf("reflected aliases = read %v, save %v", read.Aliases, save.Aliases)
+	}
+	if _, duplicate := actions["PutItem"]; duplicate {
+		t.Fatal("RPC alias appeared as a second discovery Action")
 	}
 	for name, def := range actions {
 		if def.Annotations == nil || def.Annotations.ReadOnlyHint == nil || *def.Annotations.ReadOnlyHint != (name == "read_item") {
@@ -162,11 +174,17 @@ func TestReflectedActions(t *testing.T) {
 		want         string
 	}{
 		{"explicit zero in oneof", "read_item", map[string]any{"item_id": "0"}, `{"item":{"display_name":"pear","quantity":3}}`},
+		{"RPC method alias", "ReadItem", map[string]any{"item_id": "0"}, `{"item":{"display_name":"pear","quantity":3}}`},
 		{"renamed write", "save", map[string]any{"display_name": "plum", "quantity": 2}, `{"item":{"display_name":"plum","quantity":2}}`},
+		{"renamed RPC method alias", "PutItem", map[string]any{"display_name": "plum", "quantity": 2}, `{"item":{"display_name":"plum","quantity":2}}`},
 		{"confirmed rejection", "save", map[string]any{"display_name": "reserved", "quantity": 1}, `{"rpc_error":{"code":"PERMISSION_DENIED","message":"reserved name"}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := actions[tc.action].CheckArguments(t.Context(), tc.args); err != nil {
+			_, definition, found := catalog.FindAction(actions, tc.action)
+			if !found {
+				t.Fatalf("Action %q was not offered", tc.action)
+			}
+			if err := definition.CheckArguments(t.Context(), tc.args); err != nil {
 				t.Fatal(err)
 			}
 			out, err := ex.Attempt(t.Context(), test.RequestForGroup("inventory", tc.action, tc.args))

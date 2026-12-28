@@ -33,6 +33,9 @@ const maxKeyLength = 200
 
 // ActionDefinition is one Action's description and parameter contract.
 type ActionDefinition struct {
+	// CanonicalName is the sole discovery key for this Action. Aliases are accepted for admission and execution only.
+	CanonicalName         string
+	Aliases               []string
 	Description           string
 	PresentationContract  string
 	PresentationBindingID string
@@ -132,6 +135,8 @@ type Group struct {
 	// DirectTools are the Actions a Connection also sees as MCP tools of its own, named
 	// `<group>__<action>`; nil when the group offers none.
 	DirectTools map[string]*string
+	// DirectToolProfilePins retains configured pins so alias normalization can select the same profile.
+	DirectToolProfilePins map[string]*string
 	// Health is this replica's view of an MCP group's connection, as its executor reports it; nil for a group without
 	// one.
 	Health *action_servicepb.McpHealth
@@ -144,8 +149,15 @@ func (g *Group) Current(ctx context.Context) *Group {
 	}
 	snapshot := *g
 	var err error
-	snapshot.Actions, err = g.Discover(ctx)
+	var actions map[string]ActionDefinition
+	actions, err = g.Discover(ctx)
+	if err == nil {
+		snapshot.Actions, err = ApplyActionProfileOverrides(&snapshot, actions)
+	}
 	snapshot.Available = err == nil
+	if err != nil {
+		snapshot.Actions = nil
+	}
 	snapshot.ResolveDirectTools()
 	return &snapshot
 }
@@ -275,18 +287,56 @@ func resolve(g *Group, group, action string, includeHidden bool) (*Group, Action
 		return nil, ActionDefinition{}, ErrUnavailable
 	}
 	var definition ActionDefinition
+	var canonical string
 	if known {
-		definition, known = g.Actions[action]
+		canonical, definition, known = FindAction(g.Actions, action)
 	}
 	if known {
-		if _, hidden := g.HiddenActions[action]; hidden && !includeHidden {
+		if hiddenAction(g.HiddenActions, canonical, definition) && !includeHidden {
 			known = false
 		}
 	}
 	if !known {
 		return nil, ActionDefinition{}, fmt.Errorf("%w %s/%s", ErrUnknownAction, group, action)
 	}
+	definition.CanonicalName = canonical
 	return g, definition, nil
+}
+
+// FindAction resolves a discovery key or one of its execution aliases without adding aliases to discovery.
+func FindAction(actions map[string]ActionDefinition, name string) (string, ActionDefinition, bool) {
+	if definition, ok := actions[name]; ok {
+		definition.CanonicalName = name
+		return name, definition, true
+	}
+	var canonical string
+	var definition ActionDefinition
+	for key, candidate := range actions {
+		if !slices.Contains(candidate.Aliases, name) {
+			continue
+		}
+		if canonical != "" {
+			return "", ActionDefinition{}, false
+		}
+		canonical, definition = key, candidate
+	}
+	if canonical == "" {
+		return "", ActionDefinition{}, false
+	}
+	definition.CanonicalName = canonical
+	return canonical, definition, true
+}
+
+func hiddenAction(hidden map[string]struct{}, canonical string, definition ActionDefinition) bool {
+	if _, ok := hidden[canonical]; ok {
+		return true
+	}
+	for _, alias := range definition.Aliases {
+		if _, ok := hidden[alias]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 // New builds the catalog the `action_groups` and `execution_profiles` settings describe. protovalidate has checked
@@ -355,6 +405,7 @@ func newGroup(key string, s *actionconfig.ActionGroup, patternBudget time.Durati
 		Actions:                make(map[string]ActionDefinition, len(s.GetActions())),
 		ActionProfileOverrides: make(map[string][]string),
 		HiddenActions:          make(map[string]struct{}, len(s.GetHiddenActions())),
+		DirectToolProfilePins:  make(map[string]*string, len(s.GetDirectTools())),
 	}
 	for _, name := range slices.Sorted(maps.Keys(s.GetActions())) {
 		action := s.GetActions()[name]
@@ -382,6 +433,7 @@ func newGroup(key string, s *actionconfig.ActionGroup, patternBudget time.Durati
 		if action := s.GetActions()[tool]; action != nil {
 			pinned = action.DirectToolProfileId
 		}
+		g.DirectToolProfilePins[tool] = pinned
 		profileID, err := executionprofile.SelectID(g.ActionProfileOverrides[tool], pinned)
 		if err != nil {
 			return nil, fmt.Errorf("direct_tool_profile_id for %s: %w", tool, err)
@@ -449,9 +501,119 @@ func newAction(s *actionconfig.Action, patternBudget time.Duration) (ActionDefin
 	return action, nil
 }
 
+// NormalizeActionNames maps configured Action names and aliases to the one discovery key the executor offers.
+// It also keeps alias selection, hidden status, and direct-tool profile pins attached to that one definition.
+func NormalizeActionNames(group *Group, actions map[string]ActionDefinition) (map[string]ActionDefinition, error) {
+	canonicalActions := make(map[string]ActionDefinition, len(actions))
+	for name, definition := range actions {
+		if !IsActionName(name) {
+			return nil, fmt.Errorf("executor offered invalid Action name %q", name)
+		}
+		definition.CanonicalName = name
+		canonicalActions[name] = definition
+	}
+	aliases := make(map[string]string)
+	for canonical, definition := range canonicalActions {
+		seen := make(map[string]struct{}, len(definition.Aliases))
+		for _, alias := range definition.Aliases {
+			if !IsActionName(alias) {
+				return nil, fmt.Errorf("Action %s has invalid alias %q", canonical, alias)
+			}
+			if alias == canonical {
+				continue
+			}
+			if _, duplicate := seen[alias]; duplicate {
+				return nil, fmt.Errorf("Action %s repeats alias %s", canonical, alias)
+			}
+			seen[alias] = struct{}{}
+			if _, collides := canonicalActions[alias]; collides {
+				return nil, fmt.Errorf("Action alias %s collides with a discovery name", alias)
+			}
+			if previous, exists := aliases[alias]; exists && previous != canonical {
+				return nil, fmt.Errorf("Action alias %s is shared by %s and %s", alias, previous, canonical)
+			}
+			aliases[alias] = canonical
+		}
+	}
+	canonicalName := func(name string) (string, bool) {
+		if _, exists := canonicalActions[name]; exists {
+			return name, true
+		}
+		canonical, exists := aliases[name]
+		return canonical, exists
+	}
+
+	profiles := make(map[string][]string, len(group.ActionProfileOverrides))
+	for name, ids := range group.ActionProfileOverrides {
+		canonical, offered := canonicalName(name)
+		if !offered {
+			return nil, fmt.Errorf("profile configuration names Action %s that this executor does not offer", name)
+		}
+		if previous, exists := profiles[canonical]; exists && !slices.Equal(previous, ids) {
+			return nil, fmt.Errorf("profile configuration gives conflicting values to aliases of Action %s", canonical)
+		}
+		profiles[canonical] = slices.Clone(ids)
+	}
+
+	hidden := make(map[string]struct{}, len(group.HiddenActions))
+	for name := range group.HiddenActions {
+		canonical, offered := canonicalName(name)
+		if !offered {
+			return nil, fmt.Errorf("hidden_actions names Action %s that this executor does not offer", name)
+		}
+		hidden[canonical] = struct{}{}
+	}
+
+	pins := group.DirectToolProfilePins
+	if pins == nil {
+		pins = group.DirectTools
+	}
+	normalizedPins := make(map[string]*string, len(pins))
+	for name, pin := range pins {
+		canonical, offered := canonicalName(name)
+		if !offered {
+			return nil, fmt.Errorf("direct tool profile pin names Action %s that this executor does not offer", name)
+		}
+		if previous, exists := normalizedPins[canonical]; exists && previous != nil && pin != nil && *previous != *pin {
+			return nil, fmt.Errorf("direct tool aliases select conflicting profiles for Action %s", canonical)
+		}
+		if normalizedPins[canonical] == nil && pin != nil {
+			normalizedPins[canonical] = pin
+		} else if _, exists := normalizedPins[canonical]; !exists {
+			normalizedPins[canonical] = pin
+		}
+	}
+	directTools := make(map[string]*string, len(group.DirectTools))
+	for name := range group.DirectTools {
+		canonical, offered := canonicalName(name)
+		if !offered {
+			return nil, fmt.Errorf("direct_tools names Action %s that this executor does not offer", name)
+		}
+		if _, isHidden := hidden[canonical]; isHidden {
+			return nil, fmt.Errorf("direct_tools names hidden Action %s", canonical)
+		}
+		profileID, err := executionprofile.SelectID(profiles[canonical], normalizedPins[canonical])
+		if err != nil {
+			return nil, fmt.Errorf("direct_tool_profile_id for %s: %w", canonical, err)
+		}
+		directTools[canonical] = profileID
+	}
+
+	group.ActionProfileOverrides = profiles
+	group.HiddenActions = hidden
+	group.DirectTools = directTools
+	group.DirectToolProfilePins = normalizedPins
+	return canonicalActions, nil
+}
+
 // ApplyActionProfileOverrides adds the configured per-Action profile allowlists to an executor's offered definitions.
 // A configuration naming an Action its executor does not offer is invalid, never silently ignored.
 func ApplyActionProfileOverrides(group *Group, actions map[string]ActionDefinition) (map[string]ActionDefinition, error) {
+	var err error
+	actions, err = NormalizeActionNames(group, actions)
+	if err != nil {
+		return nil, err
+	}
 	result := make(map[string]ActionDefinition, len(actions))
 	for name, definition := range actions {
 		if group.CallerProfileID != "" {
@@ -473,11 +635,6 @@ func ApplyActionProfileOverrides(group *Group, actions map[string]ActionDefiniti
 		}
 		definition.AllowedProfiles = slices.Clone(profiles)
 		result[name] = definition
-	}
-	for name := range group.HiddenActions {
-		if _, offered := result[name]; !offered {
-			return nil, fmt.Errorf("hidden_actions names Action %s that this executor does not offer", name)
-		}
 	}
 	return result, nil
 }
