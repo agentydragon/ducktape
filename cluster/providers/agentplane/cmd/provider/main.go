@@ -11,6 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/identity"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/policy"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/policyservice"
+	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/storagepool"
 	"github.com/go-logr/logr"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -72,7 +73,13 @@ func run() error {
 			return err
 		}
 		defer environments.Close()
-		if err := environmenttemplate.Setup(mgr, environmentpb.NewEnvironmentServiceClient(environments)); err != nil {
+		client := environmentpb.NewEnvironmentServiceClient(environments)
+		if settings.GetStoragePools() {
+			if err := storagepool.Setup(mgr, client); err != nil {
+				return err
+			}
+		}
+		if err := environmenttemplate.Setup(mgr, client); err != nil {
 			return err
 		}
 	}

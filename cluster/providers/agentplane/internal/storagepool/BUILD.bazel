@@ -1,0 +1,28 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "storagepool",
+    srcs = ["storage_pool.go"],
+    importpath = "github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/storagepool",
+    visibility = ["//cluster/providers/agentplane:__subpackages__"],
+    deps = [
+        "//agentplane/controlplane/environments/api:environment_service_go_proto",
+        "//cluster/providers/agentplane/apis/v1alpha1",
+        "//cluster/providers/agentplane/internal/records",
+        "@agentplane_provider_controller_runtime//:controller-runtime",
+        "@agentplane_provider_grpc//:grpc",
+    ],
+)
+
+go_test(
+    name = "storagepool_test",
+    srcs = ["storage_pool_test.go"],
+    embed = [":storagepool"],
+    deps = [
+        "//agentplane/controlplane/environments/api:environment_service_go_proto",
+        "//cluster/providers/agentplane/apis/v1alpha1",
+        "//cluster/providers/agentplane/internal/records",
+        "//cluster/providers/agentplane/internal/records/recordstest",
+        "@agentplane_provider_grpc//:grpc",
+    ],
+)

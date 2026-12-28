@@ -61,6 +61,7 @@ type Service struct {
 	serviceLaunchers       sets.Set[string]
 	wakeExecutors          sets.Set[string]
 	templateWriters        sets.Set[string]
+	storagePoolWriters     sets.Set[string]
 	collectionAuthInterval time.Duration
 	runtimeDiagnostics     RuntimeDiagnostics
 	hostResources          hostresources.Reader
@@ -104,6 +105,7 @@ func New(
 		serviceLaunchers:       options.ServiceLaunchers,
 		wakeExecutors:          options.WakeExecutors,
 		templateWriters:        options.TemplateWriters,
+		storagePoolWriters:     options.StoragePoolWriters,
 		collectionAuthInterval: auth.DefaultRevalidationInterval,
 	}, nil
 }
@@ -129,8 +131,9 @@ type Options struct {
 	WakeExecutors             sets.Set[string]
 	IndependentVolumeDefaults bool
 	// TemplateWriters may read and write templates.
-	TemplateWriters sets.Set[string]
-	StorageCluster  string
+	TemplateWriters    sets.Set[string]
+	StoragePoolWriters sets.Set[string]
+	StorageCluster     string
 	// MinimumIdleSuspendAfter is the shortest idle suspend duration a caller may set; required.
 	MinimumIdleSuspendAfter time.Duration
 }

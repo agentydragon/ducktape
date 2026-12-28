@@ -24,10 +24,12 @@ func serveTemplates(t *testing.T) environmentpb.EnvironmentServiceClient {
 	objects := baseReader(t)
 	service := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{
 		Claims: environmentclaims.Disabled(), TemplateWriters: sets.New(templateWriter),
+		StorageCluster: "test-cluster", StoragePoolWriters: sets.New(peertls.GitHubObserverURI),
 		ServiceManagers: sets.New(peertls.ActionsURI),
 	})
 	callers := fixtureCallers()
 	callers.TemplateWriters = []string{templateWriter}
+	callers.StoragePoolWriters = []string{peertls.GitHubObserverURI}
 	methods, err := callers.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -169,5 +171,24 @@ func TestEnvironmentManagersListTheStoredTemplates(t *testing.T) {
 	listed, err := rpc.ListEnvironmentTemplates(serviceContext(t, peertls.ActionsURI), &environmentpb.ListEnvironmentTemplatesRequest{})
 	if err != nil || !slices.Equal(listed.GetNames(), []string{"test-template-a", "test-template-z"}) {
 		t.Fatalf("listed templates = %v, %v", listed.GetNames(), err)
+	}
+}
+
+func TestPoolWriterCannotManageVolumes(t *testing.T) {
+	rpc := serveTemplates(t)
+	writer := serviceContext(t, peertls.GitHubObserverURI)
+	create := testPool("archive", nil)
+	pool, err := rpc.CreateStoragePool(writer, create)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rpc.ListVolumes(writer, &environmentpb.ListVolumesRequest{}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("pool writer saw volumes: %v", err)
+	}
+	if _, err := rpc.AssignVolumePool(writer, &environmentpb.AssignVolumePoolRequest{PoolUid: pool.Pool.Uid}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("pool writer reached assignment: %v", err)
+	}
+	if _, err := rpc.DeleteStoragePool(serviceContext(t, templateWriter), &environmentpb.DeleteStoragePoolRequest{Uid: pool.Pool.Uid}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("template writer deleted pool: %v", err)
 	}
 }
