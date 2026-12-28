@@ -110,7 +110,7 @@ service EnvironmentService {
   rpc SetEnvironmentIdentity(SetEnvironmentIdentityRequest) returns (SetEnvironmentIdentityResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
-  // Pool configuration and inventory are direct service calls only.
+  // Only pool inventory is also available to operators through the browser.
   rpc CreateStoragePool(CreateStoragePoolRequest) returns (CreateStoragePoolResponse);
   rpc GetStoragePool(GetStoragePoolRequest) returns (GetStoragePoolResponse);
   rpc ListStoragePools(ListStoragePoolsRequest) returns (ListStoragePoolsResponse) {

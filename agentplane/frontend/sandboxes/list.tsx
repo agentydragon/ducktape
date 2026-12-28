@@ -614,14 +614,17 @@ function Storage({
   const { items, current, status, selectionError } = choices;
   const [purpose, setPurpose] = useState("Workspace");
   const [layout, setLayout] = useState("DirectoryTree");
-  const [expanded, setExpanded] = useState(false);
+  const [poolsSince, setPoolsSince] = useState<number | null>(null);
   const [poolUid, setPoolUid] = useState<string | null>(null);
-  const pools = useQuery({ queryKey: ["storage-pools"], queryFn: listStoragePools, enabled: expanded });
+  const pools = useQuery({ queryKey: ["storage-pools"], queryFn: listStoragePools, enabled: poolsSince !== null });
   const [size, setSize] = useState("10");
   // Kept after a failure, so a retry creates the same volume rather than a second one.
   const [uid, setUid] = useState("");
   const valid =
-    /^[1-9][0-9]{0,9}$/.test(size) && BigInt(size) < 1n << 33n && pools.data?.some((pool) => pool.uid === poolUid);
+    /^[1-9][0-9]{0,9}$/.test(size) &&
+    BigInt(size) < 1n << 33n &&
+    pools.isSuccess &&
+    pools.data.some((pool) => pool.uid === poolUid);
   const allocate = useMutation({
     mutationKey: VOLUME_CREATE,
     meta: { label: "Create volume" },
@@ -668,7 +671,7 @@ function Storage({
       <Link to="/volumes" target="_blank" rel="noopener">
         View all volumes in a new tab
       </Link>
-      <details onToggle={(event) => setExpanded(event.currentTarget.open)}>
+      <details onToggle={(event) => setPoolsSince(event.currentTarget.open ? streamRegistry.now() : null)}>
         <summary>Create a retained volume</summary>
         <Stack gap="xs">
           <Group align="end">
@@ -695,8 +698,11 @@ function Storage({
               data={pools.data?.map((pool) => ({ value: pool.uid, label: pool.name })) ?? []}
               value={poolUid}
               onChange={setPoolUid}
-              disabled={!pools.data?.length}
-              placeholder={pools.isPending ? "Loading pools…" : "Choose a pool"}
+              disabled={!pools.isSuccess || !pools.data.length}
+              placeholder="Choose a pool"
+              rightSection={
+                pools.isPending ? <Placeholder waitingFor="Storage pools" since={poolsSince} shape="dot" /> : undefined
+              }
               error={
                 pools.error
                   ? displayableError(pools.error)

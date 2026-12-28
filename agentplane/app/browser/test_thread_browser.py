@@ -202,7 +202,7 @@ async def test_retained_volume_lifecycle_over_binary_connect(
             await page.goto(f"{ingress.url}/#/sandboxes")
         check_binary(await watching.value, "application/connect+proto")
         await page.get_by_text("Create a retained volume", exact=True).click()
-        await page.get_by_label("Storage pool", exact=True).click()
+        await page.get_by_role("combobox", name="Storage pool", exact=True).click()
         await page.get_by_role("option", name="builds", exact=True).click()
         async with page.expect_response(prefix + "CreateVolume") as creating:
             await page.get_by_role("button", name="Create volume", exact=True).click()
