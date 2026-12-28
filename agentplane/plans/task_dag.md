@@ -22,7 +22,7 @@ intra-Sandbox hardening reminder here.
 
 **An agent connected through MCP starts a Pod and runs commands in it under automatic approval**
 ([plan](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging)).
-Launch from a typed spec, not a template. Keep `sandbox/*` working for `claude-ai` until it has moved.
+Launch from a typed spec, not a template. `launch_sandbox` is being deleted. Keep `sandbox/*` working for `claude-ai` until it has moved.
 Also wanted in the short to medium term, unranked:
 
 - [One map of callers to RPCs](#service_caller_method_map--one-map-of-callers-to-rpcs).
@@ -82,8 +82,8 @@ Investigate on recurrence. Later passes and Runtime COSI changes establish no ca
 
 ### Release decisions
 
-Hold `CommandSettled` ([native harness interfaces](native_harness_interfaces.md) option b),
-full `orchestration_v1` retirement and automatic launcher access beyond explicit grants.
+Hold `CommandSettled` ([native harness interfaces](native_harness_interfaces.md) option b)
+and automatic access to a worker beyond explicit grants.
 The stable provider prefix design [awaits operator review](#awaiting-operator-review).
 
 ### Sandbox-free central Sessions
@@ -402,8 +402,6 @@ flowchart TD
     PLATFORM_GUIDANCE_SINGLE_OWNER[Later refactor: one platform-guidance owner]
     PLATFORM_GUIDANCE_OWNERSHIP_DESIGN --> PLATFORM_GUIDANCE_SINGLE_OWNER
     SESSION_TOOL_SURFACE_CONVERGENCE_DESIGN[Decision recorded; remaining interface review open]
-    SESSION_TOOL_SURFACE_CONSOLIDATION[Retire the remaining broker launch and preset listing]
-    SESSION_TOOL_SURFACE_CONVERGENCE_DESIGN --> SESSION_TOOL_SURFACE_CONSOLIDATION
     ACTION_SERVICE_RPC_SCOPING[Maybe later: limit direct Actions service authority by RPC]
     ENVIRONMENT_SHARED_IDENTITY[Blocked: environments sharing an Identity]
     ENVIRONMENT_TEMPLATE_CATALOGUE_DESIGN[Later decision: catalogue ownership and publication]
@@ -423,8 +421,7 @@ flowchart TD
     DAILY_CI_AGENT[Unscheduled capstone: daily CI-maintenance agent]
     SCHEDULED_AGENT_WAKE --> DAILY_CI_AGENT
     AGENT_LAUNCH_POLICY_DESIGN --> AGENT_SANDBOX_LAUNCH
-    ORCHESTRATION_V1_BACKEND_GRANTS[Migrate active launcher grants and retire broker privileges]
-    AGENT_SANDBOX_LAUNCH -->|provisioning retirement only| ORCHESTRATION_V1_BACKEND_GRANTS
+    AGENT_IDENTITY_PROVISIONING[Later: let agents request new Identities and permissions]
     RUNNER_HARNESS_OBJECTS_DESIGN[Decision: process diagnostics and placement]
     HARNESS_IDENTITY_DESIGN[Decision: private store and native Session mapping]
     HARNESS_IDENTITY_DESIGN --> RUNNER_HARNESS_OBJECTS_DESIGN
@@ -487,8 +484,7 @@ additive caller briefs and harness or provider base prompts. Verify both workflo
 
 **Decision on remaining workflows.** The operator favors exposing suitable service APIs
 through [thin adapters](service_and_storage_boundaries.md#how-should-actions-expose-agentplane-services).
-Decide who may provision Environments, mint child Identities and grant access. Keep full
-broker retirement on hold.
+Decide who may provision Environments. `AGENT_IDENTITY_PROVISIONING` covers child Identities.
 
 #### Capability and authority review
 
@@ -496,19 +492,9 @@ Compare inputs, results, approvals, execution profiles and recovery in CLI, dire
 Check launch, model changes, listing, History, observation and control across calls. Preserve
 explicit caller versus service authority, including tools pinned to a single profile.
 
-- [Brokered launch](../action_service/orchestration_v1/README.md) provides presets, provisioning
-  and explicit grants. Retaining distinct-Identity workers needs launch and delegation policy.
 - [Caller delegation](session_delegation_workflows.md) reuses Environments. `environments/create`
   provisions with operator approval in staging. [Caller-authorized creation](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging)
   and a published, pinned catalogue remain.
-
-### `SESSION_TOOL_SURFACE_CONSOLIDATION` — consolidate orchestration and Session delegation
-
-**Launch remains.** Replace launch and preset listing after `AGENT_SANDBOX_LAUNCH`.
-[Check remaining consumers](../action_service/orchestration_v1/retirement.md#recheck-before-retirement)
-and approval policies. Verify positive, denied and revoked access, replacement and lost replies
-via workload CLI and external MCP without the app. Retire broker-only roles, settings and docs
-after release and migration of the last caller.
 
 ### `ACTION_SERVICE_RPC_SCOPING` — optional per-RPC limits on direct Actions service authority
 
@@ -601,15 +587,24 @@ effective spec and delegation server-side. Test allowed and forbidden launch par
 concurrent retries. Reuse the EnvironmentService create path and shared inventory. Launch alone
 does not grant history read, messaging, credentials or execution of another principal's Actions.
 
-### `ORCHESTRATION_V1_BACKEND_GRANTS` — `orchestration_v1` operations on backend grants
+### `AGENT_IDENTITY_PROVISIONING` — let agents request new Identities and permissions
 
-Review [grant lifetimes](session_send_authority.md#launcher-lifetime-and-migration)
-before changing ownership or approval scope. Keep [launcher grants](../action_service/orchestration_v1/README.md#the-contract)
-explicit. Identity grants reach future Sessions. Preserve exact placement and inbox scope.
-Never expand past approvals or reconstruct grants from stopped or archived launches.
+**Later; operator, 2026-12-28.** Deleting `launch_sandbox` leaves agents no way to give a worker its
+own Identity. Until this lands, a worker runs as an existing Identity and holds all its permissions.
 
-Keep presets and launch until `AGENT_SANDBOX_LAUNCH` replaces them. Review wake separately.
-Retire broker-only approvals and roles after all consumers migrate. Preserve receipts and retry recovery.
+- **TODO: create an Identity.** Expose PolicyService [`CreateIdentity`](../policy/api/policy_service.proto)
+  as a manually approved Action.
+- **TODO: bind permissions.** Expose `GrantIdentityPolicyBinding` the same way. Show the reviewer every
+  PolicySet and the target Identity UID. Decide which PolicySets a caller may request.
+- **TODO: give the requester access to the worker.** Use ordinary [Session access](../policy/client/sessionaccess/README.md)
+  and Environment grants, requested explicitly. Do not rebuild launcher grants. Decide when they end.
+- **TODO: clean up.** Decide who removes an Identity whose launch failed or whose worker is gone.
+
+Prefer separate generated Actions over one that does every step, so each approval and retry covers
+one change. Decide if one approval can cover a group of them.
+
+**Exit:** through MCP, an agent creates an Identity, binds an approved PolicySet, launches a worker as
+it and drives its Session. Unapproved PolicySets are refused, and access ends on revocation.
 
 ### `RUNNER_HARNESS_OBJECTS_DESIGN` — decide process diagnostics and placement policy
 
@@ -1761,7 +1756,6 @@ and the [deletion fence](../controlplane/session_dispatcher/dispatcher/SPEC.md#d
 Keep [component grants](../../cluster/cdk8s/agentplane/control_plane_workload.py) separate from
 delegation. Do not extend App or notification privileges to agents or other services.
 The operator limited orchestration to Action Decisions until migration (2026-10-26).
-Respect [Session broker retirement and rollback](../action_service/orchestration_v1/retirement.md).
 
 ### `RESUME_CREDENTIALS_VALID` — grants and tokens still valid after a long suspension
 
@@ -2562,7 +2556,6 @@ flowchart LR
     IDENTITY_SUBJECT_AUDIT[Decision: who may send mail without a Sandbox]
     POLICY_SUBJECTS_IDENTITY_ONLY[Planned: retire ServiceAccount subjects after grant migration]
     IDENTITY_OWNERSHIP_DESIGN -. binding shape .-> POLICY_SUBJECTS_IDENTITY_ONLY
-    POLICY_SUBJECTS_IDENTITY_ONLY -. launcher grant shape .-> ORCHESTRATION_V1_BACKEND_GRANTS
     IDENTITY_OWNERSHIP_DESIGN -. cross-store invariants .-> RECORD_COLOCATION_DESIGN
     IDENTITY_CLAIMS_RETIRE[Unscheduled: retire the Identity claims mechanism]
     ENVIRONMENT_DECLARATIONS[Unscheduled: declare Environments through Crossplane]
@@ -2767,7 +2760,7 @@ A Sandbox can own a grant or scope a rule independently of which Identity receiv
 
 **Exit:** only Identities receive Agentplane policy. Test fresh install, upgrade, expiry,
 revocation and same-name replacement. Coordinate grant lifetimes with
-`ORCHESTRATION_V1_BACKEND_GRANTS`, `SESSION_ACCESS_GROUPING_DESIGN` and `RECORD_COLOCATION_DESIGN`.
+`AGENT_IDENTITY_PROVISIONING`, `SESSION_ACCESS_GROUPING_DESIGN` and `RECORD_COLOCATION_DESIGN`.
 
 ### `RECORD_COLOCATION_DESIGN` — which records share a database or service
 
@@ -2816,7 +2809,7 @@ contracts. Remaining slices, each independent:
 Decide what extra authority a parent Session needs. A [creation receipt](../docs/adr_environment_rules.md#decisions)
 alone grants no access to the child. Keep configured services' creation path and
 same-Identity read, steer, interrupt and cancel rights. Preserve operator-provisioned
-steering and the approved `orchestration_v1` broker flow.
+steering.
 
 Use the [delegation contract](../docs/delegated_authorization.md) and verified sender
 attribution for same-Identity messaging and wake. Coordinate Sandbox-free creation with
@@ -2837,8 +2830,7 @@ after reviewing the schema and rollout. Keep Sandbox and tag enforcement for leg
 Proposed ServiceAccount collection reads remain held by `THREAD_READ_POLICY_DESIGN`.
 
 **Exit:** test same-Identity and delegated sends, cross-Identity denial on a shared host,
-recipient reattachment, revocation, replacement and accepted retries. Coordinate new
-launcher grants with `ORCHESTRATION_V1_BACKEND_GRANTS`. Grouping beyond a single target
+recipient reattachment, revocation, replacement and accepted retries. Grouping beyond a single target
 Identity remains under `SESSION_ACCESS_GROUPING_DESIGN`.
 
 **Open design option for Identity-to-Identity mail.** Consider one send RPC that takes
@@ -3067,11 +3059,10 @@ Use the [Go reorganization plan](https://agentydragon.github.io/ducktape/agentpl
 
 Before another fixture split, check whether the [December selector replay](../../devinfra/ci/debug/system_test_feedback/selector_fanout_2026_12_12.md) still covers the proposed change. Measure matched warm and cold required feedback in the [qualification tracker](https://github.com/agentydragon/ducktape/issues/16099).
 
-| Plan stage                      | DAG node                                                              |
-| ------------------------------- | --------------------------------------------------------------------- |
-| 3. Agreed moves                 | `orchestration_v1` retirement is `SESSION_TOOL_SURFACE_CONSOLIDATION` |
-| 5. Waiting on service decisions | `JOURNAL_REPRESENTATION_DESIGN`                                       |
-| 6. Deferred                     | `PROTO_PACKAGE_ALIGNMENT`                                             |
+| Plan stage                      | DAG node                        |
+| ------------------------------- | ------------------------------- |
+| 5. Waiting on service decisions | `JOURNAL_REPRESENTATION_DESIGN` |
+| 6. Deferred                     | `PROTO_PACKAGE_ALIGNMENT`       |
 
 ```mermaid
 flowchart LR

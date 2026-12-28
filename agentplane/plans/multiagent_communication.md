@@ -166,7 +166,7 @@ runner state and standing addresses. Sending to a known address requires no list
 
 For broader creation, bound models, setup, budgets, creator visibility, images, mounts, secrets,
 credentials, PolicySets, resources, fanout, lifetime and later edits. Compare a constrained
-[launch service](../action_service/orchestration_v1/README.md) with admission checks and reviewed
+launch service with admission checks and reviewed
 templates or grants. For native RBAC, account for [workload privileges](https://kubernetes.io/docs/concepts/security/rbac-good-practices/#workload-creation)
 and [create restrictions](https://kubernetes.io/docs/reference/access-authn-authz/rbac/#referring-to-resources).
 A manager might provision a role it cannot exercise. Define further delegation, expiry, revocation

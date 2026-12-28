@@ -63,22 +63,9 @@ VMs, image choice, placement and retained Volumes come later as new fields.
    [storage](task_dag.md#action_build_box_storage--size-storage-for-build-boxes) needs on
    Environments. Watch a `claude-ai` conversation do its work on the new path. Then delete the group,
    its executor and the Action Service's own Pod and `pods/exec` permissions.
-6. **Retire `orchestration_v1`.** This need not wait for steps 1–5. Direction (operator, 2026-12-28):
-   replace `launch_sandbox` with manually approved `environments/create`. That adds no new kind of
-   approval: a person approved all 23 launches in the 14 days to 2026-12-28, while policy approved
-   every `sandbox/*` call. No repair is planned, although `launch_sandbox` sends no Volume UIDs and
-   staging should [refuse its new launches](../controlplane/environments/internal/service/SPEC.md#volume-creation-and-recovery)
-   since [#28717](https://github.com/agentydragon/ducktape/pull/28717) (untested). Differences to settle:
-   - **Identity.** `launch_sandbox` creates one and binds the requested PolicySets.
-     `environments/create` needs an existing Identity, and no Action creates one. Reuse an Identity,
-     or add a manually approved Action over PolicyService `CreateIdentity` and its grant RPC.
-   - **Launcher grants.** 21 of the 23 launches also asked for access to the new worker's Sessions.
-     Check what the launcher can do without them, for its own Identity and for another one.
-   - **Approvals per launch.** Fresh workspace and HarnessStore Volumes take two `create_volume`
-     requests before `create`, so three approvals instead of one. Reusing Volumes avoids that.
-
-   Then move the callers (`claude-ai` and the `public-coder-*` agents) and follow the
-   [retirement checks](../action_service/orchestration_v1/retirement.md).
+6. **Later: launch workers with their own Identity.** `launch_sandbox` is being deleted without a
+   replacement for this (operator, 2026-12-28). Until then, use manually approved `environments/create`
+   with an existing Identity. [`AGENT_IDENTITY_PROVISIONING`](task_dag.md#agent_identity_provisioning--let-agents-request-new-identities-and-permissions) covers the rest.
 
 ### Finish operator storage rollout
 
@@ -92,8 +79,7 @@ VMs, image choice, placement and retained Volumes come later as new fields.
    before requiring pools on historical records that are still active. Preserve
    their retries, reattachment and cleanup until then.
 3. **Retire implicit allocation.** Staging already refuses a launch that omits a
-   required slot. Move or retire [orchestration launches](../action_service/orchestration_v1/README.md#the-contract),
-   then remove the template claim lifecycle that applies with
+   required slot. Once `launch_sandbox` is gone, remove the template claim lifecycle that applies with
    `independent_volume_defaults` off. Leave omitted optional slots empty.
 
 ### Enable the builder workflow
