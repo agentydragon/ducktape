@@ -26,7 +26,7 @@ import { sandboxSummary } from "../environments/environment_status";
 import { SANDBOX_STATUS_MARKS } from "../ui/status_mark";
 import "./session_list.css";
 import { groupSessions, type SessionGroup } from "./session_groups";
-import { type SessionNotices, useSessionNotices } from "../notifications/thread_notices";
+import { type SessionNotices, useSessionNotices } from "../notifications/session_notices";
 import { SessionStatusIndicator } from "./session_status_indicator";
 import { TimeAgo } from "../ui/time_ago";
 import {

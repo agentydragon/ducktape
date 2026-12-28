@@ -12,7 +12,7 @@ import { ActionsAttentionBar } from "../actions/sidebar";
 import { Home } from "../sessions/home";
 import { SessionStatus_RequiredEnvironment } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { NotificationStatus } from "../notifications/notification_status";
-import { OpenInbox } from "../notifications/thread_notices";
+import { OpenInbox } from "../notifications/session_notices";
 import { useRequiredSessionsLive, RoutedSessionsLiveProvider } from "../sessions/live";
 import { SandboxesLiveProvider } from "../environments/live";
 import type { SettingsTab } from "../settings/dialog";

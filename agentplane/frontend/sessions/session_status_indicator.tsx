@@ -7,7 +7,7 @@ import { IconPencil } from "../ui/icons";
 import { IconWithBadges } from "../ui/icon_with_badges";
 import { MarkGlyph } from "../ui/mark_glyph";
 import { THREAD_STATUS_MARKS, type ThreadStatusKind } from "../ui/status_mark";
-import { ThreadNoticeBadge } from "../notifications/thread_notices";
+import { SessionNoticeBadge } from "../notifications/session_notices";
 import type { MailboxStatus } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import "./session_status_indicator.css";
 
@@ -66,7 +66,7 @@ export function SessionStatusIndicator({
             </svg>
           )
         }
-        lowerEnd={<ThreadNoticeBadge status={status} live={live} />}
+        lowerEnd={<SessionNoticeBadge status={status} live={live} />}
       >
         <Tooltip label={label} events={{ hover: true, focus: true, touch: true }}>
           <Box

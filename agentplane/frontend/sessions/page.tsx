@@ -30,7 +30,7 @@ import {
   sandboxSuspended,
   suspensionReason,
 } from "../environments/environment_status";
-import { useSessionNotices } from "../notifications/thread_notices";
+import { useSessionNotices } from "../notifications/session_notices";
 import { TopbarTitle } from "../shell/topbar";
 import { finishSessionCreate, withinSessionCreate } from "../observability/tracing";
 import { useFrontendConfig } from "../app_config/frontend_config";

@@ -163,7 +163,7 @@ ts_library(
         "//agentplane/frontend/identities:identity_page",
         "//agentplane/frontend/identities:list",
         "//agentplane/frontend/notifications:notification_status",
-        "//agentplane/frontend/notifications:thread_notices",
+        "//agentplane/frontend/notifications:session_notices",
         "//agentplane/frontend/sessions:history_sync_context",
         "//agentplane/frontend/sessions:home",
         "//agentplane/frontend/sessions:live",

@@ -14,8 +14,8 @@ export interface SessionNotices {
   live: Set<string>;
 }
 
-export function useSessionNotices(threadIds: readonly string[]): SessionNotices {
-  const key = [...new Set(threadIds)].sort().join("\n");
+export function useSessionNotices(sessionIds: readonly string[]): SessionNotices {
+  const key = [...new Set(sessionIds)].sort().join("\n");
   const [state, setState] = useState<SessionNotices>(() => ({ bySession: new Map(), live: new Set() }));
   useEffect(() => {
     const ids = key === "" ? [] : key.split("\n");
@@ -70,7 +70,7 @@ export const OpenInbox: Context<((sessionId: string) => void) | null> = createCo
   ((sessionId: string) => void) | null
 >(null);
 
-export function ThreadNoticeBadge({ status, live }: { status?: MailboxStatus; live: boolean }): JSX.Element | null {
+export function SessionNoticeBadge({ status, live }: { status?: MailboxStatus; live: boolean }): JSX.Element | null {
   const open = useContext(OpenInbox);
   if (!status) return null;
   const sessionId = status.mailbox?.sessionId;
