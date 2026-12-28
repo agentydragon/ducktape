@@ -203,6 +203,7 @@ def environment_chart(
             state_storage_class=storage_class,
             workspace_storage_class=storage_class,
         )
+    runner_template.add_pod_setup()
     runner_template.add_platform_resources(runner_scope)
     environment_controller.ControllerResources(
         chart, "sandbox-controller", env, crossplane_provider_agentplane=crossplane_provider_agentplane.PODS

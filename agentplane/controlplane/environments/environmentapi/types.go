@@ -9,6 +9,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -19,6 +20,8 @@ type EnvironmentSpec struct {
 	HarnessStoreUID    string `json:"harnessStoreUID,omitempty"`
 	// ScopeRuntimeState isolates lifecycle records on newly attached harness stores.
 	ScopeRuntimeState bool `json:"scopeRuntimeState,omitempty"`
+	// KubernetesPod is the immutable Pod choice of an Environment created from a spec; nil when it names a Template.
+	KubernetesPod *KubernetesPod `json:"kubernetesPod,omitempty"`
 	// Template is the display name and watch key of the template chosen at create.
 	Template string `json:"template"`
 	// TemplateUID is the canonical reference. The record store keeps it in a UUID column.
@@ -43,6 +46,12 @@ type EnvironmentSpec struct {
 	// InboxTags are the groups the Sandbox's Session inboxes take messages as: a `session_inbox_access` rule
 	// targeting one of them covers the Sandbox while it holds the tag.
 	InboxTags []string `json:"inboxTags,omitempty"`
+}
+
+// KubernetesPod is what a caller chooses about an Environment's Pod.
+type KubernetesPod struct {
+	// Resources are those of the container where commands run.
+	Resources corev1.ResourceRequirements `json:"resources"`
 }
 
 // IdentityRef identifies the Sandbox's exact acting Identity. The record store persists the UID

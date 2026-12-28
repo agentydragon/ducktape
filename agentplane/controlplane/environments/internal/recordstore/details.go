@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	detailspb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/details"
@@ -128,6 +129,17 @@ func typedEnvironment(row sqlcdb.ReadEnvironmentsRow) (*environmentapi.Environme
 		InboxTags:       d.InboxTags,
 		HarnessStoreUID: d.HarnessStoreUid, WorkspaceVolumeUID: d.WorkspaceVolumeUid,
 	}
+	if row.KubernetesPodProto != nil {
+		var pod environmentpb.KubernetesPod
+		if err := proto.Unmarshal(row.KubernetesPodProto, &pod); err != nil {
+			return nil, err
+		}
+		parsed, err := environmentapi.ParseKubernetesPod(&pod)
+		if err != nil {
+			return nil, fmt.Errorf("environment %s: %w", row.UID, err)
+		}
+		s.Spec.KubernetesPod = parsed
+	}
 	if row.IdleSuspendAfterNs.Valid {
 		s.Spec.IdleSuspendAfter = &metav1.Duration{Duration: time.Duration(row.IdleSuspendAfterNs.Int64)}
 	}
@@ -233,7 +245,11 @@ func checkInventory(ctx context.Context, tx *sql.Tx, backfill bool) error {
 				return err
 			}
 		}
-		current, err := readEnvironment(ctx, q, types.NamespacedName{Namespace: old.Namespace, Name: old.Name})
+		stored, err := q.ReadLegacyEnvironment(ctx, row.UID)
+		if err != nil {
+			return err
+		}
+		current, err := decodeRow(stored)
 		if err != nil {
 			return err
 		}

@@ -20,7 +20,7 @@ from agentplane.env.config import CONFIG_FILE, LAUNCH_FILE
 from agentplane.net.peertls.config import LLM_INGRESS_URI
 from cluster.cdk8s.agentplane import llm_ingress, sandbox_pod, staging
 from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
-from cluster.cdk8s.agentplane.environment_pod import RunnerPodTemplate
+from cluster.cdk8s.agentplane.environment_pod import POD_SETUP_NAME, RunnerPodTemplate
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.pod_policy import workload_kind
 from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
@@ -93,6 +93,21 @@ def test_staging_catalog_and_presets_use_rendered_templates(staging_manifests: l
     assert set(env.runtime_catalog.templates) == rendered
     assert env.app is not None
     assert {preset.template for preset in env.app.config.environment_preset_list} <= rendered
+
+
+def test_pod_setup_leaves_storage_and_secrets_to_the_launch(staging_manifests: list[dict[str, Any]]) -> None:
+    data = find_resource(staging_manifests, "ConfigMap", POD_SETUP_NAME)["data"]
+    pod = json.loads(data["pod.json"])["spec"]
+    containers = [*pod["containers"], *pod["initContainers"]]
+
+    # Any Environment may get this Pod, so it holds no Secret; a launch adds those it is granted.
+    assert not [volume["name"] for volume in pod["volumes"] if "secret" in volume]
+    declared = {volume["name"] for volume in pod["volumes"]}
+    mounted = {mount["name"] for container in containers for mount in container["volumeMounts"]}
+    assert mounted - declared == {"state", "workspace"}
+    images = {container["image"] for container in containers}
+    images |= {volume["image"]["reference"] for volume in pod["volumes"] if "image" in volume}
+    assert images == data.keys() - {"pod.json"}
 
 
 def test_operator_pools_use_uncapped_local_retain_classes(staging_manifests: list[dict[str, Any]]) -> None:

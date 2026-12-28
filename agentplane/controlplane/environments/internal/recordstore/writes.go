@@ -13,6 +13,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
+	"k8s.io/apimachinery/pkg/api/equality"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -30,6 +32,8 @@ var (
 	ErrChanged = errors.New("the recorded Sandbox changed since it was read")
 	// ErrTemplateReferenceChanged: a write tried to change the template a recorded Sandbox is pinned to.
 	ErrTemplateReferenceChanged = errors.New("the recorded Sandbox template reference is immutable")
+	// ErrKubernetesPodChanged: a write tried to change the Pod choice an Environment was created with.
+	ErrKubernetesPodChanged = errors.New("the recorded Environment's Pod choice is immutable")
 	// ErrRuntimeAssignmentChanged: a write would overwrite a newer or conflicting assignment generation.
 	ErrRuntimeAssignmentChanged = errors.New("the recorded Runtime assignment changed since it was read")
 	// ErrNotDeleting: nobody requested the Sandbox's deletion, so its record stays.
@@ -59,6 +63,12 @@ func (s *Store) create(ctx context.Context, environment *environmentapi.Environm
 			Spec: *environment.Spec.DeepCopy(),
 		}
 		var templateUID string
+		var kubernetesPod []byte
+		if pod := created.Spec.KubernetesPod; pod != nil {
+			if kubernetesPod, err = proto.Marshal(pod.Message()); err != nil {
+				return err
+			}
+		}
 		identityName, identityUID := identityColumns(created)
 		insertEnvironmentRow, err := q.InsertSandbox(ctx, sqlcdb.InsertSandboxParams{
 			UID:          string(created.UID),
@@ -67,6 +77,8 @@ func (s *Store) create(ctx context.Context, environment *environmentapi.Environm
 			TemplateName: created.Spec.Template,
 			IdentityName: identityName,
 			IdentityUID:  identityUID,
+
+			KubernetesPodProto: kubernetesPod,
 		})
 		created.Revision, templateUID = insertEnvironmentRow.ResourceVersion, insertEnvironmentRow.TemplateUID
 		if errors.Is(err, sql.ErrNoRows) {
@@ -171,6 +183,9 @@ func (s *Store) write(
 		if next.Spec.Template != current.Spec.Template || next.Spec.TemplateUID != current.Spec.TemplateUID {
 			return fmt.Errorf("write Sandbox %s changes its template reference: %w",
 				current.Key(), ErrTemplateReferenceChanged)
+		}
+		if !equality.Semantic.DeepEqual(next.Spec.KubernetesPod, current.Spec.KubernetesPod) {
+			return fmt.Errorf("write Environment %s: %w", current.Key(), ErrKubernetesPodChanged)
 		}
 		if err := s.syncRuntimeAssignment(ctx, q, current, next); err != nil {
 			return err

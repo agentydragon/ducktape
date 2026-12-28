@@ -7,3 +7,10 @@ images:
     kind: EnvironmentTemplate
   - path: spec/forProvider/pod/spec/volumes[]/image/reference
     kind: EnvironmentTemplate
+  # Agentplane's part of an Environment Pod (cluster/cdk8s/agentplane/environment_pod.py).
+  - path: data/pod_tools
+    kind: ConfigMap
+  - path: data/runner_disk
+    kind: ConfigMap
+  - path: data/egress_sidecar
+    kind: ConfigMap

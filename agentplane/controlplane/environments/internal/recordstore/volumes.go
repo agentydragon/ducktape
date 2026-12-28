@@ -43,8 +43,8 @@ var ErrRetainedStore = errors.New("retained Session depends on this HarnessStore
 var ErrHarnessStoreIndexUnavailable = errors.New("Dispatcher continuation index requires verification")
 
 var (
-	ErrHarnessStoreRequired = errors.New("harness_store_uid is required for independent storage")
-	ErrWorkspaceRequired    = errors.New("workspace_volume_uid is required by this template")
+	ErrHarnessStoreRequired = errors.New("a harness store Volume UID is required")
+	ErrWorkspaceRequired    = errors.New("a workspace Volume UID is required")
 )
 
 var ErrVolumeConflict = errors.New("volume identity or backing claim conflicts with an existing record")
@@ -237,26 +237,19 @@ func (s *Store) VolumeIDs(ctx context.Context, after uuid.UUID, limit int) ([]uu
 // attachVolumes runs in the Sandbox insert transaction. Its row owns both
 // reservations until teardown removes it, including while suspended.
 func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *environmentapi.Environment, independent bool) error {
-	if !independent && sb.Spec.HarnessStoreUID == "" && sb.Spec.WorkspaceVolumeUID == "" {
+	if !independent && sb.Spec.KubernetesPod == nil && sb.Spec.HarnessStoreUID == "" && sb.Spec.WorkspaceVolumeUID == "" {
 		return nil
 	}
-	tmpl, err := scanTemplate(q.VolumeTemplate(ctx, sb.Spec.Template))
-	if errors.Is(err, ErrTemplateNotFound) {
-		return ErrVolumeConflict
-	}
+	state, workspace, err := volumeLayouts(ctx, q, sb)
 	if err != nil {
 		return err
 	}
-	if err := templatespec.ValidateTemplateSpec(&tmpl.Spec); err != nil {
-		return ErrVolumeConflict
-	}
-	// Validate the locked template only on new launches. Existing launch
-	// receipts may legitimately predate explicit Volume UIDs.
-	if independent {
+	// Check only new launches. Existing launch receipts may legitimately predate explicit Volume UIDs.
+	if independent || sb.Spec.KubernetesPod != nil {
 		if sb.Spec.HarnessStoreUID == "" {
 			return ErrHarnessStoreRequired
 		}
-		if tmpl.Spec.WorkspaceVolume != nil && sb.Spec.WorkspaceVolumeUID == "" {
+		if workspace != nil && sb.Spec.WorkspaceVolumeUID == "" {
 			return ErrWorkspaceRequired
 		}
 	}
@@ -286,27 +279,47 @@ func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *environmentapi.En
 	}
 	bindings := &environmentapi.EnvironmentVolumes{}
 	if raw := sb.Spec.HarnessStoreUID; raw != "" {
-		layout := tmpl.Spec.StateVolume.Layout
-		pin, err := reserve(raw, volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, layout)
+		pin, err := reserve(raw, volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, state)
 		if err != nil {
 			return err
 		}
-		bindings.State = &environmentapi.StateBinding{Name: pin.Name, UID: pin.UID, Layout: layout}
+		bindings.State = &environmentapi.StateBinding{Name: pin.Name, UID: pin.UID, Layout: state}
 	}
 	if raw := sb.Spec.WorkspaceVolumeUID; raw != "" {
-		w := tmpl.Spec.WorkspaceVolume
-		if w == nil {
+		if workspace == nil {
 			return ErrVolumeConflict
 		}
-		pin, err := reserve(raw, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, w.Layout)
+		pin, err := reserve(raw, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, *workspace)
 		if err != nil {
 			return err
 		}
-		bindings.Workspace = &environmentapi.WorkspaceBinding{Name: pin.Name, UID: pin.UID, Layout: w.Layout}
+		bindings.Workspace = &environmentapi.WorkspaceBinding{Name: pin.Name, UID: pin.UID, Layout: *workspace}
 	}
 	sb.Spec.ScopeRuntimeState = sb.Spec.HarnessStoreUID != ""
 	sb.Status.Volumes = bindings
 	return nil
+}
+
+// volumeLayouts are the layouts the Environment's Volumes must have; workspace is nil when it takes none.
+func volumeLayouts(ctx context.Context, q *sqlcdb.Queries, sb *environmentapi.Environment) (state templatespec.VolumeLayout, workspace *templatespec.VolumeLayout, err error) {
+	if sb.Spec.KubernetesPod != nil {
+		return templatespec.VolumeLayout{Type: templatespec.DirectoryTree}, &templatespec.VolumeLayout{Type: templatespec.DirectoryTree}, nil
+	}
+	// The query locks the template through the insert.
+	template, err := scanTemplate(q.VolumeTemplate(ctx, sb.Spec.Template))
+	if errors.Is(err, ErrTemplateNotFound) {
+		return state, nil, ErrVolumeConflict
+	}
+	if err != nil {
+		return state, nil, err
+	}
+	if err := templatespec.ValidateTemplateSpec(&template.Spec); err != nil {
+		return state, nil, ErrVolumeConflict
+	}
+	if w := template.Spec.WorkspaceVolume; w != nil {
+		workspace = &w.Layout
+	}
+	return template.Spec.StateVolume.Layout, workspace, nil
 }
 
 // ClaimProvisioningStarted reports whether a PVC allocation may have reached the
