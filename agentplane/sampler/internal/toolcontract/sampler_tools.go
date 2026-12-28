@@ -1,6 +1,11 @@
 package toolcontract
 
-import "github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+import (
+	"fmt"
+
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+)
 
 const outputTokenBudgetPropertyDoc = "Output token budget. Defaults to 10000 tokens; larger requests may be capped by policy."
 
@@ -38,7 +43,7 @@ func execOutputSchema() *protocol.JSONSchema {
 // and `prefix_rule`; they are omitted because Agentplane's Sandbox, egress and Action Service own
 // those boundaries (SPEC.md).
 // Codex rust-v0.162.1 core/src/tools/handlers/shell_spec.rs create_exec_command_tool_with_environment_id.
-func ExecCommandDefinition() protocol.CodeToolDefinition {
+func ExecCommandDefinition(b settings.ToolBudgets) protocol.CodeToolDefinition {
 	closed := false
 	return protocol.CodeToolDefinition{
 		Name: "exec_command", ToolName: protocol.ToolName{Name: "exec_command"},
@@ -50,7 +55,7 @@ func ExecCommandDefinition() protocol.CodeToolDefinition {
 				"expected_incarnation_uid": schemaString("Optional execution Sandbox incarnation UID from authorized environment inspection. Rejects this command if the target has changed incarnation."),
 				"workdir":                  schemaString("Working directory for the command. Defaults to the turn cwd."),
 				"tty":                      schemaBoolean("True allocates a PTY for the command; false or omitted uses plain pipes."),
-				"yield_time_ms":            schemaNumber("Wait before yielding output. Defaults to 10000 ms; effective range is 250-30000 ms."),
+				"yield_time_ms":            schemaNumber(fmt.Sprintf("Wait before yielding output. Defaults to %d ms; effective range is 250-%d ms.", min(10_000, b.ForegroundYieldMS), b.ForegroundYieldMS)),
 				"max_output_tokens":        schemaNumber(outputTokenBudgetPropertyDoc),
 				"shell":                    schemaString("Shell binary to launch. Defaults to the user's default shell."),
 				"login":                    schemaBoolean("True runs the shell with -l/-i semantics; false disables them. Defaults to true."),
@@ -61,7 +66,7 @@ func ExecCommandDefinition() protocol.CodeToolDefinition {
 }
 
 // Codex rust-v0.162.1 core/src/tools/handlers/shell_spec.rs create_write_stdin_tool.
-func WriteStdinDefinition() protocol.CodeToolDefinition {
+func WriteStdinDefinition(b settings.ToolBudgets) protocol.CodeToolDefinition {
 	closed := false
 	return protocol.CodeToolDefinition{
 		Name: "write_stdin", ToolName: protocol.ToolName{Name: "write_stdin"},
@@ -71,7 +76,7 @@ func WriteStdinDefinition() protocol.CodeToolDefinition {
 			Properties: map[string]protocol.JSONSchema{
 				"session_id":        schemaNumber("Identifier of the unified exec session, including one with output still open after exit."),
 				"chars":             schemaString("Bytes to write to stdin. Defaults to empty, which polls without writing."),
-				"yield_time_ms":     schemaNumber("Wait before yielding output. Non-empty writes default to 250 ms and cap at 30000 ms; empty polls wait 5000-300000 ms by default."),
+				"yield_time_ms":     schemaNumber(fmt.Sprintf("Wait before yielding output. Non-empty writes default to 250 ms and cap at %d ms; empty polls wait 5000-%d ms.", b.ForegroundYieldMS, b.BackgroundYieldMS)),
 				"max_output_tokens": schemaNumber(outputTokenBudgetPropertyDoc),
 			},
 		},
@@ -81,13 +86,13 @@ func WriteStdinDefinition() protocol.CodeToolDefinition {
 
 // Codex rust-v0.162.1 core/src/tools/handlers/view_image_spec.rs create_view_image_tool with
 // ViewImageToolOptions all false: the sampler has no model catalog to enable original detail.
-func ViewImageDefinition() protocol.CodeToolDefinition {
+func ViewImageDefinition(b settings.ToolBudgets) protocol.CodeToolDefinition {
 	closed := false
 	detail := schemaString("Image detail hint returned by view_image. Returns `high` for default resized behavior or `original` when original resolution is preserved.")
 	detail.Enum = []string{"high", "original"}
 	return protocol.CodeToolDefinition{
 		Name: "view_image", ToolName: protocol.ToolName{Name: "view_image"},
-		Description: "View a local image file from the filesystem when visual inspection is needed. Use this for images already available on disk.",
+		Description: fmt.Sprintf("View a local image file from the filesystem when visual inspection is needed. File limit: %d bytes. Images emitted to the prompt are limited to %d base64 bytes each.", b.ViewImageBytes, b.PromptImageInputBytes),
 		Kind:        "function",
 		InputSchema: &protocol.JSONSchema{
 			Type: "object", Required: []string{"path"}, AdditionalProperties: &closed,
@@ -101,18 +106,18 @@ func ViewImageDefinition() protocol.CodeToolDefinition {
 }
 
 // Definitions builds the sampler's native provider tool definitions.
-func Definitions() []protocol.CodeToolDefinition {
+func Definitions(b settings.ToolBudgets) []protocol.CodeToolDefinition {
 	return []protocol.CodeToolDefinition{
-		ExecCommandDefinition(), WriteStdinDefinition(),
+		ExecCommandDefinition(b), WriteStdinDefinition(b),
 		{Name: "apply_patch", ToolName: protocol.ToolName{Name: "apply_patch"}, Description: "Apply a Codex *** Begin Patch / *** End Patch patch through upstream apply-patch.", Kind: "freeform"},
-		ViewImageDefinition(),
+		ViewImageDefinition(b),
 		// TODO: update_plan, which Codex also nests. Action tools come from the live catalog.
 	}
 }
 
 // ModelSurface assembles and validates the provider-facing model surface from the native tools.
-func ModelSurface(encoding protocol.ExecEncoding) (protocol.ToolSurface, error) {
-	description, err := ExecToolDescription(Definitions(), encoding)
+func ModelSurface(encoding protocol.ExecEncoding, b settings.ToolBudgets) (protocol.ToolSurface, error) {
+	description, err := ExecToolDescription(Definitions(b), encoding)
 	if err != nil {
 		return protocol.ToolSurface{}, err
 	}

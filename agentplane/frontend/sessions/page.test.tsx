@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { IDBDatabase, IDBFactory } from "fake-indexeddb";
 import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
-import type * as ThreadClientModule from "./client";
+import type * as InventoryModule from "./inventory";
+import type * as Dispatcher from "./dispatcher_client";
 import { Code, ConnectError } from "@connectrpc/connect";
 import {
   ThreadPayloadField,
@@ -66,18 +67,18 @@ import {
   interruptTurn,
   getDispatch,
   listSessionDispatches,
-  getThread,
-} from "./client";
+} from "./dispatcher_client";
+import { getThread } from "./inventory";
 import { resumeSandbox } from "../sandboxes/client";
-import { historyRows, rowKey } from "./history_rows";
+import { historyRows, rowKey } from "./history/rows";
 import { SandboxesLiveProvider, useRequiredSandboxesLive } from "../sandboxes/live";
 import { SessionsLiveProvider, useRequiredSessionsLive } from "./live";
-import { LocalCommands } from "./local_commands";
+import { LocalCommands } from "./commands/local_commands";
 import { STREAMING_CURSOR } from "../../../util/frontend/markdown";
-import { ThreadPage } from "./page";
-import { timestampLabel } from "./thread_presentation";
-import { useDispatchWorkset } from "./thread_delivery";
-import { HistoryRowView } from "./history_row_views";
+import { SessionPage } from "./page";
+import { timestampLabel } from "./session_presentation";
+import { useDispatchWorkset } from "./commands/session_delivery";
+import { HistoryRowView } from "./history/row_views";
 import { RetainedDisclosureProvider } from "../../../util/frontend/transcript/retained_disclosures";
 import { DEGRADED_AFTER_MS, STALE_AFTER_MS, streamRegistry } from "../transport/stream_status";
 import { testItem } from "./testing/entity";
@@ -94,7 +95,7 @@ import {
   viewState,
   type ThreadViewInit,
 } from "./testing/state";
-import { ThreadSyncContext, type ThreadState, type ThreadSync } from "./thread_sync";
+import { SessionHistorySyncContext, type SessionHistoryState, type SessionHistorySync } from "./history/sync_context";
 import { rpcWatchRoute, type ServedRpcWatch } from "../testing/rpc_watch";
 import { threadListWatchRoutes } from "./testing/thread_list_watch_routes";
 
@@ -104,16 +105,19 @@ function dispatchFixture(fields: MessageInitShape<typeof DispatchSchema>): Dispa
   return create(DispatchSchema, { sessionId: THREAD.metadata.threadId, ...fields });
 }
 
-type ThreadView = ThreadClientModule.ThreadView;
+type SessionListItem = InventoryModule.SessionListItem;
 
-vi.mock("./client", async (importOriginal) => ({
-  ...(await importOriginal<typeof ThreadClientModule>()),
+vi.mock("./dispatcher_client", async (importOriginal) => ({
+  ...(await importOriginal<typeof Dispatcher>()),
   submitInput: vi.fn(),
   changeModel: vi.fn(),
   changeReasoningEffort: vi.fn(),
   interruptTurn: vi.fn(),
   getDispatch: vi.fn(),
   listSessionDispatches: vi.fn(),
+}));
+vi.mock("./inventory", async (importOriginal) => ({
+  ...(await importOriginal<typeof InventoryModule>()),
   getThread: vi.fn(),
 }));
 vi.mock("../sandboxes/client", async (importOriginal) => ({
@@ -166,7 +170,7 @@ let langfuseSearchSettings: LangfuseSearch | null = LANGFUSE_SEARCH_SETTINGS;
 // The Dispatcher watches the page opened, which a test answers itself.
 let dispatchWatches: ServedRpcWatch<typeof SessionDispatcherService.method.watchDispatches>[] = [];
 let sendWorksetOnOpen: boolean;
-let threadRows: ThreadView[] | null = null;
+let threadRows: SessionListItem[] | null = null;
 let noticeInboxes: Array<{ inboxId: string; sessionId: string; queued: number; unacknowledged: number }> = [];
 type AcknowledgeNoticeRequest = MessageShape<typeof AppService.method.acknowledgeCommandNotice.input>;
 type AcknowledgeNoticeResponse = MessageInitShape<typeof AppService.method.acknowledgeCommandNotice.output>;
@@ -191,7 +195,7 @@ let listAcknowledgements: (
 let selectedReceipts: Array<MessageInitShape<typeof DispatchSchema> & { commandId: string }>;
 let receiptBatchRequests: Array<{ commandIds?: string[]; sessionId?: string }>;
 
-function sharedThreadView(): ThreadView {
+function sharedThreadView(): SessionListItem {
   const sharedSummary = sharedThread.summary;
   const attachedOverride =
     sharedSummary && Object.hasOwn(sharedSummary, "attached") ? sharedSummary.attached : THREAD.summary.attached;
@@ -208,7 +212,7 @@ function sharedThreadView(): ThreadView {
   });
 }
 
-function dispatcherSnapshotThreads(): ThreadView[] {
+function dispatcherSnapshotThreads(): SessionListItem[] {
   const candidates = threadRows ?? [THREAD, sharedThreadView()];
   const unique = new Map(candidates.map((thread) => [thread.metadata.threadId, thread]));
   return [...unique.values()];
@@ -462,7 +466,7 @@ function WaitForSessionsSnapshot({ children }: { children: JSX.Element }): JSX.E
 }
 
 function page(
-  state: ThreadState = threadState(),
+  state: SessionHistoryState = threadState(),
   {
     mountKey,
     threadId = THREAD.metadata.threadId,
@@ -473,17 +477,17 @@ function page(
     afterSessionsSnapshot?: boolean;
   } = {}
 ): JSX.Element {
-  const sync: ThreadSync = {
-    Thread: ({ children }) => <>{children}</>,
-    useThread: () => state,
+  const sync: SessionHistorySync = {
+    HistoryProvider: ({ children }) => <>{children}</>,
+    useHistory: () => state,
     useCommandRows: (ids) =>
       state.window?.rows.filter((row) => row.entity.case === "command" && ids.includes(row.entityId)) ?? [],
     usePayload: () => ({ body: null, error: null, retry: () => {} }),
   };
   const content = (
-    <ThreadSyncContext.Provider value={sync}>
-      <ThreadPage key={mountKey} threadId={threadId} />
-    </ThreadSyncContext.Provider>
+    <SessionHistorySyncContext.Provider value={sync}>
+      <SessionPage key={mountKey} sessionId={threadId} />
+    </SessionHistorySyncContext.Provider>
   );
   return (
     <TestLiveProviders threadId={threadId}>
@@ -492,13 +496,13 @@ function page(
   );
 }
 
-async function render(state?: ThreadState): Promise<HTMLDivElement> {
+async function render(state?: SessionHistoryState): Promise<HTMLDivElement> {
   const { container } = await mountWithTopbar(page(state));
   await settleOutbox();
   return container;
 }
 
-async function renderAfterSessionsSnapshot(state?: ThreadState): Promise<HTMLDivElement> {
+async function renderAfterSessionsSnapshot(state?: SessionHistoryState): Promise<HTMLDivElement> {
   const { container } = await mountWithTopbar(page(state, { afterSessionsSnapshot: true }));
   await settleOutbox();
   return container;
@@ -855,7 +859,7 @@ it("sends the draft on Enter and clears it", async () => {
   expect(container.querySelector('[aria-label="Pending commands"]')).toBeNull();
 });
 
-function stoppedThread(): ThreadState {
+function stoppedThread(): SessionHistoryState {
   return threadState({ rows: [viewState({ harness: "stopped", status: ThreadFeedStatus.ENDED })] });
 }
 
@@ -2974,7 +2978,7 @@ async function renderHistory(
   onInputEchoLoaded?: (commandId: string) => void
 ): Promise<HTMLElement[]> {
   const container = await renderWithMantine(
-    <ThreadSyncContext.Provider value={serving(new Map(Object.entries(bodies)), new Map(), loading)}>
+    <SessionHistorySyncContext.Provider value={serving(new Map(Object.entries(bodies)), new Map(), loading)}>
       <RetainedDisclosureProvider>
         {historyRows(segments).map((row) => (
           <section key={rowKey(row)}>
@@ -2988,7 +2992,7 @@ async function renderHistory(
           </section>
         ))}
       </RetainedDisclosureProvider>
-    </ThreadSyncContext.Provider>
+    </SessionHistorySyncContext.Provider>
   );
   return [...container.querySelectorAll("section")];
 }

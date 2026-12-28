@@ -25,6 +25,11 @@ service EnvironmentService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc CreateEnvironment(CreateEnvironmentRequest) returns (CreateEnvironmentResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      name: "create"
+      description: "Create an Environment with an existing acting Identity and explicit workspace and harness store Volume UIDs. No policies or grants are created. Retry with the same name and identical arguments after an uncertain result."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc ListEnvironments(ListEnvironmentsRequest) returns (ListEnvironmentsResponse) {
@@ -100,6 +105,11 @@ service EnvironmentService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc DeleteEnvironment(DeleteEnvironmentRequest) returns (DeleteEnvironmentResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      name: "delete"
+      description: "Begin teardown of a suspended Environment by exact UID. Its retained Volumes become available after teardown."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc SetEnvironmentWakeOnSend(SetEnvironmentWakeOnSendRequest) returns (SetEnvironmentWakeOnSendResponse) {
@@ -172,27 +182,27 @@ service EnvironmentService {
 
 // The app resolves presets before sending this complete Environment request. The preset name records the launch choice.
 message CreateEnvironmentRequest {
-  string name = 1;
-  string template = 2;
+  string name = 1 [(buf.validate.field).string.min_len = 1];
+  string template = 2 [(buf.validate.field).string.min_len = 1];
   reserved 7;
   reserved "bootstrap";
-  string acting_identity_uid = 17;
+  string acting_identity_uid = 17 [(buf.validate.field).string.min_len = 1];
   // The app's preset this Environment was made from. The controller never resolves it.
-  optional string preset = 9;
+  optional string preset = 9 [(agentplane.proto.action_omit) = true];
   // Whether an incoming message may resume this Environment after suspension.
   bool wake_on_send = 10;
   // How long its runner must stay idle before the controller suspends the Environment; absent, never.
-  google.protobuf.Duration idle_suspend_after = 11;
+  google.protobuf.Duration idle_suspend_after = 11 [(agentplane.proto.agent_field_description) = "Idle time before suspension, in seconds such as 1800s. Omit to disable automatic suspension."];
   // The Environment's initial `spec.inboxTags`.
   repeated string inbox_tags = 12;
   // Present only for an authorized Action Service launch. Included in the create intent;
   // the Action Service separately owns the launcher policy grants.
-  EnvironmentLaunchOrigin launch_origin = 13;
+  EnvironmentLaunchOrigin launch_origin = 13 [(agentplane.proto.action_omit) = true];
   // Direct managers can attach independent storage at creation. Empty selects template defaults.
   string workspace_volume_uid = 18;
   string harness_store_uid = 19;
   // Complete list for direct managers. Mutually exclusive with the flat fields above.
-  VolumeAttachments attachments = 20;
+  VolumeAttachments attachments = 20 [(agentplane.proto.action_omit) = true];
 }
 
 // A workspace is required. Without a HarnessStore only a Pod Executor can run.
@@ -227,7 +237,7 @@ message SuspendEnvironmentRequest {
 }
 message SuspendEnvironmentResponse {}
 message DeleteEnvironmentRequest {
-  string environment_uid = 3;
+  string environment_uid = 3 [(buf.validate.field).string.min_len = 1];
 }
 
 message DeleteEnvironmentResponse {}

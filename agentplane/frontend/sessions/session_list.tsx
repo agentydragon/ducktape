@@ -10,7 +10,8 @@ import { IconArchive, IconArchiveOff, IconChevronDown, IconFingerprint, IconHist
 import { type JSX, useId, useState } from "react";
 import { Link, useLocation, useMatch, useNavigate } from "react-router";
 
-import { type ThreadView, archiveThread } from "./client";
+import { type SessionListItem } from "./inventory";
+import { archiveThread } from "./dispatcher_client";
 import { type Live } from "../transport/live";
 import { useMutationProgress } from "../transport/query";
 import { Placeholder, SkeletonText } from "../ui/placeholder";
@@ -23,10 +24,10 @@ import { IconWithBadges } from "../ui/icon_with_badges";
 import { MarkGlyph } from "../ui/mark_glyph";
 import { sandboxSummary } from "../sandboxes/sandbox_status";
 import { SANDBOX_STATUS_MARKS } from "../ui/status_mark";
-import "./thread_list.css";
-import { groupThreads, type ThreadGroup } from "./thread_groups";
+import "./session_list.css";
+import { groupThreads, type ThreadGroup } from "./session_groups";
 import { type ThreadNotices, useThreadNotices } from "../notifications/thread_notices";
-import { ThreadStatusIndicator } from "./thread_status_indicator";
+import { SessionStatusIndicator } from "./session_status_indicator";
 import { TimeAgo } from "../ui/time_ago";
 import {
   archiveBlockReason,
@@ -34,8 +35,8 @@ import {
   sessionMaterializationLabel,
   sessionActivityFresh,
   threadDisplayStatus,
-} from "./thread_status";
-import { timestampLabel } from "./thread_presentation";
+} from "./session_status";
+import { timestampLabel } from "./session_presentation";
 
 function GroupStateIcon({
   inventory,
@@ -87,14 +88,14 @@ function SessionRow({
   onOpen,
   setArchived,
 }: {
-  thread: ThreadView;
+  thread: SessionListItem;
   sandbox: EnvironmentDescriptor | null;
   fresh: boolean;
   current: boolean;
   detailed: boolean;
   notices: ThreadNotices;
-  onOpen: (thread: ThreadView) => void;
-  setArchived: (thread: ThreadView, archived: boolean) => Promise<void>;
+  onOpen: (thread: SessionListItem) => void;
+  setArchived: (thread: SessionListItem, archived: boolean) => Promise<void>;
 }): JSX.Element {
   const threadId = thread.metadata.threadId;
   const change = threadArchiveChange(thread);
@@ -135,8 +136,8 @@ function SessionRow({
         }
       }}
     >
-      <ThreadStatusIndicator
-        threadId={threadId}
+      <SessionStatusIndicator
+        sessionId={threadId}
         kind={status.kind}
         label={status.label}
         stale={status.stale}
@@ -202,8 +203,8 @@ function ThreadGroupSection({
   detailed: boolean;
   notices: ThreadNotices;
   onNavigate: () => void;
-  onOpen: (thread: ThreadView) => void;
-  setArchived: (thread: ThreadView, archived: boolean) => Promise<void>;
+  onOpen: (thread: SessionListItem) => void;
+  setArchived: (thread: SessionListItem, archived: boolean) => Promise<void>;
 }): JSX.Element {
   const deleted = sandboxInventoryFresh(inventory) && !group.historical && group.sandbox === null;
   const suspended = group.sandbox !== null && sandboxSummary(group.sandbox).kind === "suspended";
@@ -282,8 +283,8 @@ export function SessionList({
 }): JSX.Element {
   const navigate = useNavigate();
   const location = useLocation();
-  const threadRoute = useMatch("/sessions/:threadId");
-  const authoredRoute = useMatch("/threads/:id");
+  const sessionRoute = useMatch("/sessions/:sessionId");
+  const threadRoute = useMatch("/threads/:threadId");
   const sandboxRoute = useMatch("/sandboxes/:name");
   const live = useRequiredSessionsLive();
   const sandboxesLive = useRequiredSandboxesLive();
@@ -295,7 +296,7 @@ export function SessionList({
 
   const threads = data?.threads ?? [];
   const current =
-    threadRoute?.params.threadId ?? (authoredRoute ? new URLSearchParams(location.search).get("session") : null);
+    sessionRoute?.params.sessionId ?? (threadRoute ? new URLSearchParams(location.search).get("session") : null);
   const groups = groupThreads(
     threads,
     Object.fromEntries((sandboxesLive.snapshot ?? []).map((sandbox) => [sandbox.name, sandbox])),
@@ -310,12 +311,12 @@ export function SessionList({
 
   // No refresh after an archive: the live stream carries the Thread's new state back, and a historical Thread's
   // comes in the answer.
-  async function setArchived(thread: ThreadView, archived: boolean): Promise<void> {
+  async function setArchived(thread: SessionListItem, archived: boolean): Promise<void> {
     const updated = await archiveThread(thread.metadata.threadId, archived, thread.historical);
     if (updated) setHistoricalArchived(updated.sessionId, updated.archived);
   }
 
-  function openSession(thread: ThreadView): void {
+  function openSession(thread: SessionListItem): void {
     onNavigate();
     void navigate("/sessions/" + encodeURIComponent(thread.metadata.threadId));
   }

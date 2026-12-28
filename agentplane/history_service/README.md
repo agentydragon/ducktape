@@ -560,10 +560,26 @@ any concrete kind. These YAML fields configure the new writer:
 ```yaml
 ingress:
   event_block_writes: true
-  event_block_profile: { target_bytes: 65536, target_entries: 32, compression: EVENT_BLOCK_COMPRESSION_ZSTD, level: 3 }
+  event_block_profile:
+    target_bytes: 65536
+    target_entries: 32
+    compression: EVENT_BLOCK_COMPRESSION_ZSTD
+    level: 3
+    read_limits: { max_bytes: 8388608, max_entries: 256 }
+    write_limits: { max_bytes: 8388608, max_entries: 256 }
   event_block_target_bytes_by_kind: { BOUNDARY_RECORD: 2097152 }
 ```
 
-Events share a block only within one session and kind. Ingress adds the crossing
-event before sealing, including an oversized singleton if it fits the decoder
-limit. Incompressible groups can remain ordinary rows. Reader behavior is independent of the write settings; changing them does not rewrite existing blocks.
+Events share a block only within one session and kind. A block can cross its byte
+target but must fit both write limits. An event too large for a block stays in
+an ordinary row. Incompressible groups can also remain ordinary rows.
+
+History and the Sampler (top-level `event_block_profile`) default to the APB v1
+maxima shown above. Bytes count uncompressed frames including each 4-byte length
+prefix. Write limits must fit the corresponding read limits. Read limits apply
+even when block writes are disabled.
+
+To make blocks smaller, lower write limits first. Keep readers at the defaults
+until all writers comply and all retained blocks fit: changing settings does
+not rewrite old data. If raising limits, upgrade readers first. Include the
+Sampler's History audit reader when coordinating changes across services.

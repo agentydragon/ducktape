@@ -115,7 +115,7 @@ func TestReplayAndInventoryRejectMisplacedSingleton(t *testing.T) {
 			if err != nil || len(inventory.Issues) != 1 || inventory.Issues[0].Classification != journalUnsupported || inventory.Issues[0].First != 2 {
 				t.Fatalf("inventory: %+v, %v", inventory.Issues, err)
 			}
-			if _, err := journalFrames(t.Context(), store.DB(), session.ID, 1, 3); err == nil {
+			if _, err := journalFrames(t.Context(), blockReadLimits{}, store.DB(), session.ID, 1, 3); err == nil {
 				t.Fatal("replayed a misplaced singleton")
 			}
 		})
@@ -153,13 +153,13 @@ func TestLiveSealUnwrapsCompressedRows(t *testing.T) {
 }
 
 func TestInventoryDistinguishesInvalidBlockFromUnsupportedBlock(t *testing.T) {
-	if class, _ := classifyJournalBlock([]byte("APB\x01bad"), 1, 1); class != "invalid" {
+	if class, _ := classifyJournalBlock(blockReadLimits{}, []byte("APB\x01bad"), 1, 1); class != "invalid" {
 		t.Fatalf("malformed supported block classified as %q", class)
 	}
-	if class, _ := classifyJournalBlock([]byte("APB\x02future"), 1, 1); class != "unsupported" {
+	if class, _ := classifyJournalBlock(blockReadLimits{}, []byte("APB\x02future"), 1, 1); class != "unsupported" {
 		t.Fatalf("future APB block classified as %q", class)
 	}
-	if class, _ := classifyJournalBlock([]byte("not-a-block"), 1, 1); class != "unsupported" {
+	if class, _ := classifyJournalBlock(blockReadLimits{}, []byte("not-a-block"), 1, 1); class != "unsupported" {
 		t.Fatalf("unknown block classified as %q", class)
 	}
 }

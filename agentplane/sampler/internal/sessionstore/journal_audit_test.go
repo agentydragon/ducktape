@@ -27,7 +27,7 @@ func TestAuditJournalHistoryMatchesPackedPrefixWithoutWrites(t *testing.T) {
 	// Start inside both sparse blocks. Their first cursors precede this page, and
 	// the two blocks have distinct event kinds.
 	pageTx := mustBeginReadOnly(t, fixture.historyDB)
-	pageEntries, _, blocksRead, _, overLimit, err := readAuditHistoryEntries(t.Context(), pageTx, fixture.session.ID, []int64{3, 4}, 1<<20)
+	pageEntries, _, blocksRead, _, overLimit, err := readAuditHistoryEntries(t.Context(), blockReadLimits{}, pageTx, fixture.session.ID, []int64{3, 4}, 1<<20)
 	_ = pageTx.Rollback()
 	if err != nil {
 		t.Fatal(err)
@@ -189,7 +189,7 @@ func newJournalAuditFixture(t *testing.T) journalAuditFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entries, err := readJournalRange(t.Context(), store.DB(), session.ID, 1, 4)
+	entries, err := readJournalRange(t.Context(), blockReadLimits{}, store.DB(), session.ID, 1, 4)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,7 +273,7 @@ func TestReadAuditHistoryEntriesRejectsDuplicateStorage(t *testing.T) {
 	}
 	tx := mustBeginReadOnly(t, historyDB)
 	defer tx.Rollback()
-	_, _, _, _, _, err := readAuditHistoryEntries(t.Context(), tx, sessionID, []int64{1}, 1<<20)
+	_, _, _, _, _, err := readAuditHistoryEntries(t.Context(), blockReadLimits{}, tx, sessionID, []int64{1}, 1<<20)
 	if err == nil || !strings.Contains(err.Error(), "overlapping History storage at cursor 1") {
 		t.Fatalf("read duplicate singleton and block: got %v, want overlap error", err)
 	}

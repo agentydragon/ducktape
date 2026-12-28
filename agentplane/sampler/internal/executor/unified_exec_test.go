@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/outputbuffer"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
@@ -25,7 +27,7 @@ func TestPlanExecCommandClampsYield(t *testing.T) {
 		{`{"cmd":"true","yield_time_ms":99999}`, 30_000},
 		{`{"cmd":"true","yield_time_ms":1234}`, 1234},
 	} {
-		plan, err := planExecCommand(json.RawMessage(tc.args), "/work", testBash)
+		plan, err := planExecCommand(json.RawMessage(tc.args), "/work", testBash, samplersettings.DefaultToolBudgets())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -50,7 +52,7 @@ func TestExecCommandExpectedIncarnationArgument(t *testing.T) {
 	if err != nil || args.ExpectedIncarnationUID == nil || *args.ExpectedIncarnationUID != "incarnation-uid" {
 		t.Fatalf("parsed expected incarnation UID=%v error=%v", args.ExpectedIncarnationUID, err)
 	}
-	property, ok := toolcontract.ExecCommandDefinition().InputSchema.Properties["expected_incarnation_uid"]
+	property, ok := toolcontract.ExecCommandDefinition(samplersettings.DefaultToolBudgets()).InputSchema.Properties["expected_incarnation_uid"]
 	if !ok || property.Type != "string" || property.Description == "" {
 		t.Fatalf("expected incarnation tool schema property=%+v, found=%v", property, ok)
 	}
@@ -73,7 +75,7 @@ func TestPlanExecCommandResolvesShellAndWorkdir(t *testing.T) {
 		{"unknown fields ignored and null means omitted", `{"cmd":"echo hi","tty":null,"future_field":1}`, testBash, []string{"/bin/bash", "-lc", "echo hi"}, "/work"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			plan, err := planExecCommand(json.RawMessage(tc.args), "/work", tc.shell)
+			plan, err := planExecCommand(json.RawMessage(tc.args), "/work", tc.shell, samplersettings.DefaultToolBudgets())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -95,7 +97,7 @@ func TestPlanWriteStdinYieldBounds(t *testing.T) {
 		{`{"session_id":1000,"yield_time_ms":60000}`, 60_000},
 		{`{"session_id":1000,"yield_time_ms":999999}`, 300_000},
 	} {
-		plan, err := planWriteStdin(json.RawMessage(tc.args))
+		plan, err := planWriteStdin(json.RawMessage(tc.args), samplersettings.DefaultToolBudgets())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -145,5 +147,32 @@ func TestTruncateExecOutputKeepsOmissionNotice(t *testing.T) {
 	}
 	if fits := tooloutput.TruncateExecOutput(output.WithOmissionMarker(), output.OmittedBytes(), 10, 1000); fits != string(output.WithOmissionMarker()) {
 		t.Fatalf("output within budget changed: %q", fits)
+	}
+}
+
+func TestCustomToolBudgets(t *testing.T) {
+	b := samplersettings.ToolBudgets{ForegroundYieldMS: 625, BackgroundYieldMS: 7250, ViewImageBytes: 12345, PromptImageInputBytes: 23456}
+	for _, input := range []string{`{"cmd":"true"}`, `{"cmd":"true","yield_time_ms":18446744073709551615}`} {
+		plan, err := planExecCommand(json.RawMessage(input), "/work", testBash, b)
+		if err != nil || plan.yieldMS != 625 {
+			t.Fatalf("exec %s: %+v %v", input, plan, err)
+		}
+	}
+	for input, want := range map[string]int{`{"session_id":1000,"chars":"x","yield_time_ms":9000}`: 625, `{"session_id":1000,"yield_time_ms":9000}`: 7250, `{"session_id":1000}`: 5000} {
+		plan, err := planWriteStdin(json.RawMessage(input), b)
+		if err != nil || plan.yieldMS != want {
+			t.Fatalf("write %s: %+v %v", input, plan, err)
+		}
+	}
+	for description, values := range map[string][]string{
+		toolcontract.ExecCommandDefinition(b).InputSchema.Properties["yield_time_ms"].Description: {"Defaults to 625", "250-625"},
+		toolcontract.WriteStdinDefinition(b).InputSchema.Properties["yield_time_ms"].Description:  {"625", "5000-7250"},
+		toolcontract.ViewImageDefinition(b).Description:                                           {"12345", "23456"},
+	} {
+		for _, v := range values {
+			if !strings.Contains(description, v) {
+				t.Errorf("%q missing %q", description, v)
+			}
+		}
 	}
 }

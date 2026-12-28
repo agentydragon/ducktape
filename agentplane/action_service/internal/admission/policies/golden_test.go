@@ -125,7 +125,7 @@ func TestPoliciesEvaluateAccordingToFixture(t *testing.T) {
 				got = outcomeOf(policy.evaluate(t.Context(), vector.Action, nil, arguments(t, vector.Arguments), fakeGitHub(t, vector.Visibility)))
 			}
 			want := vector.Outcome
-			if vector.Rule.Policy.Type == string(store.PolicyArgumentSchema) {
+			if vector.Rule.Policy.GetArgumentSchema() != nil {
 				// Validator prose can change between versions; the fixture still requires the same outcome kind.
 				want.NotMatched, got.NotMatched = nonEmpty(want.NotMatched), nonEmpty(got.NotMatched)
 				want.Raised, got.Raised = nonEmpty(want.Raised), nonEmpty(got.Raised)

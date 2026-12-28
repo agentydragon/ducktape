@@ -79,24 +79,46 @@ func (r Records) RequestDeletion(ctx context.Context, environment *environmentap
 	return r.Store.RequestDeletion(ctx, environment)
 }
 
-// MatchesCreation uses the immutable Environment UID, never a reusable name
-// or the current Identity binding. Missing and malformed receipts cannot authorize retries.
-func (r Records) MatchesCreation(ctx context.Context, uid, caller string, request *environmentpb.CreateEnvironmentRequest) (bool, error) {
+// creation returns only the authenticated service's immutable receipt for this UID.
+func (r Records) creation(ctx context.Context, uid, caller string) (*environmentpb.CreateEnvironmentRequest, error) {
 	row, err := r.Store.queries.GetEnvironmentReceipt(ctx, uid)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	if row.CreatorSpiffeID != caller || row.InitialIdentityUID != request.GetActingIdentityUid() {
-		return false, nil
+	if row.CreatorSpiffeID != caller {
+		return nil, nil
 	}
 	var original environmentpb.CreateEnvironmentRequest
 	if proto.Unmarshal(row.RequestProto, &original) != nil || original.GetActingIdentityUid() != "" {
-		return false, nil
+		return nil, nil
 	}
 	original.ActingIdentityUid = row.InitialIdentityUID
+	return &original, nil
+}
+
+// MatchesDirectCreate requires the original service, acting Identity and
+// explicit attachments. Launcher receipts never confer direct ownership.
+func (r Records) MatchesDirectCreate(ctx context.Context, env *environmentapi.Environment, caller string) (bool, error) {
+	req, err := r.creation(ctx, string(env.UID), caller)
+	if err != nil || req == nil {
+		return false, err
+	}
+	spec := &env.Spec
+	return req.GetLaunchOrigin() == nil && req.GetName() == env.Name &&
+		spec.Identity != nil && spec.Identity.UID != "" && req.GetActingIdentityUid() == spec.Identity.UID &&
+		spec.WorkspaceVolumeUID != "" && req.GetWorkspaceVolumeUid() == spec.WorkspaceVolumeUID &&
+		spec.HarnessStoreUID != "" && req.GetHarnessStoreUid() == spec.HarnessStoreUID, nil
+}
+
+// MatchesCreation compares the receipt with the complete original request.
+func (r Records) MatchesCreation(ctx context.Context, uid, caller string, request *environmentpb.CreateEnvironmentRequest) (bool, error) {
+	original, err := r.creation(ctx, uid, caller)
+	if err != nil || original == nil {
+		return false, err
+	}
 	// Only a missing label can be supplied from the immutable receipt. Compare
 	// the full request below, including caller UID, grants and unknown fields.
 	if recorded := original.GetLaunchOrigin().GetCallerIdentity(); recorded != nil {
@@ -107,5 +129,5 @@ func (r Records) MatchesCreation(ctx context.Context, uid, caller string, reques
 			recorded.Name = ""
 		}
 	}
-	return proto.Equal(&original, request), nil
+	return proto.Equal(original, request), nil
 }

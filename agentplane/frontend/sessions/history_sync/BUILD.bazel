@@ -69,7 +69,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/cockatiel",
         "//:node_modules/react",
-        "//agentplane/frontend/sessions:thread_sync",
+        "//agentplane/frontend/sessions:history_sync_context",
         "//agentplane/frontend/transport:client",
         "//agentplane/frontend/transport:history_service_client",
         "//agentplane/frontend/transport:listeners",

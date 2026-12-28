@@ -254,7 +254,7 @@ func TestProtectJournalRetriesLostReplyAndCommitsOnlyVerifiedPage(t *testing.T) 
 	appendAPBTestJournalThrough(t, store, session.ID, 6)
 	replaceRowsWithBlock(t, store, session.ID, 2, 6)
 	original := eventFrames(t, store, session.ID, 1, 6)
-	entries, err := readJournalRange(ctx, store.DB(), session.ID, 1, 6)
+	entries, err := readJournalRange(ctx, blockReadLimits{}, store.DB(), session.ID, 1, 6)
 	if err != nil {
 		t.Fatal(err)
 	}

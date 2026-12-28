@@ -11,7 +11,7 @@ import { Operation } from "../../proto/command_pb";
 import { rpcRoute, rpcFetch } from "../testing/connect_fetch";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { readDraftReceipts } from "../sessions/draft_receipts";
+import { readDraftReceipts } from "../sessions/commands/draft_receipts";
 import { ComposerDrafts } from "./drafts";
 
 const threadId = "test-thread";

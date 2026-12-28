@@ -831,7 +831,17 @@ reconnect window or its retried read also fails, it marks that process abandoned
 observed cursor and buffered output, then lets the scheduler continue. Failures to persist operation results,
 native frames, or ownership state remain operational failures rather than catchable remote tool
 errors.
-Nested `view_image` has no external effect: missing, unreadable, oversized (over 32 MiB)
+The Sampler's `tool_budgets` block controls nested tool waits and image sizes. Older settings
+files may omit it for the defaults below. Supply all four fields together. Keep the defaults
+during rollout because older Samplers ignore the block.
+
+- `foreground_yield_ms` (30000, minimum 250) caps `exec_command` and nonempty `write_stdin`.
+- `background_yield_ms` (300000, minimum 5000) caps empty `write_stdin` polls.
+- `view_image_bytes` limits raw file bytes before and during reading (1–33554432, default 32 MiB).
+- `prompt_image_input_bytes` limits each inline image's base64 payload before decoding
+  (1–1073741824, default 1 GiB). The separate Code Mode frame and image resizing limits still apply.
+
+Nested `view_image` has no external effect: missing, unreadable, oversized
 or non-image files reject the cell's tool promise with upstream's message and resolve the intent.
 Its reads and result journal digests, not image bytes. Images a cell emits are prepared like upstream
 tool output (bounded to high- or original-detail size, labelled with their real MIME type) before

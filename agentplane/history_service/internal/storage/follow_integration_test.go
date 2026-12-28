@@ -141,7 +141,7 @@ func TestFollowResumesAcrossConfiguredLimits(t *testing.T) {
 	appendEntries(t, store, sessionID, batch...)
 	for _, cursor := range []uint64{2, 3} {
 		if err := postgres.Transaction(t.Context(), db, sql.TxOptions{}, func(tx *sql.Tx) error {
-			return recordSettlement(t.Context(), tx, sessionID, &historypb.SettledDeltas{CompletionCursor: cursor}, nil)
+			return recordSettlement(t.Context(), blockReadLimits{}, tx, sessionID, &historypb.SettledDeltas{CompletionCursor: cursor}, nil)
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -224,7 +224,7 @@ func TestFollowMetadataReplaysLateCorrectionsWithBoundedPagination(t *testing.T)
 	}
 	for _, settlement := range settlements {
 		if err := postgres.Transaction(t.Context(), db, sql.TxOptions{}, func(tx *sql.Tx) error {
-			return recordSettlement(t.Context(), tx, sessionID, settlement, nil)
+			return recordSettlement(t.Context(), blockReadLimits{}, tx, sessionID, settlement, nil)
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -255,7 +255,7 @@ func TestFollowPageBoundsSettlementsWhenKindsFilterOutCompletions(t *testing.T) 
 	for cursor := uint64(1); cursor <= FollowSettlementsLimit+1; cursor++ {
 		settled := &historypb.SettledDeltas{CompletionCursor: cursor}
 		if err := postgres.Transaction(t.Context(), db, sql.TxOptions{}, func(tx *sql.Tx) error {
-			return recordSettlement(t.Context(), tx, sessionID, settled, nil)
+			return recordSettlement(t.Context(), blockReadLimits{}, tx, sessionID, settled, nil)
 		}); err != nil {
 			t.Fatal(err)
 		}

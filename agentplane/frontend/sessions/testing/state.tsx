@@ -36,8 +36,8 @@ import {
 // The Dispatcher package also exports Session, so name this host-side Session schema explicitly.
 import { HarnessAttachment_State, SessionSchema as HarnessSessionSchema } from "../../../harness_host/harness_host_pb";
 
-import type { ThreadView } from "../client";
-import { confirmedCommandIds, type ThreadState, type ThreadSync } from "../thread_sync";
+import { type SessionListItem } from "../inventory";
+import { confirmedCommandIds, type SessionHistoryState, type SessionHistorySync } from "../history/sync_context";
 
 type PartialMessage<T extends { $typeName: string }> = Partial<Omit<T, "$typeName" | "$unknown">>;
 
@@ -118,7 +118,7 @@ export function environmentDownSession(
   };
 }
 
-export function threadView({ metadata = {}, summary = {}, historical, ...init }: ThreadViewInit = {}): ThreadView {
+export function threadView({ metadata = {}, summary = {}, historical, ...init }: ThreadViewInit = {}): SessionListItem {
   const threadId = metadata.threadId ?? summary.sessionId ?? "10000000-0000-4000-8000-000000000001";
   const sandbox = { name: "composer-test", uid: "20000000-0000-4000-8000-000000000001" };
   const { environment, ...summaryFields } = summary;
@@ -234,7 +234,7 @@ export function threadView({ metadata = {}, summary = {}, historical, ...init }:
   };
 }
 
-export const THREAD: ThreadView = threadView({
+export const THREAD: SessionListItem = threadView({
   metadata: { name: "Test thread" },
   summary: { environment: { name: "composer-test", uid: "20000000-0000-4000-8000-000000000001" } },
 });
@@ -291,7 +291,7 @@ export function threadState({
   reconnectingFor?: number | null;
   windowError?: string | null;
   error?: string | null;
-} = {}): ThreadState {
+} = {}): SessionHistoryState {
   return {
     window: {
       rows,
@@ -343,11 +343,11 @@ export function serving(
   bodies: ReadonlyMap<string, string>,
   stopped: ReadonlyMap<string, () => void> = new Map(),
   loading: ReadonlySet<string> = new Set()
-): ThreadSync {
+): SessionHistorySync {
   const empty = threadState({ rows: [] });
   return {
-    Thread: ({ children }) => <>{children}</>,
-    useThread: () => empty,
+    HistoryProvider: ({ children }) => <>{children}</>,
+    useHistory: () => empty,
     useCommandRows: () => [],
     usePayload: ({ ownerId, field }) => {
       const storedField = ThreadPayloadField[field].toLowerCase();

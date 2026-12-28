@@ -39,7 +39,7 @@ func grant(r *pb.Rule) (*pb.Grant, error) {
 	case "storage_pool":
 		return &pb.Grant{Permission: &pb.Grant_ReadStoragePoolInventory{ReadStoragePoolInventory: &pb.ReadStoragePoolInventory{}}}, nil
 	case "action_auto_approve":
-		policy, err := TypedAction(r.Policy)
+		policy, err := UpgradeAction(r.Policy)
 		if err != nil {
 			return nil, err
 		}

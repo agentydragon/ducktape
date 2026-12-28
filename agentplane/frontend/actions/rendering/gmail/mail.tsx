@@ -162,7 +162,7 @@ function hasCustomLabels(message: MessageDetailsFields): boolean {
   return message.labelIds?.some((id) => !systemLabels.has(id)) ?? false;
 }
 
-function ThreadView({ result, context }: ResultPreviewProps<z.infer<typeof threadResult>>): JSX.Element {
+function SessionListItem({ result, context }: ResultPreviewProps<z.infer<typeof threadResult>>): JSX.Element {
   const messages = result.messages ?? [];
   const summaries = useGmailSummaries(messages.some(hasCustomLabels) ? context?.requestId : undefined, "receipt");
   const subject = messageHeader(messages[0], "subject");
@@ -354,7 +354,7 @@ function DraftList({ result, context }: ResultPreviewProps<z.infer<typeof draftL
 }
 
 export const mailReadRenderers: readonly GmailRenderer[] = [
-  ["threads_get", mailRead("thread", threadArguments, threadResult, ThreadView)],
+  ["threads_get", mailRead("thread", threadArguments, threadResult, SessionListItem)],
   ["messages_get", mailRead("message", messageArguments, messageResult, MessageView)],
   ["drafts_get", mailRead("draft", draftGetArguments, draftResult, DraftView)],
   [

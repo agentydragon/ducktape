@@ -7,7 +7,7 @@ import { Markdown } from "../../../util/frontend/markdown";
 import type { Thread } from "../../thread_service/api/threads_pb";
 import { streamRegistry } from "../transport/stream_status";
 import { TopbarTitle } from "../shell/topbar";
-import { sessionThreadView } from "../sessions/client";
+import { sessionListItem } from "../sessions/inventory";
 import { IconWithBadges } from "../ui/icon_with_badges";
 import { IconMessageCircle } from "../ui/icons";
 import { LastSeen } from "../ui/last_seen";
@@ -15,14 +15,14 @@ import { Placeholder, SkeletonText } from "../ui/placeholder";
 import { useThreadInventory } from "./inventory";
 import { useOperatorThreadStates } from "./operator_thread_states";
 import { useRequiredSessionsLive } from "../sessions/live";
-import { threadDisplayStatus, sessionActivityFresh } from "../sessions/thread_status";
-import { AuthoredDraftBadge, ThreadStatusIndicator } from "../sessions/thread_status_indicator";
+import { threadDisplayStatus, sessionActivityFresh } from "../sessions/session_status";
+import { AuthoredDraftBadge, SessionStatusIndicator } from "../sessions/session_status_indicator";
 import { attachedID, deliveryStopped } from "../thread_sessions/attachments";
 import { IndexDetails } from "./index_provider";
 import { ReadProgress, ReadFailure } from "./read_state";
 import { ThreadActions, LifecycleFailure } from "./lifecycle";
 import "./messenger.css";
-import "../sessions/thread_title.css";
+import "../sessions/session_title.css";
 
 export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => void; active?: boolean }): JSX.Element {
   const location = useLocation();
@@ -71,9 +71,9 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
       const past = matching(true);
       if (past.length && past.every((s) => s.status?.archived)) {
         return [
-          <ThreadStatusIndicator
+          <SessionStatusIndicator
             key="archived"
-            authoredId={thread.threadId}
+            threadId={thread.threadId}
             kind="archived"
             label="Previous session archived"
             unreadBadge={badge}
@@ -96,15 +96,15 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
     }
     return current.map((session, index) => {
       const view =
-        live.snapshot?.threads.find((t) => t.metadata.threadId === session.sessionId) ?? sessionThreadView(session);
+        live.snapshot?.threads.find((t) => t.metadata.threadId === session.sessionId) ?? sessionListItem(session);
       return (
         <span
           key={session.sessionId}
           title={view.metadata.name || session.sessionId}
           style={{ display: "inline-flex" }}
         >
-          <ThreadStatusIndicator
-            authoredId={index === 0 ? thread.threadId : undefined}
+          <SessionStatusIndicator
+            threadId={index === 0 ? thread.threadId : undefined}
             unreadBadge={index === 0 ? badge : null}
             status={notices.bySession.get(session.sessionId)}
             live={notices.live.has(session.sessionId)}

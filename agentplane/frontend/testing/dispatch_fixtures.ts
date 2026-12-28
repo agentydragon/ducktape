@@ -2,7 +2,7 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { type Timestamp } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { timestampAgo } from "./clock";
-import { LocalCommands } from "../sessions/local_commands";
+import { LocalCommands } from "../sessions/commands/local_commands";
 import {
   SessionDispatcherService,
   DispatchSchema,

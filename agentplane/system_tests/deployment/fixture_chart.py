@@ -361,6 +361,12 @@ def central_sampler_props(models: Sequence[Route]) -> CentralSamplerProps:
             )
         },
         max_live_sessions=2,
+        tool_budgets=sampler_config.ToolBudgets(
+            foreground_yield_ms=30_000,
+            background_yield_ms=300_000,
+            view_image_bytes=32 << 20,
+            prompt_image_input_bytes=1 << 30,
+        ),
         journal_code_mode_frames=False,
         # Gateway reconnect has a bounded 120s window; a live turn must outlast it.
         rpc_timeout=duration_pb2.Duration(seconds=10),

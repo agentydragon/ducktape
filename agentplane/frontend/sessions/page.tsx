@@ -1,4 +1,4 @@
-import { readDraftReceipts, submittedDrafts } from "./draft_receipts";
+import { readDraftReceipts, submittedDrafts } from "./commands/draft_receipts";
 import { Box, Button, Checkbox, Select, Group, Stack, Text } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 import { type JSX, useEffect, useState } from "react";
@@ -7,7 +7,9 @@ import type { EnvironmentDescriptor } from "../../controlplane/environments/api/
 import { displayableError } from "../transport/client";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
-import { type ThreadView, attachSession, getThread, sessionEnvironmentUid } from "./client";
+import { type SessionListItem, getThread } from "./inventory";
+import { attachSession } from "./dispatcher_client";
+import { sessionEnvironmentUid } from "./placement";
 import { Harness } from "../../proto/session_pb";
 import { SessionStatus_Materialization } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { attachedHarness, harnessBehavior } from "./harness_behavior";
@@ -15,12 +17,12 @@ import { harnessLabel } from "./model_catalog";
 import { LifecycleFailure, ResumeSandboxButton } from "../sandboxes/lifecycle";
 import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../sandboxes/live";
 import { useRequiredSessionsLive } from "./live";
-import { ChronologicalDebugProvider } from "./chronological_debug";
+import { ChronologicalDebugProvider } from "./history/chronological_debug";
 import { BackToThread, useThreadAttachment } from "../thread_sessions/links";
-import { ThreadRenameFailure, ThreadTitle } from "./thread_title";
-import { ThreadStatusIndicator } from "./thread_status_indicator";
-import { installThreadFavicon } from "./thread_favicon";
-import { sessionActivityFresh, sessionMaterializationLabel, threadDisplayStatus } from "./thread_status";
+import { ThreadRenameFailure, ThreadTitle } from "./session_title";
+import { SessionStatusIndicator } from "./session_status_indicator";
+import { installThreadFavicon } from "./session_favicon";
+import { sessionActivityFresh, sessionMaterializationLabel, threadDisplayStatus } from "./session_status";
 import {
   sandboxReady,
   sandboxStarting,
@@ -33,12 +35,12 @@ import { TopbarTitle } from "../shell/topbar";
 import { finishSessionCreate, withinSessionCreate } from "../observability/tracing";
 import { useFrontendConfig } from "../app_config/frontend_config";
 import { appDocumentTitle, threadDocumentTitle } from "../shell/tab_metadata";
-import { useThreadSync } from "./thread_sync";
-import { ProjectionEpochContext } from "./thread_evidence";
-import { CommandDeliveryHistory, DeliveryHistoryFallback } from "./command_delivery_history";
+import { useSessionHistorySync } from "./history/sync_context";
+import { ProjectionEpochContext } from "./history/evidence";
+import { CommandDeliveryHistory, DeliveryHistoryFallback } from "./commands/command_delivery_history";
 import { ThreadConversation } from "./conversation";
-import { OutstandingDispatchCommands, inlineDispatches } from "./thread_commands";
-import { useThreadDelivery } from "./thread_delivery";
+import { OutstandingDispatchCommands, inlineDispatches } from "./commands/outcomes";
+import { useThreadDelivery } from "./commands/session_delivery";
 import { DEFAULT_COMPOSER_PLACEHOLDER, DraftOnlyComposer } from "../composer/composer";
 import { useComposerDrafts } from "../composer/drafts";
 import "./page.css";
@@ -72,29 +74,29 @@ function sandboxNotice(sandbox: EnvironmentDescriptor | undefined, inventoryFres
   return `Last observed Sandbox and Pod: ${summary.label}. Showing retained Session history; sending and runtime controls are unavailable.`;
 }
 
-export interface ThreadPageProps {
-  threadId: string;
+export interface SessionPageProps {
+  sessionId: string;
   settingsOpen?: boolean;
 }
 
-export function ThreadPage(props: ThreadPageProps): JSX.Element {
-  return <SelectedThreadPage key={props.threadId} {...props} />;
+export function SessionPage(props: SessionPageProps): JSX.Element {
+  return <SelectedSessionPage key={props.sessionId} {...props} />;
 }
 
-function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps): JSX.Element {
-  const sync = useThreadSync();
+function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPageProps): JSX.Element {
+  const sync = useSessionHistorySync();
   const [historySession, setHistorySession] = useState<string | null>(null);
-  const attachment = useThreadAttachment(threadId);
+  const attachment = useThreadAttachment(sessionId);
   const [direct, setDirect] = useState(false);
   const showInput = attachment?.guarded === false || direct;
-  const openDeliveryHistory = () => setHistorySession(threadId);
+  const openDeliveryHistory = () => setHistorySession(sessionId);
   const sessionsLive = useRequiredSessionsLive();
-  const snapshotThread = sessionsLive.snapshot?.threads.find((candidate) => candidate.metadata.threadId === threadId);
+  const snapshotThread = sessionsLive.snapshot?.threads.find((candidate) => candidate.metadata.threadId === sessionId);
   const threadWindowReady = sessionsLive.snapshot !== null;
-  const [thread, setThread] = useState<ThreadView | null>(snapshotThread ?? null);
-  const delivery = useThreadDelivery(threadId, !thread?.historical && thread?.metadata.threadId === threadId);
-  const drafts = useComposerDrafts(threadId, readDraftReceipts, submittedDrafts(delivery.local));
-  const notices = useThreadNotices(thread === null || thread.historical ? [] : [threadId]);
+  const [thread, setThread] = useState<SessionListItem | null>(snapshotThread ?? null);
+  const delivery = useThreadDelivery(sessionId, !thread?.historical && thread?.metadata.threadId === sessionId);
+  const drafts = useComposerDrafts(sessionId, readDraftReceipts, submittedDrafts(delivery.local));
+  const notices = useThreadNotices(thread === null || thread.historical ? [] : [sessionId]);
   const environment = useRequiredSandboxesLive();
   const inventoryFresh = sandboxInventoryFresh(environment);
   const target =
@@ -133,15 +135,15 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
     materialization === SessionStatus_Materialization.UNKNOWN;
   const showConversation = !materializationUnconfirmed || Boolean(thread?.summary.projectionEpoch);
   const detached =
-    thread?.metadata.threadId === threadId &&
+    thread?.metadata.threadId === sessionId &&
     !thread.historical &&
     thread.session?.status?.acceptsDetachedInput === true;
   const [destination, setDestination] = useState<string | null>(null);
-  const attachChange = itemMutation("thread", threadId, "attach", `Attach thread ${threadId} to an Environment`);
+  const attachChange = itemMutation("thread", sessionId, "attach", `Attach thread ${sessionId} to an Environment`);
   const attach = useMutation({
     ...attachChange,
     mutationFn: ({ generation, environment }: { generation: bigint; environment: EnvironmentDescriptor }) =>
-      attachSession(threadId, generation, environment.uid),
+      attachSession(sessionId, generation, environment.uid),
   });
   const attaching = useMutationProgress(attachChange.mutationKey);
   const session = thread?.session;
@@ -203,7 +205,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
       setThread(null);
     } else {
       setThread(null);
-      void withinSessionCreate(threadId, () => getThread(threadId)).then(
+      void withinSessionCreate(sessionId, () => getThread(sessionId)).then(
         (view) => {
           if (current) setThread(view);
         },
@@ -215,13 +217,13 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
     return () => {
       current = false;
     };
-  }, [snapshotThread, threadWindowReady, threadId]);
+  }, [snapshotThread, threadWindowReady, sessionId]);
   useEffect(() => {
-    if (thread !== null) finishSessionCreate(threadId);
-  }, [thread, threadId]);
+    if (thread !== null) finishSessionCreate(sessionId);
+  }, [thread, sessionId]);
   const documentTitle = settingsOpen
     ? appDocumentTitle("/", true)
-    : threadDocumentTitle(thread?.metadata.name, threadId, topbarStatus);
+    : threadDocumentTitle(thread?.metadata.name, sessionId, topbarStatus);
   useEffect(() => {
     document.title = documentTitle;
   }, [documentTitle]);
@@ -230,12 +232,12 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
     [topbarStatus.kind, topbarStatus.closed, topbarStatus.stale]
   );
   return (
-    <ChronologicalDebugProvider key={threadId} threadId={threadId}>
+    <ChronologicalDebugProvider key={sessionId} threadId={sessionId}>
       <TopbarTitle>
         <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
           {thread && (
-            <ThreadStatusIndicator
-              threadId={threadId}
+            <SessionStatusIndicator
+              sessionId={sessionId}
               kind={topbarStatus.kind}
               label={topbarStatus.label}
               stale={topbarStatus.stale}
@@ -244,11 +246,11 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
               live={notices.live.has(thread.metadata.threadId)}
             />
           )}
-          {attachment?.id && <BackToThread session={threadId} id={attachment.id} />}
+          {attachment?.id && <BackToThread session={sessionId} id={attachment.id} />}
           <Box className="agentplane-thread-heading">
             <ThreadTitle
               className="agentplane-thread-heading-name"
-              threadId={threadId}
+              threadId={sessionId}
               thread={thread}
               onRenamed={(metadata) =>
                 setThread((current) =>
@@ -268,7 +270,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
       </TopbarTitle>
       <CommandDeliveryHistory
         delivery={delivery}
-        opened={historySession === threadId}
+        opened={historySession === sessionId}
         onClose={() => setHistorySession(null)}
       />
       {(!thread || !showConversation) && <DeliveryHistoryFallback onOpen={openDeliveryHistory} />}
@@ -279,7 +281,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
           </Text>
         )}
         {/* The rename in the header and the composer's Resume Sandbox report here. */}
-        <ThreadRenameFailure threadId={threadId} />
+        <ThreadRenameFailure threadId={sessionId} />
         {sandbox && <LifecycleFailure sandbox={sandbox} />}
         {thread && materializationUnconfirmed && (
           <Text role="alert" c="red">
@@ -334,11 +336,11 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
         )}
         {(!thread || !showConversation) && showInput && <DraftOnlyComposer drafts={drafts} />}
         {thread && showConversation && (
-          <sync.Thread key={threadId} threadId={threadId}>
+          <sync.HistoryProvider key={sessionId} sessionId={sessionId}>
             <ProjectionEpochContext.Provider value={thread.summary.projectionEpoch ?? ""}>
               <ThreadConversation
                 showInput={showInput}
-                threadId={threadId}
+                threadId={sessionId}
                 drafts={drafts}
                 thread={thread}
                 available={
@@ -359,7 +361,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
                 delivery={delivery}
               />
             </ProjectionEpochContext.Provider>
-          </sync.Thread>
+          </sync.HistoryProvider>
         )}
         {attachment?.guarded && !thread?.historical && (
           <Checkbox

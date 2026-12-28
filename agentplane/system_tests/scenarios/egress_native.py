@@ -43,7 +43,7 @@ async def a_command_box_presents_its_own_svid(
         assert view.identity_name
         caller = view.identity_name
         set_name, binding_name = await policy_objects.bind(
-            view, "box", [{"type": "exact_actions", "actions": {_SANDBOX_GROUP: ["create"]}}]
+            view, "box", [{"exactActions": {}, "actions": {_SANDBOX_GROUP: ["create"]}}]
         )
 
         async def read_action_policy() -> action_service_pb2.CallerActionPolicy:

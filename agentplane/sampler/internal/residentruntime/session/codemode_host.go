@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 
+	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/actions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
@@ -19,6 +21,7 @@ import (
 
 // CodeModeHost binds sampler ownership and tool execution to the shared host.
 type CodeModeHost struct {
+	budgets samplersettings.ToolBudgets
 	*codemode.Manager
 	store   *sessionstore.Store
 	actions *actions.Client
@@ -26,12 +29,12 @@ type CodeModeHost struct {
 	journalFrames bool
 }
 
-func NewCodeModeHost(manager *codemode.Manager, store *sessionstore.Store, actionClient *actions.Client, journalFrames bool) *CodeModeHost {
-	return &CodeModeHost{Manager: manager, store: store, actions: actionClient, journalFrames: journalFrames}
+func NewCodeModeHost(manager *codemode.Manager, store *sessionstore.Store, actionClient *actions.Client, journalFrames bool, budgets samplersettings.ToolBudgets) *CodeModeHost {
+	return &CodeModeHost{budgets: budgets, Manager: manager, store: store, actions: actionClient, journalFrames: journalFrames}
 }
 
 func (m *CodeModeHost) OpenSession(ctx context.Context, conversationID string, owner sessionstore.Owner, executor *executor.Executor) (*CodeMode, error) {
-	code := &CodeMode{store: m.store, owner: owner}
+	code := &CodeMode{budgets: m.budgets, store: m.store, owner: owner}
 	if executor != nil {
 		code.invokeTool = executor.Invoke
 	}

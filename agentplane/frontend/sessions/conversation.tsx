@@ -17,7 +17,8 @@ import {
   UnstyledButton,
 } from "@mantine/core";
 import type { LangfuseSearch, TraceSearch } from "../../app/public_config_pb";
-import { setSessionAdmission, type ThreadView } from "./client";
+import { setSessionAdmission } from "./dispatcher_client";
+import { type SessionListItem } from "./inventory";
 import { Operation } from "../../proto/command_pb";
 import { HarnessAttachment_State } from "../../harness_host/harness_host_pb";
 import { Harness, SetupState } from "../../proto/session_pb";
@@ -32,13 +33,13 @@ import { harnessLabel, modelPicker } from "./model_catalog";
 import { listModels } from "../app_config/client";
 import { langfuseSandboxTraceUrl, langfuseSessionTraceUrl } from "../observability/langfuse_search";
 import { traceSearchUrl } from "../observability/trace_search";
-import { useThreadSync, type ThreadWindow } from "./thread_sync";
+import { useSessionHistorySync, type HistoryWindow } from "./history/sync_context";
 import { ThreadCommandOutcome, ThreadFeedStatus } from "../../history_service/api/history_service_pb";
-import { historyRows } from "./history_rows";
+import { historyRows } from "./history/rows";
 import { useRequiredSessionsLive } from "./live";
 import { streamRegistry, type StreamStatus, useOptionalStreamStatus } from "../transport/stream_status";
 import { RetainedDisclosureProvider } from "../../../util/frontend/transcript/retained_disclosures";
-import { pendingSentMessage } from "./thread_cards";
+import { pendingSentMessage } from "./history/cards";
 import {
   PendingInputMessages,
   LocalControlCommands,
@@ -48,31 +49,31 @@ import {
   receiptProgress,
   selectedHistoryCommands,
   type LocalNotice,
-} from "./thread_commands";
-import { useThreadCommands } from "./command_delivery";
-import { sameCommand } from "./local_commands";
-import { useDispatchOriginals } from "./delivery_notice";
+} from "./commands/outcomes";
+import { useThreadCommands } from "./commands/command_delivery";
+import { sameCommand } from "./commands/local_commands";
+import { useDispatchOriginals } from "./commands/delivery_notice";
 import {
   executionNotice,
   isDeliveryIssue,
   matchingLocalIssue,
   useNoticeAcknowledgements,
-} from "./command_notice_attention";
-import type { ThreadDeliveryState } from "./thread_delivery";
-import { useOpenChronologicalDebug } from "./chronological_debug";
-import { observedSession, sessionActivityFresh, threadStatusFromSnapshot } from "./thread_status";
-import { timestampLabel } from "./thread_presentation";
+} from "./commands/command_notice_attention";
+import type { ThreadDeliveryState } from "./commands/session_delivery";
+import { useOpenChronologicalDebug } from "./history/chronological_debug";
+import { observedSession, sessionActivityFresh, threadStatusFromSnapshot } from "./session_status";
+import { timestampLabel } from "./session_presentation";
 import { isoTime, timeAgo } from "../ui/format_time";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder } from "../ui/placeholder";
 import { TimeAgo, useNow } from "../ui/time_ago";
 import { AUTOSUSPEND_BLOCKER_LABELS, autosuspendHint } from "./sandbox_autosuspend";
 import { NotificationStatus } from "../notifications/notification_status";
-import { DeliveryHistoryFallback } from "./command_delivery_history";
+import { DeliveryHistoryFallback } from "./commands/command_delivery_history";
 import { TopbarActions } from "../shell/topbar";
 
-import { DraftOnlyComposer, ThreadComposer, type ThreadComposerProps } from "../composer/composer";
-import { VirtualizedHistory } from "./virtualized_history";
+import { DraftOnlyComposer, SessionComposer, type SessionComposerProps } from "../composer/composer";
+import { VirtualizedHistory } from "./history/virtualized_history";
 
 /** The app's event-derived hint, not a measured provider send or cache hit. */
 function modelActivityAge(at: string | null | undefined, now: number): string {
@@ -220,12 +221,12 @@ function AutosuspendHint({
 
 interface ThreadConversationProps {
   showInput: boolean;
-  drafts: ThreadComposerProps["drafts"];
+  drafts: SessionComposerProps["drafts"];
   threadId: string;
-  thread: ThreadView;
+  thread: SessionListItem;
   available: boolean;
   canQueueCommands: boolean;
-  resumeControl: ThreadComposerProps["resumeControl"];
+  resumeControl: SessionComposerProps["resumeControl"];
   composerPlaceholder: string;
   onOpenDeliveryHistory: () => void;
   traceSearch: TraceSearch | null;
@@ -255,7 +256,7 @@ function ConversationBody({
   delivery,
   stream,
 }: ThreadConversationProps & {
-  history: ThreadWindow;
+  history: HistoryWindow;
   /** The thread stream as the topbar reports it; null once the window has stopped following. */
   stream: StreamStatus | null;
 }): JSX.Element {
@@ -389,7 +390,7 @@ function ConversationBody({
   const deliveryAttention = delivery.attention;
   const inline = inlineDispatches(delivery);
   // Invite History to surface the older exact IDs before showing a second representation.
-  useThreadSync().useCommandRows(inline.map((item) => item.commandId));
+  useSessionHistorySync().useCommandRows(inline.map((item) => item.commandId));
   const historyIds = selectedHistoryCommands(entities);
   const localIds = new Set(localCommands.map(({ command }) => command.commandId));
   // An older browser record may have a receipt without the current attempt flag.
@@ -430,7 +431,7 @@ function ConversationBody({
       progress: receiptProgress(delivery, item),
     };
   };
-  const localSendRows = useThreadSync().useCommandRows(
+  const localSendRows = useSessionHistorySync().useCommandRows(
     localCommands
       .filter(({ command }) => command.operation.case === "submitInput")
       .map(({ command }) => command.commandId)
@@ -622,7 +623,7 @@ function ConversationBody({
             {executionAttention.error}
           </Text>
         )}
-        <ThreadComposer
+        <SessionComposer
           showInput={showInput}
           drafts={drafts}
           canSend={canSend}
@@ -769,7 +770,7 @@ function ConversationBody({
               </Menu.Dropdown>
             </Menu>
           </TopbarActions>
-        </ThreadComposer>
+        </SessionComposer>
       </Stack>
     </RetainedDisclosureProvider>
   );
@@ -777,7 +778,7 @@ function ConversationBody({
 
 export function ThreadConversation(props: ThreadConversationProps): JSX.Element {
   const { drafts, delivery, onOpenDeliveryHistory } = props;
-  const { window: shown, error } = useThreadSync().useThread();
+  const { window: shown, error } = useSessionHistorySync().useHistory();
   // A stopped window is not following the thread at all, and its alert says so.
   const stream = useOptionalStreamStatus("Session", shown !== null && shown.error === null ? shown.connection : null);
   const [waiting, setWaiting] = useState(() => ({ threadId: props.threadId, since: streamRegistry.now() }));

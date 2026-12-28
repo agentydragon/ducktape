@@ -59,6 +59,7 @@ type Service struct {
 	serviceReaders         sets.Set[string]
 	serviceManagers        sets.Set[string]
 	volumeManagers         sets.Set[string]
+	directCreators         sets.Set[string]
 	serviceLaunchers       sets.Set[string]
 	wakeExecutors          sets.Set[string]
 	templateWriters        sets.Set[string]
@@ -104,6 +105,7 @@ func New(
 		serviceReaders:         options.ServiceReaders,
 		serviceManagers:        options.ServiceManagers,
 		volumeManagers:         options.VolumeManagers,
+		directCreators:         options.DirectCreators,
 		serviceLaunchers:       options.ServiceLaunchers,
 		wakeExecutors:          options.WakeExecutors,
 		templateWriters:        options.TemplateWriters,
@@ -130,6 +132,7 @@ type Options struct {
 	ServiceReaders    sets.Set[string]
 	ServiceManagers   sets.Set[string]
 	VolumeManagers    sets.Set[string]
+	DirectCreators    sets.Set[string]
 	ServiceLaunchers  sets.Set[string]
 	// WakeExecutors may call WakeEnvironment for the requester a waiting delivery names.
 	WakeExecutors             sets.Set[string]

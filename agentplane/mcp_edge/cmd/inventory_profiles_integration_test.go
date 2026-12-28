@@ -29,7 +29,7 @@ func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T
 	callerProfile := "caller-inventory"
 	const serviceProfile = "service-inventory"
 	policy.SeedDatabasePolicySet(t, "inventory", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
-		Type: "exact_actions", Actions: map[string]*structpb.ListValue{"environments": policyspec.ActionNames("list")},
+		Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, Actions: map[string]*structpb.ListValue{"environments": policyspec.ActionNames("list")},
 		ExecutionProfileId: &callerProfile,
 	}}}}})
 	policy.GrantIdentityPolicy(t, caller, "inventory")

@@ -56,9 +56,9 @@ ts_library(
         "//agentplane/frontend/actions:sidebar",
         "//agentplane/frontend/app_config:frontend_config",
         "//agentplane/frontend/sandboxes:live",
+        "//agentplane/frontend/sessions:history_view_recorder",
         "//agentplane/frontend/sessions:live",
         "//agentplane/frontend/sessions:session_list",
-        "//agentplane/frontend/sessions:thread_view_recorder",
         "//agentplane/frontend/threads:index",
         "//agentplane/frontend/ui:icons",
         "//util/frontend:resize_handle",
@@ -70,6 +70,7 @@ agentplane_vitest_test(
     name = "sidebar_test",
     srcs = ["sidebar.test.tsx"],
     deps = [
+        ":connection_indicator",
         ":sidebar",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@connectrpc/connect",
@@ -84,9 +85,9 @@ agentplane_vitest_test(
         "//agentplane/frontend/actions/rendering:dispatch",
         "//agentplane/frontend/actions/rendering:index",
         "//agentplane/frontend/sandboxes:live",
-        "//agentplane/frontend/sessions:client",
+        "//agentplane/frontend/sessions:history_view_recorder",
+        "//agentplane/frontend/sessions:inventory",
         "//agentplane/frontend/sessions:live",
-        "//agentplane/frontend/sessions:thread_view_recorder",
         "//agentplane/frontend/sessions/testing:state",
         "//agentplane/frontend/sessions/testing:thread_list_watch_routes",
         "//agentplane/frontend/testing:connect_fetch",
@@ -114,12 +115,27 @@ ts_library(
 )
 
 ts_library(
+    name = "connection_indicator",
+    srcs = ["connection_indicator.tsx"],
+    tsconfig = "//agentplane/frontend:tsconfig",
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/transport:stream_status",
+        "//agentplane/frontend/ui:format_time",
+        "//agentplane/frontend/ui:stream_detail",
+    ],
+)
+
+ts_library(
     name = "app",
     srcs = [
         "app.tsx",
     ],
     tsconfig = "//agentplane/frontend:tsconfig",
     deps = [
+        ":connection_indicator",
         ":lazy_screen",
         ":new_version",
         ":shell_css",
@@ -148,10 +164,10 @@ ts_library(
         "//agentplane/frontend/sandboxes:list",
         "//agentplane/frontend/sandboxes:live",
         "//agentplane/frontend/sandboxes:sandbox_page",
+        "//agentplane/frontend/sessions:history_sync_context",
         "//agentplane/frontend/sessions:home",
         "//agentplane/frontend/sessions:live",
         "//agentplane/frontend/sessions:page",
-        "//agentplane/frontend/sessions:thread_sync",
         "//agentplane/frontend/system",
         "//agentplane/frontend/threads:index",
         "//agentplane/frontend/threads:index_provider",
@@ -160,7 +176,6 @@ ts_library(
         "//agentplane/frontend/threads:operator_thread_states",
         "//agentplane/frontend/transport:change_views",
         "//agentplane/frontend/transport:query",
-        "//agentplane/frontend/transport:stream_status",
         "//agentplane/frontend/ui:icons",
         "//agentplane/frontend/ui:placeholder",
     ],

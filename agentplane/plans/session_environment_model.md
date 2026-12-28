@@ -611,7 +611,7 @@ multi-target UI need not block initial zero-Environment support.
   attachments from [execution incarnations](../sampler/internal/sessionstore/execution.go).
   Test no-target errors, ordered provider-only continuation, owner outage and
   restart after an unknown effect.
-- [App delivery](../frontend/sessions/command_delivery.ts), [agent CLI](../cli/SPEC.md)
+- [App delivery](../frontend/sessions/commands/command_delivery.ts), [agent CLI](../cli/SPEC.md)
   and [Actions](../action_service/session_dispatcher/contract/inputs.go) —
   preserve Session-ID addressing and saved browser requests with original
   Sandbox targets. Check exact destination and generation on native restore.
@@ -625,8 +625,8 @@ multi-target UI need not block initial zero-Environment support.
   Keep [reads](../history_service/api/history_service.proto) available
   by Session ID without live placement. Preserve [Action authority](../action_service/history/executor.go).
 - [App listings](../app/TODO.md#session-and-environment-listings) —
-  adapt [Thread views](../frontend/sessions/client.ts),
-  [grouping](../frontend/sessions/thread_groups.ts), pagination and
+  adapt [Thread views](../frontend/sessions/inventory.ts),
+  [grouping](../frontend/sessions/session_groups.ts), pagination and
   [History presentation](task_dag.md#session_history_presentation--represent-sessions-without-a-required-sandbox).
 - [Gateway](../controlplane/environments/runtimeproxy/environments.go),
   [Runtime](../env/api/environment_runtime.proto) and

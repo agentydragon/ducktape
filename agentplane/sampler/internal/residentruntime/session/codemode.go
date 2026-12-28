@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+
 	"github.com/agentydragon/ducktape/agentplane/env/jsonrpc"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/actions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
@@ -25,6 +27,7 @@ import (
 const defaultCodeModeMaxOutputTokens = 10_000
 
 type CodeMode struct {
+	budgets samplersettings.ToolBudgets
 	*codemode.Session
 	store      *sessionstore.Store
 	owner      sessionstore.Owner
@@ -75,7 +78,7 @@ func (r *CodeMode) Execute(ctx context.Context, call protocol.ToolInvocation) ([
 		return nil, err
 	}
 	// Upstream prepares images when the truncated output enters history.
-	return promptimage.PrepareOutputImages(output)
+	return promptimage.PrepareOutputImages(r.budgets.PromptImageInputBytes, output)
 }
 
 type preparedCall struct {

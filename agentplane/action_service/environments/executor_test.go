@@ -157,6 +157,44 @@ func requestFor(action string, args any) store.ExecutionRequest {
 	return serviceexectest.RequestForGroup("environments", action, args)
 }
 
+func TestServiceProfileCreatesAndDeletesWithoutLauncherAuthority(t *testing.T) {
+	backend := &serviceexectest.RecordingBackend{T: t}
+	executor := serviceexectest.NewServiceProfileExecutor(t, backend, environments.NewExecutor, false)
+	args := map[string]any{
+		"name": "work", "template": "pod", "acting_identity_uid": serviceexectest.CallerUID,
+		"workspace_volume_uid": serviceexectest.SessionID, "harness_store_uid": serviceexectest.CommandID,
+		"idle_suspend_after": "1800s",
+	}
+	profile := &executionprofile.Profile{Mode: executionprofile.ActionService}
+	for field, value := range map[string]any{
+		"launch_origin": map[string]any{"action_group": "forged"},
+		"attachments":   map[string]any{"workspace_volume_uid": serviceexectest.SessionID},
+	} {
+		args[field] = value
+		spoof := requestFor("create", args)
+		spoof.ExecutionProfile = profile
+		if out, err := executor.Attempt(t.Context(), spoof); backend.GotCreate != nil || err == nil && out.State == store.ExecutionSucceeded {
+			t.Fatalf("forwarded forbidden %s: %+v, %v", field, out, err)
+		}
+		delete(args, field)
+	}
+	create := requestFor("create", args)
+	create.ExecutionProfile = profile
+	out, err := executor.Attempt(t.Context(), create)
+	got := backend.GotCreate
+	if err != nil || out.State != store.ExecutionSucceeded || got == nil || got.Name != "work" || got.Template != "pod" ||
+		got.ActingIdentityUid != serviceexectest.CallerUID || got.WorkspaceVolumeUid != serviceexectest.SessionID ||
+		got.HarnessStoreUid != serviceexectest.CommandID || got.IdleSuspendAfter.AsDuration() != 30*time.Minute || got.LaunchOrigin != nil || got.Attachments != nil {
+		t.Fatalf("create: %+v, %v, request %v", out, err, got)
+	}
+	remove := requestFor("delete", map[string]any{"environment_uid": serviceexectest.CommandID})
+	remove.ExecutionProfile = profile
+	out, err = executor.Attempt(t.Context(), remove)
+	if err != nil || out.State != store.ExecutionSucceeded || backend.GotDelete.GetEnvironmentUid() != serviceexectest.CommandID {
+		t.Fatalf("delete: %+v, %v, request %v", out, err, backend.GotDelete)
+	}
+}
+
 func volumeArguments() map[string]any {
 	return map[string]any{
 		"uid": serviceexectest.CommandID, "pool_uid": serviceexectest.SessionID,

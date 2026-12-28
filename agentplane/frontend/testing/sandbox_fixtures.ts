@@ -35,7 +35,7 @@ import {
   type SessionActivity,
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { FeedStatus, type ThreadEntity } from "../../history_service/api/history_service_pb";
-import type { ThreadView } from "../sessions/client";
+import { type SessionListItem } from "../sessions/inventory";
 import { identities } from "./identities";
 import { interleavedRows } from "./thread_rows";
 import { IDLE_THREAD, RUNNING_THREAD, UNNAMED_STOPPED_THREAD } from "./thread_ids";
@@ -52,7 +52,7 @@ export const RETAINED_IDENTITY_RECORDS: Map<string, string> = new Map([["ready-s
 
 export type SandboxThreadFixtureState = {
   threadEntityRows: (threadId: string) => ThreadEntity[];
-  mapThread: (thread: ThreadView) => ThreadView;
+  mapThread: (thread: SessionListItem) => SessionListItem;
 };
 
 export function visualResources(sandbox: EnvironmentDescriptor): WatchEnvironmentResourcesResponse {

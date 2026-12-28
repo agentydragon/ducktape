@@ -8,7 +8,7 @@ import { countUnsentDrafts, type ComposerDraftState } from "./drafts";
 export const COMPOSER_MIN_ROWS = 4;
 export const DEFAULT_COMPOSER_PLACEHOLDER = "Enter sends, Shift+Enter or Ctrl+Enter for a new line";
 
-export interface ThreadComposerProps {
+export interface SessionComposerProps {
   showInput: boolean;
   drafts: ComposerDraftState;
   canSend: boolean;
@@ -23,7 +23,7 @@ export interface ThreadComposerProps {
   activity?: ReactNode;
 }
 
-export function ThreadComposer({
+export function SessionComposer({
   showInput,
   drafts,
   canSend,
@@ -35,7 +35,7 @@ export function ThreadComposer({
   onInterrupt,
   children,
   activity,
-}: ThreadComposerProps): JSX.Element {
+}: SessionComposerProps): JSX.Element {
   const draft = drafts.editor?.text ?? "";
   const setDraft = drafts.change;
   // Prevent a second Enter before the cleared composer renders.
@@ -75,7 +75,7 @@ export function ThreadComposer({
   );
 }
 
-interface ComposerProps extends Pick<ThreadComposerProps, "activeTurn" | "onInterrupt" | "activity" | "children"> {
+interface ComposerProps extends Pick<SessionComposerProps, "activeTurn" | "onInterrupt" | "activity" | "children"> {
   showInput?: boolean;
   drafts?: ComposerDraftState;
   resumeControl?: JSX.Element | null;
@@ -294,9 +294,9 @@ export function DraftPicker({ drafts }: { drafts: ComposerDraftState }): JSX.Ele
 }
 
 /** Keep the draft editor available when thread metadata or the History window cannot open. */
-export function DraftOnlyComposer({ drafts }: Pick<ThreadComposerProps, "drafts">): JSX.Element {
+export function DraftOnlyComposer({ drafts }: Pick<SessionComposerProps, "drafts">): JSX.Element {
   return (
-    <ThreadComposer
+    <SessionComposer
       showInput
       drafts={drafts}
       canSend={false}

@@ -11,4 +11,4 @@ read state. Only the messenger watches the open conversation.
   [Links](../thread_sessions/links.tsx) let either page navigate to the other without importing it.
 - The [composer](../composer/composer.tsx) shares draft editing across both features.
   Threads retire a draft on successful post. Sessions also reconcile submitted drafts with
-  [command receipts](../sessions/draft_receipts.ts).
+  [command receipts](../sessions/commands/draft_receipts.ts).
