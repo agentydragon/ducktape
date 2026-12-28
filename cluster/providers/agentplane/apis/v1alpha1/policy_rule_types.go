@@ -49,7 +49,7 @@ type GitPushRule struct {
 	Refs string `json:"refs"`
 	// +listType=set
 	// +kubebuilder:validation:MinItems=1
-	// +kubebuilder:validation:items:Enum=create;forcePush;delete
+	// +kubebuilder:validation:items:Enum=create;forcePush;delete;OPERATION_CREATE;OPERATION_FORCE_PUSH;OPERATION_DELETE
 	Operations []string `json:"operations"`
 }
 
@@ -66,8 +66,10 @@ type GitHubAPIRule struct {
 
 // GitHubStackRule grants native stack operations. Writes require the credential principal
 // to have authored every member PR and each head to be a matching branch in the repository.
-// +kubebuilder:validation:XValidation:rule="!(has(self.create) && self.create || has(self.append) && self.append || has(self.unstack) && self.unstack) || has(self.memberPullRequests)",message="Stack writes require memberPullRequests."
+// +kubebuilder:validation:XValidation:rule="!(has(self.create) && self.create || has(self.append) && self.append || has(self.unstack) && self.unstack) || has(self.memberPullRequests) || has(self.memberHeadRefs)",message="Stack writes require member head refs."
 type GitHubStackRule struct {
+	// +kubebuilder:validation:MinItems=1
+	MemberHeadRefs     []string                   `json:"memberHeadRefs,omitempty"`
 	Unstack            bool                       `json:"unstack,omitempty"`
 	Read               bool                       `json:"read,omitempty"`
 	Create             bool                       `json:"create,omitempty"`
@@ -83,10 +85,12 @@ type GitHubStackMemberSelector struct {
 }
 
 type GitHubPullRequestRule struct {
-	Read   bool            `json:"read,omitempty"`
-	Create *GitHubPRCreate `json:"create,omitempty"`
-	Edit   *GitHubPRAuthor `json:"edit,omitempty"`
-	Close  *GitHubPRAuthor `json:"close,omitempty"`
+	EditOwn  bool            `json:"editOwn,omitempty"`
+	CloseOwn bool            `json:"closeOwn,omitempty"`
+	Read     bool            `json:"read,omitempty"`
+	Create   *GitHubPRCreate `json:"create,omitempty"`
+	Edit     *GitHubPRAuthor `json:"edit,omitempty"`
+	Close    *GitHubPRAuthor `json:"close,omitempty"`
 }
 
 type GitHubPRCreate struct {
