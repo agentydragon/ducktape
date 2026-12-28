@@ -7521,6 +7521,14 @@ data:
         inbox_tags:
           - public-coder
         thread_preset: public-coder-codex
+        workspace:
+          pool_name: hdd-local
+          layout: VOLUME_LAYOUT_DIRECTORY_TREE
+          capacity_bytes: "53687091200"
+        harness_store:
+          pool_name: hdd-local
+          layout: VOLUME_LAYOUT_DIRECTORY_TREE
+          capacity_bytes: "5368709120"
       - name: haku
         title: Haku
         template: environment-tools
@@ -7559,6 +7567,14 @@ data:
         inbox_tags:
           - haku
         thread_preset: haku-codex
+        workspace:
+          pool_name: hdd-local
+          layout: VOLUME_LAYOUT_DIRECTORY_TREE
+          capacity_bytes: "53687091200"
+        harness_store:
+          pool_name: hdd-local
+          layout: VOLUME_LAYOUT_DIRECTORY_TREE
+          capacity_bytes: "5368709120"
       - name: finance-agent
         title: Finance agent
         template: environment-tools
@@ -7588,6 +7604,14 @@ data:
         inbox_tags:
           - finance-agent
         thread_preset: finance-agent-codex
+        workspace:
+          pool_name: hdd-local
+          layout: VOLUME_LAYOUT_DIRECTORY_TREE
+          capacity_bytes: "53687091200"
+        harness_store:
+          pool_name: hdd-local
+          layout: VOLUME_LAYOUT_DIRECTORY_TREE
+          capacity_bytes: "5368709120"
       - name: public-coder-ducktape
         title: Public coder / ducktape
         template: environment-tools
@@ -7614,6 +7638,14 @@ data:
         inbox_tags:
           - public-coder
         thread_preset: public-coder-ducktape-codex
+        workspace:
+          pool_name: hdd-local
+          layout: VOLUME_LAYOUT_DIRECTORY_TREE
+          capacity_bytes: "53687091200"
+        harness_store:
+          pool_name: hdd-local
+          layout: VOLUME_LAYOUT_DIRECTORY_TREE
+          capacity_bytes: "5368709120"
       - name: public-coder-ducktape-ssd
         title: Public coder / ducktape / SSD
         template: environment-tools-ssd
@@ -7640,6 +7672,14 @@ data:
         inbox_tags:
           - public-coder
         thread_preset: public-coder-ducktape-codex
+        workspace:
+          pool_name: ssd-local
+          layout: VOLUME_LAYOUT_DIRECTORY_TREE
+          capacity_bytes: "53687091200"
+        harness_store:
+          pool_name: ssd-local
+          layout: VOLUME_LAYOUT_DIRECTORY_TREE
+          capacity_bytes: "5368709120"
       - name: public-coder-threads
         title: Public coder / Threads
         template: environment-tools
@@ -7666,6 +7706,14 @@ data:
         inbox_tags:
           - public-coder
         thread_preset: public-coder-threads
+        workspace:
+          pool_name: hdd-local
+          layout: VOLUME_LAYOUT_DIRECTORY_TREE
+          capacity_bytes: "53687091200"
+        harness_store:
+          pool_name: hdd-local
+          layout: VOLUME_LAYOUT_DIRECTORY_TREE
+          capacity_bytes: "5368709120"
     session_dispatcher_request_timeout: 20s
     history_service_request_timeout: 20s
     egress_admin_request_timeout: 5s
