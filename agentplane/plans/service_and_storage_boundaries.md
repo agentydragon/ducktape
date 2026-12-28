@@ -797,6 +797,8 @@ Allow an explicit spec without a template. For example:
 pod:
   root: writableContainerLayer
   tmp: { lifetime: pod, medium: disk, limit: 20GiB }
+  requests: { cpu: 500m, memory: 1Gi }
+  limits: { cpu: "2", memory: 4Gi }
 ```
 
 An agent's policy might allow only this combination. An admin could request a
@@ -957,8 +959,16 @@ for the same agent.
   Volumes. Even within one cluster, [node affinity](../controlplane/environments/docs/sandbox_storage.md)
   can pin a workspace to a node the compute pool excludes.
 
-**Possible later extension: compute pools.** Count reserved CPU and RAM. An idle
-machine still reserves resources, and a single machine can run multiple builds.
+**Possible later extension: compute pools.** Give each pool one CPU and memory
+budget. An idle machine still counts, and a single machine can run multiple builds.
+The backend computes each Environment's charge from its resource limits.
+
+For Kubernetes, validate requests and limits in the Pod spec at creation. The
+scheduler uses requests. The pool charges limits, including those of sidecars.
+For example, four [build containers](../../cluster/cdk8s/agentplane/command_sandbox.py)
+with the settings above request 2 CPU cores and 4 GiB together but charge 8 cores
+and 16 GiB before sidecars. Show the caller the full charge.
+
 Suspended Environments count against storage pools only. Keep the compute pool
 UID and release the CPU and RAM reservation once compute stops. Both explicit
 resume and automatic wake must reserve capacity again. If another Identity
