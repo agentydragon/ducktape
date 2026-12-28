@@ -12,7 +12,7 @@ import {
   type EnvironmentDescriptor,
 } from "../../controlplane/environments/api/environment_service_pb";
 
-import { changedSandbox, type SandboxChanges, testSandbox } from "../testing/environment";
+import { changedSandbox, type SandboxChanges, testSandbox } from "./testing/environment";
 import {
   hasVmConsole,
   podIp,

@@ -16,6 +16,7 @@ type Callers struct {
 	Managers           []string
 	VolumeManagers     []string
 	DirectCreators     []string
+	Deleters           []string
 	Launchers          []string
 	Operators          []string
 	WakeExecutors      []string
@@ -64,7 +65,7 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 	if err != nil {
 		return nil, fmt.Errorf("environment creators: %w", err)
 	}
-	deleteServices := slices.Concat(c.Managers, c.DirectCreators)
+	deleteServices := slices.Concat(c.Managers, c.Deleters)
 	slices.Sort(deleteServices)
 	deleters, err := auth.Services(slices.Compact(deleteServices))
 	if err != nil {

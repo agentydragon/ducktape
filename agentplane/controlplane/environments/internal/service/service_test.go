@@ -259,7 +259,42 @@ func environmentObject(uid types.UID) *environmentapi.Environment {
 	}
 }
 
-func TestDirectCreatorOwnsOnlyItsPairedCreates(t *testing.T) {
+func TestDeleterCanDeleteUnrelatedSuspendedEnvironment(t *testing.T) {
+	objects := baseReader(t) // No creation receipt for Actions.
+	methods, err := (Callers{Deleters: []string{peertls.ActionsURI}}).Methods(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{
+		Claims: environmentclaims.Disabled(), Deleters: sets.New(peertls.ActionsURI),
+	})
+	rpc := environmentpb.NewEnvironmentServiceClient(serveFixture(t, methods, func(server *grpc.Server) {
+		environmentpb.RegisterEnvironmentServiceServer(server, service)
+	}))
+	ctx := serviceContext(t, peertls.ActionsURI)
+	request := &environmentpb.DeleteEnvironmentRequest{EnvironmentUid: environmentUID}
+	if _, err := rpc.DeleteEnvironment(ctx, request); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("delete while running: %v", err)
+	}
+	if _, err := rpc.SuspendEnvironment(ctx, &environmentpb.SuspendEnvironmentRequest{EnvironmentUid: environmentUID}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("deleter gained suspend: %v", err)
+	}
+	env := objects.environment(t, environmentName)
+	env.Status.OperatingMode = environmentapi.OperatingModeSuspended
+	env.Status.SuspendedBy = new(observedstate.SuspendedByIdle)
+	env.Status.SuspendedAtWakeGeneration = new(env.Spec.WakeGeneration)
+	if err := objects.rows.WriteStatus(t.Context(), env); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rpc.DeleteEnvironment(ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	if objects.environment(t, env.Name).DeletionTimestamp == nil {
+		t.Fatal("teardown not requested")
+	}
+}
+
+func TestEnvironmentCreationPermissionsAndStorage(t *testing.T) {
 	ctx := t.Context()
 	objects := baseReader(t)
 	const broker = peertls.RuntimeProxyURI
@@ -272,14 +307,19 @@ func TestDirectCreatorOwnsOnlyItsPairedCreates(t *testing.T) {
 	}
 	policy := newPolicy(t)
 	actor := policy.CreateIdentityAndWait(t, "acting")
-	service := newService(t, policy, objects, runtimeconfig.Catalog{}, Options{
-		Claims: environmentclaims.Disabled(), ServiceManagers: sets.New(peertls.ActionsURI),
-		ServiceLaunchers: sets.New(broker),
-		DirectCreators:   sets.New(broker, other),
-	})
-	rpc := environmentpb.NewEnvironmentServiceClient(serveFixture(t, methods, func(server *grpc.Server) {
-		environmentpb.RegisterEnvironmentServiceServer(server, service)
-	}))
+	client := func(independent bool) environmentpb.EnvironmentServiceClient {
+		t.Helper()
+		service := newService(t, policy, objects, runtimeconfig.Catalog{}, Options{
+			Claims: environmentclaims.Disabled(), ServiceManagers: sets.New(peertls.ActionsURI),
+			ServiceLaunchers:          sets.New(broker),
+			DirectCreators:            sets.New(broker, other),
+			IndependentVolumeDefaults: independent,
+		})
+		return environmentpb.NewEnvironmentServiceClient(serveFixture(t, methods, func(server *grpc.Server) {
+			environmentpb.RegisterEnvironmentServiceServer(server, service)
+		}))
+	}
+	rpc := client(false)
 	check := func(actor, uid string, want codes.Code) {
 		t.Helper()
 		_, err := rpc.DeleteEnvironment(serviceContext(t, actor), &environmentpb.DeleteEnvironmentRequest{EnvironmentUid: uid})
@@ -300,7 +340,7 @@ func TestDirectCreatorOwnsOnlyItsPairedCreates(t *testing.T) {
 		t.Fatal(err)
 	}
 	pool := uuid.MustParse(createVolumePool(t, rpc, "fast"))
-	volume := func(purpose volumepb.VolumePurpose) string {
+	volume := func(t *testing.T, purpose volumepb.VolumePurpose) string {
 		t.Helper()
 		v, err := objects.rows.CreatePoolVolume(ctx, recordstore.Volume{UID: uuid.New(), Purpose: purpose, PoolUID: pool, Layout: layout, CapacityBytes: 1 << 30})
 		if err != nil {
@@ -313,8 +353,8 @@ func TestDirectCreatorOwnsOnlyItsPairedCreates(t *testing.T) {
 	}
 	req := &environmentpb.CreateEnvironmentRequest{
 		Name: "paired", Template: "pod", ActingIdentityUid: actor.UID,
-		WorkspaceVolumeUid: volume(volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE),
-		HarnessStoreUid:    volume(volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE),
+		WorkspaceVolumeUid: volume(t, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE),
+		HarnessStoreUid:    volume(t, volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE),
 	}
 	create := func(request *environmentpb.CreateEnvironmentRequest, want codes.Code) string {
 		t.Helper()
@@ -330,7 +370,7 @@ func TestDirectCreatorOwnsOnlyItsPairedCreates(t *testing.T) {
 	origin.Name = "launched"
 	origin.WorkspaceVolumeUid, origin.HarnessStoreUid = "", ""
 	check(broker, create(origin, codes.OK), codes.PermissionDenied)
-	for _, uid := range []string{"", uuid.Nil.String(), "{" + req.WorkspaceVolumeUid + "}", req.HarnessStoreUid} {
+	for _, uid := range []string{uuid.Nil.String(), "{" + req.WorkspaceVolumeUid + "}", req.HarnessStoreUid} {
 		bad := proto.CloneOf(req)
 		bad.WorkspaceVolumeUid = uid
 		create(bad, codes.InvalidArgument)
@@ -342,22 +382,39 @@ func TestDirectCreatorOwnsOnlyItsPairedCreates(t *testing.T) {
 	changed := proto.CloneOf(req)
 	changed.HarnessStoreUid = uuid.NewString()
 	create(changed, codes.AlreadyExists)
-	env := objects.environment(t, req.Name)
-	if _, err := rpc.SuspendEnvironment(serviceContext(t, broker), &environmentpb.SuspendEnvironmentRequest{EnvironmentUid: uid}); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("broker gained suspend: %v", err)
-	}
-	check(broker, uid, codes.FailedPrecondition)
-	env.Status.OperatingMode = environmentapi.OperatingModeSuspended
-	env.Status.SuspendedBy = new(observedstate.SuspendedByIdle)
-	env.Status.SuspendedAtWakeGeneration = new(env.Spec.WakeGeneration)
-	if err := objects.rows.WriteStatus(ctx, env); err != nil {
+	check(broker, uid, codes.PermissionDenied)
+	check(other, uid, codes.PermissionDenied)
+
+	_, err = objects.rows.CreateTemplate(ctx, "state-only", &templatespec.EnvironmentTemplateSpec{
+		Pod:         &corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "runner"}}}},
+		StateVolume: templatespec.StateVolume{Name: "state", Layout: layout},
+	}, nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	check(other, uid, codes.PermissionDenied)
-	check(broker, uid, codes.OK)
-	check(broker, uid, codes.OK)
-	if objects.environment(t, env.Name).DeletionTimestamp == nil {
-		t.Fatal("teardown not requested")
+	independent := client(true)
+	for name, caller := range map[string]string{"creator": other, "manager": peertls.ActionsURI} {
+		t.Run(name, func(t *testing.T) {
+			ctx := serviceContext(t, caller)
+			request := &environmentpb.CreateEnvironmentRequest{Name: name + "-default", Template: "pod", ActingIdentityUid: actor.UID}
+			if _, err := rpc.CreateEnvironment(ctx, request); err != nil {
+				t.Fatalf("template storage: %v", err)
+			}
+			request.Name = name + "-independent"
+			request.Template = "state-only"
+			if _, err := independent.CreateEnvironment(ctx, request); status.Code(err) != codes.InvalidArgument {
+				t.Fatalf("missing harness store: %v, want InvalidArgument", err)
+			}
+			request.HarnessStoreUid = volume(t, volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE)
+			request.Template = "pod"
+			if _, err := independent.CreateEnvironment(ctx, request); status.Code(err) != codes.InvalidArgument {
+				t.Fatalf("missing declared workspace: %v, want InvalidArgument", err)
+			}
+			request.Template = "state-only"
+			if _, err := independent.CreateEnvironment(ctx, request); err != nil {
+				t.Fatalf("harness store only: %v", err)
+			}
+		})
 	}
 }
 
@@ -665,7 +722,7 @@ func TestStoragePoolIdentityRead(t *testing.T) {
 			})
 			identities := policy.View()
 			rules := access.NewIndex()
-			rules.PutIdentity(identity)
+			rules.PutIdentity(identity.UID)
 			if mode != "none" {
 				subject := &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: identity.UID}}}
 				if mode == "all" {

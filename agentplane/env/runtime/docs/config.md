@@ -19,7 +19,7 @@ composes them into the runtime configuration. The [protocol contract](../SPEC.md
 ## Ownership and composition
 
 1. The template writes `environment-runtime.json`: endpoints, paths, providers, environment declarations,
-   platform instructions and isolation policy. `environment_sandbox.py` writes Pod configuration;
+   platform instructions and isolation policy. `environment_pod.py` writes Pod configuration;
    `environment_guest.py` writes VM configuration using the same schema.
 2. The image supplies only explicitly inherited environment names. Provider `token_env` fields
    name Environment Runtime variables containing credential placeholders; tokens are not serialized in the file.
@@ -123,7 +123,7 @@ This serves plaintext without peer authentication. Environments selects the same
 incarnation and boot-ID fencing still apply; that metadata is not an authenticated identity.
 Sandbox Controller provisioning continues to require cert-manager-issued credentials in every
 cluster/k3s stack. Environment Runtime control has no bearer credential. Its History endpoint
-takes either a `bearer` or an `svid`; `cluster/cdk8s/agentplane/environment_sandbox.py` renders the
+takes either a `bearer` or an `svid`; `cluster/cdk8s/agentplane/environment_pod.py` renders the
 `svid` form with a sidecar `proxy_address`, while `cluster/k8s` staging selects that same SVID route,
 so a Sandbox dials History through the sidecar over TLS with no bearer.
 

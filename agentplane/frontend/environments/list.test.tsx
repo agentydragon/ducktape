@@ -22,7 +22,7 @@ import { deletable, SuspendResume } from "./lifecycle";
 import { sandboxSummary } from "./environment_status";
 import { clone, create } from "@bufbuild/protobuf";
 import { DurationSchema } from "@bufbuild/protobuf/wkt";
-import { readySandbox, testSandbox } from "../testing/environment";
+import { readySandbox, testSandbox } from "./testing/environment";
 import {
   EnvironmentService,
   KubernetesVolumeBackingSchema,

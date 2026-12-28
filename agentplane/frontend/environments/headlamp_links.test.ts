@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 
 import { HeadlampSchema } from "../../app/public_config_pb";
 import { EnvironmentPodSchema } from "../../controlplane/environments/api/environment_service_pb";
-import { changedSandbox, readySandbox, suspendedSandbox } from "../testing/environment";
+import { changedSandbox, readySandbox, suspendedSandbox } from "./testing/environment";
 import { headlampLinks } from "./headlamp_links";
 
 const settings = create(HeadlampSchema, {

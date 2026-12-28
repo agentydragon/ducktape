@@ -118,7 +118,7 @@ For example, a PolicyBinding named `my-agent-access` grants both PolicySets to a
 ```yaml
 subject:
   identity: { name: my-agent }
-policySets: [app-db-read, reports-read]
+policySetRefs: [{ name: app-db-read }, { name: reports-read }]
 ```
 
 ```sh

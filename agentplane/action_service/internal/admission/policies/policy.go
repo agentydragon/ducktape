@@ -18,7 +18,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
+
 	"github.com/agentydragon/ducktape/agentplane/policy/grants"
 )
 
@@ -71,41 +71,19 @@ func ParseRule(rule *resourcepb.Grant, patternBudget time.Duration) (Policy, err
 	if spec.GetCallerIdentity() != nil {
 		return Policy{Kind: CallerIdentity{}}, nil
 	}
-	if !resolution.ValidExecutionProfileID(spec) {
-		return Policy{}, errors.New("invalid executionProfileId for policy rule")
-	}
-	actions, err := parseActions(spec.Actions)
-	if err != nil {
-		return Policy{}, err
+	actions := make(map[string]sets.Set[string], len(spec.Actions))
+	for group, list := range spec.Actions {
+		names := sets.New[string]()
+		for _, v := range list.Values {
+			names.Insert(v.GetStringValue())
+		}
+		actions[group] = names
 	}
 	kind, err := parseKind(spec, actions, patternBudget)
 	if err != nil {
 		return Policy{}, err
 	}
 	return Policy{Actions: actions, ExecutionProfileID: spec.ExecutionProfileId, Kind: kind}, nil
-}
-
-func parseActions(listed map[string]*structpb.ListValue) (map[string]sets.Set[string], error) {
-	if len(listed) == 0 {
-		return nil, errors.New("actions lists no ActionGroup")
-	}
-	actions := make(map[string]sets.Set[string], len(listed))
-	for group, list := range listed {
-		names, err := stringsOf(list)
-		if err != nil {
-			return nil, fmt.Errorf("group %q: %w", group, err)
-		}
-		if len(names) == 0 {
-			return nil, fmt.Errorf("group %q lists no actions", group)
-		}
-		for _, name := range names {
-			if err := (store.ActionIdentity{Group: group, Name: name}).Validate(); err != nil {
-				return nil, err
-			}
-		}
-		actions[group] = sets.New(names...)
-	}
-	return actions, nil
 }
 
 // stringsOf reads a list whose every entry is a string.

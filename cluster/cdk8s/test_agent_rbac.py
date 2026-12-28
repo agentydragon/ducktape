@@ -41,7 +41,7 @@ class Rendering:
         return self.rbac.launch(self.launches[preset], namespace=_NAMESPACE)
 
     def binding(self, name: str) -> set[Permission]:
-        return self.rbac.held(self.bindings[name]["policySets"])
+        return self.rbac.held([ref["name"] for ref in self.bindings[name]["policySetRefs"]])
 
 
 @pytest.fixture(scope="module")

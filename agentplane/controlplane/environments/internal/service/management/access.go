@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
@@ -47,7 +48,6 @@ type Access struct {
 type Records interface {
 	environmentreader.Records
 	MatchesCreation(ctx context.Context, uid, caller string, request *environmentpb.CreateEnvironmentRequest) (bool, error)
-	MatchesDirectCreate(context.Context, *environmentapi.Environment, string) (bool, error)
 	WriteBinding(context.Context, *environmentapi.Environment, func(context.Context) error) error
 	CreateWithReceipt(ctx context.Context, environment *environmentapi.Environment, caller string, request *environmentpb.CreateEnvironmentRequest) error
 	WriteSpec(ctx context.Context, environment *environmentapi.Environment, change func(*environmentapi.EnvironmentSpec)) error
@@ -96,6 +96,14 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 	// receipt above, but never acknowledge a new launch we cannot perform.
 	if len(request.ProtoReflect().GetUnknown()) != 0 {
 		return nil, &InvalidEnvironmentError{Reason: "unsupported Environment creation fields"}
+	}
+
+	workspace, harness := request.GetWorkspaceVolumeUid(), request.GetHarnessStoreUid()
+	if (workspace != "" && !canonicaluuid.Valid(workspace)) || (harness != "" && !canonicaluuid.Valid(harness)) {
+		return nil, &InvalidEnvironmentError{Reason: "supplied Volume UIDs must be canonical UUIDs"}
+	}
+	if workspace != "" && workspace == harness {
+		return nil, &InvalidEnvironmentError{Reason: "workspace and harness store must use distinct Volumes"}
 	}
 
 	// A retry can recover the recorded result even after the Identity is gone.
@@ -355,15 +363,6 @@ func (a *Access) deleteUnclaimed(ctx context.Context, resource *environmentapi.E
 // Delete begins teardown of the exact current Sandbox. Running Sandboxes are refused; repeated
 // requests against a Sandbox already deleting are idempotent.
 func (a *Access) Delete(ctx context.Context, name, uid string) error {
-	return a.deleteEnvironment(ctx, name, uid, false)
-}
-
-// DeleteDirectCreate limits a broker to its own direct creations, even after a write conflict.
-func (a *Access) DeleteDirectCreate(ctx context.Context, name, uid string) error {
-	return a.deleteEnvironment(ctx, name, uid, true)
-}
-
-func (a *Access) deleteEnvironment(ctx context.Context, name, uid string, ownOnly bool) error {
 	if uid == "" {
 		return &InvalidEnvironmentError{Reason: "Sandbox UID is required"}
 	}
@@ -371,15 +370,6 @@ func (a *Access) deleteEnvironment(ctx context.Context, name, uid string, ownOnl
 		resource, err := a.incarnation(ctx, name, uid)
 		if err != nil {
 			return err
-		}
-		if ownOnly {
-			ok, err := a.records.MatchesDirectCreate(ctx, resource, a.actor.ServiceSPIFFEID)
-			if err != nil {
-				return err
-			}
-			if !ok {
-				return status.Error(codes.PermissionDenied, "not this service's original direct creation")
-			}
 		}
 		return a.beginTeardown(ctx, resource, name, uid)
 	})

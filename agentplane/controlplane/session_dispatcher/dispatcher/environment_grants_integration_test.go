@@ -102,7 +102,7 @@ func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	snapshot := EnvironmentSnapshot{Name: owner.Environment.Name, UID: string(owner.Environment.UID)}
 	inventory := &authorityInventory{snapshot: snapshot, identity: ownerIdentity}
 	rules := access.NewIndex()
-	rules.PutIdentity(owner.Identity)
+	rules.PutIdentity(owner.Identity.UID)
 	var policyError error
 	queueStore, dial := serveIdentitySVIDsWithPolicy(t, policy, inventory, rules,
 		func() error { return policyError }, func(s *Service) {
@@ -138,11 +138,11 @@ func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	addEnvironmentGrant(rules, "live-bind-session", owner.Identity, resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION, &resourcepb.EnvironmentSelector{
 		BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true},
 	}, nil)
-	rules.PutIdentity(auth.Identity{Name: owner.Identity.Name, UID: uuid.NewString()})
+	rules.DeleteIdentity(owner.Identity.UID)
 	if _, err := client.CreateSession(t.Context(), request()); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("stale caller UID used an Identity grant: %v", err)
 	}
-	rules.PutIdentity(owner.Identity)
+	rules.PutIdentity(owner.Identity.UID)
 	policyError = errors.New("environment rule watch unavailable")
 	if _, err := client.CreateSession(t.Context(), request()); status.Code(err) != codes.Unavailable {
 		t.Fatalf("CreateSession with unavailable policy watch = %v, want Unavailable", err)
@@ -237,7 +237,7 @@ func TestIdentityNativeCreateRechecksTargetAfterEnvironmentLock(t *testing.T) {
 	environment := EnvironmentSnapshot{Name: owner.Environment.Name, UID: string(owner.Environment.UID)}
 	inventory := &authorityInventory{snapshot: environment, identity: ownerIdentity}
 	rules := access.NewIndex()
-	rules.PutIdentity(owner.Identity)
+	rules.PutIdentity(owner.Identity.UID)
 	addEnvironmentGrant(rules, "lock-bind-session", owner.Identity, resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION, &resourcepb.EnvironmentSelector{
 		BoundIdentity: &resourcepb.BoundIdentitySelector{Name: ownerIdentity.GetName(), Uid: ownerIdentity.GetUid()},
 	}, nil)
@@ -276,7 +276,7 @@ func TestIdentityNativeCreateHidesEnvironmentDeletedWhileWaitingForLock(t *testi
 	environment := EnvironmentSnapshot{Name: owner.Environment.Name, UID: string(owner.Environment.UID)}
 	inventory := &authorityInventory{snapshot: environment, identity: identity}
 	rules := access.NewIndex()
-	rules.PutIdentity(owner.Identity)
+	rules.PutIdentity(owner.Identity.UID)
 	addEnvironmentGrant(rules, "deleted-bind-session", owner.Identity, resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION, &resourcepb.EnvironmentSelector{
 		BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true},
 	}, nil)
@@ -308,7 +308,7 @@ func TestIdentityNativeCreateHidesEnvironmentDeletedWhileWaitingForLock(t *testi
 
 func createRules(id *identitypb.Identity) *reader.Index[sessionaccess.Rule] {
 	rules := sessionaccess.NewIndex()
-	rules.PutIdentity(auth.Identity{Name: id.Name, UID: id.Uid})
+	rules.PutIdentity(id.Uid)
 	policySetUID := uuid.NewString()
 	rules.PutPolicySet(&policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Name: "create", Uid: policySetUID}, Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{Operations: []resourcepb.SessionAccess_Operation{resourcepb.SessionAccess_OPERATION_CREATE}, TargetIdentity: &resourcepb.SessionIdentity{Uid: id.GetUid()}}}}}}})
 	rules.PutBinding(&policypb.PolicyBinding{

@@ -107,7 +107,7 @@ type SandboxTargets struct {
 	InboxTags []string `json:"inboxTags,omitempty"`
 }
 
-// SandboxTarget requires a UID. A supplied name must also match.
+// SandboxTarget requires a UID. Only the UID participates in matching.
 // +kubebuilder:validation:XValidation:rule="has(self.uid)",message="Specify a Sandbox UID."
 type SandboxTarget struct {
 	// +kubebuilder:validation:MinLength=1
@@ -128,7 +128,7 @@ type EnvironmentSelector struct {
 }
 
 // BoundIdentitySelector selects a specific Identity or the rule's subject.
-// +kubebuilder:validation:XValidation:rule="(has(self.name) || has(self.uid)) != (has(self.self) && self.self)",message="Specify an Identity or self, exclusively."
+// +kubebuilder:validation:XValidation:rule="has(self.self) && self.self ? !has(self.name) && !has(self.uid) : has(self.uid)",message="Specify a pinned Identity UID or self, exclusively."
 type BoundIdentitySelector struct {
 	// Name is the exact name of the Sandbox's bound Identity.
 	// +kubebuilder:validation:MinLength=1
@@ -176,6 +176,7 @@ type Subject struct {
 // SetReference identifies a set by UID. Name is retained for authoring and diagnostics.
 // +kubebuilder:validation:XValidation:rule="has(self.name) || has(self.uid)",message="Specify a UID or legacy name."
 type SetReference struct {
+	// +kubebuilder:validation:MinLength=1
 	Name string `json:"name,omitempty"`
 	UID  string `json:"uid,omitempty"`
 }

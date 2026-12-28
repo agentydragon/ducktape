@@ -28,7 +28,7 @@ type Scope map[reader.Identity]Permission
 // Resolve always includes the authenticated caller's own read and control rights.
 // Pass nil when policy is unavailable: external grants then fail closed.
 func Resolve(index *reader.Index[Rule], caller reader.Identity) Scope {
-	if caller.Name == "" || caller.UID == "" {
+	if caller.UID == "" {
 		return nil
 	}
 	scope := Scope{caller: Read | Control}
@@ -40,9 +40,8 @@ func Resolve(index *reader.Index[Rule], caller reader.Identity) Scope {
 					if target.GetName() != "" {
 						continue
 					}
-					// Dispatcher and History key their owner filters by both fields.
-					owner := index.IdentityByUID(target.GetUid())
-					if owner.Name == "" {
+					owner, live := index.IdentityByUID(target.GetUid())
+					if !live {
 						continue
 					}
 					scope[owner] |= entry.Rule.Permissions

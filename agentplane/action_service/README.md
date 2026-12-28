@@ -441,10 +441,20 @@ the claim's row locks, so revocation still fails unstarted work. Removed groups/
 incompatible schemas remain terminal. New requests to known unavailable groups return an explicit
 `UNAVAILABLE` error, not unknown-action. Replica-local health is never stored in Postgres.
 
+### Authoring RPC-backed Actions
+
+The `environments`, `sessions`, `history` and `threads` groups publish annotated gRPC methods.
+Set `action_group` on the service and [`action`](../proto/action.proto) on each published unary
+method, with an effect and an agent-facing description. [`serviceexec`](internal/serviceexec/binding.go)
+derives the input schema from the request message and its protovalidate rules, using the peer's
+reflected descriptor when available. Use `agent_field_description` for guidance the type and rules
+do not convey and `action_omit` for fields that have no meaning in the Action. A write that fails
+without a definite backend refusal ends with an unknown outcome.
+
 ### Authoring built-in inputs
 
-Keep Action names, wire input structs, constraints and metadata in the group's lightweight
-`contract` package. Construct `catalog.Input[T]` with `catalog.NewInput[T]`: reflection uses `T`,
+For Actions without an annotated RPC, keep names, wire input structs, constraints and metadata in
+the group's lightweight `contract` package. Construct `catalog.Input[T]` with `catalog.NewInput[T]`: reflection uses `T`,
 and `Decode` returns that same type after schema validation. Use `json`/`jsonschema` field tags for
 presence, nullability and constraints, and plain `int` fields for integers. A deployment
 constraint belongs in the contract builder's schema configuration, applied to a fresh schema.
@@ -592,8 +602,23 @@ separate from the integration app's database. Schema versions, adoption and roll
 
 Actions stores the public JSON result at completion for every group, including Threads.
 Retries and history reads return that document even if the backend RPC schema changes.
-For populated databases older than Goose 36, follow the
-[staged upgrade](../plans/migration_census.md#actions-actions).
+
+#### Upgrading past the binary results
+
+An empty database needs none of this. To take a populated database older than Goose 36 through
+the binary result retirement:
+
+1. Deploy the [JSON writer](https://github.com/agentydragon/ducktape/pull/28520) everywhere.
+2. Run the [Goose 31 backfill](https://github.com/agentydragon/ducktape/pull/28522)
+   until System shows `action_result_json` finished. Before the next
+   release, check for late writes with `SELECT count(*) FROM action_execution WHERE result_proto IS NOT NULL`.
+   If any remain, stop and schedule a repair pass.
+3. Deploy the [Goose 34 reader](https://github.com/agentydragon/ducktape/pull/28531).
+   This release requires completion, rejects new binary results,
+   validates existing rows and stops reading the binary columns.
+4. Wait until every replica and rollback candidate uses the JSON-only reader. Then deploy
+   [Goose 35 and 36](https://github.com/agentydragon/ducktape/pull/28543) to retire the
+   job and remove both obsolete columns. Keep the Goose 34 reader as the oldest rollback target.
 
 ### Service certificate admission
 

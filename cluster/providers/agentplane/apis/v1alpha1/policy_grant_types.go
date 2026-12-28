@@ -30,7 +30,7 @@ type HTTPAccess struct {
 	Hosts []string `json:"hosts"`
 	// Methods lists admitted HTTP methods; omitted means any method.
 	// +kubebuilder:validation:MinItems=1
-	// +kubebuilder:validation:items:Enum=GET;HEAD;POST;PUT;PATCH;DELETE;OPTIONS;CONNECT;TRACE
+	// +kubebuilder:validation:items:Pattern=`^[!#$%&'*+.^_\x60|~0-9a-zA-Z-]+$`
 	Methods []string `json:"methods,omitempty"`
 	// Paths lists path patterns as the proxy matches them; omitted means any path.
 	// +kubebuilder:validation:MinItems=1

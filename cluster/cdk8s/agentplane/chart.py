@@ -26,8 +26,9 @@ from cluster.cdk8s.agentplane import (
     database,
     docs,
     egress,
+    environment_controller,
     environment_guest,
-    environment_sandbox,
+    environment_pod,
     environment_service,
     environment_vm,
     frontend,
@@ -37,7 +38,6 @@ from cluster.cdk8s.agentplane import (
     llm_ingress,
     mcp_edge,
     runtime_gateway,
-    sandbox_controller,
     sandbox_pod,
     session_dispatcher,
     telemetry,
@@ -81,7 +81,7 @@ def environment_chart(
     db: database.DbProps,
     environment_template_name: str,
     environment_tools_image: str,
-    environment_runtime_key_files: Sequence[environment_sandbox.KeyFile] = (),
+    environment_runtime_key_files: Sequence[environment_pod.KeyFile] = (),
     egress_upstream_ca_secrets: Sequence[str] = (),
 ) -> Chart:
     """The shared objects. The fleet rules attach as a synth-time validation, so a caller
@@ -111,7 +111,7 @@ def environment_chart(
         "egress",
         env,
         database_url=Database.EGRESS.url(chart, namespace=env.namespace),
-        runners=environment_sandbox.pods(env.namespace),
+        runners=environment_pod.pods(env.namespace),
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=image_automation.GITLAB_PULL_SECRET,
         upstream_ca_secrets=egress_upstream_ca_secrets,
@@ -171,7 +171,7 @@ def environment_chart(
     frontend.Frontend(chart, "frontend", env).add_platform_resources()
     docs.Docs(chart, "docs", env)
     runner_scope = Construct(chart, "runner-sandbox")
-    runner_template = environment_sandbox.EnvironmentSandboxTemplate(
+    runner_template = environment_pod.RunnerPodTemplate(
         runner_scope,
         "runner-template",
         env,
@@ -204,12 +204,12 @@ def environment_chart(
             template_name=environment_vm.NAME,
             root_image=environment_vm.ROOT_IMAGE,
             config_map=vm_config,
-            labels=environment_sandbox.ENVIRONMENT_RUNTIME_LABELS,
+            labels=environment_pod.ENVIRONMENT_RUNTIME_LABELS,
             state_storage_class=storage_class,
             workspace_storage_class=storage_class,
         )
     runner_template.add_platform_resources(runner_scope)
-    sandbox_controller.ControllerResources(
+    environment_controller.ControllerResources(
         chart, "sandbox-controller", env, crossplane_provider_agentplane=crossplane_provider_agentplane.PODS
     ).add_platform_resources()
     runtime_gateway.RuntimeGateway(chart, "runtime-gateway", env)

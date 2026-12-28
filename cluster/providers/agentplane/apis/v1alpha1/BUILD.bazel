@@ -16,7 +16,6 @@ go_library(
         "policy_set_types.go",
         "reference_policies.go",
         "register.go",
-        "set_references.go",
         "storage_pool_types.go",
         "workload_registration_types.go",
     ],

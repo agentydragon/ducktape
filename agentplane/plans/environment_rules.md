@@ -5,7 +5,7 @@
 
 ## Bound Identity pins
 
-Repair unpinned grants only with the intended incarnation's UID. A same-name
+Unpinned grants no longer match. Repair stored ones only with the intended incarnation's UID. A same-name
 replacement supplies no evidence of that intent.
 
 ## Remaining operations
@@ -20,13 +20,8 @@ replacement supplies no evidence of that intent.
   A bound-Identity selector alone would authorize loss of future workspaces.
   Pin each UID and review its storage retention policy before approval.
 
-Extend the operation enum and enforce these constraints in the schema.
-
-```text
-self.type != 'environment' || self.operations.all(o, o != 'send_message')
-self.type != 'environment' || !self.operations.exists(o, o == 'delete')
-  || self.environments.all(e, has(e.sandbox))
-```
+Extend `EnvironmentAccess.Operation` in [`policy_types.proto`](../policy/api/policy_types.proto).
+In the schema, require a pinned `sandbox` in every selector of a grant that includes `delete`.
 
 Leave Environment creation to `AGENT_LAUNCH_POLICY_DESIGN`. Action boxes stay
 under Action Service's `sandbox` group.

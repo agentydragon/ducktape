@@ -70,7 +70,7 @@ spec:
     subject:
       identity:
         name: <your-identity-name>
-    policySets: [<existing-policyset>]
+    policySetRefs: [{ name: <existing-policyset> }]
     expiresAt: "<UTC-RFC3339-instant>"
 ```
 
@@ -84,7 +84,7 @@ Use a binding name distinct from your standing binding: replacing that binding w
 existing grants. State the requested set and duration in the Action title; durations are usually
 under a few hours.
 
-Keep `subject`, `policySets` and `expiresAt` under `spec.forProvider`.
+Keep `subject`, `policySetRefs` and `expiresAt` under `spec.forProvider`.
 Flat fields under `spec` cannot grant access.
 
 Approval is not a live grant. After execution succeeds, confirm effective access with

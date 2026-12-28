@@ -189,7 +189,7 @@ func TestAnIdentityBindingAnswersOnlyALookupOfItsLiveIdentity(t *testing.T) {
 	identityGrant.Spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: agent.Name}}}
 	f.create(identityGrant)
 	f.start()
-	live := Identity(agent)
+	live := Identity{UID: agent.UID}
 	f.eventually("the identity binding to grant", func() bool {
 		return slices.Equal(grantedBindings(f.index.Grants(live)), []string{"test-identity-grant"})
 	})
@@ -205,7 +205,7 @@ func TestAnIdentityBindingAnswersOnlyALookupOfItsLiveIdentity(t *testing.T) {
 	if got := f.index.Bindings(live); len(got) != 1 || got[0].Binding.GetIdentity().GetName() != "test-identity-grant" || got[0].Rules() != 1 {
 		t.Errorf("Bindings of the Identity = %+v", got)
 	}
-	if got := f.index.Grants(Identity{Name: agent.Name}); len(got) != 0 {
+	if got := f.index.Grants(Identity{}); len(got) != 0 {
 		t.Errorf("a lookup naming no UID found %v", grantedBindings(got))
 	}
 
@@ -217,7 +217,7 @@ func TestAnIdentityBindingAnswersOnlyALookupOfItsLiveIdentity(t *testing.T) {
 	recreated := f.policy.CreateIdentityAndWait(t, agent.Name)
 	f.create(identityGrant)
 	f.eventually("the recreated Identity to grant", func() bool {
-		return slices.Equal(grantedBindings(f.index.Grants(Identity(recreated))), []string{"test-identity-grant"})
+		return slices.Equal(grantedBindings(f.index.Grants(Identity{UID: recreated.UID})), []string{"test-identity-grant"})
 	})
 	if got := f.index.Grants(live); len(got) != 0 {
 		t.Errorf("the deleted incarnation inherited %v from the recreated one", grantedBindings(got))

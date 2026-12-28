@@ -51,13 +51,13 @@ and [KubeVirt PVC disks](https://kubevirt.io/user-guide/storage/disks_and_volume
 ## Agent paths in the templates
 
 All three backends mount the workspace inside `/state` at `/state/workspaces`.
-The [isolated Pod executor](../../../../cluster/cdk8s/agentplane/environment_sandbox.py)
+The [isolated Pod executor](../../../../cluster/cdk8s/agentplane/environment_pod.py)
 mounts the workspace there without mounting the state claim.
 
-| Backend                                                            | Harness `HOME`                   | `/tmp`                        |
-| ------------------------------------------------------------------ | -------------------------------- | ----------------------------- |
-| [Pod](../../../../cluster/cdk8s/agentplane/environment_sandbox.py) | `/home/runner`, 5 GiB `emptyDir` | 20 GiB `emptyDir` on the node |
-| [KubeVirt](../../../env/images/vm.nix)                             | `/state/home`                    | 1 GiB tmpfs                   |
+| Backend                                                        | Harness `HOME`                   | `/tmp`                        |
+| -------------------------------------------------------------- | -------------------------------- | ----------------------------- |
+| [Pod](../../../../cluster/cdk8s/agentplane/environment_pod.py) | `/home/runner`, 5 GiB `emptyDir` | 20 GiB `emptyDir` on the node |
+| [KubeVirt](../../../env/images/vm.nix)                         | `/state/home`                    | 1 GiB tmpfs                   |
 
 See [guest mounts](../../../env/images/README.md#vm-guest-mount-contracts) and
 [guest harness settings](../../../../cluster/cdk8s/agentplane/environment_guest.py).

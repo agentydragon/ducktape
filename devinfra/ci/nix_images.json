@@ -39,7 +39,7 @@
       "paths": [
         "agentplane/cli/package.nix",
         "agentplane/env/images/build.nix",
-        "agentplane/env/images/sandbox.nix",
+        "agentplane/env/images/tools_image.nix",
         "agentplane/env/images/tools.nix",
         "nix/artifact-pins.json",
         "nix/lib/nix-ld-image.nix"
@@ -50,7 +50,7 @@
       "name": "agentplane-sandbox",
       "paths": [
         "agentplane/cli/package.nix",
-        "agentplane/env/images/sandbox.nix",
+        "agentplane/env/images/tools_image.nix",
         "agentplane/env/images/tools.nix",
         "nix/artifact-pins.json",
         "nix/lib/nix-ld-image.nix"
@@ -82,7 +82,7 @@
         "agentplane/env/images/ducktape_image_smoke.sh",
         "agentplane/env/images/ducktape_tools_check.nix",
         "agentplane/env/images/image.nix",
-        "agentplane/env/images/sandbox.nix",
+        "agentplane/env/images/tools_image.nix",
         "agentplane/env/images/tools.nix",
         "nix/artifact-pins.json",
         "nix/flake/devtools.nix",

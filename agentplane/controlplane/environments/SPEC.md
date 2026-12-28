@@ -53,7 +53,7 @@ Only fresh readings generate warnings; unknown quantities are absent, including 
 server is down or a driver does not report filesystem statistics.
 
 [Staging](../../../cluster/cdk8s/agentplane/staging.py) enables `environment_service.resource_metrics`.
-The [Environments deployment](../../../cluster/cdk8s/agentplane/sandbox_controller.py) configures
+The [Environments deployment](../../../cluster/cdk8s/agentplane/environment_controller.py) configures
 the Mimir gateway and allows egress to it. [Node Alloy](../../../cluster/cdk8s/monitoring/node.alloy)
 scrapes kubelet and cAdvisor and forwards their samples to Mimir. Environments uses
 [instant queries](internal/resourcemetrics/prometheus.go) for current readings.

@@ -388,8 +388,8 @@ func TestRevokedHistoryGrantStopsFollow(t *testing.T) {
 	var revoked atomic.Bool
 	server.service.access = func(caller reader.Identity) sessionaccess.Scope {
 		scope := sessionaccess.Resolve(nil, caller)
-		if caller.Name == parent.Name && !revoked.Load() {
-			scope[reader.Identity(worker)] = sessionaccess.Read
+		if caller.UID == parent.UID && !revoked.Load() {
+			scope[reader.Identity{UID: worker.UID}] = sessionaccess.Read
 		}
 		return scope
 	}

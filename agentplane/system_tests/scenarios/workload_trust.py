@@ -37,7 +37,7 @@ from agentplane.system_tests.driver.workload_registrations import live_registrat
 # cluster/cdk8s/agentplane/egress.py: `proxy()` and its listener port.
 _PROXY_SERVICE = "service/egress"
 _PROXY_PORT = 8888
-# cluster/cdk8s/agentplane/sandbox_controller.py issues the proxy's Runtime client credential.
+# cluster/cdk8s/agentplane/environment_controller.py issues the proxy's Runtime client credential.
 _RUNTIME_PROXY_SECRET = "environments-runtime-proxy-client-workload-tls"
 _RUNTIME_PROXY_URI = "spiffe://agentplane/runtime-proxy"
 _RUNNER_CONTROL_PORT = 9090

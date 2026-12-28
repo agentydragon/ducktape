@@ -28,7 +28,7 @@ from agentplane.testing.kubernetes_apiserver import (
     kubernetes_apiserver,
     wait_until_refused,
 )
-from cluster.cdk8s.agentplane import policy_controller, sandbox_controller, staging, workload_certificate_admission
+from cluster.cdk8s.agentplane import environment_controller, policy_controller, staging, workload_certificate_admission
 from cluster.cdk8s.cert_manager.cluster_ca import WORKLOAD_ISSUER
 
 Body = dict[str, Any]
@@ -259,7 +259,7 @@ async def test_staging_requesters_get_the_certificates_staging_renders(staging_m
     ]
     assert workload, "staging renders no workload Certificate"
     applier = "system:serviceaccount:flux-system:kustomize-controller"
-    controller = f"system:serviceaccount:{staging.ENV.namespace}:{sandbox_controller.NAME}"
+    controller = f"system:serviceaccount:{staging.ENV.namespace}:{environment_controller.NAME}"
     record_issuer = f"system:serviceaccount:{staging.ENV.namespace}:{policy_controller.NAME}"
     record = _certificate(uris=[_record_uri(staging.ENV.namespace)], namespace=staging.ENV.namespace)
     namespaces = {doc["metadata"]["namespace"] for doc in workload} | {staging.ENV.namespace}

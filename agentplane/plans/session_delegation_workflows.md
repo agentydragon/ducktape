@@ -78,9 +78,7 @@ Count limits do not replace spend controls: the operator's stated concern is pro
 A future per-account spend budget belongs at LLM ingress and also covers message-triggered work.
 No new spend-budget implementation or general different-privilege delegation policy gates this
 caller-privilege slice. Broader launch, grant and cross-Identity archive decisions remain in
-their existing DAG nodes, and existing `orchestration_v1` broker grants remain explicit until
-[`ORCHESTRATION_V1_BACKEND_GRANTS`](task_dag.md#orchestration_v1_backend_grants--orchestration_v1-operations-on-backend-grants)
-has a reviewed migration. Avoid a second general authorization owner in a new facade.
+their existing DAG nodes. Avoid a second general authorization owner in a new facade.
 
 ## Deferred: provisioning when no eligible environment exists
 
@@ -89,6 +87,11 @@ Deferred at the stakeholder's request until template catalogue ownership/locatio
 Today Pod/VM workload templates are `EnvironmentTemplate` rows in the Environments database, declared
 through Crossplane from Git-managed cdk8s configuration; launch defaults also live in app/deployment presets. `EnvironmentService`
 already has `ListEnvironmentTemplates` (runtime template names) and typed `CreateEnvironment`.
+
+The [`environments/create` and `environments/delete` Actions](../action_service/SPEC.md#session-delegation-actions)
+exist. Create takes a template name, an acting Identity UID and
+Volume UIDs. Remaining: a template catalogue read and CLI with revisions, revision pinning, matching the
+acting Identity to the caller, and lookup of a creation after a lost reply.
 
 ### Accepted choices, 2026-10-31
 
@@ -99,17 +102,11 @@ already has `ListEnvironmentTemplates` (runtime template names) and typed `Creat
   add bindings or grant extra access. Pin the caller UID. Refuse stale incarnations.
 - **Template lifetime:** pin the approved configuration across restarts. Require an explicit
   update to change it.
-- **Approval:** creation is a dedicated `environments/create` Action with human approval initially,
-  with no `orchestration_v1` dependency. Its request shows the concrete template/backend, resources,
+- **Approval:** creation takes human approval initially. Its request shows the concrete template/backend, resources,
   execution Identity and workload mounts and security settings. Approval covers those parameters
   alone. Keep Session control separate. No blanket auto-approval rule for
-  environment management. Other lifecycle Actions (stop, delete, resize, edit) need their own
+  environment management. Other lifecycle Actions (stop, resize, edit) need their own
   reviewed scope and must account for every Session sharing the environment.
-
-The existing [`orchestration_v1` broker](../action_service/orchestration_v1/README.md) provisions an
-Environment and Identity. The [launcher scenario](../system_tests/scenarios/orchestration.py)
-exercises brokered launch with explicit `session_create` and `session_control` grants.
-It does not exercise the proposed caller-owned provisioning interface.
 
 ### Sketch: workflow
 

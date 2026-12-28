@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 from typing import Any
 
 import pytest_bazel
 import yaml
 from more_itertools import one
+from python.runfiles import Runfiles
 
 from agentplane.egress.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
 from agentplane.net.peertls.config import (
@@ -42,6 +45,11 @@ from cluster.cdk8s.agentplane.egress import (
     admin,
 )
 from cluster.cdk8s.testing.manifests import find_resource
+
+
+def test_staging_auto_approvals(staging_manifests: list[dict[str, Any]], runfiles: Runfiles) -> None:
+    specs = {m["metadata"]["name"]: m["spec"]["forProvider"] for m in staging_manifests if m["kind"] == "PolicySet"}
+    subprocess.run([runfiles.root() / os.environ["CHECK_APPROVALS"]], input=json.dumps(specs), text=True, check=True)
 
 
 def test_egress_proxy_settings_and_credentials(staging_manifests: list[dict[str, Any]]) -> None:
@@ -166,7 +174,7 @@ def test_caller_identity_approval_and_static_preset_listing(staging_manifests: l
     policy_set = find_resource(staging_manifests, "PolicySet", grant)
     assert policy_set["spec"]["forProvider"]["grants"] == [{"autoApprove": {"callerIdentity": {}}}]
     binding = find_resource(staging_manifests, "PolicyBinding", grant)
-    assert binding["spec"]["forProvider"] == {"subject": {"allIdentities": True}, "policySets": [grant]}
+    assert binding["spec"]["forProvider"] == {"subject": {"allIdentities": True}, "policySetRefs": [{"name": grant}]}
     caller_profile = one(
         key
         for key, profile in profiles.items()
@@ -215,14 +223,15 @@ def test_caller_identity_approval_and_static_preset_listing(staging_manifests: l
     # Preset discovery still comes from the basic policy.
     for account in ("claude-ai", "haku-agent"):
         binding = find_resource(staging_manifests, "PolicyBinding", account)
-        assert BASIC_POLICY in binding["spec"]["forProvider"]["policySets"]
+        assert BASIC_POLICY in [ref["name"] for ref in binding["spec"]["forProvider"]["policySetRefs"]]
 
 
 def test_public_internet_is_available_but_never_implicitly_granted(staging_manifests: list[dict[str, Any]]) -> None:
     public = find_resource(staging_manifests, "PolicySet", PUBLIC_INTERNET_POLICY)
     assert public["spec"]["forProvider"]["grants"] == [{"http": {"hosts": ["*"]}}]
     assert not any(
-        binding["kind"] == "PolicyBinding" and PUBLIC_INTERNET_POLICY in binding["spec"]["forProvider"]["policySets"]
+        binding["kind"] == "PolicyBinding"
+        and PUBLIC_INTERNET_POLICY in [ref["name"] for ref in binding["spec"]["forProvider"]["policySetRefs"]]
         for binding in staging_manifests
     )
 
@@ -464,7 +473,7 @@ def test_inference_is_granted_separately_from_platform_operations(staging_manife
     granted = find_resource(staging_manifests, "PolicySet", INFERENCE_EXPERIMENTS_POLICY)
     basic = find_resource(staging_manifests, "PolicySet", BASIC_POLICY)
     for binding in (doc for doc in staging_manifests if doc["kind"] == "PolicyBinding"):
-        policies = binding["spec"]["forProvider"]["policySets"]
+        policies = [ref["name"] for ref in binding["spec"]["forProvider"]["policySetRefs"]]
         if BASIC_POLICY in policies:
             assert INFERENCE_EXPERIMENTS_POLICY in policies
     inference_hosts = {host for rule in granted["spec"]["forProvider"]["grants"] for host in rule["http"]["hosts"]}

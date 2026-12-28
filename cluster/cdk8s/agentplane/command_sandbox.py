@@ -1,6 +1,6 @@
 """The sandbox Actions' own boxes, behind the egress path every agentplane box shares (sandbox_pod.py),
 with no harness and no state volume. The command box runs the plain sandbox image
-(agentplane/env/images/sandbox.nix) and costs the namespace quota what a command needs; the build box is
+(agentplane/env/images/tools_image.nix) and costs the namespace quota what a command needs; the build box is
 the same box sized for a build, on the build image (agentplane/env/images/build.nix), which adds Bazel
 and its toolchain. Each is a core PodTemplate, not an Environments template: the Action Service creates
 every box as a plain Pod from one, and staging.py offers both by name (`TEMPLATES`).
@@ -31,7 +31,7 @@ NAME = "sandbox"
 BUILD_NAME = "sandbox-build"
 # The workload container, which `exec` runs commands in.
 CONTAINER = "sandbox"
-# The image's HOME and WorkingDir, writable by its uid 1000 (agentplane/env/images/sandbox.nix).
+# The image's HOME and WorkingDir, writable by its uid 1000 (agentplane/env/images/tools_image.nix).
 HOME = "/home/runner"
 _IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-sandbox"
 _BUILD_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-sandbox-build"

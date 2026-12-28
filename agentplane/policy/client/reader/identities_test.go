@@ -88,7 +88,7 @@ func (f *fixture) identityGranted(agent string) Identity {
 	grant := f.policyBinding("test-identity-grant", "test-set")
 	grant.Spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: agent}}}
 	f.create(grant)
-	return Identity(seed)
+	return Identity{UID: seed.UID}
 }
 
 func TestACachedIdentityViewFeedsTheIndex(t *testing.T) {
@@ -103,14 +103,14 @@ func TestACachedIdentityViewFeedsTheIndex(t *testing.T) {
 	}
 
 	first := agent
-	sendFrames(session, openingOf(viewed(first.Name, first.UID))...)
+	sendFrames(session, openingOf(viewed("test-agent", first.UID))...)
 	f.eventually("the snapshot to grant", func() bool {
 		return f.health.Available() && slices.Equal(grantedBindings(f.index.Grants(first)), []string{"test-identity-grant"})
 	})
 
 	// A same-named successor replaces the first incarnation.
-	second := Identity{Name: "test-agent", UID: "test-uid-2"}
-	sendFrames(session, &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_Upsert{Upsert: viewed(second.Name, second.UID)}})
+	second := Identity{UID: "test-uid-2"}
+	sendFrames(session, &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_Upsert{Upsert: viewed("test-agent", second.UID)}})
 	f.eventually("the successor to be observed without inheriting the grant", func() bool {
 		return f.index.KnowsIdentity(second) && len(f.index.Grants(second)) == 0
 	})
@@ -119,7 +119,7 @@ func TestACachedIdentityViewFeedsTheIndex(t *testing.T) {
 	}
 
 	sendFrames(session, &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_Removed{
-		Removed: &policypb.PolicyResourceIdentity{Name: second.Name, Uid: second.UID},
+		Removed: &policypb.PolicyResourceIdentity{Name: "test-agent", Uid: second.UID},
 	}})
 	f.eventually("the removed Identity to grant nothing", func() bool { return !f.index.KnowsIdentity(second) && len(f.index.Grants(second)) == 0 })
 }
@@ -130,7 +130,7 @@ func TestAStaleIdentityViewMakesTheRulesUnavailableAndGrantsNoIdentity(t *testin
 	view, fake := startView(t, 0)
 	f.startWith(view)
 	session := fake.open()
-	sendFrames(session, openingOf(viewed(agent.Name, agent.UID))...)
+	sendFrames(session, openingOf(viewed("test-agent", agent.UID))...)
 	f.eventually("the first sync", func() bool { return f.health.Available() && len(f.index.Grants(agent)) == 1 })
 
 	close(session)
@@ -159,18 +159,18 @@ func TestRapidIdentityUpdatesLeaveTheIndexAtTheFinalView(t *testing.T) {
 	view, fake := startView(t, time.Minute)
 	f.startWith(view)
 	session := fake.open()
-	sendFrames(session, openingOf(viewed(agent.Name, agent.UID))...)
+	sendFrames(session, openingOf(viewed("test-agent", agent.UID))...)
 	f.eventually("the first grant", func() bool { return f.health.Available() && len(f.index.Grants(agent)) == 1 })
 
 	const successors = 200
 	for n := 1; n <= successors; n++ {
 		sendFrames(session, &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_Upsert{Upsert: viewed("test-agent", fmt.Sprintf("test-uid-%d", n))}})
 	}
-	final := Identity{Name: "test-agent", UID: fmt.Sprintf("test-uid-%d", successors)}
+	final := Identity{UID: fmt.Sprintf("test-uid-%d", successors)}
 	f.eventually("the index to hold the final incarnation", func() bool {
 		return f.index.KnowsIdentity(final) && len(f.index.Grants(final)) == 0
 	})
-	if f.index.KnowsIdentity(Identity{Name: "test-agent", UID: "test-uid-199"}) {
+	if f.index.KnowsIdentity(Identity{UID: "test-uid-199"}) {
 		t.Error("index still knows the penultimate incarnation")
 	}
 	if got := f.index.Grants(agent); len(got) != 0 {
@@ -185,7 +185,7 @@ func TestAViewTurningStaleByGraceExpiryMakesTheRulesUnavailableWithoutAFrame(t *
 	view, fake := startView(t, 100*time.Millisecond)
 	f.startWith(view)
 	session := fake.open()
-	sendFrames(session, openingOf(viewed(agent.Name, agent.UID))...)
+	sendFrames(session, openingOf(viewed("test-agent", agent.UID))...)
 	f.eventually("the first sync", func() bool { return f.health.Available() && len(f.index.Grants(agent)) == 1 })
 
 	close(session) // No frame follows and no replacement session opens until the view is stale.
@@ -197,7 +197,7 @@ func TestAViewTurningStaleByGraceExpiryMakesTheRulesUnavailableWithoutAFrame(t *
 		t.Errorf("a stale view granted %v", grantedBindings(got))
 	}
 
-	sendFrames(fake.open(), openingOf(viewed(agent.Name, agent.UID))...)
+	sendFrames(fake.open(), openingOf(viewed("test-agent", agent.UID))...)
 	f.eventually("the resynced view to grant again", func() bool { return f.health.Available() && len(f.index.Grants(agent)) == 1 })
 }
 

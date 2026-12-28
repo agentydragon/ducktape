@@ -72,7 +72,7 @@ An Action approval alone does not give the effective caller backend grants.
 
 Use [`send_message` on `session_access`](permissions.md#session-permissions) with
 only the recipient execution Identity UID. A sender needs no read or control grant
-to send mail. Retain `session_inbox_access` for [legacy selectors](permissions.md#migration-and-review)
+to send mail. Retain the Environment-targeted `send_message` grant for [legacy selectors](permissions.md#migration-and-review)
 until migration is complete.
 
 Preserve [same-Identity sends](../controlplane/session_dispatcher/dispatcher/mailbox.go). For a

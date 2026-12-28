@@ -23,7 +23,6 @@ go_library(
         "//agentplane/github_observer/api:reads_go_proto",
         "//agentplane/policy/api:policy_types_go_proto",
         "//agentplane/policy/client/reader",
-        "//agentplane/policy/client/resolution",
         "//agentplane/policy/grants",
         "@com_github_santhosh_tekuri_jsonschema_v6//:jsonschema",
         "@io_k8s_apimachinery//pkg/util/sets",
@@ -61,6 +60,7 @@ go_test(
     srcs = [
         "argument_schema_test.go",
         "golden_test.go",
+        "malformed_test.go",
         "observer_test.go",
     ],
     embed = [":policies"],
@@ -71,6 +71,7 @@ go_test(
         "//agentplane/action_service/internal/store",
         "//agentplane/github_observer/api:reads_go_proto",
         "//agentplane/github_observer/publicrepo",
+        "//agentplane/policy/api:policy_types_go_proto",
         "//agentplane/policy/client/reader",
         "@com_github_santhosh_tekuri_jsonschema_v6//:jsonschema",
         "@io_k8s_apimachinery//pkg/util/sets",

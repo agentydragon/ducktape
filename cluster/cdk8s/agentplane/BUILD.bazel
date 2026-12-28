@@ -427,7 +427,7 @@ py_library(
     deps = [
         ":central_sampler",
         ":environment",
-        ":environment_sandbox",
+        ":environment_pod",
         ":environment_service",
         ":service_workload",
         ":session_dispatcher",
@@ -452,15 +452,15 @@ py_library(
 )
 
 py_library(
-    name = "sandbox_controller",
-    srcs = ["sandbox_controller.py"],
+    name = "environment_controller",
+    srcs = ["environment_controller.py"],
     deps = [
         ":actions",
         ":app",
         ":central_sampler",
         ":egress",
         ":environment",
-        ":environment_sandbox",
+        ":environment_pod",
         ":environment_service",
         ":policy_controller",
         ":runtime_gateway",
@@ -652,8 +652,8 @@ py_library(
 )
 
 py_library(
-    name = "environment_sandbox",
-    srcs = ["environment_sandbox.py"],
+    name = "environment_pod",
+    srcs = ["environment_pod.py"],
     deps = [
         ":codex_config",
         ":egress",
@@ -827,7 +827,6 @@ py_library(
         ":kubernetes_account_ref",
         ":standing_caller",
         "//agentplane:subjects",
-        "//agentplane/action_service/policies:resources",
         "//agentplane/action_service/sandbox/contract:actions",
         "//cluster/cdk8s:agent_access_profiles",
         "//cluster/cdk8s:external_creds",
@@ -1013,8 +1012,9 @@ py_library(
         ":docs",
         ":egress",
         ":environment",
+        ":environment_controller",
         ":environment_guest",
-        ":environment_sandbox",
+        ":environment_pod",
         ":environment_service",
         ":environment_vm",
         ":frontend",
@@ -1024,7 +1024,6 @@ py_library(
         ":llm_ingress",
         ":mcp_edge",
         ":runtime_gateway",
-        ":sandbox_controller",
         ":sandbox_pod",
         ":service_database",
         ":session_dispatcher",
@@ -1068,7 +1067,8 @@ py_library(
         ":egress_credentials",
         ":egress_staging_credentials",
         ":environment",
-        ":environment_sandbox",
+        ":environment_controller",
+        ":environment_pod",
         ":environment_vm",
         ":generation",
         ":github_observer",
@@ -1082,7 +1082,6 @@ py_library(
         ":policy_controller",
         ":policy_controller_rbac",
         ":reader_tables",
-        ":sandbox_controller",
         ":sandbox_pod",
         ":staging_config",
         ":template_storage",
@@ -1168,11 +1167,11 @@ py_library(
         ":app",
         ":central_sampler",
         ":control_plane_workload",
+        ":environment_controller",
         ":github_observer",
         ":history_service",
         ":llm_ingress",
         ":mcp_edge",
-        ":sandbox_controller",
         "//agentplane/egress:settings",
         "//agentplane/policy:settings",
         "//cluster/cdk8s/testing:manifests",
@@ -1263,7 +1262,7 @@ py_test(
     },
     deps = [
         ":conftest",
-        ":sandbox_controller",
+        ":environment_controller",
         ":staging",
         ":workload_certificate_admission",
         "//:conftest",
@@ -1312,8 +1311,14 @@ py_test(
     # Synth imports the agentplane services' Settings, and with them their runtime modules.
     size = "medium",
     srcs = ["test_egress.py"],
-    data = ["@nodejs_linux_amd64//:bin/node"],
-    env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
+    data = [
+        "//agentplane/action_service/internal/admission/policies/check",
+        "@nodejs_linux_amd64//:bin/node",
+    ],
+    env = {
+        "CHECK_APPROVALS": "$(rlocationpath //agentplane/action_service/internal/admission/policies/check)",
+        "JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)",
+    },
     deps = [
         ":conftest",
         ":egress",
@@ -1334,6 +1339,7 @@ py_test(
         "@pypi//more_itertools",
         "@pypi//pytest_bazel",
         "@pypi//pyyaml",
+        "@rules_python//python/runfiles",
     ],
 )
 
@@ -1517,16 +1523,16 @@ py_test(
 )
 
 py_test(
-    name = "test_sandbox_templates",
+    name = "test_environment_templates",
     # Synth imports the agentplane services' Settings, and with them their runtime modules.
     size = "medium",
-    srcs = ["test_sandbox_templates.py"],
+    srcs = ["test_environment_templates.py"],
     data = ["@nodejs_linux_amd64//:bin/node"],
     env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
     deps = [
         ":codex_config",
         ":conftest",
-        ":environment_sandbox",
+        ":environment_pod",
         ":llm_ingress",
         ":sandbox_pod",
         ":staging",
@@ -1576,10 +1582,10 @@ py_test(
 )
 
 py_test(
-    name = "test_sandbox_controller",
+    name = "test_environment_controller",
     # Synthesizes the staging chart to check its service configuration, permissions and mounted certificates.
     size = "medium",
-    srcs = ["test_sandbox_controller.py"],
+    srcs = ["test_environment_controller.py"],
     data = ["@nodejs_linux_amd64//:bin/node"],
     env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
     deps = [
@@ -1589,11 +1595,11 @@ py_test(
         ":conftest",
         ":control_plane_workload",
         ":egress",
-        ":environment_sandbox",
+        ":environment_controller",
+        ":environment_pod",
         ":mounted_settings",
         ":policy_controller",
         ":runtime_gateway",
-        ":sandbox_controller",
         ":session_dispatcher",
         ":staging",
         ":workload_tls",
@@ -1632,12 +1638,12 @@ py_library(
         ":database",
         ":egress",
         ":environment",
+        ":environment_controller",
         ":environment_service",
         ":github_observer",
         ":history_service",
         ":policy_controller",
         ":runtime_gateway",
-        ":sandbox_controller",
         ":service_database",
         ":service_workload",
         ":session_dispatcher",
@@ -1679,10 +1685,10 @@ py_test(
         ":control_plane_workload",
         ":egress",
         ":environment",
-        ":environment_sandbox",
+        ":environment_controller",
+        ":environment_pod",
         ":github_observer",
         ":mounted_settings",
-        ":sandbox_controller",
         ":session_dispatcher",
         ":staging",
         "//:conftest",
@@ -1712,9 +1718,9 @@ py_test(
         ":central_sampler",
         ":conftest",
         ":database",
+        ":environment_controller",
         ":github_observer",
         ":history_service",
-        ":sandbox_controller",
         ":service_database",
         ":session_dispatcher",
         ":staging",

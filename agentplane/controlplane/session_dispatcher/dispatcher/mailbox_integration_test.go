@@ -330,7 +330,7 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 		Configuration: &environmentpb.EnvironmentConfiguration{Running: true, InboxTags: []string{inboxTag}},
 	}}
 	sendRules := inboxaccess.NewRules()
-	sendRules.PutIdentity(sender.Identity)
+	sendRules.PutIdentity(sender.Identity.UID)
 	var policyError error
 	queueStore, dial := serveIdentitySVIDsWithPolicy(t, policy, inventory, access.NewIndex(),
 		func() error { return policyError }, func(service *Service) {

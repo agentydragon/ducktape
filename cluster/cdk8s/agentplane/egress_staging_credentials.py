@@ -34,7 +34,6 @@ from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySetSpecForProviderGrantsGitRepositoryPush,
     PolicySetSpecForProviderGrantsGitRepositoryPushOperations,
     PolicySetSpecForProviderGrantsHttpCredentialRef,
-    PolicySetSpecForProviderGrantsHttpMethods,
     PolicySetSpecForProviderGrantsPostgres,
     PolicySetSpecForProviderGrantsPostgresCredentialRef,
     PolicySetSpecForProviderGrantsPostgresEndpoint,
@@ -128,17 +127,10 @@ def add_staging_egress_credentials(scope: Construct, *, env: Environment) -> Non
         source=Source.secret_ref(name=archive, key="token"),
         targets=[_BEARER],
         rules=[
-            _rule(
-                archive,
-                "api.github.com",
-                method=PolicySetSpecForProviderGrantsHttpMethods.GET,
-                paths=["/repos/agentydragon/gaffer-private/tarball/*"],
-            ),
+            _rule(archive, "api.github.com", method="GET", paths=["/repos/agentydragon/gaffer-private/tarball/*"]),
             # GitHub redirects private archives to a signed URL on codeload.
             Rule.egress(
-                hosts=["codeload.github.com"],
-                methods=[PolicySetSpecForProviderGrantsHttpMethods.GET],
-                paths=["/agentydragon/gaffer-private/legacy.tar.gz/*"],
+                hosts=["codeload.github.com"], methods=["GET"], paths=["/agentydragon/gaffer-private/legacy.tar.gz/*"]
             ),
         ],
     )
@@ -261,17 +253,12 @@ def _postscanmail_read(scope: Construct, *, reader: ServiceAccount, namespace: s
             )
         ],
         rules=[
-            _rule(
-                POSTSCANMAIL_READ_POLICY,
-                "api.postscanmail.com",
-                method=PolicySetSpecForProviderGrantsHttpMethods.GET,
-                paths=["/api/account-docs/**"],
-            ),
+            _rule(POSTSCANMAIL_READ_POLICY, "api.postscanmail.com", method="GET", paths=["/api/account-docs/**"]),
             # Item listings return signed URLs for the scanned content and cover image.
             # These requests authenticate with the URL signature, not the API key.
             Rule.egress(
                 hosts=["api.postscanmail.com"],
-                methods=[PolicySetSpecForProviderGrantsHttpMethods.GET],
+                methods=["GET"],
                 paths=["/account-docs/v2/items/*/pdf-content", "/account-docs/v2/items/*/cover-image"],
             ),
         ],
@@ -307,7 +294,7 @@ def _copy_secret(
 def _rule(
     credential: str,
     *hosts: str,
-    method: PolicySetSpecForProviderGrantsHttpMethods | None = None,
+    method: str | None = None,
     paths: Sequence[str] | None = None,
     cluster_internal: bool | None = None,
 ) -> PolicySetSpecForProviderGrants:
@@ -515,13 +502,13 @@ def _gitlab_git(
                 _rule(
                     credential,
                     "gitlab.allegedly.works",
-                    method=PolicySetSpecForProviderGrantsHttpMethods.GET,
+                    method="GET",
                     paths=[f"{repo}/info/refs", *([f"{repo}/gitlab-lfs/objects/**"] if read_only else [])],
                 ),
                 _rule(
                     credential,
                     "gitlab.allegedly.works",
-                    method=PolicySetSpecForProviderGrantsHttpMethods.POST,
+                    method="POST",
                     paths=[
                         f"{repo}/git-upload-pack",
                         *([f"{repo}/info/lfs/objects/batch"] if read_only else [f"{repo}/git-receive-pack"]),
@@ -565,23 +552,18 @@ def _google_readonly(scope: Construct, *, namespace: str) -> None:
                 "tasks.googleapis.com",
                 "youtube.googleapis.com",
                 # keep-sorted end
-                method=PolicySetSpecForProviderGrantsHttpMethods.GET,
+                method="GET",
             ),
             # www.googleapis.com serves many Google APIs, so paths pick the ones meant here.
             # YouTube is reachable on both hosts; client libraries differ on which they use.
             _rule(
                 credential,
                 "www.googleapis.com",
-                method=PolicySetSpecForProviderGrantsHttpMethods.GET,
+                method="GET",
                 paths=["/calendar/v3/**", "/drive/v3/**", "/youtube/v3/**"],
             ),
             # Drive Activity's only read is a POST query.
-            _rule(
-                credential,
-                "driveactivity.googleapis.com",
-                method=PolicySetSpecForProviderGrantsHttpMethods.POST,
-                paths=["/v2/activity:query"],
-            ),
+            _rule(credential, "driveactivity.googleapis.com", method="POST", paths=["/v2/activity:query"]),
         ],
     )
 
@@ -631,7 +613,7 @@ def grocy_sf_read_egress_rules() -> list[PolicySetSpecForProviderGrants]:
         _rule(
             GROCY_SF_READONLY_CREDENTIAL,
             "grocy-sf.allegedly.works",
-            method=PolicySetSpecForProviderGrantsHttpMethods.GET,
+            method="GET",
             paths=[
                 # keep-sorted start
                 "/api/files/**",
@@ -689,7 +671,7 @@ def home_assistant_read_egress_rules() -> list[PolicySetSpecForProviderGrants]:
             HOME_ASSISTANT_READONLY_CREDENTIAL,
             HOME_ASSISTANT_HOST,
             cluster_internal=True,
-            method=PolicySetSpecForProviderGrantsHttpMethods.GET,
+            method="GET",
             paths=["/api/states", "/api/states/*", "/api/history/period/*"],
         )
     ]
@@ -726,19 +708,14 @@ def _activitywatch_read(
         targets=[_BEARER],
         rules=[
             # The API half of what the read route admits; its web UI stays unreachable.
-            _rule(credential, host, method=PolicySetSpecForProviderGrantsHttpMethods.GET, paths=["/api/0/**"]),
+            _rule(credential, host, method="GET", paths=["/api/0/**"]),
             # Both spellings of the query endpoint, as the route answers both (its anchored block in
             # cluster/k8s/activitywatch/bearer-proxy.conf.template): a spelling this fence refuses
             # dies with `403 denied; reason=no-rule` before the route could redirect it. Two paths
             # rather than one glob: `*` does not cross a `/` and `/api/0/query/**` does not match the
             # bare `/api/0/query`, so no single pattern covers both without also admitting
             # `/api/0/queryanything`.
-            _rule(
-                credential,
-                host,
-                method=PolicySetSpecForProviderGrantsHttpMethods.POST,
-                paths=["/api/0/query", "/api/0/query/"],
-            ),
+            _rule(credential, host, method="POST", paths=["/api/0/query", "/api/0/query/"]),
         ],
     )
 
@@ -790,7 +767,7 @@ def _aiquota_read(scope: Construct, *, reader: ServiceAccount, namespace: str, c
                     _rule(
                         credential,
                         DASHBOARD_HOST,
-                        method=PolicySetSpecForProviderGrantsHttpMethods.GET,
+                        method="GET",
                         paths=[
                             "/api/quota/v1/quotas",
                             "/api/quota/v1/events",
@@ -804,18 +781,12 @@ def _aiquota_read(scope: Construct, *, reader: ServiceAccount, namespace: str, c
                         credential,
                         DASHBOARD.fqdn,
                         cluster_internal=True,
-                        method=PolicySetSpecForProviderGrantsHttpMethods.GET,
+                        method="GET",
                         paths=["/api/quota/v1/quotas", "/api/quota/v1/providers/*/raw"],
                     ),
                     # The database's readonly profile and per-table grants (clickhouse/installation.py) bound
                     # what this password reads: the typed history, never raw provider responses.
-                    _rule(
-                        history,
-                        clickhouse.HTTP.fqdn,
-                        cluster_internal=True,
-                        method=PolicySetSpecForProviderGrantsHttpMethods.GET,
-                        paths=["/"],
-                    ),
+                    _rule(history, clickhouse.HTTP.fqdn, cluster_internal=True, method="GET", paths=["/"]),
                 ]
             ),
             reference_policies=follow_git_credentials(credential, history),
@@ -837,7 +808,7 @@ def _dashboard_spend_read(scope: Construct, *, namespace: str) -> None:
             _rule(
                 DASHBOARD_SPEND_READ_POLICY,
                 DASHBOARD_HOST,
-                method=PolicySetSpecForProviderGrantsHttpMethods.GET,
+                method="GET",
                 paths=["/api/spend/v2/view", "/api/spend/v2/events", "/api/spend/v1/pace-history"],
             )
         ],
@@ -874,13 +845,8 @@ def _haku_mailbox(scope: Construct, *, reader: ServiceAccount, namespace: str, c
             # /jmap/. The same host serves Stalwart's management API, which stays unreachable.
             # JMAP's reads and writes share one POST endpoint, so no rule here can narrow it
             # to reads; the account itself is what bounds it.
-            _rule(
-                credential,
-                host,
-                method=PolicySetSpecForProviderGrantsHttpMethods.GET,
-                paths=["/.well-known/jmap", "/jmap/**"],
-            ),
-            _rule(credential, host, method=PolicySetSpecForProviderGrantsHttpMethods.POST, paths=["/jmap/**"]),
+            _rule(credential, host, method="GET", paths=["/.well-known/jmap", "/jmap/**"]),
+            _rule(credential, host, method="POST", paths=["/jmap/**"]),
         ],
     )
 

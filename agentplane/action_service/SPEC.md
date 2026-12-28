@@ -53,7 +53,7 @@ the environment's rolling deployment profile, and a startup probe waits for migr
 initialization before normal health checks begin. Goose serializes concurrent starts with its
 PostgreSQL session lock. Schema changes must remain compatible with old and new replicas during a
 roll. Empty databases start at the version 23 baseline and run the remaining migrations.
-Populated databases must complete the [result migration](../plans/migration_census.md#actions-actions)
+Populated databases must complete the [result migration](README.md#upgrading-past-the-binary-results)
 before the cleanup release. After Goose 36, roll back only to a JSON-only reader (Goose 34
 or later). Older readers query columns that no longer exist.
 
@@ -495,11 +495,14 @@ the first task separately. `spec.instructions` supplies an additive standing bri
 Actions operate on existing Environments under existing grants.
 
 `environments/create` and `environments/delete` forward one Environment Service RPC each.
-Create names an existing acting Identity and two existing Volumes. It does not create
-an Identity, assign policies or grant the caller access. The app's preset label and the
-launcher's origin are not Action arguments. Review the exact Identity, template and
-Volume UIDs before authorizing a service profile. Delete requires the exact Environment
-UID and requests teardown after suspension. It does not delete the Identity or Volumes.
+Create names an existing acting Identity and the Volumes required by the template
+and storage mode. It does not create an Identity, assign policies or grant the caller
+access. The app's preset label and the launcher's origin are not Action arguments.
+Review the exact Identity, template and Volume UIDs before authorizing a service profile.
+Delete requires the exact Environment UID and requests teardown after suspension.
+With the Environment Service's `service_deleters` grant, an approved request can target
+an Environment created by any service.
+It does not suspend the Environment or delete its Identity or Volumes.
 
 Storage Actions use the same profile selection as other `environments` Actions. Without
 a configured allowlist, they delegate to the recorded caller Identity.

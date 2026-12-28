@@ -1,4 +1,4 @@
-import "./switch_probe";
+import "../sessions/testing/switch_probe";
 import { VolumeLayout, VolumePurpose } from "../../proto/volume_pb";
 import { registerRoutes, rpcRoute, UNANSWERED } from "./fetch_mock";
 import { ThreadService } from "../../thread_service/api/threads_pb";
@@ -12,7 +12,7 @@ import {
   requiredSandbox,
   sandboxByUid,
   visualNativeSpec,
-} from "./environment_inventory";
+} from "../environments/testing/environment_inventory";
 import { BINDINGS, POLICY_SETS, TEST_CODER_POLICY_SETS } from "./policies";
 import { deleteIdentity, identities, identityBindings } from "./identities";
 import { realisticPolicyGrants } from "./realistic_policy_grants";
@@ -94,7 +94,10 @@ import {
 } from "../../controlplane/environments/api/environment_service_pb";
 
 import { TEST_REASONING_EFFORTS } from "../sessions/testing/model_catalog";
-import { acknowledgedQuiescingLifecycleFixture, runtimeDiagnosticsFixture } from "./runtime_diagnostics";
+import {
+  acknowledgedQuiescingLifecycleFixture,
+  runtimeDiagnosticsFixture,
+} from "../environments/testing/runtime_diagnostics";
 import "@mantine/core/styles.css";
 import { Paper } from "@mantine/core";
 import { HashRouter } from "react-router";
@@ -159,10 +162,10 @@ import {
   MCP_GROUPS,
   mcpLinkages,
   pendingActions,
-} from "./action_fixtures";
+} from "../actions/testing/action_fixtures";
 import { draftRoutes } from "./draft_fixtures";
-import { notificationRoutes, setRetainedMailbox } from "./notification_fixtures";
-import { connectionRoutes, credentialRoutes } from "./connection_fixtures";
+import { notificationRoutes, setRetainedMailbox } from "../notifications/testing/notification_fixtures";
+import { connectionRoutes, credentialRoutes } from "../connections/testing/connection_fixtures";
 import {
   commandRoutes,
   recordDispatchCoverageLoss,
