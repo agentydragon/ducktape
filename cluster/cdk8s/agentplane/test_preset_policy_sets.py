@@ -97,8 +97,7 @@ def test_haku_preset_binds_what_its_account_binding_names(staging_manifests: lis
     action_sets = {
         doc["metadata"]["name"]
         for doc in staging_manifests
-        if doc["kind"] == "PolicySet"
-        and any(rule["type"] == "action_auto_approve" for rule in doc["spec"]["forProvider"]["rules"])
+        if doc["kind"] == "PolicySet" and any("autoApprove" in rule for rule in doc["spec"]["forProvider"]["grants"])
     }
     bound = set(binding["spec"]["forProvider"]["policySets"]) & action_sets
     assert DUCKTAPE_PR_FAILED_JOBS_SET not in bound

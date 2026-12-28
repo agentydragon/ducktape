@@ -15,9 +15,9 @@ from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySet,
     PolicySetSpec,
     PolicySetSpecForProvider,
-    PolicySetSpecForProviderRules,
-    PolicySetSpecForProviderRulesCredentialRef,
-    PolicySetSpecForProviderRulesMethods,
+    PolicySetSpecForProviderGrants,
+    PolicySetSpecForProviderGrantsHttpCredentialRef,
+    PolicySetSpecForProviderGrantsHttpMethods,
 )
 from cdk8s import ApiObjectMetadata, Duration, Size
 from cdk8s_plus_34 import (
@@ -170,7 +170,7 @@ def add_runner_egress_network_policy(scope: Construct, *, policy: str, endpoint:
     )
 
 
-def kubernetes_account_rule(account: KubernetesAccountRef) -> PolicySetSpecForProviderRules:
+def kubernetes_account_rule(account: KubernetesAccountRef) -> PolicySetSpecForProviderGrants:
     """The API server, acting as `account` by impersonation: an account's one-rule use set.
 
     No method or path list: what an agent may read or write is the API server's answer for the
@@ -179,7 +179,7 @@ def kubernetes_account_rule(account: KubernetesAccountRef) -> PolicySetSpecForPr
     return Rule.egress(
         hosts=[KUBERNETES_HOST],
         cluster_internal=True,
-        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=account.credential_name),
+        credential_ref=PolicySetSpecForProviderGrantsHttpCredentialRef(name=account.credential_name),
     )
 
 
@@ -266,7 +266,7 @@ def _egress_credentials(scope: Construct, *, namespace: str) -> None:
         )
 
 
-def unprofiled_session_rule() -> PolicySetSpecForProviderRules:
+def unprofiled_session_rule() -> PolicySetSpecForProviderGrants:
     """Auto-approve these unprofiled Actions at the caller's verified Identity."""
     return AutoApproveIf.exact_actions(
         actions={
@@ -285,19 +285,19 @@ def unprofiled_session_rule() -> PolicySetSpecForProviderRules:
     )
 
 
-def _litellm_rules(host: str, cluster_internal: bool, credential: str) -> list[PolicySetSpecForProviderRules]:
+def _litellm_rules(host: str, cluster_internal: bool, credential: str) -> list[PolicySetSpecForProviderGrants]:
     return [
         Rule.egress(
             hosts=[host],
             cluster_internal=cluster_internal,
-            methods=[PolicySetSpecForProviderRulesMethods.GET],
+            methods=[PolicySetSpecForProviderGrantsHttpMethods.GET],
             paths=["/v1/models", "/models", "/model/info"],
-            credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=credential),
+            credential_ref=PolicySetSpecForProviderGrantsHttpCredentialRef(name=credential),
         ),
         Rule.egress(
             hosts=[host],
             cluster_internal=cluster_internal,
-            methods=[PolicySetSpecForProviderRulesMethods.POST],
+            methods=[PolicySetSpecForProviderGrantsHttpMethods.POST],
             paths=[
                 "/v1/chat/completions",
                 "/v1/completions",
@@ -307,7 +307,7 @@ def _litellm_rules(host: str, cluster_internal: bool, credential: str) -> list[P
                 "/v1/embeddings",
                 "/v1/audio/transcriptions",
             ],
-            credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=credential),
+            credential_ref=PolicySetSpecForProviderGrantsHttpCredentialRef(name=credential),
         ),
     ]
 
@@ -318,7 +318,7 @@ def _egress_policies(
     namespace: str,
     litellm_host: str,
     litellm_cluster_internal: bool,
-    basic_action_rules: Sequence[PolicySetSpecForProviderRules],
+    basic_action_rules: Sequence[PolicySetSpecForProviderGrants],
 ) -> None:
     PolicySet(
         scope,
@@ -326,7 +326,7 @@ def _egress_policies(
         metadata=ApiObjectMetadata(name=INFERENCE_EXPERIMENTS_POLICY, namespace=namespace),
         spec=PolicySetSpec(
             for_provider=PolicySetSpecForProvider(
-                rules=_litellm_rules(litellm_host, litellm_cluster_internal, _LITELLM_EXPERIMENTS_CREDENTIAL)
+                grants=_litellm_rules(litellm_host, litellm_cluster_internal, _LITELLM_EXPERIMENTS_CREDENTIAL)
             ),
             reference_policies=follow_git_credentials(_LITELLM_EXPERIMENTS_CREDENTIAL),
         ),
@@ -338,7 +338,7 @@ def _egress_policies(
         metadata=ApiObjectMetadata(name=INFERENCE_ALL_MODELS_POLICY, namespace=namespace),
         spec=PolicySetSpec(
             for_provider=PolicySetSpecForProvider(
-                rules=_litellm_rules(litellm_host, litellm_cluster_internal, _LITELLM_ALL_MODELS_CREDENTIAL)
+                grants=_litellm_rules(litellm_host, litellm_cluster_internal, _LITELLM_ALL_MODELS_CREDENTIAL)
             ),
             reference_policies=follow_git_credentials(_LITELLM_ALL_MODELS_CREDENTIAL),
         ),
@@ -347,13 +347,13 @@ def _egress_policies(
         scope,
         "public-internet-policy",
         metadata=ApiObjectMetadata(name=PUBLIC_INTERNET_POLICY, namespace=namespace),
-        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=[Rule.egress(hosts=["*"])])),
+        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=[Rule.egress(hosts=["*"])])),
     )
     PolicySet(
         scope,
         "egresspolicy-basic",
         metadata=ApiObjectMetadata(name=BASIC_POLICY, namespace=namespace),
-        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=list(basic_action_rules))),
+        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=list(basic_action_rules))),
     )
     PolicySet(
         scope,
@@ -361,7 +361,7 @@ def _egress_policies(
         metadata=ApiObjectMetadata(name=PACKAGES_POLICY, namespace=namespace),
         spec=PolicySetSpec(
             for_provider=PolicySetSpecForProvider(
-                rules=[
+                grants=[
                     # The package and toolchain mirrors a box needs to install anything: without them
                     # `pip install`, `npm install`, a cargo fetch, a Go module fetch and every Bazel download fail in a
                     # sandbox whose whole purpose is running commands.
@@ -411,19 +411,25 @@ def _egress_policies(
                             "static.rust-lang.org",
                             # keep-sorted end
                         ],
-                        methods=[PolicySetSpecForProviderRulesMethods.GET, PolicySetSpecForProviderRulesMethods.HEAD],
+                        methods=[
+                            PolicySetSpecForProviderGrantsHttpMethods.GET,
+                            PolicySetSpecForProviderGrantsHttpMethods.HEAD,
+                        ],
                     ),
                     # proxy.golang.org answers a module zip with a signed redirect into its own bucket, so
                     # a Go module fetch fails without it. Only that bucket: the host serves every GCS bucket.
                     Rule.egress(
                         hosts=["storage.googleapis.com"],
-                        methods=[PolicySetSpecForProviderRulesMethods.GET, PolicySetSpecForProviderRulesMethods.HEAD],
+                        methods=[
+                            PolicySetSpecForProviderGrantsHttpMethods.GET,
+                            PolicySetSpecForProviderGrantsHttpMethods.HEAD,
+                        ],
                         paths=["/proxy-golang-org-prod/**"],
                     ),
                     # Bazel fetches the pinned Linux headless shell directly from Chrome for Testing.
                     Rule.egress(
                         hosts=["storage.googleapis.com"],
-                        methods=[PolicySetSpecForProviderRulesMethods.GET],
+                        methods=[PolicySetSpecForProviderGrantsHttpMethods.GET],
                         paths=["/chrome-for-testing-public/*/linux64/chrome-headless-shell-linux64.zip"],
                     ),
                 ]
@@ -436,7 +442,7 @@ def _egress_policies(
         metadata=ApiObjectMetadata(name=GITHUB_AGENTYDRAGON_AGENT_POLICY, namespace=namespace),
         spec=PolicySetSpec(
             for_provider=PolicySetSpecForProvider(
-                rules=[
+                grants=[
                     # The bot across GitHub's REST API and git protocol, including the verbs that let it
                     # finish a change it already opened: PATCH on a pull request's body, PUT on
                     # `update-branch` and `merge`, DELETE on a review comment or a head branch. GET and POST
@@ -453,13 +459,13 @@ def _egress_policies(
                     Rule.egress(
                         hosts=["api.github.com", "github.com", "codeload.github.com", "*.githubusercontent.com"],
                         methods=[
-                            PolicySetSpecForProviderRulesMethods.GET,
-                            PolicySetSpecForProviderRulesMethods.POST,
-                            PolicySetSpecForProviderRulesMethods.PUT,
-                            PolicySetSpecForProviderRulesMethods.PATCH,
-                            PolicySetSpecForProviderRulesMethods.DELETE,
+                            PolicySetSpecForProviderGrantsHttpMethods.GET,
+                            PolicySetSpecForProviderGrantsHttpMethods.POST,
+                            PolicySetSpecForProviderGrantsHttpMethods.PUT,
+                            PolicySetSpecForProviderGrantsHttpMethods.PATCH,
+                            PolicySetSpecForProviderGrantsHttpMethods.DELETE,
                         ],
-                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=_GITHUB_PAT_CREDENTIAL),
+                        credential_ref=PolicySetSpecForProviderGrantsHttpCredentialRef(name=_GITHUB_PAT_CREDENTIAL),
                     )
                 ]
             ),
@@ -472,7 +478,7 @@ def _egress_policies(
         metadata=ApiObjectMetadata(name=GITHUB_ACTIONS_LOGS_POLICY, namespace=namespace),
         spec=PolicySetSpec(
             for_provider=PolicySetSpecForProvider(
-                rules=[
+                grants=[
                     # A workflow run's job logs (`GET .../actions/jobs/{id}/logs`) and artifacts
                     # (`GET .../actions/artifacts/{id}/zip`) answer from api.github.com with a 302 to
                     # a presigned Azure Blob Storage URL rather than the log bytes themselves; without
@@ -481,7 +487,9 @@ def _egress_policies(
                     # a header, so there is nothing for the PAT substitution to attach and no
                     # credentialRef here -- this is the same shape as `packages` below. GET-only:
                     # retrieving a log or artifact archive, never uploading one.
-                    Rule.egress(hosts=["*.blob.core.windows.net"], methods=[PolicySetSpecForProviderRulesMethods.GET])
+                    Rule.egress(
+                        hosts=["*.blob.core.windows.net"], methods=[PolicySetSpecForProviderGrantsHttpMethods.GET]
+                    )
                 ]
             )
         ),
@@ -492,13 +500,13 @@ def _egress_policies(
         metadata=ApiObjectMetadata(name=PUBLIC_CODER_VISUALS_POLICY, namespace=namespace),
         spec=PolicySetSpec(
             for_provider=PolicySetSpecForProvider(
-                rules=[
+                grants=[
                     # PR visual review publishes public before/after screenshots under this path.
                     # No credential is sent: GET-only for the report and its image assets, not
                     # general access to the S3 host or arbitrary object storage operations.
                     Rule.egress(
                         hosts=["s3.allegedly.works"],
-                        methods=[PolicySetSpecForProviderRulesMethods.GET],
+                        methods=[PolicySetSpecForProviderGrantsHttpMethods.GET],
                         paths=["/pr-visuals/**"],
                     )
                 ]
@@ -511,13 +519,13 @@ def _egress_policies(
         metadata=ApiObjectMetadata(name=BUILDBUDDY_POLICY, namespace=namespace),
         spec=PolicySetSpec(
             for_provider=PolicySetSpecForProvider(
-                rules=[
+                grants=[
                     # app.buildbuddy.io serves the HTTP API (including invocation details and logs);
                     # remote.buildbuddy.io serves Build Event Service, Remote Execution and remote cache.
                     # The API key itself limits BuildBuddy authority to the account's configured access.
                     Rule.egress(
                         hosts=["app.buildbuddy.io", "remote.buildbuddy.io"],
-                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=BUILDBUDDY_POLICY),
+                        credential_ref=PolicySetSpecForProviderGrantsHttpCredentialRef(name=BUILDBUDDY_POLICY),
                     )
                 ]
             ),
@@ -530,7 +538,7 @@ def _egress_policies(
         metadata=ApiObjectMetadata(name=GITHUB_CLONE_POLICY, namespace=namespace),
         spec=PolicySetSpec(
             for_provider=PolicySetSpecForProvider(
-                rules=[
+                grants=[
                     # `git clone`/`fetch` over the smart-HTTP protocol: ref discovery (GET) then the
                     # pack negotiation and transfer (POST), for a repository addressed with or without
                     # the `.git` suffix. Only github.com serves this protocol -- the CDN hosts in
@@ -541,7 +549,10 @@ def _egress_policies(
                     # to).
                     Rule.egress(
                         hosts=["github.com"],
-                        methods=[PolicySetSpecForProviderRulesMethods.GET, PolicySetSpecForProviderRulesMethods.POST],
+                        methods=[
+                            PolicySetSpecForProviderGrantsHttpMethods.GET,
+                            PolicySetSpecForProviderGrantsHttpMethods.POST,
+                        ],
                         paths=[
                             "/*/*.git/info/refs",
                             "/*/*.git/git-upload-pack",

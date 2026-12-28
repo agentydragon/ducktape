@@ -16,7 +16,7 @@ def test_all_identities_resolves_only_the_set(scratch_chart: Chart) -> None:
     policy = PolicySet(
         scratch_chart,
         "reader",
-        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=[Rule.storage_pool_read()])),
+        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=[Rule.storage_pool_read()])),
     )
     binding = PolicyBinding(
         scratch_chart,
@@ -25,7 +25,7 @@ def test_all_identities_resolves_only_the_set(scratch_chart: Chart) -> None:
             subject=PolicyBindingSpecForProviderSubject(all_identities=True), policy_sets=["reader"]
         ),
     )
-    assert policy.to_json()["spec"]["forProvider"]["rules"] == [{"type": "storage_pool", "operations": ["read"]}]
+    assert policy.to_json()["spec"]["forProvider"]["grants"] == [{"readStoragePoolInventory": {}}]
     assert binding.to_json()["spec"] == {
         "forProvider": {"subject": {"allIdentities": True}, "policySets": ["reader"]},
         "referencePolicies": {"policySets": {"reader": {"resolve": "Always"}}},

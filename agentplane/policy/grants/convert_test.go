@@ -77,6 +77,15 @@ func TestActionEvaluatorCompatibility(t *testing.T) {
 		if err != nil || typed.Type != "" || !proto.Equal(old, actionDeclaration(again)) {
 			t.Fatalf("lost constraints: %v: %v", old, err)
 		}
+		before := &pb.PolicySetDeclaration{Rules: []*pb.Rule{{Type: "action_auto_approve", Policy: old}}}
+		spec, err := Compile(before)
+		if err != nil {
+			t.Fatal(err)
+		}
+		digest, err := DigestInput(spec)
+		if err != nil || !proto.Equal(digest, before) || !proto.Equal(spec.Grants[0].GetAutoApprove(), typed) {
+			t.Fatalf("changed digest input: %v: %v", digest, err)
+		}
 		typed.Type = old.Type
 		if _, err := TypedAction(typed); err == nil {
 			t.Errorf("accepted mixed evaluator %v", typed)
