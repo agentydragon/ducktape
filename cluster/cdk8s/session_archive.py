@@ -217,7 +217,7 @@ def _importer_job(chart: Chart, host: str, display_name: str, schedule: str) -> 
                     # Finished Jobs (and their pods) are only kept for debugging;
                     # without a TTL the failedJobsHistoryLimit pods linger for
                     # days and drown out live failures in pod listings.
-                    ttl_seconds_after_finished=3600,
+                    ttl_seconds_after_finished=172800,
                     # Initial replay may span many schedules; a failed job can be retried next cycle.
                     active_deadline_seconds=604800,
                     template=k8s.PodTemplateSpec(
