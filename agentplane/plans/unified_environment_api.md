@@ -29,21 +29,21 @@ The operator workflow still needs an end-to-end check.
    a caller can list pools, a delegated Volume call fails,
    and the reviewed service profile can manage Volumes. Never retry a denied
    delegated request as the service.
-2. **Verify both operator pools.** Staging's `hdd-local` and `ssd-local` were
-   observed Ready and Synced without ceilings. Run the
-   [disposable workspace check](../../cluster/providers/agentplane/README.md#staging-rollout-and-operator-smoke-check)
-   on each. Verify one charge across retries and a marker surviving Pod
-   replacement. Get operator approval before deletion. Confirm retirement,
-   release of the charge and the retained PVs left for cleanup.
-3. **Default the app to explicit allocations.** [#28606](https://github.com/agentydragon/ducktape/pull/28606)
-   would set both slots in the staging Pod presets. Verify a fresh launch,
-   a reused workspace, and recovery after a lost reply without reallocating.
-4. **Support paired launch and cleanup.** The
+2. **Support paired launch and cleanup.** The
    [orchestration launcher](../action_service/orchestration_v1/README.md#the-contract)
    still needs a reviewed path for an explicit workspace and HarnessStore.
    Test attachment authority separately from allocation. Verify cleanup of a
    suspended launch by exact Environment UID, release of reservations after
    teardown and independent retirement of approved disposable Volumes.
+3. **Verify both operator pools.** Staging's `hdd-local` and `ssd-local` were
+   observed Ready and Synced without ceilings. Run the
+   [disposable workspace check](../../cluster/providers/agentplane/README.md#staging-rollout-and-operator-smoke-check)
+   on each. Verify one charge across retries and a marker surviving Pod
+   replacement. Get operator approval before deletion. Confirm retirement,
+   release of the charge and the retained PVs left for cleanup.
+4. **Default the app to explicit allocations.** [#28606](https://github.com/agentydragon/ducktape/pull/28606)
+   would set both slots in the staging Pod presets. Verify a fresh launch,
+   a reused workspace, and recovery after a lost reply without reallocating.
 5. **Retire implicit allocation.** Today omitted slots can still allocate
    unpooled Volumes from the template. Move remaining callers to explicit UIDs
    before removing **Template default**. Then require UIDs for required slots
@@ -78,6 +78,47 @@ B cannot discover, attach or delete W. This needs new service grants.
    separate until stream lifetime and command limits are settled. Add thin
    Actions for the required Executor methods only. Recheck the current grant
    and binding at dispatch, including expiration or rebind while queued.
+
+## Example exchanges
+
+IDs are abbreviated. Requests and replies show selected fields.
+
+**Proposed: builder A reuses a checkout.** The typed Pod request and the
+builder's Volume grants are proposals. Here `pod` names the same spec in
+both calls. The 20 GiB disk scratch limit fits inside the executor's 24 GiB
+ephemeral storage budget.
+
+```text
+CreateVolume {uid: W, poolUid: P, purpose: VOLUME_PURPOSE_WORKSPACE,
+  layout: VOLUME_LAYOUT_DIRECTORY_TREE, capacityBytes: "21474836480"} → {volume: {uid: W}}
+pod = {containers: [{name: executor, securityContext: {readOnlyRootFilesystem: true},
+  resources: {requests: {cpu: 500m, memory: 1Gi, ephemeral-storage: 4Gi},
+              limits: {cpu: "2", memory: 4Gi, ephemeral-storage: 24Gi}},
+  volumeMounts: [{name: tmp, mountPath: /tmp}]}],
+  volumes: [{name: tmp, emptyDir: {sizeLimit: 20Gi}}]}
+CreateEnvironment {name: build-1, actingIdentityUid: A, workspaceVolumeUid: W,
+  compute: {kubernetesPod: pod}} → {uid: E}
+# Wait for readiness, build in W and close the execution stream.
+DeleteEnvironment {environmentUid: E} → {}
+# Wait for W to detach. W stays charged to P until retirement.
+CreateEnvironment {name: build-2, actingIdentityUid: A, workspaceVolumeUid: W,
+  compute: {kubernetesPod: pod}} → {uid: F}
+```
+
+**Current: operator app launches a native Session.** A manager can supply a
+pair with a template today. Preset defaults and reviewed launch via Actions
+are separate rollout steps. For an existing workspace, skip the first call.
+
+```text
+CreateVolume {uid: V, poolUid: D, purpose: VOLUME_PURPOSE_WORKSPACE,
+  layout: VOLUME_LAYOUT_DIRECTORY_TREE, capacityBytes: "53687091200"} → {volume: {uid: V}}
+CreateVolume {uid: H, poolUid: D, purpose: VOLUME_PURPOSE_HARNESS_STORE,
+  layout: VOLUME_LAYOUT_DIRECTORY_TREE, capacityBytes: "8589934592"} → {volume: {uid: H}}
+CreateEnvironment {name: review-1, template: environment-tools, actingIdentityUid: I,
+  workspaceVolumeUid: V, harnessStoreUid: H} → {uid: G}
+CreateSession {sessionId: S, identity: {uid: I}, spec: {cwd: /state/workspaces/project,
+  placement: {environmentHosted: {environmentUid: G, harness: HARNESS_CODEX}}}} → {session: {sessionId: S}}
+```
 
 ## Proposed service contracts
 
