@@ -6,7 +6,7 @@ import { useSearchParams } from "react-router";
 
 import type { Identity, PolicyBinding, PolicySet } from "../../policy/api/policy_service_pb";
 import { HelpTooltip } from "../../../util/frontend/help_tooltip";
-import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../sandboxes/live";
+import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../environments/live";
 import { useCredentialMetadata } from "../egress/credential_watch";
 import { ActionPolicyWatch } from "../actions/policy";
 import { EffectivePolicySets } from "../policy/effective_sets";
@@ -208,8 +208,8 @@ export function IdentityPage({
                 <OriginBadge origin={identityOrigin(identity)} />
               </Group>
             </Stack>
-            <Stack component="section" aria-label="Sandboxes using this identity" gap={4}>
-              <Title order={5}>Sandboxes using this identity</Title>
+            <Stack component="section" aria-label="Environments using this identity" gap={4}>
+              <Title order={5}>Environments using this identity</Title>
               {!sandboxInventoryFresh(inventory) && (
                 <Text size="sm" c="dimmed">
                   Waiting for current sandbox inventory…

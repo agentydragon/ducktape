@@ -377,7 +377,7 @@ name. Only the Sandbox UID is optional today.
 
 **History writers.** [Runtime ingress](../history_service/internal/ingress/ingress.go)
 takes the writer Identity from authentication and the execution Sandbox UID from the
-WorkloadCredential's controller owner. [History](../history_service/README.md#session-writer-and-execution-sandbox)
+WorkloadCredential's controller owner. [History](../history_service/README.md#session-writer-and-execution-environment)
 pins both on first push. Central Sessions use the sampler service writer and announced
 Sandbox. Reassignment needs an authorized change of execution host that fences the old
 writer; sharing an Identity does not authorize a second host to append.
@@ -520,8 +520,8 @@ Prefer **Environment** in the design and phase out “Sandbox” as terminology 
 **Decision, 2026-12-14.** Keep a named Environment that combines an acting Identity,
 compute configuration and references to [independent Volumes](../controlplane/environments/internal/service/SPEC.md#independent-volumes).
 Releasing compute preserves the workspace and HarnessStore. See the
-[operator rollout](unified_environment_api.md#finish-operator-storage-rollout) for
-explicit allocation, paired launch and the transition from template defaults.
+[remaining rollout checks](unified_environment_api.md#finish-operator-storage-rollout)
+for launch retries and the transition from implicit allocation.
 
 **TODO (`LINKED_DELETE_RULES`):** Should the App's Environment deletion dialog offer an
 unchecked "Also delete Volumes" checkbox? Show which workspace and harness store would
@@ -1037,7 +1037,7 @@ A native move from A to B involves two kinds of writes:
   to modify its files. B's [Runtime](../env/runtime/internal/coordinator/session_admission.go)
   checks the retained state, including the source database lock and seal. A History
   acknowledgement cannot stop a process or prove a disk detached.
-- **History appends.** History checks the [authenticated writer and execution host](../history_service/README.md#session-writer-and-execution-sandbox).
+- **History appends.** History checks the [authenticated writer and execution host](../history_service/README.md#session-writer-and-execution-environment).
   Two Environments acting as the same Identity cannot freely append to each other's
   Sessions. Central sampler ingress has a different writer; this example concerns
   native Sessions.

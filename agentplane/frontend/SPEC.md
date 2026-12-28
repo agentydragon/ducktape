@@ -3,12 +3,12 @@
 ## Authored Threads
 
 Threads are authored conversations. Sessions are execution records. With the experiment enabled the sidebar
-defaults to Threads, with separate tabs for the flat Thread index and Sessions grouped by Sandbox. The
+defaults to Threads, with separate tabs for the flat Thread index and Sessions grouped by Environment. The
 Sessions tab keeps its search when switching. The Sessions tab counts observed running turns across the complete
 Dispatcher inventory regardless of search or paging, and omits the count while disconnected.
 In both tabs, clicking anywhere in a highlighted row, including its padding and status icons, opens the
 Thread or Session. Inbox and row action buttons perform only their own actions.
-The plus button opens a Sandbox picker. Threads requests the central sampler and an authored conversation;
+The plus button opens an Environment picker. Threads requests the central sampler and an authored conversation;
 Sessions starts with the authored option unchecked.
 
 When enabled, a central sampler launch offers an authored Thread option checked by default. The app
@@ -81,7 +81,7 @@ The author can keep typing or switch drafts during a post. Success retires only 
 revision; a failed post leaves the editor intact. Editing a published message stays separate
 from new-message drafts.
 
-Session rows on Home, the sidebar and Sandbox pages open the inspector at `/sessions/:sessionId`.
+Session rows on Home, the sidebar and Environment pages open the inspector at `/sessions/:sessionId`.
 A Thread row opens the messenger. Inspect Session and Back to Thread switch between the linked views.
 Opening a Thread URL in a fresh tab also shows Inspect Session for each current subscription
 to that Thread, even if the Thread is outside the loaded list.
@@ -166,11 +166,11 @@ Approve and Deny show their own request's decision in progress, and its failure 
 every view of that request: the Actions pane, the attention strip, the Actions page and the details
 page. Deciding several requests at once keeps each one's progress and failure on its own request.
 
-A Sandbox's Suspend or Resume, Wake on message and Suspend when idle do the same per Sandbox. The
-control holds while its change is sent, and a refusal shows in the Sandbox's list row, under the
-Sandbox page's header, or under the input. What a Suspend or Resume starts shows in the Sandbox's
-watched status. The thread view's Resume Sandbox is the same change: it holds while sent, on every
-view of that Sandbox, and a refusal shows under the thread's header. Renaming the Thread reports
+An Environment's Suspend or Resume, Wake on message and Suspend when idle do the same per Environment. The
+control holds while its change is sent, and a refusal shows in the Environment's list row, under the
+Environment page's header, or under the input. What a Suspend or Resume starts shows in the Environment's
+watched status. The thread view's Resume Environment is the same change: it holds while sent, on every
+view of that Environment, and a refusal shows under the thread's header. Renaming the Thread reports
 there too; Attach and resume holds and reports beside its button.
 
 On an Identity's page, Grant holds while sent and reports under the form. Each binding's Revoke
@@ -179,10 +179,10 @@ holds and reports in its own row, so revoking several bindings at once keeps eac
 A button that holds stops taking clicks at once but spins only from 200 ms, so a change answered sooner leaves it
 looking as it was.
 
-New sandbox and Create volume hold while sent, so a second click creates nothing more, and report
+New Environment and Create volume hold while sent, so a second click creates nothing more, and report
 a refusal beside the button. The form keeps what was entered.
 
-The delete dialogs' Delete button, a stopped Sandbox's Change identity, an authored Thread's Save edit and the
+The delete dialogs' Delete button, a stopped Environment's Change identity, an authored Thread's Save edit and the
 OAuth consent page's Deny and Authorize hold the same way while sent. A consent decision that fails reports above
 those two buttons.
 
@@ -205,11 +205,11 @@ thread's saved messages until its window catches up); tapping or hovering the la
 watch's state, attempt and last error. The watch's next complete value restores it: for a collection, its next
 opening once caught up. Both waits are measured on the clock of the topbar's connection spinner, so they agree with
 its tooltip. Controls that change what such content shows wait until its watch is current again. The System page,
-the Identities list and page, every view of an Identity's bindings, the Sandboxes list, a Sandbox's Status tab with
+the Identities list and page, every view of an Identity's bindings, the Environments list, an Environment's Status tab with
 its Runtime diagnostics and retained identity record, the Volumes page and launch pickers, and the Runtime
 assignments table work this way, as do the pending Actions, on their page and in the sidebar. The thread list
 waits the same way for its first Threads; a Sandbox group in it
-whose Sandbox the inventory has not yet shown marks it with a skeleton dot, named for the Sandboxes watch on hover,
+whose Environment the inventory has not yet shown marks it with a skeleton dot, named for the Environments watch on hover,
 tap or focus.
 The Action history and an Action's details wait the same way for their reads. Reading a decided Action again keeps
 its receipt on screen; a pending one waits, since its decision buttons could be out of date.
@@ -225,13 +225,13 @@ identity in the new-thread form wait the same way, and the notification panel ke
 seen" through a reconnect. A page whose code has not arrived waits the same way, named for the page, and so does an
 Action card for the Action renderers.
 
-## Sandbox status
+## Environment status
 
-Hover over a Sandbox status icon to preview its lifecycle and readiness. Click it to keep the details open for selection and copying; click outside or press Escape to close them.
+Hover over an Environment status icon to preview its lifecycle and readiness. Click it to keep the details open for selection and copying; click outside or press Escape to close them.
 
 ## Environment identity
 
-The Sandbox Status tab shows the currently requested `spec.identity` name. Only a Sandbox whose
+The Environment Status tab shows the currently requested `spec.identity` name. Only an Environment whose
 controller-reported stop stage is `Stopped` shows the identity selector and change button. Changing
 or clearing it warns that the next identity can read files earlier agents left in the same
 workspace. The app sends an exact namespace/name/UID target to EnvironmentService through its
@@ -329,12 +329,12 @@ Dispatcher, which atomically closes admission and archives the Session; the chec
 not authorize that transition. Unarchive leaves the Session closed. The retained History stays
 readable. An archive response does not prove that in-flight execution has stopped. Archive and
 Unarchive hold only their own Thread while they are sent, and a refusal shows in that Thread's row
-of the sidebar or the Sandbox page's Threads table.
+of the sidebar or the Environment page's Threads table.
 
 The thread list also includes the Dispatcher’s historical catalog, which preserves archive choices
 for retained History IDs that have no live Session. These rows appear by default, contribute to the
 archived count and filter, and can be archived or unarchived through the historical catalog API.
-They open as explicitly read-only history: the App does not infer a current Sandbox, Identity,
+They open as explicitly read-only history: the App does not infer a current Environment, Identity,
 harness, or Session from the record. If a live Session later appears for the same ID, its Dispatcher
 row takes precedence.
 
@@ -342,32 +342,32 @@ row takes precedence.
 
 When Create session is disabled, the phone form shows the reason beside the action. On desktop,
 hovering the button or focusing its wrapper shows the reason:
-Sandbox availability, an unconfirmed Session creation, Session materialization in progress, or model availability.
+Environment availability, an unconfirmed Session creation, Session materialization in progress, or model availability.
 The Identity page opens on **Policy sets**, showing known sets from unexpired bindings as
 wrapping badges. A badge shows when the last binding expires and omits the countdown if any
 binding is permanent. Hover or focus previews the rules and the active bindings that provide
 the set. Activating a badge opens a read-only rules dialog, with links to the contributing rows
 in **Bindings**. Binding rows show the same badge and dialog with their own rule diagnostics;
-the binding row shows the expiry. The Sandbox Identity tab shows the Identity's bindings read-only and links to the Identity view, where operators grant and revoke policies. All workloads using the Identity share its grants.
+the binding row shows the expiry. The Environment Identity tab shows the Identity's bindings read-only and links to the Identity view, where operators grant and revoke policies. All workloads using the Identity share its grants.
 The Identity view revokes an operator-managed Environment grant using its typed Environment UID.
-The UI flags a retired Sandbox owner reference or mixed ownership as **Unsupported owner**.
+The UI flags a retired Environment owner reference or mixed ownership as **Unsupported owner**.
 It excludes the binding from effective grants and account summaries, blocks Identity cleanup
 and disables revocation even with a matching Identity label.
 
-The New session form places editable **Session settings** first. Its separate **Sandbox identity**
+The New session form places editable **Session settings** first. Its separate **Environment identity**
 section shows the same policy set summary and links to the Identity's **Bindings** tab. It distinguishes an unassigned Identity from a missing Identity resource and waits for the
-Identity and policy watches as § Waiting and stale content says. A draft survives switching tabs on the same Sandbox page.
+Identity and policy watches as § Waiting and stale content says. A draft survives switching tabs on the same Environment page.
 
-A Sandbox launch suggests the first preset-derived name available for both a Sandbox and an Identity.
-The Identity field suggests the Sandbox name, adding a numeric suffix if a manually entered name is
-already an Identity. Choosing an existing Identity in that field creates only the Sandbox and leaves
+An Environment launch suggests the first preset-derived name available for both an Environment and an Identity.
+The Identity field suggests the Environment name, adding a numeric suffix if a manually entered name is
+already an Identity. Choosing an existing Identity in that field creates only the Environment and leaves
 that Identity and its grants unchanged, including when the launch fails. Show its current bindings,
-referenced policy sets, expirations and other Sandboxes using that UID read-only. Preset grants
+referenced policy sets, expirations and other Environments using that UID read-only. Preset grants
 apply only to a new Identity. Launch and rebind requests
 carry the chosen Identity's UID. If its name is reused before submission, the operator chooses the
 replacement explicitly. Launching with a newly created Identity uses the UID PolicyService returns.
 
-## Sandbox deletion and identity cleanup
+## Environment deletion and identity cleanup
 
 Before offering deletion and again on confirmation, the app reads all Dispatcher Session
 pages. It links to hosted and central Sessions using this exact Environment and blocks
@@ -377,12 +377,12 @@ choice waits for a watch, a dot beside it names that watch. The Identity delete 
 likewise waits, beside a dot naming the Policy Controller, for the dry run's answer.
 Recorded threads remain readable, but hosted Sessions lose their harness data.
 
-The Sandbox list and page offer an independent identity-cleanup choice in the delete dialog when the
-selected Sandbox names an Identity. Cleanup requires a live Identity that matches the Sandbox's
+The Environment list and page offer an independent identity-cleanup choice in the delete dialog when the
+selected Environment names an Identity. Cleanup requires a live Identity that matches the Environment's
 recorded Identity UID. The choice starts off and is unavailable for a Flux-owned Identity, an
 incomplete or unhealthy Sandbox/Policy watch, a failed Session inventory, or an unowned PolicyBinding
-still naming that Identity. Another Sandbox or a retained Session blocks cleanup if it has the
-Identity's UID or reports the same name without a UID. These Identity checks do not prevent deleting the Sandbox alone. A selected cleanup waits for the Sandbox to disappear from the live inventory before
+still naming that Identity. Another Environment or a retained Session blocks cleanup if it has the
+Identity's UID or reports the same name without a UID. These Identity checks do not prevent deleting the Environment alone. A selected cleanup waits for the Environment to disappear from the live inventory before
 deleting the Identity, and shows a refusal or error with a retry action if cleanup cannot finish.
 
 The browser's Session scan and watches are advisory. On dry run and deletion,
@@ -391,16 +391,16 @@ The browser's Session scan and watches are advisory. On dry run and deletion,
 A concurrent registration that loses to deletion fails. Launch and delivery must fail closed if
 the Identity is missing. Default-on cleanup requires evidence of app-minted origin.
 
-## Sandbox egress log
+## Environment egress log
 
-The log shows recent decisions attributed to the Sandbox's recorded Identity UID across the
-Sandboxes using it. A verified binding enables the watch even after the bound Identity is deleted.
+The log shows recent decisions attributed to the Environment's recorded Identity UID across the
+Environments using it. A verified binding enables the watch even after the bound Identity is deleted.
 
 ## Langfuse trace links
 
-Sandbox and Thread menus label the link **Identity LLM traces Langfuse** and filter by the
-Sandbox's bound Identity name and UID. The
-Thread menu's Session trace link remains filtered by Session ID. A Sandbox trace link is hidden
+Environment and Thread menus label the link **Identity LLM traces Langfuse** and filter by the
+Environment's bound Identity name and UID. The
+Thread menu's Session trace link remains filtered by Session ID. An Environment trace link is hidden
 when the descriptor does not include both Identity fields.
 
 ## Session names
@@ -408,10 +408,10 @@ when the descriptor does not include both Identity fields.
 An operator can set, rename, or clear a Session name from the thread view. An unnamed Thread displays
 its ID as a placeholder; clearing the name restores that placeholder.
 
-The Session header and **More** menu show the Sandbox name from inventory for the Dispatcher's
+The Session header and **More** menu show the Environment name from inventory for the Dispatcher's
 placement UID, including a central sampler's executor UID. Without that inventory row, use the
 History name only for the same UID, then fall back to the UID. A recorded name alone never
-selects a live Sandbox or supplies a link to a same-name replacement.
+selects a live Environment or supplies a link to a same-name replacement.
 
 ## Thread command outcomes
 
@@ -438,7 +438,7 @@ and after changes. Pending local writes retry even without a server notification
   The button counts nonblank drafts this tab can switch to, excluding the revision in the editor.
   A pencil in the upper corner of a Session mark means it has an unsent nonblank draft; the
   open Session excludes the draft currently visible in its composer, just like the button.
-- Draft editing does not require fresh History, a running Sandbox, or permission to send. Local
+- Draft editing does not require fresh History, a running Environment, or permission to send. Local
   edits retry sync on reconnect. The browser saves each change locally and can sync several edits
   together. A stale tab that edits a changed or discarded revision gets a separate draft, including
   when the tab selected that revision midway through a burst of typing.
@@ -457,13 +457,13 @@ model or reasoning effort. A catalog without groups gives a flat picker.
 
 On phones, the composer has one toolbar below the textbox. The current model and reasoning
 effort share a button that opens a dialog with both selectors. A Drafts icon, Send, and Interrupt stay
-in that toolbar; Resume Sandbox replaces the two send controls when needed.
+in that toolbar; Resume Environment replaces the two send controls when needed.
 
 ## Composer activity
 
-The composer shows the controller's next idle-suspension deadline from the current live Sandbox
+The composer shows the controller's next idle-suspension deadline from the current live Environment
 snapshot, with a client-side countdown and the full deadline on hover. A stale snapshot reports the
-timing as unavailable; a Sandbox that has not appeared yet shows no autosuspend state. Model activity
+timing as unavailable; an Environment that has not appeared yet shows no autosuspend state. Model activity
 and turn completion remain separate signals; when Dispatcher confirms idle and their relative ages
 match within a minute, the composer combines them while keeping the exact idle timestamp on hover.
 
@@ -492,15 +492,15 @@ retries. Nothing is marked once no command is left to watch. Previously saved re
 visible, and History continues to supply command outcomes. A warning about expired deletion
 coverage remains after recovery.
 
-## Sandbox resources
+## Environment resources
 
 The browser watches summaries in batches and opens a detail watch for the visible Status tab.
 
-The Sandbox status icon in the sidebar, Sandbox list, and Sandbox header has a fixed-width slot so warnings do not shift names.
+The Environment status icon in the sidebar, Environment list, and Environment header has a fixed-width slot so warnings do not shift names.
 Its lower-right corner shows a red memory stick for low memory and a red disk for low space or inodes when the Environments service reports resource pressure.
 Notification counts are colored, outlined digits with no background.
-Hover or open the icon for the lifecycle headline, a brief readiness explanation, and at most two active resource warnings (critical first). A ready Sandbox without warnings shows only workspace disk usage when available. Warning rows mark affected resources with red icons. Pin the preview to reveal the Open Status link for the full conditions, containers, and readings. Memory, disk space, and inodes all show the percentage used.
-The Sandbox list also spells out the warnings beside status. The Status tab shows
+Hover or open the icon for the lifecycle headline, a brief readiness explanation, and at most two active resource warnings (critical first). A ready Environment without warnings shows only workspace disk usage when available. Warning rows mark affected resources with red icons. Pin the preview to reveal the Open Status link for the full conditions, containers, and readings. Memory, disk space, and inodes all show the percentage used.
+The Environment list also spells out the warnings beside status. The Status tab shows
 per-container RAM and backing filesystem bytes and inodes with sample age. An absent or
 expired sample has no gauge or warning. Without a container memory limit the row shows usage
 without a percentage. Launcher and backing filesystem readings do not describe free guest
@@ -509,7 +509,7 @@ RAM or filesystem space inside a guest disk.
 ## Runtime diagnostics
 
 The active Status tab watches Runtime diagnostics through the authenticated app.
-It stops observing when the tab closes or the Sandbox is suspended. During reconnect it
+It stops observing when the tab closes or the Environment is suspended. During reconnect it
 labels the most recent observation for the same workload as last seen. It requires matching namespace/name/UID, a workload incarnation, an observation timestamp and
 a Runtime boot ID before displaying a snapshot. Missing or mismatched evidence is unavailable.
 
@@ -524,14 +524,15 @@ retry over JSON. Both launch pickers share a watch. An unavailable selection sta
 and blocks launch until it becomes available again or the operator changes it. During reconnect,
 the last choices stay visible but cannot be selected. Template defaults need no inventory.
 
-Workspace and harness store each offer **Create new**, **Use existing** and the
-template default. A preset with storage settings starts that slot on **Create new**
-and fills the pool, layout and capacity. Whole GiB amounts appear in GiB;
+For each workspace or harness store configured by a preset, choose **Create new**
+in a storage pool or **Use existing**. Existing volumes without a pool remain
+available for reuse. The preset starts each configured slot on **Create new**
+and fills the pool, layout and capacity. A missing pool blocks that allocation;
+choose another pool or reuse an available volume. Whole GiB amounts appear in GiB;
 other capacities appear in bytes. Edits and retries preserve exact bytes.
-A missing pool blocks that allocation. An
-unspecified slot keeps the template default, even when there are no pools.
+Bare templates and slots omitted by a preset still offer the template default.
 
-**New sandbox** allocates fresh slots in order, then launches with the resulting
+**New Environment** allocates fresh slots in order, then launches with the resulting
 and reused IDs. A failure shows each requested ID and whether creation was
 confirmed. In the same form **Retry launch** keeps the original settings and
 IDs, skips confirmed allocations and repeats any unconfirmed request exactly.
@@ -552,7 +553,7 @@ distinguish unpooled volumes from unknown pool UIDs. Search includes pool
 names and UIDs. Volume management works independently of the pool read.
 
 The page watches all retained volumes,
-including attached and deleting ones, with links to the attached Sandboxes. Only the inventory
+including attached and deleting ones, with links to the attached Environments. Only the inventory
 offers deletion. An unattached volume with a pinned pending, bound, lost or missing claim can be
 deleted after confirming its full ID and storage details. The service rechecks attachment and claim
 ownership. The watch updates and removes individual rows, preserving search and expanded details.
@@ -567,9 +568,9 @@ Session inventory watch is not current. The confirmation lists the exact volumes
 capacity. A volume that becomes ineligible disables an open confirmation.
 Each deletion is checked independently. Failures identify the affected volumes.
 
-The Sandboxes list includes a Runtime assignments table from the EnvironmentService's watched
+The Environments list includes a Runtime assignments table from the EnvironmentService's watched
 inventory. It shows each Environment's Runtime generation, incarnation, host and port, expected peer
-URI, admission mode, and accepted boot ID. Selecting an Environment opens its Sandbox page. Each complete snapshot
+URI, admission mode, and accepted boot ID. Selecting an Environment opens its Environment page. Each complete snapshot
 replaces the table. During reconnect the last seen rows stay visible with navigation disabled.
 
 ## System status
@@ -599,10 +600,10 @@ A same-named replacement does not inherit a binding. A reference to a missing se
 contributes no effective sets or Kubernetes accounts.
 
 The Policies table displays the conditions delivered by the PolicyService binding watch.
-The Identity page's **Action policy** tab and the Sandbox **Identity** tab show the Action
+The Identity page's **Action policy** tab and the Environment **Identity** tab show the Action
 Service's effective auto-approval rules in evaluation order. A caller identity rule covers all Actions
 running as the caller; it has no Action list or profile ID. Both tabs watch an exact Identity
-UID. A missing or replaced binding never selects a successor's policy. A Sandbox without
+UID. A missing or replaced binding never selects a successor's policy. An Environment without
 a verified Identity opens neither policy watch. A disconnected watch labels the
 last complete result until a new frame arrives.
 Egress catalog details come from PolicyService diagnostics.

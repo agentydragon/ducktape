@@ -46,11 +46,11 @@ from cluster.cdk8s.agentplane import (
     central_sampler,
     database,
     egress,
+    environment_controller,
     github_observer,
     history_service,
     policy_controller,
     runtime_gateway,
-    sandbox_controller,
     session_dispatcher,
     threads,
     workload_tls,
@@ -217,14 +217,14 @@ class ControlPlane(Construct):
             service_account=account,
         )
         api = Construct(sessions, "environment-api")
-        sandbox_controller.add_rbac(api, account, namespace, role_name="sessions-controller")
-        sandbox_controller.mount_settings(
+        environment_controller.add_rbac(api, account, namespace, role_name="sessions-controller")
+        environment_controller.mount_settings(
             api,
             env,
             sessions_workload,
-            sandbox_controller.platform_authority(env),
+            environment_controller.platform_authority(env),
             runtime_proxy_readers,
-            sandbox_controller.PLATFORM_TEMPLATE_WRITERS,
+            environment_controller.PLATFORM_TEMPLATE_WRITERS,
         )
         serving_tls = workload_tls.mount_service_certificate(
             sessions, container=sessions_workload.container, name="sessions"

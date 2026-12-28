@@ -402,7 +402,7 @@ py_test(
         "//agentplane/system_tests/driver:scenario",
         "//agentplane/system_tests/driver:scripted_upstream",
         "//agentplane/system_tests/driver:tracing",
-        "//agentplane/system_tests/scenarios:vm_sandbox_oom",
+        "//agentplane/system_tests/scenarios:vm_environment_oom",
         "//agentplane/system_tests/vm:pytest_plugin",
         "@pypi//protobuf",
         "@pypi//pytest",
@@ -431,7 +431,7 @@ py_test(
         "//agentplane/system_tests/driver:scenario",
         "//agentplane/system_tests/driver:scripted_upstream",
         "//agentplane/system_tests/driver:tracing",
-        "//agentplane/system_tests/scenarios:vm_sandbox_oom",
+        "//agentplane/system_tests/scenarios:vm_environment_oom",
         "//agentplane/system_tests/vm:pytest_plugin",
         "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@pypi//pytest",

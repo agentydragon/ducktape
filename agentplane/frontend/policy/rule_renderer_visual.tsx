@@ -4,7 +4,13 @@ import { Box, Stack, Text, Title } from "@mantine/core";
 import type { JSX, ReactNode } from "react";
 
 import { CredentialSchema, Target_Method, type Credential } from "../../egress/api/egress_rules_pb";
-import { RuleSchema, type Rule } from "../../policy/api/policy_types_pb";
+import {
+  GrantSchema,
+  GitPushRule_Operation,
+  EnvironmentAccess_Operation,
+  SessionAccess_Operation,
+  type Grant,
+} from "../../policy/api/policy_types_pb";
 import { mount } from "../testing/mount";
 import { PolicyRulePreview, PolicyRuleRenderer } from "./rule_renderer";
 import "@mantine/core/styles.css";
@@ -47,7 +53,7 @@ const credentials: ReadonlyMap<string, Credential> = new Map([
   ],
 ]);
 
-type RuleExample = { title: string; rule: Rule; egressResolution?: string };
+type RuleExample = { title: string; rule: Grant; egressResolution?: string };
 
 const groups: { name: string; rules: RuleExample[] }[] = [
   {
@@ -56,87 +62,115 @@ const groups: { name: string; rules: RuleExample[] }[] = [
       {
         title: "Egress with scoped credential",
         egressResolution: "resolves for egress",
-        rule: create(RuleSchema, {
-          type: "egress",
-          hosts: ["api.test.example"],
-          methods: ["GET", "POST"],
-          paths: ["/v1/**"],
-          credentialRef: { name: "test-api-credential" },
-          clusterInternal: true,
+        rule: create(GrantSchema, {
+          permission: {
+            case: "http",
+            value: {
+              hosts: ["api.test.example"],
+              methods: ["GET", "POST"],
+              paths: ["/v1/**"],
+              credentialRef: { name: "test-api-credential" },
+              clusterInternal: true,
+            },
+          },
         }),
       },
       {
         title: "Egress with wildcard host and no credential",
         egressResolution: "does not grant egress",
-        rule: create(RuleSchema, { type: "egress", hosts: ["*"] }),
+        rule: create(GrantSchema, { permission: { case: "http", value: { hosts: ["*"] } } }),
       },
       {
         title: "Caller identity",
-        rule: create(RuleSchema, { type: "action_auto_approve", policy: { type: "caller_identity" } }),
+        rule: create(GrantSchema, {
+          permission: { case: "autoApprove", value: { evaluator: { case: "callerIdentity", value: {} } } },
+        }),
       },
       {
         title: "Exact Actions",
-        rule: create(RuleSchema, {
-          type: "action_auto_approve",
-          policy: { type: "exact_actions", actions: actionNameLists({ test_calendar: ["list_events", "get_event"] }) },
+        rule: create(GrantSchema, {
+          permission: {
+            case: "autoApprove",
+            value: {
+              evaluator: { case: "exactActions", value: {} },
+              actions: actionNameLists({ test_calendar: ["list_events", "get_event"] }),
+            },
+          },
         }),
       },
       {
         title: "Execution profile scoped Actions",
-        rule: create(RuleSchema, {
-          type: "action_auto_approve",
-          policy: {
-            type: "exact_actions",
-            executionProfileId: "action_service",
-            actions: actionNameLists({ test_calendar: ["create_event"] }),
+        rule: create(GrantSchema, {
+          permission: {
+            case: "autoApprove",
+            value: {
+              evaluator: { case: "exactActions", value: {} },
+              executionProfileId: "action_service",
+              actions: actionNameLists({ test_calendar: ["create_event"] }),
+            },
           },
         }),
       },
       {
         title: "Action argument schema",
-        rule: create(RuleSchema, {
-          type: "action_auto_approve",
-          policy: {
-            type: "argument_schema",
-            actions: actionNameLists({ test_storage: ["write_value"] }),
-            schema: {
-              type: "object",
-              required: ["key", "value"],
-              properties: { key: { pattern: "^test-[a-z]+$" }, value: { type: "string", maxLength: 40 } },
+        rule: create(GrantSchema, {
+          permission: {
+            case: "autoApprove",
+            value: {
+              evaluator: {
+                case: "argumentSchema",
+                value: {
+                  type: "object",
+                  required: ["key", "value"],
+                  properties: { key: { pattern: "^test-[a-z]+$" }, value: { type: "string", maxLength: 40 } },
+                },
+              },
+              actions: actionNameLists({ test_storage: ["write_value"] }),
             },
           },
         }),
       },
       {
         title: "GitHub repository scope",
-        rule: create(RuleSchema, {
-          type: "action_auto_approve",
-          policy: {
-            type: "github_repository",
-            actions: actionNameLists({ test_github: ["search_code"] }),
-            owner: "test-owner",
-            repository: "test-repo",
+        rule: create(GrantSchema, {
+          permission: {
+            case: "autoApprove",
+            value: {
+              evaluator: { case: "githubRepository", value: { owner: "test-owner", repository: "test-repo" } },
+              actions: actionNameLists({ test_github: ["search_code"] }),
+            },
           },
         }),
       },
       {
         title: "GitHub public repository scope",
-        rule: create(RuleSchema, {
-          type: "action_auto_approve",
-          policy: {
-            type: "github_public_repository",
-            actions: actionNameLists({ test_github: ["search_repositories"] }),
+        rule: create(GrantSchema, {
+          permission: {
+            case: "autoApprove",
+            value: {
+              evaluator: { case: "githubPublicRepository", value: {} },
+              actions: actionNameLists({ test_github: ["search_repositories"] }),
+            },
           },
         }),
       },
       {
         title: "Home Assistant entity scope",
-        rule: create(RuleSchema, {
-          type: "action_auto_approve",
-          policy: {
-            type: "home_assistant_entity_control",
-            actions: actionNameLists({ test_home_assistant: ["call_service"] }),
-            entities: actionNameLists({ "light.test_room": ["turn_on", "turn_off"], "switch.test_lamp": ["toggle"] }),
+        rule: create(GrantSchema, {
+          permission: {
+            case: "autoApprove",
+            value: {
+              evaluator: {
+                case: "homeAssistantEntityControl",
+                value: {
+                  entities: actionNameLists({
+                    "light.test_room": ["turn_on", "turn_off"],
+                    "switch.test_lamp": ["toggle"],
+                  }),
+                },
+              },
+              actions: actionNameLists({ test_home_assistant: ["call_service"] }),
+            },
           },
         }),
       },
@@ -146,59 +180,68 @@ const groups: { name: string; rules: RuleExample[] }[] = [
     name: "Session inbox and environment rules",
     rules: [
       {
-        title: "Inbox access to named Sandbox and inbox tag",
-        rule: create(RuleSchema, {
-          type: "session_inbox_access",
-          operations: ["send_message"],
-          targets: {
-            sandboxes: [{ name: "test-sandbox", uid: "00000000-0000-4000-8000-000000000001" }],
-            inboxTags: ["test-team"],
+        title: "Inbox access to named Environment and inbox tag",
+        rule: create(GrantSchema, {
+          permission: {
+            case: "sendMessage",
+            value: {
+              sandboxes: [{ name: "test-sandbox", uid: "00000000-0000-4000-8000-000000000001" }],
+              inboxTags: ["test-team"],
+            },
           },
         }),
       },
       {
-        title: "Inbox access to all current and future Sandboxes",
-        rule: create(RuleSchema, {
-          type: "session_inbox_access",
-          operations: ["send_message"],
-          targets: { allSandboxes: true },
-        }),
+        title: "Inbox access to all current and future Environments",
+        rule: create(GrantSchema, { permission: { case: "sendMessage", value: { allSandboxes: true } } }),
       },
       {
         title: "Environment access with alternate selectors",
-        rule: create(RuleSchema, {
-          type: "environment",
-          operations: ["resume", "bind_session"],
-          environments: [
-            { sandbox: { name: "test-sandbox", uid: "00000000-0000-4000-8000-000000000002" } },
-            { boundIdentity: { self: true } },
-          ],
+        rule: create(GrantSchema, {
+          permission: {
+            case: "environment",
+            value: {
+              operations: [EnvironmentAccess_Operation.RESUME, EnvironmentAccess_Operation.BIND_SESSION],
+              environments: [
+                { sandbox: { name: "test-sandbox", uid: "00000000-0000-4000-8000-000000000002" } },
+                { boundIdentity: { self: true } },
+              ],
+            },
+          },
         }),
       },
       {
         title: "Environment access for a named bound Identity",
-        rule: create(RuleSchema, {
-          type: "environment",
-          operations: ["resume"],
-          environments: [{ boundIdentity: { name: "test-identity" } }],
+        rule: create(GrantSchema, {
+          permission: {
+            case: "environment",
+            value: {
+              operations: [EnvironmentAccess_Operation.RESUME],
+              environments: [{ boundIdentity: { name: "test-identity" } }],
+            },
+          },
         }),
       },
     ],
   },
   {
-    name: "Kubernetes rules",
+    name: "Session and storage access",
     rules: [
       {
-        title: "Role binding in explicit namespaces",
-        rule: create(RuleSchema, {
-          type: "kubernetes_role_binding",
-          role: { kind: "Role", name: "test-reader" },
-          namespaces: ["test-apps", "test-tools"],
+        title: "Session read",
+        rule: create(GrantSchema, {
+          permission: {
+            case: "session",
+            value: {
+              operations: [SessionAccess_Operation.READ],
+              targetIdentity: { name: "test-session-owner", uid: "00000000-0000-4000-8000-000000000001" },
+            },
+          },
         }),
       },
       {
-        title: "ClusterRole binding",
-        rule: create(RuleSchema, { type: "kubernetes_cluster_role_binding", clusterRole: "test-cluster-reader" }),
+        title: "Read inventory",
+        rule: create(GrantSchema, { permission: { case: "readStoragePoolInventory", value: {} } }),
       },
     ],
   },
@@ -207,40 +250,53 @@ const groups: { name: string; rules: RuleExample[] }[] = [
     rules: [
       {
         title: "Git Smart HTTP fetch and branch creation",
-        rule: create(RuleSchema, {
-          type: "gitSmartHttp",
-          credentialRef: { name: "test-git-credential" },
-          gitSmartHttp: {
-            repositoryUrl: "https://git.test.example/test-owner/test-repo.git",
-            fetch: true,
-            push: [{ refs: "refs/heads/test-*", operations: ["create"] }],
+        rule: create(GrantSchema, {
+          permission: {
+            case: "git",
+            value: {
+              credentialRef: { name: "test-git-credential" },
+              repository: {
+                repositoryUrl: "https://git.test.example/test-owner/test-repo.git",
+                fetch: true,
+                push: [{ refs: "refs/heads/test-*", operations: [GitPushRule_Operation.CREATE] }],
+              },
+            },
           },
         }),
       },
       {
         title: "GitHub pull request operations",
-        rule: create(RuleSchema, {
-          type: "githubApi",
-          credentialRef: { name: "test-git-credential" },
-          githubApi: {
-            apiBaseUrl: "https://api.github.test",
-            repository: "test-owner/test-repo",
-            pullRequests: {
-              read: true,
-              create: { headRefs: ["test-feature-*"] },
-              edit: { author: "credentialPrincipal" },
-              close: { author: "credentialPrincipal" },
+        rule: create(GrantSchema, {
+          permission: {
+            case: "github",
+            value: {
+              credentialRef: { name: "test-git-credential" },
+              repository: {
+                apiBaseUrl: "https://api.github.test",
+                repository: "test-owner/test-repo",
+                pullRequests: {
+                  read: true,
+                  create: { headRefs: ["test-feature-*"] },
+                  editOwn: true,
+                  closeOwn: true,
+                },
+                credentialPrincipalId: "123456789",
+                stacks: { append: true, memberHeadRefs: ["refs/heads/member-*"] },
+              },
             },
-            credentialPrincipalId: "123456789",
           },
         }),
       },
       {
         title: "GitHub read-only rule",
-        rule: create(RuleSchema, {
-          type: "githubApi",
-          credentialRef: { name: "test-git-credential" },
-          githubApi: { repository: "test-owner/test-read-only", pullRequests: { read: true } },
+        rule: create(GrantSchema, {
+          permission: {
+            case: "github",
+            value: {
+              credentialRef: { name: "test-git-credential" },
+              repository: { repository: "test-owner/test-read-only", pullRequests: { read: true } },
+            },
+          },
         }),
       },
     ],
@@ -251,15 +307,19 @@ const groups: { name: string; rules: RuleExample[] }[] = [
       {
         title: "Database login with an internal endpoint",
         egressResolution: "resolves for egress",
-        rule: create(RuleSchema, {
-          type: "postgres",
-          credentialRef: { name: "test-postgres-credential" },
-          postgres: {
-            host: "postgres.test.example",
-            port: 5432,
-            username: "app_reader",
-            databases: ["agentplane", "analytics"],
-            clusterInternal: true,
+        rule: create(GrantSchema, {
+          permission: {
+            case: "postgres",
+            value: {
+              credentialRef: { name: "test-postgres-credential" },
+              endpoint: {
+                host: "postgres.test.example",
+                port: 5432,
+                username: "app_reader",
+                databases: ["agentplane", "analytics"],
+                clusterInternal: true,
+              },
+            },
           },
         }),
       },

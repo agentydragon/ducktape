@@ -8,10 +8,10 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/streams",
     deps = [
         "//agentplane/app/internal/auth",
+        "//agentplane/app/internal/environments",
         "//agentplane/app/internal/federation",
         "//agentplane/app/internal/httpapi",
         "//agentplane/app/internal/httpresponse",
-        "//agentplane/app/internal/sandboxes",
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/history_service/api:history_service_go_proto",
         "//agentplane/proto:identity_go_proto",
@@ -27,8 +27,8 @@ go_test(
     srcs = ["routes_test.go"],
     embed = [":streams"],
     deps = [
+        "//agentplane/app/internal/environments",
         "//agentplane/app/internal/federation",
-        "//agentplane/app/internal/sandboxes",
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/testing/channeltest",
     ],

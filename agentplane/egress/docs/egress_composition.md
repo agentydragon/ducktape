@@ -26,7 +26,7 @@ spec:
     subject:
       identity:
         name: researcher
-    policySets: [github-agentydragon-agent, public-internet]
+    policySetRefs: [{ name: github-agentydragon-agent }, { name: public-internet }]
 ```
 
 ## Opt-in public Internet access

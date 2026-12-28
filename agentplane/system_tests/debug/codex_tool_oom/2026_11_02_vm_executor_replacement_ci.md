@@ -33,7 +33,7 @@ this was separate from the boot-evidence teardown failures seen on other runs.
   the OOM, Runtime had also logged timed-out systemd observations for the old
   executor service and an unrelated native service.
 
-`MEMORY_PROBE` in [the scenario](../../scenarios/vm_sandbox.py)
+`MEMORY_PROBE` in [the scenario](../../scenarios/vm_environment.py)
 reads `/proc/self/cgroup` and selects the observer snapshot for that path. The
 paths therefore identify the services that ran the two commands, rather than
 an observer choosing the wrong leaf. The [systemd launcher](../../../env/runtime/supervision/systemd_launcher.go)

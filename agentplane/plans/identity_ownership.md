@@ -290,7 +290,7 @@ Every Session has exactly one Sandbox; central V1 requires its executor Sandbox.
 records "the exact Identity its Sandbox names now" for both placements, and dispatch refuses when they
 later differ. A rebind changes only the Sandbox: `SetEnvironmentIdentity` sets or clears its acting
 Identity while it is stopped ([`SetIdentity`](../controlplane/environments/internal/service/management/access.go);
-[`identity.tsx`](../frontend/sandboxes/identity.tsx)). Sessions keep their pinned UID and fail
+[`identity.tsx`](../frontend/environments/identity.tsx)). Sessions keep their pinned UID and fail
 dispatch on a mismatch. [Retained Sessions do not block the Sandbox change](../controlplane/environments/internal/service/SPEC.md#caller-and-object-authorization).
 Several attachments per Session are future work
 ([Sandbox-free central Sessions](task_dag.md#sandbox-free-central-sessions)).

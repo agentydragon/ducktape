@@ -283,7 +283,7 @@ async def test_another_replica_logout_ends_only_its_sessions_stream(
 
 async def test_draft_presence_requires_the_requested_session(http: httpx.AsyncClient, peer: Peer) -> None:
     visible, hidden = str(uuid4()), str(uuid4())
-    account = (await rpc(http, "app", "ListDraftThreads")).raise_for_status().json()["accountKey"]
+    account = (await rpc(http, "app", "ListDraftPresence")).raise_for_status().json()["accountKey"]
     for thread in (visible, hidden):
         peer.service.sessions[thread] = session_dispatcher_pb2.Session(session_id=thread)
         target = {"attachment": {"sessionId": thread}}
@@ -292,11 +292,14 @@ async def test_draft_presence_requires_the_requested_session(http: httpx.AsyncCl
         assert (await rpc(http, "app", "WriteThreadDraft", {**target, **body})).status_code == 400
         body["revisionId"] = "11111111-1111-8111-8111-111100000001"
         (await rpc(http, "app", "WriteThreadDraft", {**target, **body})).raise_for_status()
-    assert set((await rpc(http, "app", "ListDraftThreads")).raise_for_status().json()["threadIds"]) == {visible, hidden}
+    assert set((await rpc(http, "app", "ListDraftPresence")).raise_for_status().json()["sessionIds"]) == {
+        visible,
+        hidden,
+    }
     del peer.service.sessions[hidden]
-    assert (await rpc(http, "app", "ListDraftThreads")).raise_for_status().json()["threadIds"] == [visible]
+    assert (await rpc(http, "app", "ListDraftPresence")).raise_for_status().json()["sessionIds"] == [visible]
     peer.service.sessions[hidden] = peer.service.sessions[visible]
-    assert (await rpc(http, "app", "ListDraftThreads")).status_code == 503
+    assert (await rpc(http, "app", "ListDraftPresence")).status_code == 503
 
 
 async def test_authored_drafts_are_independent_of_sessions(http: httpx.AsyncClient, peer: Peer) -> None:
@@ -311,7 +314,9 @@ async def test_authored_drafts_are_independent_of_sessions(http: httpx.AsyncClie
     assert (await rpc(http, "app", "ListThreadDrafts")).status_code == 400
     for invalid in ({}, {"sessionId": thread, "authoredThreadId": thread}):
         assert (await rpc(http, "app", "WriteThreadDraft", {**body, "attachment": invalid})).status_code == 400
-    assert not (await rpc(http, "app", "ListDraftThreads")).raise_for_status().json().get("threadIds")
+    presence = (await rpc(http, "app", "ListDraftPresence")).raise_for_status().json()
+    assert presence["authoredThreadIds"] == [thread]
+    assert not presence.get("sessionIds")
     for other in ({"sessionId": thread}, {"authoredThreadId": str(uuid4())}):
         assert (
             not (await rpc(http, "app", "ListThreadDrafts", {"attachment": other}))

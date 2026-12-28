@@ -600,7 +600,9 @@ def _tenants_grant(scope: Construct) -> None:
     )
 
 
-def _maintenance_script(chart: Chart, name: str, *, schedule: str, description: str, script: str) -> None:
+def _maintenance_script(
+    chart: Chart, name: str, *, schedule: str, description: str, script: str, suspend: bool
+) -> None:
     AdminScript(
         chart,
         name,
@@ -609,7 +611,7 @@ def _maintenance_script(chart: Chart, name: str, *, schedule: str, description: 
             cluster_ref=AdminScriptSpecClusterRef(name=CLUSTER_NAME),
             schedule=schedule,
             time_zone="Etc/UTC",
-            suspend=False,
+            suspend=suspend,
             concurrency_policy=AdminScriptSpecConcurrencyPolicy.FORBID,
             restart_policy=AdminScriptSpecRestartPolicy.NEVER,
             backoff_limit=0,
@@ -636,6 +638,9 @@ def chart(app: App) -> Chart:
         chart,
         "replication-repair",
         schedule="17 * * * *",
+        # CLEANUP(added 2026-12-28): Resume once all six OVH nodes run Talos v1.14.9 and the
+        #   per-volume check passes (cluster/docs/runbooks/talos_cluster_upgrades.md).
+        suspend=True,
         description="Hourly copy-only repair of SeaweedFS volume replica placement, then disk-usage balance.",
         # Keep the boolean value attached: `-doDelete false` parses as true. The CLI
         # otherwise also deletes excess/misplaced replicas. Pruning after a node returns
@@ -658,6 +663,7 @@ def chart(app: App) -> Chart:
         chart,
         FILER_LOG_PURGE,
         schedule="47 4 * * *",
+        suspend=False,
         description="Expire filer metadata change logs older than 30 days.",
         script="fs.log.purge -daysAgo=30 -v\n",
     )

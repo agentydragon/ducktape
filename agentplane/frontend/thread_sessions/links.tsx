@@ -1,4 +1,4 @@
-import { Anchor, Text } from "@mantine/core";
+import { Anchor } from "@mantine/core";
 import { type JSX, useState, useEffect } from "react";
 import { Link, useLocation } from "react-router";
 import { followConnect } from "../transport/connect";
@@ -53,9 +53,7 @@ export function BackToThread({ session, id }: { session: string; id: string }): 
       style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
     >
       <IconMessages aria-hidden="true" />
-      <Text component="span" c="dimmed">
-        {title}
-      </Text>
+      <span style={{ color: "var(--mantine-color-dimmed)" }}>{title}</span>
       <IconArrowLeft aria-hidden="true" />
     </Anchor>
   );
@@ -84,9 +82,7 @@ export function InspectLink({
       style={{ display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}
     >
       <IconLogs aria-hidden="true" />
-      <Text component="span" c="dimmed">
-        {titleText ?? session}
-      </Text>
+      <span style={{ color: "var(--mantine-color-dimmed)" }}>{titleText ?? session}</span>
       <IconArrowRight aria-hidden="true" />
     </Anchor>
   );

@@ -1,4 +1,4 @@
--- name: DraftThreads :many
+-- name: DraftTargetIDs :many
 SELECT DISTINCT thread_id::text FROM thread_draft_revision WHERE operator_issuer=$1 AND operator_subject=$2
     AND body ~ '[^[:space:]]';
 

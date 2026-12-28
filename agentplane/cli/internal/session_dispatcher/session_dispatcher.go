@@ -35,7 +35,7 @@ func (a *commands) createSessionCommand() *cobra.Command {
 	var setupScriptSet bool
 	command := &cobra.Command{
 		Use:   "create SESSION_ID [--sandbox NAME | --sandbox-uid UID] --spec JSON|@FILE|- --identity-uid UID [--setup-script TEXT|@FILE|-] [--additional-instructions TEXT]",
-		Short: "Create a Session in an existing Sandbox",
+		Short: "Create a Session in an existing Environment",
 		Long: `Calls SessionDispatcherService.CreateSession. SESSION_ID is a caller-supplied canonical UUID and is the idempotency key.
 --spec is a SessionSpec in ProtoJSON and chooses the placement kind. Pin the Sandbox UID in the
 placement or with --sandbox-uid. Use --sandbox NAME only for discovery without a UID.
@@ -87,10 +87,10 @@ The command prints the Session resource and materialization status reported by D
 				uid = environmentUID
 			}
 			if environment != "" && uid != "" {
-				return invocation.UsageFailure("omit --sandbox when specifying a Sandbox UID")
+				return invocation.UsageFailure("omit --sandbox when specifying an Environment UID")
 			}
 			if environment == "" && uid == "" {
-				return invocation.UsageFailure("sandbox UID or name is required")
+				return invocation.UsageFailure("Environment UID or name is required")
 			}
 			if setupScriptSet {
 				contents, err := a.ReadValue("--setup-script", setupScript)
@@ -115,7 +115,7 @@ The command prints the Session resource and materialization status reported by D
 			if err != nil {
 				failure := invocation.GRPCFailure(ctx, err)
 				if details, ok := failure.(*invocation.Failure); ok && discovered {
-					details.Message += fmt.Sprintf(" (Sandbox UID %s, Identity UID %s)", uid, identityUID)
+					details.Message += fmt.Sprintf(" (Environment UID %s, Identity UID %s)", uid, identityUID)
 				}
 				return failure
 			}
@@ -129,8 +129,8 @@ The command prints the Session resource and materialization status reported by D
 			return invocation.ShowProto(a.Invocation, []*dispatcherpb.Session{response.GetSession()}, line, protojson.MarshalOptions{})
 		}),
 	}
-	command.Flags().StringVar(&environment, "sandbox", "", "discover the Sandbox UID by name")
-	command.Flags().StringVar(&environmentUID, "sandbox-uid", "", "pin the exact Sandbox UID")
+	command.Flags().StringVar(&environment, "sandbox", "", "discover the Environment UID by name")
+	command.Flags().StringVar(&environmentUID, "sandbox-uid", "", "pin the exact Environment UID")
 	command.MarkFlagsMutuallyExclusive("sandbox", "sandbox-uid")
 	command.Flags().StringVar(&identityUID, "identity-uid", "", "pin the exact Identity UID")
 	command.Flags().StringVar(&specSource, "spec", "", "SessionSpec ProtoJSON, @FILE or - for stdin")
@@ -153,7 +153,7 @@ func (a *commands) discoverSandboxUID(ctx context.Context, name, identityUID str
 	}
 	if uid := descriptor.GetIdentityUid(); uid != "" && uid != identityUID {
 		return "", invocation.ClientFailure(invocation.ExitRefused, "FAILED_PRECONDITION",
-			"Sandbox %s UID %s acts as Identity UID %s, expected %s", name, descriptor.GetUid(), uid, identityUID)
+			"Environment %s UID %s acts as Identity UID %s, expected %s", name, descriptor.GetUid(), uid, identityUID)
 	}
 	return descriptor.GetUid(), nil
 }

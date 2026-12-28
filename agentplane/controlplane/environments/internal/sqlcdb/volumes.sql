@@ -36,11 +36,6 @@ AND v.purpose=$4 AND v.layout=$5 AND v.filesystem=$6
 AND v.sandbox_uid IS NULL AND NOT v.deleting AND NOT v.retired
 RETURNING c.namespace,c.name,c.claim_uid;
 
--- name: AllocateVolume :exec
-INSERT INTO environment_volume (uid,sandbox_uid,purpose,layout,filesystem,storage_class,capacity_bytes)
-VALUES ($1,$2,$3,$4,$5,$6,$7);
-
-
 -- name: AllocationStarted :one
 SELECT allocation_started_at IS NOT NULL OR allocation_uncertain
 FROM environment_volume WHERE uid=$1 AND NOT retired;

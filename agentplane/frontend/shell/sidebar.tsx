@@ -19,7 +19,7 @@ import { ActionsSidebarSection } from "../actions/sidebar";
 import { HistoryRecorderTools } from "../../../util/frontend/transcript/history_recorder_tools";
 import { ResizeHandle, usePaneSize } from "../../../util/frontend/resize_handle";
 import "./sidebar.css";
-import { useRequiredSandboxesLive } from "../sandboxes/live";
+import { useRequiredSandboxesLive } from "../environments/live";
 import { useFrontendConfig } from "../app_config/frontend_config";
 import { useSessionInventory } from "../sessions/live";
 import { ThreadIndex } from "../threads/index";
@@ -117,18 +117,18 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
         >
           <IconX />
         </ActionIcon>
-        <Tooltip label={enabled ? launchLabel : "New session (via Sandboxes)"} withArrow>
+        <Tooltip label={enabled ? launchLabel : "New session (via Environments)"} withArrow>
           <ActionIcon
             className="agentplane-sidebar-new"
             variant="light"
-            aria-label={enabled ? launchLabel : "New session (via Sandboxes)"}
+            aria-label={enabled ? launchLabel : "New session (via Environments)"}
             onClick={() => (enabled ? setPicking(true) : goTo("/sandboxes"))}
           >
             <IconPlus />
           </ActionIcon>
         </Tooltip>
         {picking && (
-          <Modal opened onClose={() => setPicking(false)} title={launchLabel + " · Choose a Sandbox"}>
+          <Modal opened onClose={() => setPicking(false)} title={launchLabel + " · Choose an Environment"}>
             <Stack gap="xs">
               {sandboxes?.map(({ name }) => (
                 <Button
@@ -149,7 +149,7 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
                   goTo("/sandboxes");
                 }}
               >
-                Manage Sandboxes
+                Manage Environments
               </Button>
             </Stack>
           </Modal>
@@ -197,10 +197,10 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
             position="top-start"
           />
         </div>
-        <Tooltip label="Sandboxes" withArrow>
+        <Tooltip label="Environments" withArrow>
           <ActionIcon
             variant={location.pathname === "/sandboxes" ? "light" : "subtle"}
-            aria-label="Sandboxes"
+            aria-label="Environments"
             onClick={() => goTo("/sandboxes")}
           >
             <IconBox />

@@ -49,7 +49,7 @@ function view(identityName: string | null | undefined): JSX.Element {
       <EnvironmentIdentity
         identityName={identityName}
         identityUid={identityName ? `uid-${identityName}` : identityName}
-        environmentStream={liveStream("Sandboxes")}
+        environmentStream={liveStream("Environments")}
       />
     </MemoryRouter>
   );
@@ -71,7 +71,7 @@ it("distinguishes an unavailable environment from one without an identity", asyn
   mocks.identities.mockReturnValue({ identities: null, current: false, status: IDENTITIES });
   mocks.resources.mockReturnValue({ resources: null, current: false, status: BINDINGS });
   await render(undefined);
-  expect(waitingFor()).toBe("Waiting for Sandboxes");
+  expect(waitingFor()).toBe("Waiting for Environments");
   expect(mocks.identities).not.toHaveBeenCalled();
   expect(mocks.resources).not.toHaveBeenCalled();
 

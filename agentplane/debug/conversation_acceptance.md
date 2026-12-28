@@ -2,8 +2,8 @@
 
 Checked against `devel` on 2026-10-15. This file tracks only remaining acceptance work;
 component contracts and implementation details belong in
-[Thread view synchronization](../docs/thread_view_sync.md) and
-[Thread sync requirements](../docs/thread_sync_requirements.md). The accepted D6
+[Session view synchronization](../docs/session_view_sync.md) and
+[Session sync requirements](../docs/session_sync_requirements.md). The accepted D6
 browser-cache growth is a deferred desire, not an open gate.
 
 ## Open gates
@@ -16,4 +16,4 @@ browser-cache growth is a deferred desire, not an open gate.
   long-running bound.
 - **Open and reload cost:** the bytes and time to a usable tail on a phone, for a
   fresh open and a reload from a stale cache, are unmeasured on staging. The
-  [budget sizes](../docs/thread_view_sync.md#reads) are estimates from fold rows.
+  [budget sizes](../docs/session_view_sync.md#reads) are estimates from fold rows.

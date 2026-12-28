@@ -9,7 +9,7 @@ It was based on Claude Code 2.1.252 and Codex `rust-v0.144.1`; it is not a state
 Codex integration. The Sandbox remains the security boundary. Claude and Codex's local operating
 mode still share a resource budget with their tool children.
 
-The [observed VM OOM incident](../../../controlplane/environments/docs/vm_sandboxes.md#guest-resource-controls) demonstrates why a
+The [observed VM OOM incident](../../../controlplane/environments/docs/vm_environments.md#guest-resource-controls) demonstrates why a
 per-harness budget alone cannot keep tool memory from killing its harness. Pod workloads run as
 uid 1000 without capabilities or privilege escalation and with RuntimeDefault seccomp; their
 cgroup filesystem is read-only. The VM systemd manager enforces sibling slice and per-service budgets.

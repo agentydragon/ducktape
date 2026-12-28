@@ -205,3 +205,24 @@ func TestSecretValueIsNotPrinted(t *testing.T) {
 		t.Fatalf("printed the value: %s", got)
 	}
 }
+
+func TestGitHubWriteConstraints(t *testing.T) {
+	repo := &resourcepb.GitHubAPIRule{Repository: "test/project", CredentialPrincipalId: "123", PullRequests: &resourcepb.GitHubPullRequestRule{CloseOwn: true}, Stacks: &resourcepb.GitHubStackRule{Append: true, MemberHeadRefs: []string{"refs/heads/test/*"}}}
+	g := &resourcepb.Grant{Permission: &resourcepb.Grant_Github{Github: &resourcepb.GitHubAccess{CredentialRef: &resourcepb.CredentialRef{Name: "github"}, Repository: repo}}}
+	got, err := ParseRule(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.GitHubAPI.CloseOwn || got.GitHubAPI.EditOwn {
+		t.Fatal("close-only grant changed")
+	}
+	repo.CredentialPrincipalId = ""
+	if _, err := ParseRule(g); err == nil {
+		t.Fatal("accepted writes without principal")
+	}
+	repo.CredentialPrincipalId = "123"
+	repo.Stacks.MemberHeadRefs = nil
+	if _, err := ParseRule(g); err == nil {
+		t.Fatal("accepted stack writes without member head refs")
+	}
+}

@@ -1,5 +1,5 @@
 /**
- * What a status looks like, wherever it is drawn: a thread's, a Sandbox's or a binding's indicator in the page, and
+ * What a status looks like, wherever it is drawn: a thread's, an Environment's or a binding's indicator in the page, and
  * a thread's mark in the tab favicon and title. This is the only place that decides a status's icon and
  * color; mark_glyph.tsx and thread_favicon.ts only draw what these tables say.
  */
@@ -51,7 +51,7 @@ export interface StatusMark {
 /** What the favicon hand-draws for a thread's status; thread_favicon.ts owns the art. */
 export type FaviconShape = "dot" | "chevrons" | "alert" | "power" | "pause" | "archive" | "question";
 
-// Mantine default-palette shades. Blue means live and waiting, for a thread and a Sandbox alike, and
+// Mantine default-palette shades. Blue means live and waiting, for a thread and an Environment alike, and
 // reads apart from both green (a turn running) and gray (switched off or gone).
 const GREEN = "#40c057"; // green-6
 const BLUE = "#4dabf7"; // blue-4
@@ -81,7 +81,7 @@ export const THREAD_STATUS_MARKS: Record<ThreadStatusKind, ThreadStatusMark> = {
   turn_error: { icon: IconAlertTriangle, color: RED, favicon: "alert", glyph: "!" },
   // The harness is down (shut down or lost), whether its runner feed is still attached or has ended.
   stopped: { icon: IconPower, color: GRAY, favicon: "power", glyph: "⏻" },
-  // The owning Sandbox is suspended; the native Session and its history remain available.
+  // The owning Environment is suspended; the native Session and its history remain available.
   suspended: { icon: IconPlayerPause, color: GRAY, favicon: "pause", glyph: "Ⅱ" },
   // Session setup or harness attachment failed.
   failed: { icon: StatusDot, color: RED, favicon: "dot", glyph: "×" },

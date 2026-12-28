@@ -9,47 +9,19 @@ needs its original HarnessStore to resume, even if its workspace changes.
 
 ### Finish operator storage rollout
 
-**Merged, 2026-12-28.** See the [typed API](../controlplane/environments/api/environment_service.proto),
-[pool accounting and Volume recovery](../controlplane/environments/internal/service/SPEC.md#storage-pools),
-[app inventory, selection and launch retries](../frontend/SPEC.md#runtime-diagnostics)
-and [storage Actions](../action_service/SPEC.md#session-delegation-actions).
-The [staging configuration](../../cluster/cdk8s/agentplane/staging.py) grants
-all live Identities pool reads and [caller-Identity auto-approval](../action_service/README.md#execution-profiles).
-Pool reads confer no Volume access. Auto-approval covers Actions running as the
-caller; the backend still checks that caller's grants. Service execution needs
-separate approval. These changes establish the contracts and staging policy.
-The operator workflow still needs an end-to-end check.
-
-**Still to verify or enable:**
-
-1. **Activate storage Actions in staging.** [#28672](https://github.com/agentydragon/ducktape/pull/28672)
-   is separate from the merged Action definitions and
-   [unary Volume manager role](../controlplane/environments/internal/service/SPEC.md#independent-volumes).
-   Verify the deployed catalog, resolved profiles and effective permissions:
-   a caller can list pools, a delegated Volume call fails,
-   and the reviewed service profile can manage Volumes. Never retry a denied
-   delegated request as the service.
-2. **Support paired launch and cleanup.** The
-   [orchestration launcher](../action_service/orchestration_v1/README.md#the-contract)
-   still needs a reviewed path for an explicit workspace and HarnessStore.
-   Test attachment authority separately from allocation. Verify cleanup of a
-   suspended launch by exact Environment UID, release of reservations after
-   teardown and independent retirement of approved disposable Volumes.
-3. **Verify both operator pools.** Staging's `hdd-local` and `ssd-local` were
-   observed Ready and Synced without ceilings. Run the
-   [disposable workspace check](../../cluster/providers/agentplane/README.md#staging-rollout-and-operator-smoke-check)
-   on each. Verify one charge across retries and a marker surviving Pod
-   replacement. Get operator approval before deletion. Confirm retirement,
-   release of the charge and the retained PVs left for cleanup.
-4. **Default the app to explicit allocations.** [#28606](https://github.com/agentydragon/ducktape/pull/28606)
-   would set both slots in the staging Pod presets. Verify a fresh launch,
-   a reused workspace, and recovery after a lost reply without reallocating.
-5. **Retire implicit allocation.** Today omitted slots can still allocate
-   unpooled Volumes from the template. Move remaining callers to explicit UIDs
-   before removing **Template default**. Then require UIDs for required slots
-   and leave omitted optional slots empty. Follow the
-   [unpooled inventory and retirement procedure](../controlplane/environments/internal/service/SPEC.md#roll-out-storage-pools)
-   before requiring pools on all active records.
+1. **Check the launch form in a browser.** Start from a [staging preset](../../cluster/cdk8s/agentplane/staging.py).
+   Launch with fresh Volumes, then reuse an existing workspace. Simulate a
+   lost reply and check that the form retries with the original UIDs and
+   incurs no second charge. The [service smoke check](../../cluster/providers/agentplane/README.md#staging-rollout-and-operator-smoke-check)
+   exercises storage and reattachment but does not cover the form.
+2. **Require a pool for every new Volume.** Cover omitted slots, including
+   [orchestration launches](../action_service/orchestration_v1/README.md#the-contract).
+   Verify that a missing pool or insufficient capacity leaves no reservation.
+   Preserve retries, reattachment and cleanup of existing unpooled Volumes.
+3. **Retire implicit allocation** once remaining callers can supply explicit
+   UIDs. Require UIDs for required slots and leave omitted optional slots empty.
+   Follow the [inventory and retirement procedure](../controlplane/environments/internal/service/SPEC.md#roll-out-storage-pools)
+   before requiring pools on historical records that are still active.
 
 ### Enable the builder workflow
 
@@ -105,15 +77,15 @@ CreateEnvironment {name: build-2, actingIdentityUid: A, workspaceVolumeUid: W,
   compute: {kubernetesPod: pod}} → {uid: F}
 ```
 
-**Current: operator app launches a native Session.** A manager can supply a
-pair with a template today. Preset defaults and reviewed launch via Actions
-are separate rollout steps. For an existing workspace, skip the first call.
+**Current: operator app launches a native Session.** The staging presets
+request a 50 GiB workspace and a 5 GiB HarnessStore in the template’s pool.
+For an existing workspace, skip the first call.
 
 ```text
 CreateVolume {uid: V, poolUid: D, purpose: VOLUME_PURPOSE_WORKSPACE,
   layout: VOLUME_LAYOUT_DIRECTORY_TREE, capacityBytes: "53687091200"} → {volume: {uid: V}}
 CreateVolume {uid: H, poolUid: D, purpose: VOLUME_PURPOSE_HARNESS_STORE,
-  layout: VOLUME_LAYOUT_DIRECTORY_TREE, capacityBytes: "8589934592"} → {volume: {uid: H}}
+  layout: VOLUME_LAYOUT_DIRECTORY_TREE, capacityBytes: "5368709120"} → {volume: {uid: H}}
 CreateEnvironment {name: review-1, template: environment-tools, actingIdentityUid: I,
   workspaceVolumeUid: V, harnessStoreUid: H} → {uid: G}
 CreateSession {sessionId: S, identity: {uid: I}, spec: {cwd: /state/workspaces/project,
@@ -133,7 +105,7 @@ CreateSession {sessionId: S, identity: {uid: I}, spec: {cwd: /state/workspaces/p
   for each Volume. For a builder's own workspace, match the stored creator,
   effective caller and proposed acting Identity by UID. Unknown provenance
   and operator-created Volumes fail that test. Check compatibility, including
-  [node affinity](../controlplane/environments/docs/sandbox_storage.md), and
+  [node affinity](../controlplane/environments/docs/environment_storage.md), and
   exclusive reservation before launch.
 - **Delete.** Allow cleanup of disposable workspaces only with a current rule
   matching pool, purpose and creator. Require an explicit creator selector:
@@ -167,7 +139,7 @@ defaults for unlisted optional fields. Deny on missing or stale policy.
   [eviction](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/#setting-requests-and-limits-for-local-ephemeral-storage)
   can lag writes. Use quotas where limits must be hard.
 - The service supplies security settings, credentials, retained mounts and
-  [executor and proxy images](../../cluster/cdk8s/agentplane/environment_sandbox.py).
+  [executor and proxy images](../../cluster/cdk8s/agentplane/environment_pod.py).
   Pin digests for retries of one incarnation. Verify that replacement,
   resume and automatic wake pick up new pins with the same Volume UIDs.
 

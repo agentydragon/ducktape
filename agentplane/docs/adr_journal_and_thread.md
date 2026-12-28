@@ -8,7 +8,7 @@
 ## Context
 
 "Thread" names the History fold's conversation-style projection of a Session (`thread_*` tables,
-`ReadThreadEntities`; [thread layering](thread_layering.md#authorities-and-representations)).
+`ReadThreadEntities`; [Session layering](session_layering.md#authorities-and-representations)).
 The operator wants two things kept apart by name: the logs we get from a harness or process, and
 the messaging object, with editable messages, that agents and people act on.
 

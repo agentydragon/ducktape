@@ -162,14 +162,10 @@ func (s *Service) DeleteEnvironment(ctx context.Context, request *environmentpb.
 	if err != nil {
 		return nil, err
 	}
-	manager := s.serviceManagers.Has(caller)
-	if !manager && !s.directCreators.Has(caller) {
+	if !s.serviceManagers.Has(caller) && !s.deleters.Has(caller) {
 		return nil, status.Error(codes.PermissionDenied, "service caller cannot delete environments")
 	}
 	return mutated(&environmentpb.DeleteEnvironmentResponse{}, s.applyMutation(ctx, caller, request, func(access *management.Access, name, uid string) error {
-		if !manager {
-			return access.DeleteDirectCreate(ctx, name, uid)
-		}
 		return access.Delete(ctx, name, uid)
 	}))
 }
@@ -229,7 +225,7 @@ func managementError(ctx context.Context, err error) error {
 		return status.FromContextError(err).Err()
 	case errors.As(err, &missing), errors.Is(err, recordstore.ErrNotFound):
 		return status.Error(codes.NotFound, err.Error())
-	case errors.As(err, &invalid):
+	case errors.As(err, &invalid), errors.Is(err, recordstore.ErrHarnessStoreRequired), errors.Is(err, recordstore.ErrWorkspaceRequired):
 		return status.Error(codes.InvalidArgument, err.Error())
 	case apierrors.IsInvalid(err):
 		return status.Error(codes.FailedPrecondition, err.Error())

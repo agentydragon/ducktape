@@ -27,7 +27,7 @@ opens both listeners itself, keeps the executor's open for its whole life and re
 native backend inherits the executor listener as `--listen fd:3`; the Codex backend takes only a URL, so a claim
 for it on port 0 is refused. Pods keep a fixed port.
 
-`EnvironmentSandboxTemplate.executor_resources` overrides only the companion's Kubernetes
+`RunnerPodTemplate.executor_resources` overrides only the companion's Kubernetes
 requests and limits. Runtime's overrides apply to its own container. Both run as UID and GID 1000
 and share writable workspace, home and temporary paths. They also mount the same
 read-only runner disk and use the same proxy and trust settings. The companion shares the optional BuildBuddy key.

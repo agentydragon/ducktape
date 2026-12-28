@@ -35,7 +35,7 @@ changes generated accessors.
 - **Workload labels.** The [controller label](../controlplane/environments/client/reference/environment.go)
   `agentplane.allegedly.works/sandbox-uid` is read by the
   [launcher relay](../../cluster/cdk8s/agentplane/launcher_relay.py) and
-  [app console](../app/internal/sandboxes/console.go). Existing workloads can outlive
+  [app console](../app/internal/environments/console.go). Existing workloads can outlive
   a rollout. The [Langfuse settings](../frontend/observability/langfuse_search.ts)
   instead select the acting Identity UID.
 - **Database.** The [Dispatcher baseline](../controlplane/session_dispatcher/migrations/00056_baseline.sql)

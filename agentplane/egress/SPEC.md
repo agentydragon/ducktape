@@ -1,7 +1,7 @@
 # Agentplane egress proxy
 
 The central proxy [watches policy and credentials](#resources-and-status),
-authorizes outbound requests and substitutes credentials outside the Sandbox.
+authorizes outbound requests and substitutes credentials outside the Environment.
 See the [design decision](docs/adr_sandbox_proxy_gateway.md).
 
 ## Configuration
@@ -45,15 +45,15 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   the leaf's validity and EKU again and resolves it through the shared resolver
   ([how a verifier resolves a peer](../docs/workload_authentication.md#how-a-verifier-resolves-a-peer)):
   one scoped PolicyService lookup of the current registration, whose credential ID and URI must
-  match, and for an owned record an accepted binding equal to its current one. A Sandbox's deletion
+  match, and for an owned record an accepted binding equal to its current one. An Environment's deletion
   timestamp or stop stage does not revoke an otherwise accepted credential: the runner may need to
   stay authenticated while it quiesces and seals final Session history. Revocation takes effect when
-  the record is removed, with its Sandbox or on stop, or its binding is cleared or replaced.
+  the record is removed, with its Environment or on stop, or its binding is cleared or replaced.
   Replaced or stale credentials fail before policy evaluation. There is no cached identity.
 - The resulting policy subject is exactly the record's Identity in the proxy's policy namespace
   (`rules_namespace`), read live and fenced on the UID the record names. Neither a
   certificate subject DN nor a caller-supplied header selects the subject, and the proxy does not
-  read Pods or Sandboxes for it. A bound record that names no Pod yet does not authenticate. An
+  read Pods or Environments for it. A bound record that names no Pod yet does not authenticate. An
   Identity's Pod is provenance, never its subject. A subject no binding names reaches no rule.
 - A standing record, with no owner and no binding, authenticates its subject and proves no Pod:
   every replica presenting its SVID is the same caller, and decisions record no source Pod. No
@@ -69,7 +69,7 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
 ### PostgreSQL
 
 - PostgreSQL egress is enabled only when the central proxy has a complete `postgres` settings
-  block and the Sandbox relay has a PostgreSQL listener. The listener carries a reserved CONNECT
+  block and the Environment relay has a PostgreSQL listener. The listener carries a reserved CONNECT
   over the relay's workload SVID; it never dials that CONNECT authority.
 - Client TLS must name the upstream host with SNI. The proxy authenticates the client using the
   declared credential's placeholder, and independently authenticates upstream using the Secret
@@ -99,7 +99,7 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   and credential substitution.
 
 - [PolicyService](../policy/SPEC.md#reference-resolution) pins the Identity and
-  ordered PolicySets by UID. Sandboxes acting as one Identity share its egress
+  ordered PolicySets by UID. Environments acting as one Identity share its egress
   grants. Missing sets leave other sets effective. Readers enforce
   [expiry](../policy/SPEC.md#expiry) during controller outages. A same-name
   replacement cannot inherit a [standing workload's credential](../docs/workload_authentication.md#standing-workloads).
@@ -211,12 +211,12 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
 
 ## Upstream address
 
-- **A sandbox can read its effective egress rules** with `agentplane egress rules`. The CLI calls
+- **An Environment can read its effective egress rules** with `agentplane egress rules`. The CLI calls
   `EgressRulesService.GetRules` through the local sidecar gRPC route on shared platform port 3130 (the launcher relay for
   VM guests). The shared gRPC listener uses the forward listener's authentication policy,
   certificate and trust roots. The sidecar establishes destination
   TLS through an exact opaque CONNECT route; the destination verifies the actual peer and live
-  Sandbox credential. No caller header selects the subject.
+  Environment credential. No caller header selects the subject.
   The response contains only the caller -- its ServiceAccount, or its Identity by name and current UID -- and its
   redacted rules: hosts, methods, paths,
   credential descriptions, placeholders and presentation targets, never Secret names, keys or
@@ -226,16 +226,16 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   Rules uses the shared native gRPC port 8081. With forward TLS configured, authenticated Rules
   calls require TLS on that same port. Probes and independently authorized operator methods use
   the same TLS gRPC server. Operator callers verify the proxy service SVID and retain their bearer
-  audience/account policy; a Sandbox SVID never authorizes an operator method. Plaintext is refused.
+  audience/account policy; an Environment SVID never authorizes an operator method. Plaintext is refused.
 - `agentplane guide /egress/index.md` and `agentplane guide /egress/credentials.md` read Markdown workflow guides from the shared guide service. Effective access comes from the live
   authenticated rules response.
-- The admitted host is resolved by the proxy, never by the sandbox. A host with any address that
+- The admitted host is resolved by the proxy, never by the Environment. A host with any address that
   is not globally reachable unicast — loopback, private, link-local, carrier-grade NAT, multicast,
   reserved, and the IPv4-mapped IPv6 forms of those — is refused whole with `address-forbidden`;
   a literal address in place of a host is held to the same rule.
 - **A rule may declare its hosts cluster-internal**, which lifts that refusal for private unicast
   addresses — and only for the rules that say so, never for loopback or link-local, which are the
-  sandbox's own interfaces rather than the cluster. It is how an in-cluster service is reached
+  Environment's own interfaces rather than the cluster. It is how an in-cluster service is reached
   through the proxy at all; without it the guard refuses every Service address. A pin is keyed by
   host and port alone, so the check runs again on a cached address: one pinned for a rule that
   declared its host internal is not served to a rule that did not. A host that does not resolve is
@@ -258,7 +258,7 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
 
 - The proxy depends on policy/watch sources and the decision history database. The integration app is a viewer of the
   same resources, never a participant: no part of a decision passes through it, so an app that is
-  down or broken changes nothing about what a sandbox may reach.
+  down or broken changes nothing about what an Environment may reach.
 - The proxy watches policy sets, policy bindings, identities and credential definitions through
   PolicyService. It watches Kubernetes Secrets in the configured credentials namespace; it reads no Pods at all, in any namespace. The rules namespace may be one
   of the workload namespaces, and in both deployments it is the only one; the credentials namespace

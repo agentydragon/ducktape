@@ -115,7 +115,7 @@ it("filters and counts archives from Dispatcher, not App metadata", () => {
   expect(unarchived.archived_count).toBe(0);
 });
 
-it("filters Sandbox membership from Dispatcher Sessions", () => {
+it("filters Environment membership from Dispatcher Sessions", () => {
   const sessions = [watchedSession("thread-id", "opaque-uid"), watchedSession("other-thread-id", "other-uid")];
   const result = selectSessionListPage({ ...listing, sandboxUID: "opaque-uid" }, null, sessions, new Map(), new Map());
   expect(result.threads.map((thread) => thread.metadata.threadId)).toEqual(["thread-id"]);

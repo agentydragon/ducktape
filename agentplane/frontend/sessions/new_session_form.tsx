@@ -24,11 +24,11 @@ import { displayableError } from "../transport/client";
 import type { StreamStatus } from "../transport/stream_status";
 import { Disclosure, DisclosureBody } from "../../../util/frontend/disclosure";
 import { Harness, SessionSpecSchema, type SessionSpec } from "../../proto/session_pb";
-import type { EnvironmentRef } from "../sandboxes/client";
+import type { EnvironmentRef } from "../environments/client";
 import { EnvironmentIdentity } from "./environment_identity";
 
 /**
- * What a new Thread is created with. It starts from the Sandbox's preset and the operator edits it
+ * What a new Thread is created with. It starts from the Environment's preset and the operator edits it
  * for this one Thread, so its state outlives the panel it is shown in being closed.
  */
 export function NewSessionForm({
@@ -49,10 +49,10 @@ export function NewSessionForm({
   target: EnvironmentRef | null;
   identityName: string | null | undefined;
   identityUid: string | null | undefined;
-  /** The stream the Sandbox's descriptor comes from. */
+  /** The stream the Environment's descriptor comes from. */
   environmentStream: StreamStatus;
   showIdentity: boolean;
-  /** Undefined while the Sandbox observation is unavailable; null for a Sandbox with no preset. */
+  /** Undefined while the Environment observation is unavailable; null for an Environment with no preset. */
   presetName: string | null | undefined;
   unavailableReason: ReactNode;
   creating: boolean;
@@ -121,7 +121,7 @@ export function NewSessionForm({
         if (cancelled) return;
         const preset = data.presets.find((candidate) => candidate.name === presetName);
         if (!preset) {
-          reportError(`Sandbox preset ${presetName} is missing from the app configuration.`);
+          reportError(`Environment preset ${presetName} is missing from the app configuration.`);
           return;
         }
         applyPresetDefaults(presetName, data.threadPresets[preset.threadPreset]);
@@ -139,7 +139,7 @@ export function NewSessionForm({
     if (offered.length && !offered.some((option) => option.value === String(harness))) {
       setHarness(Number(offered[0].value) as Harness);
     }
-    // The Sandbox can arrive after the catalog and reset the model without changing the harness.
+    // The Environment can arrive after the catalog and reset the model without changing the harness.
     if (modelCatalog && !models.some((option) => option.model === model)) {
       setModel(models[0]?.model ?? null);
     }
@@ -147,7 +147,7 @@ export function NewSessionForm({
 
   useEffect(() => {
     const option = models.find((entry) => entry.model === model);
-    // A Sandbox binding can arrive before the model catalog; do not erase its default
+    // An Environment binding can arrive before the model catalog; do not erase its default
     // while the selected model is not yet known to this catalog.
     if (!option) return;
     const selection = effortSelectionForModel(option, effort, effortSelectionModel, option.model);
@@ -216,7 +216,7 @@ export function NewSessionForm({
               <Textarea
                 aria-label="Standing instructions"
                 description={
-                  inheritsDefaults ? "From this Sandbox's configured preset; editable for this Session" : undefined
+                  inheritsDefaults ? "From this Environment's configured preset; editable for this Session" : undefined
                 }
                 autosize
                 minRows={2}

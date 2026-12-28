@@ -13,7 +13,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
 	"github.com/google/uuid"
-	corev1 "k8s.io/api/core/v1"
 )
 
 // TODO: Store VolumePurpose in the database and retire this string mapping.
@@ -42,6 +41,11 @@ func parsePurpose(value string) (volumepb.VolumePurpose, error) {
 var ErrRetainedStore = errors.New("retained Session depends on this HarnessStore")
 
 var ErrHarnessStoreIndexUnavailable = errors.New("Dispatcher continuation index requires verification")
+
+var (
+	ErrHarnessStoreRequired = errors.New("harness_store_uid is required for independent storage")
+	ErrWorkspaceRequired    = errors.New("workspace_volume_uid is required by this template")
+)
 
 var ErrVolumeConflict = errors.New("volume identity or backing claim conflicts with an existing record")
 
@@ -232,8 +236,8 @@ func (s *Store) VolumeIDs(ctx context.Context, after uuid.UUID, limit int) ([]uu
 
 // attachVolumes runs in the Sandbox insert transaction. Its row owns both
 // reservations until teardown removes it, including while suspended.
-func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *environmentapi.Environment, defaults bool) error {
-	if !defaults && sb.Spec.HarnessStoreUID == "" && sb.Spec.WorkspaceVolumeUID == "" {
+func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *environmentapi.Environment, independent bool) error {
+	if !independent && sb.Spec.HarnessStoreUID == "" && sb.Spec.WorkspaceVolumeUID == "" {
 		return nil
 	}
 	tmpl, err := scanTemplate(q.VolumeTemplate(ctx, sb.Spec.Template))
@@ -245,6 +249,16 @@ func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *environmentapi.En
 	}
 	if err := templatespec.ValidateTemplateSpec(&tmpl.Spec); err != nil {
 		return ErrVolumeConflict
+	}
+	// Validate the locked template only on new launches. Existing launch
+	// receipts may legitimately predate explicit Volume UIDs.
+	if independent {
+		if sb.Spec.HarnessStoreUID == "" {
+			return ErrHarnessStoreRequired
+		}
+		if tmpl.Spec.WorkspaceVolume != nil && sb.Spec.WorkspaceVolumeUID == "" {
+			return ErrWorkspaceRequired
+		}
 	}
 	reserve := func(raw string, purpose volumepb.VolumePurpose, layout templatespec.VolumeLayout) (ClaimPin, error) {
 		id, err := uuid.Parse(raw)
@@ -270,33 +284,6 @@ func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *environmentapi.En
 		}
 		return p, err
 	}
-	// Snapshot the two independent requests now, before a template edit or
-	// a controller restart. Only plain dynamically provisioned RWO is supported.
-	allocate := func(target *string, purpose volumepb.VolumePurpose, layout templatespec.VolumeLayout, claim corev1.PersistentVolumeClaimSpec) error {
-		size, ok := claim.Resources.Requests.Storage().AsInt64()
-		if !ok || size <= 0 || claim.StorageClassName == nil || *claim.StorageClassName == "" ||
-			len(claim.AccessModes) != 1 || claim.AccessModes[0] != corev1.ReadWriteOnce ||
-			claim.Selector != nil || claim.VolumeName != "" || claim.DataSource != nil || claim.DataSourceRef != nil || claim.VolumeAttributesClassName != nil ||
-			len(claim.Resources.Requests) != 1 || len(claim.Resources.Limits) != 0 {
-			return ErrVolumeConflict
-		}
-		id := uuid.New()
-		value, err := storedPurpose(purpose)
-		if err != nil {
-			return err
-		}
-		err = q.AllocateVolume(ctx, sqlcdb.AllocateVolumeParams{
-			UID:           id,
-			SandboxUID:    new(string(sb.UID)),
-			Purpose:       value,
-			Layout:        string(layout.Type),
-			Filesystem:    layout.Filesystem,
-			StorageClass:  *claim.StorageClassName,
-			CapacityBytes: size,
-		})
-		*target = id.String()
-		return err
-	}
 	bindings := &environmentapi.EnvironmentVolumes{}
 	if raw := sb.Spec.HarnessStoreUID; raw != "" {
 		layout := tmpl.Spec.StateVolume.Layout
@@ -305,11 +292,6 @@ func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *environmentapi.En
 			return err
 		}
 		bindings.State = &environmentapi.StateBinding{Name: pin.Name, UID: pin.UID, Layout: layout}
-	} else if defaults {
-		state := tmpl.Spec.StateVolume
-		if err := allocate(&sb.Spec.HarnessStoreUID, volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, state.Layout, state.Claim); err != nil {
-			return err
-		}
 	}
 	if raw := sb.Spec.WorkspaceVolumeUID; raw != "" {
 		w := tmpl.Spec.WorkspaceVolume
@@ -321,10 +303,6 @@ func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *environmentapi.En
 			return err
 		}
 		bindings.Workspace = &environmentapi.WorkspaceBinding{Name: pin.Name, UID: pin.UID, Layout: w.Layout}
-	} else if w := tmpl.Spec.WorkspaceVolume; defaults && w != nil {
-		if err := allocate(&sb.Spec.WorkspaceVolumeUID, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, w.Layout, w.Claim); err != nil {
-			return err
-		}
 	}
 	sb.Spec.ScopeRuntimeState = sb.Spec.HarnessStoreUID != ""
 	sb.Status.Volumes = bindings

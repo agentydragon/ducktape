@@ -105,7 +105,7 @@ describe("Dispatcher activity owns current Thread status", () => {
     }
   );
 
-  it("shows central blocked activity independently of its executor Sandbox", () => {
+  it("shows central blocked activity independently of its executor Environment", () => {
     const value = hosted();
     value.session!.placement = create(SessionSchema, {
       placement: { kind: { case: "centralSamplerV1", value: {} } },

@@ -1284,7 +1284,7 @@ async def test_sandbox_form_test_coder_preset_layout(view: VisualPage, app: Agen
             "Fills the runtime template, policy sets, and inbox tags. Session defaults stay in app configuration."
         )
     ).to_be_visible()
-    await expect(view.page.get_by_text("The Pod or VM shape this Sandbox runs on")).to_be_visible()
+    await expect(view.page.get_by_text("The Pod or VM shape this Environment runs on")).to_be_visible()
     await view.page.wait_for_selector('.mantine-Pill-root:has-text("test-pr-failed-jobs")', state="attached")
     await expect(view.page.locator(".mantine-Pill-root")).to_have_count(14)
     sandboxes = view.page.get_by_role("table").filter(

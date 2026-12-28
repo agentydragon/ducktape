@@ -11,7 +11,7 @@ For the end-to-end child Session workflow, read the Actions
 `agentplane guide /actions/session_delegation.md` or MCP `get_guide(path="/actions/session_delegation.md")`.
 
 The CLI overlaps `curl` and the Action Service's MCP tools on purpose. All three reach one backend
-authority (the Sandbox's bound Identity, authenticated by its workload SVID) and differ in what the caller has to write.
+authority (the Environment's bound Identity, authenticated by its workload SVID) and differ in what the caller has to write.
 The Actions and Session Dispatcher protos are the references for the generated gRPC clients. The
 guides describe workflows; live service APIs determine available operations and schemas. The older
 hand-written Actions route reference is removed when this API ships. MCP serves clients that only speak MCP
@@ -26,7 +26,7 @@ One command group per service, each configured and failing independently: `agent
 only the Action Service, `environments` calls `EnvironmentService` on Environments, `session-dispatcher`
 uses the Session Dispatcher, `history` uses History, `notifications`
 uses the Session Dispatcher, and `egress` only the Egress rules API.
-Session commands operate on an existing Sandbox; they do not create an environment. A command whose
+Session commands operate on an existing Environment; they do not create an environment. A command whose
 configuration is absent exits `2` naming the missing
 variables and leaves the others usable. Output, configuration, errors and exit codes are shared by every
 group, so another service joins as one more group under them.
@@ -62,8 +62,8 @@ Every command takes `--json` and `--timeout`; paged lists take `--limit` and `--
 
 `environments` uses `AGENTPLANE_ENVIRONMENTS_URL` and its optional
 `AGENTPLANE_ENVIRONMENTS_CREDENTIAL` bearer.
-`get NAME` discovers a Sandbox visible to the caller and shows its UID. Use `get --uid UID`
-to refresh that exact Sandbox. Both forms report current readiness and resume eligibility. Use the fresh descriptor's
+`get NAME` discovers an Environment visible to the caller and shows its UID. Use `get --uid UID`
+to refresh that exact Environment. Both forms report current readiness and resume eligibility. Use the fresh descriptor's
 `resume_eligibility`, `wake_generation`, and opaque `resume_token` when calling
 `resume UID --resume-token TOKEN`. The token
 checks the observed generation, and the backend independently checks current caller policy.
@@ -97,9 +97,9 @@ command ID.
 
 `create` requires `--identity-uid UID` and a placement kind in `--spec`, such as
 `{"placement":{"environmentHosted":{"harness":"HARNESS_CODEX"}}}`. Supply the rest of the spec for
-the selected harness and model. Pin the Sandbox with `--sandbox-uid UID` or its UID in the spec.
+the selected harness and model. Pin the Environment with `--sandbox-uid UID` or its UID in the spec.
 With both UIDs the CLI calls only the Dispatcher. For discovery, use `--sandbox NAME` without a
-Sandbox UID. The CLI checks the returned name and any reported acting Identity UID before
+Environment UID. The CLI checks the returned name and any reported acting Identity UID before
 submitting just the UIDs. It reports the discovered UID even on a Dispatcher refusal.
 
 Use a Dispatcher that accepts scalar placement UIDs before rolling out this CLI. The CLI writes
@@ -107,7 +107,7 @@ Use a Dispatcher that accepts scalar placement UIDs before rolling out this CLI.
 Dispatcher checks both UIDs under the caller's authority. JSON output preserves the returned
 placement and Identity labels.
 After reconciling an uncertain reply, retry with the original UIDs and Session ID. Repeating
-discovery by name could select a replacement Sandbox.
+discovery by name could select a replacement Environment.
 Send model input separately. For Session reads and turn waits, use
 `agentplane guide /actions/session_delegation.md`.
 
@@ -130,7 +130,7 @@ snapshot. Deleted Session records remain absent even if History is retained. Thi
 environment-free central Sessions.
 
 Dispatcher lists only Session records visible to the caller; History separately scopes retained reads
-to its recorded Identity. Environment discovery lists current Sandboxes bound to the calling Identity.
+to its recorded Identity. Environment discovery lists current Environments bound to the calling Identity.
 Follow the continuation returned by each service. An empty list or `NOT_FOUND` can mean a target falls
 outside that view. For a task requiring broader access, use `agentplane rpc actions GetAction '{"groupKey":"GROUP","actionKey":"ACTION"}'` to
 look for an offered service profile and `agentplane guide /actions/session_delegation.md` for the read workflow.
@@ -221,15 +221,15 @@ The Action and Session gRPC clients use `HTTPS_PROXY` for proxy resolution even 
 `http`; they open an HTTP CONNECT tunnel, carrying h2c to the egress proxy. `NO_PROXY` excludes targets
 from proxying. Egress rules use a local sidecar gRPC route, bypassing the forward proxy. `subscribe` also accepts `--session ID`, which wins over the metadata variable.
 Only that Session ID is sent to the subscription API; the service resolves its exact native placement.
-The CLI reads a raw Session ID; it has no Sandbox identity or destination envelope.
+The CLI reads a raw Session ID; it has no Environment identity or destination envelope.
 
 Credential scope:
 
 - A configured placeholder is sent as `authorization: Bearer <placeholder>` gRPC metadata on each
-  RPC. Sandbox SVID routes need no bearer. The CLI never
+  RPC. Environment SVID routes need no bearer. The CLI never
   prints the value and has no flag to supply another credential, bypass the proxy, or skip certificate
   verification.
-- First-party service calls use the Sandbox's bound Identity via its workload SVID
+- First-party service calls use the Environment's bound Identity via its workload SVID
   ([workload authentication](../docs/workload_authentication.md)). `rpc actions GetActionPolicy '{}'` reports that Identity.
   A separately granted Kubernetes credential lets the egress proxy impersonate its named
   ServiceAccount for Kubernetes API calls.
@@ -270,7 +270,7 @@ is `126` or `127`.
 **Exit status is the platform's answer, never a payload's.** It reports whether the platform did what was
 asked, from the service's own state (for an Action, its `state`). The CLI never reads what a service
 passes through to decide it: an Action's `execution.result`, a notification's payload, the contents of an
-egress rule. A sandbox script that exits `3` is a `succeeded` Action whose `execution.result.exit` holds
+egress rule. An Environment script that exits `3` is a `succeeded` Action whose `execution.result.exit` holds
 the `3`, so `submit --wait` exits `0`; an MCP tool's `isError: true` is the same. A number the CLI
 returns is never a script's, even when they coincide. A caller that needs the payload's verdict reads it,
 and the CLI has no wiring specific to one kind of Action:
@@ -412,7 +412,7 @@ when the client deadline expires. A failed watch can be reopened by request ID w
 change. The CLI uses the generated gRPC API
 ([Action Service spec](../action_service/SPEC.md), [proto](../action_service/api/action_service.proto)).
 
-At the Go service cutover, refresh the runner image/CLI in every existing Sandbox before it resumes.
+At the Go service cutover, refresh the runner image/CLI in every existing Environment before it resumes.
 Older CLI binaries call the removed HTTP receipt wait parameters and emit the legacy JSON field and enum
 names; the generated client and this ProtoJSON shape ship together with the Go service.
 

@@ -1,6 +1,6 @@
 # Agentplane environment services
 
-Environment Runtime owns Sandbox identity, external control, Session management,
+Environment Runtime owns Environment identity, external control, Session management,
 harnesses, journals, History delivery and coordinated shutdown. Execution owns typed process and
 filesystem operations and the native exec-server. The `sessions` and `environments` binaries stay outside
 `env/`, as does the [central sampler](../sampler/README.md), which may use the Executor protocol and

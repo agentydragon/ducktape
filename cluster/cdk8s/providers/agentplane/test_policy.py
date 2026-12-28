@@ -27,7 +27,7 @@ def test_all_identities_resolves_only_the_set(scratch_chart: Chart) -> None:
     )
     assert policy.to_json()["spec"]["forProvider"]["grants"] == [{"readStoragePoolInventory": {}}]
     assert binding.to_json()["spec"] == {
-        "forProvider": {"subject": {"allIdentities": True}, "policySets": ["reader"]},
+        "forProvider": {"subject": {"allIdentities": True}, "policySetRefs": [{"name": "reader"}]},
         "referencePolicies": {"policySets": {"reader": {"resolve": "Always"}}},
     }
 

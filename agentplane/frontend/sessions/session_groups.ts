@@ -3,25 +3,25 @@ import { summaryEnvironment, type SessionListItem } from "./inventory";
 import type { EnvironmentDescriptor } from "../../controlplane/environments/api/environment_service_pb";
 
 /**
- * A flat newest-first Thread list folded into Sandbox groups, including Sandboxes without
- * Threads. A missing Sandbox still has a group for its retained Session history.
+ * A flat newest-first Thread list folded into Environment groups, including Environments without
+ * Threads. A missing Environment still has a group for its retained Session history.
  */
 
 export interface ThreadGroup {
-  /** Name plus nonempty Sandbox UID, so recreated incarnations remain separate in the list. */
+  /** Name plus nonempty Environment UID, so recreated incarnations remain separate in the list. */
   identity: string;
   sandboxName: string;
-  /** The Sandbox's live view, or null once it no longer exists. */
+  /** The Environment's live view, or null once it no longer exists. */
   sandbox: EnvironmentDescriptor | null;
-  /** Historical rows are grouped only by retained History data and never attach to a live Sandbox. */
+  /** Historical rows are grouped only by retained History data and never attach to a live Environment. */
   historical: boolean;
   /** Newest first, matching the API's own order. */
   threads: SessionListItem[];
 }
 
 /**
- * Groups with visible Threads come first in newest-Thread order. Existing Sandboxes without a
- * visible Thread follow in inventory order. Archived filtering never hides an existing Sandbox,
+ * Groups with visible Threads come first in newest-Thread order. Existing Environments without a
+ * visible Thread follow in inventory order. Archived filtering never hides an existing Environment,
  * nor the Thread that is open (`openThreadId`), so the reader can always find where they are.
  */
 export function groupThreads(

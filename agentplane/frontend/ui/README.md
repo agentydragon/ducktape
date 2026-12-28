@@ -21,18 +21,18 @@ index with its meaning in the same change.
 | IconHistory       | Historical or debug record                                  | Debug history, historical Session state, LastSeen   |
 | IconArchive       | Archive                                                     | Archive a Session or Thread                         |
 | IconArchiveOff    | Unarchive / reopen                                          | Unarchive a Session, reopen a closed Thread         |
-| IconTrash         | Delete                                                      | Delete a Sandbox                                    |
+| IconTrash         | Delete                                                      | Delete an Environment                               |
 | IconSend          | Send a message                                              | Composer Send                                       |
 | IconPlayerStop    | Interrupt the active turn                                   | Composer Interrupt                                  |
-| IconPlayerPlay    | Resume                                                      | Resume a suspended Sandbox                          |
-| IconPlayerPause   | Suspend                                                     | Suspend a Sandbox                                   |
+| IconPlayerPlay    | Resume                                                      | Resume a suspended Environment                      |
+| IconPlayerPause   | Suspend                                                     | Suspend an Environment                              |
 | IconPlayerStop    | Stop                                                        | See Interrupt above (same glyph, different surface) |
 
 ## Navigation and controls
 
 | Icon                               | Meaning                                      |
 | ---------------------------------- | -------------------------------------------- |
-| IconBox                            | Sandboxes (sidebar)                          |
+| IconBox                            | Environments (sidebar)                       |
 | IconDatabase                       | Volumes (sidebar)                            |
 | IconFingerprint                    | Identities (sidebar)                         |
 | IconListCheck                      | All actions (sidebar)                        |

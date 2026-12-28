@@ -1,8 +1,8 @@
 # Environments
 
 Environments serves EnvironmentService on every replica at `sessions:8080`, using the
-Session Dispatcher server SVID; each Sandbox has one owner for reconciliation and Runtime observation.
-[Serving contract](SPEC.md#environmentservice-listener). App and Actions use service SVIDs. Actions preserves effective-Identity delegation for list/get/resume and the separate launcher grant for reviewed orchestration. Managed Sandbox CLIs use the dedicated local route. Dispatcher uses the local API for inventory and automatic wake. `wake_executors` grants `WakeEnvironment` to exact service SVIDs. `wake_service_callers` names the service requesters it accepts.
+Session Dispatcher server SVID; each Environment has one owner for reconciliation and Runtime observation.
+[Serving contract](SPEC.md#environmentservice-listener). App and Actions use service SVIDs. Actions preserves effective-Identity delegation for list/get/resume and the separate launcher grant for reviewed orchestration. Managed Environment CLIs use the dedicated local route. Dispatcher uses the local API for inventory and automatic wake. `wake_executors` grants `WakeEnvironment` to exact service SVIDs. `wake_service_callers` names the service requesters it accepts.
 
 `environment_service.runtime_proxy` enables lifecycle and diagnostic forwarding on the
 EnvironmentService listener ([receiver contract](SPEC.md#optional-runtime-lifecycle-and-diagnostics-receiver)).
@@ -13,13 +13,13 @@ The standalone [Runtime Gateway](../../runtime_gateway/SPEC.md) serves HarnessHo
 [`client/`](client/) holds the packages other components import: `reference` (the names and metadata that refer to an
 Environment), `access` (environment lifecycle rules) and `observedstate` (the descriptor's suspension values).
 
-The controller reconciles each Sandbox record into state and optional workspace
-PVCs. While the Sandbox runs, its template selects a Pod or KubeVirt VM running as the Identity named in the spec.
-Contract: [`SPEC.md`](SPEC.md). Requesters write Sandbox desired state through EnvironmentService; this
-controller reconciles each Sandbox and owns its status. Each runner serves mTLS on its workload network, and the Environments proxy connects to the
-current incarnation using its per-incarnation certificate. The Sandbox owner binds the workload and boot directly with a narrow SVID, then uses [matching gateway observations](../../runtime_gateway/SPEC.md#controller-lifecycle). Proxy watches cannot replace the binding. History and telemetry
-use the egress sidecar's platform routes. The Sandbox's identity reaches its runner
-through the Sandbox's launch ConfigMap (a Pod mounts it, a VM gets it as a disk). Session launch
+The controller reconciles each Environment record into state and optional workspace
+PVCs. While the Environment runs, its template selects a Pod or KubeVirt VM running as the Identity named in the spec.
+Contract: [`SPEC.md`](SPEC.md). Requesters write Environment desired state through EnvironmentService; this
+controller reconciles each Environment and owns its status. Each runner serves mTLS on its workload network, and the Environments proxy connects to the
+current incarnation using its per-incarnation certificate. The Environment owner binds the workload and boot directly with a narrow SVID, then uses [matching gateway observations](../../runtime_gateway/SPEC.md#controller-lifecycle). Proxy watches cannot replace the binding. History and telemetry
+use the egress sidecar's platform routes. The Environment's identity reaches its runner
+through the Environment's launch ConfigMap (a Pod mounts it, a VM gets it as a disk). Session launch
 defaults live in the app's preset catalog and are resolved before an opening reaches the Dispatcher.
 Deletion first has the runner seal every
 Session: the controller calls `GatewayLifecycleService.Quiesce` through the Runtime Gateway and sets the
@@ -27,12 +27,12 @@ Session: the controller calls `GatewayLifecycleService.Quiesce` through the Runt
 `status.quiescedIncarnation`. The controller uses `lifecycle_gateway_target` with the client certificate
 from `runner_gateway_tls`. The controller's `runtime_watch_heartbeat_timeout` bounds both the initial
 Runtime binding and silence between gateway observations. `quiesce_timeout` bounds each Quiesce RPC
-within the remaining Sandbox writer deadline. Both are positive durations and default independently
+within the remaining Environment writer deadline. Both are positive durations and default independently
 to 30s when omitted. Wait for all controller replicas to upgrade before relying on overrides.
-`identity_claims` is a required setting (`disabled: {}`, or `enabled` with `request_timeout` and `sync_interval`) for the Sandboxes' claims on their Identities; see [SPEC](SPEC.md#identity).
-Storage layouts, compatible attachments and retained identities: [Sandbox storage](docs/sandbox_storage.md).
+`identity_claims` is a required setting (`disabled: {}`, or `enabled` with `request_timeout` and `sync_interval`) for the Environments' claims on their Identities; see [SPEC](SPEC.md#identity).
+Storage layouts, compatible attachments and retained identities: [Environment storage](docs/environment_storage.md).
 
-Each incarnation runs with the Sandbox's `WorkloadCredential`, which the controller requests
+Each incarnation runs with the Environment's `WorkloadCredential`, which the controller requests
 through [`identity/credentials/requester`](../../identity/credentials/README.md) and the Policy Controller
 issues; the controller creates no Certificate. It starts a runner only once the record is issued,
 binds the record to the Pod or VMI it started, and publishes that incarnation once the record
@@ -45,26 +45,26 @@ current VMI before mounting that Secret into the sidecar; it does not mount it i
 container.
 
 Because that condition is set only once the History Service's ingress has
-acknowledged every seal, deleting a Sandbox waits while the History Service is down or rolling;
+acknowledged every seal, deleting an Environment waits while the History Service is down or rolling;
 everything else the controller does is unaffected.
 
 A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) controller:
 
-- [`environmentapi`](environmentapi/types.go) contains the Sandbox record and scheme, with Bazel
+- [`environmentapi`](environmentapi/types.go) contains the Environment record and scheme, with Bazel
   visibility limited to Environments. Crossplane compiles the [template schema](templatespec/types.go)
   against its own Kubernetes dependencies. Bazel runs the pinned `controller-gen` and Go SDK to
   generate deep-copy methods from declared inputs.
 - [`controller.go`](internal/controller/controller.go): one reconcile per `Sandbox`. Its VM, VMI, ConfigMap,
-  Pods and state and workspace PVCs (by the Sandbox label) map back to it; a template's record store notice
-  ([`templates.go`](internal/controller/templates.go)) retries the Sandboxes naming it, and an Identity change
-  retries every Sandbox. A start waiting for its credential retries until PolicyService reports it issued.
-  Every object the controller makes for a Sandbox also carries the Sandbox's UID label (`agentplane.allegedly.works/sandbox-uid`), which names its
-  Sandbox without an owner reference or the name.
-- [`teardown.go`](internal/controller/teardown.go): a deleted Sandbox's Pod and VM, then its PVCs and launch
-  ConfigMap, found by the UID label, deleted before the Sandbox's record goes.
-- [`records.go`](internal/controller/records.go): the controller reads Sandboxes from their rows and every other kind
-  from the API server, and requeues each Sandbox whose row changes.
-- [`vm.go`](internal/controller/vm.go): a VM Sandbox's VirtualMachine (types from `kubevirt.io/api`), its run strategy,
+  Pods and state and workspace PVCs (by the Environment label) map back to it; a template's record store notice
+  ([`templates.go`](internal/controller/templates.go)) retries the Environments naming it, and an Identity change
+  retries every Environment. A start waiting for its credential retries until PolicyService reports it issued.
+  Every object the controller makes for an Environment also carries the Environment's UID label (`agentplane.allegedly.works/sandbox-uid`), which names its
+  Environment without an owner reference or the name.
+- [`teardown.go`](internal/controller/teardown.go): a deleted Environment's Pod and VM, then its PVCs and launch
+  ConfigMap, found by the UID label, deleted before the Environment's record goes.
+- [`records.go`](internal/controller/records.go): the controller reads Environments from their rows and every other kind
+  from the API server, and requeues each Environment whose row changes.
+- [`vm.go`](internal/controller/vm.go): a VM Environment's VirtualMachine (types from `kubevirt.io/api`), its run strategy,
   and the VMI and virt-launcher Pod its status comes from.
 - [`internal/runtimecredentials`](internal/runtimecredentials): credential decisions, Identity subject fences
   and WorkloadCredential requests. It receives object snapshots and holds no Kubernetes client.
@@ -77,7 +77,7 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
   A retained legacy credential without an Identity is revoked before
   the next start; a running incarnation with one is replaced.
 - [`controlplane/cmd/main.go`](../cmd/main.go): the manager, its cache limited to one namespace.
-- [`cache.go`](internal/controller/cache.go): the cache holds only objects carrying the Sandbox label (ConfigMaps,
+- [`cache.go`](internal/controller/cache.go): the cache holds only objects carrying the Environment label (ConfigMaps,
   and the other kinds it creates or watches), every Identity in the namespace and Pod Events.
   Runtime facts come only from direct in-memory observation. The Controller does not read
   per-Sandbox connection Leases or create per-Sandbox routing Services or EndpointSlices. It needs no Kubernetes Lease permissions.
@@ -124,9 +124,9 @@ back only to a writer that omits the column, such as the Goose 36 release. Check
 `Ready`, Session startup and a status write after reconciliation. Reverting binaries
 cannot restore scripts already cleared from Environment records.
 
-## Sandbox records
+## Environment records
 
-[Sandbox records](environmentapi/types.go) live in the Environments database.
+[Environment records](environmentapi/types.go) live in the Environments database.
 The [record store](internal/recordstore/store.go) reads by namespace and name or exact UID,
 and lists pages in name order. The UID identifies one incarnation of a reusable name.
 The revision fences writes and ownership changes. The generation tracks desired state.
@@ -134,8 +134,8 @@ The optional launch preset maps directly to the database column. Only the legacy
 decoder reads it from a label. Kubernetes clients and schemes handle the actual workload objects.
 The database retains the existing metadata encoding for labels and annotations, and
 [migrations](internal/recordstore/environment_migration.go) decode older JSON records.
-The Sandbox Controller reconciles desired state and owns status. EnvironmentService reads
-[exact Sandbox incarnations and Identity bindings](internal/environmentreader/reader.go)
+The Environment Controller reconciles desired state and owns status. EnvironmentService reads
+[exact Environment incarnations and Identity bindings](internal/environmentreader/reader.go)
 and serves the canonical `EnvironmentDescriptor` through get, list and watch.
 [Management RPCs](internal/service/management.go) provide template listing,
 idempotent creation and [guarded updates](internal/service/management/access.go)
@@ -145,10 +145,10 @@ The Dispatcher reserves budget for automatic wake on send. Environments handles 
 wake and explicit resume. See the [lifecycle guide](lifecycle/README.md) for the
 write path and [authority rules](lifecycle/SPEC.md#authority) for the distinct
 Identity, broker and operator grants. Despite its name, `spec.resumePolicy.allowOwnServiceAccount`
-opts the Sandbox's exact live Identity into automatic wake from idle suspension only.
+opts the Environment's exact live Identity into automatic wake from idle suspension only.
 
 `status.operatingMode` is the controller's effective-mode report. It is absent until the controller
-first reconciles a new Sandbox, so descriptors expose an unspecified mode and phase instead of
+first reconciles a new Environment, so descriptors expose an unspecified mode and phase instead of
 deriving actual state from `spec.running`. Deletion requires an explicitly reported `Suspended` mode;
 send-triggered wake work stays queued without a wake deadline until a mode is reported.
 
@@ -157,7 +157,7 @@ readers project it as `EnvironmentDescriptor.observed_state.autosuspend_blockers
 nullable Session IDs.
 
 `spec.inboxTags` are plain strings with no backing object; a `session_inbox_access` rule targeting
-one covers every Sandbox holding it ([messages](../../subscriptions/docs/agents/messages.md)).
+one covers every Environment holding it ([messages](../../subscriptions/docs/agents/messages.md)).
 
 Kubebuilder markers on [`EnvironmentTemplateSpec`](templatespec/types.go) shape
 `spec.forProvider` in Crossplane's `EnvironmentTemplate` CRD. The
@@ -165,7 +165,7 @@ Kubebuilder markers on [`EnvironmentTemplateSpec`](templatespec/types.go) shape
 rules on a real API server. Bound every list a rule iterates or sits under with `MaxItems` to stay
 within the server's cost budget.
 
-For integration tests, [`EnvironmentCluster`](testing/environmentcluster/kubernetes.py) seeds a running Sandbox in the
+For integration tests, [`EnvironmentCluster`](testing/environmentcluster/kubernetes.py) seeds a running Environment in the
 Environments database and its Pod on an envtest API server.
 [Namespace helpers](testing/environmentcluster/environment_namespace.py) provide shared Kubernetes fixture operations.
 
@@ -177,7 +177,7 @@ replicas rejected it as unknown. All four templates still showed `Ready=True` wh
 `Synced=False`. A new start uses the saved spec for the pinned UID, so a failed update
 can leave it on an older image or mount layout.
 
-For a field that changes how a Sandbox starts, split the rollout at these checks:
+For a field that changes how an Environment starts, split the rollout at these checks:
 
 1. **Deploy readers first.** Teach [EnvironmentService](internal/service/templates.go)
    and the record store to accept the new field and keep the current declarations usable.
@@ -197,15 +197,15 @@ For a field that changes how a Sandbox starts, split the rollout at these checks
 If a check fails, stop advancing. While both forms work, revert declarations and paired
 image pins together and verify saved specs before rolling readers back. If the field is
 already required, restore compatible admission first. Recreating a template under the
-same name breaks existing Sandbox UID bindings.
+same name breaks existing Environment UID bindings.
 
 ## Running
 
-The cdk8s construct in `cluster/cdk8s/agentplane/sandbox_controller.py` owns the Environments
-Deployment and RBAC. The templates' specs are rendered in `environment_sandbox.py`, and staging declares them as
+The cdk8s construct in `cluster/cdk8s/agentplane/environment_controller.py` owns the Environments
+Deployment and RBAC. The templates' specs are rendered in `environment_pod.py`, and staging declares them as
 EnvironmentTemplate records (`staging.py`). CI publishes the serving
 image as `agentplane-environments`. The process reads YAML settings from the path in
-`AGENTPLANE_ENVIRONMENTS_CONFIG_FILE`, checked against [`config.proto`](config.proto); `sandbox_controller.py` renders
+`AGENTPLANE_ENVIRONMENTS_CONFIG_FILE`, checked against [`config.proto`](config.proto); `environment_controller.py` renders
 them.
 
 ```bash
@@ -214,16 +214,16 @@ AGENTPLANE_ENVIRONMENTS_CONFIG_FILE=<settings.yaml> \
 ```
 
 At startup the controller discovers whether the cluster serves KubeVirt's API and only then watches
-VirtualMachines and VMIs. Without that API, VM Sandboxes report `Running=False` with reason
-`KubeVirtMissing`, and Pod Sandboxes are unaffected. It uses the
+VirtualMachines and VMIs. Without that API, VM Environments report `Running=False` with reason
+`KubeVirtMissing`, and Pod Environments are unaffected. It uses the
 in-cluster config or `KUBECONFIG`, serves metrics on `:8080` and `/healthz`/`/readyz`
-on `:8081`, and claims Sandbox rows for reconciliation.
+on `:8081`, and claims Environment rows for reconciliation.
 
 In staging, [Sessions](../session_dispatcher/README.md#deployment) runs the controller.
 Environments keeps its records in the Sessions database: startup
 checks publication and opens `environment_records`. Standalone fixtures can use a separate
 database. Each replica applies Environment migrations before the manager starts.
-Each `sandbox_record` row holds the Sandbox UID, namespace, name, pins and revision.
+Each `sandbox_record` row holds the Environment UID, namespace, name, pins and revision.
 [Typed child records](internal/sqlcdb/store.sql) supply the rest of the snapshot.
 EnvironmentService enforces admission, including requiring a stop before an Identity change.
 Writers check name availability or the observed revision. Each change notifies
@@ -262,7 +262,7 @@ Check Runtime observations separately. An old condition cannot establish current
 ### Runtime assignment storage
 
 Migration 16 makes `runtime_assignment` the only stored copy. Updates still take the
-Sandbox row lock, advance its resource version and notify watchers in the same
+Environment row lock, advance its resource version and notify watchers in the same
 transaction. A withdrawal retains its generation even after the endpoint is gone.
 
 **Deployment gate:** Roll the intermediate release to every replica before
@@ -283,7 +283,7 @@ to its live UID when writing a new binding; requests that include a UID must sti
 Identity. Reads, controller reconciliation and claim sync never recover a missing or stale pin from the
 current name, an Identity claim or a `WorkloadCredential`.
 
-Explicit rebinds append a fresh binding ID to the Sandbox claim key. An
+Explicit rebinds append a fresh binding ID to the Environment claim key. An
 earlier release can only remove its own binding, even when the Identity
 changes back. The write transaction takes a shared lock against controller
 claim sync before registration and holds it until commit. During upgrades
@@ -295,16 +295,16 @@ issued subject, while claim sync removes claims that no longer correspond to an 
 resume under a live Identity, stop the Environment and explicitly rebind it. Keep UID checks in rollback
 images as well.
 
-EnvironmentService answers Get, List and Watch from the rows: a watch re-reads a Sandbox when its row's notice arrives, and every row it shows or
-the table holds when the LISTEN connection drops or returns. The Runtime proxy reads Sandboxes from
-the rows too, with no Sandbox informer: it reconciles a Sandbox's Runtime observer when its row's
-notice arrives, and every recorded Sandbox when the LISTEN connection drops or returns. Its Pods and
+EnvironmentService answers Get, List and Watch from the rows: a watch re-reads an Environment when its row's notice arrives, and every row it shows or
+the table holds when the LISTEN connection drops or returns. The Runtime proxy reads Environments from
+the rows too, with no Environment informer: it reconciles an Environment's Runtime observer when its row's
+notice arrives, and every recorded Environment when the LISTEN connection drops or returns. Its Pods and
 KubeVirt objects stay informer reads. A replica is not ready while that connection is down.
 
-The record store also holds the templates Sandboxes name, as `environment_template` rows written through
+The record store also holds the templates Environments name, as `environment_template` rows written through
 EnvironmentService's template RPCs by the services in `environment_service.template_writers`
 ([service README](internal/service/README.md)): in staging the Crossplane provider, in the system tests the
-fixture's stand-in for it. A new Sandbox resolves its template name once in the same transaction that writes its
+fixture's stand-in for it. A new Environment resolves its template name once in the same transaction that writes its
 row, and stores that UID in `sandbox_record.template_uid`. If the name is absent, the row stays unresolved. Once
 created, the template name and UID are immutable together: retries and spec, status, or deletion writes do not
 resolve the name again. An unresolved reference stays unresolved if a template later takes the name.
@@ -312,7 +312,7 @@ resolve the name again. An unresolved reference stays unresolved if a template l
 At each start the controller reads the live spec by the recorded UID. In-place template edits take effect at the
 next start. A deleted template makes the next start report `TemplateNotFound`, even if its name is reused. An
 existing workload keeps its rendered spec. The controller uses the display name to route
-`environment_template_changes` notifications. After a LISTEN gap it queues every Sandbox in one namespace scan, including
+`environment_template_changes` notifications. After a LISTEN gap it queues every Environment in one namespace scan, including
 those whose template disappeared during the gap.
 `ListEnvironmentTemplates` lists the live template names.
 
@@ -321,27 +321,27 @@ cannot prove historical template identity. An unresolved or deleted UID yields `
 
 ## Reconciliation and handoff
 
-Each [controller](internal/controller/ownership.go) claims Sandboxes individually in [PostgreSQL](internal/recordstore/ownership.go). Successful passes schedule renewal within one third of `sandbox_ownership_duration`. A clean drain expires the process's claims and wakes peers. After a crash a peer can take over at expiry, advancing the Sandbox version. Adding replicas leaves live claims in place. Check owner, Sandbox UID, Runtime incarnation, create, suspend and wake on handoff. [Mixed-version checks](../README.md#rollout-with-active-sessions).
+Each [controller](internal/controller/ownership.go) claims Environments individually in [PostgreSQL](internal/recordstore/ownership.go). Successful passes schedule renewal within one third of `sandbox_ownership_duration`. A clean drain expires the process's claims and wakes peers. After a crash a peer can take over at expiry, advancing the Environment version. Adding replicas leaves live claims in place. Check owner, Environment UID, Runtime incarnation, create, suspend and wake on handoff. [Mixed-version checks](../README.md#rollout-with-active-sessions).
 
 Each replica uses half the record
 pool limit (at least one worker) and a separate pool of that size plus one for
 transaction-scoped advisory locks. The extra slot is for Identity claim sync.
 The locks serialize ordinary handoff per name. PostgreSQL releases a lock when
 its transaction or connection ends. An external call can still finish afterward.
-The controller rechecks the Sandbox revision after registration inspection.
+The controller rechecks the Environment revision after registration inspection.
 Credential changes then require the observed registration UID and revision,
 or absence for a new record. Upgrade PolicyService before the controller;
 older servers ignore the revision preconditions. Roll back in reverse order.
 
 Each Sandbox-owned Kubernetes create first reserves a unique attempt in
-`sandbox_child_create`. Recovery checks the live child's Sandbox UID and attempt.
+`sandbox_child_create`. Recovery checks the live child's Environment UID and attempt.
 The reservation prevents finalization until confirmed. A throttle rejection can retry;
 an uncertain create reports `ChildCreateUnconfirmed` when no matching object
 is found, incrementing `agentplane_sandbox_unconfirmed_create_total`. Independent volumes use
 their existing provisioning attempts. Deletes target exact UIDs. Quiescence
 requests retain their own persisted attempts and Runtime fences.
 
-For a blocked create, inspect `environment_records.sandbox_child_create` by Sandbox UID, name, attempt and `started_at`. Match the live object's Sandbox UID and create-attempt annotation. If the object is absent, investigate the API server outcome. Only remove that exact UID and attempt after stopping writers and proving the POST cannot still land. Preserve uncertain storage for inspection.
+For a blocked create, inspect `environment_records.sandbox_child_create` by Environment UID, name, attempt and `started_at`. Match the live object's Environment UID and create-attempt annotation. If the object is absent, investigate the API server outcome. Only remove that exact UID and attempt after stopping writers and proving the POST cannot still land. Preserve uncertain storage for inspection.
 
 Each replica repairs missed events by requeuing all rows at the Identity sync
 interval (one minute with claims disabled), plus up to 20% jitter. It also reports
@@ -357,11 +357,11 @@ UID-labelled children without parents, without deleting them. On the controller 
 
 ## Design notes
 
-- **A deleted Sandbox's record stays until its teardown ends**, unlike the Policy Controller's: the
+- **A deleted Environment's record stays until its teardown ends**, unlike the Policy Controller's: the
   seal, the Pod or VM and the PVCs must be gone first. A deleted row stays until the controller removes it.
 - **The controller deletes the PVCs, not garbage collection**, and only once no Pod, VM or VMI of
-  the Sandbox is left, so a PVC never goes while a container can still write to it. It finds them
-  by the UID label; no child has an owner reference, so teardown needs no Sandbox custom resource.
+  the Environment is left, so a PVC never goes while a container can still write to it. It finds them
+  by the UID label; no child has an owner reference, so teardown needs no Environment custom resource.
 - **The runner seals, the controller asks.** The seal is a unary `EnvironmentRuntime.Quiesce` through the Environments
   proxy. The controller records the last request time for that runner incarnation before calling,
   and makes at most three attempts on transient `Unavailable` replies within one 30-second handshake, opening a new connection through the stable
@@ -382,27 +382,27 @@ UID-labelled children without parents, without deleting them. On the controller 
 - **A wake during the idle `Quiesce` is not lost.** The accepted request is recorded by the status
   write that follows, at the wake generation read before the call, so a wake in between fails that
   write on the stale resource version. The next reconcile finds a runner in lameduck with no
-  recorded cause; the Sandbox is to run, so the stop path seals it and replaces the incarnation.
+  recorded cause; the Environment is to run, so the stop path seals it and replaces the incarnation.
   A restart between the call and the write ends the same way, at the cost of one incarnation.
-- **The Sandbox owner watches Runtime directly.** `WatchState(observe_only=true)` uses the
+- **The Environment owner watches Runtime directly.** `WatchState(observe_only=true)` uses the
   Controller's own SVID and grants no Runtime command authority. This
   authenticated request binds the current workload UID for that Runtime process before facts are
   published; reconnects may retry only that UID. `runtime_states.go` keeps snapshots in memory by
-  Sandbox UID and Pod UID, with boot ID and a local stream generation. A replacement fences late
+  Environment UID and Pod UID, with boot ID and a local stream generation. A replacement fences late
   callbacks. New owners discover current incarnations through the initial cache list and reopen
   watches; they wait for an authenticated snapshot before reporting connectivity or idle
   eligibility. Lost streams retry after one second. A 30-second heartbeat timeout makes idle facts
   ineligible immediately; connectivity keeps a one-minute grace. Reopening a stream restarts its
   full idle timer, including when `idle-since` is unchanged. Quiesce retry deadlines remain durable;
   only fresh observed quiescence or an acknowledged quiesce RPC completes a seal. Every Environments proxy replica independently observes the
-  Controller-bound Runtime UID and may call using the current Sandbox UID,
+  Controller-bound Runtime UID and may call using the current Environment UID,
   workload UID and Runtime boot ID.
-- **Gotcha:** a deleted Sandbox whose runner cannot seal stays in `Quiescing`. To give up on the seal,
+- **Gotcha:** a deleted Environment whose runner cannot seal stays in `Quiescing`. To give up on the seal,
   delete its row by hand, then its Pod or VM, PVCs and launch ConfigMap by the UID label: no child has
   an owner, so nothing else deletes them.
 - **No Pod waits on its Identity's bindings' readers.** Every reader fails closed, so a grant applied
   after the Pod starts only refuses its first requests, as for a running Pod whose
-  Identity's grants change; a gate would make every Sandbox depend on every reader, optional ones included.
+  Identity's grants change; a gate would make every Environment depend on every reader, optional ones included.
 - Unit tests drive `Reconcile` against controller-runtime's fake client. The child-resource
   integration test runs the manager against an `envtest` API server to cover filtered-cache
   collisions, SSA ownership and drift correction. KubeVirt behavior is not simulated: unit

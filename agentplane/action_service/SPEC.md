@@ -256,7 +256,7 @@ service-call tool, `ha_call_service`, to configured entities and the services co
 the call must name exactly one configured entity, that entity's own domain and one of its
 services, and carry no argument the kind has not reviewed and no `data` that retargets it;
 anything else matches nothing and stays on the human path. This version decides from
-`action_auto_approve` rules; there is no deny form.
+`autoApprove` grants; there is no deny form.
 
 Policies are evaluated once, at admission, against the objects as the service holds them then:
 the caller's bindings, whose subject is matched from the verified direct caller or the effective
@@ -509,7 +509,9 @@ Create names an existing acting Identity and two existing Volumes. It does not c
 an Identity, assign policies or grant the caller access. The app's preset label and the
 launcher's origin are not Action arguments. Review the exact Identity, template and
 Volume UIDs before authorizing a service profile. Delete requires the exact Environment
-UID and requests teardown after suspension. It does not delete the Identity or Volumes.
+UID and requests teardown after suspension. With the Environment Service's `service_deleters`
+grant, an approved request can target an Environment created by any service.
+It does not suspend the Environment or delete its Identity or Volumes.
 
 Storage Actions use the same profile selection as other `environments` Actions. Without
 a configured allowlist, they delegate to the recorded caller Identity.

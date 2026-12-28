@@ -99,7 +99,7 @@ The app neither reconciles Sandboxes nor connects directly to runners.
 
 - **One durable event log outside the runner:** the History Service's, written only through its ingress.
   The Dispatcher's command records are receipts of admission and delivery, not a second log.
-- **One Session fold per side.** The browser renders [Session activity](thread_view_sync.md)
+- **One Session fold per side.** The browser renders [Session activity](session_view_sync.md)
   from History events. History's fold writes the rows behind Session summaries. No other service
   derives that view. The app database holds no raw Events or fold tables. Any fold table can be dropped and
   rebuilt from the raw log.

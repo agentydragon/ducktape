@@ -5,7 +5,7 @@ import { required } from "../transport/response_fields";
 import { type ThreadMetadata } from "../../app/api/app_service_pb";
 import { type Session } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { ValueSchema } from "@bufbuild/protobuf/wkt";
-import { type EnvironmentRef } from "../sandboxes/client";
+import { type EnvironmentRef } from "../environments/client";
 import { SessionSpecSchema, type SessionSpec } from "../../proto/session_pb";
 import { sessionEnvironmentUid } from "./placement";
 
@@ -21,7 +21,7 @@ export async function createSession(
     sessionId,
     environmentUid: target.uid,
     identityUid,
-    // The app overlays omitted fields from the Sandbox preset; the form owns every field.
+    // The app overlays omitted fields from the Environment preset; the form owns every field.
     spec: toJson(SessionSpecSchema, spec, { alwaysEmitImplicit: true }) as JsonObject,
     setupScript: setupScript === undefined ? undefined : fromJson(ValueSchema, setupScript),
   });

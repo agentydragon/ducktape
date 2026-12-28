@@ -18,7 +18,7 @@ The database URL comes from the explicit runtime Secret input
   on its own listener.
 - Workload traffic reaches the shared TLS listener through central-proxy CONNECT and presents its
   own SVID. Live credential and Identity UID resolution accepts standing credentials with no
-  Sandbox or Pod, so no Environment attachment is required.
+  Environment or Pod, so no Environment attachment is required.
 - Request fields never assert caller identity. A service principal carries no fabricated account
   UID or Pod, and certificate-plus-bearer authentication is refused. Historical Session and Dispatch
   records attributed only to a ServiceAccount or a delegated Identity stay readable as unattributed
@@ -51,7 +51,7 @@ an old receiver must precede caller enablement or explicitly assess pending serv
 - Delegated calls use ordinary Identity Session ownership and `bind_session` checks. Actor grants
   never confer component privileges on the effective Identity. The Action actor's service broker
   grant applies only to automatic wake and does not lend component authority to that Identity.
-  Session creation resolves the selected Sandbox's live execution Identity, which the request must
+  Session creation resolves the selected Environment's live execution Identity, which the request must
   name, and which may differ from the creator only under the existing explicit policy grant.
 - Durable openings and dispatch rows retain the service actor, effective Identity and Action correlation
   separately. Request and execution UUIDs are correlation only; Session/command IDs and domain
@@ -110,8 +110,8 @@ across rolling upgrades through a shared primary key claimed when either record 
 ### Session admission state
 
 The Dispatcher owns a durable admission state per Session (`session.closed_at`; absent means open),
-independent of materialization and Sandbox availability. `OPEN` permits commands to enter the durable
-queue. It does not imply an active turn, an attached harness, or a running Sandbox.
+independent of materialization and Environment availability. `OPEN` permits commands to enter the durable
+queue. It does not imply an active turn, an attached harness, or a running Environment.
 
 The app's service identity may close, reopen, archive and unarchive a Session. An Identity may
 also call `CloseSession` on its own Sessions and those it has `control` access to. Other Dispatcher
@@ -123,17 +123,17 @@ services receive `PERMISSION_DENIED` on all four operations. Each operation is i
   of a command accepted before the close still answers with its original receipt. Mailbox reads and
   watches keep working;
 - holds queued commands: each queued dispatch carries the `SESSION_CLOSED` delivery blocker, and
-  cancellation still works. The Dispatcher orders close against its authorization to request a Sandbox
+  cancellation still works. The Dispatcher orders close against its authorization to request an Environment
   wake, materialize a Session, or forward a command. An RPC authorized before close may still reach its
   destination. Delivery records its outcome or preserves the evidence of possible forwarding when it
   requeues. The Identity claim remains held while the required Environment exists;
 - stops inbox notices: entries wait unannounced, and the Session is told about them after reopening;
 - cancels active subscriptions and appends one summary of the cancelled sources in the same transaction
   ([subscription management](../README.md#subscription-management)). Reopening leaves them cancelled.
-  Suspending a Sandbox leaves subscriptions alone, and underlying Actions keep running;
-- interrupts the turn the Session's live activity shows, when its Sandbox is Ready. The interrupt goes
+  Suspending an Environment leaves subscriptions alone, and underlying Actions keep running;
+- interrupts the turn the Session's live activity shows, when its Environment is Ready. The interrupt goes
   through delivery without a queue slot, under the command ID `close-abort:<session>:<turn>`, and is
-  retried with backoff if delivery fails. A turn the activity does not show (activity unknown, Sandbox
+  retried with backoff if delivery fails. A turn the activity does not show (activity unknown, Environment
   not Ready) is not interrupted, and a turn that starts after the close is not either: closing does not
   stop the host.
 
@@ -144,12 +144,12 @@ clears the archive mark without reopening. Reopening an archived Session fails w
 `ReopenSession` refuses a Session whose required Environment was deleted. Otherwise it clears the
 close and the `SESSION_CLOSED` blockers. Held commands resume in their original order and notices
 resume. Reopening is explicit and does not happen through App unarchive or
-Sandbox resume.
+Environment resume.
 
-Pausing a Sandbox does not change Session admission. An open Session can retain queued work while
-the Sandbox is paused. `wakeOnSend` controls whether delivery may request a guarded Sandbox wake.
-With wake disabled, delivery remains blocked until an explicit Sandbox resume. Closed Sessions do
-not wake under any policy. This preserves the same open/closed Session partition across a Sandbox
+Pausing an Environment does not change Session admission. An open Session can retain queued work while
+the Environment is paused. `wakeOnSend` controls whether delivery may request a guarded Environment wake.
+With wake disabled, delivery remains blocked until an explicit Environment resume. Closed Sessions do
+not wake under any policy. This preserves the same open/closed Session partition across an Environment
 pause and later resume.
 
 ### Dispatcher-owned mailboxes
@@ -192,18 +192,18 @@ providers retry their appends. Reads stay available.
   attachment API, and it does not permit a central Session to open without an environment.
 - `CreateSession` requires `identity.uid` (`INVALID_ARGUMENT` if absent).
   [Dispatcher](api.go) fills an omitted Identity name from the placement's live
-  Sandbox binding, or from the retained execution Identity on an authorized retry.
+  Environment binding, or from the retained execution Identity on an authorized retry.
   A mismatch fails fresh creation with `FAILED_PRECONDITION` and an authorized
   retry with `ALREADY_EXISTS`. Naming the Identity grants no authority.
   [Creation and retry cases](create_session_identity_integration_test.go).
-- `CreateSession` requires `session_id` to be a canonical lowercase UUID before reading Sandbox state or recording a
+- `CreateSession` requires `session_id` to be a canonical lowercase UUID before reading Environment state or recording a
   Session. Exact retries and authorized reads still find the record after its required Environment disappears.
   Explicit Session deletion is separate and not yet implemented; callers must not deliberately reuse a Session UUID
   after explicit deletion, and retained History can reject conflicting reuse.
 - A configured service caller keeps its privileged `CreateSession` path.
   An Identity caller needs [both grants](api.go) for either placement —
   `create` on the execution Identity and `bind_session` on the exact live
-  Sandbox. Refuse unbound Sandboxes, pending deletion and operator-requested
+  Environment. Refuse unbound Environments, pending deletion and operator-requested
   stops. [Admission tests](environment_grants_integration_test.go).
 - An existing `CreateSession` request is a read-only idempotent retry. Before comparing its immutable request,
   Dispatcher checks the same retained owner UID or configured service-caller authority as receipt reads; an
@@ -220,25 +220,25 @@ providers retry their appends. Reads stay available.
   authenticated creator separately. Ordinary Session reads continue to follow execution ownership; receipt
   recovery follows only the exact creator check above.
 - Dispatcher is the authority for the Identity a Session executes as. Every new opening records the
-  Identity its Sandbox names in `spec.identity`, read live with its UID, beside any execution ServiceAccount;
-  a Sandbox naming an absent Identity cannot open a Session (`FAILED_PRECONDITION`). A Sandbox naming an
+  Identity its Environment names in `spec.identity`, read live with its UID, beside any execution ServiceAccount;
+  an Environment naming an absent Identity cannot open a Session (`FAILED_PRECONDITION`). An Environment naming an
   Identity whose managed ServiceAccount is absent opens Identity-run Sessions, which record the Identity and
   no ServiceAccount: only privileged and Identity callers open them, and placement and delivery check only the
   Identity. Dispatcher
   passes both to the runtime or central sampler when it places the Session. Placement and command delivery
-  require the Sandbox to still name that exact Identity incarnation, or none for a Session recorded with none;
-  otherwise the work fails `execution_identity_changed`. A stopped Sandbox can change its Identity while Sessions
+  require the Environment to still name that exact Identity incarnation, or none for a Session recorded with none;
+  otherwise the work fails `execution_identity_changed`. A stopped Environment can change its Identity while Sessions
   are retained. Session admission, placement and every command delivery recheck the live Identity;
   retained Sessions keep their recorded Identity and fail their next command after a rebind.
-  `Session.identity` reads that Identity back (absent when the Sandbox named none), beside
+  `Session.identity` reads that Identity back (absent when the Environment named none), beside
   `Session.execution_identity`, the execution ServiceAccount.
 - An Identity caller (a workload SVID naming an Identity, admitted under the configured
   `policy_namespace`) is never privileged. A native or central `CreateSession` requires an explicit `bind_session`
-  grant even on a Sandbox acting as the caller; acting as the Identity alone does not authorize lifecycle control.
+  grant even on an Environment acting as the caller; acting as the Identity alone does not authorize lifecycle control.
   It reads, writes, cancels and watches only Sessions whose recorded execution
   Identity is that incarnation; writes and cancellation also
-  require the Sandbox to still name it. Its rows record the Identity and its Pod as creator or actor. Its queued work requests an automatic wake as the Identity,
-  which the lifecycle manager authorizes as follows: the target Sandbox
+  require the Environment to still name it. Its rows record the Identity and its Pod as creator or actor. Its queued work requests an automatic wake as the Identity,
+  which the lifecycle manager authorizes as follows: the target Environment
   must act as that live Identity incarnation and its `resumePolicy.allowOwnServiceAccount` must permit its
   own principal to resume it. Messaging between Sessions of one Identity, and the wake it causes, is implied;
   a direct resume or wake request by an Identity still has no rule type and is refused.
@@ -257,7 +257,7 @@ and `identity_claim_timeout` only with `enabled`, which requires both.
 - **Detached input.** Older deletions never regain claims. Roll out the new
   [claim readers](../README.md#rollout) everywhere before enabling retention.
   An older sync could release a detached Session's claim.
-- **Create.** `CreateSession` registers the claim on the Identity the Sandbox runs as (the one the request names, verified
+- **Create.** `CreateSession` registers the claim on the Identity the Environment runs as (the one the request names, verified
   equal) before the Session commits, under the same `session_id` key. A failed commit releases the claim unless the Session
   exists. A dead incarnation fails `FAILED_PRECONDITION`; an unavailable PolicyService fails `UNAVAILABLE`; no Session is
   recorded either way. An exact retry of a committed create is a read and registers nothing; a retry that races the original
@@ -274,14 +274,14 @@ and `identity_claim_timeout` only with `enabled`, which requires both.
 ## Method scope
 
 - SubmitInput, ChangeModel, ChangeReasoningEffort and InterruptTurn require an existing Dispatcher Session
-  record for every caller, including configured service callers. Dispatcher checks the live Sandbox by its recorded UID
+  record for every caller, including configured service callers. Dispatcher checks the live Environment by its recorded UID
   and verifies the retained name when live execution is required. Missing records and records hidden from the caller return `NOT_FOUND`, before command
   conflict details. No Session record is reconstructed from Runtime journals or History.
 - Normal Session commands and CancelDispatch require the caller to match
-  the opening's execution Identity and Sandbox UID. Normal calls also require the Sandbox to still name that
+  the opening's execution Identity and Environment UID. Normal calls also require the Environment to still name that
   Identity incarnation; a changed or missing Identity cannot authorize a write.
 - GetSession, ListSessions, WatchSessions, GetDispatch and ListDispatches filter retained rows by the recorded execution Identity.
-  These reads do not require a live Sandbox or Identity. Old rows without a trustworthy owner are hidden
+  These reads do not require a live Environment or Identity. Old rows without a trustworthy owner are hidden
   from Identity callers but remain visible to service callers.
 - GetDispatch includes the full typed command as stored by Dispatcher. Command mutation responses omit the
   field so older ProtoJSON clients can still decode their receipts.
@@ -292,7 +292,7 @@ and `identity_claim_timeout` only with `enabled`, which requires both.
   every request, and resumes from an opaque filter-bound version token. The token carries no caller identity;
   a filter mismatch returns `INVALID_ARGUMENT`, and a cursor below the retained legacy floor returns `OUT_OF_RANGE`.
 - Commands name the Session. Dispatcher resolves the exact placement from its Session record.
-- Queued-command admissions recheck caller, Session existence and target Sandbox binding in the same
+- Queued-command admissions recheck caller, Session existence and target Environment binding in the same
   PostgreSQL transaction that appends work, including internal admissions and privileged backends. A row lock
   prevents Session deletion or owner changes from committing between that check and admission. Exact command
   retries still return the original receipt after authorization, including terminal opening outcomes.
@@ -302,12 +302,12 @@ and `identity_claim_timeout` only with `enabled`, which requires both.
 - The worker checks the live execution Identity before placement and again
   immediately before Runner delivery. Source errors fail closed and retry, while
   a changed Identity fails queued work instead of delivering it under the replacement.
-- The delivery router requires the Session record and checks its stored Sandbox name and UID for
+- The delivery router requires the Session record and checks its stored Environment name and UID for
   native and central Sessions before selecting the backend. A missing record never falls back to
   a native Runtime. This check is not an atomic fence against deletion after the read; managed
   quiescence and Runtime's admission barrier remain separate.
-- Automatic wake is attempted only when the live Sandbox has `spec.wakeOnSend: true`. The shared lifecycle service
-  rechecks the target UID and retained caller: for an Identity caller, that the Sandbox acts as that live
+- Automatic wake is attempted only when the live Environment has `spec.wakeOnSend: true`. The shared lifecycle service
+  rechecks the target UID and retained caller: for an Identity caller, that the Environment acts as that live
   Identity incarnation under its current `resumePolicy`; an unattributed row is never authorized.
   `wake_service_callers` is an automatic-only broker grant. An Action-attributed row is assessed
   as its verified service actor through the Dispatcher's exact service broker grant; its effective Identity
@@ -328,17 +328,17 @@ and `identity_claim_timeout` only with `enabled`, which requires both.
   that leave delivery state and reason unchanged. Disabled, denied, rate-limited, failed and uncertain wake outcomes
   remain queued; only the existing post-request readiness deadline can terminally fail work. The assessment records
   its observation time, observed generation, optional retry time and structured status details. The shared lifecycle
-  budget charges caller namespace/name/UID plus Sandbox UID and generation. After an uncertain patch result,
+  budget charges caller namespace/name/UID plus Environment UID and generation. After an uncertain patch result,
   only a strictly newer observed generation permits retrying that wake.
 - Both placements use one HarnessHost client for creation and the four commands. Central delivery
   selects the configured sampler target; hosted delivery selects Environments and sends the exact
-  Sandbox routing metadata. Both present the Sessions service SVID.
+  Environment routing metadata. Both present the Sessions service SVID.
 - Central sampler openings and their inputs bypass executor readiness and automatic wake. The suspended execution
   environment does not block delivery to the central sampler.
 
 ## Transport boundary
 
-Sandbox Pods retain proxy-only egress. Their credential-holding relay reaches the shared TLS gRPC
+Environment Pods retain proxy-only egress. Their credential-holding relay reaches the shared TLS gRPC
 listener through central CONNECT; the listener authenticates the Runner SVID before applying the
 Dispatcher method rules. EnvironmentService has its own listener. The configured CLI credential string
 remains inert for compatibility. Backend callers use the same listener with the configured
@@ -354,12 +354,12 @@ when delivery state and reason are unchanged. An absent stored assessment reads 
 
 The delivery worker preserves row attribution and reserves the requester's wake budget before
 calling `EnvironmentService.WakeEnvironment`. Environments checks the requester and expected
-generation before changing the Sandbox. The worker records the typed assessment; Action proof
+generation before changing the Environment. The worker records the typed assessment; Action proof
 selects the service actor as requester. See the [lifecycle contract](../../environments/lifecycle/SPEC.md).
 
 ## Deletion admission fence
 
-Once Dispatcher cleanup for an exact Sandbox UID commits, new Sessions and
+Once Dispatcher cleanup for an exact Environment UID commits, new Sessions and
 commands targeting that UID fail with `FAILED_PRECONDITION`, including
 privileged callers with stale inventory. The fence survives process restart.
 [Detached input](#reachable-states) belongs to the Session and cannot run
@@ -374,7 +374,7 @@ expose `SessionStatus.required_environment=DELETED` to authorized callers. No co
 admitted or routed through the deleted UID. Retained Session rows are excluded from the cleanup
 inventory so reconciliation does not repeat the deletion indefinitely.
 
-Admission transactions and cleanup serialize per Sandbox UID. Admission that commits first is
+Admission transactions and cleanup serialize per Environment UID. Admission that commits first is
 included in cleanup; cleanup that commits first prevents admission. Existing terminal dispatch
 notifications remain in the cleanup transaction. This fence neither cancels already issued native
 effects nor replays them, and it does not delete native stores, sampler Sessions or retained History.
@@ -495,7 +495,7 @@ The floor no longer advances.
 notification carries the Session ID; a Session-scoped watch wakes only for its own Session, a Sandbox-scoped
 watch for every Session. A fresh snapshot includes matching current Dispatch rows, ordered by version.
 Incremental reads return rows with a version greater than the cursor. Both apply the existing Session
-read scope. Sandbox filters match the retained Session’s Sandbox UID. Token encoding and decoding use
+read scope. Environment filters match the retained Session’s Environment UID. Token encoding and decoding use
 the shared `dispatcher/internal/resumetoken` package; wakeups use `postgres/wakeups.Hub`.
 When `postgres/wakeups.Hub.Generation()` changes after a listener reconnect, the receiver rescans from its current
 durable cursor so commits made during the disconnect are covered.
@@ -603,7 +603,7 @@ committed `delivery_attempted` fact and command IDs. Pending-work scans include 
 with no runnable queued head. The head rule continues to serialize commands within a Session.
 Acquiring a lease requires only the Session ID, including when no Environment exists.
 
-Worker writes take the shared side of the existing Sandbox deletion advisory lock, then the
+Worker writes take the shared side of the existing Environment deletion advisory lock, then the
 Session admission advisory lock, then fence the Session lease. Environment cleanup takes the
 exclusive deletion lock while settling Dispatch outcomes and marking Sessions. This
 serializes `MarkDeliveryAttempt` and settlement with deletion without holding the lock between
@@ -626,7 +626,7 @@ and Session materialization schedule that Session's exponential backoff, from 50
 Other transient processing and delivery errors use the same keyed retry path. Wake retry times
 and readiness deadlines retain their existing per-Session delayed scheduling.
 
-A replica subscribes before its startup resync, which lists current Sandboxes, confirms deletion
+A replica subscribes before its startup resync, which lists current Environments, confirms deletion
 candidates with the API server, and seeds all Sessions with pending or in-flight work, including
 work without a lease row. `Ready` closes after the first successful complete resync. Once LISTEN is
 re-established, the payload subscription signals the worker to run another full resync. Commits in the connection gap are recovered from PostgreSQL.
@@ -638,13 +638,13 @@ lease expiry. It rechecks the lease then, rescheduling if renewed, or recovering
 in-flight work under a fresh holder. A crashed holder therefore needs no inventory sweep: other
 replicas already saw the same committed work notification, or seed it on startup/reconnect.
 
-Sandbox inventory adds, updates and removals enqueue the exact Sandbox UID. The inventory follows
-`WatchEnvironments`; the snapshot after a reconnect replaces the view and enqueues every Sandbox it
+Environment inventory adds, updates and removals enqueue the exact Environment UID. The inventory follows
+`WatchEnvironments`; the snapshot after a reconnect replaces the view and enqueues every Environment it
 changed or no longer lists, so a watch gap retains deletion detection. Reconciliation reads only that
 UID's Sessions and enqueues them; absence confirmed by an uncached `GetEnvironment` (only its
 `NotFound`) runs `EndEnvironment` for that UID. Cached absence and a same-name replacement
 cannot authorize delivery or bypass the deletion fence. Database and API failures retry the affected
-Sandbox key.
+Environment key.
 
 ## Session watch
 
@@ -677,7 +677,7 @@ bound as Dispatch watches.
 `SessionStatus.activity` is shared by Get, List and Watch. It records a timestamp and either
 an observed HarnessHost Session verbatim, Unknown (`REASON_NOT_YET_OBSERVED` or `REASON_STREAM_LOST`), or
 EnvironmentDown (`CAUSE_SUSPENDED` or `CAUSE_DELETED`). A missing record reads as Unknown/REASON_NOT_YET_OBSERVED,
-with the Session creation time as its timestamp. Hosted Sessions are observed through one HarnessHost watch per Sandbox, using the Environments
+with the Session creation time as its timestamp. Hosted Sessions are observed through one HarnessHost watch per Environment, using the Environments
 proxy under the Sessions SVID. Central Sessions use one watch of the configured sampler under the same SVID. Without a configured sampler they remain Unknown.
 Stored records decode as protobuf with unknown fields preserved. Undecodable records and
 unrecognized future activity variants read as Unknown/REASON_STREAM_LOST, never idle.
@@ -685,16 +685,16 @@ Activity updates use the same transactional Session versions and authorized publ
 
 ## HarnessHost activity observation
 
-Each Dispatcher replica runs a HostActivityObserver independently of delivery workers. Sandbox
-inventory events and committed Session versions identify exact Sandbox UIDs with hosted Sessions.
+Each Dispatcher replica runs a HostActivityObserver independently of delivery workers. Environment
+inventory events and committed Session versions identify exact Environment UIDs with hosted Sessions.
 Listener reconnect rescans committed rows. A PostgreSQL `sandbox_activity_watch` lease grants one
-replica authoritative observation per Sandbox; contenders retry at its database-reported expiry.
+replica authoritative observation per Environment; contenders retry at its database-reported expiry.
 Replica loss permits takeover after expiry. Lease renewal failure cancels the stream.
 
 The observer requires exactly one `x-agentplane-harness-host-session-version: 1` response header
 before decoding the first frame. Older Runtimes, missing/duplicate headers and unsupported versions
-read Unknown; they cannot be interpreted as an idle Session. Connections use the same exact Sandbox
-routing and Sessions service SVID as native command delivery. No Sandbox restart is automatic.
+read Unknown; they cannot be interpreted as an idle Session. Connections use the same exact Environment
+routing and Sessions service SVID as native command delivery. No Environment restart is automatic.
 
 Every connection starts a fresh snapshot. Upserts are buffered through each CaughtUp before being
 stored verbatim as Observed. Missing Sessions remain Unknown. Stream loss publishes REASON_STREAM_LOST;
@@ -709,7 +709,7 @@ transactional Session versions and authorized WatchSessions publication.
 EnvironmentDown is written only after an uncached exact-UID `GetEnvironment` confirms suspension
 (operating mode suspended and stop stage `Stopped`) or deletion; the lease-fenced transaction repeats
 that check. Unready, unreachable and absent cached objects never prove a stopped Environment.
-Sandbox observations do not write activity for central Sessions, even when they share an executor Sandbox.
+Environment observations do not write activity for central Sessions, even when they share an executor Environment.
 
 A suspended Environment keeps the observer lease while the inventory watches for lifecycle changes.
 Lease renewal revalidates suspension with an uncached `GetEnvironment`; uncertainty ends the observation.
@@ -718,8 +718,8 @@ CAUSE_DELETED is permanent for the exact UID and survives observer loss.
 Central observation reuses the same stream processing, wire-version guard, lease renewal and epoch
 fencing. The existing `central_sampler` target supplies its connection and Sessions SVID. Its
 singleton `central_sampler=true` row in `sandbox_activity_watch` leases one sampler watch across all
-Dispatcher replicas, independently of every executor Sandbox. Hosted rows
-retain their unique Sandbox UID; exactly one key kind is present per row. A lost replica is replaced
+Dispatcher replicas, independently of every executor Environment. Hosted rows
+retain their unique Environment UID; exactly one key kind is present per row. A lost replica is replaced
 after lease expiry, with a new epoch and full snapshot. The sampler admits the Sessions SVID and
 filters snapshots to the service owner's Sessions. Only locally recorded central Sessions are
 updated, and a central observation must carry the `central_sampler_v1` host variant. Central

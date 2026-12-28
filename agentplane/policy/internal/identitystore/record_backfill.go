@@ -10,7 +10,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	"github.com/agentydragon/ducktape/agentplane/policy/grants"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 	"github.com/google/uuid"
@@ -137,15 +136,7 @@ func legacyRecord(kind PolicyKind, object []byte) (proto.Message, error) {
 			Generation: meta.Generation, Labels: meta.Labels, OwnerReferences: owners, Spec: spec, Status: state, Grant: grant,
 		}, nil
 	case Set:
-		decl, err := legacyMessage(doc.Spec, &resourcepb.PolicySetDeclaration{})
-		if err != nil {
-			return nil, err
-		}
-		spec, err := grants.Compile(decl)
-		if err != nil {
-			return nil, fmt.Errorf("spec: %w", err)
-		}
-		return &recordspb.PolicySet{Generation: meta.Generation, OwnerReferences: owners, Spec: spec}, nil
+		return nil, errUnmigratedSets
 	case Credential:
 		spec, err := legacyMessage(doc.Spec, &policypb.EgressCredentialSpec{})
 		if err != nil {

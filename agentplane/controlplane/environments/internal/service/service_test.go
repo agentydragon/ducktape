@@ -259,7 +259,42 @@ func environmentObject(uid types.UID) *environmentapi.Environment {
 	}
 }
 
-func TestDirectCreatorOwnsOnlyItsPairedCreates(t *testing.T) {
+func TestDeleterCanDeleteUnrelatedSuspendedEnvironment(t *testing.T) {
+	objects := baseReader(t) // No creation receipt for Actions.
+	methods, err := (Callers{Deleters: []string{peertls.ActionsURI}}).Methods(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{
+		Claims: environmentclaims.Disabled(), Deleters: sets.New(peertls.ActionsURI),
+	})
+	rpc := environmentpb.NewEnvironmentServiceClient(serveFixture(t, methods, func(server *grpc.Server) {
+		environmentpb.RegisterEnvironmentServiceServer(server, service)
+	}))
+	ctx := serviceContext(t, peertls.ActionsURI)
+	request := &environmentpb.DeleteEnvironmentRequest{EnvironmentUid: environmentUID}
+	if _, err := rpc.DeleteEnvironment(ctx, request); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("delete while running: %v", err)
+	}
+	if _, err := rpc.SuspendEnvironment(ctx, &environmentpb.SuspendEnvironmentRequest{EnvironmentUid: environmentUID}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("deleter gained suspend: %v", err)
+	}
+	env := objects.environment(t, environmentName)
+	env.Status.OperatingMode = environmentapi.OperatingModeSuspended
+	env.Status.SuspendedBy = new(observedstate.SuspendedByIdle)
+	env.Status.SuspendedAtWakeGeneration = new(env.Spec.WakeGeneration)
+	if err := objects.rows.WriteStatus(t.Context(), env); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rpc.DeleteEnvironment(ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	if objects.environment(t, env.Name).DeletionTimestamp == nil {
+		t.Fatal("teardown not requested")
+	}
+}
+
+func TestDirectCreationDoesNotGrantDeletion(t *testing.T) {
 	ctx := t.Context()
 	objects := baseReader(t)
 	const broker = peertls.RuntimeProxyURI
@@ -342,23 +377,8 @@ func TestDirectCreatorOwnsOnlyItsPairedCreates(t *testing.T) {
 	changed := proto.CloneOf(req)
 	changed.HarnessStoreUid = uuid.NewString()
 	create(changed, codes.AlreadyExists)
-	env := objects.environment(t, req.Name)
-	if _, err := rpc.SuspendEnvironment(serviceContext(t, broker), &environmentpb.SuspendEnvironmentRequest{EnvironmentUid: uid}); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("broker gained suspend: %v", err)
-	}
-	check(broker, uid, codes.FailedPrecondition)
-	env.Status.OperatingMode = environmentapi.OperatingModeSuspended
-	env.Status.SuspendedBy = new(observedstate.SuspendedByIdle)
-	env.Status.SuspendedAtWakeGeneration = new(env.Spec.WakeGeneration)
-	if err := objects.rows.WriteStatus(ctx, env); err != nil {
-		t.Fatal(err)
-	}
+	check(broker, uid, codes.PermissionDenied)
 	check(other, uid, codes.PermissionDenied)
-	check(broker, uid, codes.OK)
-	check(broker, uid, codes.OK)
-	if objects.environment(t, env.Name).DeletionTimestamp == nil {
-		t.Fatal("teardown not requested")
-	}
 }
 
 func baseReader(t *testing.T) testObjects {

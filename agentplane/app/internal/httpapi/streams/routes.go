@@ -16,10 +16,10 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth"
+	"github.com/agentydragon/ducktape/agentplane/app/internal/environments"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/federation"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/httpapi"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/httpresponse"
-	"github.com/agentydragon/ducktape/agentplane/app/internal/sandboxes"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -61,7 +61,7 @@ type Dependencies struct {
 	ThreadsHTTP          Upstream
 	HistoryHTTP          Upstream
 	SamplerHTTP          Upstream
-	Console              *sandboxes.ConsoleConnector
+	Console              *environments.ConsoleConnector
 	Logger               *slog.Logger
 }
 
@@ -246,7 +246,7 @@ func writeUpstreamOpenError(w http.ResponseWriter, request *http.Request, err er
 
 func (r *streamingRoutes) console(w http.ResponseWriter, request *http.Request) {
 	if r.deps.Environments == nil || r.deps.Console == nil {
-		httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, "Sandbox console is unavailable")
+		httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, "Environment console is unavailable")
 		return
 	}
 	uid := request.PathValue("uid")
@@ -273,7 +273,7 @@ func (r *streamingRoutes) console(w http.ResponseWriter, request *http.Request) 
 	startSSE(w)
 	console, err := r.deps.Console.Open(ctx, &identitypb.EnvironmentTarget{Namespace: r.deps.EnvironmentNamespace, Name: environment.GetName(), Uid: uid})
 	if err != nil {
-		r.consoleError(w, ctx, "Sandbox console stream failed", err)
+		r.consoleError(w, ctx, "Environment console stream failed", err)
 		return
 	}
 	defer console.Close()
@@ -281,7 +281,7 @@ func (r *streamingRoutes) console(w http.ResponseWriter, request *http.Request) 
 }
 
 func (r *streamingRoutes) consoleError(w http.ResponseWriter, ctx context.Context, message string, err error) {
-	var unavailable *sandboxes.ConsoleUnavailableError
+	var unavailable *environments.ConsoleUnavailableError
 	if errors.As(err, &unavailable) {
 		_ = writeSSE(w, "unavailable", err.Error())
 		return
@@ -303,7 +303,7 @@ func (r *streamingRoutes) relayConsole(w http.ResponseWriter, ctx context.Contex
 		}
 		if err != nil {
 			if err != io.EOF {
-				r.consoleError(w, ctx, "Sandbox console stream ended", err)
+				r.consoleError(w, ctx, "Environment console stream ended", err)
 			}
 			return
 		}
@@ -315,7 +315,7 @@ func environmentHTTPErrorToRaw(w http.ResponseWriter, err error) {
 	case status.Code(err) == codes.NotFound:
 		httpresponse.WriteDetailError(w, http.StatusNotFound, err.Error())
 	default:
-		httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, "Sandbox inventory is unavailable")
+		httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, "Environment inventory is unavailable")
 	}
 }
 

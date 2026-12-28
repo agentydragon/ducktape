@@ -53,7 +53,7 @@ async def observe_incarnation(
 ) -> AsyncIterator[grpc.aio.UnaryStreamCall]:
     """Model the Controller's authenticated observation, independent of Gateway ownership."""
     if endpoint.security.HasField("insecure"):
-        raise ValueError("the test Runner must present its Sandbox workload SVID")
+        raise ValueError("the test Runner must present its Environment workload SVID")
     async with grpc.aio.secure_channel(
         endpoint.listen_address, credentials, options=(("grpc.ssl_target_name_override", TEST_SERVER_DNS),)
     ) as channel:
@@ -176,7 +176,7 @@ class ControlListener:
     ) -> grpc.aio.Channel:
         interceptors = (_RunnerMetadataInterceptor(metadata),) if metadata else ()
         if endpoint.security.HasField("insecure"):
-            raise ValueError("the test Runner must present its Sandbox workload SVID")
+            raise ValueError("the test Runner must present its Environment workload SVID")
         return grpc.aio.secure_channel(
             endpoint.listen_address,
             self._client_credentials if credentials is None else credentials,
@@ -258,7 +258,7 @@ class ControlListener:
             await self.facts_published.wait_for(lambda: any(carried(facts) for facts in self.facts))
 
     async def wait_for_idleness(self, *, idle: bool) -> None:
-        """Wait until the newest state update says that the Sandbox is idle or busy."""
+        """Wait until the newest state update says that the Environment is idle or busy."""
         async with asyncio.timeout(30), self.facts_published:
             await self.facts_published.wait_for(
                 lambda: bool(self.facts) and self.facts[-1].HasField("idle_since") == idle
@@ -288,7 +288,7 @@ class ControlListener:
 
 @dataclass
 class Gateway:
-    """A direct test Gateway with a Sandbox identity and the matching workload TLS trust root."""
+    """A direct test Gateway with an Environment identity and the matching workload TLS trust root."""
 
     control: ControlListener
     target: str
@@ -306,7 +306,7 @@ class Gateway:
 
 @asynccontextmanager
 async def serve_gateway(sandbox: EnvironmentCluster, directory: Path) -> AsyncIterator[Gateway]:
-    """Prepare the test Gateway client and Runner listener with one Sandbox workload CA."""
+    """Prepare the test Gateway client and Runner listener with one Environment workload CA."""
     ca = make_ca("session-e2e-workloads")
     tls_directory = directory / "runner-control-tls"
     tls_directory.mkdir()

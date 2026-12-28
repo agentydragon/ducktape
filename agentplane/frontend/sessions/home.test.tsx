@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { rpcFetch } from "../testing/connect_fetch";
 import { EnvironmentService } from "../../controlplane/environments/api/environment_service_pb";
-import { readySandbox } from "../testing/sandbox";
+import { readySandbox } from "../testing/environment";
 import { act } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
@@ -13,7 +13,7 @@ import { threadMetadataRoute } from "../testing/thread_metadata";
 import { SessionDispatcherService } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { Home } from "./home";
 import { RoutedSessionsLiveProvider } from "./live";
-import { SandboxesLiveProvider } from "../sandboxes/live";
+import { SandboxesLiveProvider } from "../environments/live";
 import { Sidebar } from "../shell/sidebar";
 import { rpcWatchRoute } from "../testing/rpc_watch";
 import { threadListWatchRoutes } from "./testing/thread_list_watch_routes";
@@ -84,7 +84,7 @@ async function render() {
 }
 
 function home(): HTMLElement {
-  const found = container.querySelector<HTMLElement>('section[aria-label="Sandboxes and sessions"]');
+  const found = container.querySelector<HTMLElement>('section[aria-label="Environments and sessions"]');
   if (!found) throw new Error("missing Home");
   return found;
 }

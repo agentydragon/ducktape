@@ -67,6 +67,7 @@ from agentplane.net.peertls.config import (
 
 # Aliased: these packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
 from agentplane.policy import config_pb2 as policy_controller_config
+from agentplane.proto import volume_pb2
 from agentplane.sampler import config_pb2 as sampler_config
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import (
@@ -98,6 +99,7 @@ from cluster.cdk8s.agentplane import (
     policy_controller,
     policy_controller_rbac,
     staging_config,
+    template_storage,
     workload_certificate_admission,
     workload_tls,
 )
@@ -134,7 +136,7 @@ from cluster.cdk8s.agentplane.environment import (
     ServiceActionGroupProps,
     WebPushProps,
 )
-from cluster.cdk8s.agentplane.environment_sandbox import EnvironmentSandboxTemplate, KeyFile
+from cluster.cdk8s.agentplane.environment_pod import KeyFile, RunnerPodTemplate
 from cluster.cdk8s.agentplane.generation import ManifestLayout
 from cluster.cdk8s.agentplane.kubernetes_account_ref import shared_diagnostics
 from cluster.cdk8s.agentplane.kubernetes_accounts import KubernetesAccount, KubernetesAccounts
@@ -311,6 +313,9 @@ _CONNECTION_SERVICE = mcp_edge.tls_service(STAGING_NAMESPACE)
 # select the SSD template in the launch form.
 POD_TEMPLATE = "environment-tools"
 SSD_POD_TEMPLATE = "environment-tools-ssd"
+_HDD_POOL = "hdd-local"
+_SSD_POOL = "ssd-local"
+_WORKSPACE_SIZE_GIB = 50
 _RUNTIME_CATALOG = runtime_catalog(
     STAGING_APP_MODELS, templates=(POD_TEMPLATE, SSD_POD_TEMPLATE, environment_vm.NAME), central_sampler_enabled=True
 )
@@ -799,6 +804,16 @@ def environment() -> Environment:
         app_origin=app_origin,
         oidc_issuer=oidc_issuer,
     )
+    # Only the operator app allocates Volumes. Orchestration still launches by template.
+    pod_pools = {POD_TEMPLATE: _HDD_POOL, SSD_POD_TEMPLATE: _SSD_POOL}
+    for preset in config.sandbox_preset_list:
+        for slot, size_gib in (
+            (preset.workspace, _WORKSPACE_SIZE_GIB),
+            (preset.harness_store, template_storage.STATE_SIZE_GIB),
+        ):
+            slot.pool_name = pod_pools[preset.template]
+            slot.layout = volume_pb2.VOLUME_LAYOUT_DIRECTORY_TREE
+            slot.capacity_bytes = size_gib * 1024**3
     return Environment(
         namespace=STAGING_NAMESPACE,
         description=(
@@ -818,6 +833,7 @@ def environment() -> Environment:
         storage_pool_writers=frozenset({CROSSPLANE_PROVIDER_AGENTPLANE_URI}),
         volume_managers=frozenset({ACTIONS_URI}),
         direct_creators=frozenset({ACTIONS_URI}),
+        service_deleters=frozenset({ACTIONS_URI}),
         native_session_handoff=True,
         hostname_spread_services=frozenset(
             {
@@ -1077,7 +1093,7 @@ def environment() -> Environment:
             extra_egress=(cilium.egress_via_gateway("auth.allegedly.works"), EgressRule.to_fqdns("claude.ai")),
         ),
         vm_sandboxes=True,
-        workspace_claim_size="50Gi",
+        workspace_claim_size=f"{_WORKSPACE_SIZE_GIB}Gi",
         # The replicated class pins its copies and its diskless attachments to
         # topology.kubernetes.io/zone=hil-ovh, which kept VM guests off wyrm2 and
         # optiplex. The single-copy local class admits them, so these Sandboxes stay on the node that
@@ -1191,7 +1207,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
                 subject=PolicyBindingSpecForProviderSubject(all_identities=True), policy_sets=[policy_set.name]
             ),
         )
-    for name, storage_class in (("hdd-local", piraeus_storage.HDD_LOCAL), ("ssd-local", piraeus_storage.SSD_LOCAL)):
+    for name, storage_class in ((_HDD_POOL, piraeus_storage.HDD_LOCAL), (_SSD_POOL, piraeus_storage.SSD_LOCAL)):
         StoragePool(
             chart,
             f"storage-pool-{name}",
@@ -1202,7 +1218,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
                 )
             ),
         )
-    EnvironmentSandboxTemplate(
+    RunnerPodTemplate(
         chart,
         "runner-template-ssd",
         env,

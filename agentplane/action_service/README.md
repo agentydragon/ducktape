@@ -163,19 +163,16 @@ action_groups:
     service_profile_id: action_service
 ```
 
-Example PolicySet rules for an unprofiled read and a caller-profile model change:
+Example PolicySet grants for an unprofiled read and a caller-profile model change:
 
 ```yaml
-rules:
-  - type: action_auto_approve
-    policy:
-      type: exact_actions
-      executionProfileId: null
+grants:
+  - autoApprove:
+      exactActions: {}
       actions:
         history: [list_session_turns]
-  - type: action_auto_approve
-    policy:
-      type: exact_actions
+  - autoApprove:
+      exactActions: {}
       executionProfileId: caller_identity
       actions:
         sessions: [change_model]
@@ -536,7 +533,7 @@ is accepted.
 Identities and maintains the effective Action-rule index. The generated policy view and admission use
 the same missing, refused and resolved-set information; the Action Service does not write PolicyBinding
 status. The Go
-[`policies.Provider`](internal/admission/policies/provider.go) evaluates `action_auto_approve` rules at admission;
+[`policies.Provider`](internal/admission/policies/provider.go) evaluates `autoApprove` grants at admission;
 a matching allow records `PolicyEvidence`, including the matched rule and any resolved GitHub
 repository. A set has no deny form: no match leaves the request for a human. The Go
 [`rpc.SubmitActionRequest`](internal/rpc/submit.go) validates arguments and decides before persistence.

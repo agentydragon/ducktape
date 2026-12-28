@@ -138,7 +138,7 @@ schema and models differ. Root
 `AGENTS.md` § Changes (user-authored data) and `STYLE.md` § General (roll-safety) still bind.
 
 Staging is the only Agentplane instance. Check the actual stored data and live readers and
-writers, including running sandboxes. Once no legacy data remains and no live process needs
+writers, including running Environments. Once no legacy data remains and no live process needs
 or produces the old format, delete its readers, writers, compatibility fields and obsolete
 columns. Use a new migration for schema changes. Do not retain compatibility for hypothetical
 deployments or rollback images. If the inventory is unclear, ask before discarding data.
@@ -148,13 +148,13 @@ deployments or rollback images. If the inventory is unclear, ask before discardi
 Exception to the above: when state ownership moves between services, preserve data by default —
 inventory state, retain identities/history and runner storage where feasible, and validate
 backup/restore and the cutover before changing staging. Never drop/recreate staging databases,
-sandboxes, volumes or session state as a shortcut; unavoidable loss needs the exact loss stated and
+Environments, volumes or session state as a shortcut; unavoidable loss needs the exact loss stated and
 operator approval first. Procedure: [staging data preservation](docs/staging_data_preservation.md).
 
 ## Changes that can break staging
 
 Staging runs the operator's agents. A change that can take it down (a CRD, policy, egress, RBAC or wire cutover, a
-Sandbox template, a database change) merges once the [system tests](system_tests/README.md) that exercise it pass,
+Environment template, a database change) merges once the [system tests](system_tests/README.md) that exercise it pass,
 and its PR states the rollback: what to revert, and what to check once Flux applies it. Agentplane's Flux, Cilium,
 CNPG, External Secrets, cert-manager, Gateway API and Kyverno objects have no system test, so staging is the first
 cluster they reach; the PR says so.

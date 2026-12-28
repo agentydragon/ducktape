@@ -56,7 +56,7 @@ under both alternatives.
   [observes activity](../controlplane/session_dispatcher/dispatcher/SPEC.md#harnesshost-activity-observation)
   without driving the native protocol.
 - **Content.** Check [History Actions](../action_service/history/executor.go),
-  [Thread fold](../history_service/internal/threadfold/fold.go) and [summaries](../history_service/internal/projection/summary.go).
+  [Thread fold](../history_service/internal/sessionfold/fold.go) and [summaries](../history_service/internal/projection/summary.go).
   [Delta settlement](../history_service/internal/storage/settlement.go) and
   [shell rendering](../frontend/sessions/history/shell_calls.ts) already depend
   on harness details. [Codex image views](task_freezer.md#codex_image_view_item--project-workspace-image-view-lifecycle)

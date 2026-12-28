@@ -2,7 +2,7 @@
 
 Serves retained Session history: the raw runner Event log and its observation metadata, keyed by
 public Session ID. An Identity reads Sessions retained under that exact Identity name and UID,
-independently of the original Sandbox remaining. Exact service SVID readers have an explicit
+independently of the original Environment remaining. Exact service SVID readers have an explicit
 service-wide read path. A workload SVID without an Identity has no read scope, even when a retained
 writer-account tuple matches its ServiceAccount. A Session UUID by itself grants nothing.
 Consumers use `client.py`; `testing/go_service.py` runs the built Go service over a test database.
@@ -21,7 +21,7 @@ admission when the client reconnects.
 
 Managed Pod and VM CLI environments set `AGENTPLANE_HISTORY_URL` to the shared local
 platform gRPC listener, `http://<local gateway>:3130`. The listener routes History RPCs through an
-mTLS CONNECT to the History Service; the sidecar presents the Sandbox workload SVID, and this
+mTLS CONNECT to the History Service; the sidecar presents the Environment workload SVID, and this
 service scopes the read to the Identity name and UID in that credential. No projected History token
 or `reader_service_callers` grant is needed for this path.
 
@@ -55,28 +55,28 @@ already acknowledged remain committed in raw history, and a restarted fold proje
 history from its checkpoint.
 
 The app's Thread reads and command retries, Action Service session orchestration, and Notification
-Service deliveries wait for History. A movable Session can outlive its Sandbox. Its HarnessStore must retain the unexported tail. The egress proxy, Policy Controller and LLM ingress do not call it.
+Service deliveries wait for History. A movable Session can outlive its Environment. Its HarnessStore must retain the unexported tail. The egress proxy, Policy Controller and LLM ingress do not call it.
 
 ## Runner ingress
 
 `internal/ingress/` serves `SessionJournalIngress.Push`, defined in the
 [public protobuf API](api/session_ingress.proto), with behavior described by the [runner
 ingress contract](../docs/runner_control.md#event-ingress): runners push each Session's
-journal here, one call per Session. Sandbox Runtime opens end-to-end mTLS through the sidecar
+journal here, one call per Session. Environment Runtime opens end-to-end mTLS through the sidecar
 and central proxy's exact-authority CONNECT passthrough to `rpc.listen_address`.
 History presents `spiffe://agentplane/history-ingress`, verifies the client SVID against the
 Agentplane workload CA with an explicit clientAuth EKU, and resolves every workload certificate
 through PolicyService over mutual TLS as History. PolicyService validates the live WorkloadCredential,
-accepted Sandbox binding, owner and Pod, and resolves the Identity from PostgreSQL (with a
-`WatchIdentities` view and read-through `GetIdentity` on a miss). A deleted Sandbox, stale credential,
+accepted Environment binding, owner and Pod, and resolves the Identity from PostgreSQL (with a
+`WatchIdentities` view and read-through `GetIdentity` on a miss). A deleted Environment, stale credential,
 changed Identity incarnation, or missing bound Pod is refused before the ingress handler. No header
 selects the caller and the proxy asserts none.
 
 `rpc` configures the shared native gRPC listener and server TLS files. History admits live workload SVIDs
 for Identity reads and runner `Push` calls, plus configured service SVIDs for component reads and
 sampler writes. The listener requires an SVID. A workload certificate cannot be combined with
-authorization metadata. For runner writes the WorkloadCredential must name an Identity PolicyService serves and belong to a Sandbox in `ingress.writer_namespaces`. See the
-[Session writer binding](#session-writer-and-execution-sandbox) for announcement and reconnect checks.
+authorization metadata. For runner writes the WorkloadCredential must name an Identity PolicyService serves and belong to an Environment in `ingress.writer_namespaces`. See the
+[Session writer binding](#session-writer-and-execution-environment) for announcement and reconnect checks.
 
 `Store.Append` accepts exact replays and refuses gaps and conflicting entries. Each acknowledgement
 follows its commit. The required `ingress.frame_queue_limit` bounds decoded frames waiting per stream.
@@ -109,10 +109,10 @@ reopening a journal, each durable entry batch or attached-snapshot write, and th
 History revalidates the original proof through shared workload authentication and requires the same
 caller. A heartbeat with no pending batch also revalidates before History acknowledges it, and a
 call with no frame for 30 seconds ends, so an idle connection cannot keep a revoked credential alive
-indefinitely. If an accepted credential is cleared or its Sandbox is removed, the next such check
-ends the stream before that write; a still-accepted credential remains valid while its Sandbox is
+indefinitely. If an accepted credential is cleared or its Environment is removed, the next such check
+ends the stream before that write; a still-accepted credential remains valid while its Environment is
 finalizing so Runtime can record its final seal.
-Revocation is observed at these checks: a Sandbox status change racing a check and its immediately
+Revocation is observed at these checks: an Environment status change racing a check and its immediately
 following storage transaction can still let that transaction finish, while every later write boundary
 checks again. Previously committed entries remain durable when a stream is refused.
 
@@ -158,8 +158,8 @@ journal deletion is enabled by this RPC.
 
 `FollowSession` reads raw runner entries in cursor order and can keep sending them as they commit.
 Go callers use the generated `historypb.HistoryServiceClient`, as for the other History RPCs.
-Browser callers follow through the App's Connect facade as a server stream, which the thread view
-folds ([thread view synchronization](../docs/thread_view_sync.md)). Unary reads used by the browser also
+Browser callers follow through the App's Connect facade as a server stream, which the Session view
+folds ([Session view synchronization](../docs/session_view_sync.md)). Unary reads used by the browser also
 have generated ProtoJSON HTTP bindings (`/v1/sessions/...`); the integration app forwards those
 same-origin requests to History over gRPC using its App service SVID. The App SVID has an exact
 service-reader grant; browser-session authorization remains at the App boundary.
@@ -282,7 +282,7 @@ admissions back from the tail; a command not yet admitted has none, since its re
 sending it. `CommandIds.after_cursor` continues likewise. `kinds` filters inside the window.
 
 Normal read scope is applied in SQL before pagination, projection, or evidence lookup. It covers
-summary reads and batches, Sandbox discovery, raw event and observation pages, Thread entities,
+summary reads and batches, Environment discovery, raw event and observation pages, Thread entities,
 entity evidence, native frame lookup, follows and their removed ranges, and opened-Session watch
 events. Normal watch positions are ordinals over the caller's retained Sessions, so a cursor does
 not reveal gaps from another principal; configured backend service readers retain the existing
@@ -300,13 +300,13 @@ strict settings model refuses the key. Errors carry a gRPC status and fixed deta
 | `PERMISSION_DENIED` | The RPC method is not admitted by this service's method policy.                                                                                                                                                                                                                                                                                       |
 | `UNAUTHENTICATED`   | Missing or invalid caller credentials.                                                                                                                                                                                                                                                                                                                |
 
-## Session writer and execution Sandbox
+## Session writer and execution Environment
 
-The first accepted push binds the Session to its writer and records the execution Sandbox in
+The first accepted push binds the Session to its writer and records the execution Environment in
 `session_history`. For Runtime the writer is its authenticated Identity incarnation (name and UID),
-and the Sandbox is the exact Environment proven by its workload registration. For a central Session the writer
-is the authorized sampler's service SVID, and the Sandbox comes from the sampler announcement.
-Another writer or an unauthorized Sandbox UID gets `PERMISSION_DENIED`. The `history_writer_one_kind` constraint
+and the Environment is the exact Environment proven by its workload registration. For a central Session the writer
+is the authorized sampler's service SVID, and the Environment comes from the sampler announcement.
+Another writer or an unauthorized Environment UID gets `PERMISSION_DENIED`. The `history_writer_one_kind` constraint
 keeps legacy ServiceAccount, Identity, and service writer bindings mutually exclusive.
 
 When a Runtime announcement supplies a hosted placement, its UID must match the
@@ -317,7 +317,7 @@ Environment.
 
 For new placement-aware Runtime streams, History calls Dispatcher's
 `JournalAuthorizationService.CheckJournalExporter` over service mTLS before binding and at each
-write boundary. The authenticated Sandbox, execution Identity, Session, HarnessStore and
+write boundary. The authenticated Environment, execution Identity, Session, HarnessStore and
 generation must match committed placement. The journal lock serializes a newer binding
 with writes from older streams. A legacy stream cannot reclaim a converted binding.
 A failed lookup delays uploads. A successor can relay earlier entries: the origin's placement
@@ -331,7 +331,7 @@ including those of deleted environments. Set `limit` to 1–200
 and repeat the filter with `after_session_id` set to the previous `next_after_session_id` until empty.
 Pages use UUID order and current visibility, not a snapshot. Without a limit, more than 200
 matches return ResourceExhausted instead of silently truncating the response. Older ServiceAccount
-writers derived the UID from the account's Sandbox controller ownerReference. A matching writer
+writers derived the UID from the account's Environment controller ownerReference. A matching writer
 may fill a missing UID on a legacy record.
 
 The retained execution Identity (`Attached.execution_identity`) is the exact incarnation recorded
@@ -461,12 +461,12 @@ A retained authenticated runner attachment can establish a view at cursor zero b
 Event. The empty view has no Event source or applied controls; the first real Event binds its
 source, and subsequent Events must match. A writer binding or catalog entry without an attachment
 does not establish a view. This lets the composer submit the first input without starting a
-harness merely to render the Thread. Existing/nonempty projections still require their verified
+harness merely to render the Session view. Existing/nonempty projections still require their verified
 Event prefix.
 
-Every replica folds every retained Session into the thread projection
-(`internal/threadfold/` computes it, `internal/projection/` runs it; `thread_*` tables, since a Thread is the projection of a
-Session: [layering](../docs/thread_layering.md#authorities-and-representations)), in epoch
+Every replica folds each retained Session into a [Session view](../docs/session_layering.md#authorities-and-representations).
+`internal/sessionfold/` computes the view and `internal/projection/` runs the fold. The legacy
+`thread_*` tables hold these projections keyed by Session ID. The fold starts in epoch
 `history-v1`, from cursor 0. A `session_history` trigger queues a Session in `session_fold_pending`
 when it is created or its committed prefix or feed state changes, so writers of any release mark it;
 each cycle claims the queued Sessions no other replica leases (`FOR UPDATE SKIP LOCKED`, then the

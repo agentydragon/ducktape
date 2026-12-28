@@ -101,7 +101,7 @@ function CommandOutcome({
     <CommandProgress
       stage={stage}
       subject={commandSubject}
-      reason={reason === "sandbox_deleted" ? "Sandbox was deleted" : reason}
+      reason={reason === "sandbox_deleted" ? "Environment was deleted" : reason}
       local={local}
       unsent={unsent}
     />

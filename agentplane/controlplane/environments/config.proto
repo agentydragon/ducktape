@@ -141,10 +141,15 @@ message EnvironmentService {
       string: {[agentplane.net.peertls.service_spiffe_id]: true}
     }
   }];
-  // Direct services trusted to create Environments with an explicit pair of
-  // Volumes and delete their own suspended direct creations. These services
-  // authorize the acting Identity and both Volume UIDs before calling.
+  // Authorize the acting Identity and both Volume UIDs before creation.
   repeated string direct_creators = 24 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
+    }
+  }];
+  // Authorize deletion of a suspended Environment by exact UID regardless of creator.
+  repeated string service_deleters = 25 [(buf.validate.field).repeated = {
     unique: true
     items: {
       string: {[agentplane.net.peertls.service_spiffe_id]: true}
@@ -175,6 +180,8 @@ message EnvironmentService {
   // Absent reports no resource measurements.
   ResourceMetrics resource_metrics = 11;
   agentplane.sandboxes.runtimeconfig.Catalog runtime_catalog = 12;
+  // Require explicit UIDs for the template's independent Volume slots.
+  // When disabled, omitted slots use template-owned claims.
   bool independent_volume_defaults = 13;
   // Exact service SVIDs that may read and write templates through the template RPCs.
   repeated string template_writers = 14 [(buf.validate.field).repeated = {

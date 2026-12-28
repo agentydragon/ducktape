@@ -14,8 +14,8 @@ import { Harness } from "../../proto/session_pb";
 import { SessionStatus_Materialization } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { attachedHarness, harnessBehavior } from "./harness_behavior";
 import { harnessLabel } from "./model_catalog";
-import { LifecycleFailure, ResumeSandboxButton } from "../sandboxes/lifecycle";
-import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../sandboxes/live";
+import { LifecycleFailure, ResumeSandboxButton } from "../environments/lifecycle";
+import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../environments/live";
 import { useRequiredSessionsLive } from "./live";
 import { ChronologicalDebugProvider } from "./history/chronological_debug";
 import { BackToThread, useThreadAttachment } from "../thread_sessions/links";
@@ -29,7 +29,7 @@ import {
   sandboxSummary,
   sandboxSuspended,
   suspensionReason,
-} from "../sandboxes/sandbox_status";
+} from "../environments/environment_status";
 import { useThreadNotices } from "../notifications/thread_notices";
 import { TopbarTitle } from "../shell/topbar";
 import { finishSessionCreate, withinSessionCreate } from "../observability/tracing";
@@ -49,7 +49,7 @@ import "./conversation.css";
 /** The Environment inventory supplies command availability and wake policy independently of Session activity. */
 function suspendedSandboxLabel(sandbox: EnvironmentDescriptor): string {
   const reason = suspensionReason(sandbox);
-  return reason === null ? "Sandbox is suspended." : `Sandbox is suspended (${reason}).`;
+  return reason === null ? "Environment is suspended." : `Environment is suspended (${reason}).`;
 }
 
 function sandboxComposerPlaceholder(sandbox: EnvironmentDescriptor | undefined, inventoryFresh: boolean): string {
@@ -62,16 +62,16 @@ function sandboxComposerPlaceholder(sandbox: EnvironmentDescriptor | undefined, 
 function sandboxNotice(sandbox: EnvironmentDescriptor | undefined, inventoryFresh: boolean): string | null {
   if (sandbox === undefined) {
     return inventoryFresh
-      ? "Sandbox no longer exists. Showing retained Session history; sending and runtime controls are unavailable."
-      : "Sandbox absent from last inventory snapshot. Current availability unknown; sending and runtime controls are unavailable.";
+      ? "Environment no longer exists. Showing retained Session history; sending and runtime controls are unavailable."
+      : "Environment absent from last inventory snapshot. Current availability unknown; sending and runtime controls are unavailable.";
   }
   if (sandboxReady(sandbox)) return null;
   if (sandboxSuspended(sandbox) && inventoryFresh) return null;
   const summary = sandboxSummary(sandbox);
   if (inventoryFresh && sandboxStarting(sandbox)) {
-    return "Sandbox is starting. Submitted commands will queue until it is ready.";
+    return "Environment is starting. Submitted commands will queue until it is ready.";
   }
-  return `Last observed Sandbox and Pod: ${summary.label}. Showing retained Session history; sending and runtime controls are unavailable.`;
+  return `Last observed Environment and Pod: ${summary.label}. Showing retained Session history; sending and runtime controls are unavailable.`;
 }
 
 export interface SessionPageProps {
@@ -105,7 +105,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
       : thread.session
         ? sessionEnvironmentUid(thread.session)
         : thread.summary.environmentUid;
-  // The top bar and the composer read the one Sandbox row, so they cannot disagree about it.
+  // The top bar and the composer read the one Environment row, so they cannot disagree about it.
   const sandbox = environment.snapshot?.find(
     (candidate) => thread !== null && Boolean(target) && candidate.uid === target
   );
@@ -171,12 +171,12 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
             sandbox &&
             inventoryFresh &&
             !sandboxReady(sandbox)
-          ? "Execution Sandbox is unavailable. Central sampling controls remain available."
+          ? "Execution Environment is unavailable. Central sampling controls remain available."
           : thread &&
             environment.snapshot &&
             (target
               ? sandboxNotice(sandbox, inventoryFresh)
-              : "Sandbox identity unavailable. Current availability unknown; sending and runtime controls are unavailable.");
+              : "Environment identity unavailable. Current availability unknown; sending and runtime controls are unavailable.");
   const suspended = sandboxSuspended(sandbox);
   const composerPlaceholder = !commandsRequireReadySandbox
     ? DEFAULT_COMPOSER_PLACEHOLDER
@@ -280,7 +280,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
             {error}
           </Text>
         )}
-        {/* The rename in the header and the composer's Resume Sandbox report here. */}
+        {/* The rename in the header and the composer's Resume Environment report here. */}
         <ThreadRenameFailure threadId={sessionId} />
         {sandbox && <LifecycleFailure sandbox={sandbox} />}
         {thread && materializationUnconfirmed && (

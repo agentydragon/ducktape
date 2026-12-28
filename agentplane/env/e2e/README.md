@@ -1,6 +1,6 @@
 # Environment end-to-end tests
 
-This package exercises complete Sandbox environment topologies with real pinned Linux harnesses,
+This package exercises complete Environment environment topologies with real pinned Linux harnesses,
 container process boundaries, and VM supervision. Production contracts live with their owners:
 [Environment Runtime](../runtime/SPEC.md) and
 [Execution Service](../runtime/execution/SPEC.md); protocol references are

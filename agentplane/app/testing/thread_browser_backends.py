@@ -35,7 +35,7 @@ def service_history_db_url(thread_browser_postgres: BrowserPostgres, database_cl
 
 @pytest.fixture
 def history_writer_namespaces(sandbox: EnvironmentCluster) -> tuple[str, ...]:
-    """Authorize the scripted Sandbox and the History fixture's own writer."""
+    """Authorize the scripted Environment and the History fixture's own writer."""
     return (sandbox.namespace, WRITER.namespace)
 
 
