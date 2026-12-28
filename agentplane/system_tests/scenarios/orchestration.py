@@ -53,7 +53,7 @@ async def launcher_drives_only_the_sandbox_it_launched(
     # A rule of the operator's approves the launch. Operator decisions through the App are covered by
     # `//agentplane/app:test_action_api` and `//agentplane/action_service/cmd:integration_test`.
     set_name, binding_name = await policy_objects.bind(
-        launcher_view, "launch", [{"type": "exact_actions", "actions": {ORCHESTRATION_GROUP: ["launch_sandbox"]}}]
+        launcher_view, "launch", [{"exactActions": {}, "actions": {ORCHESTRATION_GROUP: ["launch_sandbox"]}}]
     )
     launcher = await ScriptedAgent.create(
         client, dispatcher, launcher_view, harness=harness, model=offered_model, upstream=scripted

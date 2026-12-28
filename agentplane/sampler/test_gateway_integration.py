@@ -316,7 +316,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                 "grants": [
                     {
                         "autoApprove": {
-                            "type": "exact_actions",
+                            "exactActions": {},
                             "actions": {
                                 "sessions": ["create", "submit_input", "get_session", "get_dispatch"],
                                 "history": [
