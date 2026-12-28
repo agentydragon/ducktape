@@ -1,6 +1,9 @@
 -- name: PolicyByName :one
 SELECT kind, name, uid, revision, identity_uid, identity_owned, record FROM policy_object WHERE kind = $1 AND name = $2;
 
+-- name: PolicySetIdentitiesByNames :many
+SELECT name, uid FROM policy_object WHERE kind = 'PolicySet' AND name = ANY(sqlc.arg(names)::text[]);
+
 -- name: PolicyByUID :one
 SELECT kind, name, uid, revision, identity_uid, identity_owned, record FROM policy_object WHERE kind = $1 AND uid = $2;
 

@@ -211,6 +211,9 @@ func TestPolicyServicePeerTLSUsesSeparateReadAndWriteAllowlists(t *testing.T) {
 	if err != nil || !slices.Equal(names.GetNames(), []string{"base"}) {
 		t.Fatalf("allowlisted service reader: names=%v, error=%v", names.GetNames(), err)
 	}
+	if _, err := readerClient.ResolvePolicySetReferences(context.Background(), &policypb.ResolvePolicySetReferencesRequest{Names: []string{"base"}}); err != nil {
+		t.Fatalf("allowlisted service reader could not resolve PolicySet metadata: %v", err)
+	}
 	if _, err := readerClient.CreateIdentity(context.Background(), &policypb.CreateIdentityRequest{Name: "service-created", Description: "test"}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("read-only service caller created an Identity: %v", err)
 	}
@@ -222,13 +225,22 @@ func TestPolicyServicePeerTLSUsesSeparateReadAndWriteAllowlists(t *testing.T) {
 	if _, err := writerClient.ListPolicySetNames(context.Background(), &policypb.ListPolicySetNamesRequest{}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("write-only service caller read PolicySets: %v", err)
 	}
+	if _, err := writerClient.ResolvePolicySetReferences(context.Background(), &policypb.ResolvePolicySetReferencesRequest{Names: []string{"base"}}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("write-only service caller resolved PolicySet metadata: %v", err)
+	}
 
 	wrongClient := dial(t, clientTLS(peertls.GitHubObserverURI))
 	if _, err := wrongClient.ListPolicySetNames(context.Background(), &policypb.ListPolicySetNamesRequest{}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("unlisted service caller read PolicySets: %v", err)
 	}
+	if _, err := wrongClient.ResolvePolicySetReferences(context.Background(), &policypb.ResolvePolicySetReferencesRequest{Names: []string{"base"}}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("unlisted service caller resolved PolicySet metadata: %v", err)
+	}
 	if _, err := readerClient.ListPolicySetNames(tokenContext(t, "app"), &policypb.ListPolicySetNamesRequest{}); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("service certificate was combined with a bearer: %v", err)
+	}
+	if _, err := readerClient.ResolvePolicySetReferences(tokenContext(t, "app"), &policypb.ResolvePolicySetReferencesRequest{Names: []string{"base"}}); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("service certificate was combined with a bearer for PolicySet resolution: %v", err)
 	}
 
 	bearerTLS, err := (peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.PolicyControllerURI}).TLSConfig()
@@ -238,6 +250,9 @@ func TestPolicyServicePeerTLSUsesSeparateReadAndWriteAllowlists(t *testing.T) {
 	bearerClient := dial(t, bearerTLS)
 	if _, err := bearerClient.ListPolicySetNames(tokenContext(t, "app"), &policypb.ListPolicySetNamesRequest{}); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("bearer read over TLS: %v", err)
+	}
+	if _, err := bearerClient.ResolvePolicySetReferences(tokenContext(t, "app"), &policypb.ResolvePolicySetReferencesRequest{Names: []string{"base"}}); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("bearer PolicySet resolution over TLS: %v", err)
 	}
 
 	untrustedCA := transporttesting.NewCA(t)
@@ -249,6 +264,9 @@ func TestPolicyServicePeerTLSUsesSeparateReadAndWriteAllowlists(t *testing.T) {
 	untrustedClient := dial(t, untrustedTLS)
 	if _, err := untrustedClient.ListPolicySetNames(context.Background(), &policypb.ListPolicySetNamesRequest{}); err == nil {
 		t.Fatal("service certificate from an untrusted CA was admitted")
+	}
+	if _, err := untrustedClient.ResolvePolicySetReferences(context.Background(), &policypb.ResolvePolicySetReferencesRequest{Names: []string{"base"}}); err == nil {
+		t.Fatal("untrusted service certificate resolved PolicySet metadata")
 	}
 }
 
@@ -608,6 +626,46 @@ func TestListPolicySetNamesReturnsOneSortedCallerVisibleSnapshot(t *testing.T) {
 	}
 	if want := []string{"alpha", "base", "zeta"}; !slices.Equal(response.GetNames(), want) {
 		t.Errorf("names = %v, want %v", response.GetNames(), want)
+	}
+}
+
+func TestResolvePolicySetReferencesReturnsRequestedMetadataInOrder(t *testing.T) {
+	api, _ := fixture(t, policySet("zeta"), policySet("alpha"))
+	sets := map[string]string{}
+	for _, name := range []string{"zeta", "alpha"} {
+		got, err := api["app"].GetPolicySet(testContext(t), &policypb.GetPolicySetRequest{Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sets[name] = got.GetPolicySet().GetIdentity().GetUid()
+	}
+
+	response, err := api["app"].ResolvePolicySetReferences(testContext(t), &policypb.ResolvePolicySetReferencesRequest{
+		Names: []string{"zeta", "alpha", "zeta"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantNames := []string{"zeta", "alpha", "zeta"}
+	identities := response.GetPolicySetIdentities()
+	if len(identities) != len(wantNames) {
+		t.Fatalf("resolved references = %v, want %d items", identities, len(wantNames))
+	}
+	for i, name := range wantNames {
+		if identities[i].GetNamespace() != policyNS || identities[i].GetName() != name || identities[i].GetUid() != sets[name] {
+			t.Errorf("reference %d = %v, want %s/%s UID %s", i, identities[i], policyNS, name, sets[name])
+		}
+	}
+
+	if _, err := api["app"].ResolvePolicySetReferences(testContext(t), &policypb.ResolvePolicySetReferencesRequest{
+		Names: []string{"alpha", "missing"},
+	}); status.Code(err) != codes.NotFound {
+		t.Fatalf("missing member of batch returned %v, want NotFound", err)
+	}
+	if _, err := api["app"].ResolvePolicySetReferences(testContext(t), &policypb.ResolvePolicySetReferencesRequest{
+		Names: []string{"alpha", ""},
+	}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("invalid member of batch returned %v, want InvalidArgument", err)
 	}
 }
 
