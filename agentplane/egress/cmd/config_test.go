@@ -36,7 +36,10 @@ const policyServiceSettings = `policy_service:
     client_uri: spiffe://agentplane/egress-proxy
 `
 
-const validSettings = `rules_namespace: file-rules
+const (
+	queues        = "decision_watch_queues:\n  listener: 3\n  subscriber: 2\n  window_subscriber: 1\n"
+	databasePool  = "database_pool: {max_open: 3, max_idle: 0}\n"
+	validSettings = databasePool + queues + `rules_namespace: file-rules
 credentials_namespace: file-credentials
 allowed_service_account_namespaces: [file-namespace]
 idle_timeout: 173s
@@ -47,9 +50,20 @@ ca_key: /ca.key
 log_level: LOG_LEVEL_INFO
 exempt_networks: [127.0.0.0/8]
 ` + policyServiceSettings
+)
 
 const inferenceSettings = `allowed_service_account_namespaces: [file-namespace]
 litellm_url: http://127.0.0.1:8100
+forwarding:
+  http_slots: 2
+  slot_wait_timeout: 1s
+  dial_timeout: 3s
+  tls_handshake_timeout: 4s
+  tcp_keep_alive: 15s
+  write_timeout: 12s
+  idle_conn_timeout: 16s
+  max_idle_conns: 9
+  max_idle_conns_per_host: 2
 policy_service:
   target: policy-controller:8443
   tls:
@@ -133,13 +147,16 @@ func TestDatabasePoolSettings(t *testing.T) {
 		"{max_open: 0, max_idle: 0}", "{max_open: 1025, max_idle: 0}",
 		"{max_open: 1, max_idle: -1}", "{max_open: 1, max_idle: 2}",
 	} {
-		contents := validSettings + "database_pool: " + pool + "\n"
+		contents := strings.Replace(validSettings, databasePool, "database_pool: "+pool+"\n", 1)
 		if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, contents)); err == nil {
 			t.Errorf("accepted database_pool: %s", pool)
 		}
 	}
-	contents := validSettings + "database_pool: {max_open: 3, max_idle: 0}\n"
-	c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, contents))
+	contents := strings.Replace(validSettings, databasePool, "", 1)
+	if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, contents)); err == nil {
+		t.Error("accepted missing database_pool")
+	}
+	c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -521,30 +538,22 @@ func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheProxy(t *testing.T) {
 }
 
 func TestDecisionWatchQueues(t *testing.T) {
-	const queues = "decision_watch_queues:\n  listener: 3\n  subscriber: 2\n  window_subscriber: 1\n"
-	for _, test := range []struct {
-		settings                     string
-		listener, subscriber, window int32
-	}{
-		{"", 2048, 16, 16}, // Previous deployment.
-		{queues, 3, 2, 1},
-	} {
-		c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings+test.settings))
-		if err != nil {
-			t.Fatal(err)
-		}
-		q := c.settings.GetDecisionWatchQueues()
-		if q.GetListener() != test.listener || q.GetSubscriber() != test.subscriber || q.GetWindowSubscriber() != test.window {
-			t.Fatalf("unexpected decision watch queues: %v", q)
-		}
+	c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings))
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := c.settings.GetDecisionWatchQueues()
+	if q.GetListener() != 3 || q.GetSubscriber() != 2 || q.GetWindowSubscriber() != 1 {
+		t.Fatalf("unexpected decision watch queues: %v", q)
 	}
 	for _, invalid := range []string{
+		"",
 		strings.Replace(queues, "listener: 3", "listener: 0", 1),
 		strings.Replace(queues, "subscriber: 2", "subscriber: -1", 1),
 		strings.Replace(queues, "window_subscriber: 1", "window_subscriber: 1025", 1),
 		strings.Replace(queues, "window_subscriber: 1", "", 1),
 	} {
-		if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings+invalid)); err == nil {
+		if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, strings.Replace(validSettings, queues, invalid, 1))); err == nil {
 			t.Errorf("accepted invalid settings: %s", invalid)
 		}
 	}

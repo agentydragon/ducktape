@@ -15,6 +15,7 @@ import pytest
 import pytest_bazel
 from fastmcp import FastMCP
 from google.protobuf import json_format
+from google.protobuf.duration_pb2 import Duration
 from python.runfiles import Runfiles
 
 from agentplane.action_service import config_pb2
@@ -33,6 +34,7 @@ from agentplane.net.peertls.config import ACTIONS_URI, APP_URI, CENTRAL_SAMPLER_
 from agentplane.policy.testing.policy_controller_process import POLICY_MANAGER_URI, policy_controller
 from agentplane.postgres.background import testing as background_testing
 from agentplane.proto import event_pb2
+from agentplane.proto.database_pool_pb2 import DatabasePool
 
 # Aliased: the Action Service's schema module is also `config_pb2`.
 from agentplane.sampler import config_pb2 as sampler_config
@@ -148,6 +150,15 @@ async def action_fixture(
         fd = bound.socket.fileno()
         target = f"localhost:{bound.port}"
         settings = config_pb2.Settings(
+            database_pool=DatabasePool(max_open=6, max_idle=4),
+            worker_timing=config_pb2.WorkerTiming(
+                lease=Duration(seconds=30),
+                sweep=Duration(seconds=5),
+                executor_heartbeat=Duration(seconds=10),
+                executor_health_timeout=Duration(seconds=45),
+                drain=Duration(seconds=20),
+                stop=Duration(seconds=5),
+            ),
             rpc=listener_pb2.Listener(
                 listen_address=f"fd:{fd}",
                 tls=listener_pb2.TLS(cert_file=str(server_cert), key_file=str(server_key)),

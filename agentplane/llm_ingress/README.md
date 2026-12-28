@@ -168,9 +168,8 @@ the HTTP slots (`forwarding.http_slots`). A handshake that exhausts `forwarding.
 then falls back to HTTP for the Session after its reconnect attempts. Without `websockets`, every
 caller's `Upgrade` is removed, so its handshake reaches LiteLLM as a plain request. An ingress restart closes its sockets.
 
-The `forwarding` settings also control the LiteLLM dial, TCP keepalive, TLS handshake, per-write
+The required `forwarding` settings also control the LiteLLM dial, TCP keepalive, TLS handshake, per-write
 timeout and HTTP idle connection pool. No overall deadline is imposed on a streaming response.
-Older images ignore the block; wait for the image rollout to finish before tuning these limits.
 
 Each environment projects its Claude routes through the explicit runner budget map
 into `LlmIngressProps.models` (Codex budgets are catalog entries, above), then `settings.py`'s configuration schema. `models.py` owns the lightweight

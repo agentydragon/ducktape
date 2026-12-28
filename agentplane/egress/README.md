@@ -517,7 +517,7 @@ Each proxy reads `decision_watch_queues` at startup. Staging buffers 2,048 Postg
 per listener (`listener`), 16 committed batches per subject subscription (`subscriber`), and 16
 window updates per client (`window_subscriber`). A full subscriber queue ends the affected watches;
 clients reconnect for a fresh snapshot. These capacities count entries, not PostgreSQL payload bytes.
-Files from before the rollout omit the group and use the same values. Set all three when tuning it.
+The group and all three capacities are required.
 
 [Baseline 5](migrations/00005_baseline.sql) creates fresh history. Goose skips it
 on v5. Finish older installations with the [previous migration](https://github.com/agentydragon/ducktape/blob/c687ba7c/agentplane/egress/internal/history/migrations/history/00005_baseline.sql) first. An Identity

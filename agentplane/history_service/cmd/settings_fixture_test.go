@@ -3,7 +3,12 @@ package main
 // requiredFile is a deployment's settings file with every setting that has no default.
 const requiredFile = requiredHead + policyServiceFile + requiredTail
 
-const requiredHead = `rpc:
+const databasePools = `read_database_pool: {max_open: 6, max_idle: 3}
+fold_database_pool: {max_open: 4, max_idle: 2}
+ingress_database_pool: {max_open: 12, max_idle: 6}
+`
+
+const requiredHead = databasePools + `rpc:
   listen_address: 0.0.0.0:8080
   tls: {cert_file: /test/history.crt, key_file: /test/history.key}
   spiffe:

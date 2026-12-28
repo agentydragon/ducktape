@@ -5,6 +5,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/postgres/background/backgroundconfig"
+	"github.com/agentydragon/ducktape/agentplane/proto/databasepool"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -13,7 +14,8 @@ import (
 // Settings returns a fresh configuration with one Responses model and a local executor.
 func Settings() *samplerconfig.Settings {
 	return &samplerconfig.Settings{
-		Models: map[string]*samplerconfig.Model{"test-model": ResponsesModel()},
+		DatabasePool: &databasepool.DatabasePool{MaxOpen: proto.Int32(28), MaxIdle: proto.Int32(16)},
+		Models:       map[string]*samplerconfig.Model{"test-model": ResponsesModel()},
 		Connections: map[string]*samplerconfig.Connection{
 			"provider": {BaseUrl: proto.String("https://model.invalid"), Auth: BearerAuth("test-credential")},
 		},

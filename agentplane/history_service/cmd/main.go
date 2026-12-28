@@ -143,19 +143,19 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	if err != nil {
 		return err
 	}
-	maxOpen, maxIdle := postgres.PoolLimitsOr(c.settings.GetReadDatabasePool(), 6, 3)
+	maxOpen, maxIdle := postgres.PoolLimits(c.settings.GetReadDatabasePool())
 	readDB, err := openDatabase(ctx, readURL, maxOpen, maxIdle)
 	if err != nil {
 		return err
 	}
 	defer readDB.Close()
-	maxOpen, maxIdle = postgres.PoolLimitsOr(c.settings.GetFoldDatabasePool(), 4, 2)
+	maxOpen, maxIdle = postgres.PoolLimits(c.settings.GetFoldDatabasePool())
 	foldDB, err := openDatabase(ctx, c.databaseURL, maxOpen, maxIdle)
 	if err != nil {
 		return err
 	}
 	defer foldDB.Close()
-	maxOpen, maxIdle = postgres.PoolLimitsOr(c.settings.GetIngressDatabasePool(), 12, 6)
+	maxOpen, maxIdle = postgres.PoolLimits(c.settings.GetIngressDatabasePool())
 	ingressDB, err := openDatabase(ctx, c.databaseURL, maxOpen, maxIdle)
 	if err != nil {
 		return err

@@ -93,8 +93,7 @@ message Settings {
     gte: {seconds: 86400}
     lte: {seconds: 31536000}
   }];
-  // Older settings files omit this group and retain the original capacities.
-  DecisionWatchQueues decision_watch_queues = 33;
+  DecisionWatchQueues decision_watch_queues = 33 [(buf.validate.field).required = true];
   // Absent means 2000.
   int32 decision_queue_size = 21 [(buf.validate.field).int32 = {
     gte: 1
@@ -127,7 +126,7 @@ message Settings {
   reserved 7, 8, 26;
   reserved github_author_timeout_seconds, github_stack_pr_lookup_parallelism, github_author_timeout;
 
-  agentplane.proto.DatabasePool database_pool = 32;
+  agentplane.proto.DatabasePool database_pool = 32 [(buf.validate.field).required = true];
 }
 
 message FeatureGates {

@@ -20,7 +20,7 @@ import (
 
 const testLiteLLMKey = "test-provider-secret"
 
-const settingsWithoutPolicyService = `allowed_service_account_namespaces: [yaml-namespace]
+const settingsWithoutPolicyService = forwardingSettings + `allowed_service_account_namespaces: [yaml-namespace]
 litellm_url: http://127.0.0.1:8100/prefix
 log_llm_requests: true
 rpc: {listen_address: "127.0.0.1:6060", tls: {cert_file: /tls/cert, key_file: /tls/key}, spiffe: {ca_file: /tls/ca}}
@@ -71,22 +71,14 @@ const forwardingSettings = `forwarding:
   max_idle_conns_per_host: 2
 `
 
-func TestLegacyForwarding(t *testing.T) {
-	c, err := loadSettings(t, validSettings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f := c.settings.GetForwarding()
-	if f.GetHttpSlots() != 100 || f.GetSlotWaitTimeout().AsDuration() != 5*time.Second ||
-		f.GetDialTimeout().AsDuration() != 5*time.Second || f.GetTlsHandshakeTimeout().AsDuration() != 5*time.Second ||
-		f.GetTcpKeepAlive().AsDuration() != 30*time.Second || f.GetWriteTimeout().AsDuration() != time.Minute ||
-		f.GetIdleConnTimeout().AsDuration() != 90*time.Second || f.GetMaxIdleConns() != 100 || f.GetMaxIdleConnsPerHost() != 20 {
-		t.Fatalf("unexpected limits for pre-rollout settings: %v", f)
+func TestMissingForwarding(t *testing.T) {
+	if _, err := loadSettings(t, strings.Replace(validSettings, forwardingSettings, "", 1)); err == nil || !strings.Contains(err.Error(), "forwarding") {
+		t.Fatalf("missing forwarding: %v", err)
 	}
 }
 
 func TestForwarding(t *testing.T) {
-	c, err := loadSettings(t, validSettings+forwardingSettings)
+	c, err := loadSettings(t, validSettings)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +113,7 @@ func TestInvalidForwarding(t *testing.T) {
 		"max_idle_conns: 9":          "max_idle_conns: -1",
 		"max_idle_conns_per_host: 2": "max_idle_conns_per_host: 0",
 	} {
-		if _, err := loadSettings(t, validSettings+strings.Replace(forwardingSettings, field, invalid, 1)); err == nil {
+		if _, err := loadSettings(t, strings.Replace(validSettings, field, invalid, 1)); err == nil {
 			t.Errorf("accepted %q replaced by %q", field, invalid)
 		}
 	}
