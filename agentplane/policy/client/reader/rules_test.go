@@ -69,7 +69,7 @@ func TestTheConditionFollowsTheSetsABindingPins(t *testing.T) {
 	old := f.policy.DatabasePolicySet(t, "test-late")
 	early := f.policy.DatabasePolicySet(t, "test-early")
 	grant := f.policyBinding("test-grant", "test-early", "test-late")
-	grant.Spec.Subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: agent.Name}}
+	grant.Spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: agent.Name}}}
 	f.create(grant)
 	f.policy.DeleteDatabasePolicySet(t, old)
 	// Another reader's condition, which this one must leave alone.
@@ -186,7 +186,7 @@ func TestAnIdentityBindingAnswersOnlyALookupOfItsLiveIdentity(t *testing.T) {
 	agent := f.policy.CreateIdentityAndWait(t, "test-agent")
 	f.create(f.policyBinding("test-account-grant", "test-set"))
 	identityGrant := f.policyBinding("test-identity-grant", "test-set")
-	identityGrant.Spec.Subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: agent.Name}}
+	identityGrant.Spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: agent.Name}}}
 	f.create(identityGrant)
 	f.start()
 	live := Identity(agent)

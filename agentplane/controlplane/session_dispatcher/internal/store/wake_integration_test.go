@@ -13,6 +13,42 @@ import (
 	"github.com/google/uuid"
 )
 
+func TestCustomWakeBudgetAcrossReplicas(t *testing.T) {
+	ctx := t.Context()
+	first, url := testStoreWithURL(t, 3)
+	second, _ := connectStore(t, ctx, url)
+	first.wakePolicy = WakePolicy{AttemptsPerCaller: 2, Window: 3 * time.Minute, Deadline: 30 * time.Second}
+	second.wakePolicy = first.wakePolicy
+	caller := identityWakeKey("custom", "caller", "uid")
+	target := uuid.NewString()
+	reserve := func(s *Store, generation int64) time.Duration {
+		t.Helper()
+		wait, err := s.ReserveWakeAttempt(ctx, caller, target, generation)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return wait
+	}
+	if reserve(first, 1) != 0 || reserve(second, 2) != 0 || reserve(second, 1) != 0 {
+		t.Fatal("two generations and a duplicate should fit the shared budget")
+	}
+	// Older than the pre-roll window but still charged against the configured one.
+	if _, err := first.DB.ExecContext(ctx, `UPDATE wake_attempt SET attempted_at = clock_timestamp() - interval '100 seconds'
+		WHERE sandbox_uid = $1 AND wake_generation = 1`, target); err != nil {
+		t.Fatal(err)
+	}
+	if wait := reserve(second, 3); wait < 75*time.Second || wait > 80*time.Second {
+		t.Fatalf("retry delay = %v, want about 80s from the oldest reservation", wait)
+	}
+	if _, err := first.DB.ExecContext(ctx, `UPDATE wake_attempt SET attempted_at = clock_timestamp() - interval '181 seconds'
+		WHERE sandbox_uid = $1 AND wake_generation = 1`, target); err != nil {
+		t.Fatal(err)
+	}
+	if wait := reserve(first, 3); wait != 0 {
+		t.Fatalf("retry after expiry delayed by %v", wait)
+	}
+}
+
 func TestMixedVersionWakeWritersShareCapAndGenerationDedup(t *testing.T) {
 	ctx := t.Context()
 	store := testStore(t, 3)
@@ -103,7 +139,7 @@ func TestSharedWakeReservationWaitsForTeardown(t *testing.T) {
 	defer cancel()
 	s, url := testStoreWithURL(t, 3)
 	writer, pid := connectStore(t, ctx, url)
-	budget := NewStore(writer.DB, 3)
+	budget := NewStore(writer.DB, 3, testWakePolicy)
 	key := identityWakeKey("test", "caller", "caller-uid")
 	uid := uuid.NewString()
 	createSharedEnvironment(t, s, uid)

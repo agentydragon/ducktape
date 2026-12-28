@@ -1,4 +1,4 @@
-"""PolicyBinding specs whose Identity and PolicySets are declared in Git."""
+"""PolicyBinding specs that follow Git-owned PolicySets and named Identities."""
 
 from collections.abc import Sequence
 
@@ -22,7 +22,9 @@ def git_owned_policy_binding_spec(
         reference_policies=PolicyBindingSpecReferencePolicies(
             identity=PolicyBindingSpecReferencePoliciesIdentity(
                 resolve=PolicyBindingSpecReferencePoliciesIdentityResolve.ALWAYS
-            ),
+            )
+            if subject.identity is not None
+            else None,
             policy_sets={
                 name: PolicyBindingSpecReferencePoliciesPolicySets(
                     resolve=PolicyBindingSpecReferencePoliciesPolicySetsResolve.ALWAYS

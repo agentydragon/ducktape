@@ -215,7 +215,7 @@ message WatchPolicyBindingsRequest {
   oneof selector {
     // The bindings naming this ServiceAccount.
     agentplane.proto.ServiceAccount subject = 1;
-    // Every binding whose subject is an Identity; only true is valid.
+    // Every binding for one Identity or all Identities; only true is valid.
     bool every_identity = 3;
     // All bindings, including ServiceAccount subjects; only true is valid.
     bool every_binding = 4;

@@ -32,7 +32,7 @@ func (a *Adapter) reserveOpen(r *executorpb.OpenSessionRequest) (*connection, er
 		}
 		delete(a.sessions, previous.id)
 	}
-	if a.opening+len(a.sessions) >= maxOpenConnections {
+	if a.opening+len(a.sessions) >= a.config.MaxOpenConnections {
 		return nil, status.Error(codes.ResourceExhausted, "environment has too many open execution connections")
 	}
 	a.opening++
@@ -96,7 +96,7 @@ func (a *Adapter) OpenSession(r *executorpb.OpenSessionRequest, stream executorp
 				scope: proto.CloneOf(r.Scope), id: "", ws: ws,
 				cancelSession: cancel, sessionDone: sessionDone,
 				ctx: wsCtx, cancel: wsCancel,
-				notifications: make(chan []byte, maxQueuedNotifications), calls: make(chan struct{}, 64),
+				notifications: make(chan []byte, maxQueuedNotifications), calls: make(chan struct{}, a.config.MaxOutstandingCallsPerConnection),
 			}
 			readDone := make(chan struct{})
 			stopSession := context.AfterFunc(sessionCtx, current.stop)

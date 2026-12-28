@@ -88,11 +88,18 @@ def test_every_standing_registration_names_a_rendered_identity(staging_manifests
         assert (policy_namespace, identity) in identities, registration["metadata"]
 
 
-def test_every_binding_follows_a_rendered_identity(staging_manifests: list[dict[str, Any]]) -> None:
+def test_only_pool_reads_apply_to_all_identities(staging_manifests: list[dict[str, Any]]) -> None:
     bindings = _of(staging_manifests, "PolicyBinding")
-    assert bindings
+    shared = one(b for b in bindings if b["spec"]["forProvider"]["subject"] == {"allIdentities": True})
+    assert "identity" not in shared["spec"]["referencePolicies"]
+    name = one(shared["spec"]["forProvider"]["policySets"])
+    policy = one(doc for doc in _of(staging_manifests, "PolicySet") if doc["metadata"]["name"] == name)
+    assert policy["spec"]["forProvider"]["rules"] == [{"type": "storage_pool", "operations": ["read"]}]
+
     identities = _names(staging_manifests, "Identity")
     for binding in bindings:
+        if binding is shared:
+            continue
         subject = binding["spec"]["forProvider"]["subject"]
         assert set(subject) == {"identity"}, binding["metadata"]["name"]
         assert (binding["metadata"]["namespace"], subject["identity"]["name"]) in identities, binding["metadata"]

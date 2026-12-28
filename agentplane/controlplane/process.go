@@ -70,7 +70,8 @@ func withResources(ctx context.Context, c component.Config, serve func(*sql.DB, 
 		return err
 	}
 
-	db, err := postgres.Open(ctx, c.DatabaseURL(), 8, 4)
+	maxOpen, maxIdle := c.DatabasePoolLimits()
+	db, err := postgres.Open(ctx, c.DatabaseURL(), maxOpen, maxIdle)
 	if err != nil {
 		return fmt.Errorf("Dispatcher PostgreSQL unavailable: %w", err)
 	}

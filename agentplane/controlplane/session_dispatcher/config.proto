@@ -8,6 +8,7 @@ import "agentplane/identity/auth/delegation.proto";
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
 import "agentplane/postgres/background/runner.proto";
+import "agentplane/proto/database_pool.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 
@@ -145,11 +146,39 @@ message Settings {
   HandoffHistory handoff_history = 24;
   agentplane.postgres.background.Runner background_migrations = 36 [(buf.validate.field).required = true];
 
+  // Older files omit this block; keep the pre-roll limits until all replicas support it.
+  WakeBudget wake_budget = 38;
+
   // Retired; a file still carrying them gets the unknown-key warning. The database URL comes from its Secret.
   reserved resolve_workloads_via_policy_service, dispatcher_database_url, delegation;
   // Retired bearer caller credential; the Sessions SVID is the only one.
   reserved 7;
   reserved runner_token_file;
+
+  agentplane.proto.DatabasePool database_pool = 37;
+}
+
+message WakeBudget {
+  // Distinct guarded attempts per caller across all replicas.
+  int32 attempts_per_caller = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gte = 1
+  ];
+  google.protobuf.Duration window = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gte: {seconds: 1}
+      lte: {seconds: 86400}
+    }
+  ];
+  // Time from the first wake request until delivery fails if still unready.
+  google.protobuf.Duration deadline = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gte: {seconds: 1}
+      lte: {seconds: 86400}
+    }
+  ];
 }
 
 message HandoffHistory {

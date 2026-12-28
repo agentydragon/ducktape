@@ -632,7 +632,7 @@ func TestTheServiceAnswersActionPolicyFromItsPolicyIndexOverGRPC(t *testing.T) {
 		&policypb.PolicyBinding{
 			Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: "test-policy-binding"},
 			Spec: &resourcepb.PolicyBindingSpec{
-				Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: caller.Name}},
+				Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: caller.Name}}},
 				PolicySetRefs: policyspec.RequestedSets("test-policy-set"),
 			},
 		},

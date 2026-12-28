@@ -15,6 +15,14 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 
+const (
+	WakeLimit    = 10
+	WakeWindow   = time.Minute
+	WakeDeadline = 10 * time.Minute
+)
+
+var testWakePolicy = WakePolicy{AttemptsPerCaller: WakeLimit, Window: WakeWindow, Deadline: WakeDeadline}
+
 const environmentUID = "00000000-0000-4000-8000-000000000001"
 
 func testStore(t *testing.T, cap int) *Store {

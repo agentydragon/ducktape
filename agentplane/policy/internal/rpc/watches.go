@@ -84,14 +84,16 @@ func selectBindings(request *policypb.WatchPolicyBindingsRequest) (func(identity
 		if !selector.EveryIdentity {
 			return nil, status.Error(codes.InvalidArgument, "every_identity must be true when set")
 		}
-		return func(_ identitystore.PolicyRecord, bound *resourcepb.Subject) bool { return bound.GetIdentity() != nil }, nil
+		return func(_ identitystore.PolicyRecord, bound *resourcepb.Subject) bool {
+			return bound.GetIdentity() != nil || bound.GetAllIdentities()
+		}, nil
 	case *policypb.WatchPolicyBindingsRequest_Subject, nil:
 		subject := request.GetSubject()
 		if subject.GetNamespace() == "" || subject.GetName() == "" {
 			return nil, status.Error(codes.InvalidArgument, "subject namespace and name are required")
 		}
 		return func(_ identitystore.PolicyRecord, bound *resourcepb.Subject) bool {
-			return bound.GetIdentity() == nil && bound.GetNamespace() == subject.GetNamespace() && bound.GetName() == subject.GetName()
+			return bound.GetSelector() == nil && bound.GetNamespace() == subject.GetNamespace() && bound.GetName() == subject.GetName()
 		}, nil
 	default:
 		return nil, status.Error(codes.InvalidArgument, "unknown binding selector")

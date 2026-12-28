@@ -127,6 +127,27 @@ func TestStaticSettingsComeOnlyFromFileAndDatabaseURLIsExplicit(t *testing.T) {
 	}
 }
 
+func TestDatabasePoolSettings(t *testing.T) {
+	for _, pool := range []string{
+		"{}", "{max_open: 4}", "{max_idle: 0}",
+		"{max_open: 0, max_idle: 0}", "{max_open: 1025, max_idle: 0}",
+		"{max_open: 1, max_idle: -1}", "{max_open: 1, max_idle: 2}",
+	} {
+		contents := validSettings + "database_pool: " + pool + "\n"
+		if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, contents)); err == nil {
+			t.Errorf("accepted database_pool: %s", pool)
+		}
+	}
+	contents := validSettings + "database_pool: {max_open: 3, max_idle: 0}\n"
+	c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, contents))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pool := c.settings.GetDatabasePool(); pool.GetMaxOpen() != 3 || pool.GetMaxIdle() != 0 {
+		t.Fatalf("unexpected pool: %v", pool)
+	}
+}
+
 func TestIgnoresRetiredSettings(t *testing.T) {
 	for _, line := range []string{
 		"resolve_workloads_via_policy_service: true\n", "listen_port: 8888\n", "database_url: postgresql://file@db/egress\n",
@@ -497,4 +518,34 @@ func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheProxy(t *testing.T) {
 		c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, settings))
 		return c.settings.GetPolicyService().GetTarget(), err
 	})
+}
+
+func TestDecisionWatchQueues(t *testing.T) {
+	const queues = "decision_watch_queues:\n  listener: 3\n  subscriber: 2\n  window_subscriber: 1\n"
+	for _, test := range []struct {
+		settings                     string
+		listener, subscriber, window int32
+	}{
+		{"", 2048, 16, 16}, // Previous deployment.
+		{queues, 3, 2, 1},
+	} {
+		c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings+test.settings))
+		if err != nil {
+			t.Fatal(err)
+		}
+		q := c.settings.GetDecisionWatchQueues()
+		if q.GetListener() != test.listener || q.GetSubscriber() != test.subscriber || q.GetWindowSubscriber() != test.window {
+			t.Fatalf("unexpected decision watch queues: %v", q)
+		}
+	}
+	for _, invalid := range []string{
+		strings.Replace(queues, "listener: 3", "listener: 0", 1),
+		strings.Replace(queues, "subscriber: 2", "subscriber: -1", 1),
+		strings.Replace(queues, "window_subscriber: 1", "window_subscriber: 1025", 1),
+		strings.Replace(queues, "window_subscriber: 1", "", 1),
+	} {
+		if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings+invalid)); err == nil {
+			t.Errorf("accepted invalid settings: %s", invalid)
+		}
+	}
 }

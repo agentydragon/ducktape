@@ -133,7 +133,7 @@ func serveAdminTLS(t *testing.T, ca *peertesting.CA, caller string, records reso
 	server, err := newAdminServer(config{settings: &egressconfig.Settings{
 		Forward: testForward(t, ca), AdminGrpcServiceCallers: []string{caller},
 	}}, admin.ServiceOptions{
-		Decisions: noDecisions{}, Changes: quietChanges{}, HistoryHealth: idleHistory{}, Index: readyIndex{},
+		Decisions: noDecisions{}, WindowSubscriberQueue: 16, Changes: quietChanges{}, HistoryHealth: idleHistory{}, Index: readyIndex{},
 	}, rulesAuthenticator(t, records), index)
 	if err != nil {
 		t.Fatal(err)
@@ -374,7 +374,7 @@ func identityRulesIndex(testAgent auth.Identity) *policy.Index {
 	index.Rules.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: testPolicyNS, Name: testAgent.Name},
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: testAgent.UID}},
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: testAgent.UID}}},
 			PolicySetRefs: policytest.SetRefs(rulesPolicyName),
 		},
 	})

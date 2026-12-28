@@ -17,8 +17,8 @@ import (
 // OperationTimeout bounds each database operation and the wait for a connection.
 const OperationTimeout = 2 * time.Second
 
-// Open opens the egress database with a small pool and bounded connects and socket I/O.
-func Open(databaseURL, applicationName string) (*sql.DB, error) {
+// Open opens the egress database with bounded connects and socket I/O.
+func Open(databaseURL, applicationName string, maxOpen, maxIdle int) (*sql.DB, error) {
 	dsn, err := URL(databaseURL, applicationName)
 	if err != nil {
 		return nil, err
@@ -29,7 +29,8 @@ func Open(databaseURL, applicationName string) (*sql.DB, error) {
 	}
 	connector.Dialer(boundedDialer{})
 	db := sql.OpenDB(connector)
-	db.SetMaxOpenConns(2)
+	db.SetMaxOpenConns(maxOpen)
+	db.SetMaxIdleConns(maxIdle)
 	return db, nil
 }
 

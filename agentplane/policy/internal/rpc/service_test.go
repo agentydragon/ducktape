@@ -382,7 +382,7 @@ func TestPolicyWritesAreDeniedToCallersOutsideTheWriterAllowlist(t *testing.T) {
 func operatorBinding(environmentUID string) *identitystore.PolicyRecord {
 	operator := binding("operator-grant", "worker", "base")
 	stored := storedBinding(operator)
-	stored.Spec.Subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent-worker"}}
+	stored.Spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "agent-worker"}}}
 	stored.EnvironmentOwner = &policypb.PolicyEnvironmentOwner{Uid: environmentUID}
 	return operator
 }
@@ -408,7 +408,7 @@ func TestRevokeRejectsStaleOrOwnedBindings(t *testing.T) {
 		{name: "another Sandbox incarnation", binding: func() *identitystore.PolicyRecord { return operatorBinding(uuid.NewString()) }},
 		{name: "Identity owned, no Sandbox owner", binding: func() *identitystore.PolicyRecord {
 			item := binding("operator-grant", "worker", "base")
-			storedBinding(item).Spec.Subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent-worker"}}
+			storedBinding(item).Spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "agent-worker"}}}
 			storedBinding(item).Labels = map[string]string{resolution.IdentityUIDLabel: "uid-agent-worker"}
 			return item
 		}},
@@ -419,7 +419,7 @@ func TestRevokeRejectsStaleOrOwnedBindings(t *testing.T) {
 		}},
 		{name: "another Identity", binding: func() *identitystore.PolicyRecord {
 			item := operatorBinding(uid)
-			storedBinding(item).Spec.Subject.Identity.Name = "other"
+			storedBinding(item).Spec.Subject.GetIdentity().Name = "other"
 			return item
 		}},
 	} {
@@ -560,7 +560,7 @@ func testIdentity(name string) *identitySeed {
 
 func identityBinding(name, identity string) *identitystore.PolicyRecord {
 	bound := binding(name, "", "base")
-	storedBinding(bound).Spec.Subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: identity}}
+	storedBinding(bound).Spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: identity}}}
 	return bound
 }
 
@@ -577,7 +577,7 @@ func TestBindingMessageUsesOnlyTheStoredIdentityUIDField(t *testing.T) {
 	record := identitystore.PolicyRecord{
 		Kind: identitystore.Binding, Name: "agent-grant", UID: uuid.New(), IdentityUID: uuid.NullUUID{UUID: storedUID, Valid: true},
 		Proto: &recordspb.PolicyBinding{Spec: &resourcepb.PolicyBindingSpec{
-			Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent", Uid: claimedUID.String()}},
+			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "agent", Uid: claimedUID.String()}}},
 		}},
 	}
 	message, err := PolicyBindingMessage(record, policyNS)

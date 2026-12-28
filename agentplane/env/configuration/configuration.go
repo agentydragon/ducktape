@@ -116,6 +116,9 @@ func resolveExecutor(config *envconfig.Executor, vm *envconfig.Environment) (*ba
 	}
 	owner, socket := executorOwner(config.GetOwner())
 	out := &backend.Config{
+		MaxOpenConnections:               int(config.GetMaxOpenConnections()),
+		MaxOutstandingCallsPerConnection: int(config.GetMaxOutstandingCallsPerConnection()),
+
 		URL: config.GetUrl(), Owner: owner, Implementation: config.GetImplementation(),
 		Placement: config.GetPlacement(), ContainerSocket: socket,
 	}

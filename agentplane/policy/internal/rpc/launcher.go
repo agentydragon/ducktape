@@ -64,14 +64,14 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 	// name before comparing a retry or inserting the binding.
 	subject := proto.CloneOf(request.GetSubject())
 	if subject == nil {
-		subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{}}
+		subject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{}}}
 	} else if err := validateSubject(subject); err != nil {
 		return nil, err
 	}
-	if pin := subject.Identity.GetUid(); pin != "" && pin != identityUID.String() {
+	if pin := subject.GetIdentity().GetUid(); pin != "" && pin != identityUID.String() {
 		return nil, status.Error(codes.InvalidArgument, "conflicting launcher Identity UIDs")
 	}
-	subject.Identity.Uid = identityUID.String()
+	subject.GetIdentity().Uid = identityUID.String()
 
 	name := environment.name + ".launcher"
 	owner := &policypb.PolicyEnvironmentOwner{Uid: ownerUID.String()}

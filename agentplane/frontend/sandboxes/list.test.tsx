@@ -672,20 +672,76 @@ function volumeButton(container: HTMLElement, label: string): HTMLButtonElement 
   return button;
 }
 
-async function renderVolumes(volumes: Volume[]) {
+async function mountVolumes(listPools: typeof sandboxClient.listStoragePools) {
+  vi.spyOn(sandboxClient, "listStoragePools").mockImplementation(listPools);
+  return renderWithMantine(
+    <QueryClientProvider client={createAppQueryClient()}>
+      <MemoryRouter>
+        <VolumesPage />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+}
+
+async function renderVolumes(volumes: Volume[], listPools: typeof sandboxClient.listStoragePools = async () => []) {
   const inventory = rpcWatchRoute(EnvironmentService.method.watchVolumes, (watch) => {
     if (inventory.served.length > 1) return;
     for (const value of volumes) watch.send({ frame: { case: "upsert", value } });
     watch.send({ frame: { case: "caughtUp", value: {} } });
   });
   vi.stubGlobal("fetch", rpcFetch([inventory.route]));
-  const container = await renderWithMantine(
-    <MemoryRouter>
-      <VolumesPage />
-    </MemoryRouter>
-  );
+  const container = await mountVolumes(listPools);
   return { container, watch: inventory.served[0]!, watches: inventory.served };
 }
+
+it("resolves pools by current UID and distinguishes zero, unlimited and unknown", async () => {
+  const { container } = await renderVolumes(
+    [
+      create(VolumeSchema, { request: { uid: "assigned", poolUid: "original" }, poolUid: "current" }),
+      create(VolumeSchema, { request: { uid: "old" }, poolUid: "retired" }),
+      create(VolumeSchema, { request: { uid: "legacy" } }),
+    ],
+    async () => [
+      create(StoragePoolSchema, {
+        uid: "current",
+        name: "blocked",
+        spec: { ceilingBytes: 0n },
+        requestedBytes: 9007199254740993n,
+      }),
+      create(StoragePoolSchema, { uid: "original", name: "unlimited", spec: {} }),
+    ]
+  );
+  const rows = () =>
+    [...container.querySelectorAll('table[aria-label="Retained volumes"] tbody tr')].map((row) => row.textContent);
+  await vi.waitFor(() => expect(rows().find((row) => row?.includes("assigned"))).toContain("blocked"));
+  expect(rows().find((row) => row?.includes("old"))).toContain("Unknown pool · retired");
+  expect(rows().find((row) => row?.includes("legacy"))).toContain("Unpooled");
+  const pools = container.querySelector('table[aria-label="Storage pools"]')!;
+  expect(pools.textContent).toContain("Requested: 9007199254740993 bytes");
+  expect(pools.textContent).toContain("Ceiling: 0 bytes");
+  expect(pools.textContent).toContain("Unlimited");
+});
+
+it("keeps deletion available during pool reads and drops stale totals on refresh failure", async () => {
+  const volume = create(VolumeSchema, {
+    request: { uid: "disk", purpose: "Workspace" },
+    poolUid: "pool-1",
+    claimUid: "claim",
+    backingState: "Bound",
+  });
+  let fail = false;
+  const { container } = await renderVolumes([volume], async () => {
+    if (fail) throw new Error("Pool read failed");
+    return [create(StoragePoolSchema, { uid: "pool-1", name: "builds", requestedBytes: 10n << 30n })];
+  });
+  await vi.waitFor(() => expect(container.textContent).toContain("10.0 GiB"));
+  fail = true;
+  await act(async () => launchButton(container, "Refresh pools").click());
+  await vi.waitFor(() => expect(container.textContent).toContain("Pool read failed"));
+  expect(container.textContent).not.toContain("10.0 GiB");
+  expect(container.textContent).toContain("Pool UID · pool-1");
+  expect(volumeButton(container, "Delete volume disk").disabled).toBe(false);
+});
 
 it("invalidates an open confirmation when another client attaches a volume", async () => {
   const volume = create(VolumeSchema, {
@@ -706,15 +762,12 @@ it("invalidates an open confirmation when another client attaches a volume", asy
 
 it("waits for the volumes, named for their watch", async () => {
   vi.stubGlobal("fetch", rpcFetch([rpcWatchRoute(EnvironmentService.method.watchVolumes).route]));
-  const container = await renderWithMantine(
-    <MemoryRouter>
-      <VolumesPage />
-    </MemoryRouter>
-  );
-  expect(container.querySelector('[role="status"]')?.getAttribute("aria-label")).toBe("Waiting for Volumes");
+  const container = await mountVolumes(async () => []);
+  const table = container.querySelector('table[aria-label="Retained volumes"]')!;
+  expect(table.querySelector('[role="status"]')?.getAttribute("aria-label")).toBe("Waiting for Volumes");
   // The table's header stays; no rows claim it is empty.
-  expect(container.querySelector("thead")).not.toBeNull();
-  expect(container.querySelectorAll('tbody:not([role="status"])')).toHaveLength(0);
+  expect(table.querySelector("thead")).not.toBeNull();
+  expect(table.querySelectorAll('tbody:not([role="status"])')).toHaveLength(0);
 });
 
 it("keeps the last rows read-only, marked Last seen, until the full replacement arrives", async () => {

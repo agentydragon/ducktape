@@ -169,6 +169,11 @@ func (s *Store) boundClaims(ctx context.Context) ([]identityclaims.Claim, error)
 			if err != nil {
 				return err
 			}
+			if identity != nil {
+				if name, found, err := s.identityUIDs.GetIdentityName(ctx, identity.UID); err == nil && found {
+					identity.Name = name
+				}
+			}
 			claims = append(claims, identityclaims.Claim{Identity: *identity, Key: row.ID.String()})
 		}
 		return nil

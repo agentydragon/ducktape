@@ -54,7 +54,7 @@ func TestInvalidDatabaseURLNeverEchoesThePassword(t *testing.T) {
 }
 
 func TestFollowFailsWithoutSubscribingWhenTheDatabaseIsDown(t *testing.T) {
-	changes, err := NewChanges("postgresql://test-user:test-password@"+listenertest.RefusingAddress(t)+"/history?sslmode=disable", time.Hour)
+	changes, err := NewChanges("postgresql://test-user:test-password@"+listenertest.RefusingAddress(t)+"/history?sslmode=disable", time.Hour, ChangeQueues{Listener: 2, Subscriber: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func TestOverflowMarkerEndsTheChangeStream(t *testing.T) {
 	notifications := make(chan *pq.Notification, 1)
 	connection := &testListenerConnection{closed: make(chan struct{}), onClose: func() { close(notifications) }}
 	key := subjectKey{namespace: "test", name: "workload"}
-	subscription := &changeSubscription{key: key, events: make(chan changeEvent, maxSubscriberQueue), done: make(chan struct{})}
+	subscription := &changeSubscription{key: key, events: make(chan changeEvent, 1), done: make(chan struct{})}
 	state := &listenerState{
 		conn: connection, notifications: notifications, stop: make(chan struct{}), done: make(chan struct{}),
 		subscribers: map[*changeSubscription]struct{}{subscription: {}},

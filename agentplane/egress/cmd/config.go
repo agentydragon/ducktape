@@ -81,6 +81,12 @@ func applyDefaults(s *egressconfig.Settings) {
 	if s.DecisionQueueSize == nil {
 		s.DecisionQueueSize = proto.Int32(2000)
 	}
+	// During rollout the new binary may start with the previous ConfigMap.
+	if s.DecisionWatchQueues == nil {
+		s.DecisionWatchQueues = &egressconfig.DecisionWatchQueues{
+			Listener: proto.Int32(2048), Subscriber: proto.Int32(16), WindowSubscriber: proto.Int32(16),
+		}
+	}
 	if s.DecisionBatchSize == nil {
 		s.DecisionBatchSize = proto.Int32(100)
 	}

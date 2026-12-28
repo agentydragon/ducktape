@@ -18,7 +18,7 @@ import (
 
 func testDB(t *testing.T) *sql.DB {
 	t.Helper()
-	db, err := database.Open(integrationDatabase.URL, "agentplane-egress-decision-history")
+	db, err := database.Open(integrationDatabase.URL, "agentplane-egress-decision-history", 2, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestAnIdentitysDecisionsAreItsOwn(t *testing.T) {
 	identity := decision.Identity{Name: account.Name + "-" + uuid.NewString(), UID: uuid.NewString()}
 	namesake := decision.ServiceAccount{Namespace: account.Namespace, Name: identity.Name}
 	store := testStore(t, 200)
-	changes, err := NewChanges(integrationDatabase.URL, time.Hour)
+	changes, err := NewChanges(integrationDatabase.URL, time.Hour, ChangeQueues{Listener: 2048, Subscriber: 16})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestIdentityUIDFiltersBeforeLimiting(t *testing.T) {
 }
 
 func TestFollowQueuesCommitThatRacesTheInitialSnapshot(t *testing.T) {
-	changes, err := NewChanges(integrationDatabase.URL, time.Hour)
+	changes, err := NewChanges(integrationDatabase.URL, time.Hour, ChangeQueues{Listener: 2048, Subscriber: 16})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -413,7 +413,7 @@ func TestRetentionAndRecentLimit(t *testing.T) {
 
 func TestFollowWakesWhenAReplicaCommitsAndEndsWhenItsConnectionIsLost(t *testing.T) {
 	// A heartbeat far past the test: only a commit can wake the subscribed subject.
-	changes, err := NewChanges(integrationDatabase.URL, time.Hour)
+	changes, err := NewChanges(integrationDatabase.URL, time.Hour, ChangeQueues{Listener: 2048, Subscriber: 16})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -568,5 +568,49 @@ func TestBaselineRejectsV4(t *testing.T) {
 	postgres.Exec(t, db, `UPDATE egress_goose_version SET version_id=4 WHERE version_id=5`)
 	if err := migrations.Up(t.Context(), db); err == nil || !strings.Contains(err.Error(), "finish migration") {
 		t.Fatalf("expected v4 upgrade instructions, got %v", err)
+	}
+}
+
+func TestChangeQueueOverflowDisconnectsOnlySlowSubscriber(t *testing.T) {
+	changes, err := NewChanges(integrationDatabase.URL, time.Hour, ChangeQueues{Listener: 3, Subscriber: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subject := uniqueSubject()
+	slow, err := changes.subscribe(t.Context(), subject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer changes.unsubscribe(slow)
+	fast, err := changes.subscribe(t.Context(), subject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer changes.unsubscribe(fast)
+	changes.mu.Lock()
+	state := changes.listener
+	changes.mu.Unlock()
+	if got := cap(state.notifications); got != 3 {
+		t.Fatalf("listener capacity = %d, want 3", got)
+	}
+	for range 2 {
+		id := uuid.New()
+		changes.broadcast(state, map[subjectKey][]uuid.UUID{slow.key: {id}})
+		select {
+		case event := <-fast.events:
+			if event.eventIDs[0] != id {
+				t.Fatal("fast subscriber missed an event")
+			}
+		default:
+			t.Fatal("no event for fast subscriber")
+		}
+	}
+	select {
+	case <-slow.done:
+		if !errors.Is(slow.err, errChangeFeedOverflow) || len(slow.events) != 1 {
+			t.Fatalf("slow subscriber: %d queued, error %v", len(slow.events), slow.err)
+		}
+	default:
+		t.Fatal("slow subscriber still connected")
 	}
 }

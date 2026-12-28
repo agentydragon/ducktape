@@ -110,7 +110,8 @@ func TestExpiredWakeFailureStoresTypedAssessmentWithTerminalDelivery(t *testing.
 		t.Fatal(err)
 	}
 	deliveryOwner := claimSessionOwner(t, store, dispatch.SessionID)
-	requestedAt := time.Now().Add(-WakeDeadline - time.Second)
+	store.wakePolicy.Deadline = 30 * time.Second
+	requestedAt := time.Now().Add(-time.Minute)
 	if _, err := store.NoteWakeRequestedAt(ctx, dispatch.CommandID, deliveryOwner, false, requestedAt); err != nil {
 		t.Fatal(err)
 	}
@@ -979,7 +980,7 @@ func createSharedEnvironment(t *testing.T, s *Store, uid string) {
 
 func TestSharedAdmissionRejectsTeardownBeforeDispatcherCleanup(t *testing.T) {
 	ctx := t.Context()
-	s := NewStore(postgres.Open(t, integrationDatabase.Clone(t)), 3)
+	s := NewStore(postgres.Open(t, integrationDatabase.Clone(t)), 3, testWakePolicy)
 	createSharedEnvironment(t, s, environmentUID)
 	if _, err := createSession(s, ctx, uuid.NewString(), "host", environmentUID, &sessionpb.SessionSpec{}, nil); err == nil || errors.Is(err, ErrEnvironmentDeleted) {
 		t.Fatalf("missing projection must fail without reporting deletion: %v", err)
@@ -1001,7 +1002,7 @@ func TestSharedAdmissionRejectsTeardownBeforeDispatcherCleanup(t *testing.T) {
 
 func TestTeardownRejectsNewWorkButAllowsSettlement(t *testing.T) {
 	ctx := t.Context()
-	s := NewStore(postgres.Open(t, integrationDatabase.Clone(t)), 3)
+	s := NewStore(postgres.Open(t, integrationDatabase.Clone(t)), 3, testWakePolicy)
 	createSharedEnvironment(t, s, environmentUID)
 	postgres.Exec(t, s.DB, `INSERT INTO environment_records.environment_spec VALUES ($1,NULL)`, environmentUID)
 	head, err := enqueueWithSession(t, s, ctx, "session", "host", environmentUID, input("first", "hello"))

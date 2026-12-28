@@ -28,6 +28,9 @@ def _svid(server_uri: str, client_uri: str = _SESSIONS_URI) -> peertls_config_pb
 
 def _settings() -> config_pb2.Settings:
     return config_pb2.Settings(
+        wake_budget=config_pb2.WakeBudget(
+            attempts_per_caller=10, window=Duration(seconds=60), deadline=Duration(seconds=600)
+        ),
         background_migrations=background_testing.runner(),
         sandbox_namespace="test-sandboxes",
         policy_namespace="test-policies",

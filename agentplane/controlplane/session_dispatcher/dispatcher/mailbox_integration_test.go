@@ -379,7 +379,7 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 	sendRules.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Name: "mailbox-send"},
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: string(sender.Identity.UID)}},
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: string(sender.Identity.UID)}}},
 			PolicySetRefs: []*resourcepb.SetReference{{Uid: "00000000-0000-4000-8000-00000000000f"}},
 		},
 	})

@@ -543,8 +543,11 @@ func checkedPolicyBinding(name string, spec *resourcepb.PolicyBindingSpec) error
 }
 
 func validateBindingSpec(spec *resourcepb.PolicyBindingSpec) error {
-	if err := validateSubject(spec.GetSubject()); err != nil {
-		return err
+	// Only the policy-manager CRUD methods accept a grant to all Identities.
+	if !resolution.AllIdentities(spec.GetSubject()) {
+		if err := validateSubject(spec.GetSubject()); err != nil {
+			return err
+		}
 	}
 	if expires := spec.GetExpiresAt(); expires != nil && expires.CheckValid() != nil {
 		return status.Error(codes.InvalidArgument, "expires_at must be a valid timestamp")
