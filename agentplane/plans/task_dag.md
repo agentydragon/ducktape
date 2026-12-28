@@ -27,6 +27,7 @@ Also wanted in the short to medium term, unranked:
 
 - [One map of callers to RPCs](#service_caller_method_map--one-map-of-callers-to-rpcs).
 - [Thinner gRPC Actions](#action_grpc_bridge_thin--derive-grpc-actions-from-their-rpcs).
+- [Requests for temporary permissions](#agent_permission_requests--request-and-manage-permissions-on-an-identity).
 - [A consistent title bar](#page_title_bar--one-title-bar-layout-across-pages).
 
 ### Operator interests, 2026-11-22
@@ -596,8 +597,8 @@ own Identity. Until this lands, a worker runs as an existing Identity and holds 
 - **TODO: create an Identity.** [#28702](https://github.com/agentydragon/ducktape/pull/28702), in review,
   exposes PolicyService create and delete as Actions. It adds no staging grant; enable it there with
   manual approval.
-- **TODO: bind permissions.** Expose `GrantIdentityPolicyBinding` the same way. Show the reviewer every
-  PolicySet and the target Identity UID. Decide which PolicySets a caller may request.
+- **TODO: bind permissions.** Use the grant Action from
+  [`AGENT_PERMISSION_REQUESTS`](#agent_permission_requests--request-and-manage-permissions-on-an-identity).
 - **TODO: give the requester access to the worker.** Use ordinary [Session access](../policy/client/sessionaccess/README.md)
   and Environment grants, requested explicitly. Do not rebuild launcher grants. Decide when they end.
 - **TODO: clean up.** Decide who removes an Identity whose launch failed or whose worker is gone.
@@ -1512,9 +1513,9 @@ and deployment before dispatch. These checks can proceed independently of the mu
 ```mermaid
 flowchart LR
     CLAUDE_AI_SA[Decision: review caller authority] --> MANAGED_SA_RBAC[Blocked: account-owned grants]
-    AGENT_PERMISSION_REQUESTS[Blocked: an Action type and approval view for permission requests]
+    AGENT_PERMISSION_REQUESTS[Candidate: request and manage permissions on an Identity]
     ACTION_SURFACES_DESIGN[Decision: where and in what states Actions render, section 5]
-    ACTION_SURFACES_DESIGN --> AGENT_PERMISSION_REQUESTS
+    ACTION_SURFACES_DESIGN -. where cards render .-> AGENT_PERMISSION_REQUESTS
     SANDBOX_RBAC[Deferred: bounded deployed grant checks]
     NOTIFICATION_INGRESS_BOUNDARY[Deferred: public-route security check]
 ```
@@ -1525,12 +1526,44 @@ flowchart LR
 Kubernetes scope and egress/Action grants. Record intended authority in generated configuration,
 not ad hoc grants. Test an allowed and denied operation; do not add privileges as part of this review.
 
-### `AGENT_PERMISSION_REQUESTS` — an Action type and approval view for permission requests
+### `AGENT_PERMISSION_REQUESTS` — request and manage permissions on an Identity
 
-**Blocked on `ACTION_SURFACES_DESIGN`** (operator, 2026-10-13 PDT). Add a permission-request
-Action and [approval card](identity_and_kubernetes_accounts.md#permission-requests). Use the app's
-[Identity grant path](../policy/SPEC.md#grants). Distinguish approval, propagation and effective access.
-Verify denial, expiry and revocation without giving each Session a ServiceAccount.
+**Candidate; operator, 2026-12-28.** An agent asks "grant Identity X permission Y for the next 2 hours",
+the operator approves it, and the grant ends by itself. Agents and the operator can also list, change
+and revoke grants.
+
+PolicyService already has [`GrantIdentityPolicyBinding` and `RevokeIdentityPolicyBinding`](../policy/api/policy_service.proto)
+with an expiry and retry key, and the [Identity page](../frontend/identities/identity_page.tsx) calls both.
+Missing:
+
+1. **RPCs.** Accept a duration as an alternative to `expires_at`, counted from when the grant is
+   created. Waiting for approval then does not use it up, and a retry with the same key does not extend
+   it. Add an update that extends or shortens one grant, and a paged list of an Identity's grants,
+   since Actions cannot use the watch.
+2. **Actions.** Annotate list, grant, update and revoke. They join the PolicyService group from
+   [#28702](https://github.com/agentydragon/ducktape/pull/28702). Require manual approval for grant,
+   update and revoke at first.
+3. **Approval card.** Show who asks, the target Identity, what each PolicySet allows, the duration and
+   the reason. Warn if a set would let the Identity approve Actions or change policy. After approval
+   show the time left, with revoke and extend.
+4. **Identity page.** Show pending requests beside current grants. Add extend and a custom duration;
+   today's choices are 1 hour, 4 hours, 1 day, 7 days and until revoked.
+
+Decide:
+
+- **Edited sets.** A PolicySet can change between review and grant. Proposal: send the reviewed revision
+  and refuse the grant if it changed. Later edits still reach existing grants; say so on the card.
+- **Finding a set.** Can an agent list PolicySets without approval, so it knows what to ask for?
+- **Single permissions.** Start with existing PolicySets. A one-off rule needs its own set or an inline
+  rule that ends with the grant.
+- **Automatic approval.** Later, perhaps for short grants of chosen sets to the caller itself.
+
+Draft [#26995](https://github.com/agentydragon/ducktape/pull/26995) works through the agent's side.
+Its expiry starts at submission. Take what is still useful and close it.
+
+**Exit:** from MCP, request a 2-hour grant. Access is refused before approval, works after it and ends on
+time and on early revocation. Denial, a lost reply, an edited set and a replaced Identity grant
+nothing extra.
 
 ### `MANAGED_SA_RBAC` — grants for accounts without a Sandbox
 
