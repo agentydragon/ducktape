@@ -56,7 +56,7 @@ from trust_manager_crds.io.cert_manager.trust import (
     BundleSpecTargetNamespaceSelectorMatchExpressions,
 )
 
-from agentplane.egress.config_pb2 import APIServer, Postgres, Settings
+from agentplane.egress.config_pb2 import APIServer, DecisionWatchQueues, Postgres, Settings
 from agentplane.egress.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
 from agentplane.net.peertls import config_pb2
 from agentplane.net.peertls.config import APP_URI, EGRESS_PROXY_URI, POLICY_CONTROLLER_URI
@@ -623,6 +623,7 @@ class Egress(Construct):
             decision_retention=duration_pb2.Duration(seconds=7 * 24 * 3600),
             decision_queue_size=2000,
             decision_batch_size=100,
+            decision_watch_queues=DecisionWatchQueues(listener=2048, subscriber=16, window_subscriber=16),
             # Where kubernetesServiceAccount credentials impersonate, with the proxy's own bearer. What
             # it may impersonate there is kubernetes_accounts.py's Role, not this.
             local_api_server=APIServer(host=KUBERNETES_HOST, port=443, token_file=_API_SERVER_TOKEN_FILE),

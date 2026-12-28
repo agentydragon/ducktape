@@ -519,3 +519,33 @@ func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheProxy(t *testing.T) {
 		return c.settings.GetPolicyService().GetTarget(), err
 	})
 }
+
+func TestDecisionWatchQueues(t *testing.T) {
+	const queues = "decision_watch_queues:\n  listener: 3\n  subscriber: 2\n  window_subscriber: 1\n"
+	for _, test := range []struct {
+		settings                     string
+		listener, subscriber, window int32
+	}{
+		{"", 2048, 16, 16}, // Previous deployment.
+		{queues, 3, 2, 1},
+	} {
+		c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings+test.settings))
+		if err != nil {
+			t.Fatal(err)
+		}
+		q := c.settings.GetDecisionWatchQueues()
+		if q.GetListener() != test.listener || q.GetSubscriber() != test.subscriber || q.GetWindowSubscriber() != test.window {
+			t.Fatalf("unexpected decision watch queues: %v", q)
+		}
+	}
+	for _, invalid := range []string{
+		strings.Replace(queues, "listener: 3", "listener: 0", 1),
+		strings.Replace(queues, "subscriber: 2", "subscriber: -1", 1),
+		strings.Replace(queues, "window_subscriber: 1", "window_subscriber: 1025", 1),
+		strings.Replace(queues, "window_subscriber: 1", "", 1),
+	} {
+		if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings+invalid)); err == nil {
+			t.Errorf("accepted invalid settings: %s", invalid)
+		}
+	}
+}

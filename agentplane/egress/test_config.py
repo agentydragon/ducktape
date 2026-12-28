@@ -5,7 +5,7 @@ import pytest
 import pytest_bazel
 from google.protobuf.duration_pb2 import Duration
 
-from agentplane.egress.config_pb2 import GitHubAPI, Postgres, Settings
+from agentplane.egress.config_pb2 import DecisionWatchQueues, GitHubAPI, Postgres, Settings
 from agentplane.identity.auth import listener_pb2
 from agentplane.net.peertls import config_pb2
 from agentplane.net.peertls.config import EGRESS_PROXY_URI, MCP_EDGE_URI, POLICY_CONTROLLER_URI
@@ -13,6 +13,7 @@ from agentplane.net.peertls.config import EGRESS_PROXY_URI, MCP_EDGE_URI, POLICY
 
 def _settings(client_uri: str = EGRESS_PROXY_URI) -> Settings:
     return Settings(
+        decision_watch_queues=DecisionWatchQueues(listener=2048, subscriber=16, window_subscriber=16),
         rules_namespace="test-rules",
         credentials_namespace="test-credentials",
         allowed_service_account_namespaces=["test-sandboxes"],

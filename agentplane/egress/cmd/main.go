@@ -293,7 +293,10 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 		}
 		defer postgresCancels.Close()
 	}
-	changes, err := history.NewChanges(c.databaseURL, changesHeartbeat)
+	queues := c.settings.GetDecisionWatchQueues()
+	changes, err := history.NewChanges(c.databaseURL, changesHeartbeat, history.ChangeQueues{
+		Listener: int(queues.GetListener()), Subscriber: int(queues.GetSubscriber()),
+	})
 	if err != nil {
 		return err
 	}
@@ -324,7 +327,8 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 		return err
 	}
 	adminServer, err := newAdminServer(c, admin.ServiceOptions{
-		Decisions: store, Changes: changes, HistoryHealth: decisions, Index: index.Health, Credentials: index,
+		WindowSubscriberQueue: int(queues.GetWindowSubscriber()),
+		Decisions:             store, Changes: changes, HistoryHealth: decisions, Index: index.Health, Credentials: index,
 	}, authentication, index)
 	if err != nil {
 		return err

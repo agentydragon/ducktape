@@ -93,6 +93,8 @@ message Settings {
     gte: {seconds: 86400}
     lte: {seconds: 31536000}
   }];
+  // Older settings files omit this group and retain the original capacities.
+  DecisionWatchQueues decision_watch_queues = 33;
   // Absent means 2000.
   int32 decision_queue_size = 21 [(buf.validate.field).int32 = {
     gte: 1
@@ -210,5 +212,32 @@ message APIServer {
   string token_file = 3 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
+  ];
+}
+
+message DecisionWatchQueues {
+  // PostgreSQL notifications buffered by the shared listener.
+  int32 listener = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 100000
+    }
+  ];
+  // Committed event batches buffered per subject window.
+  int32 subscriber = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 1024
+    }
+  ];
+  // Window updates buffered per watch stream.
+  int32 window_subscriber = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 1024
+    }
   ];
 }
