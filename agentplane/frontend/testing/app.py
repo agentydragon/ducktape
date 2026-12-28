@@ -256,14 +256,6 @@ class AgentplaneFixture:
     async def mount_debug_history(self) -> None:
         await self.page.evaluate("() => window.agentplaneVisual.mountDebugHistory()")
 
-    async def mount_message(
-        self, *, width: int, author: Literal["user", "assistant"], text: str, streaming: bool = True
-    ) -> None:
-        await self.page.evaluate(
-            "props => window.agentplaneVisual.mountMessage(props)",
-            {"width": width, "author": author, "text": text, "streaming": streaming},
-        )
-
     async def mount_reasoning(self, *, width: int, steps: list[str | ToolCall]) -> None:
         """Render reasoning Markdown and any adjacent tool calls as one history row."""
         await self.page.evaluate(

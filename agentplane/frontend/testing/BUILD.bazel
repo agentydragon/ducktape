@@ -244,6 +244,25 @@ ts_library(
 )
 
 agentplane_ts_visual_test(
+    srcs = ["messages_entry.tsx"],
+    suite = "messages",
+    title = "message rows",
+    deps = [
+        ":disclosure_visual",
+        ":fetch_mock",
+        ":history_archive",
+        ":mount",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/sessions/testing:entity",
+        "//agentplane/frontend/sessions/testing:state",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:event_pb",
+    ],
+)
+
+agentplane_ts_visual_test(
     srcs = ["tool_run_entry.tsx"],
     suite = "tool_run",
     title = "tool run",

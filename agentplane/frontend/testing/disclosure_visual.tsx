@@ -8,14 +8,14 @@ import { ChronologicalDebugProvider, useOpenChronologicalDebug } from "../sessio
 import { HistoryRowView } from "../sessions/history/row_views";
 import { historyRows } from "../sessions/history/rows";
 import { ProjectionEpochContext, revealEvidenceOnTap } from "../sessions/history/evidence";
-import { testEntity, testItem } from "../sessions/testing/entity";
+import { testItem } from "../sessions/testing/entity";
 import { reference, serving } from "../sessions/testing/state";
 import { SessionHistorySyncContext } from "../sessions/history/sync_context";
 import { createAppQueryClient } from "../transport/query";
 import { shellCallFixtureData, type ShellCallFixtureName } from "./shell_call_data";
 import { IDLE_SESSION } from "./session_ids";
 
-function HistoryRowVisual({
+export function HistoryRowVisual({
   width,
   entities,
   bodies,
@@ -48,33 +48,6 @@ function HistoryRowVisual({
       </ChronologicalDebugProvider>
     </QueryClientProvider>
   );
-}
-
-export function MessageVisual({
-  width,
-  author,
-  text,
-  streaming = true,
-}: {
-  width: number;
-  author: "user" | "assistant";
-  text: string;
-  streaming?: boolean;
-}): JSX.Element {
-  const message =
-    author === "user"
-      ? testEntity(1, {
-          case: "confirmedInput",
-          value: {
-            harnessMessageId: "test-entity-1",
-            inputRef: reference("test-entity-1", ThreadPayloadField.CONFIRMED_INPUT),
-          },
-        })
-      : testItem(1, ItemKind.ASSISTANT_TEXT, streaming ? { completion: { case: undefined } } : {}, {
-          textRef: reference("test-entity-1", ThreadPayloadField.TEXT),
-        });
-  const field = author === "user" ? "confirmed_input" : "text";
-  return <HistoryRowVisual width={width} entities={[message]} bodies={new Map([[`test-entity-1:${field}`, text]])} />;
 }
 
 /** Consecutive reasoning bodies group through the same historyRows logic as a full session. */
