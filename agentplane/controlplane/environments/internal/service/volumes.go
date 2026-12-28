@@ -30,6 +30,18 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
+func (s *Service) unaryVolumeManager(ctx context.Context) error {
+	a, err := auth.Admitted(ctx)
+	if err != nil {
+		return err
+	}
+	caller, ok := a.(auth.ServiceAdmission)
+	if !ok || (!s.serviceManagers.Has(caller.Caller.SPIFFEID) && !s.volumeManagers.Has(caller.Caller.SPIFFEID)) {
+		return status.Error(codes.PermissionDenied, "volume manager required")
+	}
+	return nil
+}
+
 func (s *Service) volumeManager(ctx context.Context) error {
 	a, err := auth.Admitted(ctx)
 	if err != nil {
@@ -51,7 +63,7 @@ func volumeUID(raw string) (uuid.UUID, error) {
 }
 
 func (s *Service) CreateVolume(ctx context.Context, r *pb.CreateVolumeRequest) (*pb.CreateVolumeResponse, error) {
-	if err := s.volumeManager(ctx); err != nil {
+	if err := s.unaryVolumeManager(ctx); err != nil {
 		return nil, err
 	}
 	id, err := volumeUID(r.GetUid())
@@ -97,7 +109,7 @@ func (s *Service) CreateVolume(ctx context.Context, r *pb.CreateVolumeRequest) (
 }
 
 func (s *Service) GetVolume(ctx context.Context, r *pb.GetVolumeRequest) (*pb.GetVolumeResponse, error) {
-	if err := s.volumeManager(ctx); err != nil {
+	if err := s.unaryVolumeManager(ctx); err != nil {
 		return nil, err
 	}
 	id, err := volumeUID(r.GetUid())
@@ -145,7 +157,7 @@ func (s *Service) readVolume(ctx context.Context, id uuid.UUID) (*pb.Volume, err
 }
 
 func (s *Service) ListVolumes(ctx context.Context, r *pb.ListVolumesRequest) (*pb.ListVolumesResponse, error) {
-	if err := s.volumeManager(ctx); err != nil {
+	if err := s.unaryVolumeManager(ctx); err != nil {
 		return nil, err
 	}
 	var after uuid.UUID
@@ -180,7 +192,7 @@ func (s *Service) ListVolumes(ctx context.Context, r *pb.ListVolumesRequest) (*p
 }
 
 func (s *Service) DeleteVolume(ctx context.Context, r *pb.DeleteVolumeRequest) (*pb.DeleteVolumeResponse, error) {
-	if err := s.volumeManager(ctx); err != nil {
+	if err := s.unaryVolumeManager(ctx); err != nil {
 		return nil, err
 	}
 	id, err := volumeUID(r.GetUid())
