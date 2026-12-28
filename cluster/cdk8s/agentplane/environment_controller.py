@@ -1,5 +1,5 @@
-"""The Sandbox Controller (agentplane/controlplane/environments) reconciles state and optional workspace
-PVCs, workload registrations and Pod or VM incarnations for Sandboxes using their referenced Identities."""
+"""The Environment controller (agentplane/controlplane/environments) reconciles state and optional workspace
+PVCs, workload registrations and Pod or VM incarnations for Environments using their referenced Identities."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ from cluster.cdk8s.agentplane import (
     actions,
     app as app_component,
     egress,
-    environment_sandbox,
+    environment_pod,
     environment_service,
     policy_controller,
     runtime_gateway,
@@ -209,7 +209,7 @@ class ControllerResources(Construct):
         if self.authority.service_delegation is not None:
             environment_callers.append(actions.service(namespace).pods)
         shared = session_dispatcher.sessions_service(namespace)
-        callers = [*environment_callers, environment_sandbox.pods(namespace), runtime_gateway.service(namespace).pods]
+        callers = [*environment_callers, environment_pod.pods(namespace), runtime_gateway.service(namespace).pods]
         for caller in callers:
             name = f"embedded-api-client-{caller.selector['app.kubernetes.io/name']}"
             NetworkPolicy(
@@ -228,8 +228,8 @@ class ControllerResources(Construct):
             endpoint_selector=shared.pods.selector,
             ingress=[caller.admit(shared.pod_port) for caller in callers],
         )
-        runtime = environment_sandbox.pods(namespace)
-        port = environment_sandbox.ENVIRONMENT_RUNTIME_SERVICE_PORT
+        runtime = environment_pod.pods(namespace)
+        port = environment_pod.ENVIRONMENT_RUNTIME_SERVICE_PORT
         NetworkPolicy(
             self,
             "embedded-controller",
@@ -366,7 +366,7 @@ def mount_settings(
         ),
         runner_gateway_tls=client.client_tls(environment_service.server_uri(), client_uri=SANDBOX_CONTROLLER_URI),
         runner_security=client.mtls(),
-        # The Sandbox Controller SVID maps to the `sandbox` claim kind in claim_owner_kinds (policy_controller.py).
+        # The Environment controller SVID maps to the `sandbox` claim kind in claim_owner_kinds (policy_controller.py).
         identity_claims=config_pb2.IdentityClaims(
             enabled=config_pb2.IdentityClaims.Enabled(
                 request_timeout=Duration(seconds=5), sync_interval=Duration(seconds=60)

@@ -134,7 +134,7 @@ from cluster.cdk8s.agentplane.environment import (
     ServiceActionGroupProps,
     WebPushProps,
 )
-from cluster.cdk8s.agentplane.environment_sandbox import EnvironmentSandboxTemplate, KeyFile
+from cluster.cdk8s.agentplane.environment_pod import KeyFile, RunnerPodTemplate
 from cluster.cdk8s.agentplane.generation import ManifestLayout
 from cluster.cdk8s.agentplane.kubernetes_account_ref import shared_diagnostics
 from cluster.cdk8s.agentplane.kubernetes_accounts import KubernetesAccount, KubernetesAccounts
@@ -1246,7 +1246,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
                 )
             ),
         )
-    EnvironmentSandboxTemplate(
+    RunnerPodTemplate(
         chart,
         "runner-template-ssd",
         env,

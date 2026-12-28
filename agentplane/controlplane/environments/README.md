@@ -201,11 +201,11 @@ same name breaks existing Environment UID bindings.
 
 ## Running
 
-The cdk8s construct in `cluster/cdk8s/agentplane/sandbox_controller.py` owns the Environments
-Deployment and RBAC. The templates' specs are rendered in `environment_sandbox.py`, and staging declares them as
+The cdk8s construct in `cluster/cdk8s/agentplane/environment_controller.py` owns the Environments
+Deployment and RBAC. The templates' specs are rendered in `environment_pod.py`, and staging declares them as
 EnvironmentTemplate records (`staging.py`). CI publishes the serving
 image as `agentplane-environments`. The process reads YAML settings from the path in
-`AGENTPLANE_ENVIRONMENTS_CONFIG_FILE`, checked against [`config.proto`](config.proto); `sandbox_controller.py` renders
+`AGENTPLANE_ENVIRONMENTS_CONFIG_FILE`, checked against [`config.proto`](config.proto); `environment_controller.py` renders
 them.
 
 ```bash

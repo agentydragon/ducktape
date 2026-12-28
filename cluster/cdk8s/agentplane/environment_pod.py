@@ -1,14 +1,12 @@
-"""The runner's boxes, behind the egress path every agentplane box shares (sandbox_pod.py): the
-runner template (agentplane/controlplane/environments), which adds the harness runner and a state
-volume, and the fence its Pods share. Each deployment names and images its own Pod execution
-environments: a `EnvironmentSandboxTemplate` takes the template name it offers and the image it runs, and
-a deployment adds as many as it offers (staging one, on the ducktape tools image; the k3s fixture one,
-on an image of its own). Every one of them shares this module's fence, which selects Pods by label.
+"""Pod templates for managed Environments and the network policy shared by their runner Pods.
 
-A runner template names no ServiceAccount, and the environment creates none for it. The Sandbox
-controller runs each Pod as the namespace's default account with token automount disabled, so a
-template cannot give a Sandbox a ServiceAccount identity; its explicit projected volumes are the
-workload's credentials.
+Each RunnerPodTemplate names the template and image offered by a deployment. Staging uses
+the Ducktape tools image and the k3s fixture supplies its own. Each template adds a harness
+runner and state volume to the shared egress configuration in sandbox_pod.py.
+
+A runner template names no ServiceAccount. The Environment controller runs each Pod as the
+namespace's default account with token automount disabled. Explicit projected volumes provide
+the workload's credentials.
 
 The templates' container images carry the same `unset` placeholder tag as the app's Deployment:
 kustomize's `images:` transformer patches by image name across every resource in the Kustomization,
@@ -139,7 +137,7 @@ def pods(namespace: str) -> Pods:
     return Pods(namespace=namespace, labels=tuple(_LABELS.items()))
 
 
-class EnvironmentSandboxTemplate(Construct):
+class RunnerPodTemplate(Construct):
     """One Pod execution environment: the runner Pod and storage wiring, as template `name`, on
     image `image`. `key_files` are the caller's Secrets to project into its workload containers; the
     egress sidecar holds a Session's bearers and gets none of them. Isolated Codex execution adds a

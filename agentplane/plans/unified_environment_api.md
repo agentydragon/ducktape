@@ -139,7 +139,7 @@ defaults for unlisted optional fields. Deny on missing or stale policy.
   [eviction](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/#setting-requests-and-limits-for-local-ephemeral-storage)
   can lag writes. Use quotas where limits must be hard.
 - The service supplies security settings, credentials, retained mounts and
-  [executor and proxy images](../../cluster/cdk8s/agentplane/environment_sandbox.py).
+  [executor and proxy images](../../cluster/cdk8s/agentplane/environment_pod.py).
   Pin digests for retries of one incarnation. Verify that replacement,
   resume and automatic wake pick up new pins with the same Volume UIDs.
 
