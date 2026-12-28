@@ -187,6 +187,7 @@ func runtimeExecutionServiceConfig(config Config, incarnationUID string, process
 		return service.Config{}, errors.New("Execution service requires a configured execution backend")
 	}
 	serviceConfig := service.Config{
+		Transport:                        config.ExecutionBackend.Transport,
 		MaxOpenConnections:               config.ExecutionBackend.MaxOpenConnections,
 		MaxOutstandingCallsPerConnection: config.ExecutionBackend.MaxOutstandingCallsPerConnection,
 

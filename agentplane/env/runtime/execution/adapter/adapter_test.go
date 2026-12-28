@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 
@@ -137,7 +139,7 @@ func fixtureWithCallLimit(t *testing.T, p *peer, limit int) (*Adapter, executorp
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(p.serve))
 	t.Cleanup(server.Close)
-	adapter, err := New(Config{MaxOpenConnections: maxOpenConnections, MaxOutstandingCallsPerConnection: limit, Context: t.Context(), Admit: func(ctx context.Context, _ *executorpb.ExecutionScope) error {
+	adapter, err := New(Config{SendTimeout: 10 * time.Second, DialTimeout: 20 * time.Second, NotificationQueueCapacity: 4, MaxOpenConnections: maxOpenConnections, MaxOutstandingCallsPerConnection: limit, Context: t.Context(), Admit: func(ctx context.Context, _ *executorpb.ExecutionScope) error {
 		return ctx.Err()
 	}, Acquire: func(ctx context.Context) (string, error) {
 		p.mu.Lock()
@@ -767,7 +769,7 @@ func TestCloseReturnsWhenOpenSessionSendStalls(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(peer.serve))
 	defer server.Close()
 	adapter, err := New(Config{
-		MaxOpenConnections: maxOpenConnections, MaxOutstandingCallsPerConnection: 64,
+		SendTimeout: 10 * time.Second, DialTimeout: 20 * time.Second, NotificationQueueCapacity: 4, MaxOpenConnections: maxOpenConnections, MaxOutstandingCallsPerConnection: 64,
 		Context: context.Background(),
 		Admit: func(ctx context.Context, _ *executorpb.ExecutionScope) error {
 			return nil
@@ -825,5 +827,48 @@ func TestCloseEndsHeldExecutorConnectionAndRefusesNewSessions(t *testing.T) {
 	}
 	if _, err := stream.Recv(); status.Code(err) != codes.Unavailable {
 		t.Fatalf("open after close = %v, want Unavailable", err)
+	}
+}
+
+func TestConfiguredSendDeadlineAndQueue(t *testing.T) {
+	a, _ := fixture(t, &peer{})
+	a.config.SendTimeout = 250 * time.Millisecond
+	a.config.NotificationQueueCapacity = 7
+	stream := &blockingOpenSessionStream{ctx: t.Context(), started: make(chan struct{}), release: make(chan struct{})}
+	defer close(stream.release)
+	done := make(chan error, 1)
+	go func() {
+		done <- a.OpenSession(&executorpb.OpenSessionRequest{Scope: testScope(), RequestId: "open"}, stream)
+	}()
+	channeltest.ClosedWithin(t, 2*time.Second, stream.started, "first send")
+	a.mu.Lock()
+	capacity := 0
+	for _, c := range a.sessions {
+		capacity = cap(c.notifications)
+	}
+	a.mu.Unlock()
+	if capacity != 7 {
+		t.Fatalf("notification queue capacity = %d, want 7", capacity)
+	}
+	if err := channeltest.ReceiveWithin(t, 2*time.Second, done, "blocked Codex send"); !errors.Is(err, streaming.ErrSendTimeout) {
+		t.Fatalf("blocked Codex send: %v", err)
+	}
+}
+
+func TestConfiguredDialDeadline(t *testing.T) {
+	stalled := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	defer stalled.Close()
+	a, client := fixture(t, &peer{})
+	a.config.DialTimeout = 50 * time.Millisecond
+	a.config.Acquire = func(context.Context) (string, error) { return "ws" + strings.TrimPrefix(stalled.URL, "http"), nil }
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	stream, err := client.OpenSession(ctx, &executorpb.OpenSessionRequest{Scope: testScope(), RequestId: "open"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := stream.Recv()
+	if err != nil || !strings.Contains(response.GetStatus().GetMessage(), context.DeadlineExceeded.Error()) || ctx.Err() != nil {
+		t.Fatalf("stalled WebSocket handshake: %v, %v", response, err)
 	}
 }

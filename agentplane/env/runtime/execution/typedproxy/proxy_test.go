@@ -2,6 +2,7 @@ package typedproxy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -13,6 +14,7 @@ import (
 	pb "github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedbackend"
+	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
@@ -42,7 +44,7 @@ func testProxy(t *testing.T, backend pb.ExecutorServer) *Proxy {
 
 func testProxyWithCallLimit(t *testing.T, backend pb.ExecutorServer, limit int) *Proxy {
 	t.Helper()
-	p, err := New(t.Context(), connect(t, backend), Limits{MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: limit}, func(ctx context.Context, _ *pb.ExecutionScope) error {
+	p, err := New(t.Context(), connect(t, backend), Limits{SendTimeout: 10 * time.Second, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: limit}, func(ctx context.Context, _ *pb.ExecutionScope) error {
 		return nil
 	})
 	if err != nil {
@@ -104,7 +106,7 @@ func active(p *Proxy) bool {
 func TestProxyRetainsScopedSessionAndRunsProcess(t *testing.T) {
 	core := nativeBackend(t)
 	backend := connect(t, typedbackend.New(core, &pb.ExecutionShell{Name: "sh", Path: "/bin/sh"}))
-	p, err := New(context.Background(), backend, Limits{MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64}, func(ctx context.Context, scope *pb.ExecutionScope) error {
+	p, err := New(context.Background(), backend, Limits{SendTimeout: 10 * time.Second, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64}, func(ctx context.Context, scope *pb.ExecutionScope) error {
 		if scope.GetSessionId() == "" {
 			return status.Error(codes.PermissionDenied, "missing scope")
 		}
@@ -460,5 +462,19 @@ func TestClosedHandlesDoNotAccumulate(t *testing.T) {
 	p.mu.Unlock()
 	if count != 0 {
 		t.Fatalf("%d closed handles retained", count)
+	}
+}
+
+func TestConfiguredSendDeadline(t *testing.T) {
+	p := testProxy(t, typedbackend.New(nativeBackend(t), nil))
+	p.limits.SendTimeout = 25 * time.Millisecond
+	stream := &blockingStream{ctx: t.Context(), started: make(chan struct{}), release: make(chan struct{})}
+	defer close(stream.release)
+	done := make(chan error, 1)
+	go func() {
+		done <- p.OpenSession(&pb.OpenSessionRequest{Scope: &pb.ExecutionScope{Attribution: &pb.ExecutionScope_SessionId{SessionId: "one"}}, RequestId: "open"}, stream)
+	}()
+	if err := channeltest.ReceiveWithin(t, 2*time.Second, done, "blocked native send"); !errors.Is(err, streaming.ErrSendTimeout) {
+		t.Fatalf("blocked native send: %v", err)
 	}
 }

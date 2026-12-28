@@ -32,6 +32,7 @@ type (
 )
 
 type Limits struct {
+	SendTimeout                      time.Duration
 	MaxOpenConnections               int
 	MaxOutstandingCallsPerConnection int
 }
@@ -55,6 +56,9 @@ type Proxy struct {
 func New(ctx context.Context, client pb.ExecutorClient, limits Limits, admit Admit) (*Proxy, error) {
 	if ctx == nil || client == nil || admit == nil {
 		return nil, errors.New("context, backend client and admission are required")
+	}
+	if limits.SendTimeout <= 0 {
+		return nil, errors.New("native stream send timeout must be positive")
 	}
 	if limits.MaxOpenConnections <= 0 {
 		return nil, errors.New("max open connections must be positive")
@@ -94,7 +98,7 @@ func (p *Proxy) reserveOpen(r *pb.OpenSessionRequest) (*session, error) {
 		count--
 	}
 	if count >= p.limits.MaxOpenConnections {
-		return nil, status.Error(codes.ResourceExhausted, "environment has too many open execution connections")
+		return nil, status.Errorf(codes.ResourceExhausted, "environment has too many open execution connections (max_open_connections=%d); close an execution connection and retry", p.limits.MaxOpenConnections)
 	}
 
 	p.opening++
@@ -197,7 +201,7 @@ func (p *Proxy) OpenSession(r *pb.OpenSessionRequest, stream pb.Executor_OpenSes
 		registered = true
 		p.mu.Unlock()
 	}
-	if err := streaming.SendWithin(c, 10*time.Second, stream.Send, first); err != nil {
+	if err := streaming.SendWithin(c, p.limits.SendTimeout, stream.Send, first); err != nil {
 		return err
 	}
 	if current == nil {
@@ -211,7 +215,7 @@ func (p *Proxy) OpenSession(r *pb.OpenSessionRequest, stream pb.Executor_OpenSes
 			}
 			return err
 		}
-		if err = streaming.SendWithin(c, 10*time.Second, stream.Send, resp); err != nil {
+		if err = streaming.SendWithin(c, p.limits.SendTimeout, stream.Send, resp); err != nil {
 			return err
 		}
 	}

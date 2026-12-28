@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"google.golang.org/grpc/codes"
@@ -15,6 +16,8 @@ import (
 const maxNativeBytes = 1 << 20
 
 type Config struct {
+	SendTimeout, DialTimeout         time.Duration
+	NotificationQueueCapacity        int
 	MaxOpenConnections               int
 	MaxOutstandingCallsPerConnection int
 
@@ -39,6 +42,9 @@ type Adapter struct {
 func New(config Config) (*Adapter, error) {
 	if config.Context == nil || config.Admit == nil || config.Acquire == nil {
 		return nil, errors.New("execution context, admission and acquisition are required")
+	}
+	if config.SendTimeout <= 0 || config.DialTimeout <= 0 || config.NotificationQueueCapacity <= 0 {
+		return nil, errors.New("Codex send and dial timeouts and notification queue capacity must be positive")
 	}
 	if config.MaxOpenConnections <= 0 {
 		return nil, errors.New("max open connections must be positive")
