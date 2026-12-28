@@ -926,10 +926,35 @@ scope names. Neither path holds stored data.
   ... to implement properly at this point ... in a auto approved workflow" (operator, 2026-12-26).
   It would need a parent and child relation between Identities, and a rule for the child's grants
   when the parent "just lost permission A and gained permission B".
-- **Per-Identity quota.** The operator: "One option might be some kind of quota per identity or
-  something". EnvironmentService could refuse `CreateEnvironment` past a configured count or
-  resource total for the bound Identity. A quota bounds how much piles up; it does not decide who
-  may delete, so it complements the delete grant rather than replacing it.
+
+##### How much can agents allocate without approval?
+
+If each allocation needs operator approval, quotas could wait. Before allowing
+unattended creation, consider the aggregate: a 20 GiB per-request limit still lets
+an agent fill a disk with repeated requests. A per-Identity quota bounds one agent.
+A shared pool can bound a group even as workers acquire new Identities.
+
+**Storage pool proposal.** If we adopt pools, prefer configuring them through
+Crossplane. Declare each pool's capacity ceiling and allowed storage classes.
+Environments tracks reservations. Pools can share physical storage.
+
+For example, give agents permission to allocate from a `builds` pool with a 100 GiB
+ceiling. An operator can choose `builds` or `general` even when creating a workspace
+for the same agent.
+
+- `CreateVolume(poolUid, …)` names the pool to charge. Environments checks the
+  caller's grant on that pool and reserves the requested capacity atomically with
+  accepting the create. Concurrent requests compete for the remaining capacity;
+  an exact retry consumes it only once. Apply this to direct RPCs and Actions alike.
+- Keep the pool UID on the Volume. Detaching it, deleting the Environment or
+  deleting the creator's Identity frees no space. Return capacity when storage is
+  released. Permission to allocate grants no access to other Volumes in the pool.
+
+**Possible later extension: compute pools.** An Environment could keep its compute
+pool UID across suspension while releasing its CPU and RAM reservation once compute
+stops. A resume or automatic wake would need capacity again. If another Identity
+wakes the Environment, does wake authority suffice or must that Identity also
+have permission to allocate from the pool?
 
 **Working preference.** When the last compute and storage resources are gone, avoid
 keeping an empty Environment just to hold a name and configuration. Revisit this if
