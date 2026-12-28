@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import { chromium, type Locator, type Page } from "playwright";
 import { createHash } from "node:crypto";
 
-import { expect } from "vitest";
+import { expect, it } from "vitest";
 
 declare global {
   interface Window {
@@ -22,11 +22,21 @@ interface Viewport {
 export const desktop: Viewport = { width: 1200, height: 900, scale: 1 };
 export const mobile: Viewport = { width: 412, height: 915, scale: 2.625 };
 
-export function variants(name: string, hasTouch = false): { id: string; viewport: Viewport }[] {
-  return [
-    { id: `${name}[desktop]`, viewport: desktop },
-    { id: `${name}[mobile]`, viewport: { ...mobile, hasTouch } },
-  ];
+type Capture = (options?: { checkpoint?: string; target?: Locator; clearHover?: boolean }) => Promise<void>;
+type VisualBody = (page: Page, capture: Capture, viewport: Viewport) => Promise<void>;
+
+export function visual(name: string, screens: Viewport | "both" | "touch", body: VisualBody): void {
+  if (typeof screens !== "string") {
+    it(name, () => run(name, screens, body));
+    return;
+  }
+  for (const [label, viewport] of [
+    ["desktop", desktop],
+    ["mobile", { ...mobile, hasTouch: screens === "touch" }],
+  ] as const) {
+    const id = name + "[" + label + "]";
+    it(id, () => run(id, viewport, body));
+  }
 }
 
 function env(key: string): string {
@@ -71,11 +81,8 @@ export async function waitForStable(page: Page): Promise<void> {
   });
 }
 
-export async function run(
-  caseId: string,
-  { width, height, scale, hasTouch }: Viewport,
-  body: (page: Page, capture: (options?: { checkpoint?: string; target?: Locator }) => Promise<void>) => Promise<void>
-): Promise<void> {
+async function run(caseId: string, viewport: Viewport, body: VisualBody): Promise<void> {
+  const { width, height, scale, hasTouch } = viewport;
   const root = env("TEST_SRCDIR");
   const workspace = join(root, env("TEST_WORKSPACE"));
   const assets = join(workspace, "testing/frontend_visual/assets");
@@ -129,24 +136,29 @@ window.captureDiagnostics = ${asset("capture_diagnostics.js")} })()`);
     if (trace) await context.tracing.start({ screenshots: true, snapshots: true, title: caseId });
     try {
       await page.goto(pathToFileURL(resolve("testing/visual/index.html")).href);
-      await body(page, async ({ checkpoint, target } = {}) => {
-        await waitForStable(page);
-        // Match testing/frontend_visual/page_capture.py: repaint after scrolling so
-        // composited layers aren't captured at their previous pixel alignment.
-        const session = await context.newCDPSession(page);
-        try {
-          await session.send("LayerTree.enable");
+      await body(
+        page,
+        async ({ checkpoint, target, clearHover } = {}) => {
+          if (clearHover) await page.mouse.move(0, 0);
           await waitForStable(page);
-          await session.send("LayerTree.disable");
-        } finally {
-          await session.detach();
-        }
-        expect(errors).toEqual([]);
-        const path = join(profile, "capture.png");
-        const clip = await target?.evaluate((element) => window.captureDiagnostics([element]).clip);
-        await page.screenshot({ path, clip, fullPage: clip !== undefined });
-        publish(caseId, "screenshot", path, checkpoint);
-      });
+          // Match testing/frontend_visual/page_capture.py: repaint after scrolling so
+          // composited layers aren't captured at their previous pixel alignment.
+          const session = await context.newCDPSession(page);
+          try {
+            await session.send("LayerTree.enable");
+            await waitForStable(page);
+            await session.send("LayerTree.disable");
+          } finally {
+            await session.detach();
+          }
+          expect(errors).toEqual([]);
+          const path = join(profile, "capture.png");
+          const clip = await target?.evaluate((element) => window.captureDiagnostics([element]).clip);
+          await page.screenshot({ path, clip, fullPage: clip !== undefined });
+          publish(caseId, "screenshot", path, checkpoint);
+        },
+        viewport
+      );
       expect(errors).toEqual([]);
     } finally {
       if (trace) {
