@@ -705,7 +705,7 @@ constructing OIDC callback URLs, so there is no released-port allocation window.
 ## Launch presets
 
 The browser reads configured models, Environment presets and browser-safe search settings through the
-generated `AppService` methods `ListModels`, `ListSandboxPresets` and `GetFrontendConfig`.
+generated `AppService` methods `ListModels`, `ListEnvironmentPresets` and `GetFrontendConfig`.
 These in-process handlers share the app's caller authentication boundary.
 `EnvironmentService.CreateEnvironment` stores the selected preset
 label alongside the concrete Environment choices; it does not
@@ -721,8 +721,8 @@ Each group lists its member route IDs. Harness offers control eligibility and de
 
 An Environment takes `policy_sets` alone. The shared inventory validates the app's configured default sets
 with the submitted policy sets; Action policy sets and Kubernetes grants are not create inputs.
-`AppService.GetSandboxForm` returns a sorted snapshot of the PolicySet names visible to the app and
-the app-level `new_sandbox_defaults`; it does not expose policy rules. A preset names `PolicySet`s
+`AppService.GetEnvironmentForm` returns a sorted snapshot of the PolicySet names visible to the app and
+the app-level `new_environment_defaults`; it does not expose policy rules. A preset names `PolicySet`s
 only. The wake-on-message and idle-suspend values are the form's initial values regardless of the
 preset; the EnvironmentService create request stores only what the caller sends, so an API caller
 that omits them gets neither. A preset's `inbox_tags` likewise prefill the form, and the create request writes the submitted

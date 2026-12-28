@@ -35,7 +35,7 @@ var durationFields = []durationField{
 	{"", "egress_admin_request_timeout", "2.5s", 2500 * time.Millisecond, Config.EgressAdminRequestTimeout, "0s", "duration.gt"},
 	{"", "shutdown_drain_timeout", "9s", 9 * time.Second, Config.ShutdownDrainTimeout, "-1s", "duration.gte"},
 	{"environment_service", "request_timeout", "7.5s", 7500 * time.Millisecond, Config.EnvironmentServiceRequestTimeout, "0s", "duration.gt"},
-	{"new_sandbox_defaults", "idle_suspend_after", "90s", 90 * time.Second, func(c Config) time.Duration {
+	{"new_environment_defaults", "idle_suspend_after", "90s", 90 * time.Second, func(c Config) time.Duration {
 		idle, _ := c.IdleSuspendAfter()
 		return idle
 	}, "59s", "duration.gte"},
@@ -53,7 +53,7 @@ func durationSettings(t *testing.T, f durationField) (settings, section map[stri
 	t.Setenv("AGENTPLANE_OIDC_SESSION_SECRET", "session-secret")
 	settings = requiredSettings()
 	settings["oidc"] = map[string]any{"issuer": "https://auth.example.test/issuer/", "public_base_url": "https://app.example.test"}
-	settings["new_sandbox_defaults"] = map[string]any{}
+	settings["new_environment_defaults"] = map[string]any{}
 	section = settings
 	if f.section != "" {
 		section = settings[f.section].(map[string]any)

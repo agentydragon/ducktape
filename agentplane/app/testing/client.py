@@ -130,9 +130,9 @@ class Client:
             }
         )
 
-    async def presets(self) -> app_service_pb2.ListSandboxPresetsResponse:
-        response = await self._rpc("app", "ListSandboxPresets", app_service_pb2.ListSandboxPresetsRequest())
-        return app_service_pb2.ListSandboxPresetsResponse.FromString(response)
+    async def presets(self) -> app_service_pb2.ListEnvironmentPresetsResponse:
+        response = await self._rpc("app", "ListEnvironmentPresets", app_service_pb2.ListEnvironmentPresetsRequest())
+        return app_service_pb2.ListEnvironmentPresetsResponse.FromString(response)
 
     async def create_sandbox(
         self, spec: environment_service_pb2.CreateEnvironmentRequest

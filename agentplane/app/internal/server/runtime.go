@@ -166,19 +166,19 @@ func Run(ctx context.Context, config settings.Config) error {
 	}
 	defer closeConnections(healthConnections)
 
-	environmentPresetsByName := map[string]*publicconfig.SandboxPreset{}
-	for _, preset := range s.GetSandboxPresetList() {
+	environmentPresetsByName := map[string]*publicconfig.EnvironmentPreset{}
+	for _, preset := range s.GetEnvironmentPresetList() {
 		environmentPresetsByName[preset.GetName()] = preset
 	}
 	server := newHTTPServer(appAuth)
 	sessionHandlers := sessionhttp.NewHandler(sessionhttp.Dependencies{
 		EnvironmentPresets: environmentPresetsByName,
-		ThreadPresets:      s.GetThreadPresets(), Environments: environmentClient, Identities: policySetNames, Dispatcher: dispatcher,
+		SessionPresets:     s.GetSessionPresets(), Environments: environmentClient, Identities: policySetNames, Dispatcher: dispatcher,
 		SessionMetadataOpener: metadataStore,
 	})
 	draftHandler := &drafthttp.Handler{Store: drafts.NewStore(db), Dispatcher: dispatcher, Updates: wakeupHub, DrainDone: server.DrainDone()}
 	sessionMetadata := metadatahttp.NewHandler(metadatahttp.Dependencies{
-		ThreadPageSize: int(s.GetThreadPageSize()), NoticePageSize: s.GetNoticePageSize(),
+		SessionPageSize: int(s.GetSessionPageSize()), NoticePageSize: s.GetNoticePageSize(),
 		Store: metadataStore, Dispatcher: dispatcher,
 		Updates: wakeupHub, DrainDone: server.DrainDone(),
 	})

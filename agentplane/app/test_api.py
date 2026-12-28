@@ -129,7 +129,7 @@ async def test_go_app_exposes_configured_browser_views_over_http(http: httpx.Asy
         "harnesses": [{"harness": harness, "models": model_names} for harness in ("HARNESS_CLAUDE", "HARNESS_CODEX")],
     }
 
-    presets = await rpc(http, "app", "ListSandboxPresets")
+    presets = await rpc(http, "app", "ListEnvironmentPresets")
     assert presets.status_code == 200, presets.text
     assert presets.json() == {}
 

@@ -34,15 +34,15 @@ func TestCreateSessionTargetWireCompatibility(t *testing.T) {
 }
 
 func TestSessionDefaultsMergeExplicitFieldsAndHonorSetupPresence(t *testing.T) {
-	environmentPresets := map[string]*publicconfig.SandboxPreset{"work": {ThreadPreset: proto.String("default")}}
-	threadPresets := map[string]*publicconfig.ThreadPreset{
+	environmentPresets := map[string]*publicconfig.EnvironmentPreset{"work": {SessionPreset: proto.String("default")}}
+	sessionPresets := map[string]*publicconfig.SessionPreset{
 		"default": {
 			Harness: sessionpb.Harness_HARNESS_CODEX.Enum(), Model: proto.String("model-a"), Cwd: proto.String("/state/workspaces/{session_id}"),
 			ReasoningEffort: proto.String("high"), Instructions: proto.String("from preset"), SetupScript: proto.String("setup"),
 		},
 	}
-	environment := &environmentpb.EnvironmentDescriptor{Name: "sandbox", Uid: "sandbox-uid", Configuration: &environmentpb.EnvironmentConfiguration{Preset: proto.String("work")}}
-	defaults, setup, err := sessionDefaults(environmentPresets, threadPresets, environment, false, nil)
+	environment := &environmentpb.EnvironmentDescriptor{Name: "environment", Uid: "environment-uid", Configuration: &environmentpb.EnvironmentConfiguration{Preset: proto.String("work")}}
+	defaults, setup, err := sessionDefaults(environmentPresets, sessionPresets, environment, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,15 +73,15 @@ func TestSessionDefaultsMergeExplicitFieldsAndHonorSetupPresence(t *testing.T) {
 	if merged.GetModel() != "" || merged.GetInstructions() != "request" || merged.GetCwd() != "/state/workspaces/b351b316-fdc4-4f50-a642-758992ae3323" {
 		t.Fatalf("request did not overlay defaults: %v", merged)
 	}
-	if _, setup, err = sessionDefaults(environmentPresets, threadPresets, environment, true, nil); err != nil || setup != nil {
+	if _, setup, err = sessionDefaults(environmentPresets, sessionPresets, environment, true, nil); err != nil || setup != nil {
 		t.Fatalf("explicit null setup_script should clear preset value; setup=%v err=%v", setup, err)
 	}
 	requested := "alternate"
-	if _, setup, err = sessionDefaults(environmentPresets, threadPresets, environment, true, &requested); err != nil || setup == nil || *setup != requested {
+	if _, setup, err = sessionDefaults(environmentPresets, sessionPresets, environment, true, &requested); err != nil || setup == nil || *setup != requested {
 		t.Fatalf("explicit setup_script should replace preset value; setup=%v err=%v", setup, err)
 	}
 	missingPreset := &environmentpb.EnvironmentDescriptor{Configuration: &environmentpb.EnvironmentConfiguration{Preset: proto.String("missing")}}
-	if _, _, err = sessionDefaults(environmentPresets, threadPresets, missingPreset, false, nil); err == nil {
+	if _, _, err = sessionDefaults(environmentPresets, sessionPresets, missingPreset, false, nil); err == nil {
 		t.Fatal("unknown Environment preset was accepted")
 	}
 }
@@ -93,7 +93,7 @@ func TestSessionRPCErrorClassifiesWithoutHTTP(t *testing.T) {
 		wantCode   codes.Code
 		wantDetail string
 	}{
-		{"sandbox missing", status.Error(codes.NotFound, "demo"), codes.NotFound, "demo"},
+		{"environment missing", status.Error(codes.NotFound, "demo"), codes.NotFound, "demo"},
 		{"canceled", context.Canceled, codes.Canceled, "canceled"},
 		{"deadline", context.DeadlineExceeded, codes.DeadlineExceeded, "Environment service could not look up the Environment"},
 		{"resource exhausted", status.Error(codes.ResourceExhausted, "quota"), codes.ResourceExhausted, "quota"},
@@ -112,7 +112,7 @@ func TestSessionRPCErrorClassifiesWithoutHTTP(t *testing.T) {
 }
 
 func TestSessionRPCErrorNamesUnconfirmedDispatcherCreation(t *testing.T) {
-	operation := "Session Dispatcher could not confirm Thread creation; check this attempt before retrying"
+	operation := "Session Dispatcher could not confirm Session creation; check this attempt before retrying"
 	got := status.Convert(sessionRPCError(status.Error(codes.Unavailable, "private-upstream-diagnostic"), operation))
 	if got.Code() != codes.Unavailable || !strings.Contains(got.Message(), operation) || strings.Contains(got.Message(), "private-upstream-diagnostic") {
 		t.Fatalf("unexpected Dispatcher error: %v", got)
@@ -121,12 +121,12 @@ func TestSessionRPCErrorNamesUnconfirmedDispatcherCreation(t *testing.T) {
 
 func TestCentralSamplerPresetUsesEnvironmentUIDAsExecutor(t *testing.T) {
 	environment := &environmentpb.EnvironmentDescriptor{
-		Name: "sandbox", Uid: "current-uid",
+		Name: "environment", Uid: "current-uid",
 		Configuration: &environmentpb.EnvironmentConfiguration{Preset: proto.String("work")},
 	}
 	defaults, _, err := sessionDefaults(
-		map[string]*publicconfig.SandboxPreset{"work": {ThreadPreset: proto.String("central")}},
-		map[string]*publicconfig.ThreadPreset{"central": {Harness: sessionpb.Harness_HARNESS_CENTRAL_SAMPLER.Enum()}},
+		map[string]*publicconfig.EnvironmentPreset{"work": {SessionPreset: proto.String("central")}},
+		map[string]*publicconfig.SessionPreset{"central": {Harness: sessionpb.Harness_HARNESS_CENTRAL_SAMPLER.Enum()}},
 		environment, false, nil,
 	)
 	if err != nil {

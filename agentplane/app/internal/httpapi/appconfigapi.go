@@ -43,12 +43,12 @@ func NewAppConfigHandler(config settings.Config, policySetNames PolicySetNameRea
 // RegisterRoutes mounts the generated AppService configuration routes.
 func (h *AppConfigHandler) RegisterRoutes(server RouteRegistrar) {
 	RegisterUnary(server, apppb.AppService_ListModels_FullMethodName, h.ListModels, false)
-	RegisterUnary(server, apppb.AppService_ListSandboxPresets_FullMethodName, h.ListSandboxPresets, false)
+	RegisterUnary(server, apppb.AppService_ListEnvironmentPresets_FullMethodName, h.ListEnvironmentPresets, false)
 	RegisterUnary(server, apppb.AppService_GetFrontendConfig_FullMethodName, h.GetFrontendConfig, false)
-	RegisterUnary(server, apppb.AppService_GetSandboxForm_FullMethodName, h.GetSandboxForm, false)
+	RegisterUnary(server, apppb.AppService_GetEnvironmentForm_FullMethodName, h.GetEnvironmentForm, false)
 }
 
-func (h *AppConfigHandler) GetSandboxForm(ctx context.Context, _ *apppb.GetSandboxFormRequest) (*apppb.GetSandboxFormResponse, error) {
+func (h *AppConfigHandler) GetEnvironmentForm(ctx context.Context, _ *apppb.GetEnvironmentFormRequest) (*apppb.GetEnvironmentFormResponse, error) {
 	if h.policySetNames == nil {
 		return nil, status.Error(codes.Unavailable, "Policy access is unavailable")
 	}
@@ -56,13 +56,13 @@ func (h *AppConfigHandler) GetSandboxForm(ctx context.Context, _ *apppb.GetSandb
 	if err != nil {
 		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Policy access is unavailable", err)
 	}
-	configured := h.config.Settings.GetNewSandboxDefaults()
-	defaults := &publicconfig.NewSandboxDefaults{WakeOnSend: configured.WakeOnSend}
+	configured := h.config.Settings.GetNewEnvironmentDefaults()
+	defaults := &publicconfig.NewEnvironmentDefaults{WakeOnSend: configured.WakeOnSend}
 	if idle, ok := h.config.IdleSuspendAfter(); ok {
 		defaults.IdleSuspendAfter = durationpb.New(idle)
 	}
-	return &apppb.GetSandboxFormResponse{
-		PolicySets: sets.GetNames(), NewSandboxDefaults: defaults,
+	return &apppb.GetEnvironmentFormResponse{
+		PolicySets: sets.GetNames(), NewEnvironmentDefaults: defaults,
 	}, nil
 }
 
@@ -91,12 +91,12 @@ func (h *AppConfigHandler) ListModels(context.Context, *apppb.ListModelsRequest)
 	return response, nil
 }
 
-func (h *AppConfigHandler) ListSandboxPresets(context.Context, *apppb.ListSandboxPresetsRequest) (*apppb.ListSandboxPresetsResponse, error) {
-	response := &apppb.ListSandboxPresetsResponse{
-		Presets: h.config.Settings.GetSandboxPresetList(), ThreadPresets: map[string]*publicconfig.ThreadPreset{},
+func (h *AppConfigHandler) ListEnvironmentPresets(context.Context, *apppb.ListEnvironmentPresetsRequest) (*apppb.ListEnvironmentPresetsResponse, error) {
+	response := &apppb.ListEnvironmentPresetsResponse{
+		Presets: h.config.Settings.GetEnvironmentPresetList(), SessionPresets: map[string]*publicconfig.SessionPreset{},
 	}
 	for _, preset := range response.Presets {
-		response.ThreadPresets[preset.GetThreadPreset()] = h.config.Settings.GetThreadPresets()[preset.GetThreadPreset()]
+		response.SessionPresets[preset.GetSessionPreset()] = h.config.Settings.GetSessionPresets()[preset.GetSessionPreset()]
 	}
 	return response, nil
 }

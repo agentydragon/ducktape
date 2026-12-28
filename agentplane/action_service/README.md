@@ -554,7 +554,7 @@ Identity incarnation. Both methods also accept `subject.namespace` and `subject.
 ServiceAccount. See the [policy read and watch contract](SPEC.md#action-policies).
 
 The Go integration app obtains PolicySet names from the Policy Controller's
-`ListPolicySetNames` gRPC API through [`AppService.GetSandboxForm`](../app/internal/httpapi/appconfigapi.go).
+`ListPolicySetNames` gRPC API through [`AppService.GetEnvironmentForm`](../app/internal/httpapi/appconfigapi.go).
 Its effective action-policy view comes from the Action Service's generated `WatchActionPolicy`
 response. The Python
 `policies/resources` parser remains in cdk8s policy authoring and Python test support; Python Pydantic

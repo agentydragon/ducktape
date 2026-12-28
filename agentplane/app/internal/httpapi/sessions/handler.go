@@ -1,5 +1,5 @@
 // Package sessions owns browser Session creation routes. It consumes the current Environment identity
-// and narrow Session, Environment and Thread dependencies, and emits generated AppService
+// and narrow Session, Environment and metadata dependencies, and emits generated AppService
 // responses. The caller registrar enforces browser authentication; the Dispatcher owns durable
 // Session delivery, and the metadata package owns Session metadata.
 package sessions
@@ -47,8 +47,8 @@ type SessionMetadataOpener interface {
 }
 
 type Dependencies struct {
-	EnvironmentPresets    map[string]*publicconfig.SandboxPreset
-	ThreadPresets         map[string]*publicconfig.ThreadPreset
+	EnvironmentPresets    map[string]*publicconfig.EnvironmentPreset
+	SessionPresets        map[string]*publicconfig.SessionPreset
 	Environments          EnvironmentReader
 	Identities            IdentityReader
 	Dispatcher            Dispatcher
@@ -57,8 +57,8 @@ type Dependencies struct {
 
 // Handler implements the Session browser operation.
 type Handler struct {
-	environmentPresets map[string]*publicconfig.SandboxPreset
-	threadPresets      map[string]*publicconfig.ThreadPreset
+	environmentPresets map[string]*publicconfig.EnvironmentPreset
+	sessionPresets     map[string]*publicconfig.SessionPreset
 	environments       EnvironmentReader
 	identities         IdentityReader
 	dispatcher         Dispatcher
@@ -67,7 +67,7 @@ type Handler struct {
 
 func NewHandler(dependencies Dependencies) *Handler {
 	return &Handler{
-		environmentPresets: dependencies.EnvironmentPresets, threadPresets: dependencies.ThreadPresets,
+		environmentPresets: dependencies.EnvironmentPresets, sessionPresets: dependencies.SessionPresets,
 		environments: dependencies.Environments, identities: dependencies.Identities, dispatcher: dependencies.Dispatcher,
 		metadata: dependencies.SessionMetadataOpener,
 	}
@@ -125,7 +125,7 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 	if environment.GetIdentityUid() == "" || identity.GetIdentity().GetDeletionTimestamp() != nil || identity.GetIdentity().GetIdentity().GetName() != environment.GetIdentityName() || identity.GetIdentity().GetIdentity().GetUid() != environment.GetIdentityUid() {
 		return nil, status.Error(codes.FailedPrecondition, "the Environment's bound Identity incarnation is unavailable")
 	}
-	defaults, setupScript, err := sessionDefaults(h.environmentPresets, h.threadPresets, environment, request.GetSetupScript() != nil, setupScript)
+	defaults, setupScript, err := sessionDefaults(h.environmentPresets, h.sessionPresets, environment, request.GetSetupScript() != nil, setupScript)
 	if err != nil {
 		return nil, status.Error(codes.FailedPrecondition, err.Error())
 	}
@@ -152,7 +152,7 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 	response, err := h.dispatcher.CreateSession(dispatchCtx, opening)
 	observability.End(dispatchSpan, err)
 	if err != nil {
-		return nil, sessionRPCError(err, "Session Dispatcher could not confirm Thread creation; check this attempt before retrying")
+		return nil, sessionRPCError(err, "Session Dispatcher could not confirm Session creation; check this attempt before retrying")
 	}
 	session := response.GetSession()
 	if session.GetSessionId() != id.String() || !matchesEnvironment(environment.GetUid(), session.GetPlacement()) {
@@ -192,7 +192,7 @@ func sessionUpstreamRPCError(code codes.Code, message string, cause error, opera
 	}
 }
 
-func sessionDefaults(environmentPresets map[string]*publicconfig.SandboxPreset, threadPresets map[string]*publicconfig.ThreadPreset, environment *environmentpb.EnvironmentDescriptor, setupWasSet bool, requestedSetup *string) (*sessionpb.SessionSpec, *string, error) {
+func sessionDefaults(environmentPresets map[string]*publicconfig.EnvironmentPreset, sessionPresets map[string]*publicconfig.SessionPreset, environment *environmentpb.EnvironmentDescriptor, setupWasSet bool, requestedSetup *string) (*sessionpb.SessionSpec, *string, error) {
 	defaults := &sessionpb.SessionSpec{}
 	var setupScript *string
 	if presetName := environment.GetConfiguration().GetPreset(); presetName != "" {
@@ -200,16 +200,16 @@ func sessionDefaults(environmentPresets map[string]*publicconfig.SandboxPreset, 
 		if !ok {
 			return nil, nil, errors.New("Environment names preset " + quote(presetName) + ", but it is not in the app's preset catalog")
 		}
-		thread, ok := threadPresets[preset.GetThreadPreset()]
+		sessionPreset, ok := sessionPresets[preset.GetSessionPreset()]
 		if !ok {
-			return nil, nil, errors.New("Environment preset " + quote(presetName) + " names an unknown ThreadPreset")
+			return nil, nil, errors.New("Environment preset " + quote(presetName) + " names an unknown SessionPreset")
 		}
-		defaults.Placement = sessionplacement.ForHarness(thread.GetHarness(), environment.GetUid())
-		defaults.Model = thread.GetModel()
-		defaults.Cwd = thread.GetCwd()
-		defaults.ReasoningEffort = thread.GetReasoningEffort()
-		defaults.Instructions = thread.GetInstructions()
-		script := thread.GetSetupScript()
+		defaults.Placement = sessionplacement.ForHarness(sessionPreset.GetHarness(), environment.GetUid())
+		defaults.Model = sessionPreset.GetModel()
+		defaults.Cwd = sessionPreset.GetCwd()
+		defaults.ReasoningEffort = sessionPreset.GetReasoningEffort()
+		defaults.Instructions = sessionPreset.GetInstructions()
+		script := sessionPreset.GetSetupScript()
 		setupScript = &script
 	}
 	if setupWasSet {

@@ -29,11 +29,11 @@ func requiredSettings() map[string]any {
 			}},
 			"harnesses": map[string]any{"HARNESS_CLAUDE": []string{"model-a"}, "HARNESS_CODEX": []string{}},
 		},
-		"thread_presets": map[string]any{
+		"session_presets": map[string]any{
 			"default-thread": map[string]any{"title": "Default", "harness": "HARNESS_CLAUDE", "model": "model-a"},
 		},
-		"sandbox_preset_list": []any{
-			map[string]any{"name": "work-space", "title": "Work", "template": "linux", "thread_preset": "default-thread"},
+		"environment_preset_list": []any{
+			map[string]any{"name": "work-space", "title": "Work", "template": "linux", "session_preset": "default-thread"},
 		},
 		"egress_admin_url":       "http://egress.test.invalid:8080",
 		"connection_service_url": "http://connection.test.invalid:8080",
@@ -96,15 +96,15 @@ func TestLoadReadsTheFileTheSecretAndDefaults(t *testing.T) {
 		c.EnvironmentServiceRequestTimeout() != 12*time.Second || s.GetHistoryServiceTarget() != "history.test.invalid:9090" {
 		t.Fatalf("settings were not read: %v", s)
 	}
-	if s.GetThreadPageSize() != 200 || s.GetNoticePageSize() != 100 ||
+	if s.GetSessionPageSize() != 200 || s.GetNoticePageSize() != 100 ||
 		s.GetListenAddress() != "127.0.0.1:8080" || c.SystemStatusTimeout() != 5*time.Second ||
 		c.HTTPReadHeaderTimeout() != 10*time.Second ||
 		c.SessionDispatcherRequestTimeout() != 20*time.Second || c.HistoryServiceRequestTimeout() != 20*time.Second ||
 		c.EgressAdminRequestTimeout() != 5*time.Second || c.ShutdownDrainTimeout() != 5*time.Second {
 		t.Fatalf("omitted defaults changed: %v", s)
 	}
-	if thread := s.GetThreadPresets()["default-thread"]; thread.GetCwd() != "/state/workspaces/{session_id}" {
-		t.Fatalf("ThreadPreset cwd default = %q", thread.GetCwd())
+	if thread := s.GetSessionPresets()["default-thread"]; thread.GetCwd() != "/state/workspaces/{session_id}" {
+		t.Fatalf("SessionPreset cwd default = %q", thread.GetCwd())
 	}
 	federation := s.GetActionFederation()
 	if operator.ProfileFromConfig(federation.GetLoginProfile()) != operator.ProfileAuthentik ||
@@ -273,27 +273,27 @@ func TestCatalogAndPresetReferences(t *testing.T) {
 			},
 			"model_option.default_reasoning_effort",
 		},
-		"ThreadPreset model not offered": {
+		"SessionPreset model not offered": {
 			func(s map[string]any) {
-				section(section(s, "thread_presets"), "default-thread")["harness"] = "HARNESS_CODEX"
+				section(section(s, "session_presets"), "default-thread")["harness"] = "HARNESS_CODEX"
 			},
 			"is not offered",
 		},
-		"unsupported ThreadPreset effort": {
+		"unsupported SessionPreset effort": {
 			func(s map[string]any) {
-				section(section(s, "thread_presets"), "default-thread")["reasoning_effort"] = "extra-high"
+				section(section(s, "session_presets"), "default-thread")["reasoning_effort"] = "extra-high"
 			},
 			"not supported",
 		},
-		"unknown ThreadPreset": {
+		"unknown SessionPreset": {
 			func(s map[string]any) {
-				s["sandbox_preset_list"].([]any)[0].(map[string]any)["thread_preset"] = "missing"
+				s["environment_preset_list"].([]any)[0].(map[string]any)["session_preset"] = "missing"
 			},
-			"settings.sandbox_preset_thread",
+			"settings.environment_preset_session",
 		},
 		"oversized setup script": {
 			func(s map[string]any) {
-				section(section(s, "thread_presets"), "default-thread")["setup_script"] = strings.Repeat("é", 65_537)
+				section(section(s, "session_presets"), "default-thread")["setup_script"] = strings.Repeat("é", 65_537)
 			},
 			"setup_script",
 		},
@@ -359,10 +359,10 @@ func TestFrontendConfig(t *testing.T) {
 		"one Environment Identity key": {
 			map[string]any{"langfuse_search": func() map[string]any {
 				l := langfuse()
-				l["sandbox_identity_metadata_key"] = "identity"
+				l["environment_identity_metadata_key"] = "identity"
 				return l
 			}()},
-			"langfuse_search.sandbox_identity_keys",
+			"langfuse_search.environment_identity_keys",
 		},
 		"Headlamp without a cluster": {
 			map[string]any{"headlamp": map[string]any{"base_url": "https://headlamp.example.test/"}},
@@ -386,7 +386,7 @@ func TestFrontendConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := c.Settings.GetFrontendConfig().GetLangfuseSearch(); got.GetSessionMetadataKey() != "attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id" ||
-		got.SandboxIdentityMetadataKey != nil {
+		got.EnvironmentIdentityMetadataKey != nil {
 		t.Fatalf("Langfuse settings = %v, want the Session key default and no Environment Identity filter", got)
 	}
 }
@@ -413,16 +413,16 @@ func TestOIDCComesFromTheFileAndSecretInputs(t *testing.T) {
 
 func TestPageSizes(t *testing.T) {
 	settings := requiredSettings()
-	settings["thread_page_size"], settings["notice_page_size"] = 2, 1
+	settings["session_page_size"], settings["notice_page_size"] = 2, 1
 	writeSettings(t, settings)
 	c, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Settings.GetThreadPageSize() != 2 || c.Settings.GetNoticePageSize() != 1 {
+	if c.Settings.GetSessionPageSize() != 2 || c.Settings.GetNoticePageSize() != 1 {
 		t.Fatal("configured page sizes were not loaded")
 	}
-	for field, maximum := range map[string]int{"thread_page_size": 200, "notice_page_size": 100} {
+	for field, maximum := range map[string]int{"session_page_size": 200, "notice_page_size": 100} {
 		for _, invalid := range []int{0, maximum + 1} {
 			refused(t, func(s map[string]any) { s[field] = invalid }, field)
 		}
@@ -432,7 +432,7 @@ func TestPageSizes(t *testing.T) {
 func TestInvalidSettingsFilesAreRefused(t *testing.T) {
 	for name, contents := range map[string]string{
 		"second document": "sandbox_namespace: sandboxes\n---\nsandbox_namespace: other\n",
-		"malformed YAML":  "thread_presets: [\n",
+		"malformed YAML":  "session_presets: [\n",
 		"wrong type":      "system_status_timeout: soon\n",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -447,17 +447,17 @@ func TestInvalidSettingsFilesAreRefused(t *testing.T) {
 
 func TestEnvironmentPresetsKeepTheListOrder(t *testing.T) {
 	preset := func(name string) map[string]any {
-		return map[string]any{"name": name, "title": name, "template": "linux", "thread_preset": "default-thread"}
+		return map[string]any{"name": name, "title": name, "template": "linux", "session_preset": "default-thread"}
 	}
 	settings := requiredSettings()
-	settings["sandbox_preset_list"] = []any{preset("zeta"), preset("alpha")}
+	settings["environment_preset_list"] = []any{preset("zeta"), preset("alpha")}
 	writeSettings(t, settings)
 	c, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
 	var got []string
-	for _, preset := range c.Settings.GetSandboxPresetList() {
+	for _, preset := range c.Settings.GetEnvironmentPresetList() {
 		got = append(got, preset.GetName())
 	}
 	if !slices.Equal(got, []string{"zeta", "alpha"}) {
@@ -469,20 +469,20 @@ func TestEnvironmentPresetsKeepTheListOrder(t *testing.T) {
 		want   string
 	}{
 		"duplicate name": {
-			func(s map[string]any) { s["sandbox_preset_list"] = []any{preset("alpha"), preset("alpha")} },
-			"settings.sandbox_preset_names",
+			func(s map[string]any) { s["environment_preset_list"] = []any{preset("alpha"), preset("alpha")} },
+			"settings.environment_preset_names",
 		},
 		"disk layout for harness store": {
 			func(s map[string]any) {
 				entry := preset("disk")
 				entry["harness_store"] = map[string]any{"pool_name": "builds", "layout": "VOLUME_LAYOUT_RAW_DISK_IMAGE", "capacity_bytes": 8 << 30}
-				s["sandbox_preset_list"] = []any{entry}
+				s["environment_preset_list"] = []any{entry}
 			},
-			"sandbox_preset.harness_store_layout",
+			"environment_preset.harness_store_layout",
 		},
 		"unnamed entry": {
-			func(s map[string]any) { s["sandbox_preset_list"] = []any{preset("")} },
-			"settings.sandbox_preset_names",
+			func(s map[string]any) { s["environment_preset_list"] = []any{preset("")} },
+			"settings.environment_preset_names",
 		},
 	} {
 		t.Run(name, func(t *testing.T) { refused(t, test.change, test.want) })
@@ -491,8 +491,8 @@ func TestEnvironmentPresetsKeepTheListOrder(t *testing.T) {
 
 func TestVolumeDefaults(t *testing.T) {
 	configure := func(settings map[string]any, layout any, capacity int64) {
-		settings["sandbox_preset_list"] = []any{map[string]any{
-			"name": "pooled", "title": "Pooled", "template": "linux", "thread_preset": "default-thread",
+		settings["environment_preset_list"] = []any{map[string]any{
+			"name": "pooled", "title": "Pooled", "template": "linux", "session_preset": "default-thread",
 			"workspace": map[string]any{"pool_name": "builds", "layout": layout, "capacity_bytes": capacity},
 		}}
 	}
@@ -504,7 +504,7 @@ func TestVolumeDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := c.Settings.GetSandboxPresetList()[0].GetWorkspace().GetCapacityBytes(); got != bytes {
+	if got := c.Settings.GetEnvironmentPresetList()[0].GetWorkspace().GetCapacityBytes(); got != bytes {
 		t.Fatalf("capacity_bytes = %d, want %d", got, bytes)
 	}
 	for _, layout := range []any{"VOLUME_LAYOUT_UNSPECIFIED", 99} {

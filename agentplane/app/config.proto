@@ -21,14 +21,14 @@ message Settings {
     expression: "'HARNESS_CLAUDE' in this.models.harnesses && 'HARNESS_CODEX' in this.models.harnesses"
   };
   option (buf.validate.message).cel = {
-    id: "settings.sandbox_preset_thread"
-    message: "every Sandbox preset names a configured ThreadPreset"
-    expression: "this.sandbox_preset_list.all(preset, preset.thread_preset in this.thread_presets)"
+    id: "settings.environment_preset_session"
+    message: "every Environment preset names a configured SessionPreset"
+    expression: "this.environment_preset_list.all(preset, preset.session_preset in this.session_presets)"
   };
   option (buf.validate.message).cel = {
-    id: "settings.sandbox_preset_names"
-    message: "every sandbox_preset_list entry has a unique non-empty name"
-    expression: "this.sandbox_preset_list.all(preset, preset.name != '') && this.sandbox_preset_list.map(preset, preset.name).unique()"
+    id: "settings.environment_preset_names"
+    message: "every environment_preset_list entry has a unique non-empty name"
+    expression: "this.environment_preset_list.all(preset, preset.name != '') && this.environment_preset_list.map(preset, preset.name).unique()"
   };
   // Each caller presents the app SVID to the service its TLS block names.
   option (buf.validate.message).cel = {
@@ -85,12 +85,12 @@ message Settings {
 
   // Deployment-authored model choices and the harnesses that accept each model.
   agentplane.sandboxes.runtimeconfig.ModelCatalog models = 1 [(buf.validate.field).required = true];
-  // App-owned ThreadPreset definitions keyed by stable name.
-  map<string, ThreadPreset> thread_presets = 2;
-  // App-owned Sandbox launch-form presets, in the order the form lists them.
-  repeated SandboxPreset sandbox_preset_list = 40;
-  // Initial wake and idle suspension values of the new-Sandbox form, whatever the preset.
-  NewSandboxDefaults new_sandbox_defaults = 4;
+  // App-owned SessionPreset definitions keyed by stable name.
+  map<string, SessionPreset> session_presets = 2;
+  // App-owned Environment launch-form presets, in the order the form lists them.
+  repeated EnvironmentPreset environment_preset_list = 40;
+  // Initial wake and idle suspension values of the new-Environment form, whatever the preset.
+  NewEnvironmentDefaults new_environment_defaults = 4;
   // The egress proxy's admin endpoint; its host and port serve gRPC.
   string egress_admin_url = 5 [(buf.validate.field).required = true];
   // The app uses this URL's host and port for ConnectionService gRPC calls and health checks.
@@ -169,7 +169,7 @@ message Settings {
   reserved 21, 24, 26, 28, 36;
   reserved policy_service_token_file, notifications_token_file, session_dispatcher_token_file;
   reserved history_service_token_file, egress_admin_token_file;
-  // Retired map shape of sandbox_preset_list.
+  // Retired map shape of environment_preset_list.
   reserved 3;
   reserved sandbox_presets;
   // Retired per-logger map; log_level replaces it.
@@ -187,8 +187,8 @@ message Settings {
   reserved electric_url;
 
   agentplane.proto.DatabasePool database_pool = 50 [(buf.validate.field).required = true];
-  // Rows per metadata query when opening or refreshing the Thread watch.
-  int32 thread_page_size = 51 [
+  // Rows per metadata query when opening or refreshing the Session metadata watch.
+  int32 session_page_size = 51 [
     default = 200,
     (buf.validate.field).int32 = {
       gte: 1
@@ -245,7 +245,7 @@ message ActionFederation {
   reserved login_token_profile;
 }
 
-// The Sandbox Controller's EnvironmentService, reached with the app SVID.
+// The authored Thread service, reached with the App SVID.
 message ThreadServicePeer {
   option (buf.validate.message).cel = {
     id: "thread_service.peers"

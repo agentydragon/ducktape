@@ -58,7 +58,7 @@ type sessionTestPeer struct {
 	opening      *dispatcherpb.CreateSessionRequest
 	id           uuid.UUID
 	calls        []string
-	failThread   bool
+	failMetadata bool
 	failOpen     error
 	dispatchSpan trace.SpanContext
 	reply        *dispatcherpb.CreateSessionResponse
@@ -89,9 +89,9 @@ func (p *sessionTestPeer) GetIdentity(_ context.Context, request *policypb.GetId
 }
 
 func (p *sessionTestPeer) OpenSessionMetadata(_ context.Context, id uuid.UUID) error {
-	p.calls = append(p.calls, "thread")
+	p.calls = append(p.calls, "metadata")
 	p.id = id
-	if p.failThread {
+	if p.failMetadata {
 		return errors.New("database unavailable")
 	}
 	return nil
@@ -102,7 +102,7 @@ func (p *sessionTestPeer) CreateSession(ctx context.Context, request *dispatcher
 	p.dispatchSpan = trace.SpanContextFromContext(ctx)
 	p.opening = request
 	if p.id.String() != request.SessionId {
-		return nil, errors.New("Thread not created before dispatch")
+		return nil, errors.New("Session metadata not created before dispatch")
 	}
 	if p.failOpen != nil {
 		return nil, p.failOpen
@@ -122,8 +122,8 @@ func sessionTestHandler(t *testing.T, peer *sessionTestPeer) (http.Handler, *tes
 	authentication := fixture.Auth
 	server := newHTTPServer(authentication)
 	handler := sessionhttp.NewHandler(sessionhttp.Dependencies{
-		EnvironmentPresets: map[string]*publicconfig.SandboxPreset{"work": {ThreadPreset: proto.String("default")}},
-		ThreadPresets: map[string]*publicconfig.ThreadPreset{"default": {
+		EnvironmentPresets: map[string]*publicconfig.EnvironmentPreset{"work": {SessionPreset: proto.String("default")}},
+		SessionPresets: map[string]*publicconfig.SessionPreset{"default": {
 			Harness: sessionpb.Harness_HARNESS_CODEX.Enum(), Model: proto.String("preset-model"), Cwd: proto.String("/work/{session_id}"),
 			ReasoningEffort: proto.String("high"), Instructions: proto.String("preset"), SetupScript: proto.String("setup"),
 		}},
@@ -221,7 +221,7 @@ func TestSessionConnectPreservesPresetPresenceAndWireContract(t *testing.T) {
 			if peer.opening.GetIdentity().GetName() != "demo-identity" || peer.opening.GetIdentity().GetUid() != "identity-uid" {
 				t.Fatalf("Dispatcher Identity %v", peer.opening.GetIdentity())
 			}
-			if !reflect.DeepEqual(peer.calls, []string{"thread", "dispatch"}) {
+			if !reflect.DeepEqual(peer.calls, []string{"metadata", "dispatch"}) {
 				t.Fatalf("calls %v", peer.calls)
 			}
 		})
@@ -309,7 +309,7 @@ func TestSessionConnectRequiresDispatcherConfirmation(t *testing.T) {
 		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 			t.Fatal(err)
 		}
-		if response.Code != http.StatusInternalServerError || body.Code != "unknown" || !strings.Contains(body.Message, id) || !reflect.DeepEqual(peer.calls, []string{"thread", "dispatch"}) {
+		if response.Code != http.StatusInternalServerError || body.Code != "unknown" || !strings.Contains(body.Message, id) || !reflect.DeepEqual(peer.calls, []string{"metadata", "dispatch"}) {
 			t.Errorf("reply %v: HTTP %d, effects %v: %s", session, response.Code, peer.calls, response.Body.String())
 		}
 	}
@@ -317,22 +317,22 @@ func TestSessionConnectRequiresDispatcherConfirmation(t *testing.T) {
 
 func TestSessionConnectPreservesConflictAndUncertainOutcomes(t *testing.T) {
 	for _, test := range []struct {
-		uid        string
-		failThread bool
-		failOpen   error
-		wantHTTP   int
-		wantCode   codes.Code
-		wantCalls  []string
+		uid          string
+		failMetadata bool
+		failOpen     error
+		wantHTTP     int
+		wantCode     codes.Code
+		wantCalls    []string
 	}{
 		{"old-uid", false, nil, 404, codes.NotFound, nil},
-		{"uid", true, nil, 503, codes.Unavailable, []string{"thread"}},
-		{"uid", false, status.Error(codes.DeadlineExceeded, "private-upstream-diagnostic"), 504, codes.DeadlineExceeded, []string{"thread", "dispatch"}},
-		{"uid", false, status.Error(codes.Unavailable, "private-upstream-diagnostic"), 503, codes.Unavailable, []string{"thread", "dispatch"}},
-		{"uid", false, status.Error(codes.Internal, "private-upstream-diagnostic"), 500, codes.Internal, []string{"thread", "dispatch"}},
-		{"uid", false, status.Error(codes.AlreadyExists, "conflict"), 409, codes.AlreadyExists, []string{"thread", "dispatch"}},
-		{"uid", false, status.Error(codes.FailedPrecondition, "the named Identity is not the Identity the Environment runs as"), 400, codes.FailedPrecondition, []string{"thread", "dispatch"}},
+		{"uid", true, nil, 503, codes.Unavailable, []string{"metadata"}},
+		{"uid", false, status.Error(codes.DeadlineExceeded, "private-upstream-diagnostic"), 504, codes.DeadlineExceeded, []string{"metadata", "dispatch"}},
+		{"uid", false, status.Error(codes.Unavailable, "private-upstream-diagnostic"), 503, codes.Unavailable, []string{"metadata", "dispatch"}},
+		{"uid", false, status.Error(codes.Internal, "private-upstream-diagnostic"), 500, codes.Internal, []string{"metadata", "dispatch"}},
+		{"uid", false, status.Error(codes.AlreadyExists, "conflict"), 409, codes.AlreadyExists, []string{"metadata", "dispatch"}},
+		{"uid", false, status.Error(codes.FailedPrecondition, "the named Identity is not the Identity the Environment runs as"), 400, codes.FailedPrecondition, []string{"metadata", "dispatch"}},
 	} {
-		peer := &sessionTestPeer{environment: sessionTestEnvironment(), failThread: test.failThread, failOpen: test.failOpen}
+		peer := &sessionTestPeer{environment: sessionTestEnvironment(), failMetadata: test.failMetadata, failOpen: test.failOpen}
 		handler, fixture := sessionTestHandler(t, peer)
 		response := sessionTestRequest(fixture, handler, sessionProcedure, `{"spec":{},"environmentUid":"`+test.uid+`","session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_uid":"identity-uid"}`)
 		var body struct {

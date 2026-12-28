@@ -2,15 +2,15 @@ import { create } from "@bufbuild/protobuf";
 
 import { appServiceClient } from "../transport/app_service_client";
 import {
-  type GetSandboxFormResponse,
+  type GetEnvironmentFormResponse,
   type ListModelsResponse,
-  type ListSandboxPresetsResponse,
+  type ListEnvironmentPresetsResponse,
 } from "../../app/api/app_service_pb";
 import {
   FrontendConfigSchema,
-  NewSandboxDefaultsSchema,
+  NewEnvironmentDefaultsSchema,
   type FrontendConfig,
-  type NewSandboxDefaults,
+  type NewEnvironmentDefaults,
 } from "../../app/public_config_pb";
 import { Harness } from "../../proto/session_pb";
 
@@ -31,12 +31,12 @@ export async function listModels(): Promise<ListModelsResponse> {
   return response;
 }
 
-/** Every preset's `threadPreset` is a key of `threadPresets`. */
-export async function listSandboxPresets(): Promise<ListSandboxPresetsResponse> {
-  const response = await appServiceClient.listSandboxPresets({});
+/** Every preset's `sessionPreset` is a key of `sessionPresets`. */
+export async function listEnvironmentPresets(): Promise<ListEnvironmentPresetsResponse> {
+  const response = await appServiceClient.listEnvironmentPresets({});
   for (const preset of response.presets) {
-    const thread = response.threadPresets[preset.threadPreset];
-    if (thread === undefined) throw new Error(`Environment preset ${preset.name} names an unknown ThreadPreset.`);
+    const thread = response.sessionPresets[preset.sessionPreset];
+    if (thread === undefined) throw new Error(`Environment preset ${preset.name} names an unknown SessionPreset.`);
     knownHarness(thread.harness);
   }
   return response;
@@ -47,8 +47,13 @@ export async function getFrontendConfig(): Promise<FrontendConfig> {
   return response.frontendConfig ?? create(FrontendConfigSchema);
 }
 
-/** Settings without new_sandbox_defaults leave every starting value at its default. */
-export async function getSandboxForm(): Promise<GetSandboxFormResponse & { newSandboxDefaults: NewSandboxDefaults }> {
-  const response = await appServiceClient.getSandboxForm({});
-  return { ...response, newSandboxDefaults: response.newSandboxDefaults ?? create(NewSandboxDefaultsSchema) };
+/** Settings without new_environment_defaults leave every starting value at its default. */
+export async function getEnvironmentForm(): Promise<
+  GetEnvironmentFormResponse & { newEnvironmentDefaults: NewEnvironmentDefaults }
+> {
+  const response = await appServiceClient.getEnvironmentForm({});
+  return {
+    ...response,
+    newEnvironmentDefaults: response.newEnvironmentDefaults ?? create(NewEnvironmentDefaultsSchema),
+  };
 }

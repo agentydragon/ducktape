@@ -382,7 +382,7 @@ def test_staging_launch_presets_bind_identity_compatible_rules_and_keep_account_
 ) -> None:
     """New Sandbox Identities use account egress, while their existing account grants retain preset RBAC."""
     assert staging.ENV.app is not None
-    presets = {preset.name: preset for preset in staging.ENV.app.config.sandbox_preset_list}
+    presets = {preset.name: preset for preset in staging.ENV.app.config.environment_preset_list}
     policies = {
         doc["metadata"]["name"]: doc["spec"]["forProvider"]["grants"]
         for doc in staging_manifests

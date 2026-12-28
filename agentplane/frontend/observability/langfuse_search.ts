@@ -14,8 +14,8 @@ export function langfuseEnvironmentTraceUrl(
   identity: LangfuseEnvironmentIdentity
 ): string | null {
   if (
-    !settings.sandboxIdentityMetadataKey ||
-    !settings.sandboxIdentityUidMetadataKey ||
+    !settings.environmentIdentityMetadataKey ||
+    !settings.environmentIdentityUidMetadataKey ||
     !identity.name ||
     !identity.uid
   ) {
@@ -28,8 +28,8 @@ export function langfuseEnvironmentTraceUrl(
   url.searchParams.set(
     "filter",
     [
-      metadataFilter(settings.sandboxIdentityMetadataKey, identity.name),
-      metadataFilter(settings.sandboxIdentityUidMetadataKey, identity.uid),
+      metadataFilter(settings.environmentIdentityMetadataKey, identity.name),
+      metadataFilter(settings.environmentIdentityUidMetadataKey, identity.uid),
     ].join(",")
   );
   return url.toString();

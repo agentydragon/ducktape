@@ -122,7 +122,7 @@ func TestSessionMetadataConnect(t *testing.T) {
 				store.rows = append(store.rows, metadata.SessionMetadata{ID: uuid.New(), CreatedAt: time.Unix(1, 0).UTC()})
 			}
 			server := newHTTPServer(fixture.Auth)
-			handler := metadatahttp.NewHandler(metadatahttp.Dependencies{ThreadPageSize: 2, Store: store, Updates: changes, DrainDone: server.DrainDone()})
+			handler := metadatahttp.NewHandler(metadatahttp.Dependencies{SessionPageSize: 2, Store: store, Updates: changes, DrainDone: server.DrainDone()})
 			handler.RegisterRoutes(server)
 			httpServer := httptest.NewServer(server.Handler(fixture.Auth))
 			t.Cleanup(httpServer.Close)
