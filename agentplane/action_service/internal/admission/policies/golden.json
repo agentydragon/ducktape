@@ -18,17 +18,14 @@
    ],
    "namespace": "test-policies",
    "outcome": {
-    "evidence": null,
-    "reason_code": null,
-    "reason_description": "no auto-approve policy bound to the caller lists test-github/get_file_contents",
-    "verdict": "no_opinion"
+    "no_opinion": "no auto-approve policy bound to the caller lists test-github/get_file_contents"
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -48,21 +45,23 @@
      "policy_sets": [
       {
        "generation": 1,
-       "grants": [
-        {
-         "autoApprove": {
-          "actions": {
-           "test-github": [
-            "get_file_contents",
-            "search_pull_requests",
-            "search_code"
-           ]
-          },
-          "githubPublicRepository": {}
+       "name": "test-set",
+       "spec": {
+        "grants": [
+         {
+          "autoApprove": {
+           "actions": {
+            "test-github": [
+             "get_file_contents",
+             "search_pull_requests",
+             "search_code"
+            ]
+           },
+           "githubPublicRepository": {}
+          }
          }
-        }
-       ],
-       "name": "test-set"
+        ]
+       }
       }
      ],
      "resource_version": "1"
@@ -70,44 +69,45 @@
    ],
    "namespace": "test-policies",
    "outcome": {
-    "evidence": {
-     "bindings": [
-      {
-       "name": "test-binding",
+    "allow": {
+     "evidence": {
+      "bindings": [
+       {
+        "name": "test-binding",
+        "namespace": "test-policies",
+        "resource_version": "1"
+       }
+      ],
+      "matched": {
+       "index": 0,
        "namespace": "test-policies",
-       "resource_version": "1"
-      }
-     ],
-     "matched": {
-      "index": 0,
-      "namespace": "test-policies",
-      "policy_set": "test-set",
-      "repository": {
-       "confirmed_public": true,
-       "owner": "public-owner",
-       "repository": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+       "policy_set": "test-set",
+       "repository": {
+        "confirmed_public": true,
+        "owner": "public-owner",
+        "repository": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+       },
+       "source": "POLICY_SOURCE_RULES",
+       "type": "POLICY_KIND_GITHUB_PUBLIC_REPOSITORY"
       },
-      "source": "rules",
-      "type": "github_public_repository"
+      "policy_sets": [
+       {
+        "generation": 1,
+        "name": "test-set",
+        "namespace": "test-policies"
+       }
+      ]
      },
-     "policy_sets": [
-      {
-       "generation": 1,
-       "name": "test-set",
-       "namespace": "test-policies"
-      }
-     ]
-    },
-    "reason_code": "REASON_CODE_AUTO_APPROVE",
-    "reason_description": "binding test-policies/test-binding set test-set rules[0] github_public_repository: reviewed read targets confirmed-public repository public-owner/éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
-    "verdict": "allow"
+     "reason_code": "REASON_CODE_AUTO_APPROVE",
+     "reason_description": "binding test-policies/test-binding set test-set rules[0] github_public_repository: reviewed read targets confirmed-public repository public-owner/éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+    }
    },
    "visibility": {
     "public": [
-     [
-      "public-owner",
-      "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
-     ]
+     {
+      "owner": "public-owner",
+      "repository": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+     }
     ],
     "unavailable": false
    }
@@ -129,26 +129,28 @@
      "policy_sets": [
       {
        "generation": 1,
-       "grants": [
-        {
-         "autoApprove": {
-          "actions": {
-           "test-home-assistant": [
-            "ha_call_service"
-           ]
-          },
-          "homeAssistantEntityControl": {
-           "entities": {
-            "light.kitchen": [
-             "turn_on",
-             "turn_off"
+       "name": "test-set",
+       "spec": {
+        "grants": [
+         {
+          "autoApprove": {
+           "actions": {
+            "test-home-assistant": [
+             "ha_call_service"
             ]
+           },
+           "homeAssistantEntityControl": {
+            "entities": {
+             "light.kitchen": [
+              "turn_on",
+              "turn_off"
+             ]
+            }
            }
           }
          }
-        }
-       ],
-       "name": "test-set"
+        ]
+       }
       }
      ],
      "resource_version": "1"
@@ -156,17 +158,14 @@
    ],
    "namespace": "test-policies",
    "outcome": {
-    "evidence": null,
-    "reason_code": null,
-    "reason_description": "set test-set rules[0] home_assistant_entity_control: call carries argument(s) this policy has not reviewed: éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
-    "verdict": "no_opinion"
+    "no_opinion": "set test-set rules[0] home_assistant_entity_control: call carries argument(s) this policy has not reviewed: éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -183,19 +182,21 @@
      "policy_sets": [
       {
        "generation": 1,
-       "grants": [
-        {
-         "autoApprove": {
-          "actions": {
-           "test-group": [
-            "test-action"
-           ]
-          },
-          "exactActions": {}
+       "name": "test-set",
+       "spec": {
+        "grants": [
+         {
+          "autoApprove": {
+           "actions": {
+            "test-group": [
+             "test-action"
+            ]
+           },
+           "exactActions": {}
+          }
          }
-        }
-       ],
-       "name": "test-set"
+        ]
+       }
       }
      ],
      "resource_version": "1"
@@ -203,40 +204,41 @@
    ],
    "namespace": "test-policies",
    "outcome": {
-    "evidence": {
-     "bindings": [
-      {
-       "name": "test-binding",
+    "allow": {
+     "evidence": {
+      "bindings": [
+       {
+        "name": "test-binding",
+        "namespace": "test-policies",
+        "resource_version": "1"
+       }
+      ],
+      "matched": {
+       "index": 0,
        "namespace": "test-policies",
-       "resource_version": "1"
-      }
-     ],
-     "matched": {
-      "index": 0,
-      "namespace": "test-policies",
-      "policy_set": "test-set",
-      "repository": null,
-      "source": "rules",
-      "type": "exact_actions"
+       "policy_set": "test-set",
+       "repository": null,
+       "source": "POLICY_SOURCE_RULES",
+       "type": "POLICY_KIND_EXACT_ACTIONS"
+      },
+      "policy_sets": [
+       {
+        "generation": 1,
+        "name": "test-set",
+        "namespace": "test-policies"
+       }
+      ]
      },
-     "policy_sets": [
-      {
-       "generation": 1,
-       "name": "test-set",
-       "namespace": "test-policies"
-      }
-     ]
-    },
-    "reason_code": "REASON_CODE_AUTO_APPROVE",
-    "reason_description": "binding test-policies/test-binding set test-set rules[0] exact_actions: exact action test-group/test-action is listed",
-    "verdict": "allow"
+     "reason_code": "REASON_CODE_AUTO_APPROVE",
+     "reason_description": "binding test-policies/test-binding set test-set rules[0] exact_actions: exact action test-group/test-action is listed"
+    }
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -256,24 +258,26 @@
      "policy_sets": [
       {
        "generation": 3,
-       "grants": [
-        {
-         "autoApprove": {
-          "actions": {
-           "test-github": [
-            "get_file_contents",
-            "search_pull_requests",
-            "search_code"
-           ]
-          },
-          "githubRepository": {
-           "owner": "test-owner",
-           "repository": "test-repo"
+       "name": "shared",
+       "spec": {
+        "grants": [
+         {
+          "autoApprove": {
+           "actions": {
+            "test-github": [
+             "get_file_contents",
+             "search_pull_requests",
+             "search_code"
+            ]
+           },
+           "githubRepository": {
+            "owner": "test-owner",
+            "repository": "test-repo"
+           }
           }
          }
-        }
-       ],
-       "name": "shared"
+        ]
+       }
       }
      ],
      "resource_version": "5"
@@ -283,42 +287,46 @@
      "policy_sets": [
       {
        "generation": 3,
-       "grants": [
-        {
-         "autoApprove": {
-          "actions": {
-           "test-github": [
-            "get_file_contents",
-            "search_pull_requests",
-            "search_code"
-           ]
-          },
-          "githubRepository": {
-           "owner": "test-owner",
-           "repository": "test-repo"
+       "name": "shared",
+       "spec": {
+        "grants": [
+         {
+          "autoApprove": {
+           "actions": {
+            "test-github": [
+             "get_file_contents",
+             "search_pull_requests",
+             "search_code"
+            ]
+           },
+           "githubRepository": {
+            "owner": "test-owner",
+            "repository": "test-repo"
+           }
           }
          }
-        }
-       ],
-       "name": "shared"
+        ]
+       }
       },
       {
        "generation": 1,
-       "grants": [
-        {
-         "autoApprove": {
-          "actions": {
-           "test-github": [
-            "get_file_contents",
-            "search_pull_requests",
-            "search_code"
-           ]
-          },
-          "githubPublicRepository": {}
+       "name": "public",
+       "spec": {
+        "grants": [
+         {
+          "autoApprove": {
+           "actions": {
+            "test-github": [
+             "get_file_contents",
+             "search_pull_requests",
+             "search_code"
+            ]
+           },
+           "githubPublicRepository": {}
+          }
          }
-        }
-       ],
-       "name": "public"
+        ]
+       }
       }
      ],
      "resource_version": "6"
@@ -326,54 +334,55 @@
    ],
    "namespace": "test-policies",
    "outcome": {
-    "evidence": {
-     "bindings": [
-      {
-       "name": "a-binding",
+    "allow": {
+     "evidence": {
+      "bindings": [
+       {
+        "name": "a-binding",
+        "namespace": "test-policies",
+        "resource_version": "5"
+       },
+       {
+        "name": "b-binding",
+        "namespace": "test-policies",
+        "resource_version": "6"
+       }
+      ],
+      "matched": {
+       "index": 0,
        "namespace": "test-policies",
-       "resource_version": "5"
+       "policy_set": "public",
+       "repository": {
+        "confirmed_public": true,
+        "owner": "public-owner",
+        "repository": "Public-Repo"
+       },
+       "source": "POLICY_SOURCE_RULES",
+       "type": "POLICY_KIND_GITHUB_PUBLIC_REPOSITORY"
       },
-      {
-       "name": "b-binding",
-       "namespace": "test-policies",
-       "resource_version": "6"
-      }
-     ],
-     "matched": {
-      "index": 0,
-      "namespace": "test-policies",
-      "policy_set": "public",
-      "repository": {
-       "confirmed_public": true,
-       "owner": "public-owner",
-       "repository": "Public-Repo"
-      },
-      "source": "rules",
-      "type": "github_public_repository"
+      "policy_sets": [
+       {
+        "generation": 3,
+        "name": "shared",
+        "namespace": "test-policies"
+       },
+       {
+        "generation": 1,
+        "name": "public",
+        "namespace": "test-policies"
+       }
+      ]
      },
-     "policy_sets": [
-      {
-       "generation": 3,
-       "name": "shared",
-       "namespace": "test-policies"
-      },
-      {
-       "generation": 1,
-       "name": "public",
-       "namespace": "test-policies"
-      }
-     ]
-    },
-    "reason_code": "REASON_CODE_AUTO_APPROVE",
-    "reason_description": "binding test-policies/b-binding set public rules[0] github_public_repository: reviewed read targets confirmed-public repository public-owner/Public-Repo",
-    "verdict": "allow"
+     "reason_code": "REASON_CODE_AUTO_APPROVE",
+     "reason_description": "binding test-policies/b-binding set public rules[0] github_public_repository: reviewed read targets confirmed-public repository public-owner/Public-Repo"
+    }
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -393,36 +402,38 @@
      "policy_sets": [
       {
        "generation": 1,
-       "grants": [
-        {
-         "autoApprove": {
-          "actions": {
-           "test-github": [
-            "get_file_contents",
-            "search_pull_requests",
-            "search_code"
-           ]
-          },
-          "githubRepository": {
-           "owner": "test-owner",
-           "repository": "test-repo"
+       "name": "test-set",
+       "spec": {
+        "grants": [
+         {
+          "autoApprove": {
+           "actions": {
+            "test-github": [
+             "get_file_contents",
+             "search_pull_requests",
+             "search_code"
+            ]
+           },
+           "githubRepository": {
+            "owner": "test-owner",
+            "repository": "test-repo"
+           }
+          }
+         },
+         {
+          "autoApprove": {
+           "actions": {
+            "test-github": [
+             "get_file_contents",
+             "search_pull_requests",
+             "search_code"
+            ]
+           },
+           "githubPublicRepository": {}
           }
          }
-        },
-        {
-         "autoApprove": {
-          "actions": {
-           "test-github": [
-            "get_file_contents",
-            "search_pull_requests",
-            "search_code"
-           ]
-          },
-          "githubPublicRepository": {}
-         }
-        }
-       ],
-       "name": "test-set"
+        ]
+       }
       }
      ],
      "resource_version": "1"
@@ -430,17 +441,14 @@
    ],
    "namespace": "test-policies",
    "outcome": {
-    "evidence": null,
-    "reason_code": null,
-    "reason_description": "set test-set rules[0] github_repository: repository other-owner/private-repo is outside test-owner/test-repo; set test-set rules[1] github_public_repository: repository other-owner/private-repo is not confirmed public",
-    "verdict": "no_opinion"
+    "no_opinion": "set test-set rules[0] github_repository: repository other-owner/private-repo is outside test-owner/test-repo; set test-set rules[1] github_public_repository: repository other-owner/private-repo is not confirmed public"
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -457,17 +465,14 @@
    "bindings": [],
    "namespace": "test-policies",
    "outcome": {
-    "evidence": null,
-    "reason_code": null,
-    "reason_description": "no auto-approve policy bound to the caller lists test-github/get_file_contents",
-    "verdict": "no_opinion"
+    "no_opinion": "no auto-approve policy bound to the caller lists test-github/get_file_contents"
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -487,26 +492,28 @@
      "policy_sets": [
       {
        "generation": 1,
-       "grants": [
-        {
-         "autoApprove": {
-          "actions": {
-           "test-github": [
-            "other-action"
+       "name": "test-set",
+       "spec": {
+        "grants": [
+         {
+          "autoApprove": {
+           "actions": {
+            "test-github": [
+             "other-action"
+            ]
+           },
+           "exactActions": {}
+          }
+         },
+         {
+          "http": {
+           "hosts": [
+            "egress.test"
            ]
-          },
-          "exactActions": {}
+          }
          }
-        },
-        {
-         "http": {
-          "hosts": [
-           "egress.test"
-          ]
-         }
-        }
-       ],
-       "name": "test-set"
+        ]
+       }
       }
      ],
      "resource_version": "1"
@@ -514,17 +521,14 @@
    ],
    "namespace": "test-policies",
    "outcome": {
-    "evidence": null,
-    "reason_code": null,
-    "reason_description": "no auto-approve policy bound to the caller lists test-github/get_file_contents",
-    "verdict": "no_opinion"
+    "no_opinion": "no auto-approve policy bound to the caller lists test-github/get_file_contents"
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -544,64 +548,68 @@
      "policy_sets": [
       {
        "generation": 1,
-       "grants": [
-        {
-         "http": {
-          "hosts": [
-           "egress.test"
-          ]
+       "name": "egress-only",
+       "spec": {
+        "grants": [
+         {
+          "http": {
+           "hosts": [
+            "egress.test"
+           ]
+          }
          }
-        }
-       ],
-       "name": "egress-only"
+        ]
+       }
       },
       {
        "generation": 4,
-       "grants": [
-        {
-         "autoApprove": {
-          "actions": {
-           "test-github": [
-            "other-action"
+       "name": "test-set",
+       "spec": {
+        "grants": [
+         {
+          "autoApprove": {
+           "actions": {
+            "test-github": [
+             "other-action"
+            ]
+           },
+           "exactActions": {}
+          }
+         },
+         {
+          "http": {
+           "hosts": [
+            "egress.test"
            ]
-          },
-          "exactActions": {}
-         }
-        },
-        {
-         "http": {
-          "hosts": [
-           "egress.test"
-          ]
-         }
-        },
-        {
-         "autoApprove": {
-          "actions": {
-           "test-github": [
-            "get_file_contents",
-            "search_pull_requests",
-            "search_code"
-           ]
-          },
-          "githubRepository": {
-           "owner": "test-owner",
-           "repository": "test-repo"
+          }
+         },
+         {
+          "autoApprove": {
+           "actions": {
+            "test-github": [
+             "get_file_contents",
+             "search_pull_requests",
+             "search_code"
+            ]
+           },
+           "githubRepository": {
+            "owner": "test-owner",
+            "repository": "test-repo"
+           }
+          }
+         },
+         {
+          "autoApprove": {
+           "actions": {
+            "test-github": [
+             "get_file_contents"
+            ]
+           },
+           "exactActions": {}
           }
          }
-        },
-        {
-         "autoApprove": {
-          "actions": {
-           "test-github": [
-            "get_file_contents"
-           ]
-          },
-          "exactActions": {}
-         }
-        }
-       ],
-       "name": "test-set"
+        ]
+       }
       }
      ],
      "resource_version": "17"
@@ -609,49 +617,50 @@
    ],
    "namespace": "test-policies",
    "outcome": {
-    "evidence": {
-     "bindings": [
-      {
-       "name": "test-binding",
+    "allow": {
+     "evidence": {
+      "bindings": [
+       {
+        "name": "test-binding",
+        "namespace": "test-policies",
+        "resource_version": "17"
+       }
+      ],
+      "matched": {
+       "index": 2,
        "namespace": "test-policies",
-       "resource_version": "17"
-      }
-     ],
-     "matched": {
-      "index": 2,
-      "namespace": "test-policies",
-      "policy_set": "test-set",
-      "repository": {
-       "confirmed_public": false,
-       "owner": "test-owner",
-       "repository": "test-repo"
+       "policy_set": "test-set",
+       "repository": {
+        "confirmed_public": false,
+        "owner": "test-owner",
+        "repository": "test-repo"
+       },
+       "source": "POLICY_SOURCE_RULES",
+       "type": "POLICY_KIND_GITHUB_REPOSITORY"
       },
-      "source": "rules",
-      "type": "github_repository"
+      "policy_sets": [
+       {
+        "generation": 1,
+        "name": "egress-only",
+        "namespace": "test-policies"
+       },
+       {
+        "generation": 4,
+        "name": "test-set",
+        "namespace": "test-policies"
+       }
+      ]
      },
-     "policy_sets": [
-      {
-       "generation": 1,
-       "name": "egress-only",
-       "namespace": "test-policies"
-      },
-      {
-       "generation": 4,
-       "name": "test-set",
-       "namespace": "test-policies"
-      }
-     ]
-    },
-    "reason_code": "REASON_CODE_AUTO_APPROVE",
-    "reason_description": "binding test-policies/test-binding set test-set rules[2] github_repository: reviewed read targets repository test-owner/test-repo",
-    "verdict": "allow"
+     "reason_code": "REASON_CODE_AUTO_APPROVE",
+     "reason_description": "binding test-policies/test-binding set test-set rules[2] github_repository: reviewed read targets repository test-owner/test-repo"
+    }
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -692,10 +701,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -732,10 +741,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -775,10 +784,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -815,10 +824,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -855,10 +864,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -895,10 +904,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -935,10 +944,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -986,10 +995,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -1029,10 +1038,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -1068,10 +1077,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -1107,10 +1116,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -1151,10 +1160,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -1196,10 +1205,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -1238,10 +1247,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -1267,10 +1276,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -1296,10 +1305,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -1328,10 +1337,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -1362,10 +1371,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -1396,10 +1405,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -1430,10 +1439,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -1470,10 +1479,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -1511,10 +1520,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -1545,10 +1554,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -1580,10 +1589,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -1614,10 +1623,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": true
    }
@@ -1651,10 +1660,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -1688,10 +1697,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -1731,10 +1740,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -1774,10 +1783,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -1817,10 +1826,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -1860,10 +1869,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -1903,10 +1912,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -1946,10 +1955,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -1982,10 +1991,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -2020,10 +2029,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -2063,10 +2072,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -2099,10 +2108,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -2135,10 +2144,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -2178,10 +2187,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -2214,10 +2223,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -2250,10 +2259,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -2286,10 +2295,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -2329,10 +2338,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -2365,10 +2374,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -2401,10 +2410,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -2437,10 +2446,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -2475,10 +2484,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -2513,10 +2522,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -2558,10 +2567,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -2596,10 +2605,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -2634,10 +2643,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -2672,10 +2681,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -2717,10 +2726,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -2762,10 +2771,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -2806,10 +2815,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -2850,10 +2859,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -2890,10 +2899,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -2930,10 +2939,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -2971,10 +2980,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -3011,10 +3020,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -3048,10 +3057,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -3090,10 +3099,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -3127,10 +3136,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -3164,10 +3173,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -3195,10 +3204,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -3228,10 +3237,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -3261,10 +3270,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -3274,9 +3283,7 @@
     "group": "test-group",
     "name": "test-action"
    },
-   "arguments": {
-    "a": 100000000000000000001
-   },
+   "arguments_json": "{\"a\": 100000000000000000001}",
    "grant": {
     "autoApprove": {
      "actions": {
@@ -3298,10 +3305,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -3338,10 +3345,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -3375,10 +3382,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -3412,10 +3419,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -3451,10 +3458,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -3491,10 +3498,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -3532,10 +3539,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -3582,10 +3589,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -3622,10 +3629,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -3665,10 +3672,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -3698,10 +3705,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -3735,10 +3742,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -3772,10 +3779,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -3815,10 +3822,10 @@
    },
    "visibility": {
     "public": [
-     [
-      "Public-Owner",
-      "public-repo"
-     ]
+     {
+      "owner": "Public-Owner",
+      "repository": "public-repo"
+     }
     ],
     "unavailable": false
    }
@@ -3838,7 +3845,7 @@
      "githubPublicRepository": {}
     }
    },
-   "outcome": "accepted"
+   "outcome": "OUTCOME_ACCEPTED"
   },
   "GitHub repository": {
    "grant": {
@@ -3856,7 +3863,7 @@
      }
     }
    },
-   "outcome": "accepted"
+   "outcome": "OUTCOME_ACCEPTED"
   },
   "Home Assistant": {
    "grant": {
@@ -3876,7 +3883,7 @@
      }
     }
    },
-   "outcome": "accepted"
+   "outcome": "OUTCOME_ACCEPTED"
   },
   "Home Assistant, a list of entity ids": {
    "grant": {
@@ -3895,7 +3902,7 @@
      }
     }
    },
-   "outcome": "refused"
+   "outcome": "OUTCOME_REFUSED"
   },
   "Home Assistant, a service with a dash": {
    "grant": {
@@ -3914,7 +3921,7 @@
      }
     }
    },
-   "outcome": "refused"
+   "outcome": "OUTCOME_REFUSED"
   },
   "Home Assistant, an entity id ending in a newline": {
    "grant": {
@@ -3933,7 +3940,7 @@
      }
     }
    },
-   "outcome": "refused"
+   "outcome": "OUTCOME_REFUSED"
   },
   "Home Assistant, an entity id without a domain": {
    "grant": {
@@ -3952,7 +3959,7 @@
      }
     }
    },
-   "outcome": "refused"
+   "outcome": "OUTCOME_REFUSED"
   },
   "Home Assistant, an uppercase entity id": {
    "grant": {
@@ -3971,7 +3978,7 @@
      }
     }
    },
-   "outcome": "refused"
+   "outcome": "OUTCOME_REFUSED"
   },
   "Home Assistant, another Action": {
    "grant": {
@@ -3992,7 +3999,7 @@
      }
     }
    },
-   "outcome": "refused"
+   "outcome": "OUTCOME_REFUSED"
   },
   "Home Assistant, two groups": {
    "grant": {
@@ -4015,7 +4022,7 @@
      }
     }
    },
-   "outcome": "accepted"
+   "outcome": "OUTCOME_ACCEPTED"
   },
   "argument schema, a $ref to the 2020-12 metaschema": {
    "grant": {
@@ -4030,7 +4037,7 @@
      }
     }
    },
-   "outcome": "accepted"
+   "outcome": "OUTCOME_ACCEPTED"
   },
   "argument schema, a Go-style named group pattern": {
    "grant": {
@@ -4049,7 +4056,7 @@
      }
     }
    },
-   "outcome": "refused"
+   "outcome": "OUTCOME_REFUSED"
   },
   "argument schema, a file $ref": {
    "grant": {
@@ -4064,7 +4071,7 @@
      }
     }
    },
-   "outcome": "refused"
+   "outcome": "OUTCOME_REFUSED"
   },
   "argument schema, a local $ref to nowhere": {
    "grant": {
@@ -4079,7 +4086,7 @@
      }
     }
    },
-   "outcome": "refused"
+   "outcome": "OUTCOME_REFUSED"
   },
   "argument schema, a lookahead pattern": {
    "grant": {
@@ -4098,7 +4105,7 @@
      }
     }
    },
-   "outcome": "accepted"
+   "outcome": "OUTCOME_ACCEPTED"
   },
   "argument schema, a numeric $schema": {
    "grant": {
@@ -4113,7 +4120,7 @@
      }
     }
    },
-   "outcome": "refused"
+   "outcome": "OUTCOME_REFUSED"
   },
   "argument schema, a pattern that does not compile": {
    "grant": {
@@ -4132,7 +4139,7 @@
      }
     }
    },
-   "outcome": "refused"
+   "outcome": "OUTCOME_REFUSED"
   },
   "argument schema, a remote $ref": {
    "grant": {
@@ -4147,7 +4154,7 @@
      }
     }
    },
-   "outcome": "refused"
+   "outcome": "OUTCOME_REFUSED"
   },
   "argument schema, a string minimum": {
    "grant": {
@@ -4162,7 +4169,7 @@
      }
     }
    },
-   "outcome": "refused"
+   "outcome": "OUTCOME_REFUSED"
   },
   "argument schema, an $id that is not a URI": {
    "grant": {
@@ -4177,7 +4184,7 @@
      }
     }
    },
-   "outcome": "refused"
+   "outcome": "OUTCOME_REFUSED"
   },
   "argument schema, an unknown $schema": {
    "grant": {
@@ -4195,7 +4202,7 @@
      }
     }
    },
-   "outcome": "refused"
+   "outcome": "OUTCOME_REFUSED"
   },
   "argument schema, an unknown type": {
    "grant": {
@@ -4210,7 +4217,7 @@
      }
     }
    },
-   "outcome": "refused"
+   "outcome": "OUTCOME_REFUSED"
   },
   "argument schema, draft-03": {
    "grant": {
@@ -4230,7 +4237,7 @@
      }
     }
    },
-   "outcome": "refused"
+   "outcome": "OUTCOME_REFUSED"
   },
   "argument schema, draft-04": {
    "grant": {
@@ -4248,7 +4255,7 @@
      }
     }
    },
-   "outcome": "accepted"
+   "outcome": "OUTCOME_ACCEPTED"
   },
   "argument schema, draft-07": {
    "grant": {
@@ -4266,7 +4273,7 @@
      }
     }
    },
-   "outcome": "accepted"
+   "outcome": "OUTCOME_ACCEPTED"
   },
   "argument schema, empty": {
    "grant": {
@@ -4279,7 +4286,7 @@
      "argumentSchema": {}
     }
    },
-   "outcome": "accepted"
+   "outcome": "OUTCOME_ACCEPTED"
   },
   "argument schema, typical": {
    "grant": {
@@ -4308,7 +4315,7 @@
      }
     }
    },
-   "outcome": "accepted"
+   "outcome": "OUTCOME_ACCEPTED"
   },
   "exact actions": {
    "grant": {
@@ -4322,7 +4329,7 @@
      "exactActions": {}
     }
    },
-   "outcome": "accepted"
+   "outcome": "OUTCOME_ACCEPTED"
   },
   "exact actions, a group key starting with a digit": {
    "grant": {
@@ -4335,7 +4342,7 @@
      "exactActions": {}
     }
    },
-   "outcome": "refused"
+   "outcome": "OUTCOME_REFUSED"
   },
   "exact actions, a group key with an uppercase letter": {
    "grant": {
@@ -4348,7 +4355,7 @@
      "exactActions": {}
     }
    },
-   "outcome": "refused"
+   "outcome": "OUTCOME_REFUSED"
   },
   "exact actions, a name ending in a newline": {
    "grant": {
@@ -4361,7 +4368,7 @@
      "exactActions": {}
     }
    },
-   "outcome": "refused"
+   "outcome": "OUTCOME_REFUSED"
   },
   "exact actions, a name of 200 characters": {
    "grant": {
@@ -4374,7 +4381,7 @@
      "exactActions": {}
     }
    },
-   "outcome": "accepted"
+   "outcome": "OUTCOME_ACCEPTED"
   },
   "exact actions, a name of 201 characters": {
    "grant": {
@@ -4387,7 +4394,7 @@
      "exactActions": {}
     }
    },
-   "outcome": "refused"
+   "outcome": "OUTCOME_REFUSED"
   },
   "exact actions, a name with a space": {
    "grant": {
@@ -4400,7 +4407,7 @@
      "exactActions": {}
     }
    },
-   "outcome": "refused"
+   "outcome": "OUTCOME_REFUSED"
   }
  }
 }

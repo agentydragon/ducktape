@@ -1,26 +1,23 @@
 package policies
 
 import (
-	"bytes"
 	_ "embed"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/publicrepo"
-
-	"github.com/santhosh-tekuri/jsonschema/v6"
-	"k8s.io/apimachinery/pkg/util/sets"
-
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies/goldenpb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
-	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/publicrepo"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
+	"github.com/santhosh-tekuri/jsonschema/v6"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+	"k8s.io/apimachinery/pkg/util/sets"
 )
 
 // golden.json contains the policy package's Go-owned parsing and evaluation contract vectors.
@@ -28,83 +25,26 @@ import (
 //go:embed golden.json
 var goldenJSON []byte
 
-type golden struct {
-	Grants map[string]struct {
-		Grant   wireGrant `json:"grant"`
-		Outcome string    `json:"outcome"`
-	} `json:"grants"`
-	Evaluations map[string]struct {
-		Grant      wireGrant            `json:"grant"`
-		Action     store.ActionIdentity `json:"action"`
-		Arguments  json.RawMessage      `json:"arguments"`
-		Visibility visibilityVector     `json:"visibility"`
-		Outcome    evaluationOutcome    `json:"outcome"`
-	} `json:"evaluations"`
-	Decisions map[string]struct {
-		Namespace string `json:"namespace"`
-		Bindings  []struct {
-			Name            string `json:"name"`
-			ResourceVersion string `json:"resource_version"`
-			PolicySets      []struct {
-				Name       string      `json:"name"`
-				Generation int64       `json:"generation"`
-				Grants     []wireGrant `json:"grants"`
-			} `json:"policy_sets"`
-		} `json:"bindings"`
-		Action     store.ActionIdentity `json:"action"`
-		Arguments  json.RawMessage      `json:"arguments"`
-		Visibility visibilityVector     `json:"visibility"`
-		Outcome    decisionOutcome      `json:"outcome"`
-	} `json:"decisions"`
-}
-
-// wireGrant is a grant as PolicyService serves it, in protobuf JSON.
-type wireGrant struct{ *resourcepb.Grant }
-
-func (r *wireGrant) UnmarshalJSON(written []byte) error {
-	r.Grant = &resourcepb.Grant{}
-	return protojson.Unmarshal(written, r.Grant)
-}
-
-type visibilityVector struct {
-	Public      [][2]string `json:"public"`
-	Unavailable bool        `json:"unavailable"`
-}
-
-type evaluationOutcome struct {
-	Matched    *matchedOutcome `json:"matched"`
-	NotMatched *string         `json:"not_matched"`
-	Raised     *string         `json:"raised"`
-}
-
-type matchedOutcome struct {
-	Explanation string                   `json:"explanation"`
-	Repository  *store.MatchedRepository `json:"repository"`
-}
-
-type decisionOutcome struct {
-	Verdict           string                `json:"verdict"`
-	ReasonCode        *string               `json:"reason_code"`
-	ReasonDescription *string               `json:"reason_description"`
-	Evidence          *store.PolicyEvidence `json:"evidence"`
-}
-
-func loadGolden(t *testing.T) golden {
+func loadGolden(t *testing.T) *goldenpb.Golden {
 	t.Helper()
-	var vectors golden
-	if err := json.Unmarshal(goldenJSON, &vectors); err != nil {
+	var vectors goldenpb.Golden
+	if err := protojson.Unmarshal(goldenJSON, &vectors); err != nil {
 		t.Fatal(err)
 	}
-	return vectors
+	return &vectors
+}
+
+func fixtureAction(action *action_servicepb.ActionIdentity) store.ActionIdentity {
+	return store.ActionIdentity{Group: action.Group, Name: action.Name}
 }
 
 func TestGrantsParseAccordingToFixture(t *testing.T) {
 	vectors := loadGolden(t).Grants
 	for name, vector := range vectors {
 		t.Run(name, func(t *testing.T) {
-			got := "accepted"
-			if _, err := ParseRule(vector.Grant.Grant, time.Second); err != nil {
-				got = "refused"
+			got := goldenpb.ParseCase_OUTCOME_ACCEPTED
+			if _, err := ParseRule(vector.Grant, time.Second); err != nil {
+				got = goldenpb.ParseCase_OUTCOME_REFUSED
 			}
 			if got != vector.Outcome {
 				t.Errorf("fixture says %s; Go got %s", vector.Outcome, got)
@@ -113,25 +53,38 @@ func TestGrantsParseAccordingToFixture(t *testing.T) {
 	}
 }
 
+func evaluationArguments(t *testing.T, vector *goldenpb.EvaluationCase) map[string]any {
+	t.Helper()
+	if args := vector.GetArguments(); args != nil {
+		return args.AsMap()
+	}
+	decoded, err := jsonschema.UnmarshalJSON(strings.NewReader(vector.GetArgumentsJson()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return decoded.(map[string]any)
+}
+
 func TestPoliciesEvaluateAccordingToFixture(t *testing.T) {
 	vectors := loadGolden(t).Evaluations
 	for name, vector := range vectors {
 		t.Run(name, func(t *testing.T) {
-			var got evaluationOutcome
-			if policy, err := ParseRule(vector.Grant.Grant, time.Second); err != nil {
+			var got *goldenpb.EvaluationOutcome
+			if policy, err := ParseRule(vector.Grant, time.Second); err != nil {
 				refused := "refused: " + err.Error()
-				got.Raised = &refused
+				got = &goldenpb.EvaluationOutcome{Result: &goldenpb.EvaluationOutcome_Raised{Raised: refused}}
 			} else {
-				got = outcomeOf(policy.evaluate(t.Context(), vector.Action, nil, arguments(t, vector.Arguments), fakeGitHub(t, vector.Visibility)))
+				got = outcomeOf(policy.evaluate(t.Context(), fixtureAction(vector.Action), nil, evaluationArguments(t, vector), fakeGitHub(t, vector.Visibility)))
 			}
 			want := vector.Outcome
 			if vector.Grant.GetAutoApprove().GetArgumentSchema() != nil {
 				// Validator prose can change between versions; the fixture still requires the same outcome kind.
-				want.NotMatched, got.NotMatched = nonEmpty(want.NotMatched), nonEmpty(got.NotMatched)
-				want.Raised, got.Raised = nonEmpty(want.Raised), nonEmpty(got.Raised)
+				if want.GetNotMatched() != "" && got.GetNotMatched() != "" || want.GetRaised() != "" && got.GetRaised() != "" {
+					return
+				}
 			}
-			if !reflect.DeepEqual(want, got) {
-				t.Errorf("fixture says\n%s\nGo got\n%s", asJSON(t, want), asJSON(t, got))
+			if !proto.Equal(want, got) {
+				t.Errorf("fixture says\n%s\nGo got\n%s", protojson.Format(want), protojson.Format(got))
 			}
 		})
 	}
@@ -145,11 +98,11 @@ func TestProviderDecidesAccordingToFixture(t *testing.T) {
 				resolved := Binding{Namespace: vector.Namespace, Name: binding.Name, ResourceVersion: binding.ResourceVersion}
 				for _, set := range binding.PolicySets {
 					parsed := PolicySet{Namespace: vector.Namespace, Name: set.Name, Generation: set.Generation}
-					for number, grant := range set.Grants {
+					for number, grant := range set.Spec.Grants {
 						if grant.GetAutoApprove() == nil {
 							continue
 						}
-						policy, err := ParseRule(grant.Grant, time.Second)
+						policy, err := ParseRule(grant, time.Second)
 						if err != nil {
 							t.Fatalf("grants[%d]: %v", number, err)
 						}
@@ -160,72 +113,52 @@ func TestProviderDecidesAccordingToFixture(t *testing.T) {
 				bindings = append(bindings, resolved)
 			}
 			provider := NewProvider(fakeGitHub(t, vector.Visibility))
-			var got decisionOutcome
-			switch decision := provider.Decide(t.Context(), bindings, vector.Action, nil, arguments(t, vector.Arguments)).(type) {
+			got := &goldenpb.DecisionOutcome{}
+			switch decision := provider.Decide(t.Context(), bindings, fixtureAction(vector.Action), nil, vector.Arguments.AsMap()).(type) {
 			case Allow:
-				code := decision.Vote.Policy.ReasonCode.String()
-				got = decisionOutcome{
-					Verdict:           string(decision.Vote.Verdict),
-					ReasonCode:        &code,
-					ReasonDescription: decision.Vote.Policy.ReasonDescription,
-					Evidence:          decision.Vote.Policy.Evidence,
-				}
 				if err := decision.Vote.Validate(); err != nil {
-					t.Errorf("the store refuses the vote: %v", err)
+					t.Fatal(err)
 				}
+				if decision.Vote.Verdict != store.VerdictAllow {
+					t.Fatalf("unexpected verdict: %v", decision.Vote.Verdict)
+				}
+				policy := decision.Vote.Policy
+				evidence, err := policy.Evidence.Proto()
+				if err != nil {
+					t.Fatal(err)
+				}
+				got.Result = &goldenpb.DecisionOutcome_Allow{Allow: &action_servicepb.PolicyDecision{ReasonCode: policy.ReasonCode, ReasonDescription: policy.ReasonDescription, Evidence: evidence}}
 			case NoOpinion:
-				got = decisionOutcome{Verdict: "no_opinion", ReasonDescription: &decision.ReasonDescription}
+				got.Result = &goldenpb.DecisionOutcome_NoOpinion{NoOpinion: decision.ReasonDescription}
 			}
-			if !reflect.DeepEqual(got, vector.Outcome) {
-				t.Errorf("fixture says\n%s\nGo got\n%s", asJSON(t, vector.Outcome), asJSON(t, got))
+			if !proto.Equal(got, vector.Outcome) {
+				t.Errorf("fixture says\n%s\nGo got\n%s", protojson.Format(vector.Outcome), protojson.Format(got))
 			}
 		})
 	}
 }
 
-func outcomeOf(outcome Outcome) evaluationOutcome {
-	var got evaluationOutcome
+func outcomeOf(outcome Outcome) *goldenpb.EvaluationOutcome {
+	got := &goldenpb.EvaluationOutcome{}
 	switch outcome := outcome.(type) {
 	case Matched:
-		got.Matched = &matchedOutcome{Explanation: outcome.Explanation, Repository: outcome.Repository}
+		match := &goldenpb.EvaluationOutcome_Match{Explanation: outcome.Explanation}
+		if repo := outcome.Repository; repo != nil {
+			match.Repository = &action_servicepb.MatchedRepository{Owner: repo.Owner, Repository: repo.Repository, ConfirmedPublic: repo.ConfirmedPublic}
+		}
+		got.Result = &goldenpb.EvaluationOutcome_Matched{Matched: match}
 	case NotMatched:
-		got.NotMatched = &outcome.Reason
+		got.Result = &goldenpb.EvaluationOutcome_NotMatched{NotMatched: outcome.Reason}
 	}
 	return got
 }
 
-func nonEmpty(reason *string) *string {
-	if reason == nil {
-		return nil
-	}
-	present := "(a reason)"
-	return &present
-}
-
-func arguments(t *testing.T, raw json.RawMessage) map[string]any {
-	t.Helper()
-	decoded, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return decoded.(map[string]any)
-}
-
-func asJSON(t *testing.T, value any) string {
-	t.Helper()
-	text, err := json.MarshalIndent(value, "", " ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(text)
-}
-
 // fakeGitHub stands in for GitHub's unauthenticated repository endpoint, confirming only named fixture repositories.
-func fakeGitHub(t *testing.T, visibility visibilityVector) Visibility {
+func fakeGitHub(t *testing.T, visibility *goldenpb.Visibility) Visibility {
 	t.Helper()
 	confirmed := sets.New[[2]string]()
 	for _, pair := range visibility.Public {
-		confirmed.Insert([2]string{fold(pair[0]), fold(pair[1])})
+		confirmed.Insert([2]string{fold(pair.Owner), fold(pair.Repository)})
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if visibility.Unavailable {
