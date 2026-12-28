@@ -1,6 +1,6 @@
 /**
- * The dockable workspace at `/dock`: the Thread browser, the Actions queue, Action history, any
- * number of Threads and Action details as panes the operator drags into their own layout. Phone
+ * The dockable workspace at `/dock`: the Session browser, the Actions queue, Action history, any
+ * number of Sessions and Action details as panes the operator drags into their own layout. Phone
  * width shows the same pane list one pane at a time.
  */
 import { ActionIcon, Group, Menu, Select, Text, Tooltip } from "@mantine/core";
@@ -42,7 +42,7 @@ import {
 } from "./dock_workspace";
 import { useRequiredSessionsLive } from "../sessions/live";
 import { usePhoneWidth } from "./phone_width";
-import { ThreadPage } from "../sessions/page";
+import { SessionPage } from "../sessions/page";
 import { SessionList } from "../sessions/session_list";
 import { TopbarActions, TopbarContext, TopbarTitle, type TopbarSlots } from "./topbar";
 
@@ -62,14 +62,14 @@ function useDockActions(): DockActions {
 const PANE_COMPONENT = "pane";
 const BROWSER_PANE_WIDTH = 340;
 const PANE_TOGGLES: readonly { pane: DockPane; label: string }[] = [
-  { pane: { kind: "threads" }, label: "Threads" },
+  { pane: { kind: "sessions" }, label: "Sessions" },
   { pane: { kind: "actions" }, label: "Actions queue" },
   { pane: { kind: "history" }, label: "Action history" },
 ];
 
 /** What each open pane is called in its tab and in the phone pane picker. */
 function usePaneLabels(panes: readonly DockPane[]): ReadonlyMap<string, string> {
-  const threads = useRequiredSessionsLive().snapshot?.threads;
+  const sessions = useRequiredSessionsLive().snapshot?.threads;
   // Shares the cache entries the Action detail panes fetch, so labels cost no extra requests.
   const requestTitles = useQueries({
     queries: panes.flatMap((pane) => (pane.kind === "action" ? [actionRequestQuery(pane.requestId)] : [])),
@@ -80,8 +80,8 @@ function usePaneLabels(panes: readonly DockPane[]): ReadonlyMap<string, string> 
     const labels = new Map<string, string>();
     for (const pane of panes) {
       switch (pane.kind) {
-        case "threads":
-          labels.set(paneId(pane), "Threads");
+        case "sessions":
+          labels.set(paneId(pane), "Sessions");
           break;
         case "actions":
           labels.set(paneId(pane), "Actions");
@@ -89,11 +89,11 @@ function usePaneLabels(panes: readonly DockPane[]): ReadonlyMap<string, string> 
         case "history":
           labels.set(paneId(pane), "History");
           break;
-        case "thread":
+        case "session":
           labels.set(
             paneId(pane),
-            threads?.find((thread) => thread.metadata.threadId === pane.threadId)?.metadata.name?.trim() ||
-              `Thread ${pane.threadId.slice(0, 8)}`
+            sessions?.find((session) => session.metadata.threadId === pane.sessionId)?.metadata.name?.trim() ||
+              `Session ${pane.sessionId.slice(0, 8)}`
           );
           break;
         case "action":
@@ -102,10 +102,10 @@ function usePaneLabels(panes: readonly DockPane[]): ReadonlyMap<string, string> 
       }
     }
     return labels;
-  }, [panes, threads, requestTitles]);
+  }, [panes, sessions, requestTitles]);
 }
 
-/** A pane that portals into the topbar slots (a Thread's title and controls) gets a header of its own. */
+/** A pane that portals into the topbar slots (a Session's title and controls) gets a header of its own. */
 function PaneFrame({ children }: { children: JSX.Element }): JSX.Element {
   const [title, setTitle] = useState<HTMLDivElement | null>(null);
   const [actions, setActions] = useState<HTMLDivElement | null>(null);
@@ -125,13 +125,13 @@ function PaneView({ pane }: { pane: DockPane }): JSX.Element {
   const dock = useDockActions();
   const id = paneId(pane);
   switch (pane.kind) {
-    case "threads":
+    case "sessions":
       return (
         <div className="agentplane-dock-scroll">
           <SessionList
             detailed={false}
             onNavigate={() => undefined}
-            onOpenThread={(thread) => dock.openPane({ kind: "thread", threadId: thread.metadata.threadId })}
+            onOpenSession={(session) => dock.openPane({ kind: "session", sessionId: session.metadata.threadId })}
           />
         </div>
       );
@@ -153,10 +153,10 @@ function PaneView({ pane }: { pane: DockPane }): JSX.Element {
           <ActionRequestDetail requestId={pane.requestId} onDone={() => dock.closePane(id)} />
         </div>
       );
-    case "thread":
+    case "session":
       return (
         <PaneFrame>
-          <ThreadPage key={pane.threadId} threadId={pane.threadId} embedded />
+          <SessionPage key={pane.sessionId} sessionId={pane.sessionId} embedded />
         </PaneFrame>
       );
   }
@@ -170,7 +170,7 @@ function EmptyDock(): JSX.Element {
   return (
     <div className="agentplane-dock-empty">
       <Text c="dimmed" size="sm">
-        No panes open. Show Threads or Actions from the Panes menu.
+        No panes open. Show Sessions or Actions from the Panes menu.
       </Text>
     </div>
   );
@@ -184,24 +184,24 @@ function addPanel(api: DockviewApi, pane: DockPane): void {
   const panesOf = (predicate: (candidate: DockPane) => boolean): string[] =>
     panels.filter((panel) => predicate((panel.params as { pane: DockPane }).pane)).map((panel) => panel.id);
   const content = panesOf(isContentPane);
-  const threads = panesOf((candidate) => candidate.kind === "threads");
+  const sessionBrowsers = panesOf((candidate) => candidate.kind === "sessions");
   const options = { id: paneId(pane), component: PANE_COMPONENT, title: paneId(pane), params: { pane } };
   if (panels.length === 0) {
     api.addPanel(options);
-  } else if (pane.kind === "threads") {
+  } else if (pane.kind === "sessions") {
     api.addPanel({ ...options, position: { referencePanel: panels[0].id, direction: "left" } });
   } else if (pane.kind === "actions") {
-    const anchor = threads[0] ?? panels[0].id;
+    const anchor = sessionBrowsers[0] ?? panels[0].id;
     api.addPanel({
       ...options,
-      position: { referencePanel: anchor, direction: threads.length > 0 ? "below" : "left" },
+      position: { referencePanel: anchor, direction: sessionBrowsers.length > 0 ? "below" : "left" },
     });
   } else if (content.length > 0) {
     api.addPanel({ ...options, position: { referencePanel: content[content.length - 1] } });
   } else {
     // Relative to the whole grid, so the content column spans the full height beside the browsers.
     api.addPanel({ ...options, position: { direction: "right" } });
-    api.getPanel("threads")?.group.api.setSize({ width: BROWSER_PANE_WIDTH });
+    api.getPanel("sessions")?.group.api.setSize({ width: BROWSER_PANE_WIDTH });
   }
 }
 
@@ -246,7 +246,7 @@ function DesktopDock({
         }
       }
       syncPanels(api, initial.panes);
-      if (!restored) api.getPanel("threads")?.group.api.setSize({ width: BROWSER_PANE_WIDTH });
+      if (!restored) api.getPanel("sessions")?.group.api.setSize({ width: BROWSER_PANE_WIDTH });
       if (initial.activePaneId !== null) api.getPanel(initial.activePaneId)?.api.setActive();
       api.onDidActivePanelChange((change) => {
         const id = change.panel?.id;

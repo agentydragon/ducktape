@@ -1,26 +1,26 @@
 import type { SerializedDockview } from "dockview-react";
 import * as z from "zod";
 
-/** What a pane shows. Browser panes are singletons; thread and action panes are one per subject. */
+/** What a pane shows. Browser panes are singletons; session and action panes are one per subject. */
 export type DockPane =
-  | { kind: "threads" }
+  | { kind: "sessions" }
   | { kind: "actions" }
   | { kind: "history" }
-  | { kind: "thread"; threadId: string }
+  | { kind: "session"; sessionId: string }
   | { kind: "action"; requestId: string };
 
 const DockPaneSchema: z.ZodType<DockPane> = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("threads") }),
+  z.object({ kind: z.literal("sessions") }),
   z.object({ kind: z.literal("actions") }),
   z.object({ kind: z.literal("history") }),
-  z.object({ kind: z.literal("thread"), threadId: z.string().min(1) }),
+  z.object({ kind: z.literal("session"), sessionId: z.string().min(1) }),
   z.object({ kind: z.literal("action"), requestId: z.string().min(1) }),
 ]);
 
 export function paneId(pane: DockPane): string {
   switch (pane.kind) {
-    case "thread":
-      return `thread:${pane.threadId}`;
+    case "session":
+      return `session:${pane.sessionId}`;
     case "action":
       return `action:${pane.requestId}`;
     default:
@@ -30,7 +30,7 @@ export function paneId(pane: DockPane): string {
 
 /** Browser panes sit in the left column; everything opened from them shares the content group. */
 export function isContentPane(pane: DockPane): boolean {
-  return pane.kind === "thread" || pane.kind === "action" || pane.kind === "history";
+  return pane.kind === "session" || pane.kind === "action" || pane.kind === "history";
 }
 
 /** The stored layout is dockview's own serialization, which `fromJSON` validates when it is applied. */
@@ -60,7 +60,7 @@ export interface DockWorkspace {
   layout: SerializedDockview | null;
 }
 
-export const DEFAULT_PANES: readonly DockPane[] = [{ kind: "threads" }, { kind: "actions" }];
+export const DEFAULT_PANES: readonly DockPane[] = [{ kind: "sessions" }, { kind: "actions" }];
 
 export function defaultWorkspace(): DockWorkspace {
   return { panes: DEFAULT_PANES, activePaneId: paneId(DEFAULT_PANES[0]), layout: null };
