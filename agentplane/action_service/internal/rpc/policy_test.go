@@ -258,9 +258,8 @@ const (
 // refusedSchema is an argument_schema rule the CRD admits and this service refuses: its schema is no JSON Schema.
 func refusedSchema() *resourcepb.Grant {
 	return &resourcepb.Grant{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
-		Type:    string(store.PolicyArgumentSchema),
-		Actions: map[string]*structpb.ListValue{testGroup: policyspec.ActionNames(testAction)},
-		Schema:  policyspec.Object(`{"type": 5}`),
+		Actions:   map[string]*structpb.ListValue{testGroup: policyspec.ActionNames(testAction)},
+		Evaluator: &resourcepb.ActionPolicy_ArgumentSchema{ArgumentSchema: policyspec.Object(`{"type": 5}`)},
 	}}}
 }
 

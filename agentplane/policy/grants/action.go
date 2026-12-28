@@ -8,9 +8,18 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// TypedAction accepts either generation but never a mix. A legacy field
-// outside the chosen evaluator must not be silently discarded.
-func TypedAction(in *pb.ActionPolicy) (*pb.ActionPolicy, error) {
+// CheckAction requires a typed evaluator on all live grants.
+func CheckAction(in *pb.ActionPolicy) error {
+	if in.GetEvaluator() == nil {
+		return errors.New("missing auto-approval evaluator")
+	}
+	_, err := UpgradeAction(in)
+	return err
+}
+
+// UpgradeAction converts historical evaluator records for migration replay and
+// digest round trips. Never discard constraints outside the chosen evaluator.
+func UpgradeAction(in *pb.ActionPolicy) (*pb.ActionPolicy, error) {
 	if in == nil {
 		return nil, errors.New("missing auto-approval policy")
 	}

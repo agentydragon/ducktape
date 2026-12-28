@@ -60,7 +60,7 @@ func TestRefuseLossyConversion(t *testing.T) {
 
 func TestCallerIdentityTakesNoConstraints(t *testing.T) {
 	declaration := &pb.ActionPolicy{Type: "caller_identity"}
-	typed, err := TypedAction(declaration)
+	typed, err := UpgradeAction(declaration)
 	if err != nil || typed.GetCallerIdentity() == nil || !proto.Equal(declaration, actionDeclaration(typed)) {
 		t.Fatalf("caller identity conversion: %v, %v", typed, err)
 	}
@@ -70,7 +70,7 @@ func TestCallerIdentityTakesNoConstraints(t *testing.T) {
 		withActions := proto.CloneOf(policy)
 		withActions.Actions = map[string]*structpb.ListValue{"group": {Values: []*structpb.Value{structpb.NewStringValue("read")}}}
 		for _, bad := range []*pb.ActionPolicy{withProfile, withActions} {
-			if _, err := TypedAction(bad); err == nil {
+			if _, err := UpgradeAction(bad); err == nil {
 				t.Errorf("accepted %v", bad)
 			}
 		}
@@ -88,11 +88,11 @@ func TestActionEvaluatorCompatibility(t *testing.T) {
 	} {
 		old.Actions = map[string]*structpb.ListValue{"group": {Values: []*structpb.Value{structpb.NewStringValue("read")}}}
 		old.ExecutionProfileId = &profile
-		typed, err := TypedAction(old)
+		typed, err := UpgradeAction(old)
 		if err != nil {
 			t.Fatal(err)
 		}
-		again, err := TypedAction(typed)
+		again, err := UpgradeAction(typed)
 		if err != nil || typed.Type != "" || !proto.Equal(old, actionDeclaration(again)) {
 			t.Fatalf("lost constraints: %v: %v", old, err)
 		}
@@ -106,13 +106,31 @@ func TestActionEvaluatorCompatibility(t *testing.T) {
 			t.Fatalf("changed digest input: %v: %v", digest, err)
 		}
 		typed.Type = old.Type
-		if _, err := TypedAction(typed); err == nil {
+		if _, err := UpgradeAction(typed); err == nil {
 			t.Errorf("accepted mixed evaluator %v", typed)
 		}
 	}
 	for _, bad := range []*pb.ActionPolicy{{Type: "future"}, {Type: "exact_actions", Owner: "extra"}, {Type: "argument_schema"}, {Type: "github_repository", Owner: "org"}} {
-		if _, err := TypedAction(bad); err == nil {
+		if _, err := UpgradeAction(bad); err == nil {
 			t.Errorf("accepted %v", bad)
 		}
+	}
+}
+
+func TestLiveEvaluatorRejectsLegacyAndMixedFields(t *testing.T) {
+	a := &pb.ActionPolicy{Type: "caller_identity"}
+	if CheckAction(a) == nil {
+		t.Fatal("legacy evaluator accepted")
+	}
+	typed, err := UpgradeAction(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckAction(typed); err != nil {
+		t.Fatal(err)
+	}
+	typed.Type = a.Type
+	if CheckAction(typed) == nil {
+		t.Fatal("mixed evaluator accepted")
 	}
 }

@@ -45,7 +45,7 @@ func backfillEvaluators(ctx context.Context, tx *sql.Tx) error {
 		changed := false
 		for _, g := range set.GetSpec().GetGrants() {
 			if a := g.GetAutoApprove(); a != nil {
-				typed, err := grants.TypedAction(a)
+				typed, err := grants.UpgradeAction(a)
 				if err != nil {
 					return false, err
 				}
