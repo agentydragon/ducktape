@@ -8,7 +8,6 @@ import "agentplane/identity/auth/delegation.proto";
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
 import "agentplane/net/peertls/service_id.proto";
-import "agentplane/policy/api/policy_types.proto";
 import "agentplane/controlplane/environments/runtimeconfig/catalog.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
@@ -158,8 +157,6 @@ message EnvironmentService {
   }];
   agentplane.identity.auth.delegation.ServiceDelegation service_delegation = 9;
   RuntimeProxy runtime_proxy = 10;
-  // Optional additional policy for all live Identities. Only one storage_pool read rule is supported.
-  agentplane.policy.resource.v1.PolicySetSpec all_identities_policy = 21;
   // Absent reports no resource measurements.
   ResourceMetrics resource_metrics = 11;
   agentplane.sandboxes.runtimeconfig.Catalog runtime_catalog = 12;

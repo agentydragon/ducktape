@@ -21,24 +21,6 @@ const (
 	testSetUID = "00000000-0000-4000-8000-000000000004"
 )
 
-func TestAllIdentitiesPolicy(t *testing.T) {
-	read := &resourcepb.Rule{Type: "storage_pool", Operations: []string{"read"}}
-	if err := ValidateAllIdentitiesPolicy(&resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{read}}); err != nil {
-		t.Fatal(err)
-	}
-	for _, rules := range [][]*resourcepb.Rule{
-		nil,
-		{read, read},
-		{{Type: "environment", Operations: []string{"read"}}},
-		{{Type: "storage_pool", Operations: []string{"write"}}},
-		{{Type: "storage_pool", Operations: []string{"read"}, Hosts: []string{"only-this"}}},
-	} {
-		if err := ValidateAllIdentitiesPolicy(&resourcepb.PolicySetSpec{Rules: rules}); err == nil {
-			t.Fatalf("accepted %v", rules)
-		}
-	}
-}
-
 func TestEvaluateMatchesEachSelectorAsAnAndAndTheListAsAnOr(t *testing.T) {
 	index := indexFor(t, &resourcepb.EnvironmentSelector{
 		Sandbox:       &resourcepb.SandboxTarget{Name: "test-first", Uid: otherUID},

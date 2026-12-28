@@ -38,14 +38,6 @@ func NewIndex() *reader.Index[Rule] {
 	return reader.NewIndex(ruleType, ParseRule, resolution.StoragePoolRuleType)
 }
 
-// ValidateAllIdentitiesPolicy restricts the inline grant to pool inventory only.
-func ValidateAllIdentitiesPolicy(spec *resourcepb.PolicySetSpec) error {
-	if spec != nil && (len(spec.Rules) != 1 || !resolution.StoragePoolRead(spec.Rules[0])) {
-		return errors.New("all_identities_policy requires exactly one storage_pool read rule")
-	}
-	return nil
-}
-
 // ParseRule reads one environment rule, refusing operations or fields this slice cannot enforce.
 func ParseRule(rule *resourcepb.Rule) (Rule, error) {
 	if resolution.StoragePoolRead(rule) {
