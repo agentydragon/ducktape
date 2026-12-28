@@ -227,10 +227,10 @@ func (w *DeliveryWorker) reconcile(ctx context.Context) (result error) {
 	if err != nil {
 		return err
 	}
-	byName := make(map[string]EnvironmentSnapshot, len(environments))
+	byUID := make(map[string]EnvironmentSnapshot, len(environments))
 	liveUID := make(map[string]struct{}, len(environments))
 	for _, environment := range environments {
-		byName[environment.Name] = environment
+		byUID[environment.UID] = environment
 		liveUID[environment.UID] = struct{}{}
 	}
 	listCtx, listSpan = observability.Start(ctx, "Dispatcher Reconcile Stored Sandboxes")
@@ -266,8 +266,9 @@ func (w *DeliveryWorker) reconcile(ctx context.Context) (result error) {
 		return err
 	}
 	for _, session := range sessions {
-		environment, live := byName[session.EnvironmentName]
-		if live && environment.UID == session.EnvironmentUID {
+		// Look sessions up by UID; the name only confirms the incarnation.
+		environment, live := byUID[session.EnvironmentUID]
+		if live && environment.Name == session.EnvironmentName {
 			w.enqueue(session.SessionID)
 		}
 	}
