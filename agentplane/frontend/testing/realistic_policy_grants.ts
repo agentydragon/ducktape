@@ -290,7 +290,7 @@ export function realisticPolicyGrants(): {
       subjectIdentityUid: subjectUid,
       generation: "1",
       labels: owned ? { "agentplane.allegedly.works/identity-uid": "identity-coder" } : {},
-      spec: { subject: { selector: { case: "identity", value: { uid: subjectUid } } }, policySetRefs: references },
+      spec: { subject: { identity: { uid: subjectUid } }, policySetRefs: references },
       egressDiagnostics: {
         resolvedSets: resolvedSets.map(({ identity, generation, ruleIndices }) => ({
           identity: { namespace: identity!.namespace, name: identity!.name, uid: identity!.uid },
@@ -309,7 +309,7 @@ export function realisticPolicyGrants(): {
       subjectIdentityUid: "identity-coder",
       generation: "1",
       spec: {
-        subject: { selector: { case: "identity", value: { uid: "identity-coder" } } },
+        subject: { identity: { uid: "identity-coder" } },
         policySetRefs: [{ uid: "set-github-agent" }],
         expiresAt: ago(-6 * 24 * HOUR),
       },
@@ -326,7 +326,7 @@ export function realisticPolicyGrants(): {
       generation: "1",
       environmentOwner: { uid: "0f9c1d2e-0000-4000-8000-00000000a1b2" },
       spec: {
-        subject: { selector: { case: "identity", value: { uid: "identity-coder" } } },
+        subject: { identity: { uid: "identity-coder" } },
         policySetRefs: [{ uid: "set-github-agent" }, { uid: "set-rerun-failed-jobs" }],
       },
       egressDiagnostics: {
