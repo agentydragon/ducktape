@@ -48,6 +48,17 @@ def _router_config() -> str:
                     "vram-reserve-mib": 1792,
                     "max-context": BASALT_CONTEXT_TOKENS,
                     "kv": "int8",
+                    # RAM parked-conversation tier for Muse Glimmer 1.5 30B NVFP4 (basalt-muse,
+                    # muse-glimmer-1.5-30b-nvfp4-1m), sized 2026-12-28 from its 13 global layers' int8
+                    # KV cost (~6.9 KiB/position, 13 x 2 x 288 B): a 455k-token conversation parks at
+                    # ~3 GiB, the median cold prompt (183k) at ~1.2 GiB. 6144 MiB per replica holds two
+                    # maximum-size conversations; 4 slots covers bursts beyond the 2 running slots.
+                    # Value eviction drops the least prefill saved per MiB, and min-tokens keeps short
+                    # conversations (seconds to re-read) out of slots meant for 100-275s reads.
+                    "conversation-cache-mib": 6144,
+                    "conversation-cache-slots": 4,
+                    "conversation-cache-eviction": "value",
+                    "conversation-cache-min-tokens": 32768,
                     # Keep the low-effort fallback for clients that omit effort. Agentplane requests high.
                     "reasoning-effort": "low",
                 },
