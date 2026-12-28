@@ -327,6 +327,25 @@ async def test_authored_drafts_are_independent_of_sessions(http: httpx.AsyncClie
     (draft,) = (await rpc(http, "app", "ListThreadDrafts", target)).raise_for_status().json()["drafts"]
     assert draft["text"] == "private"
 
+    # Reuse both the target UUID and revision ID. Retiring and replaying the
+    # Session draft must leave the authored draft visible and unchanged.
+    session = {"attachment": {"sessionId": thread}}
+    edit = {**body, **session, "text": "session only"}
+    (await rpc(http, "app", "WriteThreadDraft", edit)).raise_for_status()
+    presence = (await rpc(http, "app", "ListDraftPresence")).raise_for_status().json()
+    assert presence["sessionIds"] == presence["authoredThreadIds"] == [thread]
+    (saved,) = (await rpc(http, "app", "ListThreadDrafts", session)).raise_for_status().json()["drafts"]
+    assert saved["text"] == "session only"
+
+    retire = {**edit, "baseRevisionId": edit["revisionId"], "revisionId": str(uuid4()), "text": ""}
+    (await rpc(http, "app", "WriteThreadDraft", retire)).raise_for_status()
+    (await rpc(http, "app", "WriteThreadDraft", edit)).raise_for_status()
+    assert not (await rpc(http, "app", "ListThreadDrafts", session)).raise_for_status().json().get("drafts")
+    presence = (await rpc(http, "app", "ListDraftPresence")).raise_for_status().json()
+    assert not presence.get("sessionIds")
+    assert presence["authoredThreadIds"] == [thread]
+    assert (await rpc(http, "app", "ListThreadDrafts", target)).raise_for_status().json()["drafts"] == [draft]
+
 
 async def test_notice_acknowledgements_follow_only_the_same_operator_across_logins_and_replicas(
     app: AppProcess,
