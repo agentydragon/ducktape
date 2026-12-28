@@ -25,6 +25,7 @@ import { DurationSchema } from "@bufbuild/protobuf/wkt";
 import { readySandbox, testSandbox } from "../testing/sandbox";
 import {
   EnvironmentService,
+  KubernetesVolumeBackingSchema,
   KubernetesVolumeState as State,
   VolumeSchema,
   StoragePoolSchema,
@@ -670,7 +671,10 @@ function volumeButton(container: HTMLElement, label: string): HTMLButtonElement 
 }
 
 function backing(claimUid: string, state: State = State.BOUND, storageClass = "test") {
-  return { case: "kubernetes" as const, value: { claimUid, state, storageClass } };
+  return {
+    case: "kubernetes" as const,
+    value: create(KubernetesVolumeBackingSchema, { claimUid, state, storageClass }),
+  };
 }
 
 function environmentInventory() {
