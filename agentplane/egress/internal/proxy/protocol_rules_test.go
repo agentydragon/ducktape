@@ -94,7 +94,7 @@ func TestProtocolFeatureGates(t *testing.T) {
 				}}}},
 				&resourcepb.Grant{Permission: &resourcepb.Grant_Github{Github: &resourcepb.GitHubAccess{CredentialRef: ref, Repository: &resourcepb.GitHubAPIRule{
 					ApiBaseUrl: origin(portOf(api)), Repository: "example/project", CredentialPrincipalId: "42",
-					PullRequests: &resourcepb.GitHubPullRequestRule{Edit: &resourcepb.GitHubPRAuthor{Author: "credentialPrincipal"}},
+					PullRequests: &resourcepb.GitHubPullRequestRule{Edit: &resourcepb.GitHubPRAuthor{Author: resourcepb.GitHubAuthor_credentialPrincipal}},
 				}}}},
 				// A regular HTTP rule can independently use the same credential.
 				&resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{fixtureHost}, Paths: []string{"/other-read"}, Methods: []string{"GET"}, CredentialRef: ref}}},

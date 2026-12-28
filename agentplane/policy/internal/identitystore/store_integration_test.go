@@ -214,3 +214,32 @@ func TestRequireMigratedPolicySets(t *testing.T) {
 		t.Fatalf("migration guard = %v", err)
 	}
 }
+
+func TestGitSelectorMigration(t *testing.T) {
+	push := &resourcepb.GitPushRule{Refs: "refs/heads/test/*"}
+	push.ProtoReflect().SetUnknown([]byte("\x12\x06create\x12\x09forcePush\x12\x06delete"))
+	edit := &resourcepb.GitHubPRAuthor{}
+	member := &resourcepb.GitHubStackMemberSelector{HeadRefs: []string{"refs/heads/test/*"}}
+	edit.ProtoReflect().SetUnknown([]byte("\x0a\x13credentialPrincipal"))
+	member.ProtoReflect().SetUnknown([]byte("\x0a\x13credentialPrincipal"))
+	repo := &resourcepb.GitHubAPIRule{PullRequests: &resourcepb.GitHubPullRequestRule{Edit: edit}, Stacks: &resourcepb.GitHubStackRule{MemberPullRequests: member}}
+	set := &recordspb.PolicySet{Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{
+		{Permission: &resourcepb.Grant_Git{Git: &resourcepb.GitAccess{Repository: &resourcepb.GitSmartHTTPRule{Push: []*resourcepb.GitPushRule{push}}}}},
+		{Permission: &resourcepb.Grant_Github{Github: &resourcepb.GitHubAccess{Repository: repo}}},
+	}}}
+	if changed, err := convertGitSelectors(set); !changed || err != nil {
+		t.Fatalf("migration: %v, %v", changed, err)
+	}
+	want := &resourcepb.GitPushRule{Refs: "refs/heads/test/*", Operations: []resourcepb.GitPushRule_Operation{resourcepb.GitPushRule_create, resourcepb.GitPushRule_forcePush, resourcepb.GitPushRule_delete}}
+	if !proto.Equal(push, want) || edit.Author != resourcepb.GitHubAuthor_credentialPrincipal || member.Author != edit.Author {
+		t.Fatalf("lost restrictions: %v", set)
+	}
+	if changed, err := convertGitSelectors(set); changed || err != nil {
+		t.Fatalf("replay: %v, %v", changed, err)
+	}
+	push.Operations = nil
+	push.ProtoReflect().SetUnknown([]byte("\x12\x03new"))
+	if _, err := convertGitSelectors(set); err == nil {
+		t.Fatal("accepted unknown operation")
+	}
+}

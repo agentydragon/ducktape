@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "claims.go",
         "credential_refs.go",
+        "git_selectors.go",
         "grant_backfill.go",
         "identities.go",
         "migrations.go",
@@ -41,6 +42,7 @@ go_library(
         "@com_github_pressly_goose_v3//:goose",
         "@io_k8s_apimachinery//pkg/types",
         "@org_golang_google_protobuf//encoding/protojson",
+        "@org_golang_google_protobuf//encoding/protowire",
         "@org_golang_google_protobuf//proto",
     ],
 )

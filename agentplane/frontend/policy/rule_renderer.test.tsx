@@ -9,6 +9,8 @@ import { expect, it } from "vitest";
 import { CredentialSchema, Target_Method, type Credential } from "../../egress/api/egress_rules_pb";
 import {
   GrantSchema,
+  GitPushRule_Operation,
+  GitHubAuthor,
   EnvironmentAccess_Operation,
   SessionAccess_Operation,
   type Grant,
@@ -177,7 +179,9 @@ it("renders every supported rule family with its configured scope and restrictio
           repository: {
             repositoryUrl: "https://git.test.example/test-owner/test-repo.git",
             fetch: true,
-            push: [{ refs: "refs/heads/test-*", operations: ["create", "delete"] }],
+            push: [
+              { refs: "refs/heads/test-*", operations: [GitPushRule_Operation.create, GitPushRule_Operation.delete] },
+            ],
           },
         },
       },
@@ -192,8 +196,8 @@ it("renders every supported rule family with its configured scope and restrictio
             pullRequests: {
               read: true,
               create: { headRefs: ["test-*"] },
-              edit: { author: "credentialPrincipal" },
-              close: { author: "credentialPrincipal" },
+              edit: { author: GitHubAuthor.credentialPrincipal },
+              close: { author: GitHubAuthor.credentialPrincipal },
             },
             credentialPrincipalId: "123456789",
           },

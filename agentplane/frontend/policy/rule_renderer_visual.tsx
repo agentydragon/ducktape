@@ -6,6 +6,8 @@ import type { JSX, ReactNode } from "react";
 import { CredentialSchema, Target_Method, type Credential } from "../../egress/api/egress_rules_pb";
 import {
   GrantSchema,
+  GitPushRule_Operation,
+  GitHubAuthor,
   EnvironmentAccess_Operation,
   SessionAccess_Operation,
   type Grant,
@@ -257,7 +259,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
               repository: {
                 repositoryUrl: "https://git.test.example/test-owner/test-repo.git",
                 fetch: true,
-                push: [{ refs: "refs/heads/test-*", operations: ["create"] }],
+                push: [{ refs: "refs/heads/test-*", operations: [GitPushRule_Operation.create] }],
               },
             },
           },
@@ -276,8 +278,8 @@ const groups: { name: string; rules: RuleExample[] }[] = [
                 pullRequests: {
                   read: true,
                   create: { headRefs: ["test-feature-*"] },
-                  edit: { author: "credentialPrincipal" },
-                  close: { author: "credentialPrincipal" },
+                  edit: { author: GitHubAuthor.credentialPrincipal },
+                  close: { author: GitHubAuthor.credentialPrincipal },
                 },
                 credentialPrincipalId: "123456789",
               },

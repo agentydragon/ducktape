@@ -666,7 +666,7 @@ func TestCredentialledHTTPRulesRefuseASameNameSuccessor(t *testing.T) {
 		}}}}, "/repos/test/repo/pulls"},
 		{"github-graphql", &resourcepb.Grant{Permission: &resourcepb.Grant_Github{Github: &resourcepb.GitHubAccess{Repository: &resourcepb.GitHubAPIRule{
 			ApiBaseUrl: "https://api.github.com", Repository: "test/repo", CredentialPrincipalId: "42",
-			PullRequests: &resourcepb.GitHubPullRequestRule{Read: true, Edit: &resourcepb.GitHubPRAuthor{Author: "credentialPrincipal"}},
+			PullRequests: &resourcepb.GitHubPullRequestRule{Read: true, Edit: &resourcepb.GitHubPRAuthor{Author: resourcepb.GitHubAuthor_credentialPrincipal}},
 		}}}}, "/graphql"},
 	} {
 		t.Run(test.name, func(t *testing.T) {

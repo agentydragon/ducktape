@@ -6,6 +6,8 @@ import { type JSX, type ReactNode, useState } from "react";
 import { TargetSchema, type Credential, type Target } from "../../egress/api/egress_rules_pb";
 import {
   GrantSchema,
+  GitPushRule_Operation,
+  GitHubAuthor,
   EnvironmentAccess_Operation,
   SessionAccess_Operation,
   type SessionAccess,
@@ -337,7 +339,13 @@ function summarizeRule(rule: Grant): { type: string; scope: string; truncated: b
           truncated: true,
         };
       const pushes = limitList(
-        p.value.repository.push.map((push) => `${push.refs}: ${valueList(push.operations, "no operations")}`)
+        p.value.repository.push.map(
+          (push) =>
+            `${push.refs}: ${valueList(
+              push.operations.map((op) => GitPushRule_Operation[op] ?? String(op)),
+              "no operations"
+            )}`
+        )
       );
       return {
         type: "Git Smart HTTP",
@@ -354,8 +362,8 @@ function summarizeRule(rule: Grant): { type: string; scope: string; truncated: b
       const operations = [
         pullRequests?.read ? "read" : undefined,
         pullRequests?.create ? `create on ${headRefs.value}` : undefined,
-        pullRequests?.edit ? `edit by ${pullRequests.edit.author}` : undefined,
-        pullRequests?.close ? `close by ${pullRequests.close.author}` : undefined,
+        pullRequests?.edit ? `edit by ${GitHubAuthor[pullRequests.edit.author]}` : undefined,
+        pullRequests?.close ? `close by ${GitHubAuthor[pullRequests.close.author]}` : undefined,
       ].filter((operation): operation is string => operation !== undefined);
       return {
         type: "GitHub API",
@@ -664,7 +672,11 @@ function renderRuleDetails({
               <Stack gap={2}>
                 {p.value.repository.push.map((push) => (
                   <Text key={push.refs} size="sm" style={{ overflowWrap: "anywhere" }}>
-                    {push.refs}: {valueList(push.operations, "no operations configured")}
+                    {push.refs}:{" "}
+                    {valueList(
+                      push.operations.map((op) => GitPushRule_Operation[op] ?? String(op)),
+                      "no operations configured"
+                    )}
                   </Text>
                 ))}
               </Stack>
@@ -689,10 +701,14 @@ function renderRuleDetails({
               : "not configured"}
           </Detail>
           <Detail label="Pull request edits">
-            {p.value.repository.pullRequests?.edit?.author || "not configured"}
+            {p.value.repository.pullRequests?.edit
+              ? GitHubAuthor[p.value.repository.pullRequests.edit.author]
+              : "not configured"}
           </Detail>
           <Detail label="Pull request closing">
-            {p.value.repository.pullRequests?.close?.author || "not configured"}
+            {p.value.repository.pullRequests?.close
+              ? GitHubAuthor[p.value.repository.pullRequests.close.author]
+              : "not configured"}
           </Detail>
           <Detail label="Credential principal ID">
             {p.value.repository.credentialPrincipalId || "not configured"}

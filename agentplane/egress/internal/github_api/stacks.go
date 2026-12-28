@@ -21,8 +21,8 @@ type StackPolicy struct {
 	MemberPullRequests            *StackMemberSelector
 }
 
+// StackMemberSelector always requires the credential principal as author.
 type StackMemberSelector struct {
-	Author   string
 	HeadRefs []string
 }
 
@@ -36,9 +36,6 @@ func (s StackPolicy) validate(principal int64) error {
 		}
 	}
 	if selector := s.MemberPullRequests; selector != nil {
-		if selector.Author != "credentialPrincipal" {
-			return errors.New("unsupported stack member author selector")
-		}
 		if len(selector.HeadRefs) == 0 {
 			return errors.New("stack member selector requires head ref patterns")
 		}
