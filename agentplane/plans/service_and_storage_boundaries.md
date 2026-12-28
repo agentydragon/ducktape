@@ -139,8 +139,7 @@ CloudNativePG cluster still lack a shared transaction.
   Which objects merit GitOps declarations? [Kubernetes access](#who-owns-requests-for-kubernetes-accounts-and-access)
 - **Actions and MCP.** Which approval writes commit together? Should the public listener,
   OAuth and Connection records share the service or store? Which executors need separate
-  credentials or isolation? Preserve compute approval and preset discovery through
-  [broker replacement](../action_service/orchestration_v1/README.md).
+  credentials or isolation? Preserve compute approval.
 - **Sessions and providers.** Which commands, leases, mail, acknowledgements and
   [subscriptions](#who-matches-observations-and-who-delivers-them) share admission and
   deletion? Compare retained events and settlements, rebuildable views, provider
@@ -847,14 +846,9 @@ RPCs to publish explicitly. Handwritten facades can converge before the generato
 Reads under `sessions` call only the Session Dispatcher and `history` wraps the History Service, so a client
 that wants the live record and the retained view asks each service for its own fact:
 `sessions/get_session` for the Dispatcher record, `history/get_session_summary` for the retained
-summary, and `history/wait_for_turn` for the next turn completion. `orchestration_v1` still composes
-reads and owns launch.
+summary, and `history/wait_for_turn` for the next turn completion.
 
-Retire `orchestration_v1` operation by operation once ordinary service Actions and backend-enforced
-RBAC can express its workflows. For launch, specify who can create the child Identity, bind which
-PolicySets, create the Environment and grant the launcher access to that exact incarnation. Preserve
-retry/recovery and cleanup across those steps. An approved call under service authority alone does
-not supply that delegation model. [Migration candidates and retirement criteria](task_dag.md#session_tool_surface_consolidation--consolidate-orchestration-and-session-delegation)
+Agents cannot yet create an Identity or bind permissions to it. [`AGENT_IDENTITY_PROVISIONING`](task_dag.md#agent_identity_provisioning--let-agents-request-new-identities-and-permissions) records what to decide.
 
 ### How should an Action choose its authority?
 
@@ -870,7 +864,7 @@ profile. Pin selection at admission, match the exact profile, Action and argumen
 expose no credentials and never fall back after refusal. Keep unprofiled Actions
 working. Compare [direct MCP tools](../action_service/README.md#direct-tools)
 with generic `request_action` when no bound policy decides.
-[Backend checks](../action_service/SPEC.md#session-delegation-actions) · [Orchestration](../action_service/orchestration_v1/README.md)
+[Backend checks](../action_service/SPEC.md#session-delegation-actions)
 
 ## Identity references and ownership
 
