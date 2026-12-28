@@ -536,7 +536,16 @@ The manual create form lists storage pools by name and submits the selected UID.
 It disables creation when no pools are configured. The inventory gets the
 StorageClass from the Kubernetes backing, including for unassigned Volumes.
 
-The Volumes page (/volumes) watches all retained volumes,
+The Volumes page (/volumes) lists storage pools with their backend, storage
+class, requested capacity and ceiling. A missing ceiling means unlimited;
+zero blocks allocations. Expand a pool for its UID and exact byte counts.
+The snapshot refreshes when watched pool membership changes or the operator
+clicks **Refresh pools**. A failed read removes the totals. Volume rows match
+the current pool by UID, with the full UID in the volume details. They
+distinguish unpooled volumes from unknown pool UIDs. Search includes pool
+names and UIDs. Volume management works independently of the pool read.
+
+The page watches all retained volumes,
 including attached and deleting ones, with links to the attached Sandboxes. Only the inventory
 offers deletion. An unattached volume with a pinned pending, bound, lost or missing claim can be
 deleted after confirming its full ID and storage details. The service rechecks attachment and claim
