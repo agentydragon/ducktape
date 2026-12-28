@@ -4409,35 +4409,35 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - clusterInternal: true
-        credentialRef:
-          name: litellm-cheap-experiments
-        hosts:
-          - litellm.litellm.svc.cluster.local
-        methods:
-          - GET
-        paths:
-          - /v1/models
-          - /models
-          - /model/info
-        type: egress
-      - clusterInternal: true
-        credentialRef:
-          name: litellm-cheap-experiments
-        hosts:
-          - litellm.litellm.svc.cluster.local
-        methods:
-          - POST
-        paths:
-          - /v1/chat/completions
-          - /v1/completions
-          - /v1/responses
-          - /v1/messages
-          - /v1/messages/count_tokens
-          - /v1/embeddings
-          - /v1/audio/transcriptions
-        type: egress
+    grants:
+      - http:
+          clusterInternal: true
+          credentialRef:
+            name: litellm-cheap-experiments
+          hosts:
+            - litellm.litellm.svc.cluster.local
+          methods:
+            - GET
+          paths:
+            - /v1/models
+            - /models
+            - /model/info
+      - http:
+          clusterInternal: true
+          credentialRef:
+            name: litellm-cheap-experiments
+          hosts:
+            - litellm.litellm.svc.cluster.local
+          methods:
+            - POST
+          paths:
+            - /v1/chat/completions
+            - /v1/completions
+            - /v1/responses
+            - /v1/messages
+            - /v1/messages/count_tokens
+            - /v1/embeddings
+            - /v1/audio/transcriptions
   referencePolicies:
     credentials:
       litellm-cheap-experiments:
@@ -4450,35 +4450,35 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - clusterInternal: true
-        credentialRef:
-          name: litellm-all-models
-        hosts:
-          - litellm.litellm.svc.cluster.local
-        methods:
-          - GET
-        paths:
-          - /v1/models
-          - /models
-          - /model/info
-        type: egress
-      - clusterInternal: true
-        credentialRef:
-          name: litellm-all-models
-        hosts:
-          - litellm.litellm.svc.cluster.local
-        methods:
-          - POST
-        paths:
-          - /v1/chat/completions
-          - /v1/completions
-          - /v1/responses
-          - /v1/messages
-          - /v1/messages/count_tokens
-          - /v1/embeddings
-          - /v1/audio/transcriptions
-        type: egress
+    grants:
+      - http:
+          clusterInternal: true
+          credentialRef:
+            name: litellm-all-models
+          hosts:
+            - litellm.litellm.svc.cluster.local
+          methods:
+            - GET
+          paths:
+            - /v1/models
+            - /models
+            - /model/info
+      - http:
+          clusterInternal: true
+          credentialRef:
+            name: litellm-all-models
+          hosts:
+            - litellm.litellm.svc.cluster.local
+          methods:
+            - POST
+          paths:
+            - /v1/chat/completions
+            - /v1/completions
+            - /v1/responses
+            - /v1/messages
+            - /v1/messages/count_tokens
+            - /v1/embeddings
+            - /v1/audio/transcriptions
   referencePolicies:
     credentials:
       litellm-all-models:
@@ -4491,10 +4491,10 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - hosts:
-          - "*"
-        type: egress
+    grants:
+      - http:
+          hosts:
+            - "*"
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -4503,8 +4503,8 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - policy:
+    grants:
+      - autoApprove:
           actions:
             environments:
               - get
@@ -4530,15 +4530,13 @@ spec:
               - read_message
               - post_message
               - edit_message
+          exactActions: {}
           executionProfileId: caller_identity
-          type: exact_actions
-        type: action_auto_approve
-      - policy:
+      - autoApprove:
           actions:
             orchestration_v1:
               - list_launch_presets
-          type: exact_actions
-        type: action_auto_approve
+          exactActions: {}
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -4547,50 +4545,50 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - hosts:
-          - bcr.bazel.build
-          - cache.nixos.org
-          - channels.nixos.org
-          - code.forgejo.org
-          - data.forgejo.org
-          - dl.google.com
-          - files.pythonhosted.org
-          - ftp.gnu.org
-          - gcr.io
-          - ghcr.io
-          - go.dev
-          - index.crates.io
-          - mirror.gcr.io
-          - nixos.org
-          - nodejs.org
-          - pkg-containers.githubusercontent.com
-          - proxy.golang.org
-          - pypi.org
-          - registry.npmjs.org
-          - releases.bazel.build
-          - snapshot.debian.org
-          - static.crates.io
-          - static.rust-lang.org
-        methods:
-          - GET
-          - HEAD
-        type: egress
-      - hosts:
-          - storage.googleapis.com
-        methods:
-          - GET
-          - HEAD
-        paths:
-          - /proxy-golang-org-prod/**
-        type: egress
-      - hosts:
-          - storage.googleapis.com
-        methods:
-          - GET
-        paths:
-          - /chrome-for-testing-public/*/linux64/chrome-headless-shell-linux64.zip
-        type: egress
+    grants:
+      - http:
+          hosts:
+            - bcr.bazel.build
+            - cache.nixos.org
+            - channels.nixos.org
+            - code.forgejo.org
+            - data.forgejo.org
+            - dl.google.com
+            - files.pythonhosted.org
+            - ftp.gnu.org
+            - gcr.io
+            - ghcr.io
+            - go.dev
+            - index.crates.io
+            - mirror.gcr.io
+            - nixos.org
+            - nodejs.org
+            - pkg-containers.githubusercontent.com
+            - proxy.golang.org
+            - pypi.org
+            - registry.npmjs.org
+            - releases.bazel.build
+            - snapshot.debian.org
+            - static.crates.io
+            - static.rust-lang.org
+          methods:
+            - GET
+            - HEAD
+      - http:
+          hosts:
+            - storage.googleapis.com
+          methods:
+            - GET
+            - HEAD
+          paths:
+            - /proxy-golang-org-prod/**
+      - http:
+          hosts:
+            - storage.googleapis.com
+          methods:
+            - GET
+          paths:
+            - /chrome-for-testing-public/*/linux64/chrome-headless-shell-linux64.zip
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -4599,21 +4597,21 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - credentialRef:
-          name: github-pat
-        hosts:
-          - api.github.com
-          - github.com
-          - codeload.github.com
-          - "*.githubusercontent.com"
-        methods:
-          - GET
-          - POST
-          - PUT
-          - PATCH
-          - DELETE
-        type: egress
+    grants:
+      - http:
+          credentialRef:
+            name: github-pat
+          hosts:
+            - api.github.com
+            - github.com
+            - codeload.github.com
+            - "*.githubusercontent.com"
+          methods:
+            - GET
+            - POST
+            - PUT
+            - PATCH
+            - DELETE
   referencePolicies:
     credentials:
       github-pat:
@@ -4626,12 +4624,12 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - hosts:
-          - "*.blob.core.windows.net"
-        methods:
-          - GET
-        type: egress
+    grants:
+      - http:
+          hosts:
+            - "*.blob.core.windows.net"
+          methods:
+            - GET
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -4640,14 +4638,14 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - hosts:
-          - s3.allegedly.works
-        methods:
-          - GET
-        paths:
-          - /pr-visuals/**
-        type: egress
+    grants:
+      - http:
+          hosts:
+            - s3.allegedly.works
+          methods:
+            - GET
+          paths:
+            - /pr-visuals/**
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -4656,13 +4654,13 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - credentialRef:
-          name: buildbuddy
-        hosts:
-          - app.buildbuddy.io
-          - remote.buildbuddy.io
-        type: egress
+    grants:
+      - http:
+          credentialRef:
+            name: buildbuddy
+          hosts:
+            - app.buildbuddy.io
+            - remote.buildbuddy.io
   referencePolicies:
     credentials:
       buildbuddy:
@@ -4675,18 +4673,18 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - hosts:
-          - github.com
-        methods:
-          - GET
-          - POST
-        paths:
-          - /*/*.git/info/refs
-          - /*/*.git/git-upload-pack
-          - /*/*/info/refs
-          - /*/*/git-upload-pack
-        type: egress
+    grants:
+      - http:
+          hosts:
+            - github.com
+          methods:
+            - GET
+            - POST
+          paths:
+            - /*/*.git/info/refs
+            - /*/*.git/git-upload-pack
+            - /*/*/info/refs
+            - /*/*/git-upload-pack
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate
@@ -14540,10 +14538,8 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - operations:
-          - read
-        type: storage_pool
+    grants:
+      - readStoragePoolInventory: {}
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicyBinding
@@ -15789,42 +15785,42 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - clusterInternal: true
-        hosts:
-          - seaweedfs-master.seaweedfs.svc.cluster.local
-        methods:
-          - GET
-        paths:
-          - /collection/info
-          - /dir/status
-          - /healthz
-          - /metrics
-          - /readyz
-          - /stats/counter
-          - /stats/health
-          - /stats/memory
-          - /vol/status
-        type: egress
-      - clusterInternal: true
-        hosts:
-          - seaweedfs-volume-hdd-piraeus-103656-0.seaweedfs.svc.cluster.local
-          - seaweedfs-volume-hdd-piraeus-103711-0.seaweedfs.svc.cluster.local
-          - seaweedfs-volume-hdd-piraeus-102453-0.seaweedfs.svc.cluster.local
-          - seaweedfs-volume-ssd-piraeus-0.seaweedfs.svc.cluster.local
-          - seaweedfs-volume-ssd-piraeus-104952-0.seaweedfs.svc.cluster.local
-          - seaweedfs-volume-ssd-piraeus-104963-0.seaweedfs.svc.cluster.local
-        methods:
-          - GET
-        paths:
-          - /healthz
-          - /metrics
-          - /readyz
-          - /stats/counter
-          - /stats/disk
-          - /stats/memory
-          - /status
-        type: egress
+    grants:
+      - http:
+          clusterInternal: true
+          hosts:
+            - seaweedfs-master.seaweedfs.svc.cluster.local
+          methods:
+            - GET
+          paths:
+            - /collection/info
+            - /dir/status
+            - /healthz
+            - /metrics
+            - /readyz
+            - /stats/counter
+            - /stats/health
+            - /stats/memory
+            - /vol/status
+      - http:
+          clusterInternal: true
+          hosts:
+            - seaweedfs-volume-hdd-piraeus-103656-0.seaweedfs.svc.cluster.local
+            - seaweedfs-volume-hdd-piraeus-103711-0.seaweedfs.svc.cluster.local
+            - seaweedfs-volume-hdd-piraeus-102453-0.seaweedfs.svc.cluster.local
+            - seaweedfs-volume-ssd-piraeus-0.seaweedfs.svc.cluster.local
+            - seaweedfs-volume-ssd-piraeus-104952-0.seaweedfs.svc.cluster.local
+            - seaweedfs-volume-ssd-piraeus-104963-0.seaweedfs.svc.cluster.local
+          methods:
+            - GET
+          paths:
+            - /healthz
+            - /metrics
+            - /readyz
+            - /stats/counter
+            - /stats/disk
+            - /stats/memory
+            - /status
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -15833,12 +15829,12 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - hosts:
-          - api.coinbase.com
-        methods:
-          - GET
-        type: egress
+    grants:
+      - http:
+          hosts:
+            - api.coinbase.com
+          methods:
+            - GET
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -15847,18 +15843,18 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - hosts:
-          - api.us.ovhcloud.com
-        methods:
-          - GET
-        paths:
-          - /1.0/auth/time
-          - /1.0/me/bill
-          - /1.0/me/bill/**
-          - /1.0/service
-          - /1.0/service/**
-        type: egress
+    grants:
+      - http:
+          hosts:
+            - api.us.ovhcloud.com
+          methods:
+            - GET
+          paths:
+            - /1.0/auth/time
+            - /1.0/me/bill
+            - /1.0/me/bill/**
+            - /1.0/service
+            - /1.0/service/**
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -17759,13 +17755,13 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - clusterInternal: true
-        credentialRef:
-          name: k8s-account-shared-diagnostics
-        hosts:
-          - kubernetes.default.svc.cluster.local
-        type: egress
+    grants:
+      - http:
+          clusterInternal: true
+          credentialRef:
+            name: k8s-account-shared-diagnostics
+          hosts:
+            - kubernetes.default.svc.cluster.local
   referencePolicies:
     credentials:
       k8s-account-shared-diagnostics:
@@ -17804,13 +17800,13 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - clusterInternal: true
-        credentialRef:
-          name: k8s-account-public-coder
-        hosts:
-          - kubernetes.default.svc.cluster.local
-        type: egress
+    grants:
+      - http:
+          clusterInternal: true
+          credentialRef:
+            name: k8s-account-public-coder
+          hosts:
+            - kubernetes.default.svc.cluster.local
   referencePolicies:
     credentials:
       k8s-account-public-coder:
@@ -17849,13 +17845,13 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - clusterInternal: true
-        credentialRef:
-          name: k8s-account-finance-agent
-        hosts:
-          - kubernetes.default.svc.cluster.local
-        type: egress
+    grants:
+      - http:
+          clusterInternal: true
+          credentialRef:
+            name: k8s-account-finance-agent
+          hosts:
+            - kubernetes.default.svc.cluster.local
   referencePolicies:
     credentials:
       k8s-account-finance-agent:
@@ -17894,13 +17890,13 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - clusterInternal: true
-        credentialRef:
-          name: k8s-account-haku
-        hosts:
-          - kubernetes.default.svc.cluster.local
-        type: egress
+    grants:
+      - http:
+          clusterInternal: true
+          credentialRef:
+            name: k8s-account-haku
+          hosts:
+            - kubernetes.default.svc.cluster.local
   referencePolicies:
     credentials:
       k8s-account-haku:
@@ -17957,13 +17953,13 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - clusterInternal: true
-        credentialRef:
-          name: k8s-account-claude-ai
-        hosts:
-          - kubernetes.default.svc.cluster.local
-        type: egress
+    grants:
+      - http:
+          clusterInternal: true
+          credentialRef:
+            name: k8s-account-claude-ai
+          hosts:
+            - kubernetes.default.svc.cluster.local
   referencePolicies:
     credentials:
       k8s-account-claude-ai:
@@ -17976,13 +17972,10 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - operations:
-          - send_message
-        targets:
+    grants:
+      - sendMessage:
           inboxTags:
             - public-coder
-        type: session_inbox_access
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -17991,13 +17984,10 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - operations:
-          - send_message
-        targets:
+    grants:
+      - sendMessage:
           inboxTags:
             - haku
-        type: session_inbox_access
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -18006,13 +17996,10 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - operations:
-          - send_message
-        targets:
+    grants:
+      - sendMessage:
           inboxTags:
             - finance-agent
-        type: session_inbox_access
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -19105,8 +19092,8 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - policy:
+    grants:
+      - autoApprove:
           actions:
             github:
               - find_duplicate
@@ -19139,8 +19126,7 @@ spec:
               - search_repositories
               - search_users
               - ui_get
-          type: exact_actions
-        type: action_auto_approve
+          exactActions: {}
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -19151,13 +19137,12 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - policy:
+    grants:
+      - autoApprove:
           actions:
             github:
               - get_me
-          type: exact_actions
-        type: action_auto_approve
+          exactActions: {}
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -19168,8 +19153,8 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - policy:
+    grants:
+      - autoApprove:
           actions:
             github:
               - actions_get
@@ -19198,9 +19183,8 @@ spec:
               - search_code
               - search_issues
               - search_pull_requests
-          type: github_public_repository
-        type: action_auto_approve
-      - policy:
+          githubPublicRepository: {}
+      - autoApprove:
           actions:
             github:
               - actions_get
@@ -19229,11 +19213,10 @@ spec:
               - search_code
               - search_issues
               - search_pull_requests
-          owner: agentydragon
-          repository: ducktape
-          type: github_repository
-        type: action_auto_approve
-      - policy:
+          githubRepository:
+            owner: agentydragon
+            repository: ducktape
+      - autoApprove:
           actions:
             github:
               - actions_get
@@ -19262,11 +19245,10 @@ spec:
               - search_code
               - search_issues
               - search_pull_requests
-          owner: agentydragon-agent
-          repository: ducktape
-          type: github_repository
-        type: action_auto_approve
-      - policy:
+          githubRepository:
+            owner: agentydragon-agent
+            repository: ducktape
+      - autoApprove:
           actions:
             github:
               - actions_get
@@ -19295,10 +19277,9 @@ spec:
               - search_code
               - search_issues
               - search_pull_requests
-          owner: agentydragon
-          repository: gaffer-private
-          type: github_repository
-        type: action_auto_approve
+          githubRepository:
+            owner: agentydragon
+            repository: gaffer-private
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -19309,12 +19290,12 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - policy:
+    grants:
+      - autoApprove:
           actions:
             github:
               - actions_run_trigger
-          schema:
+          argumentSchema:
             properties:
               method:
                 const: rerun_failed_jobs
@@ -19331,8 +19312,6 @@ spec:
               - repo
               - run_id
             type: object
-          type: argument_schema
-        type: action_auto_approve
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -19343,12 +19322,12 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - policy:
+    grants:
+      - autoApprove:
           actions:
             github:
               - create_branch
-          schema:
+          argumentSchema:
             additionalProperties: false
             properties:
               branch:
@@ -19366,13 +19345,11 @@ spec:
               - repo
               - branch
             type: object
-          type: argument_schema
-        type: action_auto_approve
-      - policy:
+      - autoApprove:
           actions:
             github:
               - create_pull_request
-          schema:
+          argumentSchema:
             additionalProperties: false
             properties:
               base:
@@ -19401,8 +19378,6 @@ spec:
               - head
               - base
             type: object
-          type: argument_schema
-        type: action_auto_approve
 ---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
@@ -19594,17 +19569,17 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - hosts:
-          - github.com
-          - codeload.github.com
-          - objects.githubusercontent.com
-          - release-assets.githubusercontent.com
-          - raw.githubusercontent.com
-        methods:
-          - GET
-          - HEAD
-        type: egress
+    grants:
+      - http:
+          hosts:
+            - github.com
+            - codeload.github.com
+            - objects.githubusercontent.com
+            - release-assets.githubusercontent.com
+            - raw.githubusercontent.com
+          methods:
+            - GET
+            - HEAD
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -19613,15 +19588,15 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - clusterInternal: true
-        hosts:
-          - mimir-gateway.monitoring.svc.cluster.local
-        methods:
-          - GET
-        paths:
-          - /prometheus/api/v1/**
-        type: egress
+    grants:
+      - http:
+          clusterInternal: true
+          hosts:
+            - mimir-gateway.monitoring.svc.cluster.local
+          methods:
+            - GET
+          paths:
+            - /prometheus/api/v1/**
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicyBinding
@@ -19738,10 +19713,10 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - hosts:
-          - "*.ankiweb.net"
-        type: egress
+    grants:
+      - http:
+          hosts:
+            - "*.ankiweb.net"
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -19750,19 +19725,19 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - hosts:
-          - codeload.github.com
-          - files.pythonhosted.org
-          - github.com
-          - objects.githubusercontent.com
-          - pypi.org
-          - raw.githubusercontent.com
-          - registry.npmjs.org
-        methods:
-          - GET
-          - HEAD
-        type: egress
+    grants:
+      - http:
+          hosts:
+            - codeload.github.com
+            - files.pythonhosted.org
+            - github.com
+            - objects.githubusercontent.com
+            - pypi.org
+            - raw.githubusercontent.com
+            - registry.npmjs.org
+          methods:
+            - GET
+            - HEAD
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicyBinding
@@ -19801,22 +19776,22 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - hosts:
-          - bcr.bazel.build
-          - codeload.github.com
-          - files.pythonhosted.org
-          - github.com
-          - mirrors.kernel.org
-          - nodejs.org
-          - pypi.org
-          - registry.npmjs.org
-          - release-assets.githubusercontent.com
-          - releases.bazel.build
-        methods:
-          - GET
-          - HEAD
-        type: egress
+    grants:
+      - http:
+          hosts:
+            - bcr.bazel.build
+            - codeload.github.com
+            - files.pythonhosted.org
+            - github.com
+            - mirrors.kernel.org
+            - nodejs.org
+            - pypi.org
+            - registry.npmjs.org
+            - release-assets.githubusercontent.com
+            - releases.bazel.build
+          methods:
+            - GET
+            - HEAD
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicyBinding
@@ -19953,8 +19928,8 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - policy:
+    grants:
+      - autoApprove:
           actions:
             sandbox:
               - create
@@ -19963,8 +19938,7 @@ spec:
               - get
               - get_template
               - list
-          type: exact_actions
-        type: action_auto_approve
+          exactActions: {}
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -19975,8 +19949,8 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - policy:
+    grants:
+      - autoApprove:
           actions:
             home_assistant:
               - ha_config_get_automation
@@ -20009,20 +19983,19 @@ spec:
               - ha_list_floors_areas
               - ha_list_services
               - ha_search
-          type: exact_actions
-        type: action_auto_approve
-      - clusterInternal: true
-        credentialRef:
-          name: home-assistant-readonly
-        hosts:
-          - home-assistant.home-assistant.svc.cluster.local
-        methods:
-          - GET
-        paths:
-          - /api/states
-          - /api/states/*
-          - /api/history/period/*
-        type: egress
+          exactActions: {}
+      - http:
+          clusterInternal: true
+          credentialRef:
+            name: home-assistant-readonly
+          hosts:
+            - home-assistant.home-assistant.svc.cluster.local
+          methods:
+            - GET
+          paths:
+            - /api/states
+            - /api/states/*
+            - /api/history/period/*
   referencePolicies:
     credentials:
       home-assistant-readonly:
@@ -20037,8 +20010,8 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - policy:
+    grants:
+      - autoApprove:
           actions:
             gmail:
               - drafts_get
@@ -20050,8 +20023,7 @@ spec:
               - messages_get
               - threads_get
               - threads_list
-          type: exact_actions
-        type: action_auto_approve
+          exactActions: {}
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -20062,15 +20034,14 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - policy:
+    grants:
+      - autoApprove:
           actions:
             google_calendar:
               - get_event
               - list_event_instances
               - list_events
-          type: exact_actions
-        type: action_auto_approve
+          exactActions: {}
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -20081,8 +20052,8 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - policy:
+    grants:
+      - autoApprove:
           actions:
             tana:
               - get_children
@@ -20092,8 +20063,7 @@ spec:
               - list_workspaces
               - read_node
               - search_nodes
-          type: exact_actions
-        type: action_auto_approve
+          exactActions: {}
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -20104,8 +20074,8 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - policy:
+    grants:
+      - autoApprove:
           actions:
             grocy_sf:
               - entities_get
@@ -20127,23 +20097,22 @@ spec:
               - shopping_lists_list
               - stock_entries_list
               - stock_get
-          type: exact_actions
-        type: action_auto_approve
-      - credentialRef:
-          name: grocy-sf-readonly
-        hosts:
-          - grocy-sf.allegedly.works
-        methods:
-          - GET
-        paths:
-          - /api/files/**
-          - /api/objects/**
-          - /api/stock
-          - /api/stock/**
-          - /api/system/db-changed-time
-          - /api/system/info
-          - /api/user
-        type: egress
+          exactActions: {}
+      - http:
+          credentialRef:
+            name: grocy-sf-readonly
+          hosts:
+            - grocy-sf.allegedly.works
+          methods:
+            - GET
+          paths:
+            - /api/files/**
+            - /api/objects/**
+            - /api/stock
+            - /api/stock/**
+            - /api/system/db-changed-time
+            - /api/system/info
+            - /api/user
   referencePolicies:
     credentials:
       grocy-sf-readonly:
@@ -20158,13 +20127,12 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - policy:
+    grants:
+      - autoApprove:
           actions:
             ssh:
               - list_targets
-          type: exact_actions
-        type: action_auto_approve
+          exactActions: {}
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -20175,13 +20143,12 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - policy:
+    grants:
+      - autoApprove:
           actions:
             orchestration_v1:
               - list_launch_presets
-          type: exact_actions
-        type: action_auto_approve
+          exactActions: {}
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -20192,15 +20159,14 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - policy:
+    grants:
+      - autoApprove:
           actions:
             kubernetes_admin:
               - nodes_stats_summary
               - nodes_top
               - pods_top
-          type: exact_actions
-        type: action_auto_approve
+          exactActions: {}
 ---
 apiVersion: v1
 kind: Namespace
@@ -20331,23 +20297,23 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - credentialRef:
-          name: gaffer-private-archive
-        hosts:
-          - api.github.com
-        methods:
-          - GET
-        paths:
-          - /repos/agentydragon/gaffer-private/tarball/*
-        type: egress
-      - hosts:
-          - codeload.github.com
-        methods:
-          - GET
-        paths:
-          - /agentydragon/gaffer-private/legacy.tar.gz/*
-        type: egress
+    grants:
+      - http:
+          credentialRef:
+            name: gaffer-private-archive
+          hosts:
+            - api.github.com
+          methods:
+            - GET
+          paths:
+            - /repos/agentydragon/gaffer-private/tarball/*
+      - http:
+          hosts:
+            - codeload.github.com
+          methods:
+            - GET
+          paths:
+            - /agentydragon/gaffer-private/legacy.tar.gz/*
   referencePolicies:
     credentials:
       gaffer-private-archive:
@@ -20398,79 +20364,79 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - credentialRef:
-          name: gaffer-private-contribute
-        gitSmartHttp:
-          fetch: true
-          push:
-            - operations:
-                - create
-                - forcePush
-                - delete
-              refs: refs/heads/agent/*
-          repositoryUrl: https://github.com/agentydragon/gaffer-private.git
-        type: gitSmartHttp
-      - credentialRef:
-          name: gaffer-private-contribute
-        githubApi:
-          credentialPrincipalId: "281469510"
-          pullRequests:
-            close:
-              author: credentialPrincipal
-            create:
-              headRefs:
-                - refs/heads/agent/*
-            edit:
-              author: credentialPrincipal
-            read: true
-          repository: agentydragon/gaffer-private
-          stacks:
-            append: true
-            create: true
-            memberPullRequests:
-              author: credentialPrincipal
-              headRefs:
-                - refs/heads/agent/*
-            read: true
-            unstack: true
-        type: githubApi
-      - credentialRef:
-          name: ducktape-scoped-contribute
-        gitSmartHttp:
-          fetch: true
-          push:
-            - operations:
-                - create
-                - forcePush
-                - delete
-              refs: refs/heads/agent/*
-          repositoryUrl: https://github.com/agentydragon/ducktape.git
-        type: gitSmartHttp
-      - credentialRef:
-          name: ducktape-scoped-contribute
-        githubApi:
-          credentialPrincipalId: "281469510"
-          pullRequests:
-            close:
-              author: credentialPrincipal
-            create:
-              headRefs:
-                - refs/heads/agent/*
-            edit:
-              author: credentialPrincipal
-            read: true
-          repository: agentydragon/ducktape
-          stacks:
-            append: true
-            create: true
-            memberPullRequests:
-              author: credentialPrincipal
-              headRefs:
-                - refs/heads/agent/*
-            read: true
-            unstack: true
-        type: githubApi
+    grants:
+      - git:
+          credentialRef:
+            name: gaffer-private-contribute
+          repository:
+            fetch: true
+            push:
+              - operations:
+                  - create
+                  - forcePush
+                  - delete
+                refs: refs/heads/agent/*
+            repositoryUrl: https://github.com/agentydragon/gaffer-private.git
+      - github:
+          credentialRef:
+            name: gaffer-private-contribute
+          repository:
+            credentialPrincipalId: "281469510"
+            pullRequests:
+              close:
+                author: credentialPrincipal
+              create:
+                headRefs:
+                  - refs/heads/agent/*
+              edit:
+                author: credentialPrincipal
+              read: true
+            repository: agentydragon/gaffer-private
+            stacks:
+              append: true
+              create: true
+              memberPullRequests:
+                author: credentialPrincipal
+                headRefs:
+                  - refs/heads/agent/*
+              read: true
+              unstack: true
+      - git:
+          credentialRef:
+            name: ducktape-scoped-contribute
+          repository:
+            fetch: true
+            push:
+              - operations:
+                  - create
+                  - forcePush
+                  - delete
+                refs: refs/heads/agent/*
+            repositoryUrl: https://github.com/agentydragon/ducktape.git
+      - github:
+          credentialRef:
+            name: ducktape-scoped-contribute
+          repository:
+            credentialPrincipalId: "281469510"
+            pullRequests:
+              close:
+                author: credentialPrincipal
+              create:
+                headRefs:
+                  - refs/heads/agent/*
+              edit:
+                author: credentialPrincipal
+              read: true
+            repository: agentydragon/ducktape
+            stacks:
+              append: true
+              create: true
+              memberPullRequests:
+                author: credentialPrincipal
+                headRefs:
+                  - refs/heads/agent/*
+              read: true
+              unstack: true
   referencePolicies:
     credentials:
       ducktape-scoped-contribute:
@@ -20577,12 +20543,12 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - credentialRef:
-          name: haku-gitlab
-        hosts:
-          - gitlab.allegedly.works
-        type: egress
+    grants:
+      - http:
+          credentialRef:
+            name: haku-gitlab
+          hosts:
+            - gitlab.allegedly.works
   referencePolicies:
     credentials:
       haku-gitlab:
@@ -20682,26 +20648,26 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - credentialRef:
-          name: finance-agent-agentplane
-        hosts:
-          - gitlab.allegedly.works
-        methods:
-          - GET
-        paths:
-          - /agentydragon/finance-agent.git/info/refs
-        type: egress
-      - credentialRef:
-          name: finance-agent-agentplane
-        hosts:
-          - gitlab.allegedly.works
-        methods:
-          - POST
-        paths:
-          - /agentydragon/finance-agent.git/git-upload-pack
-          - /agentydragon/finance-agent.git/git-receive-pack
-        type: egress
+    grants:
+      - http:
+          credentialRef:
+            name: finance-agent-agentplane
+          hosts:
+            - gitlab.allegedly.works
+          methods:
+            - GET
+          paths:
+            - /agentydragon/finance-agent.git/info/refs
+      - http:
+          credentialRef:
+            name: finance-agent-agentplane
+          hosts:
+            - gitlab.allegedly.works
+          methods:
+            - POST
+          paths:
+            - /agentydragon/finance-agent.git/git-upload-pack
+            - /agentydragon/finance-agent.git/git-receive-pack
   referencePolicies:
     credentials:
       finance-agent-agentplane:
@@ -20801,26 +20767,26 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - credentialRef:
-          name: finance-agent-haku
-        hosts:
-          - gitlab.allegedly.works
-        methods:
-          - GET
-        paths:
-          - /agentydragon/finance-agent.git/info/refs
-        type: egress
-      - credentialRef:
-          name: finance-agent-haku
-        hosts:
-          - gitlab.allegedly.works
-        methods:
-          - POST
-        paths:
-          - /agentydragon/finance-agent.git/git-upload-pack
-          - /agentydragon/finance-agent.git/git-receive-pack
-        type: egress
+    grants:
+      - http:
+          credentialRef:
+            name: finance-agent-haku
+          hosts:
+            - gitlab.allegedly.works
+          methods:
+            - GET
+          paths:
+            - /agentydragon/finance-agent.git/info/refs
+      - http:
+          credentialRef:
+            name: finance-agent-haku
+          hosts:
+            - gitlab.allegedly.works
+          methods:
+            - POST
+          paths:
+            - /agentydragon/finance-agent.git/git-upload-pack
+            - /agentydragon/finance-agent.git/git-receive-pack
   referencePolicies:
     credentials:
       finance-agent-haku:
@@ -20920,27 +20886,27 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - credentialRef:
-          name: health-insurance-finance-agent
-        hosts:
-          - gitlab.allegedly.works
-        methods:
-          - GET
-        paths:
-          - /agentydragon/health-insurance.git/info/refs
-          - /agentydragon/health-insurance.git/gitlab-lfs/objects/**
-        type: egress
-      - credentialRef:
-          name: health-insurance-finance-agent
-        hosts:
-          - gitlab.allegedly.works
-        methods:
-          - POST
-        paths:
-          - /agentydragon/health-insurance.git/git-upload-pack
-          - /agentydragon/health-insurance.git/info/lfs/objects/batch
-        type: egress
+    grants:
+      - http:
+          credentialRef:
+            name: health-insurance-finance-agent
+          hosts:
+            - gitlab.allegedly.works
+          methods:
+            - GET
+          paths:
+            - /agentydragon/health-insurance.git/info/refs
+            - /agentydragon/health-insurance.git/gitlab-lfs/objects/**
+      - http:
+          credentialRef:
+            name: health-insurance-finance-agent
+          hosts:
+            - gitlab.allegedly.works
+          methods:
+            - POST
+          paths:
+            - /agentydragon/health-insurance.git/git-upload-pack
+            - /agentydragon/health-insurance.git/info/lfs/objects/batch
   referencePolicies:
     credentials:
       health-insurance-finance-agent:
@@ -20970,40 +20936,40 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - credentialRef:
-          name: google-readonly
-        hosts:
-          - docs.googleapis.com
-          - gmail.googleapis.com
-          - people.googleapis.com
-          - sheets.googleapis.com
-          - slides.googleapis.com
-          - tasks.googleapis.com
-          - youtube.googleapis.com
-        methods:
-          - GET
-        type: egress
-      - credentialRef:
-          name: google-readonly
-        hosts:
-          - www.googleapis.com
-        methods:
-          - GET
-        paths:
-          - /calendar/v3/**
-          - /drive/v3/**
-          - /youtube/v3/**
-        type: egress
-      - credentialRef:
-          name: google-readonly
-        hosts:
-          - driveactivity.googleapis.com
-        methods:
-          - POST
-        paths:
-          - /v2/activity:query
-        type: egress
+    grants:
+      - http:
+          credentialRef:
+            name: google-readonly
+          hosts:
+            - docs.googleapis.com
+            - gmail.googleapis.com
+            - people.googleapis.com
+            - sheets.googleapis.com
+            - slides.googleapis.com
+            - tasks.googleapis.com
+            - youtube.googleapis.com
+          methods:
+            - GET
+      - http:
+          credentialRef:
+            name: google-readonly
+          hosts:
+            - www.googleapis.com
+          methods:
+            - GET
+          paths:
+            - /calendar/v3/**
+            - /drive/v3/**
+            - /youtube/v3/**
+      - http:
+          credentialRef:
+            name: google-readonly
+          hosts:
+            - driveactivity.googleapis.com
+          methods:
+            - POST
+          paths:
+            - /v2/activity:query
   referencePolicies:
     credentials:
       google-readonly:
@@ -21103,24 +21069,24 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - credentialRef:
-          name: postscanmail-read
-        hosts:
-          - api.postscanmail.com
-        methods:
-          - GET
-        paths:
-          - /api/account-docs/**
-        type: egress
-      - hosts:
-          - api.postscanmail.com
-        methods:
-          - GET
-        paths:
-          - /account-docs/v2/items/*/pdf-content
-          - /account-docs/v2/items/*/cover-image
-        type: egress
+    grants:
+      - http:
+          credentialRef:
+            name: postscanmail-read
+          hosts:
+            - api.postscanmail.com
+          methods:
+            - GET
+          paths:
+            - /api/account-docs/**
+      - http:
+          hosts:
+            - api.postscanmail.com
+          methods:
+            - GET
+          paths:
+            - /account-docs/v2/items/*/pdf-content
+            - /account-docs/v2/items/*/cover-image
   referencePolicies:
     credentials:
       postscanmail-read:
@@ -21396,26 +21362,26 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - credentialRef:
-          name: activitywatch-read
-        hosts:
-          - activitywatch-read.allegedly.works
-        methods:
-          - GET
-        paths:
-          - /api/0/**
-        type: egress
-      - credentialRef:
-          name: activitywatch-read
-        hosts:
-          - activitywatch-read.allegedly.works
-        methods:
-          - POST
-        paths:
-          - /api/0/query
-          - /api/0/query/
-        type: egress
+    grants:
+      - http:
+          credentialRef:
+            name: activitywatch-read
+          hosts:
+            - activitywatch-read.allegedly.works
+          methods:
+            - GET
+          paths:
+            - /api/0/**
+      - http:
+          credentialRef:
+            name: activitywatch-read
+          hosts:
+            - activitywatch-read.allegedly.works
+          methods:
+            - POST
+          paths:
+            - /api/0/query
+            - /api/0/query/
   referencePolicies:
     credentials:
       activitywatch-read:
@@ -21532,40 +21498,40 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - credentialRef:
-          name: aiquota-read
-        hosts:
-          - dashboard.allegedly.works
-        methods:
-          - GET
-        paths:
-          - /api/quota/v1/quotas
-          - /api/quota/v1/events
-          - /api/quota/v1/providers/*/raw
-          - /api/quota/v1/providers/*/prepaid-balance/raw
-        type: egress
-      - clusterInternal: true
-        credentialRef:
-          name: aiquota-read
-        hosts:
-          - dashboard.plaid-mcp.svc.cluster.local
-        methods:
-          - GET
-        paths:
-          - /api/quota/v1/quotas
-          - /api/quota/v1/providers/*/raw
-        type: egress
-      - clusterInternal: true
-        credentialRef:
-          name: clickhouse-aiquota-history-credentials
-        hosts:
-          - clickhouse.clickhouse.svc.cluster.local
-        methods:
-          - GET
-        paths:
-          - /
-        type: egress
+    grants:
+      - http:
+          credentialRef:
+            name: aiquota-read
+          hosts:
+            - dashboard.allegedly.works
+          methods:
+            - GET
+          paths:
+            - /api/quota/v1/quotas
+            - /api/quota/v1/events
+            - /api/quota/v1/providers/*/raw
+            - /api/quota/v1/providers/*/prepaid-balance/raw
+      - http:
+          clusterInternal: true
+          credentialRef:
+            name: aiquota-read
+          hosts:
+            - dashboard.plaid-mcp.svc.cluster.local
+          methods:
+            - GET
+          paths:
+            - /api/quota/v1/quotas
+            - /api/quota/v1/providers/*/raw
+      - http:
+          clusterInternal: true
+          credentialRef:
+            name: clickhouse-aiquota-history-credentials
+          hosts:
+            - clickhouse.clickhouse.svc.cluster.local
+          methods:
+            - GET
+          paths:
+            - /
   referencePolicies:
     credentials:
       aiquota-read:
@@ -21597,18 +21563,18 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - credentialRef:
-          name: dashboard-spend-read
-        hosts:
-          - dashboard.allegedly.works
-        methods:
-          - GET
-        paths:
-          - /api/spend/v2/view
-          - /api/spend/v2/events
-          - /api/spend/v1/pace-history
-        type: egress
+    grants:
+      - http:
+          credentialRef:
+            name: dashboard-spend-read
+          hosts:
+            - dashboard.allegedly.works
+          methods:
+            - GET
+          paths:
+            - /api/spend/v2/view
+            - /api/spend/v2/events
+            - /api/spend/v1/pace-history
   referencePolicies:
     credentials:
       dashboard-spend-read:
@@ -21709,26 +21675,26 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - credentialRef:
-          name: haku-mailbox
-        hosts:
-          - haku-mailbox.allegedly.works
-        methods:
-          - GET
-        paths:
-          - /.well-known/jmap
-          - /jmap/**
-        type: egress
-      - credentialRef:
-          name: haku-mailbox
-        hosts:
-          - haku-mailbox.allegedly.works
-        methods:
-          - POST
-        paths:
-          - /jmap/**
-        type: egress
+    grants:
+      - http:
+          credentialRef:
+            name: haku-mailbox
+          hosts:
+            - haku-mailbox.allegedly.works
+          methods:
+            - GET
+          paths:
+            - /.well-known/jmap
+            - /jmap/**
+      - http:
+          credentialRef:
+            name: haku-mailbox
+          hosts:
+            - haku-mailbox.allegedly.works
+          methods:
+            - POST
+          paths:
+            - /jmap/**
   referencePolicies:
     credentials:
       haku-mailbox:
@@ -21925,17 +21891,17 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - credentialRef:
-          name: plaid-postgres-read
-        postgres:
-          clusterInternal: true
-          databases:
-            - plaidmcp
-          host: plaid-mcp-db-rw.plaid-mcp.svc.cluster.local
-          port: 5432
-          username: plaid_ro
-        type: postgres
+    grants:
+      - postgres:
+          credentialRef:
+            name: plaid-postgres-read
+          endpoint:
+            clusterInternal: true
+            databases:
+              - plaidmcp
+            host: plaid-mcp-db-rw.plaid-mcp.svc.cluster.local
+            port: 5432
+            username: plaid_ro
   referencePolicies:
     credentials:
       plaid-postgres-read:
@@ -22112,26 +22078,26 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    rules:
-      - credentialRef:
-          name: agentplane-postgres-read
-        postgres:
-          clusterInternal: true
-          databases:
-            - app
-            - actions
-            - egress
-            - mcp_edge
-            - notifications
-            - threads
-            - sandbox_service
-            - session_dispatcher
-            - central_sampler
-            - policy
-          host: postgres-ro.agentplane-staging.svc.cluster.local
-          port: 5432
-          username: agentplane_reader
-        type: postgres
+    grants:
+      - postgres:
+          credentialRef:
+            name: agentplane-postgres-read
+          endpoint:
+            clusterInternal: true
+            databases:
+              - app
+              - actions
+              - egress
+              - mcp_edge
+              - notifications
+              - threads
+              - sandbox_service
+              - session_dispatcher
+              - central_sampler
+              - policy
+            host: postgres-ro.agentplane-staging.svc.cluster.local
+            port: 5432
+            username: agentplane_reader
   referencePolicies:
     credentials:
       agentplane-postgres-read:
