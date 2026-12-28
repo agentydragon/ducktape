@@ -13,6 +13,7 @@ from uuid import uuid4
 
 import grpc
 from google.protobuf import json_format
+from google.protobuf.duration_pb2 import Duration
 from python.runfiles import Runfiles
 
 from agentplane.controlplane.environments.testing.environment_service_process import (
@@ -181,6 +182,9 @@ async def run_dispatcher(
                 directory.mkdir()
                 service_certificates[service] = issue_workload_leaf(environment_service.ca, service, directory)
             settings = config_pb2.Settings(
+                wake_budget=config_pb2.WakeBudget(
+                    attempts_per_caller=10, window=Duration(seconds=60), deadline=Duration(seconds=600)
+                ),
                 background_migrations=background_testing.runner(),
                 sandbox_namespace=policy_controller.namespace,
                 policy_namespace=policy_controller.namespace,

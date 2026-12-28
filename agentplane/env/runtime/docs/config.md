@@ -145,6 +145,16 @@ persistence, operation receipts or execution configuration.
 - `"systemd"` requires `resources`, non-root `agent_uid` and `agent_gid`, and absolute
   `block_devices`. `console_autologin` defaults to false.
 
+Set `environment.executor.max_open_connections` to a positive integer to limit open and opening
+executor connections per Runtime (default 32). Both native and Codex reject excess opens with
+`ResourceExhausted`. This budget is independent of the native session limit.
+
+Set `environment.executor.max_outstanding_calls_per_connection` to a positive integer to limit
+running and queued calls on each connection (default 64). Both adapters reject excess calls with
+`ResourceExhausted`. Canceling a caller does not free a slot while its work is still running.
+Leave the key absent in pod and VM settings until all Runtime versions that can read them
+support the field, including rollback images.
+
 Both supervision modes support an optional `executor` with required loopback `url`, `owner` and
 `placement`. The `owner` starts and fences the executor service process. `placement` controls
 where that executor runs native commands. The native implementation also requires `shell` with

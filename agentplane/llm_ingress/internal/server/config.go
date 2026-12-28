@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
@@ -14,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 const (
@@ -87,6 +89,22 @@ type config struct {
 	liteLLMKey string
 }
 
+// Keep pre-forwarding ConfigMaps restartable during rollout. A present block must
+// pass schema validation in full; never fill in missing individual limits.
+func legacyForwarding() *llmingressconfig.Forwarding {
+	return &llmingressconfig.Forwarding{
+		HttpSlots:           proto.Int32(100),
+		SlotWaitTimeout:     durationpb.New(5 * time.Second),
+		DialTimeout:         durationpb.New(5 * time.Second),
+		TlsHandshakeTimeout: durationpb.New(5 * time.Second),
+		TcpKeepAlive:        durationpb.New(30 * time.Second),
+		WriteTimeout:        durationpb.New(60 * time.Second),
+		IdleConnTimeout:     durationpb.New(90 * time.Second),
+		MaxIdleConns:        proto.Int32(100),
+		MaxIdleConnsPerHost: proto.Int32(20),
+	}
+}
+
 func loadConfig() (config, error) {
 	path, ok := os.LookupEnv(configFileEnv)
 	if !ok || strings.TrimSpace(path) == "" {
@@ -95,6 +113,9 @@ func loadConfig() (config, error) {
 	settings := &llmingressconfig.Settings{}
 	if err := protosettings.Load(path, settings); err != nil {
 		return config{}, fmt.Errorf("decode LLM ingress settings file: %w", err)
+	}
+	if settings.Forwarding == nil {
+		settings.Forwarding = legacyForwarding()
 	}
 	if settings.Attribution == nil {
 		settings.Attribution = defaultAttribution()

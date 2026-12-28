@@ -28,17 +28,21 @@ var Ready = reader.Condition{
 // Rule is an environment rule this package can enforce. Its selectors are evaluated against the
 // current Environment on every lookup, so boundIdentity:self follows the caller's Identity.
 type Rule struct {
-	Operations   []string
-	Environments []*resourcepb.EnvironmentSelector
+	StoragePoolRead bool
+	Operations      []string
+	Environments    []*resourcepb.EnvironmentSelector
 }
 
 // NewIndex returns the shared Identity grant index for environment rules.
 func NewIndex() *reader.Index[Rule] {
-	return reader.NewIndex(ruleType, ParseRule)
+	return reader.NewIndex(ruleType, ParseRule, resolution.StoragePoolRuleType)
 }
 
 // ParseRule reads one environment rule, refusing operations or fields this slice cannot enforce.
 func ParseRule(rule *resourcepb.Rule) (Rule, error) {
+	if resolution.StoragePoolRead(rule) {
+		return Rule{StoragePoolRead: true}, nil
+	}
 	if rule.Type != ruleType {
 		return Rule{}, fmt.Errorf("rule type %q is not %q", rule.Type, ruleType)
 	}

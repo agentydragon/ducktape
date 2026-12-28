@@ -36,7 +36,7 @@ func TestIdentityGrants(t *testing.T) {
 		index.PutBinding(&policypb.PolicyBinding{
 			Identity: identity,
 			Spec: &resourcepb.PolicyBindingSpec{
-				Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: caller.UID}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: identity.Uid}},
+				Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: caller.UID}}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: identity.Uid}},
 			},
 		})
 	}

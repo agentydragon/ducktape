@@ -127,35 +127,50 @@ var verdicts = map[verdict]action_servicepb.Verdict{
 	verdictDeny:  action_servicepb.Verdict_VERDICT_DENY,
 }
 
-func connectionView(c connection) (*pb.Connection, error) {
+// connectionView renders a Connection. A bound identity is stored by UID
+// alone; its display name is resolved from the live Identity view, and
+// omitted when the view cannot vouch for it.
+func (s *Service) connectionView(ctx context.Context, c connection) (*pb.Connection, error) {
 	view := &pb.Connection{
 		Id: c.id.String(), DisplayName: c.displayName, Version: c.version,
 		CreatedAt: timestamppb.New(c.createdAt), UpdatedAt: timestamppb.New(c.updatedAt),
 	}
 	if c.boundIdentity != nil {
-		view.BoundIdentity = identityRef(*c.boundIdentity)
+		bound := *c.boundIdentity
+		if name, found, err := s.store.identityUIDs.GetIdentityName(ctx, bound.UID); err == nil && found {
+			bound.Name = name
+		}
+		view.BoundIdentity = identityRef(bound)
 	}
 	for _, g := range c.grants {
 		grantStatus, known := grantStatuses[g.status]
 		if !known {
 			return nil, fmt.Errorf("%w: grant %s has status %q", errStored, g.id, g.status)
 		}
+		grantIdentity := *g.identity
+		if name, found, err := s.store.identityUIDs.GetIdentityName(ctx, grantIdentity.UID); err == nil && found {
+			grantIdentity.Name = name
+		} else if g.originalIdentityName != "" {
+			// The consent-time incarnation may be gone; fall back to the
+			// name recorded when the grant was made.
+			grantIdentity.Name = g.originalIdentityName
+		}
 		apiGrant := &pb.Grant{
 			Id: g.id.String(), ConnectionId: g.connectionID.String(), Revision: g.revision,
 			Issuer: g.issuer, ClientId: g.clientID, Status: grantStatus,
 			CreatedAt:   timestamppb.New(g.createdAt),
-			ActivatedAt: timestamp(g.activatedAt), RevokedAt: timestamp(g.revokedAt), Identity: identityRef(*g.identity),
+			ActivatedAt: timestamp(g.activatedAt), RevokedAt: timestamp(g.revokedAt), Identity: identityRef(grantIdentity),
 		}
 		view.Grants = append(view.Grants, apiGrant)
 	}
 	return view, nil
 }
 
-func connectionViews(connections []connection) ([]*pb.Connection, error) {
+func (s *Service) connectionViews(ctx context.Context, connections []connection) ([]*pb.Connection, error) {
 	views := make([]*pb.Connection, len(connections))
 	for i, c := range connections {
 		var err error
-		if views[i], err = connectionView(c); err != nil {
+		if views[i], err = s.connectionView(ctx, c); err != nil {
 			return nil, err
 		}
 	}
@@ -180,7 +195,7 @@ func (s *Service) ListConnections(ctx context.Context, _ *pb.ListConnectionsRequ
 	if err != nil {
 		return nil, failure(ctx, err)
 	}
-	views, err := connectionViews(connections)
+	views, err := s.connectionViews(ctx, connections)
 	if err != nil {
 		return nil, failure(ctx, err)
 	}
@@ -188,11 +203,11 @@ func (s *Service) ListConnections(ctx context.Context, _ *pb.ListConnectionsRequ
 }
 
 // answer shows the Connection a call read or changed, or passes on the call's error.
-func answer(c connection, err error) (*pb.Connection, error) {
+func (s *Service) answer(ctx context.Context, c connection, err error) (*pb.Connection, error) {
 	if err != nil {
 		return nil, err
 	}
-	return connectionView(c)
+	return s.connectionView(ctx, c)
 }
 
 func (s *Service) GetConnection(ctx context.Context, request *pb.GetConnectionRequest) (*pb.GetConnectionResponse, error) {
@@ -200,7 +215,8 @@ func (s *Service) GetConnection(ctx context.Context, request *pb.GetConnectionRe
 	if err != nil {
 		return nil, err
 	}
-	view, err := answer(s.store.get(ctx, id))
+	c, err := s.store.get(ctx, id)
+	view, err := s.answer(ctx, c, err)
 	if err != nil {
 		return nil, failure(ctx, err)
 	}
@@ -219,7 +235,8 @@ func (s *Service) UpdateConnection(ctx context.Context, request *pb.UpdateConnec
 	if err != nil {
 		return nil, err
 	}
-	view, err := answer(s.store.rename(ctx, id, request.GetExpectedVersion(), name))
+	c, err := s.store.rename(ctx, id, request.GetExpectedVersion(), name)
+	view, err := s.answer(ctx, c, err)
 	if err != nil {
 		return nil, failure(ctx, err)
 	}
@@ -238,7 +255,8 @@ func (s *Service) RebindConnection(ctx context.Context, request *pb.RebindConnec
 	if err != nil {
 		return nil, err
 	}
-	view, err := answer(s.store.rebind(ctx, id, request.GetExpectedVersion(), identity))
+	c, err := s.store.rebind(ctx, id, request.GetExpectedVersion(), identity)
+	view, err := s.answer(ctx, c, err)
 	if err != nil {
 		return nil, failure(ctx, err)
 	}
@@ -253,7 +271,8 @@ func (s *Service) UnbindConnection(ctx context.Context, request *pb.UnbindConnec
 	if err := checkVersion("expected_version", request.GetExpectedVersion()); err != nil {
 		return nil, err
 	}
-	view, err := answer(s.store.unbind(ctx, id, request.GetExpectedVersion()))
+	c, err := s.store.unbind(ctx, id, request.GetExpectedVersion())
+	view, err := s.answer(ctx, c, err)
 	if err != nil {
 		return nil, failure(ctx, err)
 	}

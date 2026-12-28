@@ -1,2 +1,1 @@
-export const QUOTA_SCHEMA = "org.gnome.shell.extensions.aiquota";
-export const SPEND_SCHEMA = "org.gnome.shell.extensions.plaid-spend";
+export const DASHBOARD_SCHEMA = "org.gnome.shell.extensions.dashboard";

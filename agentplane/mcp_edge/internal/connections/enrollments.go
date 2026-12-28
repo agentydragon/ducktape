@@ -95,8 +95,9 @@ func digest(value string) string {
 }
 
 // lockEnrollment reads the live enrollment the handle names and locks it.
-func lockEnrollment(ctx context.Context, tx sqlcdb.Tx, handle string) (enrollment, error) {
-	e, err := enrollmentFromRow(tx.LockEnrollmentByHandle(ctx, digest(handle)))
+func (s *Store) lockEnrollment(ctx context.Context, tx sqlcdb.Tx, handle string) (enrollment, error) {
+	row, rowErr := tx.LockEnrollmentByHandle(ctx, digest(handle))
+	e, err := s.enrollmentFromRow(ctx, row, rowErr)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return e, errEnrollmentNotFound
@@ -108,7 +109,7 @@ func lockEnrollment(ctx context.Context, tx sqlcdb.Tx, handle string) (enrollmen
 	return e, nil
 }
 
-func enrollmentFromRow(r sqlcdb.ConnectionEnrollment, err error) (enrollment, error) {
+func (s *Store) enrollmentFromRow(ctx context.Context, r sqlcdb.ConnectionEnrollment, err error) (enrollment, error) {
 	if err != nil {
 		return enrollment{}, err
 	}
@@ -127,6 +128,11 @@ func enrollmentFromRow(r sqlcdb.ConnectionEnrollment, err error) (enrollment, er
 		return e, err
 	}
 	if allowedIdentity != nil {
+		// The row is stored by UID alone; resolve the display name for
+		// downstream consumers (claims, grants) that name the identity.
+		if name, found, err := s.identityUIDs.GetIdentityName(ctx, allowedIdentity.UID); err == nil && found {
+			allowedIdentity.Name = name
+		}
 		e.allowed = &allowance{identity: allowedIdentity}
 		switch {
 		case connectionID != nil && connectionVersion != nil:
@@ -152,7 +158,7 @@ func (e enrollment) requireOperator(by Operator) error {
 func (s *Store) previewEnrollment(ctx context.Context, handle string, by Operator) (enrollment, error) {
 	var previewed enrollment
 	err := s.transaction(ctx, func(tx sqlcdb.Tx) error {
-		e, err := lockEnrollment(ctx, tx, handle)
+		e, err := s.lockEnrollment(ctx, tx, handle)
 		if err != nil {
 			return err
 		}
@@ -174,7 +180,7 @@ func (s *Store) previewEnrollment(ctx context.Context, handle string, by Operato
 func (s *Store) decideEnrollment(ctx context.Context, handle string, d decision, by Operator) (decisionResult, error) {
 	var result decisionResult
 	err := s.transaction(ctx, func(tx sqlcdb.Tx) error {
-		e, err := lockEnrollment(ctx, tx, handle)
+		e, err := s.lockEnrollment(ctx, tx, handle)
 		if err != nil {
 			return err
 		}

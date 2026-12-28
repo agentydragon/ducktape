@@ -827,7 +827,7 @@ func (c identityCaller) bind(l *lab, binding string, sets ...string) {
 	l.index.Rules.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Name: binding, Namespace: policyNamespace},
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: string(c.Identity.UID)}},
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: string(c.Identity.UID)}}},
 			PolicySetRefs: policytest.SetRefs(sets...),
 		},
 	})

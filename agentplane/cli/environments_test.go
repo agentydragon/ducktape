@@ -344,6 +344,27 @@ func TestCreateWithIndependentVolumes(t *testing.T) {
 	}
 }
 
+func (f *environmentFixture) ListStoragePools(context.Context, *environmentpb.ListStoragePoolsRequest) (*environmentpb.ListStoragePoolsResponse, error) {
+	return &environmentpb.ListStoragePoolsResponse{Pools: []*environmentpb.StoragePool{{Name: "builds"}}}, nil
+}
+
+func (f *environmentFixture) GetStoragePool(_ context.Context, r *environmentpb.GetStoragePoolRequest) (*environmentpb.GetStoragePoolResponse, error) {
+	if r.GetCreateIdempotencyKey() != "" {
+		return nil, status.Error(codes.PermissionDenied, "keyed recovery")
+	}
+	return &environmentpb.GetStoragePoolResponse{Pool: &environmentpb.StoragePool{Name: r.Name}}, nil
+}
+
+func TestStoragePoolInventoryViaRPC(t *testing.T) {
+	env := environmentVars(environmentEndpoint(t, &environmentFixture{}))
+	for method, request := range map[string]string{"ListStoragePools": "{}", "GetStoragePool": `{"name":"builds"}`} {
+		code, out, stderr := invoke(env, "rpc", "environments", method, request)
+		if code != 0 || !strings.Contains(out, `"builds"`) {
+			t.Fatalf("%s: %d: %s %s", method, code, out, stderr)
+		}
+	}
+}
+
 func TestVolumeRejectsMixedCredentials(t *testing.T) {
 	env := environmentVars("https://example.invalid")
 	env["AGENTPLANE_ENVIRONMENTS_CERT_FILE"] = "/unused"

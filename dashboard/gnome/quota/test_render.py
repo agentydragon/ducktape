@@ -5,7 +5,7 @@ is started once per module: boot.sh inside it brings up Xvfb, the
 postinst-equivalent caches, and a long-lived dbus session bus, then
 blocks. A single gnome-shell is started inside that container (also
 once per module) and the extension exports a session-bus interface
-(works.allegedly.Dashboard.QuotaTest, gated on AI_QUOTA_FIXTURE) that lets this driver
+(works.allegedly.Dashboard.QuotaTest, gated on DASHBOARD_QUOTA_FIXTURE) that lets this driver
 swap fixture state, select connection state, open/close the popup, and query
 the menu's screen geometry.
 
@@ -62,14 +62,14 @@ pytest_plugins = ("gnome.testing.fixtures",)
 _EMPTY_FIXTURE = "empty"
 
 _FAKE_DBUS_SERVICE = "ducktape/dashboard/gnome/quota/fake-daemon.js"
-_SETTINGS_SCHEMA = "org.gnome.shell.extensions.aiquota"
+_SETTINGS_SCHEMA = "org.gnome.shell.extensions.dashboard"
 
 
 def _configure_personal_settings(session: GnomeSession) -> None:
     for key, value in (
-        ("panel-show-pace-unit", "false"),
-        ("popup-use-exhaustion-icon", "true"),
-        ("popup-show-reset-in", "false"),
+        ("quota-panel-show-pace-unit", "false"),
+        ("quota-popup-use-exhaustion-icon", "true"),
+        ("quota-popup-show-reset-in", "false"),
     ):
         session.gsettings("set", _SETTINGS_SCHEMA, key, value)
 
@@ -155,7 +155,7 @@ def session(
         fixture_dir=fixture_json_dir,
         fake_daemon_script=runfiles.root() / _FAKE_DBUS_SERVICE,
         screenshot_dir=tmp_path_factory.mktemp("gnome-renders"),
-        environment={"AI_QUOTA_FIXTURE": f"/fixtures/{_EMPTY_FIXTURE}.json"},
+        environment={"DASHBOARD_QUOTA_FIXTURE": f"/fixtures/{_EMPTY_FIXTURE}.json"},
         # Keep GNOME's centered privileged-session banner clear of the right-aligned menu.
         display_size=(1920, 1024),
         before_start=_configure_personal_settings,
@@ -684,7 +684,7 @@ def test_panel_pace_unit_setting(session: GnomeSession, settings_override: Calla
         "quota-hot",
         "quota-cool",
     )
-    settings_override("panel-show-pace-unit", "true")
+    settings_override("quota-panel-show-pace-unit", "true")
     wait_until(
         lambda: claude.panel == "+10 pp" and codex.panel == "+18 pp" and zai.panel == "-15 pp", "panel did not update"
     )
@@ -696,8 +696,8 @@ def test_popup_label_settings_update_live(session: GnomeSession, settings_overri
     claude = _ProviderPopup(session, "claude")
     assert "↻ 2h 30m" in claude.windows[0]
     assert "📉 ~1h 40m" in claude.windows[0]
-    settings_override("popup-show-reset-in", "true")
-    settings_override("popup-use-exhaustion-icon", "false")
+    settings_override("quota-popup-show-reset-in", "true")
+    settings_override("quota-popup-use-exhaustion-icon", "false")
     wait_until(
         lambda: "↻ in 2h 30m" in claude.windows[0] and "0% left in ~1h 40m" in claude.windows[0],
         "popup labels did not update",
@@ -705,7 +705,7 @@ def test_popup_label_settings_update_live(session: GnomeSession, settings_overri
 
 
 def test_gsettings_override_restores_original_after_failure(session: GnomeSession) -> None:
-    key = "panel-show-pace-unit"
+    key = "quota-panel-show-pace-unit"
     assert session.gsettings("get", _SETTINGS_SCHEMA, key) == "false"
 
     def fail_during_override() -> None:

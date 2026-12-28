@@ -53,7 +53,7 @@ func binding(namespace string, identity auth.Identity, name string, sets ...stri
 	return &policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Name: name, Namespace: namespace},
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: identity.UID}},
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: identity.UID}}},
 			PolicySetRefs: policytest.SetRefs(sets...),
 		},
 	}

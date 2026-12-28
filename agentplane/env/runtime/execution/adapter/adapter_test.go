@@ -30,6 +30,9 @@ type nativeRequest struct {
 	Method string          `json:"method"`
 	Params json.RawMessage `json:"params"`
 }
+
+const maxOpenConnections = 3
+
 type peer struct {
 	mu          sync.Mutex
 	requests    []nativeRequest
@@ -127,9 +130,14 @@ func (p *peer) count(method string) int {
 
 func fixture(t *testing.T, p *peer) (*Adapter, executorpb.ExecutorClient) {
 	t.Helper()
+	return fixtureWithCallLimit(t, p, 64)
+}
+
+func fixtureWithCallLimit(t *testing.T, p *peer, limit int) (*Adapter, executorpb.ExecutorClient) {
+	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(p.serve))
 	t.Cleanup(server.Close)
-	adapter, err := New(Config{Context: t.Context(), Admit: func(ctx context.Context, _ *executorpb.ExecutionScope) error {
+	adapter, err := New(Config{MaxOpenConnections: maxOpenConnections, MaxOutstandingCallsPerConnection: limit, Context: t.Context(), Admit: func(ctx context.Context, _ *executorpb.ExecutionScope) error {
 		return ctx.Err()
 	}, Acquire: func(ctx context.Context) (string, error) {
 		p.mu.Lock()
@@ -493,6 +501,49 @@ func TestRejectedCallAndValidation(t *testing.T) {
 	}
 }
 
+func TestOutstandingCallLimit(t *testing.T) {
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	p := &peer{handle: func(ctx context.Context, ws *websocket.Conn, r nativeRequest) bool {
+		if r.Method == "process/start" {
+			close(entered)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return false
+			}
+			return nativeResult(ctx, ws, r, `{"processId":"p"}`)
+		}
+		return nativeResult(ctx, ws, r, `{"chunks":[],"nextSeq":0,"exited":false,"closed":false}`)
+	}}
+	_, client := fixtureWithCallLimit(t, p, 1)
+	scope := testScope()
+	opened, _ := open(t, client, scope, nil)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := client.StartProcess(ctx, &executorpb.StartProcessRequest{Scope: scope, ExecutionSessionId: opened.ExecutionSessionId, RequestId: "start", ProcessId: "p", Argv: []string{"/bin/sh"}, Cwd: "file:///work"})
+		done <- err
+	}()
+	channeltest.ClosedWithin(t, 5*time.Second, entered, "process start")
+	read := func(id string) error {
+		_, err := client.ReadProcess(ctx, &executorpb.ReadProcessRequest{Scope: scope, ExecutionSessionId: opened.ExecutionSessionId, RequestId: id, ProcessId: "p", MaxBytes: 1})
+		return err
+	}
+	err := read("excess")
+	close(release)
+	if status.Code(err) != codes.ResourceExhausted {
+		t.Fatalf("excess read = %v, want ResourceExhausted", err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if err := read("after"); err != nil {
+		t.Fatalf("read after completion: %v", err)
+	}
+}
+
 func TestCanceledUnaryDoesNotCancelNativeCallOrReplay(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
@@ -716,6 +767,7 @@ func TestCloseReturnsWhenOpenSessionSendStalls(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(peer.serve))
 	defer server.Close()
 	adapter, err := New(Config{
+		MaxOpenConnections: maxOpenConnections, MaxOutstandingCallsPerConnection: 64,
 		Context: context.Background(),
 		Admit: func(ctx context.Context, _ *executorpb.ExecutionScope) error {
 			return nil

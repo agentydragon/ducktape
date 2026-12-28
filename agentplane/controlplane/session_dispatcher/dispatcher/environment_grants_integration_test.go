@@ -52,7 +52,7 @@ func addEnvironmentGrant(
 	rules.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Name: name},
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: subject.UID}},
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: subject.UID}}},
 			PolicySetRefs: []*resourcepb.SetReference{{Uid: policySetUID}}, ExpiresAt: expiresAt,
 		},
 	})
@@ -316,7 +316,7 @@ func createRules(id *identitypb.Identity) *reader.Index[sessionaccess.Rule] {
 	rules.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Name: "create"},
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: id.GetUid()}},
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: id.GetUid()}}},
 			PolicySetRefs: []*resourcepb.SetReference{{Uid: policySetUID}},
 		},
 	})

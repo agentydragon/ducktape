@@ -73,7 +73,7 @@ Session configuration cannot override template resource ceilings or executor sel
   fails before admission with `UNAVAILABLE`.
   `Executor.OpenSession` holds one local Codex
   connection per server stream, with typed unary process and file RPCs bound to its session ID.
-  Each Environment Runtime admits at most eight open or opening adapter connections;
+  Each Environment Runtime limits open or opening adapter connections to `max_open_connections` (default 32);
   this is an Agentplane resource guard, not a Codex session limit. Native frames are bounded to 1 MiB;
   notifications wait for bounded send capacity, so a brief output burst does not close the session.
   JSON-RPC initialization, framing and notifications stay in the Environment Runtime adapter. Native frames

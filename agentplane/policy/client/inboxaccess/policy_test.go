@@ -121,7 +121,7 @@ func TestABindingNamingAnIdentityLetsItsLiveIncarnationSend(t *testing.T) {
 	})
 	policy.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: testNamespace, Name: "test-binding"},
-		Spec:     &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: currentUID}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: "set-uid"}}},
+		Spec:     &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: currentUID}}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: "set-uid"}}},
 	})
 	policy.PutIdentity(auth.Identity{Name: "test-agent", UID: currentUID})
 	if !Permits(policy, reader.Identity{Name: "test-agent", UID: currentUID}, recipient()) {

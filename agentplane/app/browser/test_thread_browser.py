@@ -210,7 +210,10 @@ async def test_retained_volume_lifecycle_over_binary_connect(
         check_binary(await creating.value)
 
         await page.goto(f"{ingress.url}/#/volumes")
-        row = page.get_by_role("row").filter(has_text="test-storage")
+        pools = page.get_by_role("table", name="Storage pools")
+        await expect(pools.get_by_role("row").filter(has_text="builds")).to_contain_text("10.0 GiB")
+        row = page.get_by_role("table", name="Retained volumes").get_by_role("row").filter(has_text="test-storage")
+        await expect(row).to_contain_text("builds")
         await row.get_by_role("button", name="Delete volume").click()
         async with page.expect_response(prefix + "DeleteVolume") as deleting:
             await page.get_by_role("dialog").get_by_role("button", name="Delete volume", exact=True).click()
@@ -233,6 +236,7 @@ async def test_retained_volume_lifecycle_over_binary_connect(
             await page.get_by_role("dialog").get_by_role("button", name="Delete volume", exact=True).click()
         check_binary(await retrying.value)
         await expect(page.get_by_text("No retained volumes.", exact=True)).to_be_visible()
+        await expect(pools.get_by_role("row").filter(has_text="builds")).to_contain_text("0 B")
 
 
 async def test_archived_thread_page_survives_deleted_sandbox_and_reload(

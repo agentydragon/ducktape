@@ -179,7 +179,7 @@ func TestUnsupportedRulesAreRefusedByTheSharedReaderAndGrantNothing(t *testing.T
 	index.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Name: "test-binding"},
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: testUID}},
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: testUID}}},
 			PolicySetRefs: []*resourcepb.SetReference{{Uid: testSetUID}},
 		},
 	})
@@ -217,7 +217,7 @@ func indexFor(t *testing.T, selectors ...*resourcepb.EnvironmentSelector) *reade
 	index.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Name: "test-binding"},
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: testUID}},
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: testUID}}},
 			PolicySetRefs: []*resourcepb.SetReference{{Uid: testSetUID}},
 		},
 	})

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/proto/databasepool"
 	_ "github.com/lib/pq"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -32,6 +33,15 @@ func DriverURL(dsn string) string {
 		return "postgresql://" + rest
 	}
 	return dsn
+}
+
+// PoolLimitsOr uses the previous limits only for settings files predating database_pool.
+// Protovalidate requires both fields when present, including an explicit zero for no idle connections.
+func PoolLimitsOr(pool *databasepool.DatabasePool, legacyOpen, legacyIdle int) (maxOpen, maxIdle int) {
+	if pool == nil {
+		return legacyOpen, legacyIdle
+	}
+	return int(pool.GetMaxOpen()), int(pool.GetMaxIdle())
 }
 
 // Open opens the PostgreSQL URL, applies the required pool limits, and verifies the connection.

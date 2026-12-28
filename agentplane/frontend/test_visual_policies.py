@@ -1213,8 +1213,16 @@ async def test_volumes_inventory_last_seen(view: VisualPage, app: AgentplaneFixt
 @DESKTOP_AND_MOBILE
 async def test_volumes_inventory(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_app("/volumes")
+    pools = view.page.get_by_role("table", name="Storage pools")
+    builds = pools.get_by_role("row").filter(has_text="builds")
+    await expect(builds).to_contain_text("Kubernetes · hdd")
+    await expect(builds).to_contain_text("100.0 GiB")
+    await expect(builds).to_contain_text("200.0 GiB")
+    await expect(pools.get_by_role("row").filter(has_text="fast")).to_contain_text("Unlimited")
     await expect(view.page.get_by_text("Available", exact=True)).to_have_count(2)
     table = view.page.get_by_role("table", name="Retained volumes")
+    await expect(table.get_by_text("builds", exact=True)).to_be_visible()
+    await expect(table.get_by_text("Unpooled", exact=True)).to_be_visible()
     await expect(table.get_by_role("link", name="ready-sandbox")).to_have_attribute("href", "#/sandboxes/ready-sandbox")
     uid = "98f6fba0-f271-4533-a721-b15667023ab1"
     delete = table.get_by_role("button", name=f"Delete volume {uid}", exact=True)
@@ -1246,7 +1254,21 @@ async def test_volumes_inventory(view: VisualPage, app: AgentplaneFixture) -> No
     await expect(table.get_by_text(uid[:8], exact=True)).to_have_count(0)
     await expect(search).to_have_value("DirectoryTree")
     await expect(details).to_have_js_property("open", True)
+    await expect(builds).to_contain_text("0 B")
+    await builds.locator("summary").click()
+    await expect(builds.get_by_text("Pool UID: test-pool-uid")).to_be_visible()
     await view.capture(name="after_volume_deletion", target=view.page.locator("#app"))
+
+
+@DESKTOP_AND_MOBILE
+async def test_volumes_session_link_shows_name(view: VisualPage, app: AgentplaneFixture) -> None:
+    """A HarnessStore row links to its Session by IconLogs and the Session name, not the raw id."""
+    await app.mount_app("/volumes")
+    table = view.page.get_by_role("table", name="Retained volumes")
+    link = table.get_by_role("link", name="Running thread")
+    await expect(link).to_be_visible()
+    await expect(link).to_have_attribute("href", "#/sessions/5f1c4a2e-0000-4000-8000-000000000002")
+    await view.capture(target=table)
 
 
 @DESKTOP_AND_MOBILE

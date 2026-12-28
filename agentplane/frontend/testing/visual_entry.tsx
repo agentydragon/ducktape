@@ -343,6 +343,7 @@ type Flag =
   | "actionsWaiting";
 const retainedVolumes = [
   {
+    poolUid: "test-pool-uid",
     backing: { case: "kubernetes" as const, value: { storageClass: "hdd" } },
     request: {
       uid: "98f6fba0-f271-4533-a721-b15667023ab1",
@@ -354,6 +355,7 @@ const retainedVolumes = [
     backingState: "Bound",
   },
   {
+    poolUid: "test-fast-pool-uid",
     backing: { case: "kubernetes" as const, value: { storageClass: "ssd" } },
     request: {
       uid: "de124a9d-f271-4533-a721-b15667023ab2",
@@ -647,11 +649,25 @@ registerRoutes(
       flags.has("volumeStreamDropped")
     );
   }),
-  rpcRoute(EnvironmentService.method.listStoragePools, () => ({ pools: [{ uid: "test-pool-uid", name: "builds" }] })),
+  rpcRoute(EnvironmentService.method.listStoragePools, () => ({
+    pools: [
+      { uid: "test-pool-uid", name: "builds", storageClass: "hdd", ceilingBytes: 200n << 30n },
+      { uid: "test-fast-pool-uid", name: "fast", storageClass: "ssd", ceilingBytes: undefined },
+    ].map(({ uid, name, storageClass, ceilingBytes }) => ({
+      uid,
+      name,
+      spec: { backend: { case: "kubernetes" as const, value: { storageClass } }, ceilingBytes },
+      requestedBytes: retainedVolumes.reduce(
+        (sum, v) => (v.poolUid === uid ? sum + v.request!.capacityBytes : sum),
+        0n
+      ),
+    })),
+  })),
   rpcRoute(EnvironmentService.method.createVolume, (request) => {
     if (request.capacityBytes > 64n << 30n) return fail(Code.ResourceExhausted, "Pool capacity exceeded");
     const volume = create(VolumeSchema, {
       request,
+      poolUid: request.poolUid,
       backing: { case: "kubernetes", value: { storageClass: "test-storage" } },
       claimUid: "created-claim",
       backingState: "Pending",

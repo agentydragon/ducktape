@@ -10,8 +10,23 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
+
+const StoragePoolRuleType = "storage_pool"
+
+// AllIdentities requires the explicit selector alone. An empty or mixed subject
+// must never become a grant to every Identity.
+func AllIdentities(subject *resourcepb.Subject) bool {
+	return proto.Equal(subject, &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}})
+}
+
+// StoragePoolRead recognizes only an unqualified grant to read the whole pool inventory.
+// A selector or unknown field must never silently broaden a narrower grant.
+func StoragePoolRead(rule *resourcepb.Rule) bool {
+	return proto.Equal(rule, &resourcepb.Rule{Type: StoragePoolRuleType, Operations: []string{"read"}})
+}
 
 // PolicyService record vocabulary that the Policy Controller and every reader share.
 const (

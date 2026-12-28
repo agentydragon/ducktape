@@ -2,7 +2,7 @@
 # kinds (cluster/providers/agentplane); their cdk8s_import bindings are in
 # //cluster/cdk8s/providers/crossplane.
 
-load("//devinfra/python:defs.bzl", "py_library")
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 py_library(
     name = "egress_credential",
@@ -55,4 +55,21 @@ py_library(
     srcs = ["policy_binding.py"],
     visibility = ["//cluster/cdk8s:__subpackages__"],
     deps = ["//cluster/cdk8s/providers/crossplane:policy_binding"],
+)
+
+py_test(
+    name = "test_policy",
+    srcs = ["test_policy.py"],
+    data = ["@nodejs_linux_amd64//:bin/node"],
+    env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
+    deps = [
+        ":policy_binding",
+        ":policy_set",
+        "//:conftest",
+        "//cluster/cdk8s:conftest",
+        "//cluster/cdk8s/providers/crossplane:policy_binding",
+        "//cluster/cdk8s/providers/crossplane:policy_set",
+        "@pypi//cdk8s",
+        "@pypi//pytest_bazel",
+    ],
 )

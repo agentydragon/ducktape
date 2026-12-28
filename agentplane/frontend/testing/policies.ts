@@ -109,7 +109,7 @@ export const BINDINGS: PolicyBinding[] = [
     environmentOwner: source === "sandbox" ? { uid: "sandbox-uid", controllerManaged: true } : undefined,
     // PolicyService pins the subject and each set by UID alone; a missing set's UID is one no set has.
     spec: {
-      subject: { identity: { uid: "identity-sandbox-policy-identity" } },
+      subject: { selector: { case: "identity", value: { uid: "identity-sandbox-policy-identity" } } },
       policySetRefs: sets.map((name) => ({ uid: setsByName.get(name)?.identity?.uid ?? `set-${name}` })),
       ...(expires ? { expiresAt: timestampFromDate(new Date(expires)) } : {}),
     },

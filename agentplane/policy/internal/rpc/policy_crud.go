@@ -104,6 +104,8 @@ func canonicalPolicyRules(spec *resourcepb.PolicySetSpec) (*resourcepb.PolicySet
 			tag = sessionrule.RuleType
 		case resourcepb.RuleKind_RULE_KIND_ENVIRONMENT:
 			tag = "environment"
+		case resourcepb.RuleKind_RULE_KIND_STORAGE_POOL:
+			tag = resolution.StoragePoolRuleType
 		case resourcepb.RuleKind_RULE_KIND_GIT_SMART_HTTP:
 			tag = resources.GitSmartHTTPRuleType
 		case resourcepb.RuleKind_RULE_KIND_GITHUB_API:
@@ -541,8 +543,11 @@ func checkedPolicyBinding(name string, spec *resourcepb.PolicyBindingSpec) error
 }
 
 func validateBindingSpec(spec *resourcepb.PolicyBindingSpec) error {
-	if err := validateSubject(spec.GetSubject()); err != nil {
-		return err
+	// Only the policy-manager CRUD methods accept a grant to all Identities.
+	if !resolution.AllIdentities(spec.GetSubject()) {
+		if err := validateSubject(spec.GetSubject()); err != nil {
+			return err
+		}
 	}
 	if expires := spec.GetExpiresAt(); expires != nil && expires.CheckValid() != nil {
 		return status.Error(codes.InvalidArgument, "expires_at must be a valid timestamp")
@@ -601,6 +606,8 @@ func validateRules(rules []*resourcepb.Rule) error {
 					valid = valid && resolution.EnvironmentTargetPinned(target)
 				}
 			}
+		case resolution.StoragePoolRuleType:
+			valid = resolution.StoragePoolRead(rule)
 		case "environment":
 			valid = len(rule.Operations) > 0 && len(rule.Environments) > 0 && len(rule.Environments) <= 256
 			for _, operation := range rule.Operations {

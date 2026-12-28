@@ -198,6 +198,13 @@ func checkRules(t *testing.T, a admission) {
 	check("self", true, environment(resume, self))
 	check("bind-self", true, environment(bind, self))
 	check("read", true, environment([]any{"read"}, object{"sandbox": pinned}))
+	check("pool-read", true, object{"type": "storage_pool", "operations": []any{"read"}})
+	check("pool-missing-operation", false, object{"type": "storage_pool"})
+	check("pool-control", false, object{"type": "storage_pool", "operations": []any{"control"}})
+	check("pool-mixed", false, object{"type": "storage_pool", "operations": []any{"read", "create"}})
+	check("pool-duplicate", false, object{"type": "storage_pool", "operations": []any{"read", "read"}})
+	check("pool-selector", false, object{"type": "storage_pool", "operations": []any{"read"}, "environments": []any{self}})
+	check("pool-host", false, object{"type": "storage_pool", "operations": []any{"read"}, "hosts": []any{"example.com"}})
 	check("multiple-operations", true, environment([]any{"read", "resume", "bind_session"}, object{"sandbox": pinned, "boundIdentity": worker}))
 	check("multiple-targets", true, environment(resume, object{"sandbox": pinned}, self))
 
@@ -261,6 +268,12 @@ func checkBindings(t *testing.T, a admission) {
 	}{
 		{"service-account", true, account},
 		{"identity", true, identity},
+		{"all", true, object{"allIdentities": true}},
+		{"all-false", false, object{"allIdentities": false}},
+		{"all-identity", false, object{"allIdentities": true, "identity": identity["identity"]}},
+		{"all-service-account", false, object{"allIdentities": true, "namespace": "test", "name": "test-workload"}},
+		{"all-name", false, object{"allIdentities": true, "name": "test-workload"}},
+		{"all-namespace", false, object{"allIdentities": true, "namespace": "test"}},
 		{"both", false, object{"namespace": "test", "name": "test-workload", "identity": identity["identity"]}},
 		{"identity-namespace", false, object{"namespace": "test", "identity": identity["identity"]}},
 		{"empty-subject", false, object{}},

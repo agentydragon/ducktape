@@ -22,6 +22,7 @@ from pydantic import AnyHttpUrl
 from agentplane.mcp_edge import config_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import ACTIONS_URI, APP_URI, MCP_EDGE_URI, POLICY_CONTROLLER_URI
+from agentplane.proto import database_pool_pb2
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import actions, app as app_component, database, docs, policy_controller, workload_tls
 from cluster.cdk8s.agentplane.environment import Environment
@@ -111,6 +112,7 @@ class McpEdge(Construct):
             self, env, container=workload.container, name=NAME, uri=MCP_EDGE_URI
         )
         settings_contract = config_pb2.Settings(
+            database_pool=database_pool_pb2.DatabasePool(max_open=6, max_idle=4),
             rpc=serving_tls.spiffe_listener(self.tls.pod_port),
             operator_services=[APP_URI],
             actions_tls=serving_tls.client_tls(ACTIONS_URI, client_uri=MCP_EDGE_URI),

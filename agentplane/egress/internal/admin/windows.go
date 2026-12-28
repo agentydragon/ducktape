@@ -15,8 +15,6 @@ import (
 	"github.com/google/uuid"
 )
 
-const windowSubscriberQueue = 16
-
 var errWindowOverflow = errors.New("decision window subscriber overflow")
 
 // windowUpdate is a change to a subject's window, or with heartbeat and no change, proof that the
@@ -46,6 +44,8 @@ type subjectWindow struct {
 }
 
 type decisionWindows struct {
+	subscriberQueue int
+
 	decisions Decisions
 	changes   Changes
 	window    history.Window
@@ -56,9 +56,10 @@ type decisionWindows struct {
 	lastProbe time.Time
 }
 
-func newDecisionWindows(decisions Decisions, changes Changes) *decisionWindows {
+func newDecisionWindows(decisions Decisions, changes Changes, subscriberQueue int) *decisionWindows {
 	windows := &decisionWindows{
-		decisions: decisions, changes: changes, window: decisions.Window(),
+		subscriberQueue: subscriberQueue,
+		decisions:       decisions, changes: changes, window: decisions.Window(),
 		active: make(map[decision.Subject]*subjectWindow), probeGate: make(chan struct{}, 1),
 	}
 	windows.probeGate <- struct{}{}
@@ -93,7 +94,7 @@ func (w *decisionWindows) subscribe(ctx context.Context, subject decision.Subjec
 	if state.err != nil {
 		state.waiters--
 		if state.initialized {
-			subscriber := &windowSubscriber{updates: make(chan windowUpdate, windowSubscriberQueue), done: make(chan struct{}), err: state.err}
+			subscriber := &windowSubscriber{updates: make(chan windowUpdate, w.subscriberQueue), done: make(chan struct{}), err: state.err}
 			close(subscriber.done)
 			return subscriber, decisionsOf(state.records), nil
 		}
@@ -105,7 +106,7 @@ func (w *decisionWindows) subscribe(ctx context.Context, subject decision.Subjec
 		return nil, nil, errors.New("decision window ended while subscribing")
 	}
 	state.waiters--
-	subscriber := &windowSubscriber{updates: make(chan windowUpdate, windowSubscriberQueue), done: make(chan struct{})}
+	subscriber := &windowSubscriber{updates: make(chan windowUpdate, w.subscriberQueue), done: make(chan struct{})}
 	state.subscribers[subscriber] = struct{}{}
 	return subscriber, decisionsOf(state.records), nil
 }

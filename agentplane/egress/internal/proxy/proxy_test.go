@@ -278,7 +278,7 @@ func (l *lab) allow(rules ...*resourcepb.Rule) {
 	l.index.Rules.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Name: "runner", Namespace: policyNamespace},
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: string(l.workload.Identity.UID)}},
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: string(l.workload.Identity.UID)}}},
 			PolicySetRefs: policytest.SetRefs("egress"),
 		},
 	})

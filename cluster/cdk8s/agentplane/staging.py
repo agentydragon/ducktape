@@ -5,6 +5,10 @@ Google Calendar MCP action groups.
 
 from __future__ import annotations
 
+from agentplane_m_policybinding_crds.works.allegedly.m.agentplane import (
+    PolicyBinding,
+    PolicyBindingSpecForProviderSubject,
+)
 from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySet, PolicySetSpec, PolicySetSpecForProvider
 from agentplane_m_storagepool_crds.works.allegedly.m.agentplane import (
     StoragePool,
@@ -154,6 +158,7 @@ from cluster.cdk8s.litellm.secrets import ANTHROPIC_API_KEY
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.monitoring import mimir
 from cluster.cdk8s.providers.agentplane.identity import Identity
+from cluster.cdk8s.providers.agentplane.policy_binding import git_owned_policy_binding_spec
 from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf, Rule
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, IngressRule, NetworkPolicy
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
@@ -1183,6 +1188,20 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         egress_upstream_ca_secrets=POSTGRES_CA_COPIES,
     )
     _allow_http_body_job_mimir_queries(chart, env)
+    pool_read = PolicySet(
+        chart,
+        "policy-set-storage-pool-read",
+        metadata=ApiObjectMetadata(name="storage-pool-read", namespace=env.namespace),
+        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=[Rule.storage_pool_read()])),
+    )
+    PolicyBinding(
+        chart,
+        "policy-binding-storage-pool-read",
+        metadata=ApiObjectMetadata(name=pool_read.name, namespace=env.namespace),
+        spec=git_owned_policy_binding_spec(
+            subject=PolicyBindingSpecForProviderSubject(all_identities=True), policy_sets=[pool_read.name]
+        ),
+    )
     for name, storage_class in ((_HDD_POOL, piraeus_storage.HDD_LOCAL), (_SSD_POOL, piraeus_storage.SSD_LOCAL)):
         StoragePool(
             chart,

@@ -6,6 +6,8 @@ import {
   IconFingerprint,
   IconHeartbeat,
   IconListCheck,
+  IconLogs,
+  IconMessages,
   IconPlus,
   IconSettings,
   IconX,
@@ -162,9 +164,17 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
           >
             <Tabs.List grow aria-label="Conversations and execution">
               <Tabs.Tab value="threads" title="Experimental">
-                Threads
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <IconMessages aria-hidden="true" />
+                  Threads
+                </span>
               </Tabs.Tab>
-              <Tabs.Tab value="sessions">Sessions{running === undefined ? "" : " · " + running + " running"}</Tabs.Tab>
+              <Tabs.Tab value="sessions">
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <IconLogs aria-hidden="true" />
+                  Sessions{running === undefined ? "" : " · " + running + " running"}
+                </span>
+              </Tabs.Tab>
             </Tabs.List>
             <Tabs.Panel value="threads">
               <ThreadIndex onNavigate={closeIfPhone} active={showThreads} />
