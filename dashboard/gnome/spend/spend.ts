@@ -203,6 +203,26 @@ function formatSyncAge(timestamp) {
 
 export const PlaidSpendIndicator: typeof DashboardIndicator = GObject.registerClass(
   class PlaidSpendIndicator extends DashboardIndicator {
+    // `declare` fields emit no JS, so _init's assignments stay authoritative.
+    declare protected _view: any;
+    declare protected _historyGetter: DBusGetter;
+    declare protected _history: any;
+    declare protected _historyError: boolean;
+    declare protected _fixtureMode: boolean;
+    declare protected _testMode: boolean;
+    declare protected _statusItem: any;
+    declare protected _box: any;
+    declare protected _icon: any;
+    declare protected _label: any;
+    declare protected _paceWindowLabel: any;
+    declare protected _paceLabel: any;
+    declare protected _sparklineUnavailable: any;
+    declare protected _sparkline: any;
+    declare protected _sparklineColors: any;
+    declare protected _panelText: string;
+    declare protected _panelLevel: any;
+    declare protected _sparklineEnabled: boolean;
+
     _init(settings: any, openPreferences: any, busAddress: any, session: any): void {
       super._init("Plaid Spend", settings, openPreferences, session, {
         name: "works.allegedly.Dashboard",
@@ -298,7 +318,7 @@ export const PlaidSpendIndicator: typeof DashboardIndicator = GObject.registerCl
       else this._statusItem.label.remove_style_class_name("spend-live");
     }
 
-    _canRefreshHistory(): void {
+    _canRefreshHistory(): boolean {
       return this._status === "live" && (this._sourceHealth === "healthy" || this._sourceHealth === "degraded");
     }
 
@@ -318,7 +338,7 @@ export const PlaidSpendIndicator: typeof DashboardIndicator = GObject.registerCl
       this._historyGetter.read(
         this._daemon.proxy,
         (raw) => {
-          const history = JSON.parse(raw);
+          const history = JSON.parse(raw as string);
           if (!history || history.status !== "active" || !Array.isArray(history.windows))
             throw new Error("Pace history unavailable");
           this._history = history;
@@ -332,7 +352,7 @@ export const PlaidSpendIndicator: typeof DashboardIndicator = GObject.registerCl
       );
     }
 
-    _historyPoints(): void {
+    _historyPoints(): any[] {
       const periodId = this._settings.get_string("spend-pace-window") === "30d" ? "rolling_30d" : "rolling_7d";
       const windows = Array.isArray(this._history?.windows) ? this._history.windows : [];
       const window = windows.find((candidate) => candidate?.period_id === periodId);
@@ -406,12 +426,12 @@ export const PlaidSpendIndicator: typeof DashboardIndicator = GObject.registerCl
         }
         cr.setLineWidth(1.5);
         const palette = Object.fromEntries(
-          Object.entries(this._sparklineColors).map(([level, actor]) => [
+          Object.entries(this._sparklineColors).map(([level, actor]: [string, any]) => [
             level,
             actor.get_theme_node().get_foreground_color(),
           ])
         );
-        let previous = null;
+        let previous: [number, number] | null = null;
         values.forEach((value, index) => {
           if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
             previous = null;
@@ -478,11 +498,11 @@ export const PlaidSpendIndicator: typeof DashboardIndicator = GObject.registerCl
       const pace = active ? selectedPace(allowance, recent, window) : null;
       const visible = new Set(this._settings.get_strv("spend-panel-visible"));
       if (!current) visible.add("status");
-      const labels = [];
+      const labels: string[] = [];
       const points = this._historyPoints();
       const count = points.filter((point) => typeof point?.observed_daily_minor_units === "number").length;
       const sparkline = count >= 2 ? this._sparkline : this._sparklineUnavailable;
-      let fallback = null;
+      let fallback: string | null = null;
       if (!cached && this._status === "authentication-required") fallback = "Sign in";
       else if (!cached && this._status === "authorizing") fallback = "Signing in…";
       else if (!this._hasView && transportOffline) fallback = "Offline";
@@ -591,14 +611,14 @@ export const PlaidSpendIndicator: typeof DashboardIndicator = GObject.registerCl
 
     _exportTestInterface(): void {
       this._unexportTestInterface = exportSpendShellTest(this, {
-        getNow: () => TEST_NOW_MS,
+        getNow: () => TEST_NOW_MS ?? Date.now(),
         advanceClock: (seconds) => {
-          TEST_NOW_MS += seconds * 1000;
+          TEST_NOW_MS = (TEST_NOW_MS ?? Date.now()) + seconds * 1000;
         },
       });
     }
 
-    _addReadOnly(text: any, styleClass: any = null): void {
+    _addReadOnly(text: any, styleClass: any = null): PopupMenu.PopupMenuItem {
       const item = new PopupMenu.PopupMenuItem(text, { reactive: false, can_focus: false });
       item.add_style_class_name("spend-read-only");
       if (styleClass) item.label.add_style_class_name(styleClass);
@@ -738,7 +758,7 @@ export const PlaidSpendIndicator: typeof DashboardIndicator = GObject.registerCl
       const hasViewDashboardUrl = typeof viewDashboardUrl === "string" && viewDashboardUrl.startsWith("https://");
       addDashboardMenuActions(this.menu, {
         openPreferences: this._openPreferences,
-        session: this._session,
+        session: this._session as { call(method: string): void } | null,
         dashboardUrl: hasViewDashboardUrl ? viewDashboardUrl : "https://dashboard.allegedly.works/spending",
         dashboardLabel: hasViewDashboardUrl ? "Check a purchase / dashboard…" : "Open in Dashboard",
         loginVisible: this._status === "authentication-required",

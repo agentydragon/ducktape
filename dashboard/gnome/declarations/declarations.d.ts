@@ -24,7 +24,7 @@ declare module "gi://Gio" {
   export namespace BusNameOwnerFlags {
     const NONE: number;
   }
-  export const DBus: { session: unknown };
+  export const DBus: { session: { emit_signal(...args: unknown[]): void } };
   export function bus_own_name(
     busType: number,
     name: string,
@@ -44,8 +44,9 @@ declare module "gi://Gio" {
     static new_for_xml(xml: string): { interfaces: { name: string }[] };
   }
   export class DBusExportedObject {
-    static wrapJSObject(xml: string, methods: Record<string, (...args: never[]) => unknown>): DBusExportedObject;
+    static wrapJSObject(xml: string, methods: Record<string, unknown>): DBusExportedObject;
     get_info(): { name: string };
+    emit_signal(name: string, parameters: unknown): void;
     export(connection: unknown, path: string): void;
     unexport(): void;
   }
@@ -84,17 +85,6 @@ declare module "gi://Gio" {
     set_exit_on_close(setting: boolean): void;
     connect(signal: string, callback: () => void): number;
     close(cancellable: unknown, callback: unknown): void;
-  }
-}
-
-declare module "resource:///org/gnome/shell/ui/popupMenu.js" {
-  export class PopupMenuItem {
-    visible: boolean;
-    constructor(label: string);
-    connect(signal: string, callback: () => void): number;
-  }
-  export interface Menu {
-    addMenuItem(item: PopupMenuItem): void;
   }
 }
 
@@ -142,8 +132,14 @@ declare module "gi://GLib" {
   export const PRIORITY_DEFAULT: number;
   export function timeout_add_seconds(priority: number, seconds: number, callback: () => number): number;
   export function source_remove(id: number): boolean;
+  export class MainLoop {
+    static new(context: unknown, is_running: boolean): { run(): void; quit(): void };
+  }
   export const SOURCE_REMOVE: number;
   export const SOURCE_CONTINUE: number;
+  export class Variant {
+    constructor(format: string, value: unknown);
+  }
 }
 
 declare module "gi://GObject" {
@@ -156,11 +152,18 @@ declare module "resource:///org/gnome/shell/ui/panelMenu.js" {
       connect(signal: string, callback: (...args: unknown[]) => void): number;
       disconnect(id: number): void;
       isOpen: boolean;
+      addMenuItem(item: unknown): void;
+      removeAll(): void;
+      box: { add_style_class_name(name: string): void; remove_style_class_name(name: string): void };
     };
+    accessible_name: string;
     _init(...args: unknown[]): void;
     connect(signal: string, callback: (...args: unknown[]) => void): number;
     disconnect(id: number): void;
     destroy(): void;
+    add_child(child: unknown): void;
+    remove_child(child: unknown): void;
+    get_theme_node(): { get_foreground_color(): { red: number; green: number; blue: number } };
   }
 }
 
@@ -168,6 +171,7 @@ declare module "gi://GLib" {
   export function file_get_contents(path: string): [boolean, Uint8Array];
   export function getenv(name: string): string | null;
   export function markup_escape_text(text: string): string;
+  export function markup_escape_text(text: string, length: number): string;
   export function idle_add(priority: number, callback: () => number): number;
   export const PRIORITY_DEFAULT_IDLE: number;
   export function getenv(name: string): string | null;
@@ -186,8 +190,18 @@ declare module "resource:///org/gnome/shell/extensions/extension.js" {
 
 declare module "resource:///org/gnome/shell/ui/main.js" {
   export function notifyError(title: string, message: string): void;
+  export const overview: {
+    hide(): void;
+    visible: boolean;
+  };
   export const panel: {
     addToStatusArea(role: string, indicator: unknown, position?: number, box?: string): unknown;
+    statusArea: {
+      dateMenu: {
+        hide(): void;
+        show(): void;
+      };
+    };
   };
 }
 
@@ -225,6 +239,9 @@ declare module "gi://St" {
     connect(signal: string, callback: (area: DrawingArea) => void): number;
   }
   export class GenericAccessible {
+    static new_for_actor(actor: unknown): GenericAccessible;
+    connect(signal: string, callback: (...args: unknown[]) => void): number;
+    disconnect(id: number): void;
     add_state(state: number): void;
     remove_state(state: number): void;
   }
@@ -258,23 +275,38 @@ declare module "gi://Atk" {
   export function role_get_name(role: number): string;
   export namespace Role {
     const FILLER: number;
+    const LEVEL_BAR: number;
   }
   export namespace StateType {
     const EXPANDED: number;
     const COLLAPSED: number;
     const FOCUSABLE: number;
+    const EXPANDABLE: number;
   }
 }
 
 declare module "resource:///org/gnome/shell/ui/popupMenu.js" {
   export class PopupMenuItem {
     visible: boolean;
-    label: { text: string; clutter_text: { line_wrap: boolean; line_wrap_mode: unknown; ellipsize: number } };
+    label: {
+      text: string;
+      clutter_text: { line_wrap: boolean; line_wrap_mode: unknown; ellipsize: number };
+      add_style_class_name(name: string): void;
+      remove_style_class_name(name: string): void;
+      set_markup(markup: string): void;
+      get_text(): string;
+      set_text(text: string): void;
+      x_expand: boolean;
+    };
     constructor(label: string, opts?: { reactive?: boolean; can_focus?: boolean });
     connect(signal: string, callback: (...args: unknown[]) => void): number;
     addMenuItem(item: unknown): void;
     add_style_class_name(name: string): void;
     set_sensitive(sensitive: boolean): void;
+    setSensitive(sensitive: boolean): void;
+    _field: any;
+    accessible_name: string;
+    insert_child_below(child: unknown, sibling: unknown): void;
     set_accessible_state(state: number, enabled: boolean): void;
     add_accessible_state(state: number): void;
     remove_accessible_state(state: number): void;
@@ -283,11 +315,27 @@ declare module "resource:///org/gnome/shell/ui/popupMenu.js" {
     activate(): void;
   }
   export class PopupBaseMenuItem extends PopupMenuItem {
-    _box: { add_child(child: unknown): void; replace_child(oldChild: unknown, newChild: unknown): void };
+    constructor(props?: { reactive?: boolean; can_focus?: boolean });
+    _box: any;
+    _summaryLabel: any;
+    _grantLabel: any;
+    _amount: any;
+    _context: any;
+    _detailRows: any;
+    _usageLabel: any;
+    _resetLabel: any;
+    _forecastLabel: any;
+    _heading: any;
     label_actor: unknown;
+    add_child(child: unknown): void;
+    replace_child(oldChild: unknown, newChild: unknown): void;
+    get_children(): any[];
   }
-  export class PopupSeparatorMenuItem extends PopupBaseMenuItem {}
+  export class PopupSeparatorMenuItem extends PopupBaseMenuItem {
+    constructor(label?: string);
+  }
   export class PopupSubMenuMenuItem extends PopupBaseMenuItem {
+    constructor(label?: string, props?: { reactive?: boolean; can_focus?: boolean });
     menu: { addMenuItem(item: unknown): void; removeAll(): void; box: { add_style_class_name(name: string): void } };
   }
   export interface Menu {

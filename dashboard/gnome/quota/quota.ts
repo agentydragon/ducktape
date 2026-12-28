@@ -30,7 +30,7 @@ import {
   quotaMeterText,
 } from "./presentation.js";
 
-let fixtureNowMs = null;
+let fixtureNowMs: number | null = null;
 
 function nowMs() {
   return fixtureNowMs ?? Date.now();
@@ -108,7 +108,7 @@ function isApiProvider(providerId) {
 }
 
 function grantDetails(grant) {
-  const facts = [];
+  const facts: { field: string; value: unknown }[] = [];
   if (!grant.original_repeats_remaining) facts.push({ field: "Original", value: grant.original });
   if (grant.exact_remaining) facts.push({ field: "Remaining", value: grant.exact_remaining });
   const expiry = grant.expires_at && formatDeadline(grant.expires_at, new Date(nowMs()), true);
@@ -119,7 +119,7 @@ function grantDetails(grant) {
 }
 
 function readingGroups(state) {
-  const groups = new Map();
+  const groups = new Map<unknown, { name: unknown; balances: unknown[]; grants: unknown[] }>();
   for (const [kind, readings] of [
     ["balances", state.balances],
     ["grants", state.grants],
@@ -127,7 +127,7 @@ function readingGroups(state) {
     for (const reading of readings) {
       const name = reading.group || null;
       if (!groups.has(name)) groups.set(name, { name, balances: [], grants: [] });
-      groups.get(name)[kind].push(reading);
+      groups.get(name)![kind].push(reading);
     }
   }
   return groups.size ? [...groups.values()] : [{ name: null, balances: [], grants: [] }];
@@ -149,7 +149,7 @@ function headerBalance(group) {
 }
 
 function balanceDetails(balances) {
-  const details = [];
+  const details: string[] = [];
   for (const balance of balances) {
     if (balance.pool_detail) details.push(`${balance.label}: ${balance.pool_detail}`);
     if (balance.exact_value) details.push(`${balance.label}: exact ${balance.exact_value}`);
@@ -230,6 +230,19 @@ const PROVIDER_DEFS = [
 
 export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
   class QuotaIndicator extends DashboardIndicator {
+    // `declare` fields emit no JS, so _init's assignments stay authoritative.
+    declare protected _iconsDir: string;
+    declare protected _testNow: any;
+    declare protected _statusRow: any;
+    declare protected _fixtureMode: boolean;
+    declare protected _providers: any[];
+    declare protected _viewConnectionError: any;
+    declare protected _panelBox: any;
+    declare protected _emptyLabel: any;
+    declare protected _connectionErrorRow: any;
+    declare protected _signInItem: any;
+    declare protected _actions: any;
+
     _init(settings: any, extensionPath: any, openPreferences: any, busAddress: any, session: any): void {
       const disconnected = (error) => this._setStreamState("offline", errorMessage(error));
       super._init("AI Quota Tracker", settings, openPreferences, session, {
@@ -368,7 +381,7 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
       );
       const authRequired = this._status === "authentication-required";
       this._actions.setLoginVisible(authRequired);
-      const errors = [];
+      const errors: string[] = [];
       if (authRequired && this._error && this._error !== "Dashboard needs you to sign in")
         errors.push(`Sign-in error: ${this._error}`);
       if (this._status === "offline" && this._error) errors.push(`Desktop sync error: ${this._error}`);
@@ -420,7 +433,7 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
       this.add_child(box);
     }
 
-    _makeIcon(filename: any): void {
+    _makeIcon(filename: any): any {
       return new St.Icon({
         gicon: Gio.icon_new_for_string(`${this._iconsDir}/${filename}`),
         style_class: "quota-icon",
@@ -444,7 +457,7 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
       if (apiProviders.length) this._addProviderSection("API balances", apiProviders);
       this._actions = addDashboardMenuActions(this.menu, {
         openPreferences: this._openPreferences,
-        session: this._session,
+        session: this._session as { call(method: string): void } | null,
         dashboardUrl: "https://dashboard.allegedly.works/aiquota",
       });
       this._signInItem = this._actions.login;
@@ -485,7 +498,7 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
       }
     }
 
-    _makeSummaryRow(): void {
+    _makeSummaryRow(): any {
       const item = new PopupMenu.PopupSubMenuMenuItem("");
       item.add_style_class_name("quota-popup-bar-item");
       item.add_style_class_name("quota-popup-read-only");
@@ -497,7 +510,7 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
       return item;
     }
 
-    _makeHeader(): void {
+    _makeHeader(): any {
       const item = this._makeSummaryRow();
       item.label.add_style_class_name("quota-popup-header");
       const spacer = item.get_children().find((child) => child.has_style_class_name("popup-menu-item-expander"));
@@ -506,7 +519,7 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
       return item;
     }
 
-    _makeContentRow(orientation: any): void {
+    _makeContentRow(orientation: any): any {
       const item = this._makeSummaryRow();
       item.label.hide();
       item.label_actor = null;
@@ -555,7 +568,7 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
       });
     }
 
-    _makeTextRow(): void {
+    _makeTextRow(): any {
       const item = new PopupMenu.PopupBaseMenuItem({ reactive: false, can_focus: false });
       item.add_style_class_name("quota-popup-read-only");
       item.add_style_class_name("quota-popup-bar-item");
@@ -567,7 +580,7 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
       return item;
     }
 
-    _makeGrantRow({ header = false }: { header?: boolean } = {}): void {
+    _makeGrantRow({ header = false }: { header?: boolean } = {}): any {
       const item = header
         ? new PopupMenu.PopupBaseMenuItem({ reactive: false, can_focus: false })
         : this._makeContentRow(Clutter.Orientation.HORIZONTAL);
@@ -598,7 +611,7 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
       return item;
     }
 
-    _makeQuotaRow(label: any): void {
+    _makeQuotaRow(label: any): any {
       const item = new St.BoxLayout({
         style_class: "quota-popup-bar-content quota-popup-bar-item",
         orientation: Clutter.Orientation.VERTICAL,
@@ -646,7 +659,7 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
     // Match the web board's two-marker meter: the colored fill is quota used,
     // the tick is time elapsed, and the shaded gap makes the pace deviation
     // visible without needing a second bar.
-    _makeQuotaBar(): void {
+    _makeQuotaBar(): any {
       const track = new St.Widget({
         style_class: "quota-bar-track",
         x_expand: true,
@@ -717,7 +730,7 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
       bar.fill.add_style_class_name(`quota-${tint}`);
     }
 
-    _mapWindow(w: any): void {
+    _mapWindow(w: any): any {
       if (!w) return null;
       const resetAtMs = w.reset_at ? new Date(w.reset_at).getTime() : null;
       return {
@@ -738,7 +751,7 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
       };
     }
 
-    _mapExtraSpend(extra: any): void {
+    _mapExtraSpend(extra: any): any {
       if (!extra) return null;
       return { used_usd: extra.used_usd, monthly_limit_usd: extra.monthly_limit_usd };
     }
@@ -1023,7 +1036,7 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
 
     _renderStatusRow(item: any, state: any): void {
       const { staleAge } = effectiveState(state);
-      const parts = [];
+      const parts: string[] = [];
       const { resetPending, status } = quotaActivity(
         state.windows.map((window) => withLiveReset(window)),
         staleAge != null,
@@ -1073,7 +1086,7 @@ export const QuotaIndicator: typeof DashboardIndicator = GObject.registerClass(
     }
 
     _renderMeterDetails(item: any, windows: any, staleAge: any, zeroDetail: any): void {
-      const details = [];
+      const details: string[] = [];
       if (windows.length) {
         for (const window of windows.map((window) => withLiveReset(window))) {
           if (staleAge == null && window.pace) details.push(`${window.label} pace: ${window.pace}`);

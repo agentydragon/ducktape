@@ -12,13 +12,14 @@ ts_config(
 ts_library(
     name = "spendTest",
     srcs = [
+        "shellTest.d.ts",
         "spendTest.ts",
+        "//dashboard/gnome/declarations",
     ],
     isolated_typecheck = True,
     tsconfig = ":tsconfig",
     visibility = ["//dashboard/gnome:__pkg__"],
     deps = [
-        "//dashboard/gnome/declarations",
         "//gnome:shellTest",
     ],
 )
@@ -27,26 +28,31 @@ ts_library(
     name = "panelOrder",
     srcs = [
         "panelOrder.ts",
+        "//dashboard/gnome/declarations",
     ],
     isolated_typecheck = True,
     tsconfig = ":tsconfig",
     visibility = ["//dashboard/gnome:__pkg__"],
-    deps = ["//dashboard/gnome/declarations"],
 )
 
 ts_library(
     name = "spend",
     srcs = [
+        "dbus.d.ts",
+        "indicator.d.ts",
         "spend.ts",
+        "status.d.ts",
+        "//dashboard/gnome/declarations",
     ],
     isolated_typecheck = True,
     tsconfig = ":tsconfig",
     visibility = ["//dashboard/gnome:__pkg__"],
     deps = [
+        ":panelOrder",
+        ":spendTest",
         "//dashboard/gnome:indicator",
         "//dashboard/gnome:lifecycle",
         "//dashboard/gnome:status",
-        "//dashboard/gnome/declarations",
     ],
 )
 
@@ -81,12 +87,13 @@ ts_library(
     testonly = True,
     srcs = [
         "fake-daemon.ts",
+        "gnome-fake-daemon.d.ts",
+        "//dashboard/gnome/declarations",
     ],
     data = ["dbus/fake-control.xml"],
     isolated_typecheck = True,
     tsconfig = ":tsconfig",
     deps = [
-        "//dashboard/gnome/declarations",
         "//gnome/testing:fake_daemon_js",
     ],
 )

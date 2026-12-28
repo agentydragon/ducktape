@@ -13,7 +13,7 @@ const daemon = new FakeViewDaemon({
   }),
 });
 let history = "null";
-const pendingHistory = [];
+const pendingHistory: { invocation: { return_value(v: unknown): void }; history: string }[] = [];
 daemon.run(
   {
     Status: "live",

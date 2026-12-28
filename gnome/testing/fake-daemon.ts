@@ -29,7 +29,7 @@ export class FakeViewDaemon {
   replies = 0;
   pendingViews: { invocation: { return_value(v: unknown): void }; view: string }[] = [];
   nameOwner = 0;
-  loop: unknown;
+  loop: { run(): void; quit(): void };
 
   constructor({
     name,
@@ -82,8 +82,8 @@ export class FakeViewDaemon {
 
   run(
     properties: Record<string, unknown>,
-    controlMethods: Record<string, (...args: never[]) => unknown> = {},
-    sessionMethods: Record<string, (...args: never[]) => unknown> = {}
+    controlMethods: Record<string, (...args: any[]) => unknown> = {},
+    sessionMethods: Record<string, (...args: any[]) => unknown> = {}
   ): void {
     const daemon = this;
     const service = Gio.DBusExportedObject.wrapJSObject(loadInterfaceXml(this.interfaceFile), {
@@ -100,9 +100,9 @@ export class FakeViewDaemon {
       },
     });
     const session = Gio.DBusExportedObject.wrapJSObject(SESSION_XML, {
-      Login: (...args) => sessionMethods.Login?.(...args),
-      Logout: (...args) => sessionMethods.Logout?.(...args),
-      Refresh: (...args) => sessionMethods.Refresh?.(...args),
+      Login: (...args: any[]) => sessionMethods.Login?.(...args),
+      Logout: (...args: any[]) => sessionMethods.Logout?.(...args),
+      Refresh: (...args: any[]) => sessionMethods.Refresh?.(...args),
       GetStatus: () => sessionMethods.GetStatus?.() ?? "live",
       WaitForLoad: () => sessionMethods.WaitForLoad?.() ?? "live",
       GetSnapshot: () => sessionMethods.GetSnapshot?.() ?? ["live", this.currentView, this.currentView],

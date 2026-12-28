@@ -12,6 +12,45 @@ import * as PanelMenu from "resource:///org/gnome/shell/ui/panelMenu.js";
 // the ViewDaemon configuration and their own panel/popup rendering; daemon
 // connection, stream-state fields, and teardown live here.
 class DashboardIndicatorBase extends PanelMenu.Button {
+  // `declare` fields emit no JS: GJS runs _init before class-field
+  // initializers, so initializers here would clobber _init's assignments.
+  // All initialization lives in _init below.
+  declare protected _settings: GioTypes.Settings;
+  declare protected _openPreferences: () => void;
+  declare protected _session: unknown;
+  declare protected _viewLifecycle: DashboardViewLifecycle;
+  declare protected _destroyed: boolean;
+  declare protected _status: string;
+  declare protected _remoteView: string;
+  declare protected _error: string;
+  declare protected _hasView: boolean;
+  declare protected _sourceHealth: string;
+  declare protected _sourceDetail: string;
+  declare protected _observedAt: number;
+  declare protected _freshness: string;
+  declare protected _lastAttemptAt: number;
+  declare protected _nextRetryAt: number;
+  declare protected _menuOpenId: number | null;
+  declare protected _settingsChangedId: number | null;
+  declare protected _tickId: number;
+  declare protected _daemon: ViewDaemon;
+  declare protected _invalidViewDetail: string;
+  declare protected _unexportTestInterface: (() => void) | null;
+
+  protected _canRefreshHistory(): boolean {
+    return false;
+  }
+
+  protected _onPropertiesRead(_couldRefreshHistory: boolean): void {}
+
+  protected _onAcceptedView(_accepted: { view: Record<string, unknown>; status: string | null }): void {}
+
+  protected _onInvalidView(_error: unknown): void {}
+
+  protected _render(): void {
+    throw new Error("subclass must implement _render");
+  }
+
   _init(
     title: string,
     settings: GioTypes.Settings,
@@ -58,7 +97,7 @@ class DashboardIndicatorBase extends PanelMenu.Button {
   }
 
   _readProperties(proxy: GioTypes.DBusProxy, lastAttemptAt: number, nextRetryAt: number): void {
-    const couldRefreshHistory = this._canRefreshHistory?.() ?? false;
+    const couldRefreshHistory = this._canRefreshHistory();
     const properties = this._viewLifecycle.readProperties(proxy, lastAttemptAt, nextRetryAt, {
       hasView: this._hasView,
       previousObservedAt: this._observedAt,
@@ -71,7 +110,7 @@ class DashboardIndicatorBase extends PanelMenu.Button {
     this._sourceDetail = properties.sourceDetail;
     this._observedAt = properties.observedAt;
     this._freshness = properties.freshness;
-    this._onPropertiesRead?.(couldRefreshHistory);
+    this._onPropertiesRead(couldRefreshHistory);
     this._render();
   }
 
@@ -108,7 +147,7 @@ class DashboardIndicatorBase extends PanelMenu.Button {
       if (accepted.status) this._status = accepted.status;
       this._hasView = true;
       this._remoteView = typeof rawView === "string" ? rawView : "";
-      this._onAcceptedView?.(accepted);
+      this._onAcceptedView(accepted);
       this._render();
       return;
     }
@@ -116,7 +155,7 @@ class DashboardIndicatorBase extends PanelMenu.Button {
     this._sourceHealth = "unavailable";
     this._sourceDetail = this._invalidViewDetail;
     this._freshness = this._hasView ? "cached" : "unknown";
-    this._onInvalidView?.(accepted.error);
+    this._onInvalidView(accepted.error);
     this._render();
   }
 

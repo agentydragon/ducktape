@@ -13,12 +13,13 @@ ts_library(
     name = "quotaTest",
     srcs = [
         "quotaTest.ts",
+        "shellTest.d.ts",
+        "//dashboard/gnome/declarations",
     ],
     isolated_typecheck = True,
     tsconfig = ":tsconfig",
     visibility = ["//dashboard/gnome:__pkg__"],
     deps = [
-        "//dashboard/gnome/declarations",
         "//gnome:dbus_ts",
         "//gnome:shellTest",
     ],
@@ -27,7 +28,11 @@ ts_library(
 ts_library(
     name = "quota",
     srcs = [
+        "indicator.d.ts",
+        "presentation.d.ts",
         "quota.ts",
+        "status.d.ts",
+        "//dashboard/gnome/declarations",
     ],
     isolated_typecheck = True,
     tsconfig = ":tsconfig",
@@ -37,7 +42,6 @@ ts_library(
         "//dashboard/gnome:indicator",
         "//dashboard/gnome:lifecycle",
         "//dashboard/gnome:status",
-        "//dashboard/gnome/declarations",
         "//dashboard/shared:presentation",
     ],
 )
@@ -66,12 +70,13 @@ ts_library(
     testonly = True,
     srcs = [
         "fake-daemon.ts",
+        "gnome-fake-daemon.d.ts",
+        "//dashboard/gnome/declarations",
     ],
     data = ["dbus/fake-control.xml"],
     isolated_typecheck = True,
     tsconfig = ":tsconfig",
     deps = [
-        "//dashboard/gnome/declarations",
         "//gnome/testing:fake_daemon_js",
     ],
 )
