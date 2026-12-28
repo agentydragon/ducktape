@@ -66,7 +66,7 @@ func (r *Reader) ReadSessionViewEntities(ctx context.Context, request *historypb
 			return nil
 		}
 		response.ProjectionEpoch, response.ThroughCursor = checkpoint.projectionEpoch, checkpoint.throughCursor
-		rows, err := sqlcdb.New(tx).EntityWindow(ctx, sqlcdb.EntityWindowParams{ThreadID: sessionID, ProjectionEpoch: checkpoint.projectionEpoch, ByIndex: kinds == nil, FirstIndex: start, LastIndex: end, Kinds: kinds, Ids: ids})
+		rows, err := sqlcdb.New(tx).EntityWindow(ctx, sqlcdb.EntityWindowParams{SessionID: sessionID, ProjectionEpoch: checkpoint.projectionEpoch, ByIndex: kinds == nil, FirstIndex: start, LastIndex: end, Kinds: kinds, Ids: ids})
 		if err != nil {
 			return err
 		}

@@ -14,7 +14,7 @@ import { SessionStatus_RequiredEnvironment } from "../../controlplane/session_di
 import { NotificationStatus } from "../notifications/notification_status";
 import { OpenInbox } from "../notifications/session_notices";
 import { useRequiredSessionsLive, RoutedSessionsLiveProvider } from "../sessions/live";
-import { SandboxesLiveProvider } from "../environments/live";
+import { EnvironmentsLiveProvider } from "../environments/live";
 import type { SettingsTab } from "../settings/dialog";
 import { Sidebar } from "./sidebar";
 import { useOffScreenChanges } from "../transport/change_views";
@@ -47,10 +47,13 @@ const IdentityPage = lazyScreen(
   "Identity page",
   async () => (await import("../identities/identity_page")).IdentityPage
 );
-const SandboxList = lazyScreen("Environments page", async () => (await import("../environments/list")).SandboxList);
-const SandboxRoute = lazyScreen(
+const EnvironmentList = lazyScreen(
+  "Environments page",
+  async () => (await import("../environments/list")).EnvironmentList
+);
+const EnvironmentRoute = lazyScreen(
   "Environment page",
-  async () => (await import("../environments/environment_page")).SandboxRoute
+  async () => (await import("../environments/environment_page")).EnvironmentRoute
 );
 // A dialog: until its chunk arrives, nothing opens.
 const Settings = lazyChunk(async () => (await import("../settings/dialog")).Settings);
@@ -73,8 +76,8 @@ const APP_ACTION_RENDERING = new ActionRenderingChunk(
 );
 
 // Hash routing: the API serves the bundle at "/" only, so no path has to reach the server.
-function sandboxPath(name: string): string {
-  return `/sandboxes/${encodeURIComponent(name)}`;
+function environmentPath(name: string): string {
+  return `/environments/${encodeURIComponent(name)}`;
 }
 
 function required(value: string | undefined, name: string): string {
@@ -82,9 +85,9 @@ function required(value: string | undefined, name: string): string {
   return value;
 }
 
-function SandboxListRoute(): JSX.Element {
+function EnvironmentListRoute(): JSX.Element {
   const navigate = useNavigate();
-  return <SandboxList onOpen={(name) => void navigate(sandboxPath(name))} />;
+  return <EnvironmentList onOpen={(name) => void navigate(environmentPath(name))} />;
 }
 
 function IdentityListRoute(): JSX.Element {
@@ -187,14 +190,14 @@ function AppRoutes(): JSX.Element {
       <Route path="/" element={<Home />} />
       <Route path="/sessions" element={<Home />} />
       <Route path="/volumes" element={<VolumesPage />} />
-      <Route path="/sandboxes" element={<SandboxListRoute />} />
+      <Route path="/environments" element={<EnvironmentListRoute />} />
       <Route path="/system" element={<SystemStatus />} />
       <Route path="/identities" element={<IdentityListRoute />} />
       <Route path="/identities/:name" element={<IdentityRoute />} />
       <Route path="/actions" element={<ActionsPage />} />
       <Route path="/actions/:requestId" element={<ActionRequestRoute />} />
       <Route path="/connection-enrollments/:handle" element={<ConsentRoute />} />
-      <Route path="/sandboxes/:name" element={<SandboxRoute />} />
+      <Route path="/environments/:name" element={<EnvironmentRoute />} />
       <Route path="/threads" element={<ThreadIndex />} />
       <Route path="/threads/:threadId" element={<ThreadRoute />} />
       <Route path="/sessions/:sessionId" element={<SessionRoute settingsOpen={settingsTab !== null} />} />
@@ -267,7 +270,7 @@ function SessionInbox({ sessionId, onClose }: { sessionId: string; onClose: () =
   const deleted = thread?.session?.status?.requiredEnvironment === SessionStatus_RequiredEnvironment.DELETED;
   return (
     <NotificationStatus
-      sandbox={thread?.summary.environmentName || sessionId}
+      environment={thread?.summary.environmentName || sessionId}
       sessionIds={[sessionId]}
       deletedEnvironmentSessionIds={deleted ? [sessionId] : []}
       opened
@@ -287,7 +290,7 @@ export default function App({ sessionHistorySync }: { sessionHistorySync: Sessio
         <SessionHistorySyncContext.Provider value={sessionHistorySync}>
           <HashRouter>
             <RoutedSessionsLiveProvider>
-              <SandboxesLiveProvider>
+              <EnvironmentsLiveProvider>
                 <DraftPresenceProvider>
                   <OperatorThreadStatesProvider>
                     <ThreadInventoryProvider>
@@ -300,7 +303,7 @@ export default function App({ sessionHistorySync }: { sessionHistorySync: Sessio
                     </ThreadInventoryProvider>
                   </OperatorThreadStatesProvider>
                 </DraftPresenceProvider>
-              </SandboxesLiveProvider>
+              </EnvironmentsLiveProvider>
             </RoutedSessionsLiveProvider>
           </HashRouter>
         </SessionHistorySyncContext.Provider>

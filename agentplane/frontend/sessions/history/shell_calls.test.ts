@@ -61,7 +61,7 @@ describe("parseShellCall", () => {
       "Bash",
       JSON.stringify({ command: "make", run_in_background: true, dangerouslyDisableSandbox: true })
     );
-    expect(call?.notes).toEqual(["Runs in the background", "Environment disabled for this call"]);
+    expect(call?.notes).toEqual(["Runs in the background", "Sandbox disabled for this call"]);
   });
 
   it("draws Codex's command as the script it ran and keeps its invocation and cwd structured", () => {

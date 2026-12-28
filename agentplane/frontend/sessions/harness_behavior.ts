@@ -14,18 +14,18 @@ export function attachedHarness(attached: Attached | undefined): Harness | undef
 }
 
 interface HarnessBehavior {
-  commandsRequireReadySandbox: boolean;
-  llmTraceScope: "sandbox" | "session";
+  commandsRequireReadyEnvironment: boolean;
+  llmTraceScope: "environment" | "session";
 }
 
 export function harnessBehavior(harness: Harness | undefined): HarnessBehavior {
   switch (harness) {
     case Harness.CENTRAL_SAMPLER:
-      return { commandsRequireReadySandbox: false, llmTraceScope: "session" };
+      return { commandsRequireReadyEnvironment: false, llmTraceScope: "session" };
     case Harness.CODEX:
     case Harness.CLAUDE:
     case Harness.UNSPECIFIED:
     case undefined:
-      return { commandsRequireReadySandbox: true, llmTraceScope: "sandbox" };
+      return { commandsRequireReadyEnvironment: true, llmTraceScope: "environment" };
   }
 }

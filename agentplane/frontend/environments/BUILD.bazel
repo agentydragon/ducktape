@@ -15,7 +15,7 @@ typed_lint_sources(
 
 TSCONFIG = "//agentplane/frontend:tsconfig"
 
-# The lifecycle controls the Sandbox views and the thread view share: suspend/resume, and delete with its confirmation.
+# The lifecycle controls the Environment views and the Session view share: suspend/resume, and delete with its confirmation.
 ts_library(
     name = "lifecycle",
     srcs = ["lifecycle.tsx"],

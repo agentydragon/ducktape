@@ -170,7 +170,7 @@ visual("test_command_progress_semantics", "touch", async (page, capture, viewpor
   await capture({ target: appliedInput, checkpoint: "applied_input" });
 });
 
-visual("test_dispatcher_queued_while_sandbox_wakes", "both", async (page, capture) => {
+visual("test_dispatcher_queued_while_environment_wakes", "both", async (page, capture) => {
   await mountDelivery(
     page,
     async (h) => {

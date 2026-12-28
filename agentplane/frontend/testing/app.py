@@ -15,7 +15,7 @@ from agentplane.proto import event_pb2
 
 IDLE_SESSION = "5f1c4a2e-0000-4000-8000-000000000001"
 RUNNING_SESSION = "5f1c4a2e-0000-4000-8000-000000000002"
-UNNAMED_THREAD = "5f1c4a2e-0000-4000-8000-000000000000"
+UNNAMED_SESSION = "5f1c4a2e-0000-4000-8000-000000000000"
 SUSPENDED_SESSION = "5f1c4a2e-0000-4000-8000-000000000004"
 DELETED_ENVIRONMENT_SESSION = "5f1c4a2e-0000-4000-8000-000000000005"
 CODEX_ACTIVITY_HISTORY_IDLE_SESSION = "5f1c4a2e-0000-4000-8000-000000000010"
@@ -76,8 +76,8 @@ class Flag(StrEnum):
 class Scene(StrEnum):
     """A fixture builder taking no arguments; the value is its name on `window.agentplaneVisual`."""
 
-    ADD_PROVISIONING_SANDBOX = "addProvisioningEnvironment"
-    ADD_SUSPENDED_SANDBOXES = "addSuspendedEnvironments"
+    ADD_PROVISIONING_ENVIRONMENT = "addProvisioningEnvironment"
+    ADD_SUSPENDED_ENVIRONMENTES = "addSuspendedEnvironments"
     LONG_PENDING_ACTION = "longPendingAction"
     HIDDEN_CODEPOINTS = "hiddenCodepoints"
     DORMANT_SESSION = "dormantSession"
@@ -245,7 +245,7 @@ class AgentplaneFixture:
         await self.page.evaluate(
             "([name, width]) => window.agentplaneVisual.mountEnvironmentStatus(name, width)", [name, width]
         )
-        await expect(self.page.get_by_test_id("sandbox-environment-runtime-diagnostics")).to_be_attached()
+        await expect(self.page.get_by_test_id("environment-environment-runtime-diagnostics")).to_be_attached()
 
     async def mount_debug_history(self) -> None:
         await self.page.evaluate("() => window.agentplaneVisual.mountDebugHistory()")

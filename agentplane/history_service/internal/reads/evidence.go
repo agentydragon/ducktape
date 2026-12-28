@@ -36,7 +36,7 @@ func (r *Reader) ReadEntityEvidence(ctx context.Context, request *historypb.Read
 			return err
 		}
 		rows, err := sqlcdb.New(tx).EntityEvidence(ctx, sqlcdb.EntityEvidenceParams{
-			ThreadID:          sessionID,
+			SessionID:         sessionID,
 			ProjectionEpoch:   request.GetProjectionEpoch(),
 			EntityCursor:      int64(entityCursor),
 			ObservationCursor: int64(request.GetAfterCursor()),
@@ -86,7 +86,7 @@ func (r *Reader) ReadNativeFrames(ctx context.Context, request *historypb.ReadNa
 		}
 
 		_, err = sqlcdb.New(tx).HasNativeFrames(ctx, sqlcdb.HasNativeFramesParams{
-			ThreadID:          sessionID,
+			SessionID:         sessionID,
 			ProjectionEpoch:   request.GetProjectionEpoch(),
 			EntityCursor:      int64(entityCursor),
 			ObservationCursor: int64(request.GetObservationCursor()),
@@ -98,7 +98,7 @@ func (r *Reader) ReadNativeFrames(ctx context.Context, request *historypb.ReadNa
 			return err
 		}
 		values, err := sqlcdb.New(tx).NativeFrames(ctx, sqlcdb.NativeFramesParams{
-			ThreadID:          sessionID,
+			SessionID:         sessionID,
 			ProjectionEpoch:   request.GetProjectionEpoch(),
 			EntityCursor:      int64(entityCursor),
 			ObservationCursor: int64(request.GetObservationCursor()),
@@ -164,7 +164,7 @@ func findEntity(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, projection
 		return 0, "", fmt.Errorf("%w: %s", ErrScopeReset, sessionID)
 	}
 	findEntityRow, err := sqlcdb.New(tx).FindEntity(ctx, sqlcdb.FindEntityParams{
-		ThreadID:        sessionID,
+		SessionID:       sessionID,
 		ProjectionEpoch: projectionEpoch,
 		EntityKind:      string(kind),
 		EntityID:        key.GetEntityId(),

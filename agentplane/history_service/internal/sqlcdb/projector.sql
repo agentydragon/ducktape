@@ -1,2 +1,2 @@
 -- name: CheckpointCursor :one
-SELECT through_cursor FROM thread_checkpoint WHERE thread_id = $1;
+SELECT through_cursor FROM session_view_checkpoint WHERE session_id = $1;

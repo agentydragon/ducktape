@@ -729,19 +729,23 @@ data:
       actors:
         - spiffe_id: spiffe://agentplane/actions
       methods:
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeModel
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeReasoningEffort
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcher/InterruptTurn
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcher/CreateSession
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcher/AttachSession
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcher/GetSession
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcher/ListSessions
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcher/GetDispatch
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcher/GetSubscription
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcher/WatchDispatches
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcher/ListDispatches
-        - /agentplane.runner_gateway.dispatcher.SessionDispatcher/CancelDispatch
+        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/SubmitInput
+        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/ChangeModel
+        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/ChangeReasoningEffort
+        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/InterruptTurn
+        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/CreateSession
+        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/AttachSession
+        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetSession
+        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/ListSessions
+        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetDispatch
+        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/ReadMailbox
+        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetMailboxStatus
+        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/AcknowledgeMailbox
+        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/ListSubscriptions
+        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetSubscription
+        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/WatchDispatches
+        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/ListDispatches
+        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/CancelDispatch
     dispatcher_service_callers:
       - spiffe://agentplane/actions
       - spiffe://agentplane/app

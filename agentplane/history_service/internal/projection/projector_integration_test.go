@@ -91,7 +91,7 @@ func (f projectorFixture) retained(t *testing.T, history *storage.Store, entries
 	if _, err := history.BindWriter(t.Context(), sessionID, testWriter, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.db.Exec("INSERT INTO thread_history_summary (thread_id) VALUES ($1)", sessionID); err != nil {
+	if _, err := f.db.Exec("INSERT INTO session_history_summary (session_id) VALUES ($1)", sessionID); err != nil {
 		t.Fatal(err)
 	}
 	f.appendTo(t, history, sessionID, entries...)
@@ -152,7 +152,7 @@ func (f projectorFixture) summary(t *testing.T, sessionID uuid.UUID) *summary {
 func (f projectorFixture) ended(t *testing.T, sessionID uuid.UUID) *string {
 	t.Helper()
 	var document *string
-	if err := f.db.QueryRow(`SELECT "end"::text FROM thread_history_summary WHERE thread_id = $1`, sessionID).Scan(&document); err != nil {
+	if err := f.db.QueryRow(`SELECT "end"::text FROM session_history_summary WHERE session_id = $1`, sessionID).Scan(&document); err != nil {
 		t.Fatal(err)
 	}
 	return document
@@ -195,7 +195,7 @@ func TestProjectBatchFoldsAPageAtATimeUntilCaughtUp(t *testing.T) {
 	if _, through := checkpointOf(t, f.db, folded); through != total {
 		t.Fatalf("checkpoint through %d, want %d", through, total)
 	}
-	if postgres.Count(t, f.db, "SELECT count(*) FROM thread_checkpoint WHERE thread_id = $1", empty) != 0 {
+	if postgres.Count(t, f.db, "SELECT count(*) FROM session_view_checkpoint WHERE session_id = $1", empty) != 0 {
 		t.Fatal("a Session with no Events got a checkpoint")
 	}
 	summary := f.summary(t, folded)
@@ -225,7 +225,7 @@ func TestProjectorResumesInsideCompactedActiveItem(t *testing.T) {
 	}
 	var text string
 	if err := f.db.QueryRowContext(t.Context(), `SELECT string_agg(text::jsonb #>> '{}','' ORDER BY chunk_index)
-		FROM thread_payload_chunk WHERE thread_id=$1 AND field='text'`, id).Scan(&text); err != nil {
+		FROM session_view_payload_chunk WHERE session_id=$1 AND field='text'`, id).Scan(&text); err != nil {
 		t.Fatal(err)
 	}
 	if text != strings.Join(chunks, "") {
@@ -247,7 +247,7 @@ func TestProjectBatchRecoversBlockedFailureAfterConfirmedInputFromFailedCheckpoi
 	if _, err := f.history.BindWriter(t.Context(), sessionID, testWriter, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.db.Exec("INSERT INTO thread_history_summary (thread_id) VALUES ($1)", sessionID); err != nil {
+	if _, err := f.db.Exec("INSERT INTO session_history_summary (session_id) VALUES ($1)", sessionID); err != nil {
 		t.Fatal(err)
 	}
 	f.appendTo(
@@ -287,7 +287,7 @@ func TestProjectBatchRecoversBlockedFailureAfterConfirmedInputFromFailedCheckpoi
 		t.Fatalf("recording the prior projection failure: %v", err)
 	}
 	commandEvidence := func() []uint64 {
-		return cursorsOf(t, f.db, "SELECT observation_cursor FROM thread_evidence WHERE thread_id = $1 AND entity_cursor = 2 ORDER BY observation_cursor", sessionID)
+		return cursorsOf(t, f.db, "SELECT observation_cursor FROM session_view_evidence WHERE session_id = $1 AND entity_cursor = 2 ORDER BY observation_cursor", sessionID)
 	}
 	if got, want := commandEvidence(), []uint64{2, 3}; !slices.Equal(got, want) {
 		t.Fatalf("evidence at the failed checkpoint = %v, want admission and confirmation %v", got, want)
@@ -322,7 +322,7 @@ func TestProjectBatchRecoversBlockedFailureAfterConfirmedInputFromFailedCheckpoi
 	if got, want := commandEvidence(), []uint64{2, 3, 7}; !slices.Equal(got, want) {
 		t.Fatalf("recovered command evidence = %v, want admission, confirmation, and failure %v", got, want)
 	}
-	if got, want := cursorsOf(t, f.db, "SELECT observation_cursor FROM thread_evidence WHERE thread_id = $1 AND entity_cursor = 6 ORDER BY observation_cursor", sessionID), []uint64{6}; !slices.Equal(got, want) {
+	if got, want := cursorsOf(t, f.db, "SELECT observation_cursor FROM session_view_evidence WHERE session_id = $1 AND entity_cursor = 6 ORDER BY observation_cursor", sessionID), []uint64{6}; !slices.Equal(got, want) {
 		t.Fatalf("failed turn evidence = %v, want cursor 6", got)
 	}
 	view, _ := viewStateOf(t, f.db, sessionID)
@@ -367,7 +367,7 @@ func TestModelActivityIsTheLastEventThatCarriesModelOutput(t *testing.T) {
 	f.fold(t, sessionID, f.acquire(t, sessionID))
 
 	var activity time.Time
-	if err := f.db.QueryRow("SELECT last_model_activity_at FROM thread_history_summary WHERE thread_id = $1", sessionID).Scan(&activity); err != nil {
+	if err := f.db.QueryRow("SELECT last_model_activity_at FROM session_history_summary WHERE session_id = $1", sessionID).Scan(&activity); err != nil {
 		t.Fatal(err)
 	}
 	if !activity.Equal(at(4)) {
@@ -446,7 +446,7 @@ func TestAnAdmittedSessionWithoutEventsGetsAnEmptyViewFromItsAttachment(t *testi
 	lease := f.acquire(t, sessionID)
 
 	f.fold(t, sessionID, lease)
-	if postgres.Count(t, f.db, "SELECT count(*) FROM thread_checkpoint WHERE thread_id = $1", sessionID) != 0 {
+	if postgres.Count(t, f.db, "SELECT count(*) FROM session_view_checkpoint WHERE session_id = $1", sessionID) != 0 {
 		t.Fatal("a catalog row alone gave the Session a view")
 	}
 
@@ -508,7 +508,7 @@ func TestTheFoldPassesOverRemovedCursorsIncludingThoseEndingTheHistory(t *testin
 	if _, view := viewStateOf(t, f.db, sessionID); view.cursor != 6 || view.revision != 6 {
 		t.Fatalf("view state at %d/%d, want 6/6", view.cursor, view.revision)
 	}
-	lifecycle := cursorsOf(t, f.db, "SELECT cursor FROM thread_entity WHERE thread_id = $1 AND entity_kind = 'lifecycle' ORDER BY cursor", sessionID)
+	lifecycle := cursorsOf(t, f.db, "SELECT cursor FROM session_view_entity WHERE session_id = $1 AND entity_kind = 'lifecycle' ORDER BY cursor", sessionID)
 	if !slices.Equal(lifecycle, []uint64{1, 3, 4}) {
 		t.Fatalf("lifecycle entities at %v, want [1 3 4]", lifecycle)
 	}
@@ -519,7 +519,7 @@ func TestTheFoldPassesOverRemovedCursorsIncludingThoseEndingTheHistory(t *testin
 func foldedRows(t *testing.T, db *sql.DB, sessionID uuid.UUID) []string {
 	t.Helper()
 	rows, err := db.Query(`SELECT entity_kind, entity_id, cursor, revision_cursor, pending, state
-		FROM thread_entity WHERE thread_id = $1 AND projection_epoch = $2 ORDER BY entity_index`, sessionID, testEpoch)
+		FROM session_view_entity WHERE session_id = $1 AND projection_epoch = $2 ORDER BY entity_index`, sessionID, testEpoch)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -578,8 +578,8 @@ func TestSettledHistoryFoldsToTheRowsOfTheFullLog(t *testing.T) {
 	if got, want := foldedRows(t, f.db, settled), foldedRows(t, f.db, full); !slices.Equal(got, want) {
 		t.Fatalf("settled rows = %q, want the full log's %q", got, want)
 	}
-	evidence := cursorsOf(t, f.db, "SELECT observation_cursor FROM thread_evidence WHERE thread_id = $1 ORDER BY observation_cursor", settled)
-	native := cursorsOf(t, f.db, "SELECT source_sequence FROM thread_native_link WHERE thread_id = $1 ORDER BY source_sequence", settled)
+	evidence := cursorsOf(t, f.db, "SELECT observation_cursor FROM session_view_evidence WHERE session_id = $1 ORDER BY observation_cursor", settled)
+	native := cursorsOf(t, f.db, "SELECT source_sequence FROM session_view_native_link WHERE session_id = $1 ORDER BY source_sequence", settled)
 	for _, cursor := range slices.Concat(evidence, native) {
 		if cursor >= 3 && cursor <= 6 {
 			t.Fatalf("settled history cites cursor %d, evidence %v native %v", cursor, evidence, native)
@@ -595,8 +595,8 @@ func TestSettlementAfterALiveFoldDropsTheChunksEvidence(t *testing.T) {
 	lease := f.acquire(t, sessionID)
 	f.fold(t, sessionID, lease)
 
-	evidenceQuery := "SELECT observation_cursor FROM thread_evidence WHERE thread_id = $1 ORDER BY observation_cursor"
-	nativeQuery := "SELECT source_sequence FROM thread_native_link WHERE thread_id = $1 ORDER BY source_sequence"
+	evidenceQuery := "SELECT observation_cursor FROM session_view_evidence WHERE session_id = $1 ORDER BY observation_cursor"
+	nativeQuery := "SELECT source_sequence FROM session_view_native_link WHERE session_id = $1 ORDER BY source_sequence"
 	if evidence, native := cursorsOf(t, f.db, evidenceQuery, sessionID), cursorsOf(t, f.db, nativeQuery, sessionID); !slices.Equal(evidence, []uint64{2, 4, 6}) ||
 		!slices.Equal(native, []uint64{1, 3, 5}) {
 		t.Fatalf("live fold cites evidence %v native %v, want the chunks", evidence, native)
@@ -692,7 +692,7 @@ func TestAProjectionWithoutItsLeaseFoldsNothing(t *testing.T) {
 	if _, err := f.projector.ProjectBatch(t.Context(), sessionID, held); !errors.Is(err, lease.ErrLost) {
 		t.Fatalf("projecting without the lease = %v, want lease.ErrLost", err)
 	}
-	if postgres.Count(t, f.db, "SELECT count(*) FROM thread_checkpoint WHERE thread_id = $1", sessionID) != 0 {
+	if postgres.Count(t, f.db, "SELECT count(*) FROM session_view_checkpoint WHERE session_id = $1", sessionID) != 0 {
 		t.Fatal("a projection without its lease advanced the fold")
 	}
 }

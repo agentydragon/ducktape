@@ -178,8 +178,8 @@ visual("test_notification_drawer_updates_without_reopening", desktop, async (pag
   await expect(page.getByText('"event":"workflow_run"')).toBeVisible();
 });
 
-visual("test_sandbox_notifications", desktop, async (page, capture) => {
-  await page.evaluate(() => window.notificationControls.mountApp("/sandboxes/ready-environment"));
+visual("test_environment_notifications", desktop, async (page, capture) => {
+  await page.evaluate(() => window.notificationControls.mountApp("/environments/ready-environment"));
   await notifications(page).click();
   await expect(page.getByText(firstSession)).toBeVisible();
   await expect(page.getByText("Session 5f1c4a2e-0000-4000-8000-000000000002")).toBeVisible();
@@ -193,7 +193,7 @@ visual("test_sandbox_notifications", desktop, async (page, capture) => {
 });
 
 visual("test_empty_notifications", desktop, async (page, capture) => {
-  await page.evaluate(() => window.notificationControls.mountApp("/sandboxes/suspended-environment"));
+  await page.evaluate(() => window.notificationControls.mountApp("/environments/suspended-environment"));
   await notifications(page).click();
   await expect(page.getByText("No inbox for Session")).toBeVisible();
   await capture();
@@ -230,11 +230,11 @@ visual("test_notification_status_reconnect", desktop, async (page, capture) => {
   await capture({ checkpoint: "notification_status_reconnected" });
 });
 
-for (const scope of ["thread", "sandbox"]) {
+for (const scope of ["thread", "environment"]) {
   visual(`test_${scope}_notifications_mobile_menu[mobile]`, mobile, async (page, capture) => {
     const thread = scope === "thread";
     if (thread) await page.evaluate(() => window.notificationControls.mountSession("idle"));
-    else await page.evaluate(() => window.notificationControls.mountApp("/sandboxes/ready-environment"));
+    else await page.evaluate(() => window.notificationControls.mountApp("/environments/ready-environment"));
     await expect(notifications(page)).toHaveCount(0);
     await page.getByRole("button", { name: thread ? "More" : "More Environment actions", exact: thread }).click();
     const item = page.getByRole("menuitem", { name: "Notifications" });

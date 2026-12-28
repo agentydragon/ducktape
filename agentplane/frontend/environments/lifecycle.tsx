@@ -1,7 +1,7 @@
 import { type JSX, useEffect, useRef, useState } from "react";
 /**
- * The lifecycle controls the sandbox list and the sandbox page share: the suspend/resume button,
- * and deletion, which the API takes only from a suspended sandbox
+ * The lifecycle controls the environment list and the environment page share: the suspend/resume button,
+ * and deletion, which the API takes only from a suspended environment
  * (`agentplane/controlplane/environments/internal/service/management/access.go`). The rule is restated here so the UI offers the
  * action when it will be accepted, not so it enforces anything.
  */
@@ -23,72 +23,75 @@ import { listIdentitySessions } from "../sessions/dispatcher_client";
 import { identityOrigin } from "../identities/origin";
 import { remainingIdentityReferences } from "../identities/references";
 import { useIdentities, usePolicyResources } from "../policy/watch";
-import { sandboxInventoryFresh, useRequiredSandboxesLive } from "./live";
-import { deleteEnvironment, type EnvironmentRef, resumeSandbox, suspendEnvironment } from "./client";
-import { sandboxOperatingMode, sandboxPhase } from "./environment_status";
+import { environmentInventoryFresh, useRequiredEnvironmentsLive } from "./live";
+import { deleteEnvironment, type EnvironmentRef, resumeEnvironment, suspendEnvironment } from "./client";
+import { environmentOperatingMode, environmentPhase } from "./environment_status";
 import { IconPlayerPause, IconPlayerPlay } from "../ui/icons";
 
 export const DELETE_NEEDS_SUSPENDED = "Suspend the Environment before deleting it";
 
-/** Whether the API will accept a deletion: only a suspended sandbox may go. */
-export function deletable(sandbox: EnvironmentDescriptor): boolean {
-  return sandboxPhase(sandbox) === "Suspended";
+/** Whether the API will accept a deletion: only a suspended environment may go. */
+export function deletable(environment: EnvironmentDescriptor): boolean {
+  return environmentPhase(environment) === "Suspended";
 }
 
 /** Deletion was asked for: it takes no new work and cannot be suspended or resumed. */
-export function deleting(sandbox: EnvironmentDescriptor): boolean {
-  const phase = sandboxPhase(sandbox);
+export function deleting(environment: EnvironmentDescriptor): boolean {
+  const phase = environmentPhase(environment);
   return phase === "Quiescing" || phase === "Tearing down";
 }
 
 /** Suspend and resume of one Environment incarnation are one kind of change: they run in order, and the latest one's
  * failure is the one that stands. */
-function lifecycleChange(sandbox: EnvironmentRef, action: "suspend" | "resume"): ReturnType<typeof itemMutation> {
+function lifecycleChange(environment: EnvironmentRef, action: "suspend" | "resume"): ReturnType<typeof itemMutation> {
   return itemMutation(
-    "sandbox",
-    sandbox.uid,
+    "environment",
+    environment.uid,
     "lifecycle",
-    `${action === "resume" ? "Resume" : "Suspend"} ${sandbox.name}`
+    `${action === "resume" ? "Resume" : "Suspend"} ${environment.name}`
   );
 }
 
 /** The key that this Environment's suspends and resumes are read back by. */
-export function lifecycleKey(sandbox: EnvironmentRef): MutationKey {
-  return lifecycleChange(sandbox, "suspend").mutationKey;
+export function lifecycleKey(environment: EnvironmentRef): MutationKey {
+  return lifecycleChange(environment, "suspend").mutationKey;
 }
 
 /** Sends this Environment's suspend or resume, from whichever view offers it, and reads back its progress. What follows
  * shows in its watched status; its failure shows wherever the view puts `LifecycleFailure`. */
-function useLifecycleChange(sandbox: EnvironmentDescriptor): {
+function useLifecycleChange(environment: EnvironmentDescriptor): {
   send: (action: "suspend" | "resume") => void;
   progress: ReturnType<typeof useMutationProgress>;
 } {
   const suspend = useMutation({
-    ...lifecycleChange(sandbox, "suspend"),
-    mutationFn: () => suspendEnvironment(sandbox),
+    ...lifecycleChange(environment, "suspend"),
+    mutationFn: () => suspendEnvironment(environment),
   });
-  const resume = useMutation({ ...lifecycleChange(sandbox, "resume"), mutationFn: () => resumeSandbox(sandbox) });
+  const resume = useMutation({
+    ...lifecycleChange(environment, "resume"),
+    mutationFn: () => resumeEnvironment(environment),
+  });
   return {
     send: (action) => (action === "resume" ? resume : suspend).mutate(),
-    progress: useMutationProgress(lifecycleKey(sandbox)),
+    progress: useMutationProgress(lifecycleKey(environment)),
   };
 }
 
 /** Holds only this Environment while its suspend or resume is sent. */
 export function SuspendResume({
   stale = false,
-  sandbox,
+  environment,
 }: {
-  sandbox: EnvironmentDescriptor;
+  environment: EnvironmentDescriptor;
   stale?: boolean;
 }): JSX.Element {
-  const { send, progress } = useLifecycleChange(sandbox);
+  const { send, progress } = useLifecycleChange(environment);
   const pending = progress.pending;
-  const mode = sandboxOperatingMode(sandbox);
+  const mode = environmentOperatingMode(environment);
   const resume = mode === "Suspended";
   const modeUnknown = mode === null;
-  const disabled = stale || deleting(sandbox) || modeUnknown;
-  const label = deleting(sandbox)
+  const disabled = stale || deleting(environment) || modeUnknown;
+  const label = deleting(environment)
     ? "Environment deleting"
     : modeUnknown
       ? "Waiting for controller status"
@@ -112,8 +115,8 @@ export function SuspendResume({
 }
 
 /** Resumes a suspended Environment where a view offers nothing else, such as the composer in place of Send. */
-export function ResumeSandboxButton({ sandbox }: { sandbox: EnvironmentDescriptor }): JSX.Element {
-  const { send, progress } = useLifecycleChange(sandbox);
+export function ResumeEnvironmentButton({ environment }: { environment: EnvironmentDescriptor }): JSX.Element {
+  const { send, progress } = useLifecycleChange(environment);
   return (
     <Button ref={progress.shownBy} size="xs" variant="light" loading={progress.pending} onClick={() => send("resume")}>
       Resume Environment
@@ -122,8 +125,8 @@ export function ResumeSandboxButton({ sandbox }: { sandbox: EnvironmentDescripto
 }
 
 /** Why this Environment's latest suspend or resume failed, until its next one. */
-export function LifecycleFailure({ sandbox }: { sandbox: EnvironmentRef }): JSX.Element | null {
-  return <ChangeFailure error={useMutationProgress(lifecycleKey(sandbox)).error} />;
+export function LifecycleFailure({ environment }: { environment: EnvironmentRef }): JSX.Element | null {
+  return <ChangeFailure error={useMutationProgress(lifecycleKey(environment)).error} />;
 }
 
 /** What deleting asks before it happens; rendered only while the question stands. */
@@ -140,12 +143,12 @@ export function ConfirmDelete({
   onCancel: () => void;
   onDeleted: () => void;
 }): JSX.Element {
-  const change = itemMutation("sandbox", target.uid, "delete", `Delete ${target.name}`);
+  const change = itemMutation("environment", target.uid, "delete", `Delete ${target.name}`);
   // Each step reports its own refusal or failure in the dialog; the mutations only say that one is running.
   const removal = useMutation({ ...change, mutationFn: confirm });
   const retry = useMutation({ ...change, mutationFn: retryIdentityDelete });
   const { pending, shownBy } = useMutationProgress(change.mutationKey);
-  const [sandboxDeleted, setSandboxDeleted] = useState(false);
+  const [environmentDeleted, setEnvironmentDeleted] = useState(false);
   const [selected, setSelected] = useState(false);
   // No Identity currently carries the agreed app-minted origin marker, so cleanup starts off.
   const [failure, setFailure] = useState<string | null>(null);
@@ -153,7 +156,7 @@ export function ConfirmDelete({
   const [deletingIdentity, setDeletingIdentity] = useState<Identity | null>(null);
   const [sessions, setSessions] = useState<Session[] | null>(null);
   const [sessionError, setSessionError] = useState<string | null>(null);
-  const inventory = useRequiredSandboxesLive();
+  const inventory = useRequiredEnvironmentsLive();
   const { identities, current: identitiesCurrent } = useIdentities();
   const identity = identityUid
     ? (identities?.find((item) => item.identity?.name === identityName && item.identity.uid === identityUid) ?? null)
@@ -162,7 +165,9 @@ export function ConfirmDelete({
   const policy = usePolicyResources(identityUID ? { case: "identityUid", value: identityUID } : undefined, identityUID);
   const current = inventory.snapshot?.find((item) => item.name === target.name && item.uid === target.uid);
   const inventoryReady =
-    sandboxInventoryFresh(inventory) && current?.identityName === identityName && current?.identityUid === identityUid;
+    environmentInventoryFresh(inventory) &&
+    current?.identityName === identityName &&
+    current?.identityUid === identityUid;
   const references =
     identity && identitiesCurrent && policy.current && policy.resources && sessions && inventoryReady
       ? remainingIdentityReferences(identity, policy.resources.bindings, inventory.snapshot ?? [], sessions, target)
@@ -170,7 +175,7 @@ export function ConfirmDelete({
   const canDeleteIdentity = identity !== null && identityOrigin(identity) !== "git" && references?.length === 0;
   // Why identity cleanup is not offered: a reason, or what it still waits for, as the topbar names it.
   const cleanupHeld: { reason: string } | { waitingFor: string } | null =
-    canDeleteIdentity || sandboxDeleted
+    canDeleteIdentity || environmentDeleted
       ? null
       : !identityUid
         ? { reason: "The Environment has no verified Identity binding." }
@@ -213,20 +218,20 @@ export function ConfirmDelete({
       !state.identity ||
       state.identity.identity?.uid !== expected.identity?.uid ||
       identityOrigin(state.identity) === "git" ||
-      !sandboxInventoryFresh(state.inventory)
+      !environmentInventoryFresh(state.inventory)
     ) {
       throw new Error("Identity references are unavailable; cleanup was not attempted");
     }
-    const selectedSandbox = state.inventory.snapshot?.find(
+    const selectedEnvironment = state.inventory.snapshot?.find(
       (item) => item.name === target.name && item.uid === target.uid
     );
     if (
       excludingTarget &&
-      (selectedSandbox?.identityName !== identityName || selectedSandbox?.identityUid !== identityUid)
+      (selectedEnvironment?.identityName !== identityName || selectedEnvironment?.identityUid !== identityUid)
     ) {
       throw new Error("The selected Environment or its identity changed; cleanup was not attempted");
     }
-    if (!excludingTarget && selectedSandbox) {
+    if (!excludingTarget && selectedEnvironment) {
       throw new Error(
         "Environment deletion has not completed in inventory; retry identity cleanup after it disappears"
       );
@@ -265,7 +270,7 @@ export function ConfirmDelete({
       if (blockingSessions(listed).length) return;
       if (selected && identity) checkIdentity(identity, true, listed);
       await deleteEnvironment(target);
-      setSandboxDeleted(true);
+      setEnvironmentDeleted(true);
       if (selected && identity) {
         setDeletingIdentity(identity);
         try {
@@ -300,7 +305,7 @@ export function ConfirmDelete({
 
   function close(): void {
     if (pending) return;
-    if (sandboxDeleted) onDeleted();
+    if (environmentDeleted) onDeleted();
     else onCancel();
   }
   return (
@@ -308,7 +313,7 @@ export function ConfirmDelete({
       <Stack>
         <Text size="sm">
           Deleting this Environment releases retained volumes for reuse and deletes storage owned by the Environment.
-          You can still read recorded threads, but you cannot resume Sessions hosted here.
+          You can still read Session history, but you cannot resume Sessions hosted here.
         </Text>
         {sessionError ? (
           <Alert color="red" role="alert">
@@ -349,7 +354,7 @@ export function ConfirmDelete({
               }
               description="The identity and bindings it owns have a separate lifetime from this Environment."
               checked={selected}
-              disabled={sandboxDeleted || pending || (!selected && !canDeleteIdentity)}
+              disabled={environmentDeleted || pending || (!selected && !canDeleteIdentity)}
               onChange={(event) => setSelected(event.currentTarget.checked)}
             />
             {cleanupHeld && "reason" in cleanupHeld && (
@@ -380,7 +385,7 @@ export function ConfirmDelete({
             </List>
           </Alert>
         )}
-        {sandboxDeleted && outcome && (
+        {environmentDeleted && outcome && (
           <Text size="sm">
             Environment deletion was requested. The identity remains; retry after the Environment disappears and its
             references are gone.
@@ -390,18 +395,18 @@ export function ConfirmDelete({
           {/* Delete waits for the open Sessions to be listed. */}
           {!blockers && !sessionError && <SuspensePlaceholder waitingFor="Sessions" shape="dot" />}
           <Button variant="default" onClick={close} disabled={pending}>
-            {sandboxDeleted ? "Done" : "Cancel"}
+            {environmentDeleted ? "Done" : "Cancel"}
           </Button>
           <Button
             ref={shownBy}
             color="red"
             onClick={() => {
-              if (!pending) (sandboxDeleted ? retry : removal).mutate();
+              if (!pending) (environmentDeleted ? retry : removal).mutate();
             }}
             loading={pending}
-            disabled={sandboxDeleted ? !deletingIdentity : !canDeleteEnvironment}
+            disabled={environmentDeleted ? !deletingIdentity : !canDeleteEnvironment}
           >
-            {sandboxDeleted ? "Retry identity deletion" : "Delete"}
+            {environmentDeleted ? "Retry identity deletion" : "Delete"}
           </Button>
         </Group>
       </Stack>

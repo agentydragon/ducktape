@@ -208,3 +208,22 @@ func TestBinaryEntityBatches(t *testing.T) {
 		t.Fatalf("converted %d entities, want %d", seen, count)
 	}
 }
+
+func TestSessionViewRollingWrites(t *testing.T) {
+	db := baselineDB(t)
+	if err := Schema().Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	id := uuid.New()
+	const legacy = `INSERT INTO thread_checkpoint(thread_id,source_id,projection_epoch,through_cursor)
+ VALUES($1,'fixture-source','epoch',$2) ON CONFLICT(thread_id) DO UPDATE SET through_cursor=EXCLUDED.through_cursor`
+	postgres.Exec(t, db, legacy, id, 1)
+	postgres.Exec(t, db, `UPDATE session_view_checkpoint SET through_cursor=2 WHERE session_id=$1`, id)
+	if got := postgres.Count(t, db, `SELECT through_cursor FROM thread_checkpoint WHERE thread_id=$1`, id); got != 2 {
+		t.Fatalf("legacy reader saw cursor %d, want 2", got)
+	}
+	postgres.Exec(t, db, legacy, id, 3)
+	if got := postgres.Count(t, db, `SELECT through_cursor FROM session_view_checkpoint WHERE session_id=$1`, id); got != 3 {
+		t.Fatalf("Session view cursor %d, want 3", got)
+	}
+}

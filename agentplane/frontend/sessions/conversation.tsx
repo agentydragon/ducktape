@@ -31,7 +31,7 @@ import { displayableError } from "../transport/client";
 import { attachedHarness, harnessBehavior } from "./harness_behavior";
 import { harnessLabel, modelPicker } from "./model_catalog";
 import { listModels } from "../app_config/client";
-import { langfuseSandboxTraceUrl, langfuseSessionTraceUrl } from "../observability/langfuse_search";
+import { langfuseEnvironmentTraceUrl, langfuseSessionTraceUrl } from "../observability/langfuse_search";
 import { traceSearchUrl } from "../observability/trace_search";
 import { useSessionHistorySync, type HistoryWindow } from "./history/sync_context";
 import { SessionViewCommandOutcome, SessionViewFeedStatus } from "../../history_service/api/history_service_pb";
@@ -231,8 +231,8 @@ interface ThreadConversationProps {
   onOpenDeliveryHistory: () => void;
   traceSearch: TraceSearch | null;
   langfuseSearch: LangfuseSearch | null;
-  sandbox?: EnvironmentDescriptor;
-  sandboxLabel: string;
+  environment?: EnvironmentDescriptor;
+  environmentLabel: string;
   inventoryFresh: boolean;
   delivery: SessionDeliveryState;
 }
@@ -250,8 +250,8 @@ function ConversationBody({
   onOpenDeliveryHistory,
   traceSearch,
   langfuseSearch,
-  sandbox,
-  sandboxLabel,
+  environment,
+  environmentLabel,
   inventoryFresh,
   delivery,
   stream,
@@ -310,16 +310,18 @@ function ConversationBody({
   const confirmedIdle = status.kind === "idle" || status.kind === "turn_error";
   const harness = attachedHarness(attachment);
   const { llmTraceScope } = harnessBehavior(harness);
-  const sandboxTraceIdentity =
-    sandbox?.identityName && sandbox.identityUid ? { name: sandbox.identityName, uid: sandbox.identityUid } : null;
+  const environmentTraceIdentity =
+    environment?.identityName && environment.identityUid
+      ? { name: environment.identityName, uid: environment.identityUid }
+      : null;
   const langfuseTraceUrl = !langfuseSearch
     ? null
     : llmTraceScope === "session"
       ? langfuseSessionTraceUrl(langfuseSearch, sessionItem.metadata.sessionId)
-      : sandboxTraceIdentity
-        ? langfuseSandboxTraceUrl(langfuseSearch, sandboxTraceIdentity)
+      : environmentTraceIdentity
+        ? langfuseEnvironmentTraceUrl(langfuseSearch, environmentTraceIdentity)
         : null;
-  const sandboxAutosuspend = autosuspendHint(sandbox, inventoryFresh, now);
+  const environmentAutosuspend = autosuspendHint(environment, inventoryFresh, now);
   const [picker, setPicker] = useState(() => modelPicker(null, Harness.UNSPECIFIED));
   const [modelError, setModelError] = useState<string | null>(null);
   const selectedModel = controls?.appliedModel ?? spec?.model;
@@ -544,7 +546,7 @@ function ConversationBody({
       <Stack className="agentplane-session-tail-activity" gap={0}>
         <AutosuspendHint
           sessionId={sessionId}
-          hint={sandboxAutosuspend}
+          hint={environmentAutosuspend}
           className="agentplane-session-tail-autosuspend"
         />
         <ModelActivityHint
@@ -643,7 +645,7 @@ function ConversationBody({
             <Stack className="agentplane-composer-activity" align="flex-end" gap={0}>
               <AutosuspendHint
                 sessionId={sessionId}
-                hint={sandboxAutosuspend}
+                hint={environmentAutosuspend}
                 className="agentplane-composer-autosuspend"
               />
               <ModelActivityHint
@@ -691,7 +693,7 @@ function ConversationBody({
                   Notifications
                 </Button>
                 <NotificationStatus
-                  sandbox={sandboxLabel}
+                  environment={environmentLabel}
                   sessionIds={[sessionItem.metadata.sessionId]}
                   deletedEnvironmentSessionIds={
                     sessionItem.session?.status?.requiredEnvironment === SessionStatus_RequiredEnvironment.DELETED
@@ -716,7 +718,7 @@ function ConversationBody({
                 ) : (
                   <>
                     {/* Always here: the topbar drops the same label when the Session's name leaves it no room. */}
-                    <Menu.Label style={{ overflowWrap: "anywhere" }}>Environment: {sandboxLabel}</Menu.Label>
+                    <Menu.Label style={{ overflowWrap: "anywhere" }}>Environment: {environmentLabel}</Menu.Label>
                     <Menu.Label>Harness: {harnessLabel(harness)}</Menu.Label>
                   </>
                 )}

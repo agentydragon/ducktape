@@ -82,7 +82,7 @@ func cursorsOf(t *testing.T, db *sql.DB, query string, sessionID uuid.UUID) []ui
 
 func checkpointOf(t *testing.T, db *sql.DB, sessionID uuid.UUID) (sourceID *string, through uint64) {
 	t.Helper()
-	if err := db.QueryRow("SELECT source_id, through_cursor FROM thread_checkpoint WHERE thread_id = $1", sessionID).Scan(&sourceID, &through); err != nil {
+	if err := db.QueryRow("SELECT source_id, through_cursor FROM session_view_checkpoint WHERE session_id = $1", sessionID).Scan(&sourceID, &through); err != nil {
 		t.Fatal(err)
 	}
 	return sourceID, through
@@ -118,7 +118,7 @@ func TestRecordSessionFoldStoresAStreamedReplyAcrossPages(t *testing.T) {
 		t.Fatalf("first revision's body = %q after the second page", body)
 	}
 	var contentBytes uint64
-	if err := db.QueryRow(`SELECT content_bytes FROM thread_payload_manifest WHERE thread_id = $1 AND owner_id = 'test-reply'
+	if err := db.QueryRow(`SELECT content_bytes FROM session_view_payload_manifest WHERE session_id = $1 AND owner_id = 'test-reply'
 		AND revision_cursor = $2`, sessionID, done.textRef.RevisionCursor).Scan(&contentBytes); err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestEntitiesAreNumberedDenselyAndOnlyOnce(t *testing.T) {
 	mustRecord(t, db, sessionID, pageOf(harnessStarted(1), turnStarted(2), replyStarted(3), replyDelta(4, "x")))
 	mustRecord(t, db, sessionID, pageOf(replyDelta(5, "x"), replyCompleted(6, "xx"), harnessStarted(7)))
 
-	indexes := cursorsOf(t, db, "SELECT entity_index FROM thread_entity WHERE thread_id = $1 ORDER BY entity_index", sessionID)
+	indexes := cursorsOf(t, db, "SELECT entity_index FROM session_view_entity WHERE session_id = $1 ORDER BY entity_index", sessionID)
 	want := make([]uint64, len(indexes))
 	for index := range want {
 		want[index] = uint64(index)
@@ -145,7 +145,7 @@ func TestEntitiesAreNumberedDenselyAndOnlyOnce(t *testing.T) {
 		t.Fatalf("entity indexes = %v, want 0..n-1 with every row numbered once", indexes)
 	}
 	// Cursor order is index order for rows created in separate batches.
-	cursorsByIndex := cursorsOf(t, db, "SELECT cursor FROM thread_entity WHERE thread_id = $1 AND entity_kind <> 'view_state' ORDER BY entity_index", sessionID)
+	cursorsByIndex := cursorsOf(t, db, "SELECT cursor FROM session_view_entity WHERE session_id = $1 AND entity_kind <> 'view_state' ORDER BY entity_index", sessionID)
 	if !slices.IsSorted(cursorsByIndex) {
 		t.Fatalf("cursors in index order = %v", cursorsByIndex)
 	}
@@ -179,10 +179,10 @@ func TestOneBatchStoresOnlyTheLastRevisionOfABody(t *testing.T) {
 	if body := bodyOf(t, db, sessionID, *reply.textRef); body != "abc" || reply.textRef.ChunkCount != 1 {
 		t.Fatalf("body = %q over %d chunks, want \"abc\" over 1", body, reply.textRef.ChunkCount)
 	}
-	if manifests := postgres.Count(t, db, "SELECT count(*) FROM thread_payload_manifest WHERE thread_id = $1 AND owner_id = 'test-reply'", sessionID); manifests != 1 {
+	if manifests := postgres.Count(t, db, "SELECT count(*) FROM session_view_payload_manifest WHERE session_id = $1 AND owner_id = 'test-reply'", sessionID); manifests != 1 {
 		t.Fatalf("%d manifests for one batch's chain of writes, want 1", manifests)
 	}
-	if chunks := postgres.Count(t, db, "SELECT count(*) FROM thread_payload_chunk WHERE thread_id = $1 AND owner_id = 'test-reply'", sessionID); chunks != 1 {
+	if chunks := postgres.Count(t, db, "SELECT count(*) FROM session_view_payload_chunk WHERE session_id = $1 AND owner_id = 'test-reply'", sessionID); chunks != 1 {
 		t.Fatalf("%d chunks for one batch's chain of writes, want 1", chunks)
 	}
 }
@@ -198,7 +198,7 @@ func TestBodiesKeepUnusualCharacters(t *testing.T) {
 		t.Fatalf("body = %q, want %q", body, text)
 	}
 	var contentBytes int
-	if err := db.QueryRow("SELECT content_bytes FROM thread_payload_manifest WHERE thread_id = $1", sessionID).Scan(&contentBytes); err != nil {
+	if err := db.QueryRow("SELECT content_bytes FROM session_view_payload_manifest WHERE session_id = $1", sessionID).Scan(&contentBytes); err != nil {
 		t.Fatal(err)
 	}
 	if contentBytes != len(text) {
@@ -402,10 +402,10 @@ func TestSettlementForgetsTheEvidenceOfDeltasFoldedBeforeIt(t *testing.T) {
 	// 1-6 stream a reply from two native frames; 7 completes it and its page carries the settlement of 3-6.
 	mustRecord(t, db, sessionID, pageOf(native(1), replyStarted(2, 1), native(3), replyDelta(4, "Hel", 3), native(5), replyDelta(6, "lo", 5)))
 	evidence := func() []uint64 {
-		return cursorsOf(t, db, "SELECT observation_cursor FROM thread_evidence WHERE thread_id = $1 ORDER BY 1", sessionID)
+		return cursorsOf(t, db, "SELECT observation_cursor FROM session_view_evidence WHERE session_id = $1 ORDER BY 1", sessionID)
 	}
 	links := func() []uint64 {
-		return cursorsOf(t, db, "SELECT source_sequence FROM thread_native_link WHERE thread_id = $1 ORDER BY 1", sessionID)
+		return cursorsOf(t, db, "SELECT source_sequence FROM session_view_native_link WHERE session_id = $1 ORDER BY 1", sessionID)
 	}
 	if got, want := evidence(), []uint64{2, 4, 6}; !slices.Equal(got, want) {
 		t.Fatalf("evidence before settlement = %v, want %v", got, want)
@@ -436,7 +436,7 @@ func TestSettlementOfAnItemTheFoldNeverSawChangesNothing(t *testing.T) {
 	page := pageOf(harnessStarted(3))
 	page.Settlements = []*historypb.SettledDeltas{{ItemId: "never-folded", Ranges: []*historypb.CursorRange{{First: 1, Last: 2}}}}
 	mustRecord(t, db, sessionID, page)
-	if got, want := cursorsOf(t, db, "SELECT observation_cursor FROM thread_evidence WHERE thread_id = $1 ORDER BY 1", sessionID), []uint64{2, 3}; !slices.Equal(got, want) {
+	if got, want := cursorsOf(t, db, "SELECT observation_cursor FROM session_view_evidence WHERE session_id = $1 ORDER BY 1", sessionID), []uint64{2, 3}; !slices.Equal(got, want) {
 		t.Fatalf("evidence = %v, want %v", got, want)
 	}
 }

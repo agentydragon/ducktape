@@ -2,7 +2,7 @@
  * Sessions grouped by their Environment, including empty Environments and retained Sessions whose
  * Environment no longer exists: the sidebar's navigation and the landing page's whole content.
  */
-import { SandboxStatusTrigger } from "../environments/status_tooltip";
+import { EnvironmentStatusTrigger } from "../environments/status_tooltip";
 import { ActionIcon, Button, Skeleton, Switch, Text, TextInput, Tooltip } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 import type { EnvironmentDescriptor } from "../../controlplane/environments/api/environment_service_pb";
@@ -19,11 +19,11 @@ import { ChangeFailure } from "../ui/change_failure";
 import { harnessLabel } from "./model_catalog";
 import { attachedHarness } from "./harness_behavior";
 import { SESSION_PAGE, useRequiredSessionsLive, useSessionListing } from "./live";
-import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../environments/live";
+import { environmentInventoryFresh, useRequiredEnvironmentsLive } from "../environments/live";
 import { IconWithBadges } from "../ui/icon_with_badges";
 import { MarkGlyph } from "../ui/mark_glyph";
-import { sandboxSummary } from "../environments/environment_status";
-import { SANDBOX_STATUS_MARKS } from "../ui/status_mark";
+import { environmentSummary } from "../environments/environment_status";
+import { ENVIRONMENT_STATUS_MARKS } from "../ui/status_mark";
 import "./session_list.css";
 import { groupSessions, type SessionGroup } from "./session_groups";
 import { type SessionNotices, useSessionNotices } from "../notifications/session_notices";
@@ -40,14 +40,14 @@ import { timestampLabel } from "./session_presentation";
 
 function GroupStateIcon({
   inventory,
-  sandbox,
+  environment,
   historical,
 }: {
   inventory: Live<EnvironmentDescriptor[]>;
-  sandbox: EnvironmentDescriptor | null;
+  environment: EnvironmentDescriptor | null;
   historical: boolean;
 }): JSX.Element {
-  const inventoryFresh = sandboxInventoryFresh(inventory);
+  const inventoryFresh = environmentInventoryFresh(inventory);
   if (historical) {
     return (
       <Tooltip label="Retained history; no live Session" withArrow>
@@ -60,27 +60,31 @@ function GroupStateIcon({
       </Tooltip>
     );
   }
-  if (sandbox === null && !inventoryFresh)
+  if (environment === null && !inventoryFresh)
     return <Placeholder waitingFor={inventory.stream.name} since={inventory.stream.connection.since} shape="dot" />;
-  if (sandbox === null) {
+  if (environment === null) {
     return (
       <Tooltip label="Environment deleted" withArrow>
         <span className="agentplane-sidebar-list-state-icon" data-status="gone">
           <IconWithBadges>
-            <MarkGlyph mark={SANDBOX_STATUS_MARKS.gone} size="small" />
+            <MarkGlyph mark={ENVIRONMENT_STATUS_MARKS.gone} size="small" />
           </IconWithBadges>
         </span>
       </Tooltip>
     );
   }
   return (
-    <SandboxStatusTrigger stale={!inventoryFresh} sandbox={sandbox} className="agentplane-sidebar-list-state-icon" />
+    <EnvironmentStatusTrigger
+      stale={!inventoryFresh}
+      environment={environment}
+      className="agentplane-sidebar-list-state-icon"
+    />
   );
 }
 
 function SessionRow({
   sessionItem,
-  sandbox,
+  environment,
   fresh,
   current,
   detailed,
@@ -89,7 +93,7 @@ function SessionRow({
   setArchived,
 }: {
   sessionItem: SessionListItem;
-  sandbox: EnvironmentDescriptor | null;
+  environment: EnvironmentDescriptor | null;
   fresh: boolean;
   current: boolean;
   detailed: boolean;
@@ -108,7 +112,7 @@ function SessionRow({
   const model = summary.attached?.spec?.model;
   const lastEventAt = timestampLabel(summary.lastEventAt);
   const historical = sessionItem.historical === true;
-  const readonly = historical || (sandbox === null && !sessionItem.session?.status?.acceptsDetachedInput);
+  const readonly = historical || (environment === null && !sessionItem.session?.status?.acceptsDetachedInput);
   const status = sessionDisplayStatus(sessionItem, fresh);
   const archiveBlock = archiveBlockReason(sessionItem, fresh);
   const className = [
@@ -190,7 +194,7 @@ function SessionGroupSection({
   group,
   fresh,
   current,
-  currentSandbox,
+  currentEnvironment,
   detailed,
   notices,
   onNavigate,
@@ -201,56 +205,58 @@ function SessionGroupSection({
   group: SessionGroup;
   fresh: boolean;
   current: string | null;
-  currentSandbox: boolean;
+  currentEnvironment: boolean;
   detailed: boolean;
   notices: SessionNotices;
   onNavigate: () => void;
   onOpen: (sessionItem: SessionListItem) => void;
   setArchived: (sessionItem: SessionListItem, archived: boolean) => Promise<void>;
 }): JSX.Element {
-  const deleted = sandboxInventoryFresh(inventory) && !group.historical && group.sandbox === null;
-  const suspended = group.sandbox !== null && sandboxSummary(group.sandbox).kind === "suspended";
+  const deleted = environmentInventoryFresh(inventory) && !group.historical && group.environment === null;
+  const suspended = group.environment !== null && environmentSummary(group.environment).kind === "suspended";
   const groupNameStyle = deleted
     ? { textDecoration: "line-through", textDecorationColor: "var(--mantine-color-dimmed)" }
     : undefined;
   const groupLabel = (
     <>
       <span className="agentplane-sidebar-list-group-name" style={groupNameStyle}>
-        {group.sandboxName}
+        {group.environmentName}
       </span>
     </>
   );
   return (
     <div>
       <div className="agentplane-session-group-links">
-        <div className={`agentplane-sidebar-list-group-label${currentSandbox ? " current" : ""}`}>
-          <GroupStateIcon inventory={inventory} sandbox={group.sandbox} historical={group.historical} />
-          {group.sandbox === null ? (
+        <div className={`agentplane-sidebar-list-group-label${currentEnvironment ? " current" : ""}`}>
+          <GroupStateIcon inventory={inventory} environment={group.environment} historical={group.historical} />
+          {group.environment === null ? (
             groupLabel
           ) : (
             <Link
               className="agentplane-sidebar-list-group-link"
-              aria-current={currentSandbox ? "page" : undefined}
+              aria-current={currentEnvironment ? "page" : undefined}
               // A suspended Environment's name is the gray of its icon rather than the link blue.
-              style={suspended ? { color: SANDBOX_STATUS_MARKS.suspended.color } : undefined}
-              to={`/sandboxes/${encodeURIComponent(group.sandboxName)}`}
+              style={suspended ? { color: ENVIRONMENT_STATUS_MARKS.suspended.color } : undefined}
+              to={`/environments/${encodeURIComponent(group.environmentName)}`}
               onClick={onNavigate}
             >
               {groupLabel}
             </Link>
           )}
         </div>
-        {group.sandbox?.identityName && (
+        {group.environment?.identityName && (
           <Link
             className="agentplane-session-identity-link"
-            to={`/identities/${encodeURIComponent(group.sandbox.identityName)}`}
-            title={`Identity: ${group.sandbox.identityName}`}
-            aria-label={`Identity: ${group.sandbox.identityName}`}
+            to={`/identities/${encodeURIComponent(group.environment.identityName)}`}
+            title={`Identity: ${group.environment.identityName}`}
+            aria-label={`Identity: ${group.environment.identityName}`}
             onClick={onNavigate}
           >
             <span className="agentplane-session-identity-content">
               <IconFingerprint />
-              {group.sandbox.identityName !== group.sandboxName && <span>{group.sandbox.identityName}</span>}
+              {group.environment.identityName !== group.environmentName && (
+                <span>{group.environment.identityName}</span>
+              )}
             </span>
           </Link>
         )}
@@ -259,7 +265,7 @@ function SessionGroupSection({
         <SessionRow
           key={sessionItem.metadata.sessionId}
           sessionItem={sessionItem}
-          sandbox={group.sandbox}
+          environment={group.environment}
           fresh={fresh}
           current={current === sessionItem.metadata.sessionId}
           detailed={detailed}
@@ -287,9 +293,9 @@ export function SessionList({
   const location = useLocation();
   const sessionRoute = useMatch("/sessions/:sessionId");
   const threadRoute = useMatch("/threads/:threadId");
-  const sandboxRoute = useMatch("/sandboxes/:name");
+  const environmentRoute = useMatch("/environments/:name");
   const live = useRequiredSessionsLive();
-  const sandboxesLive = useRequiredSandboxesLive();
+  const environmentsLive = useRequiredEnvironmentsLive();
   const { listing, setListing, searchInput, setSearchInput, setHistoricalArchived } = useSessionListing();
   const data = live.snapshot;
   const fresh = sessionActivityFresh(live);
@@ -301,7 +307,7 @@ export function SessionList({
     sessionRoute?.params.sessionId ?? (threadRoute ? new URLSearchParams(location.search).get("session") : null);
   const groups = groupSessions(
     sessionItems,
-    Object.fromEntries((sandboxesLive.snapshot ?? []).map((sandbox) => [sandbox.name, sandbox])),
+    Object.fromEntries((environmentsLive.snapshot ?? []).map((environment) => [environment.name, environment])),
     listing.includeArchived,
     current
   );
@@ -399,12 +405,12 @@ export function SessionList({
         )}
         {groups.map((group) => (
           <SessionGroupSection
-            inventory={sandboxesLive}
+            inventory={environmentsLive}
             key={group.identity}
             group={group}
             fresh={fresh}
             current={current}
-            currentSandbox={group.sandbox !== null && sandboxRoute?.params.name === group.sandboxName}
+            currentEnvironment={group.environment !== null && environmentRoute?.params.name === group.environmentName}
             detailed={detailed}
             notices={notices}
             onNavigate={onNavigate}

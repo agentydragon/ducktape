@@ -154,6 +154,7 @@ var (
 		policypb.PolicyService_WatchPolicyBindings_FullMethodName,
 		policypb.PolicyService_WatchPolicySets_FullMethodName,
 		policypb.PolicyService_ListPolicySetNames_FullMethodName,
+		policypb.PolicyService_ResolvePolicySetReferences_FullMethodName,
 		policypb.PolicyService_WatchIdentities_FullMethodName,
 		policypb.PolicyService_GetIdentity_FullMethodName,
 	}

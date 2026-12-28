@@ -452,13 +452,13 @@ function InboxDetails({
 }
 
 export function NotificationStatus({
-  sandbox,
+  environment,
   sessionIds,
   deletedEnvironmentSessionIds = [],
   opened,
   onClose,
 }: {
-  sandbox: string;
+  environment: string;
   sessionIds: readonly string[];
   deletedEnvironmentSessionIds?: readonly string[];
   opened: boolean;
@@ -466,7 +466,7 @@ export function NotificationStatus({
 }): JSX.Element {
   const [filter, setFilter] = useState<SubscriptionFilter>("not-cancelled");
   return (
-    <Drawer opened={opened} onClose={onClose} title={`Notifications · ${sandbox}`} position="right" size="lg">
+    <Drawer opened={opened} onClose={onClose} title={`Notifications · ${environment}`} position="right" size="lg">
       <ScrollArea h="calc(100vh - 110px)">
         <Stack gap="md" pr="sm">
           <Text size="sm" c="dimmed">

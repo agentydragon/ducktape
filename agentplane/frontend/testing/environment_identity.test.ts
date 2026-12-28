@@ -14,7 +14,7 @@ declare global {
 
 async function identityPanel(page: Page, state: "ready" | "suspended") {
   await page.evaluate(
-    (state) => window.identityControls.mountApp("/sandboxes/" + state + "-environment?tab=status"),
+    (state) => window.identityControls.mountApp("/environments/" + state + "-environment?tab=status"),
     state
   );
   return page.getByRole("region", { name: "Environment identity" });

@@ -266,8 +266,7 @@ The paths consumed by Runtime and tools are identical.
 | `/state/workspaces`                                              | Sandbox-owned workspace storage.                     |
 
 The Pod also mounts the CA at the system trust location for clients which do not read CA environment
-variables. Its environment config is a per-template ConfigMap, including specializations such as the
-BuildBuddy-enabled tools image. The Execution Service companion mounts workspace/home/tmp and tool
+variables. Its environment config is a per-template ConfigMap. The Execution Service companion mounts workspace/home/tmp and tool
 configuration; it does not mount environment configuration, provider token variables or projected
 sidecar tokens.
 

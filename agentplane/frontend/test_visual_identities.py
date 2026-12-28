@@ -29,7 +29,7 @@ async def test_identity_action_policy(view: VisualPage, app: AgentplaneFixture) 
 
 
 @DESKTOP_AND_MOBILE
-async def test_sandbox_heading_identity_labels(view: VisualPage, app: AgentplaneFixture) -> None:
+async def test_environment_heading_identity_labels(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.bind_environment_identity("ready-environment", "docs")
     await app.bind_environment_identity("pending-environment", "documentation-and-release-automation-service-account")
     await app.bind_environment_identity("suspended-environment", "suspended-environment")
@@ -39,13 +39,13 @@ async def test_sandbox_heading_identity_labels(view: VisualPage, app: Agentplane
 
 
 @DESKTOP_AND_MOBILE
-async def test_two_sandboxes_using_one_identity(view: VisualPage, app: AgentplaneFixture) -> None:
+async def test_two_environments_using_one_identity(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.bind_environment_identity("ready-environment", "referenced-identity")
     await app.bind_environment_identity("suspended-environment", "referenced-identity")
     await _open_identity(view, app, "referenced-identity")
     section = view.page.get_by_role("region", name="Environments using this identity")
     for name in ["ready-environment", "suspended-environment"]:
-        await expect(section.get_by_role("link", name=name)).to_have_attribute("href", f"/#/sandboxes/{name}")
+        await expect(section.get_by_role("link", name=name)).to_have_attribute("href", f"/#/environments/{name}")
     await view.capture()
 
 
@@ -106,7 +106,7 @@ async def test_delete_dialog_shows_the_dry_run_refusal(
 @DESKTOP_AND_MOBILE
 async def test_session_form_shows_the_selected_environment_identity(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.bind_environment_identity("ready-environment", "environment-policy-identity")
-    await app.mount_app("/sandboxes/ready-environment")
+    await app.mount_app("/environments/ready-environment")
     await view.page.get_by_role("button", name="New session", exact=True).click()
     form = view.page.get_by_role("group", name="New session")
     settings = form.get_by_role("region", name="Session settings")
@@ -231,11 +231,11 @@ async def test_deleting_an_unreferenced_identity_returns_to_the_list(view: Visua
     await view.check(context="back on the list after the delete")
 
 
-async def test_sandbox_page_delete_offers_independent_identity_cleanup(
+async def test_environment_page_delete_offers_independent_identity_cleanup(
     view: VisualPage, app: AgentplaneFixture
 ) -> None:
     await app.bind_environment_identity("suspended-environment", "unreferenced-identity")
-    await app.mount_app("/sandboxes/suspended-environment")
+    await app.mount_app("/environments/suspended-environment")
     await view.page.get_by_role("button", name="More Environment actions").click()
     await view.page.get_by_role("menuitem", name="Delete").click()
     dialog = view.page.get_by_role("dialog", name="Delete suspended-environment?")
@@ -246,9 +246,9 @@ async def test_sandbox_page_delete_offers_independent_identity_cleanup(
     await view.capture(target=dialog)
 
 
-async def test_sandbox_list_delete_shows_identity_cleanup(view: VisualPage, app: AgentplaneFixture) -> None:
+async def test_environment_list_delete_shows_identity_cleanup(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.bind_environment_identity("suspended-environment", "unreferenced-identity")
-    await app.mount_app("/sandboxes")
+    await app.mount_app("/environments")
     await view.page.get_by_role("button", name="More actions for suspended-environment").click()
     await view.page.get_by_role("menuitem", name="Delete").click()
     dialog = view.page.get_by_role("dialog", name="Delete suspended-environment?")
@@ -257,7 +257,7 @@ async def test_sandbox_list_delete_shows_identity_cleanup(view: VisualPage, app:
     await view.capture(target=dialog)
 
 
-async def test_sandbox_delete_requires_closed_sessions(view: VisualPage, app: AgentplaneFixture) -> None:
+async def test_environment_delete_requires_closed_sessions(view: VisualPage, app: AgentplaneFixture) -> None:
     session_id = "11454df8-b8fd-4d4f-b6ee-dbf0e1b25aa5"
     await app.add_session(
         {
@@ -266,7 +266,7 @@ async def test_sandbox_delete_requires_closed_sessions(view: VisualPage, app: Ag
             "status": {"admission": "ADMISSION_OPEN"},
         }
     )
-    await app.mount_app("/sandboxes/suspended-environment")
+    await app.mount_app("/environments/suspended-environment")
     await view.page.get_by_role("button", name="More Environment actions").click()
     await view.page.get_by_role("menuitem", name="Delete").click()
     dialog = view.page.get_by_role("dialog", name="Delete suspended-environment?")
@@ -275,9 +275,9 @@ async def test_sandbox_delete_requires_closed_sessions(view: VisualPage, app: Ag
     await view.capture(target=dialog)
 
 
-async def test_sandbox_delete_refuses_referenced_identity_cleanup(view: VisualPage, app: AgentplaneFixture) -> None:
+async def test_environment_delete_refuses_referenced_identity_cleanup(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.bind_environment_identity("suspended-environment", "referenced-identity")
-    await app.mount_app("/sandboxes/suspended-environment")
+    await app.mount_app("/environments/suspended-environment")
     await view.page.get_by_role("button", name="More Environment actions").click()
     await view.page.get_by_role("menuitem", name="Delete").click()
     dialog = view.page.get_by_role("dialog", name="Delete suspended-environment?")
@@ -288,9 +288,9 @@ async def test_sandbox_delete_refuses_referenced_identity_cleanup(view: VisualPa
     await view.capture(target=dialog)
 
 
-async def test_sandbox_delete_reports_missing_identity(view: VisualPage, app: AgentplaneFixture) -> None:
+async def test_environment_delete_reports_missing_identity(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.bind_environment_identity("suspended-environment", "removed-identity")
-    await app.mount_app("/sandboxes/suspended-environment")
+    await app.mount_app("/environments/suspended-environment")
     await view.page.get_by_role("button", name="More Environment actions").click()
     await view.page.get_by_role("menuitem", name="Delete").click()
     dialog = view.page.get_by_role("dialog", name="Delete suspended-environment?")
@@ -300,9 +300,11 @@ async def test_sandbox_delete_reports_missing_identity(view: VisualPage, app: Ag
     await view.capture(target=dialog)
 
 
-async def test_sandbox_delete_identity_cleanup_waits_for_controller(view: VisualPage, app: AgentplaneFixture) -> None:
+async def test_environment_delete_identity_cleanup_waits_for_controller(
+    view: VisualPage, app: AgentplaneFixture
+) -> None:
     await app.bind_environment_identity("suspended-environment", "unreferenced-identity")
-    await app.mount_app("/sandboxes/suspended-environment")
+    await app.mount_app("/environments/suspended-environment")
     await view.page.get_by_role("button", name="More Environment actions").click()
     await view.page.get_by_role("menuitem", name="Delete").click()
     dialog = view.page.get_by_role("dialog", name="Delete suspended-environment?")

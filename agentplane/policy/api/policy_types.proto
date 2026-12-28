@@ -67,11 +67,31 @@ message ActionPolicy {
     string repository = 2;
   }
   message EntityControl {
+    // Legacy ListValue representation. Keep field 1 until all persisted PolicySets and readers have
+    // moved to entities_v2; a typed message must never reuse this wire number.
     map<string, google.protobuf.ListValue> entities = 1;
+
+    // Additive reader path. Writers keep using `entities` until every reader understands this field.
+    map<string, EntityServices> entities_v2 = 2 [json_name = "entitiesV2"];
   }
 
+  // Legacy ListValue representation. Keep field 2 until all persisted PolicySets and readers have
+  // moved to actions_v2; a typed message must never reuse this wire number.
   map<string, google.protobuf.ListValue> actions = 2 [json_name = "actions"];
   optional string execution_profile_id = 7 [json_name = "executionProfileId"];
+
+  // Additive reader path. Writers keep using `actions` until every reader understands this field.
+  map<string, ActionNames> actions_v2 = 14 [json_name = "actionsV2"];
+}
+
+// The typed replacement for one ActionPolicy action group's ListValue.
+message ActionNames {
+  repeated string names = 1;
+}
+
+// The typed replacement for one Home Assistant entity's ListValue of services.
+message EntityServices {
+  repeated string services = 1;
 }
 
 message PolicySetSpec {

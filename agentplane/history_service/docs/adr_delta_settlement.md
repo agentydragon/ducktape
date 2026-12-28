@@ -56,8 +56,8 @@ settlement covers is accepted as already stored.
 - History stored before settlement was settled after the fact by a one-off Job, since deleted,
   with the operator's approval since it deletes stored history (2026-10-11, testing and
   staging; staging settled 45,785 items, 2.61 GB of payload). Deleting rows only frees space inside
-  Postgres: returning it to the volume took a `VACUUM FULL` of `session_event`, `thread_evidence`
-  and `thread_native_link` in a window (the CNPG image ships no `pg_repack`), which took staging's
+  Postgres: returning it to the volume took a `VACUUM FULL` of `session_event`, `session_view_evidence`
+  and `session_view_native_link` in a window (the CNPG image ships no `pg_repack`), which took staging's
   `session_event` from 4.6 GB to 835 MB.
 - A `pg_dump` taken as the Job's rollback copy was OOM-killed on the staging primary, then limited
   to 512 MiB of memory. Backups before such a run come from the barman-cloud WAL archive and an

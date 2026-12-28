@@ -17,7 +17,7 @@ import { useOptionalStreamStatus } from "../transport/stream_status";
 import { useWatchValue, type ValueWatchHandlers } from "../transport/watch_value";
 import { HeadlampLink } from "./headlamp_link";
 import { headlampUrls } from "./headlamp_links";
-import { SandboxResources } from "./resources";
+import { EnvironmentResources } from "./resources";
 
 import { harnessLabel } from "../sessions/model_catalog";
 import {
@@ -39,7 +39,7 @@ import {
   podPhase,
   rawConditions,
   rawString,
-  sandboxSummary,
+  environmentSummary,
   type ContainerStatus,
   type ConditionRow,
 } from "./environment_status";
@@ -190,8 +190,8 @@ function StatusItem({
  * Controller conditions for the Environment, followed by its Kubernetes Pod conditions and
  * containers. An item starts open when something in it is not as it should be.
  */
-function WorkloadStatus({ sandbox }: { sandbox: EnvironmentDescriptor }): JSX.Element {
-  const sandboxConditions: ConditionRow[] = (sandbox.observedState?.conditions ?? []).map((condition) => ({
+function WorkloadStatus({ environment }: { environment: EnvironmentDescriptor }): JSX.Element {
+  const environmentConditions: ConditionRow[] = (environment.observedState?.conditions ?? []).map((condition) => ({
     type: condition.type,
     status: condition.status,
     reason: condition.reason || null,
@@ -200,26 +200,26 @@ function WorkloadStatus({ sandbox }: { sandbox: EnvironmentDescriptor }): JSX.El
     lastProbeTime: null,
     observedGeneration: condition.observedGeneration ? condition.observedGeneration.toString() : null,
   }));
-  const podConditions = rawConditions(sandbox.kubernetesDiagnostics?.pod?.status ?? null);
-  const containers = containerStatuses(sandbox.kubernetesDiagnostics?.pod?.status ?? null);
+  const podConditions = rawConditions(environment.kubernetesDiagnostics?.pod?.status ?? null);
+  const containers = containerStatuses(environment.kubernetesDiagnostics?.pod?.status ?? null);
   const unmet = (conditions: ConditionRow[]): boolean => conditions.some((condition) => condition.status !== "True");
   const open = [
-    ...(unmet(sandboxConditions) ? ["sandbox"] : []),
+    ...(unmet(environmentConditions) ? ["environment"] : []),
     ...(unmet(podConditions) ? ["pod"] : []),
     ...(containers.some((container) => !container.ready) ? ["containers"] : []),
   ];
   return (
     <Accordion multiple defaultValue={open}>
-      <StatusItem value="sandbox" title="Environment conditions" summary={conditionsSummary(sandboxConditions)}>
-        {sandboxConditions.length > 0 ? (
-          <ConditionsTable conditions={sandboxConditions} />
+      <StatusItem value="environment" title="Environment conditions" summary={conditionsSummary(environmentConditions)}>
+        {environmentConditions.length > 0 ? (
+          <ConditionsTable conditions={environmentConditions} />
         ) : (
           <Text size="sm" c="dimmed">
             No Environment conditions reported.
           </Text>
         )}
       </StatusItem>
-      {sandbox.kubernetesDiagnostics?.pod && (
+      {environment.kubernetesDiagnostics?.pod && (
         <>
           <StatusItem value="pod" title="Pod conditions" summary={conditionsSummary(podConditions)}>
             {podConditions.length > 0 ? (
@@ -256,30 +256,32 @@ function Detail({ label, help, children }: { label: string; help?: string; child
 }
 
 /** The Environment as a whole: where it stands and the settings an operator changes. */
-function SandboxDetails({
-  sandbox,
+function EnvironmentDetails({
+  environment,
   current,
   headlamp,
 }: {
-  sandbox: EnvironmentDescriptor;
+  environment: EnvironmentDescriptor;
   current: boolean;
   headlamp: Headlamp | null;
 }): JSX.Element {
-  const pod = sandbox.kubernetesDiagnostics?.pod;
-  const headlampTargets = headlamp ? headlampUrls(headlamp, sandbox) : null;
-  const createdAt = sandbox.observedState?.createdAt;
+  const pod = environment.kubernetesDiagnostics?.pod;
+  const headlampTargets = headlamp ? headlampUrls(headlamp, environment) : null;
+  const createdAt = environment.observedState?.createdAt;
   const startedAt = rawString(pod?.status?.startTime);
   return (
     <Table>
       <Table.Tbody>
-        <Detail label="State">{sandboxSummary(sandbox).label}</Detail>
+        <Detail label="State">{environmentSummary(environment).label}</Detail>
         <Detail label="Created">{createdAt ? <TimeAgo value={timestampDate(createdAt)} /> : "—"}</Detail>
-        {sandbox.configuration?.preset && <Detail label="Launch preset">{sandbox.configuration?.preset}</Detail>}
+        {environment.configuration?.preset && (
+          <Detail label="Launch preset">{environment.configuration?.preset}</Detail>
+        )}
         <Detail label="Wake on message" help="A message to one of its Sessions resumes it while suspended.">
-          <WakeOnSendCheckbox sandbox={sandbox} disabled={!current || deleting(sandbox)} />
+          <WakeOnSendCheckbox environment={environment} disabled={!current || deleting(environment)} />
         </Detail>
         <Detail label="Suspend when idle (min)">
-          <IdleSuspendInput sandbox={sandbox} disabled={!current || deleting(sandbox)} />
+          <IdleSuspendInput environment={environment} disabled={!current || deleting(environment)} />
           <Text size="xs" c="dimmed">
             Empty means never.
           </Text>
@@ -287,8 +289,8 @@ function SandboxDetails({
         <Detail label="Pod">
           {pod ? (
             <>
-              {podPhase(sandbox) ?? "phase unknown"}
-              {podIp(sandbox) ? ` at ${podIp(sandbox)}` : ""}
+              {podPhase(environment) ?? "phase unknown"}
+              {podIp(environment) ? ` at ${podIp(environment)}` : ""}
               {pod.nodeName ? (
                 <>
                   {" on "}
@@ -504,13 +506,13 @@ function EnvironmentRuntimeLifecycleCard({ lifecycle }: { lifecycle: Environment
 type Observation = { value: GetStatusResponse; observedAt: Date };
 
 function EnvironmentRuntimeDiagnostics({
-  sandbox,
+  environment,
   active,
 }: {
-  sandbox: EnvironmentDescriptor;
+  environment: EnvironmentDescriptor;
   active: boolean;
 }): JSX.Element {
-  const { uid, observedState } = sandbox;
+  const { uid, observedState } = environment;
   const suspended =
     observedState?.phase === EnvironmentPhase.SUSPENDED || observedState?.operatingMode === OperatingMode.SUSPENDED;
   const incarnation = observedState?.runtimeIncarnationUid;
@@ -540,7 +542,7 @@ function EnvironmentRuntimeDiagnostics({
   const { value: state, connection } = useWatchValue(follow, false, enabled ? uid + "/" + (incarnation ?? "") : null);
   const status = useOptionalStreamStatus("Runtime diagnostics", enabled ? connection : null);
   return (
-    <Stack gap="xs" data-testid="sandbox-environment-runtime-diagnostics">
+    <Stack gap="xs" data-testid="environment-environment-runtime-diagnostics">
       <Title order={5}>Runtime diagnostics</Title>
       <Text size="xs" c="dimmed">
         Read-only Runtime lifecycle and harness process diagnostics.
@@ -604,12 +606,12 @@ function EnvironmentRuntimeDiagnostics({
 /** The Environment's state and settings, what Kubernetes reports of it, and what its runner reports. Its settings wait for
  * `current`: the descriptor shown may be one kept through a reconnect. */
 export function StatusView({
-  sandbox,
+  environment,
   current,
   headlamp,
   active,
 }: {
-  sandbox: EnvironmentDescriptor;
+  environment: EnvironmentDescriptor;
   current: boolean;
   headlamp: Headlamp | null;
   active: boolean;
@@ -621,15 +623,15 @@ export function StatusView({
         <RawSwitch raw={raw} onChange={setRaw} />
       </Group>
       {raw ? (
-        <JsonView value={toJson(EnvironmentDescriptorSchema, sandbox)} />
+        <JsonView value={toJson(EnvironmentDescriptorSchema, environment)} />
       ) : (
         <>
-          {active && <SandboxResources target={sandbox} active={active} />}
-          <SandboxDetails sandbox={sandbox} current={current} headlamp={headlamp} />
-          <WorkloadStatus sandbox={sandbox} />
+          {active && <EnvironmentResources target={environment} active={active} />}
+          <EnvironmentDetails environment={environment} current={current} headlamp={headlamp} />
+          <WorkloadStatus environment={environment} />
         </>
       )}
-      <EnvironmentRuntimeDiagnostics sandbox={sandbox} active={active} />
+      <EnvironmentRuntimeDiagnostics environment={environment} active={active} />
     </Stack>
   );
 }

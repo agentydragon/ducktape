@@ -362,15 +362,15 @@ func TestFollowSessionOmitsSettlementForANonDeltaFilter(t *testing.T) {
 func TestFollowSessionContinuesAcrossProjectionEpochReplacement(t *testing.T) {
 	server := newServer(t, time.Minute)
 	sessionID, _ := server.record(t)
-	if _, err := server.db.ExecContext(t.Context(), `INSERT INTO thread_checkpoint
-		(thread_id, source_id, projection_epoch, through_cursor) VALUES ($1, NULL, 'old-epoch', 0)`, sessionID); err != nil {
+	if _, err := server.db.ExecContext(t.Context(), `INSERT INTO session_view_checkpoint
+		(session_id, source_id, projection_epoch, through_cursor) VALUES ($1, NULL, 'old-epoch', 0)`, sessionID); err != nil {
 		t.Fatal(err)
 	}
 	follow := server.follow(t, &historypb.FollowSessionRequest{
 		SessionId: sessionID.String(), Start: &historypb.FollowSessionRequest_AfterCursor{AfterCursor: 0}, Follow: true,
 	})
 	follow.wantCaughtUp(0)
-	if _, err := server.db.ExecContext(t.Context(), "UPDATE thread_checkpoint SET projection_epoch = 'replacement-epoch' WHERE thread_id = $1", sessionID); err != nil {
+	if _, err := server.db.ExecContext(t.Context(), "UPDATE session_view_checkpoint SET projection_epoch = 'replacement-epoch' WHERE session_id = $1", sessionID); err != nil {
 		t.Fatal(err)
 	}
 	appendFollowEntries(t, server, sessionID, testEntry(1))

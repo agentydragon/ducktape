@@ -1,4 +1,4 @@
-/** The persistent left sidebar: the thread list, the Actions queue, and the footer's page links. */
+/** The persistent left sidebar: the Thread and Session lists, the Actions queue, and the footer's page links. */
 import { ActionIcon, Button, Modal, Stack, Tabs, Tooltip } from "@mantine/core";
 import {
   IconBox,
@@ -19,7 +19,7 @@ import { ActionsSidebarSection } from "../actions/sidebar";
 import { HistoryRecorderTools } from "../../../util/frontend/transcript/history_recorder_tools";
 import { ResizeHandle, usePaneSize } from "../../../util/frontend/resize_handle";
 import "./sidebar.css";
-import { useRequiredSandboxesLive } from "../environments/live";
+import { useRequiredEnvironmentsLive } from "../environments/live";
 import { useFrontendConfig } from "../app_config/frontend_config";
 import { useSessionInventory } from "../sessions/live";
 import { ThreadIndex } from "../threads/index";
@@ -74,7 +74,7 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
       activity.value.activeTurnId
     );
   }).length;
-  const sandboxes = useRequiredSandboxesLive().snapshot;
+  const environments = useRequiredEnvironmentsLive().snapshot;
   const [picking, setPicking] = useState(false);
   const launchLabel = showThreads ? "New thread" : "New session";
   const actionsPage = useMatch("/actions");
@@ -122,7 +122,7 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
             className="agentplane-sidebar-new"
             variant="light"
             aria-label={enabled ? launchLabel : "New session (via Environments)"}
-            onClick={() => (enabled ? setPicking(true) : goTo("/sandboxes"))}
+            onClick={() => (enabled ? setPicking(true) : goTo("/environments"))}
           >
             <IconPlus />
           </ActionIcon>
@@ -130,13 +130,15 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
         {picking && (
           <Modal opened onClose={() => setPicking(false)} title={launchLabel + " · Choose an Environment"}>
             <Stack gap="xs">
-              {sandboxes?.map(({ name }) => (
+              {environments?.map(({ name }) => (
                 <Button
                   key={name}
                   variant="light"
                   onClick={() => {
                     setPicking(false);
-                    goTo("/sandboxes/" + encodeURIComponent(name) + "?launch=" + (showThreads ? "thread" : "session"));
+                    goTo(
+                      "/environments/" + encodeURIComponent(name) + "?launch=" + (showThreads ? "thread" : "session")
+                    );
                   }}
                 >
                   {name}
@@ -146,7 +148,7 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
                 variant="subtle"
                 onClick={() => {
                   setPicking(false);
-                  goTo("/sandboxes");
+                  goTo("/environments");
                 }}
               >
                 Manage Environments
@@ -199,9 +201,9 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
         </div>
         <Tooltip label="Environments" withArrow>
           <ActionIcon
-            variant={location.pathname === "/sandboxes" ? "light" : "subtle"}
+            variant={location.pathname === "/environments" ? "light" : "subtle"}
             aria-label="Environments"
-            onClick={() => goTo("/sandboxes")}
+            onClick={() => goTo("/environments")}
           >
             <IconBox />
           </ActionIcon>

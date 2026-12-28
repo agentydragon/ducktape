@@ -34,7 +34,7 @@ async def test_environment_identity_change_obeys_real_gateway_and_the_stopped_st
     async with browser_app as (app, ingress):
         page = review_view.page
         await app.login(page)
-        await page.goto(f"{ingress.url}/#/sandboxes/{target.name}?tab=status")
+        await page.goto(f"{ingress.url}/#/environments/{target.name}?tab=status")
         panel = page.get_by_role("region", name="Environment identity")
         initial_identity = f"{target.name}-identity"
         # Navigation finishes before the live inventory and exact environment watch populate the panel.

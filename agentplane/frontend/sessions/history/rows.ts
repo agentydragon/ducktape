@@ -82,9 +82,9 @@ export function setupPreview(entities: readonly SessionViewEntity[]): { summary:
       }
     } else if (observation.case === "setupFinished") {
       const { exitCode } = observation.value;
-      outcome = exitCode === 0 ? "Thread setup complete" : `Thread setup failed (exit ${exitCode})`;
+      outcome = exitCode === 0 ? "Session setup complete" : `Session setup failed (exit ${exitCode})`;
     } else if (observation.case === "setupInterrupted") {
-      outcome = "Thread setup interrupted";
+      outcome = "Session setup interrupted";
     }
   }
   if (outcome !== undefined) for (const stream of Object.values(streams)) write(stream, stream.decoder.decode());
@@ -97,7 +97,7 @@ export function setupPreview(entities: readonly SessionViewEntity[]): { summary:
     .sort((a, b) => a.order - b.order)
     .slice(-3)
     .map(({ text }) => text);
-  return { summary: outcome ?? "Thread setup running", lines };
+  return { summary: outcome ?? "Session setup running", lines };
 }
 
 function itemKind(entity: SessionViewEntity): ItemKind | null {

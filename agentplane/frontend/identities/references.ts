@@ -28,7 +28,7 @@ export function identityBindings(identity: Identity, bindings: readonly PolicyBi
 export function remainingIdentityReferences(
   identity: Identity,
   bindings: readonly PolicyBinding[],
-  sandboxes: readonly EnvironmentDescriptor[],
+  environments: readonly EnvironmentDescriptor[],
   sessions: readonly Session[],
   deleting: Pick<EnvironmentDescriptor, "uid"> | null
 ): string[] {
@@ -37,12 +37,12 @@ export function remainingIdentityReferences(
   const references = identityBindings(identity, bindings).referencing.map(
     (binding) => `PolicyBinding ${binding.identity?.name ?? "(unnamed)"}`
   );
-  for (const sandbox of sandboxes) {
-    if (sandbox.identityUid ? sandbox.identityUid !== uid : sandbox.identityName !== name) continue;
-    if (!sandbox.name || !sandbox.uid) {
+  for (const environment of environments) {
+    if (environment.identityUid ? environment.identityUid !== uid : environment.identityName !== name) continue;
+    if (!environment.name || !environment.uid) {
       references.push("An Environment with an incomplete identity");
-    } else if (!deleting || sandbox.uid !== deleting.uid) {
-      references.push(`Environment ${sandbox.name}${sandbox.identityUid ? "" : " (unknown Identity UID)"}`);
+    } else if (!deleting || environment.uid !== deleting.uid) {
+      references.push(`Environment ${environment.name}${environment.identityUid ? "" : " (unknown Identity UID)"}`);
     }
   }
   // Dispatcher retains Sessions independently of Environment deletion. Even a Session placed on the

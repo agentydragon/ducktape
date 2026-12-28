@@ -34,8 +34,8 @@ export type ThreadStatusKind =
   | "setting_up"
   | "blocked";
 
-/** Each kind's meaning is on its row of `SANDBOX_STATUS_MARKS`. */
-export type SandboxStatusKind = "ready" | "pending" | "suspended" | "failed" | "gone";
+/** Each kind's meaning is on its row of `ENVIRONMENT_STATUS_MARKS`. */
+export type EnvironmentStatusKind = "ready" | "pending" | "suspended" | "failed" | "gone";
 
 /** Each kind's meaning is on its row of `BINDING_STATE_MARKS`. */
 export type BindingStateKind = "ready" | "pending" | "refused";
@@ -96,7 +96,7 @@ export const THREAD_STATUS_MARKS: Record<ThreadStatusKind, ThreadStatusMark> = {
   blocked: { icon: StatusDot, color: RED, favicon: "dot", glyph: "!" },
 };
 
-export const SANDBOX_STATUS_MARKS: Record<SandboxStatusKind, StatusMark> = {
+export const ENVIRONMENT_STATUS_MARKS: Record<EnvironmentStatusKind, StatusMark> = {
   // The Pod is up and can take sessions.
   ready: { icon: IconPlayerPlay, color: BLUE },
   // On its way: grants applying, no Pod yet, or Pod not ready.

@@ -23,7 +23,7 @@ def session_view_entity_from_record(record: Mapping[str, Any] | object) -> histo
     if not isinstance(state, bytes):
         raise ValueError("expected binary entity state")
     entity = history_service_pb2.SessionViewEntity(
-        session_id=str(get("thread_id")),
+        session_id=str(get("session_id")),
         projection_epoch=str(get("projection_epoch")),
         entity_id=str(get("entity_id")),
         entity_index=int(get("entity_index")),

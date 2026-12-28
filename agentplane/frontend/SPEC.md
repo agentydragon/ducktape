@@ -208,7 +208,7 @@ its tooltip. Controls that change what such content shows wait until its watch i
 the Identities list and page, every view of an Identity's bindings, the Environments list, an Environment's Status tab with
 its Runtime diagnostics and retained identity record, the Volumes page and launch pickers, and the Runtime
 assignments table work this way, as do the pending Actions, on their page and in the sidebar. The thread list
-waits the same way for its first Threads; a Sandbox group in it
+waits the same way for its first Threads; a Environment group in it
 whose Environment the inventory has not yet shown marks it with a skeleton dot, named for the Environments watch on hover,
 tap or focus.
 The Action history and an Action's details wait the same way for their reads. Reading a decided Action again keeps
@@ -236,7 +236,7 @@ controller-reported stop stage is `Stopped` shows the identity selector and chan
 or clearing it warns that the next identity can read files earlier agents left in the same
 workspace. The app sends an exact namespace/name/UID target to EnvironmentService through its
 authenticated facade and displays its admission refusal message. The "Retained identity record"
-watches the current Sandbox-owned WorkloadCredential while the panel is mounted. An
+watches the current Environment-owned WorkloadCredential while the panel is mounted. An
 empty record is not historical proof: older credentials are revoked, and the UI says this is not
 a complete history. The new-environment identity picker awaits the open creation-contract question.
 
@@ -380,7 +380,7 @@ Recorded threads remain readable, but hosted Sessions lose their harness data.
 The Environment list and page offer an independent identity-cleanup choice in the delete dialog when the
 selected Environment names an Identity. Cleanup requires a live Identity that matches the Environment's
 recorded Identity UID. The choice starts off and is unavailable for a Flux-owned Identity, an
-incomplete or unhealthy Sandbox/Policy watch, a failed Session inventory, or an unowned PolicyBinding
+incomplete or unhealthy Environment/Policy watch, a failed Session inventory, or an unowned PolicyBinding
 still naming that Identity. Another Environment or a retained Session blocks cleanup if it has the
 Identity's UID or reports the same name without a UID. These Identity checks do not prevent deleting the Environment alone. A selected cleanup waits for the Environment to disappear from the live inventory before
 deleting the Identity, and shows a refusal or error with a retry action if cleanup cannot finish.
@@ -420,7 +420,7 @@ outcomes below the command, including the reason when available. For an attempte
 a receipt, reload, reconnect and Retry first read its Dispatch by ID. The full command and Session must
 match the saved record. A missing live Dispatch allows the browser to retry a Session-addressed command
 with its original ID and payload. An incomplete or contradictory receipt, or a lookup error, leaves
-the command unconfirmed. Older commands with uncertain or Sandbox-addressed destinations offer
+the command unconfirmed. Older commands with uncertain or Environment-addressed destinations offer
 Check status and retain their original input.
 
 ## Composer drafts

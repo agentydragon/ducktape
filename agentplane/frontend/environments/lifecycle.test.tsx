@@ -24,8 +24,8 @@ const mocks = vi.hoisted(() => ({
   deleteEnvironment: vi.fn(),
 }));
 vi.mock("./live", () => ({
-  useRequiredSandboxesLive: () => mocks.inventory,
-  sandboxInventoryFresh: (live: { stream: { standing: string }; health: { healthy: boolean } }) =>
+  useRequiredEnvironmentsLive: () => mocks.inventory,
+  environmentInventoryFresh: (live: { stream: { standing: string }; health: { healthy: boolean } }) =>
     live.stream.standing === "current" && live.health.healthy,
 }));
 vi.mock("../policy/watch", () => ({
@@ -43,10 +43,10 @@ beforeEach(() => {
 });
 
 async function mountConfirmation(identityUid: string | undefined) {
-  const target = { name: "sandbox", uid: "sandbox-uid" };
-  const sandbox = create(EnvironmentDescriptorSchema, { ...target, identityName: "reader", identityUid });
+  const target = { name: "environment", uid: "environment-uid" };
+  const environment = create(EnvironmentDescriptorSchema, { ...target, identityName: "reader", identityUid });
   mocks.inventory = {
-    snapshot: [sandbox],
+    snapshot: [environment],
     health: { healthy: true, failing: {} },
     stream: { standing: "current", connection: { phase: "live", since: 0 } },
   };
@@ -93,7 +93,7 @@ async function mountConfirmation(identityUid: string | undefined) {
   // the dialog still holds its controls.
   const settled = () =>
     vi.waitFor(() => expect(document.querySelector('[role="dialog"] button[data-loading]')).toBeNull());
-  return { target, sandbox, render, checkbox, button, onDeleted, unmount, settled };
+  return { target, environment, render, checkbox, button, onDeleted, unmount, settled };
 }
 
 it("waits for Environment removal and rechecks references before retrying identity deletion", async () => {
@@ -127,7 +127,7 @@ it.each(["former-reader-uid", undefined])(
 );
 
 it("rechecks the Environment's binding UID after the Session inventory returns", async () => {
-  const { target, sandbox, render, checkbox, button, unmount, settled } = await mountConfirmation("reader-uid");
+  const { target, environment, render, checkbox, button, unmount, settled } = await mountConfirmation("reader-uid");
   await act(async () => checkbox.click());
   let finishListing!: () => void;
   mocks.sessions.mockReturnValueOnce(
@@ -136,7 +136,7 @@ it("rechecks the Environment's binding UID after the Session inventory returns",
     })
   );
   await act(async () => button("Delete").click());
-  sandbox.identityUid = "rebound-reader-uid";
+  environment.identityUid = "rebound-reader-uid";
   await render();
   await act(async () => finishListing());
   expect(document.body.textContent).toContain("The selected Environment or its identity changed");
@@ -150,7 +150,7 @@ it("rechecks the Environment's binding UID after the Session inventory returns",
   await unmount();
 });
 
-const environment = { name: "sandbox", uid: "sandbox-uid" };
+const environment = { name: "environment", uid: "environment-uid" };
 const hosted = create(SessionSchema, {
   sessionId: "hosted",
   placement: { kind: { case: "environmentHosted", value: { environmentUid: environment.uid } } },

@@ -203,7 +203,7 @@ async def test_retained_volume_lifecycle_over_binary_connect(
     async with browser_app as (app, ingress):
         await app.login(page)
         async with page.expect_response(prefix + "WatchVolumes") as watching:
-            await page.goto(f"{ingress.url}/#/sandboxes")
+            await page.goto(f"{ingress.url}/#/environments")
         check_binary(await watching.value, "application/connect+proto")
         allocation = page.locator("details").filter(has=page.locator('summary:text-is("Create volume")'))
         await allocation.locator("summary").click()

@@ -7,7 +7,7 @@ import pytest_asyncio
 import pytest_bazel
 from playwright.async_api import Locator, Page, expect
 
-from agentplane.frontend.testing.app import IDLE_SESSION, RUNNING_SESSION, UNNAMED_THREAD, AgentplaneFixture, Scene
+from agentplane.frontend.testing.app import IDLE_SESSION, RUNNING_SESSION, UNNAMED_SESSION, AgentplaneFixture, Scene
 from agentplane.frontend.testing.visual_assertions import (
     _expand_tool_steps,
     _focus,
@@ -34,7 +34,7 @@ async def test_switching_to_short_thread_keeps_history_compact(view: VisualPage,
     page = view.page
 
     # Measure the exact same seven rows on a different Thread before seeding the target Thread.
-    await app.mount_session(UNNAMED_THREAD)
+    await app.mount_session(UNNAMED_SESSION)
     warmup_history = page.get_by_role("region", name="Session history", exact=True)
     await expect(warmup_history.locator("[data-history-row-key]")).to_have_count(7)
     await expect(warmup_history).to_have_attribute("data-layout-settled", "true")
@@ -628,7 +628,7 @@ async def test_thread_setup_progress(view: VisualPage, app: AgentplaneFixture) -
     await app.mount_session(IDLE_SESSION)
     await view.check(context="fixture ready")
     page = view.page
-    setup = page.locator(".ui-disclosure-summary").filter(has_text="Thread setup running")
+    setup = page.locator(".ui-disclosure-summary").filter(has_text="Session setup running")
     await expect(setup.get_by_text("Cloning into project...")).to_be_visible()
     await expect(setup.get_by_text("Updating files: 100%")).to_be_visible()
     await expect(setup.get_by_text("Updating files: 10%")).to_have_count(0)
@@ -642,7 +642,7 @@ async def test_thread_setup_output(view: VisualPage, app: AgentplaneFixture) -> 
     await app.mount_session(IDLE_SESSION)
     await view.check(context="fixture ready")
     page = view.page
-    setup = page.locator(".ui-disclosure-summary").filter(has_text="Thread setup complete")
+    setup = page.locator(".ui-disclosure-summary").filter(has_text="Session setup complete")
     await setup.click()
     await expect(setup).to_have_attribute("aria-expanded", "true")
     await expect(page.get_by_text("Setup stdout")).to_be_visible()

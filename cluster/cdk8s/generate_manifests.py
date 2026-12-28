@@ -32,6 +32,7 @@ from cluster.cdk8s import (
     descheduler,
     dns_automation,
     ducktape_flux,
+    egress_shaper,
     etcd,
     external_creds,
     external_dns,
@@ -486,6 +487,20 @@ def generate_manifests(root: Path) -> None:
         write_directory(root, descheduler_artifact, descheduler.chart, descheduler.rbac_chart),
         depends_on=[flux.flux_kustomization_depends_on(kyverno_kustomization)],
         timeout="5m",
+    )
+    egress_shaper_artifact = artifact(egress_shaper.NAME, egress_shaper.OUTPUT_DIR)
+    flux.flux_kustomization(
+        flux_chart,
+        egress_shaper.NAME,
+        write_directory(
+            root,
+            egress_shaper_artifact,
+            egress_shaper.chart,
+            namespace=egress_shaper.NAME,
+            config_map_generator=[egress_shaper.config_map()],
+        ),
+        timeout="5m",
+        description="Caps OVH node egress just under the bandwidth OVH enforces.",
     )
     buildbuddy_executor_artifact = artifact("buildbuddy-executor", buildbuddy_executor.OUTPUT_DIR)
     buildbuddy_executor_kustomization = buildbuddy_executor.buildbuddy_executor(
@@ -2318,6 +2333,7 @@ def generate_manifests(root: Path) -> None:
             cpap_sync_artifact,
             dcgm_exporter_artifact,
             descheduler_artifact,
+            egress_shaper_artifact,
             dns_automation_artifact,
             external_dns_artifact,
             external_dns_records_artifact,

@@ -69,7 +69,7 @@ import { HeadlampSchema } from "../../app/public_config_pb";
 import { ItemKind, TurnStatus } from "../../proto/event_pb";
 import { Harness, HarnessState, SetupState } from "../../proto/session_pb";
 import { type SessionViewEntity } from "../../history_service/api/history_service_pb";
-import { SandboxStatusTrigger } from "../environments/status_tooltip";
+import { EnvironmentStatusTrigger } from "../environments/status_tooltip";
 import { StatusView } from "../environments/environment_status_view";
 import { mount } from "./mount";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -229,7 +229,7 @@ const visualHarness = {
     identityBindings.push(
       fixture.identityBinding,
       fixture.operatorBinding,
-      fixture.sandboxBinding,
+      fixture.environmentBinding,
       fixture.callerBinding
     );
   },
@@ -263,20 +263,20 @@ const visualHarness = {
     );
   },
   mountEnvironmentStatusTrigger(name: string): void {
-    const sandbox = requiredEnvironment(name);
+    const environment = requiredEnvironment(name);
     mount(
       <div style={{ display: "flex", justifyContent: "center", padding: 16 }}>
-        <SandboxStatusTrigger sandbox={sandbox} />
+        <EnvironmentStatusTrigger environment={environment} />
       </div>
     );
   },
   mountEnvironmentStatus(name: string, width: number): void {
-    const sandbox = requiredEnvironment(name);
+    const environment = requiredEnvironment(name);
     mount(
       <div style={{ width, marginInline: "auto" }}>
         <QueryClientProvider client={createAppQueryClient()}>
           <StatusView
-            sandbox={sandbox}
+            environment={environment}
             current
             headlamp={create(HeadlampSchema, {
               baseUrl: "https://headlamp.test.invalid",

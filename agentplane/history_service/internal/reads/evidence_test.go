@@ -278,7 +278,7 @@ func TestNativeFramePaginationKeepsItsLimitAcrossSmallStorageBatches(t *testing.
 func TestHistoryThatContradictsAFoldedLinkIsNotServed(t *testing.T) {
 	f := newFixture(t)
 	sessionID := foldedFrames(t, f)
-	if _, err := f.db.Exec("UPDATE thread_checkpoint SET source_id = 'another-runner' WHERE thread_id = $1", sessionID); err != nil {
+	if _, err := f.db.Exec("UPDATE session_view_checkpoint SET source_id = 'another-runner' WHERE session_id = $1", sessionID); err != nil {
 		t.Fatal(err)
 	}
 

@@ -184,14 +184,14 @@ async def _folded_items(
             return {}, []
         rows = await session.scalars(
             select(SessionViewEntity).where(
-                SessionViewEntity.thread_id == UUID(thread_id),
+                SessionViewEntity.session_id == UUID(thread_id),
                 SessionViewEntity.projection_epoch == checkpoint.projection_epoch,
                 SessionViewEntity.entity_kind == "item",
             )
         )
         chunks = await session.scalars(
             select(SessionViewPayloadChunk).where(
-                SessionViewPayloadChunk.thread_id == UUID(thread_id),
+                SessionViewPayloadChunk.session_id == UUID(thread_id),
                 SessionViewPayloadChunk.projection_epoch == checkpoint.projection_epoch,
             )
         )

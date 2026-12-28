@@ -58,7 +58,7 @@ export async function suspendEnvironment(target: EnvironmentRef): Promise<void> 
   await environments.suspendEnvironment({ environmentUid: target.uid });
 }
 
-export async function resumeSandbox(target: EnvironmentRef): Promise<void> {
+export async function resumeEnvironment(target: EnvironmentRef): Promise<void> {
   const response = await environments.resumeEnvironment({ environmentUid: target.uid });
   if (response.environmentUid !== target.uid) throw new Error("EnvironmentService returned a different target");
   if (response.outcome === ResumeOutcome.STATE_CHANGED)

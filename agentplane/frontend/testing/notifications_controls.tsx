@@ -20,11 +20,11 @@ export function setSessionArchived(sessionId: string, archived: boolean): void {
 }
 
 export function mountNotificationStatus(sessionId: string, deleted: boolean): void {
-  const sandbox = sessionById(sessionId)?.summary.environmentName;
-  if (sandbox === undefined) throw new Error(`Missing Environment for Thread ${sessionId}`);
+  const environment = sessionById(sessionId)?.summary.environmentName;
+  if (environment === undefined) throw new Error(`Missing Environment for Thread ${sessionId}`);
   mount(
     <NotificationStatus
-      sandbox={sandbox}
+      environment={environment}
       sessionIds={[sessionId]}
       deletedEnvironmentSessionIds={deleted ? [sessionId] : []}
       opened

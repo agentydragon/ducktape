@@ -230,12 +230,12 @@ const definitions: [string, JsonValue[]][] = [
   ],
   ["visual-results", [{ http: { hosts: ["artifacts.example.test"], methods: ["GET"], paths: ["/pr-visuals/**"] } }]],
   [
-    "sandbox-self",
+    "environment-self",
     [
       {
         autoApprove: {
           exactActions: {},
-          actions: { sandbox: ["create", "dispose", "exec", "get", "get_template", "list"] },
+          actions: { environment: ["create", "dispose", "exec", "get", "get_template", "list"] },
         },
       },
     ],
@@ -250,7 +250,7 @@ export function realisticPolicyGrants(): {
   identityBinding: PolicyBinding;
   operatorBinding: PolicyBinding;
   callerBinding: PolicyBinding;
-  sandboxBinding: PolicyBinding;
+  environmentBinding: PolicyBinding;
 } {
   const namespace = "agentplane-visual";
   const sets = definitions.map(([name, rules]) =>
@@ -306,7 +306,7 @@ export function realisticPolicyGrants(): {
       },
       status: { conditions: [{ type: "KubernetesReady", status: "True", reason: "Valid", observedGeneration: "1" }] },
     }),
-    sandboxBinding: fromJson(PolicyBindingSchema, {
+    environmentBinding: fromJson(PolicyBindingSchema, {
       identity: { namespace, name: "ready-environment-coder-grant", uid: "binding-ready-coder" },
       generation: "1",
       environmentOwner: { uid: "0f9c1d2e-0000-4000-8000-00000000a1b2" },

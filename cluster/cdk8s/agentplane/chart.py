@@ -3,8 +3,7 @@ adds its environment-only objects to what it returns; that is what generate_mani
 disk) and the tests (synthesize it in memory via `cdk8s.Testing`) build.
 
 The caller names the Pod execution environment the chart offers and the image it runs
-(`environment_template_name`, `environment_tools_image`), plus any Secret a runner workload reads as a file
-(`environment_runtime_key_files`). Workload service identities and each Runtime incarnation
+(`environment_template_name`, `environment_tools_image`). Workload service identities and each Runtime incarnation
 use the Agentplane workload CA (`cluster_ca.WORKLOAD_ISSUER`).
 """
 
@@ -81,7 +80,6 @@ def environment_chart(
     db: database.DbProps,
     environment_template_name: str,
     environment_tools_image: str,
-    environment_runtime_key_files: Sequence[environment_pod.KeyFile] = (),
     egress_upstream_ca_secrets: Sequence[str] = (),
 ) -> Chart:
     """The shared objects. The fleet rules attach as a synth-time validation, so a caller
@@ -175,7 +173,6 @@ def environment_chart(
         env,
         name=environment_template_name,
         image=environment_tools_image,
-        key_files=environment_runtime_key_files,
         image_pull_secret_names=sandbox_pod.PULL_SECRETS,
         codex_config_values=PRODUCTION_CONFIG,
     )

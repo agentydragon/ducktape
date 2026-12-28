@@ -22,7 +22,7 @@ export interface SessionListing {
   limit: number;
   search: string | null;
   includeArchived: boolean;
-  sandboxUID?: string;
+  environmentUID?: string;
 }
 export type SessionListPage = { sessionItems: SessionListItem[]; more: boolean; archived_count: number };
 
@@ -87,7 +87,7 @@ export function selectSessionListPage(
   const candidates = [...liveCandidates, ...historicalCandidates].filter((sessionItem) => {
     const id = sessionItem.metadata.sessionId;
     const environment = sessionEnvironmentUid(sessionItem.session);
-    if (listing.sandboxUID && environment !== listing.sandboxUID) return false;
+    if (listing.environmentUID && environment !== listing.environmentUID) return false;
     return (
       search === null ||
       id.toLowerCase().startsWith(search) ||
