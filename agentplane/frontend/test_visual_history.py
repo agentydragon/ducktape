@@ -1157,7 +1157,7 @@ async def test_thread_setup_progress(view: VisualPage, app: AgentplaneFixture) -
     await app.mount_session(IDLE_SESSION)
     await view.check(context="fixture ready")
     page = view.page
-    setup = page.locator(".ui-disclosure-summary").filter(has_text="Thread setup running")
+    setup = page.locator(".ui-disclosure-summary").filter(has_text="Session setup running")
     await expect(setup.get_by_text("Cloning into project...")).to_be_visible()
     await expect(setup.get_by_text("Updating files: 100%")).to_be_visible()
     await expect(setup.get_by_text("Updating files: 10%")).to_have_count(0)
@@ -1171,7 +1171,7 @@ async def test_thread_setup_output(view: VisualPage, app: AgentplaneFixture) -> 
     await app.mount_session(IDLE_SESSION)
     await view.check(context="fixture ready")
     page = view.page
-    setup = page.locator(".ui-disclosure-summary").filter(has_text="Thread setup complete")
+    setup = page.locator(".ui-disclosure-summary").filter(has_text="Session setup complete")
     await setup.click()
     await expect(setup).to_have_attribute("aria-expanded", "true")
     await expect(page.get_by_text("Setup stdout")).to_be_visible()
