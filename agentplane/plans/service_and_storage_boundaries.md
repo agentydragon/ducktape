@@ -155,7 +155,7 @@ CloudNativePG cluster still lack a shared transaction.
   Find backend owners for any Thread titles, draft revisions,
   replay data, acknowledgements or presets needed without the app. Which browser state
   is disposable? Compare serving static files from the app with independent hosting.
-  Check direct CLI configuration and [launch grant editing](../frontend/TODO.md#identity-grants-in-the-sandbox-launch-form).
+  Check direct CLI configuration and [Identity grants at launch](../frontend/SPEC.md#thread-creation).
 - **Experimental and parked.** After the [Thread trial](thread_spike.md), decide if
   takeover requires its own service and store. Revisit the [Git index](../x/indexing/README.md)
   only on revival. What would justify coupling its clone, rebuildable index or worker to the control plane?
@@ -523,7 +523,7 @@ leaves the workspace and any persistent harness state intact.
 
 **Selected direction: Environment as a composition.** Keep the named Environment.
 It brings together an Identity, compute configuration and references to independently
-managed storage. Start with one **Volume** resource with a purpose, `Workspace` or
+managed storage. Each **Volume** has a purpose, `Workspace` or
 `HarnessStore`. Purpose describes what the data is for; layout describes how a backend
 can mount it. Replacing the workspace changes one Volume reference. Hosted Sessions
 still need the original harness data to resume.
@@ -534,21 +534,16 @@ be deleted and let the operator keep either one. Consider whether the App can re
 each selected Volume's deletion after the Environment releases it, and how to report
 any Volume that remains because another Environment attached it.
 
-**[Independent Volumes](../controlplane/environments/internal/service/SPEC.md#independent-volumes).** Environments Postgres records the Volume ID, purpose,
-desired configuration and exact backing reference. Kubernetes answers whether the
-referenced PVC still exists. Extend the [current claim UID and layout checks](../controlplane/environments/SPEC.md#state-pvc)
-to independently managed Volumes. Show the last observation and its age separately
-from the operator's intent to keep or delete the Volume.
+**[Independent Volumes](../controlplane/environments/internal/service/SPEC.md#independent-volumes).**
+Environments checks the requested slot and layout, pins the PVC UID and uses
+that UID as a deletion precondition. New explicit allocations use a pool UID.
+See the [operator rollout](unified_environment_api.md#finish-operator-storage-rollout)
+for template defaults and existing unpooled Volumes.
 
-- Before the first binding, report provisioning. Once bound, check the claim in the service's
-  configured cluster by namespace, name and UID. Even a matching PVC can be pending, terminating or lost.
-  A bound claim alone cannot establish that a harness can read its database.
-- If Kubernetes confirms the pinned claim is missing or a different UID occupies the
-  name, report that the original backing is unavailable. Preserve the reference for
-  diagnosis. Never silently provision an empty replacement, adopt the new claim or
-  delete it during cleanup. The underlying data may still be recoverable.
-- If the API is unreachable or access is denied, report unknown with the reason.
-  Recheck before a new attachment and use a UID precondition for deletion.
+Show the last observation and its age separately from the operator's intent
+to keep or delete the Volume. Report unknown with the reason if Kubernetes is
+unreachable or denies access. Even a Bound claim cannot establish that a
+harness can read its database.
 
 For example, delete a harness PVC while compute is stopped, then create an empty PVC
 under its old name. A wake must explain why the Session cannot resume and leave the new
@@ -801,13 +796,13 @@ their own authorization.
 
 Dispatcher already rechecks the Session's recorded execution Identity UID before delivering a
 queued Session command. A changed binding fails the command with `execution_identity_changed`.
-For a standalone shell call, the current `sandbox/exec` Action targets an Action box. A future
-Environment exec API can take the Environment UID and use its binding to select the backend.
+For standalone commands, Environments can enable [Identity Executor](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization).
+It checks the live binding on direct and delegated calls, even for existing handles.
 [Dispatcher delivery](https://github.com/agentydragon/ducktape/blob/360b627535a581f8182bde1c9f9a0d362c7825bf/agentplane/session_dispatcher/dispatcher/delivery.go#L420) · [Action box tools](../action_service/sandbox/README.md#tool-surface)
 
-Today command-box Actions use Action auto-approval policy. The shared design could expose exec
-through Actions or directly through Environments. Either route must implement the same binding
-check without a per-script prompt.
+Today's `sandbox/exec` targets an Action box and uses Action auto-approval policy.
+Before [switching Actions to Executor](unified_environment_api.md#enable-the-builder-workflow),
+decide who holds the execution stream and enforces time and output bounds.
 [Environment authority](../docs/adr_environment_rules.md#decisions) · [Launch and delegation policy](task_dag.md#agent_launch_policy_design--sandbox-launch-and-delegation-policy)
 
 ## Delegation and Action authority
