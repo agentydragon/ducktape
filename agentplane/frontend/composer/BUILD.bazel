@@ -1,0 +1,77 @@
+load("//agentplane/frontend:vitest.bzl", "agentplane_vitest_test")
+load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs")
+
+package(default_visibility = [
+    "//agentplane/app:__subpackages__",
+    "//agentplane/frontend:__subpackages__",
+])
+
+typed_lint_sources(
+    name = "typed_lint_srcs",
+    visibility = ["//agentplane/frontend:__pkg__"],
+)
+
+TSCONFIG = "//agentplane/frontend:tsconfig"
+
+ts_library(
+    name = "composer",
+    srcs = ["composer.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":drafts",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/ui:icons",
+    ],
+)
+
+ts_library(
+    name = "drafts",
+    srcs = ["drafts.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":draft_presence",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/frontend/transport:app_service_client",
+        "//agentplane/frontend/transport:connect",
+        "//agentplane/frontend/transport:listeners",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "draft_retirement_test",
+    srcs = ["draft_retirement.test.ts"],
+    deps = [
+        ":drafts",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/vitest",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/sessions:draft_receipts",
+        "//agentplane/frontend/testing:connect_fetch",
+        "//agentplane/proto:command_pb",
+    ],
+)
+
+ts_library(
+    name = "draft_presence",
+    srcs = ["draft_presence.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/transport:app_service_client",
+        "//agentplane/frontend/transport:connect",
+        "//agentplane/frontend/transport:listeners",
+    ],
+)
+
+check_vitest_specs()

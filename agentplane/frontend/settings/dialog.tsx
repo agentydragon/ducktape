@@ -6,7 +6,7 @@ import { Connections } from "../connections/management";
 import { McpServers } from "../actions/mcp/mcp_servers";
 import { PushSettings } from "../actions/push/settings";
 
-import { readThreadCacheUsage, type ThreadCacheUsage } from "../sessions/thread_cache";
+import { readHistoryCacheUsage, type HistoryCacheUsage } from "../storage/history_cache";
 import { streamRegistry } from "../transport/stream_status";
 import { Placeholder } from "../ui/placeholder";
 
@@ -28,11 +28,11 @@ function bytes(value: number): string {
   return `${value.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${units[index]}`;
 }
 
-type StorageUsage = { cache: ThreadCacheUsage | null | "error"; site?: StorageEstimate };
+type StorageUsage = { cache: HistoryCacheUsage | null | "error"; site?: StorageEstimate };
 
 async function readStorageUsage(): Promise<StorageUsage> {
   const [cache, site] = await Promise.all([
-    readThreadCacheUsage().catch(() => "error" as const),
+    readHistoryCacheUsage().catch(() => "error" as const),
     navigator.storage?.estimate?.().catch(() => undefined),
   ]);
   return { cache, site };

@@ -7,7 +7,7 @@ import { SessionDispatcherService } from "../../controlplane/session_dispatcher/
 import { ThreadService } from "../../thread_service/api/threads_pb";
 import { RpcStream, rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import { followMessages } from "./message_sync";
-import { pendingThread, setupThread } from "./attachments";
+import { pendingThread, setupThread } from "../thread_sessions/attachments";
 
 afterEach(() => {
   vi.unstubAllGlobals();

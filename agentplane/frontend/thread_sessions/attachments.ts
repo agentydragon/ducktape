@@ -1,7 +1,7 @@
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
-import { getSession } from "./session_client";
+import { getSession } from "../sessions/session_client";
 import type { MailboxSubscription } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
-import { threads } from "./authored_client";
+import { threads } from "../threads/client";
 
 export const pendingThread = (session: string): string => "agentplane:authored:pending:" + session;
 export const threadPath = (id: string, session: string): string =>

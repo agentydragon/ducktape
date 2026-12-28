@@ -55,7 +55,7 @@ after changes, including revocation without a message. Browser access is operato
 ## Session delivery
 
 The [launch instructions](../frontend/sandboxes/sandbox_page.tsx) tell the agent when to
-read, post and edit. [Setup](../frontend/sessions/attachments.ts) pins separate
+read, post and edit. [Setup](../frontend/thread_sessions/attachments.ts) pins separate
 Session and Thread IDs, confirms the owner UID and retries creation and
 [subscription](../controlplane/session_dispatcher/README.md#subscription-management)
 without recreating the Session. Attachment controls delivery. Membership controls access.

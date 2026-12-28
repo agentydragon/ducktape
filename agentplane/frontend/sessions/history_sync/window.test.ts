@@ -22,7 +22,7 @@ import {
 import { type EventSchema, ItemKind } from "../../../proto/event_pb";
 import { type EventEntry, EventEntrySchema } from "../../../proto/event_log_pb";
 import type { FrameHandlers } from "../../transport/stream_reader";
-import type { SavedEvents } from "../thread_cache";
+import type { SavedEvents } from "./cache";
 import { HistoryWindow, opening, type HistoryReads, type Opening } from "./window";
 
 type Observation = NonNullable<MessageInitShape<typeof EventSchema>["observation"]>;

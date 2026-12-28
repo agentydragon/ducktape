@@ -1,9 +1,9 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { ThreadCache } from "./thread_cache";
+import { HistoryCache } from "../storage/history_cache";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { followFrames, type FrameHandlers } from "../transport/stream_reader";
 import { ReadThreadResponseSchema, type Message, type Thread } from "../../thread_service/api/threads_pb";
-import { threads, readThread } from "./authored_client";
+import { threads, readThread } from "./client";
 
 interface Snapshot {
   thread: Thread;
@@ -38,7 +38,7 @@ export function followMessages(
   handlers: FrameHandlers<View> & { onReset: () => void }
 ): () => void {
   let committed: Snapshot | undefined;
-  let cache: ThreadCache<Uint8Array> | null;
+  let cache: HistoryCache<Uint8Array> | null;
   let opened = false;
   let writing = false;
   let pending: Snapshot | null | undefined;
@@ -67,7 +67,7 @@ export function followMessages(
   return followFrames<View>(
     async (signal, deliver) => {
       if (!opened) {
-        cache = await ThreadCache.openAuthored(account, id);
+        cache = await HistoryCache.open(account, ["authored-v1", id], (bytes: Uint8Array) => bytes.byteLength);
         const bytes = await cache?.read();
         signal.throwIfAborted();
         opened = true;
