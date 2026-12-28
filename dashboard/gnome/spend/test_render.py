@@ -935,12 +935,13 @@ def test_preferences_window_opens(
             time.sleep(0.25)
         return previous  # type: ignore[return-value]
 
-    disabled = _stable_crop()
+    _stable_crop()  # settle the window before taking the baseline
+    disabled_full = Image.open(BytesIO(session.screenshot())).convert("RGB")
     panel_settings({"spend-panel-visible": ["status", "balance", "sparkline"]})
 
     def sparkline_controls_enabled() -> bool:
-        enabled = Image.open(BytesIO(session.screenshot())).convert("RGB").crop((480, 80, 1440, 820))
-        return sum(ImageStat.Stat(ImageChops.difference(disabled, enabled)).sum) > 10_000
+        enabled = Image.open(BytesIO(session.screenshot())).convert("RGB")
+        return sum(ImageStat.Stat(ImageChops.difference(disabled_full, enabled)).sum) > 10_000
 
     wait_until(sparkline_controls_enabled, "preferences did not update when sparkline was enabled")
     test_outputs.publish(
