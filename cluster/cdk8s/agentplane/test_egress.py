@@ -180,8 +180,10 @@ def test_basic_policy_auto_approves_caller_actions_and_static_preset_listing(
         }
         for name in names:
             action = definitions[name]
-            # Threads never acts as the service principal, even with operator approval.
-            expected = {caller_profile} if group == "threads" else {caller_profile, service_profile}
+            caller_only = group == "threads" or (
+                group == "environments" and name in {"get_storage_pool", "list_storage_pools"}
+            )
+            expected = {caller_profile} if caller_only else {caller_profile, service_profile}
             assert set(action["allowed_profiles"]) == expected
             assert action["direct_tool_profile_id"] == caller_profile
     assert orchestration["actions"]["launch_sandbox"]["allowed_profiles"] == [service_profile]
@@ -189,9 +191,16 @@ def test_basic_policy_auto_approves_caller_actions_and_static_preset_listing(
     # Any other standing grant selecting service authority for these groups would bypass operator review.
     for obj in staging_manifests:
         if obj["kind"] == "PolicySet":
-            for rule in obj["spec"]["forProvider"]["grants"]:
-                if "autoApprove" in rule and rule["autoApprove"].get("executionProfileId") == service_profile:
-                    assert grant["actions"].keys().isdisjoint(rule["autoApprove"]["actions"])
+            for entry in obj["spec"]["forProvider"]["grants"]:
+                if "autoApprove" not in entry:
+                    continue
+                policy = entry["autoApprove"]
+                assert "*" not in policy["actions"]
+                if "environments" in policy["actions"]:
+                    assert policy["executionProfileId"] == caller_profile
+                    assert set(policy["actions"]["environments"]) <= set(grant["actions"]["environments"])
+                if policy.get("executionProfileId") == service_profile:
+                    assert grant["actions"].keys().isdisjoint(policy["actions"])
 
     # Standing Identity callers use the same reviewed Action approval policy in either catalog mode.
     for account in ("claude-ai", "haku-agent"):

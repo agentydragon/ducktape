@@ -4511,6 +4511,8 @@ spec:
               - get
               - list
               - resume
+              - get_storage_pool
+              - list_storage_pools
             history:
               - get_session_summary
               - list_session_turns
@@ -11916,16 +11918,36 @@ data:
           executor_kind: EXECUTOR_KIND_ENVIRONMENTS
         available: true
         actions:
+          create_volume:
+            allowed_profiles:
+              - action_service
+          delete_volume:
+            allowed_profiles:
+              - action_service
           get:
             allowed_profiles:
               - action_service
               - caller_identity
             direct_tool_profile_id: caller_identity
+          get_storage_pool:
+            allowed_profiles:
+              - caller_identity
+            direct_tool_profile_id: caller_identity
+          get_volume:
+            allowed_profiles:
+              - action_service
           list:
             allowed_profiles:
               - action_service
               - caller_identity
             direct_tool_profile_id: caller_identity
+          list_storage_pools:
+            allowed_profiles:
+              - caller_identity
+            direct_tool_profile_id: caller_identity
+          list_volumes:
+            allowed_profiles:
+              - action_service
           resume:
             allowed_profiles:
               - action_service
@@ -11933,7 +11955,9 @@ data:
             direct_tool_profile_id: caller_identity
         direct_tools:
           - get
+          - get_storage_pool
           - list
+          - list_storage_pools
           - resume
       github:
         title: GitHub MCP
