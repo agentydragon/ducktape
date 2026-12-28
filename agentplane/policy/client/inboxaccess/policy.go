@@ -56,7 +56,7 @@ func (r Rule) covers(recipient Recipient) bool {
 		return true
 	}
 	for _, target := range r.Targets.Sandboxes {
-		if resolution.EnvironmentTargetMatches(target, recipient.Name, recipient.UID) {
+		if resolution.EnvironmentTargetMatches(target, recipient.UID) {
 			return true
 		}
 	}

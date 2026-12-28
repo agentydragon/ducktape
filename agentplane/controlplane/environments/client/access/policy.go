@@ -135,7 +135,7 @@ func Evaluate(index *reader.Index[Rule], caller reader.Identity, operation strin
 func matches(selector *resourcepb.EnvironmentSelector, caller reader.Identity, environment Environment) bool {
 	if selector.Sandbox != nil {
 		target := selector.Sandbox
-		if !resolution.EnvironmentTargetMatches(target, environment.Name, string(environment.UID)) {
+		if !resolution.EnvironmentTargetMatches(target, string(environment.UID)) {
 			return false
 		}
 	}
@@ -143,11 +143,11 @@ func matches(selector *resourcepb.EnvironmentSelector, caller reader.Identity, e
 		if environment.Identity == nil {
 			return false
 		}
-		identity := reader.Identity{Name: selector.BoundIdentity.Name, UID: selector.BoundIdentity.Uid}
+		identity := reader.Identity{UID: selector.BoundIdentity.Uid}
 		if selector.BoundIdentity.Self {
 			identity = caller
 		}
-		if identity.UID == "" || environment.Identity.UID != identity.UID || (identity.Name != "" && environment.Identity.Name != identity.Name) {
+		if identity.UID == "" || environment.Identity.UID != identity.UID {
 			return false
 		}
 	}
