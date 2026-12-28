@@ -14,7 +14,7 @@ import { type SessionListItem } from "./inventory";
 import { SessionRenameFailure, SessionTitle } from "./session_title";
 import { sessionListFixture } from "./testing/state";
 
-const THREAD: SessionListItem = sessionListFixture({
+const SESSION: SessionListItem = sessionListFixture({
   metadata: {
     sessionId: "10000000-0000-4000-8000-000000000001",
     createdAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
@@ -35,7 +35,7 @@ beforeEach(() => {
         renameRequests.push(body);
         if (refusal) throw refusal;
         return {
-          metadata: create(SessionMetadataSchema, { ...THREAD.metadata, sessionId: body.sessionId, name: body.name }),
+          metadata: create(SessionMetadataSchema, { ...SESSION.metadata, sessionId: body.sessionId, name: body.name }),
         };
       }),
     ])
@@ -55,8 +55,8 @@ async function render(sessionItem: SessionListItem | null): Promise<{
   const client = createAppQueryClient();
   const view = (next: SessionListItem | null) => (
     <QueryClientProvider client={client}>
-      <SessionTitle sessionId={THREAD.metadata.sessionId} sessionItem={next} onRenamed={onRenamed} />
-      <SessionRenameFailure sessionId={THREAD.metadata.sessionId} />
+      <SessionTitle sessionId={SESSION.metadata.sessionId} sessionItem={next} onRenamed={onRenamed} />
+      <SessionRenameFailure sessionId={SESSION.metadata.sessionId} />
     </QueryClientProvider>
   );
   const mounted = await mountWithMantine(view(sessionItem));
@@ -83,12 +83,12 @@ it("waits for the Session before taking typing, with the Session id as its place
   const { input } = await render(null);
 
   expect(input.disabled).toBe(true);
-  expect(input.placeholder).toBe(THREAD.metadata.sessionId);
-  expect(container.textContent).not.toContain(THREAD.metadata.sessionId);
+  expect(input.placeholder).toBe(SESSION.metadata.sessionId);
+  expect(container.textContent).not.toContain(SESSION.metadata.sessionId);
 });
 
 it("focuses the field when its frame is pressed", async () => {
-  const { input } = await render(THREAD);
+  const { input } = await render(SESSION);
 
   expect(document.activeElement).not.toBe(input);
   await act(async () => {
@@ -99,25 +99,25 @@ it("focuses the field when its frame is pressed", async () => {
 });
 
 it("commits the trimmed name on Enter", async () => {
-  const { input, onRenamed } = await render(THREAD);
-  expect(container.textContent).not.toContain(THREAD.metadata.sessionId);
+  const { input, onRenamed } = await render(SESSION);
+  expect(container.textContent).not.toContain(SESSION.metadata.sessionId);
 
   await type(input, "  Test typed name  ");
   await press(input, "Enter");
 
   expect(renameRequests).toEqual([
-    create(RenameSessionRequestSchema, { sessionId: THREAD.metadata.sessionId, name: "Test typed name" }),
+    create(RenameSessionRequestSchema, { sessionId: SESSION.metadata.sessionId, name: "Test typed name" }),
   ]);
   await vi.waitFor(() =>
     expect(onRenamed).toHaveBeenCalledWith(
-      expect.objectContaining({ sessionId: THREAD.metadata.sessionId, name: "Test typed name" })
+      expect.objectContaining({ sessionId: SESSION.metadata.sessionId, name: "Test typed name" })
     )
   );
 });
 
 it("shows why a refused rename failed, and keeps the stored name", async () => {
   refusal = new ConnectError("Test rename refused", Code.FailedPrecondition);
-  const { input, onRenamed } = await render(THREAD);
+  const { input, onRenamed } = await render(SESSION);
 
   await type(input, "Test refused name");
   await press(input, "Enter");
@@ -129,7 +129,7 @@ it("shows why a refused rename failed, and keeps the stored name", async () => {
 });
 
 it("puts the stored name back on Escape and sends nothing", async () => {
-  const { input } = await render(THREAD);
+  const { input } = await render(SESSION);
 
   await type(input, "Test discarded name");
   await press(input, "Escape");
@@ -140,7 +140,7 @@ it("puts the stored name back on Escape and sends nothing", async () => {
 });
 
 it("sends nothing when the committed name is the stored one", async () => {
-  const { input } = await render(THREAD);
+  const { input } = await render(SESSION);
 
   await type(input, " Test stored name ");
   await press(input, "Enter");
@@ -150,7 +150,7 @@ it("sends nothing when the committed name is the stored one", async () => {
 
 it("keeps historical Session names read only", async () => {
   const historical = sessionListFixture({
-    metadata: { ...THREAD.metadata, name: "Historical name" },
+    metadata: { ...SESSION.metadata, name: "Historical name" },
     summary: { environment: undefined },
     historical: true,
     session: undefined,
@@ -165,29 +165,29 @@ it("keeps historical Session names read only", async () => {
 });
 
 it("clears the name when a blank one is committed by moving away", async () => {
-  const { input, onRenamed } = await render(THREAD);
+  const { input, onRenamed } = await render(SESSION);
 
   await type(input, "   ");
   await act(async () => input.blur());
 
-  expect(renameRequests).toEqual([create(RenameSessionRequestSchema, { sessionId: THREAD.metadata.sessionId })]);
+  expect(renameRequests).toEqual([create(RenameSessionRequestSchema, { sessionId: SESSION.metadata.sessionId })]);
   await vi.waitFor(() =>
-    expect(onRenamed).toHaveBeenCalledWith(expect.objectContaining({ sessionId: THREAD.metadata.sessionId }))
+    expect(onRenamed).toHaveBeenCalledWith(expect.objectContaining({ sessionId: SESSION.metadata.sessionId }))
   );
   expect(onRenamed.mock.calls[0]?.[0].name).toBeUndefined();
 });
 
 it("shows a rename from elsewhere unless a name is being typed", async () => {
-  const { input, rerender } = await render(THREAD);
+  const { input, rerender } = await render(SESSION);
 
   await rerender(
-    sessionListFixture({ metadata: { ...THREAD.metadata, name: "Test renamed elsewhere" }, summary: THREAD.summary })
+    sessionListFixture({ metadata: { ...SESSION.metadata, name: "Test renamed elsewhere" }, summary: SESSION.summary })
   );
   expect(input.value).toBe("Test renamed elsewhere");
 
   await type(input, "Test typed name");
   await rerender(
-    sessionListFixture({ metadata: { ...THREAD.metadata, name: "Test renamed again" }, summary: THREAD.summary })
+    sessionListFixture({ metadata: { ...SESSION.metadata, name: "Test renamed again" }, summary: SESSION.summary })
   );
   expect(input.value).toBe("Test typed name");
 });

@@ -32,7 +32,7 @@ afterEach(async () => {
 const ENVIRONMENT = readyEnvironment("test-environment", "00000000-0000-4000-8000-000000000001");
 ENVIRONMENT.kubernetesDiagnostics!.pod = undefined;
 
-const THREADS = [
+const SESSIONS = [
   sessionListFixture({
     metadata: { sessionId: "t-1", name: "Alpha Session" },
     summary: {
@@ -55,8 +55,8 @@ async function render() {
     for (const value of [ENVIRONMENT]) watch.send({ frame: { case: "upsert", value } });
     watch.send({ frame: { case: "caughtUp", value: {} } });
   });
-  const sessionWatches = sessionListWatchRoutes(() => THREADS);
-  const metadata = sessionMetadataRoute(() => THREADS.map((row) => row.metadata));
+  const sessionWatches = sessionListWatchRoutes(() => SESSIONS);
+  const metadata = sessionMetadataRoute(() => SESSIONS.map((row) => row.metadata));
   vi.stubGlobal(
     "fetch",
     rpcFetch([metadata.route, mailboxRoute.route, environmentsRoute.route, ...sessionWatches.routes])
@@ -109,7 +109,7 @@ function searchBox(scope: HTMLElement): HTMLInputElement {
   return found;
 }
 
-it("adds each Thread's harness, model and last activity to its row, which the sidebar leaves out", async () => {
+it("adds each Session's harness, model and last activity to its row, which the sidebar leaves out", async () => {
   const { summaryWatch } = await render();
   const selected = summaryWatch()?.request.selected;
   const fields = selected?.fieldMask?.paths ?? [];
@@ -128,7 +128,7 @@ it("shows each summary frame's values in the row, clearing absent ones", async (
   const { summaryWatch } = await render();
   const summary = (lastEventAt?: Date) =>
     maskSessionSummary(
-      { ...THREADS[0]!.summary, lastEventAt: lastEventAt && timestampFromDate(lastEventAt) },
+      { ...SESSIONS[0]!.summary, lastEventAt: lastEventAt && timestampFromDate(lastEventAt) },
       summaryWatch()?.request.selected?.fieldMask?.paths ?? []
     );
   await act(async () => {

@@ -249,7 +249,7 @@ export function useOpenChronologicalDebug(): (cursor?: string) => void {
 
 /** Sits at the right of an observation's own row (its raw-frames disclosure control, or the plain
  * text standing in for one) rather than as a separate full-row link below it. A native `title`, not
- * a Mantine `Tooltip`, matches `EvidenceToggle`'s reasoning in `thread_evidence.tsx`. */
+ * a Mantine `Tooltip`, matches `EvidenceToggle`'s reasoning in `evidence.tsx`. */
 export function ChronologicalDebugIcon({ observationCursor }: { observationCursor: string }): JSX.Element {
   const open = useOpenChronologicalDebug();
   return (

@@ -50,7 +50,7 @@ async def _close_navigation_for_strip(page: Page, viewport: Viewport) -> Locator
     return page.locator(".agentplane-actions-attention")
 
 
-async def _mount_thread_sidebar(page: Page, app: AgentplaneFixture) -> Locator:
+async def _mount_session_sidebar(page: Page, app: AgentplaneFixture) -> Locator:
     await app.mount_session(IDLE_SESSION)
     await _open_phone_navigation(page)
     return page.locator(".agentplane-actions-sidebar")
@@ -58,7 +58,7 @@ async def _mount_thread_sidebar(page: Page, app: AgentplaneFixture) -> Locator:
 
 @DESKTOP_AND_MOBILE
 @pytest.mark.parametrize("expanded", [False, True], ids=["collapsed", "expanded"])
-async def test_actions_attention_strip_over_thread(
+async def test_actions_attention_strip_over_session(
     view: VisualPage, app: AgentplaneFixture, viewport: Viewport, expanded: bool
 ) -> None:
     """A queue longer than the strip shows: the first two cards, and the rest behind "Show 2 more"."""
@@ -77,7 +77,7 @@ async def test_actions_attention_strip_over_thread(
     # The clicks leave the pointer over whatever moved under it: a card or the top bar's buttons.
     await page.mouse.move(0, 0)
     await expect(page.get_by_label("Message")).to_be_visible()
-    await view.check(context="Actions strip over the open thread")
+    await view.check(context="Actions strip over the open session")
     await view.capture()
 
 
@@ -178,7 +178,7 @@ async def test_actions_sidebar_resize(view: VisualPage, app: AgentplaneFixture) 
 async def test_sidebar_compact_pod_approval(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.COMPACT_POD_ACTION)
     page = view.page
-    section = await _mount_thread_sidebar(page, app)
+    section = await _mount_session_sidebar(page, app)
     await expect(section.get_by_text("inspect running demo pods")).to_be_visible()
     await expect(section.locator(".agentplane-actions-sidebar-name")).to_contain_text(
         "List pods in namespace test-apps"
@@ -312,7 +312,7 @@ async def test_action_argument_layouts(
         group, name, arguments, presentation_contract=action_presentation_contract(group, name)
     )
     page = view.page
-    section = await _mount_thread_sidebar(page, app)
+    section = await _mount_session_sidebar(page, app)
     title = "inspect running demo pods" if name == "pods_list_in_namespace" else f"review {name.replace('_', ' ')}"
     disclosure = section.get_by_role("button", name=f"Expand {title}")
     if expanded:
@@ -489,7 +489,7 @@ async def test_compact_action_summaries(
     await app.show_action_preview(
         group, name, arguments, summaries, presentation_contract=action_presentation_contract(group, name)
     )
-    section = await _mount_thread_sidebar(view.page, app)
+    section = await _mount_session_sidebar(view.page, app)
     if group == "kubernetes_admin" and name == "pods_list_in_namespace":
         title = "inspect running demo pods"
     else:
@@ -606,7 +606,7 @@ async def test_compact_exec_long_command(
         group, name, arguments, presentation_contract=action_presentation_contract(group, name)
     )
     page = view.page
-    section = await _mount_thread_sidebar(page, app)
+    section = await _mount_session_sidebar(page, app)
     title = f"review {name.replace('_', ' ')}"
     if expanded:
         await section.get_by_role("button", name=f"Expand {title}").click()
@@ -674,7 +674,7 @@ async def test_compact_pr_with_description_offers_card_decisions(view: VisualPag
         },
         presentation_contract="github.create_pull_request",
     )
-    section = await _mount_thread_sidebar(view.page, app)
+    section = await _mount_session_sidebar(view.page, app)
     collapsed_summary = section.locator(".agentplane-actions-sidebar-collapsed-preview")
     await expect(
         collapsed_summary.get_by_text("Important PR description visible on the compact card.", exact=False)
@@ -709,7 +709,7 @@ async def test_compact_pull_request_search_offers_card_decisions(view: VisualPag
         },
         presentation_contract="github.search_pull_requests",
     )
-    section = await _mount_thread_sidebar(view.page, app)
+    section = await _mount_session_sidebar(view.page, app)
     collapsed_summary = section.locator(".agentplane-actions-sidebar-collapsed-preview")
     await expect(collapsed_summary).to_contain_text("is:open label:bug")
     await expect(collapsed_summary).to_contain_text("example")

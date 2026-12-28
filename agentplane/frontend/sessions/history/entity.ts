@@ -19,15 +19,15 @@ export function sessionViewEntityKind(entity: SessionViewEntity): SessionViewEnt
     case "command":
       return SessionViewEntityKind.COMMAND;
     case undefined:
-      throw new Error("Thread entity has no oneof variant.");
+      throw new Error("Session view entity has no oneof variant.");
   }
 }
 
-export function threadEntityKey(entity: SessionViewEntity): EntityKey {
+export function sessionViewEntityKey(entity: SessionViewEntity): EntityKey {
   return create(EntityKeySchema, { entityKind: sessionViewEntityKind(entity), entityId: entity.entityId });
 }
 
-export function threadEntityTurnId(entity: SessionViewEntity): string | null {
+export function sessionViewEntityTurnId(entity: SessionViewEntity): string | null {
   switch (entity.entity.case) {
     case "item":
       return entity.entity.value.turnId ?? null;

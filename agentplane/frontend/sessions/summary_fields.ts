@@ -16,7 +16,7 @@ function protoName(key: SummaryKey): string {
 
 // History replaces the selected parts of attached together. Requesting the whole
 // field would also subscribe every visible Session to changes in its live cursor.
-export const THREAD_SUMMARY_FIELDS: readonly string[] = groups.common.flatMap((key) =>
+export const SESSION_SUMMARY_FIELDS: readonly string[] = groups.common.flatMap((key) =>
   key === "attached"
     ? [
         "attached.spec.model",
@@ -26,5 +26,5 @@ export const THREAD_SUMMARY_FIELDS: readonly string[] = groups.common.flatMap((k
       ]
     : [protoName(key)]
 );
-export const THREAD_LIST_ACTIVITY_FIELDS: readonly string[] = groups.detailed.map(protoName);
-export const OPEN_THREAD_ACTIVITY_FIELDS: readonly string[] = groups.open.map(protoName);
+export const SESSION_LIST_ACTIVITY_FIELDS: readonly string[] = groups.detailed.map(protoName);
+export const OPEN_SESSION_ACTIVITY_FIELDS: readonly string[] = groups.open.map(protoName);

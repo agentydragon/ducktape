@@ -120,7 +120,7 @@ keeps its buttons.
 
 ## Agent messages
 
-Links in agent-written Markdown open in a new tab or window, leaving the thread open. Completed
+Links in agent-written Markdown open in a new tab or window, leaving the Session open. Completed
 Mermaid code fences render as diagrams with their source available; invalid diagrams retain their
 source. Diagrams shrink to the message width and viewport height, never below 60% of natural size
 (the message scrolls past that); a reduced diagram opens at full size on click. Incomplete fences remain readable while the response streams.
@@ -169,8 +169,8 @@ page. Deciding several requests at once keeps each one's progress and failure on
 An Environment's Suspend or Resume, Wake on message and Suspend when idle do the same per Environment. The
 control holds while its change is sent, and a refusal shows in the Environment's list row, under the
 Environment page's header, or under the input. What a Suspend or Resume starts shows in the Environment's
-watched status. The thread view's Resume Environment is the same change: it holds while sent, on every
-view of that Environment, and a refusal shows under the thread's header. Renaming the Thread reports
+watched status. The Session view's Resume Environment is the same change: it holds while sent, on every
+view of that Environment, and a refusal shows under the Session's header. Renaming the Session reports
 there too; Attach and resume holds and reports beside its button.
 
 On an Identity's page, Grant holds while sent and reports under the form. Each binding's Revoke
@@ -186,7 +186,7 @@ The delete dialogs' Delete button, a stopped Environment's Change identity, an a
 OAuth consent page's Deny and Authorize hold the same way while sent. A consent decision that fails reports above
 those two buttons.
 
-Wake on message, Suspend when idle, the notification previews switch and renaming a Thread or an OAuth client
+Wake on message, Suspend when idle, the notification previews switch and renaming a Session or an OAuth client
 mark their change with a small spinner in or beside the control, since the control itself cannot spin. It shows
 from 200 ms and names the change and how long it has run on hover, tap or focus.
 
@@ -201,27 +201,27 @@ cards or lines that replace it; a table keeps its header and search. The skeleto
 keeping its space, names the watch on hover or tap, and from 5 s adds a caption naming the watch and how
 long it has waited. Content from a watch that has been off for 5 s stays on screen, dimmed with its animations
 stopped, under a "Last seen" label saying when the watch was last current (just "Last seen" when that is not known, as for a
-thread's saved messages until its window catches up); tapping or hovering the label gives the
+Session's saved messages until its window catches up); tapping or hovering the label gives the
 watch's state, attempt and last error. The watch's next complete value restores it: for a collection, its next
 opening once caught up. Both waits are measured on the clock of the topbar's connection spinner, so they agree with
 its tooltip. Controls that change what such content shows wait until its watch is current again. The System page,
 the Identities list and page, every view of an Identity's bindings, the Environments list, an Environment's Status tab with
 its Runtime diagnostics and retained identity record, the Volumes page and launch pickers, and the Runtime
-assignments table work this way, as do the pending Actions, on their page and in the sidebar. The thread list
-waits the same way for its first Threads; a Environment group in it
+assignments table work this way, as do the pending Actions, on their page and in the sidebar. The Session list
+waits the same way for its first Sessions; an Environment group in it
 whose Environment the inventory has not yet shown marks it with a skeleton dot, named for the Environments watch on hover,
 tap or focus.
 The Action history and an Action's details wait the same way for their reads. Reading a decided Action again keeps
 its receipt on screen; a pending one waits, since its decision buttons could be out of date.
-The thread view waits the same way for its first window, and keeps its history under "Last seen" while the thread
+The Session view waits the same way for its first window, and keeps its history under "Last seen" while the Session
 stream reconnects. An authored Thread's messenger waits the same way for its setup, its first messages and its
 subscription (a skeleton dot in the title, where the Session's status goes), and keeps its messages and the
 subscription's state under "Last seen" while their watches reconnect. In Settings, the OAuth clients, the MCP
 servers and the registered browsers work this way too, and the notification settings, the storage usage and an OAuth
 consent request wait the same way for their reads.
 Refreshing the storage usage keeps its numbers on screen while it reads them again.
-A thread's notification panel, its delivery history and debug view, an Identity's egress decisions and the
-identity in the new-thread form wait the same way, and the notification panel keeps its last state under "Last
+A Session's notification panel, its delivery history and debug view, an Identity's egress decisions and the
+identity in the new Session form wait the same way, and the notification panel keeps its last state under "Last
 seen" through a reconnect. A page whose code has not arrived waits the same way, named for the page, and so does an
 Action card for the Action renderers.
 
@@ -255,7 +255,7 @@ Titles remain App metadata. Archive state and current activity come from Dispatc
 observations: attached, dormant, active turn, pending commands, setup, Unknown and EnvironmentDown.
 Unknown activity uses an amber question mark in the list, header and favicon. An amber dot
 means a command is pending, the harness is starting or setup is in progress.
-A closed admission adds a closed box to the Thread mark without hiding activity; the title and favicon also
+A closed admission adds a closed box to the Session mark without hiding activity; the title and favicon also
 show the closure. Last-seen closure is display-only.
 Running marks and active-turn controls follow those observations independently of History and
 Environment inventory health. A disconnected Dispatcher watch dims and labels the last observed activity and closure; before the first observation the mark is neutral. A
@@ -264,18 +264,18 @@ EnvironmentDown never imply idle. History supplies conversation content and the 
 turn's outcome. Materialization never establishes that a harness is running. A Session with no
 History summary appears with its materialization state. History-only records cannot add list
 members. The browser reads App metadata from its binary Connect watch. Each connection opens with
-every Thread, then `CaughtUp`; the last titles stay shown through a reconnect until then.
+every Session, then `CaughtUp`; the last titles stay shown through a reconnect until then.
 The scoped History watch supplies
 summary snapshots and changes for the visible and open Sessions. Dispatcher updates reselect the
 window without refetching App metadata. A replacement summary watch retains the previous view until
 its snapshot is ready. Between snapshots, the browser applies changed summary fields, including
 clears, while retaining unchanged metadata; it also accepts full summary updates. The sidebar watches
 status fields for listed Sessions; detailed lists additionally watch last-event times, and the open
-Thread alone watches model activity and idle timestamps.
+Session alone watches model activity and idle timestamps.
 The sidebar keeps Search sessions and its filter menu above the scrolling list.
 The chevron to the right of Search sessions expands the Show archived switch inline, above the results.
 
-The Thread page uses Dispatcher placement to identify the exact Environment before History exists.
+The Session page uses Dispatcher placement to identify the exact Environment before History exists.
 A detached native Session shows “Detached” separately from suspension. Its Environment
 address identifies the previous host; it does not establish that a harness is running.
 When the Dispatcher retains admission, messages queue until attachment. For a pinned
@@ -284,7 +284,7 @@ The Dispatcher verifies the previous seal before queued work resumes.
 Failed or unknown materialization and its reason are visible and command controls are disabled. Retained History remains visible when available. Missing identity
 is reported as unknown; only an identified Environment absent from a fresh inventory is deleted.
 
-The open Thread watches the Dispatcher's bounded Session workset. Each replacement carries
+The open Session watches the Dispatcher's bounded Session workset. Each replacement carries
 its own bounds; for older servers the browser assumes 1,024 active and 20 per recent category. The conversation shows queued,
 delivering, failed, and unknown commands using ordinary input bubbles and control cards. The browser
 can load originals for visible receipts even before History is available. Loaded History owns
@@ -302,11 +302,11 @@ active work or issues, and expired receipt coverage. When a reason is abbreviate
 full retained reason by command ID.
 
 An operator can acknowledge a failed or unknown Dispatcher delivery issue. The App stores the
-preference for the verified OIDC operator, Thread, command ID, and exact receipt revision. Another
-browser signed in as that operator sees it when it opens or returns focus to the Thread. A newer
+preference for the verified OIDC operator, Session, command ID, and exact receipt revision. Another
+browser signed in as that operator sees it when it opens or returns focus to the Session. A newer
 receipt revision needs separate attention. When the workset clips issues, Older delivery issues
 opens the paginated receipt history, where retained failures can still be acknowledged.
-The selected Thread shares acknowledgement state between the conversation and Delivery history.
+The selected Session shares acknowledgement state between the conversation and Delivery history.
 Opening the archive loads one page at a time, with input excerpts and requested settings from
 retained receipts. Operators can open the full stored command. Dismissing a receipt updates both
 views.
@@ -328,17 +328,17 @@ The UI disables archive while it observes unfinished work or unknown activity. A
 Dispatcher, which atomically closes admission and archives the Session; the check in the UI does
 not authorize that transition. Unarchive leaves the Session closed. The retained History stays
 readable. An archive response does not prove that in-flight execution has stopped. Archive and
-Unarchive hold only their own Thread while they are sent, and a refusal shows in that Thread's row
-of the sidebar or the Environment page's Threads table.
+Unarchive hold only their own Session while they are sent, and a refusal shows in that Session's row
+of the sidebar or the Environment page's Sessions table.
 
-The thread list also includes the Dispatcher’s historical catalog, which preserves archive choices
+The Session list also includes the Dispatcher’s historical catalog, which preserves archive choices
 for retained History IDs that have no live Session. These rows appear by default, contribute to the
 archived count and filter, and can be archived or unarchived through the historical catalog API.
 They open as explicitly read-only history: the App does not infer a current Environment, Identity,
 harness, or Session from the record. If a live Session later appears for the same ID, its Dispatcher
 row takes precedence.
 
-## Thread creation
+## Session creation
 
 When Create session is disabled, the phone form shows the reason beside the action. On desktop,
 hovering the button or focusing its wrapper shows the reason:
@@ -375,7 +375,7 @@ deletion until all are closed. An unavailable Session inventory also blocks dele
 pages are read, a skeleton dot beside Delete names the Sessions it waits for; while the cleanup
 choice waits for a watch, a dot beside it names that watch. The Identity delete dialog's Delete
 likewise waits, beside a dot naming the Policy Controller, for the dry run's answer.
-Recorded threads remain readable, but hosted Sessions lose their harness data.
+Recorded Sessions remain readable, but hosted Sessions lose their harness data.
 
 The Environment list and page offer an independent identity-cleanup choice in the delete dialog when the
 selected Environment names an Identity. Cleanup requires a live Identity that matches the Environment's
@@ -398,14 +398,14 @@ Environments using it. A verified binding enables the watch even after the bound
 
 ## Langfuse trace links
 
-Environment and Thread menus label the link **Identity LLM traces Langfuse** and filter by the
+Environment and Session menus label the link **Identity LLM traces Langfuse** and filter by the
 Environment's bound Identity name and UID. The
-Thread menu's Session trace link remains filtered by Session ID. An Environment trace link is hidden
+Session menu's Session trace link remains filtered by Session ID. An Environment trace link is hidden
 when the descriptor does not include both Identity fields.
 
 ## Session names
 
-An operator can set, rename, or clear a Session name from the thread view. An unnamed Thread displays
+An operator can set, rename, or clear a Session name from the Session view. An unnamed Session displays
 its ID as a placeholder; clearing the name restores that placeholder.
 
 The Session header and **More** menu show the Environment name from inventory for the Dispatcher's
@@ -413,9 +413,9 @@ placement UID, including a central sampler's executor UID. Without that inventor
 History name only for the same UID, then fall back to the UID. A recorded name alone never
 selects a live Environment or supplies a link to a same-name replacement.
 
-## Thread command outcomes
+## Session command outcomes
 
-The thread shows command failures, refusals, unconfirmed Dispatcher receipts and unknown delivery
+The Session shows command failures, refusals, unconfirmed Dispatcher receipts and unknown delivery
 outcomes below the command, including the reason when available. For an attempted command without
 a receipt, reload, reconnect and Retry first read its Dispatch by ID. The full command and Session must
 match the saved record. A missing live Dispatch allows the browser to retry a Session-addressed command
@@ -429,11 +429,11 @@ The composer watches changes to this operator's drafts for its attachment. Sideb
 watch Session draft changes across the account. Each watch triggers a fresh read on connection
 and after changes. Pending local writes retry even without a server notification.
 
-- Drafts are private to the signed-in operator and Thread. The picker lists saved drafts; each tab
-  chooses its own editor and keeps the selected text when switching Threads. Sync updates the list,
+- Drafts are private to the signed-in operator and Session. The picker lists saved drafts; each tab
+  chooses its own editor and keeps the selected text when switching Sessions. Sync updates the list,
   never the text in an open editor. Tabs that have verified the same account share pending edits
-  for the Thread through the picker even while server sync is unavailable.
-  Returning to a Thread already verified for this operator in this tab restores its selected draft
+  for the Session through the picker even while server sync is unavailable.
+  Returning to a Session already verified for this operator in this tab restores its selected draft
   immediately, even while the next server read is pending. The picker stays open when History finishes loading.
   The button counts nonblank drafts this tab can switch to, excluding the revision in the editor.
   A pencil in the upper corner of a Session mark means it has an unsent nonblank draft; the
@@ -450,7 +450,7 @@ and after changes. Pending local writes retry even without a server notification
   ID and original input text. A reload checks saved drafts again. Only the sent revision retires.
   Dispatcher owns delivery.
 
-The new Thread form and the composer group model choices by the catalog’s route groups.
+The new Session form and the composer group model choices by the catalog’s route groups.
 Show only routes offered by the selected harness and omit empty groups. The closed picker
 includes the group name. Group order never changes the default route or the active Session’s
 model or reasoning effort. A catalog without groups gives a flat picker.
@@ -483,7 +483,7 @@ While commands are queued or delivering, the browser watches every pending Dispa
 of up to 1,000 IDs for compatibility with older Dispatchers. A smaller limit reported by any
 replica repartitions the watch. Each batch resumes only from its own exact filter's checkpoint.
 The watch is current once every batch applies and saves its `CaughtUp` checkpoint. Until then, and through a
-disconnect, the thread's pending commands dim under "Last seen" past the topbar's grace, and the
+disconnect, the Session's pending commands dim under "Last seen" past the topbar's grace, and the
 topbar's spinner names the Command delivery stream with its attempt and last error; the grace
 also covers the clean closure of an expected watch lease renewal. The label gives no time until
 the watch has applied a checkpoint, as the states shown until then were stored earlier. Each
@@ -626,21 +626,21 @@ the next history row.
 
 ## Session history scrolling
 
-A thread's conversation can grow long, include messages of different heights, and change while
+A Session's conversation can grow long, include messages of different heights, and change while
 someone is reading it. The following are promises to the reader; they do not prescribe how the
 browser loads, stores, or draws the conversation. These guarantees cover the supported Chromium
 browser on desktop and phone.
 
 ### Guarantees
 
-- **Opening a thread for the first time** scrolls to the thread's tail;
+- **Opening a Session for the first time** scrolls to the Session's tail;
   the most recent message is what the reader sees first.
-- **Recent history is immediately readable** — opening a thread shows enough preceding conversation
-  to scroll naturally without a page-by-page wait. A short thread shows its full history.
+- **Recent history is immediately readable** — opening a Session shows enough preceding conversation
+  to scroll naturally without a page-by-page wait. A short Session shows its full history.
 - **Older history arrives before it is needed** — scrolling toward the start of the visible history
   reveals earlier messages without stopping at an empty edge. While earlier messages exist, the space above the
   oldest one shown is kept for them; while they load, a skeleton there names "Earlier messages", as any wait does.
-- **Returning to a retained thread** shows its saved messages immediately. Until the window catches
+- **Returning to a retained Session** shows its saved messages immediately. Until the window catches
   up they are last seen: past the topbar's grace they dim under “Last seen”, as content from any
   stream still connecting does, with no time on the label, since the window has not confirmed them.
   Returning to a retained reading position keeps the reader on that message. When following the
@@ -651,17 +651,17 @@ browser on desktop and phone.
   messages a page at a time without moving the reader. When the pages meet, reading continues
   into live history. “Jump to latest” skips directly to the live end even during a page read.
 - **Reloading or opening a second tab in the same login** resumes a saved window once History has
-  listed the thread's newest turns. The browser stores a window's History Events, the cuts its
+  listed the Session's newest turns. The browser stores a window's History Events, the cuts its
   budgets made in their bodies, where it starts and the cursor it reaches in one IndexedDB record,
   folds them into rows and follows on from that cursor. A body a budget cut is read whole when a
   view shows it whole. Up to seven older ranges share the record and its storage accounting.
   Coverage excludes context entries. Paging back from the latest range joins ranges when the
   intervening messages have been read.
 - **Local storage is disposable.** Saved history is plain IndexedDB data, scoped to the operator's
-  account and thread. Opening a thread requires History's turn listing. Explicit sign-out removes
-  the profile’s thread-history bucket, including copies held on disk by other tabs. Browsers without
+  account and Session. Opening a Session requires History's turn listing. Explicit sign-out removes
+  the profile’s Session history bucket, including copies held on disk by other tabs. Browsers without
   named storage buckets keep history in memory. Storage pressure sheds the least recently opened
-  threads. Settings → Storage reports saved bytes and threads, and the browser’s estimate of
+  Sessions. Settings → Storage reports saved bytes and Sessions, and the browser’s estimate of
   whole-site usage and quota. Refresh takes a new snapshot.
   Unavailable storage falls back to live reads; drafts and pending input are outside this cache.
 - **An appended message, reader at the bottom**: the view follows it into view. "At the bottom"
@@ -678,26 +678,26 @@ browser on desktop and phone.
 - **Opening or closing a row** — a run, a tool call, an output past its height cap — keeps the row
   the reader clicked in place, growing or shrinking below it, while messages arrive or the reader
   follows the bottom. The click disengages following until the reader returns to the bottom,
-  unless the whole thread fits the view and has nothing to scroll away from.
+  unless the whole Session fits the view and has nothing to scroll away from.
 - **A deliberate scroll** (wheel, drag, keyboard, touch) away from the bottom disengages following
   immediately, without lag or fighting the input.
 - **Returning to the bottom** re-engages following, with the same tolerance as above.
-- **A running thread whose end is off screen** — the reader scrolled up, or opened a row that grew past
+- **A running Session whose end is off screen** — the reader scrolled up, or opened a row that grew past
   the view — shows a "Jump to latest" control; one click returns to the end and resumes following.
 - **Scrolling into older messages** keeps the row the reader was viewing in the same place as
-  earlier content appears — no blank flash or temporary jump, even in a short thread.
+  earlier content appears — no blank flash or temporary jump, even in a short Session.
 - **A window/viewport resize** (browser resize, mobile address-bar collapse, orientation change, an
   on-screen keyboard opening): following stays pinned to the bottom through the resize; not
   following keeps the reader's current row in place and shifts only off-screen content.
-- **Text selection, copy, and find-in-page** work across the entire thread, not just the
+- **Text selection, copy, and find-in-page** work across the entire Session, not just the
   portion currently on screen.
 - None of the above ever produces a visible flash of blank space or a scrollbar that visibly jumps
   and then corrects.
 
 ## Session view recorder
 
-Session view recorder can record scrolling across Thread switches and download the recording locally.
-The recording includes Thread/view identities, bounded row geometry and virtualizer state, and
+Session view recorder can record scrolling across Session switches and download the recording locally.
+The recording includes Session/view identities, bounded row geometry and virtualizer state, and
 before/after geometry for component scroll corrections. It excludes message bodies and tool
 payloads. Layout sampling runs only while recording; the export reports truncation when its
 snapshot limit is reached.

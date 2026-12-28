@@ -1,5 +1,5 @@
-/** The landing page: every Environment with its Threads, the same listing the sidebar navigates, wide
- * enough to say each Thread's harness, model and last activity. */
+/** The landing page: every Environment with its Sessions, the same listing the sidebar navigates, wide
+ * enough to say each Session's harness, model and last activity. */
 import { Button, Title } from "@mantine/core";
 import { IconPlus } from "../ui/icons";
 import type { JSX } from "react";

@@ -225,7 +225,7 @@ export async function autosuspendStarting(
     return session.metadata.sessionId === IDLE_SESSION
       ? {
           ...mapped,
-          metadata: { ...mapped.metadata, name: "Thread waiting for Environment startup" },
+          metadata: { ...mapped.metadata, name: "Session waiting for Environment startup" },
           summary: {
             ...mapped.summary,
             environmentName: "starting-environment",
@@ -321,7 +321,7 @@ export function centralSamplerOnEnvironment(
   const session = requiredSession(sessionId);
   const target = requiredEnvironment(environmentName);
   const spec = session.summary.attached?.spec;
-  if (!spec) throw new Error(`Thread fixture ${sessionId} has no attached Session spec`);
+  if (!spec) throw new Error(`Session fixture ${sessionId} has no attached Session spec`);
   // New central admissions retain the executor UID without a routing name.
   session.summary.environmentName = undefined;
   session.summary.environmentUid = target.uid;

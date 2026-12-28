@@ -26,9 +26,9 @@ import type { SessionMetadata } from "../../app/api/app_service_pb";
 
 import { type SessionListItem, selectSessionListPage, type SessionListing } from "./inventory";
 import {
-  OPEN_THREAD_ACTIVITY_FIELDS,
-  THREAD_LIST_ACTIVITY_FIELDS,
-  THREAD_SUMMARY_FIELDS,
+  OPEN_SESSION_ACTIVITY_FIELDS,
+  SESSION_LIST_ACTIVITY_FIELDS,
+  SESSION_SUMMARY_FIELDS,
   type SessionListSummary,
 } from "./summary_fields";
 
@@ -244,11 +244,12 @@ export function useSessionsLive(
       const { data, openSessionId: open, detailedListing: detailed } = selection;
       const ids = data.sessionItems.map((sessionItem) => sessionItem.metadata.sessionId).sort();
       const groups: { ids: string[]; fields: readonly string[] }[] = [];
-      const common = [...THREAD_SUMMARY_FIELDS, ...(detailed ? THREAD_LIST_ACTIVITY_FIELDS : [])];
+      const common = [...SESSION_SUMMARY_FIELDS, ...(detailed ? SESSION_LIST_ACTIVITY_FIELDS : [])];
       const others = ids.filter((id) => id !== open);
       for (let start = 0; start < others.length; start += 200)
         groups.push({ ids: others.slice(start, start + 200), fields: common });
-      if (open && ids.includes(open)) groups.push({ ids: [open], fields: [...common, ...OPEN_THREAD_ACTIVITY_FIELDS] });
+      if (open && ids.includes(open))
+        groups.push({ ids: [open], fields: [...common, ...OPEN_SESSION_ACTIVITY_FIELDS] });
       const key = JSON.stringify(groups);
       if (key !== watchKey) {
         watchKey = key;
