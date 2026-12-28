@@ -60,12 +60,15 @@ message Settings {
   // Bounds each gateway Quiesce call. Omitted in pre-rollout settings files: 30s.
   google.protobuf.Duration quiesce_timeout = 14 [(buf.validate.field).duration.gt = {}];
 
-  // ConfigMap in `namespace` with Agentplane's part of an Environment Pod, read at each start (internal/podsetup).
+  // ConfigMap in `namespace` with Agentplane's part of an Environment Pod, read at each start (internal/kubernetessetup).
   // Do not mount it: Reloader would restart this Deployment, and reset idle timers, on every new image.
   string pod_setup_config_map = 15 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
+
+  // The same for a VM. Omitted where VMs are unavailable: an Environment that asks for one then does not start.
+  string vm_setup_config_map = 16 [(buf.validate.field).string.min_len = 1];
 
   reserved 9, 10;
   reserved runner_gateway_target, runner_gateway_token_file;

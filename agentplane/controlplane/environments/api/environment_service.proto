@@ -211,6 +211,7 @@ message EnvironmentSpec {
   oneof backend {
     option (buf.validate.oneof).required = true;
     KubernetesPod kubernetes_pod = 3;
+    KubernetesVm kubernetes_vm = 4;
   }
 }
 
@@ -228,6 +229,11 @@ message KubernetesPod {
     (agentplane.proto.agent_field_description) = "Resources of the container where commands run."
   ];
 }
+
+// A KubeVirt VM in Agentplane's own namespace. Agentplane supplies its images, configuration and certificates.
+// TODO: Let callers choose CPU and memory once Agentplane derives the guest's own limits (agentplane/env/config.proto
+//   GuestResources) from the VM's size. Until then every VM has the size those limits were written for.
+message KubernetesVm {}
 
 message KubernetesResourceRequirements {
   KubernetesResources requests = 1 [(buf.validate.field).required = true];

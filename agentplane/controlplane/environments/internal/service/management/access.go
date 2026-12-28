@@ -468,11 +468,11 @@ func environmentForCreate(
 		},
 	}
 	if spec := request.GetSpec(); spec != nil {
-		pod, err := environmentapi.ParseKubernetesPod(spec.GetKubernetesPod())
+		backend, err := environmentapi.ParseBackend(spec)
 		if err != nil {
 			return nil, &InvalidEnvironmentError{Reason: err.Error()}
 		}
-		resource.Spec.KubernetesPod = pod
+		resource.Spec.Backend = backend
 	}
 	if request.IdleSuspendAfter != nil {
 		resource.Spec.IdleSuspendAfter = &metav1.Duration{Duration: request.IdleSuspendAfter.AsDuration()}

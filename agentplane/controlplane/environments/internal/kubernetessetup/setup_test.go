@@ -1,4 +1,4 @@
-package podsetup
+package kubernetessetup
 
 import (
 	"maps"
@@ -37,7 +37,7 @@ func TestEachLoadUsesTheImagesCurrentThen(t *testing.T) {
 		if err := kube.Update(t.Context(), stored); err != nil {
 			t.Fatal(err)
 		}
-		pod, err := Load(t.Context(), kube, key)
+		pod, err := LoadPod(t.Context(), kube, key)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -71,7 +71,7 @@ func TestIncompleteSetupIsRefused(t *testing.T) {
 		"pod as image":  with(podKey, `{"spec": {"containers": [{"name": "runtime", "image": "pod.json"}]}}`),
 	} {
 		t.Run(name, func(t *testing.T) {
-			if pod, err := parse(bad); err == nil {
+			if pod, err := parse(bad, podKey, podImages); err == nil {
 				t.Fatalf("parse returned %+v", pod)
 			}
 		})
@@ -79,7 +79,28 @@ func TestIncompleteSetupIsRefused(t *testing.T) {
 }
 
 func TestMissingConfigMapIsAnError(t *testing.T) {
-	if _, err := Load(t.Context(), fake.NewClientBuilder().Build(), key); err == nil {
-		t.Fatal("Load succeeded without a ConfigMap")
+	if _, err := LoadPod(t.Context(), fake.NewClientBuilder().Build(), key); err == nil {
+		t.Fatal("LoadPod succeeded without a ConfigMap")
+	}
+}
+
+func TestLoadVMFillsEveryImage(t *testing.T) {
+	stored := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name}, Data: map[string]string{
+		"root": "example.invalid/root:one", "tools": "example.invalid/tools:one", "kernel": "example.invalid/kernel:one",
+		vmKey: `{"template": {"spec": {
+			"domain": {"devices": {}, "firmware": {"kernelBoot": {"container": {"image": "kernel"}}}},
+			"volumes": [{"name": "root", "containerDisk": {"image": "root"}}, {"name": "config", "configMap": {"name": "guest"}},
+				{"name": "tools", "containerDisk": {"image": "tools"}}]}}}`,
+	}}
+	vm, err := LoadVM(t.Context(), fake.NewClientBuilder().WithObjects(stored).Build(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	instance := vm.Template.Spec
+	if root, tools := instance.Volumes[0].ContainerDisk.Image, instance.Volumes[2].ContainerDisk.Image; root != "example.invalid/root:one" || tools != "example.invalid/tools:one" {
+		t.Errorf("disk images = %q, %q", root, tools)
+	}
+	if got := instance.Domain.Firmware.KernelBoot.Container.Image; got != "example.invalid/kernel:one" {
+		t.Errorf("kernel image = %q", got)
 	}
 }

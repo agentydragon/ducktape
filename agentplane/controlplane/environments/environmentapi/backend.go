@@ -5,15 +5,49 @@ import (
 	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 )
 
-// ParseKubernetesPod reads the wire form, which the record store also keeps.
-func ParseKubernetesPod(message *environmentpb.KubernetesPod) (*KubernetesPod, error) {
-	if message == nil {
-		return nil, errors.New("kubernetes_pod is required")
+// ParseBackend reads a spec's backend; the record store keeps the same form.
+func ParseBackend(spec *environmentpb.EnvironmentSpec) (*Backend, error) {
+	switch backend := spec.GetBackend().(type) {
+	case *environmentpb.EnvironmentSpec_KubernetesPod:
+		pod, err := parseKubernetesPod(backend.KubernetesPod)
+		if err != nil {
+			return nil, err
+		}
+		return &Backend{KubernetesPod: pod}, nil
+	case *environmentpb.EnvironmentSpec_KubernetesVm:
+		return &Backend{KubernetesVM: &KubernetesVM{}}, nil
+	default:
+		return nil, errors.New("spec needs a backend this service supports")
 	}
+}
+
+// Message is a spec with only its backend set.
+func (b *Backend) Message() *environmentpb.EnvironmentSpec {
+	if b.KubernetesVM != nil {
+		return &environmentpb.EnvironmentSpec{Backend: &environmentpb.EnvironmentSpec_KubernetesVm{KubernetesVm: &environmentpb.KubernetesVm{}}}
+	}
+	return &environmentpb.EnvironmentSpec{Backend: &environmentpb.EnvironmentSpec_KubernetesPod{KubernetesPod: b.KubernetesPod.message()}}
+}
+
+// StateLayout is the layout every backend needs of its harness store.
+func (b *Backend) StateLayout() templatespec.VolumeLayout {
+	return templatespec.VolumeLayout{Type: templatespec.DirectoryTree}
+}
+
+// WorkspaceLayout is the layout the backend needs of its workspace. A VM mounts it as a disk of its own.
+func (b *Backend) WorkspaceLayout() templatespec.VolumeLayout {
+	if b.KubernetesVM != nil {
+		return templatespec.VolumeLayout{Type: templatespec.BlockFilesystem, Filesystem: "ext4"}
+	}
+	return templatespec.VolumeLayout{Type: templatespec.DirectoryTree}
+}
+
+func parseKubernetesPod(message *environmentpb.KubernetesPod) (*KubernetesPod, error) {
 	requests, err := parseResources("requests", message.GetResources().GetRequests())
 	if err != nil {
 		return nil, err
@@ -54,8 +88,7 @@ func parseResources(field string, message *environmentpb.KubernetesResources) (c
 	return parsed, nil
 }
 
-// Message is the wire form.
-func (p *KubernetesPod) Message() *environmentpb.KubernetesPod {
+func (p *KubernetesPod) message() *environmentpb.KubernetesPod {
 	return &environmentpb.KubernetesPod{Resources: &environmentpb.KubernetesResourceRequirements{
 		Requests: resourcesMessage(p.Resources.Requests), Limits: resourcesMessage(p.Resources.Limits),
 	}}

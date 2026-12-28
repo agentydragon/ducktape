@@ -32,8 +32,8 @@ var (
 	ErrChanged = errors.New("the recorded Sandbox changed since it was read")
 	// ErrTemplateReferenceChanged: a write tried to change the template a recorded Sandbox is pinned to.
 	ErrTemplateReferenceChanged = errors.New("the recorded Sandbox template reference is immutable")
-	// ErrKubernetesPodChanged: a write tried to change the Pod choice an Environment was created with.
-	ErrKubernetesPodChanged = errors.New("the recorded Environment's Pod choice is immutable")
+	// ErrBackendChanged: a write tried to change the backend choice an Environment was created with.
+	ErrBackendChanged = errors.New("the recorded Environment's backend choice is immutable")
 	// ErrRuntimeAssignmentChanged: a write would overwrite a newer or conflicting assignment generation.
 	ErrRuntimeAssignmentChanged = errors.New("the recorded Runtime assignment changed since it was read")
 	// ErrNotDeleting: nobody requested the Sandbox's deletion, so its record stays.
@@ -63,9 +63,9 @@ func (s *Store) create(ctx context.Context, environment *environmentapi.Environm
 			Spec: *environment.Spec.DeepCopy(),
 		}
 		var templateUID string
-		var kubernetesPod []byte
-		if pod := created.Spec.KubernetesPod; pod != nil {
-			if kubernetesPod, err = proto.Marshal(pod.Message()); err != nil {
+		var backendProto []byte
+		if backend := created.Spec.Backend; backend != nil {
+			if backendProto, err = proto.Marshal(backend.Message()); err != nil {
 				return err
 			}
 		}
@@ -77,8 +77,7 @@ func (s *Store) create(ctx context.Context, environment *environmentapi.Environm
 			TemplateName: created.Spec.Template,
 			IdentityName: identityName,
 			IdentityUID:  identityUID,
-
-			KubernetesPodProto: kubernetesPod,
+			BackendProto: backendProto,
 		})
 		created.Revision, templateUID = insertEnvironmentRow.ResourceVersion, insertEnvironmentRow.TemplateUID
 		if errors.Is(err, sql.ErrNoRows) {
@@ -184,8 +183,8 @@ func (s *Store) write(
 			return fmt.Errorf("write Sandbox %s changes its template reference: %w",
 				current.Key(), ErrTemplateReferenceChanged)
 		}
-		if !equality.Semantic.DeepEqual(next.Spec.KubernetesPod, current.Spec.KubernetesPod) {
-			return fmt.Errorf("write Environment %s: %w", current.Key(), ErrKubernetesPodChanged)
+		if !equality.Semantic.DeepEqual(next.Spec.Backend, current.Spec.Backend) {
+			return fmt.Errorf("write Environment %s: %w", current.Key(), ErrBackendChanged)
 		}
 		if err := s.syncRuntimeAssignment(ctx, q, current, next); err != nil {
 			return err

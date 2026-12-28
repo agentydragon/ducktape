@@ -23,12 +23,11 @@ func environmentView(resource *environmentapi.Environment, pod *corev1.Pod) (*en
 		Template: resource.Spec.Template, WakeOnSend: resource.Spec.WakeOnSend, InboxTags: resource.Spec.InboxTags,
 		Running: resource.Spec.Running, HarnessStoreUid: resource.Spec.HarnessStoreUID,
 	}
-	if pod := resource.Spec.KubernetesPod; pod != nil {
-		configuration.Spec = &environmentpb.EnvironmentSpec{
-			Workspace:       &environmentpb.WorkspaceSource{Source: &environmentpb.WorkspaceSource_VolumeUid{VolumeUid: resource.Spec.WorkspaceVolumeUID}},
-			HarnessStoreUid: resource.Spec.HarnessStoreUID,
-			Backend:         &environmentpb.EnvironmentSpec_KubernetesPod{KubernetesPod: pod.Message()},
-		}
+	if backend := resource.Spec.Backend; backend != nil {
+		spec := backend.Message()
+		spec.Workspace = &environmentpb.WorkspaceSource{Source: &environmentpb.WorkspaceSource_VolumeUid{VolumeUid: resource.Spec.WorkspaceVolumeUID}}
+		spec.HarnessStoreUid = resource.Spec.HarnessStoreUID
+		configuration.Spec = spec
 	}
 	observedState := &environmentpb.EnvironmentObservedState{
 		Phase: environmentPhase(resource), StopStage: string(resource.Status.StopStage),

@@ -237,7 +237,7 @@ func (s *Store) VolumeIDs(ctx context.Context, after uuid.UUID, limit int) ([]uu
 // attachVolumes runs in the Sandbox insert transaction. Its row owns both
 // reservations until teardown removes it, including while suspended.
 func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *environmentapi.Environment, independent bool) error {
-	if !independent && sb.Spec.KubernetesPod == nil && sb.Spec.HarnessStoreUID == "" && sb.Spec.WorkspaceVolumeUID == "" {
+	if !independent && sb.Spec.Backend == nil && sb.Spec.HarnessStoreUID == "" && sb.Spec.WorkspaceVolumeUID == "" {
 		return nil
 	}
 	state, workspace, err := volumeLayouts(ctx, q, sb)
@@ -245,7 +245,7 @@ func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *environmentapi.En
 		return err
 	}
 	// Check only new launches. Existing launch receipts may legitimately predate explicit Volume UIDs.
-	if independent || sb.Spec.KubernetesPod != nil {
+	if independent || sb.Spec.Backend != nil {
 		if sb.Spec.HarnessStoreUID == "" {
 			return ErrHarnessStoreRequired
 		}
@@ -302,8 +302,9 @@ func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *environmentapi.En
 
 // volumeLayouts are the layouts the Environment's Volumes must have; workspace is nil when it takes none.
 func volumeLayouts(ctx context.Context, q *sqlcdb.Queries, sb *environmentapi.Environment) (state templatespec.VolumeLayout, workspace *templatespec.VolumeLayout, err error) {
-	if sb.Spec.KubernetesPod != nil {
-		return templatespec.VolumeLayout{Type: templatespec.DirectoryTree}, &templatespec.VolumeLayout{Type: templatespec.DirectoryTree}, nil
+	if backend := sb.Spec.Backend; backend != nil {
+		layout := backend.WorkspaceLayout()
+		return backend.StateLayout(), &layout, nil
 	}
 	// The query locks the template through the insert.
 	template, err := scanTemplate(q.VolumeTemplate(ctx, sb.Spec.Template))

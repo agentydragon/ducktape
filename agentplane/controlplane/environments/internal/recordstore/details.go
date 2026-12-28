@@ -129,16 +129,16 @@ func typedEnvironment(row sqlcdb.ReadEnvironmentsRow) (*environmentapi.Environme
 		InboxTags:       d.InboxTags,
 		HarnessStoreUID: d.HarnessStoreUid, WorkspaceVolumeUID: d.WorkspaceVolumeUid,
 	}
-	if row.KubernetesPodProto != nil {
-		var pod environmentpb.KubernetesPod
-		if err := proto.Unmarshal(row.KubernetesPodProto, &pod); err != nil {
+	if row.BackendProto != nil {
+		var spec environmentpb.EnvironmentSpec
+		if err := proto.Unmarshal(row.BackendProto, &spec); err != nil {
 			return nil, err
 		}
-		parsed, err := environmentapi.ParseKubernetesPod(&pod)
+		backend, err := environmentapi.ParseBackend(&spec)
 		if err != nil {
 			return nil, fmt.Errorf("environment %s: %w", row.UID, err)
 		}
-		s.Spec.KubernetesPod = parsed
+		s.Spec.Backend = backend
 	}
 	if row.IdleSuspendAfterNs.Valid {
 		s.Spec.IdleSuspendAfter = &metav1.Duration{Duration: time.Duration(row.IdleSuspendAfterNs.Int64)}

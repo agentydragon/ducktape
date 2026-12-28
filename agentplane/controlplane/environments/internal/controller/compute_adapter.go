@@ -117,7 +117,7 @@ func (r *Reconciler) reconcileComputeRemoval(ctx context.Context, environment *e
 // Both forms are immutable, so the UID also serves as the revision.
 func computeProfile(environment *environmentapi.Environment) (profile compute.ProfileRevision, ok bool) {
 	uid := environment.Spec.TemplateUID
-	if environment.Spec.KubernetesPod != nil {
+	if environment.Spec.Backend != nil {
 		uid = string(environment.UID)
 	}
 	return compute.ProfileRevision{UID: uid, Revision: uid}, uid != ""

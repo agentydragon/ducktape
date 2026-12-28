@@ -37,8 +37,8 @@ func (r *Reconciler) ensureStateVolume(ctx context.Context, environment *environ
 	var volume *templatespec.StateVolume
 	switch {
 	case stopping:
-	case environment.Spec.KubernetesPod != nil:
-		state := kubernetesPodStateVolume()
+	case environment.Spec.Backend != nil:
+		state := typedStateVolume(environment.Spec.Backend)
 		volume = &state
 	default:
 		template, blocked, err := r.template(ctx, environment)

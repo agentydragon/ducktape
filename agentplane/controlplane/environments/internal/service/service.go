@@ -604,8 +604,8 @@ func (s *Service) describe(
 	descriptor.Configuration.Instructions = &environmentpb.TextFact{Availability: environmentpb.Availability_AVAILABILITY_ABSENT}
 	descriptor.Configuration.ConfigurationsAvailability = environmentpb.Availability_AVAILABILITY_UNAVAILABLE
 	template, known := s.runtime.Templates[object.Spec.Template]
-	if object.Spec.KubernetesPod != nil && s.runtime.KubernetesPod != nil {
-		template, known = *s.runtime.KubernetesPod, true
+	if object.Spec.Backend != nil && s.runtime.TypedSpecs != nil {
+		template, known = *s.runtime.TypedSpecs, true
 	}
 	if !known {
 		return descriptor, nil

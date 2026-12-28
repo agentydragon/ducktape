@@ -41,8 +41,8 @@ type TemplateRuntimeConfig struct {
 type Catalog struct {
 	Models    ModelCatalog
 	Templates map[string]TemplateRuntimeConfig
-	// KubernetesPod applies to Environments created from a Pod spec; nil is unavailable guidance.
-	KubernetesPod *TemplateRuntimeConfig
+	// TypedSpecs applies to Environments created from a spec; nil is unavailable guidance.
+	TypedSpecs *TemplateRuntimeConfig
 }
 
 // CatalogFromConfig is the runtime form of a `runtime_catalog` settings block; absent is the empty catalog.
@@ -58,9 +58,9 @@ func CatalogFromConfig(settings *catalogconfig.Catalog) (Catalog, error) {
 	for name, template := range settings.GetTemplates() {
 		catalog.Templates[name] = templateRuntimeConfig(template)
 	}
-	if settings.GetKubernetesPod() != nil {
-		pod := templateRuntimeConfig(settings.GetKubernetesPod())
-		catalog.KubernetesPod = &pod
+	if settings.GetTypedSpecs() != nil {
+		typed := templateRuntimeConfig(settings.GetTypedSpecs())
+		catalog.TypedSpecs = &typed
 	}
 	return catalog, nil
 }

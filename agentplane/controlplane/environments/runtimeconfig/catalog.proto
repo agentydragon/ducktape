@@ -12,8 +12,8 @@ option go_package = "github.com/agentydragon/ducktape/agentplane/controlplane/en
 message Catalog {
   ModelCatalog models = 1 [(buf.validate.field).required = true];
   map<string, TemplateRuntimeConfig> templates = 2;
-  // The same facts for Environments created from a `kubernetes_pod` spec.
-  TemplateRuntimeConfig kubernetes_pod = 3;
+  // The same facts for Environments created from a spec instead of a template.
+  TemplateRuntimeConfig typed_specs = 3;
 }
 
 // Configured model routes and the harnesses that can use them.

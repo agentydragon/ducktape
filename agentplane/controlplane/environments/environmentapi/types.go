@@ -20,8 +20,8 @@ type EnvironmentSpec struct {
 	HarnessStoreUID    string `json:"harnessStoreUID,omitempty"`
 	// ScopeRuntimeState isolates lifecycle records on newly attached harness stores.
 	ScopeRuntimeState bool `json:"scopeRuntimeState,omitempty"`
-	// KubernetesPod is the immutable Pod choice of an Environment created from a spec; nil when it names a Template.
-	KubernetesPod *KubernetesPod `json:"kubernetesPod,omitempty"`
+	// Backend is the immutable choice of an Environment created from a spec; nil when it names a Template.
+	Backend *Backend `json:"backend,omitempty"`
 	// Template is the display name and watch key of the template chosen at create.
 	Template string `json:"template"`
 	// TemplateUID is the canonical reference. The record store keeps it in a UUID column.
@@ -47,6 +47,15 @@ type EnvironmentSpec struct {
 	// targeting one of them covers the Sandbox while it holds the tag.
 	InboxTags []string `json:"inboxTags,omitempty"`
 }
+
+// Backend is what an Environment created from a spec runs on. Exactly one field is set.
+type Backend struct {
+	KubernetesPod *KubernetesPod `json:"kubernetesPod,omitempty"`
+	KubernetesVM  *KubernetesVM  `json:"kubernetesVM,omitempty"`
+}
+
+// KubernetesVM is what a caller chooses about an Environment's VM.
+type KubernetesVM struct{}
 
 // KubernetesPod is what a caller chooses about an Environment's Pod.
 type KubernetesPod struct {

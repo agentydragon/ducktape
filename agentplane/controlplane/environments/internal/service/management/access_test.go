@@ -456,10 +456,12 @@ func TestRetiredLaunchFieldOnlyRecoversAnExactReceipt(t *testing.T) {
 	}
 }
 
-func createVolume(t *testing.T, store *recordstore.Store, purpose volumepb.VolumePurpose) uuid.UUID {
+var directoryTree = templatespec.VolumeLayout{Type: templatespec.DirectoryTree}
+
+func createVolume(t *testing.T, store *recordstore.Store, purpose volumepb.VolumePurpose, layout templatespec.VolumeLayout) uuid.UUID {
 	t.Helper()
 	v := recordstore.Volume{
-		UID: uuid.New(), Purpose: purpose, Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree},
+		UID: uuid.New(), Purpose: purpose, Layout: layout,
 		Kubernetes: recordstore.KubernetesVolume{StorageClass: "fast"}, CapacityBytes: 1 << 30,
 	}
 	if _, err := store.CreateVolume(t.Context(), v); err != nil {
@@ -487,8 +489,8 @@ func podSpecRequest(name, workspace, harness string) *environmentpb.CreateEnviro
 
 func TestCreateFromAPodSpec(t *testing.T) {
 	access, rows := newAccess(t)
-	workspace := createVolume(t, rows.store, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE).String()
-	harness := createVolume(t, rows.store, volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE).String()
+	workspace := createVolume(t, rows.store, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, directoryTree).String()
+	harness := createVolume(t, rows.store, volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, directoryTree).String()
 	request := podSpecRequest("typed", workspace, harness)
 	setCreateIdentityUID(t, access, request)
 	created, err := access.Create(t.Context(), request)
@@ -496,8 +498,8 @@ func TestCreateFromAPodSpec(t *testing.T) {
 		t.Fatal(err)
 	}
 	stored := rows.read(t, request.Name)
-	if stored.Spec.KubernetesPod == nil || !proto.Equal(stored.Spec.KubernetesPod.Message(), request.GetSpec().GetKubernetesPod()) {
-		t.Fatalf("stored Pod choice = %+v", stored.Spec.KubernetesPod)
+	if stored.Spec.Backend == nil || !proto.Equal(stored.Spec.Backend.Message().GetKubernetesPod(), request.GetSpec().GetKubernetesPod()) {
+		t.Fatalf("stored backend = %+v", stored.Spec.Backend)
 	}
 	if stored.Spec.WorkspaceVolumeUID != workspace || stored.Spec.HarnessStoreUID != harness || stored.Status.Volumes == nil {
 		t.Fatalf("stored Volumes = %+v, %+v", stored.Spec, stored.Status.Volumes)
@@ -510,9 +512,30 @@ func TestCreateFromAPodSpec(t *testing.T) {
 	if _, err := access.Create(t.Context(), changed); !isConflict(err) {
 		t.Fatalf("changed resources: got %v, want conflict", err)
 	}
-	stored.Spec.KubernetesPod.Resources.Limits = nil
-	if err := rows.store.WriteSpec(t.Context(), stored); !errors.Is(err, recordstore.ErrKubernetesPodChanged) {
-		t.Fatalf("rewriting the Pod choice: %v", err)
+	stored.Spec.Backend.KubernetesPod.Resources.Limits = nil
+	if err := rows.store.WriteSpec(t.Context(), stored); !errors.Is(err, recordstore.ErrBackendChanged) {
+		t.Fatalf("rewriting the backend: %v", err)
+	}
+}
+
+func TestCreateFromAVMSpec(t *testing.T) {
+	access, rows := newAccess(t)
+	block := templatespec.VolumeLayout{Type: templatespec.BlockFilesystem, Filesystem: "ext4"}
+	tree := createVolume(t, rows.store, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, directoryTree).String()
+	disk := createVolume(t, rows.store, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, block).String()
+	harness := createVolume(t, rows.store, volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, directoryTree).String()
+	request := podSpecRequest("typed-vm", tree, harness)
+	request.Spec.Backend = &environmentpb.EnvironmentSpec_KubernetesVm{KubernetesVm: &environmentpb.KubernetesVm{}}
+	setCreateIdentityUID(t, access, request)
+	if _, err := access.Create(t.Context(), request); !isConflict(err) {
+		t.Fatalf("a directory tree as a VM workspace: got %v, want conflict", err)
+	}
+	request.Spec.Workspace.Source = &environmentpb.WorkspaceSource_VolumeUid{VolumeUid: disk}
+	if _, err := access.Create(t.Context(), request); err != nil {
+		t.Fatal(err)
+	}
+	if backend := rows.read(t, request.Name).Spec.Backend; backend == nil || backend.KubernetesVM == nil || backend.KubernetesPod != nil {
+		t.Fatalf("stored backend = %+v", backend)
 	}
 }
 
@@ -573,12 +596,12 @@ func TestCreateRetryPreservesStorageReservations(t *testing.T) {
 		t.Fatal(err)
 	}
 	changed := proto.CloneOf(req)
-	changed.WorkspaceVolumeUid = volume(volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE).String()
+	changed.WorkspaceVolumeUid = volume(volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, directoryTree).String()
 	if _, err := access.Create(ctx, changed); !isConflict(err) {
 		t.Fatalf("changed workspace: got %v, want conflict", err)
 	}
 	changed = proto.CloneOf(req)
-	changed.HarnessStoreUid = volume(volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE).String()
+	changed.HarnessStoreUid = volume(volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, directoryTree).String()
 	if _, err := access.Create(ctx, changed); !isConflict(err) {
 		t.Fatalf("changed HarnessStore: got %v, want conflict", err)
 	}

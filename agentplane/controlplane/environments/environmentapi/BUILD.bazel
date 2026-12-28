@@ -4,9 +4,9 @@ load("//devinfra/go:controller_gen.bzl", "controller_deepcopy")
 go_library(
     name = "environmentapi",
     srcs = [
+        "backend.go",
         "constants.go",
         "doc.go",
-        "kubernetes_pod.go",
         "types.go",
         ":deepcopy",
     ],
