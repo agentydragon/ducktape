@@ -309,7 +309,7 @@ export function realisticPolicyGrants(): {
       status: { conditions: [{ type: "KubernetesReady", status: "True", reason: "Valid", observedGeneration: "1" }] },
     }),
     sandboxBinding: fromJson(PolicyBindingSchema, {
-      identity: { namespace, name: "ready-sandbox-coder-grant", uid: "binding-ready-coder" },
+      identity: { namespace, name: "ready-environment-coder-grant", uid: "binding-ready-coder" },
       subjectIdentityUid: "identity-coder",
       generation: "1",
       environmentOwner: { uid: "0f9c1d2e-0000-4000-8000-00000000a1b2" },

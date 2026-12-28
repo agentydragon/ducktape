@@ -8,7 +8,7 @@ declare global {
 }
 
 /** One recorder across the page: it survives switching between Threads. */
-export const threadViewRecorder: HistoryRecorder = new HistoryRecorder({
+export const sessionViewRecorder: HistoryRecorder = new HistoryRecorder({
   markPrefix: "agentplane:thread-view:",
   testsEnabled: () => window.__agentplaneThreadViewMarksEnabled === true,
 });

@@ -15,7 +15,7 @@ import { followSessions, followHistoricalThreads } from "../transport/session_di
 import { followSessionMetadata } from "../transport/session_metadata";
 import { type SessionMetadata, WatchSessionMetadataResponseSchema } from "../../app/api/app_service_pb";
 import { followSessionSummaries } from "../transport/history_service_client";
-import { threadView } from "./testing/state";
+import { sessionListFixture } from "./testing/state";
 import { combinedConnection, useSessionsLive } from "./live";
 
 it.each([
@@ -71,7 +71,7 @@ afterEach(async () => {
  * Mounts a probe of `useSessionsLive` over mocked watches, once the inventory, App metadata and selected
  * summaries watches have delivered one Thread. The probe shows what `read` makes of the live Threads.
  */
-async function liveThread(
+async function liveSession(
   read: (live: ReturnType<typeof useSessionsLive>) => string,
   options: {
     open?: boolean;
@@ -96,10 +96,10 @@ async function liveThread(
     watches.push([request, handlers]);
     return () => {};
   });
-  const value = threadView();
+  const value = sessionListFixture();
   const observed = create(SessionSchema, { sessionId: value.metadata.sessionId, createdAt: value.metadata.createdAt });
   const historicalMetadata = (options.historical ?? []).map((record) => {
-    const item = threadView({
+    const item = sessionListFixture({
       metadata: { sessionId: record.sessionId },
       summary: { environment: undefined },
       session: undefined,
@@ -153,8 +153,8 @@ async function liveThread(
 }
 
 it("updates watched summaries without reopening the metadata watch", async () => {
-  const { probe, sendSummary, value } = await liveThread(
-    (live) => live.snapshot?.threads[0]?.summary.projectionEpoch ?? "missing"
+  const { probe, sendSummary, value } = await liveSession(
+    (live) => live.snapshot?.sessionItems[0]?.summary.projectionEpoch ?? "missing"
   );
   await sendSummary({ case: "upsert", value: { ...value.summary, projectionEpoch: "epoch-2" } });
   expect(probe.textContent).toBe("epoch-2");
@@ -162,8 +162,8 @@ it("updates watched summaries without reopening the metadata watch", async () =>
 });
 
 it("keeps a summary group's rows until its reconnect catches up", async () => {
-  const { probe, selected, sendSummary, value } = await liveThread(
-    (live) => live.snapshot?.threads[0]?.summary.projectionEpoch ?? "missing"
+  const { probe, selected, sendSummary, value } = await liveSession(
+    (live) => live.snapshot?.sessionItems[0]?.summary.projectionEpoch ?? "missing"
   );
   await sendSummary({ case: "upsert", value: { ...value.summary, projectionEpoch: "epoch-2" } });
   await act(async () => selected.onOpen?.());
@@ -178,7 +178,9 @@ it("keeps a summary group's rows until its reconnect catches up", async () => {
 });
 
 it("keeps the last Session names through a reconnect's replay until its caughtUp", async () => {
-  const { probe, metadata, value } = await liveThread((live) => live.snapshot?.threads[0]?.metadata.name ?? "unnamed");
+  const { probe, metadata, value } = await liveSession(
+    (live) => live.snapshot?.sessionItems[0]?.metadata.name ?? "unnamed"
+  );
   const upsert = (name: string) =>
     metadata.onFrame(
       create(WatchSessionMetadataResponseSchema, {
@@ -208,12 +210,16 @@ it("keeps the last Session names through a reconnect's replay until its caughtUp
 
 it("joins historical catalog rows without requiring a Dispatcher Session", async () => {
   const id = "10000000-0000-4000-8000-000000000012";
-  const { probe } = await liveThread(
+  const { probe } = await liveSession(
     (live) =>
-      live.snapshot?.threads
+      live.snapshot?.sessionItems
         .map(
-          (thread) =>
-            thread.metadata.sessionId + ":" + (thread.historical === true) + ":" + (thread.session !== undefined)
+          (sessionItem) =>
+            sessionItem.metadata.sessionId +
+            ":" +
+            (sessionItem.historical === true) +
+            ":" +
+            (sessionItem.session !== undefined)
         )
         .join("|") ?? "loading",
     { historical: [{ sessionId: id, archived: false }] }
@@ -224,9 +230,11 @@ it("joins historical catalog rows without requiring a Dispatcher Session", async
 
 it("keeps the previous historical snapshot until a reconnect snapshot catches up", async () => {
   const id = "10000000-0000-4000-8000-000000000013";
-  const { probe, historical } = await liveThread(
+  const { probe, historical } = await liveSession(
     (live) =>
-      String(live.snapshot?.archived_count ?? "loading") + ":" + String(live.snapshot?.threads.length ?? "loading"),
+      String(live.snapshot?.archived_count ?? "loading") +
+      ":" +
+      String(live.snapshot?.sessionItems.length ?? "loading"),
     { historical: [{ sessionId: id, archived: false }], includeArchived: true }
   );
   expect(probe.textContent).toBe("0:2");
@@ -260,7 +268,7 @@ it.each([
   { options: { detailed: true }, lastEvent: true, model: false },
   { options: { open: true }, lastEvent: false, model: true },
 ])("requests activity fields only for the view that displays them: $options", async ({ options, lastEvent, model }) => {
-  const { request } = await liveThread(() => "", options);
+  const { request } = await liveSession(() => "", options);
   const fields = request.selected!.fieldMask!.paths!;
   expect(fields).toContain("last_turn_status");
   expect(fields.includes("last_event_at")).toBe(lastEvent);
@@ -287,16 +295,19 @@ it("watches activity only for the open Thread and switches it when navigation ch
       watch.stopped = true;
     };
   });
-  const first = threadView({ metadata: { sessionId: "first" } });
-  const second = threadView({ metadata: { sessionId: "second" } });
-  const threads = [first, second];
+  const first = sessionListFixture({ metadata: { sessionId: "first" } });
+  const second = sessionListFixture({ metadata: { sessionId: "second" } });
+  const sessionItems = [first, second];
   const listing = { limit: 50, search: null, includeArchived: false };
   function Probe({ open }: { open: string | null }): JSX.Element {
     const live = useSessionsLive(listing, open);
     return (
       <span>
-        {live.snapshot?.threads
-          .map((thread) => `${thread.metadata.sessionId}:${thread.summary.lastModelActivityAt?.seconds ?? "none"}`)
+        {live.snapshot?.sessionItems
+          .map(
+            (sessionItem) =>
+              `${sessionItem.metadata.sessionId}:${sessionItem.summary.lastModelActivityAt?.seconds ?? "none"}`
+          )
           .join(",") ?? "loading"}
       </span>
     );
@@ -305,14 +316,14 @@ it("watches activity only for the open Thread and switches it when navigation ch
   await act(async () => {
     inventory.onOpen(true);
     inventory.onConnection({ phase: "live", since: 0 });
-    for (const thread of threads)
+    for (const sessionItem of sessionItems)
       inventory.onFrame(
         create(WatchSessionsResponseSchema, {
           frame: {
             case: "session",
             value: create(SessionSchema, {
-              sessionId: thread.metadata.sessionId,
-              createdAt: thread.metadata.createdAt,
+              sessionId: sessionItem.metadata.sessionId,
+              createdAt: sessionItem.metadata.createdAt,
             }),
           },
         })
@@ -321,7 +332,7 @@ it("watches activity only for the open Thread and switches it when navigation ch
     historical.onOpen(true);
     historical.onConnection({ phase: "live", since: 0 });
     historical.onFrame(create(WatchHistoricalThreadsResponseSchema, { frame: { case: "caughtUp", value: {} } }));
-    metadataOpening(threads.map((thread) => thread.metadata));
+    metadataOpening(sessionItems.map((sessionItem) => sessionItem.metadata));
   });
   const active = () => watches.filter((watch) => !watch.stopped && watch.request.selected !== undefined);
   const byId = (id: string) => active().find((watch) => watch.request.selected!.sessionIds!.includes(id))!;
@@ -333,9 +344,9 @@ it("watches activity only for the open Thread and switches it when navigation ch
     act(async () => {
       for (const watch of active()) {
         const ids = watch.request.selected!.sessionIds!;
-        for (const thread of threads.filter((thread) => ids.includes(thread.metadata.sessionId)))
+        for (const sessionItem of sessionItems.filter((sessionItem) => ids.includes(sessionItem.metadata.sessionId)))
           watch.handlers.onFrame(
-            create(WatchSessionSummariesResponseSchema, { observation: { case: "upsert", value: thread.summary } })
+            create(WatchSessionSummariesResponseSchema, { observation: { case: "upsert", value: sessionItem.summary } })
           );
         watch.handlers.onFrame(
           create(WatchSessionSummariesResponseSchema, { observation: { case: "caughtUp", value: {} } })
@@ -364,11 +375,11 @@ it("watches activity only for the open Thread and switches it when navigation ch
 });
 
 it("marks Dispatcher activity stale when the inventory watch reconnects", async () => {
-  const { probe, inventory, value } = await liveThread((live) =>
+  const { probe, inventory, value } = await liveSession((live) =>
     [
       live.snapshot?.activity_current,
-      live.snapshot?.threads[0]?.session?.identity?.name ??
-        (live.snapshot?.threads[0]?.session ? "original" : "missing"),
+      live.snapshot?.sessionItems[0]?.session?.identity?.name ??
+        (live.snapshot?.sessionItems[0]?.session ? "original" : "missing"),
     ].join(":")
   );
   expect(probe.textContent).toBe("true:original");

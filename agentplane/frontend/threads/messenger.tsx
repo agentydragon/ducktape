@@ -53,7 +53,8 @@ function DiscoverSessions({ id, uid }: { id: string; uid: string }): JSX.Element
     <>
       {current.map((session, index) => {
         const { sessionId } = session;
-        const view = live.snapshot?.threads.find((t) => t.metadata.sessionId === sessionId) ?? sessionListItem(session);
+        const view =
+          live.snapshot?.sessionItems.find((t) => t.metadata.sessionId === sessionId) ?? sessionListItem(session);
         return (
           <Group key={sessionId} gap="xs" wrap="nowrap">
             <SessionStatusIndicator
@@ -114,7 +115,9 @@ function Messenger({
     return () => setLinkedSession?.(undefined);
   }, [currentSession, setLinkedSession]);
   const liveThreads = useRequiredSessionsLive();
-  const attached = linked ? liveThreads.snapshot?.threads.find((t) => t.metadata.sessionId === session) : undefined;
+  const attached = linked
+    ? liveThreads.snapshot?.sessionItems.find((t) => t.metadata.sessionId === session)
+    : undefined;
   const fresh = !stale && sessionActivityFresh(liveThreads);
   const status = threadDisplayStatus(attached, fresh);
   const activeTurn = observedSession(attached, fresh)?.activeTurnId || null;
@@ -246,7 +249,7 @@ function Messenger({
           {/* The status mark waits for the subscription that links this Thread to its Session. */}
           {!observed && session !== "" && <Placeholder waitingFor="Thread delivery" since={waitingSince} shape="dot" />}
           <InlineName
-            className="agentplane-thread-title-name"
+            className="agentplane-conversation-title-name"
             label="Thread name"
             name={threadStates.rows?.get(id)?.title || null}
             placeholder={thread?.agent?.name || "Thread"}

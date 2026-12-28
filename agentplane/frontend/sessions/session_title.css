@@ -2,11 +2,11 @@
    topbar's thread heading, page.css, keeps the Sandbox label beside it only when the
    whole name fits). Without `field-sizing` support the field keeps the browser's default width. It
    still shrinks to the room it gets, ending in an ellipsis. */
-.agentplane-thread-title-name {
+.agentplane-conversation-title-name {
   min-width: 0;
 }
 
-.agentplane-thread-title-name input {
+.agentplane-conversation-title-name input {
   field-sizing: content;
   text-overflow: ellipsis;
 }

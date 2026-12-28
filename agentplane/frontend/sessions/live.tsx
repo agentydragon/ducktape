@@ -29,12 +29,12 @@ import {
   OPEN_THREAD_ACTIVITY_FIELDS,
   THREAD_LIST_ACTIVITY_FIELDS,
   THREAD_SUMMARY_FIELDS,
-  type ThreadSummary,
+  type SessionListSummary,
 } from "./summary_fields";
 
-/** The Thread window. Environments come from the EnvironmentService inventory watch (`SandboxesLiveProvider`), their one source. */
+/** The Session window. Environments come from the EnvironmentService inventory watch (`SandboxesLiveProvider`), their one source. */
 export type SessionsSnapshot = {
-  threads: SessionListItem[];
+  sessionItems: SessionListItem[];
   more: boolean;
   archived_count: number;
   updates_connected: boolean;
@@ -53,14 +53,14 @@ const SEARCH_PAUSE_MS = 300;
 interface SessionListingState {
   listing: SessionListing;
   setListing: (listing: SessionListing) => void;
-  /** The search box's text, which every thread list shows and edits; `listing.search` follows it
+  /** The search box's text, which every Session list shows and edits; `listing.search` follows it
    * once typing pauses. */
   searchInput: string;
   setSearchInput: (text: string) => void;
-  setHistoricalArchived: (threadId: string, archived: boolean) => void;
+  setHistoricalArchived: (sessionId: string, archived: boolean) => void;
 }
 
-/** The complete Dispatcher inventory, independent of Thread search, archive filters and pagination, and the Threads
+/** The complete Dispatcher inventory, independent of Session search, archive filters and pagination, and the Sessions
  * stream it arrives on. */
 interface SessionInventory {
   sessions: readonly Session[] | null;
@@ -68,7 +68,7 @@ interface SessionInventory {
 }
 const SessionInventoryContext = createContext<SessionInventory | null>(null);
 
-/** Null outside the Threads provider. */
+/** Null outside the Sessions provider. */
 export function useSessionInventory(): SessionInventory | null {
   return useContext(SessionInventoryContext);
 }
@@ -77,7 +77,7 @@ const SessionsLiveContext = createContext<Live<SessionsSnapshot> | null>(null);
 const SessionListingContext = createContext<SessionListingState | null>(null);
 const DetailedSessionListingContext = createContext<((detailed: boolean) => void) | null>(null);
 
-/** The Threads stream as one connection over its four watches. A failure that drops several (a network
+/** The Sessions stream as one connection over its four watches. A failure that drops several (a network
  * change, an app rollout) reaches each with the same reason, which the result names once. */
 export function combinedConnection(
   history: StreamConnection,
@@ -104,7 +104,7 @@ export function combinedConnection(
   };
 }
 
-function threadWatchHealth(connected: boolean, since: number | null): WatchHealth {
+function sessionWatchHealth(connected: boolean, since: number | null): WatchHealth {
   return {
     healthy: connected,
     failing: connected
@@ -121,7 +121,7 @@ function threadWatchHealth(connected: boolean, since: number | null): WatchHealt
 /** Dispatcher watch owns membership; App metadata and History watches refresh their independent joins. */
 export function useSessionsLive(
   listing: SessionListing | null,
-  openThreadId: string | null,
+  openSessionId: string | null,
   detailedListing = false,
   historicalOverrides: ReadonlyMap<string, boolean> = EMPTY_HISTORICAL_OVERRIDES,
   setHistoricalOverrides: Dispatch<SetStateAction<Map<string, boolean>>> = NOOP_SET_HISTORICAL_OVERRIDES
@@ -132,8 +132,8 @@ export function useSessionsLive(
     health: null,
   });
   const [connection, setConnection] = useState<StreamConnection>(() => ({ phase: "connecting", since: Date.now() }));
-  const currentListing = useRef({ listing, openThreadId, detailedListing, historicalOverrides });
-  currentListing.current = { listing, openThreadId, detailedListing, historicalOverrides };
+  const currentListing = useRef({ listing, openSessionId, detailedListing, historicalOverrides });
+  currentListing.current = { listing, openSessionId, detailedListing, historicalOverrides };
   const refreshRef = useRef<() => void>(() => undefined);
   const sandboxUID = listing?.sandboxUID;
   const enabled = listing !== null;
@@ -152,12 +152,12 @@ export function useSessionsLive(
       kind: "Session metadata",
       key: (row) => row.sessionId,
     });
-    const historicalThreads = new Map<string, HistoricalThread>();
+    const historicalSessions = new Map<string, HistoricalThread>();
     let historicalStaging = new Map<string, HistoricalThread>();
     let historicalSnapshotPending = false;
     let historicalReady = false;
     const sessions = new Map<string, Session>();
-    const summaries = new Map<string, ThreadSummary>();
+    const summaries = new Map<string, SessionListSummary>();
     let inventoryConnection: StreamConnection = { phase: "connecting", since: Date.now() };
     let metadataConnection: StreamConnection = { phase: "connecting", since: Date.now() };
     let historyConnection: StreamConnection = { phase: "connecting", since: Date.now() };
@@ -193,11 +193,11 @@ export function useSessionsLive(
               snapshot: {
                 ...previous.snapshot,
                 activity_current: current,
-                threads: !complete
-                  ? previous.snapshot.threads
-                  : previous.snapshot.threads.map((thread) => ({
-                      ...thread,
-                      session: complete.get(thread.metadata.sessionId),
+                sessionItems: !complete
+                  ? previous.snapshot.sessionItems
+                  : previous.snapshot.sessionItems.map((sessionItem) => ({
+                      ...sessionItem,
+                      session: complete.get(sessionItem.metadata.sessionId),
                     })),
               },
             }
@@ -205,18 +205,18 @@ export function useSessionsLive(
     }
 
     function currentWindow() {
-      const { listing, openThreadId, detailedListing, historicalOverrides } = currentListing.current;
+      const { listing, openSessionId, detailedListing, historicalOverrides } = currentListing.current;
       if (closed || !inventoryReady || !historicalReady || metadata === null || listing === null) return null;
       const data = selectSessionListPage(
         listing,
-        openThreadId,
+        openSessionId,
         [...sessions.values()],
         metadata,
         summaries,
-        historicalThreads,
+        historicalSessions,
         historicalOverrides
       );
-      return { data, sandboxUID: listing.sandboxUID, openThreadId, detailedListing };
+      return { data, sandboxUID: listing.sandboxUID, openSessionId, detailedListing };
     }
 
     function publish(): void {
@@ -225,7 +225,7 @@ export function useSessionsLive(
       if (!selection) return;
       if (updatesConnected) disconnectedSince = null;
       else disconnectedSince ??= Date.now();
-      const watch = threadWatchHealth(updatesConnected, disconnectedSince);
+      const watch = sessionWatchHealth(updatesConnected, disconnectedSince);
       setState({
         snapshot: {
           ...selection.data,
@@ -241,8 +241,8 @@ export function useSessionsLive(
     function refresh(): void {
       const selection = currentWindow();
       if (!selection) return;
-      const { data, openThreadId: open, detailedListing: detailed } = selection;
-      const ids = data.threads.map((thread) => thread.metadata.sessionId).sort();
+      const { data, openSessionId: open, detailedListing: detailed } = selection;
+      const ids = data.sessionItems.map((sessionItem) => sessionItem.metadata.sessionId).sort();
       const groups: { ids: string[]; fields: readonly string[] }[] = [];
       const common = [...THREAD_SUMMARY_FIELDS, ...(detailed ? THREAD_LIST_ACTIVITY_FIELDS : [])];
       const others = ids.filter((id) => id !== open);
@@ -265,7 +265,7 @@ export function useSessionsLive(
         for (const { ids: group, fields } of groups) {
           const index = summaryConnections.length;
           // This connection's opening upserts, which replace the group's rows at its caught_up.
-          const opening = new Map<string, ThreadSummary>();
+          const opening = new Map<string, SessionListSummary>();
           summaryConnections.push({ phase: "connecting", since: Date.now() });
           stopSummaries.push(
             followSessionSummaries(
@@ -388,7 +388,7 @@ export function useSessionsLive(
         switch (frame.frame.case) {
           case "thread": {
             const record = frame.frame.value;
-            const target = historicalSnapshotPending ? historicalStaging : historicalThreads;
+            const target = historicalSnapshotPending ? historicalStaging : historicalSessions;
             target.set(record.sessionId, record);
             if (record.archived === currentListing.current.historicalOverrides.get(record.sessionId)) {
               setHistoricalOverrides((previous) => {
@@ -402,8 +402,8 @@ export function useSessionsLive(
           }
           case "caughtUp":
             if (historicalSnapshotPending) {
-              historicalThreads.clear();
-              historicalStaging.forEach((record, id) => historicalThreads.set(id, record));
+              historicalSessions.clear();
+              historicalStaging.forEach((record, id) => historicalSessions.set(id, record));
               historicalStaging = new Map();
               historicalSnapshotPending = false;
               setHistoricalOverrides((previous) => (previous.size === 0 ? previous : new Map()));
@@ -416,7 +416,7 @@ export function useSessionsLive(
             historicalStaging = new Map();
             return;
           default:
-            throw new Error("Dispatcher returned an empty historical Thread watch frame");
+            throw new Error("Dispatcher returned an empty historical Session watch frame");
         }
         if (!historicalSnapshotPending) refresh();
       },
@@ -439,11 +439,11 @@ export function useSessionsLive(
   useEffect(() => {
     // Listing changes reuse the watched inventory; its CaughtUp frame gates the initial join.
     refreshRef.current();
-  }, [listing, openThreadId, detailedListing, historicalOverrides]);
+  }, [listing, openSessionId, detailedListing, historicalOverrides]);
 
   const stalled =
     state.snapshot && !state.snapshot.updates_connected
-      ? "thread updates disconnected; showing the last snapshot"
+      ? "Session updates disconnected; showing the last snapshot"
       : null;
   const stream = useStreamStatus("Sessions", enabled ? connection : DISABLED_CONNECTION, enabled ? stalled : null);
   return { ...state, stream, inventory };
@@ -451,18 +451,18 @@ export function useSessionsLive(
 
 /** Generated watches shared by navigation and the open composer. */
 export function SessionsLiveProvider({
-  openThreadId,
+  openSessionId,
   children,
 }: {
-  openThreadId: string | null;
+  openSessionId: string | null;
   children: ReactNode;
 }): JSX.Element {
   const [listing, setListing] = useState<SessionListing>({ limit: SESSION_PAGE, search: null, includeArchived: false });
   const [searchInput, setSearchInput] = useState("");
   const [detailedListing, setDetailedListing] = useState(false);
   const [historicalOverrides, setHistoricalOverrides] = useState<Map<string, boolean>>(() => new Map());
-  const setHistoricalArchived = useCallback((threadId: string, archived: boolean) => {
-    setHistoricalOverrides((previous) => new Map(previous).set(threadId, archived));
+  const setHistoricalArchived = useCallback((sessionId: string, archived: boolean) => {
+    setHistoricalOverrides((previous) => new Map(previous).set(sessionId, archived));
   }, []);
   useEffect(() => {
     const wanted = searchInput.trim() || null;
@@ -473,7 +473,7 @@ export function SessionsLiveProvider({
     );
     return () => window.clearTimeout(timer);
   }, [searchInput, listing]);
-  const live = useSessionsLive(listing, openThreadId, detailedListing, historicalOverrides, setHistoricalOverrides);
+  const live = useSessionsLive(listing, openSessionId, detailedListing, historicalOverrides, setHistoricalOverrides);
   const inventory = useMemo(() => ({ sessions: live.inventory, stream: live.stream }), [live.inventory, live.stream]);
   return (
     <SessionListingContext.Provider value={{ listing, setListing, searchInput, setSearchInput, setHistoricalArchived }}>
@@ -505,7 +505,7 @@ export function RoutedSessionsLiveProvider({ children }: { children: ReactNode }
     ? (params.get("session") ?? sessionStorage.getItem("agentplane:authored:session:" + authored.params.threadId))
     : null;
   return (
-    <SessionsLiveProvider openThreadId={sessionRoute?.params.sessionId ?? attached}>{children}</SessionsLiveProvider>
+    <SessionsLiveProvider openSessionId={sessionRoute?.params.sessionId ?? attached}>{children}</SessionsLiveProvider>
   );
 }
 

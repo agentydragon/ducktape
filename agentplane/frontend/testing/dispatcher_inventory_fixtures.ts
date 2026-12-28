@@ -2,22 +2,22 @@ import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { HOUR, timestampAgo } from "./clock";
 import { liveRpcWatch, publishStreams } from "./network";
 import { rpcRoute, type Route } from "./fetch_mock";
-import { requiredThread, threadById, THREADS, THREADS_WITH_SANDBOXES } from "./threads";
+import { requiredSession, sessionById, SESSIONS, SESSIONS_WITH_ENVIRONMENTS } from "./session_fixtures";
 import {
-  ARCHIVED_THREAD,
-  CODEX_ACTIVITY_HISTORY_IDLE_THREAD,
-  CODEX_ACTIVITY_HISTORY_RUNNING_THREAD,
-  CODEX_ACTIVITY_RESTARTING_THREAD,
-  DELETED_SANDBOX_THREAD,
-  DELIVERY_FAILED_THREAD,
-  IDLE_THREAD,
-  ONE_UNPROCESSED_THREAD,
-  RUNNING_THREAD,
-  SUSPENDED_THREAD,
-  THREE_UNPROCESSED_THREAD,
-  UNNAMED_STOPPED_THREAD,
-} from "./thread_ids";
-import { threadFixture, threadView } from "./thread_fixture";
+  ARCHIVED_SESSION,
+  CODEX_ACTIVITY_HISTORY_IDLE_SESSION,
+  CODEX_ACTIVITY_HISTORY_RUNNING_SESSION,
+  CODEX_ACTIVITY_RESTARTING_SESSION,
+  DELETED_ENVIRONMENT_SESSION,
+  DELIVERY_FAILED_SESSION,
+  IDLE_SESSION,
+  ONE_UNPROCESSED_SESSION,
+  RUNNING_SESSION,
+  SUSPENDED_SESSION,
+  THREE_UNPROCESSED_SESSION,
+  UNNAMED_STOPPED_SESSION,
+} from "./session_ids";
+import { sessionFixture, sessionView } from "./session_fixture";
 import { type SessionListItem } from "../sessions/inventory";
 import { AppService } from "../../app/api/app_service_pb";
 import { FeedStatus, HistoryService } from "../../history_service/api/history_service_pb";
@@ -41,8 +41,8 @@ import {
   type SessionActivity,
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 
-type SessionThreadState = {
-  mapThread: (thread: SessionListItem) => SessionListItem;
+type SessionInventoryState = {
+  mapSession: (session: SessionListItem) => SessionListItem;
 };
 
 const requiredEnvironmentOverrides = new Map<string, SessionStatus_RequiredEnvironment>();
@@ -82,31 +82,31 @@ export function observedActivity(
 function defaultSessionActivity(sessionId: string): SessionActivity {
   const override = sessionActivityOverrides.get(sessionId);
   if (override) return override;
-  if (sessionId === SUSPENDED_THREAD) {
+  if (sessionId === SUSPENDED_SESSION) {
     return create(SessionActivitySchema, {
       recordedAt: timestampAgo(1_000),
       kind: { case: "environmentDown", value: { cause: SessionActivity_EnvironmentDown_Cause.SUSPENDED } },
     });
   }
-  if (sessionId === DELETED_SANDBOX_THREAD) {
+  if (sessionId === DELETED_ENVIRONMENT_SESSION) {
     return create(SessionActivitySchema, {
       recordedAt: timestampAgo(1_000),
       kind: { case: "environmentDown", value: { cause: SessionActivity_EnvironmentDown_Cause.DELETED } },
     });
   }
-  if (sessionId === RUNNING_THREAD) return observedActivity(sessionId, { attached: true, activeTurnId: "t2" });
-  if (sessionId === CODEX_ACTIVITY_HISTORY_IDLE_THREAD)
+  if (sessionId === RUNNING_SESSION) return observedActivity(sessionId, { attached: true, activeTurnId: "t2" });
+  if (sessionId === CODEX_ACTIVITY_HISTORY_IDLE_SESSION)
     return observedActivity(sessionId, { attached: true, activeTurnId: "dispatcher-turn" });
-  if (sessionId === CODEX_ACTIVITY_HISTORY_RUNNING_THREAD) return observedActivity(sessionId, { attached: false });
-  if (sessionId === CODEX_ACTIVITY_RESTARTING_THREAD) {
+  if (sessionId === CODEX_ACTIVITY_HISTORY_RUNNING_SESSION) return observedActivity(sessionId, { attached: false });
+  if (sessionId === CODEX_ACTIVITY_RESTARTING_SESSION) {
     return create(SessionActivitySchema, {
       recordedAt: timestampAgo(1_000),
       kind: { case: "unknown", value: { reason: SessionActivity_Unknown_Reason.STREAM_LOST } },
     });
   }
-  if (sessionId === IDLE_THREAD || sessionId === THREE_UNPROCESSED_THREAD || sessionId === ONE_UNPROCESSED_THREAD)
+  if (sessionId === IDLE_SESSION || sessionId === THREE_UNPROCESSED_SESSION || sessionId === ONE_UNPROCESSED_SESSION)
     return observedActivity(sessionId, { attached: true });
-  if (sessionId === UNNAMED_STOPPED_THREAD || sessionId === DELIVERY_FAILED_THREAD || sessionId === ARCHIVED_THREAD)
+  if (sessionId === UNNAMED_STOPPED_SESSION || sessionId === DELIVERY_FAILED_SESSION || sessionId === ARCHIVED_SESSION)
     return observedActivity(sessionId, { attached: false });
   return create(SessionActivitySchema, {
     recordedAt: timestampAgo(1_000),
@@ -119,41 +119,41 @@ export function addDispatcherActivityHost(): void {
     // A shared Codex host reports current attachment and turn state for Sessions whose retained
     // History snapshots say the opposite. The final Session starts at STREAM_LOST and recovers
     // through a later Dispatcher watch upsert.
-    threadFixture({
-      id: CODEX_ACTIVITY_HISTORY_IDLE_THREAD,
+    sessionFixture({
+      id: CODEX_ACTIVITY_HISTORY_IDLE_SESSION,
       name: "Codex host reports a running turn",
       createdAgo: 20 * HOUR,
       foldedThrough: 3n,
       firstEventAgo: 20 * HOUR,
       lastEventAgo: 19 * HOUR,
-      sandbox: { name: "ready-sandbox", harness: Harness.CODEX },
+      environment: { name: "ready-environment", harness: Harness.CODEX },
       harnessState: HarnessState.RUNNING,
     }),
-    threadFixture({
-      id: CODEX_ACTIVITY_HISTORY_RUNNING_THREAD,
+    sessionFixture({
+      id: CODEX_ACTIVITY_HISTORY_RUNNING_SESSION,
       name: "Codex host reports a dormant harness",
       createdAgo: 21 * HOUR,
       foldedThrough: 3n,
       firstEventAgo: 21 * HOUR,
       lastEventAgo: 20 * HOUR,
-      sandbox: { name: "ready-sandbox", harness: Harness.CODEX },
+      environment: { name: "ready-environment", harness: Harness.CODEX },
       harnessState: HarnessState.RUNNING,
       activeTurnId: "history-stale-turn",
     }),
-    threadFixture({
-      id: CODEX_ACTIVITY_RESTARTING_THREAD,
+    sessionFixture({
+      id: CODEX_ACTIVITY_RESTARTING_SESSION,
       name: "Codex host restarting",
       createdAgo: 22 * HOUR,
       foldedThrough: 3n,
       firstEventAgo: 22 * HOUR,
       lastEventAgo: 21 * HOUR,
-      sandbox: { name: "ready-sandbox", harness: Harness.CODEX },
+      environment: { name: "ready-environment", harness: Harness.CODEX },
       harnessState: HarnessState.RUNNING,
     }),
   ];
-  for (const thread of fixtures) {
-    if (threadById(thread.metadata.sessionId)) continue;
-    THREADS_WITH_SANDBOXES.push(thread);
+  for (const session of fixtures) {
+    if (sessionById(session.metadata.sessionId)) continue;
+    SESSIONS_WITH_ENVIRONMENTS.push(session);
   }
 }
 
@@ -163,9 +163,9 @@ const historicalThreads = new Map<string, HistoricalThread>();
 
 function historicalInventoryFrames() {
   return [
-    ...[...historicalThreads.values()].map((thread) =>
+    ...[...historicalThreads.values()].map((session) =>
       create(WatchHistoricalThreadsResponseSchema, {
-        frame: { case: "thread", value: thread },
+        frame: { case: "thread", value: session },
         resumeToken: "test-historical-snapshot",
       })
     ),
@@ -176,9 +176,9 @@ function historicalInventoryFrames() {
   ];
 }
 
-export function setHistoricalThread(threadId: string, archived: boolean): void {
-  requiredThread(threadId);
-  historicalThreads.set(threadId, create(HistoricalThreadSchema, { sessionId: threadId, archived }));
+export function setHistoricalSession(sessionId: string, archived: boolean): void {
+  requiredSession(sessionId);
+  historicalThreads.set(sessionId, create(HistoricalThreadSchema, { sessionId, archived }));
   publishStreams(SessionDispatcherService.method.watchHistoricalThreads);
   publishStreams(SessionDispatcherService.method.watchSessions);
 }
@@ -207,15 +207,15 @@ export function queueCreateResponse(): void {
 export function projectQueuedSession(): void {
   if (!queuedSessionId) throw new Error("No queued Session Create to project");
   const sessionId = queuedSessionId;
-  const source = THREADS[0];
+  const source = SESSIONS[0];
   if (!source) throw new Error("No Session fixture to copy");
   const sourceAttached = source.summary.attached;
   if (!sourceAttached) throw new Error("Queued Session source has no attachment");
-  const projected = threadView(
+  const projected = sessionView(
     {
       ...source.metadata,
       sessionId,
-      name: "Waiting Session thread",
+      name: "Waiting Session",
       createdAt: timestampAgo(0),
     },
     {
@@ -233,8 +233,8 @@ export function projectQueuedSession(): void {
       },
     }
   );
-  THREADS.push(projected);
-  THREADS_WITH_SANDBOXES.push(projected);
+  SESSIONS.push(projected);
+  SESSIONS_WITH_ENVIRONMENTS.push(projected);
   publishStreams(AppService.method.watchSessionMetadata);
   unrecordedSessions.delete(sessionId);
   publishStreams(SessionDispatcherService.method.watchSessions);
@@ -244,28 +244,28 @@ export function projectQueuedSession(): void {
 // Dispatcher creation and App/History recording have separate timestamps. Preserve the
 // established fixture order with independent Session creation times.
 const fixtureSessionCreatedAt = new Map(
-  THREADS_WITH_SANDBOXES.map((thread, index) => [thread.metadata.sessionId, timestampAgo((index + 1) * HOUR)])
+  SESSIONS_WITH_ENVIRONMENTS.map((session, index) => [session.metadata.sessionId, timestampAgo((index + 1) * HOUR)])
 );
 
-function sessionInventoryFrames(threadState: SessionThreadState, flags: ReadonlySet<string>) {
-  const sessions = THREADS_WITH_SANDBOXES.filter((thread) => !historicalThreads.has(thread.metadata.sessionId))
-    .map(threadState.mapThread)
-    .map((thread) =>
+function sessionInventoryFrames(sessionFixtures: SessionInventoryState, flags: ReadonlySet<string>) {
+  const sessions = SESSIONS_WITH_ENVIRONMENTS.filter((session) => !historicalThreads.has(session.metadata.sessionId))
+    .map(sessionFixtures.mapSession)
+    .map((session) =>
       create(SessionSchema, {
-        sessionId: thread.metadata.sessionId,
+        sessionId: session.metadata.sessionId,
         placementGeneration: 1n,
         identity:
-          flags.has("authoredThreads") && [IDLE_THREAD, ARCHIVED_THREAD].includes(thread.metadata.sessionId)
+          flags.has("authoredThreads") && [IDLE_SESSION, ARCHIVED_SESSION].includes(session.metadata.sessionId)
             ? { name: "public-coder", uid: "demo-coder" }
-            : thread.metadata.sessionId === DELETED_SANDBOX_THREAD
-              ? { name: "sandbox-policy-identity", uid: "identity-sandbox-policy-identity" }
+            : session.metadata.sessionId === DELETED_ENVIRONMENT_SESSION
+              ? { name: "environment-policy-identity", uid: "identity-environment-policy-identity" }
               : undefined,
-        createdAt: fixtureSessionCreatedAt.get(thread.metadata.sessionId) ?? thread.metadata.createdAt,
-        placement: thread.summary.attached?.spec?.placement ?? {
+        createdAt: fixtureSessionCreatedAt.get(session.metadata.sessionId) ?? session.metadata.createdAt,
+        placement: session.summary.attached?.spec?.placement ?? {
           kind: {
             case: "environmentHosted",
             value: {
-              environmentUid: thread.summary.environmentUid,
+              environmentUid: session.summary.environmentUid,
               harness: Harness.CLAUDE,
             },
           },
@@ -273,19 +273,19 @@ function sessionInventoryFrames(threadState: SessionThreadState, flags: Readonly
         status: {
           materialization: SessionStatus_Materialization.ACCEPTED,
           requiredEnvironment:
-            requiredEnvironmentOverrides.get(thread.metadata.sessionId) ?? SessionStatus_RequiredEnvironment.AVAILABLE,
+            requiredEnvironmentOverrides.get(session.metadata.sessionId) ?? SessionStatus_RequiredEnvironment.AVAILABLE,
           // A stale inventory alone does not establish deletion.
-          detached: thread.metadata.sessionId === DELETED_SANDBOX_THREAD && !flags.has("watchStale"),
-          acceptsDetachedInput: thread.metadata.sessionId === DELETED_SANDBOX_THREAD && !flags.has("watchStale"),
-          hasNativeContinuation: thread.metadata.sessionId === DELETED_SANDBOX_THREAD && !flags.has("watchStale"),
-          activity: defaultSessionActivity(thread.metadata.sessionId),
-          archived: thread.metadata.archived,
+          detached: session.metadata.sessionId === DELETED_ENVIRONMENT_SESSION && !flags.has("watchStale"),
+          acceptsDetachedInput: session.metadata.sessionId === DELETED_ENVIRONMENT_SESSION && !flags.has("watchStale"),
+          hasNativeContinuation: session.metadata.sessionId === DELETED_ENVIRONMENT_SESSION && !flags.has("watchStale"),
+          activity: defaultSessionActivity(session.metadata.sessionId),
+          archived: session.metadata.archived,
           admission:
-            thread.metadata.archived || (flags.has("closedThreadSession") && thread.metadata.sessionId === IDLE_THREAD)
+            session.metadata.archived || (flags.has("closedSession") && session.metadata.sessionId === IDLE_SESSION)
               ? SessionStatus_Admission.CLOSED
               : SessionStatus_Admission.OPEN,
           // The retained HarnessStore volume in visual_entry.tsx, so its row shows the linked Session.
-          harnessStoreUid: thread.metadata.sessionId === RUNNING_THREAD ? "de124a9d-f271-4533-a721-b15667023ab2" : "",
+          harnessStoreUid: session.metadata.sessionId === RUNNING_SESSION ? "de124a9d-f271-4533-a721-b15667023ab2" : "",
         },
       })
     );
@@ -303,7 +303,7 @@ function sessionInventoryFrames(threadState: SessionThreadState, flags: Readonly
   ];
 }
 
-export function dispatcherInventoryRoutes(threadState: SessionThreadState, flags: ReadonlySet<string>): Route[] {
+export function dispatcherInventoryRoutes(sessionFixtures: SessionInventoryState, flags: ReadonlySet<string>): Route[] {
   return [
     rpcRoute(SessionDispatcherService.method.watchHistoricalThreads, (_input, signal) =>
       liveRpcWatch(
@@ -316,10 +316,10 @@ export function dispatcherInventoryRoutes(threadState: SessionThreadState, flags
     rpcRoute(SessionDispatcherService.method.watchSessions, (_input, signal) =>
       liveRpcWatch(
         SessionDispatcherService.method.watchSessions,
-        sessionInventoryFrames(threadState, flags),
-        () => sessionInventoryFrames(threadState, flags),
+        sessionInventoryFrames(sessionFixtures, flags),
+        () => sessionInventoryFrames(sessionFixtures, flags),
         signal,
-        flags.has("threadStreamDropped")
+        flags.has("sessionStreamDropped")
       )
     ),
     rpcRoute(SessionDispatcherService.method.listSessions, () =>
@@ -345,9 +345,9 @@ export function dispatcherInventoryRoutes(threadState: SessionThreadState, flags
   ];
 }
 
-export function setRequiredEnvironment(threadId: string, deleted: boolean): void {
+export function setRequiredEnvironment(sessionId: string, deleted: boolean): void {
   requiredEnvironmentOverrides.set(
-    threadId,
+    sessionId,
     deleted ? SessionStatus_RequiredEnvironment.DELETED : SessionStatus_RequiredEnvironment.AVAILABLE
   );
   publishStreams(SessionDispatcherService.method.watchSessions);

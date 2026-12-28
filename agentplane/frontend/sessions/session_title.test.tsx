@@ -12,9 +12,9 @@ import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import { createAppQueryClient } from "../transport/query";
 import { type SessionListItem } from "./inventory";
 import { SessionRenameFailure, SessionTitle } from "./session_title";
-import { threadView } from "./testing/state";
+import { sessionListFixture } from "./testing/state";
 
-const THREAD: SessionListItem = threadView({
+const THREAD: SessionListItem = sessionListFixture({
   metadata: {
     sessionId: "10000000-0000-4000-8000-000000000001",
     createdAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
@@ -46,7 +46,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function render(thread: SessionListItem | null): Promise<{
+async function render(sessionItem: SessionListItem | null): Promise<{
   input: HTMLInputElement;
   onRenamed: ReturnType<typeof vi.fn>;
   rerender: (next: SessionListItem) => Promise<void>;
@@ -55,11 +55,11 @@ async function render(thread: SessionListItem | null): Promise<{
   const client = createAppQueryClient();
   const view = (next: SessionListItem | null) => (
     <QueryClientProvider client={client}>
-      <SessionTitle sessionId={THREAD.metadata.sessionId} thread={next} onRenamed={onRenamed} />
+      <SessionTitle sessionId={THREAD.metadata.sessionId} sessionItem={next} onRenamed={onRenamed} />
       <SessionRenameFailure sessionId={THREAD.metadata.sessionId} />
     </QueryClientProvider>
   );
-  const mounted = await mountWithMantine(view(thread));
+  const mounted = await mountWithMantine(view(sessionItem));
   container = mounted.container;
   const rerender = (next: SessionListItem | null): Promise<void> => mounted.rerender(view(next));
   return { input: container.querySelector<HTMLInputElement>('input[aria-label="Session name"]')!, onRenamed, rerender };
@@ -79,7 +79,7 @@ async function press(input: HTMLInputElement, key: string): Promise<void> {
   });
 }
 
-it("waits for the thread before taking typing, with the thread id as its placeholder", async () => {
+it("waits for the Session before taking typing, with the Session id as its placeholder", async () => {
   const { input } = await render(null);
 
   expect(input.disabled).toBe(true);
@@ -149,7 +149,7 @@ it("sends nothing when the committed name is the stored one", async () => {
 });
 
 it("keeps historical Session names read only", async () => {
-  const historical = threadView({
+  const historical = sessionListFixture({
     metadata: { ...THREAD.metadata, name: "Historical name" },
     summary: { environment: undefined },
     historical: true,
@@ -181,11 +181,13 @@ it("shows a rename from elsewhere unless a name is being typed", async () => {
   const { input, rerender } = await render(THREAD);
 
   await rerender(
-    threadView({ metadata: { ...THREAD.metadata, name: "Test renamed elsewhere" }, summary: THREAD.summary })
+    sessionListFixture({ metadata: { ...THREAD.metadata, name: "Test renamed elsewhere" }, summary: THREAD.summary })
   );
   expect(input.value).toBe("Test renamed elsewhere");
 
   await type(input, "Test typed name");
-  await rerender(threadView({ metadata: { ...THREAD.metadata, name: "Test renamed again" }, summary: THREAD.summary }));
+  await rerender(
+    sessionListFixture({ metadata: { ...THREAD.metadata, name: "Test renamed again" }, summary: THREAD.summary })
+  );
   expect(input.value).toBe("Test typed name");
 });

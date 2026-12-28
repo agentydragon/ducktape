@@ -3,7 +3,7 @@ import { create, toJson } from "@bufbuild/protobuf";
 import { createContext, type JSX, type ReactNode, useContext, useEffect, useState } from "react";
 import { IconHistory } from "../../ui/icons";
 
-import { nextStored, threadObservationEntry, threadObservations } from "../history_client";
+import { nextStored, sessionObservationEntry, sessionObservations } from "../history_client";
 import { displayableError } from "../../transport/client";
 import { streamRegistry } from "../../transport/stream_status";
 import { Placeholder, SkeletonText } from "../../ui/placeholder";
@@ -21,7 +21,7 @@ import {
 
 const OpenDebug = createContext<((cursor?: string) => void) | null>(null);
 
-function ObservationEntry({ threadId, cursor }: { threadId: string; cursor: string }): JSX.Element {
+function ObservationEntry({ sessionId, cursor }: { sessionId: string; cursor: string }): JSX.Element {
   const [response, setResponse] = useState<ReadSessionEventsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [readSince, setReadSince] = useState(() => streamRegistry.now());
@@ -30,9 +30,9 @@ function ObservationEntry({ threadId, cursor }: { threadId: string; cursor: stri
     setResponse(null);
     setError(null);
     setReadSince(streamRegistry.now());
-    void threadObservationEntry(
+    void sessionObservationEntry(
       create(ReadSessionEventsRequestSchema, {
-        sessionId: threadId,
+        sessionId,
         select: { case: "afterCursor", value: BigInt(cursor) - 1n },
         limit: 1,
       }),
@@ -46,7 +46,7 @@ function ObservationEntry({ threadId, cursor }: { threadId: string; cursor: stri
       }
     );
     return () => controller.abort();
-  }, [cursor, threadId]);
+  }, [cursor, sessionId]);
   if (error)
     return (
       <Text role="alert" c="red">
@@ -89,10 +89,10 @@ function newerCursor(page: ReadSessionObservationsResponse): string | null {
 }
 
 function Observation({
-  threadId,
+  sessionId,
   observation,
 }: {
-  threadId: string;
+  sessionId: string;
   observation: ReadSessionObservationsResponse["observations"][number];
 }): JSX.Element {
   const [expanded, setExpanded] = useState(false);
@@ -109,18 +109,18 @@ function Observation({
       }
     >
       <DisclosureBody>
-        <ObservationEntry threadId={threadId} cursor={observation.cursor.toString()} />
+        <ObservationEntry sessionId={sessionId} cursor={observation.cursor.toString()} />
       </DisclosureBody>
     </Disclosure>
   );
 }
 
 function ObservationHistory({
-  threadId,
+  sessionId,
   request,
   setRequest,
 }: {
-  threadId: string;
+  sessionId: string;
   request: ReadSessionObservationsRequest;
   setRequest: (request: ReadSessionObservationsRequest) => void;
 }): JSX.Element {
@@ -132,7 +132,7 @@ function ObservationHistory({
     setPage(null);
     setError(null);
     setReadSince(streamRegistry.now());
-    void threadObservations(request, controller.signal).then(
+    void sessionObservations(request, controller.signal).then(
       (value) => {
         if (!controller.signal.aborted) setPage(value);
       },
@@ -141,7 +141,7 @@ function ObservationHistory({
       }
     );
     return () => controller.abort();
-  }, [threadId, request]);
+  }, [sessionId, request]);
   const beforeCursor = page === null ? null : olderCursor(page);
   const afterCursor = page === null ? null : newerCursor(page);
   return (
@@ -194,7 +194,7 @@ function ObservationHistory({
             <>
               {page.observations.length === 0 && <Text>No observations in this page.</Text>}
               {page.observations.map((observation) => (
-                <Observation key={observation.cursor.toString()} threadId={threadId} observation={observation} />
+                <Observation key={observation.cursor.toString()} sessionId={sessionId} observation={observation} />
               ))}
             </>
           )}
@@ -205,10 +205,10 @@ function ObservationHistory({
 }
 
 export function ChronologicalDebugProvider({
-  threadId,
+  sessionId,
   children,
 }: {
-  threadId: string;
+  sessionId: string;
   children: ReactNode;
 }): JSX.Element {
   const [selection, setSelection] = useState<ReadSessionObservationsRequest | null>(null);
@@ -217,8 +217,8 @@ export function ChronologicalDebugProvider({
     const next = cursor === undefined ? null : BigInt(cursor) + 1n;
     setSelection(
       next !== null && next <= 9223372036854775807n
-        ? observationRequest(threadId, { beforeCursor: next })
-        : observationRequest(threadId)
+        ? observationRequest(sessionId, { beforeCursor: next })
+        : observationRequest(sessionId)
     );
   };
   return (
@@ -231,7 +231,9 @@ export function ChronologicalDebugProvider({
         position="right"
         size="lg"
       >
-        {selection !== null && <ObservationHistory threadId={threadId} request={selection} setRequest={setSelection} />}
+        {selection !== null && (
+          <ObservationHistory sessionId={sessionId} request={selection} setRequest={setSelection} />
+        )}
       </Drawer>
     </OpenDebug.Provider>
   );

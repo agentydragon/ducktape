@@ -263,7 +263,7 @@ function TopbarSpinner(): JSX.Element | null {
 
 // Keep the drawer open even when the Session acknowledges the last entry and its badge disappears.
 function SessionInbox({ sessionId, onClose }: { sessionId: string; onClose: () => void }): JSX.Element {
-  const thread = useRequiredSessionsLive().snapshot?.threads.find((t) => t.metadata.sessionId === sessionId);
+  const thread = useRequiredSessionsLive().snapshot?.sessionItems.find((t) => t.metadata.sessionId === sessionId);
   const deleted = thread?.session?.status?.requiredEnvironment === SessionStatus_RequiredEnvironment.DELETED;
   return (
     <NotificationStatus

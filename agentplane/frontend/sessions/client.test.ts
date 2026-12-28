@@ -7,7 +7,7 @@ import { connectProtoResponse } from "../testing/connect_proto";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 
 import {
-  archiveThread,
+  archiveSession,
   batchGetDispatches,
   interruptTurn,
   setSessionAdmission,
@@ -17,7 +17,7 @@ import {
   CommandSubmissionRefused,
   listSessionDispatches,
 } from "./dispatcher_client";
-import { threadObservationEntry, threadEvidence, threadNativeFrames, threadObservations } from "./history_client";
+import { sessionObservationEntry, sessionEvidence, sessionNativeFrames, sessionObservations } from "./history_client";
 import { selectSessionListPage } from "./inventory";
 import {
   HistoricalThreadSchema,
@@ -96,7 +96,9 @@ it("keeps app metadata and History SessionSummary in their generated message sha
     new Map([["thread-id", summary]])
   );
 
-  expect(result.threads).toEqual([{ metadata: { ...metadata, archived: false }, summary, session: watchedSession() }]);
+  expect(result.sessionItems).toEqual([
+    { metadata: { ...metadata, archived: false }, summary, session: watchedSession() },
+  ]);
 });
 
 it("filters and counts archives from Dispatcher, not App metadata", () => {
@@ -105,20 +107,20 @@ it("filters and counts archives from Dispatcher, not App metadata", () => {
   const metadata = create(SessionMetadataSchema, { sessionId: session.sessionId, createdAt: session.createdAt });
   const rows = new Map([[session.sessionId, metadata]]);
   const hidden = selectSessionListPage(listing, null, [session], rows, new Map());
-  expect(hidden.threads).toHaveLength(0);
+  expect(hidden.sessionItems).toHaveLength(0);
   expect(hidden.archived_count).toBe(1);
   const shown = selectSessionListPage({ ...listing, includeArchived: true }, null, [session], rows, new Map());
-  expect(shown.threads[0]?.metadata.archived).toBe(true);
+  expect(shown.sessionItems[0]?.metadata.archived).toBe(true);
   session.status.archived = false;
   const unarchived = selectSessionListPage(listing, null, [session], rows, new Map());
-  expect(unarchived.threads[0]?.metadata.archived).toBe(false);
+  expect(unarchived.sessionItems[0]?.metadata.archived).toBe(false);
   expect(unarchived.archived_count).toBe(0);
 });
 
 it("filters Environment membership from Dispatcher Sessions", () => {
   const sessions = [watchedSession("thread-id", "opaque-uid"), watchedSession("other-thread-id", "other-uid")];
   const result = selectSessionListPage({ ...listing, sandboxUID: "opaque-uid" }, null, sessions, new Map(), new Map());
-  expect(result.threads.map((thread) => thread.metadata.sessionId)).toEqual(["thread-id"]);
+  expect(result.sessionItems.map((sessionItem) => sessionItem.metadata.sessionId)).toEqual(["thread-id"]);
 });
 
 it("pages through retained receipts over the Dispatcher Connect proxy", async () => {
@@ -174,8 +176,8 @@ it.each([
     new Map([["archived-session", metadata]]),
     new Map([["archived-session", summary]])
   );
-  expect(result.threads).toHaveLength(1);
-  expect(result.threads[0]?.summary.attached?.historicalHarness).toBe(historicalHarness);
+  expect(result.sessionItems).toHaveLength(1);
+  expect(result.sessionItems[0]?.summary.attached?.historicalHarness).toBe(historicalHarness);
 });
 
 it("lists a Dispatcher Session without History or App metadata and excludes History-only metadata", () => {
@@ -183,7 +185,7 @@ it("lists a Dispatcher Session without History or App metadata and excludes Hist
   const historyOnly = create(SessionMetadataSchema, {
     sessionId: "test-history-only",
     createdAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
-    name: "History-only thread",
+    name: "History-only Session",
   });
   const result = selectSessionListPage(
     listing,
@@ -192,9 +194,9 @@ it("lists a Dispatcher Session without History or App metadata and excludes Hist
     new Map([["test-history-only", historyOnly]]),
     new Map()
   );
-  expect(result.threads.map((thread) => thread.metadata.sessionId)).toEqual([session.sessionId]);
-  expect(result.threads[0]?.session).toEqual(session);
-  expect(result.threads[0]?.summary.attached).toBeUndefined();
+  expect(result.sessionItems.map((sessionItem) => sessionItem.metadata.sessionId)).toEqual([session.sessionId]);
+  expect(result.sessionItems[0]?.session).toEqual(session);
+  expect(result.sessionItems[0]?.summary.attached).toBeUndefined();
 });
 
 it("keeps historical catalog rows visible without App metadata or a History summary", () => {
@@ -203,13 +205,13 @@ it("keeps historical catalog rows visible without App metadata or a History summ
 
   const result = selectSessionListPage(listing, null, [], new Map(), new Map(), new Map([[id, record]]));
 
-  expect(result.threads).toHaveLength(1);
-  expect(result.threads[0]).toMatchObject({
+  expect(result.sessionItems).toHaveLength(1);
+  expect(result.sessionItems[0]).toMatchObject({
     metadata: { sessionId: id, archived: false },
     summary: { sessionId: id },
     historical: true,
   });
-  expect(result.threads[0]?.session).toBeUndefined();
+  expect(result.sessionItems[0]?.session).toBeUndefined();
 });
 
 it("includes historical archives in search, count and filtering while live Sessions win duplicate IDs", () => {
@@ -234,7 +236,7 @@ it("includes historical archives in search, count and filtering while live Sessi
   ]);
 
   const filtered = selectSessionListPage({ ...listing, search: "old" }, null, [live], rows, new Map(), historicalRows);
-  expect(filtered.threads).toHaveLength(0);
+  expect(filtered.sessionItems).toHaveLength(0);
   expect(filtered.archived_count).toBe(1);
   const shown = selectSessionListPage(
     { ...listing, search: "old", includeArchived: true },
@@ -244,7 +246,7 @@ it("includes historical archives in search, count and filtering while live Sessi
     new Map(),
     historicalRows
   );
-  expect(shown.threads.map((thread) => thread.metadata.sessionId)).toEqual([historicalId]);
+  expect(shown.sessionItems.map((sessionItem) => sessionItem.metadata.sessionId)).toEqual([historicalId]);
   const liveWins = selectSessionListPage(
     { ...listing, includeArchived: true },
     null,
@@ -253,11 +255,13 @@ it("includes historical archives in search, count and filtering while live Sessi
     new Map(),
     historicalRows
   );
-  expect(liveWins.threads.find((thread) => thread.metadata.sessionId === liveId)).toMatchObject({
+  expect(liveWins.sessionItems.find((sessionItem) => sessionItem.metadata.sessionId === liveId)).toMatchObject({
     session: live,
     metadata: { archived: false },
   });
-  expect(liveWins.threads.find((thread) => thread.metadata.sessionId === liveId)?.historical).toBeUndefined();
+  expect(
+    liveWins.sessionItems.find((sessionItem) => sessionItem.metadata.sessionId === liveId)?.historical
+  ).toBeUndefined();
 });
 
 it.each(["before", "after"] as const)("preserves %s archive cursors above JS integer precision", async (direction) => {
@@ -277,7 +281,7 @@ it.each(["before", "after"] as const)("preserves %s archive cursors above JS int
       }),
     ])
   );
-  await threadObservations(
+  await sessionObservations(
     create(ReadSessionObservationsRequestSchema, {
       sessionId: "test-thread",
       beforeCursor: direction === "before" ? 9007199254740993n : undefined,
@@ -339,7 +343,7 @@ it.each([
     );
     const bounds = request as { before?: string; after?: string };
     await expect(
-      threadObservations(
+      sessionObservations(
         create(ReadSessionObservationsRequestSchema, {
           sessionId: "test-thread",
           beforeCursor: bounds.before === undefined ? undefined : BigInt(bounds.before),
@@ -380,7 +384,7 @@ it.each([
   );
   const bounds = cursor as { before?: string; after?: string };
   await expect(
-    threadObservations(
+    sessionObservations(
       create(ReadSessionObservationsRequestSchema, {
         sessionId: "test-thread",
         beforeCursor: bounds.before === undefined ? undefined : BigInt(bounds.before),
@@ -416,7 +420,7 @@ it("reads one History event with generated requests and keeps the 64-bit cursor 
   );
 
   await expect(
-    threadObservationEntry(
+    sessionObservationEntry(
       create(ReadSessionEventsRequestSchema, {
         sessionId: "test-thread",
         select: { case: "afterCursor", value: cursor - 1n },
@@ -460,7 +464,7 @@ it("treats a settled History cursor as an absent observation", async () => {
   );
 
   await expect(
-    threadObservationEntry(
+    sessionObservationEntry(
       create(ReadSessionEventsRequestSchema, {
         sessionId: "test-thread",
         select: { case: "afterCursor", value: 9n },
@@ -493,7 +497,7 @@ it("passes History protobuf evidence and native frame pages through unchanged", 
   );
 
   await expect(
-    threadEvidence(
+    sessionEvidence(
       create(ReadEntityEvidenceRequestSchema, {
         sessionId: "session-id",
         projectionEpoch: "history-v1",
@@ -507,7 +511,7 @@ it("passes History protobuf evidence and native frame pages through unchanged", 
     nextAfterCursor: 9007199254740993n,
   });
   await expect(
-    threadNativeFrames(
+    sessionNativeFrames(
       create(ReadNativeFramesRequestSchema, {
         sessionId: "session-id",
         projectionEpoch: "history-v1",
@@ -681,7 +685,7 @@ it.each([true, false])("sends archive=%s to the Dispatcher", async (archived) =>
       }),
     ])
   );
-  await archiveThread("thread", archived);
+  await archiveSession("thread", archived);
   expect(requests).toMatchObject([
     { method: archived ? "ArchiveSession" : "UnarchiveSession", request: { sessionId: "thread" } },
   ]);
@@ -706,7 +710,7 @@ it.each([true, false])("uses the historical archive route when archived=%s", asy
       }),
     ])
   );
-  const result = await archiveThread("thread", archived, true);
+  const result = await archiveSession("thread", archived, true);
   expect(requests).toMatchObject([
     {
       method: archived ? "ArchiveHistoricalThread" : "UnarchiveHistoricalThread",

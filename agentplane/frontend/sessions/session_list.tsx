@@ -11,7 +11,7 @@ import { type JSX, useId, useState } from "react";
 import { Link, useLocation, useMatch, useNavigate } from "react-router";
 
 import { type SessionListItem } from "./inventory";
-import { archiveThread } from "./dispatcher_client";
+import { archiveSession } from "./dispatcher_client";
 import { type Live } from "../transport/live";
 import { useMutationProgress } from "../transport/query";
 import { Placeholder, SkeletonText } from "../ui/placeholder";
@@ -25,16 +25,16 @@ import { MarkGlyph } from "../ui/mark_glyph";
 import { sandboxSummary } from "../environments/environment_status";
 import { SANDBOX_STATUS_MARKS } from "../ui/status_mark";
 import "./session_list.css";
-import { groupThreads, type ThreadGroup } from "./session_groups";
-import { type ThreadNotices, useThreadNotices } from "../notifications/thread_notices";
+import { groupSessions, type SessionGroup } from "./session_groups";
+import { type SessionNotices, useSessionNotices } from "../notifications/thread_notices";
 import { SessionStatusIndicator } from "./session_status_indicator";
 import { TimeAgo } from "../ui/time_ago";
 import {
   archiveBlockReason,
-  threadArchiveChange,
+  sessionArchiveChange,
   sessionMaterializationLabel,
   sessionActivityFresh,
-  threadDisplayStatus,
+  sessionDisplayStatus,
 } from "./session_status";
 import { timestampLabel } from "./session_presentation";
 
@@ -52,7 +52,7 @@ function GroupStateIcon({
     return (
       <Tooltip label="Retained history; no live Session" withArrow>
         <span
-          className="agentplane-thread-list-state-icon agentplane-mark agentplane-mark-small"
+          className="agentplane-sidebar-list-state-icon agentplane-mark agentplane-mark-small"
           data-status="historical"
         >
           <IconHistory />
@@ -65,7 +65,7 @@ function GroupStateIcon({
   if (sandbox === null) {
     return (
       <Tooltip label="Environment deleted" withArrow>
-        <span className="agentplane-thread-list-state-icon" data-status="gone">
+        <span className="agentplane-sidebar-list-state-icon" data-status="gone">
           <IconWithBadges>
             <MarkGlyph mark={SANDBOX_STATUS_MARKS.gone} size="small" />
           </IconWithBadges>
@@ -74,12 +74,12 @@ function GroupStateIcon({
     );
   }
   return (
-    <SandboxStatusTrigger stale={!inventoryFresh} sandbox={sandbox} className="agentplane-thread-list-state-icon" />
+    <SandboxStatusTrigger stale={!inventoryFresh} sandbox={sandbox} className="agentplane-sidebar-list-state-icon" />
   );
 }
 
 function SessionRow({
-  thread,
+  sessionItem,
   sandbox,
   fresh,
   current,
@@ -88,31 +88,31 @@ function SessionRow({
   onOpen,
   setArchived,
 }: {
-  thread: SessionListItem;
+  sessionItem: SessionListItem;
   sandbox: EnvironmentDescriptor | null;
   fresh: boolean;
   current: boolean;
   detailed: boolean;
-  notices: ThreadNotices;
-  onOpen: (thread: SessionListItem) => void;
-  setArchived: (thread: SessionListItem, archived: boolean) => Promise<void>;
+  notices: SessionNotices;
+  onOpen: (sessionItem: SessionListItem) => void;
+  setArchived: (sessionItem: SessionListItem, archived: boolean) => Promise<void>;
 }): JSX.Element {
-  const threadId = thread.metadata.sessionId;
-  const change = threadArchiveChange(thread);
-  const archive = useMutation({ ...change, mutationFn: (archived: boolean) => setArchived(thread, archived) });
+  const sessionId = sessionItem.metadata.sessionId;
+  const change = sessionArchiveChange(sessionItem);
+  const archive = useMutation({ ...change, mutationFn: (archived: boolean) => setArchived(sessionItem, archived) });
   const archiving = useMutationProgress(change.mutationKey);
-  const label = thread.metadata.name ?? threadId;
-  const archived = thread.metadata.archived;
-  const summary = thread.summary;
+  const label = sessionItem.metadata.name ?? sessionId;
+  const archived = sessionItem.metadata.archived;
+  const summary = sessionItem.summary;
   const harness = attachedHarness(summary.attached);
   const model = summary.attached?.spec?.model;
   const lastEventAt = timestampLabel(summary.lastEventAt);
-  const historical = thread.historical === true;
-  const readonly = historical || (sandbox === null && !thread.session?.status?.acceptsDetachedInput);
-  const status = threadDisplayStatus(thread, fresh);
-  const archiveBlock = archiveBlockReason(thread, fresh);
+  const historical = sessionItem.historical === true;
+  const readonly = historical || (sandbox === null && !sessionItem.session?.status?.acceptsDetachedInput);
+  const status = sessionDisplayStatus(sessionItem, fresh);
+  const archiveBlock = archiveBlockReason(sessionItem, fresh);
   const className = [
-    "agentplane-thread-list-row",
+    "agentplane-sidebar-list-row",
     current ? "current" : "",
     readonly ? "readonly" : "",
     archived ? "archived" : "",
@@ -129,42 +129,42 @@ function SessionRow({
       title={
         historical ? "Historical transcript — read only" : readonly ? "Environment deleted — read only" : undefined
       }
-      onClick={() => onOpen(thread)}
+      onClick={() => onOpen(sessionItem)}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget) return;
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
-          onOpen(thread);
+          onOpen(sessionItem);
         }
       }}
     >
       <SessionStatusIndicator
-        sessionId={threadId}
+        sessionId={sessionId}
         kind={status.kind}
         label={status.label}
         stale={status.stale}
         closed={status.closed}
-        status={notices.bySession.get(threadId)}
-        live={notices.live.has(threadId)}
+        status={notices.bySession.get(sessionId)}
+        live={notices.live.has(sessionId)}
       />
-      <span className="agentplane-thread-list-row-text">
-        <span className="agentplane-thread-list-row-name">{label}</span>
-        {sessionMaterializationLabel(thread) && (
-          <span className="agentplane-thread-list-row-detail">{sessionMaterializationLabel(thread)}</span>
+      <span className="agentplane-sidebar-list-row-text">
+        <span className="agentplane-sidebar-list-row-name">{label}</span>
+        {sessionMaterializationLabel(sessionItem) && (
+          <span className="agentplane-sidebar-list-row-detail">{sessionMaterializationLabel(sessionItem)}</span>
         )}
         {detailed && (
-          <span className="agentplane-thread-list-row-detail agentplane-thread-metadata">
+          <span className="agentplane-sidebar-list-row-detail agentplane-session-metadata">
             <span>{harnessLabel(harness)}</span>
             <span title={model}>{model}</span>
             <span>{lastEventAt ? <TimeAgo value={lastEventAt} /> : "no events yet"}</span>
           </span>
         )}
-        <ChangeFailure error={archiving.error} span size="xs" className="agentplane-thread-list-row-failure" />
+        <ChangeFailure error={archiving.error} span size="xs" className="agentplane-sidebar-list-row-failure" />
       </span>
       <Tooltip label={archived ? "Unarchive" : (archiveBlock ?? "Archive")} withArrow>
         <ActionIcon
           ref={archiving.shownBy}
-          className="agentplane-thread-list-row-action"
+          className="agentplane-sidebar-list-row-action"
           size="xs"
           variant="subtle"
           loading={archiving.pending}
@@ -185,7 +185,7 @@ function SessionRow({
   );
 }
 
-function ThreadGroupSection({
+function SessionGroupSection({
   inventory,
   group,
   fresh,
@@ -198,15 +198,15 @@ function ThreadGroupSection({
   setArchived,
 }: {
   inventory: Live<EnvironmentDescriptor[]>;
-  group: ThreadGroup;
+  group: SessionGroup;
   fresh: boolean;
   current: string | null;
   currentSandbox: boolean;
   detailed: boolean;
-  notices: ThreadNotices;
+  notices: SessionNotices;
   onNavigate: () => void;
-  onOpen: (thread: SessionListItem) => void;
-  setArchived: (thread: SessionListItem, archived: boolean) => Promise<void>;
+  onOpen: (sessionItem: SessionListItem) => void;
+  setArchived: (sessionItem: SessionListItem, archived: boolean) => Promise<void>;
 }): JSX.Element {
   const deleted = sandboxInventoryFresh(inventory) && !group.historical && group.sandbox === null;
   const suspended = group.sandbox !== null && sandboxSummary(group.sandbox).kind === "suspended";
@@ -215,21 +215,21 @@ function ThreadGroupSection({
     : undefined;
   const groupLabel = (
     <>
-      <span className="agentplane-thread-list-group-name" style={groupNameStyle}>
+      <span className="agentplane-sidebar-list-group-name" style={groupNameStyle}>
         {group.sandboxName}
       </span>
     </>
   );
   return (
     <div>
-      <div className="agentplane-thread-group-links">
-        <div className={`agentplane-thread-list-group-label${currentSandbox ? " current" : ""}`}>
+      <div className="agentplane-session-group-links">
+        <div className={`agentplane-sidebar-list-group-label${currentSandbox ? " current" : ""}`}>
           <GroupStateIcon inventory={inventory} sandbox={group.sandbox} historical={group.historical} />
           {group.sandbox === null ? (
             groupLabel
           ) : (
             <Link
-              className="agentplane-thread-list-group-link"
+              className="agentplane-sidebar-list-group-link"
               aria-current={currentSandbox ? "page" : undefined}
               // A suspended Environment's name is the gray of its icon rather than the link blue.
               style={suspended ? { color: SANDBOX_STATUS_MARKS.suspended.color } : undefined}
@@ -242,26 +242,26 @@ function ThreadGroupSection({
         </div>
         {group.sandbox?.identityName && (
           <Link
-            className="agentplane-thread-identity-link"
+            className="agentplane-session-identity-link"
             to={`/identities/${encodeURIComponent(group.sandbox.identityName)}`}
             title={`Identity: ${group.sandbox.identityName}`}
             aria-label={`Identity: ${group.sandbox.identityName}`}
             onClick={onNavigate}
           >
-            <span className="agentplane-thread-identity-content">
+            <span className="agentplane-session-identity-content">
               <IconFingerprint />
               {group.sandbox.identityName !== group.sandboxName && <span>{group.sandbox.identityName}</span>}
             </span>
           </Link>
         )}
       </div>
-      {group.threads.map((thread) => (
+      {group.sessionItems.map((sessionItem) => (
         <SessionRow
-          key={thread.metadata.sessionId}
-          thread={thread}
+          key={sessionItem.metadata.sessionId}
+          sessionItem={sessionItem}
           sandbox={group.sandbox}
           fresh={fresh}
-          current={current === thread.metadata.sessionId}
+          current={current === sessionItem.metadata.sessionId}
           detailed={detailed}
           notices={notices}
           onOpen={onOpen}
@@ -272,7 +272,7 @@ function ThreadGroupSection({
   );
 }
 
-/** The shell's one thread listing, with search, paging and an archive filter; every
+/** The shell's one Session listing, with search, paging and an archive filter; every
  * `SessionList` shows and edits the same listing. */
 export function SessionList({
   detailed,
@@ -296,35 +296,35 @@ export function SessionList({
   const filtersId = useId();
   const [filtersExpanded, setFiltersExpanded] = useState(false);
 
-  const threads = data?.threads ?? [];
+  const sessionItems = data?.sessionItems ?? [];
   const current =
     sessionRoute?.params.sessionId ?? (threadRoute ? new URLSearchParams(location.search).get("session") : null);
-  const groups = groupThreads(
-    threads,
+  const groups = groupSessions(
+    sessionItems,
     Object.fromEntries((sandboxesLive.snapshot ?? []).map((sandbox) => [sandbox.name, sandbox])),
     listing.includeArchived,
     current
   );
   const archived = data?.archived_count ?? 0;
   const hasArchiveFilter = archived > 0 || listing.includeArchived;
-  const notices = useThreadNotices(
-    threads.filter((thread) => !thread.historical).map((thread) => thread.metadata.sessionId)
+  const notices = useSessionNotices(
+    sessionItems.filter((sessionItem) => !sessionItem.historical).map((sessionItem) => sessionItem.metadata.sessionId)
   );
 
-  // No refresh after an archive: the live stream carries the Thread's new state back, and a historical Thread's
+  // No refresh after an archive: the live stream carries the Session's new state back, and a historical Session's
   // comes in the answer.
-  async function setArchived(thread: SessionListItem, archived: boolean): Promise<void> {
-    const updated = await archiveThread(thread.metadata.sessionId, archived, thread.historical);
+  async function setArchived(sessionItem: SessionListItem, archived: boolean): Promise<void> {
+    const updated = await archiveSession(sessionItem.metadata.sessionId, archived, sessionItem.historical);
     if (updated) setHistoricalArchived(updated.sessionId, updated.archived);
   }
 
-  function openSession(thread: SessionListItem): void {
+  function openSession(sessionItem: SessionListItem): void {
     onNavigate();
-    void navigate("/sessions/" + encodeURIComponent(thread.metadata.sessionId));
+    void navigate("/sessions/" + encodeURIComponent(sessionItem.metadata.sessionId));
   }
 
   const archiveFilter = (
-    <div className="agentplane-thread-list-archived-toggle">
+    <div className="agentplane-sidebar-list-archived-toggle">
       <Text size="xs">Show archived ({archived})</Text>
       <Switch
         size="xs"
@@ -338,11 +338,11 @@ export function SessionList({
   );
 
   return (
-    <div className="agentplane-thread-list">
-      <div className="agentplane-thread-list-filters">
-        <div className="agentplane-thread-list-search-row">
+    <div className="agentplane-sidebar-list">
+      <div className="agentplane-sidebar-list-filters">
+        <div className="agentplane-sidebar-list-search-row">
           <TextInput
-            className="agentplane-thread-list-search"
+            className="agentplane-sidebar-list-search"
             size="xs"
             placeholder="Search sessions"
             aria-label="Search sessions"
@@ -373,7 +373,7 @@ export function SessionList({
             </section>
           ))}
       </div>
-      <div className="agentplane-thread-list-results">
+      <div className="agentplane-sidebar-list-results">
         {data === null && (
           <Placeholder
             waitingFor={live.stream.name}
@@ -381,10 +381,10 @@ export function SessionList({
             shape="items"
             count={4}
             item={(width) => (
-              <div className="agentplane-thread-list-row">
+              <div className="agentplane-sidebar-list-row">
                 <Skeleton circle height="var(--agentplane-icon-size)" />
-                <span className="agentplane-thread-list-row-text">
-                  <span className="agentplane-thread-list-row-name">
+                <span className="agentplane-sidebar-list-row-text">
+                  <span className="agentplane-sidebar-list-row-name">
                     <SkeletonText width={width} />
                   </span>
                 </span>
@@ -398,7 +398,7 @@ export function SessionList({
           </Text>
         )}
         {groups.map((group) => (
-          <ThreadGroupSection
+          <SessionGroupSection
             inventory={sandboxesLive}
             key={group.identity}
             group={group}

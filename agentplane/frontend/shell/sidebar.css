@@ -113,28 +113,28 @@
   min-height: 0;
 }
 
-.agentplane-sidebar-body .agentplane-thread-list {
+.agentplane-sidebar-body .agentplane-sidebar-list {
   flex: 1;
   min-height: 0;
 }
 
-.agentplane-sidebar-body .agentplane-thread-list-filters {
+.agentplane-sidebar-body .agentplane-sidebar-list-filters {
   flex: none;
   padding: 8px 8px 0;
 }
 
-.agentplane-sidebar-body .agentplane-thread-list-search-row {
+.agentplane-sidebar-body .agentplane-sidebar-list-search-row {
   display: flex;
   align-items: center;
   gap: 4px;
 }
 
-.agentplane-sidebar-body .agentplane-thread-list-search {
+.agentplane-sidebar-body .agentplane-sidebar-list-search {
   flex: 1;
   min-width: 0;
 }
 
-.agentplane-sidebar-body .agentplane-thread-list-results {
+.agentplane-sidebar-body .agentplane-sidebar-list-results {
   flex: 1;
   min-height: 0;
   overflow-y: auto;

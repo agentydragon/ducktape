@@ -3,11 +3,11 @@ import { summaryEnvironment, type SessionListItem } from "./inventory";
 import type { EnvironmentDescriptor } from "../../controlplane/environments/api/environment_service_pb";
 
 /**
- * A flat newest-first Thread list folded into Environment groups, including Environments without
- * Threads. A missing Environment still has a group for its retained Session history.
+ * A flat newest-first Session list folded into Environment groups, including Environments without
+ * Sessions. A missing Environment still has a group for its retained Session history.
  */
 
-export interface ThreadGroup {
+export interface SessionGroup {
   /** Name plus nonempty Environment UID, so recreated incarnations remain separate in the list. */
   identity: string;
   sandboxName: string;
@@ -16,38 +16,38 @@ export interface ThreadGroup {
   /** Historical rows are grouped only by retained History data and never attach to a live Environment. */
   historical: boolean;
   /** Newest first, matching the API's own order. */
-  threads: SessionListItem[];
+  sessionItems: SessionListItem[];
 }
 
 /**
- * Groups with visible Threads come first in newest-Thread order. Existing Environments without a
- * visible Thread follow in inventory order. Archived filtering never hides an existing Environment,
- * nor the Thread that is open (`openThreadId`), so the reader can always find where they are.
+ * Groups with visible Sessions come first in newest-Session order. Existing Environments without a
+ * visible Session follow in inventory order. Archived filtering never hides an existing Environment,
+ * nor the Session that is open (`openSessionId`), so the reader can always find where they are.
  */
-export function groupThreads(
-  threads: SessionListItem[],
+export function groupSessions(
+  sessionItems: SessionListItem[],
   sandboxes: Record<string, EnvironmentDescriptor>,
   includeArchived: boolean,
-  openThreadId: string | null
-): ThreadGroup[] {
-  const groups = new Map<string, ThreadGroup>();
+  openSessionId: string | null
+): SessionGroup[] {
+  const groups = new Map<string, SessionGroup>();
   const identity = (name: string, uid: string | undefined) => JSON.stringify([name, uid || null]);
   const byUid = new Map(Object.values(sandboxes).map((s) => [s.uid, s]));
-  for (const thread of threads) {
-    const threadId = thread.metadata.sessionId;
-    const historical = thread.historical === true;
-    const recordedSandbox = historical ? summaryEnvironment(thread.summary) : undefined;
-    const uid = sessionEnvironmentUid(thread.session);
+  for (const sessionItem of sessionItems) {
+    const sessionId = sessionItem.metadata.sessionId;
+    const historical = sessionItem.historical === true;
+    const recordedSandbox = historical ? summaryEnvironment(sessionItem.summary) : undefined;
+    const uid = sessionEnvironmentUid(sessionItem.session);
     const sandbox = historical
       ? undefined
-      : thread.session
+      : sessionItem.session
         ? uid
           ? (byUid.get(uid) ?? {
               uid,
-              name: thread.summary.environmentUid === uid ? (thread.summary.environmentName ?? uid) : uid,
+              name: sessionItem.summary.environmentUid === uid ? (sessionItem.summary.environmentName ?? uid) : uid,
             })
-          : { name: thread.summary.environmentName ?? "", uid: undefined }
-        : summaryEnvironment(thread.summary);
+          : { name: sessionItem.summary.environmentName ?? "", uid: undefined }
+        : summaryEnvironment(sessionItem.summary);
     const sandboxName = historical
       ? recordedSandbox?.name
         ? `Historical · ${recordedSandbox.name}`
@@ -57,7 +57,7 @@ export function groupThreads(
     const key = historical
       ? JSON.stringify(["historical", recordedSandbox?.name ?? null, recordedSandbox?.uid || null])
       : identity(sandboxName, sandboxUID);
-    if (!includeArchived && thread.metadata.archived && threadId !== openThreadId) continue;
+    if (!includeArchived && sessionItem.metadata.archived && sessionId !== openSessionId) continue;
     let group = groups.get(key);
     if (!group) {
       group = {
@@ -68,17 +68,17 @@ export function groupThreads(
             ? (sandboxes[sandboxName] ?? null)
             : null,
         historical,
-        threads: [],
+        sessionItems: [],
       };
       groups.set(key, group);
     }
-    group.threads.push(thread);
+    group.sessionItems.push(sessionItem);
   }
   for (const sandbox of Object.values(sandboxes)) {
     const { name, uid } = sandbox;
     const key = identity(name, uid);
     if (!groups.has(key)) {
-      groups.set(key, { identity: key, sandboxName: name, sandbox, historical: false, threads: [] });
+      groups.set(key, { identity: key, sandboxName: name, sandbox, historical: false, sessionItems: [] });
     }
   }
   return [...groups.values()];
