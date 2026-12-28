@@ -79,7 +79,7 @@ func (r *Runtime) publishDesired(ctx context.Context, mode lifecycle.Mode, uid, 
 	}
 	r.changedLocked()
 	r.mu.Unlock()
-	if mode == lifecycle.Running {
+	if mode == lifecycle.Running && r.sessions != nil {
 		if err := r.sessions.ResetDemand(); err != nil {
 			r.fail(err)
 			return 0, err

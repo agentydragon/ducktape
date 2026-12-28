@@ -468,6 +468,8 @@ message Launch {
   reserved bootstrap;
   // Pin the independent HarnessStore volume across Runtime restarts.
   string harness_store_uid = 4;
+  // Pod with an Executor and no native Session store or HarnessHost.
+  bool execution_only = 5;
 }
 
 message Sandbox {

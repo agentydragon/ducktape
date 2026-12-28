@@ -84,9 +84,12 @@ func (c *sessionLifecycleController) reconcile(ctx context.Context, r controller
 		}
 		return write()
 	}
-	ids, err := c.runtime.store.SessionIDs()
-	if err != nil {
-		return err
+	var ids []string
+	if c.runtime.store != nil {
+		ids, err = c.runtime.store.SessionIDs()
+		if err != nil {
+			return err
+		}
 	}
 	for _, id := range ids {
 		owner, found, err := session.ReadOwnerStatus(ctx, r, id)

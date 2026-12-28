@@ -133,6 +133,33 @@ func TestVolumeReservationsFollowEnvironmentLifetime(t *testing.T) {
 	}
 }
 
+func TestExecutionOnlyDefaultsAllocateOnlyWorkspace(t *testing.T) {
+	s := openMigrated(t)
+	ctx := t.Context()
+	spec := templateSpec("state")
+	spec.Pod = &corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "runner", VolumeMounts: []corev1.VolumeMount{{Name: "workspace", MountPath: "/workspace"}}}}}}
+	spec.WorkspaceVolume = &templatespec.WorkspaceVolume{
+		Name: "workspace", Layout: spec.StateVolume.Layout,
+		Claim: corev1.PersistentVolumeClaimSpec{
+			StorageClassName: new("test"), AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
+			Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("1Gi")}},
+		},
+	}
+	if _, err := s.CreateTemplate(ctx, testTemplate, spec, nil); err != nil {
+		t.Fatal(err)
+	}
+	box := testEnvironment("workspace-only", "", testTemplate, "")
+	box.Spec.ExecutionOnly = true
+	if err := s.create(ctx, box, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	got := get(t, s, box)
+	ids, err := s.VolumeIDs(ctx, uuid.Nil, 2)
+	if err != nil || len(ids) != 1 || ids[0].String() != got.Spec.WorkspaceVolumeUID || !got.Spec.ExecutionOnly || got.Spec.HarnessStoreUID != "" {
+		t.Fatalf("unexpected reservations: spec=%+v volumes=%v err=%v", got.Spec, ids, err)
+	}
+}
+
 func TestDefaultVolumesReservedWithEnvironment(t *testing.T) {
 	s := openMigrated(t)
 	ctx := t.Context()

@@ -3,6 +3,8 @@ package coordinator
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -154,6 +156,32 @@ func startNativeExecutionTestServer(t *testing.T, notify bool) (string, <-chan s
 func startExecutorTestGRPC(t *testing.T, service executorpb.ExecutorServer) string {
 	t.Helper()
 	return grpcserver.ServeRegistered(t, func(server *grpc.Server) { executorpb.RegisterExecutorServer(server, service) })
+}
+
+func TestExecutionOnlyRuntimeServesExecutorWithoutSessionStorage(t *testing.T) {
+	url, _, _ := startNativeExecutionTestServer(t, false)
+	config := executionRuntimeConfig(t, url, nil)
+	config.Launch.ExecutionOnly = new(true)
+	config.StateDir = filepath.Join(t.TempDir(), "absent")
+	r := newLifecycleRuntime(t, config)
+	client := startDirectExecutionTestClient(t, r, "workspace-incarnation")
+	stream, err := client.open(client.callCtx, "sampler-session", "open")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := stream.Recv()
+	if err != nil || response.GetStatus().GetOutcome() != executorpb.ExecutionStatus_OUTCOME_COMPLETED {
+		t.Fatalf("Executor OpenSession = %v, %v", response, err)
+	}
+	if _, err := client.harnessHost.CreateSession(client.callCtx, openLifecycleSession("native", config.WorkspaceRoot)); status.Code(err) != codes.Unimplemented {
+		t.Fatalf("native placement error = %v", err)
+	}
+	if _, err := client.runtime.GetStatus(client.callCtx, &sessionpb.GetStatusRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(config.StateDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected no native Session storage, stat: %v", err)
+	}
 }
 
 func TestOpenSessionSurvivesGatewayObserverLoss(t *testing.T) {

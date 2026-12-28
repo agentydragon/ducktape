@@ -210,6 +210,25 @@ func TestOpenSessionReservesLazilyAndIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestHostedRuntimeRecoversSessionOnReplacement(t *testing.T) {
+	config := lifecycleConfig(t, t.TempDir(), "/bin/false")
+	first := newLifecycleRuntime(t, config)
+	original := startDirectExecutionTestClient(t, first, "original")
+	req := openLifecycleSession("retained", filepath.Join(config.WorkspaceRoot, "project"))
+	if _, err := original.harnessHost.CreateSession(original.callCtx, req); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	replacement := newLifecycleRuntime(t, config)
+	client := startDirectExecutionTestClient(t, replacement, "replacement")
+	inventory, err := client.harnessHost.ListSessions(client.callCtx, &harnesshostpb.ListSessionsRequest{})
+	if err != nil || len(inventory.GetSessions()) != 1 || inventory.GetSessions()[0].GetSessionId() != req.SessionId {
+		t.Fatalf("recovered Sessions = %v, %v", inventory, err)
+	}
+}
+
 func TestOpenSessionRetainsItsExecutionIdentity(t *testing.T) {
 	workspace := t.TempDir()
 	r := newSessionTestRuntime(t, lifecycleConfig(t, workspace, "/bin/false"))

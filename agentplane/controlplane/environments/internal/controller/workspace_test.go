@@ -55,6 +55,29 @@ func workspaceTemplate(kind string, layout templatespec.VolumeLayoutType) *recor
 	return template
 }
 
+func TestExecutionOnlyPodCreatesOnlyWorkspaceClaim(t *testing.T) {
+	t.Parallel()
+	template := workspaceTemplate("pod", templatespec.DirectoryTree)
+	r, c := newReconciler(t, true, template)
+	box := getEnvironment(t, r)
+	box.Spec.ExecutionOnly = true
+	recordLegacyEnvironment(t, r, box)
+	reconcileOnce(t, r)
+	if getPVC(t, c) != nil || getRuntimePVC(t, c) != nil || getWorkspacePVC(t, c) == nil {
+		t.Fatal("expected only a workspace claim")
+	}
+	_, launch := getLaunch(t, c)
+	if !launch.GetExecutionOnly() || launch.GetHarnessStoreUid() != "" {
+		t.Fatalf("unexpected launch: %v", launch)
+	}
+	pod := getPod(t, c)
+	if pod == nil || !slices.ContainsFunc(pod.Spec.Volumes, func(v corev1.Volume) bool {
+		return v.Name == template.Spec.StateVolume.Name && v.EmptyDir != nil
+	}) {
+		t.Fatalf("expected Pod with ephemeral state mount: %v", pod)
+	}
+}
+
 func TestWorkspaceCreationRecordsLayoutAndRendersSupportedAttachments(t *testing.T) {
 	t.Parallel()
 	for _, scenario := range []struct {

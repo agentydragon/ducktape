@@ -17,6 +17,7 @@ type EnvironmentSpec struct {
 	// Immutable references to independently managed storage. Empty selects template-owned storage.
 	WorkspaceVolumeUID string `json:"workspaceVolumeUID,omitempty"`
 	HarnessStoreUID    string `json:"harnessStoreUID,omitempty"`
+	ExecutionOnly      bool   `json:"executionOnly,omitempty"`
 	// ScopeRuntimeState isolates lifecycle records on newly attached harness stores.
 	ScopeRuntimeState bool `json:"scopeRuntimeState,omitempty"`
 	// Template is the display name and watch key of the template chosen at create.

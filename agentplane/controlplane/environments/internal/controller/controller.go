@@ -244,7 +244,7 @@ func (r *Reconciler) finalize(ctx context.Context, environment *environmentapi.E
 		// published incarnation still has to seal before the reservation is released.
 		own = true
 	}
-	// Without an owned state PVC the Sandbox never had an Environment Runtime. A retained published
+	// Execution-only Pods have no native Sessions to seal. A retained published
 	// incarnation still needs sealing even when its Pod disappeared before deletion.
 	needsQuiesce := own && !environmentSessionsQuiesced(environment)
 	var runtimeUID string
@@ -587,12 +587,12 @@ func render(environment *environmentapi.Environment, template *recordstore.Templ
 		return nil, blocked
 	}
 	for _, volume := range managed {
-		spec.Volumes = append(spec.Volumes, corev1.Volume{
-			Name: volume.name,
-			VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
-				ClaimName: volume.claim,
-			}},
-		})
+		source := corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: volume.claim}}
+		if environment.Spec.ExecutionOnly && volume.name == template.Spec.StateVolume.Name {
+			// Keep the template's working directory and nested workspace mount.
+			source = corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}
+		}
+		spec.Volumes = append(spec.Volumes, corev1.Volume{Name: volume.name, VolumeSource: source})
 	}
 	annotations := maps.Clone(podTemplate.Annotations)
 	if annotations == nil {

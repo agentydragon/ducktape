@@ -106,6 +106,18 @@ For example, `agentplane rpc environments ListVolumes '{}'` lists one page (cont
 `storageClass` and `capacityBytes`. For `CreateEnvironment` supply `name`, `actingIdentityUid`,
 `template` and optional `workspaceVolumeUid` or `harnessStoreUid`.
 
+A direct manager can set `executionOnly: true` on `CreateEnvironment` with a Pod
+template that provides an Executor and a workspace. The workspace follows the
+usual attachment and allocation rules. Leave `harnessStoreUid` unset: the controller
+uses an emptyDir for the template's state mount and allocates no state claim.
+Dispatcher rejects native creation and reattachment. A central Session may still
+use the Executor. The mode is fixed at creation; an omitted HarnessStore UID alone
+does not select it.
+
+Before requesting this mode, roll out support in Environments, Dispatcher and the
+template's Runtime image. Older readers can ignore the mode. Before reverting,
+stop creating execution-only Environments and remove those already created.
+
 A HarnessStore supplies the state volume at `/state`. The controller passes its Volume UID
 in `launch.pb`. Suspension preserves the claim.
 A replacement can attach the retained HarnessStore and continue its Sessions.

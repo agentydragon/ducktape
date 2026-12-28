@@ -396,6 +396,7 @@ func (i *Inventory) environmentSnapshot(environment *environmentpb.EnvironmentDe
 	view := dispatcher.EnvironmentSnapshot{
 		Name: environment.GetName(), UID: environment.GetUid(),
 		Deleting:       state.GetDeletionRequestedAt() != nil,
+		ExecutionOnly:  environment.GetConfiguration().GetExecutionOnly(),
 		WakeOnSend:     environment.GetConfiguration().GetWakeOnSend(),
 		WakeGeneration: environment.GetActions().GetWakeGeneration(),
 		ManualStop:     state.GetSuspendedBy() == string(observedstate.SuspendedByRequested),

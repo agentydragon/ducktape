@@ -70,7 +70,7 @@ class CentralStack:
         async with asyncio.timeout(15):
             while True:
                 try:
-                    await self.runner.list_sessions(expected_incarnation_uid=incarnation_uid)
+                    await self.runner.status(expected_incarnation_uid=incarnation_uid)
                     return
                 except ServiceError as error:
                     if error.code not in (grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.ABORTED):
@@ -98,7 +98,9 @@ async def _owned_native_environment(
     Yields the Sandbox and the exact Identity incarnation it runs as."""
     async with AsyncExitStack() as cleanup:
         identity = await create_scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS))
-        request = CreateEnvironmentRequest(name=name, template=template, acting_identity_uid=identity["uid"])
+        request = CreateEnvironmentRequest(
+            name=name, template=template, acting_identity_uid=identity["uid"], execution_only=True
+        )
         try:
             target = await environment.create_environment(request)
         except ServiceError as error:
@@ -255,12 +257,6 @@ async def central_stack(cluster: Cluster, *, template: str) -> AsyncIterator[Cen
                 channel_credentials=await service_svid_credentials(cluster, RUNTIME_PROXY_TEST_READER_SECRET),
                 server_name=f"sessions.{cluster.namespace}.svc.cluster.local",
             )
-            host = EnvironmentControlClient(
-                control_target=await _address(cluster, core, "runtime-gateway", 8082),
-                request_timeout_s=2,
-                channel_credentials=sampler_credentials,
-                server_name=f"runtime-gateway.{cluster.namespace}.svc.cluster.local",
-            )
             destination = SandboxDestination(target=EnvironmentTarget(name=sandbox, uid=uid))
             sampler_channel = await stack.enter_async_context(
                 dial(
@@ -294,7 +290,7 @@ async def central_stack(cluster: Cluster, *, template: str) -> AsyncIterator[Cen
                 environment=environment,
                 identity=sandbox_identity,
                 incarnation_uid=incarnation,
-                runner=EnvironmentRunner(gateway, destination, host_control=host),
+                runner=EnvironmentRunner(gateway, destination),
             )
         await deployed.wait_for_runner(incarnation)
         yield deployed

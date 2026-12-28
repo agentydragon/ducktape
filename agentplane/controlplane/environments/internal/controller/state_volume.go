@@ -42,6 +42,15 @@ func (r *Reconciler) ensureStateVolume(ctx context.Context, environment *environ
 		w.template = template
 		volume = &template.Spec.StateVolume
 	}
+	if environment.Spec.ExecutionOnly {
+		if binding != nil || environment.Spec.HarnessStoreUID != "" {
+			return layoutMismatch("execution-only Environments cannot attach a HarnessStore"), nil
+		}
+		if w.template.Spec.Pod == nil || w.template.Spec.WorkspaceVolume == nil {
+			return layoutMismatch("execution-only Environments require a Pod template with a workspace"), nil
+		}
+		return nil, nil
+	}
 	if environment.Spec.HarnessStoreUID != "" {
 		pvc, err := r.Kube.stateVolume(ctx, environment)
 		if err != nil {

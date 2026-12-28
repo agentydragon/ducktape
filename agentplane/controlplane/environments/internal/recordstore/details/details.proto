@@ -18,6 +18,7 @@ message RecordDetails {
   string operating_mode = 9;
   bool suspended_by_idle = 10;
   repeated Blocker idle_blockers = 11;
+  bool execution_only = 12;
 }
 
 message Blocker {

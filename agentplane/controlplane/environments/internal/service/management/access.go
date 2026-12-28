@@ -466,6 +466,7 @@ func environmentForCreate(
 	resource := &environmentapi.Environment{
 		Namespace: namespace, Name: request.GetName(), Preset: request.Preset,
 		Spec: environmentapi.EnvironmentSpec{
+			ExecutionOnly:      request.GetExecutionOnly(),
 			WorkspaceVolumeUID: request.GetWorkspaceVolumeUid(), HarnessStoreUID: request.GetHarnessStoreUid(),
 			Template: request.GetTemplate(), Running: true, Identity: &environmentapi.IdentityRef{Name: identity.Name, UID: identity.UID},
 			WakeOnSend: request.GetWakeOnSend(), InboxTags: inboxTags,
@@ -480,6 +481,9 @@ func environmentForCreate(
 func validateCreate(request *environmentpb.CreateEnvironmentRequest, minimumIdleSuspend time.Duration) error {
 	if request == nil {
 		return &InvalidEnvironmentError{Reason: "valid name and template are required"}
+	}
+	if request.GetExecutionOnly() && request.GetHarnessStoreUid() != "" {
+		return &InvalidEnvironmentError{Reason: "execution-only Environments cannot attach a HarnessStore"}
 	}
 	name := request.GetName()
 	if !reference.IsValidEnvironmentName(name) || len(validation.IsDNS1123Subdomain(request.GetTemplate())) != 0 {

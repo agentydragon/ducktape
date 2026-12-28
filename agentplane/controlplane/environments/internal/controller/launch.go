@@ -44,6 +44,9 @@ func (r *KubernetesBackend) ensureLaunch(ctx context.Context, environment *envir
 	file := &envconfig.Launch{
 		Sandbox: &envconfig.Sandbox{ControlUri: proto.String(issued.URI), Name: proto.String(environment.Name), Uid: proto.String(string(environment.UID))},
 	}
+	if environment.Spec.ExecutionOnly {
+		file.ExecutionOnly = proto.Bool(true)
+	}
 	if environment.Spec.ScopeRuntimeState {
 		file.ScopeRuntimeState = proto.Bool(true)
 	}
