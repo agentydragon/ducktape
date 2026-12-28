@@ -699,8 +699,7 @@ def add_backend_services(
         chart,
         "sessions",
         env,
-        dispatcher_callers=gateway_callers | orchestration_caller | actions.session_dispatcher_callers(env),
-        orchestration_callers=orchestration_caller,
+        dispatcher_callers=gateway_callers | actions.subscription_callers(env),
         delegation_actor=actions_actor if actions.session_dispatcher_delegation_enabled(env) else None,
         database_url=sessions_url,
         # Closing a detached Session leaves its Identity claim until the next sync. Use the

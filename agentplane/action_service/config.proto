@@ -80,6 +80,11 @@ message Settings {
     expression: "!has(this.session_service_dispatcher) || this.session_service_dispatcher.tls.server_uri == 'spiffe://agentplane/session-dispatcher' && has(this.session_service_dispatcher.tls.client_uri)"
   };
   option (buf.validate.message).cel = {
+    id: "settings.subscription_dispatcher"
+    message: "subscription_dispatcher must present the Actions SVID to spiffe://agentplane/session-dispatcher"
+    expression: "!has(this.subscription_dispatcher) || this.subscription_dispatcher.tls.server_uri == 'spiffe://agentplane/session-dispatcher' && has(this.subscription_dispatcher.tls.client_uri)"
+  };
+  option (buf.validate.message).cel = {
     id: "settings.session_service_history"
     message: "session_service_history must present the Actions SVID to spiffe://agentplane/history-ingress"
     expression: "!has(this.session_service_history) || this.session_service_history.tls.server_uri == 'spiffe://agentplane/history-ingress' && has(this.session_service_history.tls.client_uri)"
@@ -171,6 +176,11 @@ message Settings {
 
   // Bounds each watch response write to a slow reader. Defaults to 5s.
   google.protobuf.Duration watch_write_timeout = 38 [(buf.validate.field).duration.gt = {}];
+
+  // Session Dispatcher that receives the events of subscribed Action requests.
+  // CLEANUP(added 2026-12-28): require it and drop the session_dispatcher fallback in cmd/config.go once
+  //   `kubectl -n agentplane-staging get configmap actions-settings -o yaml` shows subscription_dispatcher.
+  ServicePeer subscription_dispatcher = 39;
 }
 
 message LinkageTiming {

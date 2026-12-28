@@ -113,6 +113,14 @@ func requestTimeout(p *actionconfig.ServicePeer) time.Duration {
 	return p.GetRequestTimeout().AsDuration()
 }
 
+// subscriptionDispatcher receives the events of subscribed Action requests; nil delivers none.
+func (c *config) subscriptionDispatcher() *actionconfig.ServicePeer {
+	if peer := c.settings.GetSubscriptionDispatcher(); peer != nil {
+		return peer
+	}
+	return c.settings.GetSessionDispatcher()
+}
+
 func (c *config) policyService() identitycache.Peer {
 	return identitycache.PeerFromConfig(c.settings.GetPolicyService())
 }

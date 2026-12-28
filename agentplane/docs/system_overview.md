@@ -407,8 +407,9 @@ App and GitHub Observer have exact service-SVID automatic wake-broker grants, se
 explicit operator resume. Actions is also a service wake broker for rows carrying its Action proof.
 Environments holds these grants in `wake_service_callers` and admits Sessions to `WakeEnvironment`
 through `wake_executors`. Notification wake remains conditional on the target's wake-on-send policy.
-When `orchestration_v1` is configured, the exact `spiffe://agentplane/actions` SVID also receives
-Dispatcher component authority and EnvironmentService launcher and reader authority. These grants follow the
+The exact `spiffe://agentplane/actions` SVID has Dispatcher component authority, to deliver subscribed Action
+events. When `orchestration_v1` is configured, it also receives EnvironmentService launcher and reader authority,
+which follow the
 existing `actions.orchestration_callers` map; session delegation alone does not enable them. The
 launcher handler allows template listing and environment creation with a complete Action launch
 origin, and the reader grant covers every Environment an orchestration Action names, while the Dispatcher role remains separate from operator authority. History's exact reader
@@ -888,7 +889,7 @@ flowchart LR
 ## Dispatcher and EnvironmentService service grants
 
 The Sessions listener admits the exact App and GitHub Observer service SVIDs to the
-Dispatcher, and Actions when `orchestration_v1` grants it the component role. Its live workload
+Dispatcher, and Actions, which delivers subscribed Action events. Its live workload
 Identity SVID path and typed service delegation remain; Kubernetes
 bearers grant no admission. The App SVID separately has EnvironmentService
 inventory and management grants. Staging explicitly grants the App SVID resume and automatic

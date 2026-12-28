@@ -617,7 +617,6 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		return err
 	}
 	var orchestrationEnvironment environmentpb.EnvironmentServiceClient
-	var orchestrationDispatcher dispatcherpb.SessionDispatcherServiceClient
 	if c.settings.GetSessionDispatcher() != nil {
 		dispatcher, err := dial(c.settings.GetSessionDispatcher())
 		if err != nil {
@@ -633,7 +632,16 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			defer environmentConnection.Close()
 		}
 		orchestrationEnvironment = environmentpb.NewEnvironmentServiceClient(environmentConnection)
-		orchestrationDispatcher = dispatcherpb.NewSessionDispatcherServiceClient(dispatcher)
+	}
+	subscriptionPeer := c.subscriptionDispatcher()
+	var subscriptionDispatcher dispatcherpb.SessionDispatcherServiceClient
+	if subscriptionPeer != nil {
+		conn, err := dial(subscriptionPeer)
+		if err != nil {
+			return fmt.Errorf("dial subscription Dispatcher: %w", err)
+		}
+		defer conn.Close()
+		subscriptionDispatcher = dispatcherpb.NewSessionDispatcherServiceClient(conn)
 	}
 	profilePeers := serviceexec.Peers{}
 	if c.serviceProfileRequirements().Environment {
@@ -852,9 +860,9 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	if hintClient != nil {
 		supervising.Go(func() { hints.run(working, hintClient) })
 	}
-	if orchestrationDispatcher != nil {
+	if subscriptionDispatcher != nil {
 		supervising.Go(func() {
-			subscriptions.Run(working, db, orchestrationDispatcher, requestTimeout(c.settings.GetSessionDispatcher()))
+			subscriptions.Run(working, db, subscriptionDispatcher, requestTimeout(subscriptionPeer))
 		})
 	}
 	for _, executor := range supervisors {

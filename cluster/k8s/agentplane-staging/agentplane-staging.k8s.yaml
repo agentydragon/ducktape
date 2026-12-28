@@ -13379,6 +13379,15 @@ data:
       discovery_timeout: 10s
       token_timeout: 15s
     watch_write_timeout: 5s
+    subscription_dispatcher:
+      target: sessions.agentplane-staging.svc.cluster.local:8080
+      tls:
+        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+        server_uri: spiffe://agentplane/session-dispatcher
+        cert_file: /run/agentplane/workload-tls/tls.crt
+        key_file: /run/agentplane/workload-tls/tls.key
+        client_uri: spiffe://agentplane/actions
+      request_timeout: 15s
 immutable: false
 ---
 apiVersion: rbac.authorization.k8s.io/v1

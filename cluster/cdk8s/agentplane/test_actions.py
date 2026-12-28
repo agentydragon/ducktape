@@ -311,6 +311,7 @@ def test_staging_session_delegation_tools_and_peer_credentials(
     for peer_name, server_uri, target in [
         ("github_observer", GITHUB_OBSERVER_URI, github_observer.service(namespace).authority),
         ("session_dispatcher", SESSION_DISPATCHER_URI, dispatcher.authority),
+        ("subscription_dispatcher", SESSION_DISPATCHER_URI, dispatcher.authority),
         ("session_delegation_dispatcher", SESSION_DISPATCHER_URI, dispatcher.authority),
         ("session_delegation_history", HISTORY_SERVICE_URI, history.authority),
         ("session_service_history", HISTORY_SERVICE_URI, history.authority),
@@ -341,20 +342,22 @@ def test_session_delegation_network_caller_requires_the_group() -> None:
             staging.ENV.actions, orchestration_v1=None, environments=None, sessions=None, threads=None, history=None
         ),
     )
-    assert actions.session_dispatcher_callers(env_without_actions) == {}
     assert actions.history_service_callers(env_without_actions) == {}
 
     env_with_sessions = replace(
         env_without_actions, actions=replace(env_without_actions.actions, sessions=ServiceActionGroupProps())
     )
-    caller = one(actions.session_dispatcher_callers(env_with_sessions))
-    assert caller.namespace == env_with_sessions.namespace
-    assert caller.name == actions.NAME
     assert actions.history_service_callers(env_with_sessions) == {}
+    env_with_history = replace(
+        env_without_actions, actions=replace(env_without_actions.actions, history=ServiceActionGroupProps())
+    )
+    caller = one(actions.history_service_callers(env_with_history))
+    assert caller.namespace == env_with_history.namespace
+    assert caller.name == actions.NAME
 
 
 @pytest.mark.parametrize(
-    ("group_key", "expected_services", "expected_peers"),
+    ("group_key", "expected_group_services", "expected_peers"),
     [
         (actions.ENVIRONMENTS_GROUP, {session_dispatcher.NAME}, {"environment_service"}),
         (actions.SESSIONS_GROUP, {session_dispatcher.NAME}, {"environment_service", "session_delegation_dispatcher"}),
@@ -362,7 +365,7 @@ def test_session_delegation_network_caller_requires_the_group() -> None:
     ],
 )
 def test_service_action_groups_scope_peers_and_egress(
-    scratch_app: App, group_key: str, expected_services: set[str], expected_peers: set[str]
+    scratch_app: App, group_key: str, expected_group_services: set[str], expected_peers: set[str]
 ) -> None:
     group_action = {
         actions.ENVIRONMENTS_GROUP: "get",
@@ -404,8 +407,9 @@ def test_service_action_groups_scope_peers_and_egress(
         if endpoint["matchLabels"].get("app.kubernetes.io/name")
         in {environment_service.NAME, session_dispatcher.NAME, history_service.NAME}
     }
-    assert service_egress == expected_services
-    assert bool(actions.session_dispatcher_callers(env)) == (group_key == actions.SESSIONS_GROUP)
+    # Subscribed Action events go to the Dispatcher whatever the groups.
+    assert service_egress == expected_group_services | {session_dispatcher.NAME}
+    assert actions.session_dispatcher_delegation_enabled(env) == (group_key == actions.SESSIONS_GROUP)
     assert bool(actions.history_service_callers(env)) == (group_key == actions.HISTORY_GROUP)
     assert actions.environment_service_delegation_enabled(env) == (group_key != actions.HISTORY_GROUP)
 
@@ -482,7 +486,7 @@ def test_orchestration_caller_profiles_generate_delegated_peers(scratch_app: App
     assert settings["session_delegation_history"]["target"] == history_service.service(env.namespace).authority
     assert "session_service_dispatcher" not in settings
     assert "session_service_history" not in settings
-    assert actions.session_dispatcher_callers(env)
+    assert actions.session_dispatcher_delegation_enabled(env)
     assert actions.history_service_callers(env)
 
 
