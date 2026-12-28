@@ -216,9 +216,7 @@ func TestSessionSubscriptionRechecksReadGrant(t *testing.T) {
 	rules.PutIdentity(auth.Identity{Name: other.Name, UID: other.Uid})
 	rules.PutIdentity(auth.Identity{Name: peers.owner.Name, UID: peers.owner.Uid})
 	set := uuid.NewString()
-	rules.PutPolicySet(&policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Name: "read", Uid: set}, Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{
-		Type: sessionaccess.RuleType, Operations: []string{"read"}, TargetIdentity: &resourcepb.SessionIdentity{Uid: other.Uid},
-	}}}})
+	rules.PutPolicySet(&policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Name: "read", Uid: set}, Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{Operations: []resourcepb.SessionAccess_Operation{resourcepb.SessionAccess_READ}, TargetIdentity: &resourcepb.SessionIdentity{Uid: other.Uid}}}}}}})
 	grant := func() {
 		rules.PutBinding(&policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Name: "read"}, Spec: &resourcepb.PolicyBindingSpec{
 			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: peers.owner.Uid}}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: set}},

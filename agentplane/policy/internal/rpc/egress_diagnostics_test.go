@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
@@ -16,22 +15,19 @@ import (
 // diagnosticSetUID is the UID egressDiagnosticRecord gives the set name.
 func diagnosticSetUID(name string) uuid.UUID { return uuid.NewSHA1(uuid.Nil, []byte(name)) }
 
-func egressDiagnosticRecord(name string, rules ...*resourcepb.Rule) identitystore.PolicyRecord {
+func egressDiagnosticRecord(name string, rules ...*resourcepb.Grant) identitystore.PolicyRecord {
 	return identitystore.PolicyRecord{
 		Kind: identitystore.Set, Name: name, UID: diagnosticSetUID(name), Revision: 4,
-		Proto: &recordspb.PolicySet{Generation: 4, Spec: &resourcepb.PolicySetSpec{Rules: rules}},
+		Proto: &recordspb.PolicySet{Generation: 4, Spec: &resourcepb.PolicySetSpec{Grants: rules}},
 	}
 }
 
 func TestEgressDiagnosticsIncludesPostgresAndRefusesMixedInvalidSets(t *testing.T) {
-	postgres := func(port int32) *resourcepb.Rule {
-		return &resourcepb.Rule{
-			Type: resources.PostgresRuleType, CredentialRef: &resourcepb.CredentialRef{Name: "db-reader"},
-			Postgres: &resourcepb.PostgresRule{Host: "db.example.org", Port: port, Username: "app_reader", Databases: []string{"app"}},
-		}
+	postgres := func(port int32) *resourcepb.Grant {
+		return &resourcepb.Grant{Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{CredentialRef: &resourcepb.CredentialRef{Name: "db-reader"}, Endpoint: &resourcepb.PostgresRule{Host: "db.example.org", Port: port, Username: "app_reader", Databases: []string{"app"}}}}}
 	}
-	http := &resourcepb.Rule{Type: resources.EgressRuleType, Hosts: []string{"api.example.org"}}
-	invalidHTTP := &resourcepb.Rule{Type: resources.EgressRuleType, Hosts: []string{strings.Repeat("x", 257)}}
+	http := &resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"api.example.org"}}}}
+	invalidHTTP := &resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{strings.Repeat("x", 257)}}}}
 
 	project, err := egressDiagnostics([]identitystore.PolicyRecord{
 		egressDiagnosticRecord("postgres-only", postgres(5432)),

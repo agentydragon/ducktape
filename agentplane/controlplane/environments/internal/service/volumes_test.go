@@ -6,6 +6,7 @@ import (
 	"time"
 
 	pb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/volumebacking"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
@@ -14,10 +15,12 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"github.com/google/uuid"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/sets"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -41,6 +44,63 @@ func createVolumePool(t *testing.T, rpc pb.EnvironmentServiceClient, class strin
 		t.Fatal(err)
 	}
 	return p.Pool.Uid
+}
+
+func TestVolumeManagerOnlyHasUnaryVolumeAccess(t *testing.T) {
+	objects := baseReader(t)
+	const manager = peertls.AppURI
+	s := newService(t, newPolicy(t), objects.reading(claimServer{objects.objects}), runtimeconfig.Catalog{}, Options{
+		Claims: environmentclaims.Disabled(), ServiceManagers: sets.New(manager), VolumeManagers: sets.New(peertls.ActionsURI),
+	})
+	methods, err := (Callers{Managers: []string{manager}, VolumeManagers: []string{peertls.ActionsURI}}).Methods(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rpc := pb.NewEnvironmentServiceClient(serveFixture(t, methods, func(server *grpc.Server) { pb.RegisterEnvironmentServiceServer(server, s) }))
+	pool, err := rpc.CreateStoragePool(serviceContext(t, manager), testPool("test-pool", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := serviceContext(t, peertls.ActionsURI)
+	r := &pb.CreateVolumeRequest{
+		Uid:     uuid.NewString(),
+		Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
+		Layout:  volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE,
+		PoolUid: pool.Pool.Uid, CapacityBytes: 1<<30 + 1,
+	}
+	for range 2 {
+		if _, err := rpc.CreateVolume(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := rpc.GetVolume(ctx, &pb.GetVolumeRequest{Uid: r.Uid}); err != nil || got.Volume.CapacityBytes != r.CapacityBytes {
+		t.Fatalf("get volume = %v, %v", got, err)
+	}
+	if got, err := rpc.ListVolumes(ctx, &pb.ListVolumesRequest{}); err != nil || len(got.Volumes) != 1 {
+		t.Fatalf("list volumes = %v, %v", got, err)
+	}
+	denied := func(method string, err error) {
+		t.Helper()
+		if status.Code(err) != codes.PermissionDenied {
+			t.Fatalf("%s: want permission denied, got %v", method, err)
+		}
+	}
+	stream, err := rpc.WatchVolumes(ctx, &pb.WatchVolumesRequest{})
+	if err == nil {
+		_, err = stream.Recv()
+	}
+	denied("watch volumes", err)
+	_, err = rpc.CreateStoragePool(ctx, testPool("blocked", nil))
+	denied("create pool", err)
+	_, err = rpc.ListStoragePools(ctx, &pb.ListStoragePoolsRequest{})
+	denied("list pools", err)
+	_, err = rpc.CreateEnvironment(ctx, &pb.CreateEnvironmentRequest{Name: "blocked", WorkspaceVolumeUid: r.Uid})
+	denied("attach volume", err)
+	_, err = rpc.DeleteEnvironment(ctx, &pb.DeleteEnvironmentRequest{EnvironmentUid: uuid.NewString()})
+	denied("delete environment", err)
+	if _, err := rpc.DeleteVolume(ctx, &pb.DeleteVolumeRequest{Uid: r.Uid}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestCreateVolumeRejectsUnspecifiedAndUnknownEnums(t *testing.T) {

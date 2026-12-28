@@ -52,6 +52,7 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/emptypb"
 	corev1 "k8s.io/api/core/v1"
 )
@@ -186,7 +187,7 @@ func testConfig(backendURL string) config {
 		settings: &llmingressconfig.Settings{
 			LitellmUrl:  proto.String(backendURL),
 			Attribution: defaultAttribution(),
-			Forwarding:  legacyForwarding(),
+			Forwarding:  testForwarding(),
 		},
 		liteLLMKey: testBackendKey,
 	}
@@ -856,7 +857,7 @@ func TestRealBinaryStartsWithSettingsFileAndExplicitSecret(t *testing.T) {
 			policyAddress, ca.RootFile, peertls.PolicyControllerURI, serverFiles.CertFile, serverFiles.KeyFile, peertls.LLMIngressURI) +
 		"litellm_url: " + backendServer.URL + "\n" +
 		"models:\n  - model: configured/model\n    total_context_budget_tokens: 8192\n" +
-		"log_level: LOG_LEVEL_INFO\n"
+		"log_level: LOG_LEVEL_INFO\n" + forwardingSettings
 	if err := os.WriteFile(settings, []byte(settingsYAML), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1166,4 +1167,18 @@ func (f *fakePolicy) WatchIdentities(_ *policypb.WatchIdentitiesRequest, stream 
 	}
 	<-stream.Context().Done()
 	return stream.Context().Err()
+}
+
+func testForwarding() *llmingressconfig.Forwarding {
+	return &llmingressconfig.Forwarding{
+		HttpSlots:           proto.Int32(100),
+		SlotWaitTimeout:     durationpb.New(5 * time.Second),
+		DialTimeout:         durationpb.New(5 * time.Second),
+		TlsHandshakeTimeout: durationpb.New(5 * time.Second),
+		TcpKeepAlive:        durationpb.New(30 * time.Second),
+		WriteTimeout:        durationpb.New(60 * time.Second),
+		IdleConnTimeout:     durationpb.New(90 * time.Second),
+		MaxIdleConns:        proto.Int32(100),
+		MaxIdleConnsPerHost: proto.Int32(20),
+	}
 }

@@ -60,6 +60,7 @@ def guest_config_data(
     llm_url = llm_ingress.proxied_url(namespace)
     config = config_pb2.Configuration(
         version=3,
+        deadlines=env.runtime_deadlines,
         session_reconcile_concurrency=session_reconcile_concurrency,
         codex_readiness=codex_readiness,
         state_dir=state["mount"],

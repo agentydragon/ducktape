@@ -21,6 +21,7 @@ func appSVIDTLS(serverURI string) map[string]any {
 
 func requiredSettings() map[string]any {
 	return map[string]any{
+		"database_pool": map[string]any{"max_open": 16, "max_idle": 8},
 		"models": map[string]any{
 			"models": []any{map[string]any{
 				"model": "model-a", "display_name": "Model A", "reasoning_efforts": []string{"low"},
@@ -142,6 +143,10 @@ func TestUnknownAndRetiredKeysAreIgnored(t *testing.T) {
 	if c.DatabaseURL != "postgresql://test-user@db.test.invalid/agentplane" {
 		t.Fatalf("the file replaced the database Secret: %q", c.DatabaseURL)
 	}
+}
+
+func TestMissingDatabasePool(t *testing.T) {
+	refused(t, func(s map[string]any) { delete(s, "database_pool") }, "database_pool")
 }
 
 func TestServiceCallersPresentTheAppSVIDToTheirService(t *testing.T) {

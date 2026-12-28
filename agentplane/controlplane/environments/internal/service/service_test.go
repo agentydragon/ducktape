@@ -569,7 +569,7 @@ func TestStoragePoolIdentityRead(t *testing.T) {
 				const uid = "00000000-0000-4000-8000-00000000000e"
 				rules.PutPolicySet(&policypb.PolicySet{
 					Identity: &policypb.PolicyResourceIdentity{Namespace: discoveryNamespace, Name: "pool", Uid: uid},
-					Spec:     &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: "storage_pool", Operations: []string{"read"}}}},
+					Spec:     &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_ReadStoragePoolInventory{ReadStoragePoolInventory: &resourcepb.ReadStoragePoolInventory{}}}}},
 				})
 				rules.PutBinding(&policypb.PolicyBinding{
 					Identity: &policypb.PolicyResourceIdentity{Namespace: discoveryNamespace, Name: "grant"},

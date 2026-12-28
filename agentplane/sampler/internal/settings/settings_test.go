@@ -135,6 +135,7 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 		}, "admin_service_callers", "string.service_spiffe_id"},
 		{"no connections", func(c *samplerconfig.Settings) { c.Connections = nil }, "connections", "map.min_pairs"},
 		{"no models", func(c *samplerconfig.Settings) { c.Models = nil }, "models", "map.min_pairs"},
+		{"missing pool", func(c *samplerconfig.Settings) { c.DatabasePool = nil }, "database_pool", "required"},
 		{"no capacity", func(c *samplerconfig.Settings) { c.MaxLiveSessions = proto.Int32(0) }, "max_live_sessions", "int32.gt"},
 		{"zero lease", func(c *samplerconfig.Settings) { c.Lease = durationpb.New(0) }, "lease", "duration.gt"},
 		{"zero turn timeout", func(c *samplerconfig.Settings) { c.TurnTimeout = durationpb.New(0) }, "turn_timeout", "duration.gt"},

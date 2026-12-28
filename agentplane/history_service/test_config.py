@@ -11,10 +11,14 @@ from agentplane.history_service import config_pb2
 from agentplane.identity.auth import listener_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2
 from agentplane.postgres.background import runner_pb2
+from agentplane.proto.database_pool_pb2 import DatabasePool
 
 
 def _settings() -> config_pb2.Settings:
     return config_pb2.Settings(
+        read_database_pool=DatabasePool(max_open=6, max_idle=3),
+        fold_database_pool=DatabasePool(max_open=4, max_idle=2),
+        ingress_database_pool=DatabasePool(max_open=12, max_idle=6),
         rpc=listener_pb2.Listener(
             listen_address="0.0.0.0:8080",
             tls=listener_pb2.TLS(cert_file="/test/history.crt", key_file="/test/history.key"),

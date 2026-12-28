@@ -21,15 +21,8 @@ import (
 const (
 	// refreshSkew is how long before its expiry a token is refreshed.
 	refreshSkew = time.Minute
-	// claimTTL is how long a replica's claim on a token keeps the other replicas from refreshing it.
-	claimTTL = 30 * time.Second
-	// sweepInterval is how often Run refreshes the tokens that are due.
-	sweepInterval = 30 * time.Second
 	// sweepLock is the PostgreSQL advisory lock a sweep holds, the Python service's too: "AGPMCREF".
 	sweepLock int64 = 0x4147504D43524546
-	// firstRetryDelay and maxRetryDelay pace the retries of a refresh that may pass: doubling from the first.
-	firstRetryDelay = 30 * time.Second
-	maxRetryDelay   = 15 * time.Minute
 )
 
 // Token is what the server's linkage holds now, refreshed first when it is due; nil when no account is linked to it.
@@ -56,10 +49,10 @@ func (a *Authority) Token(ctx context.Context, serverID string) (*Token, error) 
 	return &token, nil
 }
 
-// Run refreshes the tokens that are due every sweepInterval until ctx ends, on one replica at a time: the one that
+// Run refreshes the tokens that are due periodically until ctx ends, on one replica at a time: the one that
 // holds the sweep's advisory lock. A token is also refreshed when Token reads it.
 func (a *Authority) Run(ctx context.Context) {
-	sweeps := time.NewTicker(sweepInterval)
+	sweeps := time.NewTicker(a.timing.SweepInterval)
 	defer sweeps.Stop()
 	for {
 		if err := a.sweep(ctx); err != nil && ctx.Err() == nil {
@@ -119,7 +112,7 @@ func (a *Authority) refreshIfDue(ctx context.Context, server *actionconfig.McpSe
 		ServerID:              server.GetServerId(),
 		RefreshClaimID:        new(uuid.New()),
 		RefreshRetryAt:        &at,
-		RefreshClaimExpiresAt: new(at.Add(claimTTL)),
+		RefreshClaimExpiresAt: new(at.Add(a.timing.ClaimTTL)),
 		ExpiresAt:             new(at.Add(refreshSkew)),
 		RefreshFailureAction:  new(string(RefreshRetrying)),
 	})
@@ -191,7 +184,7 @@ func (a *Authority) storeFailure(ctx context.Context, server *actionconfig.McpSe
 		failures++
 		var retryAt *time.Time
 		if failure.action == RefreshRetrying {
-			retryAt = new(now().Add(retryDelay(int(failures))))
+			retryAt = new(now().Add(a.timing.retryDelay(int(failures))))
 		}
 		if err := sqlcdb.New(tx).RecordFailure(ctx, sqlcdb.RecordFailureParams{
 			ID:                   c.stateID,
@@ -213,11 +206,11 @@ func (a *Authority) storeFailure(ctx context.Context, server *actionconfig.McpSe
 }
 
 // retryDelay is how long after its attempts-th failure a refresh that may pass is tried again.
-func retryDelay(attempts int) time.Duration {
+func (t Timing) retryDelay(attempts int) time.Duration {
 	if attempts <= 0 {
 		return 0
 	}
-	backoff := retry.WithCappedDuration(maxRetryDelay, retry.NewExponential(firstRetryDelay))
+	backoff := retry.WithCappedDuration(t.MaxRetryDelay, retry.NewExponential(t.FirstRetryDelay))
 	delay, _ := backoff(uint64(attempts - 1))
 	return delay
 }

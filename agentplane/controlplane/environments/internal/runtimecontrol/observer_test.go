@@ -23,6 +23,7 @@ import (
 type passiveRuntime struct {
 	environmentruntimepb.UnimplementedEnvironmentRuntimeServer
 	requests chan *environmentruntimepb.WatchStateRequest
+	deadline chan time.Time
 	response *environmentruntimepb.WatchStateResponse
 }
 
@@ -30,6 +31,8 @@ func (r *passiveRuntime) WatchState(
 	request *environmentruntimepb.WatchStateRequest,
 	stream grpc.ServerStreamingServer[environmentruntimepb.WatchStateResponse],
 ) error {
+	deadline, _ := stream.Context().Deadline()
+	r.deadline <- deadline
 	r.requests <- request
 	if err := stream.Send(r.response); err != nil {
 		return err
@@ -74,6 +77,7 @@ func TestRuntimeWatcherBindsDirectlyAndForwardsOnlyGatewayFacts(t *testing.T) {
 	}
 	server := grpc.NewServer(grpc.Creds(serverCredentials))
 	runtime := &passiveRuntime{
+		deadline: make(chan time.Time, 1),
 		requests: make(chan *environmentruntimepb.WatchStateRequest, 1),
 		response: &environmentruntimepb.WatchStateResponse{
 			EnvironmentUid: "sandbox-uid", IncarnationUid: "pod-uid", EnvironmentRuntimeBootId: "runtime-boot",
@@ -99,12 +103,16 @@ func TestRuntimeWatcherBindsDirectlyAndForwardsOnlyGatewayFacts(t *testing.T) {
 	gateway := &observationGateway{binding: make(chan *environmentruntimepb.GatewayLifecycleServiceObserveRequest, 1)}
 	proxy := grpc.NewServer(grpc.Creds(gatewayCredentials))
 	environmentruntimepb.RegisterGatewayLifecycleServiceServer(proxy, gateway)
-	client, err := NewLifecycleGateway(grpcserver.Serve(t, proxy), ca.IssueClientTLS(t, peertls.SandboxControllerURI, peertls.SandboxControllerURI), "owner")
+	client, err := NewLifecycleGateway(grpcserver.Serve(t, proxy), ca.IssueClientTLS(t, peertls.SandboxControllerURI, peertls.SandboxControllerURI), "owner", 7*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	watcher := RuntimeWatcher{Gateway: client, Security: peertls.Security{Mode: peertls.MutualTLS, TLS: &controllerTLS}}
+	watcher := RuntimeWatcher{
+		Gateway: client, Security: peertls.Security{Mode: peertls.MutualTLS, TLS: &controllerTLS},
+		HeartbeatTimeout: 2 * time.Second,
+	}
+	started := time.Now()
 	go func() {
 		result <- watcher.Watch(ctx, pin, func(response *environmentruntimepb.WatchStateResponse) error {
 			responses <- response
@@ -114,6 +122,7 @@ func TestRuntimeWatcherBindsDirectlyAndForwardsOnlyGatewayFacts(t *testing.T) {
 
 	select {
 	case request := <-runtime.requests:
+		checkRPCDeadline(t, <-runtime.deadline, started, watcher.HeartbeatTimeout)
 		if request.GetEnvironmentUid() != pin.EnvironmentUID || request.GetIncarnationUid() != pin.IncarnationUID ||
 			!request.GetObserveOnly() {
 			t.Fatalf("WatchState request = %v, want passive watch for this Sandbox incarnation", request)
@@ -144,5 +153,26 @@ func TestRuntimeWatcherBindsDirectlyAndForwardsOnlyGatewayFacts(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("RuntimeWatcher did not stop after context cancellation")
+	}
+
+	// The gateway sends one frame and then stays silent.
+	silentCtx, stop := context.WithTimeout(t.Context(), 5*time.Second)
+	defer stop()
+	watcher.HeartbeatTimeout = 500 * time.Millisecond
+	var received bool
+	err = watcher.Watch(silentCtx, pin, func(*environmentruntimepb.WatchStateResponse) error {
+		received = true
+		return nil
+	})
+	if !received || err == nil || err.Error() != "gateway Runtime observation timed out" {
+		t.Fatalf("silent watch: received=%t, err=%v", received, err)
+	}
+}
+
+func checkRPCDeadline(t *testing.T, deadline, started time.Time, timeout time.Duration) {
+	t.Helper()
+	// gRPC transmits a rounded remaining duration, not an absolute deadline.
+	if deadline.Before(started.Add(timeout-time.Millisecond)) || deadline.After(time.Now().Add(timeout+time.Millisecond)) {
+		t.Fatalf("RPC deadline %v, want %v from call start", deadline, timeout)
 	}
 }

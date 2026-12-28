@@ -1,7 +1,9 @@
 package supervision
 
 import (
+	"flag"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -15,10 +17,14 @@ import (
 // the target. Keeping the stream descriptors out of systemd lets EOF follow
 // the processes that actually hold each pipe, even if descendants stay alive.
 func RunCommandHelper(args []string) int {
-	if len(args) != 1 || !filepath.IsAbs(args[0]) {
+	flags := flag.NewFlagSet("command-helper", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	var d CommandTimeouts
+	d.BindFlags(flags)
+	if flags.Parse(args) != nil || d.Validate() != nil || flags.NArg() != 1 || !filepath.IsAbs(flags.Arg(0)) {
 		return 125
 	}
-	conn, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: args[0], Net: "unix"})
+	conn, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: flags.Arg(0), Net: "unix"})
 	if err != nil {
 		return 125
 	}
@@ -27,9 +33,9 @@ func RunCommandHelper(args []string) int {
 	if err != nil || credentials.Uid != 0 {
 		return 125
 	}
-	_ = conn.SetDeadline(time.Now().Add(commandStartupTimeout))
+	_ = conn.SetDeadline(time.Now().Add(d.Startup))
 	config, pidfd, err := prepareCommandHelper(conn)
-	replyErr := writeCommandReady(conn, pidfd, err)
+	replyErr := d.writeCommandReady(conn, pidfd, err)
 	if pidfd != nil {
 		_ = pidfd.Close()
 	}
@@ -38,7 +44,7 @@ func RunCommandHelper(args []string) int {
 	}
 	// The socket is close-on-exec. If exec returns, report the failure instead.
 	err = syscall.Exec(config.Path, config.Argv, config.Environment)
-	_ = writeCommandReply(conn, commandReply{Error: fmt.Sprintf("exec command: %v", err)})
+	_ = d.writeCommandReply(conn, commandReply{Error: fmt.Sprintf("exec command: %v", err)})
 	return 125
 }
 

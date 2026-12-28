@@ -101,8 +101,8 @@ func TestPolicySetLifecycle(t *testing.T) {
 		}}
 	}, func(store *recordstest.Store[*resourcepb.PolicySetSpec]) records.Operations[*v1alpha1.PolicySet, *resourcepb.PolicySetSpec] {
 		return sets(setService{Store: store})
-	}, &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: "egress", Hosts: []string{"one.test"}}}},
-		&resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: "egress", Hosts: []string{"two.test"}}}},
+	}, &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"one.test"}}}}}},
+		&resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"two.test"}}}}}},
 		func(cr *v1alpha1.PolicySet) { cr.Spec.ForProvider.Rules[0].Hosts = []string{"two.test"} })
 }
 
@@ -120,7 +120,7 @@ func TestPolicySetCarriesProfileScopeToPolicyService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := wire.GetRules()[0]; got.GetPolicy().GetExecutionProfileId() != "caller" {
+	if got := wire.GetGrants()[0]; got.GetAutoApprove().GetExecutionProfileId() != "caller" {
 		t.Fatalf("PolicyService received %v", got)
 	}
 }
@@ -132,7 +132,7 @@ func TestStoragePoolReadForAllIdentities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := wire.GetRules()[0]; got.GetType() != "storage_pool" || len(got.GetOperations()) != 1 || got.GetOperations()[0] != "read" {
+	if got := wire.GetGrants(); len(got) != 1 || got[0].GetReadStoragePoolInventory() == nil {
 		t.Fatalf("PolicyService received %v", got)
 	}
 	binding := &v1alpha1.PolicyBinding{}

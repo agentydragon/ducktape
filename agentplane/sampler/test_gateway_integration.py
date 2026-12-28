@@ -311,10 +311,9 @@ async def test_parent_cli_delegates_to_native_and_central_children(
         await manager.create_policy_set(
             "parent-actions",
             {
-                "rules": [
+                "grants": [
                     {
-                        "type": "action_auto_approve",
-                        "policy": {
+                        "autoApprove": {
                             "type": "exact_actions",
                             "actions": {
                                 "sessions": ["create", "submit_input", "get_session", "get_dispatch"],
@@ -325,7 +324,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                                     "read_session_events",
                                 ],
                             },
-                        },
+                        }
                     }
                 ]
             },
@@ -470,18 +469,20 @@ async def test_parent_cli_delegates_to_native_and_central_children(
         await manager.create_policy_set(
             "bind-child",
             {
-                "rules": [
+                "grants": [
                     {
-                        "type": "session_access",
-                        "operations": ["create"],
-                        "targetIdentity": MessageToDict(sandbox.execution_identity),
+                        "session": {
+                            "operations": ["CREATE"],
+                            "targetIdentity": MessageToDict(sandbox.execution_identity),
+                        }
                     },
                     {
-                        "type": "environment",
-                        "operations": ["bind_session"],
-                        "environments": [
-                            {"sandbox": {"name": sandbox.name, "uid": sandbox.uid}, "boundIdentity": {"self": True}}
-                        ],
+                        "environment": {
+                            "operations": ["BIND_SESSION"],
+                            "environments": [
+                                {"sandbox": {"name": sandbox.name, "uid": sandbox.uid}, "boundIdentity": {"self": True}}
+                            ],
+                        }
                     },
                 ]
             },

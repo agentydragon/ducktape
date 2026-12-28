@@ -347,6 +347,8 @@ def mount_settings(
         namespace=namespace,
         metrics_bind_address=f":{_CONTROLLER_METRICS.number}",
         health_probe_bind_address=f":{_HEALTH_PORT}",
+        runtime_watch_heartbeat_timeout=env.runtime_watch_heartbeat_timeout,
+        quiesce_timeout=env.quiesce_timeout,
         lifecycle_gateway_target=runtime_gateway.service(namespace).authority,
         record_store=config_pb2.RecordStore(database_max_connections=_DATABASE_CONNECTIONS),
     )

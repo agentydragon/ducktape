@@ -71,7 +71,11 @@ func egressCredentialUID(service PolicyService) getReferenceUID {
 }
 
 func policySetDesired(ctx context.Context, service PolicyService, cr *v1alpha1.PolicySet, previous *resourcepb.PolicySetSpec) (*resourcepb.PolicySetSpec, error) {
-	spec, err := resourceproto.Encode(cr.Spec.ForProvider, &resourcepb.PolicySetSpec{})
+	decl, err := resourceproto.Encode(cr.Spec.ForProvider, &resourcepb.PolicySetDeclaration{})
+	if err != nil {
+		return nil, err
+	}
+	spec, err := grants.Compile(decl)
 	if err != nil {
 		return nil, err
 	}
@@ -94,8 +98,8 @@ func policySetDesired(ctx context.Context, service PolicyService, cr *v1alpha1.P
 	if err != nil {
 		return nil, err
 	}
-	for _, rule := range spec.GetRules() {
-		if credential := rule.GetCredentialRef(); credential != nil {
+	for _, rule := range spec.GetGrants() {
+		if credential := grants.Credential(rule); credential != nil {
 			credential.Uid = resolved[credential.GetName()]
 		}
 	}
@@ -106,8 +110,8 @@ func credentialReferences(spec *resourcepb.PolicySetSpec) ([]string, map[string]
 	names := make([]string, 0)
 	uids := make(map[string]string)
 	pinned := make(map[string]bool)
-	for _, rule := range spec.GetRules() {
-		credential := rule.GetCredentialRef()
+	for _, rule := range spec.GetGrants() {
+		credential := grants.Credential(rule)
 		if credential == nil {
 			continue
 		}
@@ -297,7 +301,7 @@ func sets(service PolicyService) records.Operations[*v1alpha1.PolicySet, *resour
 			if err != nil {
 				return records.Record[*resourcepb.PolicySetSpec]{}, err
 			}
-			spec, err := grants.Legacy(got.GetSpec())
+			spec := got.GetSpec()
 			return records.Record[*resourcepb.PolicySetSpec]{Key: keyOf(got.GetIdentity()), Spec: spec}, err
 		},
 		Create: func(ctx context.Context, name, key string, spec *resourcepb.PolicySetSpec) error {

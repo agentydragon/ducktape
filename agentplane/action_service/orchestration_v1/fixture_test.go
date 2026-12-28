@@ -75,9 +75,7 @@ func newFixture(t *testing.T) fixture {
 	objects := fake.NewClientBuilder().WithScheme(scheme).Build()
 	identities := policyservice.New(t, namespace, peertls.ActionsURI)
 	for _, name := range []string{testDefaultPolicy, testExtraPolicy} {
-		identities.SeedDatabasePolicySet(t, name, &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{
-			Type: "egress", Hosts: []string{"test.invalid"},
-		}}})
+		identities.SeedDatabasePolicySet(t, name, &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"test.invalid"}}}}}})
 	}
 	policy := identities.Policy()
 	records := servicetest.NewRecords(t)

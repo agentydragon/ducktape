@@ -123,9 +123,13 @@ func policyRecord[T sqlcdb.PolicyByNameRow | sqlcdb.PolicyByUIDRow | sqlcdb.Poli
 		return PolicyRecord{}, fmt.Errorf("read %s %q: %w", p.Kind, p.Name, err)
 	}
 	if set, ok := p.Proto.(*recordspb.PolicySet); ok {
-		set.Spec, err = grants.Legacy(set.Spec)
-		if err != nil {
-			return PolicyRecord{}, fmt.Errorf("read PolicySet %q: %w", p.Name, err)
+		if len(set.GetSpec().GetGrants()) == 0 || len(set.GetSpec().ProtoReflect().GetUnknown()) != 0 {
+			return PolicyRecord{}, fmt.Errorf("read PolicySet %q: invalid grant encoding", p.Name)
+		}
+		for _, grant := range set.Spec.Grants {
+			if err := grants.Check(grant); err != nil {
+				return PolicyRecord{}, fmt.Errorf("read PolicySet %q: %w", p.Name, err)
+			}
 		}
 	}
 	if err := p.checkOwner(); err != nil {

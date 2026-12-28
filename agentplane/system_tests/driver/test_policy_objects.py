@@ -24,7 +24,7 @@ def _policy_manager(monkeypatch: pytest.MonkeyPatch, delete: Callable[[str], Awa
         async def create_policy_set(
             self, name: str, spec: Mapping[str, Any], *, idempotency_key: str
         ) -> policy_service_pb2.PolicySet:
-            assert spec == {"rules": []}
+            assert spec == {"grants": []}
             assert idempotency_key
             operations.append(("create", name))
             result = policy_service_pb2.PolicySet()

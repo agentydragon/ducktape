@@ -12,7 +12,11 @@ import (
 
 const databaseURLEnv = settingPrefix + "DISPATCHER_DATABASE_URL=postgres://user:never-print-this@queue/dispatcher"
 
-const requiredFile = `sandbox_namespace: agentplane
+const (
+	wakeBudget        = "wake_budget: {attempts_per_caller: 2, window: 90s, deadline: 45s}\n"
+	databasePool      = "database_pool: {max_open: 8, max_idle: 4}\n"
+	requiredFile      = wakeBudget + withoutWakeBudget
+	withoutWakeBudget = databasePool + `sandbox_namespace: agentplane
 background_migrations: {lease: 60s, lock_timeout: 1s, batch_delay: 0s, pass_delay: 0s, poll: 1s, max_retained_wal_bytes: 1073741824, status_interval: 1s}
 policy_namespace: agentplane
 identity_claims: disabled
@@ -31,6 +35,7 @@ policy_service:
     key_file: /test/sessions-client-key
     client_uri: spiffe://agentplane/sessions
 `
+)
 
 const sessionsSVID = "cert_file: /tmp/sessions-cert, key_file: /tmp/sessions-key, client_uri: spiffe://agentplane/sessions"
 
@@ -53,13 +58,6 @@ func TestSettingsLoadWithTheirDefaults(t *testing.T) {
 
 func TestWakePolicy(t *testing.T) {
 	c, err := loadTestConfig(t, requiredFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p := c.wakePolicy(); p.AttemptsPerCaller != 10 || p.Window != time.Minute || p.Deadline != 10*time.Minute {
-		t.Fatalf("pre-roll settings: %+v", p)
-	}
-	c, err = loadTestConfig(t, requiredFile+"wake_budget: {attempts_per_caller: 2, window: 90s, deadline: 45s}\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,12 +111,14 @@ func TestIdentityClaimsSettingsAreExplicitAndConsistent(t *testing.T) {
 
 func TestInvalidSettingsAreRefusedWithoutEchoingTheDatabaseURL(t *testing.T) {
 	for name, file := range map[string]string{
-		"missing attempts":             requiredFile + "wake_budget: {window: 60s, deadline: 600s}\n",
-		"missing window":               requiredFile + "wake_budget: {attempts_per_caller: 1, deadline: 600s}\n",
-		"missing deadline":             requiredFile + "wake_budget: {attempts_per_caller: 1, window: 60s}\n",
-		"zero attempts":                requiredFile + "wake_budget: {attempts_per_caller: 0, window: 60s, deadline: 600s}\n",
-		"negative window":              requiredFile + "wake_budget: {attempts_per_caller: 1, window: -1s, deadline: 600s}\n",
-		"zero deadline":                requiredFile + "wake_budget: {attempts_per_caller: 1, window: 60s, deadline: 0s}\n",
+		"missing budget":               withoutWakeBudget,
+		"missing database pool":        strings.Replace(requiredFile, databasePool, "", 1),
+		"missing attempts":             withoutWakeBudget + "wake_budget: {window: 60s, deadline: 600s}\n",
+		"missing window":               withoutWakeBudget + "wake_budget: {attempts_per_caller: 1, deadline: 600s}\n",
+		"missing deadline":             withoutWakeBudget + "wake_budget: {attempts_per_caller: 1, window: 60s}\n",
+		"zero attempts":                withoutWakeBudget + "wake_budget: {attempts_per_caller: 0, window: 60s, deadline: 600s}\n",
+		"negative window":              withoutWakeBudget + "wake_budget: {attempts_per_caller: 1, window: -1s, deadline: 600s}\n",
+		"zero deadline":                withoutWakeBudget + "wake_budget: {attempts_per_caller: 1, window: 60s, deadline: 0s}\n",
 		"no migration settings":        strings.Replace(requiredFile, "background_migrations:", "omitted:", 1),
 		"no queue":                     requiredFile + "max_queued_per_session: 0\n",
 		"no message body":              requiredFile + "mailbox_message_body_limit_bytes: 0\n",

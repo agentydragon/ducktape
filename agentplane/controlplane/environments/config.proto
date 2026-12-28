@@ -54,6 +54,12 @@ message Settings {
     (buf.validate.field).string.min_len = 1
   ];
 
+  // Bounds the initial Runtime binding and silence between gateway observations.
+  // Omitted in pre-rollout settings files: 30s.
+  google.protobuf.Duration runtime_watch_heartbeat_timeout = 13 [(buf.validate.field).duration.gt = {}];
+  // Bounds each gateway Quiesce call. Omitted in pre-rollout settings files: 30s.
+  google.protobuf.Duration quiesce_timeout = 14 [(buf.validate.field).duration.gt = {}];
+
   reserved 9, 10;
   reserved runner_gateway_target, runner_gateway_token_file;
 }
@@ -163,6 +169,15 @@ message EnvironmentService {
   bool independent_volume_defaults = 13;
   // Exact service SVIDs that may read and write templates through the template RPCs.
   repeated string template_writers = 14 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
+    }
+  }];
+
+  // Exact service SPIFFE IDs allowed to create, get, list and delete Volumes.
+  // No watch, pool or Environment authority. Managers already have this access.
+  repeated string volume_managers = 22 [(buf.validate.field).repeated = {
     unique: true
     items: {
       string: {[agentplane.net.peertls.service_spiffe_id]: true}

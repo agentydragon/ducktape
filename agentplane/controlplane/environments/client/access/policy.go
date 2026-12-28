@@ -13,7 +13,6 @@ import (
 )
 
 const (
-	ruleType    = "environment"
 	read        = "read"
 	resume      = "resume"
 	bindSession = "bind_session"
@@ -35,40 +34,49 @@ type Rule struct {
 
 // NewIndex returns the shared Identity grant index for environment rules.
 func NewIndex() *reader.Index[Rule] {
-	return reader.NewIndex(ruleType, ParseRule, resolution.StoragePoolRuleType)
+	return reader.NewIndex(func(g *resourcepb.Grant) bool {
+		return g.GetEnvironment() != nil || g.GetReadStoragePoolInventory() != nil
+	}, ParseRule)
 }
 
 // ParseRule reads one environment rule, refusing operations or fields this slice cannot enforce.
-func ParseRule(rule *resourcepb.Rule) (Rule, error) {
-	if resolution.StoragePoolRead(rule) {
+func ParseRule(g *resourcepb.Grant) (Rule, error) {
+	if len(g.ProtoReflect().GetUnknown()) != 0 {
+		return Rule{}, errors.New("unknown grant fields")
+	}
+	if pool := g.GetReadStoragePoolInventory(); pool != nil && len(pool.ProtoReflect().GetUnknown()) == 0 && len(g.ProtoReflect().GetUnknown()) == 0 {
 		return Rule{StoragePoolRead: true}, nil
 	}
-	if rule.Type != ruleType {
-		return Rule{}, fmt.Errorf("rule type %q is not %q", rule.Type, ruleType)
-	}
-	if len(rule.Operations) == 0 || len(rule.Operations) > 3 {
+	rule := g.GetEnvironment()
+	if len(rule.GetOperations()) == 0 || len(rule.GetOperations()) > 3 {
 		return Rule{}, errors.New("operations must contain read, resume, or bind_session")
 	}
-	seen := map[string]bool{}
-	for _, operation := range rule.Operations {
-		if (operation != read && operation != resume && operation != bindSession) || seen[operation] {
-			return Rule{}, fmt.Errorf("unsupported or duplicate operation %q", operation)
+	var operations []string
+	for _, op := range rule.Operations {
+		var operation string
+		switch op {
+		case resourcepb.EnvironmentAccess_READ:
+			operation = read
+		case resourcepb.EnvironmentAccess_RESUME:
+			operation = resume
+		case resourcepb.EnvironmentAccess_BIND_SESSION:
+			operation = bindSession
+		default:
+			return Rule{}, fmt.Errorf("unsupported operation %v", op)
 		}
-		seen[operation] = true
+		if slices.Contains(operations, operation) {
+			return Rule{}, fmt.Errorf("duplicate operation %q", operation)
+		}
+		operations = append(operations, operation)
 	}
 	if len(rule.Environments) == 0 {
 		return Rule{}, errors.New("environments must name at least one selector")
-	}
-	if rule.Role != nil || rule.Namespaces != nil || rule.ClusterRole != "" || rule.Hosts != nil ||
-		rule.Methods != nil || rule.Paths != nil || rule.CredentialRef != nil || rule.ClusterInternal ||
-		rule.Policy != nil || rule.Targets != nil {
-		return Rule{}, errors.New("fields are not valid for an environment rule")
 	}
 	for i, selector := range rule.Environments {
 		if selector.Sandbox == nil && selector.BoundIdentity == nil {
 			return Rule{}, fmt.Errorf("environments[%d] must name a Sandbox or a bound Identity", i)
 		}
-		if seen[bindSession] && selector.Sandbox != nil && selector.BoundIdentity == nil {
+		if slices.Contains(operations, bindSession) && selector.Sandbox != nil && selector.BoundIdentity == nil {
 			return Rule{}, fmt.Errorf("environments[%d].sandbox must also name boundIdentity for bind_session", i)
 		}
 		if selector.Sandbox != nil && !resolution.EnvironmentTargetPinned(selector.Sandbox) {
@@ -84,7 +92,7 @@ func ParseRule(rule *resourcepb.Rule) (Rule, error) {
 			}
 		}
 	}
-	return Rule{Operations: rule.Operations, Environments: rule.Environments}, nil
+	return Rule{Operations: operations, Environments: rule.Environments}, nil
 }
 
 // Grant is how a caller's Identity grants an operation on a Sandbox.

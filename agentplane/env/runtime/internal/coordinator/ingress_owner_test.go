@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/cosistate"
@@ -20,6 +21,15 @@ import (
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
 	"google.golang.org/protobuf/proto"
 )
+
+func TestInitialSessionDrainTimeout(t *testing.T) {
+	r := &Runtime{config: Config{SessionStartupTimeout: 10 * time.Millisecond}, lifecycleState: state.WrapCore(inmem.NewState())}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	if err := r.waitForInitialSessions(ctx); !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+		t.Fatalf("blocked initial drain: %v, parent: %v", err, ctx.Err())
+	}
+}
 
 type pausedRecoveryState struct {
 	state.State

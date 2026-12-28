@@ -3,7 +3,6 @@ package resolution
 
 import (
 	"fmt"
-	"slices"
 
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
@@ -27,15 +26,15 @@ type PolicySet[R any] struct {
 
 // Catalog caches parsed sets for one rule type. The owner synchronizes access.
 type Catalog[R any] struct {
-	ruleTypes []string
-	parse     func(*resourcepb.Rule) (R, error)
-	byUID     map[string]*ParsedSet[R]
-	byName    map[string]*ParsedSet[R]
+	matches func(*resourcepb.Grant) bool
+	parse   func(*resourcepb.Grant) (R, error)
+	byUID   map[string]*ParsedSet[R]
+	byName  map[string]*ParsedSet[R]
 }
 
-func New[R any](ruleType string, parse func(*resourcepb.Rule) (R, error), extraTypes ...string) *Catalog[R] {
+func New[R any](matches func(*resourcepb.Grant) bool, parse func(*resourcepb.Grant) (R, error)) *Catalog[R] {
 	return &Catalog[R]{
-		ruleTypes: append([]string{ruleType}, extraTypes...), parse: parse,
+		matches: matches, parse: parse,
 		byUID: make(map[string]*ParsedSet[R]), byName: make(map[string]*ParsedSet[R]),
 	}
 }
@@ -49,12 +48,12 @@ type ParsedSet[R any] struct {
 // Parse examines rules of this catalog's type. It does not mutate the catalog.
 func (c *Catalog[R]) Parse(set *policypb.PolicySet) ParsedSet[R] {
 	parsed := PolicySet[R]{Name: set.GetIdentity().GetName(), UID: set.GetIdentity().GetUid(), Generation: set.GetGeneration()}
-	spec, err := grants.Legacy(set.GetSpec())
-	if err != nil {
-		return ParsedSet[R]{set: parsed, err: err}
-	}
-	for number, raw := range spec.GetRules() {
-		if !slices.Contains(c.ruleTypes, raw.GetType()) {
+	for number, raw := range set.GetSpec().GetGrants() {
+		if err := grants.Check(raw); err != nil {
+			parsed.Rules = nil
+			return ParsedSet[R]{set: parsed, err: fmt.Errorf("grants[%d]: %w", number, err)}
+		}
+		if !c.matches(raw) {
 			continue
 		}
 		rule, err := c.parse(raw)

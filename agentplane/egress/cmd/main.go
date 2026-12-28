@@ -265,7 +265,7 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 		return err
 	}
 
-	maxOpen, maxIdle := postgres.PoolLimitsOr(c.settings.GetDatabasePool(), 2, 2)
+	maxOpen, maxIdle := postgres.PoolLimits(c.settings.GetDatabasePool())
 	db, err := database.Open(c.databaseURL, "agentplane-egress-decision-history", maxOpen, maxIdle)
 	if err != nil {
 		return err
@@ -306,7 +306,7 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 		return err
 	}
 	proxyOptions := proxy.Options{
-		CA: ca, UpstreamRoots: roots, Authentication: authentication, Policy: index,
+		CA: ca, UpstreamRoots: roots, UpstreamPools: c.upstreamPools, Authentication: authentication, Policy: index,
 		Upstream: upstream.NewResolver(c.exemptNetworks), RecordDenial: decisions.RecordDenial, CommitAdmission: decisions.CommitAdmission,
 		TLSPassthroughTargets: c.settings.GetTlsPassthroughTargets(),
 		FeatureGates: proxy.FeatureGates{

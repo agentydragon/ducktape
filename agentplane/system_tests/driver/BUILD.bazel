@@ -583,7 +583,6 @@ py_library(
         ":policy_service",
         ":tracing",
         "//agentplane/action_service/api:action_service_pb2",
-        "//agentplane/action_service/policies:resources",
         "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/policy/api:policy_service_pb2",
         "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces

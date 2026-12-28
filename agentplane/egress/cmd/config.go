@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/egressconfig"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/proxy"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
@@ -29,6 +30,7 @@ type config struct {
 	databaseURL    string
 	exemptNetworks []netip.Prefix
 	durations      durations
+	upstreamPools  proxy.UpstreamPoolLimits
 	githubAPI      githubAPI
 }
 
@@ -59,6 +61,22 @@ func resolveGitHubAPI(s *egressconfig.Settings) githubAPI {
 	}
 }
 
+func resolveUpstreamPools(p *egressconfig.UpstreamPools) proxy.UpstreamPoolLimits {
+	if p == nil {
+		// During rollout the new binary may start with the previous ConfigMap.
+		return proxy.UpstreamPoolLimits{
+			MaxCachedUpstreams: 256, MaxIdlePerUpstream: 4,
+			IdleTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second,
+		}
+	}
+	return proxy.UpstreamPoolLimits{
+		MaxCachedUpstreams:  int(p.GetMaxCachedUpstreams()),
+		MaxIdlePerUpstream:  int(p.GetMaxIdlePerUpstream()),
+		IdleTimeout:         p.GetIdleTimeout().AsDuration(),
+		TLSHandshakeTimeout: p.GetTlsHandshakeTimeout().AsDuration(),
+	}
+}
+
 func resolveDurations(s *egressconfig.Settings) durations {
 	postgres := s.GetPostgres()
 	return durations{
@@ -81,12 +99,6 @@ func applyDefaults(s *egressconfig.Settings) {
 	if s.DecisionQueueSize == nil {
 		s.DecisionQueueSize = proto.Int32(2000)
 	}
-	// During rollout the new binary may start with the previous ConfigMap.
-	if s.DecisionWatchQueues == nil {
-		s.DecisionWatchQueues = &egressconfig.DecisionWatchQueues{
-			Listener: proto.Int32(2048), Subscriber: proto.Int32(16), WindowSubscriber: proto.Int32(16),
-		}
-	}
 	if s.DecisionBatchSize == nil {
 		s.DecisionBatchSize = proto.Int32(100)
 	}
@@ -104,7 +116,8 @@ func loadConfig() (config, error) {
 	applyDefaults(settings)
 	c := config{
 		settings: settings, databaseURL: os.Getenv(databaseURLEnv),
-		durations: resolveDurations(settings), githubAPI: resolveGitHubAPI(settings),
+		upstreamPools: resolveUpstreamPools(settings.GetUpstreamPools()),
+		durations:     resolveDurations(settings), githubAPI: resolveGitHubAPI(settings),
 	}
 	for _, network := range settings.GetExemptNetworks() {
 		// The schema's ip_prefix rule already holds; this only converts.

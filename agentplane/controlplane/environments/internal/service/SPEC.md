@@ -89,6 +89,11 @@ mutation-time checks.
 ## Independent Volumes
 
 Direct service managers can create, get, list, watch and delete Volumes without a Sandbox.
+The optional `volume_managers` list grants exact service SPIFFE IDs only the four unary
+Volume methods: create, get, list and delete. This lets the Action Service manage retained
+Volumes without granting a watch, pool access or the ability to attach Volumes to Environments.
+These methods accept only direct service calls.
+
 The App watches these volumes on the Volumes page and fetches them automatically on the Sandboxes page. A reservation
 reports the Environment UID even while it is suspended. The launch
 form offers unattached Bound and Pending claims; creation checks the requested

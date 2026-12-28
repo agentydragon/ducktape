@@ -92,9 +92,6 @@ func (c *config) argumentPatternBudget() time.Duration {
 
 func (c *config) workerTiming() worker.Timing {
 	w := c.settings.GetWorkerTiming()
-	if w == nil {
-		return worker.DefaultTiming()
-	}
 	return worker.Timing{
 		Lease:                 w.GetLease().AsDuration(),
 		Sweep:                 w.GetSweep().AsDuration(),

@@ -87,7 +87,7 @@ message Settings {
   reserved 6, 15, 16;
   reserved docs_timeout_seconds, max_wait_seconds, direct_wait_seconds;
 
-  agentplane.proto.DatabasePool database_pool = 21;
+  agentplane.proto.DatabasePool database_pool = 21 [(buf.validate.field).required = true];
 }
 
 // Whether Connections claim the Identity incarnation they are bound to with PolicyService, so it refuses to delete
