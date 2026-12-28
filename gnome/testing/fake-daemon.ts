@@ -57,6 +57,7 @@ export class FakeViewDaemon {
   releaseName(): void {
     if (this.nameOwner) {
       Gio.bus_unown_name(this.nameOwner);
+      this.nameOwner = 0;
     }
   }
 
