@@ -118,7 +118,7 @@ func TestRuntimeCompactsWithLiveCellAndInFlightNestedTool(t *testing.T) {
 		InsecureLocaltestDirectExecutor: &samplerconfig.DirectExecutor{Target: proto.String(executorTarget)},
 	}
 	manager, peers := newFakeCodeModeManager(t)
-	runtime := New(store, settings, residentsession.NewCodeModeHost(manager.Manager, store, nil, true))
+	runtime := New(store, settings, residentsession.NewCodeModeHost(manager.Manager, store, nil, true, settings.Tools()))
 	cancel, done := startRuntimeForTest(t, runtime)
 	t.Cleanup(func() { cancel(); waitRuntimeDone(t, done) })
 	runtime.Wake(session.ID)

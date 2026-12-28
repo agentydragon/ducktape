@@ -443,6 +443,31 @@ func TestRevokeRejectsStaleOrOwnedBindings(t *testing.T) {
 	}
 }
 
+func TestGrantDiagnosticsIdentifyInvalidApprovalWithoutValues(t *testing.T) {
+	missing := exactActions(nil, "private-action")
+	missing.GetAutoApprove().Evaluator = nil
+	mixed := exactActions(nil, "private-action")
+	mixed.GetAutoApprove().Type = "private-type"
+	badAction := exactActions(nil, "private-action")
+	badAction.GetAutoApprove().Actions["group"].Values[0] = structpb.NewNumberValue(42)
+	for _, tc := range []struct {
+		grant *resourcepb.Grant
+		want  string
+	}{
+		{missing, "grants[1].autoApprove: missing auto-approval evaluator"},
+		{mixed, "grants[1].autoApprove: mixed or unknown auto-approval constraints"},
+		{exactActions(new("private*profile"), "change"), "grants[1].autoApprove.executionProfileId: invalid profile ID"},
+		{badAction, "grants[1].autoApprove.actions: expected lists of strings"},
+		{&resourcepb.Grant{}, "grants[1]: missing permission"},
+	} {
+		spec := &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{exactActions(nil, "change"), tc.grant}}
+		err := checkedPolicySet("grant-validation", spec)
+		if status.Code(err) != codes.InvalidArgument || status.Convert(err).Message() != tc.want {
+			t.Errorf("got %v, want InvalidArgument: %s", err, tc.want)
+		}
+	}
+}
+
 func TestAutoApprovalProfileSelectorSurvivesCRUDValidation(t *testing.T) {
 	for _, check := range []struct {
 		id   *string

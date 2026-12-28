@@ -8,7 +8,6 @@ import (
 	"math"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/journal/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
@@ -352,7 +351,7 @@ func (s *Store) auditJournalSession(ctx context.Context, historyDB *sql.DB, id s
 			if !ok {
 				return JournalAuditSession{}, fmt.Errorf("local journal row %d disappeared inside snapshot", selected[i].first)
 			}
-			entries, blocker, err := decodeAuditLocalRecord(selected[i], payload)
+			entries, blocker, err := decodeAuditLocalRecord(s.eventBlockProfile.ReadLimits, selected[i], payload)
 			if blocker != "" || err != nil {
 				if blocker == "" {
 					blocker = "journal_invalid_record"
@@ -389,7 +388,7 @@ func (s *Store) auditJournalSession(ctx context.Context, historyDB *sql.DB, id s
 				cursors = append(cursors, int64(cursor))
 			}
 		}
-		historyEntries, statuses, rowsRead, bytesRead, overLimit, err := readAuditHistoryEntries(ctx, historyTx, id, cursors, o.MaxEncodedBytesPerSession-result.HistoryEncodedBytesRead)
+		historyEntries, statuses, rowsRead, bytesRead, overLimit, err := readAuditHistoryEntries(ctx, s.eventBlockProfile.ReadLimits, historyTx, id, cursors, o.MaxEncodedBytesPerSession-result.HistoryEncodedBytesRead)
 		if err != nil {
 			return JournalAuditSession{}, err
 		}
@@ -598,7 +597,7 @@ func readAuditLocalPayloads(ctx context.Context, tx *sql.Tx, id string, records 
 	return result, nil
 }
 
-func decodeAuditLocalRecord(meta auditLocalMetadata, payload []byte) ([]*eventlogpb.EventEntry, string, error) {
+func decodeAuditLocalRecord(readLimits blockReadLimits, meta auditLocalMetadata, payload []byte) ([]*eventlogpb.EventEntry, string, error) {
 	if meta.kind == "row" {
 		if blockPayloadInEventRow(payload) {
 			return nil, "journal_unsupported_row", nil
@@ -612,7 +611,7 @@ func decodeAuditLocalRecord(meta auditLocalMetadata, payload []byte) ([]*eventlo
 		}
 		return []*eventlogpb.EventEntry{entry}, "", nil
 	}
-	frames, classification, err := decodeJournalBlock(payload, meta.first, meta.last)
+	frames, classification, err := decodeJournalBlock(readLimits, payload, meta.first, meta.last)
 	if err != nil {
 		return nil, "journal_" + string(classification) + "_block", err
 	}
@@ -672,7 +671,7 @@ func sameAuditEntry(a, b *eventlogpb.EventEntry) bool {
 	return err == nil && string(left) == string(right)
 }
 
-func readAuditHistoryEntries(ctx context.Context, tx *sql.Tx, sessionID string, cursors []int64, byteLimit int64) (map[uint64]*eventlogpb.EventEntry, map[uint64]string, int64, int64, bool, error) {
+func readAuditHistoryEntries(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID string, cursors []int64, byteLimit int64) (map[uint64]*eventlogpb.EventEntry, map[uint64]string, int64, int64, bool, error) {
 	entries := make(map[uint64]*eventlogpb.EventEntry, len(cursors))
 	statuses := make(map[uint64]string)
 	if len(cursors) == 0 || len(cursors) > journalAuditPageEntries {
@@ -715,7 +714,7 @@ func readAuditHistoryEntries(ctx context.Context, tx *sql.Tx, sessionID string, 
 		return nil, nil, 0, 0, false, err
 	}
 	for _, block := range blocks {
-		frames, err := eventblock.Decode(block.Payload)
+		frames, err := readLimits.Decode(block.Payload)
 		if err != nil {
 			return nil, nil, 0, 0, false, fmt.Errorf("decode History block at %d: %w", block.FirstCursor, err)
 		}

@@ -5538,6 +5538,13 @@ data:
       commit_byte_limit: 4194304
       frame_queue_limit: 16
       event_block_writes: true
+      event_block_profile:
+        read_limits:
+          max_bytes: 8388608
+          max_entries: 256
+        write_limits:
+          max_bytes: 8388608
+          max_entries: 256
       writer_namespaces:
         - agentplane-staging
       sampler_service_actor: spiffe://agentplane/central-sampler
@@ -6231,6 +6238,16 @@ data:
       "event_block_v2_writes": true,
       "history_export_page_entries": 512,
       "history_export_pages_per_turn": 4,
+      "event_block_profile": {
+        "read_limits": {
+          "max_bytes": 8388608,
+          "max_entries": 256
+        },
+        "write_limits": {
+          "max_bytes": 8388608,
+          "max_entries": 256
+        }
+      },
       "provider_read_buffer_bytes": 524288,
       "provider_attempt_budget": 10,
       "provider_response_header_timeout": "120s",
@@ -6303,6 +6320,12 @@ data:
         "code_mode_journal_queue_events": 256,
         "content_working_set_bytes": 1048576,
         "content_working_set_entries": 1024
+      },
+      "tool_budgets": {
+        "foreground_yield_ms": 30000,
+        "background_yield_ms": 300000,
+        "view_image_bytes": 33554432,
+        "prompt_image_input_bytes": 1073741824
       }
     }
 immutable: false
@@ -7658,6 +7681,8 @@ data:
     database_pool:
       max_open: 16
       max_idle: 8
+    thread_page_size: 200
+    notice_page_size: 100
 immutable: false
 ---
 apiVersion: v1
@@ -11892,7 +11917,13 @@ data:
           executor_kind: EXECUTOR_KIND_ENVIRONMENTS
         available: true
         actions:
+          create:
+            allowed_profiles:
+              - action_service
           create_volume:
+            allowed_profiles:
+              - action_service
+          delete:
             allowed_profiles:
               - action_service
           delete_volume:

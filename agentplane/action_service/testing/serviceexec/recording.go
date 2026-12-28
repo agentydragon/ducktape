@@ -70,6 +70,8 @@ type RecordingBackend struct {
 	GotList        *environmentpb.ListEnvironmentsRequest
 	GotGet         *environmentpb.GetEnvironmentRequest
 	GotPool        *environmentpb.GetStoragePoolRequest
+	GotCreate      *environmentpb.CreateEnvironmentRequest
+	GotDelete      *environmentpb.DeleteEnvironmentRequest
 	CreatedVolume  *environmentpb.CreateVolumeRequest
 	GotResume      *environmentpb.ResumeEnvironmentRequest
 	ResumeResponse *environmentpb.ResumeEnvironmentResponse
@@ -113,6 +115,18 @@ func (b *RecordingBackend) GetEnvironment(ctx context.Context, request *environm
 		}
 	}
 	return &environmentpb.GetEnvironmentResponse{Environment: descriptor}, nil
+}
+
+func (b *RecordingBackend) CreateEnvironment(ctx context.Context, request *environmentpb.CreateEnvironmentRequest) (*environmentpb.CreateEnvironmentResponse, error) {
+	b.assertCaller(ctx)
+	b.GotCreate = proto.CloneOf(request)
+	return &environmentpb.CreateEnvironmentResponse{Name: request.Name, Uid: CommandID}, nil
+}
+
+func (b *RecordingBackend) DeleteEnvironment(ctx context.Context, request *environmentpb.DeleteEnvironmentRequest) (*environmentpb.DeleteEnvironmentResponse, error) {
+	b.assertCaller(ctx)
+	b.GotDelete = proto.CloneOf(request)
+	return &environmentpb.DeleteEnvironmentResponse{}, nil
 }
 
 func (b *RecordingBackend) GetStoragePool(ctx context.Context, request *environmentpb.GetStoragePoolRequest) (*environmentpb.GetStoragePoolResponse, error) {

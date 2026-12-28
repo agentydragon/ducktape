@@ -73,7 +73,7 @@ func dataURL(mime string, data []byte) string {
 func TestPrepareOutputImagesResizesAndRelabels(t *testing.T) {
 	oversized := encodedImage(t, 3000, 1000, encodePNG)
 	small := encodedImage(t, 64, 32, encodeJPEG)
-	parts, err := PrepareOutputImages([]protocol.ContentPart{
+	parts, err := PrepareOutputImages(1<<30, []protocol.ContentPart{
 		imagePart(t, map[string]any{"type": "input_image", "image_url": dataURL("application/octet-stream", oversized), "detail": "high"}),
 		imagePart(t, map[string]any{"type": "input_image", "image_url": dataURL("application/octet-stream", small)}),
 		imagePart(t, map[string]any{"type": "input_image", "file_id": "file-test"}),
@@ -123,7 +123,7 @@ func TestPrepareOutputImagesSupportsGIFAndWebP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parts, err := PrepareOutputImages([]protocol.ContentPart{
+	parts, err := PrepareOutputImages(1<<30, []protocol.ContentPart{
 		imagePart(t, map[string]any{"type": "input_image", "image_url": dataURL("image/gif", gifData)}),
 		imagePart(t, map[string]any{"type": "input_image", "image_url": dataURL("image/webp", webpData)}),
 	})
@@ -164,7 +164,7 @@ func TestPrepareOutputImagesReplacesUnpreparableImages(t *testing.T) {
 		{"not base64", map[string]any{"type": "input_image", "image_url": "data:image/png,raw"}, imageProcessingErrorPlaceholder},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			parts, err := PrepareOutputImages([]protocol.ContentPart{imagePart(t, tc.part)})
+			parts, err := PrepareOutputImages(1<<30, []protocol.ContentPart{imagePart(t, tc.part)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -172,5 +172,20 @@ func TestPrepareOutputImagesReplacesUnpreparableImages(t *testing.T) {
 				t.Fatalf("part = %+v", parts[0])
 			}
 		})
+	}
+}
+
+func TestPromptImageEncodedBudget(t *testing.T) {
+	data := encodedImage(t, 4, 4, encodePNG)
+	n := base64.StdEncoding.EncodedLen(len(data))
+	for _, limit := range []int{n - 1, n} {
+		part := imagePart(t, map[string]any{"type": "input_image", "image_url": dataURL("image/png", data)})
+		got, err := PrepareOutputImages(limit, []protocol.ContentPart{part})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if limit < n && got[0].Text != imageTooLargePlaceholder || limit == n && got[0].Type != "input_image" {
+			t.Errorf("limit %d: %+v", limit, got)
+		}
 	}
 }

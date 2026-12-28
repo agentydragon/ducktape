@@ -24,7 +24,7 @@ import { followThreadMetadata } from "../transport/thread_metadata";
 import { WatchCollection } from "../transport/watch_collection";
 import type { ThreadMetadata } from "../../app/api/app_service_pb";
 
-import { type SessionListItem, selectSessionListPage, type SessionListing } from "./client";
+import { type SessionListItem, selectSessionListPage, type SessionListing } from "./inventory";
 import {
   OPEN_THREAD_ACTIVITY_FIELDS,
   THREAD_LIST_ACTIVITY_FIELDS,

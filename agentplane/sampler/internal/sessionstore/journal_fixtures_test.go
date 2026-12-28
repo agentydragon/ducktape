@@ -40,7 +40,7 @@ func appendAPBTestJournalThrough(t *testing.T, store *Store, id string, through 
 
 func eventFrames(t *testing.T, store *Store, sessionID string, first, last uint64) [][]byte {
 	t.Helper()
-	stored, err := journalFrames(t.Context(), store.DB(), sessionID, first, last)
+	stored, err := journalFrames(t.Context(), blockReadLimits{}, store.DB(), sessionID, first, last)
 	if err != nil {
 		t.Fatal(err)
 	}

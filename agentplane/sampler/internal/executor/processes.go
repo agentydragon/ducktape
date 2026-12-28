@@ -195,7 +195,7 @@ func (e *Executor) Setup(ctx context.Context, script string, output func(string,
 // Codex rust-v0.162.1 core/src/tools/handlers/unified_exec/write_stdin.rs handle_call and
 // core/src/unified_exec/process_manager.rs write_stdin_inner.
 func (e *Executor) writeStdin(ctx context.Context, arguments json.RawMessage) (*unifiedExecResult, error) {
-	plan, err := planWriteStdin(arguments)
+	plan, err := planWriteStdin(arguments, e.budgets)
 	if err != nil {
 		return nil, err
 	}

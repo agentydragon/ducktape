@@ -40,13 +40,14 @@ from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpe
 # Aliased: the LLM ingress's config_pb2 is also imported.
 from agentplane.action_service import config_pb2 as action_config_pb2
 from agentplane.action_service.api import execution_profile_mode_pb2, executor_kind_pb2
-from agentplane.action_service.catalog import POOL_READ_ACTIONS, VOLUME_ACTIONS
+from agentplane.action_service.catalog import DIRECT_ENVIRONMENT_ACTIONS, POOL_READ_ACTIONS, VOLUME_ACTIONS
 from agentplane.action_service.sandbox.contract.actions import Action
 
 # Aliased: several packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
 from agentplane.app import config_pb2 as app_config
 from agentplane.egress.config_pb2 import FeatureGates, GitHubAPI
 from agentplane.env import config_pb2 as env_config
+from agentplane.history_service import config_pb2 as history_config
 from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with the service config_pb2
 from agentplane.llm_ingress import config_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
@@ -811,6 +812,7 @@ def environment() -> Environment:
         independent_volume_defaults=True,
         storage_pool_writers=frozenset({CROSSPLANE_PROVIDER_AGENTPLANE_URI}),
         volume_managers=frozenset({ACTIONS_URI}),
+        direct_creators=frozenset({ACTIONS_URI}),
         native_session_handoff=True,
         hostname_spread_services=frozenset(
             {
@@ -828,6 +830,10 @@ def environment() -> Environment:
         central_sampler=CentralSamplerProps(
             context_source_writes=True,
             event_block_v2_writes=True,
+            event_block_profile=history_config.EventBlockProfile(
+                read_limits=history_config.EventBlockLimits(max_bytes=8 << 20, max_entries=256),
+                write_limits=history_config.EventBlockLimits(max_bytes=8 << 20, max_entries=256),
+            ),
             # Staging Responses terminal events can exceed 400 KiB, so keep
             # the stream reader buffer large enough to hold a complete event.
             provider_read_buffer_bytes=512 * 1024,
@@ -920,6 +926,12 @@ def environment() -> Environment:
                 )
             },
             max_live_sessions=32,
+            tool_budgets=sampler_config.ToolBudgets(
+                foreground_yield_ms=30_000,
+                background_yield_ms=300_000,
+                view_image_bytes=32 << 20,
+                prompt_image_input_bytes=1 << 30,
+            ),
             # Off by operator decision (2026-12-19): each exec frame repeats the ~0.8 MiB tool catalog,
             # which had grown to ~69 GiB across the Sampler and History journals.
             journal_code_mode_frames=False,
@@ -932,6 +944,10 @@ def environment() -> Environment:
         history_commit_byte_limit=4 << 20,
         history_frame_queue_limit=16,
         history_event_block_writes=True,
+        history_event_block_profile=history_config.EventBlockProfile(
+            read_limits=history_config.EventBlockLimits(max_bytes=8 << 20, max_entries=256),
+            write_limits=history_config.EventBlockLimits(max_bytes=8 << 20, max_entries=256),
+        ),
         threads=True,
         github_observer_app=GitHubAppProps(app_id=5188971, secret_name="agentplane-github-app"),
         llm_ingress=LlmIngressProps(
@@ -1042,6 +1058,7 @@ def environment() -> Environment:
                 action_profiles={
                     **dict.fromkeys(POOL_READ_ACTIONS, frozenset({_CALLER_IDENTITY_PROFILE})),
                     **dict.fromkeys(VOLUME_ACTIONS, frozenset({_ACTION_SERVICE_PROFILE})),
+                    **dict.fromkeys(DIRECT_ENVIRONMENT_ACTIONS, frozenset({_ACTION_SERVICE_PROFILE})),
                 },
             ),
             sessions=ServiceActionGroupProps(

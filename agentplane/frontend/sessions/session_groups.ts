@@ -1,4 +1,5 @@
-import { sessionEnvironmentUid, summaryEnvironment, type SessionListItem } from "./client";
+import { sessionEnvironmentUid } from "./placement";
+import { summaryEnvironment, type SessionListItem } from "./inventory";
 import type { EnvironmentDescriptor } from "../../controlplane/environments/api/environment_service_pb";
 
 /**

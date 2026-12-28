@@ -65,7 +65,7 @@
   z-index: 10;
 }
 
-/* The actions slot and, just left of it, the connection indicator (stream_status.tsx). */
+/* The actions slot and, just left of it, the connection indicator (connection_indicator.tsx). */
 .agentplane-topbar-trailing {
   position: relative;
   display: flex;

@@ -25,7 +25,7 @@ func (r *CodeMode) hostTools() ([]protocol.CodeToolDefinition, error) {
 	var definitions []protocol.CodeToolDefinition
 	if r.invokeTool != nil {
 		var err error
-		definitions, err = toolcontract.HostToolDefinitions(toolcontract.Definitions())
+		definitions, err = toolcontract.HostToolDefinitions(toolcontract.Definitions(r.budgets))
 		if err != nil {
 			return nil, err
 		}

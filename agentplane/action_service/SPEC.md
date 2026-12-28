@@ -504,6 +504,13 @@ unavailable and require no live Environment lookup. Session creation leaves the 
 the first task separately. `spec.instructions` supplies an additive standing brief. These
 Actions operate on existing Environments under existing grants.
 
+`environments/create` and `environments/delete` forward one Environment Service RPC each.
+Create names an existing acting Identity and two existing Volumes. It does not create
+an Identity, assign policies or grant the caller access. The app's preset label and the
+launcher's origin are not Action arguments. Review the exact Identity, template and
+Volume UIDs before authorizing a service profile. Delete requires the exact Environment
+UID and requests teardown after suspension. It does not delete the Identity or Volumes.
+
 Storage Actions use the same profile selection as other `environments` Actions. Without
 a configured allowlist, they delegate to the recorded caller Identity.
 The Environment Service checks the selected principal's grants on every call.

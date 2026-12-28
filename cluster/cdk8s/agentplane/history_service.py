@@ -96,6 +96,7 @@ class HistoryService(Construct):
             frame_queue_limit=env.history_frame_queue_limit,
             # Absent and false are the same setting.
             event_block_writes=env.history_event_block_writes or None,
+            event_block_profile=env.history_event_block_profile,
             # Sandboxes run in the environment's own namespace.
             writer_namespaces=[env.namespace],
             sampler_service_actor=CENTRAL_SAMPLER_URI,

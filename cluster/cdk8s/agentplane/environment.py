@@ -79,6 +79,7 @@ class CentralSamplerProps:
     models: Mapping[str, sampler_config.Model]
     connections: Mapping[str, sampler_config.Connection]
     max_live_sessions: int
+    tool_budgets: sampler_config.ToolBudgets
     rpc_timeout: duration_pb2.Duration
     lease: duration_pb2.Duration
     journal_code_mode_frames: bool
@@ -296,6 +297,7 @@ class Environment:
     workspace_claim_size: str
     # Deploy compatible readers before enabling providers, then switch clients.
     history_event_block_writes: bool = False
+    history_event_block_profile: history_config.EventBlockProfile | None = None
     # Leave absent until all Pod and guest images (including rollback) support deadlines.
     runtime_deadlines: env_config.RuntimeDeadlines | None = None
     # VM templates supply the equivalent policy on vm_executor.transport.
@@ -319,6 +321,8 @@ class Environment:
     storage_pool_writers: frozenset[str] = frozenset()
     # This grants all four unary Volume RPCs, independently of any Action profile.
     volume_managers: frozenset[str] = frozenset()
+    # Services trusted to authorize an explicit Volume pair and remove their own suspended creations.
+    direct_creators: frozenset[str] = frozenset()
     native_session_handoff: bool = False
     # Static services that should retain replicas across hosts.
     hostname_spread_services: frozenset[str] = frozenset()

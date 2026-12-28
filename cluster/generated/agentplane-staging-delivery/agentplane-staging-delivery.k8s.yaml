@@ -669,6 +669,8 @@ data:
       volume_managers:
         - spiffe://agentplane/actions
       watch_write_timeout: 5s
+      direct_creators:
+        - spiffe://agentplane/actions
     policy_service:
       target: policy-controller.agentplane-staging.svc.cluster.local:8083
       tls:

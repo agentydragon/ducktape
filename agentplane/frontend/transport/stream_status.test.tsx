@@ -4,13 +4,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanupMounted, mountWithMantine, renderWithMantine } from "../../../util/frontend/testing/react";
 
 import type { StreamConnection } from "./stream_reader";
-import {
-  ConnectionIndicator,
-  DEGRADED_AFTER_MS,
-  STALE_AFTER_MS,
-  streamRegistry,
-  useStreamStatus,
-} from "./stream_status";
+import { ConnectionIndicator } from "../shell/connection_indicator";
+import { DEGRADED_AFTER_MS, STALE_AFTER_MS, streamRegistry, useStreamStatus } from "./stream_status";
 
 const KEY = Symbol("test stream");
 

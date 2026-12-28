@@ -64,7 +64,7 @@ func (s *Store) ReadBodies(ctx context.Context, sessionID uuid.UUID, reads []*hi
 			if remaining == 0 {
 				return nil
 			}
-			text, err := bodyText(ctx, tx, sessionID, last, read)
+			text, err := bodyText(ctx, s.options.BlockReadLimits, tx, sessionID, last, read)
 			if err != nil {
 				return err
 			}
@@ -108,7 +108,7 @@ func bodyStart(text string, read *historypb.BodyRead) (int, error) {
 }
 
 // bodyText is the body a read names: a completed body of its field, or a delta's item field from that delta on.
-func bodyText(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, last uint64, read *historypb.BodyRead) (string, error) {
+func bodyText(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID uuid.UUID, last uint64, read *historypb.BodyRead) (string, error) {
 	if read.GetCursor() > last {
 		return "", invalid("cursor beyond stored prefix")
 	}
@@ -119,7 +119,7 @@ func bodyText(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, last uint64,
 	if len(references) == 0 {
 		return "", fmt.Errorf("%w: no entry at cursor %d", ErrNotFound, read.GetCursor())
 	}
-	entries, err := loadEntries(ctx, tx, sessionID, references)
+	entries, err := loadEntries(ctx, readLimits, tx, sessionID, references)
 	if err != nil {
 		return "", err
 	}
@@ -129,13 +129,13 @@ func bodyText(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, last uint64,
 	}
 	streamed, known := streamedFields[read.GetField()]
 	if delta := deltaTarget(entry); known && delta != nil && delta.field == streamed.field {
-		return streamedText(ctx, tx, sessionID, last, entry, *delta, streamed.kind)
+		return streamedText(ctx, readLimits, tx, sessionID, last, entry, *delta, streamed.kind)
 	}
 	return "", invalid("body read names no body of its field")
 }
 
 // streamedText concatenates an item field's deltas from the first one on, through the field's completion or last.
-func streamedText(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, last uint64, first *eventlogpb.EventEntry, item target, deltaKind historypb.EventKind) (string, error) {
+func streamedText(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID uuid.UUID, last uint64, first *eventlogpb.EventEntry, item target, deltaKind historypb.EventKind) (string, error) {
 	kinds := append([]historypb.EventKind{deltaKind}, completionKinds...)
 	var text strings.Builder
 	for after := first.GetCursor() - 1; ; {
@@ -143,7 +143,7 @@ func streamedText(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, last uin
 		if err != nil {
 			return "", err
 		}
-		entries, err := loadEntries(ctx, tx, sessionID, references)
+		entries, err := loadEntries(ctx, readLimits, tx, sessionID, references)
 		if err != nil {
 			return "", err
 		}

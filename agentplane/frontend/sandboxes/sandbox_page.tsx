@@ -14,8 +14,9 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { displayableError } from "../transport/client";
 import { itemMutation, useMutationProgress } from "../transport/query";
-import { findThread, getThread, type SessionListItem } from "../sessions/client";
-import { createSession, getSession, sessionCreateRejected, sessionNotVisible } from "../sessions/session_client";
+import { findThread, getThread, type SessionListItem } from "../sessions/inventory";
+import { createSession, sessionCreateRejected } from "../sessions/app_client";
+import { getSession, sessionNotVisible } from "../sessions/dispatcher_client";
 import { type EnvironmentRef } from "./client";
 import { headlampLinks } from "./headlamp_links";
 import { ActionPolicyWatch } from "../actions/policy";

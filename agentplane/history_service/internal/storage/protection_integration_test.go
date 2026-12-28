@@ -222,7 +222,7 @@ func TestProtectedNativeFramePreventsLaterSettlementAndRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if err := recordSettlement(ctx, tx, j.SessionID, settle(events), nil); err == nil {
+	if err := recordSettlement(ctx, blockReadLimits{}, tx, j.SessionID, settle(events), nil); err == nil {
 		t.Fatal("legacy settlement crossed protection")
 	}
 }

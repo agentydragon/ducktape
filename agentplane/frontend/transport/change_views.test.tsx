@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanupMounted, renderWithMantine } from "../../../util/frontend/testing/react";
 import { OFF_SCREEN_AFTER_MS, useOffScreenChanges } from "./change_views";
 import { createAppQueryClient, itemMutation, useMutationProgress } from "./query";
-import { ConnectionIndicator } from "./stream_status";
+import { ConnectionIndicator } from "../shell/connection_indicator";
 
 /** happy-dom lays nothing out, so the test says what intersects the viewport. */
 class TestIntersectionObserver {

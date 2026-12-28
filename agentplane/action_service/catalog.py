@@ -10,6 +10,7 @@ from agentplane.action_service.api import executor_kind_pb2
 
 VOLUME_ACTIONS = ("create_volume", "get_volume", "list_volumes", "delete_volume")
 POOL_READ_ACTIONS = ("get_storage_pool", "list_storage_pools")
+DIRECT_ENVIRONMENT_ACTIONS = ("create", "delete")
 
 # config.proto's settings.service_group rule pins each service-backed group to its executor kind.
 EXECUTOR_KIND_BY_GROUP = {

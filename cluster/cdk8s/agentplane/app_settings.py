@@ -223,6 +223,8 @@ def settings(
 ) -> config_pb2.Settings:
     configured = config_pb2.Settings(
         database_pool=database_pool_pb2.DatabasePool(max_open=16, max_idle=8),
+        thread_page_size=200,
+        notice_page_size=100,
         models=runtime_catalog.models,
         # App-owned launch-form presets. The browser expands one into editable concrete
         # template, policy, and SessionSpec fields; neither a Sandbox CR nor a

@@ -573,3 +573,5 @@ func journalBatchPrefix(rows [][]byte, maxEntries, maxBytes int) int {
 	}
 	return n
 }
+
+type blockReadLimits = eventblock.Limits

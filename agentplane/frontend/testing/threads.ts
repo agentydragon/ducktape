@@ -1,4 +1,4 @@
-import { type SessionListItem } from "../sessions/client";
+import { type SessionListItem } from "../sessions/inventory";
 import { Harness, HarnessState, LaunchOutcome, SetupState } from "../../proto/session_pb";
 import { FeedStatus } from "../../history_service/api/history_service_pb";
 import { HOUR } from "./clock";

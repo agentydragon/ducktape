@@ -7,7 +7,9 @@ import type { EnvironmentDescriptor } from "../../controlplane/environments/api/
 import { displayableError } from "../transport/client";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
-import { type SessionListItem, attachSession, getThread, sessionEnvironmentUid } from "./client";
+import { type SessionListItem, getThread } from "./inventory";
+import { attachSession } from "./dispatcher_client";
+import { sessionEnvironmentUid } from "./placement";
 import { Harness } from "../../proto/session_pb";
 import { SessionStatus_Materialization } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { attachedHarness, harnessBehavior } from "./harness_behavior";

@@ -246,7 +246,7 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 	if err != nil {
 		return "", err
 	}
-	preparation := requestPreparation(config, session, metadata, false)
+	preparation := requestPreparation(config, session, metadata, false, r.settings.Tools())
 	request := sessionstore.ProviderRequestIntent(sessionstore.PendingIntentSampling, connection, config)
 	policy := runtimeProviderAttemptPolicy(r.settings, config, frontier)
 	step := samplingStep{extraHeaders: request.ExtraHeaders}
@@ -393,7 +393,7 @@ func (r *Driver) executeCell(ctx context.Context, owner sessionstore.Owner, live
 		Drain:        r.slot.Drain(),
 		HostInstance: r.codeHost.InstanceID(), SessionID: session.ID, CommandID: *session.ActiveCommand,
 		Request:     sessionstore.ProviderRequestIntent(sessionstore.PendingIntentSampling, connection, config),
-		Preparation: requestPreparation(config, session, protocol.SessionAttribution{}, false),
+		Preparation: requestPreparation(config, session, protocol.SessionAttribution{}, false, r.settings.Tools()),
 		Policy:      runtimeProviderAttemptPolicy(r.settings, config, nil),
 	}
 	step := samplingStep{extraHeaders: next.Request.ExtraHeaders}

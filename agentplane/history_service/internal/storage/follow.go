@@ -129,14 +129,14 @@ func (s *Store) ReadFollowEntries(ctx context.Context, sessionID uuid.UUID, afte
 			count++
 			size += indexedSize + 6
 		}
-		if page.Entries, err = loadEntries(ctx, tx, sessionID, references[:count]); err != nil {
+		if page.Entries, err = loadEntries(ctx, s.options.BlockReadLimits, tx, sessionID, references[:count]); err != nil {
 			return err
 		}
 		if err := canonicalizeHTTPBodyEntries(page.Entries); err != nil {
 			return err
 		}
 		if view.skipsSuperseded() {
-			if page.Entries, err = newSupersession(tx, sessionID, page.LastCursor).drop(ctx, page.Entries); err != nil {
+			if page.Entries, err = newSupersession(tx, sessionID, page.LastCursor).drop(ctx, s.options.BlockReadLimits, page.Entries); err != nil {
 				return err
 			}
 		}
@@ -180,17 +180,17 @@ func (s *Store) ReadFollowEntries(ctx context.Context, sessionID uuid.UUID, afte
 			}
 		}
 		budget := view.bodyBudget()
-		if page.Entries, _, err = budget.apply(ctx, tx, sessionID, page.Entries, len(page.Entries)); err != nil {
+		if page.Entries, _, err = budget.apply(ctx, s.options.BlockReadLimits, tx, sessionID, page.Entries, len(page.Entries)); err != nil {
 			return err
 		}
 		page.Cuts = budget.takeCuts()
 		if view.dependencies() != nil {
 			items, commands := view.deps.unresolved(page.Entries)
-			if page.Context, err = view.deps.lookup(ctx, tx, sessionID, kinds, items, commands); err != nil {
+			if page.Context, err = view.deps.lookup(ctx, s.options.BlockReadLimits, tx, sessionID, kinds, items, commands); err != nil {
 				return err
 			}
 			contextBudget := newBudget(view.filter)
-			if page.Context, _, err = contextBudget.apply(ctx, tx, sessionID, page.Context, len(page.Context)); err != nil {
+			if page.Context, _, err = contextBudget.apply(ctx, s.options.BlockReadLimits, tx, sessionID, page.Context, len(page.Context)); err != nil {
 				return err
 			}
 			page.ContextCuts = contextBudget.takeCuts()
@@ -270,13 +270,13 @@ func (s *Store) ReadFollowContext(ctx context.Context, sessionID uuid.UUID, kind
 		var state []*eventlogpb.EventEntry
 		if view.sendsWindow() {
 			var turn *eventlogpb.EventEntry
-			if state, turn, err = windowState(ctx, tx, sessionID, start); err != nil {
+			if state, turn, err = windowState(ctx, s.options.BlockReadLimits, tx, sessionID, start); err != nil {
 				return err
 			}
 			// The window continues each item started since the latest TurnStarted and still open at start.
 			continued := map[string]uint64{}
 			if turn != nil {
-				if continued, err = continuedItems(ctx, tx, sessionID, turn.GetCursor(), start); err != nil {
+				if continued, err = continuedItems(ctx, s.options.BlockReadLimits, tx, sessionID, turn.GetCursor(), start); err != nil {
 					return err
 				}
 			}
@@ -286,7 +286,7 @@ func (s *Store) ReadFollowContext(ctx context.Context, sessionID uuid.UUID, kind
 				}
 			}
 			var deps *dependencies
-			if state, deps, err = contextDependencies(ctx, tx, sessionID, request, items, state, nil, start); err != nil {
+			if state, deps, err = contextDependencies(ctx, s.options.BlockReadLimits, tx, sessionID, request, items, state, nil, start); err != nil {
 				return err
 			}
 			// Each page finds the same dependencies, so the stream has sent them all after its last.
@@ -305,7 +305,7 @@ func (s *Store) ReadFollowContext(ctx context.Context, sessionID uuid.UUID, kind
 		more := false
 		if window.first <= window.last && len(window.kinds) > 0 {
 			budget.startRun(window.first)
-			if entries, more, err = windowEntries(ctx, tx, sessionID, window, request, limits.Entries, budget); err != nil {
+			if entries, more, err = windowEntries(ctx, s.options.BlockReadLimits, tx, sessionID, window, request, limits.Entries, budget); err != nil {
 				return err
 			}
 		}
@@ -318,7 +318,7 @@ func (s *Store) ReadFollowContext(ctx context.Context, sessionID uuid.UUID, kind
 			return entry.GetCursor() <= after || entry.GetCursor() > through ||
 				slices.ContainsFunc(entries, func(held *eventlogpb.EventEntry) bool { return held.GetCursor() == entry.GetCursor() })
 		})
-		if state, _, err = budget.apply(ctx, tx, sessionID, state, len(state)); err != nil {
+		if state, _, err = budget.apply(ctx, s.options.BlockReadLimits, tx, sessionID, state, len(state)); err != nil {
 			return err
 		}
 		entries = append(entries, state...)

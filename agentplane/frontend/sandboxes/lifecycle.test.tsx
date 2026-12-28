@@ -35,7 +35,7 @@ vi.mock("../policy/watch", () => ({
 vi.mock("../identities/client", () => ({
   deleteIdentity: mocks.deleteIdentity,
 }));
-vi.mock("../sessions/session_client", () => ({ listIdentitySessions: mocks.sessions }));
+vi.mock("../sessions/dispatcher_client", () => ({ listIdentitySessions: mocks.sessions }));
 vi.mock("./client", () => ({ deleteEnvironment: mocks.deleteEnvironment }));
 
 beforeEach(() => {

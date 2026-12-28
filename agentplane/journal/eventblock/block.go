@@ -22,8 +22,30 @@ const (
 	MaxStoredBytes = MaxBytes + (64 << 10)
 )
 
+// Limits bounds a single APB block. Zero fields use the v1 format maxima.
+type Limits struct {
+	MaxBytes   int
+	MaxEntries int
+}
+
+func (l Limits) effective() Limits {
+	if l.MaxBytes == 0 {
+		l.MaxBytes = MaxBytes
+	}
+	if l.MaxEntries == 0 {
+		l.MaxEntries = MaxEntries
+	}
+	return l
+}
+
+func (l Limits) valid() bool {
+	return l.MaxBytes >= 4 && l.MaxBytes <= MaxBytes && l.MaxEntries >= 1 && l.MaxEntries <= MaxEntries
+}
+
 // Profile configures APB encoding in both History YAML and Sampler JSON.
 type Profile struct {
+	ReadLimits    Limits
+	WriteLimits   Limits
 	TargetBytes   int    `json:"target_bytes,omitempty"`
 	TargetEntries int    `json:"target_entries,omitempty"`
 	Codec         string `json:"codec,omitempty"`
@@ -43,6 +65,10 @@ type Packer struct {
 func (p *Packer) Profile() Profile { return p.profile }
 
 func (p Profile) Validate() error {
+	read, write := p.ReadLimits.effective(), p.WriteLimits.effective()
+	if !read.valid() || !write.valid() || write.MaxBytes > read.MaxBytes || write.MaxEntries > read.MaxEntries {
+		return fmt.Errorf("invalid event block limits: write %+v must fit read %+v within APB v1", write, read)
+	}
 	if p.TargetBytes < 1 || p.TargetBytes > MaxBytes || p.TargetEntries < 1 || p.TargetEntries > MaxEntries || p.Level < 1 || p.Level > 4 {
 		return fmt.Errorf("invalid event block profile: %+v", p)
 	}
@@ -89,16 +115,17 @@ func (p *Packer) NextSizes(sizes []int, flushTail bool) Cut {
 
 func (p *Packer) next(count int, length func(int) int, flushTail bool) Cut {
 	size := 0
+	limits := p.profile.WriteLimits.effective()
 	for i := range count {
 		n := length(i)
-		if n < 0 || n > MaxBytes-size-4 {
+		if n < 0 || n > limits.MaxBytes-size-4 {
 			if i == 0 {
 				return Cut{Standalone, 1}
 			}
 			return Cut{Seal, i}
 		}
 		size += 4 + n
-		if size >= p.profile.TargetBytes || i+1 >= p.profile.TargetEntries {
+		if size >= p.profile.TargetBytes || i+1 >= min(p.profile.TargetEntries, limits.MaxEntries) {
 			return Cut{Seal, i + 1}
 		}
 	}
@@ -109,12 +136,13 @@ func (p *Packer) next(count int, length func(int) int, flushTail bool) Cut {
 }
 
 func (p *Packer) Encode(frames [][]byte) ([]byte, error) {
-	if len(frames) == 0 || len(frames) > MaxEntries {
+	limits := p.profile.WriteLimits.effective()
+	if len(frames) == 0 || len(frames) > limits.MaxEntries {
 		return nil, errors.New("invalid event block entry count")
 	}
 	size := 0
 	for _, f := range frames {
-		if len(f) > MaxBytes-size-4 {
+		if len(f) > limits.MaxBytes-size-4 {
 			return nil, errors.New("event block exceeds format limit")
 		}
 		size += len(f) + 4
@@ -138,8 +166,15 @@ var decoder = sync.OnceValues(func() (*zstd.Decoder, error) {
 // ErrUnsupportedVersion identifies an APB prefix without a recognized format version.
 var ErrUnsupportedVersion = errors.New("unsupported APB block version")
 
+// Decode accepts the full v1 format for offline tools.
+func Decode(b []byte) ([][]byte, error) { return Limits{}.Decode(b) }
+
 // Decode returns views into one decoded allocation. Callers treat the views as immutable.
-func Decode(b []byte) ([][]byte, error) {
+func (l Limits) Decode(b []byte) ([][]byte, error) {
+	l = l.effective()
+	if !l.valid() {
+		return nil, errors.New("invalid event block read limits")
+	}
 	if len(b) < header || string(b[:len(magic)]) != magic || len(b) > MaxStoredBytes {
 		if IsBlock(b) && !bytes.HasPrefix(b, []byte(magic)) {
 			return nil, ErrUnsupportedVersion
@@ -147,7 +182,7 @@ func Decode(b []byte) ([][]byte, error) {
 		return nil, errors.New("invalid event block header")
 	}
 	size := binary.BigEndian.Uint32(b[len(magic):header])
-	if size < 4 || size > MaxBytes {
+	if size < 4 || size > uint32(l.MaxBytes) {
 		return nil, errors.New("invalid decoded size")
 	}
 	d, err := decoder()
@@ -163,7 +198,7 @@ func Decode(b []byte) ([][]byte, error) {
 	}
 	var frames [][]byte
 	for len(raw) > 0 {
-		if len(raw) < 4 || len(frames) >= MaxEntries {
+		if len(raw) < 4 || len(frames) >= l.MaxEntries {
 			return nil, errors.New("invalid event block framing")
 		}
 		n := binary.BigEndian.Uint32(raw)

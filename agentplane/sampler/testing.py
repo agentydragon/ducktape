@@ -124,6 +124,12 @@ def settings(
         ),
         max_live_sessions=2,
         # Tests assert on the requests the Code Mode host received.
+        tool_budgets=config_pb2.ToolBudgets(
+            foreground_yield_ms=30_000,
+            background_yield_ms=300_000,
+            view_image_bytes=32 << 20,
+            prompt_image_input_bytes=1 << 30,
+        ),
         buffer_limits=config_pb2.BufferLimits(
             code_mode_journal_queue_events=256, content_working_set_bytes=1 << 20, content_working_set_entries=1024
         ),

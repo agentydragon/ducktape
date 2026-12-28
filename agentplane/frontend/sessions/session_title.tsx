@@ -5,7 +5,8 @@ import { useMutation } from "@tanstack/react-query";
 
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
-import { type SessionListItem, renameThread } from "./client";
+import { type SessionListItem } from "./inventory";
+import { renameThread } from "./app_client";
 import { InlineName } from "../ui/inline_name";
 import { PendingMark } from "../ui/pending_mark";
 import "./session_title.css";

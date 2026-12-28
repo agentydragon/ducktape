@@ -54,7 +54,7 @@ func (r *Driver) compact(ctx context.Context, owner sessionstore.Owner, live *li
 	if samplersettings.API(config) != conversation.API {
 		return protocol.ErrPrecondition
 	}
-	plan, err := adapter.PrepareCompaction(conversation, session, metadata)
+	plan, err := adapter.PrepareCompaction(conversation, session, metadata, r.settings.Tools())
 	if err != nil {
 		return err
 	}

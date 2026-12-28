@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type JSX } from "react";
 
 import type { Dispatch } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { displayableError } from "../../transport/client";
-import { getDispatch } from "../client";
+import { getDispatch } from "../dispatcher_client";
 
 /** Render the original selected command without loading all authored payloads in a receipt page. */
 export function StoredCommandDetails({ receipt }: { receipt: Dispatch }): JSX.Element {

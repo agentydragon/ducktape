@@ -118,7 +118,7 @@ func (s *Store) protectJournalPage(ctx context.Context, client ingresspb.Sampler
 		return result, nil
 	}
 	readCtx, cancel := context.WithTimeout(ctx, s.operationTimeout)
-	page, err := prepareJournalProofPage(readCtx, s.db, state.binding, state.verified+1, last)
+	page, err := prepareJournalProofPage(readCtx, s.eventBlockProfile.ReadLimits, s.db, state.binding, state.verified+1, last)
 	cancel()
 	if err != nil {
 		return result, err
@@ -304,7 +304,7 @@ func journalProofSources(ctx context.Context, db sqlcdb.DBTX, id string, first, 
 	return sources, nil
 }
 
-func prepareJournalProofPage(ctx context.Context, q sqlcdb.DBTX, binding *ingresspb.SamplerJournalBinding, first, last uint64) (journalProofPage, error) {
+func prepareJournalProofPage(ctx context.Context, readLimits blockReadLimits, q sqlcdb.DBTX, binding *ingresspb.SamplerJournalBinding, first, last uint64) (journalProofPage, error) {
 	var page journalProofPage
 	var err error
 	page.sources, err = journalProofSources(ctx, q, binding.GetSessionId(), first, last)
@@ -319,7 +319,7 @@ func prepareJournalProofPage(ctx context.Context, q sqlcdb.DBTX, binding *ingres
 		}
 		var frames [][]byte
 		if source.block {
-			frames, _, err = decodeJournalBlock(source.payload, source.first, source.last)
+			frames, _, err = decodeJournalBlock(readLimits, source.payload, source.first, source.last)
 		} else {
 			var frame []byte
 			frame, err = eventcodec.UnpackPackableEntry(source.payload)
