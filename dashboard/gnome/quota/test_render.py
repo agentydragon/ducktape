@@ -5,7 +5,7 @@ is started once per module: boot.sh inside it brings up Xvfb, the
 postinst-equivalent caches, and a long-lived dbus session bus, then
 blocks. A single gnome-shell is started inside that container (also
 once per module) and the extension exports a session-bus interface
-(works.allegedly.Dashboard.QuotaTest, gated on AI_QUOTA_FIXTURE) that lets this driver
+(works.allegedly.Dashboard.QuotaTest, gated on DASHBOARD_QUOTA_FIXTURE) that lets this driver
 swap fixture state, select connection state, open/close the popup, and query
 the menu's screen geometry.
 
@@ -155,7 +155,7 @@ def session(
         fixture_dir=fixture_json_dir,
         fake_daemon_script=runfiles.root() / _FAKE_DBUS_SERVICE,
         screenshot_dir=tmp_path_factory.mktemp("gnome-renders"),
-        environment={"AI_QUOTA_FIXTURE": f"/fixtures/{_EMPTY_FIXTURE}.json"},
+        environment={"DASHBOARD_QUOTA_FIXTURE": f"/fixtures/{_EMPTY_FIXTURE}.json"},
         # Keep GNOME's centered privileged-session banner clear of the right-aligned menu.
         display_size=(1920, 1024),
         before_start=_configure_personal_settings,

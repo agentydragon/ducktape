@@ -90,7 +90,7 @@ def allowance_scenarios() -> dict[str, SpendView]:
 def fixture_json_dir(
     runfiles: Runfiles, tmp_path_factory: pytest.TempPathFactory, allowance_scenarios: dict[str, SpendView]
 ) -> Path:
-    dest = tmp_path_factory.mktemp("plaid-spend-fixtures")
+    dest = tmp_path_factory.mktemp("spend-fixtures")
     runfiles_root = runfiles.root()
     for fixture_name in _FIXTURE_NAMES:
         source = runfiles_root / f"{_FIXTURE_DIR}/{fixture_name}.json"
@@ -188,7 +188,7 @@ def plaid_gnome_session(
 def session(plaid_gnome_session: PlaidGnomeSession, tmp_path_factory: pytest.TempPathFactory) -> Iterator[GnomeSession]:
     with plaid_gnome_session(
         screenshot_dir=tmp_path_factory.mktemp("gnome-renders"),
-        environment={"DASHBOARD_TEST": "1", "PLAID_SPEND_TEST_NOW": "2026-10-15T12:00:00.000Z"},
+        environment={"DASHBOARD_TEST": "1", "DASHBOARD_SPEND_TEST_NOW": "2026-10-15T12:00:00.000Z"},
         display_size=(1920, 900),
         activate_display=True,
     ) as session:
@@ -215,7 +215,7 @@ def test_fixture_preview_starts_without_daemon(
     with (
         plaid_gnome_session(
             screenshot_dir=tmp_path_factory.mktemp("gnome-fixture-preview"),
-            environment={"PLAID_SPEND_FIXTURE": "/fixtures/ready_allowance.json"},
+            environment={"DASHBOARD_SPEND_FIXTURE": "/fixtures/ready_allowance.json"},
         ) as session,
         session.override_gsettings(_SETTINGS_SCHEMA) as set_value,
     ):
@@ -706,7 +706,7 @@ def test_pace_panel_setting_is_preserved_across_restart(
 
     with plaid_gnome_session(
         screenshot_dir=tmp_path_factory.mktemp("gnome-panel-settings"),
-        environment={"PLAID_SPEND_FIXTURE": "/fixtures/ready_allowance.json"},
+        environment={"DASHBOARD_SPEND_FIXTURE": "/fixtures/ready_allowance.json"},
         before_start=set_panel_settings,
     ) as session:
         assert json.loads(string_reply(session.call("GetPanelState")))["items"] == ["pace"]

@@ -266,7 +266,7 @@ export const QuotaIndicator = GObject.registerClass(
       this._remoteView = "";
       this._statusRow = null;
 
-      const fixturePath = GLib.getenv("AI_QUOTA_FIXTURE");
+      const fixturePath = GLib.getenv("DASHBOARD_QUOTA_FIXTURE");
       if (fixturePath) {
         this._fixtureMode = true;
         this._streamStatus = "live";
