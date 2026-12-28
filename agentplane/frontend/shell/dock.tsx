@@ -69,7 +69,7 @@ const PANE_TOGGLES: readonly { pane: DockPane; label: string }[] = [
 
 /** What each open pane is called in its tab and in the phone pane picker. */
 function usePaneLabels(panes: readonly DockPane[]): ReadonlyMap<string, string> {
-  const sessions = useRequiredSessionsLive().snapshot?.threads;
+  const sessions = useRequiredSessionsLive().snapshot?.sessionItems;
   // Shares the cache entries the Action detail panes fetch, so labels cost no extra requests.
   const requestTitles = useQueries({
     queries: panes.flatMap((pane) => (pane.kind === "action" ? [actionRequestQuery(pane.requestId)] : [])),
@@ -92,7 +92,7 @@ function usePaneLabels(panes: readonly DockPane[]): ReadonlyMap<string, string> 
         case "session":
           labels.set(
             paneId(pane),
-            sessions?.find((session) => session.metadata.threadId === pane.sessionId)?.metadata.name?.trim() ||
+            sessions?.find((session) => session.metadata.sessionId === pane.sessionId)?.metadata.name?.trim() ||
               `Session ${pane.sessionId.slice(0, 8)}`
           );
           break;
@@ -131,7 +131,7 @@ function PaneView({ pane }: { pane: DockPane }): JSX.Element {
           <SessionList
             detailed={false}
             onNavigate={() => undefined}
-            onOpenSession={(session) => dock.openPane({ kind: "session", sessionId: session.metadata.threadId })}
+            onOpenSession={(session) => dock.openPane({ kind: "session", sessionId: session.metadata.sessionId })}
           />
         </div>
       );
