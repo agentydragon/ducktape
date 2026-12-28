@@ -29,9 +29,15 @@ The priorities below rank additional capabilities by the cost of having to use t
 **Inspect a subscription.** Start with `ListSubscriptions` and `GetSubscription` on the
 [Dispatcher](../controlplane/session_dispatcher/dispatcher/subscriptions.go). A Session can
 receive events from several watches. Use the subscription IDs in the entry to find the source,
-expiry and provider decision. Page by `after_version`, request provider status when needed,
-and distinguish an accepted watch with no changes from a rejected or expired one.
+expiry and provider decision. Page by `after_version`. An absent `accepted` means the
+decision is pending. Use `decision_cursor` to find the provider's explanation in the inbox.
 Test with two providers and a foreign Session. This can ship before any new write authority.
+
+**Provider health.** A watch can be accepted and later stop delivering. Despite the
+`include_provider_status` field on `ListSubscriptionsRequest`, only the streaming
+`WatchSubscriptions` returns diagnostics today. Consider an optional snapshot on
+`GetSubscription` for one watch. Report the last successful check and current error
+separately from the subscription version so an agent can distinguish silence from failure.
 
 #### Recover an Action result
 
