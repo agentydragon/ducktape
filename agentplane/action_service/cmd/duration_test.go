@@ -67,7 +67,7 @@ func TestInvalidLinkageTiming(t *testing.T) {
 }
 
 func durationTestPeer(timeout string) string {
-	return durationPeer("session_service_dispatcher", "test-dispatcher:8080", timeout)
+	return durationPeer("subscription_dispatcher", "test-dispatcher:8080", timeout)
 }
 
 func durationPeer(field, target, timeout string) string {
@@ -84,7 +84,7 @@ func TestDurationSettingsRead(t *testing.T) {
 		group, _ := c.actionGroups.Group("test-pod")
 		return time.Duration(group.Executor.(catalog.PodBinding).MaxTimeoutSeconds) * time.Second
 	}
-	peerTimeout := func(c *config) time.Duration { return requestTimeout(c.settings.GetSessionServiceDispatcher()) }
+	peerTimeout := func(c *config) time.Duration { return requestTimeout(c.settings.GetSubscriptionDispatcher()) }
 	for _, test := range []struct {
 		name      string
 		document  string

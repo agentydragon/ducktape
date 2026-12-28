@@ -72,7 +72,7 @@ message Settings {
   option (buf.validate.message).cel = {
     id: "settings.subscription_dispatcher"
     message: "subscription_dispatcher must present the Actions SVID to spiffe://agentplane/session-dispatcher"
-    expression: "this.subscription_dispatcher.tls.server_uri == 'spiffe://agentplane/session-dispatcher' && has(this.subscription_dispatcher.tls.client_uri)"
+    expression: "!has(this.subscription_dispatcher) || this.subscription_dispatcher.tls.server_uri == 'spiffe://agentplane/session-dispatcher' && has(this.subscription_dispatcher.tls.client_uri)"
   };
   option (buf.validate.message).cel = {
     id: "settings.session_service_history"
@@ -164,8 +164,8 @@ message Settings {
   // Bounds each watch response write to a slow reader. Defaults to 5s.
   google.protobuf.Duration watch_write_timeout = 38 [(buf.validate.field).duration.gt = {}];
 
-  // Session Dispatcher that receives the events of subscribed Action requests.
-  ServicePeer subscription_dispatcher = 39 [(buf.validate.field).required = true];
+  // Session Dispatcher that receives the events of subscribed Action requests. Absent delivers none.
+  ServicePeer subscription_dispatcher = 39;
 }
 
 message LinkageTiming {

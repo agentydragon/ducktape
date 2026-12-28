@@ -606,11 +606,15 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		return err
 	}
 	subscriptionPeer := c.settings.GetSubscriptionDispatcher()
-	subscriptionConnection, err := dial(subscriptionPeer)
-	if err != nil {
-		return fmt.Errorf("dial subscription Dispatcher: %w", err)
+	var subscriptionDispatcher dispatcherpb.SessionDispatcherServiceClient
+	if subscriptionPeer != nil {
+		conn, err := dial(subscriptionPeer)
+		if err != nil {
+			return fmt.Errorf("dial subscription Dispatcher: %w", err)
+		}
+		defer conn.Close()
+		subscriptionDispatcher = dispatcherpb.NewSessionDispatcherServiceClient(conn)
 	}
-	defer subscriptionConnection.Close()
 	profilePeers := serviceexec.Peers{}
 	if c.serviceProfileRequirements().Environment {
 		conn, err := dial(c.settings.GetEnvironmentService())
@@ -820,9 +824,11 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	if hintClient != nil {
 		supervising.Go(func() { hints.run(working, hintClient) })
 	}
-	supervising.Go(func() {
-		subscriptions.Run(working, db, dispatcherpb.NewSessionDispatcherServiceClient(subscriptionConnection), requestTimeout(subscriptionPeer))
-	})
+	if subscriptionDispatcher != nil {
+		supervising.Go(func() {
+			subscriptions.Run(working, db, subscriptionDispatcher, requestTimeout(subscriptionPeer))
+		})
+	}
 	for _, executor := range supervisors {
 		supervising.Go(func() { executor.Run(working) })
 	}

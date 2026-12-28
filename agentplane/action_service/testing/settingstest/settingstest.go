@@ -68,7 +68,6 @@ func ActionGroups(document string, profiles map[string]*actionconfig.ExecutionPr
 	}
 	settings.PolicyService = &peertlsconfig.PolicyServicePeer{Target: new("test-policy-controller:8443"), Tls: svid("policy-controller")}
 	settings.PolicyNamespace = new(PolicyNamespace)
-	settings.SubscriptionDispatcher = peer("test-sessions:8080", "session-dispatcher")
 	return settings, protosettings.Validate(settings)
 }
 
@@ -77,10 +76,6 @@ func svid(server string) *peertlsconfig.ClientTLS {
 		CaFile: new("/test/workload-ca.crt"), ServerUri: new("spiffe://agentplane/" + server),
 		CertFile: new("/test/actions.crt"), KeyFile: new("/test/actions.key"), ClientUri: new("spiffe://agentplane/actions"),
 	}
-}
-
-func peer(target, server string) *actionconfig.ServicePeer {
-	return &actionconfig.ServicePeer{Target: new(target), RequestTimeout: durationpb.New(5 * time.Second), Tls: svid(server)}
 }
 
 // WebPush returns fresh settings, the configured PKCS #8 PEM, and the public key a browser subscribes with.

@@ -51,18 +51,7 @@ const requiredMigrations = `background_migrations:
   status_interval: 1s
 `
 
-const requiredSubscriptionDispatcher = `subscription_dispatcher:
-  target: test-dispatcher:8080
-  request_timeout: 5s
-  tls:
-    ca_file: /test/workload-ca.crt
-    server_uri: ` + peertls.SessionDispatcherURI + `
-    cert_file: /test/actions.crt
-    key_file: /test/actions.key
-    client_uri: ` + peertls.ActionsURI + `
-`
-
-const requiredFile = requiredRPC + requiredPolicyService + requiredSubscriptionDispatcher + requiredMigrations + databasePool + customWorkerTiming + `policy_namespace: test-agentplane
+const requiredFile = requiredRPC + requiredPolicyService + requiredMigrations + databasePool + customWorkerTiming + `policy_namespace: test-agentplane
 caller_service_account_namespaces: [test-agentplane]
 `
 

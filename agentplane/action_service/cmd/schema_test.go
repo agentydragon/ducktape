@@ -95,6 +95,7 @@ func TestTheSchemaAcceptsEachKindOfConfiguration(t *testing.T) {
 		"combined control plane":        svidPeer("environment_service", peertls.SessionDispatcherURI, peertls.ActionsURI),
 		"pinned SVID peers": svidPeer("environment_service", peertls.SandboxControllerURI, peertls.ActionsURI) +
 			svidPeer("session_service_dispatcher", peertls.SessionDispatcherURI, peertls.ActionsURI) +
+			svidPeer("subscription_dispatcher", peertls.SessionDispatcherURI, peertls.ActionsURI) +
 			svidPeer("session_service_history", peertls.HistoryIngressURI, peertls.ActionsURI) +
 			svidPeer("session_delegation_dispatcher", peertls.SessionDispatcherURI, peertls.ActionsURI),
 	} {
