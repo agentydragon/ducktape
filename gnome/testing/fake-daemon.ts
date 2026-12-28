@@ -19,33 +19,48 @@ const SESSION_XML = `<?xml version="1.0"?>
 </node>`;
 
 export class FakeViewDaemon {
-  constructor({ name, path, interfaceFile, initialView }) {
+  name: string;
+  path: string;
+  interfaceFile: string;
+  currentView: string;
+  lastAttemptAt = 0;
+  nextRetryAt = 0;
+  getCalls = 0;
+  replies = 0;
+  pendingViews: { invocation: { return_value(v: unknown): void }; view: string }[] = [];
+  nameOwner = 0;
+  loop: unknown;
+
+  constructor({
+    name,
+    path,
+    interfaceFile,
+    initialView,
+  }: {
+    name: string;
+    path: string;
+    interfaceFile: string;
+    initialView: string;
+  }) {
     this.name = name;
     this.path = path;
     this.interfaceFile = interfaceFile;
     this.currentView = initialView;
-    this.lastAttemptAt = 0;
-    this.nextRetryAt = 0;
-    this.getCalls = 0;
-    this.replies = 0;
-    this.pendingViews = [];
-    this.nameOwner = 0;
     this.loop = GLib.MainLoop.new(null, false);
   }
 
-  acquireName() {
+  acquireName(): void {
     if (!this.nameOwner)
       this.nameOwner = Gio.bus_own_name(Gio.BusType.SESSION, this.name, Gio.BusNameOwnerFlags.NONE, null, null, null);
   }
 
-  releaseName() {
+  releaseName(): void {
     if (this.nameOwner) {
       Gio.bus_unown_name(this.nameOwner);
-      this.nameOwner = 0;
     }
   }
 
-  setTiming(interfaceName, lastAttemptAt, nextRetryAt) {
+  setTiming(interfaceName: string, lastAttemptAt: number, nextRetryAt: number): void {
     this.lastAttemptAt = lastAttemptAt;
     this.nextRetryAt = nextRetryAt;
     this.emitProperties(interfaceName, {
@@ -54,7 +69,7 @@ export class FakeViewDaemon {
     });
   }
 
-  emitProperties(interfaceName, changed) {
+  emitProperties(interfaceName: string, changed: Record<string, unknown>): void {
     Gio.DBus.session.emit_signal(
       null,
       this.path,
@@ -64,7 +79,11 @@ export class FakeViewDaemon {
     );
   }
 
-  run(properties, controlMethods = {}, sessionMethods = {}) {
+  run(
+    properties: Record<string, unknown>,
+    controlMethods: Record<string, (...args: never[]) => unknown> = {},
+    sessionMethods: Record<string, (...args: never[]) => unknown> = {}
+  ): void {
     const daemon = this;
     const service = Gio.DBusExportedObject.wrapJSObject(loadInterfaceXml(this.interfaceFile), {
       ...properties,

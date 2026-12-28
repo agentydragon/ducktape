@@ -1,4 +1,3 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_files", "strip_prefix")
 load("//devinfra/js:ts_library.bzl", "ts_library")
@@ -62,11 +61,16 @@ exports_files(
     visibility = ["//dashboard/gnome:__pkg__"],
 )
 
-js_library(
+ts_library(
     name = "fake_daemon",
     testonly = True,
-    srcs = ["fake-daemon.js"],
+    srcs = [
+        "declarations.d.ts",
+        "fake-daemon.ts",
+    ],
     data = ["dbus/fake-control.xml"],
+    isolated_typecheck = True,
+    tsconfig = ":tsconfig",
     deps = ["//gnome/testing:fake_daemon_js"],
 )
 

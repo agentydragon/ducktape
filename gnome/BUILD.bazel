@@ -15,7 +15,10 @@ ts_library(
     ],
     isolated_typecheck = True,
     tsconfig = ":tsconfig",
-    visibility = ["//dashboard/gnome:__subpackages__"],
+    visibility = [
+        "//dashboard/gnome:__subpackages__",
+        "//gnome/testing:__pkg__",
+    ],
     deps = [":dbus_ts"],
 )
 
@@ -27,7 +30,10 @@ ts_library(
     ],
     isolated_typecheck = True,
     tsconfig = ":tsconfig",
-    visibility = ["//dashboard/gnome:__subpackages__"],
+    visibility = [
+        "//dashboard/gnome:__subpackages__",
+        "//gnome/testing:__pkg__",
+    ],
 )
 
 pkg_files(
