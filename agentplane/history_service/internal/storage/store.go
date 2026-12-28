@@ -162,10 +162,11 @@ type Store struct {
 
 // Options controls writes and Follow reads. Every reader supports packed entries regardless of these flags.
 type Options struct {
-	FollowLimits  FollowLimits
-	EventPackers  map[historypb.EventKind]*eventblock.Packer
-	AppendMetrics *AppendMetrics
-	SettleDeltas  bool
+	BlockReadLimits eventblock.Limits
+	FollowLimits    FollowLimits
+	EventPackers    map[historypb.EventKind]*eventblock.Packer
+	AppendMetrics   *AppendMetrics
+	SettleDeltas    bool
 	// SamplerServiceActor is the exact writer allowed to protect journal entries.
 	SamplerServiceActor string
 }
@@ -567,7 +568,7 @@ func (s *Store) AppendWithTrigger(ctx context.Context, sessionID uuid.UUID, entr
 			}
 			if cursor <= opening {
 				if len(replay) == 0 {
-					replay, err = readReplayPage(ctx, tx, sessionID, entries[i:], opening)
+					replay, err = readReplayPage(ctx, s.options.BlockReadLimits, tx, sessionID, entries[i:], opening)
 					if err != nil {
 						return err
 					}
@@ -605,7 +606,7 @@ func (s *Store) AppendWithTrigger(ctx context.Context, sessionID uuid.UUID, entr
 				}
 			}
 			if s.options.SettleDeltas {
-				if err := settlePending(ctx, tx, sessionID, opening, row.protectedThrough, appended, measured); err != nil {
+				if err := settlePending(ctx, s.options.BlockReadLimits, tx, sessionID, opening, row.protectedThrough, appended, measured); err != nil {
 					return err
 				}
 			}
@@ -639,7 +640,7 @@ type replayEvent struct {
 // readReplayPage covers a run of consecutive requested cursors in the committed
 // prefix. A jump or repeated cursor starts a new page, so replay never expands
 // a sparse request into a payload read for the intervening cursors.
-func readReplayPage(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, requested []*eventlogpb.EventEntry, opening uint64) ([]replayEvent, error) {
+func readReplayPage(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID uuid.UUID, requested []*eventlogpb.EventEntry, opening uint64) ([]replayEvent, error) {
 	first := requested[0].GetCursor()
 	last, sourceID := first, requested[0].GetOrigin().GetSourceId()
 	for _, entry := range requested[1:min(len(requested), eventblock.MaxEntries)] {
@@ -664,7 +665,7 @@ func readReplayPage(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, reques
 		}
 		size += reference.size
 	}
-	retained, err := loadEntries(ctx, tx, sessionID, references)
+	retained, err := loadEntries(ctx, readLimits, tx, sessionID, references)
 	if err != nil {
 		return nil, err
 	}
@@ -952,19 +953,19 @@ func (s *Store) ReadSelectedPage(ctx context.Context, sessionID uuid.UUID, reque
 		return s.readWindows(ctx, sessionID, page, afterWindow(selected.AfterCursor))
 	case *historypb.ReadSessionEventsRequest_BeforeCursor:
 		return s.readWindows(ctx, sessionID, page, func(tx *sql.Tx, last uint64) ([]cursorWindow, error) {
-			return beforeWindow(ctx, tx, sessionID, last, selected.BeforeCursor, page)
+			return beforeWindow(ctx, s.options.BlockReadLimits, tx, sessionID, last, selected.BeforeCursor, page)
 		})
 	case *historypb.ReadSessionEventsRequest_Turns:
 		return s.readWindows(ctx, sessionID, page, func(tx *sql.Tx, last uint64) ([]cursorWindow, error) {
-			return turnWindows(ctx, tx, sessionID, last, selected.Turns.GetTurnIds())
+			return turnWindows(ctx, s.options.BlockReadLimits, tx, sessionID, last, selected.Turns.GetTurnIds())
 		})
 	case *historypb.ReadSessionEventsRequest_Items:
 		return s.readWindows(ctx, sessionID, page, func(tx *sql.Tx, last uint64) ([]cursorWindow, error) {
-			return itemWindows(ctx, tx, sessionID, last, selected.Items, page.kinds)
+			return itemWindows(ctx, s.options.BlockReadLimits, tx, sessionID, last, selected.Items, page.kinds)
 		})
 	case *historypb.ReadSessionEventsRequest_Commands:
 		return s.readWindows(ctx, sessionID, page, func(tx *sql.Tx, last uint64) ([]cursorWindow, error) {
-			return commandWindows(ctx, tx, sessionID, last, selected.Commands, page.kinds)
+			return commandWindows(ctx, s.options.BlockReadLimits, tx, sessionID, last, selected.Commands, page.kinds)
 		})
 	default:
 		return nil, invalid("history page selection")
@@ -988,7 +989,7 @@ func (r pageRequest) requestsKind(kind historypb.EventKind) bool {
 }
 
 // beforeWindow is the window holding the newest limit entries below before that the request keeps.
-func beforeWindow(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, last, before uint64, page pageRequest) ([]cursorWindow, error) {
+func beforeWindow(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID uuid.UUID, last, before uint64, page pageRequest) ([]cursorWindow, error) {
 	if before == 0 || before > last+1 {
 		return nil, invalid("cursor beyond stored prefix")
 	}
@@ -1016,7 +1017,7 @@ func beforeWindow(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, last, be
 		if err != nil {
 			return nil, err
 		}
-		entries, err := loadEntries(ctx, tx, sessionID, references)
+		entries, err := loadEntries(ctx, readLimits, tx, sessionID, references)
 		if err != nil {
 			return nil, err
 		}
@@ -1056,9 +1057,9 @@ type cursorWindow struct {
 const windowScanPage = 256
 
 // windowEntries reads up to limit of a window's entries, and reports whether matching entries of the window remain.
-func windowEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, window cursorWindow, page pageRequest, limit int, budget *viewBudget) ([]*eventlogpb.EventEntry, bool, error) {
+func windowEntries(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID uuid.UUID, window cursorWindow, page pageRequest, limit int, budget *viewBudget) ([]*eventlogpb.EventEntry, bool, error) {
 	if window.read != nil {
-		entries, _, err := budget.apply(ctx, tx, sessionID, window.read, limit)
+		entries, _, err := budget.apply(ctx, readLimits, tx, sessionID, window.read, limit)
 		return entries, false, err
 	}
 	kinds := page.kinds
@@ -1085,7 +1086,7 @@ func windowEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, window 
 		if !filtered && more {
 			references = references[:limit]
 		}
-		loaded, err := loadEntries(ctx, tx, sessionID, references)
+		loaded, err := loadEntries(ctx, readLimits, tx, sessionID, references)
 		if err != nil {
 			return nil, false, err
 		}
@@ -1093,11 +1094,11 @@ func windowEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, window 
 			loaded = slices.DeleteFunc(loaded, func(entry *eventlogpb.EventEntry) bool { return !window.keeps(entry) })
 		}
 		if superseded != nil {
-			if loaded, err = superseded.drop(ctx, loaded); err != nil {
+			if loaded, err = superseded.drop(ctx, readLimits, loaded); err != nil {
 				return nil, false, err
 			}
 		}
-		kept, stopped, err := budget.apply(ctx, tx, sessionID, loaded, limit-len(entries))
+		kept, stopped, err := budget.apply(ctx, readLimits, tx, sessionID, loaded, limit-len(entries))
 		if err != nil {
 			return nil, false, err
 		}
@@ -1155,7 +1156,7 @@ func (s *Store) readWindows(ctx context.Context, sessionID uuid.UUID, request pa
 				continue
 			}
 			budget.startRun(window.first)
-			entries, cut, err := windowEntries(ctx, tx, sessionID, window, request, remaining, budget)
+			entries, cut, err := windowEntries(ctx, s.options.BlockReadLimits, tx, sessionID, window, request, remaining, budget)
 			if err != nil {
 				return err
 			}
@@ -1200,16 +1201,16 @@ func (s *Store) readWindows(ctx context.Context, sessionID uuid.UUID, request pa
 		}
 		page.Cuts = budget.takeCuts()
 		if request.view.GetWindowContext() && len(page.Entries) > 0 {
-			state, _, err := windowState(ctx, tx, sessionID, contextStart)
+			state, _, err := windowState(ctx, s.options.BlockReadLimits, tx, sessionID, contextStart)
 			if err != nil {
 				return err
 			}
-			contextEntries, _, err := contextDependencies(ctx, tx, sessionID, request, nil, state, page.Entries, page.Entries[len(page.Entries)-1].GetCursor())
+			contextEntries, _, err := contextDependencies(ctx, s.options.BlockReadLimits, tx, sessionID, request, nil, state, page.Entries, page.Entries[len(page.Entries)-1].GetCursor())
 			if err != nil {
 				return err
 			}
 			contextBudget := newBudget(request.view)
-			if contextEntries, _, err = contextBudget.apply(ctx, tx, sessionID, contextEntries, len(contextEntries)); err != nil {
+			if contextEntries, _, err = contextBudget.apply(ctx, s.options.BlockReadLimits, tx, sessionID, contextEntries, len(contextEntries)); err != nil {
 				return err
 			}
 			page.Context = &historypb.WindowContext{Entries: contextEntries, Cuts: contextBudget.takeCuts()}
@@ -1343,7 +1344,7 @@ func (s *Store) readSequenceChunk(ctx context.Context, tx *sql.Tx, sessionID uui
 			indexes = append(indexes, index)
 		}
 	}
-	entries, err := loadEntries(ctx, tx, sessionID, references)
+	entries, err := loadEntries(ctx, s.options.BlockReadLimits, tx, sessionID, references)
 	if err != nil {
 		return err
 	}
@@ -1451,16 +1452,16 @@ const settlementSpanLimit = 20_000
 // Settle against the same logical prefix as a reader would see after inserting
 // the batch. Earlier completions can leave gaps in both the stored and pending
 // parts. No new delta needs to hit disk just to be removed in this transaction.
-func settlePending(ctx context.Context, tx *sql.Tx, id uuid.UUID, opening, protectedThrough uint64, pending []pendingEvent, measured *appendMeasurements) error {
+func settlePending(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, id uuid.UUID, opening, protectedThrough uint64, pending []pendingEvent, measured *appendMeasurements) error {
 	for i, event := range pending {
-		settled, err := settlementForCompletion(ctx, tx, id, event.entry, pending[:i])
+		settled, err := settlementForCompletion(ctx, readLimits, tx, id, event.entry, pending[:i])
 		if err != nil {
 			return err
 		}
 		if settled == nil || OverlapsProtection(settled, protectedThrough) {
 			continue
 		}
-		if err := recordSettlement(ctx, tx, id, settled, measured); err != nil {
+		if err := recordSettlement(ctx, readLimits, tx, id, settled, measured); err != nil {
 			return err
 		}
 		for _, r := range settled.Ranges {
@@ -1473,7 +1474,7 @@ func settlePending(ctx context.Context, tx *sql.Tx, id uuid.UUID, opening, prote
 	return nil
 }
 
-func settlementForCompletion(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, completion *eventlogpb.EventEntry, pending []pendingEvent) (*historypb.SettledDeltas, error) {
+func settlementForCompletion(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID uuid.UUID, completion *eventlogpb.EventEntry, pending []pendingEvent) (*historypb.SettledDeltas, error) {
 	item := completionTarget(completion)
 	if item == nil {
 		return nil, nil
@@ -1494,7 +1495,7 @@ func settlementForCompletion(ctx context.Context, tx *sql.Tx, sessionID uuid.UUI
 			pending = pending[:last]
 		}
 		if len(batch) < pageSize {
-			earlier, err := entriesBefore(ctx, tx, sessionID, upper, pageSize-len(batch))
+			earlier, err := entriesBefore(ctx, readLimits, tx, sessionID, upper, pageSize-len(batch))
 			if err != nil {
 				return nil, err
 			}
@@ -1520,12 +1521,12 @@ func settlementForCompletion(ctx context.Context, tx *sql.Tx, sessionID uuid.UUI
 }
 
 // entriesBefore returns up to limit stored entries below cursor, nearest first.
-func entriesBefore(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, cursor uint64, limit int) ([]*eventlogpb.EventEntry, error) {
+func entriesBefore(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID uuid.UUID, cursor uint64, limit int) ([]*eventlogpb.EventEntry, error) {
 	references, err := eventReferences(ctx, tx, sessionID, 0, cursor-1, nil, limit, true)
 	if err != nil {
 		return nil, err
 	}
-	return loadEntries(ctx, tx, sessionID, references)
+	return loadEntries(ctx, readLimits, tx, sessionID, references)
 }
 
 // OverlapsProtection keeps the entire item if settlement would remove any
@@ -1534,7 +1535,7 @@ func OverlapsProtection(settled *historypb.SettledDeltas, through uint64) bool {
 	return slices.ContainsFunc(settled.GetRanges(), func(r *historypb.CursorRange) bool { return r.First <= through })
 }
 
-func recordSettlement(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, settled *historypb.SettledDeltas, measured *appendMeasurements) error {
+func recordSettlement(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID uuid.UUID, settled *historypb.SettledDeltas, measured *appendMeasurements) error {
 	q := sqlcdb.New(tx)
 	payload, err := marshal(settled)
 	if err != nil {
@@ -1553,5 +1554,7 @@ func recordSettlement(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, sett
 			return err
 		}
 	}
-	return deleteEventRangesObserved(ctx, tx, sessionID, settled.Ranges, measured)
+	return deleteEventRangesObserved(ctx, readLimits, tx, sessionID, settled.Ranges, measured)
 }
+
+type blockReadLimits = eventblock.Limits

@@ -40,7 +40,7 @@ func (s *Store) ListTurns(ctx context.Context, sessionID uuid.UUID, limit int, b
 		found := beforeTurnID == ""
 		upper := last
 		for len(turns) < limit && upper > 0 {
-			starts, err := kindEntries(ctx, tx, sessionID, 0, upper, historypb.EventKind_EVENT_KIND_TURN_STARTED, turnScanPage, true)
+			starts, err := kindEntries(ctx, s.options.BlockReadLimits, tx, sessionID, 0, upper, historypb.EventKind_EVENT_KIND_TURN_STARTED, turnScanPage, true)
 			if err != nil {
 				return err
 			}
@@ -68,7 +68,7 @@ func (s *Store) ListTurns(ctx context.Context, sessionID uuid.UUID, limit int, b
 		if len(turns) == 0 {
 			return nil
 		}
-		if err := completeTurns(ctx, tx, sessionID, turns, end); err != nil {
+		if err := completeTurns(ctx, s.options.BlockReadLimits, tx, sessionID, turns, end); err != nil {
 			return err
 		}
 		response.Turns = turns
@@ -82,14 +82,14 @@ func (s *Store) ListTurns(ctx context.Context, sessionID uuid.UUID, limit int, b
 
 // completeTurns sets each turn's completion from the first TurnCompleted naming it after its start, searching
 // through end.
-func completeTurns(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, turns []*historypb.SessionTurn, end uint64) error {
+func completeTurns(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID uuid.UUID, turns []*historypb.SessionTurn, end uint64) error {
 	pending := make(map[string][]*historypb.SessionTurn, len(turns))
 	for _, turn := range turns {
 		pending[turn.GetTurnId()] = append(pending[turn.GetTurnId()], turn)
 	}
 	after := turns[len(turns)-1].GetFirstCursor()
 	for after < end {
-		completions, err := kindEntries(ctx, tx, sessionID, after, end, historypb.EventKind_EVENT_KIND_TURN_COMPLETED, turnScanPage, false)
+		completions, err := kindEntries(ctx, readLimits, tx, sessionID, after, end, historypb.EventKind_EVENT_KIND_TURN_COMPLETED, turnScanPage, false)
 		if err != nil {
 			return err
 		}
@@ -157,18 +157,18 @@ func countTurnKinds(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, turns 
 }
 
 // kindEntries loads up to limit retained entries of one kind in (after, through], newest first when reverse.
-func kindEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, after, through uint64, kind historypb.EventKind, limit int, reverse bool) ([]*eventlogpb.EventEntry, error) {
+func kindEntries(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID uuid.UUID, after, through uint64, kind historypb.EventKind, limit int, reverse bool) ([]*eventlogpb.EventEntry, error) {
 	references, err := eventReferences(ctx, tx, sessionID, after, through, []historypb.EventKind{kind}, limit, reverse)
 	if err != nil {
 		return nil, err
 	}
-	return loadEntries(ctx, tx, sessionID, references)
+	return loadEntries(ctx, readLimits, tx, sessionID, references)
 }
 
 // scanBack visits a kind's entries at or below upper, newest first, while visit returns true.
-func scanBack(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, kind historypb.EventKind, upper uint64, visit func(*eventlogpb.EventEntry) bool) error {
+func scanBack(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID uuid.UUID, kind historypb.EventKind, upper uint64, visit func(*eventlogpb.EventEntry) bool) error {
 	for upper > 0 {
-		page, err := kindEntries(ctx, tx, sessionID, 0, upper, kind, turnScanPage, true)
+		page, err := kindEntries(ctx, readLimits, tx, sessionID, 0, upper, kind, turnScanPage, true)
 		if err != nil {
 			return err
 		}
@@ -193,7 +193,7 @@ const confirmedInputScan = 32
 
 // turnWindows resolves turn IDs into ascending, disjoint cursor windows: each turn's range as ListTurns reports it,
 // widened to the earliest confirmed input naming the turn after the previous TurnStarted.
-func turnWindows(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, last uint64, turnIDs []string) ([]cursorWindow, error) {
+func turnWindows(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID uuid.UUID, last uint64, turnIDs []string) ([]cursorWindow, error) {
 	if len(turnIDs) == 0 || len(turnIDs) > SelectedTurnsLimit {
 		return nil, invalid("turn selection")
 	}
@@ -204,7 +204,7 @@ func turnWindows(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, last uint
 	// Every TurnStarted from the tail back to the oldest selected turn, newest first.
 	var starts []*eventlogpb.EventEntry
 	missing := len(wanted)
-	err := scanBack(ctx, tx, sessionID, historypb.EventKind_EVENT_KIND_TURN_STARTED, last, func(entry *eventlogpb.EventEntry) bool {
+	err := scanBack(ctx, readLimits, tx, sessionID, historypb.EventKind_EVENT_KIND_TURN_STARTED, last, func(entry *eventlogpb.EventEntry) bool {
 		starts = append(starts, entry)
 		id := entry.GetEvent().GetTurnStarted().GetTurnId()
 		if turn, selected := wanted[id]; selected && turn == nil {
@@ -224,7 +224,7 @@ func turnWindows(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, last uint
 		turns = append(turns, turn)
 	}
 	slices.SortFunc(turns, func(a, b *historypb.SessionTurn) int { return cmp.Compare(b.GetFirstCursor(), a.GetFirstCursor()) })
-	if err := completeTurns(ctx, tx, sessionID, turns, last); err != nil {
+	if err := completeTurns(ctx, readLimits, tx, sessionID, turns, last); err != nil {
 		return nil, err
 	}
 	windows := make([]cursorWindow, 0, len(turns))
@@ -245,7 +245,7 @@ func turnWindows(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, last uint
 			window.last = turn.GetCompletedCursor()
 		}
 		if previous == 0 {
-			older, err := kindEntries(ctx, tx, sessionID, 0, turn.GetFirstCursor()-1, historypb.EventKind_EVENT_KIND_TURN_STARTED, 1, true)
+			older, err := kindEntries(ctx, readLimits, tx, sessionID, 0, turn.GetFirstCursor()-1, historypb.EventKind_EVENT_KIND_TURN_STARTED, 1, true)
 			if err != nil {
 				return nil, err
 			}
@@ -253,7 +253,7 @@ func turnWindows(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, last uint
 				previous = older[0].GetCursor()
 			}
 		}
-		inputs, err := kindEntries(ctx, tx, sessionID, previous, turn.GetFirstCursor()-1, historypb.EventKind_EVENT_KIND_HARNESS_USER_MESSAGE_CONFIRMED, confirmedInputScan, true)
+		inputs, err := kindEntries(ctx, readLimits, tx, sessionID, previous, turn.GetFirstCursor()-1, historypb.EventKind_EVENT_KIND_HARNESS_USER_MESSAGE_CONFIRMED, confirmedInputScan, true)
 		if err != nil {
 			return nil, err
 		}

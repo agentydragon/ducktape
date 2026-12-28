@@ -55,8 +55,8 @@ func blockBatches(blocks map[uint64]int) [][]int64 {
 	return batches
 }
 
-func decodeBlock(payload []byte) ([]*eventlogpb.EventEntry, [][]byte, error) {
-	frames, err := eventblock.Decode(payload)
+func decodeBlock(readLimits blockReadLimits, payload []byte) ([]*eventlogpb.EventEntry, [][]byte, error) {
+	frames, err := readLimits.Decode(payload)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -204,7 +204,7 @@ func rowReferences(ctx context.Context, q *sqlcdb.Queries, sessionID uuid.UUID, 
 	}
 }
 
-func loadEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, references []eventReference) ([]*eventlogpb.EventEntry, error) {
+func loadEntries(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID uuid.UUID, references []eventReference) ([]*eventlogpb.EventEntry, error) {
 	q := sqlcdb.New(tx)
 	if len(references) == 0 {
 		return nil, nil
@@ -256,7 +256,7 @@ func loadEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, reference
 			first := uint64(eventBlocksRow.FirstCursor)
 			last := uint64(eventBlocksRow.LastCursor)
 			sizes := eventBlocksRow.Sizes
-			entries, _, err := decodeBlock(eventBlocksRow.Payload)
+			entries, _, err := decodeBlock(readLimits, eventBlocksRow.Payload)
 			if err != nil {
 				return nil, err
 			}
@@ -284,7 +284,7 @@ func loadEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, reference
 	return entries, nil
 }
 
-func deleteEventRangesObserved(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, ranges []*historypb.CursorRange, measured *appendMeasurements) error {
+func deleteEventRangesObserved(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID uuid.UUID, ranges []*historypb.CursorRange, measured *appendMeasurements) error {
 	q := sqlcdb.New(tx)
 	if len(ranges) == 0 {
 		return nil
@@ -308,7 +308,7 @@ func deleteEventRangesObserved(ctx context.Context, tx *sql.Tx, sessionID uuid.U
 	var retained []retainedBlock
 	for _, affectedBlocksRow := range rows {
 		first := uint64(affectedBlocksRow.FirstCursor)
-		entries, frames, err := decodeBlock(affectedBlocksRow.Payload)
+		entries, frames, err := decodeBlock(readLimits, affectedBlocksRow.Payload)
 		if err != nil {
 			return err
 		}

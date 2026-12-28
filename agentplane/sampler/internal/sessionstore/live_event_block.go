@@ -104,7 +104,7 @@ func (s *Store) writeLiveJournalBlocks(ctx context.Context, tx *sql.Tx, session 
 				return err
 			}
 		}
-		if err := insertLiveJournalBlock(ctx, tx, session.ID, through, source, payload); err != nil {
+		if err := insertLiveJournalBlock(ctx, s.eventBlockProfile.ReadLimits, tx, session.ID, through, source, payload); err != nil {
 			return err
 		}
 		written = max(written, last)
@@ -193,9 +193,9 @@ func (s *Store) packLiveJournal(entries iter.Seq[packingEntry], persistedThrough
 	return emit(page, payload)
 }
 
-func insertLiveJournalBlock(ctx context.Context, tx *sql.Tx, sessionID string, through uint64, source []packingEntry, payload []byte) error {
+func insertLiveJournalBlock(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID string, through uint64, source []packingEntry, payload []byte) error {
 	first, last := source[0].sequence, source[len(source)-1].sequence
-	if err := verifyJournalBlock(payload, first, last, source); err != nil {
+	if err := verifyJournalBlock(readLimits, payload, first, last, source); err != nil {
 		return err
 	}
 	q := sqlcdb.New(tx)

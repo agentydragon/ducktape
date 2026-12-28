@@ -27,7 +27,7 @@ func (commands commandSelection) keeps(entry *eventlogpb.EventEntry) bool {
 // commandWindows resolves command IDs into one window from the earliest selected admission through the tail, read for
 // admissions and settling entries. kinds narrows it. A command the Session has not admitted, such as one still queued,
 // has no entries: its reader learned its ID by sending it, not from History.
-func commandWindows(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, last uint64, selection *historypb.CommandIds, kinds []historypb.EventKind) ([]cursorWindow, error) {
+func commandWindows(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID uuid.UUID, last uint64, selection *historypb.CommandIds, kinds []historypb.EventKind) ([]cursorWindow, error) {
 	ids := selection.GetCommandIds()
 	if len(ids) == 0 || len(ids) > SelectedCommandsLimit || slices.Contains(ids, "") {
 		return nil, invalid("command selection")
@@ -40,7 +40,7 @@ func commandWindows(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, last u
 		missing[id] = true
 	}
 	commands := commandSelection{}
-	err := scanBack(ctx, tx, sessionID, historypb.EventKind_EVENT_KIND_COMMAND_ADMITTED, last, func(entry *eventlogpb.EventEntry) bool {
+	err := scanBack(ctx, readLimits, tx, sessionID, historypb.EventKind_EVENT_KIND_COMMAND_ADMITTED, last, func(entry *eventlogpb.EventEntry) bool {
 		if id := entry.GetEvent().GetCommandAdmitted().GetCommand().GetCommandId(); missing[id] {
 			delete(missing, id)
 			commands[id] = entry.GetCursor()

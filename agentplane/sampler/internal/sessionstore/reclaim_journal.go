@@ -66,7 +66,7 @@ func (s *Store) ReclaimJournalPrefix(ctx context.Context, client ingresspb.Sampl
 		if err := requireQuiescentJournal(readCtx, tx, sessionID); err != nil {
 			return err
 		}
-		page, err = prepareJournalProofPage(readCtx, tx, state.binding, state.reclaimed+1, last)
+		page, err = prepareJournalProofPage(readCtx, s.eventBlockProfile.ReadLimits, tx, state.binding, state.reclaimed+1, last)
 		return err
 	})
 	cancel()

@@ -111,12 +111,17 @@ func eventBlockCodec(file *historyconfig.EventBlockProfile) string {
 	}
 }
 
-func eventPackers(settings *historyconfig.Ingress) (map[historypb.EventKind]*eventblock.Packer, error) {
+func blockProfile(settings *historyconfig.Ingress) eventblock.Profile {
 	file := settings.GetEventBlockProfile()
-	profile := eventblock.Profile{
+	return eventblock.Profile{
+		ReadLimits: blockLimits(file.GetReadLimits()), WriteLimits: blockLimits(file.GetWriteLimits()),
 		TargetBytes: int(file.GetTargetBytes()), TargetEntries: int(file.GetTargetEntries()),
 		Codec: eventBlockCodec(file), Level: int(file.GetLevel()),
 	}
+}
+
+func eventPackers(settings *historyconfig.Ingress) (map[historypb.EventKind]*eventblock.Packer, error) {
+	profile := blockProfile(settings)
 	byKind := map[historypb.EventKind]int{historypb.EventKind_EVENT_KIND_BOUNDARY_RECORD: boundaryRecordTargetBytes}
 	for name, size := range settings.GetEventBlockTargetBytesByKind() {
 		n, ok := historypb.EventKind_value["EVENT_KIND_"+strings.ToUpper(name)]
@@ -148,4 +153,11 @@ func eventPackers(settings *historyconfig.Ingress) (map[historypb.EventKind]*eve
 		result[k] = p
 	}
 	return result, nil
+}
+
+func blockLimits(file *historyconfig.EventBlockLimits) eventblock.Limits {
+	if file == nil {
+		return eventblock.Limits{}
+	}
+	return eventblock.Limits{MaxBytes: int(file.GetMaxBytes()), MaxEntries: int(file.GetMaxEntries())}
 }

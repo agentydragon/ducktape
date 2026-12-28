@@ -105,7 +105,7 @@ func (s *Store) VerifyJournalInventory(ctx context.Context) (JournalInventoryRes
 				}
 			case "block":
 				storage = "sampler_event_block"
-				classification, reason = classifyJournalBlock(payload, first, last)
+				classification, reason = classifyJournalBlock(s.eventBlockProfile.ReadLimits, payload, first, last)
 				switch classification {
 				case journalCurrent:
 					stat.CurrentBlocks++
@@ -196,8 +196,8 @@ func classifyJournalRow(payload []byte, sequence uint64) (JournalClassification,
 	return journalOrdinary, ""
 }
 
-func classifyJournalBlock(payload []byte, first, last uint64) (JournalClassification, string) {
-	frames, class, err := decodeJournalBlock(payload, first, last)
+func classifyJournalBlock(readLimits blockReadLimits, payload []byte, first, last uint64) (JournalClassification, string) {
+	frames, class, err := decodeJournalBlock(readLimits, payload, first, last)
 	if err != nil {
 		return class, err.Error()
 	}

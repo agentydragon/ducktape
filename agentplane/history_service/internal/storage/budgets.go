@@ -185,14 +185,14 @@ func (b *viewBudget) match(field historypb.BodyField, start itemStart) *historyp
 
 // apply cuts the next ascending entries of the current run in place and keeps up to limit of them, leaving out
 // deltas past their budget. It reports whether entries it did not look at remain.
-func (b *viewBudget) apply(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, entries []*eventlogpb.EventEntry, limit int) ([]*eventlogpb.EventEntry, bool, error) {
+func (b *viewBudget) apply(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID uuid.UUID, entries []*eventlogpb.EventEntry, limit int) ([]*eventlogpb.EventEntry, bool, error) {
 	if b == nil {
 		if len(entries) > limit {
 			return entries[:limit], true, nil
 		}
 		return entries, false, nil
 	}
-	if err := b.prepare(ctx, tx, sessionID, entries); err != nil {
+	if err := b.prepare(ctx, readLimits, tx, sessionID, entries); err != nil {
 		return nil, false, err
 	}
 	var kept []*eventlogpb.EventEntry
@@ -209,7 +209,7 @@ func (b *viewBudget) apply(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID,
 
 // prepare finds the starts of the entries' items it has not met and counts the earlier streamed bytes of the item
 // fields whose deltas the entries continue.
-func (b *viewBudget) prepare(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, entries []*eventlogpb.EventEntry) error {
+func (b *viewBudget) prepare(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID uuid.UUID, entries []*eventlogpb.EventEntry) error {
 	for _, entry := range entries {
 		if started := entry.GetEvent().GetItemStarted(); started != nil {
 			b.starts[started.GetItemId()] = itemStart{kind: started.GetKind(), cursor: entry.GetCursor(), found: true}
@@ -233,7 +233,7 @@ func (b *viewBudget) prepare(ctx context.Context, tx *sql.Tx, sessionID uuid.UUI
 		}
 	}
 	if len(unknown) > 0 {
-		err := scanBack(ctx, tx, sessionID, historypb.EventKind_EVENT_KIND_ITEM_STARTED, upper, func(entry *eventlogpb.EventEntry) bool {
+		err := scanBack(ctx, readLimits, tx, sessionID, historypb.EventKind_EVENT_KIND_ITEM_STARTED, upper, func(entry *eventlogpb.EventEntry) bool {
 			started := entry.GetEvent().GetItemStarted()
 			if unknown[started.GetItemId()] {
 				delete(unknown, started.GetItemId())
@@ -264,7 +264,7 @@ func (b *viewBudget) prepare(ctx context.Context, tx *sql.Tx, sessionID uuid.UUI
 			b.counts[key] = count
 		}
 		// The run starts after the deltas last counted: count the ones between.
-		if err := countStreamed(ctx, tx, sessionID, key, count, b.runStart-1, int(budget.GetPrefixBytes())); err != nil {
+		if err := countStreamed(ctx, readLimits, tx, sessionID, key, count, b.runStart-1, int(budget.GetPrefixBytes())); err != nil {
 			return err
 		}
 	}
@@ -280,13 +280,13 @@ var streamedKinds = map[historypb.BodyField]historypb.EventKind{
 
 // countStreamed adds the item field's delta bytes after count.through and through through, stopping once they
 // pass limit, past which every later delta is left out whatever its size.
-func countStreamed(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, key itemField, count *streamed, through uint64, limit int) error {
+func countStreamed(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID uuid.UUID, key itemField, count *streamed, through uint64, limit int) error {
 	for after := count.through; after < through && count.bytes <= limit; {
 		references, err := eventReferences(ctx, tx, sessionID, after, through, []historypb.EventKind{streamedKinds[key.field]}, windowScanPage, false)
 		if err != nil {
 			return err
 		}
-		deltas, err := loadEntries(ctx, tx, sessionID, references)
+		deltas, err := loadEntries(ctx, readLimits, tx, sessionID, references)
 		if err != nil {
 			return err
 		}

@@ -931,3 +931,23 @@ func TestToolBudgets(t *testing.T) {
 		}
 	}
 }
+
+func TestBlockLimits(t *testing.T) {
+	profile := &historyconfig.EventBlockProfile{
+		ReadLimits:  &historyconfig.EventBlockLimits{MaxEntries: proto.Int32(12)},
+		WriteLimits: &historyconfig.EventBlockLimits{MaxEntries: proto.Int32(6), MaxBytes: proto.Int32(1024)},
+	}
+	configure := func(c *samplerconfig.Settings) { c.EventBlockProfile = profile }
+	s, err := newSettings(configure)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := s.PackingProfile()
+	if p.ReadLimits.MaxEntries != 12 || p.WriteLimits.MaxEntries != 6 || p.WriteLimits.MaxBytes != 1024 {
+		t.Fatalf("wrong limits: %+v", p)
+	}
+	profile.WriteLimits.MaxEntries = proto.Int32(13)
+	if _, err := newSettings(configure); err == nil {
+		t.Fatal("accepted writer exceeding reader capacity")
+	}
+}

@@ -61,7 +61,7 @@ func TestTransactionJournalBatchSupportsReadAfterWrite(t *testing.T) {
 		if fresh.Cursor != before+2 {
 			return errors.New("fresh Session reload observed a stale journal cursor")
 		}
-		entries, err := readJournalRange(ctx, tx, session.ID, before+1, before+2)
+		entries, err := readJournalRange(ctx, blockReadLimits{}, tx, session.ID, before+1, before+2)
 		if err != nil {
 			return err
 		}
@@ -79,7 +79,7 @@ func TestTransactionJournalBatchSupportsReadAfterWrite(t *testing.T) {
 		if entry.GetCursor() != before+3 {
 			return errors.New("fresh Session append reused a cursor")
 		}
-		entries, err = readJournalRange(ctx, tx, session.ID, before+3, before+3)
+		entries, err = readJournalRange(ctx, blockReadLimits{}, tx, session.ID, before+3, before+3)
 		if err != nil {
 			return err
 		}
@@ -130,7 +130,7 @@ func TestTransactionJournalBatchRollsBackWithItsTransaction(t *testing.T) {
 				return err
 			}
 		}
-		if _, err := readJournalRange(ctx, tx, session.ID, before+1, before+2); err != nil {
+		if _, err := readJournalRange(ctx, blockReadLimits{}, tx, session.ID, before+1, before+2); err != nil {
 			return err
 		}
 		return failure

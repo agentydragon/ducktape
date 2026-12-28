@@ -47,6 +47,7 @@ from agentplane.action_service.sandbox.contract.actions import Action
 from agentplane.app import config_pb2 as app_config
 from agentplane.egress.config_pb2 import FeatureGates, GitHubAPI
 from agentplane.env import config_pb2 as env_config
+from agentplane.history_service import config_pb2 as history_config
 from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with the service config_pb2
 from agentplane.llm_ingress import config_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
@@ -848,6 +849,10 @@ def environment() -> Environment:
         central_sampler=CentralSamplerProps(
             context_source_writes=True,
             event_block_v2_writes=True,
+            event_block_profile=history_config.EventBlockProfile(
+                read_limits=history_config.EventBlockLimits(max_bytes=8 << 20, max_entries=256),
+                write_limits=history_config.EventBlockLimits(max_bytes=8 << 20, max_entries=256),
+            ),
             # Staging Responses terminal events can exceed 400 KiB, so keep
             # the stream reader buffer large enough to hold a complete event.
             provider_read_buffer_bytes=512 * 1024,
@@ -958,6 +963,10 @@ def environment() -> Environment:
         history_commit_byte_limit=4 << 20,
         history_frame_queue_limit=16,
         history_event_block_writes=True,
+        history_event_block_profile=history_config.EventBlockProfile(
+            read_limits=history_config.EventBlockLimits(max_bytes=8 << 20, max_entries=256),
+            write_limits=history_config.EventBlockLimits(max_bytes=8 << 20, max_entries=256),
+        ),
         threads=True,
         github_observer_app=GitHubAppProps(app_id=5188971, secret_name="agentplane-github-app"),
         llm_ingress=LlmIngressProps(

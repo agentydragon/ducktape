@@ -181,7 +181,7 @@ func (s *Store) planJournalPage(ctx context.Context, id string, after, through u
 				return fmt.Errorf("reviewed end %d splits a journal block", through)
 			}
 		}
-		page, err := prepareJournalProofPage(ctx, tx, state.binding, after+1, last)
+		page, err := prepareJournalProofPage(ctx, s.eventBlockProfile.ReadLimits, tx, state.binding, after+1, last)
 		if err != nil {
 			return err
 		}

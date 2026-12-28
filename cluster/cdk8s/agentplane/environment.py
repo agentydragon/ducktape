@@ -294,6 +294,7 @@ class Environment:
     workspace_claim_size: str
     # Deploy compatible readers before enabling providers, then switch clients.
     history_event_block_writes: bool = False
+    history_event_block_profile: history_config.EventBlockProfile | None = None
     # Leave absent until all Pod and guest images (including rollback) support deadlines.
     runtime_deadlines: env_config.RuntimeDeadlines | None = None
     # VM templates supply the equivalent policy on vm_executor.transport.
