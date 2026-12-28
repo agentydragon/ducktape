@@ -105,21 +105,15 @@ func (r *Reader) ExecutionIdentity(ctx context.Context, environment *Identity) (
 	if current.Spec.Identity.UID == "" {
 		return nil, false, nil
 	}
-	// spec.identity names an Identity in the Sandbox's namespace, while r.identities serves whichever
-	// policy namespace its caller configured. Workload placement never changes that policy lookup.
-	name := current.Spec.Identity.Name
-	uid, found, err := r.identities.GetIdentityUID(ctx, name)
+	// Resolve by UID: spec.identity's name only confirms the incarnation the UID names.
+	// r.identities serves whichever policy namespace its caller configured; workload placement
+	// never changes that policy lookup.
+	name, found, err := r.identities.GetIdentityName(ctx, current.Spec.Identity.UID)
 	if err != nil {
 		return nil, false, fmt.Errorf("read Sandbox Identity: %w", err)
 	}
-	if !found {
+	if !found || name == "" || name != current.Spec.Identity.Name {
 		return nil, false, nil
 	}
-	if uid == "" {
-		return nil, false, fmt.Errorf("Identity %q has no UID", name)
-	}
-	if uid != current.Spec.Identity.UID {
-		return nil, false, nil
-	}
-	return &identitypb.Identity{Name: name, Uid: uid}, true, nil
+	return &identitypb.Identity{Name: name, Uid: current.Spec.Identity.UID}, true, nil
 }

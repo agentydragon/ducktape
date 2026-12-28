@@ -3,7 +3,7 @@ import type { TraceSearch } from "../../app/public_config_pb";
 import { useMutation } from "@tanstack/react-query";
 import { archiveThread, type ThreadView } from "./client";
 import { GrafanaIcon } from "../ui/brand_icons";
-import { IconDotsVertical } from "../ui/icons";
+import { IconArchive, IconArchiveOff, IconDotsVertical } from "../ui/icons";
 import type { JSX } from "react";
 
 import { harnessLabel } from "./model_catalog";
@@ -199,11 +199,14 @@ function SandboxThreadRow({
                 </Menu.Item>
               )}
               {metadata.archived ? (
-                <Menu.Item onClick={() => archive.mutate(false)}>Unarchive</Menu.Item>
+                <Menu.Item leftSection={<IconArchiveOff />} onClick={() => archive.mutate(false)}>
+                  Unarchive
+                </Menu.Item>
               ) : (
                 <Menu.Item
                   disabled={archiveBlock !== null}
                   title={archiveBlock ?? undefined}
+                  leftSection={<IconArchive />}
                   onClick={() => archive.mutate(true)}
                 >
                   {archiveBlock ?? "Archive"}

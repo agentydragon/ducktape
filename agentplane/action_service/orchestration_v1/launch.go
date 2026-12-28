@@ -122,12 +122,16 @@ func (e *Executor) launchCaller(ctx context.Context, caller store.Caller) (*envi
 			return &environmentpb.EnvironmentLaunchOrigin{Caller: &identitypb.ServiceAccount{Namespace: caller.Account.Namespace, Name: caller.Account.Name}}, "serviceaccount:" + caller.Account.Namespace + "/" + caller.Account.Name, nil
 		}
 	case store.IdentityCaller:
+		if caller.Identity.Name == "" || caller.Identity.UID == "" {
+			return nil, "", serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ENVIRONMENT_REFUSED, "launch caller is unknown or its Identity was replaced")
+		}
 		// GetIdentity reads the API server, so a launcher deleted or replaced since admission is refused here.
-		response, err := e.policy.GetIdentity(ctx, &policypb.GetIdentityRequest{Name: caller.Identity.Name})
+		// Resolve by UID: the name only confirms the incarnation the UID names.
+		response, err := e.policy.GetIdentity(ctx, &policypb.GetIdentityRequest{Uid: caller.Identity.UID})
 		if err != nil && status.Code(err) != codes.NotFound {
 			return nil, "", policyError("reading launcher Identity", err, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_BACKEND_REFUSED)
 		}
-		if identity := response.GetIdentity(); err == nil && caller.Identity.Name != "" && caller.Identity.UID != "" &&
+		if identity := response.GetIdentity(); err == nil &&
 			identity.GetIdentity().GetName() == caller.Identity.Name && identity.GetIdentity().GetUid() == caller.Identity.UID && identity.GetDeletionTimestamp() == nil {
 			return &environmentpb.EnvironmentLaunchOrigin{CallerIdentity: &identitypb.Identity{Name: caller.Identity.Name, Uid: caller.Identity.UID}}, "identity:" + caller.Identity.Name + "/" + caller.Identity.UID, nil
 		}

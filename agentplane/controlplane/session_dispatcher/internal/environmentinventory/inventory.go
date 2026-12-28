@@ -349,22 +349,16 @@ func (i *Inventory) GetExecutionIdentity(ctx context.Context, snapshot dispatche
 	if environment.GetIdentityUid() == "" {
 		return nil, false, nil
 	}
-	// Resolve the live Identity and fence a same-name replacement by UID.
-	name := environment.GetIdentityName()
-	uid, found, err := i.identities.GetIdentityUID(ctx, name)
+	// Resolve by UID and fence a same-name replacement: the name only confirms
+	// the incarnation the UID names.
+	name, found, err := i.identities.GetIdentityName(ctx, environment.GetIdentityUid())
 	if err != nil {
 		return nil, false, fmt.Errorf("read Sandbox Identity: %w", err)
 	}
-	if !found {
+	if !found || name == "" || name != environment.GetIdentityName() {
 		return nil, false, nil
 	}
-	if uid == "" {
-		return nil, false, fmt.Errorf("Identity %q has no UID", name)
-	}
-	if uid != environment.GetIdentityUid() {
-		return nil, false, nil
-	}
-	return &identitypb.Identity{Name: name, Uid: uid}, true, nil
+	return &identitypb.Identity{Name: name, Uid: environment.GetIdentityUid()}, true, nil
 }
 
 // CurrentEnvironmentUIDs lists every Sandbox afresh through EnvironmentService, never the watched view: an older list
