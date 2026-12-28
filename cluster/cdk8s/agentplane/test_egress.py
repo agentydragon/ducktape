@@ -48,7 +48,13 @@ from cluster.cdk8s.testing.manifests import find_resource
 
 
 def test_staging_auto_approvals(staging_manifests: list[dict[str, Any]], runfiles: Runfiles) -> None:
-    specs = {m["metadata"]["name"]: m["spec"]["forProvider"] for m in staging_manifests if m["kind"] == "PolicySet"}
+    # Only approval grants already have the service wire shape. Egress grants still
+    # contain Crossplane credential names until reconciliation.
+    specs = {
+        m["metadata"]["name"]: {"grants": [g for g in m["spec"]["forProvider"]["grants"] if "autoApprove" in g]}
+        for m in staging_manifests
+        if m["kind"] == "PolicySet"
+    }
     subprocess.run([runfiles.root() / os.environ["CHECK_APPROVALS"]], input=json.dumps(specs), text=True, check=True)
 
 
