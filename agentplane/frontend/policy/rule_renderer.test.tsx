@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { create, fromJson } from "@bufbuild/protobuf";
+import { create } from "@bufbuild/protobuf";
 import { ListValueSchema, ValueSchema, type ListValue } from "@bufbuild/protobuf/wkt";
 import { MantineProvider, Stack } from "@mantine/core";
 import { act } from "react";
@@ -7,11 +7,16 @@ import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
 
 import { CredentialSchema, Target_Method, type Credential } from "../../egress/api/egress_rules_pb";
-import { RuleSchema, type Rule } from "../../policy/api/policy_types_pb";
+import {
+  GrantSchema,
+  EnvironmentAccess_Operation,
+  SessionAccess_Operation,
+  type Grant,
+} from "../../policy/api/policy_types_pb";
 import { PolicyRulePreview, PolicyRuleRenderer, policyRuleTitle } from "./rule_renderer";
 
 async function mountRules(
-  rules: Rule[],
+  rules: Grant[],
   credentials: ReadonlyMap<string, Credential> | null = null
 ): Promise<{
   container: HTMLDivElement;
@@ -52,11 +57,8 @@ function actionNameLists(values: Record<string, string[]>): Record<string, ListV
 
 it("shows structured fields first and the full known rule JSON on request", async () => {
   const { container, root } = await mountRules([
-    create(RuleSchema, {
-      type: "egress",
-      hosts: ["api.test.example"],
-      methods: ["GET"],
-      paths: ["/v1/**"],
+    create(GrantSchema, {
+      permission: { case: "http", value: { hosts: ["api.test.example"], methods: ["GET"], paths: ["/v1/**"] } },
     }),
   ]);
   try {
@@ -77,91 +79,125 @@ it("shows structured fields first and the full known rule JSON on request", asyn
 
 it("renders every supported rule family with its configured scope and restrictions", async () => {
   const { container, root } = await mountRules([
-    create(RuleSchema, {
-      type: "action_auto_approve",
-      policy: { type: "exact_actions", actions: actionNameLists({ test_group: ["read", "write"] }) },
-    }),
-    create(RuleSchema, {
-      type: "action_auto_approve",
-      policy: {
-        type: "exact_actions",
-        executionProfileId: "action_service",
-        actions: actionNameLists({ test_group: ["profiled_write"] }),
-      },
-    }),
-    create(RuleSchema, {
-      type: "action_auto_approve",
-      policy: {
-        type: "argument_schema",
-        actions: actionNameLists({ test_group: ["write_value"] }),
-        schema: { type: "object", required: ["value"], properties: { value: { const: "test-value" } } },
-      },
-    }),
-    create(RuleSchema, {
-      type: "action_auto_approve",
-      policy: {
-        type: "github_repository",
-        actions: actionNameLists({ test_github: ["search"] }),
-        owner: "test-owner",
-        repository: "test-repo",
-      },
-    }),
-    create(RuleSchema, {
-      type: "action_auto_approve",
-      policy: { type: "github_public_repository", actions: actionNameLists({ test_github: ["search"] }) },
-    }),
-    create(RuleSchema, {
-      type: "action_auto_approve",
-      policy: {
-        type: "home_assistant_entity_control",
-        actions: actionNameLists({ test_home: ["call_service"] }),
-        entities: actionNameLists({ "light.test_room": ["turn_on", "turn_off"] }),
-      },
-    }),
-    create(RuleSchema, {
-      type: "session_inbox_access",
-      operations: ["send_message"],
-      targets: {
-        sandboxes: [{ name: "test-sandbox", uid: "00000000-0000-4000-8000-000000000001" }],
-        inboxTags: ["test-group"],
-      },
-    }),
-    create(RuleSchema, {
-      type: "environment",
-      operations: ["resume", "bind_session"],
-      environments: [
-        { sandbox: { name: "test-sandbox" } },
-        { boundIdentity: { self: true } },
-        { boundIdentity: { name: "worker", uid: "10000000-0000-4000-8000-000000000001" } },
-      ],
-    }),
-    create(RuleSchema, {
-      type: "kubernetes_role_binding",
-      role: { kind: "Role", name: "test-reader" },
-      namespaces: ["test-apps", "test-tools"],
-    }),
-    create(RuleSchema, { type: "kubernetes_cluster_role_binding", clusterRole: "test-cluster-reader" }),
-    create(RuleSchema, {
-      type: "gitSmartHttp",
-      credentialRef: { name: "test-git-credential" },
-      gitSmartHttp: {
-        repositoryUrl: "https://git.test.example/test-owner/test-repo.git",
-        fetch: true,
-        push: [{ refs: "refs/heads/test-*", operations: ["create", "delete"] }],
-      },
-    }),
-    create(RuleSchema, {
-      type: "githubApi",
-      credentialRef: { name: "test-github-credential" },
-      githubApi: {
-        repository: "test-owner/test-repo",
-        pullRequests: {
-          read: true,
-          create: { headRefs: ["test-*"] },
-          edit: { author: "credentialPrincipal" },
-          close: { author: "credentialPrincipal" },
+    create(GrantSchema, {
+      permission: {
+        case: "autoApprove",
+        value: {
+          evaluator: { case: "exactActions", value: {} },
+          actions: actionNameLists({ test_group: ["read", "write"] }),
         },
-        credentialPrincipalId: "123456789",
+      },
+    }),
+    create(GrantSchema, {
+      permission: {
+        case: "autoApprove",
+        value: {
+          evaluator: { case: "exactActions", value: {} },
+          executionProfileId: "action_service",
+          actions: actionNameLists({ test_group: ["profiled_write"] }),
+        },
+      },
+    }),
+    create(GrantSchema, {
+      permission: {
+        case: "autoApprove",
+        value: {
+          evaluator: {
+            case: "argumentSchema",
+            value: { type: "object", required: ["value"], properties: { value: { const: "test-value" } } },
+          },
+          actions: actionNameLists({ test_group: ["write_value"] }),
+        },
+      },
+    }),
+    create(GrantSchema, {
+      permission: {
+        case: "autoApprove",
+        value: {
+          evaluator: { case: "githubRepository", value: { owner: "test-owner", repository: "test-repo" } },
+          actions: actionNameLists({ test_github: ["search"] }),
+        },
+      },
+    }),
+    create(GrantSchema, {
+      permission: {
+        case: "autoApprove",
+        value: {
+          evaluator: { case: "githubPublicRepository", value: {} },
+          actions: actionNameLists({ test_github: ["search"] }),
+        },
+      },
+    }),
+    create(GrantSchema, {
+      permission: {
+        case: "autoApprove",
+        value: {
+          evaluator: {
+            case: "homeAssistantEntityControl",
+            value: { entities: actionNameLists({ "light.test_room": ["turn_on", "turn_off"] }) },
+          },
+          actions: actionNameLists({ test_home: ["call_service"] }),
+        },
+      },
+    }),
+    create(GrantSchema, {
+      permission: {
+        case: "sendMessage",
+        value: {
+          sandboxes: [{ name: "test-sandbox", uid: "00000000-0000-4000-8000-000000000001" }],
+          inboxTags: ["test-group"],
+        },
+      },
+    }),
+    create(GrantSchema, {
+      permission: {
+        case: "environment",
+        value: {
+          operations: [EnvironmentAccess_Operation.RESUME, EnvironmentAccess_Operation.BIND_SESSION],
+          environments: [
+            { sandbox: { name: "test-sandbox" } },
+            { boundIdentity: { self: true } },
+            { boundIdentity: { name: "worker", uid: "10000000-0000-4000-8000-000000000001" } },
+          ],
+        },
+      },
+    }),
+    create(GrantSchema, {
+      permission: {
+        case: "session",
+        value: { operations: [SessionAccess_Operation.READ], targetIdentity: { name: "test-session-owner" } },
+      },
+    }),
+    create(GrantSchema, { permission: { case: "readStoragePoolInventory", value: {} } }),
+    create(GrantSchema, {
+      permission: {
+        case: "git",
+        value: {
+          credentialRef: { name: "test-git-credential" },
+          repository: {
+            repositoryUrl: "https://git.test.example/test-owner/test-repo.git",
+            fetch: true,
+            push: [{ refs: "refs/heads/test-*", operations: ["create", "delete"] }],
+          },
+        },
+      },
+    }),
+    create(GrantSchema, {
+      permission: {
+        case: "github",
+        value: {
+          credentialRef: { name: "test-github-credential" },
+          repository: {
+            repository: "test-owner/test-repo",
+            pullRequests: {
+              read: true,
+              create: { headRefs: ["test-*"] },
+              edit: { author: "credentialPrincipal" },
+              close: { author: "credentialPrincipal" },
+            },
+            credentialPrincipalId: "123456789",
+          },
+        },
       },
     }),
   ]);
@@ -176,8 +212,8 @@ it("renders every supported rule family with its configured scope and restrictio
       "inbox tag test-group",
       "bound Identity of the binding subject",
       "bound Identity worker (UID 10000000-0000-4000-8000-000000000001)",
-      "test-reader",
-      "test-cluster-reader",
+      "test-session-owner",
+      "Storage pool inventory",
       "refs/heads/test-*",
       "https://api.github.com",
       "credentialPrincipal",
@@ -185,7 +221,7 @@ it("renders every supported rule family with its configured scope and restrictio
     ]) {
       expect(container.textContent).toContain(label);
     }
-    expect(container.querySelectorAll('[data-policy-rule="action_auto_approve"]')).toHaveLength(6);
+    expect(container.querySelectorAll('[data-policy-rule="autoApprove"]')).toHaveLength(6);
     expect(container.querySelectorAll("button")).toHaveLength(12);
   } finally {
     await unmount(container, root);
@@ -193,27 +229,23 @@ it("renders every supported rule family with its configured scope and restrictio
 });
 
 it("includes the selected execution profile in the policy rule list title", () => {
-  const rule = create(RuleSchema, {
-    type: "action_auto_approve",
-    policy: {
-      type: "exact_actions",
-      executionProfileId: "action_service",
-      actions: actionNameLists({ test_group: ["profiled_write"] }),
+  const rule = create(GrantSchema, {
+    permission: {
+      case: "autoApprove",
+      value: {
+        evaluator: { case: "exactActions", value: {} },
+        executionProfileId: "action_service",
+        actions: actionNameLists({ test_group: ["profiled_write"] }),
+      },
     },
   });
   expect(policyRuleTitle(rule)).toContain("action_service");
 });
 
 it("shows unsupported rule schemas as an explicit JSON fallback", async () => {
-  const { container, root } = await mountRules([
-    fromJson(RuleSchema, {
-      type: "future_rule_type",
-      hosts: ["test-fallback.example"],
-    }),
-  ]);
+  const { container, root } = await mountRules([create(GrantSchema)]);
   try {
     expect(container.textContent).toContain("Unsupported rule type or schema. JSON configuration fallback:");
-    expect(container.textContent).toContain("future_rule_type");
     expect(container.querySelector(".ui-code-block")).not.toBeNull();
   } finally {
     await unmount(container, root);
@@ -222,17 +254,15 @@ it("shows unsupported rule schemas as an explicit JSON fallback", async () => {
 
 it("uses JSON fallback for missing and unsupported Action policy schemas", async () => {
   const { container, root } = await mountRules([
-    fromJson(RuleSchema, { type: "action_auto_approve" }),
-    fromJson(RuleSchema, {
-      type: "action_auto_approve",
-      policy: { type: "future_policy_kind", actions: { test_group: ["inspect"] } },
+    create(GrantSchema, { permission: { case: "autoApprove", value: {} } }),
+    create(GrantSchema, {
+      permission: { case: "autoApprove", value: { actions: actionNameLists({ test_group: ["inspect"] }) } },
     }),
   ]);
   try {
     expect(container.querySelectorAll(".ui-code-block")).toHaveLength(2);
     expect(container.querySelectorAll("button")).toHaveLength(0);
     expect(container.textContent).toContain("Unsupported rule type or schema. JSON configuration fallback:");
-    expect(container.textContent).toContain("future_policy_kind");
   } finally {
     await unmount(container, root);
   }
@@ -240,19 +270,23 @@ it("uses JSON fallback for missing and unsupported Action policy schemas", async
 
 it("labels common argument schema constraints and keeps other serialized keywords available in full JSON", async () => {
   const { container, root } = await mountRules([
-    create(RuleSchema, {
-      type: "action_auto_approve",
-      policy: {
-        type: "argument_schema",
-        actions: actionNameLists({ test_jobs: ["rerun_failed_jobs"] }),
-        schema: {
-          type: "object",
-          required: ["job_id"],
-          properties: {
-            job_id: { type: "string", const: "test-job-123", description: "must be exact" },
-            retry_count: { type: "integer", minimum: 1 },
+    create(GrantSchema, {
+      permission: {
+        case: "autoApprove",
+        value: {
+          evaluator: {
+            case: "argumentSchema",
+            value: {
+              type: "object",
+              required: ["job_id"],
+              properties: {
+                job_id: { type: "string", const: "test-job-123", description: "must be exact" },
+                retry_count: { type: "integer", minimum: 1 },
+              },
+              additionalProperties: false,
+            },
           },
-          additionalProperties: false,
+          actions: actionNameLists({ test_jobs: ["rerun_failed_jobs"] }),
         },
       },
     }),
@@ -287,28 +321,40 @@ it("keeps compact previews presentational and preserves the caller's egress diag
     root.render(
       <MantineProvider>
         <PolicyRulePreview
-          rule={create(RuleSchema, {
-            type: "egress",
-            hosts: ["one.test.example", "two.test.example", "three.test.example"],
-            methods: ["GET"],
-            paths: ["/v1/**"],
+          rule={create(GrantSchema, {
+            permission: {
+              case: "http",
+              value: {
+                hosts: ["one.test.example", "two.test.example", "three.test.example"],
+                methods: ["GET"],
+                paths: ["/v1/**"],
+              },
+            },
           })}
           egressResolution="resolution unavailable for this version"
         />
         <PolicyRulePreview
-          rule={create(RuleSchema, {
-            type: "githubApi",
-            githubApi: {
-              repository: "test-owner/test-repo",
-              pullRequests: { read: true },
+          rule={create(GrantSchema, {
+            permission: {
+              case: "github",
+              value: {
+                repository: {
+                  repository: "test-owner/test-repo",
+                  pullRequests: { read: true },
+                },
+              },
             },
           })}
         />
         <PolicyRulePreview
-          rule={create(RuleSchema, {
-            type: "postgres",
-            credentialRef: { name: "db-reader" },
-            postgres: { host: "db.test.example", port: 5432, username: "reader", databases: ["app"] },
+          rule={create(GrantSchema, {
+            permission: {
+              case: "postgres",
+              value: {
+                credentialRef: { name: "db-reader" },
+                endpoint: { host: "db.test.example", port: 5432, username: "reader", databases: ["app"] },
+              },
+            },
           })}
           egressResolution="resolves for egress"
         />
@@ -322,7 +368,7 @@ it("keeps compact previews presentational and preserves the caller's egress diag
     expect(container.textContent).toContain("resolution unavailable for this version");
     expect(container.textContent).toContain("API https://api.github.com");
     expect(container.textContent).toContain("resolves for egress");
-    const preview = container.querySelector('[data-policy-rule-preview="egress"]');
+    const preview = container.querySelector('[data-policy-rule-preview="http"]');
     const summary = preview?.children[0];
     expect(summary?.children[0]?.textContent).toBe("Egress");
     expect(summary?.children[1]?.textContent).toContain("Hosts one.test.example");
@@ -335,10 +381,8 @@ it("keeps compact previews presentational and preserves the caller's egress diag
 it("preserves credential metadata and safe target labels for egress rules", async () => {
   const { container, root } = await mountRules(
     [
-      create(RuleSchema, {
-        type: "egress",
-        hosts: ["api.test.example"],
-        credentialRef: { name: "test-api-token" },
+      create(GrantSchema, {
+        permission: { case: "http", value: { hosts: ["api.test.example"], credentialRef: { name: "test-api-token" } } },
       }),
     ],
     new Map([
@@ -370,49 +414,68 @@ it("renders PostgreSQL fields without duplicating backend validation", async () 
   });
   const { container, root } = await mountRules(
     [
-      create(RuleSchema, {
-        type: "postgres",
-        credentialRef: { name: "test-postgres-login" },
-        postgres: {
-          host: "db.internal.test.example",
-          port: 5432,
-          username: "app_reader",
-          databases: ["app", "metrics"],
-          clusterInternal: true,
+      create(GrantSchema, {
+        permission: {
+          case: "postgres",
+          value: {
+            credentialRef: { name: "test-postgres-login" },
+            endpoint: {
+              host: "db.internal.test.example",
+              port: 5432,
+              username: "app_reader",
+              databases: ["app", "metrics"],
+              clusterInternal: true,
+            },
+          },
         },
       }),
-      create(RuleSchema, {
-        type: "postgres",
-        credentialRef: { name: "test-postgres-login" },
-        postgres: {
-          host: "db.internal.test.example",
-          port: 5432,
-          username: " ",
-          databases: ["\t"],
+      create(GrantSchema, {
+        permission: {
+          case: "postgres",
+          value: {
+            credentialRef: { name: "test-postgres-login" },
+            endpoint: {
+              host: "db.internal.test.example",
+              port: 5432,
+              username: " ",
+              databases: ["\t"],
+            },
+          },
         },
       }),
-      fromJson(RuleSchema, {
-        type: "postgres",
-        credentialRef: { name: "test-postgres-login" },
+      create(GrantSchema, {
+        permission: { case: "postgres", value: { credentialRef: { name: "test-postgres-login" } } },
       }),
-      create(RuleSchema, {
-        type: "postgres",
-        credentialRef: { name: "test-postgres-login" },
-        postgres: { host: "db.internal.test.example", port: 5432, databases: ["app"] },
-      }),
-      create(RuleSchema, {
-        type: "postgres",
-        postgres: {
-          host: "db.internal.test.example",
-          port: 5432,
-          username: "app_reader",
-          databases: ["app"],
+      create(GrantSchema, {
+        permission: {
+          case: "postgres",
+          value: {
+            credentialRef: { name: "test-postgres-login" },
+            endpoint: { host: "db.internal.test.example", port: 5432, databases: ["app"] },
+          },
         },
       }),
-      create(RuleSchema, {
-        type: "postgres",
-        credentialRef: { name: "test-postgres-login" },
-        postgres: { host: "db.internal.test.example", port: 0, username: "x".repeat(64), databases: [] },
+      create(GrantSchema, {
+        permission: {
+          case: "postgres",
+          value: {
+            endpoint: {
+              host: "db.internal.test.example",
+              port: 5432,
+              username: "app_reader",
+              databases: ["app"],
+            },
+          },
+        },
+      }),
+      create(GrantSchema, {
+        permission: {
+          case: "postgres",
+          value: {
+            credentialRef: { name: "test-postgres-login" },
+            endpoint: { host: "db.internal.test.example", port: 0, username: "x".repeat(64), databases: [] },
+          },
+        },
       }),
     ],
     new Map([["test-postgres-login", credential]])

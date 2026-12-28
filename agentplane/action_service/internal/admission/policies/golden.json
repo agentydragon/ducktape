@@ -48,10 +48,9 @@
      "policy_sets": [
       {
        "generation": 1,
-       "name": "test-set",
-       "rules": [
+       "grants": [
         {
-         "policy": {
+         "autoApprove": {
           "actions": {
            "test-github": [
             "get_file_contents",
@@ -60,10 +59,10 @@
            ]
           },
           "githubPublicRepository": {}
-         },
-         "type": "action_auto_approve"
+         }
         }
-       ]
+       ],
+       "name": "test-set"
       }
      ],
      "resource_version": "1"
@@ -130,10 +129,9 @@
      "policy_sets": [
       {
        "generation": 1,
-       "name": "test-set",
-       "rules": [
+       "grants": [
         {
-         "policy": {
+         "autoApprove": {
           "actions": {
            "test-home-assistant": [
             "ha_call_service"
@@ -147,10 +145,10 @@
             ]
            }
           }
-         },
-         "type": "action_auto_approve"
+         }
         }
-       ]
+       ],
+       "name": "test-set"
       }
      ],
      "resource_version": "1"
@@ -185,20 +183,19 @@
      "policy_sets": [
       {
        "generation": 1,
-       "name": "test-set",
-       "rules": [
+       "grants": [
         {
-         "policy": {
+         "autoApprove": {
           "actions": {
            "test-group": [
             "test-action"
            ]
           },
           "exactActions": {}
-         },
-         "type": "action_auto_approve"
+         }
         }
-       ]
+       ],
+       "name": "test-set"
       }
      ],
      "resource_version": "1"
@@ -259,10 +256,9 @@
      "policy_sets": [
       {
        "generation": 3,
-       "name": "shared",
-       "rules": [
+       "grants": [
         {
-         "policy": {
+         "autoApprove": {
           "actions": {
            "test-github": [
             "get_file_contents",
@@ -274,10 +270,10 @@
            "owner": "test-owner",
            "repository": "test-repo"
           }
-         },
-         "type": "action_auto_approve"
+         }
         }
-       ]
+       ],
+       "name": "shared"
       }
      ],
      "resource_version": "5"
@@ -287,10 +283,9 @@
      "policy_sets": [
       {
        "generation": 3,
-       "name": "shared",
-       "rules": [
+       "grants": [
         {
-         "policy": {
+         "autoApprove": {
           "actions": {
            "test-github": [
             "get_file_contents",
@@ -302,17 +297,16 @@
            "owner": "test-owner",
            "repository": "test-repo"
           }
-         },
-         "type": "action_auto_approve"
+         }
         }
-       ]
+       ],
+       "name": "shared"
       },
       {
        "generation": 1,
-       "name": "public",
-       "rules": [
+       "grants": [
         {
-         "policy": {
+         "autoApprove": {
           "actions": {
            "test-github": [
             "get_file_contents",
@@ -321,10 +315,10 @@
            ]
           },
           "githubPublicRepository": {}
-         },
-         "type": "action_auto_approve"
+         }
         }
-       ]
+       ],
+       "name": "public"
       }
      ],
      "resource_version": "6"
@@ -399,10 +393,9 @@
      "policy_sets": [
       {
        "generation": 1,
-       "name": "test-set",
-       "rules": [
+       "grants": [
         {
-         "policy": {
+         "autoApprove": {
           "actions": {
            "test-github": [
             "get_file_contents",
@@ -414,11 +407,10 @@
            "owner": "test-owner",
            "repository": "test-repo"
           }
-         },
-         "type": "action_auto_approve"
+         }
         },
         {
-         "policy": {
+         "autoApprove": {
           "actions": {
            "test-github": [
             "get_file_contents",
@@ -427,10 +419,10 @@
            ]
           },
           "githubPublicRepository": {}
-         },
-         "type": "action_auto_approve"
+         }
         }
-       ]
+       ],
+       "name": "test-set"
       }
      ],
      "resource_version": "1"
@@ -495,26 +487,26 @@
      "policy_sets": [
       {
        "generation": 1,
-       "name": "test-set",
-       "rules": [
+       "grants": [
         {
-         "policy": {
+         "autoApprove": {
           "actions": {
            "test-github": [
             "other-action"
            ]
           },
           "exactActions": {}
-         },
-         "type": "action_auto_approve"
+         }
         },
         {
-         "hosts": [
-          "egress.test"
-         ],
-         "type": "egress"
+         "http": {
+          "hosts": [
+           "egress.test"
+          ]
+         }
         }
-       ]
+       ],
+       "name": "test-set"
       }
      ],
      "resource_version": "1"
@@ -552,39 +544,39 @@
      "policy_sets": [
       {
        "generation": 1,
-       "name": "egress-only",
-       "rules": [
+       "grants": [
         {
-         "hosts": [
-          "egress.test"
-         ],
-         "type": "egress"
+         "http": {
+          "hosts": [
+           "egress.test"
+          ]
+         }
         }
-       ]
+       ],
+       "name": "egress-only"
       },
       {
        "generation": 4,
-       "name": "test-set",
-       "rules": [
+       "grants": [
         {
-         "policy": {
+         "autoApprove": {
           "actions": {
            "test-github": [
             "other-action"
            ]
           },
           "exactActions": {}
-         },
-         "type": "action_auto_approve"
+         }
         },
         {
-         "hosts": [
-          "egress.test"
-         ],
-         "type": "egress"
+         "http": {
+          "hosts": [
+           "egress.test"
+          ]
+         }
         },
         {
-         "policy": {
+         "autoApprove": {
           "actions": {
            "test-github": [
             "get_file_contents",
@@ -596,21 +588,20 @@
            "owner": "test-owner",
            "repository": "test-repo"
           }
-         },
-         "type": "action_auto_approve"
+         }
         },
         {
-         "policy": {
+         "autoApprove": {
           "actions": {
            "test-github": [
             "get_file_contents"
            ]
           },
           "exactActions": {}
-         },
-         "type": "action_auto_approve"
+         }
         }
-       ]
+       ],
+       "name": "test-set"
       }
      ],
      "resource_version": "17"
@@ -679,11 +670,8 @@
     ],
     "service": "turn_on"
    },
-   "outcome": {
-    "not_matched": "auto-approval requires exactly one entity_id, given as a string"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-home-assistant": [
        "ha_call_service"
@@ -697,8 +685,10 @@
        ]
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "auto-approval requires exactly one entity_id, given as a string"
    },
    "visibility": {
     "public": [
@@ -720,11 +710,8 @@
     "entity_id": "light.kitchen",
     "service": 5
    },
-   "outcome": {
-    "not_matched": "service 5 is not allowed on light.kitchen"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-home-assistant": [
        "ha_call_service"
@@ -738,8 +725,10 @@
        ]
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "service 5 is not allowed on light.kitchen"
    },
    "visibility": {
     "public": [
@@ -761,14 +750,8 @@
     "entity_id": "light.kitchen",
     "service": "turn_on"
    },
-   "outcome": {
-    "matched": {
-     "explanation": "light.turn_on targets only light.kitchen, which this policy controls",
-     "repository": null
-    }
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-home-assistant": [
        "ha_call_service"
@@ -782,8 +765,13 @@
        ]
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "matched": {
+     "explanation": "light.turn_on targets only light.kitchen, which this policy controls",
+     "repository": null
+    }
    },
    "visibility": {
     "public": [
@@ -805,11 +793,8 @@
     "entity_id": "light.kitchen",
     "service": "turn_on"
    },
-   "outcome": {
-    "not_matched": "test-home-assistant/ha_restart is not listed"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-home-assistant": [
        "ha_call_service"
@@ -823,8 +808,10 @@
        ]
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "test-home-assistant/ha_restart is not listed"
    },
    "visibility": {
     "public": [
@@ -846,11 +833,8 @@
     "entity_id": "light.kitchen",
     "service": "turn_on"
    },
-   "outcome": {
-    "not_matched": "domain \"switch\" does not match the entity's own domain"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-home-assistant": [
        "ha_call_service"
@@ -864,8 +848,10 @@
        ]
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "domain \"switch\" does not match the entity's own domain"
    },
    "visibility": {
     "public": [
@@ -887,11 +873,8 @@
     "entity_id": "light.hall",
     "service": "turn_on"
    },
-   "outcome": {
-    "not_matched": "light.hall is not an entity this policy controls"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-home-assistant": [
        "ha_call_service"
@@ -905,8 +888,10 @@
        ]
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "light.hall is not an entity this policy controls"
    },
    "visibility": {
     "public": [
@@ -928,11 +913,8 @@
     "entity_id": "light.kitchen",
     "service": "toggle"
    },
-   "outcome": {
-    "not_matched": "service \"toggle\" is not allowed on light.kitchen"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-home-assistant": [
        "ha_call_service"
@@ -946,8 +928,10 @@
        ]
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "service \"toggle\" is not allowed on light.kitchen"
    },
    "visibility": {
     "public": [
@@ -977,14 +961,8 @@
     "verbose": true,
     "wait": false
    },
-   "outcome": {
-    "matched": {
-     "explanation": "light.turn_on targets only light.kitchen, which this policy controls",
-     "repository": null
-    }
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-home-assistant": [
        "ha_call_service"
@@ -998,8 +976,13 @@
        ]
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "matched": {
+     "explanation": "light.turn_on targets only light.kitchen, which this policy controls",
+     "repository": null
+    }
    },
    "visibility": {
     "public": [
@@ -1024,11 +1007,8 @@
     "entity_id": "light.kitchen",
     "service": "turn_on"
    },
-   "outcome": {
-    "not_matched": "data must be an object"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-home-assistant": [
        "ha_call_service"
@@ -1042,8 +1022,10 @@
        ]
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "data must be an object"
    },
    "visibility": {
     "public": [
@@ -1064,11 +1046,8 @@
     "entity_id": "light.kitchen",
     "service": "turn_on"
    },
-   "outcome": {
-    "not_matched": "domain null does not match the entity's own domain"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-home-assistant": [
        "ha_call_service"
@@ -1082,8 +1061,10 @@
        ]
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "domain null does not match the entity's own domain"
    },
    "visibility": {
     "public": [
@@ -1104,11 +1085,8 @@
     "domain": "light",
     "service": "turn_on"
    },
-   "outcome": {
-    "not_matched": "auto-approval requires exactly one entity_id, given as a string"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-home-assistant": [
        "ha_call_service"
@@ -1122,8 +1100,10 @@
        ]
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "auto-approval requires exactly one entity_id, given as a string"
    },
    "visibility": {
     "public": [
@@ -1146,14 +1126,8 @@
     "entity_id": "light.kitchen",
     "service": "turn_on"
    },
-   "outcome": {
-    "matched": {
-     "explanation": "light.turn_on targets only light.kitchen, which this policy controls",
-     "repository": null
-    }
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-home-assistant": [
        "ha_call_service"
@@ -1167,8 +1141,13 @@
        ]
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "matched": {
+     "explanation": "light.turn_on targets only light.kitchen, which this policy controls",
+     "repository": null
+    }
    },
    "visibility": {
     "public": [
@@ -1195,11 +1174,8 @@
     "entity_id": "light.kitchen",
     "service": "turn_on"
    },
-   "outcome": {
-    "not_matched": "data would retarget the call via: area_id, target"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-home-assistant": [
        "ha_call_service"
@@ -1213,8 +1189,10 @@
        ]
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "data would retarget the call via: area_id, target"
    },
    "visibility": {
     "public": [
@@ -1238,11 +1216,8 @@
     "ws_command": {},
     "zz": 1
    },
-   "outcome": {
-    "not_matched": "call carries argument(s) this policy has not reviewed: ws_command, zz"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-home-assistant": [
        "ha_call_service"
@@ -1256,8 +1231,10 @@
        ]
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "call carries argument(s) this policy has not reviewed: ws_command, zz"
    },
    "visibility": {
     "public": [
@@ -1275,19 +1252,18 @@
     "name": "test-action"
    },
    "arguments": {},
-   "outcome": {
-    "not_matched": "test-group/test-action is not listed"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "other-group": [
        "test-action"
       ]
      },
      "exactActions": {}
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "test-group/test-action is not listed"
    },
    "visibility": {
     "public": [
@@ -1305,19 +1281,18 @@
     "name": "test-action"
    },
    "arguments": {},
-   "outcome": {
-    "not_matched": "test-group/test-action is not listed"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "other-action"
       ]
      },
      "exactActions": {}
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "test-group/test-action is not listed"
    },
    "visibility": {
     "public": [
@@ -1335,22 +1310,21 @@
     "name": "test-action"
    },
    "arguments": {},
-   "outcome": {
-    "matched": {
-     "explanation": "exact action test-group/test-action is listed",
-     "repository": null
-    }
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
       ]
      },
      "exactActions": {}
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "matched": {
+     "explanation": "exact action test-group/test-action is listed",
+     "repository": null
+    }
    },
    "visibility": {
     "public": [
@@ -1371,11 +1345,8 @@
     "owner": "x",
     "repo": "../public-owner/public-repo"
    },
-   "outcome": {
-    "not_matched": "repository x/../public-owner/public-repo is not confirmed public"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -1384,8 +1355,10 @@
       ]
      },
      "githubPublicRepository": {}
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "repository x/../public-owner/public-repo is not confirmed public"
    },
    "visibility": {
     "public": [
@@ -1406,11 +1379,8 @@
     "owner": "public-owner",
     "repo": 5
    },
-   "outcome": {
-    "not_matched": "call does not identify a repository with string owner/repo arguments"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -1419,8 +1389,10 @@
       ]
      },
      "githubPublicRepository": {}
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "call does not identify a repository with string owner/repo arguments"
    },
    "visibility": {
     "public": [
@@ -1441,11 +1413,8 @@
     "owner": "public-owner/public-repo",
     "repo": "x"
    },
-   "outcome": {
-    "not_matched": "repository public-owner/public-repo/x is not confirmed public"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -1454,8 +1423,10 @@
       ]
      },
      "githubPublicRepository": {}
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "repository public-owner/public-repo/x is not confirmed public"
    },
    "visibility": {
     "public": [
@@ -1475,6 +1446,18 @@
    "arguments": {
     "query": "repo:public-owner/public-repo"
    },
+   "grant": {
+    "autoApprove": {
+     "actions": {
+      "test-github": [
+       "get_file_contents",
+       "search_pull_requests",
+       "search_code"
+      ]
+     },
+     "githubPublicRepository": {}
+    }
+   },
    "outcome": {
     "matched": {
      "explanation": "reviewed code search targets confirmed-public repository public-owner/public-repo",
@@ -1484,19 +1467,6 @@
       "repository": "public-repo"
      }
     }
-   },
-   "rule": {
-    "policy": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
-     },
-     "githubPublicRepository": {}
-    },
-    "type": "action_auto_approve"
    },
    "visibility": {
     "public": [
@@ -1517,6 +1487,18 @@
     "owner": "public-owner",
     "repo": "Public-Repo"
    },
+   "grant": {
+    "autoApprove": {
+     "actions": {
+      "test-github": [
+       "get_file_contents",
+       "search_pull_requests",
+       "search_code"
+      ]
+     },
+     "githubPublicRepository": {}
+    }
+   },
    "outcome": {
     "matched": {
      "explanation": "reviewed read targets confirmed-public repository public-owner/Public-Repo",
@@ -1526,19 +1508,6 @@
       "repository": "Public-Repo"
      }
     }
-   },
-   "rule": {
-    "policy": {
-     "actions": {
-      "test-github": [
-       "get_file_contents",
-       "search_pull_requests",
-       "search_code"
-      ]
-     },
-     "githubPublicRepository": {}
-    },
-    "type": "action_auto_approve"
    },
    "visibility": {
     "public": [
@@ -1559,11 +1528,8 @@
     "owner": "private-owner",
     "repo": "private-repo"
    },
-   "outcome": {
-    "not_matched": "repository private-owner/private-repo is not confirmed public"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -1572,8 +1538,10 @@
       ]
      },
      "githubPublicRepository": {}
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "repository private-owner/private-repo is not confirmed public"
    },
    "visibility": {
     "public": [
@@ -1595,11 +1563,8 @@
     "query": "repo:o/r",
     "repo": "Public-Repo"
    },
-   "outcome": {
-    "not_matched": "pull-request search query sets a repository qualifier; omit it so owner/repo scopes the search"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -1608,8 +1573,10 @@
       ]
      },
      "githubPublicRepository": {}
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "pull-request search query sets a repository qualifier; omit it so owner/repo scopes the search"
    },
    "visibility": {
     "public": [
@@ -1630,11 +1597,8 @@
     "owner": "public-owner",
     "repo": "Public-Repo"
    },
-   "outcome": {
-    "not_matched": "could not confirm public-owner/Public-Repo is public"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -1643,8 +1607,10 @@
       ]
      },
      "githubPublicRepository": {}
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "could not confirm public-owner/Public-Repo is public"
    },
    "visibility": {
     "public": [
@@ -1665,11 +1631,8 @@
     "owner": 5,
     "repo": "test-repo"
    },
-   "outcome": {
-    "not_matched": "call does not identify a repository with string owner/repo arguments"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -1681,8 +1644,10 @@
       "owner": "test-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "call does not identify a repository with string owner/repo arguments"
    },
    "visibility": {
     "public": [
@@ -1703,11 +1668,8 @@
     "owner": "test-owner",
     "repo": "other-repo"
    },
-   "outcome": {
-    "not_matched": "repository test-owner/other-repo is outside test-owner/test-repo"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -1719,8 +1681,10 @@
       "owner": "test-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "repository test-owner/other-repo is outside test-owner/test-repo"
    },
    "visibility": {
     "public": [
@@ -1740,18 +1704,8 @@
    "arguments": {
     "query": "repo:test-owner/test-repo foo"
    },
-   "outcome": {
-    "matched": {
-     "explanation": "reviewed code search targets repository test-owner/test-repo",
-     "repository": {
-      "confirmed_public": false,
-      "owner": "test-owner",
-      "repository": "test-repo"
-     }
-    }
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -1763,8 +1717,17 @@
       "owner": "test-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "matched": {
+     "explanation": "reviewed code search targets repository test-owner/test-repo",
+     "repository": {
+      "confirmed_public": false,
+      "owner": "test-owner",
+      "repository": "test-repo"
+     }
+    }
    },
    "visibility": {
     "public": [
@@ -1784,18 +1747,8 @@
    "arguments": {
     "query": "foo　repo:test-owner/test-repo"
    },
-   "outcome": {
-    "matched": {
-     "explanation": "reviewed code search targets repository test-owner/test-repo",
-     "repository": {
-      "confirmed_public": false,
-      "owner": "test-owner",
-      "repository": "test-repo"
-     }
-    }
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -1807,8 +1760,17 @@
       "owner": "test-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "matched": {
+     "explanation": "reviewed code search targets repository test-owner/test-repo",
+     "repository": {
+      "confirmed_public": false,
+      "owner": "test-owner",
+      "repository": "test-repo"
+     }
+    }
    },
    "visibility": {
     "public": [
@@ -1828,18 +1790,8 @@
    "arguments": {
     "query": "repo:test-owner/test-repo\u001cfoo"
    },
-   "outcome": {
-    "matched": {
-     "explanation": "reviewed code search targets repository test-owner/test-repo",
-     "repository": {
-      "confirmed_public": false,
-      "owner": "test-owner",
-      "repository": "test-repo"
-     }
-    }
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -1851,8 +1803,17 @@
       "owner": "test-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "matched": {
+     "explanation": "reviewed code search targets repository test-owner/test-repo",
+     "repository": {
+      "confirmed_public": false,
+      "owner": "test-owner",
+      "repository": "test-repo"
+     }
+    }
    },
    "visibility": {
     "public": [
@@ -1872,18 +1833,8 @@
    "arguments": {
     "query": "repo:test-owner/test-repo foo"
    },
-   "outcome": {
-    "matched": {
-     "explanation": "reviewed code search targets repository test-owner/test-repo",
-     "repository": {
-      "confirmed_public": false,
-      "owner": "test-owner",
-      "repository": "test-repo"
-     }
-    }
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -1895,8 +1846,17 @@
       "owner": "test-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "matched": {
+     "explanation": "reviewed code search targets repository test-owner/test-repo",
+     "repository": {
+      "confirmed_public": false,
+      "owner": "test-owner",
+      "repository": "test-repo"
+     }
+    }
    },
    "visibility": {
     "public": [
@@ -1916,18 +1876,8 @@
    "arguments": {
     "query": "repo:test-owner/test-repo\n"
    },
-   "outcome": {
-    "matched": {
-     "explanation": "reviewed code search targets repository test-owner/test-repo",
-     "repository": {
-      "confirmed_public": false,
-      "owner": "test-owner",
-      "repository": "test-repo"
-     }
-    }
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -1939,8 +1889,17 @@
       "owner": "test-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "matched": {
+     "explanation": "reviewed code search targets repository test-owner/test-repo",
+     "repository": {
+      "confirmed_public": false,
+      "owner": "test-owner",
+      "repository": "test-repo"
+     }
+    }
    },
    "visibility": {
     "public": [
@@ -1960,18 +1919,8 @@
    "arguments": {
     "query": "repo:test-owner/test-repo\u000bfoo"
    },
-   "outcome": {
-    "matched": {
-     "explanation": "reviewed code search targets repository test-owner/test-repo",
-     "repository": {
-      "confirmed_public": false,
-      "owner": "test-owner",
-      "repository": "test-repo"
-     }
-    }
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -1983,8 +1932,17 @@
       "owner": "test-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "matched": {
+     "explanation": "reviewed code search targets repository test-owner/test-repo",
+     "repository": {
+      "confirmed_public": false,
+      "owner": "test-owner",
+      "repository": "test-repo"
+     }
+    }
    },
    "visibility": {
     "public": [
@@ -2004,11 +1962,8 @@
    "arguments": {
     "query": "repo:test-owner/test-repo​foo"
    },
-   "outcome": {
-    "not_matched": "code search requires one unquoted repo:owner/repo qualifier"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -2020,8 +1975,10 @@
       "owner": "test-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "code search requires one unquoted repo:owner/repo qualifier"
    },
    "visibility": {
     "public": [
@@ -2043,11 +2000,8 @@
     "query": "repo:o/r",
     "repo": "test-repo"
    },
-   "outcome": {
-    "not_matched": "repository o/r is outside test-owner/test-repo"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -2059,8 +2013,10 @@
       "owner": "test-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "repository o/r is outside test-owner/test-repo"
    },
    "visibility": {
     "public": [
@@ -2080,18 +2036,8 @@
    "arguments": {
     "query": "repo:K-owner/test-repo"
    },
-   "outcome": {
-    "matched": {
-     "explanation": "reviewed code search targets repository k-owner/test-repo",
-     "repository": {
-      "confirmed_public": false,
-      "owner": "K-owner",
-      "repository": "test-repo"
-     }
-    }
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -2103,8 +2049,17 @@
       "owner": "k-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "matched": {
+     "explanation": "reviewed code search targets repository k-owner/test-repo",
+     "repository": {
+      "confirmed_public": false,
+      "owner": "K-owner",
+      "repository": "test-repo"
+     }
+    }
    },
    "visibility": {
     "public": [
@@ -2124,11 +2079,8 @@
    "arguments": {
     "query": "repo:ı-owner/test-repo"
    },
-   "outcome": {
-    "not_matched": "repository ı-owner/test-repo is outside i-owner/test-repo"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -2140,8 +2092,10 @@
       "owner": "i-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "repository ı-owner/test-repo is outside i-owner/test-repo"
    },
    "visibility": {
     "public": [
@@ -2161,11 +2115,8 @@
    "arguments": {
     "query": "repo:İ-owner/test-repo"
    },
-   "outcome": {
-    "not_matched": "repository İ-owner/test-repo is outside i-owner/test-repo"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -2177,8 +2128,10 @@
       "owner": "i-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "repository İ-owner/test-repo is outside i-owner/test-repo"
    },
    "visibility": {
     "public": [
@@ -2198,18 +2151,8 @@
    "arguments": {
     "query": "repo:teſt-owner/test-repo"
    },
-   "outcome": {
-    "matched": {
-     "explanation": "reviewed code search targets repository test-owner/test-repo",
-     "repository": {
-      "confirmed_public": false,
-      "owner": "teſt-owner",
-      "repository": "test-repo"
-     }
-    }
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -2221,8 +2164,17 @@
       "owner": "test-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "matched": {
+     "explanation": "reviewed code search targets repository test-owner/test-repo",
+     "repository": {
+      "confirmed_public": false,
+      "owner": "teſt-owner",
+      "repository": "test-repo"
+     }
+    }
    },
    "visibility": {
     "public": [
@@ -2242,11 +2194,8 @@
    "arguments": {
     "query": 5
    },
-   "outcome": {
-    "not_matched": "code search requires a string query"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -2258,8 +2207,10 @@
       "owner": "test-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "code search requires a string query"
    },
    "visibility": {
     "public": [
@@ -2279,11 +2230,8 @@
    "arguments": {
     "query": "\"repo:test-owner/test-repo\""
    },
-   "outcome": {
-    "not_matched": "code search requires one unquoted repo:owner/repo qualifier"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -2295,8 +2243,10 @@
       "owner": "test-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "code search requires one unquoted repo:owner/repo qualifier"
    },
    "visibility": {
     "public": [
@@ -2316,11 +2266,8 @@
    "arguments": {
     "query": "repo:repo:test-owner/test-repo"
    },
-   "outcome": {
-    "not_matched": "code search requires one unquoted repo:owner/repo qualifier"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -2332,8 +2279,10 @@
       "owner": "test-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "code search requires one unquoted repo:owner/repo qualifier"
    },
    "visibility": {
     "public": [
@@ -2353,18 +2302,8 @@
    "arguments": {
     "query": "foo repo:test-owner/test-repo"
    },
-   "outcome": {
-    "matched": {
-     "explanation": "reviewed code search targets repository test-owner/test-repo",
-     "repository": {
-      "confirmed_public": false,
-      "owner": "test-owner",
-      "repository": "test-repo"
-     }
-    }
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -2376,8 +2315,17 @@
       "owner": "test-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "matched": {
+     "explanation": "reviewed code search targets repository test-owner/test-repo",
+     "repository": {
+      "confirmed_public": false,
+      "owner": "test-owner",
+      "repository": "test-repo"
+     }
+    }
    },
    "visibility": {
     "public": [
@@ -2397,11 +2345,8 @@
    "arguments": {
     "query": "repo:test-owner/test-repo repo:o/r"
    },
-   "outcome": {
-    "not_matched": "code search requires exactly one repository qualifier"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -2413,8 +2358,10 @@
       "owner": "test-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "code search requires exactly one repository qualifier"
    },
    "visibility": {
     "public": [
@@ -2434,11 +2381,8 @@
    "arguments": {
     "query": "foo"
    },
-   "outcome": {
-    "not_matched": "code search requires exactly one repository qualifier"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -2450,8 +2394,10 @@
       "owner": "test-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "code search requires exactly one repository qualifier"
    },
    "visibility": {
     "public": [
@@ -2471,11 +2417,8 @@
    "arguments": {
     "owner": "test-owner"
    },
-   "outcome": {
-    "not_matched": "call does not identify a repository with string owner/repo arguments"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -2487,8 +2430,10 @@
       "owner": "test-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "call does not identify a repository with string owner/repo arguments"
    },
    "visibility": {
     "public": [
@@ -2510,11 +2455,8 @@
     "query": "Repo:o/r",
     "repo": "test-repo"
    },
-   "outcome": {
-    "not_matched": "pull-request search query sets a repository qualifier; omit it so owner/repo scopes the search"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -2526,8 +2468,10 @@
       "owner": "test-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "pull-request search query sets a repository qualifier; omit it so owner/repo scopes the search"
    },
    "visibility": {
     "public": [
@@ -2549,11 +2493,8 @@
     "query": "érepo:o/r",
     "repo": "test-repo"
    },
-   "outcome": {
-    "not_matched": "pull-request search query sets a repository qualifier; omit it so owner/repo scopes the search"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -2565,8 +2506,10 @@
       "owner": "test-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "pull-request search query sets a repository qualifier; omit it so owner/repo scopes the search"
    },
    "visibility": {
     "public": [
@@ -2588,18 +2531,8 @@
     "query": "érepo:o/r",
     "repo": "test-repo"
    },
-   "outcome": {
-    "matched": {
-     "explanation": "reviewed read targets repository test-owner/test-repo",
-     "repository": {
-      "confirmed_public": false,
-      "owner": "test-owner",
-      "repository": "test-repo"
-     }
-    }
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -2611,8 +2544,17 @@
       "owner": "test-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "matched": {
+     "explanation": "reviewed read targets repository test-owner/test-repo",
+     "repository": {
+      "confirmed_public": false,
+      "owner": "test-owner",
+      "repository": "test-repo"
+     }
+    }
    },
    "visibility": {
     "public": [
@@ -2634,11 +2576,8 @@
     "query": "-repo:o/r",
     "repo": "test-repo"
    },
-   "outcome": {
-    "not_matched": "pull-request search query sets a repository qualifier; omit it so owner/repo scopes the search"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -2650,8 +2589,10 @@
       "owner": "test-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "pull-request search query sets a repository qualifier; omit it so owner/repo scopes the search"
    },
    "visibility": {
     "public": [
@@ -2673,11 +2614,8 @@
     "query": 5,
     "repo": "test-repo"
    },
-   "outcome": {
-    "not_matched": "pull-request search requires a string query"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -2689,8 +2627,10 @@
       "owner": "test-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "pull-request search requires a string query"
    },
    "visibility": {
     "public": [
@@ -2712,11 +2652,8 @@
     "query": "is:open repo:o/r",
     "repo": "test-repo"
    },
-   "outcome": {
-    "not_matched": "pull-request search query sets a repository qualifier; omit it so owner/repo scopes the search"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -2728,8 +2665,10 @@
       "owner": "test-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "pull-request search query sets a repository qualifier; omit it so owner/repo scopes the search"
    },
    "visibility": {
     "public": [
@@ -2751,18 +2690,8 @@
     "query": "foo_repo:o/r",
     "repo": "test-repo"
    },
-   "outcome": {
-    "matched": {
-     "explanation": "reviewed read targets repository test-owner/test-repo",
-     "repository": {
-      "confirmed_public": false,
-      "owner": "test-owner",
-      "repository": "test-repo"
-     }
-    }
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -2774,8 +2703,17 @@
       "owner": "test-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "matched": {
+     "explanation": "reviewed read targets repository test-owner/test-repo",
+     "repository": {
+      "confirmed_public": false,
+      "owner": "test-owner",
+      "repository": "test-repo"
+     }
+    }
    },
    "visibility": {
     "public": [
@@ -2797,18 +2735,8 @@
     "query": "is:open",
     "repo": "test-repo"
    },
-   "outcome": {
-    "matched": {
-     "explanation": "reviewed read targets repository test-owner/test-repo",
-     "repository": {
-      "confirmed_public": false,
-      "owner": "test-owner",
-      "repository": "test-repo"
-     }
-    }
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -2820,8 +2748,17 @@
       "owner": "test-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "matched": {
+     "explanation": "reviewed read targets repository test-owner/test-repo",
+     "repository": {
+      "confirmed_public": false,
+      "owner": "test-owner",
+      "repository": "test-repo"
+     }
+    }
    },
    "visibility": {
     "public": [
@@ -2842,18 +2779,8 @@
     "owner": "test-owner",
     "repo": "test-repo"
    },
-   "outcome": {
-    "matched": {
-     "explanation": "reviewed read targets repository test-owner/test-repo",
-     "repository": {
-      "confirmed_public": false,
-      "owner": "test-owner",
-      "repository": "test-repo"
-     }
-    }
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -2865,8 +2792,17 @@
       "owner": "test-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "matched": {
+     "explanation": "reviewed read targets repository test-owner/test-repo",
+     "repository": {
+      "confirmed_public": false,
+      "owner": "test-owner",
+      "repository": "test-repo"
+     }
+    }
    },
    "visibility": {
     "public": [
@@ -2887,18 +2823,8 @@
     "owner": "Test-Owner",
     "repo": "TEST-REPO"
    },
-   "outcome": {
-    "matched": {
-     "explanation": "reviewed read targets repository test-owner/test-repo",
-     "repository": {
-      "confirmed_public": false,
-      "owner": "Test-Owner",
-      "repository": "TEST-REPO"
-     }
-    }
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -2910,8 +2836,17 @@
       "owner": "test-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "matched": {
+     "explanation": "reviewed read targets repository test-owner/test-repo",
+     "repository": {
+      "confirmed_public": false,
+      "owner": "Test-Owner",
+      "repository": "TEST-REPO"
+     }
+    }
    },
    "visibility": {
     "public": [
@@ -2931,14 +2866,8 @@
    "arguments": {
     "a": 0.3
    },
-   "outcome": {
-    "matched": {
-     "explanation": "arguments of test-group/test-action satisfy the schema",
-     "repository": null
-    }
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -2951,8 +2880,13 @@
        }
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "matched": {
+     "explanation": "arguments of test-group/test-action satisfy the schema",
+     "repository": null
+    }
    },
    "visibility": {
     "public": [
@@ -2972,14 +2906,8 @@
    "arguments": {
     "a": 1.0
    },
-   "outcome": {
-    "matched": {
-     "explanation": "arguments of test-group/test-action satisfy the schema",
-     "repository": null
-    }
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -2992,8 +2920,13 @@
        }
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "matched": {
+     "explanation": "arguments of test-group/test-action satisfy the schema",
+     "repository": null
+    }
    },
    "visibility": {
     "public": [
@@ -3013,14 +2946,8 @@
    "arguments": {
     "a": 1.0
    },
-   "outcome": {
-    "matched": {
-     "explanation": "arguments of test-group/test-action satisfy the schema",
-     "repository": null
-    }
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -3034,8 +2961,13 @@
        }
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "matched": {
+     "explanation": "arguments of test-group/test-action satisfy the schema",
+     "repository": null
+    }
    },
    "visibility": {
     "public": [
@@ -3055,14 +2987,8 @@
    "arguments": {
     "a": 1.5
    },
-   "outcome": {
-    "matched": {
-     "explanation": "arguments of test-group/test-action satisfy the schema",
-     "repository": null
-    }
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -3075,8 +3001,13 @@
        }
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "matched": {
+     "explanation": "arguments of test-group/test-action satisfy the schema",
+     "repository": null
+    }
    },
    "visibility": {
     "public": [
@@ -3096,11 +3027,8 @@
    "arguments": {
     "a": 1.5
    },
-   "outcome": {
-    "not_matched": "arguments do not satisfy the schema: 1.5 is not of type 'integer'"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -3113,8 +3041,10 @@
        }
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "arguments do not satisfy the schema: 1.5 is not of type 'integer'"
    },
    "visibility": {
     "public": [
@@ -3134,11 +3064,8 @@
    "arguments": {
     "a": 4
    },
-   "outcome": {
-    "not_matched": "arguments do not satisfy the schema: 4 is greater than the maximum of 3"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -3156,8 +3083,10 @@
        }
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "arguments do not satisfy the schema: 4 is greater than the maximum of 3"
    },
    "visibility": {
     "public": [
@@ -3177,11 +3106,8 @@
    "arguments": {
     "a": "abc\n"
    },
-   "outcome": {
-    "not_matched": "(schema validation reason)"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -3194,8 +3120,10 @@
        }
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "(schema validation reason)"
    },
    "visibility": {
     "public": [
@@ -3215,11 +3143,8 @@
    "arguments": {
     "a": "٣"
    },
-   "outcome": {
-    "not_matched": "(schema validation reason)"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -3232,8 +3157,10 @@
        }
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "(schema validation reason)"
    },
    "visibility": {
     "public": [
@@ -3251,11 +3178,8 @@
     "name": "test-action"
    },
    "arguments": {},
-   "outcome": {
-    "raised": "argument schema refused during parsing"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -3264,8 +3188,10 @@
      "argumentSchema": {
       "$ref": "https://schema.test/remote.json"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "raised": "argument schema refused during parsing"
    },
    "visibility": {
     "public": [
@@ -3283,11 +3209,8 @@
     "name": "test-action"
    },
    "arguments": {},
-   "outcome": {
-    "not_matched": "arguments do not satisfy the schema: 'a' is a required property"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -3298,8 +3221,10 @@
        "a"
       ]
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "arguments do not satisfy the schema: 'a' is a required property"
    },
    "visibility": {
     "public": [
@@ -3319,11 +3244,8 @@
    "arguments": {
     "a": 1
    },
-   "outcome": {
-    "not_matched": "arguments do not satisfy the schema: Additional properties are not allowed ('a' was unexpected)"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -3332,8 +3254,10 @@
      "argumentSchema": {
       "additionalProperties": false
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "arguments do not satisfy the schema: Additional properties are not allowed ('a' was unexpected)"
    },
    "visibility": {
     "public": [
@@ -3353,11 +3277,8 @@
    "arguments": {
     "a": 100000000000000000001
    },
-   "outcome": {
-    "not_matched": "arguments do not satisfy the schema: 100000000000000000001 is greater than the maximum of 100000000000000000000"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -3370,8 +3291,10 @@
        }
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "arguments do not satisfy the schema: 100000000000000000001 is greater than the maximum of 100000000000000000000"
    },
    "visibility": {
     "public": [
@@ -3391,14 +3314,8 @@
    "arguments": {
     "a": 1.0
    },
-   "outcome": {
-    "matched": {
-     "explanation": "arguments of test-group/test-action satisfy the schema",
-     "repository": null
-    }
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -3411,8 +3328,13 @@
        }
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "matched": {
+     "explanation": "arguments of test-group/test-action satisfy the schema",
+     "repository": null
+    }
    },
    "visibility": {
     "public": [
@@ -3432,11 +3354,8 @@
    "arguments": {
     "a": 1
    },
-   "outcome": {
-    "not_matched": "(schema validation reason)"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -3449,8 +3368,10 @@
        ]
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "(schema validation reason)"
    },
    "visibility": {
     "public": [
@@ -3470,11 +3391,8 @@
    "arguments": {
     "a": 1
    },
-   "outcome": {
-    "not_matched": "arguments do not satisfy the schema: 'b' is a dependency of 'a'"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -3487,8 +3405,10 @@
        ]
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "arguments do not satisfy the schema: 'b' is a dependency of 'a'"
    },
    "visibility": {
     "public": [
@@ -3508,11 +3428,8 @@
    "arguments": {
     "a": 5
    },
-   "outcome": {
-    "not_matched": "arguments do not satisfy the schema: 5 is greater than or equal to the maximum of 5"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -3527,8 +3444,10 @@
        }
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "arguments do not satisfy the schema: 5 is greater than or equal to the maximum of 5"
    },
    "visibility": {
     "public": [
@@ -3548,14 +3467,8 @@
    "arguments": {
     "a": "x"
    },
-   "outcome": {
-    "matched": {
-     "explanation": "arguments of test-group/test-action satisfy the schema",
-     "repository": null
-    }
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -3568,8 +3481,13 @@
        }
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "matched": {
+     "explanation": "arguments of test-group/test-action satisfy the schema",
+     "repository": null
+    }
    },
    "visibility": {
     "public": [
@@ -3589,14 +3507,8 @@
    "arguments": {
     "a": "x"
    },
-   "outcome": {
-    "matched": {
-     "explanation": "arguments of test-group/test-action satisfy the schema",
-     "repository": null
-    }
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -3610,8 +3522,13 @@
        }
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "matched": {
+     "explanation": "arguments of test-group/test-action satisfy the schema",
+     "repository": null
+    }
    },
    "visibility": {
     "public": [
@@ -3631,14 +3548,8 @@
    "arguments": {
     "c": 1
    },
-   "outcome": {
-    "matched": {
-     "explanation": "arguments of test-group/test-action satisfy the schema",
-     "repository": null
-    }
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -3661,8 +3572,13 @@
        ]
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "matched": {
+     "explanation": "arguments of test-group/test-action satisfy the schema",
+     "repository": null
+    }
    },
    "visibility": {
     "public": [
@@ -3682,14 +3598,8 @@
    "arguments": {
     "a": "🚀"
    },
-   "outcome": {
-    "matched": {
-     "explanation": "arguments of test-group/test-action satisfy the schema",
-     "repository": null
-    }
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -3702,8 +3612,13 @@
        }
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "matched": {
+     "explanation": "arguments of test-group/test-action satisfy the schema",
+     "repository": null
+    }
    },
    "visibility": {
     "public": [
@@ -3723,14 +3638,8 @@
    "arguments": {
     "a": 1
    },
-   "outcome": {
-    "matched": {
-     "explanation": "arguments of test-group/test-action satisfy the schema",
-     "repository": null
-    }
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -3746,8 +3655,13 @@
        "a"
       ]
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "matched": {
+     "explanation": "arguments of test-group/test-action satisfy the schema",
+     "repository": null
+    }
    },
    "visibility": {
     "public": [
@@ -3767,11 +3681,8 @@
    "arguments": {
     "type": 5
    },
-   "outcome": {
-    "not_matched": "arguments do not satisfy the schema: 5 is not valid under any of the given schemas"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -3780,8 +3691,10 @@
      "argumentSchema": {
       "$ref": "https://json-schema.org/draft/2020-12/schema"
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "arguments do not satisfy the schema: 5 is not valid under any of the given schemas"
    },
    "visibility": {
     "public": [
@@ -3801,11 +3714,8 @@
    "arguments": {
     "a": true
    },
-   "outcome": {
-    "not_matched": "arguments do not satisfy the schema: True is not of type 'integer'"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -3818,8 +3728,10 @@
        }
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "arguments do not satisfy the schema: True is not of type 'integer'"
    },
    "visibility": {
     "public": [
@@ -3840,11 +3752,8 @@
     "a": 1,
     "b": 2
    },
-   "outcome": {
-    "not_matched": "arguments do not satisfy the schema: Unevaluated properties are not allowed ('b' was unexpected)"
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -3856,8 +3765,10 @@
       },
       "unevaluatedProperties": false
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "not_matched": "arguments do not satisfy the schema: Unevaluated properties are not allowed ('b' was unexpected)"
    },
    "visibility": {
     "public": [
@@ -3880,14 +3791,8 @@
      true
     ]
    },
-   "outcome": {
-    "matched": {
-     "explanation": "arguments of test-group/test-action satisfy the schema",
-     "repository": null
-    }
-   },
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -3900,8 +3805,13 @@
        }
       }
      }
-    },
-    "type": "action_auto_approve"
+    }
+   },
+   "outcome": {
+    "matched": {
+     "explanation": "arguments of test-group/test-action satisfy the schema",
+     "repository": null
+    }
    },
    "visibility": {
     "public": [
@@ -3914,11 +3824,10 @@
    }
   }
  },
- "rules": {
+ "grants": {
   "GitHub public repository": {
-   "outcome": "accepted",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -3927,14 +3836,13 @@
       ]
      },
      "githubPublicRepository": {}
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "accepted"
   },
   "GitHub repository": {
-   "outcome": "accepted",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-github": [
        "get_file_contents",
@@ -3946,14 +3854,13 @@
       "owner": "test-owner",
       "repository": "test-repo"
      }
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "accepted"
   },
   "Home Assistant": {
-   "outcome": "accepted",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-home-assistant": [
        "ha_call_service"
@@ -3967,14 +3874,13 @@
        ]
       }
      }
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "accepted"
   },
   "Home Assistant, a list of entity ids": {
-   "outcome": "refused",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-home-assistant": [
        "ha_call_service"
@@ -3987,14 +3893,13 @@
        ]
       }
      }
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "refused"
   },
   "Home Assistant, a service with a dash": {
-   "outcome": "refused",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-home-assistant": [
        "ha_call_service"
@@ -4007,14 +3912,13 @@
        ]
       }
      }
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "refused"
   },
   "Home Assistant, an entity id ending in a newline": {
-   "outcome": "refused",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-home-assistant": [
        "ha_call_service"
@@ -4027,14 +3931,13 @@
        ]
       }
      }
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "refused"
   },
   "Home Assistant, an entity id without a domain": {
-   "outcome": "refused",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-home-assistant": [
        "ha_call_service"
@@ -4047,14 +3950,13 @@
        ]
       }
      }
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "refused"
   },
   "Home Assistant, an uppercase entity id": {
-   "outcome": "refused",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-home-assistant": [
        "ha_call_service"
@@ -4067,14 +3969,13 @@
        ]
       }
      }
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "refused"
   },
   "Home Assistant, another Action": {
-   "outcome": "refused",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-home-assistant": [
        "ha_call_service",
@@ -4089,14 +3990,13 @@
        ]
       }
      }
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "refused"
   },
   "Home Assistant, two groups": {
-   "outcome": "accepted",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-ha-a": [
        "ha_call_service"
@@ -4113,14 +4013,13 @@
        ]
       }
      }
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "accepted"
   },
   "argument schema, a $ref to the 2020-12 metaschema": {
-   "outcome": "accepted",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -4129,66 +4028,13 @@
      "argumentSchema": {
       "$ref": "https://json-schema.org/draft/2020-12/schema"
      }
-    },
-    "type": "action_auto_approve"
-   }
-  },
-  "argument schema, a file $ref": {
-   "outcome": "refused",
-   "rule": {
-    "policy": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
-     },
-     "argumentSchema": {
-      "$ref": "file:///etc/hostname"
-     }
-    },
-    "type": "action_auto_approve"
-   }
-  },
-  "argument schema, a local $ref to nowhere": {
-   "outcome": "refused",
-   "rule": {
-    "policy": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
-     },
-     "argumentSchema": {
-      "$ref": "#/$defs/missing"
-     }
-    },
-    "type": "action_auto_approve"
-   }
-  },
-  "argument schema, a lookahead pattern": {
-   "outcome": "accepted",
-   "rule": {
-    "policy": {
-     "actions": {
-      "test-group": [
-       "test-action"
-      ]
-     },
-     "argumentSchema": {
-      "properties": {
-       "a": {
-        "pattern": "(?=a)a"
-       }
-      }
-     }
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "accepted"
   },
   "argument schema, a Go-style named group pattern": {
-   "outcome": "refused",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -4201,14 +4047,62 @@
        }
       }
      }
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "refused"
+  },
+  "argument schema, a file $ref": {
+   "grant": {
+    "autoApprove": {
+     "actions": {
+      "test-group": [
+       "test-action"
+      ]
+     },
+     "argumentSchema": {
+      "$ref": "file:///etc/hostname"
+     }
+    }
+   },
+   "outcome": "refused"
+  },
+  "argument schema, a local $ref to nowhere": {
+   "grant": {
+    "autoApprove": {
+     "actions": {
+      "test-group": [
+       "test-action"
+      ]
+     },
+     "argumentSchema": {
+      "$ref": "#/$defs/missing"
+     }
+    }
+   },
+   "outcome": "refused"
+  },
+  "argument schema, a lookahead pattern": {
+   "grant": {
+    "autoApprove": {
+     "actions": {
+      "test-group": [
+       "test-action"
+      ]
+     },
+     "argumentSchema": {
+      "properties": {
+       "a": {
+        "pattern": "(?=a)a"
+       }
+      }
+     }
+    }
+   },
+   "outcome": "accepted"
   },
   "argument schema, a numeric $schema": {
-   "outcome": "refused",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -4217,14 +4111,13 @@
      "argumentSchema": {
       "$schema": 5
      }
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "refused"
   },
   "argument schema, a pattern that does not compile": {
-   "outcome": "refused",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -4237,14 +4130,13 @@
        }
       }
      }
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "refused"
   },
   "argument schema, a remote $ref": {
-   "outcome": "refused",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -4253,14 +4145,13 @@
      "argumentSchema": {
       "$ref": "https://schema.test/remote.json"
      }
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "refused"
   },
   "argument schema, a string minimum": {
-   "outcome": "refused",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -4269,14 +4160,13 @@
      "argumentSchema": {
       "minimum": "x"
      }
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "refused"
   },
   "argument schema, an $id that is not a URI": {
-   "outcome": "refused",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -4285,14 +4175,13 @@
      "argumentSchema": {
       "$id": "not a uri ::"
      }
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "refused"
   },
   "argument schema, an unknown $schema": {
-   "outcome": "refused",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -4304,14 +4193,13 @@
        "a"
       ]
      }
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "refused"
   },
   "argument schema, an unknown type": {
-   "outcome": "refused",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -4320,14 +4208,13 @@
      "argumentSchema": {
       "type": "nope"
      }
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "refused"
   },
   "argument schema, draft-03": {
-   "outcome": "refused",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -4341,14 +4228,13 @@
        }
       }
      }
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "refused"
   },
   "argument schema, draft-04": {
-   "outcome": "accepted",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -4360,14 +4246,13 @@
        "a"
       ]
      }
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "accepted"
   },
   "argument schema, draft-07": {
-   "outcome": "accepted",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -4379,28 +4264,26 @@
        "a"
       ]
      }
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "accepted"
   },
   "argument schema, empty": {
-   "outcome": "accepted",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
       ]
      },
      "argumentSchema": {}
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "accepted"
   },
   "argument schema, typical": {
-   "outcome": "accepted",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action"
@@ -4423,14 +4306,13 @@
       ],
       "type": "object"
      }
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "accepted"
   },
   "exact actions": {
-   "outcome": "accepted",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action",
@@ -4438,93 +4320,87 @@
       ]
      },
      "exactActions": {}
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "accepted"
   },
   "exact actions, a group key starting with a digit": {
-   "outcome": "refused",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "1group": [
        "test-action"
       ]
      },
      "exactActions": {}
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "refused"
   },
   "exact actions, a group key with an uppercase letter": {
-   "outcome": "refused",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "Test-Group": [
        "test-action"
       ]
      },
      "exactActions": {}
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "refused"
   },
   "exact actions, a name ending in a newline": {
-   "outcome": "refused",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test-action\n"
       ]
      },
      "exactActions": {}
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "refused"
   },
   "exact actions, a name of 200 characters": {
-   "outcome": "accepted",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       ]
      },
      "exactActions": {}
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "accepted"
   },
   "exact actions, a name of 201 characters": {
-   "outcome": "refused",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       ]
      },
      "exactActions": {}
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "refused"
   },
   "exact actions, a name with a space": {
-   "outcome": "refused",
-   "rule": {
-    "policy": {
+   "grant": {
+    "autoApprove": {
      "actions": {
       "test-group": [
        "test action"
       ]
      },
      "exactActions": {}
-    },
-    "type": "action_auto_approve"
-   }
+    }
+   },
+   "outcome": "refused"
   }
  }
 }

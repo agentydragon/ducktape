@@ -447,7 +447,7 @@ func TestGrantDiagnosticsIdentifyInvalidApprovalWithoutValues(t *testing.T) {
 	missing := exactActions(nil, "private-action")
 	missing.GetAutoApprove().Evaluator = nil
 	mixed := exactActions(nil, "private-action")
-	mixed.GetAutoApprove().Type = "private-type"
+	mixed.GetAutoApprove().ProtoReflect().SetUnknown([]byte{0x0a, 0x01, 0x78}) // retired type field
 	badAction := exactActions(nil, "private-action")
 	badAction.GetAutoApprove().Actions["group"].Values[0] = structpb.NewNumberValue(42)
 	for _, tc := range []struct {
@@ -455,7 +455,7 @@ func TestGrantDiagnosticsIdentifyInvalidApprovalWithoutValues(t *testing.T) {
 		want  string
 	}{
 		{missing, "grants[1].autoApprove: missing auto-approval evaluator"},
-		{mixed, "grants[1].autoApprove: mixed or unknown auto-approval constraints"},
+		{mixed, "grants[1]: unrecognized grant constraint"},
 		{exactActions(new("private*profile"), "change"), "grants[1].autoApprove.executionProfileId: invalid profile ID"},
 		{badAction, "grants[1].autoApprove.actions: expected lists of strings"},
 		{&resourcepb.Grant{}, "grants[1]: missing permission"},

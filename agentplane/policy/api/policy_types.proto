@@ -19,32 +19,6 @@ message IdentitySpec {
   string description = 1 [json_name = "description"];
 }
 
-message RoleRef {
-  string kind = 1 [json_name = "kind"];
-  string name = 2 [json_name = "name"];
-}
-
-message Rule {
-  string type = 1 [json_name = "type"];
-  RoleRef role = 2 [json_name = "role"];
-  repeated string namespaces = 3 [json_name = "namespaces"];
-  string cluster_role = 4 [json_name = "clusterRole"];
-  repeated string hosts = 5 [json_name = "hosts"];
-  repeated string methods = 6 [json_name = "methods"];
-  repeated string paths = 7 [json_name = "paths"];
-  CredentialRef credential_ref = 8 [json_name = "credentialRef"];
-  bool cluster_internal = 9 [json_name = "clusterInternal"];
-  ActionPolicy policy = 10 [json_name = "policy"];
-  repeated string operations = 11 [json_name = "operations"];
-  SandboxTargets targets = 12 [json_name = "targets"];
-  repeated EnvironmentSelector environments = 13 [json_name = "environments"];
-  GitSmartHTTPRule git_smart_http = 14 [json_name = "gitSmartHttp"];
-  GitHubAPIRule github_api = 15 [json_name = "githubApi"];
-  PostgresRule postgres = 16 [json_name = "postgres"];
-  SessionIdentity target_identity = 17 [json_name = "targetIdentity"];
-  reserved 18;
-}
-
 message SandboxTargets {
   repeated SandboxTarget sandboxes = 1 [json_name = "sandboxes"];
   bool all_sandboxes = 2 [json_name = "allSandboxes"];
@@ -73,8 +47,9 @@ message CredentialRef {
 }
 
 message ActionPolicy {
-  // Only actions and execution_profile_id are shared. The other original
-  // fields are read during rollout and retained for historical request digests.
+  reserved 1, 3 to 6;
+  reserved "type", "schema", "owner", "repository", "entities";
+
   oneof evaluator {
     ExactMatch exact_actions = 8;
     google.protobuf.Struct argument_schema = 9;
@@ -95,18 +70,8 @@ message ActionPolicy {
     map<string, google.protobuf.ListValue> entities = 1;
   }
 
-  string type = 1 [json_name = "type"];
   map<string, google.protobuf.ListValue> actions = 2 [json_name = "actions"];
-  google.protobuf.Struct schema = 3 [json_name = "schema"];
-  string owner = 4 [json_name = "owner"];
-  string repository = 5 [json_name = "repository"];
-  map<string, google.protobuf.ListValue> entities = 6 [json_name = "entities"];
   optional string execution_profile_id = 7 [json_name = "executionProfileId"];
-}
-
-// Input vocabulary of the Crossplane CRD. Never served or stored by PolicyService.
-message PolicySetDeclaration {
-  repeated Rule rules = 1;
 }
 
 message PolicySetSpec {

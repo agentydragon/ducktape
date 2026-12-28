@@ -29,12 +29,12 @@ import (
 var goldenJSON []byte
 
 type golden struct {
-	Rules map[string]struct {
-		Rule    wireRule `json:"rule"`
-		Outcome string   `json:"outcome"`
-	} `json:"rules"`
+	Grants map[string]struct {
+		Grant   wireGrant `json:"grant"`
+		Outcome string    `json:"outcome"`
+	} `json:"grants"`
 	Evaluations map[string]struct {
-		Rule       wireRule             `json:"rule"`
+		Grant      wireGrant            `json:"grant"`
 		Action     store.ActionIdentity `json:"action"`
 		Arguments  json.RawMessage      `json:"arguments"`
 		Visibility visibilityVector     `json:"visibility"`
@@ -46,9 +46,9 @@ type golden struct {
 			Name            string `json:"name"`
 			ResourceVersion string `json:"resource_version"`
 			PolicySets      []struct {
-				Name       string     `json:"name"`
-				Generation int64      `json:"generation"`
-				Rules      []wireRule `json:"rules"`
+				Name       string      `json:"name"`
+				Generation int64       `json:"generation"`
+				Grants     []wireGrant `json:"grants"`
 			} `json:"policy_sets"`
 		} `json:"bindings"`
 		Action     store.ActionIdentity `json:"action"`
@@ -58,12 +58,12 @@ type golden struct {
 	} `json:"decisions"`
 }
 
-// wireRule is a rule as PolicyService serves it, in protobuf JSON.
-type wireRule struct{ *resourcepb.Rule }
+// wireGrant is a grant as PolicyService serves it, in protobuf JSON.
+type wireGrant struct{ *resourcepb.Grant }
 
-func (r *wireRule) UnmarshalJSON(written []byte) error {
-	r.Rule = &resourcepb.Rule{}
-	return protojson.Unmarshal(written, r.Rule)
+func (r *wireGrant) UnmarshalJSON(written []byte) error {
+	r.Grant = &resourcepb.Grant{}
+	return protojson.Unmarshal(written, r.Grant)
 }
 
 type visibilityVector struct {
@@ -98,12 +98,12 @@ func loadGolden(t *testing.T) golden {
 	return vectors
 }
 
-func TestRulesParseAccordingToFixture(t *testing.T) {
-	vectors := loadGolden(t).Rules
+func TestGrantsParseAccordingToFixture(t *testing.T) {
+	vectors := loadGolden(t).Grants
 	for name, vector := range vectors {
 		t.Run(name, func(t *testing.T) {
 			got := "accepted"
-			if _, err := ParseRule(&resourcepb.Grant{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: vector.Rule.Rule.Policy}}, time.Second); err != nil {
+			if _, err := ParseRule(vector.Grant.Grant, time.Second); err != nil {
 				got = "refused"
 			}
 			if got != vector.Outcome {
@@ -118,14 +118,14 @@ func TestPoliciesEvaluateAccordingToFixture(t *testing.T) {
 	for name, vector := range vectors {
 		t.Run(name, func(t *testing.T) {
 			var got evaluationOutcome
-			if policy, err := ParseRule(&resourcepb.Grant{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: vector.Rule.Rule.Policy}}, time.Second); err != nil {
+			if policy, err := ParseRule(vector.Grant.Grant, time.Second); err != nil {
 				refused := "refused: " + err.Error()
 				got.Raised = &refused
 			} else {
 				got = outcomeOf(policy.evaluate(t.Context(), vector.Action, nil, arguments(t, vector.Arguments), fakeGitHub(t, vector.Visibility)))
 			}
 			want := vector.Outcome
-			if vector.Rule.Policy.GetArgumentSchema() != nil {
+			if vector.Grant.GetAutoApprove().GetArgumentSchema() != nil {
 				// Validator prose can change between versions; the fixture still requires the same outcome kind.
 				want.NotMatched, got.NotMatched = nonEmpty(want.NotMatched), nonEmpty(got.NotMatched)
 				want.Raised, got.Raised = nonEmpty(want.Raised), nonEmpty(got.Raised)
@@ -145,13 +145,13 @@ func TestProviderDecidesAccordingToFixture(t *testing.T) {
 				resolved := Binding{Namespace: vector.Namespace, Name: binding.Name, ResourceVersion: binding.ResourceVersion}
 				for _, set := range binding.PolicySets {
 					parsed := PolicySet{Namespace: vector.Namespace, Name: set.Name, Generation: set.Generation}
-					for number, rule := range set.Rules {
-						if rule.Type != "action_auto_approve" {
+					for number, grant := range set.Grants {
+						if grant.GetAutoApprove() == nil {
 							continue
 						}
-						policy, err := ParseRule(&resourcepb.Grant{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: rule.Rule.Policy}}, time.Second)
+						policy, err := ParseRule(grant.Grant, time.Second)
 						if err != nil {
-							t.Fatalf("rules[%d]: %v", number, err)
+							t.Fatalf("grants[%d]: %v", number, err)
 						}
 						parsed.Policies = append(parsed.Policies, reader.NumberedRule[Policy]{Number: number, Rule: policy})
 					}

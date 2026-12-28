@@ -25,14 +25,14 @@ targets:
   - method: postgresPassword
 ---
 # PolicySet app-db-read
-rules:
-  - type: postgres
-    credentialRef: { name: prod-db-reader }
-    postgres:
-      host: db.example.com
-      port: 5432
-      databases: [app]
-      username: app_reader
+grants:
+  - postgres:
+      credentialRef: { name: prod-db-reader }
+      endpoint:
+        host: db.example.com
+        port: 5432
+        databases: [app]
+        username: app_reader
 ```
 
 Bind the PolicySet to the Identity with a PolicyBinding. The database must already accept the
@@ -98,12 +98,12 @@ targets:
   - { method: schemeToken, header: Authorization, scheme: Bearer }
 ---
 # PolicySet reports-read
-rules:
-  - type: egress
-    hosts: [api.example.com]
-    methods: [GET]
-    paths: [/v1/reports]
-    credentialRef: { name: reports-api }
+grants:
+  - http:
+      hosts: [api.example.com]
+      methods: [GET]
+      paths: [/v1/reports]
+      credentialRef: { name: reports-api }
 ```
 
 With that PolicySet bound to its Identity, the Sandbox presents the HTTP placeholder:

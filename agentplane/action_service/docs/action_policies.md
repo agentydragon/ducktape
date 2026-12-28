@@ -10,7 +10,7 @@ Connection consent. Require a live binding for that exact Identity. Removing
 the last binding or deleting the Identity disables access as the change reaches
 the service. A ServiceAccount token or a claimed Thread ID grants nothing.
 
-For auto-approval, a matching `action_auto_approve` rule must cover the Action,
+For auto-approval, a matching `autoApprove` grant must cover the Action,
 its arguments or resources and the exact `policy.executionProfileId`, even when
 the only profile is implicit. Null or omitted selectors match only unprofiled
 requests. [Execution profiles](../README.md#execution-profiles)
