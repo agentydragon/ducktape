@@ -25,6 +25,20 @@ A `SandboxPreset` owns what is established by or needed to initialize a Sandbox:
   `PolicyBinding` per launched Sandbox;
 - persistent workspace/runtime settings.
 
+Set either or both storage defaults on a SandboxPreset to allocate retained
+volumes when the operator clicks **New sandbox**:
+
+```yaml
+workspace: { pool_name: builds, layout: DirectoryTree, capacity_gib: 20 }
+harness_store: { pool_name: durable, layout: DirectoryTree, capacity_gib: 8 }
+```
+
+Match each layout to the runtime template. Harness stores require
+`DirectoryTree`. Omit a slot to keep its template default. The form resolves
+pool names to UIDs through the operator's pool inventory. A retry uses the
+original UIDs even if a pool name has since been reused. Roll out app support
+and provision the pools before enabling these defaults.
+
 A `ThreadPreset` owns what is selected when a native Thread is opened:
 
 - harness and model;

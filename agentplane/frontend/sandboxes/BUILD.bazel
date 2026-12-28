@@ -152,6 +152,7 @@ ts_library(
 ts_library(
     name = "list",
     srcs = [
+        "launch_storage.tsx",
         "list.tsx",
         "volumes.tsx",
     ],

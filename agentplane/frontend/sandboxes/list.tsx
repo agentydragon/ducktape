@@ -1,11 +1,12 @@
-import { useVolumeChoices, VolumePicker } from "./volumes";
+import { useLaunchStorage } from "./launch_storage";
+import { storageClass } from "./volumes";
 import { ResourceWarningBadge, useResourceWarnings } from "./resources";
 import { SandboxStatusTrigger } from "./status_tooltip";
 import {
   type CreateEnvironmentRequest,
   CreateEnvironmentRequestSchema,
   type CreateVolumeRequest,
-  CreateVolumeRequestSchema,
+  type Volume,
 } from "../../controlplane/environments/api/environment_service_pb";
 import { create as createProto } from "@bufbuild/protobuf";
 import { DurationSchema } from "@bufbuild/protobuf/wkt";
@@ -29,7 +30,7 @@ import {
   Title,
 } from "@mantine/core";
 import { IconDotsVertical } from "../ui/icons";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Fragment, type JSX, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
@@ -54,15 +55,46 @@ import { useIdentities, usePolicyResources } from "../policy/watch";
 import {
   createEnvironment,
   createVolume,
-  listStoragePools,
   type EnvironmentRef,
   launchEnvironment,
   listEnvironmentTemplates,
 } from "./client";
 
-// Creates have no item yet; these keys name them for other views of the change.
+// Creates have no item yet; this key names them for other views of the change.
 const SANDBOX_CREATE = ["sandbox", "create"];
-const VOLUME_CREATE = ["volume", "create"];
+
+// Snapshot the whole intent on click. Even suggested names may change as inventory updates.
+type Launch = {
+  request: CreateEnvironmentRequest;
+  launchIdentity: { name: string; policySets: string[] } | null;
+  allocations: CreateVolumeRequest[];
+  confirmed: Volume[];
+};
+
+class LaunchFailure extends Error {
+  constructor(
+    readonly confirmed: Volume[],
+    cause: unknown
+  ) {
+    super(displayableError(cause), { cause });
+  }
+}
+
+async function runLaunch({ request, launchIdentity, allocations, confirmed }: Launch) {
+  const created = [...confirmed];
+  try {
+    for (const allocation of allocations.slice(created.length)) {
+      const volume = await createVolume(allocation);
+      if (volume.request?.uid !== allocation.uid) throw new Error("Unexpected volume UID");
+      created.push(volume);
+    }
+    return await (launchIdentity === null
+      ? createEnvironment(request)
+      : launchEnvironment(request, launchIdentity.name, launchIdentity.policySets));
+  } catch (cause) {
+    throw new LaunchFailure(created, cause);
+  }
+}
 
 type NewSandboxForm = {
   name: string;
@@ -104,9 +136,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   });
   const [presets, setPresets] = useState<SandboxPreset[]>([]);
   const [selectedPreset, setSelectedPreset] = useState<string | null>(null);
-  const [workspace, setWorkspace] = useState<string | null>(null);
-  const [store, setStore] = useState<string | null>(null);
-  const choices = useVolumeChoices(workspace, store);
+  const storage = useLaunchStorage();
   // Read once, when the page opens; null until that read ends.
   const [templates, setTemplates] = useState<string[] | null>(null);
   const [templatesSince] = useState(() => streamRegistry.now());
@@ -152,6 +182,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   /** Fill the Sandbox creation fields from a preset; session defaults remain app configuration. */
   function pickPreset(preset: SandboxPreset | null): void {
     setSelectedPreset(preset?.name ?? null);
+    storage.reset(preset?.workspace, preset?.harnessStore);
     if (!preset) {
       setForm((current) => ({
         ...current,
@@ -205,17 +236,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   const launch = useMutation({
     mutationKey: SANDBOX_CREATE,
     meta: { label: "Create Sandbox" },
-    mutationFn: ({
-      request,
-      launchIdentity,
-    }: {
-      request: CreateEnvironmentRequest;
-      /** The Identity and policy sets to create first, or `null` to run as an existing Identity. */
-      launchIdentity: { name: string; policySets: string[] } | null;
-    }) =>
-      launchIdentity === null
-        ? createEnvironment(request)
-        : launchEnvironment(request, launchIdentity.name, launchIdentity.policySets),
+    mutationFn: runLaunch,
     onSuccess: (data) => {
       setIdentityOverride(null);
       setForm({ ...EMPTY_FORM, ...defaults });
@@ -223,21 +244,32 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
       const params = new URLSearchParams(searchParams);
       params.delete(PRESET_PARAM);
       setSearchParams(params, { replace: true });
-      setWorkspace(null);
-      setStore(null);
+      storage.reset();
       onOpen(data.name);
     },
   });
   const launching = useMutationProgress(SANDBOX_CREATE);
 
+  const attempt = launch.variables;
+  const failure = launch.error instanceof LaunchFailure ? launch.error : null;
+  const recovering = attempt && attempt.allocations.length > 0 && failure;
+  const retryIdentityChanged =
+    attempt?.request.actingIdentityUid &&
+    identitiesCurrent &&
+    !identities?.some((item) => item.identity?.uid === attempt.request.actingIdentityUid);
+  const retryError = retryIdentityChanged
+    ? "The selected Identity is unavailable. Edit launch to choose another."
+    : storage.selectionError;
+
   function create(): void {
-    if (identityChanged || choices.selectionError) return;
+    if (identityChanged || !storage.valid) return;
+    const { allocations, workspaceVolumeUid, harnessStoreUid } = storage.prepare();
     const request = createProto(CreateEnvironmentRequestSchema, {
       name: sandboxName,
       actingIdentityUid: selectedIdentityUid,
       template: form.template,
-      workspaceVolumeUid: workspace ?? "",
-      harnessStoreUid: store ?? "",
+      workspaceVolumeUid,
+      harnessStoreUid,
       inboxTags: form.inbox_tags,
       wakeOnSend: form.wake_on_send,
       idleSuspendAfter:
@@ -248,6 +280,8 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
     });
     launch.mutate({
       request,
+      allocations,
+      confirmed: [],
       launchIdentity: existing ? null : { name: identityName, policySets: form.policy_sets },
     });
   }
@@ -269,155 +303,198 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
         />
       )}
       {error && <Text c="red">{error}</Text>}
-      <Select
-        clearable
-        label="Launch preset"
-        description="Fills the runtime template, policy sets, and inbox tags. Session defaults stay in app configuration."
-        data={presets.map((preset) => ({ value: preset.name, label: preset.title }))}
-        value={selectedPreset}
-        onChange={(name) => {
-          const preset = presets.find((candidate) => candidate.name === name) ?? null;
-          pickPreset(preset);
-          const params = new URLSearchParams(searchParams);
-          if (preset) params.set(PRESET_PARAM, preset.name);
-          else params.delete(PRESET_PARAM);
-          setSearchParams(params, { replace: true });
-        }}
-        maw={420}
-      />
-      <Fieldset legend="Sandbox">
-        <Stack>
-          <Group align="flex-end">
-            <TextInput
-              label="Name"
-              value={form.name}
-              placeholder={placeholderName}
-              error={form.name ? nameError : null}
-              onChange={(e) => setForm({ ...form, name: e.currentTarget.value })}
-              style={{ flex: "1 1 10rem" }}
-            />
-            <Select
-              label="Runtime template"
-              description="The Pod or VM shape this Sandbox runs on"
-              searchable
-              clearable
-              data={templates ?? []}
-              value={form.template || null}
-              onChange={(template) => setForm({ ...form, template: template ?? "" })}
-              placeholder="Choose a template"
-              rightSection={
-                templates === null ? (
-                  <Placeholder waitingFor="Runtime templates" since={templatesSince} shape="dot" />
-                ) : undefined
-              }
-              style={{ flex: "1 1 14rem" }}
-            />
-          </Group>
-          <Storage
-            choices={choices}
-            workspace={workspace}
-            store={store}
-            setWorkspace={setWorkspace}
-            setStore={setStore}
+      {recovering && attempt ? (
+        <Fieldset legend={"Launch interrupted: " + attempt.request.name}>
+          <Stack gap="xs">
+            <ChangeFailure error={recovering.message} />
+            <ChangeFailure error={retryError} />
+            {attempt.allocations.map((request, index) => {
+              const volume = recovering.confirmed[index];
+              return (
+                <Text key={request.uid} size="sm" style={{ overflowWrap: "anywhere" }}>
+                  {request.purpose}: {request.uid} ·{" "}
+                  {volume
+                    ? "Created · " + storageClass(volume)
+                    : index === recovering.confirmed.length
+                      ? "Unconfirmed"
+                      : "Not started"}
+                </Text>
+              );
+            })}
+            <Text size="sm">
+              Retry keeps the original settings and volume IDs. Editing starts a new attempt and leaves any allocated
+              volumes in the{" "}
+              <Link to="/volumes" target="_blank" rel="noopener">
+                volume inventory
+              </Link>
+              .
+            </Text>
+            <Group>
+              <Button
+                ref={launching.shownBy}
+                loading={launching.pending}
+                disabled={!identitiesCurrent || !!retryError}
+                onClick={() => launch.mutate({ ...attempt, confirmed: recovering.confirmed })}
+              >
+                Retry launch
+              </Button>
+              <Button variant="default" onClick={() => launch.reset()}>
+                Edit launch
+              </Button>
+            </Group>
+          </Stack>
+        </Fieldset>
+      ) : (
+        <Stack inert={launching.pending}>
+          <Select
+            clearable
+            label="Launch preset"
+            description="Fills the runtime template, policy sets, and inbox tags. Session defaults stay in app configuration."
+            data={presets.map((preset) => ({ value: preset.name, label: preset.title }))}
+            value={selectedPreset}
+            onChange={(name) => {
+              const preset = presets.find((candidate) => candidate.name === name) ?? null;
+              pickPreset(preset);
+              const params = new URLSearchParams(searchParams);
+              if (preset) params.set(PRESET_PARAM, preset.name);
+              else params.delete(PRESET_PARAM);
+              setSearchParams(params, { replace: true });
+            }}
+            maw={420}
           />
-          <TagsInput
-            label="Inbox tags"
-            description="Groups a send grant can name this sandbox by"
-            value={form.inbox_tags ?? []}
-            onChange={(tags) => setForm({ ...form, inbox_tags: tags })}
-            maxLength={63}
-            w="100%"
-          />
-          <Group align="flex-end" gap="sm">
-            <Checkbox
-              label="Wake on message"
-              checked={form.wake_on_send ?? false}
-              onChange={(event) => setForm({ ...form, wake_on_send: event.currentTarget.checked })}
-            />
-            <IdleSuspendField
-              seconds={form.idle_suspend_after_seconds}
-              onChange={(seconds) => setForm({ ...form, idle_suspend_after_seconds: seconds })}
-            />
-          </Group>
-        </Stack>
-      </Fieldset>
-      <Fieldset legend="Identity">
-        <Stack>
-          <Autocomplete
-            label="Identity name"
-            data={identityNames}
-            value={identityInput}
-            placeholder={suggestedIdentity}
-            onChange={pickIdentity}
-            onOptionSubmit={pickIdentity}
-            error={identityChanged ? "Choose the current Identity again." : undefined}
-            rightSection={
-              identities === null ? (
-                <Placeholder waitingFor={identitiesStatus.name} since={identitiesStatus.connection.since} shape="dot" />
-              ) : undefined
-            }
-            // Until the Identities say whether the name is taken, a blank line keeps the field from moving.
-            description={
-              identities === null
-                ? "\u00a0"
-                : existing
-                  ? "Uses this existing identity and its current grants."
-                  : `Creates a new identity: ${identityName}`
-            }
-          />
-          {previewUid && policy.status && (
-            <Stack gap={4}>
-              <Text size="sm" fw={500}>
-                Current bindings (read-only)
-              </Text>
-              {policy.resources ? (
-                <LastSeen status={policy.status}>
-                  <BindingExpiries bindings={policy.resources.bindings} sets={policy.resources.sets} />
-                </LastSeen>
-              ) : (
-                <Placeholder
-                  waitingFor={policy.status.name}
-                  since={policy.status.connection.since}
-                  shape="lines"
-                  count={1}
+          <Fieldset legend="Sandbox">
+            <Stack>
+              <Group align="flex-end">
+                <TextInput
+                  label="Name"
+                  value={form.name}
+                  placeholder={placeholderName}
+                  error={form.name ? nameError : null}
+                  onChange={(e) => setForm({ ...form, name: e.currentTarget.value })}
+                  style={{ flex: "1 1 10rem" }}
+                />
+                <Select
+                  label="Runtime template"
+                  description="The Pod or VM shape this Sandbox runs on"
+                  searchable
+                  clearable
+                  data={templates ?? []}
+                  value={form.template || null}
+                  onChange={(template) => setForm({ ...form, template: template ?? "" })}
+                  placeholder="Choose a template"
+                  rightSection={
+                    templates === null ? (
+                      <Placeholder waitingFor="Runtime templates" since={templatesSince} shape="dot" />
+                    ) : undefined
+                  }
+                  style={{ flex: "1 1 14rem" }}
+                />
+              </Group>
+              {storage.fields}
+              <TagsInput
+                label="Inbox tags"
+                description="Groups a send grant can name this sandbox by"
+                value={form.inbox_tags ?? []}
+                onChange={(tags) => setForm({ ...form, inbox_tags: tags })}
+                maxLength={63}
+                w="100%"
+              />
+              <Group align="flex-end" gap="sm">
+                <Checkbox
+                  label="Wake on message"
+                  checked={form.wake_on_send ?? false}
+                  onChange={(event) => setForm({ ...form, wake_on_send: event.currentTarget.checked })}
+                />
+                <IdleSuspendField
+                  seconds={form.idle_suspend_after_seconds}
+                  onChange={(seconds) => setForm({ ...form, idle_suspend_after_seconds: seconds })}
+                />
+              </Group>
+            </Stack>
+          </Fieldset>
+          <Fieldset legend="Identity">
+            <Stack>
+              <Autocomplete
+                label="Identity name"
+                data={identityNames}
+                value={identityInput}
+                placeholder={suggestedIdentity}
+                onChange={pickIdentity}
+                onOptionSubmit={pickIdentity}
+                error={identityChanged ? "Choose the current Identity again." : undefined}
+                rightSection={
+                  identities === null ? (
+                    <Placeholder
+                      waitingFor={identitiesStatus.name}
+                      since={identitiesStatus.connection.since}
+                      shape="dot"
+                    />
+                  ) : undefined
+                }
+                // Until the Identities say whether the name is taken, a blank line keeps the field from moving.
+                description={
+                  identities === null
+                    ? "\u00a0"
+                    : existing
+                      ? "Uses this existing identity and its current grants."
+                      : `Creates a new identity: ${identityName}`
+                }
+              />
+              {previewUid && policy.status && (
+                <Stack gap={4}>
+                  <Text size="sm" fw={500}>
+                    Current bindings (read-only)
+                  </Text>
+                  {policy.resources ? (
+                    <LastSeen status={policy.status}>
+                      <BindingExpiries bindings={policy.resources.bindings} sets={policy.resources.sets} />
+                    </LastSeen>
+                  ) : (
+                    <Placeholder
+                      waitingFor={policy.status.name}
+                      since={policy.status.connection.since}
+                      shape="lines"
+                      count={1}
+                    />
+                  )}
+                  {fresh && shared.length > 0 && <Text size="sm">Also used by: {shared.join(", ")}</Text>}
+                </Stack>
+              )}
+              {identities !== null && !existing && (
+                <MultiSelect
+                  label="Policy sets"
+                  description="Grants for the new identity"
+                  hidePickedOptions
+                  data={policySets}
+                  value={form.policy_sets ?? []}
+                  onChange={(picked) => setForm({ ...form, policy_sets: picked })}
+                  w="100%"
                 />
               )}
-              {fresh && shared.length > 0 && <Text size="sm">Also used by: {shared.join(", ")}</Text>}
             </Stack>
-          )}
-          {identities !== null && !existing && (
-            <MultiSelect
-              label="Policy sets"
-              description="Grants for the new identity"
-              hidePickedOptions
-              data={policySets}
-              value={form.policy_sets ?? []}
-              onChange={(picked) => setForm({ ...form, policy_sets: picked })}
-              w="100%"
-            />
-          )}
+          </Fieldset>
+          <Group>
+            <Button
+              ref={launching.shownBy}
+              onClick={create}
+              loading={launching.pending}
+              disabled={
+                !launching.pending &&
+                (nameError !== null ||
+                  !form.template ||
+                  // A new sandbox names an Identity, so the list it was checked against must be current.
+                  !identitiesCurrent ||
+                  identityChanged ||
+                  !storage.valid ||
+                  (!form.name && live.snapshot === null))
+              }
+            >
+              New sandbox
+            </Button>
+            <ChangeFailure error={launch.isError ? launching.error : null} />
+          </Group>
         </Stack>
-      </Fieldset>
-      <Group>
-        <Button
-          ref={launching.shownBy}
-          onClick={create}
-          loading={launching.pending}
-          disabled={
-            !launching.pending &&
-            (nameError !== null ||
-              !form.template ||
-              // A new sandbox names an Identity, so the list it was checked against must be current.
-              !identitiesCurrent ||
-              identityChanged ||
-              choices.selectionError !== null ||
-              (!form.name && live.snapshot === null))
-          }
-        >
-          New sandbox
-        </Button>
-        <ChangeFailure error={launching.error} />
-      </Group>
+      )}
       {live.snapshot === null ? (
         <Table>
           <SandboxTableHead />
@@ -595,141 +672,5 @@ function LifecycleFailureRow({ sandbox }: { sandbox: EnvironmentRef }): JSX.Elem
         <ChangeFailure error={error} />
       </Table.Td>
     </Table.Tr>
-  );
-}
-
-function Storage({
-  choices,
-  workspace,
-  store,
-  setWorkspace,
-  setStore,
-}: {
-  choices: ReturnType<typeof useVolumeChoices>;
-  workspace: string | null;
-  store: string | null;
-  setWorkspace: (id: string | null) => void;
-  setStore: (id: string | null) => void;
-}): JSX.Element {
-  const { items, current, status, selectionError } = choices;
-  const [purpose, setPurpose] = useState("Workspace");
-  const [layout, setLayout] = useState("DirectoryTree");
-  const [poolsSince, setPoolsSince] = useState<number | null>(null);
-  const [poolUid, setPoolUid] = useState<string | null>(null);
-  const pools = useQuery({ queryKey: ["storage-pools"], queryFn: listStoragePools, enabled: poolsSince !== null });
-  const [size, setSize] = useState("10");
-  // Kept after a failure, so a retry creates the same volume rather than a second one.
-  const [uid, setUid] = useState("");
-  const valid =
-    /^[1-9][0-9]{0,9}$/.test(size) &&
-    BigInt(size) < 1n << 33n &&
-    pools.isSuccess &&
-    pools.data.some((pool) => pool.uid === poolUid);
-  const allocate = useMutation({
-    mutationKey: VOLUME_CREATE,
-    meta: { label: "Create volume" },
-    mutationFn: (request: CreateVolumeRequest) => createVolume(request),
-    onSuccess: () => setUid(""),
-  });
-  const allocating = useMutationProgress(VOLUME_CREATE);
-  function create(): void {
-    const id = uid || crypto.randomUUID();
-    setUid(id);
-    allocate.mutate(
-      createProto(CreateVolumeRequestSchema, {
-        uid: id,
-        purpose,
-        layout,
-        poolUid: poolUid ?? "",
-        capacityBytes: BigInt(size) << 30n,
-      })
-    );
-  }
-  return (
-    <Stack gap="xs">
-      {items === null ? (
-        <Placeholder waitingFor={status.name} since={status.connection.since} shape="lines" count={2} />
-      ) : (
-        <LastSeen status={status}>
-          <Stack gap="xs">
-            <VolumePicker
-              items={items}
-              current={current}
-              purpose="Workspace"
-              value={workspace}
-              onChange={setWorkspace}
-            />
-            <VolumePicker items={items} current={current} purpose="HarnessStore" value={store} onChange={setStore} />
-          </Stack>
-        </LastSeen>
-      )}
-      {selectionError && (
-        <Text role="alert" c="red" size="sm">
-          {selectionError}
-        </Text>
-      )}
-      <Link to="/volumes" target="_blank" rel="noopener">
-        View all volumes in a new tab
-      </Link>
-      <details onToggle={(event) => setPoolsSince(event.currentTarget.open ? streamRegistry.now() : null)}>
-        <summary>Create a retained volume</summary>
-        <Stack gap="xs">
-          <Group align="end">
-            <Select
-              label="Purpose"
-              allowDeselect={false}
-              data={["Workspace", "HarnessStore"]}
-              value={purpose}
-              onChange={(v) => {
-                if (v) setPurpose(v);
-              }}
-            />
-            <Select
-              label="Layout"
-              allowDeselect={false}
-              data={["DirectoryTree", "RawDiskImage", "BlockFilesystem"]}
-              value={layout}
-              onChange={(v) => {
-                if (v) setLayout(v);
-              }}
-            />
-            <Select
-              label="Storage pool"
-              data={pools.data?.map((pool) => ({ value: pool.uid, label: pool.name })) ?? []}
-              value={poolUid}
-              onChange={setPoolUid}
-              disabled={!pools.isSuccess || !pools.data.length}
-              placeholder="Choose a pool"
-              rightSection={
-                pools.isPending ? <Placeholder waitingFor="Storage pools" since={poolsSince} shape="dot" /> : undefined
-              }
-              error={
-                pools.error
-                  ? displayableError(pools.error)
-                  : pools.data?.length === 0
-                    ? "No storage pools configured"
-                    : undefined
-              }
-            />
-            <TextInput
-              label="Capacity (GiB)"
-              inputMode="numeric"
-              value={size}
-              onChange={(e) => setSize(e.currentTarget.value)}
-            />
-            <Button
-              ref={allocating.shownBy}
-              loading={allocating.pending}
-              disabled={!allocating.pending && !valid}
-              onClick={create}
-            >
-              {uid ? "Retry creation" : "Create volume"}
-            </Button>
-          </Group>
-          <ChangeFailure error={allocating.error} />
-          {uid && <Text size="sm">Retry UID: {uid}</Text>}
-        </Stack>
-      </details>
-    </Stack>
   );
 }
