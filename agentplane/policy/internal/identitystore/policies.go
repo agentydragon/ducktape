@@ -47,6 +47,12 @@ type PolicyRecord struct {
 	IdentityOwned bool
 }
 
+// PolicySetReference is the metadata needed to pin a named PolicySet without reading its spec.
+type PolicySetReference struct {
+	Name string
+	UID  uuid.UUID
+}
+
 // Validate on both read and write. Never strip a retired owner and expose
 // the remaining Identity label as an independent grant.
 func (p PolicyRecord) checkOwner() error {
@@ -165,6 +171,19 @@ func (p PolicyRecord) checkBindingIdentityUID() error {
 
 func (s *Store) Policy(ctx context.Context, kind PolicyKind, name string) (PolicyRecord, error) {
 	return policyRecord(sqlcdb.New(s.db).PolicyByName(ctx, string(kind), name))
+}
+
+// PolicySetReferences resolves names with one metadata-only query.
+func (s *Store) PolicySetReferences(ctx context.Context, names []string) ([]PolicySetReference, error) {
+	rows, err := sqlcdb.New(s.db).PolicySetIdentitiesByNames(ctx, names)
+	if err != nil {
+		return nil, err
+	}
+	references := make([]PolicySetReference, 0, len(rows))
+	for _, row := range rows {
+		references = append(references, PolicySetReference{Name: row.Name, UID: row.UID})
+	}
+	return references, nil
 }
 
 // ReferencedSet reads an exact incarnation. Never bind a newly created set
