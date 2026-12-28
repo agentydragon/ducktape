@@ -14,8 +14,9 @@ needs its original HarnessStore to resume, even if its workspace changes.
 by policy. Caller A launches as A, so no new Identity or native Session is needed. Code in the
 Pod has A's authority. An operator configures the role once.
 
-No template step comes first. `orchestration_v1/launch_sandbox` already launches from templates
-and this path should replace it.
+It replaces the `sandbox/*` Actions ([Action boxes](../action_service/sandbox/README.md)), which the
+`claude-ai` caller uses to run commands on the cluster. **Keep those working for `claude-ai` until it
+has moved.** No template step comes first.
 
 ```text
 CreateEnvironment {name: build-1, actingIdentityUid: A, spec: {kubernetes: {pod: {
@@ -26,13 +27,7 @@ CreateEnvironment {name: build-1, actingIdentityUid: A, spec: {kubernetes: {pod:
 Field names are illustrative. Start with a Kubernetes Pod, its resources and its workspace.
 VMs, image choice, placement and retained Volumes come later as new fields.
 
-1. **Restore `launch_sandbox` temporarily.** Agents connected through MCP use it as their way to
-   run commands on the cluster. It sends no Volume UIDs, and since
-   [#28717](https://github.com/agentydragon/ducktape/pull/28717) staging
-   [refuses such launches](../controlplane/environments/internal/service/SPEC.md#volume-creation-and-recovery).
-   Confirm the failure, then exempt only this caller from the Volume requirement so that it uses
-   template-owned claims again. Add a `CLEANUP` tombstone gated on step 6.
-2. **Choose workspace storage.** Undecided. Proposal: scratch first, then retained Volumes.
+1. **Choose workspace storage.** Undecided. Proposal: scratch first, then retained Volumes.
    The spec's workspace is a choice between them. Omitting it is an error.
    - **Scratch:** a disk-backed `emptyDir`. It belongs to one Pod, so attaching it needs no Volume
      permission. Suspending loses the files: consider allowing only deletion, with idle suspend
@@ -41,17 +36,19 @@ VMs, image choice, placement and retained Volumes come later as new fields.
    - **Retained Volume:** record the creator's Identity UID and let a caller attach and delete
      Volumes it created ([Volume grants](#agent-volume-grants)). This also keeps a checkout
      between Pods. It needs cleanup and a storage cap.
-3. **Start without a HarnessStore.** Draft [#28579](https://github.com/agentydragon/ducktape/pull/28579)
+2. **Start without a HarnessStore.** Draft [#28579](https://github.com/agentydragon/ducktape/pull/28579)
    removes the native Session store but still requires a workspace Volume. Verify startup without
    either.
-4. **Authorize the caller.** `CreateEnvironment` [accepts only services](../controlplane/environments/internal/service/management.go)
+3. **Authorize the caller.** `CreateEnvironment` [accepts only services](../controlplane/environments/internal/service/management.go)
    today. Accept the delegated caller, require its UID to match the acting Identity and check the
    spec against its grant. An Action argument schema cannot check that UID relationship. Cap
    Environments and their lifetime per Identity, because nobody reviews these launches. Scope
    readiness, execution and deletion to the authorized target.
-5. **Run a bounded command and prove it in staging.** Add an Action for it. After authenticated
-   readiness, hold [OpenSession](../env/api/executor.proto) for one command, pin the incarnation,
-   and bound time and output. Recheck the
+4. **Run a bounded command and prove it in staging.** Proposed: add a unary RPC to Environments or
+   Runtime Gateway that runs one command within time and output limits, and generate its Action like
+   the others. The Action Service then needs no stream handling of its own. After authenticated
+   readiness, the RPC holds [OpenSession](../env/api/executor.proto) for one command and pins the
+   incarnation. Recheck the
    [Identity binding](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
    at dispatch. Report an uncertain start without retrying it.
    - From MCP, print distinct markers to stdout and stderr and exit 7. Check both and the exit
@@ -60,13 +57,19 @@ VMs, image choice, placement and retained Volumes come later as new fields.
    - Give B the same role. B must fail to launch as A, or to execute on or delete A's Pod. If
      Volumes are included, B must fail to attach A's. Reject an over-budget request before
      reserving resources.
-6. **Retire `launch_sandbox`.** It also creates an Identity and grants for a separate worker. Find
-   out whether any caller needs that. If so, replace it first. Follow the
+5. **Move `claude-ai`, then remove the `sandbox` group.** Cover what it uses today: `create`, `exec`,
+   `get`, `list` and `dispose`. Meet the box
+   [recovery](task_dag.md#action_build_box_lifecycle--recover-and-clean-up-command-boxes) and
+   [storage](task_dag.md#action_build_box_storage--size-storage-for-build-boxes) needs on
+   Environments. Watch a `claude-ai` conversation do its work on the new path. Then delete the group,
+   its executor and the Action Service's own Pod and `pods/exec` permissions.
+6. **Retire `orchestration_v1`.** `launch_sandbox` sends no Volume UIDs, so staging should
+   [refuse its new launches](../controlplane/environments/internal/service/SPEC.md#volume-creation-and-recovery)
+   since [#28717](https://github.com/agentydragon/ducktape/pull/28717). This is untested.
+   No repair is planned: `claude-ai` relies on `sandbox/*` instead. In the 48 hours to 2026-12-28
+   19:10 UTC, `claude-ai` made 2 of its 13 calls and `public-coder-threads-{9,10}` made the other 11.
+   Before removal, tell those agents how to start workers without it, then follow the
    [retirement checks](../action_service/orchestration_v1/retirement.md).
-
-[Action boxes](../action_service/sandbox/README.md) are converging on this path, so build their
-[recovery](task_dag.md#action_build_box_lifecycle--recover-and-clean-up-command-boxes) and
-[storage](task_dag.md#action_build_box_storage--size-storage-for-build-boxes) needs here.
 
 ### Finish operator storage rollout
 
