@@ -1312,6 +1312,23 @@ py_library(
 )
 
 py_library(
+    name = "egress_shaper",
+    srcs = ["egress_shaper.py"],
+    data = ["egress-shaper.sh"],
+    deps = [
+        ":container_resources",
+        ":flux",
+        ":manifest_roots",
+        ":namespaces",
+        ":node_scheduling",
+        ":pod_policy",
+        "@pypi//cdk8s",
+        "@pypi//cdk8s_plus_34",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_library(
     name = "etcd",
     srcs = ["etcd.py"],
     deps = [
@@ -1771,6 +1788,7 @@ py_library(
         ":crossplane_provider_agentplane",
         ":descheduler",
         ":dns_automation",
+        ":egress_shaper",
         ":etcd",
         ":external_creds",
         ":external_dns",

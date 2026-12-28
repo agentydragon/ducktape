@@ -531,6 +531,11 @@ spec:
       name: descheduler
       originRevision: "@repo"
     - copy:
+        - from: "@repo/cluster/generated/egress-shaper/**"
+          to: "@artifact/cluster/generated/egress-shaper/"
+      name: egress-shaper
+      originRevision: "@repo"
+    - copy:
         - from: "@repo/cluster/generated/dns-automation/**"
           to: "@artifact/cluster/generated/dns-automation/"
       name: dns-automation
