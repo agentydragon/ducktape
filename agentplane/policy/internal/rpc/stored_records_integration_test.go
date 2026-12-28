@@ -39,7 +39,7 @@ func writeEveryRecordShape(t *testing.T) (policyFixture, map[string]proto.Messag
 	identityUID := identity.GetIdentity().GetIdentity().GetUid()
 	standing, err := f.provider.CreatePolicyBinding(ctx, &policypb.CreatePolicyBindingRequest{
 		Name: "standing", Spec: &resourcepb.PolicyBindingSpec{
-			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent"}},
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "agent"}}},
 			PolicySetRefs: []*resourcepb.SetReference{{Name: "base"}},
 		},
 	})
@@ -61,7 +61,7 @@ func writeEveryRecordShape(t *testing.T) (policyFixture, map[string]proto.Messag
 		t.Fatal(err)
 	}
 	if _, err := f.actions.PutSandboxLauncherGrant(ctx, &policypb.PutSandboxLauncherGrantRequest{
-		EnvironmentUid: environment.uid, Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "launcher"}},
+		EnvironmentUid: environment.uid, Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "launcher"}}},
 		IdentityUid: f.launcherIdentity(t, "launcher"), ExecutionIdentityUid: f.launcherIdentity(t, "child"),
 		Grants: []string{"session_read"},
 	}); err != nil {

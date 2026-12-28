@@ -26,12 +26,11 @@ func TestRuntimeExecutionServiceConfigCarriesResolvedReadiness(t *testing.T) {
 			URL: "ws://127.0.0.1:4501", ContainerSocket: "/run/executor.sock", Readiness: want,
 		},
 	}
+	config.ExecutionBackend.Transport = backend.Transport{NativeSendTimeout: time.Second, CodexSendTimeout: 2 * time.Second, CodexDialTimeout: 3 * time.Second, CodexNotificationQueueCapacity: 7}
+	config.ExecutionBackend.CommandTimeouts.Startup = 45 * time.Second
 	resolved, err := runtimeExecutionServiceConfig(config, "test-incarnation", nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if resolved.LegacyNamespace != "test-namespace" {
-		t.Fatalf("embedded service lost the launch credential namespace: %q", resolved.LegacyNamespace)
 	}
 	if resolved.Readiness != want {
 		t.Fatalf("embedded service readiness = %+v, want configured values %+v", resolved.Readiness, want)
@@ -116,7 +115,7 @@ func TestFencedExecutionBackendLossLogsCauseAndRemainsRecoverable(t *testing.T) 
 	const lossReason = "execution backend lost\nexecution backend exited: code=137"
 	backendLoss := errors.Join(service.ErrFencedBackendLoss, errors.New(lossReason))
 	config := service.Config{
-		EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid",
+		EnvironmentUID: "test-sandbox-uid",
 		IncarnationUID: "test-incarnation", Owner: backend.OwnerSystemd, Placement: backend.PlacementDirect,
 	}
 	handle := newExecutionServiceHandle(config, func(context.Context, service.Config, func(executorpb.ExecutorServer, context.Context)) error {
@@ -133,7 +132,6 @@ func TestFencedExecutionBackendLossLogsCauseAndRemainsRecoverable(t *testing.T) 
 	}
 	fields := entries[0].ContextMap()
 	for key, want := range map[string]string{
-		"sandbox_name":    "test-sandbox",
 		"sandbox_uid":     "test-sandbox-uid",
 		"incarnation_uid": "test-incarnation",
 		"backend":         "systemd",

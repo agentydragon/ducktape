@@ -21,6 +21,16 @@ const databaseURLEnv = settingPrefix + "DATABASE_URL=postgres://test-user:never-
 
 var loadTestConfig = configtest.FileLoader(settingPrefix, loadConfig, databaseURLEnv)
 
+func TestRequiredDatabasePools(t *testing.T) {
+	for _, field := range []string{"read_database_pool", "fold_database_pool", "ingress_database_pool"} {
+		start := strings.Index(requiredFile, field+":")
+		_, rest, _ := strings.Cut(requiredFile[start:], "\n")
+		if _, err := loadTestConfig(t, requiredFile[:start]+rest); err == nil {
+			t.Errorf("accepted missing %s", field)
+		}
+	}
+}
+
 func TestSettingsLoadFromTheFileAndRuntimeSecretWithTheirDefaults(t *testing.T) {
 	c, err := loadTestConfig(t, requiredFile)
 	if err != nil {
@@ -50,7 +60,7 @@ func TestSettingsLoadFromTheFileAndRuntimeSecretWithTheirDefaults(t *testing.T) 
 }
 
 func TestServiceReaderAndDelegationTrustRequireExactSPIFFECallers(t *testing.T) {
-	const spiffe = `rpc:
+	const spiffe = databasePools + `rpc:
   listen_address: 0.0.0.0:8080
   tls: {cert_file: /test/tls.crt, key_file: /test/tls.key}
   spiffe:
@@ -114,6 +124,28 @@ func TestSettingsFileValuesIgnoreGenericEnvironmentOverrides(t *testing.T) {
 	}
 	if c.settings.GetIngress().GetSettleDeltas() {
 		t.Error("settle_deltas: false was not applied")
+	}
+}
+
+func TestFollowLimits(t *testing.T) {
+	c, err := loadTestConfig(t, requiredFile+"follow_limits: {entries: 7, settlements: 2, max_bytes: 64}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if limits := c.settings.GetFollowLimits(); limits.GetEntries() != 7 || limits.GetSettlements() != 2 || limits.GetMaxBytes() != 64 {
+		t.Fatalf("follow limits: %v", limits)
+	}
+	for _, invalid := range []string{
+		"{entries: 1, settlements: 1}",
+		"{entries: 0, settlements: 1, max_bytes: 1}",
+		"{entries: 1, settlements: -1, max_bytes: 1}",
+		"{entries: 1, settlements: 1, max_bytes: 0}",
+		"{entries: 2147483647, settlements: 1, max_bytes: 1}",
+		"{entries: 1, settlements: 2147483647, max_bytes: 1}",
+	} {
+		if _, err := loadTestConfig(t, requiredFile+"follow_limits: "+invalid+"\n"); err == nil {
+			t.Errorf("accepted follow_limits: %s", invalid)
+		}
 	}
 }
 

@@ -262,7 +262,7 @@ func serveWithPolicyOptions(t *testing.T, groups *catalog.Catalog, namespace pol
 		t.Fatal(err)
 	}
 	var err error
-	if s.linkages, err = linkage.New(db, configured, nil); err != nil {
+	if s.linkages, err = linkage.New(db, configured, nil, linkage.TimingFromSettings(nil)); err != nil {
 		t.Fatal(err)
 	}
 	operators, err := operatoroidc.NewVerifier(s.issuer.Settings(operatoroidc.ProfileAuthentik))

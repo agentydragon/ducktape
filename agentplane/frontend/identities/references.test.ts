@@ -16,7 +16,12 @@ function binding(name: string, subject: string, ownerUid: string | null, legacyO
     labels: ownerUid && !legacyOwnerReference ? { [IDENTITY_UID_LABEL]: ownerUid } : {},
     ownerReferences: ownerUid && legacyOwnerReference ? [{ kind: "Identity", name: subject, uid: ownerUid }] : [],
     spec: {
-      subject: { identity: { name: subject, ...(subject === "fake-agent" ? { uid: ownerUid ?? "current" } : {}) } },
+      subject: {
+        selector: {
+          case: "identity",
+          value: { name: subject, ...(subject === "fake-agent" ? { uid: ownerUid ?? "current" } : {}) },
+        },
+      },
       policySetRefs: [{ uid: "base-uid" }],
     },
   });
@@ -57,7 +62,10 @@ it("does not match bindings without a resolved subject UID to an incomplete Iden
   const incomplete = create(IdentitySchema, { identity: { namespace: "policies", name: "fake-agent", uid: "" } });
   const unresolved = create(PolicyBindingSchema, {
     identity: { namespace: "policies", name: "unresolved", uid: "uid-unresolved" },
-    spec: { subject: { identity: { name: "fake-agent" } }, policySetRefs: [{ uid: "base-uid" }] },
+    spec: {
+      subject: { selector: { case: "identity", value: { name: "fake-agent" } } },
+      policySetRefs: [{ uid: "base-uid" }],
+    },
   });
   expect(identityBindings(incomplete, [unresolved])).toEqual({ own: [], referencing: [] });
 });

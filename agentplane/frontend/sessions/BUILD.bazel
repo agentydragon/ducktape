@@ -58,7 +58,7 @@ agentplane_vitest_test(
 
 ts_library(
     name = "chronological_debug",
-    srcs = ["chronological_debug.tsx"],
+    srcs = ["history/chronological_debug.tsx"],
     tsconfig = TSCONFIG,
     deps = [
         ":client",
@@ -78,24 +78,24 @@ ts_library(
 )
 
 ts_library(
-    name = "thread_view_recorder",
-    srcs = ["thread_view_recorder.ts"],
+    name = "history_view_recorder",
+    srcs = ["history/view_recorder.ts"],
     tsconfig = TSCONFIG,
     deps = ["//util/frontend/transcript:history_recorder"],
 )
 
 agentplane_vitest_test(
-    name = "thread_view_recorder_test",
-    srcs = ["thread_view_recorder.test.ts"],
+    name = "history_view_recorder_test",
+    srcs = ["history/view_recorder.test.ts"],
     deps = [
-        ":thread_view_recorder",
+        ":history_view_recorder",
         "//:node_modules/vitest",
     ],
 )
 
 ts_library(
     name = "history_rows",
-    srcs = ["history_rows.ts"],
+    srcs = ["history/rows.ts"],
     tsconfig = TSCONFIG,
     deps = [
         "//agentplane/history_service/api:history_service_pb",
@@ -105,7 +105,7 @@ ts_library(
 
 agentplane_vitest_test(
     name = "history_rows_test",
-    srcs = ["history_rows.test.ts"],
+    srcs = ["history/rows.test.ts"],
     deps = [
         ":history_rows",
         "//:node_modules/@bufbuild/protobuf",
@@ -118,7 +118,7 @@ agentplane_vitest_test(
 
 ts_library(
     name = "dispatch_watch",
-    srcs = ["dispatch_watch.ts"],
+    srcs = ["commands/dispatch_watch.ts"],
     tsconfig = TSCONFIG,
     deps = [
         ":local_commands",
@@ -133,10 +133,11 @@ ts_library(
 
 agentplane_vitest_test(
     name = "dispatch_watch_test",
-    srcs = ["dispatch_watch.test.ts"],
+    srcs = ["commands/dispatch_watch.test.ts"],
     deps = [
         ":client",
         ":dispatch_watch",
+        ":dispatch_workset",
         ":local_commands",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/fake-indexeddb",
@@ -149,7 +150,7 @@ agentplane_vitest_test(
 
 ts_library(
     name = "command_notice_client",
-    srcs = ["command_notice_client.ts"],
+    srcs = ["commands/command_notice_client.ts"],
     tsconfig = TSCONFIG,
     deps = [
         "//agentplane/app/api:app_service_pb",
@@ -159,7 +160,7 @@ ts_library(
 
 ts_library(
     name = "command_notice_attention",
-    srcs = ["command_notice_attention.ts"],
+    srcs = ["commands/command_notice_attention.ts"],
     tsconfig = TSCONFIG,
     deps = [
         ":command_notice_client",
@@ -177,7 +178,7 @@ ts_library(
 
 ts_library(
     name = "local_delivery_receipts",
-    srcs = ["local_delivery_receipts.ts"],
+    srcs = ["commands/local_delivery_receipts.ts"],
     tsconfig = TSCONFIG,
     deps = [
         ":client",
@@ -193,7 +194,7 @@ ts_library(
 
 ts_library(
     name = "delivery_labels",
-    srcs = ["delivery_labels.ts"],
+    srcs = ["commands/delivery_labels.ts"],
     tsconfig = TSCONFIG,
     deps = [
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
@@ -203,7 +204,7 @@ ts_library(
 
 ts_library(
     name = "command_delivery_history",
-    srcs = ["command_delivery_history.tsx"],
+    srcs = ["commands/command_delivery_history.tsx"],
     tsconfig = TSCONFIG,
     deps = [
         ":client",
@@ -212,9 +213,9 @@ ts_library(
         ":delivery_labels",
         ":delivery_notice",
         ":dispatch_workset",
+        ":session_delivery",
+        ":session_presentation",
         ":stored_command_details",
-        ":thread_delivery",
-        ":thread_presentation",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
@@ -233,7 +234,7 @@ ts_library(
 
 ts_library(
     name = "dispatch_workset",
-    srcs = ["dispatch_workset.ts"],
+    srcs = ["commands/dispatch_workset.ts"],
     tsconfig = TSCONFIG,
     deps = [
         ":client",
@@ -249,7 +250,7 @@ ts_library(
 
 ts_library(
     name = "delivery_notice",
-    srcs = ["delivery_notice.tsx"],
+    srcs = ["commands/delivery_notice.tsx"],
     tsconfig = TSCONFIG,
     deps = [
         ":client",
@@ -257,7 +258,7 @@ ts_library(
         ":command_progress",
         ":delivery_labels",
         ":dispatch_workset",
-        ":thread_delivery",
+        ":session_delivery",
         "//:node_modules/@mantine/core",
         "//:node_modules/@tanstack/react-query",
         "//:node_modules/@types/react",
@@ -269,8 +270,8 @@ ts_library(
 )
 
 ts_library(
-    name = "thread_delivery",
-    srcs = ["thread_delivery.ts"],
+    name = "session_delivery",
+    srcs = ["commands/session_delivery.ts"],
     tsconfig = TSCONFIG,
     deps = [
         ":command_notice_attention",
@@ -287,7 +288,7 @@ ts_library(
 
 ts_library(
     name = "stored_command_details",
-    srcs = ["stored_command_details.tsx"],
+    srcs = ["commands/stored_command_details.tsx"],
     tsconfig = TSCONFIG,
     deps = [
         ":client",
@@ -301,7 +302,7 @@ ts_library(
 
 ts_library(
     name = "command_ownership",
-    srcs = ["command_ownership.ts"],
+    srcs = ["commands/command_ownership.ts"],
     tsconfig = TSCONFIG,
     deps = [
         ":client",
@@ -313,7 +314,7 @@ ts_library(
 
 ts_library(
     name = "local_commands",
-    srcs = ["local_commands.ts"],
+    srcs = ["commands/local_commands.ts"],
     tsconfig = TSCONFIG,
     deps = [
         ":client",
@@ -327,7 +328,7 @@ ts_library(
 
 agentplane_vitest_test(
     name = "local_commands_test",
-    srcs = ["local_commands.test.ts"],
+    srcs = ["commands/local_commands.test.ts"],
     deps = [
         ":command_ownership",
         ":local_commands",
@@ -342,14 +343,14 @@ agentplane_vitest_test(
 
 ts_library(
     name = "history_row_views",
-    srcs = ["history_row_views.tsx"],
+    srcs = ["history/row_views.tsx"],
     tsconfig = TSCONFIG,
     deps = [
+        ":command_outcomes",
+        ":history_cards",
+        ":history_entity",
         ":history_rows",
-        ":thread_cards",
-        ":thread_commands",
-        ":thread_entity",
-        ":thread_sync",
+        ":history_sync_context",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
@@ -363,83 +364,21 @@ ts_library(
 
 ts_library(
     name = "virtualized_history",
-    srcs = ["virtualized_history.tsx"],
+    srcs = ["history/virtualized_history.tsx"],
     tsconfig = TSCONFIG,
     deps = [
+        ":history_entity",
+        ":history_evidence",
         ":history_row_views",
         ":history_rows",
-        ":thread_entity",
-        ":thread_evidence",
-        ":thread_sync",
-        ":thread_view_recorder",
+        ":history_sync_context",
+        ":history_view_recorder",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/frontend/ui:placeholder",
         "//agentplane/history_service/api:history_service_pb",
         "//util/frontend/transcript:virtualized_history",
-    ],
-)
-
-ts_library(
-    name = "draft_presence",
-    srcs = ["draft_presence.tsx"],
-    tsconfig = TSCONFIG,
-    deps = [
-        "//:node_modules/@types/react",
-        "//:node_modules/react",
-        "//agentplane/frontend/transport:app_service_client",
-        "//agentplane/frontend/transport:connect",
-        "//agentplane/frontend/transport:listeners",
-    ],
-)
-
-ts_library(
-    name = "composer_drafts",
-    srcs = ["composer_drafts.ts"],
-    tsconfig = TSCONFIG,
-    deps = [
-        ":client",
-        ":dispatch_workset",
-        ":draft_presence",
-        ":local_commands",
-        "//:node_modules/@bufbuild/protobuf",
-        "//:node_modules/@connectrpc/connect",
-        "//:node_modules/@types/react",
-        "//:node_modules/react",
-        "//agentplane/app/api:app_service_pb",
-        "//agentplane/frontend/transport:app_service_client",
-        "//agentplane/frontend/transport:connect",
-        "//agentplane/frontend/transport:listeners",
-        "//agentplane/proto:command_pb",
-    ],
-)
-
-agentplane_vitest_test(
-    name = "composer_draft_retirement_test",
-    srcs = ["composer_draft_retirement.test.ts"],
-    deps = [
-        ":composer_drafts",
-        "//:node_modules/@bufbuild/protobuf",
-        "//:node_modules/@connectrpc/connect",
-        "//:node_modules/vitest",
-        "//agentplane/app/api:app_service_pb",
-        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
-        "//agentplane/frontend/testing:connect_fetch",
-        "//agentplane/proto:command_pb",
-    ],
-)
-
-ts_library(
-    name = "composer",
-    srcs = ["composer.tsx"],
-    tsconfig = TSCONFIG,
-    deps = [
-        ":composer_drafts",
-        "//:node_modules/@mantine/core",
-        "//:node_modules/@types/react",
-        "//:node_modules/react",
-        "//agentplane/frontend/ui:icons",
     ],
 )
 
@@ -465,20 +404,19 @@ ts_library(
         ":command_delivery",
         ":command_delivery_history",
         ":command_notice_attention",
-        ":composer",
+        ":command_outcomes",
         ":delivery_notice",
         ":harness_behavior",
+        ":history_cards",
         ":history_rows",
+        ":history_sync_context",
         ":live",
         ":local_commands",
         ":model_catalog",
         ":sandbox_autosuspend",
-        ":thread_cards",
-        ":thread_commands",
-        ":thread_delivery",
-        ":thread_presentation",
-        ":thread_status",
-        ":thread_sync",
+        ":session_delivery",
+        ":session_presentation",
+        ":session_status",
         ":virtualized_history",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
@@ -488,6 +426,7 @@ ts_library(
         "//agentplane/controlplane/environments/api:environment_service_pb",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/frontend/app_config:client",
+        "//agentplane/frontend/composer",
         "//agentplane/frontend/notifications:notification_status",
         "//agentplane/frontend/observability:langfuse_search",
         "//agentplane/frontend/observability:trace_search",
@@ -512,26 +451,24 @@ ts_library(
     srcs = ["page.tsx"],
     tsconfig = TSCONFIG,
     deps = [
-        ":authored",
         ":chronological_debug",
         ":client",
         ":command_delivery_history",
-        ":composer",
-        ":composer_drafts",
+        ":command_outcomes",
         ":conversation",
         ":conversation_css",
+        ":draft_receipts",
         ":harness_behavior",
+        ":history_evidence",
+        ":history_sync_context",
         ":live",
         ":model_catalog",
         ":page_css",
-        ":thread_commands",
-        ":thread_delivery",
-        ":thread_evidence",
-        ":thread_favicon",
-        ":thread_status",
-        ":thread_status_indicator",
-        ":thread_sync",
-        ":thread_title",
+        ":session_delivery",
+        ":session_favicon",
+        ":session_status",
+        ":session_status_indicator",
+        ":session_title",
         "//:node_modules/@mantine/core",
         "//:node_modules/@tanstack/react-query",
         "//:node_modules/@types/react",
@@ -539,6 +476,8 @@ ts_library(
         "//agentplane/controlplane/environments/api:environment_service_pb",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/frontend/app_config:frontend_config",
+        "//agentplane/frontend/composer",
+        "//agentplane/frontend/composer:drafts",
         "//agentplane/frontend/notifications:thread_notices",
         "//agentplane/frontend/observability:tracing",
         "//agentplane/frontend/sandboxes:lifecycle",
@@ -546,6 +485,7 @@ ts_library(
         "//agentplane/frontend/sandboxes:sandbox_status",
         "//agentplane/frontend/shell:tab_metadata",
         "//agentplane/frontend/shell:topbar",
+        "//agentplane/frontend/thread_sessions:links",
         "//agentplane/frontend/transport:client",
         "//agentplane/frontend/transport:query",
         "//agentplane/frontend/ui:change_failure",
@@ -571,11 +511,11 @@ agentplane_vitest_test(
         ":client",
         ":history_row_views",
         ":history_rows",
+        ":history_sync_context",
         ":live",
         ":local_commands",
         ":page",
-        ":thread_delivery",
-        ":thread_sync",
+        ":session_delivery",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@connectrpc/connect",
         "//:node_modules/@tanstack/react-query",
@@ -618,7 +558,7 @@ agentplane_vitest_test(
 # The shell tool calls of both harnesses, parsed into one shape for the thread to draw.
 ts_library(
     name = "shell_calls",
-    srcs = ["shell_calls.ts"],
+    srcs = ["history/shell_calls.ts"],
     tsconfig = TSCONFIG,
     deps = [
         "//:node_modules/zod",
@@ -628,7 +568,7 @@ ts_library(
 
 agentplane_vitest_test(
     name = "shell_calls_test",
-    srcs = ["shell_calls.test.ts"],
+    srcs = ["history/shell_calls.test.ts"],
     deps = [
         ":shell_calls",
         "//:node_modules/vitest",
@@ -636,15 +576,15 @@ agentplane_vitest_test(
 )
 
 ts_library(
-    name = "thread_cards",
-    srcs = ["thread_cards.tsx"],
+    name = "history_cards",
+    srcs = ["history/cards.tsx"],
     tsconfig = TSCONFIG,
     deps = [
         ":command_progress",
+        ":history_evidence",
         ":history_rows",
+        ":history_sync_context",
         ":shell_calls",
-        ":thread_evidence",
-        ":thread_sync",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
@@ -665,11 +605,11 @@ ts_library(
 )
 
 agentplane_vitest_test(
-    name = "thread_cards_test",
-    srcs = ["thread_cards.test.tsx"],
+    name = "history_cards_test",
+    srcs = ["history/cards.test.tsx"],
     deps = [
-        ":thread_cards",
-        ":thread_sync",
+        ":history_cards",
+        ":history_sync_context",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@types/react",
         "//:node_modules/react",
@@ -686,7 +626,7 @@ agentplane_vitest_test(
 
 ts_library(
     name = "command_progress",
-    srcs = ["command_progress.tsx"],
+    srcs = ["commands/command_progress.tsx"],
     tsconfig = TSCONFIG,
     deps = [
         "//:node_modules/@mantine/core",
@@ -699,14 +639,14 @@ ts_library(
 
 ts_library(
     name = "command_delivery",
-    srcs = ["command_delivery.ts"],
+    srcs = ["commands/command_delivery.ts"],
     tsconfig = TSCONFIG,
     deps = [
         ":client",
         ":dispatch_watch",
+        ":history_sync_context",
         ":local_commands",
-        ":thread_delivery",
-        ":thread_sync",
+        ":session_delivery",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
@@ -721,7 +661,7 @@ agentplane_vitest_test(
     data = ["//:node_modules/react-dom"],
     deps = [
         ":live",
-        ":thread_status",
+        ":session_status",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@types/react",
         "//:node_modules/react",
@@ -739,7 +679,7 @@ agentplane_vitest_test(
 
 agentplane_vitest_test(
     name = "command_delivery_test",
-    srcs = ["command_delivery.test.ts"],
+    srcs = ["commands/command_delivery.test.ts"],
     deps = [
         ":command_delivery",
         "//:node_modules/vitest",
@@ -747,8 +687,8 @@ agentplane_vitest_test(
 )
 
 ts_library(
-    name = "thread_commands",
-    srcs = ["thread_commands.tsx"],
+    name = "command_outcomes",
+    srcs = ["commands/outcomes.tsx"],
     tsconfig = TSCONFIG,
     deps = [
         ":client",
@@ -757,11 +697,11 @@ ts_library(
         ":command_progress",
         ":delivery_labels",
         ":delivery_notice",
+        ":history_cards",
+        ":history_evidence",
+        ":history_sync_context",
         ":local_commands",
-        ":thread_cards",
-        ":thread_delivery",
-        ":thread_evidence",
-        ":thread_sync",
+        ":session_delivery",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
@@ -774,17 +714,17 @@ ts_library(
 )
 
 ts_library(
-    name = "thread_evidence",
+    name = "history_evidence",
     srcs = [
-        "thread_evidence.tsx",
+        "history/evidence.tsx",
     ],
     tsconfig = TSCONFIG,
     deps = [
         ":chronological_debug",
         ":client",
-        ":thread_entity",
-        ":thread_evidence_css",
-        ":thread_sync",
+        ":history_entity",
+        ":history_evidence_css",
+        ":history_sync_context",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@mantine/core",
         "//:node_modules/@tanstack/react-query",
@@ -799,18 +739,18 @@ ts_library(
     ],
 )
 
-# thread_evidence.tsx imports this stylesheet for the bundler.
+# history/evidence.tsx imports this stylesheet for the bundler.
 js_library(
-    name = "thread_evidence_css",
-    srcs = ["thread_evidence.css"],
+    name = "history_evidence_css",
+    srcs = ["history/evidence.css"],
 )
 
 agentplane_vitest_test(
-    name = "thread_evidence_test",
-    srcs = ["thread_evidence.test.tsx"],
+    name = "history_evidence_test",
+    srcs = ["history/evidence.test.tsx"],
     deps = [
         ":chronological_debug",
-        ":thread_evidence",
+        ":history_evidence",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@connectrpc/connect",
         "//:node_modules/@tanstack/react-query",
@@ -829,14 +769,8 @@ agentplane_vitest_test(
 )
 
 ts_library(
-    name = "thread_cache",
-    srcs = ["thread_cache.ts"],
-    tsconfig = TSCONFIG,
-)
-
-ts_library(
-    name = "thread_entity",
-    srcs = ["thread_entity.ts"],
+    name = "history_entity",
+    srcs = ["history/entity.ts"],
     tsconfig = TSCONFIG,
     deps = [
         "//:node_modules/@bufbuild/protobuf",
@@ -845,8 +779,8 @@ ts_library(
 )
 
 ts_library(
-    name = "thread_sync",
-    srcs = ["thread_sync.ts"],
+    name = "history_sync_context",
+    srcs = ["history/sync_context.ts"],
     tsconfig = TSCONFIG,
     deps = [
         ":client",
@@ -859,14 +793,14 @@ ts_library(
 )
 
 ts_library(
-    name = "thread_title",
+    name = "session_title",
     srcs = [
-        "thread_title.tsx",
+        "session_title.tsx",
     ],
     tsconfig = TSCONFIG,
     deps = [
         ":client",
-        ":thread_title_css",
+        ":session_title_css",
         "//:node_modules/@mantine/core",
         "//:node_modules/@tanstack/react-query",
         "//:node_modules/@types/react",
@@ -879,18 +813,18 @@ ts_library(
     ],
 )
 
-# thread_title.tsx imports this stylesheet for the bundler.
+# session_title.tsx imports this stylesheet for the bundler.
 js_library(
-    name = "thread_title_css",
-    srcs = ["thread_title.css"],
+    name = "session_title_css",
+    srcs = ["session_title.css"],
 )
 
 agentplane_vitest_test(
-    name = "thread_title_test",
-    srcs = ["thread_title.test.tsx"],
+    name = "session_title_test",
+    srcs = ["session_title.test.tsx"],
     deps = [
         ":client",
-        ":thread_title",
+        ":session_title",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@connectrpc/connect",
         "//:node_modules/@tanstack/react-query",
@@ -906,8 +840,8 @@ agentplane_vitest_test(
 )
 
 ts_library(
-    name = "thread_favicon",
-    srcs = ["thread_favicon.ts"],
+    name = "session_favicon",
+    srcs = ["session_favicon.ts"],
     tsconfig = TSCONFIG,
     deps = [
         "//agentplane/frontend/shell:tab_metadata",
@@ -916,8 +850,8 @@ ts_library(
 )
 
 ts_library(
-    name = "thread_groups",
-    srcs = ["thread_groups.ts"],
+    name = "session_groups",
+    srcs = ["session_groups.ts"],
     tsconfig = TSCONFIG,
     deps = [
         ":client",
@@ -927,10 +861,10 @@ ts_library(
 )
 
 agentplane_vitest_test(
-    name = "thread_groups_test",
-    srcs = ["thread_groups.test.ts"],
+    name = "session_groups_test",
+    srcs = ["session_groups.test.ts"],
     deps = [
-        ":thread_groups",
+        ":session_groups",
         "//:node_modules/vitest",
         "//agentplane/controlplane/environments/api:environment_service_pb",
         "//agentplane/frontend/sessions/testing:state",
@@ -939,8 +873,8 @@ agentplane_vitest_test(
 )
 
 ts_library(
-    name = "thread_status",
-    srcs = ["thread_status.ts"],
+    name = "session_status",
+    srcs = ["session_status.ts"],
     tsconfig = TSCONFIG,
     deps = [
         ":client",
@@ -955,10 +889,10 @@ ts_library(
 )
 
 agentplane_vitest_test(
-    name = "thread_status_test",
-    srcs = ["thread_status.test.ts"],
+    name = "session_status_test",
+    srcs = ["session_status.test.ts"],
     deps = [
-        ":thread_status",
+        ":session_status",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/vitest",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
@@ -971,18 +905,18 @@ agentplane_vitest_test(
 )
 
 ts_library(
-    name = "thread_status_indicator",
+    name = "session_status_indicator",
     srcs = [
-        "thread_status_indicator.tsx",
+        "session_status_indicator.tsx",
     ],
     tsconfig = TSCONFIG,
     deps = [
-        ":draft_presence",
-        ":thread_status_indicator_css",
+        ":session_status_indicator_css",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/composer:draft_presence",
         "//agentplane/frontend/notifications:thread_notices",
         "//agentplane/frontend/ui:icon_with_badges",
         "//agentplane/frontend/ui:icons",
@@ -1025,8 +959,8 @@ agentplane_vitest_test(
 )
 
 ts_library(
-    name = "new_thread_form",
-    srcs = ["new_thread_form.tsx"],
+    name = "new_session_form",
+    srcs = ["new_session_form.tsx"],
     tsconfig = TSCONFIG,
     deps = [
         ":client",
@@ -1048,16 +982,16 @@ ts_library(
 )
 
 ts_library(
-    name = "sandbox_threads",
-    srcs = ["sandbox_threads.tsx"],
+    name = "sandbox_sessions",
+    srcs = ["sandbox_sessions.tsx"],
     tsconfig = TSCONFIG,
     deps = [
         ":client",
         ":harness_behavior",
         ":model_catalog",
-        ":thread_presentation",
-        ":thread_status",
-        ":thread_status_indicator",
+        ":session_presentation",
+        ":session_status",
+        ":session_status_indicator",
         "//:node_modules/@mantine/core",
         "//:node_modules/@tanstack/react-query",
         "//:node_modules/@types/react",
@@ -1076,18 +1010,18 @@ ts_library(
 )
 
 js_library(
-    name = "thread_status_indicator_css",
-    srcs = ["thread_status_indicator.css"],
+    name = "session_status_indicator_css",
+    srcs = ["session_status_indicator.css"],
 )
 
 js_library(
-    name = "thread_list_css",
-    srcs = ["thread_list.css"],
+    name = "session_list_css",
+    srcs = ["session_list.css"],
 )
 
 ts_library(
-    name = "thread_presentation",
-    srcs = ["thread_presentation.ts"],
+    name = "session_presentation",
+    srcs = ["session_presentation.ts"],
     tsconfig = TSCONFIG,
     deps = ["//:node_modules/@bufbuild/protobuf"],
 )
@@ -1103,11 +1037,11 @@ ts_library(
         ":harness_behavior",
         ":live",
         ":model_catalog",
-        ":thread_groups",
-        ":thread_list_css",
-        ":thread_presentation",
-        ":thread_status",
-        ":thread_status_indicator",
+        ":session_groups",
+        ":session_list_css",
+        ":session_presentation",
+        ":session_status",
+        ":session_status_indicator",
         "//:node_modules/@mantine/core",
         "//:node_modules/@tanstack/react-query",
         "//:node_modules/@types/react",
@@ -1267,175 +1201,16 @@ agentplane_vitest_test(
 )
 
 ts_library(
-    name = "authored_client",
-    srcs = ["authored_client.ts"],
+    name = "draft_receipts",
+    srcs = ["commands/draft_receipts.ts"],
     tsconfig = TSCONFIG,
     deps = [
-        ":session_client",
-        "//:node_modules/@connectrpc/connect",
-        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
-        "//agentplane/frontend/transport:connect",
-        "//agentplane/frontend/transport:session_dispatcher_client",
-        "//agentplane/frontend/transport:stream_reader",
-        "//agentplane/thread_service/api:threads_pb",
-    ],
-)
-
-agentplane_vitest_test(
-    name = "authored_client_test",
-    srcs = ["authored_client.test.ts"],
-    deps = [
-        ":authored_client",
-        "//:node_modules/@connectrpc/connect",
-        "//:node_modules/vitest",
-        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
-        "//agentplane/frontend/testing:connect_fetch",
-        "//agentplane/thread_service/api:threads_pb",
-    ],
-)
-
-agentplane_vitest_test(
-    name = "authored_test",
-    srcs = ["authored.test.tsx"],
-    deps = [
-        ":authored",
-        ":authored_client",
-        ":composer_drafts",
-        "//:node_modules/@bufbuild/protobuf",
-        "//:node_modules/@tanstack/react-query",
-        "//:node_modules/@types/react",
-        "//:node_modules/react",
-        "//:node_modules/react-router",
-        "//:node_modules/vitest",
-        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
-        "//agentplane/frontend/testing:stream_status",
-        "//agentplane/frontend/testing:topbar",
-        "//agentplane/frontend/transport:connect",
-        "//agentplane/frontend/transport:query",
-        "//agentplane/frontend/transport:stream_reader",
-        "//agentplane/frontend/transport:stream_status",
-        "//agentplane/thread_service/api:threads_pb",
-        "//util/frontend:react_test_utils",
-    ],
-)
-
-agentplane_vitest_test(
-    name = "thread_inventory_test",
-    srcs = ["thread_inventory.test.tsx"],
-    deps = [
-        ":thread_inventory",
-        "//:node_modules/@bufbuild/protobuf",
-        "//:node_modules/@types/react",
-        "//:node_modules/react",
-        "//:node_modules/vitest",
-        "//agentplane/frontend/testing:topbar",
-        "//agentplane/frontend/transport:connect",
-        "//agentplane/frontend/transport:watch_collection",
-        "//agentplane/thread_service/api:threads_pb",
-        "//util/frontend:react_test_utils",
-    ],
-)
-
-agentplane_vitest_test(
-    name = "operator_thread_states_test",
-    srcs = ["operator_thread_states.test.tsx"],
-    deps = [
-        ":operator_thread_states",
-        "//:node_modules/@bufbuild/protobuf",
-        "//:node_modules/@types/react",
-        "//:node_modules/react",
-        "//:node_modules/vitest",
-        "//agentplane/app/api:app_service_pb",
-        "//agentplane/frontend/testing:topbar",
-        "//agentplane/frontend/transport:connect",
-        "//agentplane/frontend/transport:watch_collection",
-        "//util/frontend:react_test_utils",
-    ],
-)
-
-ts_library(
-    name = "operator_thread_states",
-    srcs = ["operator_thread_states.tsx"],
-    tsconfig = TSCONFIG,
-    deps = [
-        "//:node_modules/@types/react",
-        "//:node_modules/react",
-        "//agentplane/app/api:app_service_pb",
-        "//agentplane/frontend/transport:app_service_client",
-        "//agentplane/frontend/transport:connect",
-        "//agentplane/frontend/transport:stream_status",
-        "//agentplane/frontend/transport:watch_collection",
-    ],
-)
-
-ts_library(
-    name = "thread_inventory",
-    srcs = ["thread_inventory.tsx"],
-    tsconfig = TSCONFIG,
-    deps = [
-        ":authored_client",
-        "//:node_modules/@types/react",
-        "//:node_modules/react",
-        "//agentplane/frontend/transport:connect",
-        "//agentplane/frontend/transport:stream_reader",
-        "//agentplane/frontend/transport:stream_status",
-        "//agentplane/frontend/transport:watch_collection",
-        "//agentplane/thread_service/api:threads_pb",
-    ],
-)
-
-ts_library(
-    name = "authored",
-    srcs = ["authored.tsx"],
-    tsconfig = TSCONFIG,
-    deps = [
-        ":authored_client",
-        ":authored_css",
         ":client",
-        ":composer",
-        ":composer_drafts",
-        ":live",
-        ":operator_thread_states",
-        ":thread_inventory",
-        ":thread_status",
-        ":thread_status_indicator",
-        ":thread_title_css",
-        "//:node_modules/@bufbuild/protobuf",
-        "//:node_modules/@connectrpc/connect",
-        "//:node_modules/@mantine/core",
-        "//:node_modules/@tanstack/react-query",
-        "//:node_modules/@types/react",
-        "//:node_modules/react",
-        "//:node_modules/react-router",
-        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
-        "//agentplane/frontend/notifications:dispatcher_subscriptions",
-        "//agentplane/frontend/notifications:thread_notices",
-        "//agentplane/frontend/shell:topbar",
-        "//agentplane/frontend/transport:app_service_client",
-        "//agentplane/frontend/transport:client",
-        "//agentplane/frontend/transport:connect",
-        "//agentplane/frontend/transport:query",
-        "//agentplane/frontend/transport:session_dispatcher_client",
-        "//agentplane/frontend/transport:stream_reader",
-        "//agentplane/frontend/transport:stream_status",
-        "//agentplane/frontend/ui:change_failure",
-        "//agentplane/frontend/ui:icon_with_badges",
-        "//agentplane/frontend/ui:icons",
-        "//agentplane/frontend/ui:inline_name",
-        "//agentplane/frontend/ui:last_seen",
-        "//agentplane/frontend/ui:pending_mark",
-        "//agentplane/frontend/ui:placeholder",
-        "//agentplane/frontend/ui:time_ago",
-        "//agentplane/thread_service/api:threads_pb",
-        "//util/frontend:markdown",
-        "//util/frontend/transcript:message",
-        "//util/frontend/transcript:virtualized_history",
+        ":dispatch_workset",
+        ":local_commands",
+        "//agentplane/frontend/composer:drafts",
+        "//agentplane/proto:command_pb",
     ],
-)
-
-js_library(
-    name = "authored_css",
-    srcs = ["authored.css"],
 )
 
 check_vitest_specs()

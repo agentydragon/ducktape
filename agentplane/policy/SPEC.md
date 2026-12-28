@@ -61,12 +61,39 @@ For the matching rules see [Environment access](../controlplane/environments/cli
 [inbox access](client/inboxaccess/policy.go), [session access](client/sessionaccess/policy.go)
 and [credential resolution](../egress/internal/policy/index.go).
 
+## Typed permissions
+
+A PolicySet contains one to 256 ordered grants. Each grant selects one permission.
+A storage inventory read takes no arguments. A Session or Environment permission
+uses the operations of that resource only. Every operation in an Environment grant
+applies to each listed selector; a single selector must match all of its constraints.
+Use separate grants for different operation/target pairs. Binding a Session requires
+a bound Identity constraint. Evaluate self against the caller even for a shared binding.
+
+Enforcers dispatch on the selected permission, retaining its original index for
+diagnostics. A missing permission or unknown constraint invalidates the set.
+Crossplane compiles its declaration before submission. The declaration encoding
+also fixes the historical create digest independently of the pinned record.
+
 ## Grants
 
-- A `PolicyBinding` in the controller's policy namespace grants by existing: creating one allows,
-  deleting one takes that back. PolicyService requires one Identity subject on creates,
-  updates and launcher grants. It pins that Identity and the selected PolicySets in the
-  policy namespace by UID.
+A `PolicyBinding` grants until deletion or expiry. It pins each PolicySet by UID.
+The usual subject pins one Identity by UID. Only policy managers can use
+`subject: {allIdentities: true}` on CreatePolicyBinding or UpdatePolicyBinding.
+This grants the referenced sets to every live Identity in the policy namespace,
+including future ones. It never matches ServiceAccounts or direct service peers.
+An all-Identities binding cannot have an owner or other subject fields.
+The `identity` and `allIdentities` fields are mutually exclusive. A legacy
+ServiceAccount uses only `namespace` and `name`. Explicit `allIdentities: false`
+is invalid, even with a ServiceAccount name and namespace.
+Launcher and operator grants still require one Identity.
+
+The `auto_approve` evaluator `caller_identity` selects by resolved execution mode alone.
+It accepts no Action list or profile ID. Other evaluators require a nonempty Action list.
+An approval does not grant access to resources checked by the receiving service.
+
+Roll out PolicyService and the relevant readers before writing these bindings.
+Older readers do not recognize the new subject and cannot grant it to an Identity.
 
 New operator grants use `GrantIdentityPolicyBinding`. The legacy `RevokeSandboxPolicyBinding`
 method remains available to revoke existing Sandbox-owned grants. `writer_services` lists the exact service SPIFFE IDs allowed to write;

@@ -21,8 +21,6 @@ const ChangesHeartbeat = 15 * time.Second
 const (
 	maxNotificationPayload = 7000 // PostgreSQL limits NOTIFY payloads to just under 8 KiB.
 	maxNotificationRecords = 1000 // The configured decision writer's largest batch.
-	maxNotificationQueue   = 2048
-	maxSubscriberQueue     = 16
 )
 
 var (
@@ -51,6 +49,7 @@ func (Heartbeat) decisionChange() {}
 // Changes is one shared PostgreSQL listener per process. Each active filter has a bounded queue;
 // a queue overflow or lost listener ends that filter's stream so its next connection can resnapshot.
 type Changes struct {
+	queues    ChangeQueues
 	dsn       string
 	heartbeat time.Duration
 
@@ -121,17 +120,26 @@ type pendingChanges struct {
 	byKey   map[subjectKey][]uuid.UUID
 }
 
+// ChangeQueues bounds the shared notification channel and each subject subscription.
+type ChangeQueues struct {
+	Listener   int
+	Subscriber int
+}
+
 // NewChanges follows committed decisions from any replica. It opens its listener lazily for the
 // first watch, so an unused admin endpoint does not hold a database connection.
-func NewChanges(databaseURL string, heartbeat time.Duration) (*Changes, error) {
-	dsn, err := database.URL(databaseURL, "agentplane-egress-decision-changes")
+func NewChanges(config database.Config, heartbeat time.Duration, queues ChangeQueues) (*Changes, error) {
+	dsn, err := config.DSN("agentplane-egress-decision-changes")
 	if err != nil {
 		return nil, err
 	}
 	if heartbeat <= 0 {
 		return nil, fmt.Errorf("change heartbeat must be positive: %s", heartbeat)
 	}
-	return &Changes{dsn: dsn, heartbeat: heartbeat}, nil
+	if queues.Listener < 1 || queues.Subscriber < 1 {
+		return nil, errors.New("decision change queue capacities must be positive")
+	}
+	return &Changes{dsn: dsn, heartbeat: heartbeat, queues: queues}, nil
 }
 
 // Follow subscribes before its initial callback, then invokes changed only for this subject's
@@ -189,7 +197,7 @@ func (c *Changes) subscribe(ctx context.Context, subject decision.Subject) (*cha
 			}
 		}
 		if state == nil {
-			notifications := make(chan *pq.Notification, maxNotificationQueue)
+			notifications := make(chan *pq.Notification, c.queues.Listener)
 			conn, err := pq.NewListenerConn(c.dsn, notifications)
 			if err != nil {
 				c.mu.Unlock()
@@ -209,7 +217,7 @@ func (c *Changes) subscribe(ctx context.Context, subject decision.Subject) (*cha
 			go c.listen(state)
 		}
 		subscription := &changeSubscription{
-			key: key, events: make(chan changeEvent, maxSubscriberQueue), done: make(chan struct{}),
+			key: key, events: make(chan changeEvent, c.queues.Subscriber), done: make(chan struct{}),
 		}
 		state.subscribers[subscription] = struct{}{}
 		if state.bySubject[key] == nil {

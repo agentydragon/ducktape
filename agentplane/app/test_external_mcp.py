@@ -42,6 +42,7 @@ from agentplane.net.peertls.config import ACTIONS_URI, APP_URI, MCP_EDGE_URI
 from agentplane.policy import config_pb2 as policy_config_pb2  # collides with this module's config_pb2
 from agentplane.policy.testing.policy_controller_process import POLICY_MANAGER_URI, policy_controller
 from agentplane.postgres.background import testing as background_testing
+from agentplane.proto.database_pool_pb2 import DatabasePool
 from agentplane.system_tests.driver.action_requests import action_request, assert_echoed_result, decision_response
 from agentplane.system_tests.driver.mcp_connection import connected_session
 from agentplane.testing.go_process import GrpcHealth, HttpReadiness, Readiness, go_process
@@ -166,14 +167,7 @@ async def external_mcp(
         async with policy.client(POLICY_MANAGER_URI) as manager:
             policy_set = await manager.create_policy_set(
                 "unrelated-action",
-                {
-                    "rules": [
-                        {
-                            "type": "action_auto_approve",
-                            "policy": {"type": "exact_actions", "actions": {"unrelated": ["echo"]}},
-                        }
-                    ]
-                },
+                {"grants": [{"autoApprove": {"exactActions": {}, "actions": {"unrelated": ["echo"]}}}]},
             )
         async with policy.client() as writer:
             await writer.grant_identity_policy_binding(identity, [policy_set.identity.name])
@@ -214,6 +208,15 @@ async def external_mcp(
         action_target = f"{action_listener.host}:{action_listener.port}"
         actions_cert, actions_key = service_certificates[ACTIONS_URI]
         actions = action_config_pb2.Settings(
+            database_pool=DatabasePool(max_open=6, max_idle=4),
+            worker_timing=action_config_pb2.WorkerTiming(
+                lease=Duration(seconds=30),
+                sweep=Duration(seconds=5),
+                executor_heartbeat=Duration(seconds=10),
+                executor_health_timeout=Duration(seconds=45),
+                drain=Duration(seconds=20),
+                stop=Duration(seconds=5),
+            ),
             rpc=listener_pb2.Listener(
                 listen_address=f"fd:{action_fd}",
                 tls=listener_pb2.TLS(cert_file=str(actions_cert), key_file=str(actions_key)),
@@ -265,6 +268,7 @@ async def external_mcp(
         secret = tmp_path / "edge-upstream-secret"
         secret.write_text("fixture-edge-client-secret")
         edge = config_pb2.Settings(
+            database_pool=DatabasePool(max_open=6, max_idle=4),
             actions_tls=client_tls(MCP_EDGE_URI, ACTIONS_URI),
             rpc=listener_pb2.Listener(
                 listen_address=edge_target,

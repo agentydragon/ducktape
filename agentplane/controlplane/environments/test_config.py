@@ -31,6 +31,8 @@ def _settings() -> config_pb2.Settings:
         ),
         identity_claims=config_pb2.IdentityClaims(disabled=config_pb2.IdentityClaims.Disabled()),
         namespace="test-environments",
+        runtime_watch_heartbeat_timeout=duration_pb2.Duration(seconds=8),
+        quiesce_timeout=duration_pb2.Duration(seconds=12),
         lifecycle_gateway_target="runtime-gateway.test.svc:8080",
         runner_gateway_tls=peertls_pb2.ClientTLS(
             ca_file="/run/test/ca.crt",
@@ -202,6 +204,8 @@ def _repeated_service_caller(settings: config_pb2.Settings) -> None:
 @pytest.mark.parametrize(
     "change",
     [
+        lambda settings: settings.runtime_watch_heartbeat_timeout.Clear(),
+        lambda settings: settings.quiesce_timeout.FromSeconds(-1),
         _no_environment_service,
         lambda settings: settings.ClearField("lifecycle_gateway_target"),
         lambda settings: settings.environment_service.ClearField("sandbox_ownership_duration"),

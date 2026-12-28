@@ -6,6 +6,7 @@ package agentplane.egress;
 
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
+import "agentplane/proto/database_pool.proto";
 import "agentplane/proto/log_level.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
@@ -15,6 +16,12 @@ message Settings {
     id: "settings.policy_service_caller"
     message: "policy_service.tls.client_uri must be the egress proxy's"
     expression: "this.policy_service.tls.client_uri == 'spiffe://agentplane/egress-proxy'"
+  };
+
+  option (buf.validate.message).cel = {
+    id: "settings.pgcancel_worker_limit"
+    message: "PostgreSQL cancel workers must not exceed pgcancel_worker_limit"
+    expression: "!has(this.postgres) || this.postgres.cancel_workers <= (has(this.pgcancel_worker_limit) ? this.pgcancel_worker_limit : 32)"
   };
 
   // The one namespace holding the PolicySet, PolicyBinding and EgressCredential objects this proxy enforces. One
@@ -56,6 +63,8 @@ message Settings {
     (buf.validate.field).required = true,
     (buf.validate.field).duration.gt = {}
   ];
+  // Previous ConfigMaps omit this block and use the original HTTP pool limits.
+  UpstreamPools upstream_pools = 34;
   // Shared gRPC listener address serving rules, health and, when configured, EgressAdmin. Absent means 0.0.0.0:8081.
   string admin_listen_address = 12 [(buf.validate.field).string.min_len = 1];
   // Exact service SPIFFE IDs admitted to EgressAdmin methods; empty disables that API. Service-ID rules live in the
@@ -92,6 +101,7 @@ message Settings {
     gte: {seconds: 86400}
     lte: {seconds: 31536000}
   }];
+  DecisionWatchQueues decision_watch_queues = 33 [(buf.validate.field).required = true];
   // Absent means 2000.
   int32 decision_queue_size = 21 [(buf.validate.field).int32 = {
     gte: 1
@@ -123,6 +133,14 @@ message Settings {
   // Retired flat GitHub API settings; github_api replaces them.
   reserved 7, 8, 26;
   reserved github_author_timeout_seconds, github_stack_pr_lookup_parallelism, github_author_timeout;
+
+  // Previous ConfigMaps omit these settings and retain 2s and 32 respectively.
+  google.protobuf.Duration database_operation_timeout = 35 [(buf.validate.field).duration.gt = {}];
+  int32 pgcancel_worker_limit = 36 [(buf.validate.field).int32.gt = 0];
+  agentplane.proto.DatabasePool database_pool = 32 [(buf.validate.field).required = true];
+
+  // Bounds each watch response write to a slow reader. Defaults to 5s.
+  google.protobuf.Duration watch_write_timeout = 37 [(buf.validate.field).duration.gt = {}];
 }
 
 message FeatureGates {
@@ -164,10 +182,7 @@ message Postgres {
   ];
   int32 cancel_workers = 2 [
     (buf.validate.field).required = true,
-    (buf.validate.field).int32 = {
-      gte: 1
-      lte: 32
-    }
+    (buf.validate.field).int32.gt = 0
   ];
   google.protobuf.Duration cancel_timeout = 6 [
     (buf.validate.field).required = true,
@@ -207,5 +222,53 @@ message APIServer {
   string token_file = 3 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
+  ];
+}
+
+message DecisionWatchQueues {
+  // PostgreSQL notifications buffered by the shared listener.
+  int32 listener = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 100000
+    }
+  ];
+  // Committed event batches buffered per subject window.
+  int32 subscriber = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 1024
+    }
+  ];
+  // Window updates buffered per watch stream.
+  int32 window_subscriber = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 1024
+    }
+  ];
+}
+
+// One HTTP transport per admitted authority, pinned address and protocol.
+message UpstreamPools {
+  // At capacity, evict the least recently used transport and close its idle connections.
+  int32 max_cached_upstreams = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  int32 max_idle_per_upstream = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  google.protobuf.Duration idle_timeout = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  google.protobuf.Duration tls_handshake_timeout = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
   ];
 }

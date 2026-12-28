@@ -86,12 +86,6 @@ import (
 	"k8s.io/client-go/rest"
 )
 
-const (
-	// maxConnections and idleConnections size the pool: four kept and two more under load.
-	maxConnections  = 6
-	idleConnections = 4
-)
-
 // deps supplies the API server for policy watches and Kubernetes-backed executors, and the transport
 // for browser push services.
 type deps struct {
@@ -151,8 +145,9 @@ func run(ctx context.Context, c config) error {
 	return serve(ctx, c, cluster, ln)
 }
 
-func openDatabase(ctx context.Context, databaseURL string) (*sql.DB, error) {
-	db, err := postgres.Open(ctx, databaseURL, maxConnections, idleConnections)
+func openDatabase(ctx context.Context, c config) (*sql.DB, error) {
+	maxOpen, maxIdle := postgres.PoolLimits(c.settings.GetDatabasePool())
+	db, err := postgres.Open(ctx, c.databaseURL, maxOpen, maxIdle)
 	if err != nil {
 		return nil, fmt.Errorf("Action Service PostgreSQL unavailable: %w", err)
 	}
@@ -574,7 +569,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	if err != nil {
 		return err
 	}
-	db, err := openDatabase(ctx, c.databaseURL)
+	db, err := openDatabase(ctx, c)
 	if err != nil {
 		return err
 	}
@@ -606,7 +601,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		return err
 	}
 	defer unsubscribeLinkages()
-	linkages, err := linkage.New(db, c.settings.GetMcpServers(), c.settings.GetMcpClientMetadata())
+	linkages, err := linkage.New(db, c.settings.GetMcpServers(), c.settings.GetMcpClientMetadata(), linkage.TimingFromSettings(c.settings.GetLinkageTiming()))
 	if err != nil {
 		return err
 	}
@@ -713,7 +708,6 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		visibility.Client = readspb.NewGitHubReadsServiceClient(conn)
 		hintClient = readspb.NewGitHubHintsServiceClient(conn)
 		hints = make(githubHints, 1)
-		callerPeers.Observations = readspb.NewGitHubObservationsServiceClient(conn)
 	}
 	// Use the service's SVID for reflection, independent of the authority
 	// selected for each invocation. Reuse the connection across reads.
@@ -773,7 +767,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	}
 
 	actions := executors{catalog: c.actionGroups, byGroup: byGroup}
-	dispatcher, err := worker.New(requests, actions, worker.DefaultTiming())
+	dispatcher, err := worker.New(requests, actions, c.workerTiming())
 	if err != nil {
 		return err
 	}
@@ -825,6 +819,8 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	actionAPI := rpc.NewService(requests, hub, c.actionGroups, admission, policy, rpc.Submissions{
 		Executors: actions, Provider: policies.NewProvider(visibility),
 	})
+	watchWriteTimeout := c.settings.GetWatchWriteTimeout().AsDuration()
+	actionAPI.WatchWriteTimeout = watchWriteTimeout
 	action_servicepb.RegisterActionServiceServer(grpcServer, actionAPI)
 	if err := discovery.Register(grpcServer, &action_servicepb.ActionService_ServiceDesc); err != nil {
 		return err
@@ -843,10 +839,14 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			previews.Grocy[binding.PresentationBindingID] = supervisors[key]
 		}
 	}
-	operator_action_servicepb.RegisterOperatorActionServiceServer(grpcServer, rpc.NewOperatorService(requests, hub, admission, linkages, previews))
+	operatorAPI := rpc.NewOperatorService(requests, hub, admission, linkages, previews)
+	operatorAPI.WatchWriteTimeout = watchWriteTimeout
+	operator_action_servicepb.RegisterOperatorActionServiceServer(grpcServer, operatorAPI)
 	// The callback is public: its single-use state, not a bearer, authorizes completion.
 	linkage_servicepb.RegisterLinkageServiceServer(grpcServer, linkage.NewService(linkages))
-	web_push_servicepb.RegisterWebPushServiceServer(grpcServer, rpc.NewPushService(push.NewSubscriptions(db), pushIdentity, hub, admission))
+	pushAPI := rpc.NewPushService(push.NewSubscriptions(db), pushIdentity, hub, admission)
+	pushAPI.WatchWriteTimeout = watchWriteTimeout
+	web_push_servicepb.RegisterWebPushServiceServer(grpcServer, pushAPI)
 	working, drain := context.WithCancel(ctx)
 	var supervising sync.WaitGroup
 	if hintClient != nil {

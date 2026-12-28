@@ -6,9 +6,9 @@ import Clutter from "gi://Clutter";
 import Pango from "gi://Pango";
 import Atk from "gi://Atk";
 
-import { DashboardIndicator } from "./indicator.js";
+import { DashboardIndicator, decodeBytes } from "./indicator.js";
 import { exportQuotaShellTest } from "./quotaTest.js";
-import { addDashboardMenuActions, dashboardStatusText, hasCurrentData } from "./status.js";
+import { addDashboardMenuActions, hasCurrentData } from "./status.js";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 import {
   formatAge as sharedFormatAge,
@@ -57,10 +57,6 @@ function quotaRowText(row) {
   ]
     .filter(Boolean)
     .join("  ");
-}
-
-function decodeBytes(bytes) {
-  return new TextDecoder().decode(typeof bytes.get_data === "function" ? bytes.get_data() : bytes);
 }
 
 function errorMessage(error) {
@@ -242,10 +238,10 @@ export const QuotaIndicator = GObject.registerClass(
         interfaceFile: "quota.xml",
         busAddress,
         timeoutMs: 15000,
-        onView: (rawView) => {
-          this._daemon.viewGetter.cancel();
-          this._acceptView(rawView);
-        },
+        onView: (rawView) =>
+          this._acceptView(rawView, (data) => {
+            if (!data || !Array.isArray(data.providers)) throw new Error("invalid AIQuota view");
+          }),
         onProperties: this._readProperties.bind(this),
         onOwnerChanged: (proxy) => {
           this._viewLifecycle.ownerChanged();
@@ -259,18 +255,15 @@ export const QuotaIndicator = GObject.registerClass(
         if (key === "quota-panel-show-pace-unit") this._renderPanel();
         if (key === "quota-popup-use-exhaustion-icon" || key === "quota-popup-show-reset-in") this._renderPopup();
       });
-      this._displayTickId = null;
-      this._streamStatus = "starting";
-      this._streamError = "";
       this._testNow = null;
-      this._remoteView = "";
       this._statusRow = null;
+      this._invalidViewDetail = "invalid quota view";
 
       const fixturePath = GLib.getenv("DASHBOARD_QUOTA_FIXTURE");
       if (fixturePath) {
         this._fixtureMode = true;
-        this._streamStatus = "live";
-        this._streamError = "";
+        this._status = "live";
+        this._error = "";
         this._sourceHealth = "healthy";
         this._sourceDetail = "";
         this._observedAt = 0;
@@ -318,16 +311,36 @@ export const QuotaIndicator = GObject.registerClass(
     }
 
     _loadFixtureView(rawView) {
-      this._streamStatus = "live";
+      this._status = "live";
       this._viewLifecycle.reset("live");
-      this._streamError = "";
+      this._error = "";
       this._sourceHealth = "healthy";
       this._sourceDetail = "";
       this._freshness = "current";
       this._lastAttemptAt = 0;
       this._nextRetryAt = 0;
       this._testNow = null;
-      this._acceptView(rawView);
+      this._acceptView(rawView, (data) => {
+        if (!data || !Array.isArray(data.providers)) throw new Error("invalid AIQuota view");
+      });
+    }
+
+    _render() {
+      this._renderPanel();
+      this._renderPopup();
+    }
+
+    _onAcceptedView(accepted) {
+      const data = accepted.view;
+      if (this._fixtureMode) {
+        const fixtureTime = Date.parse(data.presentation_at ?? data.fetched_at);
+        fixtureNowMs = Number.isFinite(fixtureTime) ? fixtureTime : null;
+      }
+      this._loadViewData(data);
+    }
+
+    _onInvalidView(error) {
+      this._viewConnectionError = errorMessage(error);
     }
 
     _exportTestInterface() {
@@ -340,103 +353,30 @@ export const QuotaIndicator = GObject.registerClass(
       });
     }
 
-    _readProperties(proxy, lastAttemptAt, nextRetryAt) {
-      const properties = this._viewLifecycle.readProperties(proxy, lastAttemptAt, nextRetryAt, {
-        hasView: Boolean(this._remoteView),
-        previousObservedAt: this._observedAt,
-      });
-      this._lastAttemptAt = properties.lastAttemptAt;
-      this._nextRetryAt = properties.nextRetryAt;
-      this._streamStatus = properties.status;
-      this._streamError = properties.lastError;
-      this._sourceHealth = properties.sourceHealth;
-      this._sourceDetail = properties.sourceDetail;
-      this._observedAt = properties.observedAt;
-      this._freshness = properties.freshness;
-      this._renderPanel();
-      this._renderPopup();
-    }
-
-    _setStreamState(status, error) {
-      if (status === "offline") {
-        const state = this._viewLifecycle.transportFailure(error, Boolean(this._remoteView));
-        this._streamStatus = state.status;
-        this._streamError = state.lastError;
-        this._sourceHealth = state.sourceHealth;
-        this._sourceDetail = state.sourceDetail;
-        this._freshness = state.freshness;
-      } else {
-        this._streamStatus = status;
-        this._streamError = error;
-      }
-      if (status !== "live" && status !== "offline") {
-        this._sourceHealth = "unknown";
-        this._sourceDetail = "";
-        this._freshness = this._remoteView ? "cached" : "unknown";
-      }
-      this._renderPanel();
-      this._renderPopup();
-    }
-
     _renderStreamStatus() {
       if (!this._statusRow) return;
       this._statusRow.visible = true;
-      const current = hasCurrentData(this._streamStatus, this._sourceHealth, this._freshness);
+      const current = hasCurrentData(this._status, this._sourceHealth, this._freshness);
       if (current) this._statusRow._summaryLabel.add_style_class_name("quota-stream-live");
       else this._statusRow._summaryLabel.remove_style_class_name("quota-stream-live");
       const now = this._testNow ?? nowMs() / 1000;
       this._statusRow._summaryLabel.set_text(
-        dashboardStatusText({
-          status: this._streamStatus,
-          hasView: this._providers.some(({ state }) => hasReadings(state)),
-          sourceHealth: this._sourceHealth,
-          sourceDetail: this._sourceDetail,
-          freshness: this._freshness,
-          observedAt: this._observedAt,
-          lastAttemptAt: this._lastAttemptAt,
-          nextRetryAt: this._nextRetryAt,
-          nowSeconds: now,
-        })
+        this._statusText(
+          this._providers.some(({ state }) => hasReadings(state)),
+          now
+        )
       );
-      const authRequired = this._streamStatus === "authentication-required";
+      const authRequired = this._status === "authentication-required";
       this._actions.setLoginVisible(authRequired);
       const errors = [];
-      if (authRequired && this._streamError && this._streamError !== "Dashboard needs you to sign in")
-        errors.push(`Sign-in error: ${this._streamError}`);
-      if (this._streamStatus === "offline" && this._streamError)
-        errors.push(`Desktop sync error: ${this._streamError}`);
-      if (this._streamStatus === "live" && this._streamError && this._streamError !== this._sourceDetail)
-        errors.push(`Desktop data error: ${this._streamError}`);
+      if (authRequired && this._error && this._error !== "Dashboard needs you to sign in")
+        errors.push(`Sign-in error: ${this._error}`);
+      if (this._status === "offline" && this._error) errors.push(`Desktop sync error: ${this._error}`);
+      if (this._status === "live" && this._error && this._error !== this._sourceDetail)
+        errors.push(`Desktop data error: ${this._error}`);
       if (this._viewConnectionError) errors.push(`Quota refresh error: ${this._viewConnectionError}`);
       this._connectionErrorRow.visible = errors.length > 0;
       this._connectionErrorRow._summaryLabel.set_text(errors.join("\n"));
-    }
-
-    _acceptView(rawView) {
-      const accepted = this._viewLifecycle.accept(rawView, (data) => {
-        if (!data || !Array.isArray(data.providers)) throw new Error("invalid AIQuota view");
-      });
-      if (accepted.kind === "empty") return;
-      if (accepted.kind === "accepted") {
-        const data = accepted.view;
-        if (this._fixtureMode) {
-          const fixtureTime = Date.parse(data.presentation_at ?? data.fetched_at);
-          fixtureNowMs = Number.isFinite(fixtureTime) ? fixtureTime : null;
-        }
-        this._remoteView = rawView;
-        this._loadViewData(data);
-        if (accepted.status) this._streamStatus = accepted.status;
-        this._renderPanel();
-        this._renderPopup();
-      } else if (accepted.kind === "invalid") {
-        const error = accepted.error;
-        this._viewConnectionError = errorMessage(error);
-        this._sourceHealth = "unavailable";
-        this._sourceDetail = "invalid quota view";
-        this._freshness = this._remoteView ? "cached" : "unknown";
-        this._renderPanel();
-        this._renderPopup();
-      }
     }
 
     _buildPanel() {
@@ -904,7 +844,7 @@ export const QuotaIndicator = GObject.registerClass(
       // observation must not gray another account's current pace. Transport loss
       // still grays every retained observation until the daemon reconnects.
       const paceLive =
-        this._streamStatus === "live" && (this._sourceHealth === "healthy" || this._sourceHealth === "degraded");
+        this._status === "live" && (this._sourceHealth === "healthy" || this._sourceHealth === "degraded");
       for (const def of PROVIDER_DEFS) {
         const accounts = subscriptions.filter((provider) => provider.providerId === def.id);
         for (const p of accounts) {
@@ -1182,27 +1122,14 @@ export const QuotaIndicator = GObject.registerClass(
     }
 
     _startDisplayTick() {
-      if (this._displayTickId) return;
-      this._displayTickId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
-        if (this._destroyed) {
-          this._displayTickId = null;
-          return GLib.SOURCE_REMOVE;
-        }
+      this._startTick(() => {
         this._renderPanel();
         if (this.menu.isOpen) this._renderPopup();
-        return GLib.SOURCE_CONTINUE;
       });
-    }
-
-    _stopDisplayTick() {
-      if (!this._displayTickId) return;
-      GLib.source_remove(this._displayTickId);
-      this._displayTickId = null;
     }
 
     destroy() {
       if (this._fixtureMode) fixtureNowMs = null;
-      this._stopDisplayTick();
       super.destroy();
     }
   }

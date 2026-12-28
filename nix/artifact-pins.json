@@ -205,8 +205,8 @@
       "sha256": "pD+ZEH5YY4LZIrTtfmZNZUuqvd3ZkwRFIX/7fZ/rOU4="
     },
     "agentplane-cli": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fagentplane-cli%2Fsha256-a195f731fd6c/agentplane-cli",
-      "sha256": "oZX3Mf1sPzbdrd1YqNpYV6Wm/NHqJLgwJeRpGQTp7No="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fagentplane-cli%2Fsha256-035d6be043b2/agentplane-cli",
+      "sha256": "A11r4EOyIKAfc+WTrJ/Q+KQhH5dqsL6EOJPmYXKBxLI="
     },
     "ducktape-network-monitor": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fducktape-network-monitor%2Fsha256-49ef9fa7ee6b/ducktape_network_monitor-0.1.0-py3-none-any.whl",
@@ -237,12 +237,12 @@
       "sha256": "4YgyqUO81eHHF4BnVBUhbfFM2y33uvKTL7XZ3H1UfUg="
     },
     "dashboard-desktop": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdashboard-desktop%2Fsha256-e818edbe30e0/dashboard_desktop-0.1.0-py3-none-any.whl",
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdashboard-desktop%2Fsha256-879d47f6d500/dashboard_desktop-0.1.0-py3-none-any.whl",
       "sha256": "pAKSHOSj5OUbk6KTmgMDRk3qzksEzTmI77+0okb2ays="
     },
     "dashboard-extension": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdashboard-desktop%2Fsha256-e818edbe30e0/dashboard.zip",
-      "sha256": "XCJhzKKEsu9T+77MeguocB/u4FYK55v7pdF/7Dx5jM0="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fdashboard-desktop%2Fsha256-879d47f6d500/dashboard.zip",
+      "sha256": "JNlYavBg7v6LrfEzJepSUAJiloUoUIvcNpYN1qFeSQ4="
     }
   }
 }

@@ -95,16 +95,13 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	policyIdentity := created
 	policySet := &policypb.PolicySet{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: servingTestNamespace, Name: "delegated-resume"},
-		Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{
-			Type: "environment", Operations: []string{"resume"},
-			Environments: []*resourcepb.EnvironmentSelector{{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}}},
-		}}},
+		Spec:     &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Operations: []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_RESUME}, Environments: []*resourcepb.EnvironmentSelector{{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}}}}}}}},
 	}
 	policyFixture.SeedPolicies(t, policySet)
 	policyBinding := &policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: servingTestNamespace, Name: "delegated-resume"},
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: identityName}},
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: identityName}}},
 			PolicySetRefs: policyspec.RequestedSets(policySet.GetIdentity().GetName()),
 		},
 	}

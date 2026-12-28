@@ -21,6 +21,7 @@ from agentplane.net.peertls.config import (
     POLICY_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
 )
+from agentplane.proto import database_pool_pb2
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import (
@@ -152,6 +153,9 @@ class HistoryService(Construct):
         )
         # The defaults are written out so the ConfigMap states every value the service runs with.
         settings = config_pb2.Settings(
+            read_database_pool=database_pool_pb2.DatabasePool(max_open=6, max_idle=3),
+            fold_database_pool=database_pool_pb2.DatabasePool(max_open=4, max_idle=2),
+            ingress_database_pool=database_pool_pb2.DatabasePool(max_open=12, max_idle=6),
             reader_service_callers=sorted(reader_service_callers),
             service_delegation=service_delegation,
             request_timeout=Duration(seconds=15),
@@ -166,6 +170,7 @@ class HistoryService(Construct):
             if env.native_session_handoff
             else None,
             ingress=ingress_settings,
+            follow_limits=config_pb2.FollowLimits(entries=128, settlements=128, max_bytes=1 << 20),
             fold_concurrency=4,
             fold_page_size=1000,
             fold_interval=Duration(seconds=2),

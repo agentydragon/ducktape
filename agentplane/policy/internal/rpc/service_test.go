@@ -335,12 +335,12 @@ func testEnvironment(name, uid string) *environmentRecord {
 
 func policySet(name string) *identitystore.PolicyRecord {
 	return &identitystore.PolicyRecord{Kind: identitystore.Set, Name: name, UID: uuid.New(), Proto: &recordspb.PolicySet{
-		Generation: 1, Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{exactActions(nil, "inspect", "write")}},
+		Generation: 1, Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{exactActions(nil, "inspect", "write")}},
 	}}
 }
 
 // exactActions auto-approves the named actions of group for the execution profile.
-func exactActions(profile *string, actions ...string) *resourcepb.Rule {
+func exactActions(profile *string, actions ...string) *resourcepb.Grant {
 	names := make([]any, len(actions))
 	for i, action := range actions {
 		names[i] = action
@@ -349,9 +349,9 @@ func exactActions(profile *string, actions ...string) *resourcepb.Rule {
 	if err != nil {
 		panic(err)
 	}
-	return &resourcepb.Rule{Type: resolution.ActionAutoApproveRuleType, Policy: &resourcepb.ActionPolicy{
-		Type: "exact_actions", Actions: map[string]*structpb.ListValue{"group": listed}, ExecutionProfileId: profile,
-	}}
+	return &resourcepb.Grant{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
+		Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, Actions: map[string]*structpb.ListValue{"group": listed}, ExecutionProfileId: profile,
+	}}}
 }
 
 func TestPolicyWritesAreDeniedToCallersOutsideTheWriterAllowlist(t *testing.T) {
@@ -382,7 +382,7 @@ func TestPolicyWritesAreDeniedToCallersOutsideTheWriterAllowlist(t *testing.T) {
 func operatorBinding(environmentUID string) *identitystore.PolicyRecord {
 	operator := binding("operator-grant", "worker", "base")
 	stored := storedBinding(operator)
-	stored.Spec.Subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent-worker"}}
+	stored.Spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "agent-worker"}}}
 	stored.EnvironmentOwner = &policypb.PolicyEnvironmentOwner{Uid: environmentUID}
 	return operator
 }
@@ -408,7 +408,7 @@ func TestRevokeRejectsStaleOrOwnedBindings(t *testing.T) {
 		{name: "another Sandbox incarnation", binding: func() *identitystore.PolicyRecord { return operatorBinding(uuid.NewString()) }},
 		{name: "Identity owned, no Sandbox owner", binding: func() *identitystore.PolicyRecord {
 			item := binding("operator-grant", "worker", "base")
-			storedBinding(item).Spec.Subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent-worker"}}
+			storedBinding(item).Spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "agent-worker"}}}
 			storedBinding(item).Labels = map[string]string{resolution.IdentityUIDLabel: "uid-agent-worker"}
 			return item
 		}},
@@ -419,7 +419,7 @@ func TestRevokeRejectsStaleOrOwnedBindings(t *testing.T) {
 		}},
 		{name: "another Identity", binding: func() *identitystore.PolicyRecord {
 			item := operatorBinding(uid)
-			storedBinding(item).Spec.Subject.Identity.Name = "other"
+			storedBinding(item).Spec.Subject.GetIdentity().Name = "other"
 			return item
 		}},
 	} {
@@ -453,7 +453,7 @@ func TestAutoApprovalProfileSelectorSurvivesCRUDValidation(t *testing.T) {
 		{new(""), codes.InvalidArgument},
 		{new("*"), codes.InvalidArgument},
 	} {
-		spec := &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{exactActions(check.id, "change")}}
+		spec := &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{exactActions(check.id, "change")}}
 		if err := checkedPolicySet("profile-validation", spec); status.Code(err) != check.want {
 			t.Errorf("profile selector %v: got %v, want %s", check.id, err, check.want)
 		}
@@ -560,7 +560,7 @@ func testIdentity(name string) *identitySeed {
 
 func identityBinding(name, identity string) *identitystore.PolicyRecord {
 	bound := binding(name, "", "base")
-	storedBinding(bound).Spec.Subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: identity}}
+	storedBinding(bound).Spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: identity}}}
 	return bound
 }
 
@@ -577,7 +577,7 @@ func TestBindingMessageUsesOnlyTheStoredIdentityUIDField(t *testing.T) {
 	record := identitystore.PolicyRecord{
 		Kind: identitystore.Binding, Name: "agent-grant", UID: uuid.New(), IdentityUID: uuid.NullUUID{UUID: storedUID, Valid: true},
 		Proto: &recordspb.PolicyBinding{Spec: &resourcepb.PolicyBindingSpec{
-			Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent", Uid: claimedUID.String()}},
+			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "agent", Uid: claimedUID.String()}}},
 		}},
 	}
 	message, err := PolicyBindingMessage(record, policyNS)
@@ -825,7 +825,7 @@ func TestPolicyWatchRevalidatesServiceCertificateBeforeEachFrame(t *testing.T) {
 	}
 	stream := &bindingFrames{}
 	frame := &policypb.WatchPolicyBindingsResponse{}
-	if err := send(ctx, stream, frame); err != nil {
+	if err := send(ctx, 5*time.Second, stream, frame); err != nil {
 		t.Fatal(err)
 	}
 	remote, ok := peer.FromContext(ctx)
@@ -833,7 +833,7 @@ func TestPolicyWatchRevalidatesServiceCertificateBeforeEachFrame(t *testing.T) {
 		t.Fatal("peer context missing after admission")
 	}
 	remote.AuthInfo.(credentials.TLSInfo).State.PeerCertificates[0].NotAfter = time.Now().Add(-time.Minute)
-	if err := send(ctx, stream, frame); status.Code(err) != codes.Unauthenticated {
+	if err := send(ctx, 5*time.Second, stream, frame); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("expired watch: %v", err)
 	}
 	if len(stream.frames) != 1 {

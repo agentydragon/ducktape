@@ -50,7 +50,7 @@ async def test_session_history_is_scoped_to_the_workload_identity_uid(
 
     async with history_service.policy_controller.client(POLICY_MANAGER_URI) as manager:
         await manager.create_policy_set(
-            "reader", {"rules": [{"type": "egress", "hosts": ["example.test"], "methods": ["GET"]}]}
+            "reader", {"grants": [{"http": {"hosts": ["example.test"], "methods": ["GET"]}}]}
         )
     async with history_service.policy_controller.client() as policy:
         predecessor = await policy.create_identity("reader", "First reader Identity")

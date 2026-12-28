@@ -9,37 +9,36 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
-	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
 var testAction = store.ActionIdentity{Group: "test-group", Name: "test-action"}
 
-func exactActions() *resourcepb.Rule {
-	return &resourcepb.Rule{Type: policies.RuleType, Policy: &resourcepb.ActionPolicy{
-		Type: string(store.PolicyExactActions), Actions: map[string]*structpb.ListValue{testAction.Group: policyspec.ActionNames(testAction.Name)},
-	}}
+func exactActions() *resourcepb.Grant {
+	return &resourcepb.Grant{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
+		Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, Actions: map[string]*structpb.ListValue{testAction.Group: policyspec.ActionNames(testAction.Name)},
+	}}}
 }
 
 // otherReaders is a rule another reader enforces, which this one skips but numbers its own rules around.
-func otherReaders() *resourcepb.Rule {
-	return &resourcepb.Rule{Type: "egress", Hosts: []string{"informer-test.invalid"}}
+func otherReaders() *resourcepb.Grant {
+	return &resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"informer-test.invalid"}}}}
 }
 
 // refusedSchema is an argument_schema rule the CRD admits and this service refuses: its schema is no JSON Schema.
-func refusedSchema() *resourcepb.Rule {
-	return &resourcepb.Rule{Type: policies.RuleType, Policy: &resourcepb.ActionPolicy{
-		Type:    string(store.PolicyArgumentSchema),
-		Actions: map[string]*structpb.ListValue{testAction.Group: policyspec.ActionNames(testAction.Name)},
-		Schema:  policyspec.Object(`{"type": 5}`),
-	}}
+func refusedSchema() *resourcepb.Grant {
+	return &resourcepb.Grant{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
+		Actions:   map[string]*structpb.ListValue{testAction.Group: policyspec.ActionNames(testAction.Name)},
+		Evaluator: &resourcepb.ActionPolicy_ArgumentSchema{ArgumentSchema: policyspec.Object(`{"type": 5}`)},
+	}}}
 }
 
 func TestNothingIsAdmittedOrResolvedWhileAKindFails(t *testing.T) {
@@ -50,7 +49,7 @@ func TestNothingIsAdmittedOrResolvedWhileAKindFails(t *testing.T) {
 	f.seed(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: f.policy, Name: "test-identity-grant"},
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: bound.Name}}, PolicySetRefs: policyspec.RequestedSets("test-set"),
+			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: bound.Name}}}, PolicySetRefs: policyspec.RequestedSets("test-set"),
 		},
 	})
 	f.start()
@@ -82,7 +81,7 @@ func TestAnIdentityIsAdmittedWhileABindingNamesItsIncarnation(t *testing.T) {
 	binding := &policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: f.policy, Name: "test-identity-grant"},
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: bound.Name}}, PolicySetRefs: policyspec.RequestedSets("test-other-readers"),
+			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: bound.Name}}}, PolicySetRefs: policyspec.RequestedSets("test-other-readers"),
 		},
 	}
 	f.seed(binding)
@@ -155,29 +154,26 @@ func TestWatchedAutoApprovalRulesKeepTheirExecutionProfileScope(t *testing.T) {
 	profiled := reader.ServiceAccount{Namespace: f.callers, Name: "profiled-caller"}
 	f.seed(f.policySet("legacy-rule", exactActions()))
 	f.seed(f.policyBinding(f.policy, "legacy-grant", legacy, "legacy-rule"))
-	f.seed(f.policySet("profiled-rule", &resourcepb.Rule{
-		Type: resolution.ActionAutoApproveRuleType,
-		Policy: &resourcepb.ActionPolicy{
-			Type: string(store.PolicyArgumentSchema), Actions: map[string]*structpb.ListValue{testAction.Group: policyspec.ActionNames(testAction.Name)},
-			ExecutionProfileId: new("caller"), Schema: policyspec.Object(`{"required":["model"],"properties":{"model":{"const":"approved"}}}`),
-		},
-	}))
+	f.seed(f.policySet("profiled-rule", &resourcepb.Grant{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
+		Actions:            map[string]*structpb.ListValue{testAction.Group: policyspec.ActionNames(testAction.Name)},
+		ExecutionProfileId: new("caller"), Evaluator: &resourcepb.ActionPolicy_ArgumentSchema{ArgumentSchema: policyspec.Object(`{"required":["model"],"properties":{"model":{"const":"approved"}}}`)},
+	}}}))
 	f.seed(f.policyBinding(f.policy, "profiled-grant", profiled, "profiled-rule"))
 	f.start()
 	f.eventually("the profile policy to sync", f.available)
 	provider := policies.NewProvider(nil)
 	for _, check := range []struct {
 		subject reader.ServiceAccount
-		profile *string
+		profile *executionprofile.Profile
 		model   string
 		allowed bool
 	}{
 		{legacy, nil, "approved", true},
-		{legacy, new("caller"), "approved", false},
+		{legacy, &executionprofile.Profile{ID: "caller", Mode: executionprofile.CallerIdentity}, "approved", false},
 		{profiled, nil, "approved", false},
-		{profiled, new("other"), "approved", false},
-		{profiled, new("caller"), "other", false},
-		{profiled, new("caller"), "approved", true},
+		{profiled, &executionprofile.Profile{ID: "other", Mode: executionprofile.CallerIdentity}, "approved", false},
+		{profiled, &executionprofile.Profile{ID: "caller", Mode: executionprofile.CallerIdentity}, "other", false},
+		{profiled, &executionprofile.Profile{ID: "caller", Mode: executionprofile.CallerIdentity}, "approved", true},
 	} {
 		// Profile-shaped arguments must have no effect on the policy's selection.
 		arguments := map[string]any{"model": check.model, "execution_profile_id": "caller"}

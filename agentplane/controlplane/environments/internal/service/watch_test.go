@@ -21,6 +21,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/testscheme"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -92,6 +93,30 @@ func (w *observedPodWatch) ResultChan() <-chan watch.Event {
 	default:
 	}
 	return w.Interface.ResultChan()
+}
+
+func TestEnvironmentWatchWriteTimeout(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	files := transporttesting.NewCA(t).Issue(t, peertls.SessionsURI)
+	rule, err := auth.Services([]string{peertls.SessionsURI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const method = environmentpb.EnvironmentService_WatchEnvironment_FullMethodName
+	methods := auth.Methods{method: rule}
+	ctx, err = methods.AdmitContext(transporttesting.PeerContext(t, ctx, files), method, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := func(*struct{}) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	err = sendEnvironmentWatch(ctx, 25*time.Millisecond, block, &struct{}{})
+	if status.Code(err) != codes.DeadlineExceeded || ctx.Err() != nil {
+		t.Fatalf("blocked watch write: %v, caller: %v", err, ctx.Err())
+	}
 }
 
 func TestWatchEnvironmentDoesNotReadForUnrelatedPods(t *testing.T) {

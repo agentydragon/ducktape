@@ -140,30 +140,19 @@ func bind(m protoreflect.MethodDescriptor, a *actionpb.Action, schema json.RawMe
 
 // NewBound compiles the group's schemas once. The selector receives only the
 // peers chosen for this request's admitted execution profile.
-func NewBound(delegated, service Peers, budget time.Duration, requirements func(string) ServicePeerRequirements, bindings map[string]Binding, client func(SelectedPeers) grpc.ClientConnInterface) (*Executor, error) {
-	return AddBindings(New(delegated, service, requirements, make(map[string]catalog.ActionDefinition, len(bindings)), nil), budget, bindings, client)
-}
-
-// AddBindings combines direct RPCs with an executor's handwritten composite Actions at startup.
-func AddBindings(e *Executor, budget time.Duration, bindings map[string]Binding, client func(SelectedPeers) grpc.ClientConnInterface) (*Executor, error) {
-	defs, fallback := e.actions, e.dispatch
+func NewBound(delegated, service Peers, budget time.Duration, requirements func(string) ServicePeerRequirements, bindings map[string]Binding, client func(Peers) grpc.ClientConnInterface) (*Executor, error) {
+	defs := make(map[string]catalog.ActionDefinition, len(bindings))
 	for name, b := range bindings {
-		if _, exists := defs[name]; exists {
-			return nil, fmt.Errorf("duplicate action %q", name)
-		}
 		def, err := b.Definition(budget)
 		if err != nil {
 			return nil, err
 		}
 		defs[name] = def
 	}
-	e.dispatch = func(ctx context.Context, r store.ExecutionRequest, p SelectedPeers) (any, error) {
+	dispatch := func(ctx context.Context, r store.ExecutionRequest, p Peers) (any, error) {
 		name := r.Action.Name
 		b, ok := bindings[name]
 		if !ok {
-			if fallback != nil {
-				return fallback(ctx, r, p)
-			}
 			return nil, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, "unknown action %q", name)
 		}
 		c := client(p)
@@ -175,5 +164,5 @@ func AddBindings(e *Executor, budget time.Duration, bindings map[string]Binding,
 		}
 		return b.Invoke(ctx, c, r.Arguments)
 	}
-	return e, nil
+	return &Executor{delegated: delegated, service: service, requirements: requirements, actions: defs, dispatch: dispatch}, nil
 }

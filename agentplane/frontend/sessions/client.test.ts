@@ -20,7 +20,7 @@ import {
   threadNativeFrames,
   threadObservations,
   listSessionDispatches,
-  selectThreadWindow,
+  selectSessionListPage,
 } from "./client";
 import {
   HistoricalThreadSchema,
@@ -91,7 +91,7 @@ it("keeps app metadata and History SessionSummary in their generated message sha
     },
   });
 
-  const result = selectThreadWindow(
+  const result = selectSessionListPage(
     { ...listing, limit: 1 },
     null,
     [watchedSession()],
@@ -107,20 +107,20 @@ it("filters and counts archives from Dispatcher, not App metadata", () => {
   session.status = create(SessionStatusSchema, { archived: true });
   const metadata = create(ThreadMetadataSchema, { threadId: session.sessionId, createdAt: session.createdAt });
   const rows = new Map([[session.sessionId, metadata]]);
-  const hidden = selectThreadWindow(listing, null, [session], rows, new Map());
+  const hidden = selectSessionListPage(listing, null, [session], rows, new Map());
   expect(hidden.threads).toHaveLength(0);
   expect(hidden.archived_count).toBe(1);
-  const shown = selectThreadWindow({ ...listing, includeArchived: true }, null, [session], rows, new Map());
+  const shown = selectSessionListPage({ ...listing, includeArchived: true }, null, [session], rows, new Map());
   expect(shown.threads[0]?.metadata.archived).toBe(true);
   session.status.archived = false;
-  const unarchived = selectThreadWindow(listing, null, [session], rows, new Map());
+  const unarchived = selectSessionListPage(listing, null, [session], rows, new Map());
   expect(unarchived.threads[0]?.metadata.archived).toBe(false);
   expect(unarchived.archived_count).toBe(0);
 });
 
 it("filters Sandbox membership from Dispatcher Sessions", () => {
   const sessions = [watchedSession("thread-id", "opaque-uid"), watchedSession("other-thread-id", "other-uid")];
-  const result = selectThreadWindow({ ...listing, sandboxUID: "opaque-uid" }, null, sessions, new Map(), new Map());
+  const result = selectSessionListPage({ ...listing, sandboxUID: "opaque-uid" }, null, sessions, new Map(), new Map());
   expect(result.threads.map((thread) => thread.metadata.threadId)).toEqual(["thread-id"]);
 });
 
@@ -170,7 +170,7 @@ it.each([
     },
   });
 
-  const result = selectThreadWindow(
+  const result = selectSessionListPage(
     { ...listing, includeArchived: true },
     null,
     [watchedSession("archived-session", "archived-sandbox-uid")],
@@ -188,7 +188,13 @@ it("lists a Dispatcher Session without History or App metadata and excludes Hist
     createdAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
     name: "History-only thread",
   });
-  const result = selectThreadWindow(listing, null, [session], new Map([["test-history-only", historyOnly]]), new Map());
+  const result = selectSessionListPage(
+    listing,
+    null,
+    [session],
+    new Map([["test-history-only", historyOnly]]),
+    new Map()
+  );
   expect(result.threads.map((thread) => thread.metadata.threadId)).toEqual([session.sessionId]);
   expect(result.threads[0]?.session).toEqual(session);
   expect(result.threads[0]?.summary.attached).toBeUndefined();
@@ -198,7 +204,7 @@ it("keeps historical catalog rows visible without App metadata or a History summ
   const id = "10000000-0000-4000-8000-000000000009";
   const record = create(HistoricalThreadSchema, { sessionId: id, archived: false });
 
-  const result = selectThreadWindow(listing, null, [], new Map(), new Map(), new Map([[id, record]]));
+  const result = selectSessionListPage(listing, null, [], new Map(), new Map(), new Map([[id, record]]));
 
   expect(result.threads).toHaveLength(1);
   expect(result.threads[0]).toMatchObject({
@@ -230,10 +236,10 @@ it("includes historical archives in search, count and filtering while live Sessi
     [liveId, liveMetadata],
   ]);
 
-  const filtered = selectThreadWindow({ ...listing, search: "old" }, null, [live], rows, new Map(), historicalRows);
+  const filtered = selectSessionListPage({ ...listing, search: "old" }, null, [live], rows, new Map(), historicalRows);
   expect(filtered.threads).toHaveLength(0);
   expect(filtered.archived_count).toBe(1);
-  const shown = selectThreadWindow(
+  const shown = selectSessionListPage(
     { ...listing, search: "old", includeArchived: true },
     null,
     [live],
@@ -242,7 +248,7 @@ it("includes historical archives in search, count and filtering while live Sessi
     historicalRows
   );
   expect(shown.threads.map((thread) => thread.metadata.threadId)).toEqual([historicalId]);
-  const liveWins = selectThreadWindow(
+  const liveWins = selectSessionListPage(
     { ...listing, includeArchived: true },
     null,
     [live],

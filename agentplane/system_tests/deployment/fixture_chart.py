@@ -18,7 +18,7 @@ from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySet,
     PolicySetSpec,
     PolicySetSpecForProvider,
-    PolicySetSpecForProviderRulesMethods,
+    PolicySetSpecForProviderGrantsHttpMethods,
 )
 from cdk8s import ApiObjectMetadata, App, Chart, Size
 from cdk8s_plus_34 import (
@@ -92,6 +92,7 @@ from agentplane.policy import config_pb2
 
 # gazelle:include_dep @pypi//protobuf
 from agentplane.proto import session_pb2
+from agentplane.proto.database_pool_pb2 import DatabasePool
 
 # Aliased: the Policy Controller schema module is also `config_pb2`.
 from agentplane.sampler import config_pb2 as sampler_config
@@ -285,6 +286,7 @@ def app_props(
 ) -> AppProps:
     catalog = app_settings.model_catalog(routes, central_sampler_enabled=bool(routes.central_sampler))
     config = app_config.Settings(
+        database_pool=DatabasePool(max_open=16, max_idle=8),
         models=catalog.config(),
         connection_service_url=str(AnyHttpUrl(f"https://{MCP_EDGE_SERVICE.authority}")),
         thread_presets=_THREAD_PRESETS,
@@ -808,11 +810,11 @@ def add_app(chart: Chart, env: Environment) -> AppFixture:
         metadata=ApiObjectMetadata(name=runtime_grant.POLICY_SET, namespace=NAMESPACE),
         spec=PolicySetSpec(
             for_provider=PolicySetSpecForProvider(
-                rules=[
+                grants=[
                     Rule.egress(
                         hosts=[APP_SERVICE.fqdn],
                         cluster_internal=True,
-                        methods=[PolicySetSpecForProviderRulesMethods.GET],
+                        methods=[PolicySetSpecForProviderGrantsHttpMethods.GET],
                         paths=["/test-runtime-grant"],
                     )
                 ]

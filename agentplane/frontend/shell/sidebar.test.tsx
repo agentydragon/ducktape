@@ -32,7 +32,7 @@ import { HarnessState, LaunchOutcome, SetupState, Harness } from "../../proto/se
 import { RoutedSessionsLiveProvider } from "../sessions/live";
 import { SandboxesLiveProvider } from "../sandboxes/live";
 import { Sidebar } from "./sidebar";
-import { threadViewRecorder } from "../sessions/thread_view_recorder";
+import { threadViewRecorder } from "../sessions/history/view_recorder";
 import { threadListWatchRoutes } from "../sessions/testing/thread_list_watch_routes";
 import { ConnectionIndicator, DEGRADED_AFTER_MS } from "../transport/stream_status";
 import { rpcWatchRoute, type ServedRpcWatch } from "../testing/rpc_watch";
@@ -43,7 +43,7 @@ import {
   type ThreadViewInit,
 } from "../sessions/testing/state";
 
-type ThreadView = ThreadClientModule.ThreadView;
+type SessionListItem = ThreadClientModule.SessionListItem;
 
 const dispatcher = SessionDispatcherService.method;
 type SubscriptionList = MessageInitShape<typeof dispatcher.listSubscriptions.output>;
@@ -72,7 +72,7 @@ function sandbox(name: string, overrides: SandboxChanges = {}): EnvironmentDescr
   return changedSandbox(readySandbox(name, uid), overrides);
 }
 
-function thread({ metadata = {}, summary = {}, ...init }: ThreadViewInit): ThreadView {
+function thread({ metadata = {}, summary = {}, ...init }: ThreadViewInit): SessionListItem {
   const sandboxName = summary.environment?.name ?? "test-sandbox";
   const uid = summary.environment?.uid ?? sandbox(sandboxName).uid;
   const environment = Object.hasOwn(summary, "environment")
@@ -102,7 +102,7 @@ function thread({ metadata = {}, summary = {}, ...init }: ThreadViewInit): Threa
   });
 }
 
-function sandboxThread(threadId: string, name: string, sandboxName: string): ThreadView {
+function sandboxThread(threadId: string, name: string, sandboxName: string): SessionListItem {
   return thread({ metadata: { threadId, name }, summary: { environment: { name: sandboxName } } });
 }
 
@@ -113,7 +113,7 @@ function LocationProbe(): JSX.Element {
 
 type ThreadWatchEnd = ServedRpcWatch<typeof AppService.method.watchThreadMetadata>[];
 type InventoryWatches = ServedRpcWatch<typeof EnvironmentService.method.watchEnvironments>[];
-let listedThreads: ThreadView[] = [];
+let listedThreads: SessionListItem[] = [];
 let sessionWatches: ServedRpcWatch<typeof dispatcher.watchSessions>[] = [];
 
 /** Send every listed Thread, then caughtUp: a connection's opening, or a batch of changes. */
@@ -156,7 +156,7 @@ async function pushSandboxChanges(
 }
 
 async function render(
-  threads: ThreadView[],
+  threads: SessionListItem[],
   sandboxes: Record<string, EnvironmentDescriptor>,
   options: {
     initialPath?: string;

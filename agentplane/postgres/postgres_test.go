@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres"
+	"github.com/agentydragon/ducktape/agentplane/proto/databasepool"
 	fixture "github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -27,6 +28,20 @@ func TestMain(m *testing.M) {
 		_, err := db.ExecContext(ctx, "CREATE TABLE transaction_probe (id integer PRIMARY KEY)")
 		return err
 	}, &database))
+}
+
+func TestServingPoolLimits(t *testing.T) {
+	open, idle := int32(3), int32(0)
+	pool := &databasepool.DatabasePool{MaxOpen: &open, MaxIdle: &idle}
+	maxOpen, maxIdle := postgres.PoolLimits(pool)
+	db, err := postgres.Open(t.Context(), database.URL, maxOpen, maxIdle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if stats := db.Stats(); stats.MaxOpenConnections != 3 || stats.Idle != 0 {
+		t.Fatalf("pool after startup ping: %+v", stats)
+	}
 }
 
 func TestDriverURLPreservesConnectionParameters(t *testing.T) {

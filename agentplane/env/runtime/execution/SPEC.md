@@ -65,7 +65,10 @@ in-memory lifecycle state.
 same in-memory session registry. An execution session is separate from a persisted sampler
 conversation. The Runtime admits up to `environment.executor.max_open_connections`
 concurrent open or opening connections (default 32); active connections
-remain production autosuspend blockers. Coalesced `process_changed` notifications wake
+remain production autosuspend blockers. Each connection admits up to
+`environment.executor.max_outstanding_calls_per_connection` calls (default 64).
+Excess calls return `ResourceExhausted` until admitted work finishes.
+Coalesced `process_changed` notifications wake
 clients; cursor reads remain authoritative for output and exit state.
 
 Closing the stream releases its connection-scoped file handles and workers; it does not terminate

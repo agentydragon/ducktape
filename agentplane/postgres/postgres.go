@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/proto/databasepool"
 	_ "github.com/lib/pq"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -32,6 +33,11 @@ func DriverURL(dsn string) string {
 		return "postgresql://" + rest
 	}
 	return dsn
+}
+
+// PoolLimits converts validated serving pool settings to database/sql limits.
+func PoolLimits(pool *databasepool.DatabasePool) (maxOpen, maxIdle int) {
+	return int(pool.GetMaxOpen()), int(pool.GetMaxIdle())
 }
 
 // Open opens the PostgreSQL URL, applies the required pool limits, and verifies the connection.

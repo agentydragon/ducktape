@@ -5,6 +5,10 @@ Google Calendar MCP action groups.
 
 from __future__ import annotations
 
+from agentplane_m_policybinding_crds.works.allegedly.m.agentplane import (
+    PolicyBinding,
+    PolicyBindingSpecForProviderSubject,
+)
 from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySet, PolicySetSpec, PolicySetSpecForProvider
 from agentplane_m_storagepool_crds.works.allegedly.m.agentplane import (
     StoragePool,
@@ -153,6 +157,7 @@ from cluster.cdk8s.litellm.secrets import ANTHROPIC_API_KEY
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.monitoring import mimir
 from cluster.cdk8s.providers.agentplane.identity import Identity
+from cluster.cdk8s.providers.agentplane.policy_binding import git_owned_policy_binding_spec
 from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf, Rule
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, IngressRule, NetworkPolicy
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
@@ -174,7 +179,7 @@ _HOSTNAME = "agentplane-staging.allegedly.works"
 _ACTIONS_HOSTNAME = "agentplane-actions-staging.allegedly.works"
 _CALLER_IDENTITY_PROFILE = "caller_identity"
 _ACTION_SERVICE_PROFILE = "action_service"
-# Service-backed Actions approved for caller-Identity execution and exposed as direct tools pinned to that Identity.
+# Service-backed Actions configured for caller-Identity execution and exposed as direct tools pinned to that Identity.
 _CALLER_ACTIONS = {
     "environments": ["get", "list", "resume"],
     "sessions": [
@@ -340,6 +345,10 @@ _FEDERATION_TARGET = operator_config_pb2.OperatorOidc(
     jwks_uri=f"{_ACTIONS_OIDC_APP}/jwks/",
     profile=operator_config_pb2.TOKEN_PROFILE_AUTHENTIK,
 )
+# Only the operator verifiers use this timeout; the app has its own federation HTTP client.
+_OPERATOR_OIDC = operator_config_pb2.OperatorOidc()
+_OPERATOR_OIDC.CopyFrom(_FEDERATION_TARGET)
+_OPERATOR_OIDC.jwks_timeout.CopyFrom(duration_pb2.Duration(seconds=10))
 _ACTION_FEDERATION = app_config.ActionFederation(
     exchange=app_config.ActionFederation.Exchange(token_endpoint=f"{_AUTHENTIK}/application/o/token/"),
     service_url=str(AnyHttpUrl(actions.service(STAGING_NAMESPACE).url)),
@@ -968,7 +977,6 @@ def environment() -> Environment:
         ),
         egress=EgressProps(
             basic_action_rules=(
-                AutoApproveIf.exact_actions(actions=_CALLER_ACTIONS, execution_profile_id=_CALLER_IDENTITY_PROFILE),
                 # Static preset discovery has no execution profile. Launches still require approval.
                 AutoApproveIf.exact_actions(actions={actions.ORCHESTRATION_GROUP: ["list_launch_presets"]}),
             ),
@@ -999,7 +1007,7 @@ def environment() -> Environment:
         actions=ActionsProps(
             central_sampler_session_delegation=True,
             hostname=_ACTIONS_HOSTNAME,
-            operator_oidc=_FEDERATION_TARGET,
+            operator_oidc=_OPERATOR_OIDC,
             caller_service_account_namespaces=frozenset({STAGING_NAMESPACE, haku_namespace.NAMESPACE}),
             mcp_servers=_MCP_SERVERS,
             action_groups=_ACTION_GROUPS,
@@ -1067,7 +1075,7 @@ def environment() -> Environment:
             ),
         ),
         mcp_edge=McpEdgeProps(
-            operator_oidc=_FEDERATION_TARGET,
+            operator_oidc=_OPERATOR_OIDC,
             oauth_secret_name="agentplane-mcp-oauth",
             hostname=_ACTIONS_HOSTNAME,
             extra_egress=(cilium.egress_via_gateway("auth.allegedly.works"), EgressRule.to_fqdns("claude.ai")),
@@ -1169,6 +1177,24 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         egress_upstream_ca_secrets=POSTGRES_CA_COPIES,
     )
     _allow_http_body_job_mimir_queries(chart, env)
+    for name, rule in (
+        ("storage-pool-read", Rule.storage_pool_read()),
+        ("auto-approve-caller-identity", AutoApproveIf.caller_identity()),
+    ):
+        policy_set = PolicySet(
+            chart,
+            f"policy-set-{name}",
+            metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
+            spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=[rule])),
+        )
+        PolicyBinding(
+            chart,
+            f"policy-binding-{name}",
+            metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
+            spec=git_owned_policy_binding_spec(
+                subject=PolicyBindingSpecForProviderSubject(all_identities=True), policy_sets=[policy_set.name]
+            ),
+        )
     for name, storage_class in (("hdd-local", piraeus_storage.HDD_LOCAL), ("ssd-local", piraeus_storage.SSD_LOCAL)):
         StoragePool(
             chart,
@@ -1250,7 +1276,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
                 chart,
                 f"policy-set-{name}",
                 metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
-                spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=ASSIGNABLE_EGRESS_RULES[name])),
+                spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=ASSIGNABLE_EGRESS_RULES[name])),
             )
     profiles = {
         **_ASSIGNABLE_ROLE_SETS,
@@ -1276,7 +1302,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             chart,
             f"policy-set-{staging_config.send_to(group)}",
             metadata=ApiObjectMetadata(name=staging_config.send_to(group), namespace=env.namespace),
-            spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=[Rule.send_message(inbox_tags=[group])])),
+            spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=[Rule.send_message(inbox_tags=[group])])),
         )
     # The issuer serves Sandboxes' own namespace and every namespace holding standing registrations.
     workload_namespaces = {env.namespace, *env.egress.standing_workload_namespaces}

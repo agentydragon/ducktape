@@ -20,12 +20,12 @@ vi.mock("../egress/credential_watch", () => ({ useCredentialMetadata: () => null
 const validSet = create(PolicySetSchema, {
   identity: { name: "valid", uid: "good-uid" },
   generation: 3n,
-  spec: { rules: [{ type: "egress", hosts: ["allowed.example.org"] }] },
+  spec: { grants: [{ permission: { case: "http", value: { hosts: ["allowed.example.org"] } } }] },
 });
 const invalidSet = create(PolicySetSchema, {
   identity: { name: "invalid", uid: "bad-uid" },
   generation: 2n,
-  spec: { rules: [{ type: "egress", hosts: ["refused.example.org"] }] },
+  spec: { grants: [{ permission: { case: "http", value: { hosts: ["refused.example.org"] } } }] },
 });
 const binding = create(PolicyBindingSchema, {
   identity: { name: "mixed", uid: "binding-uid" },
@@ -94,7 +94,7 @@ it("keeps every PolicySet available when one binding names many sets", async () 
     create(PolicySetSchema, {
       identity: { name, uid: `uid-${name}` },
       generation: 1n,
-      spec: { rules: [{ type: "egress", hosts: [`${name}.example.org`] }] },
+      spec: { grants: [{ permission: { case: "http", value: { hosts: [`${name}.example.org`] } } }] },
     })
   );
   const manySetsBinding = create(PolicyBindingSchema, {

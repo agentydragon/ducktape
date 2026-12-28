@@ -18,7 +18,7 @@ import {
   UNNAMED_STOPPED_THREAD,
 } from "./thread_ids";
 import { threadFixture, threadView } from "./thread_fixture";
-import type { ThreadView } from "../sessions/client";
+import type { SessionListItem } from "../sessions/client";
 import { AppService } from "../../app/api/app_service_pb";
 import { FeedStatus, HistoryService } from "../../history_service/api/history_service_pb";
 import { HarnessAttachment_State } from "../../harness_host/harness_host_pb";
@@ -42,7 +42,7 @@ import {
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 
 type SessionThreadState = {
-  mapThread: (thread: ThreadView) => ThreadView;
+  mapThread: (thread: SessionListItem) => SessionListItem;
 };
 
 const requiredEnvironmentOverrides = new Map<string, SessionStatus_RequiredEnvironment>();
@@ -115,7 +115,7 @@ function defaultSessionActivity(sessionId: string): SessionActivity {
 }
 
 export function addDispatcherActivityHost(): void {
-  const fixtures: ThreadView[] = [
+  const fixtures: SessionListItem[] = [
     // A shared Codex host reports current attachment and turn state for Sessions whose retained
     // History snapshots say the opposite. The final Session starts at STREAM_LOST and recovers
     // through a later Dispatcher watch upsert.
@@ -284,6 +284,8 @@ function sessionInventoryFrames(threadState: SessionThreadState, flags: Readonly
             thread.metadata.archived || (flags.has("closedThreadSession") && thread.metadata.threadId === IDLE_THREAD)
               ? SessionStatus_Admission.CLOSED
               : SessionStatus_Admission.OPEN,
+          // The retained HarnessStore volume in visual_entry.tsx, so its row shows the linked Session.
+          harnessStoreUid: thread.metadata.threadId === RUNNING_THREAD ? "de124a9d-f271-4533-a721-b15667023ab2" : "",
         },
       })
     );

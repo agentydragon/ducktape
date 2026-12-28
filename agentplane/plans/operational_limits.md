@@ -15,8 +15,7 @@ and remaining fixed constraints separately.
 
 **Rollout check (2026-12-28):** Staging images and ConfigMaps included the six service
 watch deadlines, History follow budgets, and egress, gateway, sampler, MCP and operator
-settings. The dispatcher workset limits were in the ConfigMap, but the running Sessions
-image predated the change.
+settings. Both Sessions and the frontend ran images with configurable dispatcher worksets.
 Check the running image revision against each merge and verify the mounted settings
 before retiring compatibility defaults. For example, [#28640](https://github.com/agentydragon/ducktape/pull/28640) removed the earlier ingress,
 database pool, wake, worker and decision queue fallbacks after their rollout.
@@ -37,7 +36,7 @@ return a 502 even when the model provider has spare capacity.
 - [x] [HTTP forwarding](../llm_ingress/config.proto): [#28612](https://github.com/agentydragon/ducktape/pull/28612) added `forwarding`. Staging uses 100 HTTP slots, a 5 s wait shared with WebSocket admission, 5 s dial and TLS timeouts, 60 s blocked writes and 100 idle connections (20 per host).
 - [x] [Dispatcher wake](../controlplane/session_dispatcher/config.proto): [#28625](https://github.com/agentydragon/ducktape/pull/28625) added `wake_budget`. Staging allows 10 distinct wake generations per caller per minute across replicas, with a 10 min deadline.
 - [x] [Executor calls](../env/config.proto): [#28626](https://github.com/agentydragon/ducktape/pull/28626) added `environment.executor.max_outstanding_calls_per_connection` for native and Codex (default 64).
-- [x] [Database pools](https://github.com/agentydragon/ducktape/blob/4f8cd6feb8e6d6147563a459e28cf9abdc4889f3/agentplane/proto/database_pool.proto): [#28616](https://github.com/agentydragon/ducktape/pull/28616) added `max_open` and `max_idle` for nine serving pools, including separate read, fold and ingress pools in History.
+- [x] [Database pools](../proto/database_pool.proto): [#28616](https://github.com/agentydragon/ducktape/pull/28616) added `max_open` and `max_idle` for nine serving pools, including separate read, fold and ingress pools in History.
 - [x] [Action worker](../action_service/config.proto): [#28627](https://github.com/agentydragon/ducktape/pull/28627) added `worker_timing` for the lease, sweep, heartbeat, health timeout, drain and stop windows.
 - [x] [Egress decisions](../egress/config.proto): [#28628](https://github.com/agentydragon/ducktape/pull/28628) added `decision_watch_queues` for the listener (2,048), subject subscriber (16) and watch subscriber (16).
 - [x] [Executor transport](../env/config.proto): [#28652](https://github.com/agentydragon/ducktape/pull/28652) added `environment.executor.transport`. Native and Codex sends default to 10 s, Codex dial to 20 s and its notification queue to 4.
@@ -69,4 +68,4 @@ independently, while a stored block size can affect whether older readers can lo
 - [ ] [Journal blocks](../journal/eventblock/block.go): 8 MiB / 256 entries.
 - [ ] [Sampler tools](../sampler/internal/executor/unified_exec.go): Yield ceilings 30 s foreground / 300 s background. [View image](../sampler/internal/executor/view_image.go) 32 MiB, [prompt image input](../sampler/internal/promptimage/image_preparation.go) 1 GiB.
 - [ ] [App](../app/internal/httpapi/sessions/spec.go): Setup script 65,536 characters, thread page 200, notice page 100, trace payload 1 MiB.
-- [ ] [Frontend](../frontend/sessions/dispatch_workset.ts): Initial workset and catch-up 60 s, receipt lookup 15 s. Dispatch batch 16, 128 local commands retained, 1,000 IDs per initial watch filter; sandbox console 200,000 characters.
+- [ ] [Frontend](../frontend/sessions/commands/dispatch_workset.ts): Initial workset and catch-up 60 s, receipt lookup 15 s. Dispatch batch 16, 128 local commands retained, 1,000 IDs per initial watch filter; sandbox console 200,000 characters.

@@ -126,7 +126,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 
 	s := c.settings
 	timing := c.durations()
-	queueStore := store.NewStore(db, int(s.GetMaxQueuedPerSession()))
+	queueStore := store.NewStore(db, int(s.GetMaxQueuedPerSession()), c.wakePolicy())
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	policyClient, identities := state.client, state.view.Identities
@@ -214,6 +214,8 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 		LookupSenderEnvironment: catalog.LookupEnvironmentName,
 		SessionRules:            sessionRules, EnvironmentRules: dispatchEnvironmentRules, PolicyReady: dispatchPolicyReady,
 		CentralTarget: s.GetCentralSampler(), Hub: hub, WatchLease: timing.dispatcherWatchLease,
+		WatchWriteTimeout:  s.GetWatchWriteTimeout().AsDuration(),
+		DispatchLimits:     s.GetDispatchLimits(),
 		SubscriptionLimits: s.GetSubscriptionLimits(),
 		MailboxLimits: store.MailboxLimits{
 			MessageBodyBytes:                int(s.GetMailboxMessageBodyLimitBytes()),

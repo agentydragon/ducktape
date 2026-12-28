@@ -1,4 +1,4 @@
-import { ThreadIndexProvider } from "../sessions/authored";
+import { ThreadIndexProvider } from "../threads/index_provider";
 import { ActionRenderingChunk, ActionRenderingContext } from "../actions/rendering/dispatch";
 import { ActionIcon, Modal, Stack, Text, Title } from "@mantine/core";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -18,10 +18,10 @@ import type { SettingsTab } from "../settings/dialog";
 import { Sidebar } from "./sidebar";
 import { useOffScreenChanges } from "../transport/change_views";
 import { ConnectionIndicator } from "../transport/stream_status";
-import { ThreadInventoryProvider } from "../sessions/thread_inventory";
-import { OperatorThreadStatesProvider } from "../sessions/operator_thread_states";
-import { DraftPresenceProvider } from "../sessions/draft_presence";
-import { ThreadSyncContext, type ThreadSync } from "../sessions/thread_sync";
+import { ThreadInventoryProvider } from "../threads/inventory";
+import { OperatorThreadStatesProvider } from "../threads/operator_thread_states";
+import { DraftPresenceProvider } from "../composer/draft_presence";
+import { SessionHistorySyncContext, type SessionHistorySync } from "../sessions/history/sync_context";
 import { createAppQueryClient } from "../transport/query";
 import { TopbarContext, TopbarTitle, type TopbarSlots } from "./topbar";
 import { NewVersionNotice } from "./new_version";
@@ -36,10 +36,7 @@ const ActionRequestDetail = lazyScreen(
   "Action page",
   async () => (await import("../actions/detail")).ActionRequestDetail
 );
-const AuthoredRoute = lazyScreen(
-  "authored thread page",
-  async () => (await import("../sessions/authored")).AuthoredRoute
-);
+const ThreadRoute = lazyScreen("authored thread page", async () => (await import("../threads/messenger")).ThreadRoute);
 const ConnectionConsent = lazyScreen(
   "consent page",
   async () => (await import("../connections/consent")).ConnectionConsent
@@ -63,8 +60,8 @@ function SettingsPlaceholder({ opened, onClose }: { opened: boolean; onClose: ()
   );
 }
 const SystemStatus = lazyScreen("System page", async () => (await import("../system/system")).SystemStatus);
-const ThreadIndex = lazyScreen("authored threads page", async () => (await import("../sessions/authored")).ThreadIndex);
-const ThreadPage = lazyScreen("thread page", async () => (await import("../sessions/page")).ThreadPage);
+const ThreadIndex = lazyScreen("authored threads page", async () => (await import("../threads/index")).ThreadIndex);
+const SessionPage = lazyScreen("session page", async () => (await import("../sessions/page")).SessionPage);
 const VolumesPage = lazyScreen("Volumes page", async () => (await import("../sandboxes/volumes")).VolumesPage);
 
 // Most of what Action views weigh, so the first load leaves them out; one with no Action to show never fetches them.
@@ -131,9 +128,9 @@ function ActionRequestRoute(): JSX.Element {
   return <ActionRequestDetail requestId={required(useParams().requestId, "requestId")} />;
 }
 
-function ThreadRoute({ settingsOpen }: { settingsOpen: boolean }): JSX.Element {
-  const threadId = required(useParams().threadId, "threadId");
-  return <ThreadPage key={threadId} threadId={threadId} settingsOpen={settingsOpen} />;
+function SessionRoute({ settingsOpen }: { settingsOpen: boolean }): JSX.Element {
+  const sessionId = required(useParams().sessionId, "sessionId");
+  return <SessionPage key={sessionId} sessionId={sessionId} settingsOpen={settingsOpen} />;
 }
 
 // Matches sidebar.css's phone breakpoint (max-width: 560px) from the other side.
@@ -141,7 +138,7 @@ const DESKTOP_SIDEBAR_QUERY = "(min-width: 561px)";
 
 function AppRoutes(): JSX.Element {
   const location = useLocation();
-  const threadRoute = useMatch("/sessions/:threadId");
+  const sessionRoute = useMatch("/sessions/:sessionId");
   const actionsRoute = useMatch("/actions/*");
   // Not legacy-path compatibility: the MCP-linkage OAuth callback (agentplane/app/internal/httpapi/operator/routes.go)
   // redirects the browser here on completion, and it needs to land showing the result rather than the Sandboxes list.
@@ -154,7 +151,7 @@ function AppRoutes(): JSX.Element {
   const routeTitle =
     settingsTab !== null
       ? appDocumentTitle(location.pathname, true)
-      : threadRoute === null
+      : sessionRoute === null
         ? appDocumentTitle(location.pathname, false)
         : null;
   useEffect(() => {
@@ -180,8 +177,8 @@ function AppRoutes(): JSX.Element {
     () => ({ title: titleNode, actions: actionsNode }),
     [titleNode, actionsNode]
   );
-  const authoredRoute = useMatch("/threads/:id");
-  const fullBleed = threadRoute !== null || authoredRoute !== null;
+  const threadRoute = useMatch("/threads/:threadId");
+  const fullBleed = sessionRoute !== null || threadRoute !== null;
   const routes = (
     <Routes>
       <Route path="/" element={<Home />} />
@@ -196,8 +193,8 @@ function AppRoutes(): JSX.Element {
       <Route path="/connection-enrollments/:handle" element={<ConsentRoute />} />
       <Route path="/sandboxes/:name" element={<SandboxRoute />} />
       <Route path="/threads" element={<ThreadIndex />} />
-      <Route path="/threads/:id" element={<AuthoredRoute />} />
-      <Route path="/sessions/:threadId" element={<ThreadRoute settingsOpen={settingsTab !== null} />} />
+      <Route path="/threads/:threadId" element={<ThreadRoute />} />
+      <Route path="/sessions/:sessionId" element={<SessionRoute settingsOpen={settingsTab !== null} />} />
       <Route path="*" element={<Home />} />
     </Routes>
   );
@@ -276,15 +273,15 @@ function SessionInbox({ sessionId, onClose }: { sessionId: string; onClose: () =
   );
 }
 
-/** The app, keeping threads in sync with `threadSync`. */
-export default function App({ threadSync }: { threadSync: ThreadSync }): JSX.Element {
+/** The app, keeping threads in sync with `sessionHistorySync`. */
+export default function App({ sessionHistorySync }: { sessionHistorySync: SessionHistorySync }): JSX.Element {
   const [inbox, setInbox] = useState<string>();
   // The app's one QueryClient: its mutation cache holds every change in flight, whichever screen started it.
   const [queryClient] = useState(createAppQueryClient);
   return (
     <QueryClientProvider client={queryClient}>
       <ActionRenderingContext.Provider value={APP_ACTION_RENDERING}>
-        <ThreadSyncContext.Provider value={threadSync}>
+        <SessionHistorySyncContext.Provider value={sessionHistorySync}>
           <HashRouter>
             <RoutedSessionsLiveProvider>
               <SandboxesLiveProvider>
@@ -303,7 +300,7 @@ export default function App({ threadSync }: { threadSync: ThreadSync }): JSX.Ele
               </SandboxesLiveProvider>
             </RoutedSessionsLiveProvider>
           </HashRouter>
-        </ThreadSyncContext.Provider>
+        </SessionHistorySyncContext.Provider>
       </ActionRenderingContext.Provider>
     </QueryClientProvider>
   );

@@ -87,7 +87,7 @@ func TestSubjectWindowSharesSnapshotAndReadsCommittedIDsIncrementally(t *testing
 		records: map[uuid.UUID]decision.Record{late.EventID: late},
 	}
 	changes := &windowTestChanges{callbacks: make(chan func(history.Change) error, 1)}
-	windows := newDecisionWindows(decisions, changes)
+	windows := newDecisionWindows(decisions, changes, 16)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -197,7 +197,7 @@ func TestExactIdentityWindowDropsOtherIncarnations(t *testing.T) {
 	previous := windowTestRecord(decision.Identity{Name: id.Name, UID: "prior"}, now)
 	decisions := &windowTestDecisions{records: map[uuid.UUID]decision.Record{current.EventID: current, previous.EventID: previous}}
 	changes := &windowTestChanges{callbacks: make(chan func(history.Change) error, 1)}
-	windows := newDecisionWindows(decisions, changes)
+	windows := newDecisionWindows(decisions, changes, 16)
 	subscriber, _, err := windows.subscribe(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
@@ -215,5 +215,44 @@ func TestExactIdentityWindowDropsOtherIncarnations(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("missing exact Identity update")
+	}
+}
+
+func TestWindowOverflowRequiresFreshSnapshot(t *testing.T) {
+	subject := decision.ServiceAccount{Namespace: "test-ns", Name: "test-app"}
+	decisions := &windowTestDecisions{}
+	changes := &windowTestChanges{callbacks: make(chan func(history.Change) error, 1)}
+	windows := newDecisionWindows(decisions, changes, 1)
+	slow, _, err := windows.subscribe(t.Context(), subject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.unsubscribe(subject, slow)
+	changed := <-changes.callbacks
+	for range 2 {
+		if err := changed(history.Heartbeat{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	select {
+	case <-slow.done:
+		if slow.err != errWindowOverflow || len(slow.updates) != 1 {
+			t.Fatalf("slow subscriber: %d queued, error %v", len(slow.updates), slow.err)
+		}
+	default:
+		t.Fatal("slow subscriber still connected")
+	}
+
+	record := windowTestRecord(subject, time.Now())
+	decisions.mu.Lock()
+	decisions.initial = []decision.Record{record}
+	decisions.mu.Unlock()
+	reconnected, snapshot, err := windows.subscribe(t.Context(), subject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.unsubscribe(subject, reconnected)
+	if len(snapshot) != 1 || snapshot[0].GetEventId() != record.EventID.String() {
+		t.Fatalf("unexpected snapshot after overflow: %v", snapshot)
 	}
 }

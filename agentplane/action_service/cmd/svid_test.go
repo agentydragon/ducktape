@@ -12,7 +12,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/operator_action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
@@ -41,15 +40,15 @@ func TestIdentitySVIDCannotClaimSameNamedAccountRequest(t *testing.T) {
 	set := "test-identity-set-" + uuid.NewString()
 	policy.SeedPolicies(t, &policypb.PolicySet{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: set},
-		Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: policies.RuleType, Policy: &resourcepb.ActionPolicy{
-			Type: string(store.PolicyExactActions), Actions: map[string]*structpb.ListValue{"test-group": policyspec.ActionNames("test-action")},
-		}}}},
+		Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
+			Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, Actions: map[string]*structpb.ListValue{"test-group": policyspec.ActionNames("test-action")},
+		}}}}},
 	})
 	for _, workload := range []workloadauthtesting.Workload{owner, other} {
 		binding := &policypb.PolicyBinding{
 			Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: "test-identity-binding-" + uuid.NewString()},
 			Spec: &resourcepb.PolicyBindingSpec{
-				Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: workload.Identity.Name}}, PolicySetRefs: policyspec.RequestedSets(set),
+				Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: workload.Identity.Name}}}, PolicySetRefs: policyspec.RequestedSets(set),
 			},
 		}
 		policy.SeedPolicies(t, binding)
@@ -160,14 +159,14 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 		t,
 		&policypb.PolicySet{
 			Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: set},
-			Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: policies.RuleType, Policy: &resourcepb.ActionPolicy{
-				Type: string(store.PolicyExactActions), Actions: map[string]*structpb.ListValue{"test-mcp": policyspec.ActionNames("test_echo")},
-			}}}},
+			Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
+				Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, Actions: map[string]*structpb.ListValue{"test-mcp": policyspec.ActionNames("test_echo")},
+			}}}}},
 		},
 		&policypb.PolicyBinding{
 			Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: "test-identity-binding-" + uuid.NewString()},
 			Spec: &resourcepb.PolicyBindingSpec{
-				Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: bound.Identity.Name}}, PolicySetRefs: policyspec.RequestedSets(set),
+				Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: bound.Identity.Name}}}, PolicySetRefs: policyspec.RequestedSets(set),
 			},
 		},
 	)
@@ -470,8 +469,8 @@ func newWorkloadCaller(t *testing.T) workloadauthtesting.Workload {
 	set := "caller-set-" + uuid.NewString()
 	actionsPolicyForTest(t).SeedPolicies(
 		t,
-		&policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: set}, Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: policies.RuleType, Policy: &resourcepb.ActionPolicy{Type: string(store.PolicyExactActions), Actions: map[string]*structpb.ListValue{"fixture-unused": policyspec.ActionNames("none")}}}}}},
-		&policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: "caller-binding-" + uuid.NewString()}, Spec: &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: workload.Identity.Name}}, PolicySetRefs: policyspec.RequestedSets(set)}},
+		&policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: set}, Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, Actions: map[string]*structpb.ListValue{"fixture-unused": policyspec.ActionNames("none")}}}}}}},
+		&policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: "caller-binding-" + uuid.NewString()}, Spec: &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: workload.Identity.Name}}}, PolicySetRefs: policyspec.RequestedSets(set)}},
 	)
 	return workload
 }

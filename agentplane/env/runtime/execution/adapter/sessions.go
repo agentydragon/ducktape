@@ -3,7 +3,6 @@ package adapter
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
@@ -13,10 +12,8 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const openSessionSendTimeout = 10 * time.Second
-
-func sendOpenSessionResponse(ctx context.Context, stream executorpb.Executor_OpenSessionServer, response *executorpb.OpenSessionResponse) error {
-	return streaming.SendWithin(ctx, openSessionSendTimeout, stream.Send, response)
+func (a *Adapter) sendOpenSessionResponse(ctx context.Context, stream executorpb.Executor_OpenSessionServer, response *executorpb.OpenSessionResponse) error {
+	return streaming.SendWithin(ctx, a.config.SendTimeout, stream.Send, response)
 }
 
 func (a *Adapter) reserveOpen(r *executorpb.OpenSessionRequest) (*connection, error) {
@@ -33,7 +30,7 @@ func (a *Adapter) reserveOpen(r *executorpb.OpenSessionRequest) (*connection, er
 		delete(a.sessions, previous.id)
 	}
 	if a.opening+len(a.sessions) >= a.config.MaxOpenConnections {
-		return nil, status.Error(codes.ResourceExhausted, "environment has too many open execution connections")
+		return nil, status.Errorf(codes.ResourceExhausted, "environment has too many open execution connections (max_open_connections=%d); close an execution connection and retry", a.config.MaxOpenConnections)
 	}
 	a.opening++
 	a.workers.Add(1)
@@ -44,18 +41,19 @@ func (a *Adapter) reserveOpen(r *executorpb.OpenSessionRequest) (*connection, er
 // stream closes the connection; it never sends process/terminate.
 func (a *Adapter) OpenSession(r *executorpb.OpenSessionRequest, stream executorpb.Executor_OpenSessionServer) error {
 	if r.RequestId == "" || len(r.RequestId) > 256 {
-		return invalid("request ID is required and limited to 256 bytes")
+		return a.connections.Reject(stream.Context(), invalid("request ID is required and limited to 256 bytes"), false)
 	}
 	if r.ResumeSessionId != nil && r.GetResumeSessionId() == "" {
-		return invalid("resume execution Session ID cannot be empty")
+		return a.connections.Reject(stream.Context(), invalid("resume execution Session ID cannot be empty"), false)
 	}
 	if err := a.authorize(stream.Context(), r.Scope); err != nil {
-		return err
+		return a.connections.Reject(stream.Context(), err, false)
 	}
 	previous, err := a.reserveOpen(r)
 	if err != nil {
-		return err
+		return a.connections.Reject(stream.Context(), err, true)
 	}
+
 	defer a.workers.Done()
 	sessionCtx, cancel := context.WithCancel(stream.Context())
 	defer cancel()
@@ -85,7 +83,7 @@ func (a *Adapter) OpenSession(r *executorpb.OpenSessionRequest, stream executorp
 	var frames []*executorpb.ExecutionNativeFrame
 	endpoint, err := a.config.Acquire(sessionCtx)
 	if err == nil {
-		dialCtx, cancelDial := context.WithTimeout(sessionCtx, 20*time.Second)
+		dialCtx, cancelDial := context.WithTimeout(sessionCtx, a.config.DialTimeout)
 		var ws *websocket.Conn
 		ws, _, err = websocket.Dial(dialCtx, endpoint, nil)
 		cancelDial()
@@ -96,7 +94,7 @@ func (a *Adapter) OpenSession(r *executorpb.OpenSessionRequest, stream executorp
 				scope: proto.CloneOf(r.Scope), id: "", ws: ws,
 				cancelSession: cancel, sessionDone: sessionDone,
 				ctx: wsCtx, cancel: wsCancel,
-				notifications: make(chan []byte, maxQueuedNotifications), calls: make(chan struct{}, 64),
+				notifications: make(chan []byte, a.config.NotificationQueueCapacity), calls: make(chan struct{}, a.config.MaxOutstandingCallsPerConnection),
 			}
 			readDone := make(chan struct{})
 			stopSession := context.AfterFunc(sessionCtx, current.stop)
@@ -143,20 +141,20 @@ func (a *Adapter) OpenSession(r *executorpb.OpenSessionRequest, stream executorp
 	}
 	response.Status = executionOutcome(err)
 	response.NativeFrames = frames
-	if err := sendOpenSessionResponse(sessionCtx, stream, response); err != nil {
+	if err := a.sendOpenSessionResponse(sessionCtx, stream, response); err != nil {
 		return err
 	}
 	if c == nil {
 		return nil
 	}
-	return c.forwardNotifications(sessionCtx, stream)
+	return a.forwardNotifications(sessionCtx, stream, c)
 }
 
 // The reader closes notifications after its last send. Drain that queue before
 // forwarding any frame that caused the connection to fail.
-func (c *connection) forwardNotifications(ctx context.Context, stream executorpb.Executor_OpenSessionServer) error {
+func (a *Adapter) forwardNotifications(ctx context.Context, stream executorpb.Executor_OpenSessionServer, c *connection) error {
 	send := func(payload []byte) error {
-		return sendOpenSessionResponse(ctx, stream, &executorpb.OpenSessionResponse{
+		return a.sendOpenSessionResponse(ctx, stream, &executorpb.OpenSessionResponse{
 			ExecutionSessionId: c.id,
 			NativeFrames:       []*executorpb.ExecutionNativeFrame{{Direction: "notification", Payload: payload}},
 		})

@@ -54,7 +54,7 @@ func (s *Store) ResolveRetryIdentityName(ctx context.Context, request *harnessho
 // History protection pins stay untouched.
 func sameAdmission(previous, admission *sessionconfig.Configuration) bool {
 	left, right := previous.GetExecutor(), admission.GetExecutor()
-	if !sessionplacement.ValidExecutor(left) || !sessionplacement.ValidExecutor(right) {
+	if !sessionplacement.ValidExecutorLegacy(left) || !sessionplacement.ValidExecutorLegacy(right) {
 		return false
 	}
 	if (left.Owner == nil) != (right.Owner == nil) {
@@ -106,7 +106,7 @@ func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Config
 		return nil, protocol.ErrInvalid
 	}
 	executor := request.GetExecutor()
-	if !sessionplacement.ValidExecutor(executor) {
+	if !sessionplacement.ValidExecutorLegacy(executor) {
 		return nil, protocol.ErrInvalid
 	}
 	placement := request.GetSpec().GetPlacement()

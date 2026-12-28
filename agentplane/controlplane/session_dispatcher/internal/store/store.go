@@ -29,9 +29,6 @@ const (
 	SessionAcceptedState   = dispatcherpb.SessionStatus_MATERIALIZATION_ACCEPTED
 	SessionFailedState     = dispatcherpb.SessionStatus_MATERIALIZATION_FAILED
 	SessionUnknownState    = dispatcherpb.SessionStatus_MATERIALIZATION_UNKNOWN
-	WakeLimit              = 10
-	WakeWindow             = time.Minute
-	WakeDeadline           = 10 * time.Minute
 	NotifyChannel          = "agentplane_dispatcher_dispatch"
 )
 
@@ -49,21 +46,30 @@ var (
 	ErrSessionArchived = errors.New("Session is archived")
 )
 
+type WakePolicy struct {
+	AttemptsPerCaller int64
+	Window            time.Duration
+	Deadline          time.Duration
+}
+
 type Store struct {
+	wakePolicy      WakePolicy
 	DB              *sql.DB
 	QueueCap        int
 	isolatedForTest bool
 	q               *sqlcdb.Queries
 }
 
-func NewStore(db *sql.DB, queueCap int) *Store {
-	return &Store{DB: db, QueueCap: queueCap, q: sqlcdb.New(db)}
+func NewStore(db *sql.DB, queueCap int, policy WakePolicy) *Store {
+	return &Store{DB: db, QueueCap: queueCap, wakePolicy: policy, q: sqlcdb.New(db)}
 }
 
 // NewIsolatedStoreForTest skips the Environment record check, for Dispatcher-only fixtures
 // whose database holds no Environment records. It still honors the Dispatcher's ended-Sandbox records.
 func NewIsolatedStoreForTest(db *sql.DB, queueCap int) *Store {
-	return &Store{DB: db, QueueCap: queueCap, isolatedForTest: true, q: sqlcdb.New(db)}
+	s := NewStore(db, queueCap, WakePolicy{AttemptsPerCaller: 10, Window: time.Minute, Deadline: 10 * time.Minute})
+	s.isolatedForTest = true
+	return s
 }
 
 // transaction runs f with the queries bound to one read-write transaction.

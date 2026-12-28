@@ -11,6 +11,7 @@ package rpc
 
 import (
 	"context"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
@@ -36,6 +37,7 @@ const (
 
 // Service is the ActionService server.
 type Service struct {
+	WatchWriteTimeout time.Duration
 	action_servicepb.UnimplementedActionServiceServer
 	store *store.Store
 	// updates wakes a watch on each commit to a request.

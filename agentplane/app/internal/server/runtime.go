@@ -61,7 +61,8 @@ func Run(ctx context.Context, config settings.Config) error {
 	if err := dbmigrate.Run(ctx, config.DatabaseURL, migrations.Up); err != nil {
 		return fmt.Errorf("migrate app database: %w", err)
 	}
-	db, err := postgres.Open(ctx, config.DatabaseURL, 16, 8)
+	maxOpen, maxIdle := postgres.PoolLimits(s.GetDatabasePool())
+	db, err := postgres.Open(ctx, config.DatabaseURL, maxOpen, maxIdle)
 	if err != nil {
 		return fmt.Errorf("open app PostgreSQL database: %w", err)
 	}

@@ -64,7 +64,8 @@ func runOwned(ctx context.Context, config Config, ready func(executorpb.Executor
 	}
 	return runWithReady(ctx, config, backend.StartOwned(backend.StartConfig{
 		Config: backend.Config{
-			URL: config.ExecutorURL, Owner: config.Owner, ContainerSocket: config.ContainerSocket, Shell: config.Shell,
+			CommandTimeouts: config.CommandTimeouts,
+			URL:             config.ExecutorURL, Owner: config.Owner, ContainerSocket: config.ContainerSocket, Shell: config.Shell,
 			Implementation: config.Implementation, LimitsJSON: config.LimitsJSON, Placement: config.Placement,
 		},
 		Binary: config.binary(), StateDir: config.WorkingDirectory, Environment: config.Environment, Supervisor: supervisor, CommandSupervisor: config.CommandSupervisor, LaunchProcess: launchProcess,
@@ -184,11 +185,20 @@ func runWithReady(ctx context.Context, config Config, start backend.Start, ready
 	}
 	if config.Implementation == backend.ImplementationCodex {
 		executionAdapter, err = adapter.New(adapter.Config{
-			Context: lifetime, MaxOpenConnections: config.MaxOpenConnections, Admit: config.admit,
-			Acquire: func(context.Context) (string, error) { return config.ExecutorURL, nil },
+			SendTimeout:               config.Transport.CodexSendTimeout,
+			DialTimeout:               config.Transport.CodexDialTimeout,
+			NotificationQueueCapacity: config.Transport.CodexNotificationQueueCapacity,
+			Context:                   lifetime, Admit: config.admit,
+			MaxOpenConnections:               config.MaxOpenConnections,
+			MaxOutstandingCallsPerConnection: config.MaxOutstandingCallsPerConnection,
+			Acquire:                          func(context.Context) (string, error) { return config.ExecutorURL, nil },
 		})
 	} else {
-		executionAdapter, err = typedproxy.New(lifetime, executorpb.NewExecutorClient(backendConn), config.MaxOpenConnections, config.admit)
+		executionAdapter, err = typedproxy.New(lifetime, executorpb.NewExecutorClient(backendConn), typedproxy.Limits{
+			SendTimeout:                      config.Transport.NativeSendTimeout,
+			MaxOpenConnections:               config.MaxOpenConnections,
+			MaxOutstandingCallsPerConnection: config.MaxOutstandingCallsPerConnection,
+		}, config.admit)
 	}
 	if err != nil {
 		return err
@@ -243,7 +253,7 @@ func (c Config) admit(ctx context.Context, scope *executorpb.ExecutionScope) err
 		len(scope.GetSessionId()) > 128 || len(scope.GetIdentityUid()) > 128 {
 		return status.Error(codes.InvalidArgument, "execution scope is incomplete")
 	}
-	if err := ValidateScopeBinding(scope, c.LegacyNamespace, c.EnvironmentName, c.EnvironmentUID, c.IncarnationUID); err != nil {
+	if err := ValidateScopeBinding(scope, c.EnvironmentUID, c.IncarnationUID); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
@@ -255,11 +265,9 @@ func (c Config) admit(ctx context.Context, scope *executorpb.ExecutionScope) err
 // ValidateScopeBinding checks the request destination and expected incarnation
 // against one Sandbox. FailedPrecondition means the destination matched but
 // the incarnation differed. Each caller validates shape and proves its authority.
-func ValidateScopeBinding(scope *executorpb.ExecutionScope, legacyNamespace, name, environmentUID, incarnationUID string) error {
+func ValidateScopeBinding(scope *executorpb.ExecutionScope, environmentUID, incarnationUID string) error {
 	destination := scope.GetDestination()
-	target := destination.GetTarget()
-	if !sessionplacement.ValidExecutor(destination) || (target.GetName() != "" && target.GetName() != name) || target.GetUid() != environmentUID ||
-		(target.GetNamespace() != "" && target.GetNamespace() != legacyNamespace) {
+	if !sessionplacement.ValidExecutor(destination) || destination.GetTarget().GetUid() != environmentUID {
 		return status.Error(codes.PermissionDenied, "execution destination names another Sandbox")
 	}
 	if scope.GetExpectedIncarnationUid() != incarnationUID {

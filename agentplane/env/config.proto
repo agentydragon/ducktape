@@ -68,6 +68,45 @@ message Configuration {
   CodexReadiness codex_readiness = 15;
   Environment environment = 16 [(buf.validate.field).required = true];
   DebugCheckpoint debug_checkpoint = 17;
+  // Omit for templates shared with rollback images.
+  RuntimeDeadlines deadlines = 20;
+}
+
+// Required together when supplied. Bound conversions to Go time.Duration.
+message RuntimeDeadlines {
+  google.protobuf.Duration session_startup = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {}
+      lte: {seconds: 2147483647}
+    }
+  ];
+  google.protobuf.Duration command_startup = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {}
+      lte: {seconds: 2147483647}
+    }
+  ];
+  google.protobuf.Duration command_message = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {}
+      lte: {seconds: 2147483647}
+    }
+  ];
+  google.protobuf.Duration command_fence = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {}
+      lte: {seconds: 2147483647}
+    }
+  ];
+  // Bounds each WatchSessions response write. Defaults to 10s.
+  google.protobuf.Duration session_watch_write_timeout = 5 [(buf.validate.field).duration = {
+    gt: {}
+    lte: {seconds: 2147483647}
+  }];
 }
 
 // The Environment Runtime gRPC server the Gateway dials.
@@ -344,6 +383,45 @@ message Executor {
   int32 max_open_connections = 7 [
     default = 32,
     (buf.validate.field).int32.gt = 0
+  ];
+  // Admitted calls (including queued work) on each native or Codex connection.
+  int32 max_outstanding_calls_per_connection = 8 [
+    default = 64,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Omit while templates must also work with older Runtime images.
+  ExecutorTransport transport = 9;
+}
+
+// Runtime-side OpenSession policy. Queue capacity is per Codex connection.
+message ExecutorTransport {
+  google.protobuf.Duration native_send_timeout = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {}
+      lte: {seconds: 2147483647}
+    }
+  ];
+  google.protobuf.Duration codex_send_timeout = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {}
+      lte: {seconds: 2147483647}
+    }
+  ];
+  google.protobuf.Duration codex_dial_timeout = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {}
+      lte: {seconds: 2147483647}
+    }
+  ];
+  int32 codex_notification_queue_capacity = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gt: 0
+      lte: 65536
+    }
   ];
 }
 

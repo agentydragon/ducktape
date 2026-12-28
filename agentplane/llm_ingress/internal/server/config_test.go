@@ -2,9 +2,11 @@ package server
 
 import (
 	"log/slog"
+	"net"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"buf.build/go/protovalidate"
 	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
@@ -18,7 +20,7 @@ import (
 
 const testLiteLLMKey = "test-provider-secret"
 
-const settingsWithoutPolicyService = `allowed_service_account_namespaces: [yaml-namespace]
+const settingsWithoutPolicyService = forwardingSettings + `allowed_service_account_namespaces: [yaml-namespace]
 litellm_url: http://127.0.0.1:8100/prefix
 log_llm_requests: true
 rpc: {listen_address: "127.0.0.1:6060", tls: {cert_file: /tls/cert, key_file: /tls/key}, spiffe: {ca_file: /tls/ca}}
@@ -54,6 +56,66 @@ func TestStaticSettingsComeOnlyFromFileAndProviderKeyIsExplicit(t *testing.T) {
 		s.GetModels()[0].GetTotalContextBudgetTokens() != 8192 || s.GetCodexModelCatalogFile() != "/yaml/codex_models.json" ||
 		s.GetLogLevel() != loglevelpb.LogLevel_LOG_LEVEL_INFO {
 		t.Fatalf("unexpected file settings: %v", s)
+	}
+}
+
+const forwardingSettings = `forwarding:
+  http_slots: 2
+  slot_wait_timeout: 0.050s
+  dial_timeout: 3s
+  tls_handshake_timeout: 4s
+  tcp_keep_alive: 15s
+  write_timeout: 12s
+  idle_conn_timeout: 16s
+  max_idle_conns: 9
+  max_idle_conns_per_host: 2
+`
+
+func TestMissingForwarding(t *testing.T) {
+	if _, err := loadSettings(t, strings.Replace(validSettings, forwardingSettings, "", 1)); err == nil || !strings.Contains(err.Error(), "forwarding") {
+		t.Fatalf("missing forwarding: %v", err)
+	}
+}
+
+func TestForwarding(t *testing.T) {
+	c, err := loadSettings(t, validSettings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.settings.CodexModelCatalogFile = nil
+	h := newConfiguredIngressTestHandler(t, c)
+	tr := h.transport
+	if cap(h.pool) != 2 || tr.MaxConnsPerHost != 2 || h.poolWaitTimeout != 50*time.Millisecond ||
+		tr.TLSHandshakeTimeout != 4*time.Second || tr.IdleConnTimeout != 16*time.Second ||
+		tr.MaxIdleConns != 9 || tr.MaxIdleConnsPerHost != 2 {
+		t.Fatalf("unexpected forwarding limits: slots=%d wait=%s transport=%+v", cap(h.pool), h.poolWaitTimeout, tr)
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	conn, err := tr.DialContext(t.Context(), "tcp", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if got, ok := conn.(writeTimeoutConn); !ok || got.timeout != 12*time.Second {
+		t.Fatalf("expected connection with 12s write timeout, got %+v", conn)
+	}
+}
+
+func TestInvalidForwarding(t *testing.T) {
+	for field, invalid := range map[string]string{
+		"http_slots: 2":              "http_slots: 0",
+		"slot_wait_timeout: 0.050s":  "slot_wait_timeout: -1s",
+		"dial_timeout: 3s":           "",
+		"max_idle_conns: 9":          "max_idle_conns: -1",
+		"max_idle_conns_per_host: 2": "max_idle_conns_per_host: 0",
+	} {
+		if _, err := loadSettings(t, strings.Replace(validSettings, field, invalid, 1)); err == nil {
+			t.Errorf("accepted %q replaced by %q", field, invalid)
+		}
 	}
 }
 

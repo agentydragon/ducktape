@@ -5,6 +5,7 @@ edition = "2023";
 package agentplane.identity.operator;
 
 import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/identity/operator/operatorconfig";
 
@@ -17,6 +18,8 @@ message OperatorOidc {
     (buf.validate.field).string.min_len = 1
   ];
   string jwks_uri = 3 [(buf.validate.field).required = true];
+  // Operator verifier timeout per signing-key fetch. Absent means 10s.
+  google.protobuf.Duration jwks_timeout = 6 [(buf.validate.field).duration.gt = {}];
   // Absent means TOKEN_PROFILE_AUTHENTIK.
   TokenProfile profile = 5 [(buf.validate.field).enum = {
     defined_only: true

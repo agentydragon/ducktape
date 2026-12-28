@@ -1,4 +1,5 @@
 import "./switch_probe";
+import { VolumeLayout, VolumePurpose } from "../../proto/volume_pb";
 import { registerRoutes, rpcRoute, UNANSWERED } from "./fetch_mock";
 import { ThreadService } from "../../thread_service/api/threads_pb";
 import { WebPushService } from "../../action_service/api/web_push_service_pb";
@@ -31,10 +32,10 @@ import {
   setDispatcherActivity,
 } from "./dispatcher_inventory_fixtures";
 import { historyArchive } from "./history_archive";
-import { fixtureThreadSync } from "./fixture_thread_sync";
+import { fixtureSessionHistorySync } from "./fixture_history_sync";
 import { LiveThread } from "./live_thread";
 import { PAGED_TURN, pagedHistory } from "./paged_history";
-import { createThreadSync } from "../sessions/history_sync/sync";
+import { createSessionHistorySync } from "../sessions/history_sync/sync";
 import { requiredThread, threadById, THREADS, THREADS_WITH_SANDBOXES } from "./threads";
 import {
   collapsibleCommandRows,
@@ -63,7 +64,7 @@ import { SessionDispatcherService } from "../../controlplane/session_dispatcher/
 /**
  * Visual-test harness: Python configures canned data and explicitly mounts the app. No scene registry.
  * `fetch` (stubbed by fetch_mock.ts, imported first) answers API, event stream and watch routes; the
- * thread view reads the scene's rows through `fixtureThreadSync`.
+ * thread view reads the scene's rows through `fixtureSessionHistorySync`.
  */
 import { eventStream, liveRpcWatch, rpcWatch, publishStreams } from "./network";
 import {
@@ -87,6 +88,7 @@ import { ConnectionService } from "../../mcp_edge/api/connection_service_pb";
 import {
   EnvironmentService,
   RuntimeAdmission,
+  KubernetesVolumeState as State,
   VolumeSchema,
   ResourceStatus,
   WatchEnvironmentResourceSummariesResponseSchema,
@@ -104,7 +106,7 @@ import App from "../shell/app";
 import { Code, ConnectError } from "@connectrpc/connect";
 
 import { HarnessAttachment_State } from "../../harness_host/harness_host_pb";
-import type { ThreadView } from "../sessions/client";
+import type { SessionListItem } from "../sessions/client";
 import {
   AppService,
   JournalStore,
@@ -113,7 +115,7 @@ import {
   WatchThreadMetadataResponseSchema,
   WatchOperatorThreadStatesResponseSchema,
 } from "../../app/api/app_service_pb";
-import { HeadlampSchema, VolumeLayout } from "../../app/public_config_pb";
+import { HeadlampSchema } from "../../app/public_config_pb";
 import { ItemKind, TurnStatus } from "../../proto/event_pb";
 import { MigrationService } from "../../postgres/migrationstatus/migrations_pb";
 import { Harness, HarnessState, ProcessState, SetupState } from "../../proto/session_pb";
@@ -133,7 +135,7 @@ import { StatusView } from "../sandboxes/sandbox_status_view";
 import { mount } from "./mount";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createAppQueryClient } from "../transport/query";
-import { ChronologicalDebugProvider } from "../sessions/chronological_debug";
+import { ChronologicalDebugProvider } from "../sessions/history/chronological_debug";
 import {
   DebugHistoryTrigger,
   DisclosureVisual,
@@ -196,7 +198,7 @@ function fail(code: Code, message: string): never {
   throw new ConnectError(message, code);
 }
 
-function withDormantSession(thread: ThreadView): ThreadView {
+function withDormantSession(thread: SessionListItem): SessionListItem {
   return thread.metadata.threadId === RUNNING_THREAD
     ? {
         ...thread,
@@ -210,7 +212,7 @@ function withDormantSession(thread: ThreadView): ThreadView {
 }
 
 /** The `failedTurn` scenarios: the idle thread's history ends in a failed turn, which is also its last completed one. */
-function withFailedTurn(thread: ThreadView): ThreadView {
+function withFailedTurn(thread: SessionListItem): SessionListItem {
   return thread.metadata.threadId === IDLE_THREAD
     ? {
         ...thread,
@@ -310,11 +312,11 @@ type Flag =
   | "threadDatabaseDisconnected"
   | "threadStreamDropped"
   | "inventoryStreamDropped"
-  | "threadSyncReconnecting"
+  | "sessionHistorySyncReconnecting"
   | "threadWindowWaiting"
   | "threadCatchingUp"
   | "threadSavedCatchingUp"
-  | "threadSyncUnavailable"
+  | "sessionHistorySyncUnavailable"
   | "commandAdmissionTimedOut"
   | "commandSubmissionRefused"
   | "dispatchWatchUnavailable"
@@ -343,39 +345,28 @@ type Flag =
   | "actionsWaiting";
 const retainedVolumes = [
   {
-    backing: { case: "kubernetes" as const, value: { storageClass: "hdd" } },
-    request: {
-      uid: "98f6fba0-f271-4533-a721-b15667023ab1",
-      purpose: "Workspace",
-      capacityBytes: 107374182400n,
-      layout: "DirectoryTree",
-    },
-    claimUid: "claim-1",
-    backingState: "Bound",
+    poolUid: "test-pool-uid",
+    backing: { case: "kubernetes" as const, value: { storageClass: "hdd", claimUid: "claim-1", state: State.BOUND } },
+    uid: "98f6fba0-f271-4533-a721-b15667023ab1",
+    purpose: VolumePurpose.WORKSPACE,
+    capacityBytes: 107374182400n,
+    layout: VolumeLayout.DIRECTORY_TREE,
   },
   {
-    backing: { case: "kubernetes" as const, value: { storageClass: "ssd" } },
-    request: {
-      uid: "de124a9d-f271-4533-a721-b15667023ab2",
-      purpose: "HarnessStore",
-      capacityBytes: 10737418240n,
-      layout: "DirectoryTree",
-    },
-    claimUid: "claim-2",
-    backingState: "Bound",
-    environmentName: "ready-sandbox",
-    environmentUid: "ready-sandbox-uid",
+    poolUid: "test-fast-pool-uid",
+    backing: { case: "kubernetes" as const, value: { storageClass: "ssd", claimUid: "claim-2", state: State.BOUND } },
+    uid: "de124a9d-f271-4533-a721-b15667023ab2",
+    purpose: VolumePurpose.HARNESS_STORE,
+    capacityBytes: 10737418240n,
+    layout: VolumeLayout.DIRECTORY_TREE,
+    environmentUid: requiredSandbox("ready-sandbox").uid,
   },
   {
-    backing: { case: "kubernetes" as const, value: { storageClass: "ssd" } },
-    request: {
-      uid: "fc25c091-bb49-4553-8bed-f4d704ed26c5",
-      purpose: "HarnessStore",
-      capacityBytes: 10737418240n,
-      layout: "RawDiskImage",
-    },
-    claimUid: "claim-3",
-    backingState: "Bound",
+    backing: { case: "kubernetes" as const, value: { storageClass: "ssd", claimUid: "claim-3", state: State.BOUND } },
+    uid: "fc25c091-bb49-4553-8bed-f4d704ed26c5",
+    purpose: VolumePurpose.HARNESS_STORE,
+    capacityBytes: 10737418240n,
+    layout: VolumeLayout.RAW_DISK_IMAGE,
   },
 ].map((volume) => create(VolumeSchema, volume));
 
@@ -394,7 +385,7 @@ function droppedBefore(flag: Flag, method: { name: string }, resource = ""): boo
   return false;
 }
 
-const threadSync = fixtureThreadSync({
+const sessionHistorySync = fixtureSessionHistorySync({
   rows: (threadId) => threadState.threadEntityRows(threadId),
   body: ({ ownerId, field, generation, chunkCount }) =>
     payloadBodies
@@ -402,9 +393,9 @@ const threadSync = fixtureThreadSync({
       ?.chunks.slice(0, Number(chunkCount))
       .join("") ?? null,
   state: () =>
-    flags.has("threadSyncUnavailable")
+    flags.has("sessionHistorySyncUnavailable")
       ? "unavailable"
-      : flags.has("threadSyncReconnecting")
+      : flags.has("sessionHistorySyncReconnecting")
         ? "reconnecting"
         : flags.has("threadWindowWaiting")
           ? "waiting"
@@ -631,12 +622,12 @@ registerRoutes(
   rpcRoute(EnvironmentService.method.watchVolumes, (_input, signal) => {
     if (droppedBefore("volumeStreamDropped", EnvironmentService.method.watchVolumes))
       fail(Code.Unavailable, "the harness dropped this stream");
-    let previous = new Set(retainedVolumes.map((v) => v.request!.uid));
+    let previous = new Set(retainedVolumes.map((v) => v.uid));
     return liveRpcWatch(
       EnvironmentService.method.watchVolumes,
       [...retainedVolumes.map((value) => ({ frame: { case: "upsert" as const, value } })), caughtUp],
       () => {
-        const current = new Set(retainedVolumes.map((v) => v.request!.uid));
+        const current = new Set(retainedVolumes.map((v) => v.uid));
         const removed = [...previous]
           .filter((uid) => !current.has(uid))
           .map((uid) => ({ frame: { case: "removed" as const, value: { uid } } }));
@@ -647,21 +638,36 @@ registerRoutes(
       flags.has("volumeStreamDropped")
     );
   }),
-  rpcRoute(EnvironmentService.method.listStoragePools, () => ({ pools: [{ uid: "test-pool-uid", name: "builds" }] })),
-  rpcRoute(EnvironmentService.method.createVolume, (request) => {
-    if (request.capacityBytes > 64n << 30n) return fail(Code.ResourceExhausted, "Pool capacity exceeded");
+  rpcRoute(EnvironmentService.method.listStoragePools, () => ({
+    pools: [
+      { uid: "test-pool-uid", name: "builds", storageClass: "hdd", ceilingBytes: 200n << 30n },
+      { uid: "test-fast-pool-uid", name: "fast", storageClass: "ssd", ceilingBytes: undefined },
+    ].map(({ uid, name, storageClass, ceilingBytes }) => ({
+      uid,
+      name,
+      spec: { backend: { case: "kubernetes" as const, value: { storageClass } }, ceilingBytes },
+      requestedBytes: retainedVolumes.reduce((sum, v) => (v.poolUid === uid ? sum + v.capacityBytes : sum), 0n),
+    })),
+  })),
+  rpcRoute(EnvironmentService.method.createVolume, ({ uid, purpose, layout, capacityBytes, poolUid }) => {
+    if (capacityBytes > 64n << 30n) return fail(Code.ResourceExhausted, "Pool capacity exceeded");
     const volume = create(VolumeSchema, {
-      request,
-      backing: { case: "kubernetes", value: { storageClass: "test-storage" } },
-      claimUid: "created-claim",
-      backingState: "Pending",
+      uid,
+      purpose,
+      layout,
+      capacityBytes,
+      poolUid,
+      backing: {
+        case: "kubernetes",
+        value: { storageClass: "test-storage", claimUid: "created-claim", state: State.PENDING },
+      },
     });
     retainedVolumes.push(volume);
     publishStreams(EnvironmentService.method.watchVolumes);
     return { volume };
   }),
   rpcRoute(EnvironmentService.method.deleteVolume, ({ uid }) => {
-    const index = retainedVolumes.findIndex((v) => v.request?.uid === uid);
+    const index = retainedVolumes.findIndex((v) => v.uid === uid);
     if (index === -1 || retainedVolumes[index]!.environmentUid)
       throw new ConnectError("Volume unavailable", Code.Aborted);
     retainedVolumes.splice(index, 1);
@@ -1274,8 +1280,9 @@ const visualHarness = {
   },
   mountApp(route: string): void {
     window.location.hash = route;
-    const sync = currentPagedHistory === null ? threadSync.sync : createThreadSync(currentPagedHistory.reads);
-    mount(<App threadSync={sync} />);
+    const sync =
+      currentPagedHistory === null ? sessionHistorySync.sync : createSessionHistorySync(currentPagedHistory.reads);
+    mount(<App sessionHistorySync={sync} />);
   },
   /** This page runs one build while the server holds another, as in a tab left open over a rollout. */
   serveNewBuild(): void {
@@ -1421,7 +1428,7 @@ const visualHarness = {
   set(flag: Flag, on = true): void {
     if (on) flags.add(flag);
     else flags.delete(flag);
-    threadSync.changed();
+    sessionHistorySync.changed();
   },
   setDispatcherActivity,
   publish(flag: keyof typeof publications): void {
@@ -1520,7 +1527,7 @@ const visualHarness = {
   },
   /** Serve the running thread from a `LiveThread`, empty and mid-turn, that `live()` extends. */
   liveThread(): void {
-    const thread = new LiveThread(RUNNING_THREAD, "live-turn", threadSync.changed);
+    const thread = new LiveThread(RUNNING_THREAD, "live-turn", sessionHistorySync.changed);
     sessionActivityOverrides.set(
       RUNNING_THREAD,
       observedActivity(RUNNING_THREAD, { attached: true, activeTurnId: thread.turnId })

@@ -1,563 +1,210 @@
 # Unified Environment API for callers
 
-**Design direction, 2026-12-28.** The integration app and agents compose the same
-RPCs. An agent can call gRPC directly or use one thin Action per RPC. Actions
-owns approval, delegation and the Action result. Give `CreateEnvironment` a
-typed compute spec, usable without a template. The app can prefill it from a
-preset; an agent can copy a working combination from a guide. Show the resolved
-settings, acting Identity and requested grants for approval when needed.
-Validate backend support at execution and return the accepted spec in
-`GetEnvironment`. Start with documented recipes and actionable errors (e.g.
-the VM requires a `BlockFilesystem` workspace but the supplied Volume is a
-`DirectoryTree`). No requirements discovery RPC is needed initially.
-
-The backend chooses implementation details such as the storage driver. A writable root
-can come with compute. It grants neither root privileges nor a retained workspace:
-
-- A [Pod](../../cluster/cdk8s/agentplane/environment_sandbox.py) loses its container
-  layer on container replacement. The isolated executor's home and `/tmp` use
-  `emptyDir` mounts that last for the Pod.
-- The [VM](../env/images/vm.nix) discards root writes at stop. The
-  [workspace and harness home](../controlplane/environments/docs/vm_sandboxes.md#guest-and-storage)
-  live on separate retained mounts.
-
-**Service RBAC.** Environments authorizes the effective caller on every RPC.
-For a direct agent call, use the authenticated Identity. For an Action, verify the
-[delegation](../docs/delegated_authorization.md) for that method and check
-the same Identity grants at dispatch. Action approval can permit forwarding
-a request. It supplies no Environment permissions. Never fall back to the
-Action Service's direct launcher role when a delegated request fails.
-
-The following exchanges sketch the proposed service contract. Single letters
-stand for IDs.
-Responses show selected fields. The new create and Volume rules extend today's
-[Environment rules](../docs/adr_environment_rules.md); see
-[current restrictions](#implementation-and-open-questions).
-
-## Caller scenarios
-
-An [execution-only Environment](service_and_storage_boundaries.md#could-an-action-box-be-an-execution-only-environment)
-can serve commands without hosting a Session. A native agent also needs retained
-harness state. Compare [a build](#agent-building-a-checkout) with
-[an app launch](#app-launching-a-native-agent), then see the
-[implementation sequence](#implementation-sequence).
-
-### Presets, grants and templates
-
-An **app preset** fills editable fields. A **service grant** limits what the
-caller can submit successfully. For example, the Build preset might fill in
-2 CPUs and a 20 GiB workspace. The operator can select it and change the CPU
-limit to 4. A builder with the exact grant below can launch at 2 CPUs without
-selecting any preset, but gets a refusal at 4 even if it sends `preset: Build`.
-Agent guides can suggest starting sizes for a workload, such as workspace,
-temporary disk and RAM for a local or remote Bazel build. These suggestions
-carry the same authority as an editable preset: none. Treat the preset name
-as optional provenance. The Volume grant separately
-checks the pool, purpose, layout and size when the workspace is created.
-
-Today's [EnvironmentTemplate](../controlplane/environments/templatespec/types.go)
-also supplies the actual Pod or VM definition. Keep that construction in the
-backend. For example, callers need not specify how to mount credentials or
-connect a proxy sidecar. Start with one service implementation per supported
-case. If operators need several implementations for the same caller options,
-decide whether their differences warrant another typed option. Avoid requiring
-callers to name a mutable template to get the requested behavior.
-
-### Which agents can launch a build Pod?
-
-An operator gives builders A and B the same role. Each can launch only as
-itself, with one workspace it created in pool P. The operator configures P
-to use a disposable StorageClass. Here is the proposed
-Crossplane PolicySet:
-
-```yaml
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata: { name: build-pods }
-spec:
-  forProvider:
-    rules:
-      - type: environment
-        operations: [create]
-        launches:
-          - boundIdentity: { self: true }
-            workspace: required
-            harnessStore: absent
-            wakeOnSend: false
-            compute:
-              kubernetesPod:
-                containers:
-                  - name: executor
-                    securityContext: { readOnlyRootFilesystem: true }
-                    resources:
-                      requests: { cpu: 500m, memory: 1Gi, ephemeral-storage: 4Gi }
-                      limits: { cpu: "2", memory: 4Gi, ephemeral-storage: 24Gi }
-                    volumeMounts:
-                      - { name: tmp, mountPath: /tmp }
-                volumes:
-                  - name: tmp
-                    emptyDir: { sizeLimit: 20Gi }
-      - type: volume
-        operations: [create]
-        volumes:
-          - pool: { uid: P }
-            purpose: Workspace
-            layout: DirectoryTree
-            maxCapacityBytes: "21474836480"
-      - type: volume
-        operations: [read, attach, delete]
-        volumes:
-          - pool: { uid: P }
-            purpose: Workspace
-            createdBy: { self: true }
-```
-
-A policy writer binds the role once per Identity with
-[PolicyService](../policy/api/policy_service.proto). The resulting bindings
-pin both the subject and the set by UID. The agents cannot issue these grants.
-
-```text
-GrantIdentityPolicyBinding {identityName: builder-a, identityUid: A, policySets: [build-pods], idempotencyKey: builds-a}
-→ {binding: {spec: {subject: {identity: {uid: A}}, policySetRefs: [{name: build-pods, uid: R}]}}}
-GrantIdentityPolicyBinding {identityName: builder-b, identityUid: B, policySets: [build-pods], idempotencyKey: builds-b}
-→ {binding: {spec: {subject: {identity: {uid: B}}, policySetRefs: [{name: build-pods, uid: R}]}}}
-```
-
-Environments reads the effective PolicySets through its policy watch. A
-missing grant denies the launch. If the reader is unhealthy or hasn't synced,
-fail closed. Require **one complete launch entry** to match. Compare typed values after
-normalizing quantities (2 CPU equals 2000m). Never combine the requests from one
-entry with the limits from another. Missing required options fail validation.
-Unlisted optional settings must stay at their defined defaults (no extra inbox
-tags, for example). The service constructs the Pod, including its security
-context, credentials and mounts. This API accepts no raw Pod patches.
-Persist the checked spec so changing an app preset cannot change a retry or wake.
-
-**Agentplane supplies images.** Keep image selection out of grants and
-launch requests. Follow the [existing template](../../cluster/cdk8s/agentplane/environment_sandbox.py):
-Flux image automation updates deployment pins. Environments picks the
-executor image and assembles the proxy sidecar, including its image,
-credentials and mounts. Record the resolved digests for each Pod incarnation.
-Retry the same incarnation with those digests. **Suspend then resume picks
-up new images.** Explicit resume, automatic wake and Pod replacement resolve
-the latest pins. Test by updating both pins while a Pod runs: the running
-Pod keeps its images, then suspend and resume starts a new Pod with both
-new digests and the same retained Volume UIDs.
-
-**Bound scratch space.** Accept a typed subset of the Pod spec: one executor,
-its resources, `readOnlyRootFilesystem`, and approved
-`emptyDir` mounts. Default to a read-only root. Require an explicit grant for
-a writable layer. Environments supplies the retained mounts and sets the rest
-of the security context. Reject extra containers and arbitrary volume sources.
-
-Require positive `ephemeral-storage` requests and limits for the executor
-and service-added containers, even with a read-only root. The scheduler uses
-requests. Disk-backed scratch, writable layers and logs share the Pod budget.
-Here /tmp can use up to 20 GiB **within** the executor's 24 GiB contribution
-to that budget. A memory-backed `emptyDir` counts against memory instead.
-
-[Kubelet eviction](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/#setting-requests-and-limits-for-local-ephemeral-storage)
-can lag writes. Verify that nodes account for local storage and use filesystem
-quotas where writes must fail at a hard boundary. Test that the rendered
-Pod rejects root writes, allows writes to /tmp and has the approved limits.
-
-**Allocate retained storage explicitly.** Only `CreateVolume` allocates it.
-`CreateEnvironment` accepts existing Volume UIDs. An omitted optional slot stays empty;
-a missing required UID fails validation. Neither omission nor a template allocates
-storage. Defer a portable scratch Volume with automatic deletion. `DeleteEnvironment`
-releases attachments after teardown; it never deletes Volumes. An agent can
-[separately delete a disposable workspace](#which-volumes-can-an-agent-delete)
-with the appropriate grant.
-
-### Agent building a checkout
-
-Builder A chooses a fresh Volume UUID W. With 20 GiB left in P, the first
-call consumes the remaining budget. An exact retry after a lost response
-returns W. A new 20 GiB allocation by B now gets `RESOURCE_EXHAUSTED`.
-
-```text
-CreateVolume {uid: W, poolUid: P, purpose: Workspace, layout: DirectoryTree, capacityBytes: "21474836480"}
-→ {volume: {request: {uid: W}, poolUid: P, createdByIdentityUid: A}}
-```
-
-A submits this proposed `CreateEnvironment` request, either directly or
-through a thin Action. The caller supplies the desired binding. Authentication
-supplies the caller UID used to evaluate `self`.
-
-```yaml
-name: build-42
-actingIdentityUid: A
-workspaceVolumeUid: W
-wakeOnSend: false
-compute:
-  kubernetesPod:
-    containers:
-      - name: executor
-        securityContext: { readOnlyRootFilesystem: true }
-        resources:
-          requests: { cpu: 500m, memory: 1Gi, ephemeral-storage: 4Gi }
-          limits: { cpu: "2", memory: 4Gi, ephemeral-storage: 24Gi }
-        volumeMounts:
-          - { name: tmp, mountPath: /tmp }
-    volumes:
-      - name: tmp
-        emptyDir: { sizeLimit: 20Gi }
-```
-
-Consider three attempts before the successful launch:
-
-| Change to the request                                             | Environments decision                                                                        |
-| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| A asks for `emptyDir.medium: Memory`, even via an approved Action | `PERMISSION_DENIED`: the grant allows disk only.                                             |
-| A sets `actingIdentityUid: B`                                     | `PERMISSION_DENIED`: the proposed binding fails `self`.                                      |
-| B asks to run as B with W                                         | B passes the launch rule but lacks `attach` on W. Hide W as `NOT_FOUND` if B cannot read it. |
-
-None reserves W or starts a Pod. Environments also rechecks grants when
-admitting a queued launch: if A's binding expired before dispatch, deny it.
-For the original request, check that W is compatible and available, reserve
-it with the Environment and return the new UID. The caller waits for the
-Runtime before opening an [Executor](../env/api/executor.proto) stream:
-
-```text
-CreateEnvironment (above)
-→ {name: build-42, uid: E}
-GetEnvironment {environmentUid: E}
-→ {environment: {uid: E, identityUid: A, observedState: {readiness: {state: READINESS_STATE_NOT_READY}}}}
-GetEnvironment {environmentUid: E}
-→ {environment: {uid: E, identityUid: A, observedState: {readiness: {state: READINESS_STATE_READY}}}}
-OpenSession {scope: {destination: {target: {name: build-42, uid: E}}}, requestId: open-1}
-→ {executionSessionId: X, incarnationUid: K}
-```
-
-Keep that stream open. Below, `scope` repeats the same destination with
-`expectedIncarnationUid: K`. Environments checks the current binding to A.
-X is an execution handle, not a hosted conversation. After preparing the
-checkout in W, run a build:
-
-```text
-StartProcess {scope, executionSessionId: X, requestId: start-1, processId: J,
-  cwd: "file:///state/workspaces/project", argv: ["./build.sh"],
-  environmentPolicy: {inherit: all, ignoreDefaultExcludes: true}}
-→ {processId: J, status: {outcome: OUTCOME_COMPLETED}}
-ReadProcess {scope, executionSessionId: X, requestId: read-1, processId: J, maxBytes: 65536, waitMs: 1000}
-→ {chunks: [{seq: "1", stream: stdout, data: "b2sK"}], nextSeq: "2", exited: false}
-ReadProcess {scope, executionSessionId: X, requestId: read-2, processId: J, afterSeq: "1", maxBytes: 65536}
-→ {exited: true, exitCode: 0}
-```
-
-A successful start acknowledges dispatch. Read the exit code separately.
-Never replay a command with an unknown outcome. Keep time and output bounds on
-[one-shot commands](../action_service/sandbox/README.md#tool-surface).
-
-For this example a policy writer grants A deletion on E after launch.
-Whether to issue that grant automatically is [open](#decisions-still-needed).
-
-```yaml
-rules:
-  - type: environment
-    operations: [delete]
-    environments:
-      - sandbox: { uid: E }
-        boundIdentity: { self: true }
-```
-
-Close the execution stream and tear down compute. W stays charged until retirement.
-
-```text
-DeleteEnvironment {environmentUid: E} → {}
-DeleteVolume {uid: W} → FAILED_PRECONDITION (still attached during teardown)
-ListVolumes {} → {volumes: [{request: {uid: W}, poolUid: P}]}  # after detach
-DeleteVolume {uid: W} → {}
-```
-
-To reuse W instead, skip the delete calls for W and pass its UID to the next
-launch, even from another Session of A. A shell that needs only the CLI could
-omit both Volumes if the Runtime and its grant allow it;
-[volume-free startup remains open](#decisions-still-needed).
-
-### App launching a native agent
-
-With storage defaults for both slots, the [app](../frontend/SPEC.md#runtime-diagnostics)
-starts each on **Create new**. The operator can choose **Use existing**
-independently for either slot. The app allocates the fresh Volumes as a
-manager and launches for Identity I. Today this requires a template.
-Here is the same flow with the proposed typed Pod spec, durable pool D
-and two fresh Volume UIDs.
-
-```text
-CreateVolume {uid: V, poolUid: D, purpose: Workspace, layout: DirectoryTree, capacityBytes: "21474836480"}
-→ {volume: {request: {uid: V}, poolUid: D}}
-CreateVolume {uid: H, poolUid: D, purpose: HarnessStore, layout: DirectoryTree, capacityBytes: "8589934592"}
-→ DEADLINE_EXCEEDED
-CreateVolume {uid: H, poolUid: D, purpose: HarnessStore, layout: DirectoryTree, capacityBytes: "8589934592"}
-→ {volume: {request: {uid: H}, poolUid: D}}
-CreateEnvironment {name: review-17, actingIdentityUid: I, workspaceVolumeUid: V, harnessStoreUid: H,
-  compute: {kubernetesPod: {
-    containers: [{name: executor, securityContext: {readOnlyRootFilesystem: true},
-      resources: {requests: {cpu: 500m, memory: 2Gi, ephemeral-storage: 1Gi},
-                  limits: {cpu: "2", memory: 8Gi, ephemeral-storage: 4Gi}},
-      volumeMounts: [{name: tmp, mountPath: /tmp}]}],
-    volumes: [{name: tmp, emptyDir: {medium: Memory, sizeLimit: 1Gi}}]}}}
-→ {name: review-17, uid: F}
-```
-
-After a partial allocation, **Retry launch** keeps both UIDs and the
-original settings. Choosing an existing workspace skips its create call.
-The app then calls [Dispatcher](../controlplane/session_dispatcher/api/session_dispatcher.proto)
-with its separate Session authority:
-
-```text
-CreateSession {sessionId: S, identity: {uid: I}, spec: {cwd: /state/workspaces/project,
-  placement: {environmentHosted: {environmentUid: F, harness: HARNESS_CODEX}}}}
-→ {session: {sessionId: S, identity: {uid: I}}}
-SubmitInput {sessionId: S, commandId: C, text: "Review the checkout."}
-→ {dispatch: {sessionId: S, commandId: C, environmentUid: F}}
-```
-
-For an Identity caller, [Session creation](../docs/adr_environment_rules.md#decisions)
-requires both `bind_session` on F and `session_access.create` on I. The
-build role grants neither. Suspend and resume F between uses. Moving the
-conversation requires [reattaching with H](session_environment_model.md#two-relationships-one-session);
-mounting V alone restores only files. A central Session using F solely for
-commands needs no local harness store.
-
-## Which fields belong to a backend?
-
-Keep the rules for who can allocate, attach, run and delete in Environments.
-Use typed variants for what only a particular backend can configure or observe.
-In the build example, the pool UID is the only part of `CreateVolume` that
-selects where to allocate the workspace. Here is the proposed split, using
-Docker as a possible second backend.
-
-- **StoragePool.** The UID, capacity budget and deletion policy apply across
-  backends. Operator configuration selects one target: for example,
-  `kubernetes { storageClass }` or `docker { daemonRef, driver }`.
-  Keep that target stable for the pool's lifetime. Editing the budget must never
-  redirect a retry or cleanup to another cluster or daemon.
-  **TODO: explicit Kubernetes clusters.** Use the single configured client
-  for now. Before supporting multiple clusters, migrate pools and compute to
-  a shared cluster UID. Store the API endpoint, CA and credential reference
-  on that record. Verify the expected `kube-system` namespace UID on connection;
-  cloned snapshots can share it, so it cannot authenticate the endpoint.
-- **Volume.** Record the UID, creator, pool UID, purpose, layout, requested bytes
-  and lifecycle independently of the backing object. Keep the exact backing
-  reference separate from the latest observation. For Kubernetes, pin the PVC
-  namespace, name and UID. A Docker backend must also distinguish the original
-  volume from a replacement under the same name. If it cannot safely identify
-  the original, refuse to attach or delete by name alone.
-- **Environment.** Keep the acting Identity, Volume UIDs, desired running state
-  and runtime readiness common. For managed compute, select a target and a
-  typed launch spec. Kubernetes Pod requests and limits belong in the Pod spec;
-  a Docker container could specify its own CPU and memory limits. Validate the
-  combination of compute and storage before launch. A Kubernetes Pod cannot
-  mount a Docker daemon's local volume just because both support `DirectoryTree`.
-  Commands still target the Environment UID. A running container alone does
-  not establish that its authenticated Runtime is ready to execute commands.
-
-**Pool budgets cover requested capacity.** Agentplane checks the sum of
-reservations when admitting an allocation. The storage backend decides whether
-and how to limit writes. Agentplane neither measures filesystem usage for this
-check nor requires proof of a driver limit, even for unattended allocations.
-For example, five active 20 GiB Volumes exhaust a 100 GiB pool whether they
-are empty or the driver lets them store more than 100 GiB in total.
-
-**Before adding a second backend**, move the database's required StorageClass
-into Kubernetes-specific storage. Keep the resolved class available even before
-the controller pins a PVC. Test allocation, retry and retirement with a backend
-fixture that has no PVCs or StorageClasses.
-
-## Implementation and open questions
-
-| Need                 | Today                                                                                                                 | Would become                                                                                                                                                                                                  |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Run commands         | `sandbox/exec`: one bounded Bash script over `pods/exec`                                                              | Actions over [`Executor`](../env/api/executor.proto): `OpenSession`, `StartProcess`, `ReadProcess`, `WriteProcess`, `SignalProcess`, `TerminateProcess`, `GetFileMetadata`, `OpenFile`/`ReadFile`/`CloseFile` |
-| Create               | `sandbox/create`; `orchestration_v1/launch_sandbox` approves, then calls `CreateEnvironment` with Identity and grants | a creation workflow over [EnvironmentService](../controlplane/environments/api/environment_service.proto) `CreateEnvironment`                                                                                 |
-| Inspect              | `sandbox/{list,get,get_template}`; `environments/{list,get}`                                                          | `ListEnvironments`, `GetEnvironment`, `ListEnvironmentTemplates`, `GetEnvironmentTemplate`                                                                                                                    |
-| Dispose and the rest | `sandbox/dispose`; `environments/resume`                                                                              | `DeleteEnvironment`, plus `Suspend`/`Resume`/`WakeEnvironment` and `SetEnvironmentIdentity` where they apply                                                                                                  |
-
-**Today.** EnvironmentService admits the app as manager by service SVID.
-Actions is a [launcher](../action_service/orchestration_v1/README.md#the-contract).
-Environment rules cover `read`, `resume` and `bind_session`. When enabled,
-the [Identity Executor](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
-checks the current binding on each direct or delegated call, including use
-of an existing handle. The standalone Runtime Gateway serves Central Sampler
-on a separate route.
-
-[Volume RPCs](../controlplane/environments/internal/service/SPEC.md#independent-volumes)
-are manager-only. Each explicit `CreateVolume` requires a pool UID. The
-[Volume API](../controlplane/environments/api/environment_service.proto)
-reports the assignment as `volume.poolUid` and the resolved class as
-`volume.kubernetes.storageClass`. `CreateEnvironment` requires a template.
-Staging still allocates an unpooled retained Volume for each omitted slot
-([template schema](../controlplane/environments/templatespec/types.go),
-[durable state](../env/runtime/SPEC.md#durable-state-and-recovery)):
-
-- **State volume:** `session-resources.db` (Session admission records, History ingress
-  acknowledgements and the Environment seal, under `environments/<environment>/` when scoped);
-  `sessions/<session>/journal.sqlite` and `sessions/<session>/claude/` (`CLAUDE_CONFIG_DIR`);
-  `codex/` (`CODEX_HOME`); in a VM, the harness `HOME` at `/state/home`. A HarnessStore Volume
-  fills this slot and can move to another Environment.
-- **Workspace volume:** working files under `/state/workspaces`. The isolated Pod executor
-  mounts only this claim ([Pod template](../../cluster/cdk8s/agentplane/environment_sandbox.py)).
-
-Runtime hashes the paths `execution/` and `commands/` under the state directory into systemd
-scope names. Neither path holds stored data.
+**Goal:** let an operator or agent allocate storage, launch compute with explicit
+Volume UIDs and run commands through the same service APIs. A builder should be
+able to keep a checkout across Pods without hosting a Session. A native agent
+needs its original HarnessStore to resume, even if its workspace changes.
 
 ## Implementation sequence
 
-**First milestone:** one builder allocates a workspace, launches an allowed
-Pod as itself, runs a build, deletes the Environment and reuses the checkout
-on a second Pod. No hosted Session or HarnessStore is needed. Verify that a
-second builder with the same role cannot access the first builder's workspace.
-
 ### Finish operator storage rollout
 
-1. Staging's `hdd-local` and `ssd-local` operator pools are Ready and Synced,
-   both without ceilings. Run the [disposable workspace check](../../cluster/providers/agentplane/README.md#staging-rollout-and-operator-smoke-check)
-   on each. Verify the pool UID, retry without a second charge and read a
-   marker after Pod replacement. With operator approval, retire the disposable
-   Volume. Verify the charge ends only after PVC absence and retirement.
-   Record each retained PV for operator cleanup.
-2. Configure both slots in [staging presets](../../cluster/cdk8s/agentplane/staging_config.py)
-   with a pool name, compatible layout and exact byte count per
-   [VolumeDefaults](../app/public_config.proto). The app resolves names to UIDs.
-   Verify a fresh launch and one with a reused workspace.
-3. Switch [the old launcher](../action_service/orchestration_v1/launch.go)
-   and remaining template callers to explicit Volume UIDs. Remove **Template
-   default** and implicit allocation once no caller depends on omission.
-4. [Inventory active unpooled Volumes](../controlplane/environments/internal/service/SPEC.md#roll-out-storage-pools).
-   Keep them usable without migration or backfill. Check attachments, retained
-   data and Session dependencies. Use normal deletion only for Volumes the
-   operator approves for retirement. Require a pool on active rows once none
-   remain unpooled. Preserve retired UIDs, including unpooled ones.
+**Merged, 2026-12-28.** See the [typed API](../controlplane/environments/api/environment_service.proto),
+[pool accounting and Volume recovery](../controlplane/environments/internal/service/SPEC.md#storage-pools),
+[app inventory, selection and launch retries](../frontend/SPEC.md#runtime-diagnostics)
+and [storage Actions](../action_service/SPEC.md#session-delegation-actions).
+The [staging configuration](../../cluster/cdk8s/agentplane/staging.py) grants
+all live Identities pool reads and [caller-Identity auto-approval](../action_service/README.md#execution-profiles).
+Pool reads confer no Volume access. Auto-approval covers Actions running as the
+caller; the backend still checks that caller's grants. Service execution needs
+separate approval. These changes establish the contracts and staging policy.
+The operator workflow still needs an end-to-end check.
+
+**Still to verify or enable:**
+
+1. **Activate storage Actions in staging.** [#28672](https://github.com/agentydragon/ducktape/pull/28672)
+   is separate from the merged Action definitions and
+   [unary Volume manager role](../controlplane/environments/internal/service/SPEC.md#independent-volumes).
+   Verify the deployed catalog, resolved profiles and effective permissions:
+   a caller can list pools, a delegated Volume call fails,
+   and the reviewed service profile can manage Volumes. Never retry a denied
+   delegated request as the service.
+2. **Support paired launch and cleanup.** The
+   [orchestration launcher](../action_service/orchestration_v1/README.md#the-contract)
+   still needs a reviewed path for an explicit workspace and HarnessStore.
+   Test attachment authority separately from allocation. Verify cleanup of a
+   suspended launch by exact Environment UID, release of reservations after
+   teardown and independent retirement of approved disposable Volumes.
+3. **Verify both operator pools.** Staging's `hdd-local` and `ssd-local` were
+   observed Ready and Synced without ceilings. Run the
+   [disposable workspace check](../../cluster/providers/agentplane/README.md#staging-rollout-and-operator-smoke-check)
+   on each. Verify one charge across retries and a marker surviving Pod
+   replacement. Get operator approval before deletion. Confirm retirement,
+   release of the charge and the retained PVs left for cleanup.
+4. **Default the app to explicit allocations.** [#28606](https://github.com/agentydragon/ducktape/pull/28606)
+   would set both slots in the staging Pod presets. Verify a fresh launch,
+   a reused workspace, and recovery after a lost reply without reallocating.
+5. **Retire implicit allocation.** Today omitted slots can still allocate
+   unpooled Volumes from the template. Move remaining callers to explicit UIDs
+   before removing **Template default**. Then require UIDs for required slots
+   and leave omitted optional slots empty. Follow the
+   [unpooled inventory and retirement procedure](../controlplane/environments/internal/service/SPEC.md#roll-out-storage-pools)
+   before requiring pools on all active records.
 
 ### Enable the builder workflow
 
-1. **Runtime without a HarnessStore.** Separate Executor startup from opening
-   the native Session database. Start a workspace-only Pod, run a command,
-   replace the Pod and read the result from the workspace. Assert that no
-   harness PVC was allocated. Refuse native Session placement on this target
-   and test that the hosted path still recovers its Session after replacement.
-2. **Agent Volume grants.** Use [separate capped pools](#how-much-can-agents-allocate-without-approval).
-   Record the effective creator UID, authorize creation against the pool,
-   filter inventory and check attach and delete separately. Exercise direct
-   and delegated calls. Verify that another Session of A with the grant can
-   reuse W, while B cannot read, attach or delete it.
-3. **Direct launch.** Settle Pod fields and matching rules. Implement the typed
-   launch request and Environments evaluator together. Require explicit UIDs
-   for required slots. Enable `identity_executor` and run the
-   [build exchange](#agent-building-a-checkout), including the three refusals.
-   Use an explicit per-Environment delete grant for this test.
-4. **Actions.** Resolve execution stream lifetime and output bounds before
-   replacing `sandbox/exec`. Add thin Actions over the authorized RPCs.
-   Allow delegation only for the required Executor methods. Repeat the build
-   through Actions, including a grant expiring or a rebind before dispatch.
+**Proposed acceptance test.** Give builders A and B the same limited role.
+A creates workspace W in a capped pool, launches a Pod as A, runs a build,
+deletes the Environment and reuses W on a second Pod from another Session of A.
+B cannot discover, attach or delete W. This needs new service grants.
 
-**Stop and delete authority.** For now, if A launches an Environment for B,
-only the operator or an approved Action using an Action Service execution
-profile may stop or delete it. Require direct service authority for that
-operation and the exact Environment UID. Neither A's launch nor B's binding
-confers this right. Test both callers directly and through delegated Actions.
-An approval for a delegated call never switches it to service authority.
-Stopping preserves attachments; deletion releases them after teardown.
-Neither deletes the Volumes.
+1. **Start without a HarnessStore** ([#28579](https://github.com/agentydragon/ducktape/pull/28579)).
+   Start Executor without opening the native Session database. Verify no harness
+   PVC, refuse native Session placement, and test hosted Session recovery
+   separately. A central Session can use this target solely for commands.
+2. **Authorize storage.** Record the effective creator UID and implement
+   [separate grants for allocation, read, attachment and deletion](#agent-volume-grants).
+   Exercise them directly and via [delegation](../docs/delegated_authorization.md).
+3. **Authorize launch.** Extend [Environment rules](../docs/adr_environment_rules.md)
+   and `CreateEnvironment` together for [typed Pod requests](#typed-launch).
+   Refuse A launching as B, A changing disk scratch to memory without a grant,
+   and B launching with W. None may reserve W or start compute.
+4. **Run the build.** Enable [Identity Executor](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization).
+   Wait for authenticated Runtime readiness, hold the [execution stream](../env/api/executor.proto)
+   and pin the incarnation. Check process exit separately from dispatch;
+   never replay a command with an unknown outcome. Use an explicit delete
+   grant on this Environment UID for the test.
+5. **Repeat through Actions.** Keep [Action boxes](../action_service/sandbox/README.md)
+   separate until stream lifetime and command limits are settled. Add thin
+   Actions for the required Executor methods only. Recheck the current grant
+   and binding at dispatch, including expiration or rebind while queued.
 
-### Decisions still needed
+## Example exchanges
 
-- **Pod options.** Keep
-  [one exact combination](#which-agents-can-launch-a-build-pod) per rule
-  or also support ranges for CPU, memory and temporary storage?
-- **Self-service lifecycle.** For a launch by A as A, should creation issue
-  [a delete grant on the exact UID](environment_rules.md#remaining-operations),
-  or should a standing rule match both creator and current binding? Decide
-  which stop and resume operations to expose on execution-only Environments.
-- **Execution through Actions.** An [execution session](../env/runtime/execution/SPEC.md#sessions-and-effects)
-  lives on a held `OpenSession` stream. Who keeps it open between unary
-  calls and cleans up after the caller disappears? Where should the timeout
-  and output bounds of today's `sandbox/exec` live?
-- **Zero retained Volumes.** Can a CLI-only Environment also omit its workspace?
-  The first milestone requires only that execution can omit the HarnessStore.
-- **Sharing.** How should operators grant another Identity access to a Volume?
-  What must happen to attachments when the Environment changes Identity?
+IDs are abbreviated. Requests and replies show selected fields.
 
-## How much can agents allocate without approval?
+**Proposed: builder A reuses a checkout.** The typed Pod request and the
+builder's Volume grants are proposals. Here `pod` names the same spec in
+both calls. The 20 GiB disk scratch limit fits inside the executor's 24 GiB
+ephemeral storage budget.
 
-Use separate [storage pools](../controlplane/environments/internal/service/SPEC.md#storage-pools)
-with explicit ceilings for unattended builds. For example, a 20 GiB request
-limit alone lets one agent reserve 200 GiB across ten requests. A 100 GiB pool
-caps reservations across all builders sharing it, even as new Identities join.
-Decide whether each builder also needs an individual quota. Keep the uncapped
-operator pools out of agent grants.
-
-Check the caller's create grant before reserving capacity. Check compute and
-storage compatibility before launch: [node affinity](../controlplane/environments/docs/sandbox_storage.md)
-can pin a workspace to a node the compute target excludes.
-
-**Possible later extension: compute pools.** Give each pool one CPU and memory
-budget. An idle machine still counts, and a single machine can run multiple builds.
-The backend computes each Environment's charge from its resource limits.
-
-For Kubernetes, validate requests and limits in the Pod spec at creation. The
-scheduler uses requests. The pool charges limits, including those of sidecars.
-For example, four [build containers](../../cluster/cdk8s/agentplane/command_sandbox.py)
-with the [build role](#which-agents-can-launch-a-build-pod) request 2 CPU cores and 4 GiB together but charge 8 cores
-and 16 GiB before sidecars. Show the caller the full charge.
-
-Suspended Environments count against storage pools only. Keep the compute pool
-UID and release the CPU and RAM reservation once compute stops. Both explicit
-resume and automatic wake must reserve capacity again. If another Identity
-wakes the Environment, does wake authority suffice or must that Identity also
-have permission to allocate from the pool?
-
-## Which Volumes can an agent reuse?
-
-Require an explicit `attach` grant on every supplied Volume. Neither pool
-access, creation nor the Environment binding confers reuse rights. In the
-[proposed build role](#which-agents-can-launch-a-build-pod), the operator
-grants access to workspaces in P with `createdBy: { self: true }`. Require the
-creator, effective caller and proposed acting Identity UIDs to match. Another
-Session of that Identity can reuse the checkout while the grant holds.
-Operator-created Volumes and those with unknown provenance do not match.
-Keep compatibility and exclusive reservation checks.
-
-## Which Volumes can an agent delete?
-
-Give agents a standing [PolicySet](../docs/adr_environment_rules.md) rule for
-disposable build workspaces. Keep durable workspaces and HarnessStores under
-operator control. Example proposed syntax:
-
-```yaml
-rules:
-  - type: volume
-    operations: [delete]
-    volumes:
-      - pool: { uid: <builds-pool-uid> }
-        purpose: Workspace
-        createdBy: { self: true }
+```text
+CreateVolume {uid: W, poolUid: P, purpose: VOLUME_PURPOSE_WORKSPACE,
+  layout: VOLUME_LAYOUT_DIRECTORY_TREE, capacityBytes: "21474836480"} → {volume: {uid: W}}
+pod = {containers: [{name: executor, securityContext: {readOnlyRootFilesystem: true},
+  resources: {requests: {cpu: 500m, memory: 1Gi, ephemeral-storage: 4Gi},
+              limits: {cpu: "2", memory: 4Gi, ephemeral-storage: 24Gi}},
+  volumeMounts: [{name: tmp, mountPath: /tmp}]}],
+  volumes: [{name: tmp, emptyDir: {sizeLimit: 20Gi}}]}
+CreateEnvironment {name: build-1, actingIdentityUid: A, workspaceVolumeUid: W,
+  compute: {kubernetesPod: pod}} → {uid: E}
+# Wait for readiness, build in W and close the execution stream.
+DeleteEnvironment {environmentUid: E} → {}
+# Wait for W to detach. W stays charged to P until retirement.
+CreateEnvironment {name: build-2, actingIdentityUid: A, workspaceVolumeUid: W,
+  compute: {kubernetesPod: pod}} → {uid: F}
 ```
 
-On `DeleteVolume(W)`, check the current grant against the stored pool UID,
-purpose and creator together. Two Sessions acting as the same Identity
-can clean up each other's builds. This rule excludes a workspace an operator
-created for them. Require an explicit `createdBy: { any: true }` for pool-wide
-cleanup. Reject an omitted creator selector. Block deletion while the Volume is
-reserved (including during suspension) or held for inspection.
+**Current: operator app launches a native Session.** A manager can supply a
+pair with a template today. Preset defaults and reviewed launch via Actions
+are separate rollout steps. For an existing workspace, skip the first call.
 
-Pool usage measures active claims. Environments does not track physical
-reclamation after PVC deletion. With Kubernetes `Retain`, the data can still
-occupy disk after the charge ends. For disposable builds, prefer a class with
-the `Delete` reclaim policy (e.g. [`piraeus-ssd-local-delete`](../../cluster/cdk8s/piraeus_storage.py)).
-Keep execution and deletion records outside the writable workspace.
+```text
+CreateVolume {uid: V, poolUid: D, purpose: VOLUME_PURPOSE_WORKSPACE,
+  layout: VOLUME_LAYOUT_DIRECTORY_TREE, capacityBytes: "53687091200"} → {volume: {uid: V}}
+CreateVolume {uid: H, poolUid: D, purpose: VOLUME_PURPOSE_HARNESS_STORE,
+  layout: VOLUME_LAYOUT_DIRECTORY_TREE, capacityBytes: "8589934592"} → {volume: {uid: H}}
+CreateEnvironment {name: review-1, template: environment-tools, actingIdentityUid: I,
+  workspaceVolumeUid: V, harnessStoreUid: H} → {uid: G}
+CreateSession {sessionId: S, identity: {uid: I}, spec: {cwd: /state/workspaces/project,
+  placement: {environmentHosted: {environmentUid: G, harness: HARNESS_CODEX}}}} → {session: {sessionId: S}}
+```
 
-## Environment lifetime and current Action boxes
+## Proposed service contracts
 
-**Working preference.** When the last compute and storage resources are gone, avoid
-keeping an empty Environment just to hold a name and configuration. Revisit this if
-something needs to address the same target across replacement of all those resources.
+### Agent Volume grants
 
-Today `sandbox/create` starts a plain Pod from an offered template for the requesting Identity.
-`sandbox/exec` runs a bounded script through Kubernetes `pods/exec`. Actions checks its box labels
-and the caller's Identity UID. A hosted Environment has a separate inventory and creation path.
-Use the [Identity Executor](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
-for commands on those Environments. Keep [Action box provisioning](../action_service/sandbox/README.md)
-separate until [convergence](task_freezer.md#sandbox_box_convergence--sandboxes-and-action-boxes-as-one-object-type).
+- **Allocate.** Use separate capped pools with disposable storage. Match the
+  pool UID, purpose, layout and size before reserving capacity. A 20 GiB
+  per-request limit still permits ten requests for 200 GiB; a 100 GiB ceiling
+  bounds all builders' reservations together. Keep uncapped operator pools
+  out of unattended grants.
+- **Read and attach.** Filter inventory and require an explicit attach grant
+  for each Volume. For a builder's own workspace, match the stored creator,
+  effective caller and proposed acting Identity by UID. Unknown provenance
+  and operator-created Volumes fail that test. Check compatibility, including
+  [node affinity](../controlplane/environments/docs/sandbox_storage.md), and
+  exclusive reservation before launch.
+- **Delete.** Allow cleanup of disposable workspaces only with a current rule
+  matching pool, purpose and creator. Require an explicit creator selector:
+  `self` lets Sessions of one Identity clean up each other's builds; `any`
+  allows pool-wide cleanup. Refuse deletion during reservation, suspension
+  or inspection. Keep durable workspaces and HarnessStores under operator
+  control. Prefer a [Delete reclaim policy](../../cluster/cdk8s/piraeus_storage.py)
+  for disposable builds and keep audit records outside the workspace.
+
+### Typed launch
+
+Let callers specify compute without naming a mutable
+[template](../controlplane/environments/templatespec/types.go). App presets
+and guide recipes supply editable starting values. Show resolved settings,
+acting Identity and requested grants for review. Persist the checked spec
+for retries and wake, return it in `GetEnvironment` and explain unsupported
+combinations. Start with actionable errors rather than a discovery RPC.
+
+Require one complete grant entry to match the normalized request. For example,
+a builder can launch only as itself with one workspace, no HarnessStore,
+`wakeOnSend: false` and a specific Pod configuration. Treat 2 CPU and 2000m
+as equal. Never mix requests and limits from different entries. Require
+defaults for unlisted optional fields. Deny on missing or stale policy.
+
+- Accept one executor, its resources, approved `emptyDir` mounts and a
+  read-only root by default. A writable layer needs an explicit grant.
+  Reject arbitrary Pod patches, extra containers and volume sources.
+- Require positive ephemeral storage requests and limits for every container.
+  Disk scratch, logs and writable layers share that budget. Memory-backed
+  scratch counts against RAM. Test root and scratch writes and node accounting;
+  [eviction](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/#setting-requests-and-limits-for-local-ephemeral-storage)
+  can lag writes. Use quotas where limits must be hard.
+- The service supplies security settings, credentials, retained mounts and
+  [executor and proxy images](../../cluster/cdk8s/agentplane/environment_sandbox.py).
+  Pin digests for retries of one incarnation. Verify that replacement,
+  resume and automatic wake pick up new pins with the same Volume UIDs.
+
+If A launches for B, reserve stop and deletion for the operator or an approved
+Action with direct service authority on that exact UID. Neither launching nor
+being bound grants those rights. Test both callers directly and via Actions.
+Stopping preserves attachments; deletion releases them after teardown.
+
+### Additional backends
+
+Keep authorization, reservations and lifecycle common. Put backend options
+and observations in typed variants. Before adding a non-Kubernetes backend,
+move the required StorageClass into Kubernetes-specific storage. Test
+allocation, retry and retirement without PVCs. A matching layout alone cannot
+make a Docker volume mountable by a Pod. Refuse to attach or delete by name
+when a backend cannot distinguish a replacement.
+
+Keep a pool's backend target immutable. Before supporting multiple clusters,
+share a cluster UID between pools and compute. Store endpoint, CA and credential
+reference on that record. Verify the expected `kube-system` namespace UID as
+a cross-check; cloned snapshots can share it.
+
+## Decisions still needed
+
+- **Launch and quotas.** Allow ranges for CPU, memory and scratch, or require
+  exact combinations? Does each builder need an individual quota? If compute
+  pools charge limits including sidecars, release capacity after stop and
+  reserve it again on resume or wake. Does a different Identity waking a
+  machine need separate pool authority?
+- **Lifecycle.** For a self-launch, issue a [delete grant on the exact UID](environment_rules.md#remaining-operations)
+  or match creator and current binding? Which stop and resume operations
+  should an execution-only target support? Can a CLI-only target omit both
+  Volumes? Prefer retiring the Environment when all resources are gone unless
+  a caller needs the same address across complete replacement.
+- **Sharing.** How can operators grant another Identity access to a Volume?
+  What happens to attachments on rebind?
+- **Execution.** Who holds the [OpenSession stream](../env/runtime/execution/SPEC.md#sessions-and-effects)
+  across unary Actions and closes it when the caller disappears? Where should
+  the timeout and output bounds of [sandbox/exec](../action_service/sandbox/README.md#tool-surface)
+  live?

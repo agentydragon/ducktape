@@ -195,7 +195,10 @@ export function exportQuotaShellTest(indicator, { setNow, tintClasses, quotaRowT
       indicator._renderPanel();
       indicator._renderPopup();
     },
-    SetViewForTest: (view) => indicator._acceptView(view),
+    SetViewForTest: (view) =>
+      indicator._acceptView(view, (data) => {
+        if (!data || !Array.isArray(data.providers)) throw new Error("invalid AIQuota view");
+      }),
     ConnectDaemon: () => indicator._daemon.connect(),
     FetchView: () => indicator._daemon.fetchView(),
     GetCurrentView: () => indicator._remoteView,

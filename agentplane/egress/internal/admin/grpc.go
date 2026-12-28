@@ -29,9 +29,6 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// watchWriteTimeout bounds how long a slow reader can hold an egress decision watch.
-const watchWriteTimeout = 5 * time.Second
-
 // Decisions reads a subject's retained decisions; a nil subject selects the refusals that never
 // authenticated.
 type Decisions interface {
@@ -58,6 +55,7 @@ type Index interface {
 
 // Service is the admin gRPC API. Methods admits its callers.
 type Service struct {
+	watchWriteTimeout time.Duration
 	egressadminpb.UnimplementedEgressAdminServiceServer
 	decisions     Decisions
 	changes       Changes
@@ -71,6 +69,9 @@ type Service struct {
 
 // ServiceOptions are what a Service reads.
 type ServiceOptions struct {
+	WatchWriteTimeout     time.Duration
+	WindowSubscriberQueue int
+
 	Decisions     Decisions
 	Changes       Changes
 	HistoryHealth HistoryHealth
@@ -96,10 +97,11 @@ func NewService(options ServiceOptions) *Service {
 	draining, drain := context.WithCancel(context.Background())
 	var windows *decisionWindows
 	if options.Decisions != nil && options.Changes != nil {
-		windows = newDecisionWindows(options.Decisions, options.Changes)
+		windows = newDecisionWindows(options.Decisions, options.Changes, options.WindowSubscriberQueue)
 	}
 	return &Service{
-		decisions: options.Decisions, changes: options.Changes, historyHealth: options.HistoryHealth,
+		watchWriteTimeout: cmp.Or(options.WatchWriteTimeout, 5*time.Second),
+		decisions:         options.Decisions, changes: options.Changes, historyHealth: options.HistoryHealth,
 		index: options.Index, credentials: options.Credentials, draining: draining, drain: drain,
 		windows: windows,
 	}
@@ -170,7 +172,7 @@ func (s *Service) watchDecisions(request *egressadminpb.WatchDecisionsRequest, s
 	defer context.AfterFunc(s.draining, cancel)()
 	// The drain cancels watchCtx, so the planned end is written on the call's own context.
 	reconnect := func() error {
-		err := streaming.SendWithin(ctx, watchWriteTimeout, stream.Send, &egressadminpb.WatchDecisionsResponse{
+		err := streaming.SendWithin(ctx, s.watchWriteTimeout, stream.Send, &egressadminpb.WatchDecisionsResponse{
 			Frame: &egressadminpb.WatchDecisionsResponse_ReconnectRequired{ReconnectRequired: &emptypb.Empty{}},
 		})
 		if errors.Is(err, streaming.ErrSendTimeout) {
@@ -196,7 +198,7 @@ func (s *Service) watchDecisions(request *egressadminpb.WatchDecisionsRequest, s
 		return err
 	}
 	send := func(frame *egressadminpb.WatchDecisionsResponse) error {
-		return streaming.SendWithin(watchCtx, watchWriteTimeout, stream.Send, frame)
+		return streaming.SendWithin(watchCtx, s.watchWriteTimeout, stream.Send, frame)
 	}
 	if err := sendWindowChange(send, windowUpdate{added: snapshot}); err != nil {
 		return watchWriteError(ctx, s.draining, err)

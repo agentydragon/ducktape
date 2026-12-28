@@ -103,7 +103,7 @@ function App({ initialPath }: { initialPath: string }): JSX.Element {
         <ActionsSidebarSection />
         <CurrentPath />
         <Routes>
-          <Route path="/sessions/:threadId" element={<div>Thread contents remain open</div>} />
+          <Route path="/sessions/:sessionId" element={<div>Thread contents remain open</div>} />
           <Route path="/actions/:requestId" element={<DetailRoute />} />
           <Route path="/actions" element={<div>All actions</div>} />
         </Routes>

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -18,8 +19,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/watch"
 )
-
-const watchWriteTimeout = 5 * time.Second
 
 func (s *Service) WatchEnvironment(request *environmentpb.WatchEnvironmentRequest, stream grpc.ServerStreamingServer[environmentpb.WatchEnvironmentResponse]) error {
 	ctx := stream.Context()
@@ -73,7 +72,7 @@ func (s *Service) WatchEnvironment(request *environmentpb.WatchEnvironmentReques
 			return err
 		}
 		if !environmentDescriptorsEqual(previous, current) {
-			if err := sendEnvironmentWatch(ctx, stream.Send, &environmentpb.WatchEnvironmentResponse{Environment: current}); err != nil {
+			if err := sendEnvironmentWatch(ctx, s.watchWriteTimeout, stream.Send, &environmentpb.WatchEnvironmentResponse{Environment: current}); err != nil {
 				return err
 			}
 			previous = current
@@ -120,11 +119,11 @@ func (s *Service) WatchEnvironment(request *environmentpb.WatchEnvironmentReques
 	}
 }
 
-func sendEnvironmentWatch[Frame any](ctx context.Context, send func(*Frame) error, frame *Frame) error {
+func sendEnvironmentWatch[Frame any](ctx context.Context, timeout time.Duration, send func(*Frame) error, frame *Frame) error {
 	if err := auth.RevalidateStream(ctx); err != nil {
 		return err
 	}
-	err := streaming.SendWithin(ctx, watchWriteTimeout, send, frame)
+	err := streaming.SendWithin(ctx, cmp.Or(timeout, 5*time.Second), send, frame)
 	if errors.Is(err, streaming.ErrSendTimeout) {
 		return status.Error(codes.DeadlineExceeded, "environment watch write deadline expired")
 	}

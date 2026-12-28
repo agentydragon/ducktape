@@ -550,7 +550,7 @@ func TestNameDiscoveryReturnsNewUIDAndExactReadStillFencesReplacement(t *testing
 }
 
 func TestStoragePoolIdentityRead(t *testing.T) {
-	for _, mode := range []string{"none", "bound"} {
+	for _, mode := range []string{"none", "bound", "all"} {
 		t.Run(mode, func(t *testing.T) {
 			objects := baseReader(t)
 			policy := newPolicy(t)
@@ -561,15 +561,19 @@ func TestStoragePoolIdentityRead(t *testing.T) {
 			identities := policy.View()
 			rules := access.NewIndex()
 			rules.PutIdentity(identity)
-			if mode == "bound" {
+			if mode != "none" {
+				subject := &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: identity.UID}}}
+				if mode == "all" {
+					subject = &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}}
+				}
 				const uid = "00000000-0000-4000-8000-00000000000e"
 				rules.PutPolicySet(&policypb.PolicySet{
 					Identity: &policypb.PolicyResourceIdentity{Namespace: discoveryNamespace, Name: "pool", Uid: uid},
-					Spec:     &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: "storage_pool", Operations: []string{"read"}}}},
+					Spec:     &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_ReadStoragePoolInventory{ReadStoragePoolInventory: &resourcepb.ReadStoragePoolInventory{}}}}},
 				})
 				rules.PutBinding(&policypb.PolicyBinding{
 					Identity: &policypb.PolicyResourceIdentity{Namespace: discoveryNamespace, Name: "grant"},
-					Spec:     &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: identity.UID}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: uid}}},
+					Spec:     &resourcepb.PolicyBindingSpec{Subject: subject, PolicySetRefs: []*resourcepb.SetReference{{Uid: uid}}},
 				})
 			}
 			var unhealthy atomic.Bool

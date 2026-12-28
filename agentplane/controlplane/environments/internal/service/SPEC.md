@@ -89,8 +89,13 @@ mutation-time checks.
 ## Independent Volumes
 
 Direct service managers can create, get, list, watch and delete Volumes without a Sandbox.
+The optional `volume_managers` list grants exact service SPIFFE IDs only the four unary
+Volume methods: create, get, list and delete. This lets the Action Service manage retained
+Volumes without granting a watch, pool access or the ability to attach Volumes to Environments.
+These methods accept only direct service calls.
+
 The App watches these volumes on the Volumes page and fetches them automatically on the Sandboxes page. A reservation
-shows the Environment name and UID even while it is suspended. The launch
+reports the Environment UID even while it is suspended. The launch
 form offers unattached Bound and Pending claims; creation checks the requested
 slot and layout again. The App requires operator login for Volume routes.
 
@@ -169,7 +174,7 @@ class must be available even without a pin.
 
 ### Volume creation and recovery
 
-Each create supplies a stable UUID, purpose, layout, a pool UID
+Each create supplies a stable UUID, a nonzero VolumePurpose and VolumeLayout, a pool UID
 and positive capacity in bytes. For example, a workspace can request HDD storage
 and a harness store SSD storage. Both request ReadWriteOnce. BlockFilesystem uses
 block mode; DirectoryTree and RawDiskImage use filesystem mode.
@@ -180,7 +185,8 @@ PVC UID is pinned, a retry can recover a matching claim with that provisioning
 annotation. A name alone never establishes ownership. Unconfirmed creates from
 before this migration still require operator investigation. Once pinned, even
 a missing claim cannot be recreated by retrying. Get and List check pinned
-claims against Kubernetes; Bound does not verify the data inside the volume.
+claims against Kubernetes. The nested `kubernetes` backing carries the claim namespace,
+name, UID, storage class and state. Bound does not verify the data inside the volume.
 
 TODO: Join the disk usage metrics we already collect in Mimir to Volume objects
 and report usage alongside requested capacity. Match samples to the pinned PVC
@@ -202,8 +208,8 @@ With `environment_service.independent_volume_defaults` enabled, each omitted
 state or workspace slot declared by the template gets a new retained Volume. The insert snapshots
 its layout, class and capacity. Templates must request dynamically provisioned
 ReadWriteOnce claims with an explicit class and positive byte size. The controller
-provisions and pins them before launch. If deletion interrupts provisioning,
-a manager can retry CreateVolume with the request returned by GetVolume.
+provisions and pins them before launch. Inventory reports the UID, purpose, layout
+and capacity directly on each Volume. Only pooled Volumes have a pool UID.
 
 This option defaults off, leaving omitted slots on the template claim lifecycle. Changing it does not
 migrate existing Environments.

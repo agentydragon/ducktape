@@ -17,6 +17,7 @@ func (s *Service) watchDispatchWorkset(
 	caller store.Caller,
 	sessionID string,
 	token string,
+	acceptLimits bool,
 	stream grpc.ServerStreamingServer[dispatcherpb.WatchDispatchesResponse],
 ) error {
 	digest := resumetoken.Digest([]byte("dispatch-workset\x00" + sessionID))
@@ -35,6 +36,11 @@ func (s *Service) watchDispatchWorkset(
 	leaseCtx, endLease := context.WithTimeout(ctx, s.WatchLease)
 	defer endLease()
 
+	active, recent := s.DispatchLimits.GetActive(), s.DispatchLimits.GetRecentPerCategory()
+	if !acceptLimits {
+		// Older browsers reject snapshots larger than the original bounds.
+		active, recent = min(active, 1024), min(recent, 20)
+	}
 	resuming := token != ""
 	generation := s.Hub.Generation()
 	var previous *dispatcherpb.DispatchWorkset
@@ -42,7 +48,7 @@ func (s *Service) watchDispatchWorkset(
 		if !s.Hub.Connected() || generation != s.Hub.Generation() {
 			return status.Error(codes.Unavailable, "dispatcher workset updates disconnected")
 		}
-		workset, through, err := s.Store.ReadDispatchWorkset(leaseCtx, sessionID, caller, after, resuming)
+		workset, through, err := s.Store.ReadDispatchWorkset(leaseCtx, sessionID, caller, after, resuming, active, recent)
 		if err != nil {
 			return watchEnd(ctx, leaseCtx, apiError(err))
 		}
@@ -50,7 +56,7 @@ func (s *Service) watchDispatchWorkset(
 			return status.Error(codes.Unavailable, "dispatcher workset updates disconnected")
 		}
 		if !proto.Equal(previous, workset) {
-			if err := sendWatchDispatch(leaseCtx, stream, &dispatcherpb.WatchDispatchesResponse{
+			if err := s.sendWatchDispatch(leaseCtx, stream, &dispatcherpb.WatchDispatchesResponse{
 				Frame:       &dispatcherpb.WatchDispatchesResponse_Workset{Workset: workset},
 				ResumeToken: resumetoken.Encode(through, digest),
 			}); err != nil {

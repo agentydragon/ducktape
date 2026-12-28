@@ -315,6 +315,7 @@ def mount_settings(
         runtime_catalog=env.runtime_catalog,
         sandbox_ownership_duration=env.sandbox_ownership.duration,
         sandbox_writer_timeout=env.sandbox_ownership.writer_timeout,
+        watch_write_timeout=Duration(seconds=5),
         minimum_idle_suspend_after=env.minimum_idle_suspend_after,
         resource_metrics=(
             config_pb2.ResourceMetrics(
@@ -347,6 +348,8 @@ def mount_settings(
         namespace=namespace,
         metrics_bind_address=f":{_CONTROLLER_METRICS.number}",
         health_probe_bind_address=f":{_HEALTH_PORT}",
+        runtime_watch_heartbeat_timeout=env.runtime_watch_heartbeat_timeout,
+        quiesce_timeout=env.quiesce_timeout,
         lifecycle_gateway_target=runtime_gateway.service(namespace).authority,
         record_store=config_pb2.RecordStore(database_max_connections=_DATABASE_CONNECTIONS),
     )

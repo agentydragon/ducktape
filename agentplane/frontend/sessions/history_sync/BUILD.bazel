@@ -32,10 +32,10 @@ ts_library(
     srcs = ["window.ts"],
     tsconfig = TSCONFIG,
     deps = [
+        ":cache",
         ":view",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/cockatiel",
-        "//agentplane/frontend/sessions:thread_cache",
         "//agentplane/frontend/sessions/fold:thread_fold",
         "//agentplane/frontend/transport:client",
         "//agentplane/frontend/transport:listeners",
@@ -62,14 +62,14 @@ ts_library(
     srcs = ["sync.tsx"],
     tsconfig = TSCONFIG,
     deps = [
+        ":cache",
         ":reads",
         ":window",
         "//:node_modules/@connectrpc/connect",
         "//:node_modules/@types/react",
         "//:node_modules/cockatiel",
         "//:node_modules/react",
-        "//agentplane/frontend/sessions:thread_cache",
-        "//agentplane/frontend/sessions:thread_sync",
+        "//agentplane/frontend/sessions:history_sync_context",
         "//agentplane/frontend/transport:client",
         "//agentplane/frontend/transport:history_service_client",
         "//agentplane/frontend/transport:listeners",
@@ -82,15 +82,22 @@ agentplane_vitest_test(
     name = "window_test",
     srcs = ["window.test.ts"],
     deps = [
+        ":cache",
         ":window",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/vitest",
-        "//agentplane/frontend/sessions:thread_cache",
         "//agentplane/frontend/transport:stream_reader",
         "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:event_log_pb",
         "//agentplane/proto:event_pb",
     ],
+)
+
+ts_library(
+    name = "cache",
+    srcs = ["cache.ts"],
+    tsconfig = TSCONFIG,
+    deps = ["//agentplane/frontend/storage:history_cache"],
 )
 
 check_vitest_specs()

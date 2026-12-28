@@ -4,9 +4,9 @@ import St from "gi://St";
 import Clutter from "gi://Clutter";
 
 import { DBusGetter } from "./dbus.js";
-import { DashboardIndicator } from "./indicator.js";
+import { DashboardIndicator, decodeBytes } from "./indicator.js";
 import { exportSpendShellTest } from "./spendTest.js";
-import { addDashboardMenuActions, dashboardStatusText, hasCurrentData, isConnecting } from "./status.js";
+import { addDashboardMenuActions, hasCurrentData, isConnecting } from "./status.js";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 import { panelOrder } from "./panelOrder.js";
 
@@ -21,10 +21,6 @@ const TEST_START_NOW_MS = (() => {
   return timestamp;
 })();
 let TEST_NOW_MS = TEST_START_NOW_MS;
-
-function decodeBytes(bytes) {
-  return new TextDecoder().decode(typeof bytes.get_data === "function" ? bytes.get_data() : bytes);
-}
 
 function relativeNowMs() {
   return TEST_NOW_MS ?? Date.now();
@@ -213,19 +209,24 @@ export const PlaidSpendIndicator = GObject.registerClass(
         path: "/works/allegedly/Dashboard/Spend",
         interfaceFile: "spend.xml",
         busAddress,
-        onView: this._acceptView.bind(this),
+        onView: (rawView) =>
+          this._acceptView(
+            rawView,
+            (view) => {
+              if (!view?.spending || !Array.isArray(view.cards)) throw new Error("invalid Plaid Spend view");
+            },
+            (view) => !view.generated_at
+          ),
         onProperties: this._readProperties.bind(this),
         onOwnerChanged: () => {
           this._viewLifecycle.ownerChanged();
           this._historyGetter.cancel();
         },
-        onConnectError: this._daemonConnectFailed.bind(this),
-        onReadError: this._daemonConnectFailed.bind(this),
+        onConnectError: (error) => this._setStreamState("offline", error),
+        onReadError: (error) => this._setStreamState("offline", error),
       });
       this._view = { cards: [], generated_at: null };
-      this._status = "starting";
-      this._error = "";
-      this._hasView = false;
+      this._invalidViewDetail = "invalid spending view";
       this._historyGetter = new DBusGetter("GetPaceHistory");
       this._history = null;
       this._historyError = false;
@@ -233,7 +234,6 @@ export const PlaidSpendIndicator = GObject.registerClass(
       this._fixtureMode = Boolean(fixturePath);
       this._testMode = GLib.getenv("DASHBOARD_TEST") === "1" || this._fixtureMode;
       this._statusItem = null;
-      this._timingRefreshId = 0;
 
       this._box = new St.BoxLayout({ y_align: Clutter.ActorAlign.CENTER, style_class: "spend-panel" });
       this._icon = new St.Icon({ icon_name: "credit-card-symbolic", style_class: "system-status-icon" });
@@ -281,71 +281,18 @@ export const PlaidSpendIndicator = GObject.registerClass(
       this._render();
     }
 
-    _daemonConnectFailed(error) {
-      if (this._destroyed) return;
-      const state = this._viewLifecycle.transportFailure(error, this._hasView);
-      this._error = state.lastError;
-      this._status = state.status;
-      this._sourceHealth = state.sourceHealth;
-      this._sourceDetail = state.sourceDetail;
-      this._freshness = state.freshness;
-      this._render();
-    }
-
-    _readProperties(proxy, lastAttemptAt, nextRetryAt) {
-      const properties = this._viewLifecycle.readProperties(proxy, lastAttemptAt, nextRetryAt, {
-        hasView: this._hasView,
-        previousObservedAt: this._observedAt,
-      });
-      this._lastAttemptAt = properties.lastAttemptAt;
-      this._nextRetryAt = properties.nextRetryAt;
-      const couldRefreshHistory = this._canRefreshHistory();
-      this._status = properties.status;
-      this._sourceHealth = properties.sourceHealth;
-      this._sourceDetail = properties.sourceDetail;
-      this._observedAt = properties.observedAt;
-      this._freshness = properties.freshness;
-      this._error = properties.lastError;
-      // A view can arrive before source recovery. The daemon can only return
-      // cached history until then, even if the stream stays connected.
-      if (!couldRefreshHistory && this._canRefreshHistory()) this._fetchHistory();
-      this._render();
-    }
-
     _startTimingRefresh() {
-      if (this._timingRefreshId) return;
-      this._timingRefreshId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
-        if (this._destroyed) {
-          this._timingRefreshId = 0;
-          return GLib.SOURCE_REMOVE;
-        }
-        this._updateTimingItem();
-        return GLib.SOURCE_CONTINUE;
-      });
+      this._startTick(() => this._updateTimingItem());
     }
 
     _stopTimingRefresh() {
-      if (!this._timingRefreshId) return;
-      GLib.source_remove(this._timingRefreshId);
-      this._timingRefreshId = 0;
+      this._stopTick();
     }
 
     _updateTimingItem() {
       if (!this._statusItem) return;
       const now = relativeNowMs() / 1000;
-      this._statusItem.label.set_text(
-        dashboardStatusText({
-          status: this._status,
-          hasView: this._hasView,
-          sourceHealth: this._sourceHealth,
-          sourceDetail: this._sourceDetail,
-          freshness: this._freshness,
-          observedAt: this._observedAt,
-          lastAttemptAt: this._lastAttemptAt,
-          nextRetryAt: this._nextRetryAt,
-          nowSeconds: now,
-        })
-      );
+      this._statusItem.label.set_text(this._statusText(this._hasView, now));
       if (hasCurrentData(this._status, this._sourceHealth, this._freshness))
         this._statusItem.label.add_style_class_name("spend-live");
       else this._statusItem.label.remove_style_class_name("spend-live");
@@ -392,6 +339,21 @@ export const PlaidSpendIndicator = GObject.registerClass(
       return Array.isArray(window?.points)
         ? window.points.slice(-Number(this._settings.get_string("spend-sparkline-history-days")))
         : [];
+    }
+
+    _onPropertiesRead(couldRefreshHistory) {
+      // A view can arrive before source recovery. The daemon can only return
+      // cached history until then, even if the stream stays connected.
+      if (!couldRefreshHistory && this._canRefreshHistory()) this._fetchHistory();
+    }
+
+    _onAcceptedView(accepted) {
+      this._view = accepted.view;
+      if (accepted.view.spending.status === "unconfigured") {
+        this._history = null;
+        this._historyError = false;
+      }
+      this._fetchHistory();
     }
 
     _drawSparkline(area) {
@@ -482,35 +444,6 @@ export const PlaidSpendIndicator = GObject.registerClass(
         });
       } finally {
         cr.$dispose();
-      }
-    }
-
-    _acceptView(rawView) {
-      this._daemon.viewGetter.cancel();
-      const accepted = this._viewLifecycle.accept(
-        rawView,
-        (view) => {
-          if (!view?.spending || !Array.isArray(view.cards)) throw new Error("invalid Plaid Spend view");
-        },
-        (view) => !view.generated_at
-      );
-      if (accepted.kind === "accepted") {
-        const view = accepted.view;
-        if (accepted.status) this._status = accepted.status;
-        this._view = view;
-        this._hasView = true;
-        if (view.spending.status === "unconfigured") {
-          this._history = null;
-          this._historyError = false;
-        }
-        this._fetchHistory();
-        this._render();
-      } else if (accepted.kind === "invalid") {
-        this._error = accepted.error.message;
-        this._sourceHealth = "unavailable";
-        this._sourceDetail = "invalid spending view";
-        this._freshness = this._hasView ? "cached" : "unknown";
-        this._render();
       }
     }
 

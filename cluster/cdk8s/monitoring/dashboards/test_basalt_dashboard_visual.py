@@ -34,7 +34,16 @@ def _samples() -> str:
         emit("basalt_model_state", f'{pool},state="generating"', 1)
         emit("basalt_model_state", f'{pool},state="idle"', 0)
         emit("basalt_model_state", f'{job},model_name="nano",state="unloaded"', 1)
+        # nano is unloaded: its slot gauges fall back to placeholder values and must stay out of Slot occupancy.
+        emit("basalt_requests_running", f'{job},model_name="nano"', 0)
+        emit("basalt_requests_waiting", f'{job},model_name="nano"', 0)
+        emit("basalt_request_slots", f'{job},model_name="nano"', 1)
+        emit("basalt_requests_running", pool, 2 + int(wave > 0.4))
+        emit("basalt_request_slots", pool, 4)
         emit("basalt_decode_tokens_per_second", pool, 640 + 180 * wave)
+        emit("basalt_prefill_tokens_per_second", pool, 5000 + 500 * wave)
+        emit("basalt_kv_cache_used_tokens", pool, 180000 + 20000 * wave)
+        emit("basalt_kv_cache_capacity_tokens", pool, 400000)
         emit("basalt_requests_waiting", pool, int(wave > 0.9))
         emit("basalt_generation_tokens_total", pool, 3000 * i + 2000 * wave)
         emit("basalt_prefix_cache_query_tokens_total", pool, 40000 * (i + 1))
@@ -42,6 +51,8 @@ def _samples() -> str:
         emit("basalt_draft_tokens_total", pool, 1500 * (i + 1))
         emit("basalt_draft_tokens_accepted_total", pool, accepted)
         emit("basalt_experts", pool, 10240)
+        for bound, n in (("0.1", i), ("0.25", 2 * i), ("1", 3 * i), ("60.0", 3 * i), ("+Inf", 3 * i)):
+            emit("basalt_request_queue_time_seconds_bucket", f'{pool},le="{bound}"', n)
         for bound, n in (
             ("0.1", 2 * i),
             ("0.25", 6 * i - slow),
@@ -78,6 +89,17 @@ async def test_basalt_dashboard(tmp_path: Path, test_outputs: BoundTestOutputs) 
         await expect(state.get_by_text("qwen4 · generating", exact=True)).to_be_visible()
         await expect(state.get_by_text("qwen4 · idle", exact=True)).to_have_count(0)
         await expect(state.get_by_text("nano · unloaded", exact=True)).to_have_count(0)
+        slots = page.get_by_role("region", name="Slot occupancy", exact=True)
+        await expect(slots.get_by_text("qwen4 · running", exact=True)).to_be_visible()
+        await expect(slots.get_by_text("qwen4 · slots", exact=True)).to_be_visible()
+        await expect(slots.get_by_text("nano · slots", exact=True)).to_have_count(0)
+        kv = page.get_by_role("region", name="KV cache", exact=True)
+        await expect(kv.get_by_text("qwen4 · used", exact=True)).to_be_visible()
+        await expect(kv.get_by_text("qwen4 · capacity", exact=True)).to_be_visible()
+        queue = page.get_by_role("region", name="Queue time", exact=True)
+        await expect(queue.get_by_text("Median", exact=True)).to_be_visible()
+        await expect(queue.get_by_text("p95", exact=True)).to_be_visible()
+        await expect(page.get_by_role("region", name="Peak waiting requests", exact=True)).to_have_count(0)
         waits = page.get_by_role("region", name="First-token waits over 60 seconds", exact=True)
         await expect(waits.get_by_text("qwen4", exact=True)).to_be_visible()
         for title in ("GPU utilization", "Free VRAM", "GPU power"):
@@ -91,7 +113,6 @@ async def test_basalt_dashboard(tmp_path: Path, test_outputs: BoundTestOutputs) 
             "Prefix reuse",
             "Draft acceptance",
             "Experts in VRAM",
-            "Waiting",
             "Working set",
             "Limit",
         ):

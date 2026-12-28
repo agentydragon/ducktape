@@ -11,7 +11,6 @@ from uuid import uuid4
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.action_service.api import action_service_pb2
-from agentplane.action_service.policies.resources import ACTION_RULE_TYPE
 from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.policy.api import policy_service_pb2
 from agentplane.system_tests.driver.cleanup import finish_cleanup
@@ -72,14 +71,14 @@ class PolicyObjects:
             owned.uid = created.identity.uid
         return name
 
-    async def create_set(self, name: str, rules: list[dict[str, Any]]) -> str:
-        return await self._create("set", name, {"rules": rules})
+    async def create_set(self, name: str, grants: list[dict[str, Any]]) -> str:
+        return await self._create("set", name, {"grants": grants})
 
     async def create_egress_credential(self, name: str, spec: dict[str, Any]) -> str:
         return await self._create("credential", name, spec)
 
     async def create_policy_set(self, name: str, auto_approve: list[dict[str, Any]]) -> str:
-        return await self.create_set(name, [{"type": ACTION_RULE_TYPE, "policy": policy} for policy in auto_approve])
+        return await self.create_set(name, [{"autoApprove": policy} for policy in auto_approve])
 
     async def create_binding(
         self, name: str, *, sandbox: environment_service_pb2.EnvironmentDescriptor, policy_sets: list[str]

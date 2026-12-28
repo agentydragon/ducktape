@@ -158,15 +158,15 @@ def test_gaffer_policy_approves_only_scoped_branch_and_pr_requests(staging_manif
         "create_pull_request": {"title": "Change", "head": "work", "base": "devel"},
     }
     actions_seen = set()
-    for rule in policy_set["spec"]["forProvider"]["rules"]:
-        assert rule["type"] == "action_auto_approve"
-        policy = rule["policy"]
-        assert policy["type"] == "argument_schema"
+    for rule in policy_set["spec"]["forProvider"]["grants"]:
+        assert set(rule) == {"autoApprove"}
+        policy = rule["autoApprove"]
+        assert "argumentSchema" in policy
         ((group, targets),) = policy["actions"].items()
         assert group == "github"
         action = one(targets)
         arguments = {"owner": "agentydragon", "repo": "gaffer-private", **required_args[action]}
-        schema = Draft202012Validator(policy["schema"])
+        schema = Draft202012Validator(policy["argumentSchema"])
         assert schema.is_valid(arguments)
         for key in arguments:
             assert not schema.is_valid({k: v for k, v in arguments.items() if k != key}), key

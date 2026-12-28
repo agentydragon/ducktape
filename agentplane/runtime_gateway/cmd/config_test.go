@@ -56,6 +56,17 @@ func TestLoadConfigRequiresSettingsPathAndGatewaySettings(t *testing.T) {
 	}
 }
 
+func TestInvalidTimeouts(t *testing.T) {
+	for _, field := range []string{"environments_min_connect_timeout", "http_read_header_timeout", "shutdown_timeout"} {
+		for _, value := range []string{"0s", "-1s"} {
+			t.Setenv(configFileEnv, writeSettings(t, validRuntimeGatewaySettings+field+": "+value+"\n"))
+			if _, err := loadConfig(); err == nil {
+				t.Errorf("accepted %s: %s", field, value)
+			}
+		}
+	}
+}
+
 func writeSettings(t *testing.T, contents string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "settings.yaml")

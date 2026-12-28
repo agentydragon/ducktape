@@ -148,18 +148,20 @@ type ManagedCommand interface {
 type CommandLauncher func(context.Context, *exec.Cmd, bool) (ManagedCommand, error)
 
 type Server struct {
-	mu           sync.Mutex
-	limits       Limits
-	sessions     map[string]*Session
-	closed       bool
-	outputBytes  atomic.Int64
-	processCount atomic.Int64
-	writeCount   atomic.Int64
-	stdinBytes   atomic.Int64
-	fatal        chan error
-	fatalOnce    sync.Once
-	waitChild    func(int, *childSiginfo) error
-	launcher     CommandLauncher
+	mu             sync.Mutex
+	limits         Limits
+	sessions       map[string]*Session
+	closed         bool
+	outputBytes    atomic.Int64
+	processCount   atomic.Int64
+	writeCount     atomic.Int64
+	stdinBytes     atomic.Int64
+	fatal          chan error
+	fatalOnce      sync.Once
+	waitChild      func(int, *childSiginfo) error
+	launcher       CommandLauncher
+	commandStartup time.Duration
+	commandFence   time.Duration
 }
 type Session struct {
 	id               string
@@ -222,11 +224,15 @@ func NewWithLimits(limits Limits) (*Server, error) {
 
 // NewWithLauncher uses an external owner for command placement. A nil launcher
 // retains the existing direct-child behavior.
-func NewWithLauncher(limits Limits, launcher CommandLauncher) (*Server, error) {
+func NewWithLauncher(limits Limits, launcher CommandLauncher, startup, fence time.Duration) (*Server, error) {
 	s, err := NewWithLimits(limits)
 	if err != nil {
 		return nil, err
 	}
+	if startup <= 0 || fence <= 0 {
+		return nil, errors.New("managed command timeouts must be positive")
+	}
+	s.commandStartup, s.commandFence = startup, fence
 	s.launcher = launcher
 	return s, nil
 }
@@ -569,7 +575,7 @@ func (s *Session) Start(r StartRequest) error {
 		if s.server.launcher == nil {
 			err = cmd.Start()
 		} else {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), s.server.commandStartup)
 			managed, err = s.server.launcher(ctx, cmd, r.TTY)
 			cancel()
 			if err == nil && managed == nil {
@@ -764,7 +770,7 @@ func (p *process) requestReapLocked() {
 		return
 	}
 	if p.managed != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), p.server.commandFence)
 		err := p.managed.Release(ctx)
 		cancel()
 		if err != nil {

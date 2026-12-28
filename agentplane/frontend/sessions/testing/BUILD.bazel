@@ -47,7 +47,7 @@ ts_library(
         "//agentplane/app/api:app_service_pb",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/frontend/sessions:client",
-        "//agentplane/frontend/sessions:thread_sync",
+        "//agentplane/frontend/sessions:history_sync_context",
         "//agentplane/harness_host:harness_host_pb",
         "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:session_pb",

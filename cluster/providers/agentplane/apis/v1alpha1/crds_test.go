@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/grants"
+	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
 	"github.com/agentydragon/ducktape/cluster/providers/crdtest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -36,6 +39,22 @@ func (a admission) check(t *testing.T, name string, fields, policies object, val
 		if got := spec["forProvider"]; !reflect.DeepEqual(got, fields) {
 			t.Errorf("forProvider changed during admission: got %#v, want %#v", got, fields)
 		}
+		if a.kind == "PolicySet" {
+			typed, err := resourceproto.Encode(spec["forProvider"], &resourcepb.PolicySetSpec{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, g := range typed.Grants {
+				if err := grants.Check(g); err != nil {
+					t.Fatal(err)
+				}
+				if policy := g.GetAutoApprove(); policy != nil {
+					if err := grants.CheckAction(policy); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+		}
 		if got := spec["referencePolicies"]; policies != nil && !reflect.DeepEqual(got, policies) {
 			t.Errorf("referencePolicies changed during admission: got %#v, want %#v", got, policies)
 		}
@@ -44,13 +63,10 @@ func (a admission) check(t *testing.T, name string, fields, policies object, val
 
 func TestAdmission(t *testing.T) {
 	c := crdtest.Start(t).Client
-	action := object{
-		"type": "action_auto_approve",
-		"policy": object{
-			"type": "argument_schema", "actions": object{"testGroup": []any{"testAction"}},
-			"schema": object{"properties": object{"testArgument": object{"type": "string"}}, "required": []any{"testArgument"}},
-		},
-	}
+	action := object{"autoApprove": object{
+		"actions":        object{"testGroup": []any{"testAction"}},
+		"argumentSchema": object{"properties": object{"testArgument": object{"type": "string"}}, "required": []any{"testArgument"}},
+	}}
 	pod := object{"spec": object{"containers": []any{object{"name": "test-runtime", "image": "test-image:1"}}}}
 	volume := object{"name": "test-state", "claim": object{}, "layout": object{"type": "DirectoryTree"}}
 	for _, tc := range []struct {
@@ -59,7 +75,7 @@ func TestAdmission(t *testing.T) {
 	}{
 		{"Identity", object{"description": "A test agent"}, object{"description": ""}},
 		{"StandingWorkloadRegistration", object{"identityName": "test-agent", "identityUid": "identity-uid"}, object{"identityName": ""}},
-		{"PolicySet", object{"rules": []any{action}}, object{"rules": []any{object{"type": "egress"}}}},
+		{"PolicySet", object{"grants": []any{action}}, object{"rules": []any{object{"type": "egress", "hosts": []any{"example.com"}}}}},
 		{"StoragePool", object{"kubernetes": object{"storageClass": "ssd"}, "ceilingBytes": int64(0)}, object{"kubernetes": object{"storageClass": "ssd"}, "ceilingBytes": int64(-1)}},
 		{"EnvironmentTemplate", object{"pod": pod, "stateVolume": volume}, object{"pod": pod, "vm": object{}, "stateVolume": volume}},
 	} {
@@ -70,7 +86,7 @@ func TestAdmission(t *testing.T) {
 		})
 	}
 	t.Run("EgressCredential", func(t *testing.T) { checkCredentials(t, admission{c, "EgressCredential"}) })
-	t.Run("PolicySetRules", func(t *testing.T) { checkRules(t, admission{c, "PolicySet"}) })
+	t.Run("PolicySetGrants", func(t *testing.T) { checkGrants(t, admission{c, "PolicySet"}) })
 	t.Run("PolicyBinding", func(t *testing.T) { checkBindings(t, admission{c, "PolicyBinding"}) })
 	workload := admission{c, "StandingWorkloadRegistration"}
 	fields := object{"identityName": "test-agent"}
@@ -152,43 +168,67 @@ func checkCredentials(t *testing.T, a admission) {
 	}
 }
 
-func checkRules(t *testing.T, a admission) {
-	check := func(name string, valid bool, rule object) {
-		a.check(t, name, object{"rules": []any{rule}}, nil, valid)
+func checkGrants(t *testing.T, a admission) {
+	approve := object{"actions": object{"g": []any{"a"}}, "exactActions": object{}}
+	session := object{"operations": []any{"OPERATION_READ"}, "targetIdentity": object{"uid": "3b1c0f1e-7a52-4f0c-9d52-2d7a54f0b2a1"}}
+	a.check(t, "typed", object{"grants": []any{
+		object{"http": object{"hosts": []any{"api.example.com"}}},
+		object{"autoApprove": approve},
+		object{"autoApprove": object{"callerIdentity": object{}}},
+		object{"session": session},
+		object{"readStoragePoolInventory": object{}},
+		object{"autoApprove": object{"actions": approve["actions"], "argumentSchema": object{"type": "object"}}},
+	}}, nil, true)
+	a.check(t, "empty", object{"grants": []any{}}, nil, false)
+	for name, grant := range map[string]object{
+		"no-permission":     {},
+		"two-permissions":   {"session": session, "autoApprove": approve},
+		"wrong-operation":   {"session": object{"operations": []any{"OPERATION_RESUME"}, "targetIdentity": session["targetIdentity"]}},
+		"two-evaluators":    {"autoApprove": object{"actions": approve["actions"], "exactActions": object{}, "argumentSchema": object{}}},
+		"caller-actions":    {"autoApprove": object{"actions": approve["actions"], "callerIdentity": object{}}},
+		"caller-profile":    {"autoApprove": object{"executionProfileId": "caller", "callerIdentity": object{}}},
+		"missing-actions":   {"autoApprove": object{"exactActions": object{}}},
+		"missing-evaluator": {"autoApprove": object{"actions": approve["actions"]}},
+	} {
+		a.check(t, name, object{"grants": []any{grant}}, nil, false)
 	}
-	action := func(kind string, fields object) object {
-		policy := object{"type": kind, "actions": object{"g": []any{"a"}}}
-		maps.Copy(policy, fields)
-		return object{"type": "action_auto_approve", "policy": policy}
+
+	check := func(name string, valid bool, grant object) {
+		a.check(t, name, object{"grants": []any{grant}}, nil, valid)
 	}
-	inbox := func(targets object) object {
-		return object{"type": "session_inbox_access", "operations": []any{"send_message"}, "targets": targets}
+	action := func(kind string, scope object) object {
+		return object{"autoApprove": object{"actions": approve["actions"], kind: scope}}
 	}
+	inbox := func(targets object) object { return object{"sendMessage": targets} }
 	environment := func(operations []any, targets ...any) object {
-		return object{"type": "environment", "operations": operations, "environments": targets}
+		return object{"environment": object{"operations": operations, "environments": targets}}
 	}
 	const uid = "3b1c0f1e-7a52-4f0c-9d52-2d7a54f0b2a1"
 	pinned := object{"name": "dev-1", "uid": uid}
-	role := object{"kind": "Role", "name": "reader"}
+
 	hosts := []any{"api.example.com"}
 	all := object{"allSandboxes": true}
 	worker := object{"name": "worker"}
 	self := object{"boundIdentity": object{"self": true}}
 	unpinned := object{"sandbox": worker}
-	resume := []any{"resume"}
-	bind := []any{"bind_session"}
+	resume := []any{"OPERATION_RESUME"}
+	bind := []any{"OPERATION_BIND_SESSION"}
 
-	check("role", true, object{"type": "kubernetes_role_binding", "role": role, "namespaces": []any{"team-a"}})
-	check("cluster-role", true, object{"type": "kubernetes_cluster_role_binding", "clusterRole": "reader"})
-	check("egress", true, object{"type": "egress", "hosts": hosts, "credentialRef": object{"name": "token"}, "clusterInternal": false})
-	check("exact", true, action("exact_actions", nil))
-	check("null-profile", true, action("exact_actions", object{"executionProfileId": nil}))
-	check("profile", true, action("exact_actions", object{"executionProfileId": "calling-identity"}))
-	check("schema-extension", true, action("argument_schema", object{"schema": object{"type": "object", "x-extension": object{"keep": true}}}))
-	check("empty-schema", true, action("argument_schema", object{"schema": object{}}))
-	check("repository", true, action("github_repository", object{"owner": "owner", "repository": "repo"}))
-	check("public-repository", true, action("github_public_repository", nil))
-	check("entities", true, action("home_assistant_entity_control", object{"entities": object{"light.office": []any{"turn_on"}}}))
+	credential := object{"name": "token"}
+	check("git", true, object{"git": object{"credentialRef": credential, "repository": object{"repositoryUrl": "https://github.com/example/repo.git", "fetch": true}}})
+	check("github", true, object{"github": object{"credentialRef": credential, "repository": object{"repository": "example/repo", "stacks": object{"read": true}}}})
+	check("postgres", true, object{"postgres": object{"credentialRef": credential, "endpoint": object{"host": "db.example.com", "port": int64(5432), "databases": []any{"db"}, "username": "reader"}}})
+	for name, profile := range map[string]any{"null-profile": nil, "profile": "calling-identity", "empty-profile": "", "wildcard-profile": "*"} {
+		policy := maps.Clone(approve)
+		policy["executionProfileId"] = profile
+		check(name, profile == nil || profile == "calling-identity", object{"autoApprove": policy})
+	}
+	check("schema-extension", true, action("argumentSchema", object{"type": "object", "x-extension": object{"keep": true}}))
+	check("repository", true, action("githubRepository", object{"owner": "owner", "repository": "repo"}))
+	check("public-repository", true, action("githubPublicRepository", object{}))
+	check("entities", true, action("homeAssistantEntityControl", object{"entities": object{"light.office": []any{"turn_on"}}}))
+	check("missing-repository", false, action("githubRepository", object{"owner": "owner"}))
+	check("missing-entities", false, action("homeAssistantEntityControl", object{}))
 	check("inbox-pinned", true, inbox(object{"sandboxes": []any{pinned}}))
 	check("inbox-all", true, inbox(all))
 	check("inbox-tags", true, inbox(object{"inboxTags": []any{"test-group"}, "sandboxes": []any{pinned}}))
@@ -197,57 +237,34 @@ func checkRules(t *testing.T, a admission) {
 	check("pinned-identity", true, environment(resume, object{"boundIdentity": pinned}))
 	check("self", true, environment(resume, self))
 	check("bind-self", true, environment(bind, self))
-	check("read", true, environment([]any{"read"}, object{"sandbox": pinned}))
-	check("multiple-operations", true, environment([]any{"read", "resume", "bind_session"}, object{"sandbox": pinned, "boundIdentity": worker}))
+	check("read", true, environment([]any{"OPERATION_READ"}, object{"sandbox": pinned}))
+	check("multiple-operations", true, environment([]any{"OPERATION_READ", "OPERATION_RESUME", "OPERATION_BIND_SESSION"}, object{"sandbox": pinned, "boundIdentity": worker}))
 	check("multiple-targets", true, environment(resume, object{"sandbox": pinned}, self))
 
-	check("missing-policy", false, object{"type": "action_auto_approve"})
-	check("role-missing-namespaces", false, object{"type": "kubernetes_role_binding", "role": role})
-	check("role-internal", false, object{"type": "kubernetes_role_binding", "role": role, "namespaces": []any{"team-a"}, "clusterInternal": false})
-	check("cluster-role-namespaces", false, object{"type": "kubernetes_cluster_role_binding", "clusterRole": "reader", "namespaces": []any{"team-a"}})
-	check("invalid-host", false, object{"type": "egress", "hosts": []any{"*example.com"}})
-	check("wildcard-credential", false, object{"type": "egress", "hosts": []any{"*"}, "credentialRef": object{"name": "token"}})
-	check("wildcard-internal", false, object{"type": "egress", "hosts": []any{"*"}, "clusterInternal": true})
-	check("exact-schema", false, action("exact_actions", object{"schema": object{}}))
-	check("empty-profile", false, action("exact_actions", object{"executionProfileId": ""}))
-	check("wildcard-profile", false, action("exact_actions", object{"executionProfileId": "*"}))
-	check("missing-schema", false, action("argument_schema", nil))
-	check("missing-repository", false, action("github_repository", object{"owner": "owner"}))
-	check("missing-entities", false, action("home_assistant_entity_control", nil))
+	check("invalid-host", false, object{"http": object{"hosts": []any{"*example.com"}}})
+	check("wildcard-credential", false, object{"http": object{"hosts": []any{"*"}, "credentialRef": credential}})
+	check("wildcard-internal", false, object{"http": object{"hosts": []any{"*"}, "clusterInternal": true}})
 	check("empty-inbox", false, inbox(object{}))
 	check("all-false", false, inbox(object{"allSandboxes": false}))
 	check("empty-tags", false, inbox(object{"inboxTags": []any{}}))
 	check("empty-tag", false, inbox(object{"inboxTags": []any{""}}))
 	check("unpinned-inbox", false, inbox(object{"sandboxes": []any{object{"name": "coordinator"}}}))
 	check("malformed-uid", false, inbox(object{"sandboxes": []any{object{"name": "dev-1", "uid": "dev-1"}}}))
-	withHosts := inbox(all)
-	withHosts["hosts"] = hosts
-	check("inbox-hosts", false, withHosts)
-	check("invalid-inbox-operation", false, object{"type": "session_inbox_access", "targets": all, "operations": []any{"read_transcript"}})
-	check("missing-inbox-operations", false, object{"type": "session_inbox_access", "targets": all})
-	check("egress-operations", false, object{"type": "egress", "hosts": hosts, "operations": []any{"send_message"}})
-	withTargets := action("exact_actions", nil)
-	withTargets["targets"] = all
-	check("action-targets", false, withTargets)
-	check("missing-environments", false, object{"type": "environment", "operations": resume})
-	check("missing-operations", false, object{"type": "environment", "environments": []any{unpinned}})
+	check("missing-environments", false, object{"environment": object{"operations": resume}})
+	check("missing-operations", false, object{"environment": object{"environments": []any{unpinned}}})
 	check("unpinned-sandbox", false, environment(resume, unpinned))
-	check("send", false, environment([]any{"send_message"}, unpinned))
+	check("send", false, environment([]any{"OPERATION_SEND_MESSAGE"}, unpinned))
 	check("unpinned-bind", false, environment(bind, unpinned))
-	check("unpinned-resume-bind", false, environment([]any{"resume", "bind_session"}, unpinned))
-	check("delete", false, environment([]any{"delete"}, self))
+	check("unpinned-resume-bind", false, environment([]any{"OPERATION_RESUME", "OPERATION_BIND_SESSION"}, unpinned))
+	check("delete", false, environment([]any{"OPERATION_DELETE"}, self))
 	check("empty-environment", false, environment(resume, object{}))
 	check("empty-sandbox", false, environment(resume, object{"sandbox": object{}}))
 	check("empty-identity", false, environment(resume, object{"boundIdentity": object{}}))
 	check("self-uid", false, environment(resume, object{"boundIdentity": object{"self": true, "uid": uid}}))
 	check("self-name", false, environment(resume, object{"boundIdentity": object{"self": true, "name": "worker"}}))
-	withTargets = environment(resume, unpinned)
-	withTargets["targets"] = all
-	check("environment-targets", false, withTargets)
-
-	egress := object{"type": "egress", "hosts": hosts, "credentialRef": object{"name": "token", "uid": uid}}
+	egress := object{"http": object{"hosts": hosts, "credentialRef": object{"name": "token", "uid": uid}}}
 	policies := object{"credentials": object{"token": object{"resolve": "Always"}}}
-	a.check(t, "resolved-credential", object{"rules": []any{egress}}, policies, true)
+	a.check(t, "resolved-credential", object{"grants": []any{egress}}, policies, true)
 }
 
 func checkBindings(t *testing.T, a admission) {
@@ -261,6 +278,12 @@ func checkBindings(t *testing.T, a admission) {
 	}{
 		{"service-account", true, account},
 		{"identity", true, identity},
+		{"all", true, object{"allIdentities": true}},
+		{"all-false", false, object{"allIdentities": false}},
+		{"all-identity", false, object{"allIdentities": true, "identity": identity["identity"]}},
+		{"all-service-account", false, object{"allIdentities": true, "namespace": "test", "name": "test-workload"}},
+		{"all-name", false, object{"allIdentities": true, "name": "test-workload"}},
+		{"all-namespace", false, object{"allIdentities": true, "namespace": "test"}},
 		{"both", false, object{"namespace": "test", "name": "test-workload", "identity": identity["identity"]}},
 		{"identity-namespace", false, object{"namespace": "test", "identity": identity["identity"]}},
 		{"empty-subject", false, object{}},

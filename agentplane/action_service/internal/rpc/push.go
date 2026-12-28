@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"time"
 	"unicode/utf8"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/web_push_servicepb"
@@ -31,6 +32,7 @@ var errPushNotConfigured = errors.New("web push is not configured")
 
 // PushService is the WebPushService server: the calling operator's own Web Push subscriptions.
 type PushService struct {
+	WatchWriteTimeout time.Duration
 	web_push_servicepb.UnimplementedWebPushServiceServer
 	subscriptions *push.Subscriptions
 	// identity is nil while Web Push is not configured.
@@ -135,7 +137,7 @@ func (s *PushService) WatchPushSubscriptions(_ *web_push_servicepb.WatchPushSubs
 	// The watch reads after subscribing, so a commit in between is not missed.
 	f := follower{gate: s.gate, updates: updates}
 	sendFrame := func(frame *web_push_servicepb.WatchPushSubscriptionsResponse) error {
-		return send(ctx, writeCtx, s.gate, stream, frame)
+		return send(ctx, writeCtx, s.gate, s.WatchWriteTimeout, stream, frame)
 	}
 	subscriptions, err := s.subscriptions.List(ctx, operator)
 	if err != nil {
@@ -159,7 +161,7 @@ func (s *PushService) WatchPushSubscriptions(_ *web_push_servicepb.WatchPushSubs
 		if err := f.changed(ctx); err != nil {
 			if errors.Is(err, grpcgate.ErrDraining) {
 				// A planned renewal, as for WatchActionRequests.
-				return send(ctx, ctx, s.gate, stream, &web_push_servicepb.WatchPushSubscriptionsResponse{
+				return send(ctx, ctx, s.gate, s.WatchWriteTimeout, stream, &web_push_servicepb.WatchPushSubscriptionsResponse{
 					Frame: &web_push_servicepb.WatchPushSubscriptionsResponse_ReconnectRequired{ReconnectRequired: &emptypb.Empty{}},
 				})
 			}

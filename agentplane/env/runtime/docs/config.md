@@ -149,6 +149,33 @@ Set `environment.executor.max_open_connections` to a positive integer to limit o
 executor connections per Runtime (default 32). Both native and Codex reject excess opens with
 `ResourceExhausted`. This budget is independent of the native session limit.
 
+Set `environment.executor.max_outstanding_calls_per_connection` to a positive integer to limit
+running and queued calls on each connection (default 64). Both adapters reject excess calls with
+`ResourceExhausted`. Canceling a caller does not free a slot while its work is still running.
+Leave the key absent in pod and VM settings until all Runtime versions that can read them
+support the field, including rollback images.
+
+`environment.executor.transport` sets Runtime's forwarding limits for held `OpenSession` streams.
+Omitting it preserves these defaults:
+
+```json
+{
+  "native_send_timeout": "10s",
+  "codex_send_timeout": "10s",
+  "codex_dial_timeout": "20s",
+  "codex_notification_queue_capacity": 4
+}
+```
+
+Supply all four values together. The positive send timeouts apply to each initial response and
+subsequent notification. The dial timeout covers the Codex WebSocket handshake. Each Codex
+connection buffers 1–65536 notifications before backpressuring its reader. Larger queues can
+retain more frame data per connection.
+
+Set `Environment.pod_executor_transport` for Pods or `Environment.vm_executor.transport` for
+VMs once all Runtime images, including rollback images, support the block. Until then leave it
+absent so old readers can restart with the same settings.
+
 Both supervision modes support an optional `executor` with required loopback `url`, `owner` and
 `placement`. The `owner` starts and fences the executor service process. `placement` controls
 where that executor runs native commands. The native implementation also requires `shell` with
@@ -193,6 +220,34 @@ and KubeVirt while the ConfigMaps still omit `executor.shell`. Verify their pins
 applying ConfigMaps with the field. The images that require the field can roll out once the ConfigMaps
 supply it. To roll back, restore the compatible reader images before removing `executor.shell`, then
 verify fresh Pod and guest executor sessions can open before rolling farther back.
+
+## Startup and command deadlines
+
+Set `Environment.runtime_deadlines` to a `RuntimeDeadlines` message to render the same policy
+in Pod and VM settings. Supply the four startup and command durations. The session watch write
+timeout is optional. Each duration must be positive and at most 2147483647 seconds.
+Omitting the block keeps the following defaults:
+
+```json
+{
+  "deadlines": {
+    "session_startup": "90s",
+    "command_startup": "30s",
+    "command_message": "5s",
+    "command_fence": "90s",
+    "session_watch_write_timeout": "10s"
+  }
+}
+```
+
+`session_startup` bounds initial Session recovery and drain before Runtime listens for Gateway
+control. `session_watch_write_timeout` bounds each Session upsert and caught-up write to a slow
+reader, defaulting to 10s even in older deadline blocks. The command deadlines apply to systemd command placement: the launch handshake (including
+the transient helper), individual protocol reply and control writes, and release or failed-start
+cleanup. They do not limit how long a running command can execute.
+
+Leave the block absent in staging until all Pod and VM images that can start from these settings,
+including rollback images, support it. Older readers may reject it or ignore the overrides.
 
 ## Shared layout
 

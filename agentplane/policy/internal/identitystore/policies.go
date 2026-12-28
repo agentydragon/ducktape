@@ -9,6 +9,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
+	"github.com/agentydragon/ducktape/agentplane/policy/grants"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
@@ -120,6 +121,16 @@ func policyRecord[T sqlcdb.PolicyByNameRow | sqlcdb.PolicyByUIDRow | sqlcdb.Poli
 	}
 	if err := proto.Unmarshal(row.Record, p.Proto); err != nil {
 		return PolicyRecord{}, fmt.Errorf("read %s %q: %w", p.Kind, p.Name, err)
+	}
+	if set, ok := p.Proto.(*recordspb.PolicySet); ok {
+		if len(set.GetSpec().GetGrants()) == 0 || len(set.GetSpec().ProtoReflect().GetUnknown()) != 0 {
+			return PolicyRecord{}, fmt.Errorf("read PolicySet %q: invalid grant encoding", p.Name)
+		}
+		for _, grant := range set.Spec.Grants {
+			if err := grants.Check(grant); err != nil {
+				return PolicyRecord{}, fmt.Errorf("read PolicySet %q: %w", p.Name, err)
+			}
+		}
 	}
 	if err := p.checkOwner(); err != nil {
 		return PolicyRecord{}, err
@@ -275,13 +286,17 @@ func (p PolicyRecord) checkBinding() (*time.Time, error) {
 		}
 	}
 	subject := spec.GetSubject()
-	if identity := subject.GetIdentity(); p.IdentityUID.Valid {
+	if subject.GetAllIdentities() {
+		if !resolution.AllIdentities(subject) || p.IdentityUID.Valid || p.IdentityOwned || resolution.HasOwner(binding) || binding.GetLabels()[resolution.IdentityUIDLabel] != "" {
+			return nil, fmt.Errorf("binding %q must have only the allIdentities subject and no owner", p.Name)
+		}
+	} else if identity := subject.GetIdentity(); p.IdentityUID.Valid {
 		if !uidPin(identity.GetName(), identity.GetUid()) || identity.GetUid() != p.IdentityUID.UUID.String() ||
 			subject.GetName() != "" || subject.GetNamespace() != "" {
 			return nil, fmt.Errorf("binding %q subject is not pinned to Identity %s", p.Name, p.IdentityUID.UUID)
 		}
-	} else if identity != nil || subject.GetName() == "" || subject.GetNamespace() == "" {
-		return nil, fmt.Errorf("binding %q needs an Identity pin or a service account subject", p.Name)
+	} else if subject.GetSelector() != nil || subject.GetName() == "" || subject.GetNamespace() == "" {
+		return nil, fmt.Errorf("binding %q needs an explicit subject", p.Name)
 	}
 	for _, condition := range binding.GetStatus().GetConditions() {
 		switch condition.GetType() {

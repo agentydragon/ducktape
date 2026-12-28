@@ -13,11 +13,12 @@ import (
 // Config is immutable for a service lifetime. The environment owner supplies it;
 // a different incarnation requires stopping and fencing this service first.
 type Config struct {
-	MaxOpenConnections int
+	Transport                        backend.Transport
+	CommandTimeouts                  supervision.CommandTimeouts
+	MaxOpenConnections               int
+	MaxOutstandingCallsPerConnection int
 
 	Shell             *backend.Shell
-	LegacyNamespace   string // Only used to reject conflicting legacy execution scopes.
-	EnvironmentName   string
 	EnvironmentUID    string
 	IncarnationUID    string
 	WorkingDirectory  string
@@ -68,8 +69,8 @@ func (c Config) validate() error {
 	} else if c.CommandSupervisor != nil {
 		return errors.New("command supervisor requires systemd command placement")
 	}
-	if c.EnvironmentName == "" || c.EnvironmentUID == "" || c.IncarnationUID == "" {
-		return errors.New("execution configuration requires Sandbox name, UID and incarnation UID")
+	if c.EnvironmentUID == "" || c.IncarnationUID == "" {
+		return errors.New("execution configuration requires Sandbox UID and incarnation UID")
 	}
 	if !filepath.IsAbs(c.StateDir) {
 		return errors.New("execution state directory must be absolute")

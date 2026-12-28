@@ -191,6 +191,7 @@ ts_library(
         "//agentplane/frontend/ui:mark_glyph",
         "//agentplane/frontend/ui:placeholder",
         "//agentplane/frontend/ui:status_mark",
+        "//agentplane/proto:volume_pb",
     ],
 )
 
@@ -330,14 +331,14 @@ ts_library(
         "//agentplane/frontend/policy:table",
         "//agentplane/frontend/policy:watch",
         "//agentplane/frontend/sandboxes:sandbox_status",
-        "//agentplane/frontend/sessions:authored_client",
         "//agentplane/frontend/sessions:client",
         "//agentplane/frontend/sessions:live",
-        "//agentplane/frontend/sessions:new_thread_form",
-        "//agentplane/frontend/sessions:sandbox_threads",
+        "//agentplane/frontend/sessions:new_session_form",
+        "//agentplane/frontend/sessions:sandbox_sessions",
         "//agentplane/frontend/sessions:session_client",
-        "//agentplane/frontend/sessions:thread_status",
+        "//agentplane/frontend/sessions:session_status",
         "//agentplane/frontend/shell:topbar",
+        "//agentplane/frontend/thread_sessions:attachments",
         "//agentplane/frontend/transport:client",
         "//agentplane/frontend/transport:query",
         "//agentplane/frontend/ui:brand_icons",
@@ -419,6 +420,7 @@ agentplane_vitest_test(
         "//agentplane/frontend/transport:query",
         "//agentplane/policy/api:policy_service_pb",
         "//agentplane/proto:session_pb",
+        "//agentplane/proto:volume_pb",
         "//util/frontend:react_test_utils",
     ],
 )
@@ -469,6 +471,7 @@ agentplane_vitest_test(
         "//agentplane/controlplane/environments/api:environment_service_pb",
         "//agentplane/frontend/testing:connect_fetch",
         "//agentplane/frontend/testing:connect_proto",
+        "//agentplane/proto:volume_pb",
     ],
 )
 

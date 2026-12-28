@@ -8,6 +8,7 @@ package agentplane.app.config;
 import "agentplane/app/public_config.proto";
 import "agentplane/identity/operator/config.proto";
 import "agentplane/net/peertls/config.proto";
+import "agentplane/proto/database_pool.proto";
 import "agentplane/proto/log_level.proto";
 import "agentplane/controlplane/environments/runtimeconfig/catalog.proto";
 import "buf/validate/validate.proto";
@@ -184,6 +185,8 @@ message Settings {
   // Retired with Electric thread sync; the browser reads History's Events.
   reserved 35;
   reserved electric_url;
+
+  agentplane.proto.DatabasePool database_pool = 50 [(buf.validate.field).required = true];
 }
 
 // Operator-action federation: how a login token becomes an Action Service token.

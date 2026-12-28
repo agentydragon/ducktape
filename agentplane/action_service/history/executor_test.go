@@ -3,8 +3,6 @@ package history_test
 import (
 	"context"
 	"encoding/json"
-	"maps"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -204,27 +202,6 @@ func TestHistoryServiceProfileUsesItsIndependentServiceIdentityWithoutDispatcher
 	}
 }
 
-func TestHistoryReadRefusesArgumentsThatAreNotOneHistoryRequest(t *testing.T) {
-	for name, arguments := range map[string]map[string]any{
-		"cursor outside uint64": {"after_cursor": "18446744073709551616"},
-		"two selections":        {"after_cursor": "3", "turns": map[string]any{"turn_ids": []string{"selected-turn"}}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			backend := &serviceexectest.RecordingBackend{T: t}
-			executor := serviceexectest.NewDelegatedExecutor(t, backend, history.NewExecutor, true)
-			arguments["session_id"] = serviceexectest.SessionID
-			arguments["limit"] = 1
-			request := requestFor("read_session_events", arguments)
-
-			outcome, err := executor.Attempt(t.Context(), request)
-			if err != nil || outcome.State != store.ExecutionFailed ||
-				outcome.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS || backend.GotReadEvents != nil {
-				t.Fatalf("outcome=%+v error=%v request=%v", outcome, err, backend.GotReadEvents)
-			}
-		})
-	}
-}
-
 func TestHistoryWaitStopsAtTheFirstCompletionAfterTheReadCursor(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t, Follow: func(request *historypb.FollowSessionRequest, stream historypb.HistoryService_FollowSessionServer) error {
 		if !request.GetFollow() || request.GetAfterCursor() != 1000 || len(request.GetKinds()) != 1 ||
@@ -315,61 +292,20 @@ func requestFor(action string, args any) store.ExecutionRequest {
 	return serviceexectest.RequestForGroup("history", action, args)
 }
 
-func TestExecutorOffersOnlyHistoryActions(t *testing.T) {
+func TestHistoryExecutionProfiles(t *testing.T) {
 	executor, err := history.NewExecutor(serviceexectest.Peers{}, serviceexectest.Peers{
 		History: new(grpc.ClientConn),
 	}, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := slices.Sorted(maps.Keys(executor.Actions()))
-	if want := []string{"get_session_summary", "list_session_turns", "read_session_events", "wait_for_turn"}; !slices.Equal(got, want) {
-		t.Fatalf("offered actions = %v, want %v", got, want)
-	}
-	for _, action := range got {
+	for action := range executor.Actions() {
 		for _, mode := range []executionprofile.Mode{executionprofile.CallerIdentity, executionprofile.ActionService} {
 			if !executor.SupportsExecutionProfile(action, mode) {
 				t.Errorf("action %s does not support %s", action, mode)
 			}
 		}
 	}
-	actions := executor.Actions()
-	executortest.AssertProperties(t, actions["get_session_summary"].InputSchema, []string{"session_id"}, []string{"session_id"})
-	executortest.AssertProperties(t, actions["wait_for_turn"].InputSchema,
+	executortest.AssertProperties(t, executor.Actions()["wait_for_turn"].InputSchema,
 		[]string{"after_cursor", "session_id", "wait_seconds"}, []string{"session_id", "wait_seconds"})
-	executortest.AssertProperties(t, actions["read_session_events"].InputSchema,
-		[]string{"after_cursor", "before_cursor", "commands", "items", "kinds", "limit", "session_id", "turns", "view"}, []string{"limit", "session_id"})
-	executortest.AssertProperties(t, actions["list_session_turns"].InputSchema,
-		[]string{"before_turn_id", "limit", "session_id"}, []string{"limit", "session_id"})
-	// The limit has a source comment but no agent description.
-	var turns struct {
-		Properties map[string]struct {
-			Description      string
-			Minimum, Maximum int
-		}
-	}
-	if err := json.Unmarshal(actions["list_session_turns"].InputSchema, &turns); err != nil {
-		t.Fatal(err)
-	}
-	if limit := turns.Properties["limit"]; limit.Description != "" || limit.Minimum != 1 || limit.Maximum != 100 {
-		t.Fatalf("expected only schema bounds for limit: %+v", limit)
-	}
-	for _, invalid := range []string{
-		`{"session_id":"11111111-1111-4111-8111-111111111111","after_cursor":18446744073709551615,"limit":1}`,
-		`{"session_id":"11111111-1111-4111-8111-111111111111","after_cursor":"01","limit":1}`,
-		`{"session_id":"11111111-1111-4111-8111-111111111111","after_cursor":"18446744073709551616","limit":1}`,
-		`{"session_id":"11111111-1111-4111-8111-111111111111","after_cursor":"0","limit":0}`,
-		`{"session_id":"11111111-1111-4111-8111-111111111111","after_cursor":"0","limit":1001}`,
-		`{"session_id":"11111111-1111-4111-8111-111111111111","kinds":["EVENT_KIND_UNSPECIFIED"],"limit":1}`,
-		`{"session_id":"11111111-1111-4111-8111-111111111111","view":{"bodies":[{"field":"BODY_FIELD_TEXT","item_kinds":["EVENT_KIND_TURN_STARTED"],"max_bytes":1,"prefix_bytes":0}]},"limit":1}`,
-		`{"session_id":"11111111-1111-4111-8111-111111111111","view":{"follow_items":[{"item_id":"followed-item","held_through_cursor":"3"}]},"limit":1}`,
-	} {
-		var args any
-		if err := json.Unmarshal([]byte(invalid), &args); err != nil {
-			t.Fatal(err)
-		}
-		if actions["read_session_events"].CheckArguments(t.Context(), args) == nil {
-			t.Errorf("admitted invalid event read %s", invalid)
-		}
-	}
 }

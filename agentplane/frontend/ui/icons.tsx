@@ -20,9 +20,11 @@ import IconHeartbeat from "@tabler/icons-react/dist/esm/icons/IconHeartbeat.mjs"
 import IconHistory from "@tabler/icons-react/dist/esm/icons/IconHistory.mjs";
 import IconFingerprint from "@tabler/icons-react/dist/esm/icons/IconFingerprint.mjs";
 import IconListCheck from "@tabler/icons-react/dist/esm/icons/IconListCheck.mjs";
+import IconLogs from "@tabler/icons-react/dist/esm/icons/IconLogs.mjs";
 import IconMemory from "@tabler/icons-react/dist/esm/icons/IconMemory.mjs";
 import IconMenu2 from "@tabler/icons-react/dist/esm/icons/IconMenu2.mjs";
 import IconMessageCircle from "@tabler/icons-react/dist/esm/icons/IconMessageCircle.mjs";
+import IconMessages from "@tabler/icons-react/dist/esm/icons/IconMessages.mjs";
 import IconPencil from "@tabler/icons-react/dist/esm/icons/IconPencil.mjs";
 import IconPlayerPause from "@tabler/icons-react/dist/esm/icons/IconPlayerPause.mjs";
 import IconPlayerPlay from "@tabler/icons-react/dist/esm/icons/IconPlayerPlay.mjs";
@@ -115,9 +117,11 @@ export {
   IconHistory,
   IconFingerprint,
   IconListCheck,
+  IconLogs,
   IconMemory,
   IconMenu2,
   IconMessageCircle,
+  IconMessages,
   IconPencil,
   IconPlayerPause,
   IconPlayerPlay,

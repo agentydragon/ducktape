@@ -116,9 +116,23 @@ func (s Shell) ValidateExecutable() error {
 	return nil
 }
 
+// Transport bounds Runtime forwarding on the held OpenSession streams.
+type Transport struct {
+	NativeSendTimeout, CodexSendTimeout, CodexDialTimeout time.Duration
+	CodexNotificationQueueCapacity                        int
+}
+
+// DefaultTransport preserves settings written before Executor.transport.
+func DefaultTransport() Transport {
+	return Transport{NativeSendTimeout: 10 * time.Second, CodexSendTimeout: 10 * time.Second, CodexDialTimeout: 20 * time.Second, CodexNotificationQueueCapacity: 4}
+}
+
 // Config describes the executor's process owner separately from command placement.
 type Config struct {
-	MaxOpenConnections int
+	Transport                        Transport
+	CommandTimeouts                  supervision.CommandTimeouts
+	MaxOpenConnections               int
+	MaxOutstandingCallsPerConnection int
 
 	Shell            *Shell
 	Owner            Owner
@@ -268,6 +282,9 @@ func StartOwned(config StartConfig) Start {
 		}
 		var commandListener *net.UnixListener
 		if config.Config.Placement == PlacementSystemd {
+			if err := config.Config.CommandTimeouts.Validate(); err != nil {
+				return nil, err
+			}
 			if config.CommandSupervisor == nil {
 				return nil, errors.New("systemd placement requires command supervisor")
 			}
@@ -279,6 +296,7 @@ func StartOwned(config StartConfig) Start {
 				return nil, err
 			}
 			command = append(command, "--command-socket", commandListener.Addr().String())
+			command = append(command, config.Config.CommandTimeouts.Args()...)
 		}
 		launched := false
 		defer func() {
@@ -319,7 +337,7 @@ func StartOwned(config StartConfig) Start {
 			bridgeCtx, stopCommands = context.WithCancel(context.Background())
 			commandsDone = make(chan struct{})
 			go func() {
-				commandsErr = supervision.ServeCommands(bridgeCtx, commandListener, config.CommandSupervisor, config.Binary, process.PID)
+				commandsErr = config.Config.CommandTimeouts.ServeCommands(bridgeCtx, commandListener, config.CommandSupervisor, config.Binary, process.PID)
 				close(commandsDone)
 				if bridgeCtx.Err() == nil {
 					select {

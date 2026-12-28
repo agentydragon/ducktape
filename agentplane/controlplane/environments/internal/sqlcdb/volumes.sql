@@ -77,8 +77,8 @@ UPDATE environment_volume SET allocation_started_at=NULL
 WHERE uid=$1 AND allocation_revision=$2 AND allocation_uncertain AND NOT deleting AND NOT retired;
 
 -- name: VolumeOwner :one
-SELECT COALESCE(s.uid::text,'')::text AS sandbox_uid,COALESCE(s.name,''),v.deleting
-FROM environment_volume v LEFT JOIN sandbox_record s ON v.sandbox_uid=s.uid WHERE v.uid=$1 AND NOT v.retired;
+SELECT COALESCE(sandbox_uid::text,'')::text AS sandbox_uid, deleting
+FROM environment_volume WHERE uid=$1 AND NOT retired;
 
 -- name: SharedVolumeSchema :one
 SELECT (current_schema()='environment_records')::boolean;

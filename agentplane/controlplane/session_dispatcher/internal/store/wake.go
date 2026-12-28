@@ -67,7 +67,7 @@ func (s *Store) reserveInTx(ctx context.Context, q *sqlcdb.Queries, caller wake.
 	if err != nil {
 		return 0, err
 	}
-	windowStart := now.Add(-WakeWindow)
+	windowStart := now.Add(-s.wakePolicy.Window)
 	var budget wakeBudget
 	if caller.ServiceSPIFFEID != "" {
 		if err := q.DeleteExpiredServiceWakeAttempts(ctx, windowStart); err != nil {
@@ -96,8 +96,8 @@ func (s *Store) reserveInTx(ctx context.Context, q *sqlcdb.Queries, caller wake.
 	if budget.duplicate {
 		return 0, nil
 	}
-	if budget.attempts >= WakeLimit {
-		return max(budget.oldest.Add(WakeWindow).Sub(now), time.Millisecond), nil
+	if budget.attempts >= s.wakePolicy.AttemptsPerCaller {
+		return max(budget.oldest.Add(s.wakePolicy.Window).Sub(now), time.Millisecond), nil
 	}
 	if caller.ServiceSPIFFEID != "" {
 		return 0, q.InsertServiceWakeAttempt(ctx, sqlcdb.InsertServiceWakeAttemptParams{
@@ -256,7 +256,7 @@ func (s *Store) FailExpiredWake(
 		if err != nil {
 			return err
 		}
-		remaining = requested.Add(WakeDeadline).Sub(now)
+		remaining = s.WakeExpiresAt(requested).Sub(now)
 		if remaining > 0 {
 			return nil
 		}
@@ -290,4 +290,8 @@ func (s *Store) FailExpiredWake(
 		return notify(ctx, tx, owner.SessionID)
 	})
 	return dispatch, session, remaining, err
+}
+
+func (s *Store) WakeExpiresAt(requestedAt time.Time) time.Time {
+	return requestedAt.Add(s.wakePolicy.Deadline)
 }

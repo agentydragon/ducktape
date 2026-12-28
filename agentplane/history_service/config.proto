@@ -9,6 +9,7 @@ import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
 import "agentplane/net/peertls/service_id.proto";
 import "agentplane/postgres/background/runner.proto";
+import "agentplane/proto/database_pool.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 
@@ -87,6 +88,35 @@ message Settings {
   // Retired bare-second durations; the google.protobuf.Duration fields replace them.
   reserved 3, 4, 11, 13;
   reserved request_timeout_s, migration_timeout_s, fold_interval_s, watch_lease_s;
+
+  agentplane.proto.DatabasePool read_database_pool = 23 [(buf.validate.field).required = true];
+  agentplane.proto.DatabasePool fold_database_pool = 24 [(buf.validate.field).required = true];
+  agentplane.proto.DatabasePool ingress_database_pool = 25 [(buf.validate.field).required = true];
+  // Absent on older deployments, which read 128 entries, 128 settlements and 1 MiB.
+  FollowLimits follow_limits = 26;
+}
+
+message FollowLimits {
+  // Both queries read one extra row to detect overflow in an int32 SQL limit.
+  int32 entries = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gt: 0
+      lt: 2147483647
+    }
+  ];
+  int32 settlements = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gt: 0
+      lt: 2147483647
+    }
+  ];
+  // Soft entry byte budget. A single oversized entry always makes progress.
+  int32 max_bytes = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
 }
 
 // The Session journal ingress's authorization and storage policy. Its RPC shares the service listener.

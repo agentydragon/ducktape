@@ -14,7 +14,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { displayableError } from "../transport/client";
 import { itemMutation, useMutationProgress } from "../transport/query";
-import { findThread, getThread, type ThreadView } from "../sessions/client";
+import { findThread, getThread, type SessionListItem } from "../sessions/client";
 import { createSession, getSession, sessionCreateRejected, sessionNotVisible } from "../sessions/session_client";
 import { type EnvironmentRef } from "./client";
 import { headlampLinks } from "./headlamp_links";
@@ -29,10 +29,10 @@ import { BindingsPlaceholder, BindingsTable } from "../policy/table";
 import { SandboxConsole } from "./sandbox_console";
 import { StatusView } from "./sandbox_status_view";
 import { containerStatuses, hasVmConsole, sandboxReady, sandboxSummary, sandboxSuspended } from "./sandbox_status";
-import { sessionActivityFresh } from "../sessions/thread_status";
-import { pendingThread, threadPath } from "../sessions/authored_client";
-import { NewThreadForm } from "../sessions/new_thread_form";
-import { SandboxThreadsPlaceholder, SandboxThreadsTable } from "../sessions/sandbox_threads";
+import { sessionActivityFresh } from "../sessions/session_status";
+import { pendingThread, threadPath } from "../thread_sessions/attachments";
+import { NewSessionForm } from "../sessions/new_session_form";
+import { SandboxThreadsPlaceholder, SandboxThreadsTable } from "../sessions/sandbox_sessions";
 import { useSessionsLive } from "../sessions/live";
 import { beginSessionCreate, finishSessionCreate, withinSessionCreate } from "../observability/tracing";
 import { langfuseSandboxTraceUrl } from "../observability/langfuse_search";
@@ -238,7 +238,7 @@ export function SandboxPage({
     }
   }, [requestedTab, sandbox, setSearchParams, vmConsoleAvailable]);
   // History's retained Thread projection, keyed by its ID.
-  const threadById: Record<string, ThreadView> = Object.fromEntries(
+  const threadById: Record<string, SessionListItem> = Object.fromEntries(
     threads.map((thread) => [thread.metadata.threadId, thread])
   );
   const pendingThreadId = pendingCreate?.threadId;
@@ -661,7 +661,7 @@ export function SandboxPage({
             </Group>
             {/* Hidden, not unmounted: what was entered, and the model catalog, outlive closing the form. */}
             <div hidden={!launching}>
-              <NewThreadForm
+              <NewSessionForm
                 target={sandbox}
                 identityName={sandbox ? (sandbox.identityName ?? null) : undefined}
                 identityUid={sandbox ? (sandbox.identityUid ?? null) : undefined}

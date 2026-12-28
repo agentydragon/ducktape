@@ -10,7 +10,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
-	"github.com/agentydragon/ducktape/agentplane/github_observer/api/readspb"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -26,14 +25,10 @@ type Peers struct {
 	Dispatcher  grpc.ClientConnInterface
 	Threads     grpc.ClientConnInterface
 	History     grpc.ClientConnInterface
-
-	// Observations uses the Actions SVID only after a delegated Dispatcher ownership check.
-	Observations readspb.GitHubObservationsServiceClient
 }
 
 // ServicePeerRequirements names which direct clients an Action uses with a service profile.
 type ServicePeerRequirements struct {
-	CallerOnly  bool
 	Environment bool
 	Dispatcher  bool
 	Threads     bool
@@ -44,24 +39,10 @@ type Executor struct {
 	delegated, service Peers
 	requirements       func(string) ServicePeerRequirements
 	actions            map[string]catalog.ActionDefinition
-	dispatch           func(context.Context, store.ExecutionRequest, SelectedPeers) (any, error)
-}
-
-func New(
-	delegated, service Peers,
-	requirements func(string) ServicePeerRequirements,
-	actions map[string]catalog.ActionDefinition,
-	dispatch func(context.Context, store.ExecutionRequest, SelectedPeers) (any, error),
-) *Executor {
-	return &Executor{delegated: delegated, service: service, requirements: requirements, actions: actions, dispatch: dispatch}
+	dispatch           func(context.Context, store.ExecutionRequest, Peers) (any, error)
 }
 
 func (e *Executor) Actions() map[string]catalog.ActionDefinition { return e.actions }
-
-type SelectedPeers struct {
-	Peers
-	Service bool
-}
 
 // SupportsExecutionProfile reports the profile modes this executor can apply to the Action.
 func (e *Executor) SupportsExecutionProfile(action string, mode executionprofile.Mode) bool {
@@ -73,7 +54,7 @@ func (e *Executor) SupportsExecutionProfile(action string, mode executionprofile
 	case executionprofile.CallerIdentity:
 		return true
 	case executionprofile.ActionService:
-		return !needs.CallerOnly && !needs.Threads && (!needs.Environment || e.service.Environment != nil) &&
+		return !needs.Threads && (!needs.Environment || e.service.Environment != nil) &&
 			(!needs.Dispatcher || e.service.Dispatcher != nil) &&
 			(!needs.History || e.service.History != nil)
 	default:
@@ -125,24 +106,24 @@ func Attempt[Backend any](
 }
 
 // selectExecution chooses the context and every backend client from the admitted authority.
-func (e *Executor) selectExecution(ctx context.Context, request store.ExecutionRequest) (context.Context, SelectedPeers, error) {
+func (e *Executor) selectExecution(ctx context.Context, request store.ExecutionRequest) (context.Context, Peers, error) {
 	if profile := request.ExecutionProfile; profile != nil {
 		if e.requirements(request.Action.Name) == (ServicePeerRequirements{}) {
-			return nil, SelectedPeers{}, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "this Action does not support execution profiles")
+			return nil, Peers{}, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "this Action does not support execution profiles")
 		}
 		switch profile.Mode {
 		case executionprofile.CallerIdentity:
 		case executionprofile.ActionService:
 			if !e.SupportsExecutionProfile(request.Action.Name, profile.Mode) {
-				return nil, SelectedPeers{}, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE, "the selected service profile is not configured")
+				return nil, Peers{}, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE, "the selected service profile is not configured")
 			}
-			return ctx, SelectedPeers{Peers: e.service, Service: true}, nil
+			return ctx, e.service, nil
 		default:
-			return nil, SelectedPeers{}, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the stored execution profile mode is not supported")
+			return nil, Peers{}, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the stored execution profile mode is not supported")
 		}
 	}
 	delegated, err := e.delegatedContext(ctx, request)
-	return delegated, SelectedPeers{Peers: e.delegated}, err
+	return delegated, e.delegated, err
 }
 
 // delegatedContext names the request's recorded Identity incarnation as the effective caller of every

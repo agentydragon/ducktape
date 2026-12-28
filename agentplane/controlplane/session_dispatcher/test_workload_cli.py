@@ -93,12 +93,13 @@ async def test_workload_session_binding(
         await manager.create_policy_set(
             "bind",
             {
-                "rules": [
-                    {"type": "session_access", "operations": ["create"], "targetIdentity": {"uid": identity.uid}},
+                "grants": [
+                    {"session": {"operations": ["OPERATION_CREATE"], "targetIdentity": {"uid": identity.uid}}},
                     {
-                        "type": "environment",
-                        "operations": ["bind_session"],
-                        "environments": [{"sandbox": {"uid": sandbox.uid}, "boundIdentity": {"self": True}}],
+                        "environment": {
+                            "operations": ["OPERATION_BIND_SESSION"],
+                            "environments": [{"sandbox": {"uid": sandbox.uid}, "boundIdentity": {"self": True}}],
+                        }
                     },
                 ]
             },

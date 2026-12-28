@@ -10,7 +10,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
-from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySetSpecForProviderRules
+from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySetSpecForProviderGrants
 from cdk8s import Duration
 from cdk8s_plus_34 import DeploymentStrategy
 from cilium_crds.io.cilium import CiliumNetworkPolicySpecEgress
@@ -55,6 +55,19 @@ class LlmIngressProps:
     models: Sequence[config_pb2.Model]
     # The routes the Codex harness offers; the ingress serves Codex a catalog entry for those that need one.
     codex_routes: Sequence[Route]
+    forwarding: config_pb2.Forwarding = field(
+        default_factory=lambda: config_pb2.Forwarding(
+            http_slots=100,
+            slot_wait_timeout=duration_pb2.Duration(seconds=5),
+            dial_timeout=duration_pb2.Duration(seconds=5),
+            tls_handshake_timeout=duration_pb2.Duration(seconds=5),
+            tcp_keep_alive=duration_pb2.Duration(seconds=30),
+            write_timeout=duration_pb2.Duration(seconds=60),
+            idle_conn_timeout=duration_pb2.Duration(seconds=90),
+            max_idle_conns=100,
+            max_idle_conns_per_host=20,
+        )
+    )
     attribution: config_pb2.Attribution = field(default_factory=default_attribution)
     log_llm_requests: bool = False
 
@@ -103,7 +116,7 @@ class CentralSamplerProps:
 
 @dataclass(frozen=True)
 class EgressProps:
-    basic_action_rules: Sequence[PolicySetSpecForProviderRules]
+    basic_action_rules: Sequence[PolicySetSpecForProviderGrants]
     # The interception CA's Secret/Bundle/ConfigMap name; the runner template
     # mounts the ConfigMap by the same name.
     ca_secret_name: str
@@ -280,10 +293,18 @@ class Environment:
     workspace_claim_size: str
     # Deploy compatible readers before enabling providers, then switch clients.
     history_event_block_writes: bool = False
+    # Leave absent until all Pod and guest images (including rollback) support deadlines.
+    runtime_deadlines: env_config.RuntimeDeadlines | None = None
+    # VM templates supply the equivalent policy on vm_executor.transport.
+    pod_executor_transport: env_config.ExecutorTransport | None = None
     # Deployment-published runtime facts shared with the co-hosted discovery service.
     runtime_catalog: catalog_pb2.Catalog | None = None
     # Query the cluster Mimir gateway for Sandbox resource readings.
     resource_metrics_enabled: bool = False
+    runtime_watch_heartbeat_timeout: duration_pb2.Duration = field(
+        default_factory=lambda: duration_pb2.Duration(seconds=30)
+    )
+    quiesce_timeout: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=30))
     sandbox_ownership: SandboxOwnership = field(
         default_factory=lambda: SandboxOwnership(
             writer_timeout=duration_pb2.Duration(seconds=45), duration=duration_pb2.Duration(seconds=120)

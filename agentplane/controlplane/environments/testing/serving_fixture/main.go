@@ -187,13 +187,14 @@ func run(ctx context.Context, _ *sql.DB, _ *component.Policy, ready chan<- servi
 		gateway, err = runtimecontrol.NewLifecycleGateway(target, &peertls.ClientTLS{
 			ServerURI: peertls.RuntimeProxyURI, ClientURI: peertls.SandboxControllerURI,
 			CAFile: tls.CAFile, CertFile: tls.CertFile, KeyFile: tls.KeyFile,
-		}, owner)
+		}, owner, 30*time.Second)
 		if err != nil {
 			return err
 		}
 		defer gateway.Close()
 		states = sandboxcontroller.NewRuntimeStates(runtimecontrol.RuntimeWatcher{
-			Gateway: gateway, Security: peertls.Security{Mode: peertls.MutualTLS, TLS: &tls},
+			HeartbeatTimeout: 30 * time.Second,
+			Gateway:          gateway, Security: peertls.Security{Mode: peertls.MutualTLS, TLS: &tls},
 		}, time.Now)
 		if err := mgr.Add(states); err != nil {
 			return err

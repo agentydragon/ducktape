@@ -80,8 +80,8 @@ func readOnly(databaseURL string) (string, error) {
 	return target.String(), nil
 }
 
-func openDatabase(ctx context.Context, databaseURL string, connections int) (*sql.DB, error) {
-	db, err := postgres.Open(ctx, databaseURL, connections, connections/2)
+func openDatabase(ctx context.Context, databaseURL string, maxOpen, maxIdle int) (*sql.DB, error) {
+	db, err := postgres.Open(ctx, databaseURL, maxOpen, maxIdle)
 	if err != nil {
 		return nil, fmt.Errorf("History Service PostgreSQL unavailable: %w", err)
 	}
@@ -143,22 +143,25 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	if err != nil {
 		return err
 	}
-	readDB, err := openDatabase(ctx, readURL, 6)
+	maxOpen, maxIdle := postgres.PoolLimits(c.settings.GetReadDatabasePool())
+	readDB, err := openDatabase(ctx, readURL, maxOpen, maxIdle)
 	if err != nil {
 		return err
 	}
 	defer readDB.Close()
-	foldDB, err := openDatabase(ctx, c.databaseURL, 4)
+	maxOpen, maxIdle = postgres.PoolLimits(c.settings.GetFoldDatabasePool())
+	foldDB, err := openDatabase(ctx, c.databaseURL, maxOpen, maxIdle)
 	if err != nil {
 		return err
 	}
 	defer foldDB.Close()
-	ingressDB, err := openDatabase(ctx, c.databaseURL, 12)
+	maxOpen, maxIdle = postgres.PoolLimits(c.settings.GetIngressDatabasePool())
+	ingressDB, err := openDatabase(ctx, c.databaseURL, maxOpen, maxIdle)
 	if err != nil {
 		return err
 	}
 	defer ingressDB.Close()
-	migrationDB, err := openDatabase(ctx, c.databaseURL, 2)
+	migrationDB, err := openDatabase(ctx, c.databaseURL, 2, 1)
 	if err != nil {
 		return err
 	}
@@ -182,7 +185,11 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 		SamplerServiceActor: ingressSettings.GetSamplerServiceActor(),
 		AppendMetrics:       appendMetrics,
 	}
+	follow := c.settings.GetFollowLimits()
 	history := storage.NewStore(readDB, storage.Options{
+		FollowLimits: storage.FollowLimits{
+			Entries: int(follow.GetEntries()), Settlements: int(follow.GetSettlements()), MaxBytes: int(follow.GetMaxBytes()),
+		},
 		SamplerServiceActor: ingressSettings.GetSamplerServiceActor(),
 	})
 	service := rpc.NewService(rpc.Options{

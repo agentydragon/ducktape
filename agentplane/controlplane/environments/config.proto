@@ -54,6 +54,12 @@ message Settings {
     (buf.validate.field).string.min_len = 1
   ];
 
+  // Bounds the initial Runtime binding and silence between gateway observations.
+  // Omitted in pre-rollout settings files: 30s.
+  google.protobuf.Duration runtime_watch_heartbeat_timeout = 13 [(buf.validate.field).duration.gt = {}];
+  // Bounds each gateway Quiesce call. Omitted in pre-rollout settings files: 30s.
+  google.protobuf.Duration quiesce_timeout = 14 [(buf.validate.field).duration.gt = {}];
+
   reserved 9, 10;
   reserved runner_gateway_target, runner_gateway_token_file;
 }
@@ -169,6 +175,15 @@ message EnvironmentService {
     }
   }];
 
+  // Exact service SPIFFE IDs allowed to create, get, list and delete Volumes.
+  // No watch, pool or Environment authority. Managers already have this access.
+  repeated string volume_managers = 22 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
+    }
+  }];
+
   // Exact service SPIFFE IDs allowed to call CreateStoragePool, GetStoragePool,
   // UpdateStoragePool and DeleteStoragePool. This role grants neither ListStoragePools
   // nor any Volume RPC. Managers already have these permissions.
@@ -198,6 +213,9 @@ message EnvironmentService {
   // Retired; a file still carrying it gets the unknown-key warning.
   reserved 15;
   reserved resolve_workloads_via_policy_service;
+
+  // Bounds each watch response write to a slow reader. Defaults to 5s.
+  google.protobuf.Duration watch_write_timeout = 23 [(buf.validate.field).duration.gt = {}];
 }
 
 // The optional Runtime proxy receiver.
@@ -275,6 +293,12 @@ message RuntimeGatewaySettings {
   // Upper bound of the jittered backoff, from 100ms, between attempts of the assignment watch
   // and of each Runtime observation. Defaults to 5s.
   google.protobuf.Duration max_reconnect_delay = 10 [(buf.validate.field).duration.gt = {}];
+  // Minimum time for an Environments gRPC connection attempt. Defaults to 20s.
+  google.protobuf.Duration environments_min_connect_timeout = 11 [(buf.validate.field).duration.gt = {}];
+  // Read deadline for metrics and probe HTTP headers. Defaults to 10s.
+  google.protobuf.Duration http_read_header_timeout = 12 [(buf.validate.field).duration.gt = {}];
+  // Grace period for draining the gRPC and HTTP servers in parallel. Defaults to 5s.
+  google.protobuf.Duration shutdown_timeout = 13 [(buf.validate.field).duration.gt = {}];
 
   reserved 7;
   reserved reconnect_delay;

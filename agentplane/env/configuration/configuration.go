@@ -10,6 +10,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
@@ -28,6 +29,11 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
+)
+
+const (
+	DefaultSessionStartupTimeout    = 90 * time.Second
+	DefaultSessionWatchWriteTimeout = 10 * time.Second
 )
 
 const DefaultSessionReconcileConcurrency = 16
@@ -114,10 +120,22 @@ func resolveExecutor(config *envconfig.Executor, vm *envconfig.Environment) (*ba
 	if config == nil {
 		return nil, nil
 	}
+	transport := backend.DefaultTransport()
+	if t := config.GetTransport(); t != nil {
+		transport = backend.Transport{
+			NativeSendTimeout:              t.GetNativeSendTimeout().AsDuration(),
+			CodexSendTimeout:               t.GetCodexSendTimeout().AsDuration(),
+			CodexDialTimeout:               t.GetCodexDialTimeout().AsDuration(),
+			CodexNotificationQueueCapacity: int(t.GetCodexNotificationQueueCapacity()),
+		}
+	}
 	owner, socket := executorOwner(config.GetOwner())
 	out := &backend.Config{
-		MaxOpenConnections: int(config.GetMaxOpenConnections()),
-		URL:                config.GetUrl(), Owner: owner, Implementation: config.GetImplementation(),
+		Transport:                        transport,
+		MaxOpenConnections:               int(config.GetMaxOpenConnections()),
+		MaxOutstandingCallsPerConnection: int(config.GetMaxOutstandingCallsPerConnection()),
+
+		URL: config.GetUrl(), Owner: owner, Implementation: config.GetImplementation(),
 		Placement: config.GetPlacement(), ContainerSocket: socket,
 	}
 	if shell := config.GetShell(); shell != nil {
@@ -239,6 +257,12 @@ func validHostPort(address string) bool {
 }
 
 func compose(f *envconfig.Configuration, launchPath string) (Resolved, map[string]string, error) {
+	sessionStartup := DefaultSessionStartupTimeout
+	commands := supervision.DefaultCommandTimeouts()
+	if d := f.GetDeadlines(); d != nil {
+		sessionStartup = d.GetSessionStartup().AsDuration()
+		commands = supervision.CommandTimeouts{Startup: d.GetCommandStartup().AsDuration(), Message: d.GetCommandMessage().AsDuration(), Fence: d.GetCommandFence().AsDuration()}
+	}
 	sessionReconcileConcurrency := DefaultSessionReconcileConcurrency
 	if f.SessionReconcileConcurrency != nil {
 		sessionReconcileConcurrency = int(f.GetSessionReconcileConcurrency())
@@ -309,6 +333,7 @@ func compose(f *envconfig.Configuration, launchPath string) (Resolved, map[strin
 		return Resolved{}, nil, err
 	}
 	if executor != nil {
+		executor.CommandTimeouts = commands
 		executor.Readiness = execReadiness
 	}
 	launch := &envconfig.Launch{}
@@ -323,6 +348,8 @@ func compose(f *envconfig.Configuration, launchPath string) (Resolved, map[strin
 		LogLevel:                    runtimeLogLevel(f),
 		Control:                     f.GetControl(),
 		StateDir:                    f.GetStateDir(),
+		SessionStartupTimeout:       sessionStartup,
+		SessionWatchWriteTimeout:    protosettings.DurationOr(f.GetDeadlines().GetSessionWatchWriteTimeout(), DefaultSessionWatchWriteTimeout),
 		SessionReconcileConcurrency: sessionReconcileConcurrency,
 		WorkspaceRoot:               f.GetWorkspaceRoot(),
 		Launch:                      launch,

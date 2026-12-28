@@ -244,7 +244,7 @@ func (s *Service) WatchActionGroups(request *action_servicepb.WatchActionGroupsR
 				if proto.Equal(shown[view.GetKey()], view) {
 					continue
 				}
-				if err := send(ctx, writeCtx, s.gate, stream, &action_servicepb.WatchActionGroupsResponse{
+				if err := send(ctx, writeCtx, s.gate, s.WatchWriteTimeout, stream, &action_servicepb.WatchActionGroupsResponse{
 					Frame: &action_servicepb.WatchActionGroupsResponse_Upsert{Upsert: view},
 				}); err != nil {
 					return err
@@ -255,7 +255,7 @@ func (s *Service) WatchActionGroups(request *action_servicepb.WatchActionGroupsR
 		if err := (follower{gate: s.gate, updates: changed}).changed(ctx); err != nil {
 			if errors.Is(err, grpcgate.ErrDraining) {
 				// A planned renewal, as for WatchActionRequests.
-				return send(ctx, ctx, s.gate, stream, &action_servicepb.WatchActionGroupsResponse{
+				return send(ctx, ctx, s.gate, s.WatchWriteTimeout, stream, &action_servicepb.WatchActionGroupsResponse{
 					Frame: &action_servicepb.WatchActionGroupsResponse_ReconnectRequired{ReconnectRequired: &emptypb.Empty{}},
 				})
 			}
@@ -267,13 +267,13 @@ func (s *Service) WatchActionGroups(request *action_servicepb.WatchActionGroupsR
 // sendGroupOpening sends an upsert of each group, then caught_up.
 func (s *Service) sendGroupOpening(ctx, writeCtx context.Context, stream grpc.ServerStreamingServer[action_servicepb.WatchActionGroupsResponse], groups []*action_servicepb.ActionGroup) error {
 	for _, group := range groups {
-		if err := send(ctx, writeCtx, s.gate, stream, &action_servicepb.WatchActionGroupsResponse{
+		if err := send(ctx, writeCtx, s.gate, s.WatchWriteTimeout, stream, &action_servicepb.WatchActionGroupsResponse{
 			Frame: &action_servicepb.WatchActionGroupsResponse_Upsert{Upsert: group},
 		}); err != nil {
 			return err
 		}
 	}
-	return send(ctx, writeCtx, s.gate, stream, &action_servicepb.WatchActionGroupsResponse{
+	return send(ctx, writeCtx, s.gate, s.WatchWriteTimeout, stream, &action_servicepb.WatchActionGroupsResponse{
 		Frame: &action_servicepb.WatchActionGroupsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}},
 	})
 }
@@ -295,7 +295,7 @@ func (s *Service) WatchExecutionProfiles(request *action_servicepb.WatchExecutio
 			mask.Filter(profile)
 		}
 	}
-	if err := send(ctx, writeCtx, s.gate, stream, &action_servicepb.WatchExecutionProfilesResponse{
+	if err := send(ctx, writeCtx, s.gate, s.WatchWriteTimeout, stream, &action_servicepb.WatchExecutionProfilesResponse{
 		Frame: &action_servicepb.WatchExecutionProfilesResponse_Snapshot{Snapshot: snapshot},
 	}); err != nil {
 		return err
@@ -303,7 +303,7 @@ func (s *Service) WatchExecutionProfiles(request *action_servicepb.WatchExecutio
 	// Profiles only change on a service roll. Keep checking authorization until renewal.
 	err = (follower{gate: s.gate}).changed(ctx)
 	if errors.Is(err, grpcgate.ErrDraining) {
-		return send(ctx, ctx, s.gate, stream, &action_servicepb.WatchExecutionProfilesResponse{
+		return send(ctx, ctx, s.gate, s.WatchWriteTimeout, stream, &action_servicepb.WatchExecutionProfilesResponse{
 			Frame: &action_servicepb.WatchExecutionProfilesResponse_ReconnectRequired{ReconnectRequired: &emptypb.Empty{}},
 		})
 	}

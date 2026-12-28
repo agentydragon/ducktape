@@ -103,7 +103,7 @@ func TestRulesParseAccordingToFixture(t *testing.T) {
 	for name, vector := range vectors {
 		t.Run(name, func(t *testing.T) {
 			got := "accepted"
-			if _, err := ParseRule(vector.Rule.Rule, time.Second); err != nil {
+			if _, err := ParseRule(&resourcepb.Grant{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: vector.Rule.Rule.Policy}}, time.Second); err != nil {
 				got = "refused"
 			}
 			if got != vector.Outcome {
@@ -118,14 +118,14 @@ func TestPoliciesEvaluateAccordingToFixture(t *testing.T) {
 	for name, vector := range vectors {
 		t.Run(name, func(t *testing.T) {
 			var got evaluationOutcome
-			if policy, err := ParseRule(vector.Rule.Rule, time.Second); err != nil {
+			if policy, err := ParseRule(&resourcepb.Grant{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: vector.Rule.Rule.Policy}}, time.Second); err != nil {
 				refused := "refused: " + err.Error()
 				got.Raised = &refused
 			} else {
 				got = outcomeOf(policy.evaluate(t.Context(), vector.Action, nil, arguments(t, vector.Arguments), fakeGitHub(t, vector.Visibility)))
 			}
 			want := vector.Outcome
-			if vector.Rule.Policy.Type == string(store.PolicyArgumentSchema) {
+			if vector.Rule.Policy.GetArgumentSchema() != nil {
 				// Validator prose can change between versions; the fixture still requires the same outcome kind.
 				want.NotMatched, got.NotMatched = nonEmpty(want.NotMatched), nonEmpty(got.NotMatched)
 				want.Raised, got.Raised = nonEmpty(want.Raised), nonEmpty(got.Raised)
@@ -146,10 +146,10 @@ func TestProviderDecidesAccordingToFixture(t *testing.T) {
 				for _, set := range binding.PolicySets {
 					parsed := PolicySet{Namespace: vector.Namespace, Name: set.Name, Generation: set.Generation}
 					for number, rule := range set.Rules {
-						if rule.Type != RuleType {
+						if rule.Type != "action_auto_approve" {
 							continue
 						}
-						policy, err := ParseRule(rule.Rule, time.Second)
+						policy, err := ParseRule(&resourcepb.Grant{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: rule.Rule.Policy}}, time.Second)
 						if err != nil {
 							t.Fatalf("rules[%d]: %v", number, err)
 						}

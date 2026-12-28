@@ -47,9 +47,7 @@ class NativeEnvironmentClients:
         """Address this exact Sandbox through the Environments Service."""
         if not target.name or not target.uid:
             raise ValueError("runner status requires an Environment name and UID")
-        destination = identity_pb2.SandboxDestination(
-            target=identity_pb2.EnvironmentTarget(name=target.name, uid=target.uid)
-        )
+        destination = identity_pb2.SandboxDestination(target=identity_pb2.EnvironmentTarget(uid=target.uid))
         return EnvironmentRunner(self.control, destination, host_control=self.host_control)
 
     async def ready_runner(self, target: identity_pb2.EnvironmentTarget) -> EnvironmentRunner:

@@ -59,11 +59,15 @@ func TestQuiesceResultTreatsOnlyQuiescedAsFinal(t *testing.T) {
 
 type lostReplyGateway struct {
 	environmentruntimepb.UnimplementedGatewayLifecycleServiceServer
-	calls atomic.Int32
+	calls    atomic.Int32
+	deadline chan time.Time
 }
 
-func (g *lostReplyGateway) Quiesce(_ context.Context, req *environmentruntimepb.GatewayLifecycleServiceQuiesceRequest) (*environmentruntimepb.GatewayLifecycleServiceQuiesceResponse, error) {
-	g.calls.Add(1)
+func (g *lostReplyGateway) Quiesce(ctx context.Context, req *environmentruntimepb.GatewayLifecycleServiceQuiesceRequest) (*environmentruntimepb.GatewayLifecycleServiceQuiesceResponse, error) {
+	if g.calls.Add(1) == 1 {
+		deadline, _ := ctx.Deadline()
+		g.deadline <- deadline
+	}
 	if req.GetFence().GetHolder() != "owner" || req.EnvironmentUid != "uid" || req.IncarnationUid != "pod" || req.AssignmentGeneration != 7 ||
 		req.AcceptedBootId != "boot" || req.Request.GetIfIdleSince().GetSeconds() != 42 {
 		return nil, status.Error(codes.InvalidArgument, "missing assignment or idle guard")
@@ -78,9 +82,10 @@ func TestLifecycleGatewayDoesNotReplayLostReply(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := grpc.NewServer(grpc.Creds(credentials))
-	g := &lostReplyGateway{}
+	const timeout = 7 * time.Second
+	g := &lostReplyGateway{deadline: make(chan time.Time, 1)}
 	environmentruntimepb.RegisterGatewayLifecycleServiceServer(server, g)
-	client, err := NewLifecycleGateway(grpcserver.Serve(t, server), ca.IssueClientTLS(t, peertls.SandboxControllerURI, peertls.SandboxControllerURI), "owner")
+	client, err := NewLifecycleGateway(grpcserver.Serve(t, server), ca.IssueClientTLS(t, peertls.SandboxControllerURI, peertls.SandboxControllerURI), "owner", timeout)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,8 +97,10 @@ func TestLifecycleGatewayDoesNotReplayLostReply(t *testing.T) {
 	if _, err := client.Quiesce(t.Context(), sb, &idle); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("missing attempt: %v", err)
 	}
+	started := time.Now()
 	sb.Status.QuiesceAttempt = &environmentapi.QuiesceAttempt{RunnerPodUID: "pod"}
 	if _, err := client.Quiesce(t.Context(), sb, &idle); status.Code(err) != codes.Unavailable || g.calls.Load() != 1 {
 		t.Fatalf("lost reply: %v, calls=%d", err, g.calls.Load())
 	}
+	checkRPCDeadline(t, <-g.deadline, started, timeout)
 }

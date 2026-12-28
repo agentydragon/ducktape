@@ -117,7 +117,9 @@ export async function listStoragePools(): Promise<StoragePool[]> {
 }
 
 export async function createVolume(request: CreateVolumeRequest): Promise<Volume> {
-  return required((await environments.createVolume(request)).volume, "volume");
+  const volume = required((await environments.createVolume(request)).volume, "volume");
+  if (!volume.uid || volume.uid !== request.uid) throw new Error("Unexpected volume UID");
+  return volume;
 }
 
 export async function deleteVolume(uid: string): Promise<void> {

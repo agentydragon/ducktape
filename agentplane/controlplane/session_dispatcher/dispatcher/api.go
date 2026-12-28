@@ -97,6 +97,8 @@ type Service struct {
 	PolicyReady        func() error
 	Hub                *wakeups.Hub
 	WatchLease         time.Duration
+	DispatchLimits     *dispatcherconfig.DispatchLimits
+	WatchWriteTimeout  time.Duration
 	CentralTarget      *dispatcherconfig.CentralSampler
 	// MailboxLimits bound direct messages appended through AppendMailboxMessage.
 	MailboxLimits store.MailboxLimits
@@ -129,9 +131,6 @@ func (s *Service) NewDeliveryWorker(ctx context.Context, databaseURL string) (*D
 	}
 	return &DeliveryWorker{Store: s.Store, Hub: hub, ownsHub: true, Ready: make(chan struct{})}, nil
 }
-
-// maxFilterCommands bounds DispatchFilter.command_ids, the size of a Session's queue.
-const maxFilterCommands = 1000
 
 // Methods applies the caller's explicit authorization rule to every SessionDispatcher RPC. Handlers
 // serve an IdentityAdmission as an IdentityCaller, so the rule may admit Identity callers.
@@ -757,7 +756,7 @@ func (s *Service) ListDispatches(ctx context.Context, request *dispatcherpb.List
 	if err != nil {
 		return nil, err
 	}
-	filter, err := dispatchFilter(request.GetFilter())
+	filter, err := s.dispatchFilter(request.GetFilter())
 	if err != nil {
 		return nil, err
 	}

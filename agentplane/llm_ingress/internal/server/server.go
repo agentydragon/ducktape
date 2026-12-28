@@ -97,17 +97,23 @@ func newIngressHandler(c config, resolver auth.SubjectResolver, identities auth.
 	}
 	transport = transport.Clone()
 	transport.DisableCompression = true
-	transport.TLSHandshakeTimeout = 5 * time.Second
-	transport.MaxIdleConns = 100
-	transport.MaxIdleConnsPerHost = 20
-	transport.MaxConnsPerHost = 100
-	dialer := &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}
+	limits := settings.GetForwarding()
+	transport.TLSHandshakeTimeout = limits.GetTlsHandshakeTimeout().AsDuration()
+	transport.IdleConnTimeout = limits.GetIdleConnTimeout().AsDuration()
+	transport.MaxIdleConns = int(limits.GetMaxIdleConns())
+	transport.MaxIdleConnsPerHost = int(limits.GetMaxIdleConnsPerHost())
+	transport.MaxConnsPerHost = int(limits.GetHttpSlots())
+	dialer := &net.Dialer{
+		Timeout:   limits.GetDialTimeout().AsDuration(),
+		KeepAlive: limits.GetTcpKeepAlive().AsDuration(),
+	}
+	writeTimeout := limits.GetWriteTimeout().AsDuration()
 	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 		conn, err := dialer.DialContext(ctx, network, address)
 		if err != nil {
 			return nil, err
 		}
-		return writeTimeoutConn{Conn: conn, timeout: 60 * time.Second}, nil
+		return writeTimeoutConn{Conn: conn, timeout: writeTimeout}, nil
 	}
 	var codex *codexCatalog
 	if catalog := settings.GetCodexModelCatalogFile(); catalog != "" {
@@ -142,8 +148,8 @@ func newIngressHandler(c config, resolver auth.SubjectResolver, identities auth.
 		logBody:         settings.GetLogLlmRequests(),
 		logger:          logger,
 		strippedHeaders: strippedHeaders,
-		pool:            make(chan struct{}, 100),
-		poolWaitTimeout: 5 * time.Second,
+		pool:            make(chan struct{}, limits.GetHttpSlots()),
+		poolWaitTimeout: limits.GetSlotWaitTimeout().AsDuration(),
 		sockets:         sockets,
 		socketTransport: socketTransport,
 	}, nil

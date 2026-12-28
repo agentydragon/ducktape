@@ -84,7 +84,7 @@ func newSession(parent context.Context, manager *Manager, host *Process, journal
 		manager: manager, host: host, journalSink: journal, handleDelegate: delegate, sessionID: sessionID,
 		delegates: map[int64]context.CancelFunc{}, delegateCtx: map[int64]context.Context{}, done: make(chan struct{}), bindingCtx: bindingCtx, cancel: cancel,
 		foregroundStarted: make(chan struct{}, 1),
-		journal:           make(chan codeJournalEvent, 256), journalDone: make(chan struct{}), delegateDone: make(chan struct{}),
+		journal:           make(chan codeJournalEvent, manager.journalQueueEvents), journalDone: make(chan struct{}), delegateDone: make(chan struct{}),
 	}
 	go runtime.journalLoop()
 	return runtime

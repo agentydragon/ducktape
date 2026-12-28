@@ -25,8 +25,6 @@ const (
 	listPage = 64
 	// recheckInterval is how often a watch with nothing to send checks its bearer again.
 	recheckInterval = 5 * time.Second
-	// watchWriteTimeout bounds waiting for a watch Send to clear transport backpressure.
-	watchWriteTimeout = 5 * time.Second
 )
 
 // satisfies reads a watch's `until`: whether a receipt in a state ends the watch.
@@ -85,11 +83,11 @@ func (f follower) changed(ctx context.Context) error {
 }
 
 // send checks the bearer again, then sends the frame.
-func send[Frame any](ctx, writeCtx context.Context, gate *grpcgate.Gate, stream grpc.ServerStreamingServer[Frame], frame *Frame) error {
+func send[Frame any](ctx, writeCtx context.Context, gate *grpcgate.Gate, timeout time.Duration, stream grpc.ServerStreamingServer[Frame], frame *Frame) error {
 	if err := gate.Recheck(ctx); err != nil {
 		return err
 	}
-	err := streaming.SendWithin(writeCtx, watchWriteTimeout, stream.Send, frame)
+	err := streaming.SendWithin(writeCtx, cmp.Or(timeout, 5*time.Second), stream.Send, frame)
 	switch {
 	case errors.Is(err, streaming.ErrSendTimeout):
 		return status.Error(codes.DeadlineExceeded, "action watch write deadline expired")
@@ -144,7 +142,7 @@ func (s *Service) WatchActionRequest(request *action_servicepb.WatchActionReques
 			if err != nil {
 				return err
 			}
-			if err := send(ctx, writeCtx, s.gate, stream, &action_servicepb.WatchActionRequestResponse{ActionRequest: view}); err != nil {
+			if err := send(ctx, writeCtx, s.gate, s.WatchWriteTimeout, stream, &action_servicepb.WatchActionRequestResponse{ActionRequest: view}); err != nil {
 				return err
 			}
 			sent = found.Version
@@ -205,11 +203,11 @@ type setWatch struct {
 }
 
 func (w *setWatch) send(frame *action_servicepb.WatchActionRequestsResponse) error {
-	return send(w.ctx, w.writeCtx, w.service.gate, w.stream, frame)
+	return send(w.ctx, w.writeCtx, w.service.gate, w.service.WatchWriteTimeout, w.stream, frame)
 }
 
 func (w *setWatch) sendReconnect(frame *action_servicepb.WatchActionRequestsResponse) error {
-	return send(w.ctx, w.ctx, w.service.gate, w.stream, frame)
+	return send(w.ctx, w.ctx, w.service.gate, w.service.WatchWriteTimeout, w.stream, frame)
 }
 
 func (w *setWatch) selects(state action_servicepb.ActionState) bool {

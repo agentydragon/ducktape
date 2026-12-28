@@ -4,6 +4,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/codexappserver"
@@ -23,6 +24,8 @@ type Resolved struct {
 	Control                     *envconfig.EnvironmentRuntimeControl
 	ModelConfigTarget           *string
 	StateDir                    string
+	SessionStartupTimeout       time.Duration
+	SessionWatchWriteTimeout    time.Duration
 	SessionReconcileConcurrency int
 	Launch                      *envconfig.Launch
 	// HarnessStoreUID is the optional HarnessStore Volume UID in the binary launch file.
@@ -83,14 +86,4 @@ func ValidateControlURI(environment *envconfig.Sandbox, identity string) error {
 		return errors.New("Environment Runtime control certificate does not match the launch")
 	}
 	return nil
-}
-
-// LegacyExecutionNamespace checks destinations from pre-upgrade samplers
-// against the launch credential, never against a caller-selected scope.
-func LegacyExecutionNamespace(environment *envconfig.Sandbox) string {
-	id, err := launchControlID(environment)
-	if err != nil {
-		return ""
-	}
-	return id.Namespace
 }

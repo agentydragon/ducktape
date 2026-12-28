@@ -33,8 +33,7 @@ func FillSessionConfigurationDefaults(request *sessionconfig.Configuration) {
 	}
 	if request.GetExecutor() == nil {
 		request.Executor = &identitypb.SandboxDestination{
-			Owner:  &identitypb.ServiceAccount{Namespace: "fixture", Name: "fixture-sandbox"},
-			Target: &identitypb.EnvironmentTarget{Namespace: "fixture", Name: "fixture-sandbox", Uid: "fixture-sandbox-uid"},
+			Target: &identitypb.EnvironmentTarget{Uid: "fixture-sandbox-uid"},
 		}
 	}
 	if request.GetSpec() != nil && request.GetSpec().GetPlacement() == nil {

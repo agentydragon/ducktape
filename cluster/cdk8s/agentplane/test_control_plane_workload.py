@@ -39,6 +39,18 @@ from cluster.cdk8s.agentplane.environment import ServiceActionGroupProps
 from cluster.cdk8s.testing.manifests import find_resource, mounted_config_yaml
 
 
+def test_watch_write_deadlines(staging_manifests: list[dict[str, Any]]) -> None:
+    for settings in (
+        mounted_settings.sessions(staging_manifests),
+        mounted_settings.environments(staging_manifests)["environment_service"],
+        mounted_settings.actions(staging_manifests),
+        mounted_settings.egress(staging_manifests),
+        mounted_settings.mcp_edge(staging_manifests),
+        mounted_settings.policy_controller(staging_manifests),
+    ):
+        assert settings["watch_write_timeout"] == "5s"
+
+
 def test_dispatcher_serves_and_dials_with_its_respective_identities(
     staging_delivery_manifests: list[dict[str, Any]],
 ) -> None:
@@ -54,6 +66,7 @@ def test_dispatcher_serves_and_dials_with_its_respective_identities(
     env = {entry["name"]: entry for entry in container["env"] if entry["name"].startswith("AGENTPLANE_SESSIONS_")}
     assert env.keys() <= {control_plane_workload.CONFIG_FILE_ENV, control_plane_workload.DATABASE_URL_ENV}
     settings = mounted_settings.sessions(docs)
+    assert settings["dispatch_limits"] == {"active": 1024, "recent_per_category": 20, "filter_commands": 1000}
     assert settings["runner_control_target_template"].startswith("runtime-gateway.")
 
     rpc = settings["rpc"]
@@ -100,6 +113,7 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
     listener_ports = {port["name"]: port["containerPort"] for port in container["ports"]}
     settings = mounted_settings.sessions(docs)
     assert settings["policy_namespace"] == staging.ENV.namespace
+    assert settings["wake_budget"] == {"attempts_per_caller": 10, "window": "60s", "deadline": "600s"}
     assert settings["identity_claim_sync_interval"] == "60s"
     assert settings["rpc"]["listen_address"] == "0.0.0.0:8080"
     assert int(settings["rpc"]["listen_address"].rsplit(":", 1)[1]) == listener_ports["grpc"]

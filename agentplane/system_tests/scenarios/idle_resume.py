@@ -39,9 +39,10 @@ async def _resume_grant(cluster: Cluster, view: environment_service_pb2.Environm
     name = f"{view.name}-resume"
     rules: list[dict[str, Any]] = [
         {
-            "type": "environment",
-            "operations": ["resume"],
-            "environments": [{"sandbox": {"uid": view.uid}, "boundIdentity": {"self": True}}],
+            "environment": {
+                "operations": ["OPERATION_RESUME"],
+                "environments": [{"sandbox": {"uid": view.uid}, "boundIdentity": {"self": True}}],
+            }
         }
     ]
     async with PolicyObjects(cluster=cluster) as policies:

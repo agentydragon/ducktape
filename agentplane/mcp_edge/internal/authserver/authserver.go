@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/sqlcdb"
 	"github.com/modelcontextprotocol/go-sdk/auth"
@@ -52,6 +53,8 @@ type Config struct {
 	// UpstreamIssuer is the OIDC provider the pinned operator signs in at; New reads its discovery document.
 	UpstreamIssuer                         string
 	UpstreamClientID, UpstreamClientSecret string
+	// UpstreamTimeout bounds each HTTP request to the provider.
+	UpstreamTimeout time.Duration
 	// UpstreamSubject is the subject of the one upstream account whose sign-in completes an authorization.
 	UpstreamSubject string
 	// Approver is the operator whose consent an authorization needs.

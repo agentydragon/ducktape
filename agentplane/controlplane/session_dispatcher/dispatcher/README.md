@@ -27,7 +27,7 @@ Pod replacement, and wake with deployed services.
   changes. A checkpoint advances even when a change is outside the filter. Tokens carry no caller
   identity, so every request is authorized normally. Reusing a token with a different filter returns
   `INVALID_ARGUMENT`; a token below the retained legacy cursor floor returns `OUT_OF_RANGE`. List and
-  watch select one Session ID or Sandbox UID. `DispatchFilter.command_ids` (at most 1000) narrows either
+  watch select one Session ID or Sandbox UID. `DispatchFilter.command_ids` (up to `dispatch_limits.filter_commands`, default 1000) narrows either
   scope to those commands. `GetDispatch`, `ListDispatches`, and `WatchDispatches` read current rows.
   The App persists a cursor with its applied local receipts; `session_client` carries one in the input
   observation token. A cursor below the legacy floor triggers a fresh snapshot and a coverage-loss warning.
@@ -162,15 +162,22 @@ Pod replacement, and wake with deployed services.
   waits for a newer Sandbox generation before retrying. A replica may still see an older generation.
   A failed `WakeEnvironment` call is a failed assessment, retried with backoff: Environments writes
   only at the expected generation, so a repeat cannot wake twice.
-  The PostgreSQL budget allows 10 distinct guarded wake generations per caller principal in a
-  rolling 60-second window. The reservation precedes Environments' decision, so a denied attempt
+  The deployment sets `wake_budget.attempts_per_caller` to 10 distinct guarded wake generations
+  per caller in a rolling `wake_budget.window` of 60 seconds. The reservation precedes Environments' decision, so a denied attempt
   spends its generation's reservation. Identities use their
   namespace/name/UID and services use their SPIFFE ID; every reservation
   is scoped by target Sandbox UID and generation. Retries of a generation reuse its reservation. After a successful wake
-  request, delivery waits for the Sandbox to become `Ready`; if it remains unready for ten minutes,
+  request, delivery waits for the Sandbox to become `Ready`; if it remains unready for
+  `wake_budget.deadline` (ten minutes in staging),
   the existing queue deadline fails the work with the current Ready condition details. A central
   sampler Session bypasses execution-Sandbox readiness and wake so its input remains deliverable
   while the execution environment is suspended.
+
+Roll out the settings at these values before tuning them. Older images ignore the block, and
+new images reading an older file retain those limits. Keep replicas on the same policy: during
+a change each applies its own limits to the shared rows, and a shorter window can prune attempts
+that a longer window would still count. A changed deadline applies to pending wakes from their
+original request time.
 
 Delivery enqueues the affected Session on a committed command or Session change (keyed PostgreSQL
 `NOTIFY`), a Sandbox inventory event, or a per-Session retry deadline. Startup and listener reconnect

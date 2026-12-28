@@ -60,14 +60,17 @@ The topbar uses the same inline editor as a Session: Enter or blur saves, Escape
 clears. Renaming never marks messages unread, changes list order or renames the attached Session.
 
 The Thread list, messenger and composer use the full pane width, like Sessions.
-The messenger at `/threads/:id` reads authored messages directly. The topbar shows
+The messenger at `/threads/:threadId` reads authored messages directly. The topbar shows
 the editable title, Session status icon and Inspect Session link. Both authors’ messages and earlier revisions render
 Markdown. Editing uses the original source. The composer shares the Session’s Interrupt and Send
 icons. Scrolling up loads older messages automatically. Only the author
 can edit a message; earlier revisions remain readable. A failed send keeps the draft and retry key
 until the draft changes. Session activity and Interrupt require a matching subscription.
 The messenger watches delivery subscriptions and applies message edits and revocation at
-Thread checkpoints. Reconnecting reloads the requested window before resuming changes.
+Thread checkpoints. Reconnecting resumes after the last complete checkpoint. The messenger saves the
+latest 50 messages and their checkpoint together in the signed-in operator’s IndexedDB History cache.
+On return it shows saved messages while catching up and waits for a live checkpoint before sending or
+editing. Without a saved copy it reads the latest page. Loading earlier messages keeps the watch open.
 Under the title, a line says when the Thread's subscription is waiting for notifications, declined or
 stopped, or that the Thread has none; it says nothing until the subscriptions watch has caught up.
 
@@ -281,7 +284,8 @@ The Dispatcher verifies the previous seal before queued work resumes.
 Failed or unknown materialization and its reason are visible and command controls are disabled. Retained History remains visible when available. Missing identity
 is reported as unknown; only an identified Environment absent from a fresh inventory is deleted.
 
-The open Thread watches the Dispatcher's bounded Session workset. The conversation shows queued,
+The open Thread watches the Dispatcher's bounded Session workset. Each replacement carries
+its own bounds; for older servers the browser assumes 1,024 active and 20 per recent category. The conversation shows queued,
 delivering, failed, and unknown commands using ordinary input bubbles and control cards. The browser
 can load originals for visible receipts even before History is available. Loaded History owns
 finished commands. A pending History command shows its unresolved delivery status on the same
@@ -475,8 +479,10 @@ are binary protobuf. Sending waits for the command and its attempt marker to com
 re-read the Session's records on notification. Receipt ownership and echo handoff are transactional.
 Older localStorage command records are ignored.
 
-While commands are queued or delivering, the browser watches their Dispatches. A connection is
-current once the browser applies and saves its `CaughtUp` checkpoint. Until then, and through a
+While commands are queued or delivering, the browser watches every pending Dispatch in batches
+of up to 1,000 IDs for compatibility with older Dispatchers. A smaller limit reported by any
+replica repartitions the watch. Each batch resumes only from its own exact filter's checkpoint.
+The watch is current once every batch applies and saves its `CaughtUp` checkpoint. Until then, and through a
 disconnect, the thread's pending commands dim under "Last seen" past the topbar's grace, and the
 topbar's spinner names the Command delivery stream with its attempt and last error; the grace
 also covers the clean closure of an expected watch lease renewal. The label gives no time until
@@ -536,7 +542,16 @@ The manual create form lists storage pools by name and submits the selected UID.
 It disables creation when no pools are configured. The inventory gets the
 StorageClass from the Kubernetes backing, including for unassigned Volumes.
 
-The Volumes page (/volumes) watches all retained volumes,
+The Volumes page (/volumes) lists storage pools with their backend, storage
+class, requested capacity and ceiling. A missing ceiling means unlimited;
+zero blocks allocations. Expand a pool for its UID and exact byte counts.
+The snapshot refreshes when watched pool membership changes or the operator
+clicks **Refresh pools**. A failed read removes the totals. Volume rows match
+the current pool by UID, with the full UID in the volume details. They
+distinguish unpooled volumes from unknown pool UIDs. Search includes pool
+names and UIDs. Volume management works independently of the pool read.
+
+The page watches all retained volumes,
 including attached and deleting ones, with links to the attached Sandboxes. Only the inventory
 offers deletion. An unattached volume with a pinned pending, bound, lost or missing claim can be
 deleted after confirming its full ID and storage details. The service rechecks attachment and claim
@@ -585,7 +600,8 @@ contributes no effective sets or Kubernetes accounts.
 
 The Policies table displays the conditions delivered by the PolicyService binding watch.
 The Identity page's **Action policy** tab and the Sandbox **Identity** tab show the Action
-Service's effective auto-approval rules in evaluation order. Both watch an exact Identity
+Service's effective auto-approval rules in evaluation order. A caller identity rule covers all Actions
+running as the caller; it has no Action list or profile ID. Both tabs watch an exact Identity
 UID. A missing or replaced binding never selects a successor's policy. A Sandbox without
 a verified Identity opens neither policy watch. A disconnected watch labels the
 last complete result until a new frame arrives.

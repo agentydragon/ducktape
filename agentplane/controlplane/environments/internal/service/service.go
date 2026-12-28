@@ -49,6 +49,7 @@ type Service struct {
 	claims     *environmentclaims.Owner
 	// records holds the Sandbox records and the templates.
 	records            *recordstore.Store
+	watchWriteTimeout  time.Duration
 	assignmentInterval time.Duration
 	// writes reads and writes the Sandboxes management changes.
 	writes                 recordstore.Records
@@ -57,6 +58,7 @@ type Service struct {
 	lifecycle              *resume.Manager
 	serviceReaders         sets.Set[string]
 	serviceManagers        sets.Set[string]
+	volumeManagers         sets.Set[string]
 	serviceLaunchers       sets.Set[string]
 	wakeExecutors          sets.Set[string]
 	templateWriters        sets.Set[string]
@@ -88,6 +90,7 @@ func New(
 	}
 	return &Service{
 		assignmentInterval: options.assignmentInterval,
+		watchWriteTimeout:  options.WatchWriteTimeout,
 		namespace:          namespace, objects: objects, identities: identities, claims: options.Claims, records: options.Records,
 		writes:       recordstore.Records{Store: options.Records, IndependentVolumeDefaults: options.IndependentVolumeDefaults},
 		environments: environments, runtime: runtime,
@@ -100,6 +103,7 @@ func New(
 		minimumIdleSuspend:     options.MinimumIdleSuspendAfter,
 		serviceReaders:         options.ServiceReaders,
 		serviceManagers:        options.ServiceManagers,
+		volumeManagers:         options.VolumeManagers,
 		serviceLaunchers:       options.ServiceLaunchers,
 		wakeExecutors:          options.WakeExecutors,
 		templateWriters:        options.TemplateWriters,
@@ -110,6 +114,7 @@ func New(
 
 // Options supplies independent component roles and the optional replica-local Runtime transport.
 type Options struct {
+	WatchWriteTimeout time.Duration
 	// Claims holds the Identity claims of the Sandboxes the service binds; required.
 	Claims *environmentclaims.Owner
 	// Records holds the Sandbox records and the templates; required, and listening.
@@ -124,6 +129,7 @@ type Options struct {
 	RegistrationWatch policypb.PolicyServiceClient
 	ServiceReaders    sets.Set[string]
 	ServiceManagers   sets.Set[string]
+	VolumeManagers    sets.Set[string]
 	ServiceLaunchers  sets.Set[string]
 	// WakeExecutors may call WakeEnvironment for the requester a waiting delivery names.
 	WakeExecutors             sets.Set[string]
@@ -698,7 +704,7 @@ func (s *Service) WatchEnvironmentIdentityRecord(request *environmentpb.WatchEnv
 		if _, err := s.environmentDescriptor(ctx, request.GetEnvironmentUid()); err != nil {
 			return err
 		}
-		if err := sendEnvironmentWatch(ctx, stream.Send, &environmentpb.WatchEnvironmentIdentityRecordResponse{Identity: record.Subject}); err != nil {
+		if err := sendEnvironmentWatch(ctx, s.watchWriteTimeout, stream.Send, &environmentpb.WatchEnvironmentIdentityRecordResponse{Identity: record.Subject}); err != nil {
 			return err
 		}
 	}

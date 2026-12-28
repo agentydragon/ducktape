@@ -4,21 +4,6 @@ option go_package = "github.com/agentydragon/ducktape/agentplane/policy/api/reso
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
-// Input discriminator for PolicyService. During rollout, readers still receive
-// the legacy type and writers targeting older servers must send it too.
-enum RuleKind {
-  RULE_KIND_UNSPECIFIED = 0;
-  RULE_KIND_EGRESS = 1;
-  RULE_KIND_ACTION_AUTO_APPROVE = 2;
-  RULE_KIND_SESSION_INBOX_ACCESS = 3;
-  RULE_KIND_SESSION_ACCESS = 4;
-  RULE_KIND_ENVIRONMENT = 5;
-  RULE_KIND_GIT_SMART_HTTP = 6;
-  RULE_KIND_GITHUB_API = 7;
-  RULE_KIND_POSTGRES = 8;
-  RULE_KIND_STORAGE_POOL = 9;
-}
-
 // Kubernetes condition status, including the generation this reader observed.
 message Condition {
   string type = 1;
@@ -57,7 +42,7 @@ message Rule {
   GitHubAPIRule github_api = 15 [json_name = "githubApi"];
   PostgresRule postgres = 16 [json_name = "postgres"];
   SessionIdentity target_identity = 17 [json_name = "targetIdentity"];
-  RuleKind kind = 18;
+  reserved 18;
 }
 
 message SandboxTargets {
@@ -88,6 +73,28 @@ message CredentialRef {
 }
 
 message ActionPolicy {
+  // Only actions and execution_profile_id are shared. The other original
+  // fields are read during rollout and retained for historical request digests.
+  oneof evaluator {
+    ExactMatch exact_actions = 8;
+    google.protobuf.Struct argument_schema = 9;
+    GitHubRepository github_repository = 10;
+    GitHubPublicRepository github_public_repository = 11;
+    EntityControl home_assistant_entity_control = 12;
+    // Matches by resolved mode alone. Neither actions nor execution_profile_id is allowed.
+    CallerIdentityMode caller_identity = 13;
+  }
+  message CallerIdentityMode {}
+  message ExactMatch {}
+  message GitHubPublicRepository {}
+  message GitHubRepository {
+    string owner = 1;
+    string repository = 2;
+  }
+  message EntityControl {
+    map<string, google.protobuf.ListValue> entities = 1;
+  }
+
   string type = 1 [json_name = "type"];
   map<string, google.protobuf.ListValue> actions = 2 [json_name = "actions"];
   google.protobuf.Struct schema = 3 [json_name = "schema"];
@@ -97,8 +104,15 @@ message ActionPolicy {
   optional string execution_profile_id = 7 [json_name = "executionProfileId"];
 }
 
+// Input vocabulary of the Crossplane CRD. Never served or stored by PolicyService.
+message PolicySetDeclaration {
+  repeated Rule rules = 1;
+}
+
 message PolicySetSpec {
-  repeated Rule rules = 1 [json_name = "rules"];
+  reserved 1;
+  reserved "rules";
+  repeated Grant grants = 2;
 }
 
 message MissingRole {
@@ -118,9 +132,15 @@ message IdentityRef {
 }
 
 message Subject {
+  // Legacy ServiceAccount subjects use both fields and no selector.
   string namespace = 1 [json_name = "namespace"];
   string name = 2 [json_name = "name"];
-  IdentityRef identity = 3 [json_name = "identity"];
+  oneof selector {
+    IdentityRef identity = 3 [json_name = "identity"];
+    // Privileged PolicyBinding authors only. Only true is valid.
+    // Matches every live Identity, including future ones.
+    bool all_identities = 4 [json_name = "allIdentities"];
+  }
 }
 
 message SetReference {
@@ -196,4 +216,68 @@ message PostgresRule {
 message SessionIdentity {
   string name = 1 [json_name = "name"];
   string uid = 2 [json_name = "uid"];
+}
+
+// Each entry occupies exactly one position for grant provenance and diagnostics.
+message Grant {
+  oneof permission {
+    HttpAccess http = 1;
+    ActionPolicy auto_approve = 2;
+    SandboxTargets send_message = 3;
+    SessionAccess session = 4;
+    EnvironmentAccess environment = 5;
+    ReadStoragePoolInventory read_storage_pool_inventory = 6;
+    GitAccess git = 7;
+    GitHubAccess github = 8;
+    PostgresAccess postgres = 9;
+  }
+}
+
+message ReadStoragePoolInventory {}
+
+message HttpAccess {
+  repeated string hosts = 1;
+  repeated string methods = 2;
+  repeated string paths = 3;
+  CredentialRef credential_ref = 4;
+  bool cluster_internal = 5;
+}
+
+message GitAccess {
+  CredentialRef credential_ref = 1;
+  GitSmartHTTPRule repository = 2;
+}
+
+message GitHubAccess {
+  CredentialRef credential_ref = 1;
+  GitHubAPIRule repository = 2;
+}
+
+message PostgresAccess {
+  CredentialRef credential_ref = 1;
+  PostgresRule endpoint = 2;
+}
+
+message SessionAccess {
+  enum Operation {
+    OPERATION_UNSPECIFIED = 0;
+    OPERATION_READ = 1;
+    OPERATION_CONTROL = 2;
+    OPERATION_CREATE = 3;
+  }
+  repeated Operation operations = 1;
+  SessionIdentity target_identity = 2;
+}
+
+// Every operation applies to every listed selector. Constraints within
+// a selector are conjunctive. OPERATION_BIND_SESSION requires a bound identity.
+message EnvironmentAccess {
+  enum Operation {
+    OPERATION_UNSPECIFIED = 0;
+    OPERATION_READ = 1;
+    OPERATION_RESUME = 2;
+    OPERATION_BIND_SESSION = 3;
+  }
+  repeated Operation operations = 1;
+  repeated EnvironmentSelector environments = 2;
 }
