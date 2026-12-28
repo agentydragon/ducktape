@@ -15,8 +15,3 @@ filegroup(
         "//cluster/validation:__pkg__",
     ],
 )
-
-exports_files(
-    ["agentplane-staging.k8s.yaml"],
-    visibility = ["//agentplane/action_service/internal/admission/policies:__pkg__"],
-)

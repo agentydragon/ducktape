@@ -1311,8 +1311,14 @@ py_test(
     # Synth imports the agentplane services' Settings, and with them their runtime modules.
     size = "medium",
     srcs = ["test_egress.py"],
-    data = ["@nodejs_linux_amd64//:bin/node"],
-    env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
+    data = [
+        "//agentplane/action_service/internal/admission/policies/check",
+        "@nodejs_linux_amd64//:bin/node",
+    ],
+    env = {
+        "CHECK_APPROVALS": "$(rlocationpath //agentplane/action_service/internal/admission/policies/check)",
+        "JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)",
+    },
     deps = [
         ":conftest",
         ":egress",
@@ -1333,6 +1339,7 @@ py_test(
         "@pypi//more_itertools",
         "@pypi//pytest_bazel",
         "@pypi//pyyaml",
+        "@rules_python//python/runfiles",
     ],
 )
 

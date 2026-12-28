@@ -1,65 +1,12 @@
 package policies
 
 import (
-	"encoding/json"
-	"errors"
-	"io"
-	"os"
 	"testing"
 	"time"
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	"github.com/bazelbuild/rules_go/go/runfiles"
 	"google.golang.org/protobuf/encoding/protojson"
-	"k8s.io/apimachinery/pkg/util/yaml"
 )
-
-var manifestPath string
-
-func TestStagingApprovals(t *testing.T) {
-	path, err := runfiles.Rlocation(manifestPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	decoder := yaml.NewYAMLOrJSONDecoder(f, 4096)
-	count := 0
-	for {
-		var doc struct {
-			Kind     string
-			Metadata struct{ Name string }
-			Spec     struct{ ForProvider json.RawMessage }
-		}
-		if err := decoder.Decode(&doc); errors.Is(err, io.EOF) {
-			break
-		} else if err != nil {
-			t.Fatal(err)
-		}
-		if doc.Kind != "PolicySet" {
-			continue
-		}
-		var spec resourcepb.PolicySetSpec
-		if err := protojson.Unmarshal(doc.Spec.ForProvider, &spec); err != nil {
-			t.Fatalf("%s: %v", doc.Metadata.Name, err)
-		}
-		for i, grant := range spec.Grants {
-			if grant.GetAutoApprove() == nil {
-				continue
-			}
-			count++
-			if _, err := ParseRule(grant, time.Second); err != nil {
-				t.Errorf("%s grants[%d]: %v", doc.Metadata.Name, i, err)
-			}
-		}
-	}
-	if count == 0 {
-		t.Fatal("no staging auto-approvals checked")
-	}
-}
 
 // These inputs include malformed oneofs that cannot be represented in a typed fixture.
 func TestRejectMalformedApprovals(t *testing.T) {
