@@ -7,7 +7,6 @@ import { CredentialSchema, Target_Method, type Credential } from "../../egress/a
 import {
   GrantSchema,
   GitPushRule_Operation,
-  GitHubAuthor,
   EnvironmentAccess_Operation,
   SessionAccess_Operation,
   type Grant,
@@ -259,7 +258,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
               repository: {
                 repositoryUrl: "https://git.test.example/test-owner/test-repo.git",
                 fetch: true,
-                push: [{ refs: "refs/heads/test-*", operations: [GitPushRule_Operation.create] }],
+                push: [{ refs: "refs/heads/test-*", operations: [GitPushRule_Operation.CREATE] }],
               },
             },
           },
@@ -278,8 +277,8 @@ const groups: { name: string; rules: RuleExample[] }[] = [
                 pullRequests: {
                   read: true,
                   create: { headRefs: ["test-feature-*"] },
-                  edit: { author: GitHubAuthor.credentialPrincipal },
-                  close: { author: GitHubAuthor.credentialPrincipal },
+                  edit: { authoredByCredentialPrincipal: {} },
+                  close: { authoredByCredentialPrincipal: {} },
                 },
                 credentialPrincipalId: "123456789",
               },

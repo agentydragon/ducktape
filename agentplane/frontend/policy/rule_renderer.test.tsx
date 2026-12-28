@@ -10,7 +10,6 @@ import { CredentialSchema, Target_Method, type Credential } from "../../egress/a
 import {
   GrantSchema,
   GitPushRule_Operation,
-  GitHubAuthor,
   EnvironmentAccess_Operation,
   SessionAccess_Operation,
   type Grant,
@@ -180,7 +179,7 @@ it("renders every supported rule family with its configured scope and restrictio
             repositoryUrl: "https://git.test.example/test-owner/test-repo.git",
             fetch: true,
             push: [
-              { refs: "refs/heads/test-*", operations: [GitPushRule_Operation.create, GitPushRule_Operation.delete] },
+              { refs: "refs/heads/test-*", operations: [GitPushRule_Operation.CREATE, GitPushRule_Operation.DELETE] },
             ],
           },
         },
@@ -196,8 +195,8 @@ it("renders every supported rule family with its configured scope and restrictio
             pullRequests: {
               read: true,
               create: { headRefs: ["test-*"] },
-              edit: { author: GitHubAuthor.credentialPrincipal },
-              close: { author: GitHubAuthor.credentialPrincipal },
+              edit: { authoredByCredentialPrincipal: {} },
+              close: { authoredByCredentialPrincipal: {} },
             },
             credentialPrincipalId: "123456789",
           },
@@ -220,7 +219,7 @@ it("renders every supported rule family with its configured scope and restrictio
       "Storage pool inventory",
       "refs/heads/test-*",
       "https://api.github.com",
-      "credentialPrincipal",
+      "credential principal",
       "123456789",
     ]) {
       expect(container.textContent).toContain(label);

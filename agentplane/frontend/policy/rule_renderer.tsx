@@ -7,7 +7,6 @@ import { TargetSchema, type Credential, type Target } from "../../egress/api/egr
 import {
   GrantSchema,
   GitPushRule_Operation,
-  GitHubAuthor,
   EnvironmentAccess_Operation,
   SessionAccess_Operation,
   type SessionAccess,
@@ -362,8 +361,12 @@ function summarizeRule(rule: Grant): { type: string; scope: string; truncated: b
       const operations = [
         pullRequests?.read ? "read" : undefined,
         pullRequests?.create ? `create on ${headRefs.value}` : undefined,
-        pullRequests?.edit ? `edit by ${GitHubAuthor[pullRequests.edit.author]}` : undefined,
-        pullRequests?.close ? `close by ${GitHubAuthor[pullRequests.close.author]}` : undefined,
+        pullRequests?.edit
+          ? `edit by ${pullRequests.edit.authoredByCredentialPrincipal ? "credential principal" : "missing author restriction"}`
+          : undefined,
+        pullRequests?.close
+          ? `close by ${pullRequests.close.authoredByCredentialPrincipal ? "credential principal" : "missing author restriction"}`
+          : undefined,
       ].filter((operation): operation is string => operation !== undefined);
       return {
         type: "GitHub API",
@@ -702,12 +705,16 @@ function renderRuleDetails({
           </Detail>
           <Detail label="Pull request edits">
             {p.value.repository.pullRequests?.edit
-              ? GitHubAuthor[p.value.repository.pullRequests.edit.author]
+              ? p.value.repository.pullRequests.edit.authoredByCredentialPrincipal
+                ? "credential principal"
+                : "missing author restriction"
               : "not configured"}
           </Detail>
           <Detail label="Pull request closing">
             {p.value.repository.pullRequests?.close
-              ? GitHubAuthor[p.value.repository.pullRequests.close.author]
+              ? p.value.repository.pullRequests.close.authoredByCredentialPrincipal
+                ? "credential principal"
+                : "missing author restriction"
               : "not configured"}
           </Detail>
           <Detail label="Credential principal ID">

@@ -197,3 +197,31 @@ func TestEgressCredentialMutationsUseObservedUID(t *testing.T) {
 		t.Fatalf("credential mutations: update %v, delete %v", service.update, service.deleteRequest)
 	}
 }
+
+func TestGitConstraints(t *testing.T) {
+	pr := &v1alpha1.GitHubPRAuthor{Author: "credentialPrincipal"}
+	members := &v1alpha1.GitHubStackMemberSelector{Author: "credentialPrincipal", HeadRefs: []string{"refs/heads/test/*"}}
+	push := []v1alpha1.GitPushRule{{Refs: "refs/heads/test/*", Operations: []string{"forcePush"}}}
+	params := v1alpha1.PolicySetParameters{Grants: []v1alpha1.Grant{
+		{Git: &v1alpha1.GitAccess{Repository: v1alpha1.GitSmartHTTPRule{Push: push}}},
+		{GitHub: &v1alpha1.GitHubAccess{Repository: v1alpha1.GitHubAPIRule{PullRequests: &v1alpha1.GitHubPullRequestRule{Close: pr}, Stacks: &v1alpha1.GitHubStackRule{MemberPullRequests: members}}}},
+	}}
+	got, err := encodePolicySet(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := got.Grants[1].GetGithub().Repository
+	if got.Grants[0].GetGit().Repository.Push[0].Operations[0] != resourcepb.GitPushRule_OPERATION_FORCE_PUSH || repo.PullRequests.Edit != nil || repo.PullRequests.Close.AuthoredByCredentialPrincipal == nil || repo.Stacks.MemberPullRequests.AuthoredByCredentialPrincipal == nil {
+		t.Fatalf("changed permissions: %v", got)
+	}
+	for _, field := range []*string{&pr.Author, &members.Author, &push[0].Operations[0]} {
+		saved := *field
+		for _, invalid := range []string{"", "any"} {
+			*field = invalid
+			if _, err := encodePolicySet(params); err == nil {
+				t.Errorf("accepted %q", invalid)
+			}
+		}
+		*field = saved
+	}
+}

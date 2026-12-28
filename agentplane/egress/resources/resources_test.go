@@ -207,20 +207,18 @@ func TestSecretValueIsNotPrinted(t *testing.T) {
 }
 
 func TestGitHubAuthorRequired(t *testing.T) {
-	edit := &resourcepb.GitHubPRAuthor{Author: resourcepb.GitHubAuthor_credentialPrincipal}
-	member := &resourcepb.GitHubStackMemberSelector{Author: edit.Author, HeadRefs: []string{"refs/heads/test/*"}}
+	edit := &resourcepb.GitHubPRAuthor{AuthoredByCredentialPrincipal: &resourcepb.AuthoredByCredentialPrincipal{}}
+	member := &resourcepb.GitHubStackMemberSelector{AuthoredByCredentialPrincipal: &resourcepb.AuthoredByCredentialPrincipal{}, HeadRefs: []string{"refs/heads/test/*"}}
 	repo := &resourcepb.GitHubAPIRule{Repository: "test/project", CredentialPrincipalId: "123", PullRequests: &resourcepb.GitHubPullRequestRule{Edit: edit}, Stacks: &resourcepb.GitHubStackRule{Append: true, MemberPullRequests: member}}
 	g := &resourcepb.Grant{Permission: &resourcepb.Grant_Github{Github: &resourcepb.GitHubAccess{CredentialRef: &resourcepb.CredentialRef{Name: "github"}, Repository: repo}}}
 	if _, err := ParseRule(g); err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []*resourcepb.GitHubAuthor{&edit.Author, &member.Author} {
-		for _, invalid := range []resourcepb.GitHubAuthor{0, 42} {
-			*field = invalid
-			if _, err := ParseRule(g); err == nil {
-				t.Errorf("accepted invalid author %v", g)
-			}
+	for _, field := range []**resourcepb.AuthoredByCredentialPrincipal{&edit.AuthoredByCredentialPrincipal, &member.AuthoredByCredentialPrincipal} {
+		*field = nil
+		if _, err := ParseRule(g); err == nil {
+			t.Errorf("accepted missing author restriction %v", g)
 		}
-		*field = resourcepb.GitHubAuthor_credentialPrincipal
+		*field = &resourcepb.AuthoredByCredentialPrincipal{}
 	}
 }

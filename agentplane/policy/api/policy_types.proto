@@ -132,12 +132,11 @@ message GitSmartHTTPRule {
 message GitPushRule {
   string refs = 1 [json_name = "refs"];
   reserved 2;
-  // Enum spellings are the public Crossplane JSON vocabulary.
   enum Operation {
     OPERATION_UNSPECIFIED = 0;
-    create = 1;
-    forcePush = 2;
-    delete = 3;
+    OPERATION_CREATE = 1;
+    OPERATION_FORCE_PUSH = 2;
+    OPERATION_DELETE = 3;
   }
   repeated Operation operations = 3;
 }
@@ -163,14 +162,12 @@ message GitHubPRCreate {
 
 // Required on PR edit/close and stack member selector. The credential
 // principal is the only permitted author; omission never means any author.
-enum GitHubAuthor {
-  GITHUB_AUTHOR_UNSPECIFIED = 0;
-  credentialPrincipal = 1;
-}
+message AuthoredByCredentialPrincipal {}
 
 message GitHubPRAuthor {
   reserved 1;
-  GitHubAuthor author = 3;
+  reserved "author";
+  AuthoredByCredentialPrincipal authored_by_credential_principal = 3;
 }
 
 message GitHubStackRule {
@@ -183,7 +180,8 @@ message GitHubStackRule {
 
 message GitHubStackMemberSelector {
   reserved 1;
-  GitHubAuthor author = 3;
+  reserved "author";
+  AuthoredByCredentialPrincipal authored_by_credential_principal = 3;
   repeated string head_refs = 2 [json_name = "headRefs"];
 }
 

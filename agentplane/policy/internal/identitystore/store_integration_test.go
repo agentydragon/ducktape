@@ -230,8 +230,8 @@ func TestGitSelectorMigration(t *testing.T) {
 	if changed, err := convertGitSelectors(set); !changed || err != nil {
 		t.Fatalf("migration: %v, %v", changed, err)
 	}
-	want := &resourcepb.GitPushRule{Refs: "refs/heads/test/*", Operations: []resourcepb.GitPushRule_Operation{resourcepb.GitPushRule_create, resourcepb.GitPushRule_forcePush, resourcepb.GitPushRule_delete}}
-	if !proto.Equal(push, want) || edit.Author != resourcepb.GitHubAuthor_credentialPrincipal || member.Author != edit.Author {
+	want := &resourcepb.GitPushRule{Refs: "refs/heads/test/*", Operations: []resourcepb.GitPushRule_Operation{resourcepb.GitPushRule_OPERATION_CREATE, resourcepb.GitPushRule_OPERATION_FORCE_PUSH, resourcepb.GitPushRule_OPERATION_DELETE}}
+	if !proto.Equal(push, want) || edit.AuthoredByCredentialPrincipal == nil || member.AuthoredByCredentialPrincipal == nil {
 		t.Fatalf("lost restrictions: %v", set)
 	}
 	if changed, err := convertGitSelectors(set); changed || err != nil {
