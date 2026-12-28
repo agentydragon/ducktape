@@ -36,9 +36,13 @@ VMs, image choice, placement and retained Volumes come later as new fields.
    - **Retained Volume:** record the creator's Identity UID and let a caller attach and delete
      Volumes it created ([Volume grants](#agent-volume-grants)). This also keeps a checkout
      between Pods. It needs cleanup and a storage cap.
-2. **Start without a HarnessStore.** Draft [#28579](https://github.com/agentydragon/ducktape/pull/28579)
-   removes the native Session store but still requires a workspace Volume. Verify startup without
-   either.
+2. **Start without a HarnessStore.** Derive native Session support from the mounted
+   HarnessStore. Do not add an `execution_only` switch. Draft
+   [#28579](https://github.com/agentydragon/ducktape/pull/28579) exercises the Executor
+   with only a retained workspace. Reuse its Runtime and Dispatcher checks for the typed spec.
+   To evaluate scratch, boot a Pod with **no PVCs**, run a command, check that native Session
+   placement and reattachment fail, and verify that deleting the Pod releases its scratch.
+   A retained workspace surviving Pod replacement does not exercise this case.
 3. **Authorize the caller.** `CreateEnvironment` [accepts only services](../controlplane/environments/internal/service/management.go)
    today. Accept the delegated caller, require its UID to match the acting Identity and check the
    spec against its grant. An Action argument schema cannot check that UID relationship. Cap
@@ -69,18 +73,28 @@ VMs, image choice, placement and retained Volumes come later as new fields.
 
 ### Finish operator storage rollout
 
+**Verified in staging on 2026-12-28** ([#28606](https://github.com/agentydragon/ducktape/pull/28606)):
+workspace markers survived suspend/resume and reattachment to new Environments on both HDD
+and SSD. Retrying the HDD launch returned the original UID without another charge. After
+cleanup both pools reported zero requested bytes. Check whether the four 1 GiB test PVs
+last seen `Released` under `Retain` still need operator cleanup.
+
 1. **Check the launch form in a browser.** Start from a [staging preset](../../cluster/cdk8s/agentplane/staging.py).
-   Launch with fresh Volumes, then reuse an existing workspace. Simulate a
-   lost reply and check that the form retries with the original UIDs and
-   incurs no second charge. The [service smoke check](../../cluster/providers/agentplane/README.md#staging-rollout-and-operator-smoke-check)
-   exercises storage and reattachment but does not cover the form.
+   Keep one-click creation in the app: it calls `CreateVolume` for each fresh slot and
+   passes the UIDs to `CreateEnvironment`. Launch with fresh Volumes, then reuse an existing
+   workspace. Simulate a lost reply and check that the form retries with the original UIDs
+   and incurs no second charge. The [service smoke check](../../cluster/providers/agentplane/README.md#staging-rollout-and-operator-smoke-check)
+   does not cover the form.
 2. **Retire unpooled Volumes.** New ones already require a pool. Follow the
    [inventory and retirement procedure](../controlplane/environments/internal/service/SPEC.md#roll-out-storage-pools)
    before requiring pools on historical records that are still active. Preserve
    their retries, reattachment and cleanup until then.
-3. **Retire implicit allocation.** Staging already refuses a launch that omits a
-   required slot. Once `launch_sandbox` is gone, remove the template claim lifecycle that applies with
-   `independent_volume_defaults` off. Leave omitted optional slots empty.
+3. **Retire implicit allocation.** Staging already refuses new launches missing a required
+   Volume UID. Once `launch_sandbox` is gone, remove `independent_volume_defaults` and the
+   template claim lifecycle it still allows elsewhere. Reuse the pooled test fixtures from
+   draft [#28721](https://github.com/agentydragon/ducktape/pull/28721), skipping its historical
+   launcher replay support. Keep exact retries of explicit attachments idempotent. Require
+   UIDs only for retained slots. The proposed scratch Pod would omit both Volumes.
 
 ### Enable the builder workflow
 
@@ -89,10 +103,9 @@ A creates workspace W in a capped pool, launches a Pod as A, runs a build,
 deletes the Environment and reuses W on a second Pod from another Session of A.
 B cannot discover, attach or delete W. This needs new service grants.
 
-1. **Start without a HarnessStore** ([#28579](https://github.com/agentydragon/ducktape/pull/28579)).
-   Start Executor without opening the native Session database. Verify no harness
-   PVC, refuse native Session placement, and test hosted Session recovery
-   separately. A central Session can use this target solely for commands.
+1. **Keep only the workspace.** Start Executor without opening the native Session
+   database. Verify that Pod replacement preserves the workspace claim UID and data.
+   Test hosted Session recovery with a HarnessStore separately.
 2. **Authorize storage.** Record the effective creator UID and implement
    [separate grants for allocation, read, attachment and deletion](#agent-volume-grants).
    Exercise them directly and via [delegation](../docs/delegated_authorization.md).
