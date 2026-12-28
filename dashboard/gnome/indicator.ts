@@ -12,35 +12,6 @@ import * as PanelMenu from "resource:///org/gnome/shell/ui/panelMenu.js";
 // the ViewDaemon configuration and their own panel/popup rendering; daemon
 // connection, stream-state fields, and teardown live here.
 class DashboardIndicatorBase extends PanelMenu.Button {
-  protected _settings!: GioTypes.Settings;
-  protected _openPreferences!: () => void;
-  protected _session: unknown = null;
-  protected _viewLifecycle!: DashboardViewLifecycle;
-  protected _destroyed = false;
-  protected _status = "starting";
-  protected _remoteView = "";
-  protected _error = "";
-  protected _hasView = false;
-  protected _sourceHealth = "unknown";
-  protected _sourceDetail = "";
-  protected _observedAt = 0;
-  protected _freshness = "unknown";
-  protected _lastAttemptAt = 0;
-  protected _nextRetryAt = 0;
-  protected _menuOpenId: number | null = null;
-  protected _settingsChangedId: number | null = null;
-  protected _tickId = 0;
-  protected _daemon!: ViewDaemon;
-  protected _invalidViewDetail = "";
-  protected _canRefreshHistory?: () => boolean;
-  protected _onPropertiesRead?: (couldRefreshHistory: boolean) => void;
-  protected _onAcceptedView?: (accepted: { view: Record<string, unknown>; status: string | null }) => void;
-  protected _onInvalidView?: (error: unknown) => void;
-  protected _render(): void {
-    throw new Error("subclass must implement _render");
-  }
-  protected _unexportTestInterface: (() => void) | null = null;
-
   _init(
     title: string,
     settings: GioTypes.Settings,
@@ -64,6 +35,21 @@ class DashboardIndicatorBase extends PanelMenu.Button {
     this._openPreferences = openPreferences;
     this._session = session;
     this._viewLifecycle = new DashboardViewLifecycle();
+    this._destroyed = false;
+    this._status = "starting";
+    this._remoteView = "";
+    this._error = "";
+    this._hasView = false;
+    this._sourceHealth = "unknown";
+    this._sourceDetail = "";
+    this._observedAt = 0;
+    this._freshness = "unknown";
+    this._lastAttemptAt = 0;
+    this._nextRetryAt = 0;
+    this._menuOpenId = null;
+    this._settingsChangedId = null;
+    this._tickId = 0;
+    this._invalidViewDetail = "";
     this._daemon = new ViewDaemon(daemon);
   }
 
