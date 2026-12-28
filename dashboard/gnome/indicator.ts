@@ -186,8 +186,8 @@ class DashboardIndicatorBase extends PanelMenu.Button {
   }
 }
 
-export const DashboardIndicator = GObject.registerClass(DashboardIndicatorBase);
+export const DashboardIndicator: typeof DashboardIndicatorBase = GObject.registerClass(DashboardIndicatorBase);
 
-export function decodeBytes(bytes) {
-  return new TextDecoder().decode(typeof bytes.get_data === "function" ? bytes.get_data() : bytes);
+export function decodeBytes(bytes: Uint8Array | { get_data(): Uint8Array }): string {
+  return new TextDecoder().decode("get_data" in bytes ? bytes.get_data() : bytes);
 }

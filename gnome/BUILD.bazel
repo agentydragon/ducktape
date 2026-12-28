@@ -8,20 +8,33 @@ ts_config(
 )
 
 ts_library(
+    name = "shellTest",
+    srcs = [
+        "declarations.d.ts",
+        "shellTest.ts",
+    ],
+    isolated_typecheck = True,
+    tsconfig = ":tsconfig",
+    visibility = ["//dashboard/gnome:__subpackages__"],
+    deps = [":dbus_ts"],
+)
+
+ts_library(
     name = "dbus_ts",
     srcs = [
         "dbus.ts",
         "declarations.d.ts",
     ],
+    isolated_typecheck = True,
     tsconfig = ":tsconfig",
-    visibility = ["//dashboard/gnome:__pkg__"],
+    visibility = ["//dashboard/gnome:__subpackages__"],
 )
 
 pkg_files(
     name = "dbus_modules",
     srcs = [
-        "shellTest.js",
         ":dbus_ts",
+        ":shellTest",
     ],
     strip_prefix = strip_prefix.files_only(),
 )

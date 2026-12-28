@@ -1,15 +1,38 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_files", "strip_prefix")
+load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_test")
+
+ts_config(
+    name = "tsconfig",
+    src = "tsconfig.json",
+)
+
+ts_library(
+    name = "spend",
+    srcs = [
+        "declarations.d.ts",
+        "spend.ts",
+    ],
+    isolated_typecheck = True,
+    tsconfig = ":tsconfig",
+    visibility = ["//dashboard/gnome:__pkg__"],
+    deps = [
+        "//dashboard/gnome:indicator",
+        "//dashboard/gnome:lifecycle",
+        "//dashboard/gnome:status",
+    ],
+)
 
 pkg_files(
     name = "indicator_files",
     srcs = [
         "dbus/spend-shell-test.xml",
         "panelOrder.js",
-        "spend.js",
         "spendTest.js",
+        ":spend",
     ],
     strip_prefix = strip_prefix.from_pkg(),
     visibility = ["//dashboard/gnome:__pkg__"],

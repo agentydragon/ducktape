@@ -27,8 +27,9 @@ ts_library(
         "declarations.d.ts",
         "status.ts",
     ],
+    isolated_typecheck = True,
     tsconfig = ":tsconfig",
-    visibility = ["//dashboard/gnome:__pkg__"],
+    visibility = ["//dashboard/gnome:__subpackages__"],
 )
 
 ts_library(
@@ -37,16 +38,35 @@ ts_library(
         "declarations.d.ts",
         "lifecycle.ts",
     ],
+    isolated_typecheck = True,
     tsconfig = ":tsconfig",
-    visibility = ["//dashboard/gnome:__pkg__"],
+    visibility = ["//dashboard/gnome:__subpackages__"],
     deps = [":status"],
+)
+
+ts_library(
+    name = "extension",
+    srcs = [
+        "declarations.d.ts",
+        "extension.ts",
+    ],
+    isolated_typecheck = True,
+    tsconfig = ":tsconfig",
+    visibility = ["//dashboard/gnome:__subpackages__"],
+    deps = [
+        ":session",
+        ":settings",
+        "//dashboard/gnome/quota",
+        "//dashboard/gnome/spend",
+    ],
 )
 
 ts_library(
     name = "settings",
     srcs = ["settings.ts"],
+    isolated_typecheck = True,
     tsconfig = ":tsconfig",
-    visibility = ["//dashboard/gnome:__pkg__"],
+    visibility = ["//dashboard/gnome:__subpackages__"],
 )
 
 ts_library(
@@ -55,8 +75,9 @@ ts_library(
         "declarations.d.ts",
         "indicator.ts",
     ],
+    isolated_typecheck = True,
     tsconfig = ":tsconfig",
-    visibility = ["//dashboard/gnome:__pkg__"],
+    visibility = ["//dashboard/gnome:__subpackages__"],
     deps = [
         ":lifecycle",
         ":status",
@@ -70,17 +91,18 @@ ts_library(
         "declarations.d.ts",
         "session.ts",
     ],
+    isolated_typecheck = True,
     tsconfig = ":tsconfig",
-    visibility = ["//dashboard/gnome:__pkg__"],
+    visibility = ["//dashboard/gnome:__subpackages__"],
 )
 
 pkg_files(
     name = "extension_files",
     srcs = [
-        "extension.js",
         "metadata.json",
         "prefs.js",
         "schemas/org.gnome.shell.extensions.dashboard.gschema.xml",
+        ":extension",
         ":indicator",
         ":lifecycle",
         ":session",

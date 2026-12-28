@@ -2,7 +2,10 @@ import GLib from "gi://GLib";
 import { exportTestControl } from "./dbus.js";
 
 // Screenshot crops use rounded screen coordinates, including any actor transforms.
-export function actorGeometry(actor) {
+export function actorGeometry(actor: {
+  get_transformed_position(): [number, number];
+  get_transformed_size(): [number, number];
+}): [number, number, number, number] {
   const [x, y] = actor.get_transformed_position();
   const [width, height] = actor.get_transformed_size();
   return [Math.round(x), Math.round(y), Math.round(width), Math.round(height)];
@@ -10,7 +13,7 @@ export function actorGeometry(actor) {
 
 // Layout evidence for one actor subtree: screen box, allocation and width request of every actor.
 // `preferredWidth` is [minimum, natural] for an unconstrained height.
-export function actorTree(actor) {
+export function actorTree(actor: any): any {
   // Actors that are not on screen report NaN geometry, which JSON would turn into null.
   const [x, y, width, height] = actorGeometry(actor).map((value) => (Number.isFinite(value) ? value : 0));
   const [minimumWidth, naturalWidth] = actor.get_preferred_width(-1);
@@ -29,7 +32,11 @@ export function actorTree(actor) {
 }
 
 // The caller gates this interface on fixture or test mode. Both test interfaces are exported on one object path.
-export function exportShellTest(filename, menu, methods) {
+export function exportShellTest(
+  filename: string,
+  menu: any,
+  methods: Record<string, (...args: never[]) => unknown>
+): () => void {
   return exportTestControl(filename, methods, [
     {
       filename: "shell-test-common.xml",
@@ -38,7 +45,7 @@ export function exportShellTest(filename, menu, methods) {
         CloseMenu: () => menu.close(false),
         GetMenuGeometry: () => actorGeometry(menu.actor),
         GetActorTree: () => JSON.stringify(actorTree(menu.actor)),
-        WaitForPaintAsync(_params, invocation) {
+        WaitForPaintAsync(_params: unknown, invocation: { return_value(value: unknown): void }): void {
           const signal = global.stage.connect("after-paint", () => {
             global.stage.disconnect(signal);
             // Reply once the shell has returned to the main loop after painting.

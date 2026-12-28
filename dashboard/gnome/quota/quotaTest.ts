@@ -2,13 +2,20 @@ import GLib from "gi://GLib";
 import Clutter from "gi://Clutter";
 import Atk from "gi://Atk";
 
-import { actorTree, exportShellTest } from "./shellTest.js";
+import { actorTree, exportShellTest } from "../../gnome/shellTest";
 
-function decodeBytes(bytes) {
-  return new TextDecoder().decode(typeof bytes.get_data === "function" ? bytes.get_data() : bytes);
+function decodeBytes(bytes: Uint8Array | { get_data(): Uint8Array }): string {
+  return new TextDecoder().decode("get_data" in bytes ? bytes.get_data() : bytes);
 }
 
-export function exportQuotaShellTest(indicator, { setNow, tintClasses, quotaRowText }) {
+export function exportQuotaShellTest(
+  indicator: any,
+  {
+    setNow,
+    tintClasses,
+    quotaRowText,
+  }: { setNow: (now: number) => void; tintClasses: string[]; quotaRowText: (row: unknown) => string }
+): any {
   function readingGroups(provider) {
     const sections = indicator._providers.find(({ id }) => id === provider)?.readingSections ?? [];
     return sections.map((section) => ({
