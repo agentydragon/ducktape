@@ -8,8 +8,6 @@ import (
 )
 
 const (
-	maxWorkingSetBytes   = 1 << 20
-	maxWorkingSetEntries = 1024
 	// Allow for the map's slots, headers, growth slack and entry allocations.
 	workingSetBytes = 256
 	entryBytes      = 192
@@ -49,7 +47,7 @@ type WorkingSetReads struct {
 // TakeWorkingSet transfers the rows used by this render if they fit together.
 // The counts include oversized renders that cannot retain a set. Call only
 // after a successful read and dispatch fence, then discard the reader.
-func (s *Reader) TakeWorkingSet() (*WorkingSet, WorkingSetReads) {
+func (s *Reader) TakeWorkingSet(maxWorkingSetBytes, maxWorkingSetEntries int) (*WorkingSet, WorkingSetReads) {
 	if !s.retain {
 		return nil, WorkingSetReads{}
 	}
@@ -58,7 +56,7 @@ func (s *Reader) TakeWorkingSet() (*WorkingSet, WorkingSetReads) {
 		Fetched:     len(s.cache) - s.reusedRows,
 		HadPrevious: s.previous != nil,
 	}
-	if len(s.cache) > maxWorkingSetEntries {
+	if maxWorkingSetBytes < workingSetBytes || len(s.cache) > maxWorkingSetEntries {
 		return nil, reads
 	}
 	remaining := maxWorkingSetBytes - workingSetBytes

@@ -289,6 +289,34 @@ message Settings {
     shutdown_budget_seconds, lease_seconds;
 
   agentplane.proto.DatabasePool database_pool = 91 [(buf.validate.field).required = true];
+  // Older settings files omit this block. When present all three limits are mandatory.
+  BufferLimits buffer_limits = 92;
+}
+
+message BufferLimits {
+  // Events waiting for the journal writer per live Code Mode binding.
+  int32 code_mode_journal_queue_events = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 65536
+    }
+  ];
+  // Retained content per turn checkpoint, including estimated map overhead.
+  int32 content_working_set_bytes = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 67108864
+    }
+  ];
+  int32 content_working_set_entries = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 65536
+    }
+  ];
 }
 
 // The Runtime gateway that relays executor RPCs.

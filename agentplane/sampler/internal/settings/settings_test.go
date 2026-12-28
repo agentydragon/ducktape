@@ -873,3 +873,35 @@ func TestDurationSettingsDecodeFromTheFile(t *testing.T) {
 		t.Fatalf("rpc timeout %s, lease %s, route header timeout %s", s.RPCTimeout(), s.Lease(), s.ProviderResponseHeaderTimeout(s.Models["test-model"]))
 	}
 }
+
+func TestBufferLimits(t *testing.T) {
+	legacy, err := newSettings(func(c *samplerconfig.Settings) { c.BufferLimits = nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := legacy.Buffers(); got != (BufferLimits{JournalQueueEvents: 256, WorkingSetBytes: 1 << 20, WorkingSetEntries: 1024}) {
+		t.Fatalf("legacy limits: %+v", got)
+	}
+	configured, err := newSettings(func(c *samplerconfig.Settings) {
+		c.BufferLimits.CodeModeJournalQueueEvents = proto.Int32(2)
+		c.BufferLimits.ContentWorkingSetBytes = proto.Int32(2048)
+		c.BufferLimits.ContentWorkingSetEntries = proto.Int32(5)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := configured.Buffers(); got != (BufferLimits{JournalQueueEvents: 2, WorkingSetBytes: 2048, WorkingSetEntries: 5}) {
+		t.Fatalf("configured limits: %+v", got)
+	}
+	for _, invalid := range []*int32{nil, proto.Int32(0), proto.Int32(-1), proto.Int32(1 << 30)} {
+		for name, mutate := range map[string]func(*samplerconfig.Settings){
+			"queue":   func(c *samplerconfig.Settings) { c.BufferLimits.CodeModeJournalQueueEvents = invalid },
+			"bytes":   func(c *samplerconfig.Settings) { c.BufferLimits.ContentWorkingSetBytes = invalid },
+			"entries": func(c *samplerconfig.Settings) { c.BufferLimits.ContentWorkingSetEntries = invalid },
+		} {
+			if _, err := newSettings(mutate); err == nil {
+				t.Errorf("accepted invalid %s limit: %v", name, invalid)
+			}
+		}
+	}
+}

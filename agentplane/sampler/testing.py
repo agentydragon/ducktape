@@ -124,6 +124,9 @@ def settings(
         ),
         max_live_sessions=2,
         # Tests assert on the requests the Code Mode host received.
+        buffer_limits=config_pb2.BufferLimits(
+            code_mode_journal_queue_events=256, content_working_set_bytes=1 << 20, content_working_set_entries=1024
+        ),
         journal_code_mode_frames=True,
         # Tests run every background migration at once: their databases are small and have no replication slots.
         background_migrations=runner_pb2.Runner(

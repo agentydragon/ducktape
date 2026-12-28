@@ -6321,6 +6321,11 @@ data:
       "database_pool": {
         "max_open": 88,
         "max_idle": 16
+      },
+      "buffer_limits": {
+        "code_mode_journal_queue_events": 256,
+        "content_working_set_bytes": 1048576,
+        "content_working_set_entries": 1024
       }
     }
 immutable: false

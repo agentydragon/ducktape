@@ -165,7 +165,9 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 		}
 		defer actionClient.Close()
 	}
-	runtime := residentruntime.New(store, settings, session.NewCodeModeHost(codemode.NewManager(context.Background(), settings.GetCodeModeHost(), settings.GetLogs(), settings.RPCTimeout(), settings.CodeModeObservationTimeout()), store, actionClient, settings.GetJournalCodeModeFrames()))
+	manager := codemode.NewManager(context.Background(), settings.GetCodeModeHost(), settings.GetLogs(),
+		settings.RPCTimeout(), settings.CodeModeObservationTimeout(), settings.Buffers().JournalQueueEvents)
+	runtime := residentruntime.New(store, settings, session.NewCodeModeHost(manager, store, actionClient, settings.GetJournalCodeModeFrames()))
 	// The health-only listener stays untraced: probes would each start a root span.
 	serverOptions := []grpc.ServerOption{grpc.MaxRecvMsgSize(64 * 1024 * 1024), grpc.MaxSendMsgSize(64 * 1024 * 1024), observability.GRPCServerOption()}
 	watchStop := make(chan struct{})
