@@ -29,9 +29,9 @@ import {
   confirmedCommandIds,
   type Payload,
   type PayloadExtent,
-  type ThreadState,
-  type ThreadSync,
-} from "../thread_sync";
+  type SessionHistoryState,
+  type SessionHistorySync,
+} from "../history/sync_context";
 import { HistoryWindow, NO_WINDOW, opening, type HistoryReads } from "./window";
 
 interface SessionState {
@@ -40,8 +40,8 @@ interface SessionState {
 }
 
 /** A thread's window, once History has the Session and the window has opened. */
-class ThreadSession extends Listeners {
-  readonly #threadId: string;
+class HistoryReader extends Listeners {
+  readonly #sessionId: string;
   readonly #reads: HistoryReads;
   #state: SessionState = { window: null, error: null };
   #opening = new AbortController();
@@ -56,9 +56,9 @@ class ThreadSession extends Listeners {
   #suspended = false;
   #closed = false;
 
-  constructor(threadId: string, reads: HistoryReads) {
+  constructor(sessionId: string, reads: HistoryReads) {
     super();
-    this.#threadId = threadId;
+    this.#sessionId = sessionId;
     this.#reads = reads;
     void this.#open();
   }
@@ -100,11 +100,11 @@ class ThreadSession extends Listeners {
     this.#stale = false;
     const signal = this.#opening.signal;
     try {
-      const { listing, cacheAccount } = await this.#reads.listSessionTurns(this.#threadId, signal);
+      const { listing, cacheAccount } = await this.#reads.listSessionTurns(this.#sessionId, signal);
       if (signal.aborted || this.#closed) return;
       // A Session without Events is no thread yet, whatever its runner reports.
       if (listing.throughCursor === 0n) return this.#awaitSession();
-      const cache = await openSessionCache(cacheAccount, this.#threadId);
+      const cache = await openSessionCache(cacheAccount, this.#sessionId);
       const saved = (await cache?.read()) ?? null;
       if (signal.aborted || this.#closed) return;
       this.#stopWatch?.();
@@ -112,7 +112,7 @@ class ThreadSession extends Listeners {
       window.clearTimeout(this.#retry);
       this.#delay = null;
       this.#set({
-        window: new HistoryWindow(this.#threadId, this.#reads, cache, opening(listing, saved)),
+        window: new HistoryWindow(this.#sessionId, this.#reads, cache, opening(listing, saved)),
         error: null,
       });
     } catch (error) {
@@ -134,7 +134,7 @@ class ThreadSession extends Listeners {
     // closes the race with the read that found no Session. The fields are the ones that change when
     // History records the Session or folds Events.
     this.#stopWatch = followSessionSummaries(
-      { selected: { sessionIds: [this.#threadId], fieldMask: { paths: ["projection_epoch", "folded_through"] } } },
+      { selected: { sessionIds: [this.#sessionId], fieldMask: { paths: ["projection_epoch", "folded_through"] } } },
       {
         onFrame: (frame) => {
           switch (frame.observation.case) {
@@ -164,16 +164,16 @@ const NO_SESSION: SessionState = { window: null, error: null };
 
 const noSubscription = (): (() => void) => () => undefined;
 
-const ThreadContext = createContext<ThreadSession | null>(null);
+const HistoryContext = createContext<HistoryReader | null>(null);
 
 function useSession(): SessionState {
-  const thread = useContext(ThreadContext);
+  const thread = useContext(HistoryContext);
   return useSyncExternalStore(thread?.subscribe ?? noSubscription, thread?.getState ?? (() => NO_SESSION));
 }
 
 function useWindow(): HistoryWindow {
   const { window: shown } = useSession();
-  if (shown === null) throw new Error("thread rows are read inside a Thread, once its window is open");
+  if (shown === null) throw new Error("thread rows are read inside a HistoryProvider, once its window is open");
   return shown;
 }
 
@@ -182,24 +182,24 @@ const RETAINED_THREADS = 8;
 
 /** The threads a reader has left, least recently left first, each suspended. */
 class RetainedThreads {
-  readonly #left = new Map<string, ThreadSession>();
+  readonly #left = new Map<string, HistoryReader>();
 
   constructor(private readonly reads: HistoryReads) {}
 
   /** The thread's retained session, resumed, or else a new one. */
-  open(threadId: string): ThreadSession {
-    const retained = this.#left.get(threadId);
-    if (retained === undefined) return new ThreadSession(threadId, this.reads);
-    this.#left.delete(threadId);
+  open(sessionId: string): HistoryReader {
+    const retained = this.#left.get(sessionId);
+    if (retained === undefined) return new HistoryReader(sessionId, this.reads);
+    this.#left.delete(sessionId);
     retained.resume();
     return retained;
   }
 
-  leave(threadId: string, session: ThreadSession): void {
+  leave(sessionId: string, session: HistoryReader): void {
     session.suspend();
-    this.#left.get(threadId)?.close();
-    this.#left.delete(threadId);
-    this.#left.set(threadId, session);
+    this.#left.get(sessionId)?.close();
+    this.#left.delete(sessionId);
+    this.#left.set(sessionId, session);
     for (const [evicted, forgotten] of this.#left) {
       if (this.#left.size <= RETAINED_THREADS) break;
       forgotten.close();
@@ -210,24 +210,24 @@ class RetainedThreads {
 
 /** A thread sync over `reads`, with a cache of left threads' windows of its own, so instances (a
  * test's, say) share none. */
-export function createThreadSync(reads: HistoryReads = historyReads): ThreadSync {
+export function createSessionHistorySync(reads: HistoryReads = historyReads): SessionHistorySync {
   const retained = new RetainedThreads(reads);
 
-  function Thread({ threadId, children }: { threadId: string; children: ReactNode }): JSX.Element {
-    const [session, setSession] = useState<ThreadSession | null>(null);
+  function HistoryProvider({ sessionId, children }: { sessionId: string; children: ReactNode }): JSX.Element {
+    const [session, setSession] = useState<HistoryReader | null>(null);
     useEffect(() => {
-      const next = retained.open(threadId);
+      const next = retained.open(sessionId);
       setSession(next);
-      return () => retained.leave(threadId, next);
-    }, [threadId]);
-    return <ThreadContext.Provider value={session}>{children}</ThreadContext.Provider>;
+      return () => retained.leave(sessionId, next);
+    }, [sessionId]);
+    return <HistoryContext.Provider value={session}>{children}</HistoryContext.Provider>;
   }
 
-  return { Thread, useThread, useCommandRows, usePayload };
+  return { HistoryProvider, useHistory, useCommandRows, usePayload };
 }
 
-function useThread(): ThreadState {
-  const thread = useContext(ThreadContext);
+function useHistory(): SessionHistoryState {
+  const thread = useContext(HistoryContext);
   const { window: shown, error } = useSession();
   const state = useSyncExternalStore(shown?.subscribe ?? noSubscription, shown?.getState ?? (() => NO_WINDOW));
   const confirmedIds = useMemo(() => confirmedCommandIds(state.held), [state.held]);
@@ -280,4 +280,4 @@ function usePayload(reference: ThreadPayloadReference, extent: PayloadExtent): P
   return { ...shown.payload(reference), retry: () => shown.retryBody(reference) };
 }
 
-export const threadSync: ThreadSync = createThreadSync();
+export const sessionHistorySync: SessionHistorySync = createSessionHistorySync();

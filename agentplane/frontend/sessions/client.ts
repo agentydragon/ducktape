@@ -35,7 +35,7 @@ import {
 import type { ThreadSummary } from "./summary_fields";
 
 /** App metadata and its History projection stay in their generated wire shapes. */
-export interface ThreadView {
+export interface SessionListItem {
   metadata: ThreadMetadata & { archived: boolean };
   summary: ThreadSummary;
   session?: Session;
@@ -48,7 +48,7 @@ export interface SessionListing {
   includeArchived: boolean;
   sandboxUID?: string;
 }
-export type ThreadWindow = { threads: ThreadView[]; more: boolean; archived_count: number };
+export type SessionListPage = { threads: SessionListItem[]; more: boolean; archived_count: number };
 
 export function nextStored(cursor: bigint, ranges: ReadonlyArray<{ first: bigint; last: bigint }>): bigint {
   let following = cursor + 1n;
@@ -336,14 +336,14 @@ export async function readThreadCommands(
   return response.entities.filter((row) => row.sessionId === threadId && row.entity.case === "command");
 }
 
-export async function getThread(threadId: string): Promise<ThreadView> {
+export async function getThread(threadId: string): Promise<SessionListItem> {
   const thread = await findThread(threadId);
   if (!thread) throw new Error(`Thread ${threadId} not found`);
   return thread;
 }
 
 /** Join app-owned metadata with History's generated Session summary at the browser boundary. */
-export async function findThread(threadId: string, signal?: AbortSignal): Promise<ThreadView | null> {
+export async function findThread(threadId: string, signal?: AbortSignal): Promise<SessionListItem | null> {
   const [metadata, summary] = await Promise.all([
     readIfFound(async () =>
       required((await appServiceClient.getThreadMetadata({ threadId }, { signal })).metadata, "metadata")
@@ -381,7 +381,7 @@ function validateThread(metadata: ThreadMetadata, summary: ThreadSummary): void 
   validateSummary(summary);
 }
 
-export function selectThreadWindow(
+export function selectSessionListPage(
   listing: SessionListing,
   openThreadId: string | null,
   sessions: readonly Session[],
@@ -389,13 +389,13 @@ export function selectThreadWindow(
   summaries: ReadonlyMap<string, ThreadSummary>,
   historical: ReadonlyMap<string, HistoricalThread> = new Map(),
   historicalOverrides: ReadonlyMap<string, boolean> = new Map()
-): ThreadWindow {
+): SessionListPage {
   const search = listing.search?.toLowerCase() ?? null;
   const sessionIds = new Set(sessions.map((session) => session.sessionId));
   const liveCandidates = sessions.map((session) =>
-    sessionThreadView(session, metadata.get(session.sessionId), summaries.get(session.sessionId))
+    sessionListItem(session, metadata.get(session.sessionId), summaries.get(session.sessionId))
   );
-  const historicalCandidates: ThreadView[] = [...historical.values()]
+  const historicalCandidates: SessionListItem[] = [...historical.values()]
     .filter((record) => !sessionIds.has(record.sessionId))
     .map((record) => {
       const row = {
@@ -405,7 +405,7 @@ export function selectThreadWindow(
       const summary = summaries.get(record.sessionId) ?? create(SessionSummarySchema, { sessionId: record.sessionId });
       if (row.createdAt) validateThread(row, summary);
       else validateSummary(summary);
-      return { metadata: row, summary, historical: true } satisfies ThreadView;
+      return { metadata: row, summary, historical: true } satisfies SessionListItem;
     });
   const candidates = [...liveCandidates, ...historicalCandidates].filter((thread) => {
     const id = thread.metadata.threadId;
@@ -505,7 +505,7 @@ export async function archiveThread(
   return thread;
 }
 
-export function sessionThreadView(session: Session, metadata?: ThreadMetadata, summary?: ThreadSummary): ThreadView {
+export function sessionListItem(session: Session, metadata?: ThreadMetadata, summary?: ThreadSummary): SessionListItem {
   const row = {
     ...(metadata ?? create(ThreadMetadataSchema, { threadId: session.sessionId, createdAt: session.createdAt })),
     archived: session.status?.archived ?? false,

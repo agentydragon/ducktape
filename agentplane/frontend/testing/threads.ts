@@ -1,4 +1,4 @@
-import { type ThreadView } from "../sessions/client";
+import { type SessionListItem } from "../sessions/client";
 import { Harness, HarnessState, LaunchOutcome, SetupState } from "../../proto/session_pb";
 import { FeedStatus } from "../../history_service/api/history_service_pb";
 import { HOUR } from "./clock";
@@ -16,7 +16,7 @@ import {
 import { threadFixture } from "./thread_fixture";
 
 /** The store's copy of the sessions: the idle one named, the stopped one not, so both renderings are on the page. */
-export const THREADS: ThreadView[] = [
+export const THREADS: SessionListItem[] = [
   threadFixture({
     id: IDLE_THREAD,
     name: "Idle thread",
@@ -54,7 +54,7 @@ export const THREADS: ThreadView[] = [
  * (all `ready-sandbox`), one each for the pending and suspended sandboxes, one archived, and one whose
  * `sandbox` names no live EnvironmentDescriptor at all -- the struck-through, read-only group.
  */
-export const THREADS_WITH_SANDBOXES: ThreadView[] = [
+export const THREADS_WITH_SANDBOXES: SessionListItem[] = [
   ...THREADS,
   threadFixture({
     id: THREE_UNPROCESSED_THREAD,
@@ -130,10 +130,10 @@ export const THREADS_WITH_SANDBOXES: ThreadView[] = [
   }),
 ];
 
-export const threadById = (threadId: string): ThreadView | undefined =>
+export const threadById = (threadId: string): SessionListItem | undefined =>
   THREADS_WITH_SANDBOXES.find((thread) => thread.metadata.threadId === threadId);
 
-export function requiredThread(threadId: string): ThreadView {
+export function requiredThread(threadId: string): SessionListItem {
   const thread = threadById(threadId);
   if (!thread) throw new Error(`Missing thread fixture ${threadId}`);
   return thread;

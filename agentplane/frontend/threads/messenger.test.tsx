@@ -16,7 +16,7 @@ import { mountWithTopbar } from "../testing/topbar";
 import type { FrameHandlers, StreamConnection } from "../transport/stream_reader";
 import { createAppQueryClient } from "../transport/query";
 import { DEGRADED_AFTER_MS } from "../transport/stream_status";
-import { AuthoredRoute } from "./messenger";
+import { ThreadRoute } from "./messenger";
 import type * as AttachmentsModule from "../thread_sessions/attachments";
 import { pendingThread } from "../thread_sessions/attachments";
 import type * as AuthoredClientModule from "./client";
@@ -92,7 +92,7 @@ async function render(): Promise<View> {
     <QueryClientProvider client={createAppQueryClient()}>
       <MemoryRouter initialEntries={[`/threads/${THREAD_ID}?session=${SESSION_ID}`]}>
         <Routes>
-          <Route path="/threads/:id" element={<AuthoredRoute />} />
+          <Route path="/threads/:threadId" element={<ThreadRoute />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>

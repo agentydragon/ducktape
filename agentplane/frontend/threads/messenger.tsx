@@ -10,7 +10,7 @@ import type { StreamConnection } from "../transport/stream_reader";
 import { displayableError } from "../transport/client";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { TopbarActions, TopbarTitle } from "../shell/topbar";
-import { interruptTurn, sessionThreadView } from "../sessions/client";
+import { interruptTurn, sessionListItem } from "../sessions/client";
 import { UserMessage } from "../../../util/frontend/transcript/message";
 import { appServiceClient } from "../transport/app_service_client";
 import { InlineName } from "../ui/inline_name";
@@ -24,8 +24,8 @@ import { useComposerDrafts, type ComposerDraftState } from "../composer/drafts";
 import { useCacheAccount } from "../composer/draft_presence";
 import { useOperatorThreadStates } from "./operator_thread_states";
 import { useRequiredSessionsLive } from "../sessions/live";
-import { threadDisplayStatus, sessionActivityFresh, observedSession } from "../sessions/thread_status";
-import { ThreadStatusIndicator } from "../sessions/thread_status_indicator";
+import { threadDisplayStatus, sessionActivityFresh, observedSession } from "../sessions/session_status";
+import { SessionStatusIndicator } from "../sessions/session_status_indicator";
 import { attachedID, deliveryStopped, pendingThread, setupThread } from "../thread_sessions/attachments";
 import { publish, revision } from "./client";
 import { followMessages } from "./message_sync";
@@ -34,7 +34,7 @@ import { ReadProgress, ReadFailure, ThreadReadMarker } from "./read_state";
 import { ThreadActions, LifecycleFailure } from "./lifecycle";
 import { InspectLink, useDelivery } from "../thread_sessions/links";
 import "./messenger.css";
-import "../sessions/thread_title.css";
+import "../sessions/session_title.css";
 
 function DiscoverSessions({ id, uid }: { id: string; uid: string }): JSX.Element {
   const details = useContext(IndexDetails);
@@ -52,12 +52,11 @@ function DiscoverSessions({ id, uid }: { id: string; uid: string }): JSX.Element
     <>
       {current.map((session, index) => {
         const { sessionId } = session;
-        const view =
-          live.snapshot?.threads.find((t) => t.metadata.threadId === sessionId) ?? sessionThreadView(session);
+        const view = live.snapshot?.threads.find((t) => t.metadata.threadId === sessionId) ?? sessionListItem(session);
         return (
           <Group key={sessionId} gap="xs" wrap="nowrap">
-            <ThreadStatusIndicator
-              authoredId={index === 0 ? id : undefined}
+            <SessionStatusIndicator
+              threadId={index === 0 ? id : undefined}
               status={notices.bySession.get(sessionId)}
               live={notices.live.has(sessionId)}
               {...threadDisplayStatus(view, sessionActivityFresh(live))}
@@ -75,8 +74,8 @@ function DiscoverSessions({ id, uid }: { id: string; uid: string }): JSX.Element
   );
 }
 
-export function AuthoredRoute(): JSX.Element {
-  const { id = "" } = useParams();
+export function ThreadRoute(): JSX.Element {
+  const { threadId: id = "" } = useParams();
   const [params] = useSearchParams();
   const session = params.get("session") ?? sessionStorage.getItem("agentplane:authored:session:" + id) ?? "";
   const drafts = useComposerDrafts(id, null);
@@ -236,8 +235,8 @@ function Messenger({
       <TopbarTitle>
         <Group gap="xs" wrap="nowrap" miw={0}>
           {linked && (
-            <ThreadStatusIndicator
-              authoredId={id}
+            <SessionStatusIndicator
+              threadId={id}
               {...status}
               status={currentSession ? details?.notices.bySession.get(currentSession) : undefined}
               live={!!currentSession && details?.notices.live.has(currentSession)}
