@@ -52,6 +52,10 @@ names for creation and discovery and sends the observed record UID for mutations
   error. A deleted declaration releases its finalizer without touching a foreign record.
 - The provider resolves `subject.identity.name` and each `policySets` name to service record UIDs before writing the
   binding. PolicySet rules with `credentialRef.name` are resolved to EgressCredential UIDs in the same way.
+- A `storage_pool` rule takes exactly `operations: [read]` and no selectors. It covers lookup and listing
+  across all pools. To grant a set to every live Identity, including future ones, use
+  `subject: {allIdentities: true}` alone and omit `spec.referencePolicies.identity`. This subject applies
+  to **all** rules in the bound sets. Set references still resolve to UIDs.
 - For PolicyBinding references with `resolve: Always`, names stay in the declaration. The provider writes only the
   resolved UIDs to PolicyService, including when reconciling an older named binding. If a lookup fails, reconciliation
   retries without changing the binding.

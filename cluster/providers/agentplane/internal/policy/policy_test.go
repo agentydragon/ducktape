@@ -125,6 +125,29 @@ func TestPolicySetCarriesProfileScopeToPolicyService(t *testing.T) {
 	}
 }
 
+func TestStoragePoolReadForAllIdentities(t *testing.T) {
+	set := &v1alpha1.PolicySet{}
+	set.Spec.ForProvider.Rules = []v1alpha1.Rule{{Type: "storage_pool", Operations: []string{"read"}}}
+	wire, err := sets(nil).Desired(t.Context(), set, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := wire.GetRules()[0]; got.GetType() != "storage_pool" || len(got.GetOperations()) != 1 || got.GetOperations()[0] != "read" {
+		t.Fatalf("PolicyService received %v", got)
+	}
+	binding := &v1alpha1.PolicyBinding{}
+	binding.Spec.ForProvider = v1alpha1.PolicyBindingParameters{
+		Subject: v1alpha1.Subject{AllIdentities: true}, PolicySets: []string{"pool-reader"},
+	}
+	spec, err := bindings(bindingService{}).Desired(t.Context(), binding, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !spec.GetSubject().GetAllIdentities() || spec.GetSubject().GetIdentity() != nil || spec.GetPolicySetRefs()[0].GetUid() != "policy-set-pool-reader" {
+		t.Fatalf("expected all Identities and a pinned set: %v", spec)
+	}
+}
+
 func TestPolicyBindingLifecycle(t *testing.T) {
 	recordstest.CheckLifecycle(t, func() *v1alpha1.PolicyBinding {
 		return &v1alpha1.PolicyBinding{Spec: v1alpha1.PolicyBindingSpec{
@@ -135,10 +158,10 @@ func TestPolicyBindingLifecycle(t *testing.T) {
 	}, func(store *recordstest.Store[*resourcepb.PolicyBindingSpec]) records.Operations[*v1alpha1.PolicyBinding, *resourcepb.PolicyBindingSpec] {
 		return bindings(bindingService{Store: store})
 	}, &resourcepb.PolicyBindingSpec{
-		Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: "identity-uid"}},
+		Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: "identity-uid"}}},
 		PolicySetRefs: []*resourcepb.SetReference{{Uid: "policy-set-test-set-one"}},
 	}, &resourcepb.PolicyBindingSpec{
-		Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: "identity-uid"}},
+		Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: "identity-uid"}}},
 		PolicySetRefs: []*resourcepb.SetReference{{Uid: "policy-set-test-set-two"}},
 	},
 		func(cr *v1alpha1.PolicyBinding) { cr.Spec.ForProvider.PolicySets = []string{"test-set-two"} })

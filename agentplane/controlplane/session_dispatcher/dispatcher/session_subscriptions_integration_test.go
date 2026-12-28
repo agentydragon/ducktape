@@ -221,7 +221,7 @@ func TestSessionSubscriptionRechecksReadGrant(t *testing.T) {
 	}}}})
 	grant := func() {
 		rules.PutBinding(&policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Name: "read"}, Spec: &resourcepb.PolicyBindingSpec{
-			Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: peers.owner.Uid}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: set}},
+			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: peers.owner.Uid}}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: set}},
 		}})
 	}
 	client := peers.sameNamedIdentity

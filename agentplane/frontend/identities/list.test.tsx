@@ -29,7 +29,7 @@ const standingGrant = create(PolicyBindingSchema, {
   identity: { namespace: "fake-policies", name: "standing-grant", uid: "uid-standing-grant" },
   subjectIdentityUid: "uid-referenced-identity",
   spec: {
-    subject: { identity: { name: "referenced-identity", uid: "uid-referenced-identity" } },
+    subject: { selector: { case: "identity", value: { name: "referenced-identity", uid: "uid-referenced-identity" } } },
     policySetRefs: [{ uid: "base-uid" }],
   },
 });

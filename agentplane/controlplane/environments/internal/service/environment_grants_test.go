@@ -53,7 +53,7 @@ func TestIdentityResumeProjectionAndDelegatedAdmissionFollowCurrentGrant(t *test
 	}
 	const policySetUID = "00000000-0000-4000-8000-00000000000d"
 	rules.PutPolicySet(&policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Name: "test-resume", Uid: policySetUID}, Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: "environment", Operations: []string{"resume"}, Environments: []*resourcepb.EnvironmentSelector{{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}}}}}}})
-	rules.PutBinding(&policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Name: "test-binding"}, Spec: &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: identity.UID}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: policySetUID}}}})
+	rules.PutBinding(&policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Name: "test-binding"}, Spec: &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: identity.UID}}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: policySetUID}}}})
 	viewResponse, err = rpc.GetEnvironment(ctx, get)
 	view = viewResponse.GetEnvironment()
 	if err != nil || view.GetActions().GetResumeToken() != token || view.GetActions().GetWakeGeneration() != environment.Spec.WakeGeneration {
@@ -126,7 +126,7 @@ func TestDelegatedEnvironmentRead(t *testing.T) {
 	}
 	check(false)
 	const setUID = "00000000-0000-4000-8000-00000000000d"
-	rules.PutBinding(&policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Name: "test-binding"}, Spec: &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: identity.UID}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: setUID}}}})
+	rules.PutBinding(&policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Name: "test-binding"}, Spec: &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: identity.UID}}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: setUID}}}})
 	selector := &resourcepb.EnvironmentSelector{Sandbox: &resourcepb.SandboxTarget{Name: environment.Name, Uid: string(environment.UID)}}
 	grant := func(op string) {
 		rules.PutPolicySet(&policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Name: "test-read", Uid: setUID}, Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: "environment", Operations: []string{op}, Environments: []*resourcepb.EnvironmentSelector{selector}}}}})

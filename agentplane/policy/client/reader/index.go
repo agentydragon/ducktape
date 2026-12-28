@@ -209,7 +209,7 @@ type ServiceAccount struct {
 }
 
 // Identity is one incarnation of an Identity in the policy namespace: its name and UID. It names the
-// bindings whose subject is that name, only while the live Identity of that name has that UID.
+// bindings pinned to that UID and those for all Identities, only while that incarnation is live.
 //
 // UID fencing protects stale principals: a credential of a deleted incarnation gains nothing from a
 // same-named successor. A binding with a retired Identity owner reference fails closed; it cannot
@@ -322,11 +322,18 @@ func (i *Index[R]) naming(subject Subject) []string {
 // names reports whether a binding's subject is the lookup's.
 func (i *Index[R]) names(binding *policypb.PolicyBinding, subject Subject) bool {
 	bound := binding.GetSpec().GetSubject()
+	if bound.GetAllIdentities() {
+		caller, ok := subject.(Identity)
+		return ok && i.knowsIdentity(caller) && resolution.AllIdentities(bound) &&
+			!resolution.HasOwner(binding) && binding.GetLabels()[resolution.IdentityUIDLabel] == "" &&
+			binding.GetSubjectIdentityUid() == ""
+	}
 	switch subject := subject.(type) {
 	case ServiceAccount:
-		return bound.GetIdentity() == nil && bound.GetNamespace() == subject.Namespace && bound.GetName() == subject.Name
+		return subject.Namespace != "" && subject.Name != "" && bound.GetSelector() == nil && bound.GetNamespace() == subject.Namespace && bound.GetName() == subject.Name
 	case Identity:
-		if !i.knowsIdentity(subject) || bound.GetIdentity() == nil || bound.GetIdentity().GetName() != "" || !resolution.MatchesUID(bound.GetIdentity().GetUid(), subject.UID) {
+		if !i.knowsIdentity(subject) || bound.GetNamespace() != "" || bound.GetName() != "" ||
+			bound.GetIdentity() == nil || bound.GetIdentity().GetName() != "" || !resolution.MatchesUID(bound.GetIdentity().GetUid(), subject.UID) {
 			return false
 		}
 		// Reject legacy Identity owner references that disagree with the label or subject so a stale

@@ -60,7 +60,7 @@ func (s *served) bind(t *testing.T, rules ...*resourcepb.Rule) {
 	subject := reader.Identity(s.caller.Identity)
 	s.removeCallerBinding(t)
 	s.namespace.identities.SeedDatabasePolicyBinding(t, testPolicyBinder, &resourcepb.PolicyBindingSpec{
-		Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: subject.Name}}, PolicySetRefs: policyspec.RequestedSets("test-set"),
+		Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: subject.Name}}}, PolicySetRefs: policyspec.RequestedSets("test-set"),
 	})
 	if err := wait.PollUntilContextTimeout(t.Context(), 20*time.Millisecond, callDeadline, true, func(context.Context) (bool, error) {
 		bindings := s.index.ResolveBindings(subject)

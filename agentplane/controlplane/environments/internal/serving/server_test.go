@@ -104,7 +104,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	policyBinding := &policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: servingTestNamespace, Name: "delegated-resume"},
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: identityName}},
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: identityName}}},
 			PolicySetRefs: policyspec.RequestedSets(policySet.GetIdentity().GetName()),
 		},
 	}

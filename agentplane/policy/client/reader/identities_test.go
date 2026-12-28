@@ -86,7 +86,7 @@ func (f *fixture) identityGranted(agent string) Identity {
 	seed := f.policy.CreateIdentityAndWait(f.t, agent)
 	f.create(f.policySet("test-set", testRule()))
 	grant := f.policyBinding("test-identity-grant", "test-set")
-	grant.Spec.Subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: agent}}
+	grant.Spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: agent}}}
 	f.create(grant)
 	return Identity(seed)
 }
