@@ -122,7 +122,7 @@ declare module "gi://Gio" {
     reset(key: string): void;
     readonly settings_schema: {
       get_key(name: string): {
-        get_range(): [unknown, [string, ...string[]]];
+        get_range(): { recursiveUnpack(): [unknown, string[]] };
         get_default_value(): { deepUnpack(): string[] };
       };
     };
@@ -306,3 +306,76 @@ declare const global: {
     queue_redraw(): void;
   };
 };
+
+declare module "gi://Adw" {
+  export class PreferencesPage {
+    constructor(props?: { title?: string; icon_name?: string });
+    add(child: unknown): void;
+  }
+  export class PreferencesGroup {
+    constructor(props?: { title?: string; description?: string });
+    add(child: unknown): void;
+    remove(child: unknown): void;
+    sensitive: boolean;
+  }
+  export class SwitchRow {
+    constructor(props?: { title?: string; subtitle?: string });
+  }
+  export class ActionRow {
+    constructor(props?: { title?: string; subtitle?: string });
+    sensitive: boolean;
+    add_suffix(child: unknown): void;
+  }
+  export class ComboRow {
+    selected: number;
+    constructor(props?: { title?: string; subtitle?: string; model?: unknown });
+    connect(signal: string, callback: (...args: unknown[]) => void): number;
+  }
+}
+
+declare module "gi://Gtk" {
+  export namespace Align {
+    const CENTER: number;
+  }
+  export class StringList {
+    static new(items: string[]): StringList;
+  }
+  export class Switch {
+    active: boolean;
+    constructor(props?: { active?: boolean; valign?: number });
+    connect(signal: string, callback: (...args: unknown[]) => void): number;
+  }
+  export class Button {
+    sensitive: boolean;
+    constructor(props?: { label?: string; icon_name?: string; tooltip_text?: string | number; valign?: number });
+    connect(signal: string, callback: (...args: unknown[]) => void): number;
+  }
+  export class ColorDialog {
+    constructor(props?: { title?: string; with_alpha?: boolean });
+  }
+  export class ColorDialogButton {
+    rgba: { red: number; green: number; blue: number };
+    constructor(props?: { dialog?: unknown; valign?: number });
+    connect(signal: string, callback: (...args: unknown[]) => void): number;
+  }
+}
+
+declare module "gi://Gdk" {
+  export class RGBA {
+    red: number;
+    green: number;
+    blue: number;
+    parse(value: string): boolean;
+  }
+}
+
+declare module "resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js" {
+  export class ExtensionPreferences {
+    getSettings(schemaId: string): Gio.Settings;
+    fillPreferencesWindow(window: {
+      set_default_size(width: number, height: number): void;
+      add(page: unknown): void;
+      connect(signal: string, callback: () => void): number;
+    }): void;
+  }
+}

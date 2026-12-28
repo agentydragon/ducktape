@@ -62,6 +62,20 @@ ts_library(
 )
 
 ts_library(
+    name = "prefs",
+    srcs = [
+        "declarations.d.ts",
+        "prefs.ts",
+    ],
+    tsconfig = ":tsconfig",
+    visibility = ["//dashboard/gnome:__pkg__"],
+    deps = [
+        ":settings",
+        "//dashboard/gnome/spend:panelOrder",
+    ],
+)
+
+ts_library(
     name = "settings",
     srcs = ["settings.ts"],
     isolated_typecheck = True,
@@ -100,11 +114,11 @@ pkg_files(
     name = "extension_files",
     srcs = [
         "metadata.json",
-        "prefs.js",
         "schemas/org.gnome.shell.extensions.dashboard.gschema.xml",
         ":extension",
         ":indicator",
         ":lifecycle",
+        ":prefs",
         ":session",
         ":settings",
         ":status",

@@ -11,6 +11,16 @@ ts_config(
 )
 
 ts_library(
+    name = "panelOrder",
+    srcs = [
+        "declarations.d.ts",
+        "panelOrder.ts",
+    ],
+    tsconfig = ":tsconfig",
+    visibility = ["//dashboard/gnome:__pkg__"],
+)
+
+ts_library(
     name = "spend",
     srcs = [
         "declarations.d.ts",
@@ -30,8 +40,8 @@ pkg_files(
     name = "indicator_files",
     srcs = [
         "dbus/spend-shell-test.xml",
-        "panelOrder.js",
         "spendTest.js",
+        ":panelOrder",
         ":spend",
     ],
     strip_prefix = strip_prefix.from_pkg(),
