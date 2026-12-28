@@ -489,6 +489,31 @@ unavailable and require no live Environment lookup. Session creation leaves the 
 the first task separately. `spec.instructions` supplies an additive standing brief. These
 Actions operate on existing Environments under existing grants.
 
+The `environments` group offers six storage Actions only when their profile allowlists are
+configured. `list_storage_pools` and `get_storage_pool` (by name) require `caller_identity`.
+Use the pool UID returned by these reads for allocation. `create_volume`, `get_volume`,
+`list_volumes` and `delete_volume` require `action_service` and direct Volume access for
+the Action Service. Each list accepts the previous page's `next_after_uid` as `after_uid`.
+These Actions grant no streaming, pool mutation or attachment capability.
+
+Review a creation as a single request with a caller-minted UUID, immutable pool UID, purpose,
+layout and exact positive byte count. For example:
+
+```json
+{
+  "uid": "b89feaa4-47cf-4711-9cc4-e404b4d41714",
+  "pool_uid": "39116e9c-6f2d-4d70-8fbd-ce81eaf29870",
+  "purpose": "Workspace",
+  "layout": "DirectoryTree",
+  "capacity_bytes": "21474836480"
+}
+```
+
+Keep the byte count as a decimal string. If provisioning is uncertain, check `get_volume`
+by UID and retry creation with the identical request. A fresh UID allocates another Volume.
+Deletion targets one UID and destroys its backing data. Check that same UID if deletion
+remains unconfirmed.
+
 MCP Edge names direct tools `<group>__<action>` (for example `sessions__submit_input`) while the
 Action catalog retains the reviewed group/action pair. Successful output is structured JSON from
 the owning protobuf or typed Session projection. Source-specific partial and unavailable facts stay

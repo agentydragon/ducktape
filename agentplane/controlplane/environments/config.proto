@@ -172,6 +172,15 @@ message EnvironmentService {
     }
   }];
 
+  // Exact service SPIFFE IDs allowed to create, get, list and delete Volumes.
+  // No watch, pool or Environment authority. Managers already have this access.
+  repeated string volume_managers = 22 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
+    }
+  }];
+
   // Exact service SPIFFE IDs allowed to call CreateStoragePool, GetStoragePool,
   // UpdateStoragePool and DeleteStoragePool. This role grants neither ListStoragePools
   // nor any Volume RPC. Managers already have these permissions.

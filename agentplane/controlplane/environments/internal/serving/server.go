@@ -191,6 +191,7 @@ func New(
 		Claims: claims, Records: records, WorkloadInspector: inspector, RegistrationWatch: policy,
 		ServiceReaders:            sets.New(settings.GetServiceReaders()...),
 		ServiceManagers:           sets.New(settings.GetServiceManagers()...),
+		VolumeManagers:            sets.New(settings.GetVolumeManagers()...),
 		ServiceLaunchers:          sets.New(settings.GetServiceLaunchers()...),
 		WakeExecutors:             sets.New(settings.GetWakeExecutors()...),
 		IndependentVolumeDefaults: settings.GetIndependentVolumeDefaults(),
@@ -212,6 +213,7 @@ func New(
 	methods, err := environmentservice.Callers{
 		Readers:            settings.GetServiceReaders(),
 		Managers:           settings.GetServiceManagers(),
+		VolumeManagers:     settings.GetVolumeManagers(),
 		Launchers:          settings.GetServiceLaunchers(),
 		Operators:          settings.GetServiceOperators(),
 		WakeExecutors:      settings.GetWakeExecutors(),

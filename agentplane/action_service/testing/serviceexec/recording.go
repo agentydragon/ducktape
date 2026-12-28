@@ -59,6 +59,8 @@ type RecordingBackend struct {
 	InterruptCalls int
 	GotList        *environmentpb.ListEnvironmentsRequest
 	GotGet         *environmentpb.GetEnvironmentRequest
+	GotPool        *environmentpb.GetStoragePoolRequest
+	CreatedVolume  *environmentpb.CreateVolumeRequest
 	GotResume      *environmentpb.ResumeEnvironmentRequest
 	ResumeResponse *environmentpb.ResumeEnvironmentResponse
 	ResumeErr      error
@@ -102,6 +104,18 @@ func (b *RecordingBackend) GetEnvironment(ctx context.Context, request *environm
 		}
 	}
 	return &environmentpb.GetEnvironmentResponse{Environment: descriptor}, nil
+}
+
+func (b *RecordingBackend) GetStoragePool(ctx context.Context, request *environmentpb.GetStoragePoolRequest) (*environmentpb.GetStoragePoolResponse, error) {
+	b.assertCaller(ctx)
+	b.GotPool = proto.CloneOf(request)
+	return &environmentpb.GetStoragePoolResponse{Pool: &environmentpb.StoragePool{Name: request.Name}}, nil
+}
+
+func (b *RecordingBackend) CreateVolume(ctx context.Context, request *environmentpb.CreateVolumeRequest) (*environmentpb.CreateVolumeResponse, error) {
+	b.assertCaller(ctx)
+	b.CreatedVolume = proto.CloneOf(request)
+	return &environmentpb.CreateVolumeResponse{Volume: &environmentpb.Volume{Request: request}}, nil
 }
 
 func (b *RecordingBackend) recordedIdentity() *identitypb.Identity {

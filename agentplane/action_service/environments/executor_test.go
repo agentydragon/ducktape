@@ -181,6 +181,58 @@ func requestFor(action string, args any) store.ExecutionRequest {
 	return serviceexectest.RequestForGroup("environments", action, args)
 }
 
+func volumeArguments() map[string]any {
+	return map[string]any{
+		"uid": serviceexectest.CommandID, "pool_uid": serviceexectest.SessionID,
+		"purpose": "Workspace", "layout": "DirectoryTree", "capacity_bytes": "9007199254740993",
+	}
+}
+
+func TestVolumeRetriesUseServiceAndExactReviewedRequest(t *testing.T) {
+	backend := &serviceexectest.RecordingBackend{T: t}
+	executor := serviceexectest.NewServiceProfileExecutor(t, backend, environments.NewExecutor, false)
+	request := requestFor("create_volume", volumeArguments())
+	request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}
+	pool := requestFor("get_storage_pool", map[string]any{"name": "builds"})
+	pool.ExecutionProfile = request.ExecutionProfile
+	if outcome, err := executor.Attempt(t.Context(), pool); err != nil || outcome.State != store.ExecutionFailed || backend.GotPool != nil {
+		t.Fatalf("service profile read pool: outcome=%+v error=%v request=%v", outcome, err, backend.GotPool)
+	}
+	want := &environmentpb.CreateVolumeRequest{
+		Uid: serviceexectest.CommandID, PoolUid: serviceexectest.SessionID,
+		Purpose: "Workspace", Layout: "DirectoryTree", CapacityBytes: 9007199254740993,
+	}
+	for range 2 {
+		backend.CreatedVolume = nil
+		outcome, err := executor.Attempt(t.Context(), request)
+		if err != nil || outcome.State != store.ExecutionSucceeded || !proto.Equal(backend.CreatedVolume, want) {
+			t.Fatalf("outcome=%+v error=%v CreateVolume request=%v", outcome, err, backend.CreatedVolume)
+		}
+		if !strings.Contains(string(outcome.Result), `"9007199254740993"`) {
+			t.Fatalf("inexact volume response %s", outcome.Result)
+		}
+	}
+}
+
+func TestPoolReadsDelegateButVolumeRequestsNeverDelegate(t *testing.T) {
+	backend := &serviceexectest.RecordingBackend{T: t}
+	executor := serviceexectest.NewDelegatedExecutor(t, backend, environments.NewExecutor, false)
+	request := requestFor("get_storage_pool", map[string]any{"name": "builds"})
+	request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.CallerIdentity}
+	outcome, err := executor.Attempt(t.Context(), request)
+	if err != nil || outcome.State != store.ExecutionSucceeded || backend.GotPool.GetName() != "builds" {
+		t.Fatalf("outcome=%+v error=%v GetStoragePool request=%v", outcome, err, backend.GotPool)
+	}
+	create := requestFor("create_volume", volumeArguments())
+	for _, profile := range []*executionprofile.Profile{nil, request.ExecutionProfile} {
+		create.ExecutionProfile = profile
+		outcome, err := executor.Attempt(t.Context(), create)
+		if err != nil || outcome.State != store.ExecutionFailed || backend.CreatedVolume != nil {
+			t.Fatalf("profile=%v outcome=%+v error=%v CreateVolume request=%v", profile, outcome, err, backend.CreatedVolume)
+		}
+	}
+}
+
 func TestExecutorOffersOnlyEnvironmentActions(t *testing.T) {
 	executor, err := environments.NewExecutor(serviceexectest.Peers{}, serviceexectest.Peers{
 		Environment: new(grpc.ClientConn),
@@ -207,14 +259,44 @@ func TestExecutorOffersOnlyEnvironmentActions(t *testing.T) {
 			t.Errorf("list admitted %v", args)
 		}
 	}
+	create := actions["create_volume"]
+	fields = slices.Sorted(maps.Keys(volumeArguments()))
+	executortest.AssertProperties(t, create.InputSchema, fields, fields)
+	if err := create.CheckArguments(t.Context(), volumeArguments()); err != nil {
+		t.Fatal(err)
+	}
+	for key, bad := range map[string]any{
+		"uid": "", "pool_uid": "name", "capacity_bytes": 123, "purpose": "Other", "layout": "Other", "storage_class": "hdd",
+	} {
+		args := volumeArguments()
+		args[key] = bad
+		if create.CheckArguments(t.Context(), args) == nil {
+			t.Errorf("create_volume admitted %v", args)
+		}
+	}
+	executortest.AssertProperties(t, actions["get_storage_pool"].InputSchema, []string{"name"}, []string{"name"})
+	for _, bytes := range []string{"0", "-1", "1.5", "9223372036854775808"} {
+		args := volumeArguments()
+		args["capacity_bytes"] = bytes
+		if create.CheckArguments(t.Context(), args) == nil {
+			t.Errorf("create_volume admitted capacity_bytes=%q", bytes)
+		}
+	}
 	got := slices.Sorted(maps.Keys(actions))
-	if want := []string{"get", "list", "resume"}; !slices.Equal(got, want) {
+	if want := []string{"create_volume", "delete_volume", "get", "get_storage_pool", "get_volume", "list", "list_storage_pools", "list_volumes", "resume"}; !slices.Equal(got, want) {
 		t.Fatalf("offered actions = %v, want %v", got, want)
 	}
 	for _, action := range got {
 		for _, mode := range []executionprofile.Mode{executionprofile.CallerIdentity, executionprofile.ActionService} {
-			if !executor.SupportsExecutionProfile(action, mode) {
-				t.Errorf("action %s does not support %s", action, mode)
+			want := true
+			switch action {
+			case "create_volume", "delete_volume", "get_volume", "list_volumes":
+				want = mode == executionprofile.ActionService
+			case "get_storage_pool", "list_storage_pools":
+				want = mode == executionprofile.CallerIdentity
+			}
+			if executor.SupportsExecutionProfile(action, mode) != want {
+				t.Errorf("action %s support for %s: want %t", action, mode, want)
 			}
 		}
 	}
