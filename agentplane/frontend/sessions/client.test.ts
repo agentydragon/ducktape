@@ -46,7 +46,7 @@ import { Operation } from "../../proto/command_pb";
 import { Harness, HarnessState, LaunchOutcome, SetupState } from "../../proto/session_pb";
 import { SessionMetadataSchema } from "../../app/api/app_service_pb";
 
-function watchedSession(id = "thread-id", uid = "sandbox-uid") {
+function watchedSession(id = "thread-id", uid = "environment-uid") {
   return create(SessionSchema, {
     sessionId: id,
     createdAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
@@ -69,15 +69,15 @@ it("keeps app metadata and History SessionSummary in their generated message sha
   });
   const summary = create(SessionSummarySchema, {
     sessionId: "thread-id",
-    environmentName: "sandbox",
-    environmentUid: "sandbox-uid",
+    environmentName: "environment",
+    environmentUid: "environment-uid",
     attached: {
       sessionId: "thread-id",
       spec: {
         placement: {
           kind: {
             case: "environmentHosted",
-            value: { environmentUid: "sandbox-uid", harness: Harness.CLAUDE },
+            value: { environmentUid: "environment-uid", harness: Harness.CLAUDE },
           },
         },
         model: "model",
@@ -119,7 +119,13 @@ it("filters and counts archives from Dispatcher, not App metadata", () => {
 
 it("filters Environment membership from Dispatcher Sessions", () => {
   const sessions = [watchedSession("thread-id", "opaque-uid"), watchedSession("other-thread-id", "other-uid")];
-  const result = selectSessionListPage({ ...listing, sandboxUID: "opaque-uid" }, null, sessions, new Map(), new Map());
+  const result = selectSessionListPage(
+    { ...listing, environmentUID: "opaque-uid" },
+    null,
+    sessions,
+    new Map(),
+    new Map()
+  );
   expect(result.sessionItems.map((sessionItem) => sessionItem.metadata.sessionId)).toEqual(["thread-id"]);
 });
 
@@ -158,8 +164,8 @@ it.each([
   const summary = create(SessionSummarySchema, {
     sessionId: "archived-session",
     feedStatus: FeedStatus.ENDED,
-    environmentName: "archived-sandbox",
-    environmentUid: "archived-sandbox-uid",
+    environmentName: "archived-environment",
+    environmentUid: "archived-environment-uid",
     attached: {
       spec: { model: "archived-model" },
       historicalHarness,
@@ -172,7 +178,7 @@ it.each([
   const result = selectSessionListPage(
     { ...listing, includeArchived: true },
     null,
-    [watchedSession("archived-session", "archived-sandbox-uid")],
+    [watchedSession("archived-session", "archived-environment-uid")],
     new Map([["archived-session", metadata]]),
     new Map([["archived-session", summary]])
   );
@@ -816,7 +822,7 @@ const batchSessionId = "5c35dc98-6f98-45f4-a536-506abe79c8af";
 const currentReceipt = create(DispatchSchema, {
   commandId: "current",
   sessionId: batchSessionId,
-  environmentUid: "sandbox-id",
+  environmentUid: "environment-id",
   operation: Operation.SUBMIT_INPUT,
   state: DeliveryState.UNKNOWN,
   reason: "Current delivery receipt.",

@@ -6,21 +6,21 @@ import {
   type EnvironmentDescriptor,
 } from "../../controlplane/environments/api/environment_service_pb";
 
-import { testSandbox } from "../environments/testing/environment";
+import { testEnvironment } from "../environments/testing/environment";
 import { groupSessions } from "./session_groups";
 import { sessionListFixture } from "./testing/state";
 
-function sandbox(name: string, uid = `00000000-0000-4000-8000-${name.padStart(12, "0")}`): EnvironmentDescriptor {
-  const value = testSandbox(name, uid);
+function environment(name: string, uid = `00000000-0000-4000-8000-${name.padStart(12, "0")}`): EnvironmentDescriptor {
+  const value = testEnvironment(name, uid);
   value.observedState!.operatingMode = OperatingMode.RUNNING;
   value.observedState!.phase = EnvironmentPhase.CREATING;
   return value;
 }
 
-function sessionItem(id: string, sandboxName: string, uid: string, archived = false) {
+function sessionItem(id: string, environmentName: string, uid: string, archived = false) {
   return sessionListFixture({
     metadata: { sessionId: id, archived },
-    summary: { environment: { name: sandboxName, uid } },
+    summary: { environment: { name: environmentName, uid } },
   });
 }
 
@@ -28,29 +28,29 @@ it("groups Sessions by exact Environment identity, newest Session first fixing e
   const newest = sessionItem("t-newest", "sb-b", `00000000-0000-4000-8000-${"sb-b".padStart(12, "0")}`);
   const middle = sessionItem("t-middle", "sb-a", `00000000-0000-4000-8000-${"sb-a".padStart(12, "0")}`);
   const oldest = sessionItem("t-oldest", "sb-a", `00000000-0000-4000-8000-${"sb-a".padStart(12, "0")}`);
-  const suspended = sandbox("sb-b");
+  const suspended = environment("sb-b");
   suspended.observedState!.operatingMode = OperatingMode.SUSPENDED;
   suspended.observedState!.phase = EnvironmentPhase.SUSPENDED;
-  const sandboxes = { "sb-a": sandbox("sb-a"), "sb-b": suspended };
+  const environments = { "sb-a": environment("sb-a"), "sb-b": suspended };
 
-  const groups = groupSessions([newest, middle, oldest], sandboxes, false, null);
+  const groups = groupSessions([newest, middle, oldest], environments, false, null);
 
-  expect(groups.map((group) => group.sandboxName)).toEqual(["sb-b", "sb-a"]);
+  expect(groups.map((group) => group.environmentName)).toEqual(["sb-b", "sb-a"]);
   expect(groups[1].sessionItems).toEqual([middle, oldest]);
-  expect(groups[0].sandbox?.observedState?.operatingMode).toBe(OperatingMode.SUSPENDED);
+  expect(groups[0].environment?.observedState?.operatingMode).toBe(OperatingMode.SUSPENDED);
 });
 
 it("hides archived Threads without hiding their existing Environment", () => {
   const archived = sessionItem("t-1", "sb-a", `00000000-0000-4000-8000-${"sb-a".padStart(12, "0")}`, true);
   const kept = sessionItem("t-2", "sb-b", `00000000-0000-4000-8000-${"sb-b".padStart(12, "0")}`);
-  const sandboxes = { "sb-a": sandbox("sb-a"), "sb-b": sandbox("sb-b") };
+  const environments = { "sb-a": environment("sb-a"), "sb-b": environment("sb-b") };
 
-  const hidden = groupSessions([archived, kept], sandboxes, false, null);
-  expect(hidden.map((group) => group.sandboxName)).toEqual(["sb-b", "sb-a"]);
+  const hidden = groupSessions([archived, kept], environments, false, null);
+  expect(hidden.map((group) => group.environmentName)).toEqual(["sb-b", "sb-a"]);
   expect(hidden[1].sessionItems).toEqual([]);
 
-  const shown = groupSessions([archived, kept], sandboxes, true, null);
-  expect(shown.map((group) => group.sandboxName)).toEqual(["sb-a", "sb-b"]);
+  const shown = groupSessions([archived, kept], environments, true, null);
+  expect(shown.map((group) => group.environmentName)).toEqual(["sb-a", "sb-b"]);
 });
 
 it("keeps the open Thread in its group even when it is archived and archived Threads are hidden", () => {
@@ -59,23 +59,23 @@ it("keeps the open Thread in its group even when it is archived and archived Thr
   const other = sessionItem("t-2", "sb-a", uid, true);
   const kept = sessionItem("t-3", "sb-a", uid);
 
-  const groups = groupSessions([open, other, kept], { "sb-a": sandbox("sb-a") }, false, "t-1");
+  const groups = groupSessions([open, other, kept], { "sb-a": environment("sb-a") }, false, "t-1");
 
   expect(groups.map((group) => group.sessionItems)).toEqual([[open, kept]]);
 });
 
 it.each([
-  ["a recreated Environment with the same name", "old-sandbox-uid"],
+  ["a recreated Environment with the same name", "old-environment-uid"],
   ["a live Environment when the history has no UID", ""],
 ])("does not attach retained history to %s", (_case, uid) => {
   const retained = sessionItem("retained", "sb-a", uid);
-  const currentSandbox = sandbox("sb-a");
+  const currentEnvironment = environment("sb-a");
 
-  const groups = groupSessions([retained], { "sb-a": currentSandbox }, false, null);
+  const groups = groupSessions([retained], { "sb-a": currentEnvironment }, false, null);
 
-  expect(groups.map((group) => [group.sandboxName, group.sandbox, group.sessionItems])).toEqual([
+  expect(groups.map((group) => [group.environmentName, group.environment, group.sessionItems])).toEqual([
     ["sb-a", null, [retained]],
-    ["sb-a", currentSandbox, []],
+    ["sb-a", currentEnvironment, []],
   ]);
 });
 
@@ -87,13 +87,15 @@ it("groups historical Threads by retained Environment facts without attaching th
     historical: true,
     session: undefined,
   });
-  const currentSandbox = sandbox("sb-a");
+  const currentEnvironment = environment("sb-a");
 
-  const groups = groupSessions([retained], { "sb-a": currentSandbox }, false, null);
+  const groups = groupSessions([retained], { "sb-a": currentEnvironment }, false, null);
 
-  expect(groups.map((group) => [group.sandboxName, group.sandbox, group.historical, group.sessionItems])).toEqual([
+  expect(
+    groups.map((group) => [group.environmentName, group.environment, group.historical, group.sessionItems])
+  ).toEqual([
     ["Historical · sb-a", null, true, [retained]],
-    ["sb-a", currentSandbox, false, []],
+    ["sb-a", currentEnvironment, false, []],
   ]);
 });
 
@@ -104,9 +106,9 @@ it("gives historical Threads without a summary an explicit ownerless group", () 
     historical: true,
   });
 
-  const groups = groupSessions([retained], { "sb-a": sandbox("sb-a") }, false, null);
+  const groups = groupSessions([retained], { "sb-a": environment("sb-a") }, false, null);
 
-  expect(groups[0]).toMatchObject({ sandboxName: "Historical transcripts", sandbox: null, historical: true });
+  expect(groups[0]).toMatchObject({ environmentName: "Historical transcripts", environment: null, historical: true });
   expect(groups[0].sessionItems).toEqual([retained]);
-  expect(groups[1]).toMatchObject({ sandboxName: "sb-a", historical: false, sessionItems: [] });
+  expect(groups[1]).toMatchObject({ environmentName: "sb-a", historical: false, sessionItems: [] });
 });

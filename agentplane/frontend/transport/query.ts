@@ -31,7 +31,7 @@ export function createAppQueryClient(): QueryClient {
 
 /** `useMutation` key, scope and label for one kind of change to one item: an item's changes run in order, and changes
  * to different items run at once. Read them back with `useMutationProgress`, by the whole key or by `[resource, id]`.
- * `label` names the operation and the item as the reader knows them ("Suspend sandbox-a"). */
+ * `label` names the operation and the item as the reader knows them ("Suspend environment-a"). */
 export function itemMutation(
   resource: string,
   id: string,

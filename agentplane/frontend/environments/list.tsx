@@ -1,7 +1,7 @@
 import { useLaunchStorage } from "./launch_storage";
 import { purposeName, storageClass } from "./volumes";
 import { ResourceWarningBadge, useResourceWarnings } from "./resources";
-import { SandboxStatusTrigger } from "./status_tooltip";
+import { EnvironmentStatusTrigger } from "./status_tooltip";
 import {
   type CreateEnvironmentRequest,
   CreateEnvironmentRequestSchema,
@@ -39,9 +39,9 @@ import { getSandboxForm, listSandboxPresets } from "../app_config/client";
 import { type NewSandboxDefaults, type SandboxPreset } from "../../app/public_config_pb";
 import { IdleSuspendField, IdleSuspendInput } from "./idle_suspend";
 import { ConfirmDelete, deletable, deleting, lifecycleKey, SuspendResume } from "./lifecycle";
-import { sandboxInventoryFresh, useRequiredSandboxesLive } from "./live";
+import { environmentInventoryFresh, useRequiredEnvironmentsLive } from "./live";
 import { RuntimeAssignments } from "./runtime_assignments";
-import { placeholderSandboxName, sandboxNameError } from "./environment_name";
+import { placeholderEnvironmentName, environmentNameError } from "./environment_name";
 import { podIp } from "./environment_status";
 import { TopbarTitle } from "../shell/topbar";
 import { WakeOnSendCheckbox } from "./wake_on_send";
@@ -61,7 +61,7 @@ import {
 } from "./client";
 
 // Creates have no item yet; this key names them for other views of the change.
-const SANDBOX_CREATE = ["sandbox", "create"];
+const ENVIRONMENT_CREATE = ["environment", "create"];
 
 // Snapshot the whole intent on click. Even suggested names may change as inventory updates.
 type Launch = {
@@ -95,7 +95,7 @@ async function runLaunch({ request, launchIdentity, allocations, confirmed }: La
   }
 }
 
-type NewSandboxForm = {
+type NewEnvironmentForm = {
   name: string;
   template: string;
   policy_sets: string[];
@@ -103,7 +103,7 @@ type NewSandboxForm = {
   wake_on_send: boolean;
   idle_suspend_after_seconds?: number | null;
 };
-const EMPTY_FORM: NewSandboxForm = {
+const EMPTY_FORM: NewEnvironmentForm = {
   name: "",
   template: "",
   policy_sets: [],
@@ -111,7 +111,7 @@ const EMPTY_FORM: NewSandboxForm = {
   wake_on_send: false,
 };
 /** The form fields the app's starting wake and idle suspension values fill; a preset leaves them alone. */
-type DefaultFields = Pick<NewSandboxForm, "wake_on_send" | "idle_suspend_after_seconds">;
+type DefaultFields = Pick<NewEnvironmentForm, "wake_on_send" | "idle_suspend_after_seconds">;
 function defaultFields(defaults: NewSandboxDefaults): DefaultFields {
   return { wake_on_send: defaults.wakeOnSend, idle_suspend_after_seconds: idleSuspendAfterSeconds(defaults) };
 }
@@ -119,14 +119,14 @@ function defaultFields(defaults: NewSandboxDefaults): DefaultFields {
 function idleSuspendAfterSeconds(defaults: NewSandboxDefaults): number | null {
   return defaults.idleSuspendAfter ? Number(defaults.idleSuspendAfter.seconds) : null;
 }
-// The picked preset, in the URL like the sandbox page's tab, so a launch form can be linked to.
+// The picked preset, in the URL like the environment page's tab, so a launch form can be linked to.
 const PRESET_PARAM = "preset";
 
-export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX.Element {
+export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }): JSX.Element {
   // The list is pushed, and each row's changes and the creates report at their own controls: this holds the form's
   // failed reads.
   const [error, setError] = useState<string | null>(null);
-  const [form, setForm] = useState<NewSandboxForm>(EMPTY_FORM);
+  const [form, setForm] = useState<NewEnvironmentForm>(EMPTY_FORM);
   const { identities, current: identitiesCurrent, status: identitiesStatus } = useIdentities();
   const [identityOverride, setIdentityOverride] = useState<{ name: string; uid?: string } | null>(null);
   const [defaults, setDefaults] = useState<DefaultFields>({
@@ -148,8 +148,8 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
     identityName: string;
     identityUid?: string;
   } | null>(null);
-  const live = useRequiredSandboxesLive();
-  const fresh = sandboxInventoryFresh(live);
+  const live = useRequiredEnvironmentsLive();
+  const fresh = environmentInventoryFresh(live);
   const rows = live.snapshot ?? [];
   const resourceWarnings = useResourceWarnings();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -157,18 +157,18 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   const identityNames = (identities ?? []).flatMap((item) => (item.identity ? [item.identity.name] : []));
   // The suggested name is also the new Identity's name. An Identity can outlive its Environment.
   const takenNames = new Set([...rows.map((row) => row.name), ...identityNames]);
-  const placeholderName = placeholderSandboxName(selectedPreset ?? "sandbox", takenNames);
-  const sandboxName = form.name || placeholderName;
-  const suggestedIdentity = identityNames.includes(sandboxName)
-    ? placeholderSandboxName(sandboxName, takenNames)
-    : sandboxName;
+  const placeholderName = placeholderEnvironmentName(selectedPreset ?? "environment", takenNames);
+  const environmentName = form.name || placeholderName;
+  const suggestedIdentity = identityNames.includes(environmentName)
+    ? placeholderEnvironmentName(environmentName, takenNames)
+    : environmentName;
   const identityInput = identityOverride?.name ?? suggestedIdentity;
   const identityName = identityInput || suggestedIdentity;
   const currentIdentity = identities?.find((item) => item.identity?.name === identityName)?.identity;
   const selectedIdentityUid = identityOverride?.uid;
   const existing = !!currentIdentity || !!selectedIdentityUid;
   const identityChanged = existing && (!selectedIdentityUid || currentIdentity?.uid !== selectedIdentityUid);
-  const nameError = sandboxNameError(sandboxName);
+  const nameError = environmentNameError(environmentName);
 
   const previewUid = identityChanged ? undefined : selectedIdentityUid;
   const policy = usePolicyResources(previewUid ? { case: "identityUid", value: previewUid } : undefined, previewUid);
@@ -204,9 +204,9 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   useEffect(() => {
     void (async () => {
       try {
-        const sandboxForm = await getSandboxForm();
-        const fields = defaultFields(sandboxForm.newSandboxDefaults);
-        setPolicySets(sandboxForm.policySets);
+        const environmentForm = await getSandboxForm();
+        const fields = defaultFields(environmentForm.newSandboxDefaults);
+        setPolicySets(environmentForm.policySets);
         setDefaults(fields);
         setForm((current) => ({ ...current, ...fields }));
       } catch (failure) {
@@ -228,7 +228,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   }, []);
 
   const launch = useMutation({
-    mutationKey: SANDBOX_CREATE,
+    mutationKey: ENVIRONMENT_CREATE,
     meta: { label: "Create Environment" },
     mutationFn: runLaunch,
     onSuccess: (data) => {
@@ -242,7 +242,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
       onOpen(data.name);
     },
   });
-  const launching = useMutationProgress(SANDBOX_CREATE);
+  const launching = useMutationProgress(ENVIRONMENT_CREATE);
 
   const attempt = launch.variables;
   const failure = launch.error instanceof LaunchFailure ? launch.error : null;
@@ -259,7 +259,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
     if (identityChanged || !storage.valid) return;
     const { allocations, workspaceVolumeUid, harnessStoreUid } = storage.prepare();
     const request = createProto(CreateEnvironmentRequestSchema, {
-      name: sandboxName,
+      name: environmentName,
       actingIdentityUid: selectedIdentityUid,
       template: form.template,
       workspaceVolumeUid,
@@ -476,14 +476,14 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
                 !launching.pending &&
                 (nameError !== null ||
                   !form.template ||
-                  // A new sandbox names an Identity, so the list it was checked against must be current.
+                  // A new environment names an Identity, so the list it was checked against must be current.
                   !identitiesCurrent ||
                   identityChanged ||
                   !storage.valid ||
                   (!form.name && live.snapshot === null))
               }
             >
-              New sandbox
+              New environment
             </Button>
             <ChangeFailure error={launch.isError ? launching.error : null} />
           </Group>
@@ -491,20 +491,20 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
       )}
       {live.snapshot === null ? (
         <Table>
-          <SandboxTableHead />
+          <EnvironmentTableHead />
           <Placeholder
             waitingFor={live.stream.name}
             since={live.stream.connection.since}
             shape="table"
             columns={6}
             count={3}
-            row={(width) => <SandboxRowSkeleton width={width} />}
+            row={(width) => <EnvironmentRowSkeleton width={width} />}
           />
         </Table>
       ) : (
         <LastSeen status={live.stream}>
           <Table>
-            <SandboxTableHead />
+            <EnvironmentTableHead />
             <Table.Tbody>
               {rows.map((row) => {
                 const ip = podIp(row);
@@ -514,7 +514,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
                     <Table.Tr>
                       <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
                         <Stack gap={4} align="flex-start">
-                          <SandboxStatusTrigger sandbox={row} />
+                          <EnvironmentStatusTrigger environment={row} />
                           {resourceWarnings.get(row.uid)?.map(({ warning, stale }) => (
                             <ResourceWarningBadge key={warning.resourceId} warning={warning} stale={stale} scoped />
                           ))}
@@ -530,26 +530,26 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
                             {node}
                           </Text>
                           <WakeOnSendCheckbox
-                            sandbox={row}
+                            environment={row}
                             disabled={!fresh || deleting(row)}
                             label="Wake on message"
                           />
                           <Group gap="xs" wrap="nowrap">
                             <Text size="sm">Suspend when idle (min)</Text>
-                            <IdleSuspendInput sandbox={row} disabled={!fresh || deleting(row)} />
+                            <IdleSuspendInput environment={row} disabled={!fresh || deleting(row)} />
                           </Group>
                         </Stack>
                       </Table.Td>
                       <Table.Td visibleFrom="sm">{node}</Table.Td>
                       <Table.Td visibleFrom="sm">
-                        <WakeOnSendCheckbox sandbox={row} disabled={!fresh || deleting(row)} />
+                        <WakeOnSendCheckbox environment={row} disabled={!fresh || deleting(row)} />
                       </Table.Td>
                       <Table.Td visibleFrom="sm">
-                        <IdleSuspendInput sandbox={row} disabled={!fresh || deleting(row)} />
+                        <IdleSuspendInput environment={row} disabled={!fresh || deleting(row)} />
                       </Table.Td>
                       <Table.Td style={{ width: "1%", whiteSpace: "nowrap" }}>
                         <Group gap="xs" wrap="nowrap" justify="flex-end">
-                          <SuspendResume stale={!fresh} sandbox={row} />
+                          <SuspendResume stale={!fresh} environment={row} />
                           <Menu position="bottom-end">
                             <Menu.Target>
                               <ActionIcon variant="subtle" aria-label={`More actions for ${row.name}`}>
@@ -576,7 +576,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
                         </Group>
                       </Table.Td>
                     </Table.Tr>
-                    <LifecycleFailureRow sandbox={row} />
+                    <LifecycleFailureRow environment={row} />
                   </Fragment>
                 );
               })}
@@ -590,7 +590,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
 }
 
 /** An Environment row's cells, with skeletons of its controls in place of them. */
-function SandboxRowSkeleton({ width }: { width: string }): JSX.Element {
+function EnvironmentRowSkeleton({ width }: { width: string }): JSX.Element {
   const idle = (
     <SkeletonOf width="6rem">
       <Input />
@@ -642,7 +642,7 @@ function SandboxRowSkeleton({ width }: { width: string }): JSX.Element {
   );
 }
 
-function SandboxTableHead(): JSX.Element {
+function EnvironmentTableHead(): JSX.Element {
   return (
     <Table.Thead>
       <Table.Tr>
@@ -658,8 +658,8 @@ function SandboxTableHead(): JSX.Element {
 }
 
 /** A row's suspend or resume failure, across the table under it, until the row's next one. */
-function LifecycleFailureRow({ sandbox }: { sandbox: EnvironmentRef }): JSX.Element | null {
-  const { error } = useMutationProgress(lifecycleKey(sandbox));
+function LifecycleFailureRow({ environment }: { environment: EnvironmentRef }): JSX.Element | null {
+  const { error } = useMutationProgress(lifecycleKey(environment));
   if (error === null) return null;
   return (
     <Table.Tr>

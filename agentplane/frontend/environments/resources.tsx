@@ -219,7 +219,7 @@ function Reading({ reading }: { reading: ResourceReading }): JSX.Element {
   );
 }
 
-function useSandboxResources(target: EnvironmentRef, active: boolean) {
+function useEnvironmentResources(target: EnvironmentRef, active: boolean) {
   const [connection, setConnection] = useState<StreamConnection>(() => ({
     phase: "connecting",
     since: streamRegistry.now(),
@@ -283,7 +283,7 @@ export function ResourcePreview({
   target: EnvironmentRef;
   warnings: WarningObservation[];
 }): JSX.Element | null {
-  const { observation } = useSandboxResources(target, true);
+  const { observation } = useEnvironmentResources(target, true);
   const resources = observation?.resources;
   const readings = resources?.readings ?? [];
   const known = new Map(warnings.map((entry) => [entry.warning.resourceId, entry]));
@@ -382,8 +382,8 @@ export function ResourcePreview({
   );
 }
 
-export function SandboxResources({ target, active }: { target: EnvironmentRef; active: boolean }): JSX.Element {
-  const { observation, stream } = useSandboxResources(target, active);
+export function EnvironmentResources({ target, active }: { target: EnvironmentRef; active: boolean }): JSX.Element {
+  const { observation, stream } = useEnvironmentResources(target, active);
   // `null` until the first frame for this Environment.
   const resources = observation?.resources;
   return (

@@ -16,10 +16,10 @@ export function appDocumentTitle(pathname: string, settingsOpen: boolean): strin
   if (pathname === "/actions" || pathname.startsWith("/actions/")) return `Actions — ${DEFAULT_APP_TITLE}`;
   if (pathname === "/system") return `System — ${DEFAULT_APP_TITLE}`;
   if (pathname === "/volumes") return `Volumes — ${DEFAULT_APP_TITLE}`;
-  if (pathname === "/sandboxes") return `Environments — ${DEFAULT_APP_TITLE}`;
+  if (pathname === "/environments") return `Environments — ${DEFAULT_APP_TITLE}`;
   if (pathname === "/identities" || pathname.startsWith("/identities/")) return `Identities — ${DEFAULT_APP_TITLE}`;
-  if (pathname.startsWith("/sandboxes/")) {
-    const encodedName = pathname.slice("/sandboxes/".length).split("/")[0];
+  if (pathname.startsWith("/environments/")) {
+    const encodedName = pathname.slice("/environments/".length).split("/")[0];
     let name = encodedName;
     try {
       name = decodeURIComponent(encodedName);

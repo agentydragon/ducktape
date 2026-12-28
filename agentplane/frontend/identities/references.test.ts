@@ -74,7 +74,7 @@ it("does not match bindings without a resolved subject UID to an incomplete Iden
 
 it("blocks cleanup for other Environments, retained Sessions and unowned bindings", () => {
   const deleting = { uid: "one-uid" };
-  const sandbox = (name: string, uid: string, identityName: string, identityUid?: string) =>
+  const environment = (name: string, uid: string, identityName: string, identityUid?: string) =>
     create(EnvironmentDescriptorSchema, {
       name,
       uid,
@@ -82,7 +82,7 @@ it("blocks cleanup for other Environments, retained Sessions and unowned binding
       identityUid,
     });
   const sessions = [
-    create(SessionSchema, { sessionId: "same-sandbox-session", identity: { name: "fake-agent", uid: "current" } }),
+    create(SessionSchema, { sessionId: "same-environment-session", identity: { name: "fake-agent", uid: "current" } }),
     create(SessionSchema, { sessionId: "earlier-incarnation", identity: { name: "fake-agent", uid: "previous" } }),
     create(SessionSchema, { sessionId: "other-agent-session", identity: { name: "other-agent", uid: "other" } }),
     create(SessionSchema, { sessionId: "unverified-incarnation", identity: { name: "fake-agent" } }),
@@ -92,10 +92,10 @@ it("blocks cleanup for other Environments, retained Sessions and unowned binding
       identity,
       [binding("external", "fake-agent", null)],
       [
-        sandbox("one", "one-uid", "fake-agent", "current"),
-        sandbox("two", "two-uid", "fake-agent", "current"),
-        sandbox("earlier-sandbox", "earlier-sandbox-uid", "fake-agent", "previous"),
-        sandbox("unverified-sandbox", "unverified-sandbox-uid", "fake-agent"),
+        environment("one", "one-uid", "fake-agent", "current"),
+        environment("two", "two-uid", "fake-agent", "current"),
+        environment("earlier-environment", "earlier-environment-uid", "fake-agent", "previous"),
+        environment("unverified-environment", "unverified-environment-uid", "fake-agent"),
       ],
       sessions,
       deleting
@@ -103,13 +103,13 @@ it("blocks cleanup for other Environments, retained Sessions and unowned binding
   ).toEqual([
     "PolicyBinding external",
     "Environment two",
-    "Environment unverified-sandbox (unknown Identity UID)",
-    "Session same-sandbox-session",
+    "Environment unverified-environment (unknown Identity UID)",
+    "Session same-environment-session",
     "Session unverified-incarnation (unknown Identity UID)",
   ]);
-  expect(remainingIdentityReferences(identity, [], [sandbox("one", "one-uid", "fake-agent")], [], deleting)).toEqual(
-    []
-  );
+  expect(
+    remainingIdentityReferences(identity, [], [environment("one", "one-uid", "fake-agent")], [], deleting)
+  ).toEqual([]);
 });
 
 it("blocks cleanup when the Identity to delete has no UID", () => {

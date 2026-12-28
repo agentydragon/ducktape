@@ -76,7 +76,7 @@ Follow react-query's mutation model and the records the services already watch; 
 - A change the user starts is a `useMutation` on the app's one `QueryClient` (`shell/app.tsx`; tests and visual
   harnesses supply their own). Spread `itemMutation(<resource>, <item id>, <operation>, <label>)` (`transport/query.ts`)
   into it for its key, scope and label: changes to one item run in order, changes to different items run at once. The
-  label names the operation and the item as the reader knows them ("Suspend sandbox-a"); a change with no item names
+  label names the operation and the item as the reader knows them ("Suspend environment-a"); a change with no item names
   itself with `meta: { label }`.
 - Read progress and failure with `useMutationProgress` (by that key, or `[<resource>, <item id>]` for every change to
   the item) and show them at the item's own control (`loading` on its Button or ActionIcon, the error beside it), on

@@ -34,21 +34,21 @@ function subjectLabel(binding: PolicyBinding): string {
 function provenance(binding: PolicyBinding): keyof typeof PROVENANCE {
   if (unsupportedEnvironmentOwner(binding)) return "unsupported";
   if ("kustomize.toolkit.fluxcd.io/name" in binding.labels) return "git";
-  if (binding.environmentOwner) return binding.environmentOwner.controllerManaged ? "sandbox" : "sandboxGrant";
+  if (binding.environmentOwner) return binding.environmentOwner.controllerManaged ? "environment" : "environmentGrant";
   return binding.labels[IDENTITY_UID_LABEL] ? "identity" : "operator";
 }
 const PROVENANCE = {
   unsupported: "Unsupported owner",
   git: "from git",
-  sandbox: "Environment",
-  sandboxGrant: "Environment grant",
+  environment: "Environment",
+  environmentGrant: "Environment grant",
   identity: "identity's own",
   operator: "operator",
 } as const;
 const NOT_REVOCABLE = {
   unsupported: "The binding has unsupported Environment ownership.",
   git: "Applied by Flux: remove it in the repository, or the next reconcile applies it again.",
-  sandbox: "Kept equal to the Environment's policy sets by its controller, which would recreate it.",
+  environment: "Kept equal to the Environment's policy sets by its controller, which would recreate it.",
   identity: "Owned by its identity, and deleted with it.",
 } as const;
 
@@ -257,7 +257,7 @@ export function BindingsTable({
               <Table.Td visibleFrom="sm">{labels}</Table.Td>
               {onRevoke && (
                 <Table.Td>
-                  {(canRevoke ? canRevoke(binding) : source === "operator" || source === "sandboxGrant") ? (
+                  {(canRevoke ? canRevoke(binding) : source === "operator" || source === "environmentGrant") ? (
                     <RevokeButton binding={binding} revoke={onRevoke} held={revokeHeld} />
                   ) : (
                     <Tooltip

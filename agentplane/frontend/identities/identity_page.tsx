@@ -6,7 +6,7 @@ import { useSearchParams } from "react-router";
 
 import type { Identity, PolicyBinding, PolicySet } from "../../policy/api/policy_service_pb";
 import { HelpTooltip } from "../../../util/frontend/help_tooltip";
-import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../environments/live";
+import { environmentInventoryFresh, useRequiredEnvironmentsLive } from "../environments/live";
 import { useCredentialMetadata } from "../egress/credential_watch";
 import { ActionPolicyWatch } from "../actions/policy";
 import { EffectivePolicySets } from "../policy/effective_sets";
@@ -19,7 +19,7 @@ import { ConfirmIdentityDelete } from "./delete";
 import { identityOrigin } from "./origin";
 import { identityBindings, type IdentityBindings } from "./references";
 import { AccountsReached, OriginBadge } from "./summary";
-import { grantIdentityPolicyBinding, revokeIdentityPolicyBinding, revokeSandboxPolicyBinding } from "./client";
+import { grantIdentityPolicyBinding, revokeIdentityPolicyBinding, revokeEnvironmentPolicyBinding } from "./client";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
 import { LastSeen } from "../ui/last_seen";
@@ -54,7 +54,7 @@ function ManageBindings({
     const owner = binding.environmentOwner;
     if (owner) {
       if (owner.controllerManaged || !owner.uid) return;
-      return { revoke: revokeSandboxPolicyBinding, uid: owner.uid };
+      return { revoke: revokeEnvironmentPolicyBinding, uid: owner.uid };
     }
     if (id.uid && binding.labels[IDENTITY_UID_LABEL] === id.uid) {
       return { revoke: revokeIdentityPolicyBinding, uid: id.uid };
@@ -165,8 +165,8 @@ export function IdentityPage({
   const [params, setParams] = useSearchParams();
   const selected = params.get("tab");
   const tab = selected === "bindings" || selected === "actions" ? selected : "sets";
-  const inventory = useRequiredSandboxesLive();
-  const sandboxes = inventory.snapshot?.filter((box) => box.identityName === name);
+  const inventory = useRequiredEnvironmentsLive();
+  const environments = inventory.snapshot?.filter((box) => box.identityName === name);
   const { identities, current: identitiesCurrent, status: identityStatus } = useIdentities();
   const identity = identities?.find((candidate) => candidate.identity?.name === name) ?? null;
   // Select the exact Identity incarnation so a same-name replacement starts a separate watch.
@@ -210,16 +210,16 @@ export function IdentityPage({
             </Stack>
             <Stack component="section" aria-label="Environments using this identity" gap={4}>
               <Title order={5}>Environments using this identity</Title>
-              {!sandboxInventoryFresh(inventory) && (
+              {!environmentInventoryFresh(inventory) && (
                 <Text size="sm" c="dimmed">
-                  Waiting for current sandbox inventory…
+                  Waiting for current environment inventory…
                 </Text>
               )}
-              {sandboxInventoryFresh(inventory) && sandboxes?.length === 0 && <Text size="sm">None</Text>}
-              {sandboxes?.map(
+              {environmentInventoryFresh(inventory) && environments?.length === 0 && <Text size="sm">None</Text>}
+              {environments?.map(
                 ({ name, uid }) =>
                   name && (
-                    <Anchor size="sm" key={uid} href={`/#/sandboxes/${encodeURIComponent(name)}`}>
+                    <Anchor size="sm" key={uid} href={`/#/environments/${encodeURIComponent(name)}`}>
                       {name}
                     </Anchor>
                   )

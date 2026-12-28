@@ -30,22 +30,22 @@ function apiMessage(reason: unknown): string {
 /** The Environment's Identity, and its change while stopped once `current`: the descriptor shown may be one kept through a
  * reconnect. */
 export function EnvironmentIdentity({
-  sandbox,
+  environment,
   current,
 }: {
-  sandbox: EnvironmentDescriptor;
+  environment: EnvironmentDescriptor;
   current: boolean;
 }): JSX.Element {
   // Each status update carries a new descriptor; the record watch follows the target, not the object.
-  const { name: sandboxName, uid } = sandbox;
+  const { name: environmentName, uid } = environment;
   const target = useMemo<EnvironmentRef | undefined>(
-    () => (sandboxName && uid ? { name: sandboxName, uid } : undefined),
-    [sandboxName, uid]
+    () => (environmentName && uid ? { name: environmentName, uid } : undefined),
+    [environmentName, uid]
   );
-  const boundUid = sandbox.identityName ? sandbox.identityUid || UNVERIFIED_BINDING : null;
+  const boundUid = environment.identityName ? environment.identityUid || UNVERIFIED_BINDING : null;
   const [selection, setSelection] = useState<string | null>(boundUid);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const change = itemMutation("sandbox", uid, "identity", `Change identity of ${sandboxName}`);
+  const change = itemMutation("environment", uid, "identity", `Change identity of ${environmentName}`);
   const identityChange = useMutation({
     ...change,
     mutationFn: ({ target, identity }: { target: EnvironmentRef; identity: Pick<Identity, "name" | "uid"> | null }) =>
@@ -58,14 +58,14 @@ export function EnvironmentIdentity({
   const options = (identities.identities ?? []).flatMap(({ identity }) =>
     identity?.name && identity.uid ? [{ value: identity.uid, label: identity.name, disabled: false }] : []
   );
-  if (boundUid && sandbox.identityName && !options.some((option) => option.value === boundUid)) {
-    options.push({ value: boundUid, label: `${sandbox.identityName} (unavailable)`, disabled: true });
+  if (boundUid && environment.identityName && !options.some((option) => option.value === boundUid)) {
+    options.push({ value: boundUid, label: `${environment.identityName} (unavailable)`, disabled: true });
   }
   const selectedIdentity = identities.identities?.find((item) => item.identity?.uid === selection)?.identity;
   const changed = selection !== boundUid;
   const unavailable = selection !== null && !selectedIdentity?.name;
-  const key = target ? `${target.name}/${target.uid}/${sandbox.observedState?.runtimeIncarnationUid ?? ""}` : "";
-  const stopped = sandbox.observedState?.stopStage === "Stopped";
+  const key = target ? `${target.name}/${target.uid}/${environment.observedState?.runtimeIncarnationUid ?? ""}` : "";
+  const stopped = environment.observedState?.stopStage === "Stopped";
 
   useEffect(() => {
     setSelection(boundUid);
@@ -102,8 +102,10 @@ export function EnvironmentIdentity({
       </Title>
       <Text size="sm">
         Current:{" "}
-        {sandbox.identityName ? (
-          <Anchor href={`/#/identities/${encodeURIComponent(sandbox.identityName)}`}>{sandbox.identityName}</Anchor>
+        {environment.identityName ? (
+          <Anchor href={`/#/identities/${encodeURIComponent(environment.identityName)}`}>
+            {environment.identityName}
+          </Anchor>
         ) : (
           "none"
         )}

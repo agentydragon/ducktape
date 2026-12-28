@@ -134,7 +134,7 @@ import {
 import { actionIntegrationSummaryRoutes, actionPreview } from "../actions/testing/visual_fixtures";
 import { maskSessionSummary } from "../sessions/testing/session_summary_mask";
 import { NotificationStatus } from "../notifications/notification_status";
-import { SandboxStatusTrigger } from "../environments/status_tooltip";
+import { EnvironmentStatusTrigger } from "../environments/status_tooltip";
 import { StatusView } from "../environments/environment_status_view";
 import { mount } from "./mount";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -1320,7 +1320,7 @@ const visualHarness = {
     identityBindings.push(
       fixture.identityBinding,
       fixture.operatorBinding,
-      fixture.sandboxBinding,
+      fixture.environmentBinding,
       fixture.callerBinding
     );
   },
@@ -1364,7 +1364,7 @@ const visualHarness = {
     const environment = requiredEnvironment(name);
     mount(
       <div style={{ display: "flex", justifyContent: "center", padding: 16 }}>
-        <SandboxStatusTrigger sandbox={environment} />
+        <EnvironmentStatusTrigger environment={environment} />
       </div>
     );
   },
@@ -1374,7 +1374,7 @@ const visualHarness = {
       <div style={{ width, marginInline: "auto" }}>
         <QueryClientProvider client={createAppQueryClient()}>
           <StatusView
-            sandbox={environment}
+            environment={environment}
             current
             headlamp={create(HeadlampSchema, {
               baseUrl: "https://headlamp.test.invalid",
@@ -1391,7 +1391,7 @@ const visualHarness = {
     if (environment === undefined) throw new Error(`Missing Environment for Thread ${sessionId}`);
     mount(
       <NotificationStatus
-        sandbox={environment}
+        environment={environment}
         sessionIds={[sessionId]}
         deletedEnvironmentSessionIds={deleted ? [sessionId] : []}
         opened

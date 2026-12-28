@@ -52,7 +52,7 @@ afterEach(async () => {
 });
 
 function Suspend({ shown }: { shown: boolean }): JSX.Element {
-  const change = itemMutation("sandbox", "test-uid", "lifecycle", "Suspend test-sandbox");
+  const change = itemMutation("environment", "test-uid", "lifecycle", "Suspend test-environment");
   const { mutate } = useMutation({
     ...change,
     mutationFn: () => new Promise<void>((resolve) => (answer = resolve)),
@@ -89,7 +89,7 @@ it("lists a change in flight once it has run past the threshold, until it is ans
   expect(spinner()).toBeNull();
   await act(async () => vi.advanceTimersByTime(10));
   expect(spinner()?.getAttribute("data-connection")).toBe("changing");
-  expect(spinner()?.getAttribute("aria-label")).toBe("Suspend test-sandbox · 1 s");
+  expect(spinner()?.getAttribute("aria-label")).toBe("Suspend test-environment · 1 s");
 
   await act(async () => answer?.());
   await settle();
@@ -109,5 +109,5 @@ it("leaves out a change while an element on screen shows it, and lists it once t
 
   // The closed sidebar's rows still meet the viewport, at its edge.
   await act(async () => observer.intersect(button, 0));
-  expect(spinner()?.getAttribute("aria-label")).toBe("Suspend test-sandbox · 1 s");
+  expect(spinner()?.getAttribute("aria-label")).toBe("Suspend test-environment · 1 s");
 });

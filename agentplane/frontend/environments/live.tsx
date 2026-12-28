@@ -26,11 +26,11 @@ type EnvironmentFrame = CollectionFrame<EnvironmentDescriptor, EnvironmentRemova
 // Keyed by UID: the server removes a replaced incarnation before it sends the same-name successor.
 const ENVIRONMENTS: CollectionConfig<EnvironmentDescriptor, EnvironmentRemoval> = {
   kind: "Environment inventory",
-  key: (sandbox) => (sandbox.uid && sandbox.name ? sandbox.uid : undefined),
+  key: (environment) => (environment.uid && environment.name ? environment.uid : undefined),
   removal: { key: ({ uid }) => uid },
 };
 
-const SandboxesLiveContext = createContext<Live<EnvironmentDescriptor[]> | null>(null);
+const EnvironmentsLiveContext = createContext<Live<EnvironmentDescriptor[]> | null>(null);
 
 function followInventory(handlers: CollectionWatchHandlers<EnvironmentFrame>): () => void {
   return followConnect((options) => environments.watchEnvironments({}, options), {
@@ -40,7 +40,7 @@ function followInventory(handlers: CollectionWatchHandlers<EnvironmentFrame>): (
 }
 
 /** One caller-scoped EnvironmentService stream shared by all inventory consumers. */
-export function SandboxesLiveProvider({ children }: { children: ReactNode }): JSX.Element {
+export function EnvironmentsLiveProvider({ children }: { children: ReactNode }): JSX.Element {
   const { items, connection, current: ready } = useWatchCollection(ENVIRONMENTS, followInventory);
   const snapshot = useMemo(
     () => (items === null ? null : [...items].sort((a, b) => a.name.localeCompare(b.name))),
@@ -53,20 +53,20 @@ export function SandboxesLiveProvider({ children }: { children: ReactNode }): JS
     stream,
   };
   return (
-    <SandboxesLiveContext.Provider value={live}>
+    <EnvironmentsLiveContext.Provider value={live}>
       <ResourceWarningsProvider targets={snapshot ?? []}>{children}</ResourceWarningsProvider>
-    </SandboxesLiveContext.Provider>
+    </EnvironmentsLiveContext.Provider>
   );
 }
 
 /** Whether the inventory stream is current and the server's watch behind it healthy, so its Environments are live. */
-export function sandboxInventoryFresh(live: Live<EnvironmentDescriptor[]>): boolean {
+export function environmentInventoryFresh(live: Live<EnvironmentDescriptor[]>): boolean {
   return live.stream.standing === "current" && live.health?.healthy === true;
 }
 
-export function useRequiredSandboxesLive(): Live<EnvironmentDescriptor[]> {
-  const live = useContext(SandboxesLiveContext);
-  if (!live) throw new Error("Environment status requires SandboxesLiveProvider");
+export function useRequiredEnvironmentsLive(): Live<EnvironmentDescriptor[]> {
+  const live = useContext(EnvironmentsLiveContext);
+  if (!live) throw new Error("Environment status requires EnvironmentsLiveProvider");
   return live;
 }
 

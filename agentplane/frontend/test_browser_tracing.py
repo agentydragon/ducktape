@@ -75,7 +75,7 @@ async def test_browser_tracing_export_and_headers(page: Page) -> None:
     async with page.expect_request(_has_probe_span, timeout=20_000) as export:
         async with page.expect_request(lambda request: request.url == SAME_ORIGIN) as same_origin:
             await page.evaluate(
-                "(url) => fetch(new Request(url, { method: 'POST', body: 'synthetic-sandbox-uid' }))", SAME_ORIGIN
+                "(url) => fetch(new Request(url, { method: 'POST', body: 'synthetic-environment-uid' }))", SAME_ORIGIN
             )
         async with page.expect_request(lambda request: request.url == CROSS_ORIGIN) as cross_origin:
             await page.evaluate("(url) => fetch(url)", CROSS_ORIGIN)
@@ -89,7 +89,7 @@ async def test_browser_tracing_export_and_headers(page: Page) -> None:
     assert request.headers["content-type"] == "application/x-protobuf"
     body = request.post_data_buffer
     assert body is not None
-    assert b"synthetic-sandbox-uid" not in body
+    assert b"synthetic-environment-uid" not in body
     assert b"synthetic-private-value" not in body
     for resource in _trace_payload(request).resource_spans:
         resource_attributes = {item.key: item.value.string_value for item in resource.resource.attributes}

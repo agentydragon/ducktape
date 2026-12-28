@@ -3,26 +3,26 @@ import { Anchor, Popover, Stack, Text } from "@mantine/core";
 import { ResourcePreview, useResourceWarnings, warningPresentation } from "./resources";
 import { IconBadge, IconWithBadges } from "../ui/icon_with_badges";
 import { MarkGlyph } from "../ui/mark_glyph";
-import { SANDBOX_STATUS_MARKS } from "../ui/status_mark";
+import { ENVIRONMENT_STATUS_MARKS } from "../ui/status_mark";
 import type { EnvironmentDescriptor } from "../../controlplane/environments/api/environment_service_pb";
-import { sandboxPreviewDetail, sandboxSummary } from "./environment_status";
+import { environmentPreviewDetail, environmentSummary } from "./environment_status";
 
 /** Hover previews status; clicking keeps it open for selection and copying. */
-export function SandboxStatusTrigger({
-  sandbox,
+export function EnvironmentStatusTrigger({
+  environment,
   className,
   stale = false,
 }: {
-  sandbox: EnvironmentDescriptor;
+  environment: EnvironmentDescriptor;
   className?: string;
   stale?: boolean;
 }): JSX.Element {
   const [mode, setMode] = useState<"hover" | "activated" | null>(null);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
-  const summary = sandboxSummary(sandbox);
-  const detail = sandboxPreviewDetail(sandbox);
-  const warnings = useResourceWarnings().get(sandbox.uid) ?? [];
+  const summary = environmentSummary(environment);
+  const detail = environmentPreviewDetail(environment);
+  const warnings = useResourceWarnings().get(environment.uid) ?? [];
   const presentations = warnings.map(({ warning, stale }) => {
     const { Icon, text } = warningPresentation(warning.reason);
     return { Icon, text: stale ? "Last seen: " + text : text, stale };
@@ -91,7 +91,7 @@ export function SandboxStatusTrigger({
             }
           >
             <span style={{ opacity: stale ? 0.5 : undefined, display: "inline-flex" }}>
-              <MarkGlyph mark={SANDBOX_STATUS_MARKS[summary.kind]} size="small" />
+              <MarkGlyph mark={ENVIRONMENT_STATUS_MARKS[summary.kind]} size="small" />
             </span>
           </IconWithBadges>
         </button>
@@ -119,11 +119,15 @@ export function SandboxStatusTrigger({
               {detail}
             </Text>
           )}
-          {mode !== null && sandbox.uid && (warnings.length > 0 || summary.kind === "ready") && (
-            <ResourcePreview target={sandbox} warnings={warnings} />
+          {mode !== null && environment.uid && (warnings.length > 0 || summary.kind === "ready") && (
+            <ResourcePreview target={environment} warnings={warnings} />
           )}
-          {mode === "activated" && sandbox.name && (
-            <Anchor size="xs" href={`#/sandboxes/${encodeURIComponent(sandbox.name)}?tab=status`} onClick={dismiss}>
+          {mode === "activated" && environment.name && (
+            <Anchor
+              size="xs"
+              href={`#/environments/${encodeURIComponent(environment.name)}?tab=status`}
+              onClick={dismiss}
+            >
               Open Status →
             </Anchor>
           )}

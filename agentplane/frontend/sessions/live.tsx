@@ -32,7 +32,7 @@ import {
   type SessionListSummary,
 } from "./summary_fields";
 
-/** The Session window. Environments come from the EnvironmentService inventory watch (`SandboxesLiveProvider`), their one source. */
+/** The Session window. Environments come from the EnvironmentService inventory watch (`EnvironmentsLiveProvider`), their one source. */
 export type SessionsSnapshot = {
   sessionItems: SessionListItem[];
   more: boolean;
@@ -40,7 +40,7 @@ export type SessionsSnapshot = {
   updates_connected: boolean;
   activity_current: boolean;
   watch: WatchHealth;
-  sandbox_uid?: string;
+  environmentUID?: string;
 };
 
 const DISABLED_CONNECTION: StreamConnection = { phase: "live", since: 0 };
@@ -110,7 +110,7 @@ function sessionWatchHealth(connected: boolean, since: number | null): WatchHeal
     failing: connected
       ? {}
       : {
-          thread_updates: {
+          session_updates: {
             error: "PostgreSQL notification listener is disconnected",
             since: new Date(since ?? Date.now()).toISOString(),
           },
@@ -135,7 +135,7 @@ export function useSessionsLive(
   const currentListing = useRef({ listing, openSessionId, detailedListing, historicalOverrides });
   currentListing.current = { listing, openSessionId, detailedListing, historicalOverrides };
   const refreshRef = useRef<() => void>(() => undefined);
-  const sandboxUID = listing?.sandboxUID;
+  const environmentUID = listing?.environmentUID;
   const enabled = listing !== null;
 
   useEffect(() => {
@@ -216,7 +216,7 @@ export function useSessionsLive(
         historicalSessions,
         historicalOverrides
       );
-      return { data, sandboxUID: listing.sandboxUID, openSessionId, detailedListing };
+      return { data, environmentUID: listing.environmentUID, openSessionId, detailedListing };
     }
 
     function publish(): void {
@@ -230,7 +230,7 @@ export function useSessionsLive(
         snapshot: {
           ...selection.data,
           activity_current: inventoryConnection.phase === "live",
-          sandbox_uid: selection.sandboxUID,
+          environmentUID: selection.environmentUID,
           updates_connected: updatesConnected,
           watch,
         },
@@ -434,7 +434,7 @@ export function useSessionsLive(
       stopHistorical();
       stopSummaries.forEach((stop) => stop());
     };
-  }, [enabled, sandboxUID, setHistoricalOverrides]);
+  }, [enabled, environmentUID, setHistoricalOverrides]);
 
   useEffect(() => {
     // Listing changes reuse the watched inventory; its CaughtUp frame gates the initial join.

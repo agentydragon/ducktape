@@ -1,4 +1,4 @@
-/* The Sandbox-grouped Session list (`session_list.tsx`), in the sidebar and on the landing page.
+/* The Environment-grouped Session list (`session_list.tsx`), in the sidebar and on the landing page.
    Mantine's own CSS variables, so colors follow the same light/dark scheme as the rest of the app. */
 
 .agentplane-sidebar-list,
@@ -31,7 +31,7 @@
   overflow: hidden;
 }
 
-/* Sandbox details select the group header, not the threads beneath it. Keep status colors
+/* Environment details select the group header, not the threads beneath it. Keep status colors
  * (notably suspended) on the icon and link while giving the active group a clear surface. */
 .agentplane-sidebar-list-group-label.current {
   background: var(--mantine-primary-color-light);

@@ -16,7 +16,7 @@ import {
 } from "../../../controlplane/environments/api/environment_service_pb";
 
 /** A fresh Environment with a fixed creation time and identity. */
-export function testSandbox(name: string, uid: string): EnvironmentDescriptor {
+export function testEnvironment(name: string, uid: string): EnvironmentDescriptor {
   return create(EnvironmentDescriptorSchema, {
     uid,
     name,
@@ -30,13 +30,13 @@ export function testSandbox(name: string, uid: string): EnvironmentDescriptor {
 }
 
 /** A running Environment with a ready Pod; callers can change fields for their scenario. */
-export function readySandbox(name: string, uid: string): EnvironmentDescriptor {
-  const sandbox = testSandbox(name, uid);
-  sandbox.observedState!.operatingMode = OperatingMode.RUNNING;
-  sandbox.observedState!.readiness = create(ReadinessSchema, { state: ReadinessState.READY });
-  sandbox.observedState!.phase = EnvironmentPhase.RUNNING;
-  sandbox.observedState!.conditions = [create(EnvironmentConditionSchema, { type: "Ready", status: "True" })];
-  sandbox.kubernetesDiagnostics!.pod = create(EnvironmentPodSchema, {
+export function readyEnvironment(name: string, uid: string): EnvironmentDescriptor {
+  const environment = testEnvironment(name, uid);
+  environment.observedState!.operatingMode = OperatingMode.RUNNING;
+  environment.observedState!.readiness = create(ReadinessSchema, { state: ReadinessState.READY });
+  environment.observedState!.phase = EnvironmentPhase.RUNNING;
+  environment.observedState!.conditions = [create(EnvironmentConditionSchema, { type: "Ready", status: "True" })];
+  environment.kubernetesDiagnostics!.pod = create(EnvironmentPodSchema, {
     name,
     namespace: "agentplane-test",
     uid: `${uid}-pod`,
@@ -46,20 +46,23 @@ export function readySandbox(name: string, uid: string): EnvironmentDescriptor {
     ],
     status: { phase: "Running", podIP: "10.0.0.1", conditions: [{ type: "Ready", status: "True" }] },
   });
-  return sandbox;
+  return environment;
 }
 
 /** A suspended Environment with no current Pod. */
-export function suspendedSandbox(name: string, uid: string): EnvironmentDescriptor {
-  const sandbox = testSandbox(name, uid);
-  sandbox.observedState!.operatingMode = OperatingMode.SUSPENDED;
-  sandbox.observedState!.readiness = create(ReadinessSchema, { state: ReadinessState.NOT_READY, reason: "Suspended" });
-  sandbox.observedState!.phase = EnvironmentPhase.SUSPENDED;
-  return sandbox;
+export function suspendedEnvironment(name: string, uid: string): EnvironmentDescriptor {
+  const environment = testEnvironment(name, uid);
+  environment.observedState!.operatingMode = OperatingMode.SUSPENDED;
+  environment.observedState!.readiness = create(ReadinessSchema, {
+    state: ReadinessState.NOT_READY,
+    reason: "Suspended",
+  });
+  environment.observedState!.phase = EnvironmentPhase.SUSPENDED;
+  return environment;
 }
 
-/** Field changes for `changedSandbox`; a nested message takes a partial that merges into the existing one. */
-export type SandboxChanges = Omit<
+/** Field changes for `changedEnvironment`; a nested message takes a partial that merges into the existing one. */
+export type EnvironmentChanges = Omit<
   Partial<EnvironmentDescriptor>,
   "configuration" | "observedState" | "actions" | "kubernetesDiagnostics"
 > & {
@@ -70,7 +73,7 @@ export type SandboxChanges = Omit<
 };
 
 /** A copy of `base` with `changes` merged over it, one nested message at a time. */
-export function changedSandbox(base: EnvironmentDescriptor, changes: SandboxChanges): EnvironmentDescriptor {
+export function changedEnvironment(base: EnvironmentDescriptor, changes: EnvironmentChanges): EnvironmentDescriptor {
   const changed = clone(EnvironmentDescriptorSchema, base);
   const { configuration, observedState, actions, kubernetesDiagnostics, ...topLevel } = changes;
   Object.assign(changed, topLevel);

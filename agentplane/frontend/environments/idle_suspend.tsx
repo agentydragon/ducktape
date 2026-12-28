@@ -3,7 +3,7 @@ import { NumberInput } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 import { type JSX, useEffect, useState } from "react";
 
-import { sandboxIdleSuspendAfterSeconds } from "./environment_status";
+import { environmentIdleSuspendAfterSeconds } from "./environment_status";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { PendingMark } from "../ui/pending_mark";
 import { setEnvironmentIdleSuspend } from "./client";
@@ -44,19 +44,24 @@ export function IdleSuspendField({
 /** A row's idle suspension time, saved on blur or Enter to the incarnation shown; the live list brings the stored value
  * back, and a refused edit puts it back and shows its failure here. */
 export function IdleSuspendInput({
-  sandbox,
+  environment,
   disabled,
 }: {
-  sandbox: EnvironmentDescriptor;
+  environment: EnvironmentDescriptor;
   disabled: boolean;
 }): JSX.Element {
-  const stored = sandboxIdleSuspendAfterSeconds(sandbox);
+  const stored = environmentIdleSuspendAfterSeconds(environment);
   const [draft, setDraft] = useState<number | string>(idleMinutes(stored));
   useEffect(() => setDraft(idleMinutes(stored)), [stored]);
-  const change = itemMutation("sandbox", sandbox.uid, "idle-suspend", `Change idle suspend for ${sandbox.name}`);
+  const change = itemMutation(
+    "environment",
+    environment.uid,
+    "idle-suspend",
+    `Change idle suspend for ${environment.name}`
+  );
   const { mutate } = useMutation({
     ...change,
-    mutationFn: (seconds: number | null) => setEnvironmentIdleSuspend(sandbox, seconds),
+    mutationFn: (seconds: number | null) => setEnvironmentIdleSuspend(environment, seconds),
     onError: () => setDraft(idleMinutes(stored)),
   });
   const { pending, error, shownBy } = useMutationProgress(change.mutationKey);
@@ -68,7 +73,7 @@ export function IdleSuspendInput({
   return (
     <NumberInput
       ref={shownBy}
-      aria-label={"Idle suspend minutes for " + sandbox.name}
+      aria-label={"Idle suspend minutes for " + environment.name}
       placeholder="Never"
       min={1}
       allowNegative={false}

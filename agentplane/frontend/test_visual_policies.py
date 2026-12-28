@@ -106,8 +106,8 @@ async def test_actions_attention_strip_keeps_expansion_after_decision(
 @pytest.mark.parametrize("sidebar_open", [False, True], ids=["sidebar_closed", "sidebar_open"])
 @pytest.mark.parametrize(
     "route",
-    ["/", f"/sessions/{IDLE_SESSION}", "/sandboxes", "/sandboxes/ready-environment", "/actions"],
-    ids=["landing", "thread", "sandboxes", "sandbox", "actions"],
+    ["/", f"/sessions/{IDLE_SESSION}", "/environments", "/environments/ready-environment", "/actions"],
+    ids=["landing", "session", "environments", "environment", "actions"],
 )
 async def test_pending_actions_on_every_route(
     view: VisualPage, app: AgentplaneFixture, route: str, sidebar_open: bool, viewport: Viewport
@@ -780,10 +780,10 @@ async def test_actions_raw_switches(view: VisualPage, app: AgentplaneFixture) ->
 
 
 @DESKTOP_AND_MOBILE
-async def test_sandbox_egress_watch(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
+async def test_environment_egress_watch(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
     # On a phone the harness refuses the watch: age the outage so its skeleton and caption show.
     await app.age_outage(6000)
-    await app.mount_app("/sandboxes/ready-environment?tab=egress_log")
+    await app.mount_app("/environments/ready-environment?tab=egress_log")
     page = view.page
     await expect(page.get_by_text("Requests made as Identity environment-policy-identity", exact=False)).to_be_visible()
     if viewport == MOBILE:
@@ -800,8 +800,8 @@ async def test_sandbox_egress_watch(view: VisualPage, app: AgentplaneFixture, vi
 
 
 @DESKTOP_AND_MOBILE
-async def test_sandbox_status_raw_switches(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/sandboxes/ready-environment?tab=status")
+async def test_environment_status_raw_switches(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.mount_app("/environments/ready-environment?tab=status")
     await view.check(context="fixture ready")
     page = view.page
     await expect(page.get_by_role("rowheader", name="ServiceAccount", exact=True)).to_have_count(0)
@@ -1180,7 +1180,7 @@ async def test_consent_reconnect_decision_phone(reconnect_review: VisualPage) ->
 
 @DESKTOP_AND_MOBILE
 async def test_policy_set_selector_hides_picked_option(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/sandboxes?preset=test-coder")
+    await app.mount_app("/environments?preset=test-coder")
     await view.page.wait_for_selector('.mantine-Pill-root:has-text("test-basic")', state="attached")
     await view.check(context="fixture ready")
     page = view.page
@@ -1190,7 +1190,7 @@ async def test_policy_set_selector_hides_picked_option(view: VisualPage, app: Ag
 
 @DESKTOP_AND_MOBILE
 async def test_volumes_picker(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/sandboxes")
+    await app.mount_app("/environments")
     await view.page.get_by_role("button", name="Choose Workspace volume").click()
     picker = view.page.get_by_role("table", name="Available volumes")
     await expect(picker).to_be_visible()
@@ -1234,7 +1234,7 @@ async def test_volumes_inventory(view: VisualPage, app: AgentplaneFixture) -> No
     await expect(table.get_by_text("builds", exact=True)).to_be_visible()
     await expect(table.get_by_text("Unpooled", exact=True)).to_be_visible()
     await expect(table.get_by_role("link", name="ready-environment")).to_have_attribute(
-        "href", "#/sandboxes/ready-environment"
+        "href", "#/environments/ready-environment"
     )
     uid = "98f6fba0-f271-4533-a721-b15667023ab1"
     delete = table.get_by_role("button", name=f"Delete volume {uid}", exact=True)
@@ -1284,8 +1284,8 @@ async def test_volumes_session_link_shows_name(view: VisualPage, app: Agentplane
 
 
 @DESKTOP_AND_MOBILE
-async def test_sandbox_form_test_coder_preset_layout(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/sandboxes?preset=test-coder")
+async def test_environment_form_test_coder_preset_layout(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.mount_app("/environments?preset=test-coder")
     await expect(view.page.get_by_role("combobox", name="Launch preset")).to_be_visible()
     workspace = view.page.get_by_role("group", name="Workspace volume")
     await expect(workspace.get_by_role("combobox", name="Storage pool")).to_have_value("builds")
@@ -1315,7 +1315,7 @@ async def test_sandbox_form_test_coder_preset_layout(view: VisualPage, app: Agen
 @DESKTOP_AND_MOBILE
 async def test_launch_with_existing_identity(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.bind_environment_identity("ready-environment", "referenced-identity")
-    await app.mount_app("/sandboxes?preset=test-coder")
+    await app.mount_app("/environments?preset=test-coder")
     await view.page.get_by_role("combobox", name="Identity name", exact=True).fill("referenced")
     await view.page.get_by_role("option", name="referenced-identity", exact=True).click()
     await expect(view.page.get_by_role("combobox", name="Policy sets")).to_have_count(0)
@@ -1326,8 +1326,8 @@ async def test_launch_with_existing_identity(view: VisualPage, app: AgentplaneFi
 
 
 @DESKTOP_AND_MOBILE
-async def test_sandbox_policy_grant_pick_updates_options(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/sandboxes/ready-environment?tab=identity")
+async def test_environment_policy_grant_pick_updates_options(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.mount_app("/environments/ready-environment?tab=identity")
     await expect(view.page.get_by_role("link", name="Manage Identity bindings")).to_be_visible()
     await expect(view.page.get_by_text("github: create_issue", exact=True)).to_be_visible()
     await view.capture("sandbox_identity", target=view.page.locator("#app"))
@@ -1367,7 +1367,7 @@ if __name__ == "__main__":
 @DESKTOP_AND_MOBILE
 async def test_launch_storage_recovery(view: VisualPage, app: AgentplaneFixture) -> None:
     page = view.page
-    await app.mount_app("/sandboxes?preset=test-coder")
+    await app.mount_app("/environments?preset=test-coder")
     store = page.get_by_role("group", name="Harness store")
     await expect(store.get_by_role("combobox", name="Storage pool")).to_have_value("builds")
     await expect(store.get_by_label("Capacity (bytes)")).to_have_value("8000000000")
