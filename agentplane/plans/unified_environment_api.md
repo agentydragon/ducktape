@@ -16,7 +16,7 @@ Pod has A's authority. An operator configures the role once.
 
 It replaces the `sandbox/*` Actions ([Action boxes](../action_service/sandbox/README.md)), which the
 `claude-ai` caller uses to run commands on the cluster. **Keep those working for `claude-ai` until it
-has moved.** No template step comes first.
+has moved.** Steps 1 and 2 of [Split up templates](#split-up-templates) come first.
 
 ```text
 CreateEnvironment {name: build-1, actingIdentityUid: A, spec: {kubernetes: {pod: {
@@ -186,9 +186,6 @@ CreateSession {sessionId: S, identity: {uid: I}, spec: {cwd: /state/workspaces/p
 
 **Proposed.** Put Pod and VM inside the Kubernetes variant. Give each field a caller can set an
 explicit message field instead of embedding a [Pod or VM spec](../controlplane/environments/templatespec/types.go).
-Copy a template's values into the Environment at creation, so later template edits do not reach it.
-Today each start [rereads the template](../controlplane/environments/SPEC.md). Start by listing the
-fields that current templates use.
 
 App presets and guide recipes supply editable starting values. Show resolved settings,
 acting Identity and requested grants for review. Persist the checked spec
@@ -218,6 +215,42 @@ If A launches for B, reserve stop and deletion for the operator or an approved
 Action with direct service authority on that exact UID. Neither launching nor
 being bound grants those rights. Test both callers directly and via Actions.
 Stopping preserves attachments; deletion releases them after teardown.
+
+### Split up templates
+
+An [`EnvironmentTemplate`](../controlplane/environments/templatespec/types.go) mixes the caller's
+choices, Agentplane's own Pod setup and a name for both. `CreateEnvironment` requires one, and the
+controller [rereads it at each start](../controlplane/environments/SPEC.md). Split it
+(operator approved, 2026-12-28):
+
+| Part                                                 | Stored in                      | Used by                        |
+| ---------------------------------------------------- | ------------------------------ | ------------------------------ |
+| Choices: resources, workspace                        | Each Environment's record      | EnvironmentService, controller |
+| Agentplane's setup: images, sidecar, trust, security | Environments deployment config | Controller, at each start      |
+| Named launch configurations that fill in the choices | App launch presets             | App                            |
+
+**Named configurations live in the app (operator, 2026-12-28).** Whether agents can also read them is
+[undecided](task_dag.md#environment_template_catalogue_design--whether-agents-can-read-named-launch-configurations).
+Either way, `CreateEnvironment`, the controller, Session Dispatcher and policy see only the full spec,
+never a configuration's name.
+
+1. **Move Agentplane's setup out of templates** into deployment config read at each start. Check that
+   the rendered Pods and VMs do not change and that a new image still arrives on suspend and resume.
+   Put the runner disk, egress sidecar, Pod tools and VM guest images in one ConfigMap. Flux keeps
+   committing tags to [`image-pins`](../../cluster/k8s/agentplane-staging/image-pins/kustomization.yaml),
+   and Kustomize fills them in there. The controller reads it through the Kubernetes API at each start.
+   Do not mount it: Reloader would restart `sessions` on every new image and reset idle timers.
+   A running Environment keeps its images until it stops. Later, the app could show that a restart
+   would apply newer ones.
+   Pod templates also mount the BuildBuddy API key where commands run. Make that an explicit choice
+   that needs a grant, off by default for agent launches.
+2. **Accept a typed spec** as an alternative to a template name and store it on the Environment.
+3. **Switch the app.** Presets hold specs and the form sends one. This needs retained Volumes and VMs
+   in the spec. Replace the [runtime catalog](../controlplane/environments/runtimeconfig/catalog.proto)'s
+   lookup by template name.
+4. **Convert remaining Environments.** Copy their template's choices into their records.
+5. **Delete templates:** the request field, RPCs, table, writer role, Crossplane kind and provider
+   controller. Count Environments that still use one first.
 
 ### Additional backends
 
