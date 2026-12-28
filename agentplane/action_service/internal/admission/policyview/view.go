@@ -20,6 +20,8 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/informer"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
@@ -39,7 +41,7 @@ const (
 
 // View is the subject's effective Action policy as reader may see it, from the resolution admission decides from.
 // While the index is unavailable it holds no binding and no policy, as nothing then auto-decides.
-func View(index *informer.Index, subject reader.Subject, viewer Reader) *action_servicepb.CallerActionPolicy {
+func View(index *informer.Index, subject reader.Subject, viewer Reader, actions *catalog.Catalog) *action_servicepb.CallerActionPolicy {
 	resolved, synced := index.Resolve(subject)
 	view := &action_servicepb.CallerActionPolicy{Synced: synced}
 	switch subject := subject.(type) {
@@ -54,6 +56,7 @@ func View(index *informer.Index, subject reader.Subject, viewer Reader) *action_
 		group, name, profileID string
 	}
 	candidates := sets.New[candidate]()
+	var callerIdentity bool
 	for _, bound := range resolved {
 		view.Bindings = append(view.Bindings, binding(bound, viewer))
 		// In the order the provider walks them: binding, then set, then rule.
@@ -63,6 +66,10 @@ func View(index *informer.Index, subject reader.Subject, viewer Reader) *action_
 					Binding: bound.Binding.GetIdentity().GetName(), PolicySet: set.Name, Source: action_servicepb.PolicySource_POLICY_SOURCE_RULES,
 					Index: int32(numbered.Number), Policy: policy(numbered.Rule),
 				})
+				if _, ok := numbered.Rule.Kind.(policies.CallerIdentity); ok {
+					callerIdentity = true
+					continue
+				}
 				var profileID string
 				if numbered.Rule.ExecutionProfileID != nil {
 					profileID = *numbered.Rule.ExecutionProfileID
@@ -70,6 +77,19 @@ func View(index *informer.Index, subject reader.Subject, viewer Reader) *action_
 				for group, names := range numbered.Rule.Actions {
 					for name := range names {
 						candidates.Insert(candidate{group, name, profileID})
+					}
+				}
+			}
+		}
+	}
+	// Profile allowlists are static even for reflected Actions. Discovery needs
+	// no backend calls, and admission still checks the live Action and profile.
+	if callerIdentity {
+		for group, definition := range actions.Groups() {
+			for name, ids := range definition.ActionProfileOverrides {
+				for _, id := range ids {
+					if profile, ok := actions.Profile(id); ok && profile.Mode == executionprofile.CallerIdentity {
+						candidates.Insert(candidate{group, name, id})
 					}
 				}
 			}
@@ -161,6 +181,8 @@ func policy(rule policies.Policy) *action_servicepb.Policy {
 	actions := groupActions(rule.Actions)
 	view := &action_servicepb.Policy{ExecutionProfileId: rule.ExecutionProfileID}
 	switch kind := rule.Kind.(type) {
+	case policies.CallerIdentity:
+		view.Kind = &action_servicepb.Policy_CallerIdentity{CallerIdentity: &action_servicepb.CallerIdentityPolicy{}}
 	case policies.ExactActions:
 		view.Kind = &action_servicepb.Policy_ExactActions{
 			ExactActions: &action_servicepb.ExactActionsPolicy{Actions: actions},

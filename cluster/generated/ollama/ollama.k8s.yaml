@@ -496,6 +496,7 @@ data:
           "conversation-cache-slots": 4,
           "conversation-cache-eviction": "value",
           "conversation-cache-min-tokens": 32768,
+          "conversation-cache-page-lock": "off",
           "reasoning-effort": "low"
         },
         {
@@ -542,7 +543,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: 735ff0572e7a632f3b44d302d95e6c2aee216e38e415652fc198de133818aed8
+        checksum/config: dbe0c5d8738ad4b073a97a043d4f4d754f0d1fa2787855089556094d24536134
       labels:
         app.kubernetes.io/name: basalt
     spec:

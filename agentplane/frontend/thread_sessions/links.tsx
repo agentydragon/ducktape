@@ -1,4 +1,4 @@
-import { Anchor } from "@mantine/core";
+import { Anchor, Text } from "@mantine/core";
 import { type JSX, useState, useEffect } from "react";
 import { Link, useLocation } from "react-router";
 import { followConnect } from "../transport/connect";
@@ -6,6 +6,8 @@ import { sessionDispatcherClient } from "../transport/session_dispatcher_client"
 import { type MailboxSubscription } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { type StreamStatus, useOptionalStreamStatus } from "../transport/stream_status";
 import type { StreamConnection } from "../transport/stream_reader";
+import { useOperatorThreadStates } from "../threads/operator_thread_states";
+import { IconArrowLeft, IconArrowRight, IconLogs, IconMessages } from "../ui/icons";
 import { attachedID, attachments, currentAttachment, deliveryStopped, pendingThread, threadPath } from "./attachments";
 
 interface ThreadAttachment {
@@ -39,9 +41,22 @@ export function useThreadAttachment(session: string): ThreadAttachment | undefin
 }
 
 export function BackToThread({ session, id }: { session: string; id: string }): JSX.Element {
+  const { rows } = useOperatorThreadStates();
+  const title = rows?.get(id)?.title || id;
   return (
-    <Anchor size="sm" component={Link} to={threadPath(id, session)}>
-      Back to Thread
+    <Anchor
+      size="sm"
+      component={Link}
+      to={threadPath(id, session)}
+      aria-label="Back to Thread"
+      title="Back to Thread"
+      style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+    >
+      <IconMessages aria-hidden="true" />
+      <Text component="span" c="dimmed">
+        {title}
+      </Text>
+      <IconArrowLeft aria-hidden="true" />
     </Anchor>
   );
 }
@@ -50,10 +65,13 @@ export function InspectLink({
   session,
   id,
   label = "Inspect Session",
+  titleText,
 }: {
   session: string;
   id: string;
   label?: string;
+  /** The Session's title, shown dimmed beside the icon; falls back to the id. */
+  titleText?: string;
 }): JSX.Element {
   return (
     <Anchor
@@ -61,9 +79,15 @@ export function InspectLink({
       to={"/sessions/" + encodeURIComponent(session)}
       state={{ fromThread: id }}
       size="sm"
-      style={{ whiteSpace: "nowrap" }}
+      aria-label={label}
+      title={label}
+      style={{ display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}
     >
-      {label}
+      <IconLogs aria-hidden="true" />
+      <Text component="span" c="dimmed">
+        {titleText ?? session}
+      </Text>
+      <IconArrowRight aria-hidden="true" />
     </Anchor>
   );
 }

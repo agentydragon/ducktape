@@ -1,21 +1,3 @@
-/**
- * The Events a reader holds of each thread, kept on disk so a thread opens at once on its next
- * visit: binary `EventEntry` messages and the `BodyCut`s of their bodies, with the cursors they
- * cover. Folded rows live in memory only.
- */
-export interface SavedEvents extends SavedRange {
-  /** Earlier, disjoint ranges, nearest first. Absent on single-range records. */
-  earlier?: SavedRange[];
-}
-
-export interface SavedRange {
-  entries: Uint8Array[];
-  cuts: Uint8Array[];
-  /** Every entry from this cursor through `through` is held; held entries below it are context. */
-  start: string;
-  through: string;
-  olderAvailable: boolean;
-}
 interface Entry {
   id: string;
   version: string;
@@ -29,7 +11,7 @@ interface UsageRow {
   bytes: number;
   used: number;
 }
-const emptyUsage = (): ThreadCacheUsage => ({ threads: 0, bytes: 0 });
+const emptyUsage = (): HistoryCacheUsage => ({ threads: 0, bytes: 0 });
 
 let opening: Promise<IDBDatabase> | undefined;
 
@@ -91,25 +73,25 @@ function finished(tx: IDBTransaction): Promise<void> {
   });
 }
 
-export interface ThreadCacheUsage {
+export interface HistoryCacheUsage {
   threads: number;
   bytes: number;
 }
 
 /** Read the cache-wide counters without changing any entry's last-use time. */
-export async function readThreadCacheUsage(): Promise<ThreadCacheUsage | null> {
+export async function readHistoryCacheUsage(): Promise<HistoryCacheUsage | null> {
   const buckets = historyBuckets();
   if (!buckets) return null;
   if (!(await buckets.keys()).includes("agentplane-history")) return emptyUsage();
   const tx = (await database()).transaction("totals");
-  return result<ThreadCacheUsage>(tx.objectStore("totals").get("history"));
+  return result<HistoryCacheUsage>(tx.objectStore("totals").get("history"));
 }
 
-function updateTotals(tx: IDBTransaction, change: (total: ThreadCacheUsage) => void): void {
+function updateTotals(tx: IDBTransaction, change: (total: HistoryCacheUsage) => void): void {
   const totals = tx.objectStore("totals");
   const get = totals.get("history");
   get.onsuccess = () => {
-    const total = get.result as ThreadCacheUsage;
+    const total = get.result as HistoryCacheUsage;
     change(total);
     totals.put(total, "history");
   };
@@ -152,7 +134,7 @@ async function makeRoom(db: IDBDatabase): Promise<void> {
     await trim(db, estimate.usage - estimate.quota * 0.8);
 }
 
-export class ThreadCache<T = SavedEvents> {
+export class HistoryCache<T> {
   private constructor(
     private db: IDBDatabase,
     private id: string,
@@ -162,31 +144,14 @@ export class ThreadCache<T = SavedEvents> {
   private version: string | null = null;
   private writable = true;
 
-  static async open(account: string | null, threadId: string): Promise<ThreadCache | null> {
-    return ThreadCache.entry(account, [threadId], (saved: SavedEvents) =>
-      [saved, ...(saved.earlier ?? [])].reduce(
-        (sum, range) =>
-          range.cuts.reduce(
-            (n, cut) => n + cut.byteLength,
-            range.entries.reduce((n, entry) => n + entry.byteLength, sum)
-          ),
-        0
-      )
-    );
-  }
-
-  static openAuthored(account: string | null, threadId: string): Promise<ThreadCache<Uint8Array> | null> {
-    return ThreadCache.entry(account, ["authored-v1", threadId], (bytes: Uint8Array) => bytes.byteLength);
-  }
-
-  private static async entry<V>(
+  static async open<V>(
     account: string | null,
     key: string[],
     size: (value: V) => number
-  ): Promise<ThreadCache<V> | null> {
+  ): Promise<HistoryCache<V> | null> {
     if (!account) return null;
     try {
-      return new ThreadCache(await database(), JSON.stringify([account, ...key]), size);
+      return new HistoryCache(await database(), JSON.stringify([account, ...key]), size);
     } catch (error) {
       console.warn("Thread cache unavailable", error);
       return null;

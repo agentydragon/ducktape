@@ -46,6 +46,7 @@ def parse_action_grant(raw: Mapping[str, JsonValue]) -> Policy | None:
     if not isinstance(inputs, dict):
         raise ValueError("expected evaluator parameters")
     kind = {
+        "callerIdentity": "caller_identity",
         "exactActions": "exact_actions",
         "githubRepository": "github_repository",
         "argumentSchema": "argument_schema",

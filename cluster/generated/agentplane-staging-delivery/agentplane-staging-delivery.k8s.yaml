@@ -788,6 +788,10 @@ data:
       window: 60s
       deadline: 600s
     watch_write_timeout: 5s
+    dispatch_limits:
+      active: 1024
+      recent_per_category: 20
+      filter_commands: 1000
 immutable: false
 ---
 apiVersion: cilium.io/v2

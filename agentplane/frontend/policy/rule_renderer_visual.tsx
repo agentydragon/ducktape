@@ -71,6 +71,10 @@ const groups: { name: string; rules: RuleExample[] }[] = [
         rule: create(RuleSchema, { type: "egress", hosts: ["*"] }),
       },
       {
+        title: "Caller identity",
+        rule: create(RuleSchema, { type: "action_auto_approve", policy: { type: "caller_identity" } }),
+      },
+      {
         title: "Exact Actions",
         rule: create(RuleSchema, {
           type: "action_auto_approve",

@@ -11,22 +11,20 @@ import (
 )
 
 const (
-	maxActiveWorkset = 1024
-	maxRecentWorkset = 20
-	activeBucket     = 0
-	issueBucket      = 1
-	admittedBucket   = 2
+	activeBucket   = 0
+	issueBucket    = 1
+	admittedBucket = 2
 )
 
 // ReadDispatchWorkset returns a replacement snapshot; its query names the state sets it merges. Its checkpoint
 // tracks dispatch versions. A row committed beyond this checkpoint can
 // be shown early and its Session notification triggers another snapshot.
-func (s *Store) ReadDispatchWorkset(ctx context.Context, sessionID string, caller Caller, after int64, resuming bool) (*dispatcherpb.DispatchWorkset, int64, error) {
+func (s *Store) ReadDispatchWorkset(ctx context.Context, sessionID string, caller Caller, after int64, resuming bool, active, recent int32) (*dispatcherpb.DispatchWorkset, int64, error) {
 	through, err := s.dispatchWatchFrontier(ctx, after, resuming)
 	if err != nil {
 		return nil, 0, err
 	}
-	result := &dispatcherpb.DispatchWorkset{SessionId: sessionID}
+	result := &dispatcherpb.DispatchWorkset{SessionId: sessionID, ActiveLimit: &active, RecentPerCategoryLimit: &recent}
 	scope := ScopeOf(caller)
 	err = s.snapshot(ctx, func(q *sqlcdb.Queries) error {
 		if err := validateDispatchCoverage(ctx, q, after, resuming); err != nil {
@@ -34,7 +32,7 @@ func (s *Store) ReadDispatchWorkset(ctx context.Context, sessionID string, calle
 		}
 		rows, err := q.DispatchWorkset(ctx, sqlcdb.DispatchWorksetParams{
 			SessionID: sessionID, Privileged: scope.Privileged, OwnerUids: scope.UIDs,
-			ActiveLimit: maxActiveWorkset + 1, RecentLimit: maxRecentWorkset + 1,
+			ActiveLimit: active + 1, RecentLimit: recent + 1,
 		})
 		if err != nil {
 			return err
@@ -55,11 +53,11 @@ func (s *Store) ReadDispatchWorkset(ctx context.Context, sessionID string, calle
 			}
 			switch row.Bucket {
 			case activeBucket:
-				appendWorksetItem(item, &result.Active, &result.MoreActiveAvailable, maxActiveWorkset)
+				appendWorksetItem(item, &result.Active, &result.MoreActiveAvailable, int(active))
 			case issueBucket:
-				appendWorksetItem(item, &result.RecentIssues, &result.MoreRecentIssuesAvailable, maxRecentWorkset)
+				appendWorksetItem(item, &result.RecentIssues, &result.MoreRecentIssuesAvailable, int(recent))
 			case admittedBucket:
-				appendWorksetItem(item, &result.RecentAdmittedOrCancelled, &result.MoreRecentAdmittedOrCancelledAvailable, maxRecentWorkset)
+				appendWorksetItem(item, &result.RecentAdmittedOrCancelled, &result.MoreRecentAdmittedOrCancelledAvailable, int(recent))
 			}
 		}
 		return nil

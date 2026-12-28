@@ -1,4 +1,4 @@
-import { ThreadIndexProvider } from "../sessions/thread_index_provider";
+import { ThreadIndexProvider } from "../threads/index_provider";
 import { ActionRenderingChunk, ActionRenderingContext } from "../actions/rendering/dispatch";
 import { ActionIcon, Modal, Stack, Text, Title } from "@mantine/core";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -18,9 +18,9 @@ import type { SettingsTab } from "../settings/dialog";
 import { Sidebar } from "./sidebar";
 import { useOffScreenChanges } from "../transport/change_views";
 import { ConnectionIndicator } from "../transport/stream_status";
-import { ThreadInventoryProvider } from "../sessions/thread_inventory";
-import { OperatorThreadStatesProvider } from "../sessions/operator_thread_states";
-import { DraftPresenceProvider } from "../sessions/draft_presence";
+import { ThreadInventoryProvider } from "../threads/inventory";
+import { OperatorThreadStatesProvider } from "../threads/operator_thread_states";
+import { DraftPresenceProvider } from "../composer/draft_presence";
 import { ThreadSyncContext, type ThreadSync } from "../sessions/thread_sync";
 import { createAppQueryClient } from "../transport/query";
 import { TopbarContext, TopbarTitle, type TopbarSlots } from "./topbar";
@@ -38,7 +38,7 @@ const ActionRequestDetail = lazyScreen(
 );
 const AuthoredRoute = lazyScreen(
   "authored thread page",
-  async () => (await import("../sessions/authored")).AuthoredRoute
+  async () => (await import("../threads/messenger")).AuthoredRoute
 );
 const ConnectionConsent = lazyScreen(
   "consent page",
@@ -63,10 +63,7 @@ function SettingsPlaceholder({ opened, onClose }: { opened: boolean; onClose: ()
   );
 }
 const SystemStatus = lazyScreen("System page", async () => (await import("../system/system")).SystemStatus);
-const ThreadIndex = lazyScreen(
-  "authored threads page",
-  async () => (await import("../sessions/thread_index")).ThreadIndex
-);
+const ThreadIndex = lazyScreen("authored threads page", async () => (await import("../threads/index")).ThreadIndex);
 const ThreadPage = lazyScreen("thread page", async () => (await import("../sessions/page")).ThreadPage);
 const VolumesPage = lazyScreen("Volumes page", async () => (await import("../sandboxes/volumes")).VolumesPage);
 

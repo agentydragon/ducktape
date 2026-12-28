@@ -1,5 +1,5 @@
 // Package policies holds the Action Service's auto-approve policies: a PolicySet's `action_auto_approve` rules, each
-// one kind's test of the requests for the Actions it lists, and the decision provider that walks a caller's bindings
+// one kind's test of the requests in its scope, and the decision provider that walks a caller's bindings
 // through them.
 //
 // A kind is one typed evaluator: the rule carries `type` and parameters, and this package owns the semantics. A
@@ -15,13 +15,14 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 	"k8s.io/apimachinery/pkg/util/sets"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	"github.com/agentydragon/ducktape/agentplane/policy/grants"
 )
 
-// Policy is an `action_auto_approve` rule's policy: one kind's test, bounded to the Actions it lists.
+// Policy is an `action_auto_approve` rule's policy: one kind's test and, for named Actions, its scope.
 type Policy struct {
 	// Actions holds the Action names the policy lists, by ActionGroup key.
 	Actions map[string]sets.Set[string]
@@ -30,9 +31,13 @@ type Policy struct {
 	Kind               Kind
 }
 
-// Kind is one policy kind: its parameters and its test of a request for a listed Action.
+// Kind is one policy kind.
 type Kind interface {
 	Type() store.PolicyKind
+}
+
+type listedKind interface {
+	Kind
 	evaluate(ctx context.Context, action store.ActionIdentity, arguments map[string]any, visibility Visibility) Outcome
 }
 
@@ -63,6 +68,9 @@ func ParseRule(rule *resourcepb.Grant, patternBudget time.Duration) (Policy, err
 		return Policy{}, err
 	}
 
+	if spec.GetCallerIdentity() != nil {
+		return Policy{Kind: CallerIdentity{}}, nil
+	}
 	if !resolution.ValidExecutionProfileID(spec) {
 		return Policy{}, errors.New("invalid executionProfileId for policy rule")
 	}
@@ -113,7 +121,7 @@ func stringsOf(list *structpb.ListValue) ([]string, error) {
 	return values, nil
 }
 
-func parseKind(spec *resourcepb.ActionPolicy, actions map[string]sets.Set[string], patternBudget time.Duration) (Kind, error) {
+func parseKind(spec *resourcepb.ActionPolicy, actions map[string]sets.Set[string], patternBudget time.Duration) (listedKind, error) {
 	switch e := spec.Evaluator.(type) {
 	case *resourcepb.ActionPolicy_ExactActions:
 		return ExactActions{}, nil
@@ -135,19 +143,34 @@ func (p Policy) lists(action store.ActionIdentity) bool {
 }
 
 // evaluate tests the Action and profile before evaluating the kind-specific constraints.
-func (p Policy) evaluate(ctx context.Context, action store.ActionIdentity, executionProfileID *string, arguments map[string]any, visibility Visibility) Outcome {
+func (p Policy) evaluate(ctx context.Context, action store.ActionIdentity, profile *executionprofile.Profile, arguments map[string]any, visibility Visibility) Outcome {
+	if _, ok := p.Kind.(CallerIdentity); ok {
+		if profile == nil || profile.Mode != executionprofile.CallerIdentity {
+			return NotMatched{Reason: "requires caller identity execution"}
+		}
+		return Matched{Explanation: "runs under the caller's own authority"}
+	}
 	if !p.lists(action) {
 		return NotMatched{Reason: fmt.Sprintf("%s/%s is not listed", action.Group, action.Name)}
 	}
 	if p.ExecutionProfileID == nil {
-		if executionProfileID != nil {
+		if profile != nil {
 			return NotMatched{Reason: "policy matches unprofiled requests only"}
 		}
-	} else if executionProfileID == nil || *p.ExecutionProfileID != *executionProfileID {
+	} else if profile == nil || *p.ExecutionProfileID != profile.ID {
 		return NotMatched{Reason: fmt.Sprintf("policy requires execution profile %q", *p.ExecutionProfileID)}
 	}
-	return p.Kind.evaluate(ctx, action, arguments, visibility)
+	kind, ok := p.Kind.(listedKind)
+	if !ok {
+		return Indeterminate{Reason: "unknown policy evaluator"}
+	}
+	return kind.evaluate(ctx, action, arguments, visibility)
 }
+
+// CallerIdentity matches delegated execution regardless of the Action or profile ID.
+type CallerIdentity struct{}
+
+func (CallerIdentity) Type() store.PolicyKind { return store.PolicyCallerIdentity }
 
 // ExactActions matches a listed Action by name alone.
 type ExactActions struct{}

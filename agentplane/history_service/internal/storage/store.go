@@ -160,8 +160,9 @@ type Store struct {
 	nativeWriter *nativeBinding
 }
 
-// Options controls writes. Every reader supports packed entries regardless of these flags.
+// Options controls writes and Follow reads. Every reader supports packed entries regardless of these flags.
 type Options struct {
+	FollowLimits  FollowLimits
 	EventPackers  map[historypb.EventKind]*eventblock.Packer
 	AppendMetrics *AppendMetrics
 	SettleDeltas  bool
@@ -170,6 +171,10 @@ type Options struct {
 }
 
 func NewStore(db *sql.DB, options Options) *Store {
+	if options.FollowLimits == (FollowLimits{}) {
+		// Settings files predating follow_limits use the original page budgets.
+		options.FollowLimits = FollowLimits{Entries: FollowEntriesLimit, Settlements: FollowSettlementsLimit, MaxBytes: FollowBytesLimit}
+	}
 	return &Store{db: db, options: options}
 }
 

@@ -215,6 +215,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 		SessionRules:            sessionRules, EnvironmentRules: dispatchEnvironmentRules, PolicyReady: dispatchPolicyReady,
 		CentralTarget: s.GetCentralSampler(), Hub: hub, WatchLease: timing.dispatcherWatchLease,
 		WatchWriteTimeout:  s.GetWatchWriteTimeout().AsDuration(),
+		DispatchLimits:     s.GetDispatchLimits(),
 		SubscriptionLimits: s.GetSubscriptionLimits(),
 		MailboxLimits: store.MailboxLimits{
 			MessageBodyBytes:                int(s.GetMailboxMessageBodyLimitBytes()),

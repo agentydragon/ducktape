@@ -226,14 +226,15 @@ type CredentialRef struct {
 type ActionNames []string
 
 // ActionPolicy selects an Action evaluator and its inputs.
-// +kubebuilder:validation:XValidation:rule="self.type == 'exact_actions' ? (!has(self.schema) && !has(self.owner) && !has(self.repository) && !has(self.entities)) : self.type == 'argument_schema' ? (has(self.schema) && !has(self.owner) && !has(self.repository) && !has(self.entities)) : self.type == 'github_repository' ? (!has(self.schema) && has(self.owner) && has(self.repository) && !has(self.entities)) : self.type == 'github_public_repository' ? (!has(self.schema) && !has(self.owner) && !has(self.repository) && !has(self.entities)) : !has(self.schema) && !has(self.owner) && !has(self.repository) && has(self.entities)",message="Action policy fields must match type."
+// +kubebuilder:validation:XValidation:rule="self.type in ['exact_actions', 'caller_identity', 'github_public_repository'] ? (!has(self.schema) && !has(self.owner) && !has(self.repository) && !has(self.entities)) : self.type == 'argument_schema' ? (has(self.schema) && !has(self.owner) && !has(self.repository) && !has(self.entities)) : self.type == 'github_repository' ? (!has(self.schema) && has(self.owner) && has(self.repository) && !has(self.entities)) : !has(self.schema) && !has(self.owner) && !has(self.repository) && has(self.entities)",message="Action policy fields must match type."
+// +kubebuilder:validation:XValidation:rule="self.type == 'caller_identity' ? (!has(self.actions) && !has(self.executionProfileId)) : has(self.actions)",message="caller_identity takes no actions or profile ID; other evaluators require actions."
 type ActionPolicy struct {
 	// Type selects how the evaluator matches an Action request.
-	// +kubebuilder:validation:Enum=exact_actions;argument_schema;github_repository;github_public_repository;home_assistant_entity_control
+	// +kubebuilder:validation:Enum=caller_identity;exact_actions;argument_schema;github_repository;github_public_repository;home_assistant_entity_control
 	Type string `json:"type"`
 	// Actions lists Action names by ActionGroup key; the policy matches only these.
 	// +kubebuilder:validation:MinProperties=1
-	Actions map[string]ActionNames `json:"actions"`
+	Actions map[string]ActionNames `json:"actions,omitempty"`
 	// Schema is a plain JSON Schema over the arguments; properties alone never implies presence, so use required.
 	// +kubebuilder:validation:Schemaless
 	// +kubebuilder:pruning:PreserveUnknownFields
@@ -248,7 +249,7 @@ type ActionPolicy struct {
 	// Entities maps Home Assistant entity ids to the services allowed for each.
 	// +kubebuilder:validation:MinProperties=1
 	Entities map[string]ActionNames `json:"entities,omitempty"`
-	// ExecutionProfileID matches the resolved profile ID. Null or omission matches only unprofiled requests.
+	// ExecutionProfileID scopes listed Actions to the resolved profile ID. Null or omission matches only unprofiled requests.
 	// +nullable
 	// +kubebuilder:validation:MaxLength=200
 	// +kubebuilder:validation:Pattern=`^[a-z][a-z0-9_-]*$`

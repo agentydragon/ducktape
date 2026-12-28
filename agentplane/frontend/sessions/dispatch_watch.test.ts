@@ -14,6 +14,7 @@ import {
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { type ServedRpcWatch, stubRpcWatchFetch } from "../testing/rpc_watch";
 import { watchDispatches } from "./dispatch_watch";
+import { watchDispatchWorkset, type WorksetView } from "./dispatch_workset";
 import { LocalCommands } from "./local_commands";
 
 const SESSION = "session-1";
@@ -357,3 +358,108 @@ async function restoredStore(session: string) {
   await store.ready;
   return store;
 }
+
+it("keeps the tail past 1000 live through reconnect and restores both exact cursors", async () => {
+  const store = await restoredStore(SESSION);
+  const prefix = Array.from({ length: 1000 }, (_, i) => String(i).padStart(4, "0"));
+  await queued(store, "tail");
+  // An old tab persisted only the truncated filter.
+  await store.saveDispatchWatchResumeToken(SESSION, prefix, "legacy");
+  const ids = ["tail", ...prefix, "tail"];
+  stop = watchDispatches(store, SESSION, ids);
+  await settle();
+  const [head, tail] = fetchMock.served;
+  expect(head.request.filter?.commandIds).toEqual(prefix);
+  expect(head.request.resumeToken).toBe("legacy");
+  expect(tail.request.filter?.commandIds).toEqual(["tail"]);
+  expect(tail.request.resumeToken).toBe("");
+  head.send(caughtUp("head-current"));
+  await vi.waitFor(() => expect(store.dispatchWatchResumeToken(SESSION, prefix)).toBe("head-current"));
+  expect(store.getSnapshot().dispatchWatch?.connection.phase).toBe("connecting");
+  tail.send(dispatchFrame("tail", DeliveryState.QUEUED_IN_DISPATCHER, "row"));
+  tail.send(caughtUp("tail-current"));
+  await vi.waitFor(() => expect(store.getSnapshot().dispatchWatch?.connection.phase).toBe("live"));
+  tail.end();
+  await settle();
+  expect(store.getSnapshot().dispatchWatch?.connection.phase).toBe("reconnecting");
+  await vi.advanceTimersByTimeAsync(1000);
+  const resumed = fetchMock.served[2];
+  expect(resumed.request.resumeToken).toBe("tail-current");
+  resumed.send(dispatchFrame("tail", DeliveryState.RUNNER_ADMITTED, "changed"));
+  await vi.waitFor(() => expect(stateOf(store, "tail")).toBe(DeliveryState.RUNNER_ADMITTED));
+  expect(store.getSnapshot().dispatchWatch?.connection.phase).toBe("connecting");
+  resumed.send(caughtUp("tail-next"));
+  await vi.waitFor(() => expect(store.getSnapshot().dispatchWatch?.connection.phase).toBe("live"));
+  stop();
+  const restored = await restoredStore(SESSION);
+  expect(restored.dispatchWatchResumeToken(SESSION, prefix)).toBe("head-current");
+  expect(restored.dispatchWatchResumeToken(SESSION, ["tail"])).toBe("tail-next");
+  expect(restored.dispatchWatchResumeToken(SESSION, ids)).toBeNull();
+});
+
+it("repartitions on a smaller replica without reusing the old filter checkpoint", async () => {
+  const store = await restoredStore(SESSION);
+  for (const id of ["a", "b", "c"]) await queued(store, id);
+  stop = watchDispatches(store, SESSION, ["b", "c", "a"]);
+  await settle();
+  const first = fetchMock.served[0];
+  for (const id of ["a", "b", "c"]) first.send(dispatchFrame(id, DeliveryState.QUEUED_IN_DISPATCHER, id));
+  first.send(caughtUp("all"));
+  await vi.waitFor(() => expect(store.getSnapshot().dispatchWatch?.connection.phase).toBe("live"));
+  first.end();
+  await vi.advanceTimersByTimeAsync(1000);
+  const retry = fetchMock.served[1];
+  expect(retry.request.resumeToken).toBe("all");
+  expect(retry.request.acceptDispatchLimits).toBe(true);
+  retry.send({ frame: { case: "filterLimit", value: 2 } });
+  await settle();
+  const [, , pair, last] = fetchMock.served;
+  expect(pair.request.filter?.commandIds).toEqual(["a", "b"]);
+  expect(last.request.filter?.commandIds).toEqual(["c"]);
+  expect([pair.request.resumeToken, last.request.resumeToken]).toEqual(["", ""]);
+  last.send(dispatchFrame("c", DeliveryState.FAILED, "c-new"));
+  last.send(caughtUp("last"));
+  await vi.waitFor(() => expect(store.dispatchWatchResumeToken(SESSION, ["c"])).toBe("last"));
+  expect(store.getSnapshot().dispatchWatch?.connection.phase).toBe("connecting");
+  expect(stateOf(store, "a")).toBe(DeliveryState.QUEUED_IN_DISPATCHER);
+  pair.send(dispatchFrame("a", DeliveryState.DELIVERING_TO_RUNNER, "a-new"));
+  pair.send(caughtUp("pair"));
+  await vi.waitFor(() => expect(store.getSnapshot().dispatchWatch?.connection.phase).toBe("live"));
+  expect(stateOf(store, "b")).toBe(DeliveryState.UNKNOWN);
+  expect(stateOf(store, "c")).toBe(DeliveryState.FAILED);
+});
+
+it("uses each replacement's bounds and falls back to legacy bounds on reconnect", async () => {
+  const views: WorksetView[] = [];
+  stop = watchDispatchWorkset(SESSION, (view) => views.push(view));
+  await settle();
+  const [first] = fetchMock.served;
+  expect(first.request.acceptDispatchLimits).toBe(true);
+  const recentIssues = Array.from({ length: 21 }, (_, i) => ({ commandId: String(i), state: DeliveryState.FAILED }));
+  first.send({
+    frame: { case: "workset", value: { sessionId: SESSION, recentIssues, activeLimit: 1, recentPerCategoryLimit: 21 } },
+    resumeToken: "large",
+  });
+  await settle();
+  expect(views.at(-1)?.snapshot?.recentIssues).toHaveLength(21);
+  first.end();
+  await vi.advanceTimersByTimeAsync(1000);
+  const legacy = fetchMock.served[1];
+  expect(legacy.request.resumeToken).toBe("large");
+  legacy.send({
+    frame: { case: "workset", value: { sessionId: SESSION, recentIssues: recentIssues.slice(0, 20) } },
+    resumeToken: "legacy",
+  });
+  await settle();
+  expect(views.at(-1)?.snapshot?.recentIssues).toHaveLength(20);
+  legacy.send({
+    frame: {
+      case: "workset",
+      value: { sessionId: SESSION, recentIssues: recentIssues.slice(0, 2), recentPerCategoryLimit: 1 },
+    },
+    resumeToken: "invalid",
+  });
+  await settle();
+  expect(views.at(-1)?.stale).toBe(true);
+  expect(views.at(-1)?.snapshot?.recentIssues).toHaveLength(20);
+});

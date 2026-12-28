@@ -2,7 +2,7 @@
 import { Box, Tooltip } from "@mantine/core";
 import type { JSX } from "react";
 
-import { useHasDraft, authoredDraftKey } from "./draft_presence";
+import { useHasDraft, authoredDraftKey } from "../composer/draft_presence";
 import { IconPencil } from "../ui/icons";
 import { IconWithBadges } from "../ui/icon_with_badges";
 import { MarkGlyph } from "../ui/mark_glyph";

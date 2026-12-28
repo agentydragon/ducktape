@@ -180,8 +180,8 @@ _HOSTNAME = "agentplane-staging.allegedly.works"
 _ACTIONS_HOSTNAME = "agentplane-actions-staging.allegedly.works"
 _CALLER_IDENTITY_PROFILE = "caller_identity"
 _ACTION_SERVICE_PROFILE = "action_service"
-# Service-backed Actions approved for caller-Identity execution and exposed as direct tools pinned to that Identity.
 _ENVIRONMENT_ACTIONS = ("get", "list", "resume")
+# Service-backed Actions configured for caller-Identity execution and exposed as direct tools pinned to that Identity.
 _CALLER_ACTIONS = {
     "environments": [*_ENVIRONMENT_ACTIONS, *POOL_READ_ACTIONS],
     "sessions": [
@@ -980,7 +980,6 @@ def environment() -> Environment:
         ),
         egress=EgressProps(
             basic_action_rules=(
-                AutoApproveIf.exact_actions(actions=_CALLER_ACTIONS, execution_profile_id=_CALLER_IDENTITY_PROFILE),
                 # Static preset discovery has no execution profile. Launches still require approval.
                 AutoApproveIf.exact_actions(actions={actions.ORCHESTRATION_GROUP: ["list_launch_presets"]}),
             ),
@@ -1185,20 +1184,24 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         egress_upstream_ca_secrets=POSTGRES_CA_COPIES,
     )
     _allow_http_body_job_mimir_queries(chart, env)
-    pool_read = PolicySet(
-        chart,
-        "policy-set-storage-pool-read",
-        metadata=ApiObjectMetadata(name="storage-pool-read", namespace=env.namespace),
-        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=[Rule.storage_pool_read()])),
-    )
-    PolicyBinding(
-        chart,
-        "policy-binding-storage-pool-read",
-        metadata=ApiObjectMetadata(name=pool_read.name, namespace=env.namespace),
-        spec=git_owned_policy_binding_spec(
-            subject=PolicyBindingSpecForProviderSubject(all_identities=True), policy_sets=[pool_read.name]
-        ),
-    )
+    for name, rule in (
+        ("storage-pool-read", Rule.storage_pool_read()),
+        ("auto-approve-caller-identity", AutoApproveIf.caller_identity()),
+    ):
+        policy_set = PolicySet(
+            chart,
+            f"policy-set-{name}",
+            metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
+            spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=[rule])),
+        )
+        PolicyBinding(
+            chart,
+            f"policy-binding-{name}",
+            metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
+            spec=git_owned_policy_binding_spec(
+                subject=PolicyBindingSpecForProviderSubject(all_identities=True), policy_sets=[policy_set.name]
+            ),
+        )
     for name, storage_class in (("hdd-local", piraeus_storage.HDD_LOCAL), ("ssd-local", piraeus_storage.SSD_LOCAL)):
         StoragePool(
             chart,

@@ -1009,7 +1009,7 @@ respect Thread access, revocation and operator-private titles.
 
 ### `AUTHORED_THREAD_WINDOWED_STREAM` — stream an authored Thread's window like History
 
-**Unscheduled.** Replace [paged `ReadThread` then `WatchThread`](../frontend/sessions/message_sync.ts)
+**Unscheduled.** Replace [paged `ReadThread` then `WatchThread`](../frontend/threads/message_sync.ts)
 with one stream for the requested window and its changes. Follow the [stream conventions](../docs/grpc_services.md#watch-and-follow-rpcs)
 and compare [History sync](../docs/thread_view_sync.md). Verify opening a large Thread reads only
 that window, out-of-window edits stay off the stream and reconnect resumes without rereading it.

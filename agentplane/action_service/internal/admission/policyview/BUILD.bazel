@@ -8,6 +8,8 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policyview",
     deps = [
         "//agentplane/action_service/api:action_service_go_proto",
+        "//agentplane/action_service/client/executionprofile",
+        "//agentplane/action_service/internal/admission/catalog",
         "//agentplane/action_service/internal/admission/informer",
         "//agentplane/action_service/internal/admission/policies",
         "//agentplane/policy/client/reader",
@@ -25,6 +27,7 @@ go_test(
     embedsrcs = ["golden.json"],
     deps = [
         "//agentplane/action_service/api:action_service_go_proto",
+        "//agentplane/action_service/internal/admission/catalog",
         "//agentplane/action_service/internal/admission/informer",
         "//agentplane/policy/api:policy_service_go_proto",
         "@org_golang_google_protobuf//encoding/protojson",

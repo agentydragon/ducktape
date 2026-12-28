@@ -185,6 +185,7 @@ func checkRules(t *testing.T, a admission) {
 	a.check(t, "typed", object{"grants": []any{
 		object{"http": object{"hosts": []any{"api.example.com"}}},
 		object{"autoApprove": approve},
+		object{"autoApprove": object{"callerIdentity": object{}}},
 		object{"session": session},
 		object{"readStoragePoolInventory": object{}},
 		object{"autoApprove": object{"actions": approve["actions"], "argumentSchema": object{"type": "object"}}},
@@ -195,6 +196,9 @@ func checkRules(t *testing.T, a admission) {
 		"two-permissions":   {"session": session, "autoApprove": approve},
 		"wrong-operation":   {"session": object{"operations": []any{"OPERATION_RESUME"}, "targetIdentity": session["targetIdentity"]}},
 		"two-evaluators":    {"autoApprove": object{"actions": approve["actions"], "exactActions": object{}, "argumentSchema": object{}}},
+		"caller-actions":    {"autoApprove": object{"actions": approve["actions"], "callerIdentity": object{}}},
+		"caller-profile":    {"autoApprove": object{"executionProfileId": "caller", "callerIdentity": object{}}},
+		"missing-actions":   {"autoApprove": object{"exactActions": object{}}},
 		"missing-evaluator": {"autoApprove": object{"actions": approve["actions"]}},
 	} {
 		a.check(t, name, object{"grants": []any{grant}}, nil, false)
@@ -233,6 +237,10 @@ func checkRules(t *testing.T, a admission) {
 	check("github", true, object{"type": "githubApi", "credentialRef": credential, "githubApi": object{"repository": "example/repo", "stacks": object{"read": true}}})
 	check("postgres", true, object{"type": "postgres", "credentialRef": credential, "postgres": object{"host": "db.example.com", "port": int64(5432), "databases": []any{"db"}, "username": "reader"}})
 	check("egress", true, object{"type": "egress", "hosts": hosts, "credentialRef": object{"name": "token"}, "clusterInternal": false})
+	check("caller", true, object{"type": "action_auto_approve", "policy": object{"type": "caller_identity"}})
+	check("caller-with-actions", false, action("caller_identity", nil))
+	check("caller-with-profile", false, object{"type": "action_auto_approve", "policy": object{"type": "caller_identity", "executionProfileId": "caller"}})
+	check("exact-without-actions", false, object{"type": "action_auto_approve", "policy": object{"type": "exact_actions"}})
 	check("exact", true, action("exact_actions", nil))
 	check("null-profile", true, action("exact_actions", object{"executionProfileId": nil}))
 	check("profile", true, action("exact_actions", object{"executionProfileId": "calling-identity"}))

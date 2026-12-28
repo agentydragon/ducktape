@@ -22,6 +22,12 @@ export function actionPolicy(
       ...("uid" in subject ? { identity: subject } : { subject }),
       synced: true,
       autoApproveIf: [
+        {
+          binding: "all-identities",
+          policySet: "delegated",
+          index: 0,
+          policy: { kind: { case: "callerIdentity", value: {} } },
+        },
         policy("ready-sandbox-k2m9x", "test-coder", 0, ["get_file_contents", "list_commits", "search_code"]),
         {
           binding: "ready-sandbox-k2m9x",

@@ -225,8 +225,8 @@ caller-authored event actors record their verified UID when known.
 
 ## Action policies
 
-A `PolicySet` holds typed Action auto-approval rules. A `PolicyBinding` joins either
-an Identity or a namespaced ServiceAccount subject to sets by name, optionally until `expiresAt`.
+A `PolicySet` holds typed Action auto-approval rules. A `PolicyBinding` joins an Identity,
+all live Identities or a namespaced ServiceAccount subject to sets, optionally until `expiresAt`.
 PolicyService stores both in PostgreSQL and streams them to the Action Service for its configured
 policy namespace. Crossplane declarations can manage records through PolicyService.
 Every caller is an Identity: workload and MCP Connection bindings name Identities, and a
@@ -237,7 +237,12 @@ resolved sets and effective rules. These diagnostics come from the same current 
 admission; the Action Service does not persist a readiness condition. It never judges a binding's
 `expiresAt`: the Policy Controller deletes an expired binding.
 
-An `action_auto_approve` rule with a string `policy.executionProfileId` matches that exact resolved
+A grant with `autoApprove: {callerIdentity: {}}` matches all Actions running under the
+caller's delegated authority. Only the resolved execution mode determines this match. The rule accepts
+no arguments, Action list or profile selector. Discovery includes each configured Action/profile pair
+in that mode among the auto-approval candidates. The backend still checks the caller's grants.
+
+For rules listing Actions, a string `policy.executionProfileId` matches that exact resolved
 profile ID. A null or omitted selector matches only unprofiled requests. Within that scope, `exact_actions` matches a listed Action by name; `argument_schema`
 also requires the arguments to satisfy a JSON Schema with plain JSON Schema semantics, so
 `properties` alone never implies presence. `github_repository` requires a listed GitHub MCP call to
@@ -465,8 +470,8 @@ another principal. Ambiguous mutation replies end as `execution_unknown` without
 The `environments` and `sessions` Actions support per-Action profile allowlists. Discovery lists the
 allowed IDs. Submission rejects an explicit profile on an unprofiled Action, selects a sole allowed
 profile implicitly, and requires an explicit choice among multiple profiles. The request pins its
-profile at admission. Auto-approval matches the resolved profile ID, Action and arguments together.
-Unprofiled rules match only unprofiled requests. A request with no matching rule waits for an operator
+profile at admission. Auto-approval matches the resolved mode for `caller_identity`, or the profile ID,
+Action and arguments together for listed Actions. A request with no matching rule waits for an operator
 unless the caller required a policy decision. The decision covers that request's Action, arguments
 and profile. Each receiver still enforces its grants at execution.
 

@@ -1,3 +1,4 @@
+import { readDraftReceipts, submittedDrafts } from "./draft_receipts";
 import { Box, Button, Checkbox, Select, Group, Stack, Text } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 import { type JSX, useEffect, useState } from "react";
@@ -15,7 +16,7 @@ import { LifecycleFailure, ResumeSandboxButton } from "../sandboxes/lifecycle";
 import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../sandboxes/live";
 import { useRequiredSessionsLive } from "./live";
 import { ChronologicalDebugProvider } from "./chronological_debug";
-import { BackToThread, useThreadAttachment } from "./thread_links";
+import { BackToThread, useThreadAttachment } from "../thread_sessions/links";
 import { ThreadRenameFailure, ThreadTitle } from "./thread_title";
 import { ThreadStatusIndicator } from "./thread_status_indicator";
 import { installThreadFavicon } from "./thread_favicon";
@@ -38,8 +39,8 @@ import { CommandDeliveryHistory, DeliveryHistoryFallback } from "./command_deliv
 import { ThreadConversation } from "./conversation";
 import { OutstandingDispatchCommands, inlineDispatches } from "./thread_commands";
 import { useThreadDelivery } from "./thread_delivery";
-import { DEFAULT_COMPOSER_PLACEHOLDER, DraftOnlyComposer } from "./composer";
-import { useComposerDrafts } from "./composer_drafts";
+import { DEFAULT_COMPOSER_PLACEHOLDER, DraftOnlyComposer } from "../composer/composer";
+import { useComposerDrafts } from "../composer/drafts";
 import "./page.css";
 import "./conversation.css";
 
@@ -92,7 +93,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
   const threadWindowReady = sessionsLive.snapshot !== null;
   const [thread, setThread] = useState<ThreadView | null>(snapshotThread ?? null);
   const delivery = useThreadDelivery(threadId, !thread?.historical && thread?.metadata.threadId === threadId);
-  const drafts = useComposerDrafts(threadId, delivery.local);
+  const drafts = useComposerDrafts(threadId, readDraftReceipts, submittedDrafts(delivery.local));
   const notices = useThreadNotices(thread === null || thread.historical ? [] : [threadId]);
   const environment = useRequiredSandboxesLive();
   const inventoryFresh = sandboxInventoryFresh(environment);

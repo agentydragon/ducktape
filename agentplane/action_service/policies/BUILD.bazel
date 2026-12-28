@@ -41,6 +41,8 @@ py_library(
         ":github_public_repository",
         ":github_repository",
         ":home_assistant_entity_control",
+        ":kind",
+        "//agentplane/action_service:models",
         "@pypi//pydantic",
     ],
 )

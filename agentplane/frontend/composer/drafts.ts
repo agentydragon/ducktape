@@ -7,11 +7,6 @@ import { DraftAttachmentSchema, type DraftAttachment } from "../../app/api/app_s
 import { followConnect } from "../transport/connect";
 import { appServiceClient } from "../transport/app_service_client";
 import { Listeners } from "../transport/listeners";
-import { Operation } from "../../proto/command_pb";
-import { MAX_DISPATCH_BATCH } from "./client";
-import { readDispatchReceipts } from "./dispatch_workset";
-import type { LocalCommandSnapshot } from "./local_commands";
-
 import { authoredDraftKey, useDraftPresence } from "./draft_presence";
 
 interface Draft {
@@ -19,6 +14,8 @@ interface Draft {
   text: string;
   updatedAt: number;
 }
+
+export type DraftReceiptReader = (sessionId: string, drafts: readonly Draft[]) => AsyncIterable<string>;
 
 interface Edit extends Draft {
   baseRevisionId: string;
@@ -95,13 +92,13 @@ export class ComposerDrafts extends Listeners {
 
   constructor(
     private readonly threadId: string,
-    private readonly presence: ReturnType<typeof useDraftPresence> = null,
-    kind: "session" | "authored" = "session"
+    private readonly receipts: DraftReceiptReader | null,
+    private readonly presence: ReturnType<typeof useDraftPresence> = null
   ) {
     super();
     this.attachment = create(DraftAttachmentSchema, {
       target:
-        kind === "authored" ? { case: "authoredThreadId", value: threadId } : { case: "sessionId", value: threadId },
+        receipts === null ? { case: "authoredThreadId", value: threadId } : { case: "sessionId", value: threadId },
     });
     const account = presence?.verifiedAccount(this.scope);
     if (account) {
@@ -253,7 +250,7 @@ export class ComposerDrafts extends Listeners {
   }
 
   static authored(id: string, presence: ReturnType<typeof useDraftPresence>): ComposerDrafts {
-    const store = new ComposerDrafts(id, presence, "authored");
+    const store = new ComposerDrafts(id, null, presence);
     const active = posting.get(store.prefix);
     return active?.getAccount() === store.account ? active : store;
   }
@@ -472,44 +469,24 @@ export class ComposerDrafts extends Listeners {
     return false;
   }
 
-  observeOutbox(local: LocalCommandSnapshot): void {
-    for (const { command } of local.commands) {
-      if (command.operation.case === "submitInput") this.submitted.add(command.commandId);
-    }
+  observeOutbox(submitted: readonly string[]): void {
+    for (const id of submitted) this.submitted.add(id);
   }
 
   private async checkReceipts(): Promise<void> {
-    if (this.checkingReceipts) return;
+    if (!this.receipts || this.checkingReceipts) return;
     // A reload can outlive the local command and its echo. Reconcile saved
     // drafts once at startup, then check only inputs this tab knows were sent.
     const account = this.account;
     const candidates = this.shared.filter((draft) => this.recoverReceipts || this.submitted.has(draft.revisionId));
     this.checkingReceipts = true;
     try {
-      for (let offset = 0; offset < candidates.length; offset += MAX_DISPATCH_BATCH) {
-        const batch = candidates.slice(offset, offset + MAX_DISPATCH_BATCH);
-        const rows = await readDispatchReceipts(
-          this.threadId,
-          batch.map((draft) => draft.revisionId),
-          new AbortController().signal
-        );
+      for await (const id of this.receipts(this.threadId, candidates)) {
         if (this.account !== account) return;
-        for (const [index, { result }] of rows.entries()) {
-          if (result.case !== "dispatch") continue;
-          const receipt = result.value;
-          const command = receipt.command;
-          const draft = batch[index];
-          if (
-            receipt.operation === Operation.SUBMIT_INPUT &&
-            command?.commandId === draft.revisionId &&
-            command.operation.case === "submitInput" &&
-            command.operation.value.text === draft.text
-          ) {
-            this.record(draft.revisionId, "");
-            this.submitted.delete(draft.revisionId);
-          }
-        }
+        this.record(id, "");
+        this.submitted.delete(id);
       }
+      if (this.account !== account) return;
       this.recoverReceipts = false;
     } catch (error) {
       // A receipt outage must not block saving drafts. Retry on the next sync.
@@ -563,19 +540,26 @@ export interface ComposerDraftState extends Snapshot {
   sent: (revisionId?: string) => void;
 }
 
-export function useComposerDrafts(threadId: string, local: LocalCommandSnapshot | "authored"): ComposerDraftState {
+export function useComposerDrafts(
+  threadId: string,
+  receipts: DraftReceiptReader | null,
+  submitted?: readonly string[]
+): ComposerDraftState {
   // The draft-only composer unmounts when History arrives. Keep the picker with this tab's selection.
   const [pickerOpen, setPickerOpen] = useState(false);
   const presence = useDraftPresence();
-  const kind = local === "authored" ? "authored" : "session";
+
   const store = useMemo(
-    () => (kind === "authored" ? ComposerDrafts.authored(threadId, presence) : new ComposerDrafts(threadId, presence)),
-    [threadId, presence, kind]
+    () =>
+      receipts === null
+        ? ComposerDrafts.authored(threadId, presence)
+        : new ComposerDrafts(threadId, receipts, presence),
+    [threadId, presence, receipts]
   );
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   useEffect(() => {
-    if (local !== "authored") store.observeOutbox(local);
-  }, [store, local]);
+    if (submitted) store.observeOutbox(submitted);
+  }, [store, submitted]);
   useEffect(() => {
     const publish = () => {
       const { drafts, editor, pendingSync } = store.getSnapshot();

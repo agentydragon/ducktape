@@ -283,6 +283,7 @@ class ControlPlane(Construct):
             dispatcher_service_delegation=dispatcher_service_delegation,
             # The defaults the file has always spelled out.
             max_queued_per_session=1000,
+            dispatch_limits=config_pb2.DispatchLimits(active=1024, recent_per_category=20, filter_commands=1000),
             wake_budget=config_pb2.WakeBudget(
                 attempts_per_caller=10,
                 window=duration_pb2.Duration(seconds=60),

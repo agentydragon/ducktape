@@ -132,6 +132,48 @@ func TestFollowByteBoundAndOversizedEntry(t *testing.T) {
 	}
 }
 
+func TestFollowResumesAcrossConfiguredLimits(t *testing.T) {
+	db := testDB(t)
+	store := NewStore(db, Options{FollowLimits: FollowLimits{Entries: 3, Settlements: 1, MaxBytes: 512}})
+	sessionID := opened(t, store)
+	batch := entries(1, 7)
+	batch[0] = nativeEntry(1, strings.Repeat("x", 1024))
+	appendEntries(t, store, sessionID, batch...)
+	for _, cursor := range []uint64{2, 3} {
+		if err := postgres.Transaction(t.Context(), db, sql.TxOptions{}, func(tx *sql.Tx) error {
+			return recordSettlement(t.Context(), tx, sessionID, &historypb.SettledDeltas{CompletionCursor: cursor}, nil)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// First the oversized entry, then settlement overflow before cursor 3,
+	// then a full page of three entries, and finally the remaining two.
+	var after uint64
+	for _, through := range []uint64{1, 2, 5, 7} {
+		page := followPage(t, store, sessionID, after)
+		if page.ThroughCursor != through || page.LastCursor != 7 {
+			t.Fatalf("after %d: through %d, last %d", after, page.ThroughCursor, page.LastCursor)
+		}
+		assertEntries(t, page.Entries, batch[after:through]...)
+		if through == 2 || through == 5 {
+			if len(page.Settlements) != 1 || page.Settlements[0].GetCompletionCursor() != after+1 {
+				t.Fatalf("after %d: settlements %v", after, page.Settlements)
+			}
+		} else if len(page.Settlements) != 0 {
+			t.Fatalf("unexpected settlements after %d: %v", after, page.Settlements)
+		}
+		after = page.ThroughCursor
+	}
+	frames := store.ContextFrames(batch, nil)
+	if len(frames) != 3 {
+		t.Fatalf("got %d context frames, want 3", len(frames))
+	}
+	assertEntries(t, frames[0].GetEntries(), batch[0])
+	assertEntries(t, frames[1].GetEntries(), batch[1:4]...)
+	assertEntries(t, frames[2].GetEntries(), batch[4:]...)
+}
+
 func TestFollowFilterDoesNotDecodeOtherKinds(t *testing.T) {
 	db := testDB(t)
 	store := NewStore(db, Options{})

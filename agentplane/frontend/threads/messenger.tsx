@@ -10,7 +10,7 @@ import type { StreamConnection } from "../transport/stream_reader";
 import { displayableError } from "../transport/client";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { TopbarActions, TopbarTitle } from "../shell/topbar";
-import { interruptTurn, sessionThreadView } from "./client";
+import { interruptTurn, sessionThreadView } from "../sessions/client";
 import { UserMessage } from "../../../util/frontend/transcript/message";
 import { appServiceClient } from "../transport/app_service_client";
 import { InlineName } from "../ui/inline_name";
@@ -19,22 +19,22 @@ import { ChangeFailure } from "../ui/change_failure";
 import { IconPencil } from "../ui/icons";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder } from "../ui/placeholder";
-import { Composer } from "./composer";
-import { useComposerDrafts, type ComposerDraftState } from "./composer_drafts";
-import { useCacheAccount } from "./draft_presence";
+import { Composer } from "../composer/composer";
+import { useComposerDrafts, type ComposerDraftState } from "../composer/drafts";
+import { useCacheAccount } from "../composer/draft_presence";
 import { useOperatorThreadStates } from "./operator_thread_states";
-import { useRequiredSessionsLive } from "./live";
-import { threadDisplayStatus, sessionActivityFresh, observedSession } from "./thread_status";
-import { ThreadStatusIndicator } from "./thread_status_indicator";
-import { attachedID, deliveryStopped, pendingThread, setupThread } from "./attachments";
-import { publish, revision } from "./authored_client";
+import { useRequiredSessionsLive } from "../sessions/live";
+import { threadDisplayStatus, sessionActivityFresh, observedSession } from "../sessions/thread_status";
+import { ThreadStatusIndicator } from "../sessions/thread_status_indicator";
+import { attachedID, deliveryStopped, pendingThread, setupThread } from "../thread_sessions/attachments";
+import { publish, revision } from "./client";
 import { followMessages } from "./message_sync";
-import { IndexDetails } from "./thread_index_provider";
-import { ReadProgress, ReadFailure, ThreadReadMarker } from "./thread_read";
-import { ThreadActions, LifecycleFailure } from "./thread_actions";
-import { InspectLink, useDelivery } from "./thread_links";
-import "./authored.css";
-import "./thread_title.css";
+import { IndexDetails } from "./index_provider";
+import { ReadProgress, ReadFailure, ThreadReadMarker } from "./read_state";
+import { ThreadActions, LifecycleFailure } from "./lifecycle";
+import { InspectLink, useDelivery } from "../thread_sessions/links";
+import "./messenger.css";
+import "../sessions/thread_title.css";
 
 function DiscoverSessions({ id, uid }: { id: string; uid: string }): JSX.Element {
   const details = useContext(IndexDetails);
@@ -65,6 +65,7 @@ function DiscoverSessions({ id, uid }: { id: string; uid: string }): JSX.Element
             <InspectLink
               session={sessionId}
               id={id}
+              titleText={view.metadata.name ?? sessionId}
               label={current.length > 1 ? "Inspect " + sessionId.slice(0, 8) : undefined}
             />
           </Group>
@@ -78,7 +79,7 @@ export function AuthoredRoute(): JSX.Element {
   const { id = "" } = useParams();
   const [params] = useSearchParams();
   const session = params.get("session") ?? sessionStorage.getItem("agentplane:authored:session:" + id) ?? "";
-  const drafts = useComposerDrafts(id, "authored");
+  const drafts = useComposerDrafts(id, null);
   const account = useCacheAccount();
   return (
     <Messenger
@@ -258,7 +259,7 @@ function Messenger({
           />
           <ReadProgress id={id} />
           {linked ? (
-            <InspectLink session={session} id={id} />
+            <InspectLink session={session} id={id} titleText={attached?.metadata.name ?? session} />
           ) : (
             thread?.agent?.uid && <DiscoverSessions id={id} uid={thread.agent.uid} />
           )}

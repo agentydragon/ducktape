@@ -1,8 +1,7 @@
 # Session frontend
 
-`thread_index.tsx` renders the Thread list and `authored.tsx` the messenger.
-`thread_index_provider.tsx` shares the attachment watches and preview budget.
-Session pages use `thread_links.tsx` for navigation without loading the messenger.
+[Threads](../threads/README.md) owns authored conversations. Sessions uses
+[`thread_sessions/links.tsx`](../thread_sessions/links.tsx) for navigation.
 
 `home.tsx` owns the Sessions landing page, and `session_list.tsx` owns the grouped
 Session list used there and in the sidebar. `sandbox_threads.tsx` and `new_thread_form.tsx`
@@ -11,7 +10,7 @@ and the Thread tab favicon belong with that navigation.
 Dispatcher mailbox watches and their Thread-facing badge and hook live in `../notifications`.
 
 `page.tsx` resolves the selected Session and its live availability. `conversation.tsx`
-connects synchronization with command delivery; `composer.tsx` owns the draft, keyboard handling,
+connects synchronization with command delivery; `../composer/composer.tsx` owns the draft, keyboard handling,
 and send/interrupt controls; `history_row_views.tsx` renders history rows,
 and `virtualized_history.tsx` adapts Thread rows to the shared `util/frontend/transcript` viewport.
 The shared [`history_geometry.ts`](../../../util/frontend/transcript/history_geometry.ts) owns height evidence and row positions;

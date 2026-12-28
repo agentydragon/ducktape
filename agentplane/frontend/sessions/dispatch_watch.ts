@@ -6,8 +6,8 @@ import type { StreamConnection } from "../transport/stream_reader";
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
 import { canonicalDispatchCommandIds, type LocalCommands } from "./local_commands";
 
-/** `DispatchFilter.command_ids`' bound; the commands past it go unwatched. */
-const MAX_WATCHED_COMMANDS = 1000;
+// Older Dispatchers cannot suggest a smaller filter. Keep every initial request compatible with them.
+const LEGACY_FILTER_LIMIT = 1000;
 
 const INITIAL_CATCH_UP_TIMEOUT_MS = 60_000;
 
@@ -15,9 +15,10 @@ async function saveCursor(
   store: LocalCommands,
   sessionId: string,
   commandIds: readonly string[],
-  token: string
+  token: string,
+  filters: ReadonlySet<string>
 ): Promise<void> {
-  if (!(await store.saveDispatchWatchResumeToken(sessionId, commandIds, token))) {
+  if (!(await store.saveDispatchWatchResumeToken(sessionId, commandIds, token, filters))) {
     throw new Error("Dispatcher watch progress could not be saved locally");
   }
 }
@@ -25,7 +26,56 @@ async function saveCursor(
 /** Keeps `store` current with the Dispatcher's rows for `commandIds` of one Session,
  * through the App's plain Dispatcher proxy. Returns the function that stops it. */
 export function watchDispatches(store: LocalCommands, sessionId: string, commandIds: readonly string[]): () => void {
-  const asked = canonicalDispatchCommandIds(commandIds).slice(0, MAX_WATCHED_COMMANDS);
+  const ids = canonicalDispatchCommandIds(commandIds);
+  let stops: (() => void)[] = [];
+  let confirmed = false;
+  let generation = 0;
+  function stop() {
+    generation++;
+    for (const close of stops) close();
+    stops = [];
+  }
+  function start(limit: number) {
+    stop();
+    const current = generation;
+    const batches: string[][] = [];
+    for (let i = 0; i < ids.length; i += limit) batches.push(ids.slice(i, i + limit));
+    const filters = new Set(batches.map((batch) => JSON.stringify(batch)));
+    const states: StreamConnection[] = batches.map(() => ({ phase: "connecting", since: Date.now() }));
+    stops = batches.map((batch, index) =>
+      watchBatch(
+        store,
+        sessionId,
+        batch,
+        filters,
+        (connection) => {
+          if (generation !== current) return;
+          states[index] = connection;
+          const aggregate =
+            states.find((state) => state.phase === "reconnecting") ??
+            states.find((state) => state.phase === "connecting") ??
+            connection;
+          if (aggregate.phase === "live") confirmed = true;
+          store.setDispatchWatch({ connection: aggregate, confirmed });
+        },
+        (smaller) => {
+          if (generation === current) start(smaller);
+        }
+      )
+    );
+  }
+  start(LEGACY_FILTER_LIMIT);
+  return stop;
+}
+
+function watchBatch(
+  store: LocalCommands,
+  sessionId: string,
+  asked: string[],
+  filters: ReadonlySet<string>,
+  publish: (connection: StreamConnection) => void,
+  split: (limit: number) => void
+): () => void {
   let resumeToken = store.dispatchWatchResumeToken(sessionId, asked);
   // A fresh snapshot is only complete at its first CaughtUp. Until then, don't persist per-row
   // cursors: if the stream ends partway through, the next connection must repeat the snapshot.
@@ -34,17 +84,17 @@ export function watchDispatches(store: LocalCommands, sessionId: string, command
   // A connection is current only once it applies a CaughtUp: until then it stands as connecting, and an outage's
   // clock runs on from the drop. The topbar's grace absorbs a lease renewal's clean close.
   let caughtUp = false;
-  let confirmed = false;
   let reported: StreamConnection = { phase: "connecting", since: Date.now() };
   const report = (connection: StreamConnection) => {
     reported = connection;
-    store.setDispatchWatch({ connection, confirmed });
+    publish(connection);
   };
   report(reported);
   const stopWatch = followConnect(
     (options) =>
       sessionDispatcherClient.watchDispatches(
         {
+          acceptDispatchLimits: true,
           filter: { scope: { case: "sessionId", value: sessionId }, commandIds: asked },
           resumeToken: resumeToken ?? "",
         },
@@ -58,6 +108,12 @@ export function watchDispatches(store: LocalCommands, sessionId: string, command
       },
       onFrame: async ({ frame, resumeToken: checkpoint }) => {
         try {
+          if (frame.case === "filterLimit") {
+            if (checkpoint || frame.value < 1 || frame.value >= asked.length)
+              throw new Error("Invalid Dispatcher filter limit");
+            split(frame.value);
+            return;
+          }
           if (!checkpoint) throw new Error("Dispatcher watch frame omitted its resume token");
           if (frame.case === "dispatch") {
             const receipt = frame.value;
@@ -74,7 +130,7 @@ export function watchDispatches(store: LocalCommands, sessionId: string, command
               throw new Error("Dispatcher state could not be saved locally");
             }
             if (!snapshotPending) {
-              await saveCursor(store, sessionId, asked, checkpoint);
+              await saveCursor(store, sessionId, asked, checkpoint, filters);
               resumeToken = checkpoint;
             }
           } else if (frame.case === "caughtUp") {
@@ -93,11 +149,11 @@ export function watchDispatches(store: LocalCommands, sessionId: string, command
                 }
               }
             }
-            await saveCursor(store, sessionId, asked, checkpoint);
+            await saveCursor(store, sessionId, asked, checkpoint, filters);
             resumeToken = checkpoint;
             snapshotPending = false;
             if (!caughtUp) {
-              caughtUp = confirmed = true;
+              caughtUp = true;
               report({ phase: "live", since: Date.now() });
             }
           } else {

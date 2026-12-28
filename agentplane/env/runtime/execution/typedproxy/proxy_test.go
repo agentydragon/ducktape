@@ -340,7 +340,8 @@ func TestResumeWaitsForPreviousHandleCleanup(t *testing.T) {
 				entered: make(chan struct{}), release: make(chan struct{}),
 				failure: tc.failure, err: tc.err,
 			}
-			client := connect(t, testProxy(t, b))
+			proxy := testProxy(t, b)
+			client := connect(t, proxy)
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			scope := &pb.ExecutionScope{Attribution: &pb.ExecutionScope_SessionId{SessionId: "one"}}
@@ -351,6 +352,9 @@ func TestResumeWaitsForPreviousHandleCleanup(t *testing.T) {
 			go func() { received <- resume(ctx, client, scope, id, "resume") }()
 			select {
 			case <-b.entered:
+				if slots := proxy.activeSlots(); slots != 1 {
+					t.Errorf("resume during handle cleanup used %d slots, want 1", slots)
+				}
 			case err := <-received:
 				t.Fatalf("resumed without cleanup: %v", err)
 			case <-ctx.Done():

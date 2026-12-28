@@ -16,11 +16,11 @@ import { mountWithTopbar } from "../testing/topbar";
 import type { FrameHandlers, StreamConnection } from "../transport/stream_reader";
 import { createAppQueryClient } from "../transport/query";
 import { DEGRADED_AFTER_MS } from "../transport/stream_status";
-import { AuthoredRoute } from "./authored";
-import type * as AttachmentsModule from "./attachments";
-import { pendingThread } from "./attachments";
-import type * as AuthoredClientModule from "./authored_client";
-import type * as ComposerDraftsModule from "./composer_drafts";
+import { AuthoredRoute } from "./messenger";
+import type * as AttachmentsModule from "../thread_sessions/attachments";
+import { pendingThread } from "../thread_sessions/attachments";
+import type * as AuthoredClientModule from "./client";
+import type * as ComposerDraftsModule from "../composer/drafts";
 import type * as ConnectModule from "../transport/connect";
 
 const mocks = vi.hoisted(() => ({
@@ -29,7 +29,7 @@ const mocks = vi.hoisted(() => ({
   setup: vi.fn<() => Promise<void>>(),
   publish: vi.fn<typeof AuthoredClientModule.publish>(),
 }));
-vi.mock("./authored_client", async (importOriginal) => ({
+vi.mock("./client", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthoredClientModule>()),
   publish: mocks.publish,
 }));
@@ -39,7 +39,7 @@ vi.mock("./message_sync", () => ({
     return () => {};
   },
 }));
-vi.mock("./attachments", async (importOriginal) => ({
+vi.mock("../thread_sessions/attachments", async (importOriginal) => ({
   ...(await importOriginal<typeof AttachmentsModule>()),
   setupThread: mocks.setup,
 }));
@@ -51,10 +51,10 @@ vi.mock("../transport/connect", async (importOriginal) => ({
     return () => {};
   },
 }));
-vi.mock("./live", () => ({
+vi.mock("../sessions/live", () => ({
   useRequiredSessionsLive: () => ({ snapshot: null, health: null, stream: liveStream("Threads") }),
 }));
-vi.mock("./composer_drafts", async (importOriginal) => ({
+vi.mock("../composer/drafts", async (importOriginal) => ({
   ...(await importOriginal<typeof ComposerDraftsModule>()),
   useComposerDrafts: (): ComposerDraftsModule.ComposerDraftState => ({
     drafts: [],

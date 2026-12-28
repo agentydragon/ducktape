@@ -40,6 +40,8 @@ function displayPolicy(policy: ActionPolicy): ActionPolicy {
   const evaluator = policy.evaluator;
   const shared = { actions: policy.actions, executionProfileId: policy.executionProfileId };
   switch (evaluator.case) {
+    case "callerIdentity":
+      return create(ActionPolicySchema, { type: "caller_identity" });
     case "exactActions":
       return create(ActionPolicySchema, { ...shared, type: "exact_actions" });
     case "argumentSchema":
