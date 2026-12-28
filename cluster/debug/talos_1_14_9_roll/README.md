@@ -11,7 +11,7 @@ Times are UTC.
 | --------------- | ------- | ------------------------------------------------------------------------------------ |
 | `ovh-ns103656`  | done    | Cordoned 16:06, upgraded 16:18–16:25, uncordoned 16:26                               |
 | `ovh-ns103711`  | done    | Cordoned 17:21, upgraded 17:22–17:32, uncordoned 17:34, backup service back by 17:56 |
-| `ovh-ns1001419` | next    | 3 CNPG primaries, BuildBuddy worker VM; NVMe                                         |
+| `ovh-ns1001419` | done    | Cordoned 18:08, upgraded 18:13–18:15, uncordoned 18:17, recovered by 18:19           |
 | `ovh-ns104963`  | blocked | Repair out-of-sync volumes first; 6 primaries, BuildBuddy worker VM                  |
 | `ovh-ns104952`  | blocked | Same volumes; 10 primaries                                                           |
 | `ovh-ns102453`  | waiting | Agent sandboxes `public-coder-threads-{8,12}`; large volumes, see below              |
@@ -79,6 +79,17 @@ of the log, so the cause is unknown.
 Maintenance mode for `session-archive-db-hdd` was set at 17:20:55. At 17:21:37 Flux applied the Cluster
 and the PDB was recreated in the same second. The drain still succeeded.
 
+### First control plane (`ovh-ns1001419`)
+
+The upgrade took 86 seconds on NVMe. `cdviz/db`, `nix-cache/attic-db` and `study-casino/study-casino-db`
+primaries moved to `ovh-ns104963`, and etcd leadership to `ovh-ns104952`. They were not moved back.
+
+A BuildBuddy KVM worker accepted a CI job just as the drain began, so its drain took about 5 minutes. Its
+shutdown grace is about 24 hours. Check for running work before draining, and let it finish.
+
+A KubeVirt label contains the measured TSC frequency, so its name changed (`tsc-frequency-3407999000` →
+`-3408001000`). A strict label comparison fails on it.
+
 ### GitLab and image pulls
 
 Draining the node with the only GitLab webservice Pod made new pulls from
@@ -86,5 +97,5 @@ Draining the node with the only GitLab webservice Pod made new pulls from
 
 ### Network results so far
 
-`nebula1` queue length is 5000 on both upgraded nodes, with no transmit drops in the first minutes after
-each return. Both carried light traffic then. Compare again after a day with normal load.
+`nebula1` queue length is 5000 on all upgraded nodes, with no transmit drops in the first minutes after
+each return. The workers carried light traffic then, and `ovh-ns1001419` has not been measured separately yet. Compare again after a day with normal load.
