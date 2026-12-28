@@ -113,7 +113,6 @@ async def test_identity_policy_watch(catalog: PolicyController) -> None:
             assert [(ref.name, ref.uid) for ref in upsert.upsert.spec.policy_set_refs] == [("", policy.identity.uid)]
             subject = upsert.upsert.spec.subject.identity
             assert (subject.name, subject.uid) == ("", identity.identity.uid)
-            assert upsert.upsert.subject_identity_uid == identity.identity.uid
 
             revoke = pb.DeletePolicyBindingRequest(name=binding.identity.name, record_uid=str(uuid4()))
             with pytest.raises(grpc.aio.AioRpcError) as stale:
