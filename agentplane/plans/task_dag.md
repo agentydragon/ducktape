@@ -28,6 +28,7 @@ Also wanted in the short to medium term, unranked:
 
 - [One map of callers to RPCs](#service_caller_method_map--one-map-of-callers-to-rpcs).
 - [Thinner gRPC Actions](#action_grpc_bridge_thin--derive-grpc-actions-from-their-rpcs).
+- [Agent-facing RPCs](#agent-facing-rpcs) · [prioritized inventory](agent_rpc_actions.md).
 - [Requests for temporary permissions](#agent_permission_requests--request-and-manage-permissions-on-an-identity).
 - [A consistent title bar](#page_title_bar--one-title-bar-layout-across-pages).
 
@@ -804,6 +805,11 @@ flowchart LR
     DATABASE_READER_DESIGN[Design: whether to restore read-only database access]
     PAGE_TITLE_BAR[Candidate: one title bar layout across pages]
     ACTION_GRPC_BRIDGE_THIN[Candidate: derive gRPC Actions from their RPCs]
+    AGENT_RPC_SUBSCRIPTIONS[Candidate: inspect Session subscriptions]
+    SUBSCRIPTION_AUTHORIZATION_DESIGN[Deferred: subscription authority, section 2] --> AGENT_RPC_WATCHES[Blocked: manage watches from Code Mode]
+    AGENT_RPC_SUBSCRIPTIONS --> AGENT_RPC_WATCHES
+    AGENT_RPC_RECEIPTS[Decision: recover Action results without a shell]
+    AGENT_RPC_SENDER[Decision: attribute messages sent through Actions]
     VM_STARTUP_LATENCY[Later: measure production VM startup]
     ACTION_SURFACES_DESIGN[Decision: where and in what states Actions render]
     EGRESS_RELAY_RENAME[Deferred: rename egress sidecar to relay]
@@ -922,11 +928,10 @@ callers, unknown methods and direct use of a delegated-only method are tested.
 ### `ACTION_GRPC_BRIDGE_THIN` — derive gRPC Actions from their RPCs
 
 **Candidate; operator, 2026-12-28.** Publishing an RPC as an Action should need only its annotation.
-Today a group also needs an executor package, an [executor kind](../action_service/api/executor_kind.proto),
-settings rules, a [Python roster](../action_service/catalog.py) and per-Action lists in
-[staging](../../cluster/cdk8s/agentplane/staging.py). [#28702](https://github.com/agentydragon/ducktape/pull/28702)
-touches 28 files to publish two RPCs. The lists also drift: `sessions/attach` is annotated but missing
-from staging's, so it is not a direct tool.
+Existing delegated groups now [derive direct tools](../action_service/README.md#direct-tools).
+Adding a service still needs an [executor kind](../action_service/api/executor_kind.proto),
+[registration](../action_service/internal/services/services.go) and
+[deployment settings](../../cluster/cdk8s/agentplane/staging.py).
 
 Proposed order:
 
@@ -936,8 +941,8 @@ Proposed order:
 2. **Caller authority by default.** Every published RPC runs as the caller, as an Action without a
    profile already does. Annotate only the RPCs that may also run with the Action Service's authority.
    A deployment must still allow that authority, and the receiving service still authorizes the call.
-3. **Direct tools by default.** The MCP edge already lists only tools that policy approves for the
-   caller, so `direct_tools` need not repeat the choice. Check the tool count agents then see.
+3. **Discovery cost.** Check the tool count agents see through the MCP edge and the
+   [sampler catalog](../sampler/SPEC.md#action-tools) as more RPCs become Actions.
 4. **Names from the RPC.** Use the full method name in requests and policies, and `Service__Method` for
    tools. Check MCP clients' name length limits. Accept old names until policies, the frontend and
    agent guides have moved. Stored requests keep their old names and stay readable.
@@ -969,6 +974,26 @@ databases still hold its grants.
 
 **Exit:** the reader is restored under the chosen ownership, or its grants are revoked in every
 database and the role is dropped.
+
+### Agent-facing RPCs
+
+**Operator request, 2026-12-28.** Let agents complete routine work via Actions without a shell.
+Start with the [prioritized RPC inventory](agent_rpc_actions.md). Existing delegated groups can
+proceed independently of the bridge refactor. Priorities below are proposed.
+
+- **`AGENT_RPC_SUBSCRIPTIONS` · P0 candidate.** Publish Dispatcher list and get. From a notice,
+  identify the watch and its current state, including expiry or provider refusal. Check pagination
+  and isolation between Identities.
+- **`AGENT_RPC_RECEIPTS` · P0 decision.** How should Code Mode recover a pending Action?
+  Prefer a direct caller-scoped receipt lookup over submitting a second Action to inspect the
+  first. Review approval and recursion behavior with [a lost reply](agent_rpc_actions.md#recover-an-action-result).
+- **`AGENT_RPC_WATCHES` · P1 blocked** on subscription reads and the
+  [deferred authorization decision](#subscription_authorization_design--auto-allow-and-operator-approved-subscriptions).
+  Create, renew and cancel a watch from Code Mode. Recover an uncertain create without a duplicate
+  and verify that source denial stops delivery.
+- **`AGENT_RPC_SENDER` · P1 decision.** Can an agent send a mailbox message without an Environment?
+  Review [sender attribution](agent_rpc_actions.md#send-a-message) before exposing the write.
+  Sender receipt reads can proceed independently.
 
 ### `PAGE_TITLE_BAR` — one title bar layout across pages
 
