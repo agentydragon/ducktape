@@ -13,7 +13,7 @@ import {
   type SessionSummary,
   SessionSummarySchema,
 } from "../../../history_service/api/history_service_pb";
-import { ThreadMetadataSchema, type ThreadMetadata } from "../../../app/api/app_service_pb";
+import { SessionMetadataSchema, type SessionMetadata } from "../../../app/api/app_service_pb";
 import {
   AttachedSchema,
   type Attached,
@@ -42,7 +42,7 @@ import { confirmedCommandIds, type SessionHistoryState, type SessionHistorySync 
 type PartialMessage<T extends { $typeName: string }> = Partial<Omit<T, "$typeName" | "$unknown">>;
 
 export type ThreadViewInit = {
-  metadata?: PartialMessage<ThreadMetadata> & { archived?: boolean };
+  metadata?: PartialMessage<SessionMetadata> & { archived?: boolean };
   historical?: boolean;
   summary?: PartialMessage<Omit<SessionSummary, "attached" | "environmentName" | "environmentUid">> & {
     attached?:
@@ -64,7 +64,7 @@ export type ObservedHostedSessionInit = {
 
 /** A minimal Dispatcher activity override for an observed Environment Hosted Session. */
 export function observedHostedSession(
-  threadId: string,
+  sessionId: string,
   {
     activeTurnId = "",
     pendingCommands = 0,
@@ -74,13 +74,13 @@ export function observedHostedSession(
   }: ObservedHostedSessionInit = {}
 ): MessageInitShape<typeof SessionSchema> {
   return {
-    sessionId: threadId,
+    sessionId,
     status: {
       activity: {
         kind: {
           case: "observed",
           value: {
-            sessionId: threadId,
+            sessionId,
             activeTurnId,
             pendingCommands,
             host: {
@@ -102,11 +102,11 @@ export function observedHostedSession(
 
 /** Dispatcher activity for an Environment Hosted Session whose exact Environment is down. */
 export function environmentDownSession(
-  threadId: string,
+  sessionId: string,
   cause: SessionActivity_EnvironmentDown_Cause = SessionActivity_EnvironmentDown_Cause.SUSPENDED
 ): MessageInitShape<typeof SessionSchema> {
   return {
-    sessionId: threadId,
+    sessionId,
     status: {
       activity: {
         kind: {
@@ -118,8 +118,13 @@ export function environmentDownSession(
   };
 }
 
-export function threadView({ metadata = {}, summary = {}, historical, ...init }: ThreadViewInit = {}): SessionListItem {
-  const threadId = metadata.threadId ?? summary.sessionId ?? "10000000-0000-4000-8000-000000000001";
+export function sessionListFixture({
+  metadata = {},
+  summary = {},
+  historical,
+  ...init
+}: ThreadViewInit = {}): SessionListItem {
+  const sessionId = metadata.sessionId ?? summary.sessionId ?? "10000000-0000-4000-8000-000000000001";
   const sandbox = { name: "composer-test", uid: "20000000-0000-4000-8000-000000000001" };
   const { environment, ...summaryFields } = summary;
   const sandboxInit = Object.hasOwn(summary, "environment") ? environment : sandbox;
@@ -139,7 +144,7 @@ export function threadView({ metadata = {}, summary = {}, historical, ...init }:
   };
   const attachedInit = Object.hasOwn(summary, "attached") ? summary.attached : {};
   const specInit = attachedInit !== undefined && Object.hasOwn(attachedInit, "spec") ? attachedInit.spec : spec;
-  const sessionInit = Object.hasOwn(init, "session") ? init.session : observedHostedSession(threadId);
+  const sessionInit = Object.hasOwn(init, "session") ? init.session : observedHostedSession(sessionId);
   const sessionPlacement =
     sessionInit?.placement !== undefined
       ? create(SessionPlacementSchema, sessionInit.placement)
@@ -150,7 +155,7 @@ export function threadView({ metadata = {}, summary = {}, historical, ...init }:
     attachedInit === undefined
       ? undefined
       : create(AttachedSchema, {
-          sessionId: threadId,
+          sessionId,
           lastCursor: 1n,
           harnessState: HarnessState.RUNNING,
           activeTurnId: "",
@@ -176,7 +181,7 @@ export function threadView({ metadata = {}, summary = {}, historical, ...init }:
     kind: {
       case: "observed",
       value: create(HarnessSessionSchema, {
-        sessionId: threadId,
+        sessionId,
         host: defaultHost,
       }),
     },
@@ -203,7 +208,7 @@ export function threadView({ metadata = {}, summary = {}, historical, ...init }:
     sessionInit === undefined
       ? undefined
       : create(SessionSchema, {
-          sessionId: sessionInit.sessionId ?? threadId,
+          sessionId: sessionInit.sessionId ?? sessionId,
           placement: sessionPlacement,
           status: sessionStatus,
           createdAt: sessionInit.createdAt,
@@ -211,7 +216,7 @@ export function threadView({ metadata = {}, summary = {}, historical, ...init }:
           identity: sessionInit.identity,
         });
   const summaryInit = {
-    sessionId: threadId,
+    sessionId,
     foldedThrough: 1n,
     feedStatus: FeedStatus.ACTIVE,
     ...summaryFields,
@@ -221,8 +226,8 @@ export function threadView({ metadata = {}, summary = {}, historical, ...init }:
   };
   return {
     metadata: {
-      ...create(ThreadMetadataSchema, {
-        threadId,
+      ...create(SessionMetadataSchema, {
+        sessionId,
         createdAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
         ...metadata,
       }),
@@ -234,8 +239,8 @@ export function threadView({ metadata = {}, summary = {}, historical, ...init }:
   };
 }
 
-export const THREAD: SessionListItem = threadView({
-  metadata: { name: "Test thread" },
+export const THREAD: SessionListItem = sessionListFixture({
+  metadata: { name: "Test Session" },
   summary: { environment: { name: "composer-test", uid: "20000000-0000-4000-8000-000000000001" } },
 });
 
@@ -251,7 +256,7 @@ export function viewState({
   activeTurn?: string | null;
 } = {}): ThreadEntity {
   return create(ThreadEntitySchema, {
-    sessionId: THREAD.metadata.threadId,
+    sessionId: THREAD.metadata.sessionId,
     projectionEpoch: "test-epoch",
     entityId: "current",
     cursor: 1n,
@@ -273,7 +278,7 @@ export function viewState({
   });
 }
 
-export function threadState({
+export function sessionPageState({
   rows = [viewState()],
   held = rows,
   caughtUp = true,
@@ -287,7 +292,7 @@ export function threadState({
   caughtUp?: boolean;
   /** How long a window that has not caught up has been catching up, when its reads are not failing. */
   catchingUpFor?: number;
-  /** How long the thread's reads have been failing, if they are. */
+  /** How long the Session's reads have been failing, if they are. */
   reconnectingFor?: number | null;
   windowError?: string | null;
   error?: string | null;
@@ -337,14 +342,14 @@ export function entity(value: MessageInitShape<typeof ThreadEntitySchema>["entit
   });
 }
 
-/** Serves every body at once, over an empty thread with no command rows, except the `stopped` ones
+/** Serves every body at once, over an empty Session with no command rows, except the `stopped` ones
  * (by `owner:field`), whose reads failed before any of them arrived and which `retry` reads again. */
 export function serving(
   bodies: ReadonlyMap<string, string>,
   stopped: ReadonlyMap<string, () => void> = new Map(),
   loading: ReadonlySet<string> = new Set()
 ): SessionHistorySync {
-  const empty = threadState({ rows: [] });
+  const empty = sessionPageState({ rows: [] });
   return {
     HistoryProvider: ({ children }) => <>{children}</>,
     useHistory: () => empty,

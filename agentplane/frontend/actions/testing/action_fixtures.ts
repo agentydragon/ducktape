@@ -130,7 +130,7 @@ export const ACTIONS: ActionRequest[] = [
     arguments: { repository: "test-owner/test-repository", query: "auto_allow" },
     title: "search test-repository for auto_allow",
     idempotencyKey: "visual-auto-approved",
-    caller: { namespace: "agentplane-visual", name: "ready-sandbox" },
+    caller: { namespace: "agentplane-visual", name: "ready-environment" },
     state: ActionState.SUCCEEDED,
     version: 3n,
     createdAt: timestampAgo(15 * 60_000),
@@ -144,7 +144,7 @@ export const ACTIONS: ActionRequest[] = [
           reasonCode: PolicyDecision_ReasonCode.AUTO_APPROVE,
           evidence: {
             bindings: [
-              { namespace: "agentplane-visual", name: "ready-sandbox-github-public", resourceVersion: "12345" },
+              { namespace: "agentplane-visual", name: "ready-environment-github-public", resourceVersion: "12345" },
             ],
             policySets: [{ namespace: "agentplane-visual", name: "fixture_auto_allow", generation: 1n }],
             matched: {
@@ -176,7 +176,7 @@ export const ACTIONS: ActionRequest[] = [
     arguments: { note_id: "test-missing-note" },
     title: "read the missing test note",
     idempotencyKey: "visual-tool-error",
-    caller: { namespace: "agentplane-visual", name: "ready-sandbox" },
+    caller: { namespace: "agentplane-visual", name: "ready-environment" },
     state: ActionState.SUCCEEDED,
     version: 4n,
     createdAt: timestampAgo(10 * 60_000),
@@ -234,7 +234,7 @@ export const GMAIL_DRAFT_ACTION: ActionRequest = create(ActionRequestSchema, {
   title: "prepare the release email",
   description: "Check the recipients and body before approving.",
   idempotencyKey: "visual-gmail-draft-completed",
-  caller: { namespace: "agentplane-visual", name: "ready-sandbox" },
+  caller: { namespace: "agentplane-visual", name: "ready-environment" },
   state: ActionState.SUCCEEDED,
   version: 4n,
   createdAt: timestampAgo(7 * 60_000),

@@ -245,7 +245,7 @@ export class LocalCommands {
   private channel?: BroadcastChannel;
   readonly ready: Promise<void>;
 
-  constructor(readonly threadId: string) {
+  constructor(readonly sessionId: string) {
     this.ready = this.refresh();
   }
   getSnapshot = (): LocalCommandSnapshot => this.snapshot;
@@ -255,7 +255,7 @@ export class LocalCommands {
       this.channel = openChannel();
       if (this.channel) {
         this.channel.onmessage = ({ data }) => {
-          if (data === this.threadId) void this.refresh();
+          if (data === this.sessionId) void this.refresh();
         };
       }
       window.addEventListener("focus", this.onFocus);
@@ -298,7 +298,7 @@ export class LocalCommands {
     const pending = tx.objectStore("pending_commands");
     const echoes = tx.objectStore("input_echoes");
     const cursors = tx.objectStore("dispatch_watch_cursors");
-    const sessionId = this.threadId;
+    const sessionId = this.sessionId;
     try {
       const [rows, inputs, saved] = await Promise.all([
         request<CommandRow[]>(pending.index("session").getAll(sessionId)),
@@ -438,7 +438,7 @@ export class LocalCommands {
     if (
       receipt.commandId !== id ||
       !receipt.environmentUid ||
-      receipt.sessionId !== this.threadId ||
+      receipt.sessionId !== this.sessionId ||
       !original ||
       original.commandId !== id ||
       !original.operation.case ||
@@ -471,7 +471,7 @@ export class LocalCommands {
   private withReceipt(existing: LocalCommand, dispatch: Dispatch): LocalCommand {
     const { command } = existing;
     if (dispatch.commandId !== command.commandId) throw new Error("Dispatcher receipt has a different command id");
-    if (dispatch.sessionId !== this.threadId) throw new Error("Dispatcher receipt has a different Session");
+    if (dispatch.sessionId !== this.sessionId) throw new Error("Dispatcher receipt has a different Session");
     if (dispatch.command && !sameCommand(command, dispatch.command))
       throw new Error("Dispatcher stored a different command payload");
     if (dispatch.admission) {
@@ -526,7 +526,7 @@ export class LocalCommands {
   }
 
   dispatchWatchResumeToken(sessionId: string, ids: readonly string[]): string | null {
-    if (sessionId !== this.threadId) throw new Error("Dispatcher watch belongs to a different Session");
+    if (sessionId !== this.sessionId) throw new Error("Dispatcher watch belongs to a different Session");
     return [this.watch, ...(this.watch.siblings ?? [])].find((cursor) => sameFilter(cursor, ids))?.token ?? null;
   }
   async saveDispatchWatchResumeToken(
@@ -535,7 +535,7 @@ export class LocalCommands {
     token: string,
     filters?: ReadonlySet<string>
   ): Promise<boolean> {
-    if (sessionId !== this.threadId || !token) throw new Error("Invalid Dispatcher watch cursor");
+    if (sessionId !== this.sessionId || !token) throw new Error("Invalid Dispatcher watch cursor");
     try {
       await this.transaction((data) => {
         const { siblings = [], ...latest } = data.watch;

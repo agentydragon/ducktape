@@ -7,7 +7,7 @@ import type { EnvironmentDescriptor } from "../../controlplane/environments/api/
 import { displayableError } from "../transport/client";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
-import { type SessionListItem, getThread } from "./inventory";
+import { type SessionListItem, getSessionListItem } from "./inventory";
 import { attachSession } from "./dispatcher_client";
 import { sessionEnvironmentUid } from "./placement";
 import { Harness } from "../../proto/session_pb";
@@ -19,10 +19,10 @@ import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../environments
 import { useRequiredSessionsLive } from "./live";
 import { ChronologicalDebugProvider } from "./history/chronological_debug";
 import { BackToThread, useThreadAttachment } from "../thread_sessions/links";
-import { ThreadRenameFailure, ThreadTitle } from "./session_title";
+import { SessionRenameFailure, SessionTitle } from "./session_title";
 import { SessionStatusIndicator } from "./session_status_indicator";
 import { installThreadFavicon } from "./session_favicon";
-import { sessionActivityFresh, sessionMaterializationLabel, threadDisplayStatus } from "./session_status";
+import { sessionActivityFresh, sessionMaterializationLabel, sessionDisplayStatus } from "./session_status";
 import {
   sandboxReady,
   sandboxStarting,
@@ -30,7 +30,7 @@ import {
   sandboxSuspended,
   suspensionReason,
 } from "../environments/environment_status";
-import { useThreadNotices } from "../notifications/thread_notices";
+import { useSessionNotices } from "../notifications/session_notices";
 import { TopbarTitle } from "../shell/topbar";
 import { finishSessionCreate, withinSessionCreate } from "../observability/tracing";
 import { useFrontendConfig } from "../app_config/frontend_config";
@@ -91,65 +91,70 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
   const showInput = attachment?.guarded === false || direct;
   const openDeliveryHistory = () => setHistorySession(sessionId);
   const sessionsLive = useRequiredSessionsLive();
-  const snapshotThread = sessionsLive.snapshot?.threads.find((candidate) => candidate.metadata.threadId === sessionId);
+  const snapshotItem = sessionsLive.snapshot?.sessionItems.find(
+    (candidate) => candidate.metadata.sessionId === sessionId
+  );
   const threadWindowReady = sessionsLive.snapshot !== null;
-  const [thread, setThread] = useState<SessionListItem | null>(snapshotThread ?? null);
-  const delivery = useThreadDelivery(sessionId, !thread?.historical && thread?.metadata.threadId === sessionId);
+  const [sessionItem, setSessionItem] = useState<SessionListItem | null>(snapshotItem ?? null);
+  const delivery = useThreadDelivery(
+    sessionId,
+    !sessionItem?.historical && sessionItem?.metadata.sessionId === sessionId
+  );
   const drafts = useComposerDrafts(
     { kind: "session", id: sessionId, receipts: readDraftReceipts },
     submittedDrafts(delivery.local)
   );
-  const notices = useThreadNotices(thread === null || thread.historical ? [] : [sessionId]);
+  const notices = useSessionNotices(sessionItem === null || sessionItem.historical ? [] : [sessionId]);
   const environment = useRequiredSandboxesLive();
   const inventoryFresh = sandboxInventoryFresh(environment);
   const target =
-    thread === null || thread.historical
+    sessionItem === null || sessionItem.historical
       ? undefined
-      : thread.session
-        ? sessionEnvironmentUid(thread.session)
-        : thread.summary.environmentUid;
+      : sessionItem.session
+        ? sessionEnvironmentUid(sessionItem.session)
+        : sessionItem.summary.environmentUid;
   // The top bar and the composer read the one Environment row, so they cannot disagree about it.
   const sandbox = environment.snapshot?.find(
-    (candidate) => thread !== null && Boolean(target) && candidate.uid === target
+    (candidate) => sessionItem !== null && Boolean(target) && candidate.uid === target
   );
   // History can omit the name or still describe the previous placement after a handoff.
   // A detached Session can retain a display name without a live target.
   const recordedName =
-    !target || thread?.summary.environmentUid === target ? thread?.summary.environmentName : undefined;
+    !target || sessionItem?.summary.environmentUid === target ? sessionItem?.summary.environmentName : undefined;
   const sandboxLabel = sandbox?.name || recordedName || target || "Unavailable";
-  const topbarStatus = threadDisplayStatus(snapshotThread, sessionActivityFresh(sessionsLive));
+  const topbarStatus = sessionDisplayStatus(snapshotItem, sessionActivityFresh(sessionsLive));
   // A failed read of the Thread; changes report at their own controls.
   const [error, setError] = useState<string | null>(null);
   const frontendConfig = useFrontendConfig();
   const traceSearch = frontendConfig?.traceSearch ?? null;
   const langfuseSearch = frontendConfig?.langfuseSearch ?? null;
-  const placement = thread?.session?.placement?.kind;
+  const placement = sessionItem?.session?.placement?.kind;
   const harness =
-    attachedHarness(thread?.summary.attached) ??
+    attachedHarness(sessionItem?.summary.attached) ??
     (placement?.case === "centralSamplerV1"
       ? Harness.CENTRAL_SAMPLER
       : placement?.case === "environmentHosted"
         ? placement.value.harness
         : undefined);
   const { commandsRequireReadySandbox } = harnessBehavior(harness);
-  const materialization = thread?.session?.status?.materialization;
+  const materialization = sessionItem?.session?.status?.materialization;
   const materializationUnconfirmed =
     materialization === SessionStatus_Materialization.FAILED ||
     materialization === SessionStatus_Materialization.UNKNOWN;
-  const showConversation = !materializationUnconfirmed || Boolean(thread?.summary.projectionEpoch);
+  const showConversation = !materializationUnconfirmed || Boolean(sessionItem?.summary.projectionEpoch);
   const detached =
-    thread?.metadata.threadId === sessionId &&
-    !thread.historical &&
-    thread.session?.status?.acceptsDetachedInput === true;
+    sessionItem?.metadata.sessionId === sessionId &&
+    !sessionItem.historical &&
+    sessionItem.session?.status?.acceptsDetachedInput === true;
   const [destination, setDestination] = useState<string | null>(null);
-  const attachChange = itemMutation("thread", sessionId, "attach", `Attach thread ${sessionId} to an Environment`);
+  const attachChange = itemMutation("thread", sessionId, "attach", `Attach sessionItem ${sessionId} to an Environment`);
   const attach = useMutation({
     ...attachChange,
     mutationFn: ({ generation, environment }: { generation: bigint; environment: EnvironmentDescriptor }) =>
       attachSession(sessionId, generation, environment.uid),
   });
   const attaching = useMutationProgress(attachChange.mutationKey);
-  const session = thread?.session;
+  const session = sessionItem?.session;
   const storeUid = session?.status?.harnessStoreUid;
   const candidates =
     detached && session?.status?.hasNativeContinuation && inventoryFresh && session.identity?.uid
@@ -165,7 +170,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
   const selected = candidates.find((candidate) => candidate.uid === destination);
   const notice = detached
     ? "Session detached. Messages queue until you attach an Environment with the retained storage."
-    : thread?.historical
+    : sessionItem?.historical
       ? null
       : session?.status?.detached
         ? "Session detached. The previous Environment was deleted. You can still read the conversation."
@@ -175,7 +180,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
             inventoryFresh &&
             !sandboxReady(sandbox)
           ? "Execution Environment is unavailable. Central sampling controls remain available."
-          : thread &&
+          : sessionItem &&
             environment.snapshot &&
             (target
               ? sandboxNotice(sandbox, inventoryFresh)
@@ -186,14 +191,14 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
     : sandboxComposerPlaceholder(sandbox, inventoryFresh);
   const canQueueCommands =
     detached ||
-    (!thread?.historical &&
+    (!sessionItem?.historical &&
       !materializationUnconfirmed &&
       commandsRequireReadySandbox &&
       inventoryFresh &&
       sandbox !== undefined &&
       ((suspended && sandbox.configuration?.wakeOnSend) || sandboxStarting(sandbox)));
   const canResumeSandbox =
-    !thread?.historical &&
+    !sessionItem?.historical &&
     !materializationUnconfirmed &&
     commandsRequireReadySandbox &&
     inventoryFresh &&
@@ -202,15 +207,15 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
   useEffect(() => {
     let current = true;
     setError(null);
-    if (snapshotThread) {
-      setThread(snapshotThread);
+    if (snapshotItem) {
+      setSessionItem(snapshotItem);
     } else if (!threadWindowReady) {
-      setThread(null);
+      setSessionItem(null);
     } else {
-      setThread(null);
-      void withinSessionCreate(sessionId, () => getThread(sessionId)).then(
+      setSessionItem(null);
+      void withinSessionCreate(sessionId, () => getSessionListItem(sessionId)).then(
         (view) => {
-          if (current) setThread(view);
+          if (current) setSessionItem(view);
         },
         (reason: unknown) => {
           if (current) setError(displayableError(reason));
@@ -220,13 +225,13 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
     return () => {
       current = false;
     };
-  }, [snapshotThread, threadWindowReady, sessionId]);
+  }, [snapshotItem, threadWindowReady, sessionId]);
   useEffect(() => {
-    if (thread !== null) finishSessionCreate(sessionId);
-  }, [thread, sessionId]);
+    if (sessionItem !== null) finishSessionCreate(sessionId);
+  }, [sessionItem, sessionId]);
   const documentTitle = settingsOpen
     ? appDocumentTitle("/", true)
-    : threadDocumentTitle(thread?.metadata.name, sessionId, topbarStatus);
+    : threadDocumentTitle(sessionItem?.metadata.name, sessionId, topbarStatus);
   useEffect(() => {
     document.title = documentTitle;
   }, [documentTitle]);
@@ -235,37 +240,39 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
     [topbarStatus.kind, topbarStatus.closed, topbarStatus.stale]
   );
   return (
-    <ChronologicalDebugProvider key={sessionId} threadId={sessionId}>
+    <ChronologicalDebugProvider key={sessionId} sessionId={sessionId}>
       <TopbarTitle>
         <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
-          {thread && (
+          {sessionItem && (
             <SessionStatusIndicator
               sessionId={sessionId}
               kind={topbarStatus.kind}
               label={topbarStatus.label}
               stale={topbarStatus.stale}
               closed={topbarStatus.closed}
-              status={notices.bySession.get(thread.metadata.threadId)}
-              live={notices.live.has(thread.metadata.threadId)}
+              status={notices.bySession.get(sessionItem.metadata.sessionId)}
+              live={notices.live.has(sessionItem.metadata.sessionId)}
             />
           )}
           {attachment?.id && <BackToThread session={sessionId} id={attachment.id} />}
-          <Box className="agentplane-thread-heading">
-            <ThreadTitle
-              className="agentplane-thread-heading-name"
-              threadId={sessionId}
-              thread={thread}
+          <Box className="agentplane-session-heading">
+            <SessionTitle
+              className="agentplane-session-heading-name"
+              sessionId={sessionId}
+              sessionItem={sessionItem}
               onRenamed={(metadata) =>
-                setThread((current) =>
-                  current && current.metadata.threadId === metadata.threadId
+                setSessionItem((current) =>
+                  current && current.metadata.sessionId === metadata.sessionId
                     ? { ...current, metadata: { ...metadata, archived: current.metadata.archived } }
                     : current
                 )
               }
             />
-            {thread && (
-              <Text size="xs" c="dimmed" className="agentplane-thread-heading-sandbox">
-                {thread.historical ? "Historical transcript · read only" : `${sandboxLabel} · ${harnessLabel(harness)}`}
+            {sessionItem && (
+              <Text size="xs" c="dimmed" className="agentplane-session-heading-environment">
+                {sessionItem.historical
+                  ? "Historical transcript · read only"
+                  : `${sandboxLabel} · ${harnessLabel(harness)}`}
               </Text>
             )}
           </Box>
@@ -276,7 +283,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
         opened={historySession === sessionId}
         onClose={() => setHistorySession(null)}
       />
-      {(!thread || !showConversation) && <DeliveryHistoryFallback onOpen={openDeliveryHistory} />}
+      {(!sessionItem || !showConversation) && <DeliveryHistoryFallback onOpen={openDeliveryHistory} />}
       <Stack style={{ flex: 1, minHeight: 0 }}>
         {error && (
           <Text role="alert" c="red">
@@ -284,20 +291,20 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
           </Text>
         )}
         {/* The rename in the header and the composer's Resume Environment report here. */}
-        <ThreadRenameFailure threadId={sessionId} />
+        <SessionRenameFailure sessionId={sessionId} />
         {sandbox && <LifecycleFailure sandbox={sandbox} />}
-        {thread && materializationUnconfirmed && (
+        {sessionItem && materializationUnconfirmed && (
           <Text role="alert" c="red">
-            {sessionMaterializationLabel(thread)}
+            {sessionMaterializationLabel(sessionItem)}
           </Text>
         )}
-        {thread?.historical ? (
+        {sessionItem?.historical ? (
           <Text role="status" c="dimmed">
             Historical transcript. Showing retained history in read-only mode; archive status can still be changed from
             the list.
           </Text>
         ) : (
-          thread?.metadata.archived && (
+          sessionItem?.metadata.archived && (
             <Text role="status" c="dimmed">
               Session archived. Showing retained Session history; sending and runtime controls are unavailable.
             </Text>
@@ -337,17 +344,17 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
             {notice}
           </Text>
         )}
-        {(!thread || !showConversation) && showInput && <DraftOnlyComposer drafts={drafts} />}
-        {thread && showConversation && (
+        {(!sessionItem || !showConversation) && showInput && <DraftOnlyComposer drafts={drafts} />}
+        {sessionItem && showConversation && (
           <sync.HistoryProvider key={sessionId} sessionId={sessionId}>
-            <ProjectionEpochContext.Provider value={thread.summary.projectionEpoch ?? ""}>
+            <ProjectionEpochContext.Provider value={sessionItem.summary.projectionEpoch ?? ""}>
               <ThreadConversation
                 showInput={showInput}
-                threadId={sessionId}
+                sessionId={sessionId}
                 drafts={drafts}
-                thread={thread}
+                sessionItem={sessionItem}
                 available={
-                  !thread.historical &&
+                  !sessionItem.historical &&
                   !materializationUnconfirmed &&
                   inventoryFresh &&
                   (commandsRequireReadySandbox ? sandboxReady(sandbox) : sandbox !== undefined)
@@ -366,7 +373,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
             </ProjectionEpochContext.Provider>
           </sync.HistoryProvider>
         )}
-        {attachment?.guarded && !thread?.historical && (
+        {attachment?.guarded && !sessionItem?.historical && (
           <Checkbox
             mb="sm"
             label="Send directly to Session"
@@ -379,7 +386,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
             onChange={(event) => setDirect(event.currentTarget.checked)}
           />
         )}
-        {thread && materializationUnconfirmed && !thread.summary.projectionEpoch && (
+        {sessionItem && materializationUnconfirmed && !sessionItem.summary.projectionEpoch && (
           <OutstandingDispatchCommands
             delivery={delivery}
             items={inlineDispatches(delivery)}

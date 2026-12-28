@@ -87,8 +87,8 @@ agentplane_vitest_test(
 )
 
 ts_library(
-    name = "thread_notices",
-    srcs = ["thread_notices.tsx"],
+    name = "session_notices",
+    srcs = ["session_notices.tsx"],
     tsconfig = "//agentplane/frontend:tsconfig",
     deps = [
         ":mailbox_watch",

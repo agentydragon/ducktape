@@ -7,7 +7,7 @@ import pytest_asyncio
 import pytest_bazel
 from playwright.async_api import Locator, Page, expect
 
-from agentplane.frontend.testing.app import BOUND_CONNECTION, IDLE_THREAD, AgentplaneFixture, Flag, Scene
+from agentplane.frontend.testing.app import BOUND_CONNECTION, IDLE_SESSION, AgentplaneFixture, Flag, Scene
 from agentplane.frontend.testing.visual_assertions import (
     _focus,
     _in_viewport,
@@ -51,7 +51,7 @@ async def _close_navigation_for_strip(page: Page, viewport: Viewport) -> Locator
 
 
 async def _mount_thread_sidebar(page: Page, app: AgentplaneFixture) -> Locator:
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await _open_phone_navigation(page)
     return page.locator(".agentplane-actions-sidebar")
 
@@ -63,7 +63,7 @@ async def test_actions_attention_strip_over_thread(
 ) -> None:
     """A queue longer than the strip shows: the first two cards, and the rest behind "Show 2 more"."""
     await app.set_flag(Flag.PENDING_ACTION_OVERFLOW)
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     page = view.page
     strip = await _close_navigation_for_strip(page, viewport)
     await expect(strip.get_by_role("button", name="Approve inspect running demo pods")).to_be_visible()
@@ -87,7 +87,7 @@ async def test_actions_attention_strip_keeps_expansion_after_decision(
 ) -> None:
     """Approving on a details page opened from the expanded strip returns to the thread still expanded."""
     await app.set_flag(Flag.PENDING_ACTION_OVERFLOW)
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     page = view.page
     strip = await _close_navigation_for_strip(page, viewport)
     await strip.get_by_role("button", name="Show 2 more").click()
@@ -106,7 +106,7 @@ async def test_actions_attention_strip_keeps_expansion_after_decision(
 @pytest.mark.parametrize("sidebar_open", [False, True], ids=["sidebar_closed", "sidebar_open"])
 @pytest.mark.parametrize(
     "route",
-    ["/", f"/sessions/{IDLE_THREAD}", "/sandboxes", "/sandboxes/ready-sandbox", "/actions"],
+    ["/", f"/sessions/{IDLE_SESSION}", "/sandboxes", "/sandboxes/ready-environment", "/actions"],
     ids=["landing", "thread", "sandboxes", "sandbox", "actions"],
 )
 async def test_pending_actions_on_every_route(
@@ -116,7 +116,7 @@ async def test_pending_actions_on_every_route(
     strip under the top bar while it is closed, and neither on the Actions page, which is the queue."""
     await app.set_flag(Flag.PENDING_ACTIONS)
     if route.startswith("/sessions/"):
-        await app.mount_thread(IDLE_THREAD)
+        await app.mount_session(IDLE_SESSION)
     else:
         await app.mount_app(route)
     await view.check(context="fixture ready")
@@ -129,7 +129,7 @@ async def test_pending_actions_on_every_route(
     await expect(strip).to_have_count(0 if sidebar_open or route == "/actions" else 1)
     await expect(page.locator(".agentplane-actions-sidebar")).to_have_count(0 if route == "/actions" else 1)
 
-    if route == f"/sessions/{IDLE_THREAD}" and sidebar_open:
+    if route == f"/sessions/{IDLE_SESSION}" and sidebar_open:
         section = page.locator(".agentplane-actions-sidebar")
         await expect(section.locator(".agentplane-actions-sidebar-toggle")).to_have_attribute("aria-expanded", "true")
         await expect(section.get_by_text("restart the test backup service")).to_be_visible()
@@ -151,7 +151,7 @@ async def test_pending_actions_on_every_route(
 
 async def test_actions_sidebar_resize(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.PENDING_ACTIONS)
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     page = view.page
     section = page.locator(".agentplane-actions-sidebar")
     await expect(section.locator(".agentplane-actions-sidebar-toggle")).to_have_attribute("aria-expanded", "true")
@@ -445,7 +445,7 @@ async def test_action_argument_layouts(
             "sandbox",
             "exec",
             {
-                "name": "script-sandbox",
+                "name": "script-environment",
                 "script": 'for f in *.txt; do\n  printf "%s\\n" "$f"\ndone',
                 "timeout_seconds": 60,
                 "max_output_bytes": 4096,
@@ -454,12 +454,22 @@ async def test_action_argument_layouts(
             "Working directory /workspace",
             id="sandbox-exec",
         ),
-        pytest.param("sandbox", "create", {"name": "new-sandbox", "template": "python"}, "python", id="sandbox-create"),
         pytest.param(
-            "sandbox", "get", {"name": "inspected-sandbox"}, "Inspect sandbox inspected-sandbox", id="sandbox-get"
+            "sandbox", "create", {"name": "new-environment", "template": "python"}, "python", id="sandbox-create"
         ),
         pytest.param(
-            "sandbox", "dispose", {"name": "disposed-sandbox"}, "Dispose sandbox disposed-sandbox", id="sandbox-dispose"
+            "sandbox",
+            "get",
+            {"name": "inspected-environment"},
+            "Inspect sandbox inspected-environment",
+            id="sandbox-get",
+        ),
+        pytest.param(
+            "sandbox",
+            "dispose",
+            {"name": "disposed-environment"},
+            "Dispose sandbox disposed-environment",
+            id="sandbox-dispose",
         ),
         pytest.param("sandbox", "list", {}, "List sandboxes", id="sandbox-list"),
         pytest.param("grocy_sf", "products_list", {"detail": "full"}, "List Grocy products", id="grocy-products"),
@@ -634,7 +644,7 @@ async def test_action_argument_fallbacks_use_json_view(
     await app.show_action_preview(
         group, name, {"vendor_field": "fixture"}, presentation_contract=action_presentation_contract(group, name)
     )
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     page = view.page
 
     title = f"review {name.replace('_', ' ')}"
@@ -723,7 +733,7 @@ async def capture_long_ssh_preview_scrolled(view: VisualPage, app: AgentplaneFix
     """The fully expanded 55-line SSH preview stays a bounded box that scrolls to its end."""
     await app.set_flag(Flag.PENDING_ACTIONS)
     await app.build(Scene.LONG_PENDING_ACTION)
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await view.check(context="fixture ready")
     page = view.page
     await _open_phone_navigation(page)
@@ -773,12 +783,12 @@ async def test_actions_raw_switches(view: VisualPage, app: AgentplaneFixture) ->
 async def test_sandbox_egress_watch(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
     # On a phone the harness refuses the watch: age the outage so its skeleton and caption show.
     await app.age_outage(6000)
-    await app.mount_app("/sandboxes/ready-sandbox?tab=egress_log")
+    await app.mount_app("/sandboxes/ready-environment?tab=egress_log")
     page = view.page
-    await expect(page.get_by_text("Requests made as Identity sandbox-policy-identity", exact=False)).to_be_visible()
+    await expect(page.get_by_text("Requests made as Identity environment-policy-identity", exact=False)).to_be_visible()
     if viewport == MOBILE:
         await expect(
-            page.get_by_role("status", name="Waiting for Egress decisions of Identity sandbox-policy-identity")
+            page.get_by_role("status", name="Waiting for Egress decisions of Identity environment-policy-identity")
         ).to_be_visible()
         await expect(
             page.get_by_text(re.compile(r"^Waiting for Egress decisions of Identity .* · \d+ s$"))
@@ -791,7 +801,7 @@ async def test_sandbox_egress_watch(view: VisualPage, app: AgentplaneFixture, vi
 
 @DESKTOP_AND_MOBILE
 async def test_sandbox_status_raw_switches(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/sandboxes/ready-sandbox?tab=status")
+    await app.mount_app("/sandboxes/ready-environment?tab=status")
     await view.check(context="fixture ready")
     page = view.page
     await expect(page.get_by_role("rowheader", name="ServiceAccount", exact=True)).to_have_count(0)
@@ -1203,7 +1213,7 @@ async def test_volumes_inventory_last_seen(view: VisualPage, app: AgentplaneFixt
     await app.age_outage(10000)
     await app.mount_app("/volumes")
     table = view.page.get_by_role("table", name="Retained volumes")
-    await expect(table.get_by_role("link", name="ready-sandbox")).to_be_visible()
+    await expect(table.get_by_role("link", name="ready-environment")).to_be_visible()
     await expect(view.page.get_by_text("Last seen 10 s ago")).to_be_visible()
     uid = "98f6fba0-f271-4533-a721-b15667023ab1"
     await expect(table.get_by_role("button", name=f"Delete volume {uid}", exact=True)).to_be_disabled()
@@ -1223,7 +1233,9 @@ async def test_volumes_inventory(view: VisualPage, app: AgentplaneFixture) -> No
     table = view.page.get_by_role("table", name="Retained volumes")
     await expect(table.get_by_text("builds", exact=True)).to_be_visible()
     await expect(table.get_by_text("Unpooled", exact=True)).to_be_visible()
-    await expect(table.get_by_role("link", name="ready-sandbox")).to_have_attribute("href", "#/sandboxes/ready-sandbox")
+    await expect(table.get_by_role("link", name="ready-environment")).to_have_attribute(
+        "href", "#/sandboxes/ready-environment"
+    )
     uid = "98f6fba0-f271-4533-a721-b15667023ab1"
     delete = table.get_by_role("button", name=f"Delete volume {uid}", exact=True)
     await expect(delete).to_be_visible()
@@ -1250,7 +1262,7 @@ async def test_volumes_inventory(view: VisualPage, app: AgentplaneFixture) -> No
     await delete.click()
     await dialog.get_by_role("button", name="Delete volume", exact=True).click()
     await expect(dialog).to_have_count(0)
-    await expect(table.get_by_role("link", name="ready-sandbox")).to_be_visible()
+    await expect(table.get_by_role("link", name="ready-environment")).to_be_visible()
     await expect(table.get_by_text(uid[:8], exact=True)).to_have_count(0)
     await expect(search).to_have_value("DirectoryTree")
     await expect(details).to_have_js_property("open", True)
@@ -1265,7 +1277,7 @@ async def test_volumes_session_link_shows_name(view: VisualPage, app: Agentplane
     """A HarnessStore row links to its Session by IconLogs and the Session name, not the raw id."""
     await app.mount_app("/volumes")
     table = view.page.get_by_role("table", name="Retained volumes")
-    link = table.get_by_role("link", name="Running thread")
+    link = table.get_by_role("link", name="Running session")
     await expect(link).to_be_visible()
     await expect(link).to_have_attribute("href", "#/sessions/5f1c4a2e-0000-4000-8000-000000000002")
     await view.capture(target=link.locator("xpath=ancestor::tr[1]"))
@@ -1302,7 +1314,7 @@ async def test_sandbox_form_test_coder_preset_layout(view: VisualPage, app: Agen
 
 @DESKTOP_AND_MOBILE
 async def test_launch_with_existing_identity(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.bind_sandbox_identity("ready-sandbox", "referenced-identity")
+    await app.bind_environment_identity("ready-environment", "referenced-identity")
     await app.mount_app("/sandboxes?preset=test-coder")
     await view.page.get_by_role("combobox", name="Identity name", exact=True).fill("referenced")
     await view.page.get_by_role("option", name="referenced-identity", exact=True).click()
@@ -1315,13 +1327,13 @@ async def test_launch_with_existing_identity(view: VisualPage, app: AgentplaneFi
 
 @DESKTOP_AND_MOBILE
 async def test_sandbox_policy_grant_pick_updates_options(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/sandboxes/ready-sandbox?tab=identity")
+    await app.mount_app("/sandboxes/ready-environment?tab=identity")
     await expect(view.page.get_by_role("link", name="Manage Identity bindings")).to_be_visible()
     await expect(view.page.get_by_text("github: create_issue", exact=True)).to_be_visible()
     await view.capture("sandbox_identity", target=view.page.locator("#app"))
     await view.page.get_by_role("link", name="Manage Identity bindings").click()
     await expect(view.page.get_by_role("tab", name="Bindings")).to_have_attribute("aria-selected", "true")
-    await expect(view.page.get_by_role("region", name="Bindings for sandbox-policy-identity")).to_be_visible()
+    await expect(view.page.get_by_role("region", name="Bindings for environment-policy-identity")).to_be_visible()
     # test_identity_bindings captures the destination on both viewports.
     await view.check(context="Manage Identity bindings opened the Bindings tab")
 

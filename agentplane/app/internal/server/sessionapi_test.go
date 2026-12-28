@@ -88,7 +88,7 @@ func (p *sessionTestPeer) GetIdentity(_ context.Context, request *policypb.GetId
 	return &policypb.GetIdentityResponse{Identity: &policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Name: "demo-identity", Uid: "identity-uid"}}}, nil
 }
 
-func (p *sessionTestPeer) OpenThread(_ context.Context, id uuid.UUID) error {
+func (p *sessionTestPeer) OpenSessionMetadata(_ context.Context, id uuid.UUID) error {
 	p.calls = append(p.calls, "thread")
 	p.id = id
 	if p.failThread {
@@ -127,7 +127,7 @@ func sessionTestHandler(t *testing.T, peer *sessionTestPeer) (http.Handler, *tes
 			Harness: sessionpb.Harness_HARNESS_CODEX.Enum(), Model: proto.String("preset-model"), Cwd: proto.String("/work/{session_id}"),
 			ReasoningEffort: proto.String("high"), Instructions: proto.String("preset"), SetupScript: proto.String("setup"),
 		}},
-		Environments: peer, Identities: peer, Dispatcher: peer, ThreadOpener: peer,
+		Environments: peer, Identities: peer, Dispatcher: peer, SessionMetadataOpener: peer,
 	})
 	handler.RegisterRoutes(server)
 	return server.Handler(authentication), fixture
@@ -351,7 +351,7 @@ func TestSessionConnectPreservesConflictAndUncertainOutcomes(t *testing.T) {
 	}
 }
 
-func TestSessionConnectRefusesARecreatedIdentityBeforeWritingThreadMetadata(t *testing.T) {
+func TestSessionConnectRefusesARecreatedIdentityBeforeWritingSessionMetadata(t *testing.T) {
 	peer := &sessionTestPeer{environment: sessionTestEnvironment()}
 	peer.environment.IdentityUid = proto.String("earlier-identity-uid")
 	handler, fixture := sessionTestHandler(t, peer)

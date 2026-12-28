@@ -2,7 +2,7 @@ import { fromJson, toJson, type JsonObject } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { appServiceClient } from "../transport/app_service_client";
 import { required } from "../transport/response_fields";
-import { type ThreadMetadata } from "../../app/api/app_service_pb";
+import { type SessionMetadata } from "../../app/api/app_service_pb";
 import { type Session } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { ValueSchema } from "@bufbuild/protobuf/wkt";
 import { type EnvironmentRef } from "../environments/client";
@@ -51,11 +51,11 @@ export function sessionCreateRejected(error: unknown): boolean {
   );
 }
 
-export async function getThreadMetadata(threadId: string, signal?: AbortSignal): Promise<ThreadMetadata> {
-  return required((await appServiceClient.getThreadMetadata({ threadId }, { signal })).metadata, "metadata");
+export async function getSessionMetadata(sessionId: string, signal?: AbortSignal): Promise<SessionMetadata> {
+  return required((await appServiceClient.getSessionMetadata({ sessionId }, { signal })).metadata, "metadata");
 }
 
 /** Set or clear the operator-managed name. */
-export async function renameThread(threadId: string, name: string | null): Promise<ThreadMetadata> {
-  return required((await appServiceClient.renameThread({ threadId, name: name ?? undefined })).metadata, "metadata");
+export async function renameSession(sessionId: string, name: string | null): Promise<SessionMetadata> {
+  return required((await appServiceClient.renameSession({ sessionId, name: name ?? undefined })).metadata, "metadata");
 }

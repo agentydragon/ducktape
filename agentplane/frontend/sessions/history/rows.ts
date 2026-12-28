@@ -119,7 +119,7 @@ function appendRunContent(contents: RunContent[], entity: ThreadEntity): void {
 }
 
 // An interrupt is usually the operator's own doing, so an interrupted turn reads as ordinary. What is
-// prominent here is also what marks an idle thread as `turn_error` (turnErrorLabel).
+// prominent here is also what marks an idle Session as `turn_error` (turnErrorLabel).
 const TURN_OUTCOMES: Record<TurnStatus, { label: string; prominent: boolean }> = {
   [TurnStatus.UNSPECIFIED]: { label: "Turn ended without a status", prominent: true },
   [TurnStatus.COMPLETED]: { label: "Turn completed", prominent: false },

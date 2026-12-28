@@ -129,6 +129,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	service := dispatcher.NewIsolatedServiceForTest(postgres.Open(t, dispatcherDatabase.Clone(t)), 10)
 	service.DispatcherServices = sets.New(peertls.ActionsURI, peertls.AppURI)
 	service.WatchLease = 10 * time.Second
+	service.MailboxNoticeDebounce.MaxWait = time.Minute
 	service.Environments = inventory
 	service.EnvironmentRules = environmentRules
 	service.PolicyReady = func() error { return nil }
@@ -233,6 +234,31 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	}
 	if hidden, _ := run("get_session", map[string]any{"session_id": foreign}); !notFound(hidden) {
 		t.Fatalf("foreign Session lookup = %+v", hidden)
+	}
+	event := &dispatcherpb.MailboxEvent{Provider: "threads", SourceEventKey: "change-1", Payload: []byte("payload")}
+	if _, err := app.AppendMailboxEvent(t.Context(), &dispatcherpb.AppendMailboxEventRequest{SessionId: owned, Event: event}); err != nil {
+		t.Fatal(err)
+	}
+	inbox := &dispatcherpb.ReadMailboxResponse{}
+	read("read_mailbox", map[string]any{"session_id": owned, "after_cursor": "0"}, inbox)
+	if len(inbox.Entries) != 1 || !proto.Equal(inbox.Entries[0].GetEvent(), event) || inbox.GetMailbox().GetAcknowledged() != 0 {
+		t.Fatalf("read_mailbox = %v", inbox)
+	}
+	ack := &dispatcherpb.AcknowledgeMailboxResponse{}
+	read("acknowledge_mailbox", map[string]any{"session_id": owned, "through_cursor": "1"}, ack)
+	status := &dispatcherpb.GetMailboxStatusResponse{}
+	read("get_mailbox_status", map[string]any{"session_id": owned}, status)
+	if ack.GetMailbox().GetAcknowledged() != 1 || status.GetStatus().GetMailbox().GetAcknowledged() != 1 {
+		t.Fatalf("acknowledgement = %v, status = %v", ack, status)
+	}
+	for _, action := range []string{"read_mailbox", "get_mailbox_status", "acknowledge_mailbox"} {
+		args := map[string]any{"session_id": foreign}
+		if action == "acknowledge_mailbox" {
+			args["through_cursor"] = "1"
+		}
+		if hidden, _ := run(action, args); !notFound(hidden) {
+			t.Fatalf("%s for another Identity's mailbox = %+v", action, hidden)
+		}
 	}
 	dispatch := &dispatcherpb.GetDispatchResponse{}
 	read("get_dispatch", map[string]any{"command_id": command}, dispatch)

@@ -5,14 +5,14 @@ import { rpcRoute, UNANSWERED, type Route } from "../../testing/fetch_mock";
 import { HOUR, timestampAgo } from "../../testing/clock";
 import {
   ACTION_REQUEST_ID,
-  ARCHIVED_THREAD,
-  DELIVERY_FAILED_THREAD,
-  IDLE_THREAD,
-  ONE_UNPROCESSED_THREAD,
-  RUNNING_THREAD,
-  THREE_UNPROCESSED_THREAD,
-  UNNAMED_STOPPED_THREAD,
-} from "../../testing/thread_ids";
+  ARCHIVED_SESSION,
+  DELIVERY_FAILED_SESSION,
+  IDLE_SESSION,
+  ONE_UNPROCESSED_SESSION,
+  RUNNING_SESSION,
+  THREE_UNPROCESSED_SESSION,
+  UNNAMED_STOPPED_SESSION,
+} from "../../testing/session_ids";
 import {
   DeliveryState,
   DeliveryStateSchema,
@@ -26,7 +26,7 @@ import { SourceFailureKind, type SubscriptionSchema } from "../../../subscriptio
 
 type MailboxStatusInit = MessageInitShape<typeof MailboxStatusSchema>;
 
-// The Dispatcher's entries for the threads with notifications, as FollowMailbox frames.
+// The Dispatcher's entries for the Sessions with notifications, as FollowMailbox frames.
 const mailboxEvent = (cursor: number, provider: string, sourceEventKey: string, payload: object) =>
   create(MailboxEntrySchema, {
     cursor: BigInt(cursor),
@@ -68,9 +68,9 @@ export function setRetainedMailbox(sessionId: string, state: string, reason: str
   });
 }
 
-// The Dispatcher's mailbox status for each thread that shows a badge.
+// The Dispatcher's mailbox status for each session that shows a badge.
 function mailboxStatusFixture(session: string, extra: boolean): MailboxStatusInit | undefined {
-  const showExtra = extra && session === IDLE_THREAD;
+  const showExtra = extra && session === IDLE_SESSION;
   const admitted = { throughCursor: 7n, state: DeliveryState.RUNNER_ADMITTED };
   const mailbox = (cursors: { last: number; acknowledged?: number; covered?: number }) => ({
     sessionId: session,
@@ -80,7 +80,7 @@ function mailboxStatusFixture(session: string, extra: boolean): MailboxStatusIni
     covered: BigInt(cursors.covered ?? 0),
   });
   const statusBySession: Record<string, MailboxStatusInit> = {
-    [IDLE_THREAD]: {
+    [IDLE_SESSION]: {
       mailbox: mailbox({ last: showExtra ? 10 : 9, acknowledged: 4, covered: 7 }),
       unannouncedCount: showExtra ? 3n : 2n,
       unacknowledgedCount: showExtra ? 6n : 5n,
@@ -88,30 +88,30 @@ function mailboxStatusFixture(session: string, extra: boolean): MailboxStatusIni
       noticeDueAt: timestampAgo(-5000),
       wait: MailboxNoticeWait.DEBOUNCE,
     },
-    [UNNAMED_STOPPED_THREAD]: {
+    [UNNAMED_STOPPED_SESSION]: {
       mailbox: mailbox({ last: 3, acknowledged: 1, covered: 1 }),
       unannouncedCount: 2n,
       unacknowledgedCount: 2n,
       noticeDueAt: timestampAgo(-60000),
       wait: MailboxNoticeWait.DEBOUNCE,
     },
-    [RUNNING_THREAD]: {
+    [RUNNING_SESSION]: {
       mailbox: mailbox({ last: 2, covered: 2 }),
       unacknowledgedCount: 2n,
       latestNotice: { throughCursor: 2n, state: DeliveryState.FAILED, reason: "runner unavailable" },
     },
-    [THREE_UNPROCESSED_THREAD]: {
+    [THREE_UNPROCESSED_SESSION]: {
       mailbox: mailbox({ last: 3 }),
       unannouncedCount: 2n,
       unacknowledgedCount: 3n,
       latestNotice: admitted,
     },
-    [ONE_UNPROCESSED_THREAD]: {
+    [ONE_UNPROCESSED_SESSION]: {
       mailbox: mailbox({ last: 1, covered: 1 }),
       unacknowledgedCount: 1n,
       latestNotice: admitted,
     },
-    [DELIVERY_FAILED_THREAD]: {
+    [DELIVERY_FAILED_SESSION]: {
       mailbox: mailbox({ last: 1 }),
       unannouncedCount: 1n,
       unacknowledgedCount: 1n,
@@ -138,14 +138,14 @@ function mailboxEntryFrames(
   afterCursor: bigint,
   extra: boolean
 ): MessageInitShape<typeof SessionDispatcherService.method.followMailbox.output>[] {
-  const showExtra = extra && session === IDLE_THREAD;
+  const showExtra = extra && session === IDLE_SESSION;
   const action = (cursor: number, state: string) =>
     mailboxEvent(cursor, "actions", `${ACTION_REQUEST_ID}/${cursor}`, { state });
   const github = (cursor: number, event: string, actionName: string, conclusion?: string) =>
     mailboxEvent(cursor, "github", `delivery-${cursor}`, { event, action: actionName, conclusion });
   const entries =
     retainedMailboxes.get(session)?.entries ??
-    (session === IDLE_THREAD
+    (session === IDLE_SESSION
       ? [
           action(5, "decision pending"),
           github(6, "check_run", "completed", "success"),
@@ -154,9 +154,9 @@ function mailboxEntryFrames(
           action(9, "succeeded"),
           ...(showExtra ? [github(10, "workflow_run", "completed")] : []),
         ]
-      : session === UNNAMED_STOPPED_THREAD
+      : session === UNNAMED_STOPPED_SESSION
         ? [github(2, "check_run", "completed", "failure"), github(3, "pull_request", "synchronize")]
-        : session === RUNNING_THREAD
+        : session === RUNNING_SESSION
           ? [action(1, "decision pending"), action(2, "running")]
           : []);
   return [
@@ -241,7 +241,7 @@ function subscriptionExamples() {
 function dispatcherSubscriptionFrames(
   session: string
 ): MessageInitShape<typeof SessionDispatcherService.method.watchSubscriptions.output>[] | undefined {
-  if (session !== IDLE_THREAD) return undefined;
+  if (session !== IDLE_SESSION) return undefined;
   const watch = (
     version: number,
     state: string,
@@ -368,11 +368,11 @@ export function notificationRoutes(hasFlag: (flag: NotificationFixtureFlag) => b
                   source: {
                     provider: {
                       case: "threads" as const,
-                      value: { threadId: input.sessionId === ARCHIVED_THREAD ? "past" : "demo" },
+                      value: { threadId: input.sessionId === ARCHIVED_SESSION ? "past" : "demo" },
                     },
                   },
                   accepted: true,
-                  cancelled: input.sessionId === ARCHIVED_THREAD,
+                  cancelled: input.sessionId === ARCHIVED_SESSION,
                 },
               },
             },

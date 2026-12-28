@@ -49,7 +49,7 @@ when both processes expose HTTP listeners. A backend's HTTP/JSON facade is not a
 
 The integration app serves browser RPCs over Connect with binary protobuf. It forwards upstream
 calls over native gRPC with the credential each backend expects. Thread detail is composed in the browser from the app's
-generated ThreadMetadata API and the History Service's generated Session summary API. The app never
+generated SessionMetadata API and the History Service's generated Session summary API. The app never
 forwards browser cookies or browser-supplied upstream credentials. Backend authentication and
 authorization still run on every RPC; the app neither replaces that authority nor turns a browser
 session into a backend dependency.
@@ -71,7 +71,7 @@ remain HTTP at their owning components. They are protocol endpoints, not alterna
 
 ## Ownership
 
-- **Integration app:** owns browser sessions and Thread metadata. It calls EnvironmentService for
+- **Integration app:** owns browser sessions and Session metadata. It calls EnvironmentService for
   lifecycle requests and Runtime diagnostics, Dispatcher for Sessions and commands, and History for
   retained events and projections.
 - **[Environments](../controlplane/environments/README.md):** owns Sandbox records, reconciles workloads and

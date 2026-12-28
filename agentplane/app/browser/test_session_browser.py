@@ -389,7 +389,7 @@ async def test_switching_sessions_opens_at_tail_then_restores_reading_position(
     await expect(page.get_by_text("Thread 0 message 40", exact=True)).to_be_visible()
     for number in (1, 0):
         async with page.expect_request(partial(opens_window, thread=threads[number])):
-            await page.locator(".agentplane-thread-list-row-name", has_text=f"Test navigation thread {number}").click()
+            await page.locator(".agentplane-sidebar-list-row-name", has_text=f"Test navigation thread {number}").click()
         await expect(page.get_by_role("textbox", name="Session name", exact=True)).to_have_value(
             f"Test navigation thread {number}"
         )
@@ -407,7 +407,7 @@ async def test_returning_to_a_session_lays_its_rows_out_at_the_heights_they_had(
     await page.goto(f"{ingress.url}/#/sessions/{threads[0]}")
     await expect(page.get_by_text("Thread 0 message 129", exact=True)).to_be_visible(timeout=30_000)
     for number in (1, 0):
-        await page.locator(".agentplane-thread-list-row-name", has_text=f"Test navigation thread {number}").click()
+        await page.locator(".agentplane-sidebar-list-row-name", has_text=f"Test navigation thread {number}").click()
         await expect(page.get_by_text(f"Thread {number} message 129", exact=True)).to_be_visible(timeout=30_000)
     remembered = [entry.error for entry in await session_view_marks.estimate_errors(page) if entry.remembered]
     assert remembered, "no row on the return was laid out from what the first visit read"
@@ -422,15 +422,15 @@ async def install_cache_probe(page: Page) -> None:
     await page.add_init_script(path=cache_probe())
 
 
-async def wait_until_cached(page: Page, thread: str, through: int) -> None:
-    """Wait for the thread's saved Events to reach `through`."""
+async def wait_until_cached(page: Page, session_id: str, through: int) -> None:
+    """Wait for the Session's saved Events to reach `through`."""
     try:
         await wait_for_async_function(
-            page, "args => window.cacheProbe.populated(args)", {"thread": thread, "through": through}
+            page, "args => window.cacheProbe.populated(args)", {"sessionId": session_id, "through": through}
         )
     except TimeoutError:
-        saved = await page.evaluate("thread => window.cacheProbe.saved(thread)", thread)
-        raise AssertionError(f"The thread cache never reached the seeded tail: {saved=}")
+        saved = await page.evaluate("session_id => window.cacheProbe.saved(session_id)", session_id)
+        raise AssertionError(f"The Session cache never reached the seeded tail: {saved=}")
 
 
 type CachedThread = tuple[str, Ingress]
@@ -536,7 +536,7 @@ async def test_returning_to_a_session_reads_only_what_changed_while_the_reader_w
 
     async def open_thread(number: int) -> None:
         async with page.expect_request(partial(opens_window, thread=threads[number])):
-            await page.locator(".agentplane-thread-list-row-name", has_text=f"Test navigation thread {number}").click()
+            await page.locator(".agentplane-sidebar-list-row-name", has_text=f"Test navigation thread {number}").click()
 
     region = page.get_by_role("region", name="Session history", exact=True)
     await page.goto(f"{ingress.url}/#/sessions/{threads[0]}")
@@ -973,10 +973,10 @@ async def test_composer_drafts_fork_across_tabs_and_restore_offline(session_brow
     await session_browser.start_replay()
     composer = message_composer(page)
     drafts = page.get_by_role("button", name=re.compile(r"^Drafts"))
-    path = "**/upstream/app/agentplane.app.AppService/{ListThreadDrafts,WriteThreadDraft}"
+    path = "**/upstream/app/agentplane.app.AppService/{ListDrafts,WriteDraft}"
 
     def saved(response: Response) -> bool:
-        return response.request.method == "POST" and response.url.endswith("/WriteThreadDraft") and response.ok
+        return response.request.method == "POST" and response.url.endswith("/WriteDraft") and response.ok
 
     await expect(drafts).to_be_visible()
     async with page.expect_response(saved):
@@ -1005,7 +1005,7 @@ async def test_composer_drafts_fork_across_tabs_and_restore_offline(session_brow
     await expect(pencil).to_have_count(0)
 
     second = await page.context.new_page()
-    listing_path = "**/upstream/app/agentplane.app.AppService/ListThreadDrafts"
+    listing_path = "**/upstream/app/agentplane.app.AppService/ListDrafts"
     try:
         # Like a reload, the new tab must verify the account before showing the saved draft.
         async with second.expect_response(listing_path) as listing:
@@ -1036,7 +1036,7 @@ async def test_composer_drafts_fork_across_tabs_and_restore_offline(session_brow
         await second.unroute(path)
         async with second.expect_response(saved) as synced:
             await second.evaluate("window.dispatchEvent(new Event('online'))")
-        body = app_service_pb2.WriteThreadDraftRequest.FromString((await synced.value).request.post_data_buffer or b"")
+        body = app_service_pb2.WriteDraftRequest.FromString((await synced.value).request.post_data_buffer or b"")
         assert body.HasField("sequence")
         assert body.text == "Independent edit in the second tab"
         await expect(second.get_by_text("Saved as a separate draft", exact=True)).to_be_visible()
@@ -1062,7 +1062,7 @@ async def test_history_updates_do_not_reload_the_session_list(session_browser: S
     def observe(request: Request) -> None:
         path = urlsplit(request.url).path
         if path in (
-            "/upstream/app/agentplane.app.AppService/WatchThreadMetadata",
+            "/upstream/app/agentplane.app.AppService/WatchSessionMetadata",
             "/upstream/history/agentplane.history_service.HistoryService/BatchGetSessionSummaries",
         ):
             reads.append(path)
@@ -1085,13 +1085,13 @@ async def test_sidebar_receives_rename_and_archive_from_another_app_replica(
     sidebar = page.locator("nav.agentplane-sidebar")
     await expect(sidebar.get_by_text("Browser thread", exact=True)).to_be_visible()
     requests = await page.requests()
-    path = "/upstream/app/agentplane.app.AppService/WatchThreadMetadata"
+    path = "/upstream/app/agentplane.app.AppService/WatchSessionMetadata"
     assert any(
         urlsplit(request.url).path == path
         and request.method == "POST"
         and request.headers.get("content-type") == "application/connect+proto"
         for request in requests
-    ), "missing binary Connect request for WatchThreadMetadata"
+    ), "missing binary Connect request for WatchSessionMetadata"
     (thread,) = await store.list_sessions(sandbox=SANDBOX)
     await store.rename(thread.id, "Test rename from another replica")
     await expect(sidebar.get_by_text("Test rename from another replica", exact=True)).to_be_visible()
@@ -1584,14 +1584,14 @@ async def test_transferred_commands_show_unknown_and_queued_delivery_after_reloa
                 await expect(dismiss).to_have_count(0)
         # The command rows can arrive before App has retired the corresponding drafts, and
         # the picker can be empty before its first list has loaded. Check the saved revisions.
-        request = app_service_pb2.ListThreadDraftsRequest(
+        request = app_service_pb2.ListDraftsRequest(
             attachment=app_service_pb2.DraftAttachment(session_id=str(thread.id))
         )
         async for attempt in assertion_attempts(timeout=30, interval=0.25, reraise=True):
             with attempt:
-                listing = await rpc(session_browser.store.http, "app", "ListThreadDrafts", request)
+                listing = await rpc(session_browser.store.http, "app", "ListDrafts", request)
                 listing.raise_for_status()
-                drafts = json_format.ParseDict(listing.json(), app_service_pb2.ListThreadDraftsResponse())
+                drafts = json_format.ParseDict(listing.json(), app_service_pb2.ListDraftsResponse())
                 remaining = {draft.revision_id for draft in drafts.drafts}.intersection(ids)
                 assert not remaining, f"Sent inputs still have saved drafts: {remaining}"
         await page.get_by_role("button", name="Drafts", exact=True).wait_for(state="visible")
@@ -2102,7 +2102,7 @@ async def test_session_says_it_is_reconnecting_while_history_retries_a_dropped_c
     indicator = page.get_by_role("img", name=re.compile(r"\bSession: reconnecting since "))
     await expect(indicator).to_have_count(0)
 
-    marks = page.locator(".agentplane-thread-status-mark")
+    marks = page.locator(".agentplane-session-status-mark")
     await expect(marks).to_have_count(2)
     last = await marks.first.get_attribute("aria-label")
     assert last

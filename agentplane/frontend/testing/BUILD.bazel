@@ -122,7 +122,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":connect_fetch",
-        ":thread_rows",
+        ":session_rows",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@connectrpc/connect",
         "//agentplane/history_service/api:history_service_pb",
@@ -153,7 +153,7 @@ ts_library(
         "draft_fixtures.ts",
         "environment_fixtures.ts",
         "fixture_history_sync.tsx",
-        "live_thread.ts",
+        "live_session.ts",
         "paged_history.ts",
         "visual_entry.tsx",
     ],
@@ -167,12 +167,12 @@ ts_library(
         ":network",
         ":policies",
         ":realistic_policy_grants",
+        ":session_fixture",
+        ":session_fixtures",
+        ":session_ids",
+        ":session_rows",
         ":shell_call_data",
         ":stream_status",
-        ":thread_fixture",
-        ":thread_ids",
-        ":thread_rows",
-        ":threads",
         ":visual_rollouts",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@connectrpc/connect",
@@ -386,15 +386,15 @@ ts_library(
 )
 
 ts_library(
-    name = "thread_ids",
-    srcs = ["thread_ids.ts"],
+    name = "session_ids",
+    srcs = ["session_ids.ts"],
     tsconfig = TSCONFIG,
     deps = [],
 )
 
 ts_library(
-    name = "thread_fixture",
-    srcs = ["thread_fixture.ts"],
+    name = "session_fixture",
+    srcs = ["session_fixture.ts"],
     tsconfig = TSCONFIG,
     deps = [
         ":clock",
@@ -408,13 +408,13 @@ ts_library(
 )
 
 ts_library(
-    name = "threads",
-    srcs = ["threads.ts"],
+    name = "session_fixtures",
+    srcs = ["session_fixtures.ts"],
     tsconfig = TSCONFIG,
     deps = [
         ":clock",
-        ":thread_fixture",
-        ":thread_ids",
+        ":session_fixture",
+        ":session_ids",
         "//agentplane/controlplane/environments/api:environment_service_pb",
         "//agentplane/frontend/environments/testing:environment_inventory",
         "//agentplane/frontend/sessions:inventory",
@@ -424,14 +424,14 @@ ts_library(
 )
 
 ts_library(
-    name = "thread_rows",
-    srcs = ["thread_rows.ts"],
+    name = "session_rows",
+    srcs = ["session_rows.ts"],
     tsconfig = TSCONFIG,
     deps = [
+        ":session_fixture",
+        ":session_fixtures",
+        ":session_ids",
         ":shell_call_data",
-        ":thread_fixture",
-        ":thread_ids",
-        ":threads",
         "//:node_modules/@bufbuild/protobuf",
         "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:command_pb",

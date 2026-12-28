@@ -17,7 +17,7 @@ describe("shellInvocation", () => {
     expect(shellInvocation(line)?.script).toBe(script);
   });
 
-  it("keeps the shell and its flags, so the thread can say how the command ran", () => {
+  it("keeps the shell and its flags, so the Session can say how the command ran", () => {
     expect(shellInvocation("/bin/bash -lc 'ls'")?.invocation).toBe("/bin/bash -lc");
   });
 

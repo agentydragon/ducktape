@@ -9,14 +9,14 @@ import { clockTime } from "../ui/format_time";
 import { followMailboxStatus } from "./mailbox_watch";
 import { DeliveryState, type MailboxStatus } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 
-export interface ThreadNotices {
+export interface SessionNotices {
   bySession: Map<string, MailboxStatus>;
   live: Set<string>;
 }
 
-export function useThreadNotices(threadIds: readonly string[]): ThreadNotices {
-  const key = [...new Set(threadIds)].sort().join("\n");
-  const [state, setState] = useState<ThreadNotices>(() => ({ bySession: new Map(), live: new Set() }));
+export function useSessionNotices(sessionIds: readonly string[]): SessionNotices {
+  const key = [...new Set(sessionIds)].sort().join("\n");
+  const [state, setState] = useState<SessionNotices>(() => ({ bySession: new Map(), live: new Set() }));
   useEffect(() => {
     const ids = key === "" ? [] : key.split("\n");
     setState((old) => ({
@@ -70,7 +70,7 @@ export const OpenInbox: Context<((sessionId: string) => void) | null> = createCo
   ((sessionId: string) => void) | null
 >(null);
 
-export function ThreadNoticeBadge({ status, live }: { status?: MailboxStatus; live: boolean }): JSX.Element | null {
+export function SessionNoticeBadge({ status, live }: { status?: MailboxStatus; live: boolean }): JSX.Element | null {
   const open = useContext(OpenInbox);
   if (!status) return null;
   const sessionId = status.mailbox?.sessionId;
@@ -100,7 +100,7 @@ export function ThreadNoticeBadge({ status, live }: { status?: MailboxStatus; li
   ].filter((line): line is string => line !== null);
   const badge = (
     <IconBadge
-      className="agentplane-thread-list-row-notices"
+      className="agentplane-sidebar-list-row-notices"
       data-state={error === undefined ? "pending" : "error"}
       aria-label={lines.join(". ")}
       style={{

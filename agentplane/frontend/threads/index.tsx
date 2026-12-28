@@ -15,7 +15,7 @@ import { Placeholder, SkeletonText } from "../ui/placeholder";
 import { useThreadInventory } from "./inventory";
 import { useOperatorThreadStates } from "./operator_thread_states";
 import { useRequiredSessionsLive } from "../sessions/live";
-import { threadDisplayStatus, sessionActivityFresh } from "../sessions/session_status";
+import { sessionDisplayStatus, sessionActivityFresh } from "../sessions/session_status";
 import { AuthoredDraftBadge, SessionStatusIndicator } from "../sessions/session_status_indicator";
 import { attachedID, deliveryStopped } from "../thread_sessions/attachments";
 import { IndexDetails } from "./index_provider";
@@ -96,7 +96,7 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
     }
     return current.map((session, index) => {
       const view =
-        live.snapshot?.threads.find((t) => t.metadata.threadId === session.sessionId) ?? sessionListItem(session);
+        live.snapshot?.sessionItems.find((t) => t.metadata.sessionId === session.sessionId) ?? sessionListItem(session);
       return (
         <span
           key={session.sessionId}
@@ -108,7 +108,7 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
             unreadBadge={index === 0 ? badge : null}
             status={notices.bySession.get(session.sessionId)}
             live={notices.live.has(session.sessionId)}
-            {...threadDisplayStatus(view, sessionActivityFresh(live))}
+            {...sessionDisplayStatus(view, sessionActivityFresh(live))}
           />
         </span>
       );
@@ -154,7 +154,7 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
         return compact ? (
           <div key={thread.threadId}>
             <div
-              className={"agentplane-thread-list-row" + (location.pathname === path ? " current" : "")}
+              className={"agentplane-sidebar-list-row" + (location.pathname === path ? " current" : "")}
               onClick={({ target, currentTarget }) => {
                 // Leave the link, buttons and portaled confirmation dialog to their own handlers.
                 if (!(target instanceof Element) || !currentTarget.contains(target) || target.closest("a, button"))
@@ -166,7 +166,7 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
               {leading}
               <Anchor
                 component={Link}
-                className="agentplane-thread-list-row-text"
+                className="agentplane-sidebar-list-row-text"
                 to={path}
                 onClick={onNavigate}
                 c="inherit"
@@ -174,7 +174,7 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
                 underline="never"
               >
                 <Group wrap="nowrap" gap="xs" w="100%">
-                  <span className="agentplane-thread-list-row-name">{rowName}</span>
+                  <span className="agentplane-sidebar-list-row-name">{rowName}</span>
                   {closed}
                   {progress}
                   {activity}
@@ -237,9 +237,9 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
         : null;
   const results = stale ? <LastSeen status={stale}>{rows}</LastSeen> : rows;
   return compact ? (
-    <div className="agentplane-thread-list">
-      <div className="agentplane-thread-list-filters">{showClosed}</div>
-      <div className="agentplane-thread-list-results">{results}</div>
+    <div className="agentplane-sidebar-list">
+      <div className="agentplane-sidebar-list-filters">{showClosed}</div>
+      <div className="agentplane-sidebar-list-results">{results}</div>
     </div>
   ) : (
     <Stack w="100%">

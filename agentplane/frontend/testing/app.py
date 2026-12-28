@@ -13,14 +13,14 @@ from agentplane.proto import event_pb2
 
 # gazelle:include_dep @pypi//protobuf
 
-IDLE_THREAD = "5f1c4a2e-0000-4000-8000-000000000001"
-RUNNING_THREAD = "5f1c4a2e-0000-4000-8000-000000000002"
+IDLE_SESSION = "5f1c4a2e-0000-4000-8000-000000000001"
+RUNNING_SESSION = "5f1c4a2e-0000-4000-8000-000000000002"
 UNNAMED_THREAD = "5f1c4a2e-0000-4000-8000-000000000000"
-SUSPENDED_THREAD = "5f1c4a2e-0000-4000-8000-000000000004"
-DELETED_SANDBOX_THREAD = "5f1c4a2e-0000-4000-8000-000000000005"
-CODEX_ACTIVITY_HISTORY_IDLE_THREAD = "5f1c4a2e-0000-4000-8000-000000000010"
-CODEX_ACTIVITY_HISTORY_RUNNING_THREAD = "5f1c4a2e-0000-4000-8000-000000000011"
-CODEX_ACTIVITY_RESTARTING_THREAD = "5f1c4a2e-0000-4000-8000-000000000012"
+SUSPENDED_SESSION = "5f1c4a2e-0000-4000-8000-000000000004"
+DELETED_ENVIRONMENT_SESSION = "5f1c4a2e-0000-4000-8000-000000000005"
+CODEX_ACTIVITY_HISTORY_IDLE_SESSION = "5f1c4a2e-0000-4000-8000-000000000010"
+CODEX_ACTIVITY_HISTORY_RUNNING_SESSION = "5f1c4a2e-0000-4000-8000-000000000011"
+CODEX_ACTIVITY_RESTARTING_SESSION = "5f1c4a2e-0000-4000-8000-000000000012"
 # The harness's Connection still bound to a ServiceAccount (`sampleConnection()`).
 BOUND_CONNECTION = "10000000-0000-4000-8000-000000000001"
 
@@ -30,20 +30,20 @@ class Flag(StrEnum):
 
     ROUTE_GROUPS = "routeGroups"
     AUTHORED_THREADS = "authoredThreads"
-    CLOSED_THREAD_SESSION = "closedThreadSession"
-    MANY_THREADS = "manyThreads"
+    CLOSED_THREAD_SESSION = "closedSession"
+    MANY_THREADS = "manySessions"
     READ_POSITION_OUTAGE = "readPositionOutage"
     READ_POSITION_DENIED = "readPositionDenied"
     CENTRAL_SAMPLER_ENABLED = "centralSamplerEnabled"
     CLAUDE_PAUSED = "claudePaused"
     WATCH_STALE = "watchStale"
-    THREAD_DATABASE_DISCONNECTED = "threadDatabaseDisconnected"
-    THREAD_STREAM_DROPPED = "threadStreamDropped"
+    SESSION_DATABASE_DISCONNECTED = "sessionDatabaseDisconnected"
+    SESSION_STREAM_DROPPED = "sessionStreamDropped"
     INVENTORY_STREAM_DROPPED = "inventoryStreamDropped"
     SESSION_HISTORY_SYNC_RECONNECTING = "sessionHistorySyncReconnecting"
-    THREAD_WINDOW_WAITING = "threadWindowWaiting"
-    THREAD_CATCHING_UP = "threadCatchingUp"
-    THREAD_SAVED_CATCHING_UP = "threadSavedCatchingUp"
+    SESSION_WINDOW_WAITING = "sessionWindowWaiting"
+    SESSION_CATCHING_UP = "sessionCatchingUp"
+    SESSION_SAVED_CATCHING_UP = "sessionSavedCatchingUp"
     SESSION_HISTORY_SYNC_UNAVAILABLE = "sessionHistorySyncUnavailable"
     COMMAND_ADMISSION_TIMED_OUT = "commandAdmissionTimedOut"
     COMMAND_SUBMISSION_REFUSED = "commandSubmissionRefused"
@@ -74,7 +74,7 @@ class Flag(StrEnum):
     # The health checks watch opens and sends nothing.
     HEALTH_CHECKS_WAITING = "healthChecksWaiting"
     # The Thread metadata watch opens and sends nothing.
-    THREADS_WAITING = "threadsWaiting"
+    SESSIONS_WAITING = "sessionsWaiting"
     # The Environments inventory watch opens and sends nothing.
     INVENTORY_WAITING = "inventoryWaiting"
     # The pending Action watch opens and sends nothing.
@@ -84,24 +84,24 @@ class Flag(StrEnum):
 class Scene(StrEnum):
     """A fixture builder taking no arguments; the value is its name on `window.agentplaneVisual`."""
 
-    ADD_PROVISIONING_SANDBOX = "addProvisioningSandbox"
-    ADD_SUSPENDED_SANDBOXES = "addSuspendedSandboxes"
+    ADD_PROVISIONING_SANDBOX = "addProvisioningEnvironment"
+    ADD_SUSPENDED_SANDBOXES = "addSuspendedEnvironments"
     LONG_PENDING_ACTION = "longPendingAction"
     HIDDEN_CODEPOINTS = "hiddenCodepoints"
     DORMANT_SESSION = "dormantSession"
     DISPATCHER_ACTIVITY_HOST = "dispatcherActivityHost"
     INTERLEAVED_EVENTS = "interleavedEvents"
-    SHORT_THREAD_SWITCH_HISTORY = "shortThreadSwitchHistory"
+    SHORT_THREAD_SWITCH_HISTORY = "shortSessionSwitchHistory"
     LIFECYCLE_GROUP = "lifecycleGroup"
-    THREAD_SETUP = "threadSetup"
-    THREAD_SETUP_RUNNING = "threadSetupRunning"
+    SESSION_SETUP = "sessionSetup"
+    SESSION_SETUP_RUNNING = "sessionSetupRunning"
     AUTOSUSPEND_COUNTDOWN = "autosuspendCountdown"
     AUTOSUSPEND_BUSY = "autosuspendBusy"
     AUTOSUSPEND_STARTING = "autosuspendStarting"
     SHELL_CALLS = "shellCalls"
     WRAPPED_OUTPUT_HISTORY = "wrappedOutputHistory"
     COLLAPSIBLE_COMMAND_HISTORY = "collapsibleCommandHistory"
-    MID_THREAD_COMMAND_HISTORY = "midThreadCommandHistory"
+    MID_THREAD_COMMAND_HISTORY = "midSessionCommandHistory"
     STREAMING_INTERLEAVED = "streamingInterleaved"
     LONG_STANDALONE_REASONING = "longStandaloneReasoning"
     UNFINISHED_REASONING = "unfinishedReasoning"
@@ -126,8 +126,8 @@ class ToolCall(TypedDict):
     output: NotRequired[str]
 
 
-class LiveThread:
-    """`RUNNING_THREAD`, mid-turn, extended one protocol event per call as History folds it.
+class LiveSession:
+    """`RUNNING_SESSION`, mid-turn, extended one protocol event per call as History folds it.
 
     Each call returns the event's cursor; the history's projection cursor reaches it once the app
     has applied the event.
@@ -171,10 +171,10 @@ class AgentplaneFixture:
     def __init__(self, page: Page) -> None:
         self.page = page
 
-    async def live_thread(self) -> LiveThread:
-        """Serve `RUNNING_THREAD` as an empty running turn that the returned handle extends."""
-        await self.page.evaluate("() => window.agentplaneVisual.liveThread()")
-        return LiveThread(self.page)
+    async def live_session(self) -> LiveSession:
+        """Serve `RUNNING_SESSION` as an empty running turn that the returned handle extends."""
+        await self.page.evaluate("() => window.agentplaneVisual.liveSession()")
+        return LiveSession(self.page)
 
     async def paged_history(self, earlier: list[str], latest: list[str]) -> None:
         """Give the production window two turns of stored messages."""
@@ -213,42 +213,43 @@ class AgentplaneFixture:
     async def serve_new_build(self) -> None:
         await self.page.evaluate("() => window.agentplaneVisual.serveNewBuild()")
 
-    async def as_vm_sandbox(self, name: str) -> None:
-        await self.page.evaluate("name => window.agentplaneVisual.asVmSandbox(name)", name)
+    async def as_vm_environment(self, name: str) -> None:
+        await self.page.evaluate("name => window.agentplaneVisual.asVmEnvironment(name)", name)
 
-    async def set_running_sandbox_conditions(self, name: str) -> None:
-        await self.page.evaluate("name => window.agentplaneVisual.setRunningSandboxConditions(name)", name)
+    async def set_running_environment_conditions(self, name: str) -> None:
+        await self.page.evaluate("name => window.agentplaneVisual.setRunningEnvironmentConditions(name)", name)
 
     async def add_realistic_policy_grants(self) -> None:
         await self.page.evaluate("() => window.agentplaneVisual.addRealisticPolicyGrants()")
 
-    async def set_sandbox_preset(self, sandbox: str, preset: str) -> None:
+    async def set_environment_preset(self, environment: str, preset: str) -> None:
         await self.page.evaluate(
-            "([sandbox, preset]) => window.agentplaneVisual.setSandboxPreset(sandbox, preset)", [sandbox, preset]
+            "([environment, preset]) => window.agentplaneVisual.setEnvironmentPreset(environment, preset)",
+            [environment, preset],
         )
 
-    async def bind_sandbox_identity(self, sandbox: str, identity: str) -> None:
+    async def bind_environment_identity(self, environment: str, identity: str) -> None:
         await self.page.evaluate(
-            "([sandbox, identity]) => window.agentplaneVisual.bindSandboxIdentity(sandbox, identity)",
-            [sandbox, identity],
+            "([environment, identity]) => window.agentplaneVisual.bindEnvironmentIdentity(environment, identity)",
+            [environment, identity],
         )
 
-    async def set_thread_archived(self, thread_id: str, archived: bool) -> None:
+    async def set_session_archived(self, session_id: str, archived: bool) -> None:
         await self.page.evaluate(
-            "([threadId, archived]) => window.agentplaneVisual.setThreadArchived(threadId, archived)",
-            [thread_id, archived],
+            "([sessionId, archived]) => window.agentplaneVisual.setSessionArchived(sessionId, archived)",
+            [session_id, archived],
         )
 
-    async def set_historical_thread(self, thread_id: str, archived: bool) -> None:
+    async def set_historical_session(self, session_id: str, archived: bool) -> None:
         await self.page.evaluate(
-            "([threadId, archived]) => window.agentplaneVisual.setHistoricalThread(threadId, archived)",
-            [thread_id, archived],
+            "([sessionId, archived]) => window.agentplaneVisual.setHistoricalSession(sessionId, archived)",
+            [session_id, archived],
         )
 
-    async def set_required_environment(self, thread_id: str, deleted: bool) -> None:
+    async def set_required_environment(self, session_id: str, deleted: bool) -> None:
         await self.page.evaluate(
-            "([threadId, deleted]) => window.agentplaneVisual.setRequiredEnvironment(threadId, deleted)",
-            [thread_id, deleted],
+            "([sessionId, deleted]) => window.agentplaneVisual.setRequiredEnvironment(sessionId, deleted)",
+            [session_id, deleted],
         )
 
     async def set_retained_mailbox(self, session_id: str, state: str, reason: str | None) -> None:
@@ -257,34 +258,35 @@ class AgentplaneFixture:
             [session_id, state, reason],
         )
 
-    async def mount_notification_status(self, thread_id: str, *, deleted: bool) -> None:
+    async def mount_notification_status(self, session_id: str, *, deleted: bool) -> None:
         await self.page.evaluate(
-            "([threadId, deleted]) => window.agentplaneVisual.mountNotificationStatus(threadId, deleted)",
-            [thread_id, deleted],
+            "([sessionId, deleted]) => window.agentplaneVisual.mountNotificationStatus(sessionId, deleted)",
+            [session_id, deleted],
         )
 
-    async def name_thread(self, thread_id: str, name: str) -> None:
-        await self.page.evaluate("([id, name]) => window.agentplaneVisual.nameThread(id, name)", [thread_id, name])
+    async def name_session(self, session_id: str, name: str) -> None:
+        await self.page.evaluate("([id, name]) => window.agentplaneVisual.nameSession(id, name)", [session_id, name])
 
-    async def central_sampler_on_sandbox(self, thread_id: str, sandbox: str) -> None:
+    async def central_sampler_on_environment(self, session_id: str, environment: str) -> None:
         await self.page.evaluate(
-            "([id, sandbox]) => window.agentplaneVisual.centralSamplerOnSandbox(id, sandbox)", [thread_id, sandbox]
+            "([id, environment]) => window.agentplaneVisual.centralSamplerOnEnvironment(id, environment)",
+            [session_id, environment],
         )
 
-    async def mount_thread(self, thread_id: str) -> None:
-        await self.mount_app(f"/sessions/{thread_id}")
+    async def mount_session(self, session_id: str) -> None:
+        await self.mount_app(f"/sessions/{session_id}")
 
     async def mount_environment_identity(self, name: str | None, *, width: int) -> None:
         await self.page.evaluate(
             "([name, width]) => window.agentplaneVisual.mountEnvironmentIdentity(name, width)", [name, width]
         )
 
-    async def mount_sandbox_status_trigger(self, name: str) -> None:
-        await self.page.evaluate("name => window.agentplaneVisual.mountSandboxStatusTrigger(name)", name)
+    async def mount_environment_status_trigger(self, name: str) -> None:
+        await self.page.evaluate("name => window.agentplaneVisual.mountEnvironmentStatusTrigger(name)", name)
 
-    async def mount_sandbox_status(self, name: str, *, width: int) -> None:
+    async def mount_environment_status(self, name: str, *, width: int) -> None:
         await self.page.evaluate(
-            "([name, width]) => window.agentplaneVisual.mountSandboxStatus(name, width)", [name, width]
+            "([name, width]) => window.agentplaneVisual.mountEnvironmentStatus(name, width)", [name, width]
         )
         await expect(self.page.get_by_test_id("sandbox-environment-runtime-diagnostics")).to_be_attached()
 
@@ -402,20 +404,22 @@ class AgentplaneFixture:
     async def build(self, scene: Scene) -> None:
         await self.page.evaluate("scene => window.agentplaneVisual[scene]()", scene)
 
-    async def remember_history_row_height(self, thread_id: str, width: int, key: str, height: float) -> None:
+    async def remember_history_row_height(self, session_id: str, width: int, key: str, height: float) -> None:
         await self.page.evaluate(
-            "([threadId, width, key, height]) => window.agentplaneVisual.rememberHistoryRowHeight(threadId, width, key, height)",
-            [thread_id, width, key, height],
+            "([sessionId, width, key, height]) => window.agentplaneVisual.rememberHistoryRowHeight(sessionId, width, key, height)",
+            [session_id, width, key, height],
         )
 
-    async def enable_suspended_sandbox_wake_on_message(self) -> None:
-        await self.page.evaluate("() => window.agentplaneVisual.enableSuspendedSandboxWakeOnMessage()")
+    async def enable_suspended_environment_wake_on_message(self) -> None:
+        await self.page.evaluate("() => window.agentplaneVisual.enableSuspendedEnvironmentWakeOnMessage()")
 
-    async def record_dispatch_coverage_loss(self, thread_id: str) -> None:
-        await self.page.evaluate("threadId => window.agentplaneVisual.recordDispatchCoverageLoss(threadId)", thread_id)
+    async def record_dispatch_coverage_loss(self, session_id: str) -> None:
+        await self.page.evaluate(
+            "sessionId => window.agentplaneVisual.recordDispatchCoverageLoss(sessionId)", session_id
+        )
 
-    async def remember_dispatch(self, thread_id: str = RUNNING_THREAD) -> None:
-        await self.page.evaluate("threadId => window.agentplaneVisual.rememberDispatch(threadId)", thread_id)
+    async def remember_dispatch(self, session_id: str = RUNNING_SESSION) -> None:
+        await self.page.evaluate("sessionId => window.agentplaneVisual.rememberDispatch(sessionId)", session_id)
 
     async def remember_short_refused_wake(self) -> None:
         await self.page.evaluate("() => window.agentplaneVisual.rememberShortRefusedWake()")

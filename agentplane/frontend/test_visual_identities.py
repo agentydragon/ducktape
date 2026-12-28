@@ -21,7 +21,7 @@ async def _open_identity(view: VisualPage, app: AgentplaneFixture, name: str) ->
 
 @DESKTOP_AND_MOBILE
 async def test_identity_action_policy(view: VisualPage, app: AgentplaneFixture) -> None:
-    await _open_identity(view, app, "sandbox-policy-identity")
+    await _open_identity(view, app, "environment-policy-identity")
     await view.page.get_by_role("tab", name="Action policy").click()
     panel = view.page.get_by_role("tabpanel", name="Action policy")
     await expect(panel.get_by_text("github: create_issue", exact=True)).to_be_visible()
@@ -30,9 +30,9 @@ async def test_identity_action_policy(view: VisualPage, app: AgentplaneFixture) 
 
 @DESKTOP_AND_MOBILE
 async def test_sandbox_heading_identity_labels(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.bind_sandbox_identity("ready-sandbox", "docs")
-    await app.bind_sandbox_identity("pending-sandbox", "documentation-and-release-automation-service-account")
-    await app.bind_sandbox_identity("suspended-sandbox", "suspended-sandbox")
+    await app.bind_environment_identity("ready-environment", "docs")
+    await app.bind_environment_identity("pending-environment", "documentation-and-release-automation-service-account")
+    await app.bind_environment_identity("suspended-environment", "suspended-environment")
     await app.mount_app("/")
     await expect(view.page.get_by_role("link", name="Identity: docs", exact=True).last).to_be_visible()
     await view.capture()
@@ -40,11 +40,11 @@ async def test_sandbox_heading_identity_labels(view: VisualPage, app: Agentplane
 
 @DESKTOP_AND_MOBILE
 async def test_two_sandboxes_using_one_identity(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.bind_sandbox_identity("ready-sandbox", "referenced-identity")
-    await app.bind_sandbox_identity("suspended-sandbox", "referenced-identity")
+    await app.bind_environment_identity("ready-environment", "referenced-identity")
+    await app.bind_environment_identity("suspended-environment", "referenced-identity")
     await _open_identity(view, app, "referenced-identity")
     section = view.page.get_by_role("region", name="Environments using this identity")
-    for name in ["ready-sandbox", "suspended-sandbox"]:
+    for name in ["ready-environment", "suspended-environment"]:
         await expect(section.get_by_role("link", name=name)).to_have_attribute("href", f"/#/sandboxes/{name}")
     await view.capture()
 
@@ -105,8 +105,8 @@ async def test_delete_dialog_shows_the_dry_run_refusal(
 
 @DESKTOP_AND_MOBILE
 async def test_session_form_shows_the_selected_environment_identity(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.bind_sandbox_identity("ready-sandbox", "sandbox-policy-identity")
-    await app.mount_app("/sandboxes/ready-sandbox")
+    await app.bind_environment_identity("ready-environment", "environment-policy-identity")
+    await app.mount_app("/sandboxes/ready-environment")
     await view.page.get_by_role("button", name="New session", exact=True).click()
     form = view.page.get_by_role("group", name="New session")
     settings = form.get_by_role("region", name="Session settings")
@@ -114,7 +114,7 @@ async def test_session_form_shows_the_selected_environment_identity(view: Visual
         await expect(settings.get_by_role("combobox", name=field, exact=True)).to_be_visible()
     identity = form.get_by_role("region", name="Environment identity")
     await expect(identity).to_be_visible()
-    await expect(identity.get_by_text("sandbox-policy-identity ·")).to_be_visible()
+    await expect(identity.get_by_text("environment-policy-identity ·")).to_be_visible()
     sets = identity.get_by_role("list", name="Effective policy sets")
     await expect(sets.get_by_role("listitem").filter(has_text="harness-push").locator("time")).to_have_text("3 h")
     await expect(sets.get_by_role("listitem").filter(has_text="github-public")).to_have_text("github-public")
@@ -138,7 +138,7 @@ async def test_session_form_shows_the_selected_environment_identity(view: Visual
     assert await policy_set.evaluate("(element) => element.matches(':focus-visible')")
     preview = view.page.get_by_role("tooltip")
     await expect(preview).to_contain_text("api.github.com")
-    await expect(preview).to_contain_text("ready-sandbox-github-public")
+    await expect(preview).to_contain_text("ready-environment-github-public")
     await expect(preview).to_be_in_viewport(ratio=1)
     await view.capture("thread-form-policy-set-preview", target=sets, include=preview)
     directory = form.get_by_role("textbox", name="Working directory")
@@ -152,11 +152,11 @@ async def test_session_form_shows_the_selected_environment_identity(view: Visual
     await expect(details).to_have_count(0)
     await expect(directory).to_have_value("/state/draft-workspace")
     await policy_set.click()
-    await details.get_by_role("link", name="ready-sandbox-github-public").click()
-    bindings = view.page.get_by_role("region", name="Bindings for sandbox-policy-identity")
-    binding = bindings.get_by_role("row").filter(has_text="ready-sandbox-github-public")
+    await details.get_by_role("link", name="ready-environment-github-public").click()
+    bindings = view.page.get_by_role("region", name="Bindings for environment-policy-identity")
+    binding = bindings.get_by_role("row").filter(has_text="ready-environment-github-public")
     await expect(binding).to_be_focused()
-    await expect(bindings.get_by_text("ready-sandbox-push-afternoon", exact=True)).to_be_visible()
+    await expect(bindings.get_by_text("ready-environment-push-afternoon", exact=True)).to_be_visible()
     await expect(bindings.get_by_role("button", name="Grant policy sets")).to_be_visible()
     await expect(binding.get_by_role("button", name="Revoke")).to_have_attribute("data-disabled", "true")
     await view.page.get_by_role("tab", name="Policy sets").click()
@@ -197,7 +197,7 @@ async def test_session_form_waits_for_a_failing_identity_watch(
 ) -> None:
     await app.set_flag(Flag.IDENTITY_WATCH_UNAVAILABLE)
     await app.age_outage(10000)
-    identity = await _mount_identity(app, viewport, "sandbox-policy-identity")
+    identity = await _mount_identity(app, viewport, "environment-policy-identity")
     await expect(identity.get_by_role("status", name="Waiting for Identities")).to_contain_text(
         "Waiting for Identities · 10 s"
     )
@@ -210,7 +210,7 @@ async def test_session_form_waits_for_a_failing_bindings_watch(
 ) -> None:
     await app.set_flag(Flag.IDENTITY_BINDINGS_UNAVAILABLE)
     await app.age_outage(10000)
-    identity = await _mount_identity(app, viewport, "sandbox-policy-identity")
+    identity = await _mount_identity(app, viewport, "environment-policy-identity")
     await expect(identity.get_by_role("status", name="Waiting for Policy bindings")).to_contain_text(
         "Waiting for Policy bindings · 10 s"
     )
@@ -234,11 +234,11 @@ async def test_deleting_an_unreferenced_identity_returns_to_the_list(view: Visua
 async def test_sandbox_page_delete_offers_independent_identity_cleanup(
     view: VisualPage, app: AgentplaneFixture
 ) -> None:
-    await app.bind_sandbox_identity("suspended-sandbox", "unreferenced-identity")
-    await app.mount_app("/sandboxes/suspended-sandbox")
+    await app.bind_environment_identity("suspended-environment", "unreferenced-identity")
+    await app.mount_app("/sandboxes/suspended-environment")
     await view.page.get_by_role("button", name="More Environment actions").click()
     await view.page.get_by_role("menuitem", name="Delete").click()
-    dialog = view.page.get_by_role("dialog", name="Delete suspended-sandbox?")
+    dialog = view.page.get_by_role("dialog", name="Delete suspended-environment?")
     cleanup = dialog.get_by_role("checkbox", name="Delete identity unreferenced-identity too")
     await expect(cleanup).to_be_enabled()
     await expect(cleanup).not_to_be_checked()
@@ -247,11 +247,11 @@ async def test_sandbox_page_delete_offers_independent_identity_cleanup(
 
 
 async def test_sandbox_list_delete_shows_identity_cleanup(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.bind_sandbox_identity("suspended-sandbox", "unreferenced-identity")
+    await app.bind_environment_identity("suspended-environment", "unreferenced-identity")
     await app.mount_app("/sandboxes")
-    await view.page.get_by_role("button", name="More actions for suspended-sandbox").click()
+    await view.page.get_by_role("button", name="More actions for suspended-environment").click()
     await view.page.get_by_role("menuitem", name="Delete").click()
-    dialog = view.page.get_by_role("dialog", name="Delete suspended-sandbox?")
+    dialog = view.page.get_by_role("dialog", name="Delete suspended-environment?")
     await expect(dialog.get_by_role("checkbox", name="Delete identity unreferenced-identity too")).to_be_enabled()
     await view.check(context="Environment list identity cleanup choice loaded")
     await view.capture(target=dialog)
@@ -266,21 +266,21 @@ async def test_sandbox_delete_requires_closed_sessions(view: VisualPage, app: Ag
             "status": {"admission": "ADMISSION_OPEN"},
         }
     )
-    await app.mount_app("/sandboxes/suspended-sandbox")
+    await app.mount_app("/sandboxes/suspended-environment")
     await view.page.get_by_role("button", name="More Environment actions").click()
     await view.page.get_by_role("menuitem", name="Delete").click()
-    dialog = view.page.get_by_role("dialog", name="Delete suspended-sandbox?")
+    dialog = view.page.get_by_role("dialog", name="Delete suspended-environment?")
     await expect(dialog.get_by_role("link", name=session_id)).to_be_visible()
     await expect(dialog.get_by_role("button", name="Delete", exact=True)).to_be_disabled()
     await view.capture(target=dialog)
 
 
 async def test_sandbox_delete_refuses_referenced_identity_cleanup(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.bind_sandbox_identity("suspended-sandbox", "referenced-identity")
-    await app.mount_app("/sandboxes/suspended-sandbox")
+    await app.bind_environment_identity("suspended-environment", "referenced-identity")
+    await app.mount_app("/sandboxes/suspended-environment")
     await view.page.get_by_role("button", name="More Environment actions").click()
     await view.page.get_by_role("menuitem", name="Delete").click()
-    dialog = view.page.get_by_role("dialog", name="Delete suspended-sandbox?")
+    dialog = view.page.get_by_role("dialog", name="Delete suspended-environment?")
     await expect(dialog.get_by_role("checkbox", name="Delete identity referenced-identity too")).to_be_disabled()
     await expect(dialog.get_by_text("PolicyBinding referenced-identity-operator-grant")).to_be_visible()
     await expect(dialog.get_by_role("button", name="Delete", exact=True)).to_be_enabled()
@@ -289,11 +289,11 @@ async def test_sandbox_delete_refuses_referenced_identity_cleanup(view: VisualPa
 
 
 async def test_sandbox_delete_reports_missing_identity(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.bind_sandbox_identity("suspended-sandbox", "removed-identity")
-    await app.mount_app("/sandboxes/suspended-sandbox")
+    await app.bind_environment_identity("suspended-environment", "removed-identity")
+    await app.mount_app("/sandboxes/suspended-environment")
     await view.page.get_by_role("button", name="More Environment actions").click()
     await view.page.get_by_role("menuitem", name="Delete").click()
-    dialog = view.page.get_by_role("dialog", name="Delete suspended-sandbox?")
+    dialog = view.page.get_by_role("dialog", name="Delete suspended-environment?")
     await expect(dialog.get_by_role("checkbox", name="Delete identity removed-identity too")).to_be_disabled()
     await expect(dialog.get_by_text("The bound Identity incarnation is unavailable.")).to_be_visible()
     await view.check(context="Environment deletion explains missing Identity without blocking Environment deletion")
@@ -301,11 +301,11 @@ async def test_sandbox_delete_reports_missing_identity(view: VisualPage, app: Ag
 
 
 async def test_sandbox_delete_identity_cleanup_waits_for_controller(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.bind_sandbox_identity("suspended-sandbox", "unreferenced-identity")
-    await app.mount_app("/sandboxes/suspended-sandbox")
+    await app.bind_environment_identity("suspended-environment", "unreferenced-identity")
+    await app.mount_app("/sandboxes/suspended-environment")
     await view.page.get_by_role("button", name="More Environment actions").click()
     await view.page.get_by_role("menuitem", name="Delete").click()
-    dialog = view.page.get_by_role("dialog", name="Delete suspended-sandbox?")
+    dialog = view.page.get_by_role("dialog", name="Delete suspended-environment?")
     await dialog.get_by_role("checkbox", name="Delete identity unreferenced-identity too").check()
     await dialog.get_by_role("button", name="Delete", exact=True).click()
     await expect(

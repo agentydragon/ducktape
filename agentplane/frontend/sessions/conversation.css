@@ -45,7 +45,7 @@
   text-align: right;
 }
 
-.agentplane-thread-tail-activity {
+.agentplane-session-tail-activity {
   display: none;
 }
 
@@ -54,7 +54,7 @@
     display: none;
   }
 
-  .agentplane-thread-tail-autosuspend {
+  .agentplane-session-tail-autosuspend {
     overflow-wrap: anywhere;
   }
 
@@ -62,7 +62,7 @@
     display: none;
   }
 
-  .agentplane-thread-tail-activity {
+  .agentplane-session-tail-activity {
     display: flex;
   }
 }

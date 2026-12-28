@@ -6,14 +6,14 @@ import { type HistoryWindow } from "./sync_context";
 import { entityRowKey, rowKey, type HistoryRow } from "./rows";
 import { HistoryRowView } from "./row_views";
 import { revealEvidenceOnTap } from "./evidence";
-import { threadViewRecorder } from "./view_recorder";
+import { sessionViewRecorder } from "./view_recorder";
 import { threadEntityKind, threadEntityTurnId } from "./entity";
 import { Placeholder } from "../../ui/placeholder";
 
 const MemoizedHistoryRowView = memo(HistoryRowView);
 
 export interface VirtualizedHistoryProps {
-  threadId: string;
+  sessionId: string;
   rows: HistoryRow[];
   inputEchoes: ReadonlyMap<string, string>;
   onInputEchoLoaded: (commandId: string) => void;
@@ -28,7 +28,7 @@ export interface VirtualizedHistoryProps {
 }
 
 export function VirtualizedHistory({
-  threadId,
+  sessionId,
   rows,
   inputEchoes,
   onInputEchoLoaded,
@@ -47,7 +47,7 @@ export function VirtualizedHistory({
   const lastRead = boundary === undefined ? undefined : firstNew < 0 ? rows.at(-1) : rows[firstNew - 1];
   return (
     <History
-      scopeId={threadId}
+      scopeId={sessionId}
       label="Session history"
       position={history.position}
       loadNewer={history.previous?.rows ? history.previous.loadNewer : undefined}
@@ -62,7 +62,7 @@ export function VirtualizedHistory({
       }}
       tail={tail}
       onClick={revealEvidenceOnTap}
-      diagnostics={threadViewRecorder}
+      diagnostics={sessionViewRecorder}
       rows={rows.map((row) => ({
         key: rowKey(row),
         revision:
@@ -83,7 +83,7 @@ export function VirtualizedHistory({
       renderRow={(row) => (
         <>
           <MemoizedHistoryRowView
-            threadId={threadId}
+            sessionId={sessionId}
             row={row}
             live={live}
             inputEchoes={inputEchoes}

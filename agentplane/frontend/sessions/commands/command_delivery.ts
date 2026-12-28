@@ -13,7 +13,7 @@ import { displayableError } from "../../transport/client";
 import { watchDispatches } from "./dispatch_watch";
 import { DeliveryState, type Dispatch } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import type { LocalCommands, LocalCommand, LocalCommandSnapshot, PendingCommand } from "./local_commands";
-import type { ThreadDeliveryState } from "./session_delivery";
+import type { SessionDeliveryState } from "./session_delivery";
 
 export interface CommandIssue {
   kind: "refused" | "unconfirmed";
@@ -25,7 +25,7 @@ export function pruneCommandErrors<T>(errors: Map<string, T>, commandIds: Readon
   return new Map(Array.from(errors).filter(([id]) => commandIds.has(id)));
 }
 
-interface ThreadCommands {
+interface SessionCommands {
   local: LocalCommandSnapshot;
   errors: ReadonlyMap<string, CommandIssue>;
   submissionError: string | null;
@@ -37,12 +37,12 @@ interface ThreadCommands {
   store: LocalCommands;
 }
 
-export function useThreadCommands(
-  thread: SessionListItem,
+export function useSessionCommands(
+  sessionItem: SessionListItem,
   confirmedCommandIds: ReadonlySet<string>,
-  { local, store }: Pick<ThreadDeliveryState, "local" | "store">
-): ThreadCommands {
-  const threadId = thread.metadata.threadId;
+  { local, store }: Pick<SessionDeliveryState, "local" | "store">
+): SessionCommands {
+  const sessionId = sessionItem.metadata.sessionId;
   const [errors, setErrors] = useState(new Map<string, CommandIssue>());
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const active = useRef(new Set<string>());
@@ -82,7 +82,7 @@ export function useThreadCommands(
       try {
         if (!navigator.onLine) return;
         if (value.attempted) {
-          const receipt = await getDispatch(threadId, id, signal);
+          const receipt = await getDispatch(sessionId, id, signal);
           if (signal.aborted) return;
           if (receipt?.command) {
             await store.acknowledgeDispatch(value.command, receipt);
@@ -105,16 +105,16 @@ export function useThreadCommands(
         let result: Dispatch;
         switch (operation.case) {
           case "submitInput":
-            result = await submitInput(threadId, commandId, operation.value.text);
+            result = await submitInput(sessionId, commandId, operation.value.text);
             break;
           case "changeModel":
-            result = await changeModel(threadId, commandId, operation.value.model);
+            result = await changeModel(sessionId, commandId, operation.value.model);
             break;
           case "changeReasoningEffort":
-            result = await changeReasoningEffort(threadId, commandId, operation.value.effort);
+            result = await changeReasoningEffort(sessionId, commandId, operation.value.effort);
             break;
           case "interruptTurn":
-            result = await interruptTurn(threadId, commandId, operation.value.turnId);
+            result = await interruptTurn(sessionId, commandId, operation.value.turnId);
             break;
           default:
             throw new Error("Unknown retained operation");
@@ -124,7 +124,7 @@ export function useThreadCommands(
       } catch (reason) {
         if (!signal.aborted)
           settle(
-            // A lost reply says nothing about how far the command got; the thread's history shows its
+            // A lost reply says nothing about how far the command got; the Session's history shows its
             // admission once the runner journaled it.
             {
               kind: reason instanceof CommandSubmissionRefused && !value.attempted ? "refused" : "unconfirmed",
@@ -135,7 +135,7 @@ export function useThreadCommands(
         active.current.delete(id);
       }
     },
-    [store, threadId]
+    [store, sessionId]
   );
   useEffect(() => {
     let stopped = false;
@@ -177,8 +177,8 @@ export function useThreadCommands(
       store.setDispatchWatch(null);
       return;
     }
-    return watchDispatches(store, threadId, watched.split(","));
-  }, [store, threadId, watched]);
+    return watchDispatches(store, sessionId, watched.split(","));
+  }, [store, sessionId, watched]);
   async function submit(value: PendingCommand): Promise<boolean> {
     try {
       void deliver(await store.remember(value));

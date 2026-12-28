@@ -100,7 +100,7 @@ async def _create(http: httpx.AsyncClient, spec: session_pb2.SessionSpec, sandbo
     thread_id = UUID(session.session_id)
     async for attempt in assertion_attempts(timeout=30, interval=0.1):
         with attempt:
-            metadata = await rpc(http, "app", "GetThreadMetadata", {"threadId": str(thread_id)})
+            metadata = await rpc(http, "app", "GetSessionMetadata", {"sessionId": str(thread_id)})
             summary = await rpc(http, "history", "GetSessionSummary", {"sessionId": str(thread_id)})
             assert metadata.status_code == 200, metadata.text
             assert summary.status_code == 200, summary.text
@@ -642,7 +642,7 @@ async def test_replica_commands_and_history_reads_survive_owner_replica_exit(
         await accepted_session(session_dispatcher, thread)
         async for attempt in assertion_attempts(timeout=10, interval=0.05):
             with attempt:
-                response = await rpc(survivor_http, "app", "GetThreadMetadata", {"threadId": str(thread)})
+                response = await rpc(survivor_http, "app", "GetSessionMetadata", {"sessionId": str(thread)})
                 assert response.status_code == 200, response.text
 
         await _submit_input(survivor_http, thread, command_id="input-1", text="FIRST_REPLICA_TURN")

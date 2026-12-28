@@ -1,6 +1,6 @@
 """How the history follows and paginates a running thread.
 
-The fixture app's `LiveThread` hands the thread view each protocol event's fold rows as one commit.
+The fixture app's `LiveSession` hands the thread view each protocol event's fold rows as one commit.
 Pagination uses the production window over stored fixture events. Real History reads and reconnects
 stay in `agentplane/app/browser/`.
 """
@@ -31,7 +31,7 @@ from agentplane.frontend.sessions.testing.history_interactions import (
     wheel,
     wheel_and_capture_anchor_at_scrollend,
 )
-from agentplane.frontend.testing.app import RUNNING_THREAD, AgentplaneFixture, Flag, LiveThread
+from agentplane.frontend.testing.app import RUNNING_SESSION, AgentplaneFixture, Flag, LiveSession
 from agentplane.proto import event_pb2
 from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.viewports import DESKTOP, MOBILE, MOBILE_TOUCH, SMALL_MOBILE, Viewport
@@ -43,12 +43,12 @@ DESKTOP_AND_PHONE = pytest.mark.parametrize("viewport", [DESKTOP, MOBILE], ids=[
 
 
 @pytest_asyncio.fixture(loop_scope="session")
-async def live(view: VisualPage, app: AgentplaneFixture) -> LiveThread:
+async def live(view: VisualPage, app: AgentplaneFixture) -> LiveSession:
     """The running thread, mounted once its first message is in."""
-    thread = await app.live_thread()
+    thread = await app.live_session()
     await thread.message("retained-prefix", "Test retained prefix")
     await install_history_recorders(view.page)
-    await app.mount_thread(RUNNING_THREAD)
+    await app.mount_session(RUNNING_SESSION)
     await expect(view.page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
     return thread
 
@@ -57,7 +57,7 @@ def history_of(page: Page) -> Locator:
     return page.get_by_role("region", name="Session history", exact=True)
 
 
-async def append_messages(live: LiveThread, prefix: str, numbers: range) -> int:
+async def append_messages(live: LiveSession, prefix: str, numbers: range) -> int:
     """One finished assistant message per number, of varying height; the cursor of the last."""
     cursor = 0
     for number in numbers:
@@ -66,7 +66,7 @@ async def append_messages(live: LiveThread, prefix: str, numbers: range) -> int:
     return cursor
 
 
-async def append_tool_call(live: LiveThread, name: str) -> int:
+async def append_tool_call(live: LiveSession, name: str) -> int:
     """A finished `Bash` call whose command and output are each taller than their clamps."""
     item_id = f"resize-tool-{name}"
     await live.item_started(item_id, event_pb2.ITEM_KIND_TOOL_CALL, "Bash")
@@ -79,7 +79,7 @@ async def append_tool_call(live: LiveThread, name: str) -> int:
     return await live.tool_completed(item_id, output, succeeded=True)
 
 
-async def append_run_among_rows(page: Page, live: LiveThread, *, below: int) -> None:
+async def append_run_among_rows(page: Page, live: LiveSession, *, below: int) -> None:
     """Reading rows, a run of three finished tool calls, then `below` more rows, all in the thread."""
     await append_messages(live, "above", range(25))
     for name in ("a", "b", "c"):
@@ -92,7 +92,7 @@ async def append_run_among_rows(page: Page, live: LiveThread, *, below: int) -> 
 
 
 @asynccontextmanager
-async def output_streaming_in(page: Page, live: LiveThread) -> AsyncIterator[tuple[list[int], asyncio.Event]]:
+async def output_streaming_in(page: Page, live: LiveSession) -> AsyncIterator[tuple[list[int], asyncio.Event]]:
     """Stream tail output while the block runs; yield projected cursors and a three-update event."""
     await live.item_started("resize-live", event_pb2.ITEM_KIND_TOOL_CALL, "Bash")
     await live.tool_arguments("resize-live", json.dumps({"command": "tail -f /var/log/test.log"}))
@@ -117,7 +117,7 @@ async def output_streaming_in(page: Page, live: LiveThread) -> AsyncIterator[tup
 
 @DESKTOP_AND_PHONE
 async def test_streaming_message_taller_than_the_viewport_keeps_its_growing_tail_visible(
-    view: VisualPage, live: LiveThread
+    view: VisualPage, live: LiveSession
 ) -> None:
     page = view.page
     history = history_of(page)
@@ -142,7 +142,7 @@ async def test_streaming_message_taller_than_the_viewport_keeps_its_growing_tail
     ids=["desktop", "phone"],
 )
 async def test_thread_follows_bottom_until_reader_scrolls_up(
-    view: VisualPage, live: LiveThread, viewport: Viewport, resized_viewport: Viewport
+    view: VisualPage, live: LiveSession, viewport: Viewport, resized_viewport: Viewport
 ) -> None:
     page = view.page
     history = history_of(page)
@@ -224,7 +224,7 @@ async def test_thread_follows_bottom_until_reader_scrolls_up(
 
 @DESKTOP_AND_PHONE
 async def test_a_row_resizing_above_an_upward_scroll_keeps_the_readers_place(
-    view: VisualPage, live: LiveThread
+    view: VisualPage, live: LiveSession
 ) -> None:
     page = view.page
     await expect_projected_cursor(page, await append_messages(live, "scroll-resize", range(40)))
@@ -320,7 +320,7 @@ async def test_a_row_resizing_above_an_upward_scroll_keeps_the_readers_place(
 
 
 async def test_a_reader_can_scroll_up_through_an_unsent_message_taller_than_the_view(
-    view: VisualPage, app: AgentplaneFixture, live: LiveThread
+    view: VisualPage, app: AgentplaneFixture, live: LiveSession
 ) -> None:
     page = view.page
     await app.set_flag(Flag.COMMAND_ADMISSION_TIMED_OUT)
@@ -348,7 +348,7 @@ async def test_a_reader_can_scroll_up_through_an_unsent_message_taller_than_the_
         )
 
 
-async def test_small_upward_scroll_stays_detached_when_tail_streams(view: VisualPage, live: LiveThread) -> None:
+async def test_small_upward_scroll_stays_detached_when_tail_streams(view: VisualPage, live: LiveSession) -> None:
     """A streamed update during a slow, sub-slack mouse scroll must not reattach following."""
     page = view.page
     for number in range(18):
@@ -439,7 +439,7 @@ async def test_small_upward_scroll_stays_detached_when_tail_streams(view: Visual
     await gesture.dispose()
 
 
-async def test_opening_a_call_while_output_streams_in_keeps_it_collapsible(view: VisualPage, live: LiveThread) -> None:
+async def test_opening_a_call_while_output_streams_in_keeps_it_collapsible(view: VisualPage, live: LiveSession) -> None:
     page = view.page
     await append_run_among_rows(page, live, below=40)
     run = history_of(page).locator("[data-thread-anchor]").filter(has_text="3 tool calls")
@@ -465,7 +465,7 @@ async def test_opening_a_call_while_output_streams_in_keeps_it_collapsible(view:
 @pytest.mark.parametrize("leaving", ["opening a row", "scrolling up"])
 @DESKTOP_AND_PHONE
 async def test_a_reader_away_from_the_end_of_a_live_thread_can_jump_back_to_it(
-    view: VisualPage, live: LiveThread, leaving: str
+    view: VisualPage, live: LiveSession, leaving: str
 ) -> None:
     """The thread is running. A reader who has left its end, by scrolling up or by opening a row that
     grew past the view, is shown that they are not following it; one click returns to the end, and
@@ -504,7 +504,7 @@ async def open_paged_history(page: Page, app: AgentplaneFixture, earlier: list[s
     ]
     await app.paged_history(earlier, latest)
     await install_history_recorders(page)
-    await app.mount_thread(RUNNING_THREAD)
+    await app.mount_session(RUNNING_SESSION)
     history = history_of(page)
     await expect(history.get_by_text(latest[-1], exact=True)).to_be_visible()
     await expect(history).to_have_attribute("data-layout-settled", "true")
@@ -517,7 +517,7 @@ async def test_return_to_reading_position(view: VisualPage, app: AgentplaneFixtu
     page = view.page
     initial = [f"Message {n}" for n in range(150)]
     await app.paged_history([], initial)
-    await app.mount_thread(RUNNING_THREAD)
+    await app.mount_session(RUNNING_SESSION)
     history = history_of(page)
     await expect(history.get_by_text(initial[-1], exact=True)).to_be_in_viewport()
     await history.hover()
@@ -544,7 +544,7 @@ async def test_return_across_history_gap(view: VisualPage, app: AgentplaneFixtur
     page = view.page
     initial = [f"Before leaving {n}" for n in range(100)]
     await app.paged_history([], initial)
-    await app.mount_thread(RUNNING_THREAD)
+    await app.mount_session(RUNNING_SESSION)
     history = history_of(page)
     await expect(history.get_by_text(initial[-1], exact=True)).to_be_in_viewport()
     route = await page.evaluate("location.hash")

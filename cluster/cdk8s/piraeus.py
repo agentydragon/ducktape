@@ -192,7 +192,9 @@ def _local_storage_class(name: str, pool: str, reclaim_policy: str) -> dict[str,
     }
 
 
-def _auto_diskful_storage_class(name: str, pool: str, reclaim_policy: str) -> dict[str, Any]:
+def _auto_diskful_storage_class(
+    name: str, pool: str, reclaim_policy: str, *, auto_diskful_minutes: int
+) -> dict[str, Any]:
     return {
         "name": name,
         "reclaimPolicy": reclaim_policy,
@@ -207,7 +209,7 @@ def _auto_diskful_storage_class(name: str, pool: str, reclaim_policy: str) -> di
             # Plain `DrbdOptions/...` keys, as proven on the auto-diskful canary
             # (cluster/debug/drbd_canary/auto_diskful/).
             "DrbdOptions/auto-quorum": "suspend-io",
-            "DrbdOptions/auto-diskful": "1",
+            "DrbdOptions/auto-diskful": str(auto_diskful_minutes),
             "DrbdOptions/auto-diskful-allow-cleanup": "true",
         },
     }
@@ -630,9 +632,10 @@ def cluster_chart(app: App) -> Chart:
                 # own copy after a minute of diskless use (where that node has an `ssd` pool), and
                 # cleanup then drops the surplus copy. Meant for small volumes, where that resync
                 # is trivial.
-                _auto_diskful_storage_class(piraeus_storage.SSD_REPLICATED, "ssd", "Retain"),
-                # Auto-diskful moves a replica to the consumer after it stays on an HDD node.
-                _auto_diskful_storage_class(piraeus_storage.HDD_REPLICATED, "hdd", "Retain"),
+                _auto_diskful_storage_class(piraeus_storage.SSD_REPLICATED, "ssd", "Retain", auto_diskful_minutes=1),
+                # Auto-diskful moves a replica to the consumer after it stays on an HDD node. A
+                # one-minute wait started a 100 GiB copy during a node drain, so allow longer.
+                _auto_diskful_storage_class(piraeus_storage.HDD_REPLICATED, "hdd", "Retain", auto_diskful_minutes=10),
             ],
         },
         post_renderers=[

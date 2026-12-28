@@ -90,11 +90,11 @@ export const POLICY_SETS: PolicySet[] = [
 const setsByName = new Map(POLICY_SETS.map((set) => [set.identity?.name, set]));
 
 export const BINDINGS: PolicyBinding[] = [
-  { name: "ready-sandbox-k2m9x", source: "sandbox", sets: ["test-coder", "harness-reviews"], state: "True" },
-  { name: "ready-sandbox-github-public", source: "git", sets: ["github-public"], state: "True" },
-  { name: "ready-sandbox-7q4xk", source: "operator", sets: ["pypi"], state: "True", expires: ago(2 * HOUR) },
+  { name: "ready-environment-k2m9x", source: "sandbox", sets: ["test-coder", "harness-reviews"], state: "True" },
+  { name: "ready-environment-github-public", source: "git", sets: ["github-public"], state: "True" },
+  { name: "ready-environment-7q4xk", source: "operator", sets: ["pypi"], state: "True", expires: ago(2 * HOUR) },
   {
-    name: "ready-sandbox-stale-refusal",
+    name: "ready-environment-stale-refusal",
     source: "operator",
     sets: ["harness-reviews"],
     state: "False",
@@ -102,7 +102,7 @@ export const BINDINGS: PolicyBinding[] = [
     expires: ago(-HOUR),
   },
   {
-    name: "ready-sandbox-push-afternoon",
+    name: "ready-environment-push-afternoon",
     source: "operator",
     sets: ["harness-push", "harness-edited", "harness-release"],
     state: "False",
@@ -111,13 +111,13 @@ export const BINDINGS: PolicyBinding[] = [
 ].map(({ name, source, sets, state, expires, generation = 1n }) =>
   create(PolicyBindingSchema, {
     identity: { namespace: "agentplane-visual", name, uid: `binding-${name}` },
-    subjectIdentityUid: "identity-sandbox-policy-identity",
+    subjectIdentityUid: "identity-environment-policy-identity",
     generation,
     labels: source === "git" ? { "kustomize.toolkit.fluxcd.io/name": "harness" } : {},
     environmentOwner: source === "sandbox" ? { uid: "sandbox-uid", controllerManaged: true } : undefined,
     // PolicyService pins the subject and each set by UID alone; a missing set's UID is one no set has.
     spec: {
-      subject: { selector: { case: "identity", value: { uid: "identity-sandbox-policy-identity" } } },
+      subject: { selector: { case: "identity", value: { uid: "identity-environment-policy-identity" } } },
       policySetRefs: sets.map((name) => ({ uid: setsByName.get(name)?.identity?.uid ?? `set-${name}` })),
       ...(expires ? { expiresAt: timestampFromDate(new Date(expires)) } : {}),
     },

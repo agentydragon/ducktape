@@ -964,6 +964,9 @@ spec:
         - --collector.ethtool
         - --collector.ethtool.device-include=^eno1$
         - --collector.ethtool.metrics-include=^rx_(packets|bytes|(missed|fifo)_errors|no_buffer_count|queue_[0-9]+_(packets|bytes|drops))$
+        - --collector.qdisc
+        - --collector.qdisc.device-include=^(eno1|nebula1)$
+        - --collector.netstat.fields=^(.*_(InErrors|InErrs)|Ip_Forwarding|Ip(6|Ext)_(InOctets|OutOctets)|Icmp6?_(InMsgs|OutMsgs)|TcpExt_(Listen.*|Syncookies.*|TCPSynRetrans|TCPTimeouts|TCPOFOQueue|TCPRcvQDrop)|Tcp_(ActiveOpens|InSegs|OutSegs|OutRsts|PassiveOpens|RetransSegs|CurrEstab)|Udp6?_(InDatagrams|OutDatagrams|NoPorts|RcvbufErrors|SndbufErrors)|Ip_(InDiscards|OutDiscards|ReasmFails|ReasmReqds))$
       fullnameOverride: prometheus-node-exporter
       securityContext:
         fsGroup: 45321

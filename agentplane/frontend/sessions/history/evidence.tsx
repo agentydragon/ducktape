@@ -5,7 +5,7 @@ import { EventEntrySchema } from "../../../proto/event_log_pb";
 import { createContext, useContext, type Context, type CSSProperties, type JSX, type MouseEvent } from "react";
 
 import { displayableError } from "../../transport/client";
-import { threadEvidence, threadNativeFrames } from "../history_client";
+import { sessionEvidence, sessionNativeFrames } from "../history_client";
 import { DisclosureBody } from "../../../../util/frontend/disclosure";
 import { JsonView } from "../../../../util/frontend/json_view";
 import { ChronologicalDebugIcon } from "./chronological_debug";
@@ -34,11 +34,11 @@ function firstPage<T, P>(data: InfiniteData<T, P> | undefined): InfiniteData<T, 
 }
 
 function EvidenceFramesPage({
-  threadId,
+  sessionId,
   entity,
   observationCursor,
 }: {
-  threadId: string;
+  sessionId: string;
   entity: ThreadEntity;
   observationCursor: string;
 }): JSX.Element {
@@ -47,7 +47,7 @@ function EvidenceFramesPage({
   const options = infiniteQueryOptions({
     queryKey: [
       "thread-native-frames",
-      threadId,
+      sessionId,
       projectionEpoch,
       threadEntityKind(entity),
       entity.entityId,
@@ -58,9 +58,9 @@ function EvidenceFramesPage({
     gcTime: 0,
     staleTime: 0,
     queryFn: ({ signal, pageParam }) =>
-      threadNativeFrames(
+      sessionNativeFrames(
         create(ReadNativeFramesRequestSchema, {
-          sessionId: threadId,
+          sessionId,
           projectionEpoch,
           entity: threadEntityKey(entity),
           observationCursor: BigInt(observationCursor),
@@ -113,7 +113,7 @@ function EvidenceFramesPage({
   );
 }
 
-function EvidenceFrames(props: { threadId: string; entity: ThreadEntity; observationCursor: string }): JSX.Element {
+function EvidenceFrames(props: { sessionId: string; entity: ThreadEntity; observationCursor: string }): JSX.Element {
   const { entity } = props;
   const id = `${entity.projectionEpoch}:${threadEntityKind(entity)}:${entity.entityId}:frames:${props.observationCursor}`;
   return (
@@ -126,23 +126,23 @@ function EvidenceFrames(props: { threadId: string; entity: ThreadEntity; observa
         </span>
       }
     >
-      <EvidenceFramesPage key={`${props.threadId}:${id}`} {...props} />
+      <EvidenceFramesPage key={`${props.sessionId}:${id}`} {...props} />
     </RetainedDisclosure>
   );
 }
 
-function EvidencePageView({ threadId, entity }: { threadId: string; entity: ThreadEntity }): JSX.Element {
+function EvidencePageView({ sessionId, entity }: { sessionId: string; entity: ThreadEntity }): JSX.Element {
   const client = useQueryClient();
   const projectionEpoch = useProjectionEpoch();
   const options = infiniteQueryOptions({
-    queryKey: ["thread-evidence", threadId, projectionEpoch, threadEntityKind(entity), entity.entityId],
+    queryKey: ["thread-evidence", sessionId, projectionEpoch, threadEntityKind(entity), entity.entityId],
     initialPageParam: "0",
     gcTime: 0,
     staleTime: 0,
     queryFn: ({ signal, pageParam }) =>
-      threadEvidence(
+      sessionEvidence(
         create(ReadEntityEvidenceRequestSchema, {
-          sessionId: threadId,
+          sessionId,
           projectionEpoch,
           entity: threadEntityKey(entity),
           afterCursor: BigInt(pageParam),
@@ -177,7 +177,7 @@ function EvidencePageView({ threadId, entity }: { threadId: string; entity: Thre
           {observation.hasNative ? (
             <EvidenceFrames
               key={observation.observationCursor.toString()}
-              threadId={threadId}
+              sessionId={sessionId}
               entity={entity}
               observationCursor={observation.observationCursor.toString()}
             />
@@ -223,7 +223,7 @@ function evidenceDisclosure(entity: ThreadEntity): string {
  * row where there is one, and is pinned out of flow at a corner (`style`) where there is not.
  *
  * Labelled by a native `title`, not a Mantine `Tooltip`: rows move under a resting pointer while the
- * thread streams, and a Tooltip opening then positions itself with `flushSync` from a ResizeObserver
+ * Session streams, and a Tooltip opening then positions itself with `flushSync` from a ResizeObserver
  * callback, committing the whole list's pending re-render mid-delivery (a "ResizeObserver loop"). */
 export function EvidenceToggle({
   entity,
@@ -261,7 +261,7 @@ export function revealEvidenceOnTap(event: MouseEvent<HTMLElement>): void {
   owner?.setAttribute(INSPECTION_REVEALED, "");
 }
 
-export function EvidencePanel({ threadId, entity }: { threadId: string; entity: ThreadEntity }): JSX.Element {
+export function EvidencePanel({ sessionId, entity }: { sessionId: string; entity: ThreadEntity }): JSX.Element {
   const id = evidenceDisclosure(entity);
   const [open] = useRetainedDisclosure(id);
   return open ? (
@@ -273,7 +273,7 @@ export function EvidencePanel({ threadId, entity }: { threadId: string; entity: 
         </Text>
       }
     >
-      <EvidencePageView key={`${threadId}:${id}`} threadId={threadId} entity={entity} />
+      <EvidencePageView key={`${sessionId}:${id}`} sessionId={sessionId} entity={entity} />
     </RetainedDisclosure>
   ) : (
     <></>
