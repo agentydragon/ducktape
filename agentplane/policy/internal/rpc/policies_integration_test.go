@@ -788,7 +788,8 @@ func TestLauncherSessionGrantsVerifyExecutionIdentity(t *testing.T) {
 		t.Fatalf("retry UID-only grant: %v", err)
 	}
 
-	// Even matching names add constraints absent from the requested grant.
+	// Names added to the request are authoring residue: pinning stores the
+	// grant UID-only, so the retry is the same grant, not a conflict.
 	rules[0].TargetIdentity.Name = environment.identity
 	env.BoundIdentity.Name = environment.identity
 	env.Sandbox.Name = environment.name
@@ -796,8 +797,17 @@ func TestLauncherSessionGrantsVerifyExecutionIdentity(t *testing.T) {
 	if _, err := f.provider.UpdatePolicySet(ctx, update); err != nil {
 		t.Fatal(err)
 	}
-	_, err = f.actions.PutSandboxLauncherGrant(ctx, req)
-	wantCode(t, "stored named targets", err, codes.AlreadyExists)
+	stored, err := f.provider.GetPolicySet(ctx, &policypb.GetPolicySetRequest{Name: "target.launcher"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	storedEnv := stored.GetPolicySet().GetSpec().GetRules()[1].GetEnvironments()[0]
+	if storedEnv.Sandbox.Name != "" || storedEnv.BoundIdentity.Name != "" || stored.GetPolicySet().GetSpec().GetRules()[0].TargetIdentity.Name != "" {
+		t.Fatalf("pinning retained names: %v", stored.GetPolicySet().GetSpec().GetRules())
+	}
+	if _, err := f.actions.PutSandboxLauncherGrant(ctx, req); err != nil {
+		t.Fatalf("retry after naming targets: %v", err)
+	}
 }
 
 func TestEditCannotRepairMissingPinsByName(t *testing.T) {
