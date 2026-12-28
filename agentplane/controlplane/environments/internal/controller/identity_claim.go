@@ -94,11 +94,11 @@ func (r *Reconciler) listBindings(ctx context.Context) ([]environmentclaims.Bind
 		if uid == "" {
 			continue
 		}
-		identity, found, err := snapshot.Lookup(ref.Name)
+		identity, found, err := snapshot.LookupUID(uid)
 		if err != nil {
 			return nil, err
 		}
-		if found && identity.UID == uid {
+		if found && identity.Name == ref.Name && identity.UID == uid {
 			bindings = append(bindings, environmentclaims.Binding{Environment: environment.Key(), Key: environmentclaims.Key(environment), Identity: identity})
 		}
 	}

@@ -195,13 +195,13 @@ func TestWaitForCreatedAndGoneAcrossAReplacementAndADelete(t *testing.T) {
 	if err := cache.WaitFor(t.Context(), Created(identity("fake-agent", "uid-old"))); err != nil {
 		t.Fatal(err)
 	}
-	if err := cache.WaitFor(t.Context(), Gone("fake-agent", "uid-other")); err != nil {
+	if err := cache.WaitFor(t.Context(), Gone("uid-other")); err != nil {
 		t.Fatalf("an incarnation the view never held is already gone: %v", err)
 	}
 
 	created, gone := make(chan error, 1), make(chan error, 1)
 	go func() { created <- cache.WaitFor(t.Context(), Created(identity("fake-agent", "uid-new"))) }()
-	go func() { gone <- cache.WaitFor(t.Context(), Gone("fake-agent", "uid-old")) }()
+	go func() { gone <- cache.WaitFor(t.Context(), Gone("uid-old")) }()
 	// The replacement arrives as one upsert, with no removal of the old incarnation.
 	send(session, upsert(identity("fake-agent", "uid-new")))
 	if err := <-created; err != nil {
@@ -212,7 +212,7 @@ func TestWaitForCreatedAndGoneAcrossAReplacementAndADelete(t *testing.T) {
 	}
 
 	deleted := make(chan error, 1)
-	go func() { deleted <- cache.WaitFor(t.Context(), Gone("fake-agent", "uid-new")) }()
+	go func() { deleted <- cache.WaitFor(t.Context(), Gone("uid-new")) }()
 	send(session, removed("fake-agent", "uid-new"))
 	if err := <-deleted; err != nil {
 		t.Fatal(err)
@@ -232,11 +232,11 @@ func TestWaitForKeepsWaitingWhileTheViewIsStale(t *testing.T) {
 	short, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer cancel()
 	// Gone would hold trivially on an empty view, but a stale view cannot say the name is absent.
-	if err := cache.WaitFor(short, Gone("fake-agent", "uid-1")); !errors.Is(err, context.DeadlineExceeded) {
+	if err := cache.WaitFor(short, Gone("uid-1")); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("on a stale view: %v, want context.DeadlineExceeded", err)
 	}
 	waited := make(chan error, 1)
-	go func() { waited <- cache.WaitFor(t.Context(), Gone("fake-agent", "uid-1")) }()
+	go func() { waited <- cache.WaitFor(t.Context(), Gone("uid-1")) }()
 	send(session, opening()...)
 	if err := <-waited; err != nil {
 		t.Fatal(err)
