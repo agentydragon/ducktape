@@ -359,7 +359,7 @@ const retainedVolumes = [
     purpose: VolumePurpose.HARNESS_STORE,
     capacityBytes: 10737418240n,
     layout: VolumeLayout.DIRECTORY_TREE,
-    environmentUid: "ready-sandbox-uid",
+    environmentUid: requiredSandbox("ready-sandbox").uid,
   },
   {
     backing: { case: "kubernetes" as const, value: { storageClass: "ssd", claimUid: "claim-3", state: State.BOUND } },
