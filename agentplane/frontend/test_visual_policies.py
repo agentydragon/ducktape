@@ -1268,7 +1268,7 @@ async def test_volumes_session_link_shows_name(view: VisualPage, app: Agentplane
     link = table.get_by_role("link", name="Running thread")
     await expect(link).to_be_visible()
     await expect(link).to_have_attribute("href", "#/sessions/5f1c4a2e-0000-4000-8000-000000000002")
-    await view.capture(target=table)
+    await view.capture(target=link.locator("xpath=ancestor::tr[1]"))
 
 
 @DESKTOP_AND_MOBILE
