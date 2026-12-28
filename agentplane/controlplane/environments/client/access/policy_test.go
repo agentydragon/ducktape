@@ -30,7 +30,7 @@ func TestEvaluateMatchesEachSelectorAsAnAndAndTheListAsAnOr(t *testing.T) {
 		BoundIdentity: &resourcepb.BoundIdentitySelector{Name: "test-worker", Uid: otherUID},
 	})
 	target := environment("test-target", testTarget, "test-worker")
-	if Denied == Evaluate(index, caller(), resume, target) {
+	if Denied == Evaluate(index, caller(), Resume, target) {
 		t.Fatal("a Sandbox matching both fields of one selector was refused")
 	}
 
@@ -48,13 +48,13 @@ func TestEvaluateMatchesEachSelectorAsAnAndAndTheListAsAnOr(t *testing.T) {
 			environment.UID = types.UID(testSetUID)
 		}
 		t.Run(name, func(t *testing.T) {
-			if Denied != Evaluate(index, caller(), resume, environment) {
+			if Denied != Evaluate(index, caller(), Resume, environment) {
 				t.Error("a Sandbox that did not match every selector field was allowed")
 			}
 		})
 	}
 	// A different name with the matching UIDs is the same incarnation.
-	if Denied == Evaluate(index, caller(), resume, environment("test-other", testTarget, "test-worker")) {
+	if Denied == Evaluate(index, caller(), Resume, environment("test-other", testTarget, "test-worker")) {
 		t.Error("a Sandbox matching by UID only was refused")
 	}
 }
@@ -65,16 +65,16 @@ func TestUIDOnlySelectorRequiresBothPins(t *testing.T) {
 		BoundIdentity: &resourcepb.BoundIdentitySelector{Uid: otherUID},
 	})
 	target := environment("worker", testTarget, "worker-identity")
-	if Evaluate(index, caller(), resume, target) != GrantedViaBoundIdentity {
+	if Evaluate(index, caller(), Resume, target) != GrantedViaBoundIdentity {
 		t.Fatal("matching UIDs did not grant access fenced by the binding")
 	}
 	target.Identity.UID = testUID
-	if Evaluate(index, caller(), resume, target) != Denied {
+	if Evaluate(index, caller(), Resume, target) != Denied {
 		t.Fatal("grant survived an Identity replacement")
 	}
 	target.Identity.UID = otherUID
 	target.UID = otherUID
-	if Evaluate(index, caller(), resume, target) != Denied {
+	if Evaluate(index, caller(), Resume, target) != Denied {
 		t.Fatal("grant survived an Environment replacement")
 	}
 }
@@ -83,11 +83,11 @@ func TestBoundIdentityDoesNotFollowSameNameReplacement(t *testing.T) {
 	for _, bound := range []*resourcepb.BoundIdentitySelector{{Self: true}, {Name: testCaller, Uid: testUID}} {
 		index := indexFor(t, &resourcepb.EnvironmentSelector{BoundIdentity: bound})
 		target := environment("test-target", testTarget, testCaller)
-		if Evaluate(index, caller(), resume, target) == Denied {
+		if Evaluate(index, caller(), Resume, target) == Denied {
 			t.Fatal("original Identity refused")
 		}
 		target.Identity.UID = otherUID
-		if Evaluate(index, caller(), resume, target) != Denied {
+		if Evaluate(index, caller(), Resume, target) != Denied {
 			t.Fatal("replacement inherited grant")
 		}
 	}
@@ -97,10 +97,10 @@ func TestSelfSelectorResolvesAgainstTheLookupIdentity(t *testing.T) {
 	index := indexFor(t, &resourcepb.EnvironmentSelector{
 		BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true},
 	})
-	if Denied == Evaluate(index, caller(), resume, environment("test-target", testTarget, testCaller)) {
+	if Denied == Evaluate(index, caller(), Resume, environment("test-target", testTarget, testCaller)) {
 		t.Fatal("a Sandbox bound to the caller did not match boundIdentity:self")
 	}
-	if Denied != Evaluate(index, caller(), resume, environment("test-target", testTarget, "test-other")) {
+	if Denied != Evaluate(index, caller(), Resume, environment("test-target", testTarget, "test-other")) {
 		t.Fatal("boundIdentity:self matched an Identity other than the caller")
 	}
 }
@@ -117,14 +117,14 @@ func TestEvaluateRequiresAValidSupportedOperationAndIdentityCaller(t *testing.T)
 	target := environment("test-target", testTarget, "test-worker")
 	for name, args := range map[string]struct {
 		caller      reader.Identity
-		operation   string
+		operation   resourcepb.EnvironmentAccess_Operation
 		environment Environment
 	}{
-		"unsupported operation":  {caller: caller(), operation: "bind_session", environment: target},
-		"caller without a grant": {caller: reader.Identity{Name: "test-other", UID: otherUID}, operation: resume, environment: target},
-		"empty caller name":      {caller: reader.Identity{UID: testUID}, operation: resume, environment: target},
-		"empty caller UID":       {caller: reader.Identity{Name: testCaller}, operation: resume, environment: target},
-		"nil Sandbox":            {caller: caller(), operation: resume},
+		"unsupported operation":  {caller: caller(), operation: 999, environment: target},
+		"caller without a grant": {caller: reader.Identity{Name: "test-other", UID: otherUID}, operation: Resume, environment: target},
+		"empty caller name":      {caller: reader.Identity{UID: testUID}, operation: Resume, environment: target},
+		"empty caller UID":       {caller: reader.Identity{Name: testCaller}, operation: Resume, environment: target},
+		"nil Sandbox":            {caller: caller(), operation: Resume},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if Denied != Evaluate(index, args.caller, args.operation, args.environment) {
@@ -139,8 +139,8 @@ func TestParseRuleRefusesOperationsFieldsAndMalformedSelectors(t *testing.T) {
 	invalid := map[string]*resourcepb.Grant{
 		"wrong type":            {Permission: &resourcepb.Grant_SendMessage{SendMessage: nil}},
 		"missing operation":     {Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Environments: valid.GetEnvironment().Environments}}},
-		"unsupported operation": ruleWithOperations([]string{"delete"}, valid.GetEnvironment().Environments...),
-		"duplicate operation":   ruleWithOperations([]string{resume, resume}, valid.GetEnvironment().Environments...),
+		"unsupported operation": ruleWithOperations([]resourcepb.EnvironmentAccess_Operation{999}, valid.GetEnvironment().Environments...),
+		"duplicate operation":   ruleWithOperations([]resourcepb.EnvironmentAccess_Operation{Resume, Resume}, valid.GetEnvironment().Environments...),
 		"missing selectors":     {Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Operations: []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_RESUME}}}},
 		"empty selector":        rule(&resourcepb.EnvironmentSelector{}),
 		"empty Sandbox name":    rule(&resourcepb.EnvironmentSelector{Sandbox: &resourcepb.SandboxTarget{}}),
@@ -172,7 +172,7 @@ func TestUnsupportedRulesAreRefusedByTheSharedReaderAndGrantNothing(t *testing.T
 		Identity: &policypb.PolicyResourceIdentity{Name: "test-set", Uid: testSetUID},
 		Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{
 			rule(&resourcepb.EnvironmentSelector{Sandbox: &resourcepb.SandboxTarget{Uid: testTarget}}),
-			ruleWithOperations([]string{"delete"}, &resourcepb.EnvironmentSelector{Sandbox: &resourcepb.SandboxTarget{Uid: testTarget}}),
+			ruleWithOperations([]resourcepb.EnvironmentAccess_Operation{999}, &resourcepb.EnvironmentSelector{Sandbox: &resourcepb.SandboxTarget{Uid: testTarget}}),
 		}},
 	})
 	index.PutIdentity(auth.Identity{Name: testCaller, UID: testUID})
@@ -188,7 +188,7 @@ func TestUnsupportedRulesAreRefusedByTheSharedReaderAndGrantNothing(t *testing.T
 	if len(resolved.Refused) != 1 {
 		t.Fatalf("refused PolicySets = %v, want one refused set", resolved.Refused)
 	}
-	if Denied != Evaluate(index, caller(), resume, environment("test-target", testTarget, "test-worker")) {
+	if Denied != Evaluate(index, caller(), Resume, environment("test-target", testTarget, "test-worker")) {
 		t.Fatal("a PolicySet containing an unsupported rule granted its valid rule")
 	}
 }
@@ -228,24 +228,20 @@ func indexFor(t *testing.T, selectors ...*resourcepb.EnvironmentSelector) *reade
 }
 
 func rule(selectors ...*resourcepb.EnvironmentSelector) *resourcepb.Grant {
-	return ruleWithOperations([]string{resume}, selectors...)
+	return ruleWithOperations([]resourcepb.EnvironmentAccess_Operation{Resume}, selectors...)
 }
 
-func ruleWithOperations(operations []string, selectors ...*resourcepb.EnvironmentSelector) *resourcepb.Grant {
-	var typed []resourcepb.EnvironmentAccess_Operation
-	for _, op := range operations {
-		typed = append(typed, map[string]resourcepb.EnvironmentAccess_Operation{read: resourcepb.EnvironmentAccess_OPERATION_READ, resume: resourcepb.EnvironmentAccess_OPERATION_RESUME, bindSession: resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION}[op])
-	}
-	return &resourcepb.Grant{Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Operations: typed, Environments: selectors}}}
+func ruleWithOperations(operations []resourcepb.EnvironmentAccess_Operation, selectors ...*resourcepb.EnvironmentSelector) *resourcepb.Grant {
+	return &resourcepb.Grant{Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Operations: operations, Environments: selectors}}}
 }
 
 func TestOperationsGrantOnlyTheirNamedCapability(t *testing.T) {
-	for _, operations := range [][]string{{read}, {resume}, {bindSession}, {resume, bindSession}, {read, resume, bindSession}} {
+	for _, operations := range [][]resourcepb.EnvironmentAccess_Operation{{Read}, {Resume}, {BindSession}, {Resume, BindSession}, {Read, Resume, BindSession}} {
 		t.Run(fmt.Sprint(operations), func(t *testing.T) {
 			index := indexFor(t, &resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}})
 			index.PutPolicySet(&policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Name: "test-set", Uid: testSetUID}, Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{ruleWithOperations(operations, &resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}})}}})
 			target := environment("test-target", testTarget, testCaller)
-			for _, operation := range []string{read, resume, bindSession} {
+			for _, operation := range []resourcepb.EnvironmentAccess_Operation{Read, Resume, BindSession} {
 				if got := Evaluate(index, caller(), operation, target) != Denied; got != slices.Contains(operations, operation) {
 					t.Fatalf("%v grants %s = %v", operations, operation, got)
 				}
@@ -257,11 +253,11 @@ func TestOperationsGrantOnlyTheirNamedCapability(t *testing.T) {
 func TestBindSessionNamedEnvironmentAlsoPinsBoundIdentity(t *testing.T) {
 	for _, uid := range []string{"", testTarget} {
 		named := &resourcepb.EnvironmentSelector{Sandbox: &resourcepb.SandboxTarget{Name: "test-target", Uid: uid}}
-		if _, err := ParseRule(ruleWithOperations([]string{bindSession}, named)); err == nil {
+		if _, err := ParseRule(ruleWithOperations([]resourcepb.EnvironmentAccess_Operation{BindSession}, named)); err == nil {
 			t.Fatalf("bind_session accepted a Sandbox without boundIdentity (UID %s)", uid)
 		}
 		named.BoundIdentity = &resourcepb.BoundIdentitySelector{Name: "test-worker", Uid: otherUID}
-		if _, err := ParseRule(ruleWithOperations([]string{resume, bindSession}, named)); (err == nil) != (uid != "") {
+		if _, err := ParseRule(ruleWithOperations([]resourcepb.EnvironmentAccess_Operation{Resume, BindSession}, named)); (err == nil) != (uid != "") {
 			t.Fatalf("Sandbox UID %q with bound Identity: %v", uid, err)
 		}
 	}
@@ -295,7 +291,7 @@ func TestEvaluateReportsWhetherOnlyBoundIdentitySelectorsGrant(t *testing.T) {
 			if tc.identityUID != "" && target.Identity != nil {
 				target.Identity.UID = tc.identityUID
 			}
-			if got := Evaluate(index, caller(), resume, target); got != tc.want {
+			if got := Evaluate(index, caller(), Resume, target); got != tc.want {
 				t.Errorf("Evaluate = %v, want %v", got, tc.want)
 			}
 		})
