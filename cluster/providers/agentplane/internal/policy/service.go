@@ -70,12 +70,22 @@ func egressCredentialUID(service PolicyService) getReferenceUID {
 	}
 }
 
-func policySetDesired(ctx context.Context, service PolicyService, cr *v1alpha1.PolicySet, previous *resourcepb.PolicySetSpec) (*resourcepb.PolicySetSpec, error) {
-	decl, err := resourceproto.Encode(cr.Spec.ForProvider, &resourcepb.PolicySetDeclaration{})
+func compileSet(set v1alpha1.PolicySetParameters) (*resourcepb.PolicySetSpec, error) {
+	if (len(set.Grants) > 0) == (len(set.Rules) > 0) {
+		return nil, fmt.Errorf("specify exactly one of grants or rules")
+	}
+	if len(set.Grants) > 0 {
+		return resourceproto.Encode(set, &resourcepb.PolicySetSpec{})
+	}
+	decl, err := resourceproto.Encode(set, &resourcepb.PolicySetDeclaration{})
 	if err != nil {
 		return nil, err
 	}
-	spec, err := grants.Compile(decl)
+	return grants.Compile(decl)
+}
+
+func policySetDesired(ctx context.Context, service PolicyService, cr *v1alpha1.PolicySet, previous *resourcepb.PolicySetSpec) (*resourcepb.PolicySetSpec, error) {
+	spec, err := compileSet(cr.Spec.ForProvider)
 	if err != nil {
 		return nil, err
 	}

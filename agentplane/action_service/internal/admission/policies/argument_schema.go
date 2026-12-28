@@ -14,7 +14,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
-	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 )
 
 // ArgumentSchema matches a listed Action whose arguments satisfy a JSON Schema, with plain JSON Schema semantics: the
@@ -28,11 +27,11 @@ type ArgumentSchema struct {
 func (ArgumentSchema) Type() store.PolicyKind { return store.PolicyArgumentSchema }
 
 // parseArgumentSchema compiles the schema as catalog.CompileSchema does.
-func parseArgumentSchema(spec *resourcepb.ActionPolicy, patternBudget time.Duration) (ArgumentSchema, error) {
-	if spec.Schema == nil {
+func parseArgumentSchema(schema *structpb.Struct, patternBudget time.Duration) (ArgumentSchema, error) {
+	if schema == nil {
 		return ArgumentSchema{}, errors.New("an argument_schema policy needs a schema")
 	}
-	written, err := protojson.Marshal(spec.Schema)
+	written, err := protojson.Marshal(schema)
 	if err != nil {
 		return ArgumentSchema{}, err
 	}
@@ -45,7 +44,7 @@ func parseArgumentSchema(spec *resourcepb.ActionPolicy, patternBudget time.Durat
 	if err != nil {
 		return ArgumentSchema{}, fmt.Errorf("schema is not a valid JSON Schema: %w", err)
 	}
-	return ArgumentSchema{Schema: spec.Schema, compiled: compiled}, nil
+	return ArgumentSchema{Schema: schema, compiled: compiled}, nil
 }
 
 func (k ArgumentSchema) evaluate(ctx context.Context, action store.ActionIdentity, arguments map[string]any, _ Visibility) Outcome {

@@ -4,6 +4,8 @@ import {
   EnvironmentAccess_Operation,
   SessionAccess_Operation,
   RuleSchema,
+  ActionPolicySchema,
+  type ActionPolicy,
   type Rule,
 } from "../../policy/api/policy_types_pb";
 import type { PolicyBinding, PolicySet } from "../../policy/api/policy_service_pb";
@@ -33,6 +35,35 @@ export function hasVisibleEgressResolution(ruleType: string): boolean {
   return ruleType === "egress" || ruleType === "postgres";
 }
 
+// Keep the display vocabulary stable across mixed PolicyService versions.
+function displayPolicy(policy: ActionPolicy): ActionPolicy {
+  const evaluator = policy.evaluator;
+  const shared = { actions: policy.actions, executionProfileId: policy.executionProfileId };
+  switch (evaluator.case) {
+    case "exactActions":
+      return create(ActionPolicySchema, { ...shared, type: "exact_actions" });
+    case "argumentSchema":
+      return create(ActionPolicySchema, { ...shared, type: "argument_schema", schema: evaluator.value });
+    case "githubRepository":
+      return create(ActionPolicySchema, {
+        ...shared,
+        type: "github_repository",
+        owner: evaluator.value.owner,
+        repository: evaluator.value.repository,
+      });
+    case "githubPublicRepository":
+      return create(ActionPolicySchema, { ...shared, type: "github_public_repository" });
+    case "homeAssistantEntityControl":
+      return create(ActionPolicySchema, {
+        ...shared,
+        type: "home_assistant_entity_control",
+        entities: evaluator.value.entities,
+      });
+    case undefined:
+      return policy;
+  }
+}
+
 /** Preserve catalog positions when displaying egress diagnostics. */
 export function displayRules(set: PolicySet): Rule[] {
   if (!set.spec) return [];
@@ -48,7 +79,7 @@ export function displayRules(set: PolicySet): Rule[] {
           credentialRef: p.value.credentialRef,
         });
       case "autoApprove":
-        return create(RuleSchema, { type: "action_auto_approve", policy: p.value });
+        return create(RuleSchema, { type: "action_auto_approve", policy: displayPolicy(p.value) });
       case "sendMessage":
         return create(RuleSchema, { type: "session_inbox_access", operations: ["send_message"], targets: p.value });
       case "readStoragePoolInventory":

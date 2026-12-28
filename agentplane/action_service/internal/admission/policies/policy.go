@@ -18,6 +18,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
+	"github.com/agentydragon/ducktape/agentplane/policy/grants"
 )
 
 // Policy is an `action_auto_approve` rule's policy: one kind's test, bounded to the Actions it lists.
@@ -57,12 +58,13 @@ func (Indeterminate) isOutcome() {}
 // ParseRule reads an `action_auto_approve` rule. patternBudget bounds an argument_schema policy's regex matches, as
 // catalog.CompileSchema takes it.
 func ParseRule(rule *resourcepb.Grant, patternBudget time.Duration) (Policy, error) {
-	spec := rule.GetAutoApprove()
-	if spec == nil {
-		return Policy{}, errors.New("an action_auto_approve rule needs a policy")
+	spec, err := grants.TypedAction(rule.GetAutoApprove())
+	if err != nil {
+		return Policy{}, err
 	}
+
 	if !resolution.ValidExecutionProfileID(spec) {
-		return Policy{}, fmt.Errorf("invalid executionProfileId for %q policy rule", spec.Type)
+		return Policy{}, errors.New("invalid executionProfileId for policy rule")
 	}
 	actions, err := parseActions(spec.Actions)
 	if err != nil {
@@ -112,19 +114,19 @@ func stringsOf(list *structpb.ListValue) ([]string, error) {
 }
 
 func parseKind(spec *resourcepb.ActionPolicy, actions map[string]sets.Set[string], patternBudget time.Duration) (Kind, error) {
-	switch store.PolicyKind(spec.Type) {
-	case store.PolicyExactActions:
+	switch e := spec.Evaluator.(type) {
+	case *resourcepb.ActionPolicy_ExactActions:
 		return ExactActions{}, nil
-	case store.PolicyArgumentSchema:
-		return parseArgumentSchema(spec, patternBudget)
-	case store.PolicyGitHubRepository:
-		return GitHubRepository{Owner: spec.Owner, Repository: spec.Repository}, nil
-	case store.PolicyGitHubPublicRepository:
+	case *resourcepb.ActionPolicy_ArgumentSchema:
+		return parseArgumentSchema(e.ArgumentSchema, patternBudget)
+	case *resourcepb.ActionPolicy_GithubRepository:
+		return GitHubRepository{Owner: e.GithubRepository.Owner, Repository: e.GithubRepository.Repository}, nil
+	case *resourcepb.ActionPolicy_GithubPublicRepository:
 		return GitHubPublicRepository{}, nil
-	case store.PolicyHomeAssistantEntityControl:
-		return parseHomeAssistantEntityControl(spec, actions)
+	case *resourcepb.ActionPolicy_HomeAssistantEntityControl:
+		return parseHomeAssistantEntityControl(e.HomeAssistantEntityControl, actions)
 	default:
-		return nil, fmt.Errorf("unknown policy type %q", spec.Type)
+		return nil, errors.New("missing evaluator")
 	}
 }
 
