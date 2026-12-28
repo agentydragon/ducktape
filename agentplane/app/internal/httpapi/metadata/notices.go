@@ -1,4 +1,4 @@
-package threads
+package metadata
 
 import (
 	"context"
@@ -10,27 +10,27 @@ import (
 	"unicode/utf8"
 
 	apppb "github.com/agentydragon/ducktape/agentplane/app/api/appservicepb"
-	threadstore "github.com/agentydragon/ducktape/agentplane/app/internal/threads"
+	metadatastore "github.com/agentydragon/ducktape/agentplane/app/internal/metadata"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 type NoticeStore interface {
-	AcknowledgeNotice(context.Context, threadstore.SessionScope, threadstore.NoticeRevision) error
-	FindNoticeAcknowledgements(context.Context, threadstore.SessionScope, []threadstore.NoticeRevision) ([]threadstore.NoticeAcknowledgement, error)
-	ListNoticeAcknowledgements(context.Context, threadstore.SessionScope, *int64, int) ([]threadstore.NoticeAcknowledgement, error)
-	ListExecutionFailureAcknowledgements(context.Context, threadstore.SessionScope, *int64, int) ([]threadstore.NoticeAcknowledgement, error)
+	AcknowledgeNotice(context.Context, metadatastore.SessionScope, metadatastore.NoticeRevision) error
+	FindNoticeAcknowledgements(context.Context, metadatastore.SessionScope, []metadatastore.NoticeRevision) ([]metadatastore.NoticeAcknowledgement, error)
+	ListNoticeAcknowledgements(context.Context, metadatastore.SessionScope, *int64, int) ([]metadatastore.NoticeAcknowledgement, error)
+	ListExecutionFailureAcknowledgements(context.Context, metadatastore.SessionScope, *int64, int) ([]metadatastore.NoticeAcknowledgement, error)
 }
 
-func noticeRevision(n *apppb.CommandNoticeRevision) (threadstore.NoticeRevision, error) {
+func noticeRevision(n *apppb.CommandNoticeRevision) (metadatastore.NoticeRevision, error) {
 	id := n.GetCommandId()
 	receipt, outcome := n.GetReceiptVersion(), n.GetOutcomeCursor()
 	if id == "" || len(id) > 1024 || !utf8.ValidString(id) || strings.ContainsRune(id, 0) ||
 		(n.ReceiptVersion == nil) == (n.OutcomeCursor == nil) || (receipt <= 0 && outcome <= 0) {
-		return threadstore.NoticeRevision{}, status.Error(codes.InvalidArgument, "A notice requires a command ID of 1 to 1024 bytes and exactly one positive receipt version or outcome cursor")
+		return metadatastore.NoticeRevision{}, status.Error(codes.InvalidArgument, "A notice requires a command ID of 1 to 1024 bytes and exactly one positive receipt version or outcome cursor")
 	}
-	return threadstore.NoticeRevision{CommandID: id, Version: receipt, OutcomeCursor: outcome}, nil
+	return metadatastore.NoticeRevision{CommandID: id, Version: receipt, OutcomeCursor: outcome}, nil
 }
 
 func (h *Handler) AcknowledgeCommandNotice(ctx context.Context, request *apppb.AcknowledgeCommandNoticeRequest) (*apppb.AcknowledgeCommandNoticeResponse, error) {
@@ -49,10 +49,10 @@ func (h *Handler) AcknowledgeCommandNotice(ctx context.Context, request *apppb.A
 }
 
 func (h *Handler) BatchGetCommandNoticeAcknowledgements(ctx context.Context, request *apppb.BatchGetCommandNoticeAcknowledgementsRequest) (*apppb.BatchGetCommandNoticeAcknowledgementsResponse, error) {
-	if len(request.GetNotices()) == 0 || len(request.GetNotices()) > threadstore.MaxNoticePage {
-		return nil, status.Errorf(codes.InvalidArgument, "Expected 1 to %d notices", threadstore.MaxNoticePage)
+	if len(request.GetNotices()) == 0 || len(request.GetNotices()) > metadatastore.MaxNoticePage {
+		return nil, status.Errorf(codes.InvalidArgument, "Expected 1 to %d notices", metadatastore.MaxNoticePage)
 	}
-	notices := make([]threadstore.NoticeRevision, 0, len(request.GetNotices()))
+	notices := make([]metadatastore.NoticeRevision, 0, len(request.GetNotices()))
 	for _, n := range request.GetNotices() {
 		notice, err := noticeRevision(n)
 		if err != nil {
@@ -73,8 +73,8 @@ func (h *Handler) BatchGetCommandNoticeAcknowledgements(ctx context.Context, req
 
 func (h *Handler) ListCommandNoticeAcknowledgements(ctx context.Context, request *apppb.ListCommandNoticeAcknowledgementsRequest) (*apppb.ListCommandNoticeAcknowledgementsResponse, error) {
 	size := request.GetPageSize()
-	if size > threadstore.MaxNoticePage {
-		return nil, status.Errorf(codes.InvalidArgument, "Page size exceeds %d", threadstore.MaxNoticePage)
+	if size > metadatastore.MaxNoticePage {
+		return nil, status.Errorf(codes.InvalidArgument, "Page size exceeds %d", metadatastore.MaxNoticePage)
 	}
 	if size == 0 {
 		size = 25
@@ -109,7 +109,7 @@ func (h *Handler) ListCommandNoticeAcknowledgements(ctx context.Context, request
 		before = &n
 	}
 	rows, err := list(ctx, scope, before, int(size))
-	if errors.Is(err, threadstore.ErrNoticeCursor) {
+	if errors.Is(err, metadatastore.ErrNoticeCursor) {
 		return nil, status.Error(codes.InvalidArgument, "Invalid notice history page token for this operator and Session")
 	}
 	if err != nil {
@@ -124,7 +124,7 @@ func (h *Handler) ListCommandNoticeAcknowledgements(ctx context.Context, request
 	return &apppb.ListCommandNoticeAcknowledgementsResponse{Acknowledgements: noticeAcknowledgements(rows), NextPageToken: next}, nil
 }
 
-func noticeAcknowledgements(rows []threadstore.NoticeAcknowledgement) []*apppb.CommandNoticeAcknowledgement {
+func noticeAcknowledgements(rows []metadatastore.NoticeAcknowledgement) []*apppb.CommandNoticeAcknowledgement {
 	var result []*apppb.CommandNoticeAcknowledgement
 	for _, r := range rows {
 		notice := &apppb.CommandNoticeRevision{CommandId: r.CommandID}

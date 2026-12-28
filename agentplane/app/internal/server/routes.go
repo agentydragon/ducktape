@@ -6,10 +6,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/linkage_servicepb"
 	apphttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi"
 	drafthttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/drafts"
+	metadatahttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/metadata"
 	operatorhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/operator"
 	sessionhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/sessions"
 	streamhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/streams"
-	threadhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/threads"
 )
 
 // routeOwners are the resource handlers composed by Run at the authenticated HTTP boundary.
@@ -17,7 +17,7 @@ type routeOwners struct {
 	drafts          *drafthttp.Handler
 	appConfig       *apphttp.AppConfigHandler
 	sessions        *sessionhttp.Handler
-	threads         *threadhttp.Handler
+	metadata        *metadatahttp.Handler
 	operatorLinkage linkage_servicepb.LinkageServiceClient
 	systemStatus    *apphttp.SystemStatusHandler
 	streams         streamhttp.Dependencies
@@ -27,7 +27,7 @@ type routeOwners struct {
 func registerRoutes(server *httpServer, owners routeOwners) {
 	owners.appConfig.RegisterRoutes(server)
 	owners.sessions.RegisterRoutes(server)
-	owners.threads.RegisterRoutes(server)
+	owners.metadata.RegisterRoutes(server)
 	owners.drafts.RegisterRoutes(server)
 	operatorhttp.RegisterRoutes(server.mux, owners.operatorLinkage)
 	owners.systemStatus.RegisterRoutes(server)

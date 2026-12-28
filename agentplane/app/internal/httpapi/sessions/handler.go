@@ -1,7 +1,7 @@
 // Package sessions owns browser Session creation routes. It consumes the current Environment identity
 // and narrow Session, Environment and Thread dependencies, and emits generated AppService
 // responses. The caller registrar enforces browser authentication; the Dispatcher owns durable
-// Session delivery, and the threads package owns Session metadata.
+// Session delivery, and the metadata package owns Session metadata.
 package sessions
 
 import (
