@@ -43,7 +43,7 @@ func (s *Store) Create(ctx context.Context, environment *environmentapi.Environm
 	return s.create(ctx, environment, false, nil)
 }
 
-func (s *Store) create(ctx context.Context, environment *environmentapi.Environment, defaults bool, receipt *sqlcdb.ProjectCreateReceiptParams) error {
+func (s *Store) create(ctx context.Context, environment *environmentapi.Environment, independent bool, receipt *sqlcdb.ProjectCreateReceiptParams) error {
 	if err := validateIdentityPin(environment); err != nil {
 		return err
 	}
@@ -76,7 +76,7 @@ func (s *Store) create(ctx context.Context, environment *environmentapi.Environm
 			return err
 		}
 		created.Spec.TemplateUID = templateUID
-		if err := attachVolumes(ctx, q, created, defaults); err != nil {
+		if err := attachVolumes(ctx, q, created, independent); err != nil {
 			return err
 		}
 		if err := projectCurrent(ctx, q, created); err != nil {

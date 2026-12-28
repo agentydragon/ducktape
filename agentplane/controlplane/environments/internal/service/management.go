@@ -229,7 +229,7 @@ func managementError(ctx context.Context, err error) error {
 		return status.FromContextError(err).Err()
 	case errors.As(err, &missing), errors.Is(err, recordstore.ErrNotFound):
 		return status.Error(codes.NotFound, err.Error())
-	case errors.As(err, &invalid):
+	case errors.As(err, &invalid), errors.Is(err, recordstore.ErrHarnessStoreRequired), errors.Is(err, recordstore.ErrWorkspaceRequired):
 		return status.Error(codes.InvalidArgument, err.Error())
 	case apierrors.IsInvalid(err):
 		return status.Error(codes.FailedPrecondition, err.Error())
