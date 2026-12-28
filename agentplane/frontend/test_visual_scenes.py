@@ -36,7 +36,7 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize(
     "viewport", [Viewport(width=1200, height=900), Viewport(width=740, height=360)], ids=["desktop", "landscape"]
 )
-async def test_running_sandbox_status_hover(view: VisualPage, app: AgentplaneFixture) -> None:
+async def test_running_environment_status_hover(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_running_environment_conditions("ready-environment")
     await app.mount_app("/sandboxes/ready-environment")
     status = view.page.locator(".agentplane-topbar-title").get_by_role("button", name="Environment status: Ready")
@@ -66,12 +66,12 @@ async def test_running_sandbox_status_hover(view: VisualPage, app: AgentplaneFix
 
 
 @DESKTOP_AND_MOBILE
-async def test_starting_sandbox_status_hover(view: VisualPage, app: AgentplaneFixture) -> None:
+async def test_starting_environment_status_hover(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_environment_status_trigger("pending-environment")
     status = view.page.get_by_role("button", name="Environment status: Starting")
     await status.hover()
     tooltip = view.page.get_by_role("dialog", name="Environment status")
-    await expect(tooltip).to_contain_text("Waiting for the sandbox Pod to become ready")
+    await expect(tooltip).to_contain_text("Waiting for the Environment Pod to become ready")
     await expect(tooltip).to_be_in_viewport(ratio=1)
     await status.click()
     viewport = view.page.viewport_size

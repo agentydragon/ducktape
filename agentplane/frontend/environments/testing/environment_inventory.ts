@@ -94,7 +94,7 @@ export const ENVIRONMENTS: EnvironmentDescriptor[] = [
           type: "Ready",
           status: "False",
           reason: "PodPending",
-          message: "Waiting for the environment Pod to become ready",
+          message: "Waiting for the Environment Pod to become ready",
           lastTransitionTime: timestampAgo(2 * 60_000),
         },
         {
@@ -107,7 +107,7 @@ export const ENVIRONMENTS: EnvironmentDescriptor[] = [
       readiness: {
         state: ReadinessState.NOT_READY,
         reason: "PodPending",
-        detail: "Waiting for the environment Pod to become ready",
+        detail: "Waiting for the Environment Pod to become ready",
       },
       createdAt: timestampAgo(2 * 60_000),
       operatingMode: OperatingMode.RUNNING,
