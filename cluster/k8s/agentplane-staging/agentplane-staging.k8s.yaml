@@ -4039,6 +4039,8 @@ data:
       max_idle_per_upstream: 4
       idle_timeout: 90s
       tls_handshake_timeout: 10s
+    database_operation_timeout: 2s
+    pgcancel_worker_limit: 32
 immutable: false
 ---
 apiVersion: v1

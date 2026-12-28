@@ -270,10 +270,34 @@ func TestProxyTimeoutSettingsRequirePositiveDurations(t *testing.T) {
 
 const postgresSettings = "postgres:\n  cancel_capacity: 10\n  cancel_workers: 4\n  cancel_timeout: 5s\n  setup_timeout: \"6s\"\n  drain_grace: 3.0s\n"
 
+func TestDatabaseLimits(t *testing.T) {
+	load := func(extra string) (config, error) {
+		return configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings+extra))
+	}
+	legacy, err := load(postgresSettings)
+	if err != nil || legacy.settings.GetPgcancelWorkerLimit() != 32 || legacy.durations.databaseOperationTimeout != 2*time.Second {
+		t.Fatalf("previous ConfigMap: unexpected database limits or error: %v", err)
+	}
+	moreWorkers := strings.NewReplacer("capacity: 10", "capacity: 50", "workers: 4", "workers: 33").Replace(postgresSettings)
+	custom, err := load(moreWorkers + "pgcancel_worker_limit: 33\ndatabase_operation_timeout: 0.250s\n")
+	if err != nil || custom.settings.GetPgcancelWorkerLimit() != 33 || custom.durations.databaseOperationTimeout != 250*time.Millisecond {
+		t.Fatalf("custom database limits: %v", err)
+	}
+	for _, invalid := range []string{
+		"database_operation_timeout: 0s", "database_operation_timeout: -1s",
+		"pgcancel_worker_limit: 0", postgresSettings + "pgcancel_worker_limit: 3", moreWorkers,
+	} {
+		if _, err := load(invalid); err == nil {
+			t.Errorf("accepted invalid database limits: %s", invalid)
+		}
+	}
+}
+
 func TestDurationSettings(t *testing.T) {
 	c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings+postgresSettings+"decision_retention: 172800s\n"))
 	want := durations{
-		idleTimeout: 173 * time.Second, readHeaderTimeout: 19 * time.Second,
+		databaseOperationTimeout: 2 * time.Second,
+		idleTimeout:              173 * time.Second, readHeaderTimeout: 19 * time.Second,
 		decisionRetention: 48 * time.Hour, postgresCancelTimeout: 5 * time.Second, postgresSetupTimeout: 6 * time.Second,
 		postgresDrainGrace: 3 * time.Second,
 	}

@@ -75,8 +75,9 @@ postgres:
 ```
 
 `cancel_capacity` limits live session registrations and queued requests; `cancel_workers` sets the
-maximum number of upstream cancellations processed concurrently (1 to 32, and no greater than
-`cancel_capacity`). The relay's `postgres_listen_address` selects its local listener. Roll out
+number of upstream cancellations processed concurrently. It must be positive and no greater than
+either `cancel_capacity` or the top-level `pgcancel_worker_limit` (32 in staging). Keep the count
+at or below 32 until all replicas support the new limit. The relay's `postgres_listen_address` selects its local listener. Roll out
 binaries accepting these settings before adding them to deployment configuration. Query cancellation
 is routed to the owning proxy through encrypted notifications on the decision-history database; it
 is best-effort during listener outages or interception CA rotation. SQL statements are not logged by
@@ -350,6 +351,11 @@ public roots plus the cluster CA, so a `clusterInternal` rule can reach the API 
 a `WatchIdentities`-fed view that reads a missed Identity through `GetIdentity`). PolicyService also
 resolves workload registrations and supplies PolicySets, PolicyBindings, and credential definitions.
 The proxy uses the Kubernetes API server for Secrets.
+
+The top-level `database_operation_timeout` bounds decision-history operations, including waits
+for a pooled connection, and each socket read and write on the pool. It also supplies PostgreSQL's
+`connect_timeout` for the pool and both listeners, rounded up to whole seconds unless set in the
+database URL. Older ConfigMaps retain the staging values of 2s and a cancellation worker limit of 32.
 
 At startup, each proxy reads `upstream_pools` for outbound HTTP. Staging caches 256 transports,
 keyed by authority, pinned address and protocol. Each retains up to four idle connections for
