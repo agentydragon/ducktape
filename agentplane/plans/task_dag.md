@@ -22,7 +22,8 @@ intra-Sandbox hardening reminder here.
 
 **An agent connected through MCP starts a Pod and runs commands in it under automatic approval**
 ([plan](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging)).
-Launch from a typed spec, not a template. Keep `sandbox/*` working for `claude-ai` until it has moved.
+First [replace templates with a typed spec](unified_environment_api.md#split-up-templates), which
+needs no execution work. Keep `sandbox/*` working for `claude-ai` until it has moved.
 Also wanted in the short to medium term, unranked:
 
 - [One map of callers to RPCs](#service_caller_method_map--one-map-of-callers-to-rpcs).
