@@ -3,7 +3,7 @@
 ## Burndown
 
 **17 of 17 capacity and timeout groups have settings on `devel`** (previously 7).
-Four of six API, storage and client groups have settings on `devel`. Count each checklist row once,
+Five of six API, storage and client groups have settings on `devel`. Count each checklist row once,
 even if it covers multiple fields. A check means the settings merged. Track rollout
 and remaining fixed constraints separately.
 
@@ -65,7 +65,7 @@ independently, while a stored block size can affect whether older readers can lo
 
 - [x] [Dispatcher workset](../controlplane/session_dispatcher/internal/store/dispatch_workset.go): [#28676](https://github.com/agentydragon/ducktape/pull/28676) added `dispatch_limits` for 1,024 active commands, 20 per recent category and 1,000 IDs per filter. Upgrade clients before lowering the filter limit.
 - [x] [History follow](../history_service/internal/storage/follow.go): [#28674](https://github.com/agentydragon/ducktape/pull/28674) added `follow_limits` (128 entries, 128 settlements and 1 MiB). One oversized entry can advance the cursor. Other fixed limits: body read 4 MiB, view body budget ceiling 256 KiB, evidence, summary and thread entity pages 200 each.
-- [ ] [Journal blocks](../journal/eventblock/block.go): [#28699](https://github.com/agentydragon/ducktape/pull/28699) proposes separate `read_limits` and `write_limits` within 8 MiB decoded and 256 entries. Lower writes first and verify retained blocks fit before restricting reads.
+- [x] [Journal blocks](../journal/eventblock/block.go): [#28699](https://github.com/agentydragon/ducktape/pull/28699) added separate `read_limits` and `write_limits` within 8 MiB decoded and 256 entries. Lower writes first and verify retained blocks fit before restricting reads.
 - [x] [Sampler tools](../sampler/internal/executor/unified_exec.go): [#28686](https://github.com/agentydragon/ducktape/pull/28686) added `tool_budgets` for foreground waits (30 s), empty polls (300 s), [raw image files](../sampler/internal/executor/view_image.go) (32 MiB) and [encoded prompt images](../sampler/internal/promptimage/image_preparation.go) (1 GiB).
 - [x] [App](../app/internal/httpapi/sessions/spec.go): [#28685](https://github.com/agentydragon/ducktape/pull/28685) added `thread_page_size` (200 per watch fetch) and `notice_page_size` (100 per response). Fixed limits: setup script 65,536 characters, trace payload 1 MiB.
 - [ ] [Frontend](../frontend/sessions/commands/dispatch_workset.ts): Initial workset and catch-up 60 s, receipt lookup 15 s. Dispatch batch 16, 128 local commands retained, 1,000 IDs per initial watch filter; sandbox console 200,000 characters.
