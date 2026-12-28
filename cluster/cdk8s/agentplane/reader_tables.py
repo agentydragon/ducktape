@@ -13,11 +13,11 @@ READER_TABLES = ReaderTables(
     public={
         Database.APP: (
             "agentplane_app_goose_version",
+            "draft_replay",
+            "draft_revision",
             "session_command_notice_acknowledgement",
             "session_execution_failure_acknowledgement",
             "session_metadata",
-            "thread_draft_replay",
-            "thread_draft_revision",
         ),
         Database.ACTIONS: (
             "action_decision",
