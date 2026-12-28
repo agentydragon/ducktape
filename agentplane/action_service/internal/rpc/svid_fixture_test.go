@@ -66,7 +66,7 @@ func (s *served) configureCertificates(t *testing.T) (credentials.TransportCrede
 		readerCertificate: peertls.GitHubObserverURI, secondReaderCertificate: peertls.AppURI,
 		edgeCertificate: peertls.MCPEdgeURI, samplerCertificate: peertls.CentralSamplerURI,
 	}
-	s.namespace.identities.SeedDatabasePolicySet(t, "fixture-admission", &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{exactActions("fixture-unused", "none")}})
+	s.namespace.identities.SeedDatabasePolicySet(t, "fixture-admission", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{exactActions("fixture-unused", "none")}})
 	for selector, name := range map[string]string{callerCertificate: callerAccount.Name, otherCertificate: otherAccount.Name} {
 		identity := s.namespace.identities.CreateIdentityAndWait(t, name)
 		owner := store.IdentityPrincipal{Identity: store.Identity{Name: name, UID: identity.UID}}

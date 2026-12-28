@@ -38,10 +38,10 @@ type Index[R any] struct {
 	now             func() time.Time
 }
 
-// NewIndex returns an empty Index of the rules whose type is ruleType, each read by parse.
-func NewIndex[R any](ruleType string, parse func(*resourcepb.Rule) (R, error), extraTypes ...string) *Index[R] {
+// NewIndex returns an empty Index of the rules selected by matches, each read by parse.
+func NewIndex[R any](matches func(*resourcepb.Grant) bool, parse func(*resourcepb.Grant) (R, error)) *Index[R] {
 	return &Index[R]{
-		catalog:    resolution.New(ruleType, parse, extraTypes...),
+		catalog:    resolution.New(matches, parse),
 		bindings:   map[string]*policypb.PolicyBinding{},
 		expiries:   map[string]*time.Timer{},
 		identities: map[string]string{}, namesByUID: map[string]string{},

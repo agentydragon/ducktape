@@ -220,6 +220,7 @@ class OIDCProviderOptions:
 def fixture_config() -> dict[str, object]:
     unused = "http://127.0.0.1:1"
     return {
+        "database_pool": {"max_open": 16, "max_idle": 8},
         "models": {
             "models": [
                 {

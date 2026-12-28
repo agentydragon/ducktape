@@ -19,6 +19,8 @@ import (
 
 const databaseURLEnv = settingPrefix + "DATABASE_URL=postgres://test-user:never-print-this@test-database/actions"
 
+const databasePool = "database_pool: {max_open: 6, max_idle: 4}\n"
+
 // requiredFile is a deployment's settings file with every setting that has no default.
 const requiredRPC = `rpc:
   listen_address: "0.0.0.0:8080"
@@ -49,7 +51,7 @@ const requiredMigrations = `background_migrations:
   status_interval: 1s
 `
 
-const requiredFile = requiredRPC + requiredPolicyService + requiredMigrations + `policy_namespace: test-agentplane
+const requiredFile = requiredRPC + requiredPolicyService + requiredMigrations + databasePool + customWorkerTiming + `policy_namespace: test-agentplane
 caller_service_account_namespaces: [test-agentplane]
 `
 
@@ -183,7 +185,7 @@ func TestOperatorIssuerIsRead(t *testing.T) {
 	}
 	wantOperators := operator.Settings{
 		Issuer: "https://issuer.test.example/", Audience: "test-actions-audience", JWKSURI: "https://issuer.test.example/jwks/",
-		TokenProfile: operator.ProfileAuthentik,
+		JWKSTimeout: 10 * time.Second, TokenProfile: operator.ProfileAuthentik,
 	}
 	if got := operator.SettingsFromConfig(c.settings.GetOperatorOidc()); got != wantOperators {
 		t.Errorf("operator settings: %+v", got)
@@ -191,7 +193,7 @@ func TestOperatorIssuerIsRead(t *testing.T) {
 }
 
 func TestThePolicySettingsAreRead(t *testing.T) {
-	c, err := loadTestConfig(t, requiredRPC+requiredPolicyService+requiredMigrations+`policy_namespace: test-policies
+	c, err := loadTestConfig(t, requiredRPC+requiredPolicyService+requiredMigrations+databasePool+customWorkerTiming+`policy_namespace: test-policies
 caller_service_account_namespaces: [test-callers, test-more-callers]
 `)
 	if err != nil {
@@ -288,6 +290,8 @@ mcp_servers:
 func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 	for name, file := range map[string]string{
 		"listener without its address": strings.Replace(requiredFile, "  listen_address: \"0.0.0.0:8080\"", "  unknown: never-print-this", 1),
+		"missing worker timing":        strings.Replace(requiredFile, customWorkerTiming, "", 1),
+		"missing database pool":        strings.Replace(requiredFile, databasePool, "", 1),
 		"missing listener":             strings.Replace(requiredFile, requiredRPC, "", 1),
 		"no migration settings":        strings.Replace(requiredFile, requiredMigrations, "", 1),
 		"no policy namespace":          strings.Replace(requiredFile, "policy_namespace: test-agentplane\n", "", 1),

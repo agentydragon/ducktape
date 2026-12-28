@@ -54,6 +54,9 @@ runner_security:
     ca_file: /run/agentplane/workload-trust/ca.crt
 metrics_bind_address: ":8080"
 health_probe_bind_address: ":8081"
+environments_min_connect_timeout: 20s
+http_read_header_timeout: 10s
+shutdown_timeout: 5s
 max_reconnect_delay: 5s
 assignment_timeout: 30s
 runtime_heartbeat_timeout: 30s

@@ -78,7 +78,7 @@ func TestPolicyRecordsGoWithTheirEnvironment(t *testing.T) {
 	live, gone, unanswered := types.UID(uuid.NewString()), types.UID(uuid.NewString()), types.UID(uuid.NewString())
 	for name, uid := range map[string]types.UID{"live": live, "gone": gone, "unanswered": unanswered} {
 		owner := &policypb.PolicyEnvironmentOwner{Uid: string(uid)}
-		insertPolicy(t, store, identitystore.Set, name, &recordspb.PolicySet{Generation: 1, EnvironmentOwner: owner, Spec: &resourcepb.PolicySetSpec{}})
+		insertPolicy(t, store, identitystore.Set, name, &recordspb.PolicySet{Generation: 1, EnvironmentOwner: owner, Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_ReadStoragePoolInventory{ReadStoragePoolInventory: &resourcepb.ReadStoragePoolInventory{}}}}}})
 		insertPolicy(t, store, identitystore.Binding, name, &recordspb.PolicyBinding{
 			Generation: 1, EnvironmentOwner: owner,
 			Spec: &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Namespace: namespace, Name: "bound"}, PolicySetRefs: []*resourcepb.SetReference{{Uid: uuid.NewString()}}},

@@ -30,7 +30,8 @@ var operator = store.OperatorPrincipal{Issuer: "https://test-issuer.example", Su
 
 // fixture is a database of the test's own.
 type fixture struct {
-	db *sql.DB
+	db     *sql.DB
+	timing linkage.Timing
 	// changes is signalled after each commit that notifies linkage.UpdatesChannel.
 	changes <-chan struct{}
 }
@@ -40,7 +41,7 @@ func newFixture(t *testing.T) fixture {
 	dsn := integrationDatabase.Clone(t)
 	db := postgres.Open(t, dsn)
 	changes := testwakeups.ListenWakeups(t, dsn, linkage.UpdatesChannel)[linkage.UpdatesChannel]
-	return fixture{db: db, changes: changes}
+	return fixture{db: db, timing: linkage.TimingFromSettings(nil), changes: changes}
 }
 
 // authority is a replica's Authority of the servers, which use no shared Client ID Metadata Document.
@@ -58,7 +59,7 @@ func (f fixture) authorityWith(t *testing.T, metadata *actionconfig.McpClientMet
 	if err := linkage.Validate(configured, metadata); err != nil {
 		t.Fatal(err)
 	}
-	authority, err := linkage.New(f.db, configured, metadata)
+	authority, err := linkage.New(f.db, configured, metadata, f.timing)
 	if err != nil {
 		t.Fatal(err)
 	}

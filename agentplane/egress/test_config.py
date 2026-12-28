@@ -5,14 +5,18 @@ import pytest
 import pytest_bazel
 from google.protobuf.duration_pb2 import Duration
 
-from agentplane.egress.config_pb2 import DecisionWatchQueues, GitHubAPI, Postgres, Settings
+from agentplane.egress.config_pb2 import DecisionWatchQueues, GitHubAPI, Postgres, Settings, UpstreamPools
 from agentplane.identity.auth import listener_pb2
 from agentplane.net.peertls import config_pb2
 from agentplane.net.peertls.config import EGRESS_PROXY_URI, MCP_EDGE_URI, POLICY_CONTROLLER_URI
+from agentplane.proto.database_pool_pb2 import DatabasePool
 
 
 def _settings(client_uri: str = EGRESS_PROXY_URI) -> Settings:
     return Settings(
+        database_operation_timeout=Duration(seconds=2),
+        pgcancel_worker_limit=32,
+        database_pool=DatabasePool(max_open=2, max_idle=2),
         decision_watch_queues=DecisionWatchQueues(listener=2048, subscriber=16, window_subscriber=16),
         rules_namespace="test-rules",
         credentials_namespace="test-credentials",
@@ -21,6 +25,12 @@ def _settings(client_uri: str = EGRESS_PROXY_URI) -> Settings:
             listen_address="127.0.0.1:8888",
             tls=listener_pb2.TLS(cert_file="/svid/tls.crt", key_file="/svid/tls.key"),
             spiffe=listener_pb2.SpiffeAuth(ca_file="/svid/ca.crt"),
+        ),
+        upstream_pools=UpstreamPools(
+            max_cached_upstreams=256,
+            max_idle_per_upstream=4,
+            idle_timeout=Duration(seconds=90),
+            tls_handshake_timeout=Duration(seconds=10),
         ),
         idle_timeout=Duration(seconds=120),
         read_header_timeout=Duration(seconds=30),

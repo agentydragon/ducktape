@@ -335,12 +335,12 @@ func testEnvironment(name, uid string) *environmentRecord {
 
 func policySet(name string) *identitystore.PolicyRecord {
 	return &identitystore.PolicyRecord{Kind: identitystore.Set, Name: name, UID: uuid.New(), Proto: &recordspb.PolicySet{
-		Generation: 1, Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{exactActions(nil, "inspect", "write")}},
+		Generation: 1, Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{exactActions(nil, "inspect", "write")}},
 	}}
 }
 
 // exactActions auto-approves the named actions of group for the execution profile.
-func exactActions(profile *string, actions ...string) *resourcepb.Rule {
+func exactActions(profile *string, actions ...string) *resourcepb.Grant {
 	names := make([]any, len(actions))
 	for i, action := range actions {
 		names[i] = action
@@ -349,9 +349,9 @@ func exactActions(profile *string, actions ...string) *resourcepb.Rule {
 	if err != nil {
 		panic(err)
 	}
-	return &resourcepb.Rule{Type: resolution.ActionAutoApproveRuleType, Policy: &resourcepb.ActionPolicy{
+	return &resourcepb.Grant{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
 		Type: "exact_actions", Actions: map[string]*structpb.ListValue{"group": listed}, ExecutionProfileId: profile,
-	}}
+	}}}
 }
 
 func TestPolicyWritesAreDeniedToCallersOutsideTheWriterAllowlist(t *testing.T) {
@@ -453,7 +453,7 @@ func TestAutoApprovalProfileSelectorSurvivesCRUDValidation(t *testing.T) {
 		{new(""), codes.InvalidArgument},
 		{new("*"), codes.InvalidArgument},
 	} {
-		spec := &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{exactActions(check.id, "change")}}
+		spec := &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{exactActions(check.id, "change")}}
 		if err := checkedPolicySet("profile-validation", spec); status.Code(err) != check.want {
 			t.Errorf("profile selector %v: got %v, want %s", check.id, err, check.want)
 		}

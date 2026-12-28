@@ -52,9 +52,8 @@ type Index struct {
 // NewIndex returns an empty Index that is unavailable until its informers sync, and while any of its
 // kinds fails to list or watch.
 func NewIndex() *Index {
-	ruleTypes := resources.EgressRuleTypes()
 	return &Index{
-		Rules:             reader.NewIndex(ruleTypes[0], resources.ParseRule, ruleTypes[1:]...),
+		Rules:             reader.NewIndex(resources.IsEgress, resources.ParseRule),
 		Health:            watchhealth.New(),
 		credentials:       map[string]resources.Credential{},
 		credentialChanged: make(chan struct{}),

@@ -92,6 +92,7 @@ go_test(
     deps = [
         "//agentplane/action_service:config_go_proto",
         "//agentplane/action_service/internal/admission/catalog",
+        "//agentplane/action_service/internal/linkage",
         "//agentplane/action_service/internal/worker",
         "//agentplane/action_service/testing/settingstest",
         "//agentplane/identity/operator",

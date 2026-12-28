@@ -37,9 +37,6 @@ const (
 
 	// flowLifetime is how long a started link waits for its callback.
 	flowLifetime = 10 * time.Minute
-	// discoveryTimeout and tokenTimeout bound one request to a server's metadata and to a token endpoint.
-	discoveryTimeout = 10 * time.Second
-	tokenTimeout     = 15 * time.Second
 )
 
 // Errors a caller can act on. Every other failure is the database's, or a stored row no message can show.
@@ -96,9 +93,33 @@ type Token struct {
 	RefreshFailure *RefreshAction
 }
 
+// Timing controls OAuth requests and proactive token refresh.
+type Timing struct {
+	ClaimTTL, SweepInterval        time.Duration
+	FirstRetryDelay, MaxRetryDelay time.Duration
+	DiscoveryTimeout, TokenTimeout time.Duration
+}
+
+// TimingFromSettings accepts a validated block or an older file without one.
+func TimingFromSettings(t *actionconfig.LinkageTiming) Timing {
+	if t == nil {
+		return Timing{
+			ClaimTTL: 30 * time.Second, SweepInterval: 30 * time.Second,
+			FirstRetryDelay: 30 * time.Second, MaxRetryDelay: 15 * time.Minute,
+			DiscoveryTimeout: 10 * time.Second, TokenTimeout: 15 * time.Second,
+		}
+	}
+	return Timing{
+		ClaimTTL: t.GetClaimTtl().AsDuration(), SweepInterval: t.GetSweepInterval().AsDuration(),
+		FirstRetryDelay: t.GetFirstRetryDelay().AsDuration(), MaxRetryDelay: t.GetMaxRetryDelay().AsDuration(),
+		DiscoveryTimeout: t.GetDiscoveryTimeout().AsDuration(), TokenTimeout: t.GetTokenTimeout().AsDuration(),
+	}
+}
+
 // Authority links operators' accounts to the configured MCP servers, refreshes their tokens and serves them.
 type Authority struct {
 	db      *sql.DB
+	timing  Timing
 	servers map[string]*actionconfig.McpServer
 	// sharedClientID is the shared Client ID Metadata Document's URL; empty when no server uses it.
 	sharedClientID string
@@ -109,10 +130,10 @@ type Authority struct {
 }
 
 // New is the Authority of the servers, over the database db. servers and metadata must pass Validate.
-func New(db *sql.DB, servers map[string]*actionconfig.McpServer, metadata *actionconfig.McpClientMetadata) (*Authority, error) {
+func New(db *sql.DB, servers map[string]*actionconfig.McpServer, metadata *actionconfig.McpClientMetadata, timing Timing) (*Authority, error) {
 	a := &Authority{
-		db: db, servers: servers, sharedClientID: metadata.GetUrl(),
-		discovery: httpClient(discoveryTimeout), tokens: httpClient(tokenTimeout),
+		db: db, timing: timing, servers: servers, sharedClientID: metadata.GetUrl(),
+		discovery: httpClient(timing.DiscoveryTimeout), tokens: httpClient(timing.TokenTimeout),
 	}
 	if metadata == nil {
 		return a, nil

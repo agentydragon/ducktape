@@ -13,13 +13,14 @@ type (
 )
 
 const (
-	RuleType = sessionrule.RuleType
-	Read     = sessionrule.Read
-	Control  = sessionrule.Control
-	Create   = sessionrule.Create
+	Read    = sessionrule.Read
+	Control = sessionrule.Control
+	Create  = sessionrule.Create
 )
 
-func NewIndex() *reader.Index[Rule] { return reader.NewIndex(RuleType, sessionrule.ParseRule) }
+func NewIndex() *reader.Index[Rule] {
+	return reader.NewIndex(sessionrule.Matches, sessionrule.ParseRule)
+}
 
 // Scope is a point-in-time view. Re-resolve it before delivering queued commands or stream data.
 type Scope map[reader.Identity]Permission

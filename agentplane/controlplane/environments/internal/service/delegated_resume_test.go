@@ -75,10 +75,7 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 				const policySetUID = "00000000-0000-4000-8000-00000000000e"
 				rules.PutPolicySet(&policypb.PolicySet{
 					Identity: &policypb.PolicyResourceIdentity{Namespace: discoveryNamespace, Name: "test-resume", Uid: policySetUID},
-					Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{
-						Type: "environment", Operations: []string{"resume"},
-						Environments: []*resourcepb.EnvironmentSelector{{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}}},
-					}}},
+					Spec:     &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Operations: []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_RESUME}, Environments: []*resourcepb.EnvironmentSelector{{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}}}}}}}},
 				})
 				rules.PutBinding(&policypb.PolicyBinding{
 					Identity: &policypb.PolicyResourceIdentity{Namespace: discoveryNamespace, Name: "test-binding"},

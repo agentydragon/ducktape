@@ -72,7 +72,7 @@ func (s *Store) renderStartedProviderRequest(ctx context.Context, owner Owner, i
 	var reads contentdb.WorkingSetReads
 	if err == nil {
 		if checkpoint != nil {
-			workingSet, reads = reader.TakeWorkingSet()
+			workingSet, reads = reader.TakeWorkingSet(s.workingSetBytes, s.workingSetEntries)
 		}
 		err = ctx.Err()
 	}

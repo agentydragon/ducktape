@@ -9,9 +9,13 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
 )
 
-// testConfig is a configuration with every setting at its default and no Action groups.
+// testConfig is a configuration with test limits and no Action groups.
 func testConfig() config {
-	return config{settings: &actionconfig.Settings{BackgroundMigrations: settingstest.BackgroundMigrations()}, actionGroups: &catalog.Catalog{}}
+	return config{settings: &actionconfig.Settings{
+		BackgroundMigrations: settingstest.BackgroundMigrations(),
+		DatabasePool:         settingstest.DatabasePool(),
+		WorkerTiming:         settingstest.WorkerTiming(),
+	}, actionGroups: &catalog.Catalog{}}
 }
 
 // policyServiceSettings is the settings block naming a test PolicyService.

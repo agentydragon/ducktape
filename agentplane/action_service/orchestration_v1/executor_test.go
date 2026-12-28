@@ -91,19 +91,20 @@ func TestALaunchCreatesItsEnvironmentAndGrantsTheCallerWhatItNames(t *testing.T)
 	checkLauncherOwner(t, "launcher binding", uid, binding.GetEnvironmentOwner(), binding.GetOwnerReferences())
 	checkLauncherOwner(t, "launcher set", uid, set.EnvironmentOwner, set.OwnerReferences)
 
-	var inbox, actions *resourcepb.Rule
-	for _, rule := range set.Spec.GetRules() {
-		switch rule.GetType() {
-		case "session_inbox_access":
-			inbox = rule
-		case "session_access":
-			actions = rule
+	var inbox *resourcepb.SandboxTargets
+	var actions *resourcepb.SessionAccess
+	for _, grant := range set.Spec.GetGrants() {
+		if grant.GetSendMessage() != nil {
+			inbox = grant.GetSendMessage()
+		}
+		if grant.GetSession() != nil {
+			actions = grant.GetSession()
 		}
 	}
-	if environments := inbox.GetTargets().GetSandboxes(); len(environments) != 1 || environments[0].GetName() != "" || environments[0].GetUid() != string(uid) {
+	if environments := inbox.GetSandboxes(); len(environments) != 1 || environments[0].GetName() != "" || environments[0].GetUid() != string(uid) {
 		t.Errorf("the inbox rule is %v, want send_message to this Sandbox alone", inbox)
 	}
-	if actions.GetTargetIdentity().GetUid() != identity.UID || !slices.Equal(actions.GetOperations(), []string{"read"}) {
+	if actions.GetTargetIdentity().GetUid() != identity.UID || !slices.Equal(actions.GetOperations(), []resourcepb.SessionAccess_Operation{resourcepb.SessionAccess_OPERATION_READ}) {
 		t.Fatalf("expected read access to the launched Identity, got %v", actions)
 	}
 }
@@ -127,15 +128,15 @@ func TestLauncherGrantsFollowTheEnvironmentThroughDatabasePolicies(t *testing.T)
 			launcher = set
 		}
 	}
-	rules := launcher.GetSpec().GetRules()
-	if len(rules) != 2 || rules[0].GetType() != "session_inbox_access" || rules[1].GetType() != "session_access" {
+	rules := launcher.GetSpec().GetGrants()
+	if len(rules) != 2 || rules[0].GetSendMessage() == nil || rules[1].GetSession() == nil {
 		t.Fatalf("launcher PolicySet rules = %v, want inbox and Session rules", rules)
 	}
-	targets := rules[0].GetTargets().GetSandboxes()
+	targets := rules[0].GetSendMessage().GetSandboxes()
 	if len(targets) != 1 || targets[0].GetName() != "" || targets[0].GetUid() != string(first.UID) {
 		t.Fatalf("launcher grant targets = %v, want only %+v", targets, first)
 	}
-	if rules[1].GetTargetIdentity().GetName() != "" || rules[1].GetTargetIdentity().GetUid() != f.environmentIdentity(t, first).GetUid() {
+	if rules[1].GetSession().GetTargetIdentity().GetName() != "" || rules[1].GetSession().GetTargetIdentity().GetUid() != f.environmentIdentity(t, first).GetUid() {
 		t.Fatalf("Session grant targets the wrong Identity: %v", rules[1])
 	}
 

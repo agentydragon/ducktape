@@ -12,6 +12,7 @@ from agentplane.controlplane.session_dispatcher import config_pb2
 from agentplane.identity.auth import delegation_pb2, listener_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2
 from agentplane.postgres.background import testing as background_testing
+from agentplane.proto.database_pool_pb2 import DatabasePool
 
 _SESSIONS_URI = "spiffe://agentplane/sessions"
 
@@ -28,6 +29,7 @@ def _svid(server_uri: str, client_uri: str = _SESSIONS_URI) -> peertls_config_pb
 
 def _settings() -> config_pb2.Settings:
     return config_pb2.Settings(
+        database_pool=DatabasePool(max_open=8, max_idle=4),
         wake_budget=config_pb2.WakeBudget(
             attempts_per_caller=10, window=Duration(seconds=60), deadline=Duration(seconds=600)
         ),

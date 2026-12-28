@@ -19,8 +19,6 @@ import (
 )
 
 const (
-	commandStartupTimeout  = 30 * time.Second
-	commandMessageTimeout  = 5 * time.Second
 	commandStartMaxBytes   = 1 << 20
 	commandControlMaxBytes = 256
 )
@@ -70,7 +68,7 @@ func ListenCommandSocket(path string) (*net.UnixListener, error) {
 
 // ServeCommands owns accepted connections and their transient units until
 // every unit has been fenced. Each connection owns exactly one command.
-func ServeCommands(ctx context.Context, listener *net.UnixListener, supervisor *Supervisor, helperPath string, executorPID func() int) (serveErr error) {
+func (d CommandTimeouts) ServeCommands(ctx context.Context, listener *net.UnixListener, supervisor *Supervisor, helperPath string, executorPID func() int) (serveErr error) {
 	ctx, cancel := context.WithCancel(ctx)
 	stopListener := context.AfterFunc(ctx, func() { _ = listener.Close() })
 	var active sync.WaitGroup
@@ -114,7 +112,7 @@ func ServeCommands(ctx context.Context, listener *net.UnixListener, supervisor *
 			continue
 		}
 		active.Go(func() {
-			if err := serveCommand(ctx, conn, supervisor, helperPath); err != nil {
+			if err := d.serveCommand(ctx, conn, supervisor, helperPath); err != nil {
 				failOnce.Do(func() {
 					commandErr = err
 					cancel()
@@ -150,7 +148,7 @@ func commandPeerCredentials(conn *net.UnixConn) (*unix.Ucred, error) {
 	return credentials, nil
 }
 
-func serveCommand(ownerCtx context.Context, conn *net.UnixConn, supervisor *Supervisor, helperPath string) (stopErr error) {
+func (d CommandTimeouts) serveCommand(ownerCtx context.Context, conn *net.UnixConn, supervisor *Supervisor, helperPath string) (stopErr error) {
 	ctx, cancel := context.WithCancel(ownerCtx)
 	stopConn := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer func() {
@@ -159,29 +157,29 @@ func serveCommand(ownerCtx context.Context, conn *net.UnixConn, supervisor *Supe
 		_ = conn.Close()
 	}()
 
-	_ = conn.SetReadDeadline(time.Now().Add(commandStartupTimeout))
+	_ = conn.SetReadDeadline(time.Now().Add(d.Startup))
 	config, files, err := readCommandStart(conn)
 	if err != nil {
-		_ = writeCommandReady(conn, nil, err)
+		_ = d.writeCommandReady(conn, nil, err)
 		return
 	}
 	_ = conn.SetReadDeadline(time.Time{})
 	requests := make(chan commandControl)
 	go readCommandControls(ctx, cancel, conn, requests)
 
-	startCtx, stopStart := context.WithTimeout(ctx, commandStartupTimeout)
-	command, err := supervisor.StartCommand(startCtx, helperPath, config, files)
+	startCtx, stopStart := context.WithTimeout(ctx, d.Startup)
+	command, err := supervisor.StartCommand(startCtx, helperPath, d, config, files)
 	stopStart()
 	if err != nil {
-		_ = writeCommandReady(conn, nil, err)
+		_ = d.writeCommandReady(conn, nil, err)
 		if errors.Is(err, errCommandFence) {
 			return err
 		}
 		return nil
 	}
-	stop := sync.OnceValue(func() error { return stopOwnedCommand(command.Stop) })
+	stop := sync.OnceValue(func() error { return d.stopOwnedCommand(command.Stop) })
 	defer func() { stopErr = stop() }()
-	if err := writeCommandReady(conn, command.pidfd, nil); err != nil {
+	if err := d.writeCommandReady(conn, command.pidfd, nil); err != nil {
 		return
 	}
 	_ = command.pidfd.Close()
@@ -199,7 +197,7 @@ func serveCommand(ownerCtx context.Context, conn *net.UnixConn, supervisor *Supe
 		case <-ctx.Done():
 			return
 		case exit := <-exitResults:
-			if err := writeCommandReply(conn, exit); err != nil {
+			if err := d.writeCommandReply(conn, exit); err != nil {
 				return
 			}
 			exitResults = nil
@@ -209,7 +207,7 @@ func serveCommand(ownerCtx context.Context, conn *net.UnixConn, supervisor *Supe
 				reply = <-exitResults
 				reply.Fenced = true
 			}
-			_ = writeCommandReply(conn, reply)
+			_ = d.writeCommandReply(conn, reply)
 			return
 		case request := <-requests:
 			if request.Stop {
@@ -222,7 +220,7 @@ func serveCommand(ownerCtx context.Context, conn *net.UnixConn, supervisor *Supe
 				// Release is valid only after the client has observed leader exit.
 				return
 			}
-			_ = writeCommandReply(conn, commandReply{Released: true})
+			_ = d.writeCommandReply(conn, commandReply{Released: true})
 			cancel()
 			_ = conn.Close()
 			select {
@@ -350,8 +348,8 @@ func readCommandReady(conn *net.UnixConn) (*os.File, error) {
 	return nil, err
 }
 
-func writeCommandReady(conn *net.UnixConn, pidfd *os.File, startErr error) error {
-	_ = conn.SetWriteDeadline(time.Now().Add(commandMessageTimeout))
+func (d CommandTimeouts) writeCommandReady(conn *net.UnixConn, pidfd *os.File, startErr error) error {
+	_ = conn.SetWriteDeadline(time.Now().Add(d.Message))
 	var files []*os.File
 	if pidfd != nil {
 		files = append(files, pidfd)
@@ -363,11 +361,11 @@ func writeCommandReady(conn *net.UnixConn, pidfd *os.File, startErr error) error
 	if startErr != nil {
 		reply.Error = startErr.Error()
 	}
-	return writeCommandReply(conn, reply)
+	return d.writeCommandReply(conn, reply)
 }
 
-func writeCommandReply(conn *net.UnixConn, reply commandReply) error {
-	_ = conn.SetWriteDeadline(time.Now().Add(commandMessageTimeout))
+func (d CommandTimeouts) writeCommandReply(conn *net.UnixConn, reply commandReply) error {
+	_ = conn.SetWriteDeadline(time.Now().Add(d.Message))
 	return writeCommandFrame(conn, reply, commandStartMaxBytes)
 }
 
@@ -406,23 +404,24 @@ func readCommandFrame(r io.Reader, value any, limit int) error {
 
 // RemoteCommand is the executor's lease on one Runtime-owned command unit.
 type RemoteCommand struct {
-	conn      *net.UnixConn
-	done      chan struct{}
-	exitDone  chan struct{}
-	pidfd     *os.File
-	controlMu sync.Mutex
-	exit      CommandExit
-	exitErr   error
-	fenceErr  error
+	messageTimeout time.Duration
+	conn           *net.UnixConn
+	done           chan struct{}
+	exitDone       chan struct{}
+	pidfd          *os.File
+	controlMu      sync.Mutex
+	exit           CommandExit
+	exitErr        error
+	fenceErr       error
 }
 
 // StartRemoteCommand borrows the files for the launch request. Runtime owns
 // the received copies. Closing the connection during startup fences the unit.
-func StartRemoteCommand(ctx context.Context, socketPath string, config CommandConfig, files CommandFiles) (*RemoteCommand, error) {
+func (d CommandTimeouts) StartRemoteCommand(ctx context.Context, socketPath string, config CommandConfig, files CommandFiles) (*RemoteCommand, error) {
 	if err := files.validate(config.TTY); err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, commandStartupTimeout)
+	ctx, cancel := context.WithTimeout(ctx, d.Startup)
 	defer cancel()
 	dialer := net.Dialer{}
 	raw, err := dialer.DialContext(ctx, "unix", socketPath)
@@ -451,7 +450,7 @@ func StartRemoteCommand(ctx context.Context, socketPath string, config CommandCo
 		_ = conn.Close()
 		return nil, fmt.Errorf("start systemd command: %w", err)
 	}
-	command := &RemoteCommand{conn: conn, done: make(chan struct{}), exitDone: make(chan struct{}), pidfd: pidfd}
+	command := &RemoteCommand{messageTimeout: d.Message, conn: conn, done: make(chan struct{}), exitDone: make(chan struct{}), pidfd: pidfd}
 	go command.receive()
 	return command, nil
 }
@@ -528,7 +527,7 @@ func (c *RemoteCommand) writeControl(ctx context.Context, control commandControl
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	deadline := time.Now().Add(commandMessageTimeout)
+	deadline := time.Now().Add(c.messageTimeout)
 	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
 		deadline = ctxDeadline
 	}

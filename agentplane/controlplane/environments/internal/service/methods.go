@@ -14,6 +14,7 @@ import (
 type Callers struct {
 	Readers            []string
 	Managers           []string
+	VolumeManagers     []string
 	Launchers          []string
 	Operators          []string
 	WakeExecutors      []string
@@ -31,6 +32,12 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 	managers, err := auth.Services(c.Managers)
 	if err != nil {
 		return nil, fmt.Errorf("environment managers: %w", err)
+	}
+	volumeServices := slices.Concat(c.Managers, c.VolumeManagers)
+	slices.Sort(volumeServices)
+	volumeManagers, err := auth.Services(slices.Compact(volumeServices))
+	if err != nil {
+		return nil, fmt.Errorf("volume managers: %w", err)
 	}
 	launchers := slices.Concat(c.Managers, c.Launchers)
 	slices.Sort(launchers)
@@ -108,11 +115,11 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 		environmentpb.EnvironmentService_ListStoragePools_FullMethodName:                  poolListers,
 		environmentpb.EnvironmentService_UpdateStoragePool_FullMethodName:                 poolManagers,
 		environmentpb.EnvironmentService_DeleteStoragePool_FullMethodName:                 poolManagers,
-		environmentpb.EnvironmentService_CreateVolume_FullMethodName:                      managers,
-		environmentpb.EnvironmentService_GetVolume_FullMethodName:                         managers,
-		environmentpb.EnvironmentService_ListVolumes_FullMethodName:                       managers,
+		environmentpb.EnvironmentService_CreateVolume_FullMethodName:                      volumeManagers,
+		environmentpb.EnvironmentService_GetVolume_FullMethodName:                         volumeManagers,
+		environmentpb.EnvironmentService_ListVolumes_FullMethodName:                       volumeManagers,
 		environmentpb.EnvironmentService_WatchVolumes_FullMethodName:                      managers,
-		environmentpb.EnvironmentService_DeleteVolume_FullMethodName:                      managers,
+		environmentpb.EnvironmentService_DeleteVolume_FullMethodName:                      volumeManagers,
 		environmentpb.EnvironmentService_GetEnvironmentTemplate_FullMethodName:            writers,
 		environmentpb.EnvironmentService_CreateEnvironmentTemplate_FullMethodName:         writers,
 		environmentpb.EnvironmentService_UpdateEnvironmentTemplate_FullMethodName:         writers,

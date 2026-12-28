@@ -19,6 +19,7 @@ py_library(
         "//agentplane/net/peertls:config_pb2",
         "//agentplane/policy/testing:policy_controller_process",
         "//agentplane/postgres/background:testing",
+        "//agentplane/proto:database_pool_pb2",
         "//agentplane/testing:go_process",
         "//agentplane/testing:postgres_url",
         "//agentplane/testing:tls",

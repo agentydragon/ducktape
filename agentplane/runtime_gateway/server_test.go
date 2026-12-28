@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/http"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -86,6 +87,9 @@ func TestSettingsDefaultWatchTimingAndRequireAuthenticatedPeers(t *testing.T) {
 	if got.maxReconnectDelay != 5*time.Second || got.assignmentTimeout != 30*time.Second {
 		t.Fatalf("watch timing defaults = %s and %s", got.maxReconnectDelay, got.assignmentTimeout)
 	}
+	if got.environmentsConnectParams().MinConnectTimeout != 20*time.Second || got.httpReadHeaderTimeout != 10*time.Second || got.shutdownTimeout != 5*time.Second {
+		t.Fatalf("unexpected gateway timeout defaults: %+v", got)
+	}
 	if got.environmentsTLS.ClientURI != peertls.RuntimeProxyURI || got.runnerSecurity.Mode != peertls.MutualTLS {
 		t.Fatalf("gateway peer identities were not retained: %+v", got)
 	}
@@ -117,7 +121,7 @@ func TestSettingsRejectInsecureRuntimeAndWatchTiming(t *testing.T) {
 
 func TestEnvironmentsBackoffFitsReconnectBudget(t *testing.T) {
 	for _, budget := range []time.Duration{defaultMaxReconnectDelay, 200 * time.Millisecond} {
-		cfg := environmentsConnectParams(budget).Backoff
+		cfg := (settings{maxReconnectDelay: budget}).environmentsConnectParams().Backoff
 		if cfg.BaseDelay <= 0 || cfg.BaseDelay > budget || cfg.MaxDelay < cfg.BaseDelay ||
 			time.Duration(float64(cfg.MaxDelay)*(1+cfg.Jitter)) > budget {
 			t.Fatalf("backoff %+v exceeds %s with jitter", cfg, budget)
@@ -159,7 +163,7 @@ func TestAssignmentWatchWaitsForRedialAndReportsProlongedOutage(t *testing.T) {
 		var dials atomic.Int32
 		conn, err := grpc.NewClient("passthrough:///sessions",
 			grpc.WithTransportCredentials(insecure.NewCredentials()),
-			grpc.WithConnectParams(environmentsConnectParams(s.runtime.maxReconnectDelay)),
+			grpc.WithConnectParams(s.runtime.environmentsConnectParams()),
 			grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
 				if available.Load() {
 					return listener.DialContext(ctx)
@@ -222,6 +226,88 @@ func TestAssignmentWatchWaitsForRedialAndReportsProlongedOutage(t *testing.T) {
 		case <-done:
 		default:
 			t.Fatal("gateway shutdown did not interrupt the redial wait")
+		}
+	})
+}
+
+func TestStalledEnvironmentsDialRetries(t *testing.T) {
+	config := validSettings()
+	config.EnvironmentsMinConnectTimeout = durationpb.New(2 * time.Second)
+	runtime, err := validateSettings(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		var dials atomic.Int32
+		conn, err := grpc.NewClient("passthrough:///sessions",
+			grpc.WithTransportCredentials(insecure.NewCredentials()),
+			grpc.WithConnectParams(runtime.environmentsConnectParams()),
+			grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
+				dials.Add(1)
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		conn.Connect()
+		time.Sleep(2*time.Second - time.Nanosecond)
+		synctest.Wait()
+		if dials.Load() != 1 {
+			t.Fatalf("expected one stalled dial, got %d", dials.Load())
+		}
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		if dials.Load() != 2 {
+			t.Fatalf("expected redial after configured timeout and backoff, got %d attempts", dials.Load())
+		}
+	})
+}
+
+func TestStalledHTTPPeer(t *testing.T) {
+	config := validSettings()
+	config.HttpReadHeaderTimeout = durationpb.New(2 * time.Second)
+	config.ShutdownTimeout = durationpb.New(250 * time.Millisecond)
+	runtime, err := validateSettings(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		listener := bufconn.Listen(4096)
+		done := make(chan error, 1)
+		go func() { done <- runtime.serveHTTP(ctx, listener, http.NotFoundHandler()) }()
+		stall := func() net.Conn {
+			t.Helper()
+			conn, err := listener.DialContext(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := conn.Write([]byte("GET / HTTP/1.1\r\nHost: ")); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			return conn
+		}
+		checkClosed := func(conn net.Conn, want time.Duration) {
+			t.Helper()
+			defer conn.Close()
+			start := time.Now()
+			if n, err := conn.Read(make([]byte, 1)); n != 0 || err == nil {
+				t.Fatalf("expected closed connection, got %d bytes, %v", n, err)
+			}
+			if got := time.Since(start); got != want {
+				t.Fatalf("connection closed after %s, want %s", got, want)
+			}
+		}
+		checkClosed(stall(), 2*time.Second)
+		conn := stall()
+		cancel()
+		checkClosed(conn, 250*time.Millisecond)
+		if err := <-done; err != nil {
+			t.Fatal(err)
 		}
 	})
 }

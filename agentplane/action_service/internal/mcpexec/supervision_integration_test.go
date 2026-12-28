@@ -306,7 +306,7 @@ func (f fixture) linkages(t *testing.T) *linkage.Authority {
 	authority, err := linkage.New(f.db, map[string]*actionconfig.McpServer{testGroup: {
 		ServerId: new(testGroup), ServerUrl: new("https://mcp.test.example/mcp"), ClientId: new("test-client"),
 		RedirectUri: new("https://actions.test.example/callback"),
-	}}, nil)
+	}}, nil, linkage.TimingFromSettings(nil))
 	if err != nil {
 		t.Fatal(err)
 	}

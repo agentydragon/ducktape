@@ -100,7 +100,7 @@ export function useEnvironmentWatch(target: EnvironmentRef | undefined): {
 
 const VOLUMES: CollectionConfig<Volume, VolumeRemoval> = {
   kind: "Volume inventory",
-  key: (volume) => volume.request?.uid,
+  key: (volume) => volume.uid,
   removal: { key: ({ uid }) => uid },
 };
 

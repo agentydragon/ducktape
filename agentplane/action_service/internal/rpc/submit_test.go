@@ -14,7 +14,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
-	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
@@ -44,19 +43,19 @@ func (s *served) submitAs(t *testing.T, token string, request *action_servicepb.
 	return response.GetActionRequest(), err
 }
 
-func actionPolicy(policy *resourcepb.ActionPolicy) *resourcepb.Rule {
-	return &resourcepb.Rule{Type: "action_auto_approve", Policy: policy}
+func actionPolicy(policy *resourcepb.ActionPolicy) *resourcepb.Grant {
+	return &resourcepb.Grant{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: policy}}
 }
 
-func exactActions(group string, names ...string) *resourcepb.Rule {
+func exactActions(group string, names ...string) *resourcepb.Grant {
 	return actionPolicy(&resourcepb.ActionPolicy{Type: "exact_actions", Actions: map[string]*structpb.ListValue{group: policyspec.ActionNames(names...)}})
 }
 
 // bind grants the caller the rules through one PolicySet and one PolicyBinding in the served API's policy namespace,
 // and returns once the policy index resolves the binding.
-func (s *served) bind(t *testing.T, rules ...*resourcepb.Rule) {
+func (s *served) bind(t *testing.T, rules ...*resourcepb.Grant) {
 	t.Helper()
-	s.namespace.identities.SeedDatabasePolicySet(t, "test-set", &resourcepb.PolicySetSpec{Rules: rules})
+	s.namespace.identities.SeedDatabasePolicySet(t, "test-set", &resourcepb.PolicySetSpec{Grants: rules})
 	subject := reader.Identity(s.caller.Identity)
 	s.removeCallerBinding(t)
 	s.namespace.identities.SeedDatabasePolicyBinding(t, testPolicyBinder, &resourcepb.PolicyBindingSpec{
@@ -127,12 +126,12 @@ sessions:
 	}
 	s := serveWith(t, configured)
 	callerRule := exactActions("sessions", "change", "single")
-	callerRule.Policy.ExecutionProfileId = new("caller")
-	serviceRule := &resourcepb.Rule{Type: resolution.ActionAutoApproveRuleType, Policy: &resourcepb.ActionPolicy{
+	callerRule.GetAutoApprove().ExecutionProfileId = new("caller")
+	serviceRule := &resourcepb.Grant{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
 		Type: "argument_schema", Actions: map[string]*structpb.ListValue{"sessions": policyspec.ActionNames("change")},
 		ExecutionProfileId: new("service"),
 		Schema:             policyspec.Object(`{"properties":{"target":{"const":"reviewed"}},"required":["target"]}`),
-	}}
+	}}}
 	s.bind(t, exactActions("sessions", "change"), callerRule, serviceRule)
 
 	effective, err := s.client.GetActionPolicy(as(t, callerCertificate), &action_servicepb.GetActionPolicyRequest{})

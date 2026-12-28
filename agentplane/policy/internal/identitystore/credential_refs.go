@@ -6,6 +6,7 @@ import (
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
+	"github.com/agentydragon/ducktape/agentplane/policy/grants"
 )
 
 var ErrCredentialReference = errors.New("EgressCredential reference could not be resolved")
@@ -14,8 +15,8 @@ var ErrCredentialReference = errors.New("EgressCredential reference could not be
 // policy catalog. An update that omits a previously stored pin cannot rebind it.
 func (p *PolicyTx) PinPolicySetCredentials(spec, previous *resourcepb.PolicySetSpec) error {
 	prior := make(map[string]map[string]struct{})
-	for _, rule := range previous.GetRules() {
-		if ref := rule.GetCredentialRef(); ref != nil {
+	for _, rule := range previous.GetGrants() {
+		if ref := grants.Credential(rule); ref != nil {
 			if prior[ref.GetName()] == nil {
 				prior[ref.GetName()] = make(map[string]struct{})
 			}
@@ -23,8 +24,8 @@ func (p *PolicyTx) PinPolicySetCredentials(spec, previous *resourcepb.PolicySetS
 		}
 	}
 	resolved := make(map[string]string)
-	for _, rule := range spec.GetRules() {
-		ref := rule.GetCredentialRef()
+	for _, rule := range spec.GetGrants() {
+		ref := grants.Credential(rule)
 		if ref == nil {
 			continue
 		}

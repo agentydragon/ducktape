@@ -85,7 +85,11 @@ ts_library(
     name = "metadata",
     srcs = ["metadata.ts"],
     tsconfig = TSCONFIG,
-    deps = ["//agentplane/policy/api:policy_service_pb"],
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/policy/api:policy_service_pb",
+        "//agentplane/policy/api:policy_types_pb",
+    ],
 )
 
 ts_library(

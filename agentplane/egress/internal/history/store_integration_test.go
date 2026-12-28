@@ -16,9 +16,13 @@ import (
 	"github.com/google/uuid"
 )
 
+func testDatabaseConfig() database.Config {
+	return database.Config{URL: integrationDatabase.URL, OperationTimeout: 2 * time.Second}
+}
+
 func testDB(t *testing.T) *sql.DB {
 	t.Helper()
-	db, err := database.Open(integrationDatabase.URL, "agentplane-egress-decision-history", 2, 2)
+	db, err := testDatabaseConfig().Open("agentplane-egress-decision-history", 2, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,9 +30,28 @@ func testDB(t *testing.T) *sql.DB {
 	return db
 }
 
+func TestOperationTimeoutBoundsPoolWait(t *testing.T) {
+	db := testDB(t)
+	db.SetMaxOpenConns(1)
+	conn, err := db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	store, err := NewStore(db, retention, 10, 50*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if err := store.Readable(ctx); !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+		t.Fatalf("expected store timeout before caller deadline; got %v, caller: %v", err, ctx.Err())
+	}
+}
+
 func testStore(t *testing.T, capacity int) *Store {
 	t.Helper()
-	store, err := NewStore(testDB(t), retention, capacity)
+	store, err := NewStore(testDB(t), retention, capacity, testDatabaseConfig().OperationTimeout)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +170,7 @@ func TestAnIdentitysDecisionsAreItsOwn(t *testing.T) {
 	identity := decision.Identity{Name: account.Name + "-" + uuid.NewString(), UID: uuid.NewString()}
 	namesake := decision.ServiceAccount{Namespace: account.Namespace, Name: identity.Name}
 	store := testStore(t, 200)
-	changes, err := NewChanges(integrationDatabase.URL, time.Hour, ChangeQueues{Listener: 2048, Subscriber: 16})
+	changes, err := NewChanges(testDatabaseConfig(), time.Hour, ChangeQueues{Listener: 2048, Subscriber: 16})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +258,7 @@ func TestIdentityUIDFiltersBeforeLimiting(t *testing.T) {
 }
 
 func TestFollowQueuesCommitThatRacesTheInitialSnapshot(t *testing.T) {
-	changes, err := NewChanges(integrationDatabase.URL, time.Hour, ChangeQueues{Listener: 2048, Subscriber: 16})
+	changes, err := NewChanges(testDatabaseConfig(), time.Hour, ChangeQueues{Listener: 2048, Subscriber: 16})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -413,7 +436,7 @@ func TestRetentionAndRecentLimit(t *testing.T) {
 
 func TestFollowWakesWhenAReplicaCommitsAndEndsWhenItsConnectionIsLost(t *testing.T) {
 	// A heartbeat far past the test: only a commit can wake the subscribed subject.
-	changes, err := NewChanges(integrationDatabase.URL, time.Hour, ChangeQueues{Listener: 2048, Subscriber: 16})
+	changes, err := NewChanges(testDatabaseConfig(), time.Hour, ChangeQueues{Listener: 2048, Subscriber: 16})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -572,7 +595,7 @@ func TestBaselineRejectsV4(t *testing.T) {
 }
 
 func TestChangeQueueOverflowDisconnectsOnlySlowSubscriber(t *testing.T) {
-	changes, err := NewChanges(integrationDatabase.URL, time.Hour, ChangeQueues{Listener: 3, Subscriber: 1})
+	changes, err := NewChanges(testDatabaseConfig(), time.Hour, ChangeQueues{Listener: 3, Subscriber: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

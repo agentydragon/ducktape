@@ -21,6 +21,7 @@ from agentplane.identity.auth import listener_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import ACTIONS_URI, HISTORY_SERVICE_URI, SESSION_DISPATCHER_URI
 from agentplane.postgres.background import testing as background_testing
+from agentplane.proto.database_pool_pb2 import DatabasePool
 from agentplane.testing.go_process import GrpcHealth, go_process
 from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import issue_workload_leaf
@@ -76,6 +77,15 @@ async def workload_actions(
         db = stack.enter_context(create_temporary_database(postgres_admin_url, "parent_actions_" + uuid4().hex))
         target = f"localhost:{bound.port}"
         settings = config_pb2.Settings(
+            database_pool=DatabasePool(max_open=6, max_idle=4),
+            worker_timing=config_pb2.WorkerTiming(
+                lease=duration_pb2.Duration(seconds=30),
+                sweep=duration_pb2.Duration(seconds=5),
+                executor_heartbeat=duration_pb2.Duration(seconds=10),
+                executor_health_timeout=duration_pb2.Duration(seconds=45),
+                drain=duration_pb2.Duration(seconds=20),
+                stop=duration_pb2.Duration(seconds=5),
+            ),
             rpc=listener_pb2.Listener(
                 listen_address=f"fd:{fd}",
                 tls=listener_pb2.TLS(cert_file=str(server_cert), key_file=str(server_key)),

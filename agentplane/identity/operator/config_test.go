@@ -3,18 +3,36 @@ package operator_test
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"buf.build/go/protovalidate"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator/operatorconfig"
 	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 func oidc() *operatorconfig.OperatorOidc {
 	return &operatorconfig.OperatorOidc{
 		Issuer: proto.String("https://issuer.test/"), Audience: proto.String("test-audience"),
 		JwksUri: proto.String("https://issuer.test/jwks/"),
+	}
+}
+
+func TestJWKSTimeout(t *testing.T) {
+	settings := oidc()
+	if got := operator.SettingsFromConfig(settings).JWKSTimeout; got != 10*time.Second {
+		t.Fatalf("absent timeout: %v", got)
+	}
+	for _, d := range []time.Duration{0, -time.Second, 250 * time.Millisecond} {
+		settings.JwksTimeout = durationpb.New(d)
+		if err := protovalidate.Validate(settings); (err == nil) != (d > 0) {
+			t.Errorf("timeout %v: %v", d, err)
+		}
+		if got := operator.SettingsFromConfig(settings).JWKSTimeout; got != d {
+			t.Errorf("timeout %v read as %v", d, got)
+		}
 	}
 }
 

@@ -123,7 +123,7 @@ func TestServiceActorsRetainSeparateProofAndIdentityScope(t *testing.T) {
 			t.Fatalf("direct service native creation/receipt: %v", err)
 		}
 	}
-	addEnvironmentGrant(rules, "service-bind-session", auth.Identity{Name: owner.Name, UID: owner.Uid}, "bind_session", &resourcepb.EnvironmentSelector{
+	addEnvironmentGrant(rules, "service-bind-session", auth.Identity{Name: owner.Name, UID: owner.Uid}, resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION, &resourcepb.EnvironmentSelector{
 		BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true},
 	}, nil)
 	request := nativeCreateRequest(uuid.NewString(), environment.UID, owner)

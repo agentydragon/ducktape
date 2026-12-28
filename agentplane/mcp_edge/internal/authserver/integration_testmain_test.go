@@ -382,7 +382,7 @@ func startWithResource(t *testing.T, resource func(*Server) http.Handler, config
 		Issuer: h.url, ConsentURL: testConsentURL, UpstreamIssuer: h.upstream.server.URL,
 		UpstreamClientID: testUpstreamClient, UpstreamClientSecret: testUpstreamSecret, UpstreamSubject: testUpstreamSubject,
 		Approver:       connections.Operator{Issuer: testOperatorIssuer, Subject: testOperator},
-		DocumentClient: h.documents.server.Client(),
+		DocumentClient: h.documents.server.Client(), UpstreamTimeout: callDeadline,
 	}
 	for _, c := range configure {
 		c(&config)

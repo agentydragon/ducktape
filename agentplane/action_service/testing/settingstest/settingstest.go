@@ -19,9 +19,22 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/postgres/background/backgroundconfig"
+	"github.com/agentydragon/ducktape/agentplane/proto/databasepool"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
+
+func DatabasePool() *databasepool.DatabasePool {
+	return &databasepool.DatabasePool{MaxOpen: new(int32(6)), MaxIdle: new(int32(4))}
+}
+
+func WorkerTiming() *actionconfig.WorkerTiming {
+	return &actionconfig.WorkerTiming{
+		Lease: durationpb.New(30 * time.Second), Sweep: durationpb.New(5 * time.Second),
+		ExecutorHeartbeat: durationpb.New(10 * time.Second), ExecutorHealthTimeout: durationpb.New(45 * time.Second),
+		Drain: durationpb.New(20 * time.Second), Stop: durationpb.New(5 * time.Second),
+	}
+}
 
 // PolicyNamespace is the settings' policy_namespace unless an orchestration_v1 group names another.
 const PolicyNamespace = "test-agentplane"
@@ -48,6 +61,8 @@ func ActionGroups(document string, profiles map[string]*actionconfig.ExecutionPr
 	}
 	settings.ExecutionProfiles = profiles
 	settings.BackgroundMigrations = BackgroundMigrations()
+	settings.DatabasePool = DatabasePool()
+	settings.WorkerTiming = WorkerTiming()
 	settings.Rpc = &listenerconfig.Listener{
 		ListenAddress: new("127.0.0.1:0"),
 		Tls:           &listenerconfig.TLS{CertFile: new("/test/actions.crt"), KeyFile: new("/test/actions.key")},

@@ -6,6 +6,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentsconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 )
 
 const (
@@ -14,11 +15,14 @@ const (
 )
 
 type settings struct {
-	environmentsTLS         *peertls.ClientTLS
-	runnerSecurity          peertls.Security
-	maxReconnectDelay       time.Duration
-	assignmentTimeout       time.Duration
-	runtimeHeartbeatTimeout time.Duration
+	environmentsTLS               *peertls.ClientTLS
+	runnerSecurity                peertls.Security
+	maxReconnectDelay             time.Duration
+	assignmentTimeout             time.Duration
+	runtimeHeartbeatTimeout       time.Duration
+	environmentsMinConnectTimeout time.Duration
+	httpReadHeaderTimeout         time.Duration
+	shutdownTimeout               time.Duration
 }
 
 func validateSettings(config *environmentsconfig.RuntimeGatewaySettings) (settings, error) {
@@ -60,5 +64,8 @@ func validateSettings(config *environmentsconfig.RuntimeGatewaySettings) (settin
 	return settings{
 		environmentsTLS: environmentsTLS, runnerSecurity: runnerSecurity,
 		maxReconnectDelay: interval, assignmentTimeout: timeout, runtimeHeartbeatTimeout: heartbeat,
+		environmentsMinConnectTimeout: protosettings.DurationOr(config.GetEnvironmentsMinConnectTimeout(), 20*time.Second),
+		httpReadHeaderTimeout:         protosettings.DurationOr(config.GetHttpReadHeaderTimeout(), 10*time.Second),
+		shutdownTimeout:               protosettings.DurationOr(config.GetShutdownTimeout(), 5*time.Second),
 	}, nil
 }

@@ -5,6 +5,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/postgres/background/backgroundconfig"
+	"github.com/agentydragon/ducktape/agentplane/proto/databasepool"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -13,7 +14,8 @@ import (
 // Settings returns a fresh configuration with one Responses model and a local executor.
 func Settings() *samplerconfig.Settings {
 	return &samplerconfig.Settings{
-		Models: map[string]*samplerconfig.Model{"test-model": ResponsesModel()},
+		DatabasePool: &databasepool.DatabasePool{MaxOpen: proto.Int32(28), MaxIdle: proto.Int32(16)},
+		Models:       map[string]*samplerconfig.Model{"test-model": ResponsesModel()},
 		Connections: map[string]*samplerconfig.Connection{
 			"provider": {BaseUrl: proto.String("https://model.invalid"), Auth: BearerAuth("test-credential")},
 		},
@@ -24,6 +26,11 @@ func Settings() *samplerconfig.Settings {
 			InsecureLocaltestDirectExecutor: &samplerconfig.DirectExecutor{Target: proto.String("127.0.0.1:4501")},
 		},
 		MaxLiveSessions: proto.Int32(2), RpcTimeout: durationpb.New(10 * time.Second), Lease: durationpb.New(time.Minute),
+		BufferLimits: &samplerconfig.BufferLimits{
+			CodeModeJournalQueueEvents: proto.Int32(256),
+			ContentWorkingSetBytes:     proto.Int32(1 << 20),
+			ContentWorkingSetEntries:   proto.Int32(1024),
+		},
 		JournalCodeModeFrames: proto.Bool(false),
 		BackgroundMigrations: &backgroundconfig.Runner{
 			Lease: durationpb.New(time.Minute), LockTimeout: durationpb.New(time.Second), BatchDelay: durationpb.New(0),

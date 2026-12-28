@@ -126,22 +126,22 @@ func TestKubernetesServiceAccountUsernameIsTheAPIServersServiceAccountForm(t *te
 
 func TestParseRuleRefusesABlanketThatSubstitutesOrReachesIn(t *testing.T) {
 	for _, hosts := range [][]string{{"*"}, {"api.github.com", "*"}} {
-		for _, rule := range []*resourcepb.Rule{
-			{Hosts: hosts, CredentialRef: &resourcepb.CredentialRef{Name: "github-pat"}},
-			{Hosts: hosts, ClusterInternal: true},
+		for _, rule := range []*resourcepb.Grant{
+			{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: hosts, CredentialRef: &resourcepb.CredentialRef{Name: "github-pat"}}}},
+			{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: hosts, ClusterInternal: true}}},
 		} {
 			if _, err := ParseRule(rule); err == nil {
 				t.Fatalf("parsed %#v", rule)
 			}
 		}
 	}
-	if _, err := ParseRule(&resourcepb.Rule{}); err == nil {
+	if _, err := ParseRule(&resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{}}}); err == nil {
 		t.Fatal("a rule needs hosts")
 	}
 }
 
 func TestParseRuleKeepsAbsentDistinctFromEmpty(t *testing.T) {
-	rule, err := ParseRule(&resourcepb.Rule{Hosts: []string{"a.test"}, Methods: []string{}, Paths: nil})
+	rule, err := ParseRule(&resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"a.test"}, Methods: []string{}, Paths: nil}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,28 +151,23 @@ func TestParseRuleKeepsAbsentDistinctFromEmpty(t *testing.T) {
 }
 
 func TestParsePostgresRuleRequiresAnExactValidTarget(t *testing.T) {
-	valid := &resourcepb.Rule{
-		Type: PostgresRuleType, CredentialRef: &resourcepb.CredentialRef{Name: "db-password"},
-		Postgres: &resourcepb.PostgresRule{
-			Host: "db.example.com", Port: 5432, Databases: []string{"application", "analytics"}, Username: "reader",
-		},
-	}
+	valid := &resourcepb.Grant{Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{CredentialRef: &resourcepb.CredentialRef{Name: "db-password"}, Endpoint: &resourcepb.PostgresRule{
+		Host: "db.example.com", Port: 5432, Databases: []string{"application", "analytics"}, Username: "reader",
+	}}}}
 	parsed, err := ParseRule(valid)
 	if err != nil || parsed.Postgres == nil || parsed.CredentialRef == nil || parsed.CredentialRef.Name != "db-password" {
 		t.Fatalf("parsed %#v, error %v", parsed, err)
 	}
 
-	invalid := map[string]*resourcepb.Rule{
-		"missing postgres settings": {Type: PostgresRuleType, CredentialRef: valid.CredentialRef},
-		"missing credential":        {Type: PostgresRuleType, Postgres: valid.Postgres},
-		"wildcard host":             {Type: PostgresRuleType, CredentialRef: valid.CredentialRef, Postgres: &resourcepb.PostgresRule{Host: "*.example.com", Port: 5432, Databases: []string{"application"}, Username: "reader"}},
-		"uppercase host":            {Type: PostgresRuleType, CredentialRef: valid.CredentialRef, Postgres: &resourcepb.PostgresRule{Host: "DB.example.com", Port: 5432, Databases: []string{"application"}, Username: "reader"}},
-		"invalid port":              {Type: PostgresRuleType, CredentialRef: valid.CredentialRef, Postgres: &resourcepb.PostgresRule{Host: "db.example.com", Port: 65536, Databases: []string{"application"}, Username: "reader"}},
-		"empty database":            {Type: PostgresRuleType, CredentialRef: valid.CredentialRef, Postgres: &resourcepb.PostgresRule{Host: "db.example.com", Port: 5432, Databases: []string{""}, Username: "reader"}},
-		"duplicate database":        {Type: PostgresRuleType, CredentialRef: valid.CredentialRef, Postgres: &resourcepb.PostgresRule{Host: "db.example.com", Port: 5432, Databases: []string{"application", "application"}, Username: "reader"}},
-		"NUL in username":           {Type: PostgresRuleType, CredentialRef: valid.CredentialRef, Postgres: &resourcepb.PostgresRule{Host: "db.example.com", Port: 5432, Databases: []string{"application"}, Username: "reader\x00admin"}},
-		"generic hosts field":       {Type: PostgresRuleType, CredentialRef: valid.CredentialRef, Hosts: []string{"*"}, Postgres: valid.Postgres},
-		"settings on HTTP rule":     {Type: EgressRuleType, Hosts: []string{"db.example.com"}, Postgres: valid.Postgres},
+	invalid := map[string]*resourcepb.Grant{
+		"missing postgres settings": {Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{CredentialRef: valid.GetPostgres().CredentialRef, Endpoint: nil}}},
+		"missing credential":        {Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{Endpoint: valid.GetPostgres().Endpoint}}},
+		"wildcard host":             {Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{CredentialRef: valid.GetPostgres().CredentialRef, Endpoint: &resourcepb.PostgresRule{Host: "*.example.com", Port: 5432, Databases: []string{"application"}, Username: "reader"}}}},
+		"uppercase host":            {Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{CredentialRef: valid.GetPostgres().CredentialRef, Endpoint: &resourcepb.PostgresRule{Host: "DB.example.com", Port: 5432, Databases: []string{"application"}, Username: "reader"}}}},
+		"invalid port":              {Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{CredentialRef: valid.GetPostgres().CredentialRef, Endpoint: &resourcepb.PostgresRule{Host: "db.example.com", Port: 65536, Databases: []string{"application"}, Username: "reader"}}}},
+		"empty database":            {Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{CredentialRef: valid.GetPostgres().CredentialRef, Endpoint: &resourcepb.PostgresRule{Host: "db.example.com", Port: 5432, Databases: []string{""}, Username: "reader"}}}},
+		"duplicate database":        {Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{CredentialRef: valid.GetPostgres().CredentialRef, Endpoint: &resourcepb.PostgresRule{Host: "db.example.com", Port: 5432, Databases: []string{"application", "application"}, Username: "reader"}}}},
+		"NUL in username":           {Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{CredentialRef: valid.GetPostgres().CredentialRef, Endpoint: &resourcepb.PostgresRule{Host: "db.example.com", Port: 5432, Databases: []string{"application"}, Username: "reader\x00admin"}}}},
 	}
 	for name, rule := range invalid {
 		t.Run(name, func(t *testing.T) {
