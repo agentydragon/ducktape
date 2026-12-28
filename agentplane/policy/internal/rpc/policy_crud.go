@@ -323,6 +323,14 @@ func pinReferences(tx *identitystore.PolicyTx, desired, previous proto.Message) 
 func pinEnvironmentIdentities(tx *identitystore.PolicyTx, spec *resourcepb.PolicySetSpec, editing bool) error {
 	for _, rule := range spec.GetRules() {
 		for _, selector := range rule.GetEnvironments() {
+			// A Sandbox target is pinned by UID alone; its name is authoring
+			// residue, as with bound identities below.
+			if sandbox := selector.GetSandbox(); sandbox != nil {
+				if sandbox.GetUid() == "" {
+					return status.Error(codes.FailedPrecondition, "supply the Sandbox UID explicitly")
+				}
+				sandbox.Name = ""
+			}
 			b := selector.GetBoundIdentity()
 			if b == nil || b.GetSelf() {
 				continue
