@@ -12,7 +12,6 @@ go_library(
     deps = [
         "//agentplane/action_service/internal/serviceexec",
         "//agentplane/action_service/internal/store",
-        "//agentplane/action_service/session_dispatcher/contract",
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
         "//agentplane/history_service/api:history_service_go_proto",

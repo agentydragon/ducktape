@@ -10,7 +10,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/egress/internal/database"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/history/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
@@ -31,10 +30,11 @@ const (
 // Store is the decision table. Appends are idempotent on the event ID, so a write whose
 // acknowledgement was lost can simply be sent again.
 type Store struct {
-	queries   *sqlcdb.Queries
-	db        *sql.DB
-	retention time.Duration
-	capacity  int
+	queries          *sqlcdb.Queries
+	db               *sql.DB
+	operationTimeout time.Duration
+	retention        time.Duration
+	capacity         int
 }
 
 // Window is the per-subject visible history bound used by Recent and decision watches.
@@ -44,11 +44,14 @@ type Window struct {
 }
 
 // NewStore reads and keeps decisions for `retention`, returning at most `capacity` per read.
-func NewStore(db *sql.DB, retention time.Duration, capacity int) (*Store, error) {
+func NewStore(db *sql.DB, retention time.Duration, capacity int, operationTimeout time.Duration) (*Store, error) {
+	if operationTimeout <= 0 {
+		return nil, fmt.Errorf("database operation timeout must be positive")
+	}
 	if retention <= 0 || capacity < 1 || capacity > MaxCapacity {
 		return nil, fmt.Errorf("positive retention and capacity between 1 and %d required: %v, %d", MaxCapacity, retention, capacity)
 	}
-	return &Store{db: db, queries: sqlcdb.New(db), retention: retention, capacity: capacity}, nil
+	return &Store{db: db, queries: sqlcdb.New(db), retention: retention, capacity: capacity, operationTimeout: operationTimeout}, nil
 }
 
 // Window reports the retention and capacity the store applies to every subject read.
@@ -90,7 +93,7 @@ func (s *Store) ProbeWrite(ctx context.Context) error {
 }
 
 func (s *Store) write(ctx context.Context, write func(context.Context, *sql.Tx, *sqlcdb.Queries) error) error {
-	ctx, cancel := context.WithTimeout(ctx, database.OperationTimeout)
+	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -178,7 +181,7 @@ func decisions(rows []sqlcdb.EgressDecision) ([]decision.Record, error) {
 // latest, or -- for a nil subject -- those of refusals that never authenticated. Identity queries
 // match UID and any supplied name; an empty UID matches no rows.
 func (s *Store) Recent(ctx context.Context, subject decision.Subject) ([]decision.Record, error) {
-	ctx, cancel := context.WithTimeout(ctx, database.OperationTimeout)
+	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
 	q := s.queries
 	since, capacity := time.Now().Add(-s.retention), int32(s.capacity)
@@ -211,7 +214,7 @@ func (s *Store) ByEventIDs(ctx context.Context, eventIDs []uuid.UUID) ([]decisio
 	if len(eventIDs) == 0 {
 		return []decision.Record{}, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, database.OperationTimeout)
+	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
 	rows, err := s.queries.DecisionsByID(ctx, eventIDs)
 	if err != nil {
@@ -223,7 +226,7 @@ func (s *Store) ByEventIDs(ctx context.Context, eventIDs []uuid.UUID) ([]decisio
 // Readable checks that the history table can be queried without loading a subject window. Watch
 // heartbeats use it to retain their history-read health contract at a bounded, shared cost.
 func (s *Store) Readable(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, database.OperationTimeout)
+	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
 	_, err := s.queries.Readable(ctx, time.Now().Add(-s.retention))
 	return err
@@ -232,7 +235,7 @@ func (s *Store) Readable(ctx context.Context) error {
 // Cleanup deletes one batch of expired decisions. Fixed-size, SKIP LOCKED batches keep concurrent
 // replicas' cleanup bounded and non-exclusive.
 func (s *Store) Cleanup(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, database.OperationTimeout)
+	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
 	return s.queries.Cleanup(ctx, time.Now().Add(-s.retention), cleanupBatch)
 }

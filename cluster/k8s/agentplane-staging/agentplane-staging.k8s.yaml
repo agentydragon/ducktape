@@ -4039,6 +4039,8 @@ data:
       max_idle_per_upstream: 4
       idle_timeout: 90s
       tls_handshake_timeout: 10s
+    database_operation_timeout: 2s
+    pgcancel_worker_limit: 32
     watch_write_timeout: 5s
 immutable: false
 ---
@@ -6322,6 +6324,11 @@ data:
       "database_pool": {
         "max_open": 88,
         "max_idle": 16
+      },
+      "buffer_limits": {
+        "code_mode_journal_queue_events": 256,
+        "content_working_set_bytes": 1048576,
+        "content_working_set_entries": 1024
       }
     }
 immutable: false
@@ -11443,6 +11450,9 @@ data:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
     metrics_bind_address: :8080
     health_probe_bind_address: :8081
+    environments_min_connect_timeout: 20s
+    http_read_header_timeout: 10s
+    shutdown_timeout: 5s
 immutable: false
 ---
 apiVersion: cilium.io/v2
@@ -11898,6 +11908,7 @@ data:
       audience: agentplane-staging-actions
       jwks_uri: https://auth.allegedly.works/application/o/agentplane-staging-actions/jwks/
       profile: TOKEN_PROFILE_AUTHENTIK
+      jwks_timeout: 10s
     action_groups:
       environments:
         title: Environments
@@ -13886,6 +13897,7 @@ data:
       audience: agentplane-staging-actions
       jwks_uri: https://auth.allegedly.works/application/o/agentplane-staging-actions/jwks/
       profile: TOKEN_PROFILE_AUTHENTIK
+      jwks_timeout: 10s
     identity_claims:
       mode: "on"
       call_timeout: 5s
@@ -13904,6 +13916,8 @@ data:
       max_open: 6
       max_idle: 4
     watch_write_timeout: 5s
+    client_metadata_timeout: 10s
+    upstream_timeout: 10s
 immutable: false
 ---
 apiVersion: gateway.networking.k8s.io/v1

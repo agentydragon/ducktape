@@ -82,6 +82,7 @@ func validStartupDiagnosticConfig(t *testing.T) *samplerconfig.Settings {
 		"gateway": {"target": "runtime-gateway.fixture.svc:8082", "tls": {"ca_file": "/fixture/ca.pem", "server_uri": "spiffe://agentplane/runtime-proxy", "cert_file": "/fixture/svid/tls.crt", "key_file": "/fixture/svid/tls.key", "client_uri": "spiffe://agentplane/central-sampler"}},
 		"max_live_sessions": 1,
 		"database_pool": {"max_open": 4, "max_idle": 2},
+		"buffer_limits": {"code_mode_journal_queue_events": 8, "content_working_set_bytes": 4096, "content_working_set_entries": 16},
 		"journal_code_mode_frames": false,
 		"background_migrations": {"lease": "60s", "lock_timeout": "1s", "batch_delay": "0s", "pass_delay": "0s", "poll": "1s", "max_retained_wal_bytes": "1073741824", "status_interval": "1s"},
 		"rpc_timeout": "1s",

@@ -22,22 +22,18 @@ import (
 	"github.com/zitadel/oidc/v3/pkg/op"
 )
 
-const (
-	// maxDocumentBytes bounds a client metadata document, as the CIMD draft suggests, and a registration request.
-	maxDocumentBytes = 5 << 10
-	// documentTimeout bounds a fetch of a client metadata document.
-	documentTimeout = 10 * time.Second
-)
+// maxDocumentBytes bounds a client metadata document, as the CIMD draft suggests, and a registration request.
+const maxDocumentBytes = 5 << 10
 
 // NewDocumentClient fetches client metadata documents from public addresses only: a client_id URL is the client's to
 // choose, so its dial is refused to a loopback, private, link-local or other special-purpose address, as the egress
 // proxy refuses one.
-func NewDocumentClient() *http.Client {
+func NewDocumentClient(timeout time.Duration) *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.DialContext = (&net.Dialer{Control: ssrf.New(ssrf.WithAnyPort()).Safe}).DialContext
 	// A proxy would dial in its place, past the guard.
 	transport.Proxy = nil
-	return &http.Client{Transport: observability.HTTPTransport(transport), Timeout: documentTimeout}
+	return &http.Client{Transport: observability.HTTPTransport(transport), Timeout: timeout}
 }
 
 // client is a public client: one this server registered (RFC 7591), or one whose client_id is the URL of its

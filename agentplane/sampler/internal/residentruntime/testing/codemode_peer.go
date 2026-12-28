@@ -135,7 +135,7 @@ func NewCodeModeManager(t *testing.T, rpcTimeout, observationTimeout time.Durati
 	if err := os.WriteFile(binary, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
-	manager := codemode.NewManager(context.Background(), binary, directory, rpcTimeout, observationTimeout)
+	manager := codemode.NewManager(context.Background(), binary, directory, rpcTimeout, observationTimeout, 256)
 	var mu sync.Mutex
 	var peers []*CodeModePeer
 	go func() {

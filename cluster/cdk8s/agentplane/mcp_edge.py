@@ -120,6 +120,8 @@ class McpEdge(Construct):
             docs_url=f"http://{docs.http_service(env.namespace).authority}",
             docs_timeout=Duration(seconds=10),
             watch_write_timeout=Duration(seconds=5),
+            client_metadata_timeout=Duration(seconds=10),
+            upstream_timeout=Duration(seconds=10),
             policy_service=peertls_config_pb2.PolicyServicePeer(
                 target=policy_controller.tls_service(env.namespace).authority,
                 tls=serving_tls.client_tls(POLICY_CONTROLLER_URI, client_uri=MCP_EDGE_URI),

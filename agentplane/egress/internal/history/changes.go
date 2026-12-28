@@ -128,8 +128,8 @@ type ChangeQueues struct {
 
 // NewChanges follows committed decisions from any replica. It opens its listener lazily for the
 // first watch, so an unused admin endpoint does not hold a database connection.
-func NewChanges(databaseURL string, heartbeat time.Duration, queues ChangeQueues) (*Changes, error) {
-	dsn, err := database.URL(databaseURL, "agentplane-egress-decision-changes")
+func NewChanges(config database.Config, heartbeat time.Duration, queues ChangeQueues) (*Changes, error) {
+	dsn, err := config.DSN("agentplane-egress-decision-changes")
 	if err != nil {
 		return nil, err
 	}

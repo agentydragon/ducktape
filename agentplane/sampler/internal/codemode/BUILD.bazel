@@ -24,8 +24,14 @@ go_library(
 go_test(
     name = "codemode_test",
     size = "small",
-    srcs = ["process_test.go"],
+    srcs = [
+        "process_test.go",
+        "session_test.go",
+    ],
     embed = [":codemode"],
     race = "on",
-    deps = ["//agentplane/testing/eventually"],
+    deps = [
+        "//agentplane/proto:event_go_proto",
+        "//agentplane/testing/eventually",
+    ],
 )

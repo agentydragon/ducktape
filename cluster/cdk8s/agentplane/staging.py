@@ -345,6 +345,10 @@ _FEDERATION_TARGET = operator_config_pb2.OperatorOidc(
     jwks_uri=f"{_ACTIONS_OIDC_APP}/jwks/",
     profile=operator_config_pb2.TOKEN_PROFILE_AUTHENTIK,
 )
+# Only the operator verifiers use this timeout; the app has its own federation HTTP client.
+_OPERATOR_OIDC = operator_config_pb2.OperatorOidc()
+_OPERATOR_OIDC.CopyFrom(_FEDERATION_TARGET)
+_OPERATOR_OIDC.jwks_timeout.CopyFrom(duration_pb2.Duration(seconds=10))
 _ACTION_FEDERATION = app_config.ActionFederation(
     exchange=app_config.ActionFederation.Exchange(token_endpoint=f"{_AUTHENTIK}/application/o/token/"),
     service_url=str(AnyHttpUrl(actions.service(STAGING_NAMESPACE).url)),
@@ -1004,7 +1008,7 @@ def environment() -> Environment:
         actions=ActionsProps(
             central_sampler_session_delegation=True,
             hostname=_ACTIONS_HOSTNAME,
-            operator_oidc=_FEDERATION_TARGET,
+            operator_oidc=_OPERATOR_OIDC,
             caller_service_account_namespaces=frozenset({STAGING_NAMESPACE, haku_namespace.NAMESPACE}),
             mcp_servers=_MCP_SERVERS,
             action_groups=_ACTION_GROUPS,
@@ -1072,7 +1076,7 @@ def environment() -> Environment:
             ),
         ),
         mcp_edge=McpEdgeProps(
-            operator_oidc=_FEDERATION_TARGET,
+            operator_oidc=_OPERATOR_OIDC,
             oauth_secret_name="agentplane-mcp-oauth",
             hostname=_ACTIONS_HOSTNAME,
             extra_egress=(cilium.egress_via_gateway("auth.allegedly.works"), EgressRule.to_fqdns("claude.ai")),

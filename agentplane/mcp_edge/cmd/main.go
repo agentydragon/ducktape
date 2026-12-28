@@ -167,8 +167,9 @@ func mountOAuth(ctx context.Context, routes *http.ServeMux, c config, db *sql.DB
 		Issuer: o.GetBaseUrl(), ConsentURL: o.GetIntegrationAppUrl(),
 		UpstreamIssuer: o.GetUpstreamIssuer(), UpstreamClientID: o.GetUpstreamClientId(),
 		UpstreamClientSecret: strings.TrimSpace(string(secret)), UpstreamSubject: o.GetUpstreamSubject(),
-		Approver:       connections.Operator{Issuer: o.GetApprovingOperator().GetIssuer(), Subject: o.GetApprovingOperator().GetSubject()},
-		DocumentClient: authserver.NewDocumentClient(),
+		Approver:        connections.Operator{Issuer: o.GetApprovingOperator().GetIssuer(), Subject: o.GetApprovingOperator().GetSubject()},
+		DocumentClient:  authserver.NewDocumentClient(c.clientMetadataTimeout()),
+		UpstreamTimeout: c.upstreamTimeout(),
 	}, db, connectionStore)
 	if err != nil {
 		return nil, fmt.Errorf("starting external MCP authorization: %w", err)

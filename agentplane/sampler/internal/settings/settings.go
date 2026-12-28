@@ -83,3 +83,21 @@ func violations(err error) error {
 	}
 	return invalidSettingWithCause(strings.Join(fields, ","), strings.Join(rules, ","), err)
 }
+
+// BufferLimits holds per-binding queue capacity and per-checkpoint retention budgets.
+type BufferLimits struct {
+	JournalQueueEvents, WorkingSetBytes, WorkingSetEntries int
+}
+
+func (s Settings) Buffers() BufferLimits {
+	b := s.GetBufferLimits()
+	if b == nil {
+		// Settings projected before the buffer limits rollout.
+		return BufferLimits{JournalQueueEvents: 256, WorkingSetBytes: 1 << 20, WorkingSetEntries: 1024}
+	}
+	return BufferLimits{
+		JournalQueueEvents: int(b.GetCodeModeJournalQueueEvents()),
+		WorkingSetBytes:    int(b.GetContentWorkingSetBytes()),
+		WorkingSetEntries:  int(b.GetContentWorkingSetEntries()),
+	}
+}

@@ -603,6 +603,8 @@ class Egress(Construct):
         )
 
         settings = Settings(
+            database_operation_timeout=duration_pb2.Duration(seconds=2),
+            pgcancel_worker_limit=32,
             database_pool=database_pool_pb2.DatabasePool(max_open=2, max_idle=2),
             rules_namespace=env.namespace,
             credentials_namespace=env.egress.credentials_namespace,

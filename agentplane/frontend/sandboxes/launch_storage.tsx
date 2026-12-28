@@ -4,7 +4,8 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { type JSX, useCallback, useState } from "react";
 import { Link } from "react-router";
 
-import { type VolumeDefaults, VolumeLayout } from "../../app/public_config_pb";
+import { VolumeLayout, VolumePurpose } from "../../proto/volume_pb";
+import type { VolumeDefaults } from "../../app/public_config_pb";
 import {
   type CreateVolumeRequest,
   CreateVolumeRequestSchema,
@@ -17,15 +18,10 @@ import { ChangeFailure } from "../ui/change_failure";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder } from "../ui/placeholder";
 import { createVolume, listStoragePools } from "./client";
-import { useVolumeChoices, VolumePicker } from "./volumes";
+import { LAYOUTS, purposeName, useVolumeChoices, VolumePicker } from "./volumes";
 
 const VOLUME_CREATE = ["volume", "create"];
-// EnvironmentService names these layouts with strings.
-const LAYOUTS = [
-  { layout: VolumeLayout.DIRECTORY_TREE, name: "DirectoryTree" },
-  { layout: VolumeLayout.RAW_DISK_IMAGE, name: "RawDiskImage" },
-  { layout: VolumeLayout.BLOCK_FILESYSTEM, name: "BlockFilesystem" },
-];
+const purposes = [VolumePurpose.WORKSPACE, VolumePurpose.HARNESS_STORE];
 const GIB = 1n << 30n;
 const MAX_BYTES = (1n << 63n) - 1n;
 
@@ -57,15 +53,15 @@ function capacity({ size, unit }: Draft): bigint | null {
   return bytes <= MAX_BYTES ? bytes : null;
 }
 
-function allocation(purpose: string, draft: Draft, pools: StoragePool[] | undefined) {
+function allocation(purpose: VolumePurpose, draft: Draft, pools: StoragePool[] | undefined) {
   const pool = selectedPool(draft, pools);
-  const layout = LAYOUTS.find((item) => item.layout === draft.layout)?.name;
+  const { layout } = draft;
   const capacityBytes = capacity(draft);
-  if (!pool || !layout || capacityBytes === null) return null;
+  if (!pool || !LAYOUTS.some((item) => item.layout === layout) || capacityBytes === null) return null;
   return { purpose, layout, poolUid: pool.uid, capacityBytes };
 }
 
-function resolve(value: Slot, purpose: string, pools: StoragePool[] | undefined) {
+function resolve(value: Slot, purpose: VolumePurpose, pools: StoragePool[] | undefined) {
   if (value.existing || !value.draft) return { uid: value.existing ?? "", create: null };
   const spec = allocation(purpose, value.draft, pools);
   return spec && { uid: "", create: spec };
@@ -89,8 +85,8 @@ export function useLaunchStorage(): {
   const enabled = manual || !!workspace.draft || !!store.draft;
   const pools = useQuery({ queryKey: ["storage-pools"], queryFn: listStoragePools, enabled });
   const available = pools.isSuccess ? pools.data : undefined;
-  const w = resolve(workspace, "Workspace", available);
-  const h = resolve(store, "HarnessStore", available);
+  const w = resolve(workspace, VolumePurpose.WORKSPACE, available);
+  const h = resolve(store, VolumePurpose.HARNESS_STORE, available);
   return {
     reset,
     selectionError: choices.selectionError,
@@ -108,8 +104,20 @@ export function useLaunchStorage(): {
     },
     fields: (
       <Stack gap="xs">
-        <SlotFields purpose="Workspace" value={workspace} change={setWorkspace} choices={choices} pools={pools} />
-        <SlotFields purpose="HarnessStore" value={store} change={setStore} choices={choices} pools={pools} />
+        <SlotFields
+          purpose={VolumePurpose.WORKSPACE}
+          value={workspace}
+          change={setWorkspace}
+          choices={choices}
+          pools={pools}
+        />
+        <SlotFields
+          purpose={VolumePurpose.HARNESS_STORE}
+          value={store}
+          change={setStore}
+          choices={choices}
+          pools={pools}
+        />
         {choices.selectionError && (
           <Text role="alert" c="red" size="sm">
             {choices.selectionError}
@@ -136,7 +144,7 @@ function SlotFields({
   choices,
   pools,
 }: {
-  purpose: "Workspace" | "HarnessStore";
+  purpose: VolumePurpose;
   value: Slot;
   change: (value: Slot) => void;
   choices: ReturnType<typeof useVolumeChoices>;
@@ -144,7 +152,7 @@ function SlotFields({
 }): JSX.Element {
   const { items, current, status } = choices;
   const fresh = !value.existing && value.draft;
-  const label = purpose === "Workspace" ? "Workspace volume" : "Harness store";
+  const label = purpose === VolumePurpose.WORKSPACE ? "Workspace volume" : "Harness store";
   return (
     <Stack gap={4} role="group" aria-label={label}>
       {items === null ? (
@@ -169,7 +177,7 @@ function SlotFields({
             draft={fresh}
             pools={pools}
             change={(draft) => change({ ...value, draft })}
-            harness={purpose === "HarnessStore"}
+            harness={purpose === VolumePurpose.HARNESS_STORE}
           />
         </Group>
       )}
@@ -238,7 +246,7 @@ function VolumeFields({
 }
 
 function ManualCreate({ pools }: { pools: Pools }): JSX.Element {
-  const [purpose, setPurpose] = useState("Workspace");
+  const [purpose, setPurpose] = useState(VolumePurpose.WORKSPACE);
   const [draft, change] = useState<Draft>(volumeDraft);
   const spec = allocation(purpose, draft, pools.isSuccess ? pools.data : undefined);
   const allocate = useMutation({
@@ -255,10 +263,11 @@ function ManualCreate({ pools }: { pools: Pools }): JSX.Element {
           <Select
             label="Purpose"
             allowDeselect={false}
-            data={["Workspace", "HarnessStore"]}
-            value={purpose}
+            data={purposes.map(purposeName)}
+            value={purposeName(purpose)}
             onChange={(v) => {
-              if (v) setPurpose(v);
+              const selected = purposes.find((p) => purposeName(p) === v);
+              if (selected !== undefined) setPurpose(selected);
             }}
           />
           <VolumeFields draft={draft} change={change} pools={pools} />

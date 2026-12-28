@@ -120,12 +120,12 @@ func (s *Server) Start(ctx context.Context) error {
 	}
 	defer healthListener.Close()
 
-	metrics := &http.Server{Handler: observability.HTTPHandler(s.metricsRoutes()), ReadHeaderTimeout: 10 * time.Second}
-	probes := &http.Server{Handler: probeRoutes(s.Check), ReadHeaderTimeout: 10 * time.Second}
 	group, ctx := errgroup.WithContext(ctx)
 	group.Go(func() error { return serveGRPC(ctx, rpcListener, s.rpc) })
-	group.Go(func() error { return serveHTTP(ctx, metricsListener, metrics) })
-	group.Go(func() error { return serveHTTP(ctx, healthListener, probes) })
+	group.Go(func() error {
+		return s.runtime.serveHTTP(ctx, metricsListener, observability.HTTPHandler(s.metricsRoutes()))
+	})
+	group.Go(func() error { return s.runtime.serveHTTP(ctx, healthListener, probeRoutes(s.Check)) })
 	group.Go(func() error { return s.watchAssignments(ctx, conn) })
 	group.Go(func() error { return s.updateHealth(ctx) })
 
@@ -134,13 +134,9 @@ func (s *Server) Start(ctx context.Context) error {
 		defer close(stopped)
 		<-ctx.Done()
 		s.health.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
-		closing, release := graceful.DrainContext(context.Background())
+		closing, release := context.WithTimeout(context.Background(), s.runtime.shutdownTimeout)
 		defer release()
 		graceful.Stop(closing, s.rpc)
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = metrics.Shutdown(shutdownCtx)
-		_ = probes.Shutdown(shutdownCtx)
 	}()
 
 	err = group.Wait()
@@ -182,17 +178,17 @@ func (s *Server) environmentsConnection() (*grpc.ClientConn, error) {
 		return nil, err
 	}
 	options := observability.GRPCClientOptions(credentials, grpc.WithNoProxy(), grpc.WithDisableRetry(),
-		grpc.WithConnectParams(environmentsConnectParams(s.runtime.maxReconnectDelay)))
+		grpc.WithConnectParams(s.runtime.environmentsConnectParams()))
 	return grpc.NewClient(s.config.GetEnvironmentsTarget(), options...)
 }
 
-func environmentsConnectParams(maxDelay time.Duration) grpc.ConnectParams {
+func (s settings) environmentsConnectParams() grpc.ConnectParams {
 	// gRPC applies jitter after capping the delay and uses BaseDelay directly
 	// on the first retry. Keep both within the watch's reconnect budget.
 	cfg := backoff.DefaultConfig
-	cfg.MaxDelay = min(cfg.MaxDelay, max(time.Nanosecond, time.Duration(float64(maxDelay)/(1+cfg.Jitter))))
+	cfg.MaxDelay = min(cfg.MaxDelay, max(time.Nanosecond, time.Duration(float64(s.maxReconnectDelay)/(1+cfg.Jitter))))
 	cfg.BaseDelay = min(cfg.BaseDelay, cfg.MaxDelay)
-	return grpc.ConnectParams{Backoff: cfg, MinConnectTimeout: 20 * time.Second} // gRPC's default dial timeout
+	return grpc.ConnectParams{Backoff: cfg, MinConnectTimeout: s.environmentsMinConnectTimeout}
 }
 
 func (s *Server) updateHealth(ctx context.Context) error {
@@ -220,14 +216,17 @@ func serveGRPC(ctx context.Context, listener net.Listener, server *grpc.Server) 
 	return fmt.Errorf("Runtime gateway gRPC listener stopped: %w", err)
 }
 
-func serveHTTP(ctx context.Context, listener net.Listener, server *http.Server) error {
+func (s settings) serveHTTP(ctx context.Context, listener net.Listener, handler http.Handler) error {
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: s.httpReadHeaderTimeout}
 	errCh := make(chan error, 1)
 	go func() { errCh <- server.Serve(listener) }()
 	select {
 	case <-ctx.Done():
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), s.shutdownTimeout)
 		defer cancel()
-		_ = server.Shutdown(shutdownCtx)
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			_ = server.Close()
+		}
 		return nil
 	case err := <-errCh:
 		if ctx.Err() != nil || errors.Is(err, http.ErrServerClosed) {

@@ -18,6 +18,12 @@ message Settings {
     expression: "this.policy_service.tls.client_uri == 'spiffe://agentplane/egress-proxy'"
   };
 
+  option (buf.validate.message).cel = {
+    id: "settings.pgcancel_worker_limit"
+    message: "PostgreSQL cancel workers must not exceed pgcancel_worker_limit"
+    expression: "!has(this.postgres) || this.postgres.cancel_workers <= (has(this.pgcancel_worker_limit) ? this.pgcancel_worker_limit : 32)"
+  };
+
   // The one namespace holding the PolicySet, PolicyBinding and EgressCredential objects this proxy enforces. One
   // deployment serves one set of egress policies; a caller's own namespace is unrelated to it.
   string rules_namespace = 1 [
@@ -128,6 +134,9 @@ message Settings {
   reserved 7, 8, 26;
   reserved github_author_timeout_seconds, github_stack_pr_lookup_parallelism, github_author_timeout;
 
+  // Previous ConfigMaps omit these settings and retain 2s and 32 respectively.
+  google.protobuf.Duration database_operation_timeout = 35 [(buf.validate.field).duration.gt = {}];
+  int32 pgcancel_worker_limit = 36 [(buf.validate.field).int32.gt = 0];
   agentplane.proto.DatabasePool database_pool = 32 [(buf.validate.field).required = true];
 
   // Bounds each watch response write to a slow reader. Defaults to 5s.
@@ -173,10 +182,7 @@ message Postgres {
   ];
   int32 cancel_workers = 2 [
     (buf.validate.field).required = true,
-    (buf.validate.field).int32 = {
-      gte: 1
-      lte: 32
-    }
+    (buf.validate.field).int32.gt = 0
   ];
   google.protobuf.Duration cancel_timeout = 6 [
     (buf.validate.field).required = true,

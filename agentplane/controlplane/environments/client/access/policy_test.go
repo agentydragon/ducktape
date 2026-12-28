@@ -141,7 +141,7 @@ func TestParseRuleRefusesOperationsFieldsAndMalformedSelectors(t *testing.T) {
 		"missing operation":     {Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Environments: valid.GetEnvironment().Environments}}},
 		"unsupported operation": ruleWithOperations([]string{"delete"}, valid.GetEnvironment().Environments...),
 		"duplicate operation":   ruleWithOperations([]string{resume, resume}, valid.GetEnvironment().Environments...),
-		"missing selectors":     {Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Operations: []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_RESUME}}}},
+		"missing selectors":     {Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Operations: []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_RESUME}}}},
 		"empty selector":        rule(&resourcepb.EnvironmentSelector{}),
 		"empty Sandbox name":    rule(&resourcepb.EnvironmentSelector{Sandbox: &resourcepb.SandboxTarget{}}),
 		"unresolved name":       rule(&resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{Name: "test-worker"}}),
@@ -234,7 +234,7 @@ func rule(selectors ...*resourcepb.EnvironmentSelector) *resourcepb.Grant {
 func ruleWithOperations(operations []string, selectors ...*resourcepb.EnvironmentSelector) *resourcepb.Grant {
 	var typed []resourcepb.EnvironmentAccess_Operation
 	for _, op := range operations {
-		typed = append(typed, map[string]resourcepb.EnvironmentAccess_Operation{read: resourcepb.EnvironmentAccess_READ, resume: resourcepb.EnvironmentAccess_RESUME, bindSession: resourcepb.EnvironmentAccess_BIND_SESSION}[op])
+		typed = append(typed, map[string]resourcepb.EnvironmentAccess_Operation{read: resourcepb.EnvironmentAccess_OPERATION_READ, resume: resourcepb.EnvironmentAccess_OPERATION_RESUME, bindSession: resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION}[op])
 	}
 	return &resourcepb.Grant{Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Operations: typed, Environments: selectors}}}
 }

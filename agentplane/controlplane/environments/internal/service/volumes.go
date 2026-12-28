@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -70,10 +71,10 @@ func (s *Service) CreateVolume(ctx context.Context, r *pb.CreateVolumeRequest) (
 	if err != nil {
 		return nil, err
 	}
-	v := recordstore.Volume{UID: id, Purpose: recordstore.VolumePurpose(r.Purpose), CapacityBytes: r.CapacityBytes, Layout: templatespec.VolumeLayout{Type: templatespec.VolumeLayoutType(r.Layout)}}
-	if v.Purpose != recordstore.Workspace && v.Purpose != recordstore.HarnessStore {
+	if r.Purpose != volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE && r.Purpose != volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE {
 		return nil, status.Error(codes.InvalidArgument, "expected Workspace or HarnessStore")
 	}
+	v := recordstore.Volume{UID: id, Purpose: r.Purpose, CapacityBytes: r.CapacityBytes}
 	if v.CapacityBytes <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "positive capacity required")
 	}
@@ -81,10 +82,13 @@ func (s *Service) CreateVolume(ctx context.Context, r *pb.CreateVolumeRequest) (
 	if err != nil {
 		return nil, err
 	}
-	switch v.Layout.Type {
-	case templatespec.DirectoryTree:
-	case templatespec.RawDiskImage, templatespec.BlockFilesystem:
-		v.Layout.Filesystem = "ext4"
+	switch r.Layout {
+	case volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE:
+		v.Layout.Type = templatespec.DirectoryTree
+	case volumepb.VolumeLayout_VOLUME_LAYOUT_RAW_DISK_IMAGE:
+		v.Layout = templatespec.VolumeLayout{Type: templatespec.RawDiskImage, Filesystem: "ext4"}
+	case volumepb.VolumeLayout_VOLUME_LAYOUT_BLOCK_FILESYSTEM:
+		v.Layout = templatespec.VolumeLayout{Type: templatespec.BlockFilesystem, Filesystem: "ext4"}
 	default:
 		return nil, status.Error(codes.InvalidArgument, "unsupported volume layout")
 	}
@@ -131,8 +135,25 @@ func (s *Service) readVolume(ctx context.Context, id uuid.UUID) (*pb.Volume, err
 	if err != nil {
 		return nil, rpcerror.Fail(ctx, codes.Internal, "reading volume failed", err)
 	}
-	out := &pb.Volume{Request: &pb.CreateVolumeRequest{Uid: id.String(), Purpose: string(v.Purpose), Layout: string(v.Layout.Type), CapacityBytes: v.CapacityBytes}, Namespace: s.namespace, ClaimName: "volume-" + id.String(), BackingState: string(volumebacking.Provisioning)}
-	out.EnvironmentUid, out.EnvironmentName, out.Deleting, err = s.records.VolumeReservation(ctx, id)
+	backing := &pb.KubernetesVolumeBacking{
+		StorageClass: v.Kubernetes.StorageClass, Namespace: s.namespace, ClaimName: "volume-" + id.String(),
+		State: pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_PROVISIONING,
+	}
+	out := &pb.Volume{
+		Uid: id.String(), Purpose: v.Purpose, CapacityBytes: v.CapacityBytes,
+		Backing: &pb.Volume_Kubernetes{Kubernetes: backing},
+	}
+	switch v.Layout.Type {
+	case templatespec.DirectoryTree:
+		out.Layout = volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE
+	case templatespec.RawDiskImage:
+		out.Layout = volumepb.VolumeLayout_VOLUME_LAYOUT_RAW_DISK_IMAGE
+	case templatespec.BlockFilesystem:
+		out.Layout = volumepb.VolumeLayout_VOLUME_LAYOUT_BLOCK_FILESYSTEM
+	default:
+		return nil, status.Error(codes.Internal, "unknown stored volume layout")
+	}
+	out.EnvironmentUid, out.Deleting, err = s.records.VolumeReservation(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, status.Error(codes.NotFound, "volume not found")
 	}
@@ -143,16 +164,13 @@ func (s *Service) readVolume(ctx context.Context, id uuid.UUID) (*pb.Volume, err
 		if pin.Namespace != s.namespace {
 			return nil, status.Error(codes.FailedPrecondition, "claim outside managed namespace")
 		}
-		out.ClaimName = pin.Name
-		out.ClaimUid = pin.UID
-		state, _ := volumebacking.CheckClaim(ctx, s.objects, *pin)
-		out.BackingState = string(state)
+		backing.ClaimName = pin.Name
+		backing.ClaimUid = pin.UID
+		backing.State, _ = volumebacking.CheckClaim(ctx, s.objects, *pin)
 	}
 	if v.PoolUID != uuid.Nil {
 		out.PoolUid = new(v.PoolUID.String())
-		out.Request.PoolUid = *out.PoolUid
 	}
-	out.Backing = &pb.Volume_Kubernetes{Kubernetes: &pb.KubernetesVolumeBacking{StorageClass: v.Kubernetes.StorageClass, Namespace: out.Namespace, ClaimName: out.ClaimName, ClaimUid: out.ClaimUid, State: out.BackingState}}
 	return out, nil
 }
 
@@ -245,9 +263,9 @@ func (s *Service) DeleteVolume(ctx context.Context, r *pb.DeleteVolumeRequest) (
 		return nil, rpcerror.Fail(ctx, codes.Unavailable, "PVC state unconfirmed", err)
 	}
 	switch state {
-	case volumebacking.Replaced:
+	case pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_REPLACED:
 		return nil, status.Error(codes.FailedPrecondition, "PVC was replaced; original pin retained")
-	case volumebacking.Terminating, volumebacking.Missing:
+	case pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_TERMINATING, pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_MISSING:
 	default:
 		uid := types.UID(pin.UID)
 		pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: pin.Name, Namespace: pin.Namespace}}
@@ -255,20 +273,20 @@ func (s *Service) DeleteVolume(ctx context.Context, r *pb.DeleteVolumeRequest) (
 			return nil, status.Error(codes.Unavailable, "PVC deletion unconfirmed")
 		}
 	}
-	if state != volumebacking.Missing {
+	if state != pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_MISSING {
 		// PVC protection can keep a detached claim visible briefly after DELETE.
 		// Retry only the uncached read, never the destructive request.
 		err := wait.ExponentialBackoffWithContext(ctx, retry.DefaultBackoff, func(ctx context.Context) (bool, error) {
 			var readErr error
 			state, readErr = volumebacking.CheckClaim(ctx, s.objects, *pin)
-			return state == volumebacking.Missing || state == volumebacking.Replaced, readErr
+			return state == pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_MISSING || state == pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_REPLACED, readErr
 		})
-		if err != nil || state == volumebacking.Replaced {
+		if err != nil || state == pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_REPLACED {
 			slog.WarnContext(ctx, "Volume claim removal unconfirmed", "volume_uid", id, "claim_uid", pin.UID, "state", state, "error", err)
 			switch state {
-			case volumebacking.Replaced:
+			case pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_REPLACED:
 				return nil, status.Error(codes.FailedPrecondition, "PVC was replaced; original pin retained")
-			case volumebacking.Terminating:
+			case pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_TERMINATING:
 				return nil, status.Error(codes.Unavailable, "PVC still terminating; retry deletion")
 			default:
 				return nil, status.Error(codes.Unavailable, "PVC removal unconfirmed; retry deletion")
@@ -312,7 +330,7 @@ func (s *Service) WatchVolumes(_ *pb.WatchVolumesRequest, stream grpc.ServerStre
 			return err
 		}
 		for _, v := range page.Volumes {
-			seen[v.Request.Uid] = v
+			seen[v.Uid] = v
 			if err := send(&pb.WatchVolumesResponse{Frame: &pb.WatchVolumesResponse_Upsert{Upsert: v}}); err != nil {
 				return err
 			}
@@ -340,7 +358,7 @@ func (s *Service) WatchVolumes(_ *pb.WatchVolumesRequest, stream grpc.ServerStre
 			// A transient claim read failure need not produce a PVC event.
 			// Retry only indeterminate rows; healthy inventory stays event-driven.
 			for uid, v := range seen {
-				if v.BackingState == string(volumebacking.Unknown) {
+				if v.GetKubernetes().GetState() == pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_UNKNOWN {
 					changed.add(uid)
 				}
 			}

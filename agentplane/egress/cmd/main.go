@@ -266,12 +266,13 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 	}
 
 	maxOpen, maxIdle := postgres.PoolLimits(c.settings.GetDatabasePool())
-	db, err := database.Open(c.databaseURL, "agentplane-egress-decision-history", maxOpen, maxIdle)
+	dbConfig := database.Config{URL: c.databaseURL, OperationTimeout: c.durations.databaseOperationTimeout}
+	db, err := dbConfig.Open("agentplane-egress-decision-history", maxOpen, maxIdle)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
-	store, err := history.NewStore(db, c.durations.decisionRetention, int(c.settings.GetDecisionHistorySize()))
+	store, err := history.NewStore(db, c.durations.decisionRetention, int(c.settings.GetDecisionHistorySize()), dbConfig.OperationTimeout)
 	if err != nil {
 		return err
 	}
@@ -285,8 +286,10 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 	var postgresCancels *pgcancel.Bus
 	if postgres := c.settings.GetPostgres(); postgres != nil {
 		listenerStartupContext, cancelListenerStartup := context.WithTimeout(ctx, c.durations.postgresSetupTimeout)
-		postgresCancels, err = pgcancel.NewBus(listenerStartupContext, db, c.databaseURL, ca.PrivateKey, int(postgres.GetCancelCapacity()), int(postgres.GetCancelWorkers()),
-			c.durations.postgresCancelTimeout)
+		postgresCancels, err = pgcancel.NewBus(listenerStartupContext, db, dbConfig, ca.PrivateKey, pgcancel.Limits{
+			Capacity: int(postgres.GetCancelCapacity()), Workers: int(postgres.GetCancelWorkers()),
+			WorkerLimit: int(c.settings.GetPgcancelWorkerLimit()), Timeout: c.durations.postgresCancelTimeout,
+		})
 		cancelListenerStartup()
 		if err != nil {
 			return err
@@ -294,7 +297,7 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 		defer postgresCancels.Close()
 	}
 	queues := c.settings.GetDecisionWatchQueues()
-	changes, err := history.NewChanges(c.databaseURL, changesHeartbeat, history.ChangeQueues{
+	changes, err := history.NewChanges(dbConfig, changesHeartbeat, history.ChangeQueues{
 		Listener: int(queues.GetListener()), Subscriber: int(queues.GetSubscriber()),
 	})
 	if err != nil {

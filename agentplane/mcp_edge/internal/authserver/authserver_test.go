@@ -93,7 +93,8 @@ func TestAnMCPClientRegistersDynamicallyAndAuthorizes(t *testing.T) {
 
 func TestTheIssuerIsAnHTTPSOriginOrLoopback(t *testing.T) {
 	config := Config{
-		UpstreamIssuer: newFakeUpstream(t).server.URL, UpstreamClientID: testUpstreamClient, DocumentClient: http.DefaultClient,
+		UpstreamTimeout: callDeadline,
+		UpstreamIssuer:  newFakeUpstream(t).server.URL, UpstreamClientID: testUpstreamClient, DocumentClient: http.DefaultClient,
 	}
 	for issuer, valid := range map[string]bool{
 		"https://test-actions.example":      true,

@@ -58,7 +58,7 @@ func NewKey(t testing.TB) *rsa.PrivateKey {
 }
 
 func (i *Issuer) Settings(profile operator.TokenProfile) operator.Settings {
-	return operator.Settings{Issuer: i.URL, Audience: Audience, JWKSURI: i.URL + "jwks/", TokenProfile: profile}
+	return operator.Settings{Issuer: i.URL, Audience: Audience, JWKSURI: i.URL + "jwks/", JWKSTimeout: 10 * time.Second, TokenProfile: profile}
 }
 
 // Claims applies changes to the default operator claims; a nil value omits the claim.

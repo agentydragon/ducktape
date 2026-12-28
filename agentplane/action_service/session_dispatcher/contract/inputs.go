@@ -1,4 +1,4 @@
-// Package contract defines the reviewed Actions on existing Sessions.
+// Package contract describes the harness in a Session launch preset.
 package contract
 
 import (
@@ -6,21 +6,6 @@ import (
 
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/invopop/jsonschema"
-)
-
-const (
-	GroupSessions = "sessions"
-
-	ActionAttachSession     = "attach"
-	ActionCreateSession     = "create"
-	ActionSubmitInput       = "submit_input"
-	ActionDispatcherSession = "get_session"
-	ActionListSessions      = "list_sessions"
-	ActionGetDispatch       = "get_dispatch"
-	ActionCancelDispatch    = "cancel_dispatch"
-	ActionInterruptTurn     = "interrupt_turn"
-	ActionChangeModel       = "change_model"
-	ActionChangeEffort      = "change_reasoning_effort"
 )
 
 // Harness is a named protobuf Harness enum value, as JSON Schema exposes it to a tool caller.
