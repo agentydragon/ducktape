@@ -9,7 +9,6 @@ _SRCS = [
     "environments.go",
     "identities.go",
     "identity_watch.go",
-    "launcher.go",
     "policy_crud.go",
     "policy_objects.go",
     "registration_backend.go",
@@ -55,7 +54,6 @@ _DEPS = [
     "@org_golang_google_protobuf//types/known/emptypb",
     "@org_golang_google_protobuf//types/known/structpb",
     "@org_golang_google_protobuf//types/known/timestamppb",
-    "//agentplane/controlplane/environments/client/reference",
 ]
 
 go_library(

@@ -296,9 +296,6 @@ func TestNewPolicyMethodsHaveNarrowServiceAdmission(t *testing.T) {
 				t.Errorf("%s admission of %s: %v", method, id, err)
 			}
 		}
-		if _, err := methods.AdmitContext(ctx, policypb.PolicyService_PutSandboxLauncherGrant_FullMethodName, time.Second); (err == nil) != (id == peertls.ActionsURI) {
-			t.Errorf("launcher grant admission of %s: %v", id, err)
-		}
 		if _, err := methods.AdmitContext(ctx, policypb.PolicyService_WatchEgressCredentials_FullMethodName, time.Second); (err == nil) != (id == peertls.EgressProxyURI) {
 			t.Errorf("credential definition watch admission of %s: %v", id, err)
 		}
@@ -591,18 +588,13 @@ func TestBindingChangesReachEveryOpenStream(t *testing.T) {
 }
 
 func TestListPolicySetNamesReturnsOneSortedCallerVisibleSnapshot(t *testing.T) {
-	private := policySet("z-private")
-	private.Proto.(*recordspb.PolicySet).EnvironmentOwner = &policypb.PolicyEnvironmentOwner{Uid: uuid.NewString()}
-	api, _ := fixture(t, binding("one", "alice", "base"), private, policySet("base"), policySet("alpha"))
+	api, _ := fixture(t, binding("one", "alice", "base"), policySet("zeta"), policySet("base"), policySet("alpha"))
 
 	response, err := api["app"].ListPolicySetNames(testContext(t), &policypb.ListPolicySetNamesRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(response.GetLauncherNames(), []string{"z-private"}) {
-		t.Errorf("launcher names = %v", response.GetLauncherNames())
-	}
-	if want := []string{"alpha", "base", "z-private"}; !slices.Equal(response.GetNames(), want) {
+	if want := []string{"alpha", "base", "zeta"}; !slices.Equal(response.GetNames(), want) {
 		t.Errorf("names = %v, want %v", response.GetNames(), want)
 	}
 }

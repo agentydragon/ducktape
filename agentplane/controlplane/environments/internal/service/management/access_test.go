@@ -225,52 +225,6 @@ func TestCreateRetryUsesItsPinnedReceiptAfterIdentityRemoval(t *testing.T) {
 	}
 }
 
-func TestLaunchCallerAttributionSurvivesIdentityReplacement(t *testing.T) {
-	rows := newEnvironmentRows(t)
-	policy := policyservicetesting.New(t, namespace, peertls.SandboxControllerURI)
-	agent := policy.CreateIdentityAndWait(t, "agent")
-	launcher := policy.CreateIdentityAndWait(t, "launcher")
-	access, err := New(namespace, rows.records(), policy.View(), environmentclaims.Disabled(), Actor{ServiceSPIFFEID: peertls.ActionsURI}, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	request := &environmentpb.CreateEnvironmentRequest{
-		Name: "launched", Template: "pod", ActingIdentityUid: agent.UID,
-		LaunchOrigin: &environmentpb.EnvironmentLaunchOrigin{
-			ActionGroup: "test", CallerIdentity: &identitypb.Identity{Uid: launcher.UID},
-			LauncherGrants: []string{"send_message"},
-		},
-	}
-	wrong := proto.CloneOf(request)
-	wrong.LaunchOrigin.CallerIdentity.Name = agent.Name
-	if _, err := access.Create(t.Context(), wrong); !isInvalid(err) {
-		t.Fatalf("accepted mismatched caller: %v", err)
-	}
-	created, err := access.Create(t.Context(), request)
-	if err != nil || request.LaunchOrigin.CallerIdentity.Name != "" {
-		t.Fatalf("UID-only launch: %v %v", request, err)
-	}
-	policy.DeleteIdentityAndWait(t, launcher)
-	successor := policy.CreateIdentityAndWait(t, launcher.Name)
-	legacy := proto.CloneOf(request)
-	legacy.LaunchOrigin.CallerIdentity.Name = launcher.Name
-	for _, retry := range []*environmentpb.CreateEnvironmentRequest{request, legacy} {
-		got, err := access.Create(t.Context(), retry)
-		if err != nil || !proto.Equal(created, got) {
-			t.Fatalf("retained attribution: %v %v", got, err)
-		}
-	}
-	replaced := proto.CloneOf(legacy)
-	replaced.LaunchOrigin.CallerIdentity.Uid = successor.UID
-	changed := proto.CloneOf(request)
-	changed.LaunchOrigin.LauncherGrants = nil
-	for _, retry := range []*environmentpb.CreateEnvironmentRequest{wrong, replaced, changed} {
-		if _, err := access.Create(t.Context(), retry); !isConflict(err) {
-			t.Fatalf("adopted conflicting receipt: %v %v", retry, err)
-		}
-	}
-}
-
 func TestCreateRejectsAMissingIdentityAndInvalidRequests(t *testing.T) {
 	access, _ := newAccess(t)
 	for _, tc := range []struct{ identity, uid string }{{"", ""}, {"missing-agent", "missing-uid"}} {

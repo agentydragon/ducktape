@@ -9,7 +9,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-	"github.com/google/uuid"
 	"google.golang.org/protobuf/encoding/prototext"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -25,8 +24,7 @@ func TestWritesStoreRecordProtos(t *testing.T) {
 // row should store, by UID.
 func writeEveryRecordShape(t *testing.T) (policyFixture, map[string]proto.Message) {
 	t.Helper()
-	environment := &environmentRecord{namespace: policyNS, name: "target", uid: uuid.NewString(), identity: "child"}
-	f := openPolicyFixture(t, environment)
+	f := openPolicyFixture(t)
 	ctx := testContext(t)
 	set, err := f.provider.CreatePolicySet(ctx, &policypb.CreatePolicySetRequest{Name: "base", Spec: egressPolicySpec("example.org")})
 	if err != nil {
@@ -60,13 +58,6 @@ func writeEveryRecordShape(t *testing.T) (policyFixture, map[string]proto.Messag
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.actions.PutSandboxLauncherGrant(ctx, &policypb.PutSandboxLauncherGrantRequest{
-		EnvironmentUid: environment.uid, Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "launcher"}}},
-		IdentityUid: f.launcherIdentity(t, "launcher"), ExecutionIdentityUid: f.launcherIdentity(t, "child"),
-		Grants: []string{"session_read"},
-	}); err != nil {
-		t.Fatal(err)
-	}
 	credential, err := f.provider.CreateEgressCredential(ctx, &policypb.CreateEgressCredentialRequest{Name: "example", Spec: testBearerCredentialSpec()})
 	if err != nil {
 		t.Fatal(err)
@@ -75,21 +66,14 @@ func writeEveryRecordShape(t *testing.T) (policyFixture, map[string]proto.Messag
 	want := map[string]proto.Message{set.GetPolicySet().GetIdentity().GetUid(): &recordspb.PolicySet{
 		Generation: 1, Spec: set.GetPolicySet().GetSpec(),
 	}}
-	launcherSet, err := f.provider.GetPolicySet(ctx, &policypb.GetPolicySetRequest{Name: "target.launcher"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want[launcherSet.GetPolicySet().GetIdentity().GetUid()] = &recordspb.PolicySet{
-		Generation: 1, Spec: launcherSet.GetPolicySet().GetSpec(), EnvironmentOwner: &policypb.PolicyEnvironmentOwner{Uid: environment.uid},
-	}
-	for _, name := range []string{"standing", grant.GetBinding().GetIdentity().GetName(), "target.launcher"} {
+	for _, name := range []string{"standing", grant.GetBinding().GetIdentity().GetName()} {
 		served, err := f.provider.GetPolicyBinding(ctx, &policypb.GetPolicyBindingRequest{Name: name})
 		if err != nil {
 			t.Fatal(err)
 		}
 		binding := served.GetBinding()
 		want[binding.GetIdentity().GetUid()] = &recordspb.PolicyBinding{
-			Generation: binding.GetGeneration(), Labels: binding.GetLabels(), EnvironmentOwner: binding.GetEnvironmentOwner(),
+			Generation: binding.GetGeneration(), Labels: binding.GetLabels(),
 			Spec: binding.GetSpec(), Status: binding.GetStatus(),
 		}
 	}

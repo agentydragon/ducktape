@@ -152,20 +152,19 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 	}
 }
 
-// Managers create directly; only launchers may attach an Action launch origin. Both roles
-// must reach the handler over mTLS without acquiring one another's authority.
+// Managers and direct creators must reach the handler over mTLS. Readers and services without a grant must not.
 func TestServiceManagerCreateAdmission(t *testing.T) {
 	objects := readerWithEnvironments(t)
 	policy := newPolicy(t)
 	identity := policy.CreateIdentityAndWait(t, "owner")
 	service := newService(t, policy, objects, runtimeconfig.Catalog{}, Options{
 		Claims:          environmentclaims.Disabled(),
-		ServiceManagers: sets.New(peertls.AppURI), ServiceLaunchers: sets.New(peertls.ActionsURI),
+		ServiceManagers: sets.New(peertls.AppURI), DirectCreators: sets.New(peertls.ActionsURI),
 	})
 	methods, err := Callers{
-		Readers:   []string{peertls.GitHubObserverURI},
-		Managers:  []string{peertls.AppURI},
-		Launchers: []string{peertls.ActionsURI},
+		Readers:        []string{peertls.GitHubObserverURI},
+		Managers:       []string{peertls.AppURI},
+		DirectCreators: []string{peertls.ActionsURI},
 	}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -179,21 +178,15 @@ func TestServiceManagerCreateAdmission(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name, actor string
-		origin      bool
 		code        codes.Code
 	}{
 		{name: "manager-direct", actor: peertls.AppURI},
-		{name: "manager-action-origin", actor: peertls.AppURI, origin: true, code: codes.PermissionDenied},
-		{name: "launcher-direct", actor: peertls.ActionsURI, code: codes.PermissionDenied},
-		{name: "launcher-action-origin", actor: peertls.ActionsURI, origin: true},
+		{name: "creator-direct", actor: peertls.ActionsURI},
 		{name: "reader-direct", actor: peertls.GitHubObserverURI, code: codes.PermissionDenied},
 		{name: "ungranted-direct", actor: peertls.CentralSamplerURI, code: codes.PermissionDenied},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			request := &environmentpb.CreateEnvironmentRequest{Name: tc.name, Template: "test", ActingIdentityUid: identity.UID}
-			if tc.origin {
-				request.LaunchOrigin = &environmentpb.EnvironmentLaunchOrigin{CallerIdentity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}, ActionGroup: "test"}
-			}
 			rpc := dial(tc.actor)
 			created, err := rpc.CreateEnvironment(t.Context(), request)
 			if status.Code(err) != tc.code {

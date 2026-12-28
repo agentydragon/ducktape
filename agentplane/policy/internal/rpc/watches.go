@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
@@ -16,7 +15,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
-	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -214,17 +212,9 @@ func (s *Service) ListPolicySetNames(ctx context.Context, _ *policypb.ListPolicy
 	}
 	response := &policypb.ListPolicySetNamesResponse{}
 	for _, record := range records {
-		set, err := storedAs[*recordspb.PolicySet](record)
-		if err != nil {
-			return nil, unavailable(ctx, err)
-		}
 		response.Names = append(response.Names, record.Name)
-		if strings.HasSuffix(record.Name, ".launcher") || set.GetEnvironmentOwner() != nil {
-			response.LauncherNames = append(response.LauncherNames, record.Name)
-		}
 	}
 	slices.Sort(response.Names)
-	slices.Sort(response.LauncherNames)
 	return response, nil
 }
 
