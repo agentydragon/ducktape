@@ -26,6 +26,11 @@ func Settings() *samplerconfig.Settings {
 			InsecureLocaltestDirectExecutor: &samplerconfig.DirectExecutor{Target: proto.String("127.0.0.1:4501")},
 		},
 		MaxLiveSessions: proto.Int32(2), RpcTimeout: durationpb.New(10 * time.Second), Lease: durationpb.New(time.Minute),
+		BufferLimits: &samplerconfig.BufferLimits{
+			CodeModeJournalQueueEvents: proto.Int32(256),
+			ContentWorkingSetBytes:     proto.Int32(1 << 20),
+			ContentWorkingSetEntries:   proto.Int32(1024),
+		},
 		JournalCodeModeFrames: proto.Bool(false),
 		BackgroundMigrations: &backgroundconfig.Runner{
 			Lease: durationpb.New(time.Minute), LockTimeout: durationpb.New(time.Second), BatchDelay: durationpb.New(0),
