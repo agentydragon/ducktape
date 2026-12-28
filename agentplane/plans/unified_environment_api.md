@@ -9,41 +9,76 @@ needs its original HarnessStore to resume, even if its workspace changes.
 
 ### First milestone: run a command from MCP in agentplane-staging
 
-Keep `orchestration_v1/launch_sandbox` until the following works through the
-staging MCP endpoint. It omits Volume UIDs, so it [cannot create new Environments](../controlplane/environments/internal/service/SPEC.md#volume-creation-and-recovery)
-while staging sets `independent_volume_defaults`. An operator configures the role once. Caller A starts
-an approved Pod as A, runs a command and removes the Environment without
-any request waiting for user approval. No new Identity or native Session is
-needed. A's code in the Pod has A's authority.
+**Next goal (operator, 2026-12-28).** An agent connected through MCP starts a Pod from a
+[typed spec](#typed-launch), runs a command in it and removes it, all automatically approved
+by policy. Caller A launches as A, so no new Identity or native Session is needed. Code in the
+Pod has A's authority. An operator configures the role once.
 
-1. **Choose storage for the demo.** Compare these options before committing
-   to either. Keep the template, caller and command the same.
-   - **Disposable disk:** try an Executor-only template with disk-backed
-     `emptyDir`, no PVCs and no Volume RPCs. Verify startup without either
-     attachment, including the HarnessStore. Bound Pod count and lifetime,
-     set ephemeral storage requests and limits, and test node accounting
-     for logs, writable layers and scratch. Eviction can lag writes.
-     The caller must tolerate losing files on Pod replacement.
-   - **Retained storage:** use `environments/create_volume` twice in a capped,
-     approved pool. Pass the workspace and HarnessStore UIDs to
-     `environments/create`. Require [Volume grants](#agent-volume-grants)
-     for allocation, attachment and cleanup. Reuse UIDs on retry.
-2. **Authorize the caller.** Run thin Actions under the delegated caller
-   Identity. At creation, Environments must match the acting UID to the
-   authenticated caller and enforce the template and resource bounds. An
-   Action argument schema alone cannot check that UID relationship. Scope
-   readiness, execution, suspension and deletion to the authorized target.
-3. **Run a bounded command.** Wait for authenticated readiness. Have the
-   Action executor hold [OpenSession](../env/api/executor.proto) for one
-   command, pin the incarnation, and bound time and output. Recheck the
+It replaces the `sandbox/*` Actions ([Action boxes](../action_service/sandbox/README.md)), which the
+`claude-ai` caller uses to run commands on the cluster. **Keep those working for `claude-ai` until it
+has moved.** No template step comes first.
+
+```text
+CreateEnvironment {name: build-1, actingIdentityUid: A, spec: {kubernetes: {pod: {
+  resources: {cpu: "2", memory: 4Gi, ephemeralStorage: 24Gi},
+  workspace: {scratch: {sizeLimit: 20Gi}}}}}} → {uid: E}
+```
+
+Field names are illustrative. Start with a Kubernetes Pod, its resources and its workspace.
+VMs, image choice, placement and retained Volumes come later as new fields.
+
+1. **Choose workspace storage.** Undecided. Proposal: scratch first, then retained Volumes.
+   The spec's workspace is a choice between them. Omitting it is an error.
+   - **Scratch:** a disk-backed `emptyDir`. It belongs to one Pod, so attaching it needs no Volume
+     permission. Suspending loses the files: consider allowing only deletion, with idle suspend
+     and wake refused. Require ephemeral storage requests and limits. Test node accounting for
+     logs, writable layers and scratch. Eviction can lag writes.
+   - **Retained Volume:** record the creator's Identity UID and let a caller attach and delete
+     Volumes it created ([Volume grants](#agent-volume-grants)). This also keeps a checkout
+     between Pods. It needs cleanup and a storage cap.
+2. **Start without a HarnessStore.** Draft [#28579](https://github.com/agentydragon/ducktape/pull/28579)
+   removes the native Session store but still requires a workspace Volume. Verify startup without
+   either.
+3. **Authorize the caller.** `CreateEnvironment` [accepts only services](../controlplane/environments/internal/service/management.go)
+   today. Accept the delegated caller, require its UID to match the acting Identity and check the
+   spec against its grant. An Action argument schema cannot check that UID relationship. Cap
+   Environments and their lifetime per Identity, because nobody reviews these launches. Scope
+   readiness, execution and deletion to the authorized target.
+4. **Run a bounded command and prove it in staging.** Proposed: add a unary RPC to Environments or
+   Runtime Gateway that runs one command within time and output limits, and generate its Action like
+   the others. The Action Service then needs no stream handling of its own. After authenticated
+   readiness, the RPC holds [OpenSession](../env/api/executor.proto) for one command and pins the
+   incarnation. Recheck the
    [Identity binding](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
    at dispatch. Report an uncertain start without retrying it.
-4. **Prove it in staging.** From MCP, print distinct markers to stdout and
-   stderr and exit 7. Check both markers and the exit code, then suspend,
-   delete and verify capacity returns, including after a timeout. Inspect
-   Action receipts for automatic approval throughout. Give B the same role:
-   B must fail to launch as A, execute on or delete A's Pod, or attach A's
-   Volumes. Reject an over-budget request before reserving resources.
+   - From MCP, print distinct markers to stdout and stderr and exit 7. Check both and the exit
+     code. Delete the Environment and verify that capacity returns, including after a timeout.
+     Inspect Action receipts for automatic approval throughout.
+   - Give B the same role. B must fail to launch as A, or to execute on or delete A's Pod. If
+     Volumes are included, B must fail to attach A's. Reject an over-budget request before
+     reserving resources.
+5. **Move `claude-ai`, then remove the `sandbox` group.** Cover what it uses today: `create`, `exec`,
+   `get`, `list` and `dispose`. Meet the box
+   [recovery](task_dag.md#action_build_box_lifecycle--recover-and-clean-up-command-boxes) and
+   [storage](task_dag.md#action_build_box_storage--size-storage-for-build-boxes) needs on
+   Environments. Watch a `claude-ai` conversation do its work on the new path. Then delete the group,
+   its executor and the Action Service's own Pod and `pods/exec` permissions.
+6. **Retire `orchestration_v1`.** This need not wait for steps 1–5. Direction (operator, 2026-12-28):
+   replace `launch_sandbox` with manually approved `environments/create`. That adds no new kind of
+   approval: a person approved all 23 launches in the 14 days to 2026-12-28, while policy approved
+   every `sandbox/*` call. No repair is planned, although `launch_sandbox` sends no Volume UIDs and
+   staging should [refuse its new launches](../controlplane/environments/internal/service/SPEC.md#volume-creation-and-recovery)
+   since [#28717](https://github.com/agentydragon/ducktape/pull/28717) (untested). Differences to settle:
+   - **Identity.** `launch_sandbox` creates one and binds the requested PolicySets.
+     `environments/create` needs an existing Identity, and no Action creates one. Reuse an Identity,
+     or add a manually approved Action over PolicyService `CreateIdentity` and its grant RPC.
+   - **Launcher grants.** 21 of the 23 launches also asked for access to the new worker's Sessions.
+     Check what the launcher can do without them, for its own Identity and for another one.
+   - **Approvals per launch.** Fresh workspace and HarnessStore Volumes take two `create_volume`
+     requests before `create`, so three approvals instead of one. Reusing Volumes avoids that.
+
+   Then move the callers (`claude-ai` and the `public-coder-*` agents) and follow the
+   [retirement checks](../action_service/orchestration_v1/retirement.md).
 
 ### Finish operator storage rollout
 
@@ -101,18 +136,15 @@ ephemeral storage budget.
 ```text
 CreateVolume {uid: W, poolUid: P, purpose: VOLUME_PURPOSE_WORKSPACE,
   layout: VOLUME_LAYOUT_DIRECTORY_TREE, capacityBytes: "21474836480"} → {volume: {uid: W}}
-pod = {containers: [{name: executor, securityContext: {readOnlyRootFilesystem: true},
-  resources: {requests: {cpu: 500m, memory: 1Gi, ephemeral-storage: 4Gi},
-              limits: {cpu: "2", memory: 4Gi, ephemeral-storage: 24Gi}},
-  volumeMounts: [{name: tmp, mountPath: /tmp}]}],
-  volumes: [{name: tmp, emptyDir: {sizeLimit: 20Gi}}]}
-CreateEnvironment {name: build-1, actingIdentityUid: A, workspaceVolumeUid: W,
-  compute: {kubernetesPod: pod}} → {uid: E}
+pod = {resources: {cpu: "2", memory: 4Gi, ephemeralStorage: 24Gi},
+  workspace: {volumeUid: W}, tmp: {sizeLimit: 20Gi}}
+CreateEnvironment {name: build-1, actingIdentityUid: A,
+  spec: {kubernetes: {pod: pod}}} → {uid: E}
 # Wait for readiness, build in W and close the execution stream.
 DeleteEnvironment {environmentUid: E} → {}
 # Wait for W to detach. W stays charged to P until retirement.
-CreateEnvironment {name: build-2, actingIdentityUid: A, workspaceVolumeUid: W,
-  compute: {kubernetesPod: pod}} → {uid: F}
+CreateEnvironment {name: build-2, actingIdentityUid: A,
+  spec: {kubernetes: {pod: pod}}} → {uid: F}
 ```
 
 **Current: operator app launches a native Session.** The staging presets
@@ -155,9 +187,24 @@ CreateSession {sessionId: S, identity: {uid: I}, spec: {cwd: /state/workspaces/p
 
 ### Typed launch
 
-Let callers specify compute without naming a mutable
-[template](../controlplane/environments/templatespec/types.go). App presets
-and guide recipes supply editable starting values. Show resolved settings,
+**Decided (operator, 2026-12-28).**
+
+- Callers pass a full spec. The service validates it and checks it against what the caller may do.
+  A template is a convenience for filling in a spec, never a requirement.
+- The spec is Agentplane's own typed message with a `oneof` per backend. The Kubernetes variant
+  exposes Kubernetes-shaped details. Another backend, such as Docker, would be another variant.
+- Agentplane manages the images it ships, such as the Environment Runtime and executor, and keeps
+  them current. They are not caller fields. Flux image automation could write their versions to a
+  ConfigMap. Today it pins them [inside each template](../../cluster/k8s/agentplane-staging/image-pins/kustomization.yaml).
+- A running Environment picks up new images on suspend and resume, as today.
+
+**Proposed.** Put Pod and VM inside the Kubernetes variant. Give each field a caller can set an
+explicit message field instead of embedding a [Pod or VM spec](../controlplane/environments/templatespec/types.go).
+Copy a template's values into the Environment at creation, so later template edits do not reach it.
+Today each start [rereads the template](../controlplane/environments/SPEC.md). Start by listing the
+fields that current templates use.
+
+App presets and guide recipes supply editable starting values. Show resolved settings,
 acting Identity and requested grants for review. Persist the checked spec
 for retries and wake, return it in `GetEnvironment` and explain unsupported
 combinations. Start with actionable errors rather than a discovery RPC.
@@ -201,6 +248,16 @@ reference on that record. Verify the expected `kube-system` namespace UID as
 a cross-check; cloned snapshots can share it.
 
 ## Decisions still needed
+
+- **Command filesystem.** The operator wants Agentplane to manage the executor binary and users to
+  choose the filesystem their commands see, and leans toward running a mounted Agentplane binary
+  in the user's image if that works (2026-12-28). Pods already start the
+  [executor from a separate image volume](../../cluster/cdk8s/agentplane/environment_pod.py).
+  Trial Debian, Alpine and a minimal image before deciding. Check the shell, non-root home, CA
+  certificates and whether the binary needs system libraries. Claude runs its commands in its own
+  container, so it also needs its harness mounted there
+  ([delivery decision](task_dag.md#runner_harness_delivery_design--choose-how-runners-obtain-harness-binaries)).
+  A VM root image needs a kernel and boot setup, so an ordinary container image cannot serve.
 
 - **Launch and quotas.** Allow ranges for CPU, memory and scratch, or require
   exact combinations? Does each builder need an individual quota? If compute
