@@ -51,9 +51,9 @@ type Draft struct {
 	UpdatedAt  time.Time
 }
 
-// DraftThreads lists only the caller's Threads with a nonblank visible revision.
-func (s *Store) DraftThreads(ctx context.Context, operator Operator) ([]string, error) {
-	return sqlcdb.New(s.db).DraftThreads(ctx, operator.Issuer, operator.Subject)
+// DraftTargetIDs lists targets with a nonblank visible draft in the supplied operator namespace.
+func (s *Store) DraftTargetIDs(ctx context.Context, operator Operator) ([]string, error) {
+	return sqlcdb.New(s.db).DraftTargetIDs(ctx, operator.Issuer, operator.Subject)
 }
 
 func (s *Store) ListDrafts(ctx context.Context, scope OperatorScope) ([]Draft, error) {

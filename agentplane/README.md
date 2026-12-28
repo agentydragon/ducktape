@@ -90,7 +90,7 @@ worker launches and guide use across Sessions.
 - [App README](app/README.md): consent and Action-review presentation.
 - [Sandbox Actions](action_service/sandbox/README.md): exec targets for agents hosted outside the
   cluster (sandboxes running as the calling ServiceAccount; Kubernetes reach from inside one).
-- [Thread, runner, and harness layering](docs/thread_layering.md): command/Event architecture,
+- [Sessions, authored Threads and execution](docs/thread_layering.md): command/Event architecture,
   Thread identity continuity, native recovery, optional app-first acceptance.
 - [Thread view synchronization](docs/thread_view_sync.md): conversation model, History's view reads,
   the browser's window, fold and cache, on-demand Raw.

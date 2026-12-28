@@ -329,7 +329,7 @@ beforeEach(async () => {
       environmentRoute.route,
       ...threadWatches.routes,
       dispatchRoute.route,
-      rpcRoute(AppService.method.listDraftThreads, () => create(AppService.method.listDraftThreads.output)),
+      rpcRoute(AppService.method.listDraftPresence, () => create(AppService.method.listDraftPresence.output)),
       rpcRoute(AppService.method.listThreadDrafts, () =>
         create(AppService.method.listThreadDrafts.output, { accountKey: "test-operator" })
       ),
