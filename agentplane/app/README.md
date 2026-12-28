@@ -104,7 +104,7 @@ sets; like any state the app holds, these are candidates to move into a dedicate
 service ([principles](../docs/principles.md#composable-services-not-a-platform-you-sign-up-for-whole)).
 
 The current bridge's session-scoped runner attachment is implementation state, not
-the desired product model. [Thread, runner, and harness layering](../docs/thread_layering.md) is
+the desired product model. [Sessions, authored Threads and execution](../docs/thread_layering.md) is
 the authoritative design for Dispatcher submission receipts, runner admission, native effects,
 multi-session Thread history, and folded/Raw projections.
 

@@ -21,9 +21,9 @@ function draftTarget(attachment: DraftAttachment | undefined) {
 
 export const draftRoutes: RpcRoute[] = [
   rpcRoute(AppService.method.watchDraftChanges, (_, signal) => rpcWatch([{}], signal)),
-  rpcRoute(AppService.method.listDraftThreads, () => ({
+  rpcRoute(AppService.method.listDraftPresence, () => ({
     accountKey: visualDraftAccount,
-    threadIds: [...visualDrafts]
+    sessionIds: [...visualDrafts]
       .filter(([, drafts]) => [...drafts.values()].some((draft) => draft.text.trim()))
       .map(([id]) => id),
     authoredThreadIds: [...authoredDrafts]

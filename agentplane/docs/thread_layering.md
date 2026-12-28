@@ -1,23 +1,22 @@
-# Thread, runner, and harness layering
+# Sessions, authored Threads and execution
 
-Status: **cross-layer design under review.** The app opens Sessions and submits commands through
-Session Dispatcher; History owns retained Session/Thread views; Environments owns runner
-state observation and the authorized live Runner proxy. The browser's fold of History's Events,
-described in [Thread view synchronization](thread_view_sync.md), is implemented;
-remaining acceptance gates are in [conversation acceptance](../debug/conversation_acceptance.md).
-This document covers identity, durability, command handling and presentation, while the
-[Runtime session protocol](../env/runtime/docs/session_protocol.md) describes the implemented runner contract. It does not
-claim every recovery case works today. Protocol changes are atomic monorepo cutovers, with no
-old-runner/data compatibility.
+A **Session** is one continuous agent trace. Its history includes inputs, model responses,
+tool calls and outcomes. The browser folds those events into a readable **Session view**.
+The view can group tool calls and show live status alongside history.
 
-## Sandbox isolation boundary
+A **Thread** is an editable sequence of authored messages. The [Thread service](../thread_service/README.md)
+stores messages and revisions separately from Session history. An agent can perform many tool
+calls in a Session and publish one reply to the Thread. Editing that reply changes what readers
+see in the Thread; it does not rewrite the Session's events.
 
-The **Sandbox**, not an individual Thread or Session within it, is the security isolation
-boundary. Sessions co-resident in a Sandbox share filesystem, workspace, credentials and the
-Sandbox's bound Identity and its granted authority. Do not claim confidentiality or independent execution
+## Environment isolation boundary
+
+The **Environment**, not an individual Session, is the security isolation
+boundary. Sessions co-resident in an Environment share filesystem, workspace, credentials and the
+Environment's bound Identity and its granted authority. Do not claim confidentiality or independent execution
 permissions between them, even if their histories have different read labels or their harnesses
 run as different processes. Admit Sessions with incompatible trust or credential requirements
-only into separate Sandboxes. No sandboxing-within-a-Sandbox is planned; a future change to this
+only into separate Environments. No nested isolation is planned; a future change to this
 boundary would require its own isolation mechanism and a separate security review, not a new
 Session label or archive ACL. Scoped archive reads can restrict _external_ callers, but cannot
 isolate co-resident processes. Nothing enforces compatible placement yet; a scoped-read policy would
@@ -25,7 +24,7 @@ need it at Open, adoption and replacement.
 
 ## Product requirements
 
-Agentplane manages Sandboxes and presents Threads as conversations. A user must be
+Agentplane manages Environments and presents Threads as conversations. A user must be
 able to trust what the page says:
 
 - A saved input remains recoverable after reload and app restart.
@@ -33,50 +32,40 @@ able to trust what the page says:
   output are different facts. A model picker changes its applied value only on
   evidence of application; an interrupt request is not yet a stopped turn.
 - The runner continues executing and recording while the app is unavailable.
-- The History Service retains history after the Sandbox is deleted.
+- The History Service retains history after the Environment is deleted.
 - Native traffic remains inspectable on demand even when normal conversation sync omits it.
   The initial design retains it losslessly; optional retention controls are a separate,
   deferred contract, never an implicit consequence of filtered delivery.
-- Sandbox lifecycle, connection health, and native harness state remain distinguishable.
+- Environment lifecycle, connection health, and native harness state remain distinguishable.
 - The simple workflow is preset, message, Enter. The Session Dispatcher durably accepts work while
-  a Sandbox is not ready and delivers it when the runner is available; a queued command is not proof
+  an Environment is not ready and delivers it when the runner is available; a queued command is not proof
   of runner admission or harness effect.
 
-Presets literally pre-fill editable fields, including Sandbox template, model,
-standing instructions, egress policies, and action policy sets. Manual creation of a
-Sandbox without a Thread and manual lifecycle/inspection surfaces remain useful.
+Presets literally pre-fill editable fields, including Environment template, model,
+standing instructions, egress policies, and action policy sets. An operator can also create and
+inspect an Environment before starting a Session.
 
 ## Authorities and representations
 
-A **Session** is the raw Event stream: harness messages, protocol reconciliation chatter and
-everything else the runner journals. A **Thread** is the conversation-style projection of a
-Session, its messages and the like. Names follow that split wherever the data lives: the fold's
-tables are `thread_*` in the History Service too, although they are keyed by public Session ID.
-**Naming decision:** this projection meaning of "Thread" goes away with the fold; new code does not
-use it ([Journal and Thread](adr_journal_and_thread.md)).
+The [App](../frontend/SPEC.md#authored-threads) can launch a Session alone or pair it with a
+Thread. The two IDs are independent. A Thread can exist without a Session, and multiple
+Sessions acting as the same Identity can participate. The browser [links a Session to a
+Thread](../frontend/thread_sessions/attachments.ts) explicitly using both IDs.
 
 ```mermaid
 flowchart LR
-    F[Frontend] -->|Command| A[App]
-    A -->|openings and durable commands| SD[Session Dispatcher]
-    SD -->|runner operations through proxy| G[Environments]
-    A -->|inventory and Runtime diagnostics| G
-    A -->|Sandbox lifecycle| G
-    G -->|Runner gRPC| R[Runner journal and scheduler]
-    R --> C[Claude adapter]
-    R --> D[Codex adapter]
-    C <--> H1[Claude native process]
-    D <--> H2[Codex native process]
-    C -->|native traffic and derived Events| E[Runner Event log]
-    D -->|native traffic and derived Events| E
-    R -->|admission and recovery Events| E
-    E -->|push exact entries| P[History Service archive]
-    P -->|exact replay / Raw evidence, through the app| F
-    P -->|deterministic fold| V[History Service conversation read model]
-    V -->|assembled, plus what an operator sets in the app| T[Thread]
-    P -->|view-filtered Events, through the app, folded in the browser| F
-    A -->|operational snapshot| F
+    F[Browser] -->|Session commands via App| SD[Session Dispatcher]
+    SD -->|central Session| S[Sampler]
+    SD -->|native Session via Runtime Gateway| R[Environment Runtime]
+    S -->|Session events| H[History]
+    R -->|Session events| H
+    H -->|reads and follow via App| F
+    F -->|read, post and edit via App| T[Thread service]
+    A[Agent via Actions] -->|read, post and edit| T
 ```
+
+For native Sessions, the following sections describe the runner and harness boundary.
+See the [Sampler design](../sampler/SPEC.md) for central execution.
 
 The runner is the harness-neutral command/event boundary. Its two adapters interpret
 Claude and Codex semantics; they preserve the native messages they observe as well as
@@ -96,66 +85,38 @@ The normal conversation view folds History's Events in the browser
 ([conversation-view sync](thread_view_sync.md)). The exact archive remains available for replay and
 Raw evidence; the fold does not change runner Events or command admission.
 
-| Representation                       | Authority and identity                                                                                                                                             | Ordering                                                                                       |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| Native conversation                  | The selected harness; native ids and resume artifacts                                                                                                              | Harness-defined; not portable between Claude and Codex                                         |
-| Thread                               | Assembled from one Event log: the conversation view projected from its Events, under the log's id and stable URL, plus the name and archive state an operator sets | Its Event log's sequence, as the conversation view presents it                                 |
-| Runner session / harness incarnation | Attachment and execution provenance within an Event log                                                                                                            | Does not create a new conversation or a new Event counter                                      |
-| Runner command journal               | Exact immutable `Command`, identified by `command_id` within its execution scope                                                                                   | Serialized admission; operation-specific execution                                             |
-| Runner Event log and history copy    | Runner appends and pushes; the History Service keys the copy by the public Session ID and records the authenticated Identity and writer provenance                 | One sequence per log across supported harness incarnations; history and browser track prefixes |
-| Sandbox state                        | Environments database record and Kubernetes workload observations                                                                                                  | Separate operational state, with its own provenance                                            |
-| Conversation view                    | Pure projection of runner Events                                                                                                                                   | Cards anchored to their causal Event; streaming may compact several Events                     |
+| Representation                       | Authority and identity                                                                                                                             | Ordering                                                                                       |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Native conversation                  | The selected harness; native ids and resume artifacts                                                                                              | Harness-defined; not portable between Claude and Codex                                         |
+| Authored Thread                      | Thread service, keyed by Thread ID                                                                                                                 | Ordered messages and editable revisions                                                        |
+| Runner session / harness incarnation | Attachment and execution provenance within an Event log                                                                                            | Does not create a new conversation or a new Event counter                                      |
+| Runner command journal               | Exact immutable `Command`, identified by `command_id` within its execution scope                                                                   | Serialized admission; operation-specific execution                                             |
+| Runner Event log and history copy    | Runner appends and pushes; the History Service keys the copy by the public Session ID and records the authenticated Identity and writer provenance | One sequence per log across supported harness incarnations; history and browser track prefixes |
+| Environment state                    | Environments database record and Kubernetes workload observations                                                                                  | Separate operational state, with its own provenance                                            |
+| Session view                         | Pure projection of runner Events                                                                                                                   | Cards anchored to their causal Event; streaming may compact several Events                     |
 
-One Sandbox can host multiple Threads. A Session can span native process restarts.
-Dispatcher records the exact Sandbox placement at [Session creation](#session-creation-and-command-ownership).
+One Environment can host multiple Sessions. A Session can span native process restarts.
+Dispatcher records the exact Environment placement at [Session creation](#session-creation-and-command-ownership).
 Later commands address the Session UUID. Dispatcher checks the caller against that Session
-and uses the recorded placement to fence wake and execution against same-name Sandbox replacement.
-The Environments proxy resolves the live Runtime connection. See
+and uses the recorded placement to fence wake and execution against same-name Environment replacement.
+The Runtime Gateway resolves the live Runtime connection. See
 [destination checks and authority](runner_delivery_and_harness_design.md#destination-checks-and-authority).
 
-A Thread is a view/fold of one durable logical Session's Event log, with its own
-operator-set presentation; it is not a second execution source. Its id is the client-minted public
-Session UUID submitted through Dispatcher `CreateSession`. History materializes an empty Thread view
-once it retains the authenticated runner admission, even before any Event exists. A catalog entry
-or Dispatcher queue receipt alone does not establish that view. At cursor zero there is no Event
-source, native process or effective model/effort to infer. The first real Event binds the fold's
-source; later Events must keep that source. Opening the view never starts a native process.
-Without this empty admitted state, lazy startup deadlocks the composer: rendering waits for a
-native Event that cannot occur until the user can submit input. Nonempty history still requires
-its verified folded prefix; an empty view must never replace a stalled or existing projection.
-A suspend/resume on retained storage reuses that Session ID,
-native conversation, and Event sequence; a fresh harness process is an incarnation,
-not another Session. Runner restart tests verify the identical ID and contiguous
-Event prefix after crash and SIGTERM; the Sandbox suspend/resume acceptance exercises
-both harnesses after Pod replacement. For the one-Thread-per-Session model, adopt one
-globally unique stable ID for the logical Session and its Thread view. Sharing an ID
-does not give a live Session caller permission to read the archive; Sandbox, process,
-and native harness identities remain separate. A portable runtime may retain this
-ID across Sandboxes only if it restores the same fenced journal and native state;
-separate copied-state tests gate that claim. For existing histories, keep the
-app UUID as the canonical public ID. History currently retains Sandbox namespace/name; any migration
-to preserve the prior Session-to-incarnation association must retain recorded UIDs and leave missing
-UIDs unknown instead of inferring them. The runner ID remains the physical storage/runtime locator: its
-native files, directories, and workspace paths need no rekey. The client mints its
-Session's UUID, which is the runner locator too. A future multi-Session Thread would
-need a new explicit model rather than overloading this one-to-one identity.
+The public Session UUID identifies the Session across supported runner restarts. It
+does not grant access to the archive. A restored runner must preserve its fenced journal
+and native state to continue the same history. The browser can open a Session before
+its first Event: displaying the composer does not require starting a harness.
 
 Resume and command take the public ID, and replay reads the History Service by that ID. A legacy row
-whose Sandbox UID was never recorded stays readable but cannot be resumed or polled. Each Session
+whose Environment UID was never recorded stays readable but cannot be resumed or polled. Each Session
 keeps one Event counter, the runner's cursor, contiguous from 1 in the history archive.
-
-A runner's Event sequence goes into a Thread but is not itself the Thread. The runner pushes
-the Session's Events, with its feed state, to the History Service's ingress, which stores them
-under the public Session ID and folds the conversation view from them. The Thread is assembled
-from that log: the History Service's conversation view under the log's id, plus what an operator
-sets in the app (a name), plus Dispatcher-owned archive state.
 
 ## What storage guarantees
 
 The runner already has a command journal, Event log, and native resume artifacts.
 These serve different purposes: retaining requested work, replaying observed facts,
 and restoring the harness's own conversation. The History Service's copy supplies
-history while a runner is unreachable and after its Sandbox has gone away.
+history while a runner is unreachable and after its Environment has gone away.
 
 ### Command protocol: intent, admission, then outcome
 
@@ -208,7 +169,7 @@ silently trimming unreplicated history violates this contract.
 
 ### One Event high-water mark per log across harness sessions
 
-There is one runner-owned sequence per Event log, and so per Thread, continued from
+There is one runner-owned sequence per Event log, and so per Session, continued from
 its durable journal through supported runner/harness restarts. The History Service's checkpoint
 says how much it has stored; the browser checkpoint says how much it has consumed. They are
 positions in the same sequence, not additional Event counters.
@@ -225,7 +186,7 @@ commands or native history. Restore the authoritative journal and recovery state
 before continuation. If that is impossible, retain the known history prefix and report
 the unavailable history/recovery; do not silently manufacture continuous history.
 
-### Storage loss and Sandbox lifecycle
+### Storage loss and Environment lifecycle
 
 Process restart with a surviving state volume is the supported recovery foundation.
 Total loss of that volume while the History Service lacks its tail is a different failure class;
@@ -233,22 +194,22 @@ the Dispatcher preserves queued command intent but cannot recreate missing outpu
 resume artifacts.
 
 Managed suspension must preserve the runner state and allow the tested shutdown/resume
-path. Kubernetes readiness does not prove native resume. The checked-in Sandbox
+path. Kubernetes readiness does not prove native resume. The checked-in Environment
 operating model removes the Pod on suspension and keeps its workspace PVC; processes
 must be re-established. Verify the actual template's state mount and harness artifacts.
 
-Managed deletion fences new work, seals every Session, and deletes the Sandbox only once the History
-Service's ingress has acknowledged every seal. The Sandbox Controller coordinates sealing and
+Managed deletion fences new work, seals every Session, and deletes the Environment only once the History
+Service's ingress has acknowledged every seal. The Environment Controller coordinates sealing and
 deletion; the app submits the request through Kubernetes. While the runner is unreachable the
-Sandbox stays sealing. Externally deleting the only remaining storage while the History Service is
-behind cannot carry a no-loss guarantee. A Thread's archived page still displays the history the
+Environment stays sealing. Externally deleting the only remaining storage while the History Service is
+behind cannot carry a no-loss guarantee. An archived Session page still displays the history the
 History Service has.
 
 ## Command queue ownership
 
 The [Session Dispatcher](../controlplane/session_dispatcher/dispatcher/README.md) owns the durable sender queue.
-For a hosted Session it wakes an eligible suspended Sandbox, waits for readiness and delivers
-through the [Runtime Gateway](../runtime_gateway/SPEC.md). The App keeps Thread
+For a hosted Session it wakes an eligible suspended Environment, waits for readiness and delivers
+through the [Runtime Gateway](../runtime_gateway/SPEC.md). The App keeps Session
 presentation state. The browser keeps unconfirmed submissions locally.
 
 ### Message sketches used below
@@ -263,7 +224,7 @@ X = Command { command_id: "X", interrupt_turn: { turn_id: "turn-7" } }
 
 E(41, command_admitted { command: M }) = EventEntry {
   cursor: 41
-  origin: { source_id: "opaque-thread-log-id", sequence: 41 }
+  origin: { source_id: "opaque-session-log-id", sequence: 41 }
   event: {
     at: <runner timestamp>
     command_admitted: { command: <full M above> }
@@ -354,14 +315,14 @@ delivery and ordering; the app does not maintain a second command queue.
 
 ## Session creation and command ownership
 
-Sandbox creation and Session creation are separate operations. The app proxies authenticated management
+Environment creation and Session creation are separate operations. The app proxies authenticated management
 requests to EnvironmentService in Environments; `AppService.CreateSession` sends a client-minted Session ID, the
-expected Sandbox UID and resolved spec to Dispatcher `CreateSession`. Dispatcher checks that UID against
-the current Sandbox and commits a minimal Session resource with placement and materialization status;
-it delivers creation to the placement owner when the Sandbox is ready. A returned logical Session does
+expected Environment UID and resolved spec to Dispatcher `CreateSession`. Dispatcher checks that UID against
+the current Environment and commits a minimal Session resource with placement and materialization status;
+it delivers creation to the placement owner when the Environment is ready. A returned logical Session does
 not prove owner acceptance, harness readiness or History projection. The first input, if any, is a
 separate command with its own ID and durable Dispatcher result; there is no app transaction that queues
-an initial input with Sandbox creation.
+an initial input with Environment creation.
 
 ## Reconnect and catch-up
 
@@ -390,7 +351,7 @@ sequenceDiagram
     Note over A,C: Advance only through a covered prefix; later reads resume there
 ```
 
-Any app replica may relay commands and serve any Thread; none copies history. The ingress
+Any app replica may relay commands and serve any Session; none copies history. The ingress
 serializes concurrent pushes for one Session in the transaction that appends them, so any History
 Service replica serves any push, and the fold runs under per-Session leases. No database
 transaction spans a network call.
@@ -465,14 +426,14 @@ sequenceDiagram
 
 A harness-only crash follows the same evidence rules without replacing the runner.
 An app or History Service outage by itself never triggers native resume. A broken control
-stream or push is not a harness stop. Sharing a Thread id and counter does not prove native continuation.
+stream or push is not a harness stop. Sharing a Session ID and counter does not prove native continuation.
 The app addresses input to the Session through Dispatcher. The runner
 validates membership, durably admits work and prepares its retained native conversation. The proxy
-checks the live Sandbox UID and owner; caller reconnect and opening a Thread do not start a harness.
+checks the live Environment UID and owner; caller reconnect and opening a Session do not start a harness.
 
 ## Timeline, pending queue, and operational state
 
-The Thread page combines three views with different meanings:
+The Session page combines three views with different meanings:
 
 - **Conversation:** a deterministic fold of runner Events. Confirmed user input is
   placed at its confirmation; assistant/tool items are anchored at their start and
@@ -480,7 +441,7 @@ The Thread page combines three views with different meanings:
 - **Pending commands:** Dispatcher states before a terminal result, plus runner admissions without
   terminal outcomes. Local unconfirmed submissions are visibly local until matched with a durable
   Dispatcher receipt.
-- **Operational state:** Sandbox desired/observed state and runner
+- **Operational state:** Environment desired/observed state and runner
   connection health, including staleness. These can explain blocked work.
 
 The normal conversation approximates what the harness exposes. A native acknowledgement
@@ -527,40 +488,34 @@ order, not harness execution order. Multiplexing kinds on one connection cannot 
 their independent orders a total causal order. A new activity log is optional and
 should earn its persistence/replay machinery from an actual audit requirement.
 
-The current UI uses the materialized Thread view for normal conversation loading, and the existing
-operational snapshot mechanism for Sandbox state. Component-local state remains for drafts and
-presentation, not server delivery orchestration.
+## Implemented Session view synchronization
 
-## Implemented conversation-view synchronization
+The [browser](../frontend/sessions/history_sync/window.ts) opens the tail using
+`ListSessionTurns`, reads event windows with `ReadSessionEvents` and follows new events
+with `FollowSession`. Its [fold](../frontend/sessions/fold/thread_fold.ts) turns events
+into rows. The UI groups related activity and loads larger bodies on demand. Dispatcher
+receipts and live Environment status remain separate from this history.
 
-The [Thread view synchronization design](thread_view_sync.md) documents History's view reads, the
-browser's window, fold and cache, on-demand Raw, frontend ownership and validation. The view reads a
-filtered runner Event stream: the kinds its fold reads, without the deltas a completion repeats,
-under byte budgets.
+Older names such as `ThreadFold` in the browser and `ReadThreadEntities` in History refer
+to Session projections keyed by Session ID. They do not read authored messages. See
+[Session view synchronization](thread_view_sync.md) for the window and cache protocol.
 
-The normal view opens at the tail and follows on. Long content is loaded on demand, while an open
-window keeps the entries it loaded; bounded browser state is a deferred desire (D6), not an
-acceptance gate. Sender commands
-keep their Dispatcher receipt separate from runner admission and harness effect. Operational
-snapshots keep their own provenance. The exact runner archive remains available; optional
-archive-retention changes require a separate, explicit contract.
+## Required harness-loss and Environment lifecycle cross-check
 
-## Required harness-loss and Sandbox lifecycle cross-check
-
-| Boundary to test                            | Required evidence                                                                                                                                      |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Native adaptation                           | Separate Claude/Codex scripted tests assert exact relevant model request contents and input cohorts, not just natural-language prompt instructions     |
-| Admission and relay loss                    | Crash before admission and after admission before the push; preserve id/text, deduplicate same id, reject changed payload, recover across replicas     |
-| Native execution before outcome persistence | Kill real harness/runner at that exact window; prove how history/correlation prevents duplicate LLM input or explicitly gate automatic recovery        |
-| Command outcome and public Event commit     | Commit or roll back the exact outcome and Event together; multi-input coalesced receipts settle every origin atomically                                |
-| Streaming durability                        | Kill process and exercise unsynced-storage loss; published Native/delta entries never disappear or reuse their cursor                                  |
-| Model and interrupt scheduling              | Codex pending model plus next input makes progress; applied UI state waits for effect; interrupt does not block behind input completion                |
-| Queued input interrupted                    | Each input is confirmed, dropped with evidence, or demonstrably retained for later processing; no inferred queue fate                                  |
-| Long tool interrupted                       | Pin partial output, process abortion, tool result, and the fate of queued inputs on the next prompt, separately per harness                            |
-| Push/browser reconnect                      | Concurrent pushes, fold lease handoff, lost wakeup, reload after lost submit response, and replay/live handoff converge on the same durable prefix     |
-| Suspend/resume and deletion                 | Real state mount survives intended Pod replacement; native resume is evidenced; final archive is acknowledged before managed storage removal           |
-| Writer replacement                          | Fence old runner, continue the same Event journal, preserve native references; missing journal cannot be replaced by a history checkpoint              |
-| Normal/Raw UI                               | Streaming, grouped inputs, admission without effect, failed/no-op, suspended/deleted Sandbox, local unconfirmed submission, and additive native detail |
+| Boundary to test                            | Required evidence                                                                                                                                          |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Native adaptation                           | Separate Claude/Codex scripted tests assert exact relevant model request contents and input cohorts, not just natural-language prompt instructions         |
+| Admission and relay loss                    | Crash before admission and after admission before the push; preserve id/text, deduplicate same id, reject changed payload, recover across replicas         |
+| Native execution before outcome persistence | Kill real harness/runner at that exact window; prove how history/correlation prevents duplicate LLM input or explicitly gate automatic recovery            |
+| Command outcome and public Event commit     | Commit or roll back the exact outcome and Event together; multi-input coalesced receipts settle every origin atomically                                    |
+| Streaming durability                        | Kill process and exercise unsynced-storage loss; published Native/delta entries never disappear or reuse their cursor                                      |
+| Model and interrupt scheduling              | Codex pending model plus next input makes progress; applied UI state waits for effect; interrupt does not block behind input completion                    |
+| Queued input interrupted                    | Each input is confirmed, dropped with evidence, or demonstrably retained for later processing; no inferred queue fate                                      |
+| Long tool interrupted                       | Pin partial output, process abortion, tool result, and the fate of queued inputs on the next prompt, separately per harness                                |
+| Push/browser reconnect                      | Concurrent pushes, fold lease handoff, lost wakeup, reload after lost submit response, and replay/live handoff converge on the same durable prefix         |
+| Suspend/resume and deletion                 | Real state mount survives intended Pod replacement; native resume is evidenced; final archive is acknowledged before managed storage removal               |
+| Writer replacement                          | Fence old runner, continue the same Event journal, preserve native references; missing journal cannot be replaced by a history checkpoint                  |
+| Normal/Raw UI                               | Streaming, grouped inputs, admission without effect, failed/no-op, suspended/deleted Environment, local unconfirmed submission, and additive native detail |
 
 ### Deferred: commands unsettled across successor sessions
 
@@ -585,8 +540,7 @@ SQLite owns crash recovery; no custom JSONL repair or old-format import remains.
 
 The [Runtime retained-state contract](../env/runtime/docs/retained_state.md) exposes a session-scoped SQLite
 journal with atomic command/Event commits and publication after the storage fence.
-The target runner Thread identity/cursor change and native crash recovery need implementation
-and integration evidence. Canonical Thread pages replay the archived prefix without a live runner;
+The Session page can replay retained history without a live runner;
 the app's command response confirms a Dispatcher receipt, while a later runner admission and harness
 effect require separate evidence.
 

@@ -60,7 +60,7 @@ rule-level expiry.
   or a model must leave grants intact. Decide whether a standing address resolves to an agent, role,
   mailbox or Session, and when to pin it.
 - Decide which tasks can share files, credentials, lifecycle and budgets under the Sandbox
-  [isolation](../docs/thread_layering.md#sandbox-isolation-boundary) and
+  [isolation](../docs/thread_layering.md#environment-isolation-boundary) and
   [persistence](../controlplane/environments/docs/sandbox_storage.md) constraints.
 
 ## Independent permissions and static rules

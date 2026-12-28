@@ -2,7 +2,7 @@
 
 How a thread's rows reach the browser. The browser reads the Session's normalized Events from
 History, folds them into rows itself, and keeps what it read on disk. Requirements, with IDs:
-[thread sync requirements](thread_sync_requirements.md). [Thread layering](thread_layering.md) owns
+[thread sync requirements](thread_sync_requirements.md). [Session layering](thread_layering.md) owns
 command admission, runner identities and execution durability. Endpoints and storage: the
 [App README](../app/README.md) and the [History README](../history_service/README.md). Open
 acceptance gates: the [conversation acceptance record](../debug/conversation_acceptance.md).
