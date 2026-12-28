@@ -18,6 +18,16 @@ intra-Sandbox hardening reminder here.
 
 ## Current state and scheduling
 
+### Next goal, 2026-12-28
+
+**An agent connected through MCP starts a Pod and runs commands in it under automatic approval**
+([plan](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging)).
+Launch from a typed spec, not a template. The plan includes a temporary `launch_sandbox` repair.
+Also wanted in the short to medium term, unranked:
+
+- [One map of callers to RPCs](#service_caller_method_map--one-map-of-callers-to-rpcs).
+- [A consistent title bar](#page_title_bar--one-title-bar-layout-across-pages).
+
 ### Operator interests, 2026-11-22
 
 Unranked. Aim for reliable long-running agents with independently addressable child Sessions.
@@ -585,7 +595,8 @@ Review the operator's October 2026 questions.
 
 ### `AGENT_SANDBOX_LAUNCH` — constrained agent-requested launch
 
-**Blocked on launch policy.** Enforce the reviewed
+**Blocked on launch policy, except launching as the caller's own Identity, which the
+[next goal](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging) covers.** Enforce the reviewed
 effective spec and delegation server-side. Test allowed and forbidden launch parameters and
 concurrent retries. Reuse the EnvironmentService create path and shared inventory. Launch alone
 does not grant history read, messaging, credentials or execution of another principal's Actions.
@@ -791,6 +802,8 @@ flowchart LR
     CLAUDE_CODE_WEB_BRIDGE[Unscheduled: a frontend for Claude Code web sessions]
     SESSION_LAUNCH_FRICTION[Alongside: fewer clicks on reused environments]
     ENVIRONMENT_BULK_DELETE[Unscheduled: delete selected Environments]
+    SERVICE_CALLER_METHOD_MAP[Candidate: one map of callers to RPCs]
+    PAGE_TITLE_BAR[Candidate: one title bar layout across pages]
     VM_STARTUP_LATENCY[Later: measure production VM startup]
     ACTION_SURFACES_DESIGN[Decision: where and in what states Actions render]
     EGRESS_RELAY_RENAME[Deferred: rename egress sidecar to relay]
@@ -883,6 +896,42 @@ can feed `DAILY_CI_AGENT` without waiting for scheduled wake. Use the
   retry. Define recovery for a permanently lost B before permitting any retarget.
   Preserve the [close and archive fence](../controlplane/session_dispatcher/internal/store/admission.go).
   Verify one History writer, unchanged retained events and no duplicate delivery.
+
+### `SERVICE_CALLER_METHOD_MAP` — one map of callers to RPCs
+
+**Candidate; operator, 2026-12-28.** [Environments settings](../controlplane/environments/config.proto)
+hold a separate caller list for nearly every permission, so exposing an RPC to Actions often adds a
+setting in proto, Go and [cdk8s](../../cluster/cdk8s/agentplane/environment_controller.py). Replace
+the lists with a map from caller to allowed gRPC methods.
+
+- Keep methods a service calls with its own authority separate from methods it calls on behalf of
+  an Identity. The second kind still checks that Identity's grants.
+- Let each service declare which RPCs support delegation. Refuse unknown or non-delegatable methods
+  at startup. The server already [expands its lists per method](../controlplane/environments/internal/service/methods.go);
+  remove the handler checks that repeat them.
+- Some lists are not method access. `service_launchers` may assert a `launch_origin`,
+  `wake_service_callers` names accepted requesters, and `service_operators` feeds the lifecycle
+  policy. Decide each separately.
+
+Start with Environments. Policy, History, Sampler and Dispatcher have smaller versions. Settings
+files outlive a rollout, so add the map, move writers, then remove the lists.
+
+**Exit:** delegating an existing delegatable RPC to Actions changes one settings entry. Denied
+callers, unknown methods and direct use of a delegated-only method are tested.
+
+### `PAGE_TITLE_BAR` — one title bar layout across pages
+
+**Candidate; operator, 2026-12-28.** Title bars differ in size and layout between Threads, Sessions,
+Environments and lists. The [shared top bar](../frontend/shell/topbar.tsx) offers two free-form
+slots, and each page arranges its own content. A Thread puts its Session link after the name, while a
+Session puts its Thread link before it. Environment names use a different text style, and the Thread
+list repeats its title in the page.
+
+Use shared named slots, for example status, parent link, name, details, related link and actions.
+Keep one height and text size, whether or not the name is editable, and put the Thread and Session
+links in the same place. Choose what collapses on a phone.
+
+**Exit:** visual tests show every page type at desktop and phone widths.
 
 ### `ENVIRONMENT_BULK_DELETE` — delete selected Environments
 
@@ -1400,7 +1449,8 @@ egress proxy as a header substitution, as the staging `claude-ai` Sandboxes' `BU
 
 ### `ACTION_BUILD_BOX_LIFECYCLE` — recover and clean up command boxes
 
-**Unscheduled; operator, 2026-12-07.** Investigate how agents use Action-service command
+**Part of the [Environment unification](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging)
+(operator, 2026-12-28); requested 2026-12-07.** Meet these needs on Environments. Investigate how agents use Action-service command
 boxes for builds and make their lifecycle manageable when commands finish, hang, or the box is
 unschedulable or evicted. Staging had completed and evicted boxes left behind: five exceeded the
 20 GiB `home` emptyDir limit, and two others were pending on scheduler capacity. Command boxes
@@ -1418,7 +1468,8 @@ make lifecycle cleanup wait for a new Bazel execution route.
 
 ### `ACTION_BUILD_BOX_STORAGE` — size storage for build boxes
 
-**Unscheduled; operator, 2026-12-07.** Assess build-box storage needs and whether to raise or
+**Part of the [Environment unification](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging)
+(operator, 2026-12-28); requested 2026-12-07.** Assess build-box storage needs and whether to raise or
 make configurable the current 20 GiB `home` emptyDir limit. Measure representative build and
 checkout usage, consider node ephemeral-storage capacity and scheduling, and make exhaustion
 visible and recoverable. Choose limits and validate them against the actual agent build workflow;
