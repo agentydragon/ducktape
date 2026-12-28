@@ -29,7 +29,7 @@ a request. It supplies no Environment permissions. Never fall back to the
 Action Service's direct launcher role when a delegated request fails.
 
 The following exchanges sketch the proposed service contract. Single letters
-stand for IDs, and `IMAGE` and `HOSTED_IMAGE` for images pinned by digest.
+stand for IDs.
 Responses show selected fields. The new create and Volume rules extend today's
 [Environment rules](../docs/adr_environment_rules.md); see
 [current restrictions](#implementation-and-open-questions).
@@ -67,7 +67,7 @@ callers to name a mutable template to get the requested behavior.
 
 An operator gives builders A and B the same role. Each can launch only as
 itself, with one workspace it created in pool P. The operator configures P
-to use cluster `build-east` and a disposable StorageClass. Here is the proposed
+to use a disposable StorageClass. Here is the proposed
 Crossplane PolicySet:
 
 ```yaml
@@ -86,12 +86,17 @@ spec:
             wakeOnSend: false
             compute:
               kubernetesPod:
-                cluster: build-east
-                image: IMAGE
-                root: writableContainerLayer
-                tmp: { lifetime: pod, medium: disk, limit: 20Gi }
-                requests: { cpu: 500m, memory: 1Gi }
-                limits: { cpu: "2", memory: 4Gi }
+                containers:
+                  - name: executor
+                    securityContext: { readOnlyRootFilesystem: true }
+                    resources:
+                      requests: { cpu: 500m, memory: 1Gi, ephemeral-storage: 4Gi }
+                      limits: { cpu: "2", memory: 4Gi, ephemeral-storage: 24Gi }
+                    volumeMounts:
+                      - { name: tmp, mountPath: /tmp }
+                volumes:
+                  - name: tmp
+                    emptyDir: { sizeLimit: 20Gi }
       - type: volume
         operations: [create]
         volumes:
@@ -121,12 +126,40 @@ GrantIdentityPolicyBinding {identityName: builder-b, identityUid: B, policySets:
 Environments reads the effective PolicySets through its policy watch. A
 missing grant denies the launch. If the reader is unhealthy or hasn't synced,
 fail closed. Require **one complete launch entry** to match. Compare typed values after
-normalizing quantities (2 CPU equals 2000m). Never combine the image from one
+normalizing quantities (2 CPU equals 2000m). Never combine the requests from one
 entry with the limits from another. Missing required options fail validation.
 Unlisted optional settings must stay at their defined defaults (no extra inbox
 tags, for example). The service constructs the Pod, including its security
 context, credentials and mounts. This API accepts no raw Pod patches.
 Persist the checked spec so changing an app preset cannot change a retry or wake.
+
+**Agentplane supplies images.** Keep image selection out of grants and
+launch requests. Follow the [existing template](../../cluster/cdk8s/agentplane/environment_sandbox.py):
+Flux image automation updates deployment pins. Environments picks the
+executor image and assembles the proxy sidecar, including its image,
+credentials and mounts. Record the resolved digests for each Pod incarnation.
+Retry the same incarnation with those digests. **Suspend then resume picks
+up new images.** Explicit resume, automatic wake and Pod replacement resolve
+the latest pins. Test by updating both pins while a Pod runs: the running
+Pod keeps its images, then suspend and resume starts a new Pod with both
+new digests and the same retained Volume UIDs.
+
+**Bound scratch space.** Accept a typed subset of the Pod spec: one executor,
+its resources, `readOnlyRootFilesystem`, and approved
+`emptyDir` mounts. Default to a read-only root. Require an explicit grant for
+a writable layer. Environments supplies the retained mounts and sets the rest
+of the security context. Reject extra containers and arbitrary volume sources.
+
+Require positive `ephemeral-storage` requests and limits for the executor
+and service-added containers, even with a read-only root. The scheduler uses
+requests. Disk-backed scratch, writable layers and logs share the Pod budget.
+Here /tmp can use up to 20 GiB **within** the executor's 24 GiB contribution
+to that budget. A memory-backed `emptyDir` counts against memory instead.
+
+[Kubelet eviction](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/#setting-requests-and-limits-for-local-ephemeral-storage)
+can lag writes. Verify that nodes account for local storage and use filesystem
+quotas where writes must fail at a hard boundary. Test that the rendered
+Pod rejects root writes, allows writes to /tmp and has the approved limits.
 
 **Allocate retained storage explicitly.** Only `CreateVolume` allocates it.
 `CreateEnvironment` accepts existing Volume UIDs. An omitted optional slot stays empty;
@@ -158,21 +191,26 @@ workspaceVolumeUid: W
 wakeOnSend: false
 compute:
   kubernetesPod:
-    cluster: build-east
-    image: IMAGE
-    root: writableContainerLayer
-    tmp: { lifetime: pod, medium: disk, limit: 20Gi }
-    requests: { cpu: 500m, memory: 1Gi }
-    limits: { cpu: "2", memory: 4Gi }
+    containers:
+      - name: executor
+        securityContext: { readOnlyRootFilesystem: true }
+        resources:
+          requests: { cpu: 500m, memory: 1Gi, ephemeral-storage: 4Gi }
+          limits: { cpu: "2", memory: 4Gi, ephemeral-storage: 24Gi }
+        volumeMounts:
+          - { name: tmp, mountPath: /tmp }
+    volumes:
+      - name: tmp
+        emptyDir: { sizeLimit: 20Gi }
 ```
 
 Consider three attempts before the successful launch:
 
-| Change to the request                                        | Environments decision                                                                        |
-| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| A asks for `tmp.medium: memory`, even via an approved Action | `PERMISSION_DENIED`: the grant allows disk only.                                             |
-| A sets `actingIdentityUid: B`                                | `PERMISSION_DENIED`: the proposed binding fails `self`.                                      |
-| B asks to run as B with W                                    | B passes the launch rule but lacks `attach` on W. Hide W as `NOT_FOUND` if B cannot read it. |
+| Change to the request                                             | Environments decision                                                                        |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| A asks for `emptyDir.medium: Memory`, even via an approved Action | `PERMISSION_DENIED`: the grant allows disk only.                                             |
+| A sets `actingIdentityUid: B`                                     | `PERMISSION_DENIED`: the proposed binding fails `self`.                                      |
+| B asks to run as B with W                                         | B passes the launch rule but lacks `attach` on W. Hide W as `NOT_FOUND` if B cannot read it. |
 
 None reserves W or starts a Pod. Environments also rechecks grants when
 admitting a queued launch: if A's binding expired before dispatch, deny it.
@@ -242,7 +280,7 @@ omit both Volumes if the Runtime and its grant allow it;
 Default each required storage slot to **Create new** using the preset's pool,
 layout and size. Offer **Use existing** independently for each one. One click
 on **Launch** runs this exchange for Identity I. Here the app uses its direct
-manager role, with a hosted Runtime image, durable pool D and two fresh UIDs.
+manager role, with durable pool D and two fresh UIDs.
 The operator has chosen a read-only root and memory-backed temporary files.
 
 ```text
@@ -253,9 +291,12 @@ CreateVolume {uid: H, poolUid: D, purpose: HarnessStore, layout: DirectoryTree, 
 CreateVolume {uid: H, poolUid: D, purpose: HarnessStore, layout: DirectoryTree, capacityBytes: "8589934592"}
 → {volume: {request: {uid: H}, poolUid: D}}
 CreateEnvironment {name: review-17, actingIdentityUid: I, workspaceVolumeUid: V, harnessStoreUid: H,
-  compute: {kubernetesPod: {cluster: build-east, image: HOSTED_IMAGE, root: readOnly,
-    tmp: {lifetime: pod, medium: memory, limit: 1Gi},
-    requests: {cpu: 500m, memory: 2Gi}, limits: {cpu: "2", memory: 8Gi}}}}
+  compute: {kubernetesPod: {
+    containers: [{name: executor, securityContext: {readOnlyRootFilesystem: true},
+      resources: {requests: {cpu: 500m, memory: 2Gi, ephemeral-storage: 1Gi},
+                  limits: {cpu: "2", memory: 8Gi, ephemeral-storage: 4Gi}},
+      volumeMounts: [{name: tmp, mountPath: /tmp}]}],
+    volumes: [{name: tmp, emptyDir: {medium: Memory, sizeLimit: 1Gi}}]}}}
 → {name: review-17, uid: F}
 ```
 
@@ -289,9 +330,14 @@ Docker as a possible second backend.
 
 - **StoragePool.** The UID, capacity budget and deletion policy apply across
   backends. Operator configuration selects one target: for example,
-  `kubernetes { clusterRef, storageClass }` or `docker { daemonRef, driver }`.
+  `kubernetes { storageClass }` or `docker { daemonRef, driver }`.
   Keep that target stable for the pool's lifetime. Editing the budget must never
   redirect a retry or cleanup to another cluster or daemon.
+  **TODO: explicit Kubernetes clusters.** Use the single configured client
+  for now. Before supporting multiple clusters, migrate pools and compute to
+  a shared cluster UID. Store the API endpoint, CA and credential reference
+  on that record. Verify the expected `kube-system` namespace UID on connection;
+  cloned snapshots can share it, so it cannot authenticate the endpoint.
 - **Volume.** Record the UID, creator, pool UID, purpose, layout, requested bytes
   and lifecycle independently of the backing object. Keep the exact backing
   reference separate from the latest observation. For Kubernetes, pin the PVC
@@ -315,9 +361,10 @@ For example, five active 20 GiB Volumes exhaust a 100 GiB pool whether they
 are empty or the driver lets them store more than 100 GiB in total.
 
 **Migration.** Today's [Volume API](../controlplane/environments/api/environment_service.proto)
-exposes the StorageClass and PVC fields directly. For pool allocations, derive
-the class from the Kubernetes pool and keep those fields readable for old
-clients. Remove the database requirement for a StorageClass before accepting
+exposes the StorageClass and PVC fields directly. Replace the class in
+`CreateVolume` with a required pool UID. Show the resolved class in the
+Kubernetes backing and current pool assignment on the Volume.
+Remove the database requirement for a StorageClass before accepting
 another backend. Test the common allocation, retry and retirement rules with
 a backend fixture that has no PVCs or StorageClasses.
 
@@ -420,9 +467,9 @@ Neither deletes the Volumes.
 
 ### Decisions still needed
 
-- **Pod options.** Which fields should the service fix? Start with
+- **Pod options.** Keep
   [one exact combination](#which-agents-can-launch-a-build-pod) per rule
-  or support ranges for CPU, memory and temporary storage?
+  or also support ranges for CPU, memory and temporary storage?
 - **Self-service lifecycle.** For a launch by A as A, should creation issue
   [a delete grant on the exact UID](environment_rules.md#remaining-operations),
   or should a standing rule match both creator and current binding? Decide
@@ -471,8 +518,10 @@ two concurrent 20 GiB allocations with only 20 GiB left: exactly one succeeds,
 retrying the winner after a lost reply costs nothing extra, and retiring its
 claim restores 20 GiB. This needs neither compute pools nor agent permissions.
 
-Aim for one pool per active managed Volume. Require a pool UID for agent creates
-from the start. Migrate the app and launchers before requiring it on all creates.
+Aim for one pool per active managed Volume. Switch the app and explicit
+creates to pool UIDs together. Allocation may be unavailable until the images
+reconcile and operators create pools. Assign existing Volumes and migrate
+template defaults before making pool membership mandatory in storage.
 For legacy claims without a known assignment, use operator-only pools matching
 the existing cluster and StorageClass. Preserve the backing data and permissions.
 Multiple pools can share a class, so the class alone cannot identify an agent's
