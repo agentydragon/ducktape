@@ -41,18 +41,19 @@ func (a *Adapter) reserveOpen(r *executorpb.OpenSessionRequest) (*connection, er
 // stream closes the connection; it never sends process/terminate.
 func (a *Adapter) OpenSession(r *executorpb.OpenSessionRequest, stream executorpb.Executor_OpenSessionServer) error {
 	if r.RequestId == "" || len(r.RequestId) > 256 {
-		return invalid("request ID is required and limited to 256 bytes")
+		return a.connections.Reject(stream.Context(), invalid("request ID is required and limited to 256 bytes"), false)
 	}
 	if r.ResumeSessionId != nil && r.GetResumeSessionId() == "" {
-		return invalid("resume execution Session ID cannot be empty")
+		return a.connections.Reject(stream.Context(), invalid("resume execution Session ID cannot be empty"), false)
 	}
 	if err := a.authorize(stream.Context(), r.Scope); err != nil {
-		return err
+		return a.connections.Reject(stream.Context(), err, false)
 	}
 	previous, err := a.reserveOpen(r)
 	if err != nil {
-		return err
+		return a.connections.Reject(stream.Context(), err, true)
 	}
+
 	defer a.workers.Done()
 	sessionCtx, cancel := context.WithCancel(stream.Context())
 	defer cancel()
