@@ -42,12 +42,11 @@ ts_config(
 ts_library(
     name = "hide_clock",
     srcs = [
-        "declarations.d.ts",
         "hide_clock/extension.ts",
     ],
     isolated_typecheck = True,
     tsconfig = ":tsconfig",
-    deps = [],
+    deps = ["//dashboard/gnome/declarations"],
 )
 
 py_library(
@@ -96,13 +95,15 @@ py_test(
 ts_library(
     name = "fake_daemon_js",
     srcs = [
-        "declarations.d.ts",
         "fake-daemon.ts",
     ],
     isolated_typecheck = True,
     tsconfig = ":tsconfig",
     visibility = ["//visibility:public"],
-    deps = ["//gnome:dbus_ts"],
+    deps = [
+        "//dashboard/gnome/declarations",
+        "//gnome:dbus_ts",
+    ],
 )
 
 eslint_test(

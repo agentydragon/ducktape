@@ -22,31 +22,31 @@ ts_config(
 ts_library(
     name = "status",
     srcs = [
-        "declarations.d.ts",
         "status.ts",
     ],
     isolated_typecheck = True,
     tsconfig = ":tsconfig",
     visibility = ["//dashboard/gnome:__subpackages__"],
-    deps = [],
+    deps = ["//dashboard/gnome/declarations"],
 )
 
 ts_library(
     name = "lifecycle",
     srcs = [
-        "declarations.d.ts",
         "lifecycle.ts",
     ],
     isolated_typecheck = True,
     tsconfig = ":tsconfig",
     visibility = ["//dashboard/gnome:__subpackages__"],
-    deps = [":status"],
+    deps = [
+        ":status",
+        "//dashboard/gnome/declarations",
+    ],
 )
 
 ts_library(
     name = "extension",
     srcs = [
-        "declarations.d.ts",
         "extension.ts",
     ],
     isolated_typecheck = True,
@@ -55,6 +55,7 @@ ts_library(
     deps = [
         ":session",
         ":settings",
+        "//dashboard/gnome/declarations",
         "//dashboard/gnome/quota",
         "//dashboard/gnome/spend",
     ],
@@ -63,13 +64,14 @@ ts_library(
 ts_library(
     name = "prefs",
     srcs = [
-        "declarations.d.ts",
         "prefs.ts",
     ],
+    isolated_typecheck = True,
     tsconfig = ":tsconfig",
     visibility = ["//dashboard/gnome:__pkg__"],
     deps = [
         ":settings",
+        "//dashboard/gnome/declarations",
         "//dashboard/gnome/spend:panelOrder",
     ],
 )
@@ -77,19 +79,17 @@ ts_library(
 ts_library(
     name = "settings",
     srcs = [
-        "declarations.d.ts",
         "settings.ts",
     ],
     isolated_typecheck = True,
     tsconfig = ":tsconfig",
     visibility = ["//dashboard/gnome:__subpackages__"],
-    deps = [],
+    deps = ["//dashboard/gnome/declarations"],
 )
 
 ts_library(
     name = "indicator",
     srcs = [
-        "declarations.d.ts",
         "indicator.ts",
     ],
     isolated_typecheck = True,
@@ -98,6 +98,7 @@ ts_library(
     deps = [
         ":lifecycle",
         ":status",
+        "//dashboard/gnome/declarations",
         "//gnome:dbus_ts",
     ],
 )
@@ -105,13 +106,12 @@ ts_library(
 ts_library(
     name = "session",
     srcs = [
-        "declarations.d.ts",
         "session.ts",
     ],
     isolated_typecheck = True,
     tsconfig = ":tsconfig",
     visibility = ["//dashboard/gnome:__subpackages__"],
-    deps = [],
+    deps = ["//dashboard/gnome/declarations"],
 )
 
 pkg_files(

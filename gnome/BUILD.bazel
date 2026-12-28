@@ -10,7 +10,6 @@ ts_config(
 ts_library(
     name = "shellTest",
     srcs = [
-        "declarations.d.ts",
         "shellTest.ts",
     ],
     isolated_typecheck = True,
@@ -19,14 +18,16 @@ ts_library(
         "//dashboard/gnome:__subpackages__",
         "//gnome/testing:__pkg__",
     ],
-    deps = [":dbus_ts"],
+    deps = [
+        ":dbus_ts",
+        "//dashboard/gnome/declarations",
+    ],
 )
 
 ts_library(
     name = "dbus_ts",
     srcs = [
         "dbus.ts",
-        "declarations.d.ts",
     ],
     isolated_typecheck = True,
     tsconfig = ":tsconfig",
@@ -34,7 +35,7 @@ ts_library(
         "//dashboard/gnome:__subpackages__",
         "//gnome/testing:__pkg__",
     ],
-    deps = [],
+    deps = ["//dashboard/gnome/declarations"],
 )
 
 pkg_files(
