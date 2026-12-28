@@ -220,7 +220,8 @@ Stopping preserves attachments; deletion releases them after teardown.
 
 An [`EnvironmentTemplate`](../controlplane/environments/templatespec/types.go) mixes the caller's
 choices, Agentplane's own Pod setup and a name for both. `CreateEnvironment` requires one, and the
-controller [rereads it at each start](../controlplane/environments/SPEC.md). Proposed split:
+controller [rereads it at each start](../controlplane/environments/SPEC.md). Split it
+(operator approved, 2026-12-28):
 
 | Part                                                 | Stored in                      | Used by                        |
 | ---------------------------------------------------- | ------------------------------ | ------------------------------ |
@@ -235,6 +236,12 @@ never a configuration's name.
 
 1. **Move Agentplane's setup out of templates** into deployment config read at each start. Check that
    the rendered Pods and VMs do not change and that a new image still arrives on suspend and resume.
+   Put the runner disk, egress sidecar, Pod tools and VM guest images in one ConfigMap. Flux keeps
+   committing tags to [`image-pins`](../../cluster/k8s/agentplane-staging/image-pins/kustomization.yaml),
+   and Kustomize fills them in there. The controller reads it through the Kubernetes API at each start.
+   Do not mount it: Reloader would restart `sessions` on every new image and reset idle timers.
+   A running Environment keeps its images until it stops. Later, the app could show that a restart
+   would apply newer ones.
    Pod templates also mount the BuildBuddy API key where commands run. Make that an explicit choice
    that needs a grant, off by default for agent launches.
 2. **Accept a typed spec** as an alternative to a template name and store it on the Environment.
