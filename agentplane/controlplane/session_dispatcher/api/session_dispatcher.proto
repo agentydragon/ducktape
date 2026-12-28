@@ -34,19 +34,18 @@ service SessionDispatcherService {
   rpc SetupThreadSubscription(SetupThreadSubscriptionRequest) returns (SetupThreadSubscriptionResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // List and watch also admit diagnostic service callers: read-only, creation keys omitted.
-  // Actions must delegate the inbox owner's Identity.
+  // List and watch also admit Dispatcher service callers: read-only, creation keys omitted.
   rpc ListSubscriptions(ListSubscriptionsRequest) returns (ListSubscriptionsResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "List up to 128 subscriptions for a Session inbox you own, in increasing version order. Start at zero and pass the last version as after_version for the next page."
+      description: "List up to 128 subscriptions for a Session inbox in increasing version order. The caller Identity must own the inbox. The Action Service profile can list other inboxes but receives no idempotency keys. Start at zero and pass the last version as after_version for the next page."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc GetSubscription(GetSubscriptionRequest) returns (GetSubscriptionResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Inspect one subscription for a Session inbox you own. Use a subscription_id from an inbox event to check the source, expiry and provider decision. An absent accepted field means the decision is pending."
+      description: "Inspect one subscription using the inbox owner's caller Identity. The Action Service profile cannot fetch individual subscriptions. Use a subscription_id from an inbox event to check the source, expiry and provider decision. An absent accepted field means the decision is pending."
     };
   }
   rpc RenewSubscription(RenewSubscriptionRequest) returns (RenewSubscriptionResponse) {}

@@ -299,8 +299,14 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = direct.Close() })
 	actions := dispatcherpb.NewSessionDispatcherServiceClient(direct)
-	if _, err := actions.ListSubscriptions(t.Context(), &dispatcherpb.ListSubscriptionsRequest{SessionId: foreign}); grpcstatus.Code(err) != codes.PermissionDenied {
-		t.Fatalf("list with the Actions service's own credentials: %v", err)
+	unkeyed := proto.CloneOf(foreignWatch)
+	unkeyed.IdempotencyKey = ""
+	listed, err := actions.ListSubscriptions(t.Context(), &dispatcherpb.ListSubscriptionsRequest{SessionId: foreign})
+	if err != nil || len(listed.Subscriptions) != 1 || !proto.Equal(listed.Subscriptions[0], unkeyed) {
+		t.Fatalf("list as Actions service = %v, %v; want only %v", listed, err, unkeyed)
+	}
+	if _, err := actions.GetSubscription(t.Context(), &dispatcherpb.GetSubscriptionRequest{SessionId: foreign, SubscriptionId: foreignWatch.SubscriptionId}); grpcstatus.Code(err) != codes.PermissionDenied {
+		t.Fatalf("get as Actions service: %v", err)
 	}
 	if hidden, _ := run("list_subscriptions", map[string]any{"session_id": foreign}); !notFound(hidden) {
 		t.Fatalf("another Identity's subscriptions = %+v", hidden)
