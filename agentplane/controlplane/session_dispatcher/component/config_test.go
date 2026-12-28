@@ -47,12 +47,38 @@ func TestSettingsLoadWithTheirDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := c.settings
+	limits := s.GetDispatchLimits()
+	if limits.GetActive() != 1024 || limits.GetRecentPerCategory() != 20 || limits.GetFilterCommands() != 1000 {
+		t.Errorf("unexpected dispatch limits: %v", limits)
+	}
 	if s.GetMaxQueuedPerSession() != 1000 ||
 		s.GetMailboxMessageBodyLimitBytes() != 32*1024 || s.GetUnacknowledgedMailboxMessagesPerSender() != 128 {
 		t.Errorf("omitted settings did not take their defaults: %v", s)
 	}
 	if c.databaseURL != "postgres://user:never-print-this@queue/dispatcher" {
 		t.Error("database URL was not read from its Secret variable")
+	}
+}
+
+func TestDispatchLimits(t *testing.T) {
+	c, err := loadTestConfig(t, requiredFile+"dispatch_limits: {active: 3, filter_commands: 1}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	limits := c.settings.GetDispatchLimits()
+	if limits.GetActive() != 3 || limits.GetRecentPerCategory() != 20 || limits.GetFilterCommands() != 1 {
+		t.Fatalf("partial dispatch limits: %v", limits)
+	}
+	for _, field := range []string{"active", "recent_per_category", "filter_commands"} {
+		invalidValues := []string{"0", "-1"}
+		if field != "filter_commands" {
+			invalidValues = append(invalidValues, "2147483647")
+		}
+		for _, invalid := range invalidValues {
+			if _, err := loadTestConfig(t, requiredFile+"dispatch_limits: {"+field+": "+invalid+"}\n"); err == nil {
+				t.Errorf("accepted %s=%s", field, invalid)
+			}
+		}
 	}
 }
 

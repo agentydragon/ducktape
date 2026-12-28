@@ -137,6 +137,7 @@ agentplane_vitest_test(
     deps = [
         ":client",
         ":dispatch_watch",
+        ":dispatch_workset",
         ":local_commands",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/fake-indexeddb",

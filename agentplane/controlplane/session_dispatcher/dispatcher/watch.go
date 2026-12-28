@@ -50,9 +50,12 @@ func (s *Service) subscribeDispatches(ctx context.Context, sessionID string) (<-
 	return changed, unsubscribe, nil
 }
 
-func dispatchFilter(filter *dispatcherpb.DispatchFilter) (*dispatcherpb.DispatchFilter, error) {
-	if filter == nil || len(filter.GetCommandIds()) > maxFilterCommands {
-		return nil, status.Error(codes.InvalidArgument, "dispatch filter is required and must name at most 1000 commands")
+func (s *Service) dispatchFilter(filter *dispatcherpb.DispatchFilter) (*dispatcherpb.DispatchFilter, error) {
+	if filter == nil {
+		return nil, status.Error(codes.InvalidArgument, "dispatch filter is required")
+	}
+	if limit := s.DispatchLimits.GetFilterCommands(); len(filter.GetCommandIds()) > int(limit) {
+		return nil, status.Errorf(codes.InvalidArgument, "dispatch filter must name at most %d commands", limit)
 	}
 	switch scope := filter.GetScope().(type) {
 	case *dispatcherpb.DispatchFilter_SessionId:
@@ -83,9 +86,14 @@ func (s *Service) WatchDispatches(request *dispatcherpb.WatchDispatchesRequest, 
 		if request.GetFilter() != nil {
 			return status.Error(codes.InvalidArgument, "dispatch workset cannot be combined with a filter")
 		}
-		return s.watchDispatchWorkset(ctx, caller, sessionID, request.GetResumeToken(), stream)
+		return s.watchDispatchWorkset(ctx, caller, sessionID, request.GetResumeToken(), request.GetAcceptDispatchLimits(), stream)
 	}
-	filter, err := dispatchFilter(request.GetFilter())
+	if limit := s.DispatchLimits.GetFilterCommands(); request.GetAcceptDispatchLimits() && len(request.GetFilter().GetCommandIds()) > int(limit) {
+		return s.sendWatchDispatch(ctx, stream, &dispatcherpb.WatchDispatchesResponse{
+			Frame: &dispatcherpb.WatchDispatchesResponse_FilterLimit{FilterLimit: limit},
+		})
+	}
+	filter, err := s.dispatchFilter(request.GetFilter())
 	if err != nil {
 		return err
 	}
