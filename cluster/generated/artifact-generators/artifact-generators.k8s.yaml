@@ -777,6 +777,11 @@ spec:
       name: monitoring-mktxp
       originRevision: "@repo"
     - copy:
+        - from: "@repo/cluster/generated/monitoring/ovh-path-probes/**"
+          to: "@artifact/cluster/generated/monitoring/ovh-path-probes/"
+      name: monitoring-ovh-path-probes
+      originRevision: "@repo"
+    - copy:
         - from: "@repo/cluster/generated/monitoring/smokeping/**"
           to: "@artifact/cluster/generated/monitoring/smokeping/"
       name: monitoring-smokeping
