@@ -110,21 +110,59 @@ func policySetDesired(ctx context.Context, service PolicyService, cr *v1alpha1.P
 	if err != nil {
 		return nil, err
 	}
-	_, previousUIDs, err := credentialReferences(previous)
-	if err != nil {
-		return nil, fmt.Errorf("read stored credential references: %w", err)
+	// Status identifies stored pins across reordering. Never use a status UID
+	// unless it is also in the service record.
+	hints := make(map[string]string)
+	previousUIDs := make(map[string]string)
+	anonymous := make(map[string]bool)
+	for _, rule := range previous.GetGrants() {
+		ref := grants.Credential(rule)
+		if ref == nil {
+			continue
+		}
+		name := ref.Name
+		if name == "" {
+			name = cr.Status.CredentialNames[ref.Uid]
+		}
+		if name == "" {
+			anonymous[ref.Uid] = true
+			continue
+		}
+		hints[ref.Uid] = name
+		if explicitUIDs[name] != "" || credentialPolicies[name].Resolve == v1alpha1.ReferenceResolveAlways {
+			continue
+		}
+		if other, ok := previousUIDs[name]; ok && other != ref.Uid {
+			return nil, fmt.Errorf("conflicting stored UIDs for credential %q; supply an explicit UID or use Always", name)
+		}
+		previousUIDs[name] = ref.Uid
 	}
-	resolved, err := resolveNamedUIDs(
-		ctx, credentialNames, previousUIDs, explicitUIDs, credentialPolicies, "credentials", egressCredentialUID(service),
-	)
+	lookup := egressCredentialUID(service)
+	resolved, err := resolveNamedUIDs(ctx, credentialNames, previousUIDs, explicitUIDs, credentialPolicies, "credentials", lookup)
 	if err != nil {
 		return nil, err
 	}
-	for _, rule := range spec.GetGrants() {
-		if credential := grants.Credential(rule); credential != nil {
-			credential.Uid = resolved[credential.GetName()]
+	for name, uid := range resolved {
+		if explicitUIDs[name] != "" && hints[uid] != name {
+			live, err := lookup(ctx, name)
+			if err != nil {
+				return nil, err
+			}
+			if live != uid {
+				return nil, fmt.Errorf("credential %q no longer matches its UID", name)
+			}
+		}
+		if len(anonymous) > 0 && !anonymous[uid] && previousUIDs[name] == "" && explicitUIDs[name] == "" && credentialPolicies[name].Resolve != v1alpha1.ReferenceResolveAlways {
+			return nil, fmt.Errorf("cannot associate credential %q with a stored UID; supply an explicit UID or use Always", name)
+		}
+		hints[uid] = name
+	}
+	for _, rule := range spec.Grants {
+		if ref := grants.Credential(rule); ref != nil {
+			ref.Uid, ref.Name = resolved[ref.Name], ""
 		}
 	}
+	cr.Status.CredentialNames = hints
 	return spec, nil
 }
 

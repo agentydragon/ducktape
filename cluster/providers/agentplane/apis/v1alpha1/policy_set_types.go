@@ -19,6 +19,8 @@ type PolicySetSpec struct {
 }
 
 type PolicySetStatus struct {
+	// CredentialNames associates observed credential UIDs with Crossplane names.
+	CredentialNames            map[string]string `json:"credentialNames,omitempty"`
 	xpv2.ManagedResourceStatus `json:",inline"`
 	AtProvider                 RecordObservation `json:"atProvider,omitempty"`
 }

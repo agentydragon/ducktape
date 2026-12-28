@@ -364,11 +364,26 @@ func TestPolicySetDesiredResolvesCredentialReferences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"api.example.test"}, CredentialRef: &resourcepb.CredentialRef{Name: "api-token", Uid: "credential-1"}}}}}}
+	want := &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"api.example.test"}, CredentialRef: &resourcepb.CredentialRef{Uid: "credential-1"}}}}}}
 	if !proto.Equal(got, want) {
 		t.Fatalf("resolved PolicySet = %v, want %v", got, want)
 	}
 
+	service.credentials["api-token"] = "credential-explicit"
+	observed, err := policySetDesired(ctx, service, cr, want)
+	if err != nil || !proto.Equal(observed, want) {
+		t.Fatalf("IfNotPresent changed the original pin: %v, %v", observed, err)
+	}
+	cr.Status.CredentialNames = nil
+	if _, err := policySetDesired(ctx, service, cr, want); err == nil {
+		t.Fatal("lost status allowed a replacement to be adopted")
+	}
+	cr.Spec.ReferencePolicies = &v1alpha1.PolicySetReferencePolicies{Credentials: map[string]v1alpha1.ReferencePolicy{"api-token": {Resolve: v1alpha1.ReferenceResolveAlways}}}
+	refreshed, err := policySetDesired(ctx, service, cr, want)
+	if err != nil || refreshed.GetGrants()[0].GetHttp().GetCredentialRef().GetUid() != "credential-explicit" {
+		t.Fatalf("Always did not refresh a lost pin: %v, %v", refreshed, err)
+	}
+	cr.Spec.ReferencePolicies = nil
 	cr.Spec.ForProvider.Grants[0].HTTP.CredentialRef.UID = "credential-explicit"
 	got, err = policySetDesired(ctx, service, cr, want)
 	if err != nil {
