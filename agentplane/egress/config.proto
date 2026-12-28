@@ -57,6 +57,8 @@ message Settings {
     (buf.validate.field).required = true,
     (buf.validate.field).duration.gt = {}
   ];
+  // Previous ConfigMaps omit this block and use the original HTTP pool limits.
+  UpstreamPools upstream_pools = 34;
   // Shared gRPC listener address serving rules, health and, when configured, EgressAdmin. Absent means 0.0.0.0:8081.
   string admin_listen_address = 12 [(buf.validate.field).string.min_len = 1];
   // Exact service SPIFFE IDs admitted to EgressAdmin methods; empty disables that API. Service-ID rules live in the
@@ -239,5 +241,26 @@ message DecisionWatchQueues {
       gte: 1
       lte: 1024
     }
+  ];
+}
+
+// One HTTP transport per admitted authority, pinned address and protocol.
+message UpstreamPools {
+  // At capacity, evict the least recently used transport and close its idle connections.
+  int32 max_cached_upstreams = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  int32 max_idle_per_upstream = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  google.protobuf.Duration idle_timeout = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  google.protobuf.Duration tls_handshake_timeout = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
   ];
 }

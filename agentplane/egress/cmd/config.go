@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/egressconfig"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/proxy"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
@@ -29,6 +30,7 @@ type config struct {
 	databaseURL    string
 	exemptNetworks []netip.Prefix
 	durations      durations
+	upstreamPools  proxy.UpstreamPoolLimits
 	githubAPI      githubAPI
 }
 
@@ -56,6 +58,22 @@ func resolveGitHubAPI(s *egressconfig.Settings) githubAPI {
 		enabled:                  true,
 		authorTimeout:            api.GetAuthorTimeout().AsDuration(),
 		stackPRLookupParallelism: int(api.GetStackPrLookupParallelism()),
+	}
+}
+
+func resolveUpstreamPools(p *egressconfig.UpstreamPools) proxy.UpstreamPoolLimits {
+	if p == nil {
+		// During rollout the new binary may start with the previous ConfigMap.
+		return proxy.UpstreamPoolLimits{
+			MaxCachedUpstreams: 256, MaxIdlePerUpstream: 4,
+			IdleTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second,
+		}
+	}
+	return proxy.UpstreamPoolLimits{
+		MaxCachedUpstreams:  int(p.GetMaxCachedUpstreams()),
+		MaxIdlePerUpstream:  int(p.GetMaxIdlePerUpstream()),
+		IdleTimeout:         p.GetIdleTimeout().AsDuration(),
+		TLSHandshakeTimeout: p.GetTlsHandshakeTimeout().AsDuration(),
 	}
 }
 
@@ -104,7 +122,8 @@ func loadConfig() (config, error) {
 	applyDefaults(settings)
 	c := config{
 		settings: settings, databaseURL: os.Getenv(databaseURLEnv),
-		durations: resolveDurations(settings), githubAPI: resolveGitHubAPI(settings),
+		upstreamPools: resolveUpstreamPools(settings.GetUpstreamPools()),
+		durations:     resolveDurations(settings), githubAPI: resolveGitHubAPI(settings),
 	}
 	for _, network := range settings.GetExemptNetworks() {
 		// The schema's ip_prefix rule already holds; this only converts.

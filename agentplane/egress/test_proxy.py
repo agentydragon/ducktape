@@ -42,7 +42,7 @@ from tenacity import AsyncRetrying, stop_after_attempt
 from agentplane.controlplane.environments.api import environment_service_pb2 as env_pb
 from agentplane.controlplane.environments.testing.controller_site import controller_site
 from agentplane.egress.api import egress_rules_pb2, egress_rules_pb2_grpc
-from agentplane.egress.config_pb2 import DecisionWatchQueues, Postgres, Settings
+from agentplane.egress.config_pb2 import DecisionWatchQueues, Postgres, Settings, UpstreamPools
 from agentplane.egress.resources import placeholder_of
 from agentplane.egress.sidecar.config_pb2 import PlatformRoute, RouteTransport
 from agentplane.egress.testing.go_replica import GoReplica, go_replica
@@ -209,6 +209,12 @@ def replica_settings(
     cert, key = ca
     return Settings(
         decision_watch_queues=DecisionWatchQueues(listener=2048, subscriber=16, window_subscriber=16),
+        upstream_pools=UpstreamPools(
+            max_cached_upstreams=256,
+            max_idle_per_upstream=4,
+            idle_timeout=Duration(seconds=90),
+            tls_handshake_timeout=Duration(seconds=10),
+        ),
         idle_timeout=Duration(seconds=120),
         read_header_timeout=Duration(seconds=30),
         postgres=Postgres(

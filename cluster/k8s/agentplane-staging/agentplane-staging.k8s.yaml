@@ -4034,6 +4034,11 @@ data:
       listener: 2048
       subscriber: 16
       window_subscriber: 16
+    upstream_pools:
+      max_cached_upstreams: 256
+      max_idle_per_upstream: 4
+      idle_timeout: 90s
+      tls_handshake_timeout: 10s
 immutable: false
 ---
 apiVersion: v1
