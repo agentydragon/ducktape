@@ -32,7 +32,7 @@ images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-github-observer
     newTag: devel-20261228092147-cbb8632 # {"$imagepolicy": "flux-system:agentplane-github-observer:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-thread-service
-    newTag: devel-20261228103559-28b6bd5 # {"$imagepolicy": "flux-system:agentplane-thread-service:tag"}
+    newTag: devel-20261228110902-ceeafe9 # {"$imagepolicy": "flux-system:agentplane-thread-service:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-history-service
     newTag: devel-20261228103551-28b6bd5 # {"$imagepolicy": "flux-system:agentplane-history-service:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environment-vm
