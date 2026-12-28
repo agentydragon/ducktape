@@ -11,7 +11,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"math"
 	"slices"
 	"time"
@@ -51,14 +50,14 @@ func NewStore(db *sql.DB, identities IdentityCatalog, identityUIDs auth.Identity
 }
 
 func (s *Store) liveIdentity(ctx context.Context, identity auth.Identity) (bool, error) {
-	if _, err := parseIdentityUID(identity); err != nil || identity.Name == "" {
+	if _, err := parseIdentityUID(identity); err != nil {
 		return false, nil
 	}
-	uid, found, err := s.identityUIDs.GetIdentityUID(ctx, identity.Name)
+	name, found, err := s.identityUIDs.GetIdentityName(ctx, identity.UID)
 	if err != nil {
 		return false, err
 	}
-	return found && uid != "" && uid == identity.UID, nil
+	return found && name != "", nil
 }
 
 // Resolve the selected UID from a current catalog, then recheck liveness
@@ -85,6 +84,7 @@ type grant struct {
 	id, connectionID       uuid.UUID
 	revision               int32
 	identity               *auth.Identity
+	originalIdentityName   string
 	issuer, clientID       string
 	status                 grantStatus
 	createdAt              time.Time
@@ -137,14 +137,14 @@ func parseIdentityUID(identity auth.Identity) (uuid.UUID, error) {
 	return uid, nil
 }
 
-func identityFromColumns(name *string, uid *uuid.UUID) (*auth.Identity, error) {
-	if name == nil && uid == nil {
+// identityFromColumns reads a stored bound identity by UID alone. A name
+// column, when present, is authoring residue: it is not required and is
+// ignored, so rows written before the name was dropped still read.
+func identityFromColumns(_ *string, uid *uuid.UUID) (*auth.Identity, error) {
+	if uid == nil {
 		return nil, nil
 	}
-	if name == nil || *name == "" || uid == nil {
-		return nil, fmt.Errorf("%w: incomplete Identity reference", errStored)
-	}
-	return &auth.Identity{Name: *name, UID: uid.String()}, nil
+	return &auth.Identity{UID: uid.String()}, nil
 }
 
 func withGrants(ctx context.Context, q *sqlcdb.Queries, rows []sqlcdb.ExternalConnection) ([]connection, error) {
@@ -171,9 +171,13 @@ func withGrants(ctx context.Context, q *sqlcdb.Queries, rows []sqlcdb.ExternalCo
 	}
 	for _, g := range grants {
 		owner := &connections[index[g.ConnectionID]]
+		originalName := ""
+		if g.OriginalIdentityName != nil {
+			originalName = *g.OriginalIdentityName
+		}
 		owner.grants = append(owner.grants, grant{
 			id: g.ID, connectionID: g.ConnectionID, revision: g.Revision, issuer: g.Issuer, clientID: g.ClientID,
-			identity: &auth.Identity{Name: g.OriginalIdentityName, UID: g.OriginalIdentityUID.String()}, status: grantStatus(g.Status),
+			identity: &auth.Identity{UID: g.OriginalIdentityUID.String()}, originalIdentityName: originalName, status: grantStatus(g.Status),
 			createdAt: g.CreatedAt, activatedAt: g.ActivatedAt, revokedAt: g.RevokedAt,
 		})
 	}
@@ -277,18 +281,18 @@ func changeConnection(
 	}
 	changed.version++
 	changed.updatedAt = now()
-	// NULL while the Connection is unbound.
-	var boundName *string
+	// NULL while the Connection is unbound. The bound identity is stored by
+	// UID alone; the name column is left untouched by new writes.
 	var boundUID *uuid.UUID
 	if changed.boundIdentity != nil {
 		uid, err := parseIdentityUID(*changed.boundIdentity)
 		if err != nil {
 			return changed, err
 		}
-		boundName, boundUID = &changed.boundIdentity.Name, &uid
+		boundUID = &uid
 	}
 	if err := q.UpdateConnection(ctx, sqlcdb.UpdateConnectionParams{
-		ID: changed.id, DisplayName: changed.displayName, BoundIdentityName: boundName, BoundIdentityUID: boundUID,
+		ID: changed.id, DisplayName: changed.displayName, BoundIdentityUID: boundUID,
 		Version: changed.version, UpdatedAt: changed.updatedAt,
 	}); err != nil {
 		return changed, err
@@ -332,7 +336,7 @@ func (s *Store) rebind(ctx context.Context, id uuid.UUID, expectedVersion int64,
 		if !live {
 			return false, status.Error(codes.FailedPrecondition, refusedCaller.Error())
 		}
-		if c.boundIdentity != nil && *c.boundIdentity == identity {
+		if c.boundIdentity != nil && c.boundIdentity.UID == identity.UID {
 			return false, nil
 		}
 		if err := s.claims.register(ctx, id, identity); err != nil {

@@ -94,6 +94,14 @@ func (c *claimed) boundIdentity(t *testing.T, id uuid.UUID) *auth.Identity {
 	if err != nil {
 		t.Error(err)
 	}
+	if identity != nil {
+		// The row is stored by UID alone; resolve the display name.
+		for _, live := range c.identities.identities {
+			if live.UID == identity.UID {
+				identity.Name = live.Name
+			}
+		}
+	}
 	return identity
 }
 
