@@ -185,7 +185,11 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 		SamplerServiceActor: ingressSettings.GetSamplerServiceActor(),
 		AppendMetrics:       appendMetrics,
 	}
+	follow := c.settings.GetFollowLimits()
 	history := storage.NewStore(readDB, storage.Options{
+		FollowLimits: storage.FollowLimits{
+			Entries: int(follow.GetEntries()), Settlements: int(follow.GetSettlements()), MaxBytes: int(follow.GetMaxBytes()),
+		},
 		SamplerServiceActor: ingressSettings.GetSamplerServiceActor(),
 	})
 	service := rpc.NewService(rpc.Options{

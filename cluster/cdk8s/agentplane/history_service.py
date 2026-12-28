@@ -170,6 +170,7 @@ class HistoryService(Construct):
             if env.native_session_handoff
             else None,
             ingress=ingress_settings,
+            follow_limits=config_pb2.FollowLimits(entries=128, settlements=128, max_bytes=1 << 20),
             fold_concurrency=4,
             fold_page_size=1000,
             fold_interval=Duration(seconds=2),

@@ -5602,6 +5602,10 @@ data:
     ingress_database_pool:
       max_open: 12
       max_idle: 6
+    follow_limits:
+      entries: 128
+      settlements: 128
+      max_bytes: 1048576
 immutable: false
 ---
 apiVersion: cilium.io/v2
