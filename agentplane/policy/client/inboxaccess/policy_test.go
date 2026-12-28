@@ -6,7 +6,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 
-	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
 )
 
@@ -123,11 +122,11 @@ func TestABindingNamingAnIdentityLetsItsLiveIncarnationSend(t *testing.T) {
 		Identity: &policypb.PolicyResourceIdentity{Namespace: testNamespace, Name: "test-binding"},
 		Spec:     &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: currentUID}}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: "set-uid"}}},
 	})
-	policy.PutIdentity(auth.Identity{Name: "test-agent", UID: currentUID})
-	if !Permits(policy, reader.Identity{Name: "test-agent", UID: currentUID}, recipient()) {
+	policy.PutIdentity(currentUID)
+	if !Permits(policy, reader.Identity{UID: currentUID}, recipient()) {
 		t.Error("the bound Identity may not send")
 	}
-	if Permits(policy, reader.Identity{Name: "test-agent", UID: formerUID}, recipient()) {
+	if Permits(policy, reader.Identity{UID: formerUID}, recipient()) {
 		t.Error("a predecessor incarnation of the bound Identity may send")
 	}
 	if Permits(policy, reader.ServiceAccount{Namespace: testNamespace, Name: "test-agent"}, recipient()) {

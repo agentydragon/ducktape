@@ -685,7 +685,7 @@ func TestStoragePoolIdentityRead(t *testing.T) {
 			})
 			identities := policy.View()
 			rules := access.NewIndex()
-			rules.PutIdentity(identity)
+			rules.PutIdentity(identity.UID)
 			if mode != "none" {
 				subject := &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: identity.UID}}}
 				if mode == "all" {

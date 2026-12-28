@@ -28,7 +28,7 @@ func TestIdentityResumeProjectionAndDelegatedAdmissionFollowCurrentGrant(t *test
 	environment.Spec.Identity.UID = identity.UID
 	objects.record(t, environment)
 	rules := access.NewIndex()
-	rules.PutIdentity(identity)
+	rules.PutIdentity(identity.UID)
 	var policyError error
 	manager, err := resume.NewManager(lifecycle.Options{
 		Namespace: discoveryNamespace, Objects: objects.objects, Records: objects.records(), Identities: policy.View(),
@@ -92,7 +92,7 @@ func TestDelegatedEnvironmentRead(t *testing.T) {
 	environment.Spec.Identity.UID = worker.UID
 	objects.record(t, environment)
 	rules := access.NewIndex()
-	rules.PutIdentity(identity)
+	rules.PutIdentity(identity.UID)
 	var policyError error
 	manager, err := resume.NewManager(lifecycle.Options{
 		Namespace: discoveryNamespace, Objects: objects.objects, Records: objects.records(), Identities: policy.View(),

@@ -122,7 +122,7 @@ func TestPassthroughPreservesDestinationTLSWithoutPolicyOrCallerHeaders(t *testi
 	if err := client.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	lab.index.Rules.DeleteIdentity(lab.workload.Identity.Name)
+	lab.index.Rules.DeleteIdentity(lab.workload.Identity.UID)
 	_, err = client.Read(make([]byte, 1))
 	var timeout net.Error
 	if err == nil || (errors.As(err, &timeout) && timeout.Timeout()) {

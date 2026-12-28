@@ -807,7 +807,7 @@ func (l *lab) identityCaller(t *testing.T) identityCaller {
 	name := "agent-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
 	identity := l.policy.CreateIdentityAndWait(t, name)
 	workload := workloadauthtesting.NewWorkloadForIdentity(t, kube, l.policy, runner.Namespace, name, identity)
-	l.index.Rules.PutIdentity(workload.Identity)
+	l.index.Rules.PutIdentity(workload.Identity.UID)
 	proxyTLS, err := l.proxyCA.Issue(t, workload.URI).ClientTLSConfig(peertls.EgressProxyURI)
 	if err != nil {
 		t.Fatal(err)

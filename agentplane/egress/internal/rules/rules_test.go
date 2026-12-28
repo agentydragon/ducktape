@@ -58,7 +58,7 @@ func binding(namespace string, identity auth.Identity, name string, sets ...stri
 
 func githubIndex(caller auth.Identity, namespace string) *policy.Index {
 	index := policy.NewIndex()
-	index.Rules.PutIdentity(caller)
+	index.Rules.PutIdentity(caller.UID)
 	index.Rules.PutPolicySet(policytest.Set(namespace, "github", githubRule, openRule))
 	index.Rules.PutPolicySet(policytest.Set(namespace, "other-only", openRule))
 	index.Rules.PutBinding(binding(namespace, caller, "b-sb", "github"))

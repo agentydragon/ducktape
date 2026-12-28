@@ -368,7 +368,7 @@ const (
 // identityRulesIndex grants testAgent one policy and the runner's ServiceAccount none.
 func identityRulesIndex(testAgent auth.Identity) *policy.Index {
 	index := policy.NewIndex()
-	index.Rules.PutIdentity(testAgent)
+	index.Rules.PutIdentity(testAgent.UID)
 	index.Rules.PutPolicySet(policytest.Set(testPolicyNS, rulesPolicyName, &resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{rulesHost}}}}))
 	index.Rules.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: testPolicyNS, Name: testAgent.Name},

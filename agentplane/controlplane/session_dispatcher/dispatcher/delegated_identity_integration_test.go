@@ -50,11 +50,11 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	ownerEnvironment := EnvironmentSnapshot{Name: owner.Environment.Name, UID: string(owner.Environment.UID)}
 	inventory := &authorityInventory{snapshot: ownerEnvironment, identity: ownerIdentity}
 	sessionRules := sessionaccess.NewIndex()
-	sessionRules.PutIdentity(other.Identity)
-	sessionRules.PutIdentity(owner.Identity)
+	sessionRules.PutIdentity(other.Identity.UID)
+	sessionRules.PutIdentity(owner.Identity.UID)
 	rules := access.NewIndex()
-	rules.PutIdentity(owner.Identity)
-	rules.PutIdentity(other.Identity)
+	rules.PutIdentity(owner.Identity.UID)
+	rules.PutIdentity(other.Identity.UID)
 	var policyError error
 
 	const actor = peertls.ActionsURI

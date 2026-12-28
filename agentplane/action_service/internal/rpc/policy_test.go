@@ -145,7 +145,7 @@ func TestIdentityActionPolicyUsesTheSameAuthorizationAndRedaction(t *testing.T) 
 				t.Fatalf("watch = %v, get = %v", got, want)
 			}
 			policy := got.GetActionPolicy()
-			if !policy.GetSynced() || !proto.Equal(policy.GetIdentity(), identity) || policy.GetSubject() != nil ||
+			if !policy.GetSynced() || !proto.Equal(policy.GetIdentity(), &identitypb.Identity{Uid: identity.Uid}) || policy.GetSubject() != nil ||
 				!slices.Equal(bindingNames(policy), []string{"admit-" + identity.GetName()}) || len(policy.GetAutoApproveIf()) != 1 {
 				t.Fatalf("Identity policy = %v", policy)
 			}
@@ -185,7 +185,7 @@ func TestIdentityPolicyWatchStaysWithTheSelectedUID(t *testing.T) {
 	}
 	initial, err := watch.Recv()
 	if err != nil || len(initial.GetActionPolicy().GetAutoApproveIf()) != 1 ||
-		!proto.Equal(initial.GetActionPolicy().GetIdentity(), &identitypb.Identity{Name: identity.Name, Uid: identity.UID}) {
+		!proto.Equal(initial.GetActionPolicy().GetIdentity(), &identitypb.Identity{Uid: identity.UID}) {
 		t.Fatalf("initial Identity policy = %v, %v", initial, err)
 	}
 
@@ -194,7 +194,7 @@ func TestIdentityPolicyWatchStaysWithTheSelectedUID(t *testing.T) {
 	successorRequest := &action_servicepb.GetActionPolicyRequest{IdentityUid: &successor.UID}
 	eventually.Eventually(t, "the successor's policy", func() bool {
 		got, err := s.client.GetActionPolicy(ctx, successorRequest)
-		return err == nil && proto.Equal(got.GetActionPolicy().GetIdentity(), &identitypb.Identity{Name: successor.Name, Uid: successor.UID}) &&
+		return err == nil && proto.Equal(got.GetActionPolicy().GetIdentity(), &identitypb.Identity{Uid: successor.UID}) &&
 			len(got.GetActionPolicy().GetAutoApproveIf()) != 0
 	})
 	cleared, err := watch.Recv()

@@ -47,7 +47,7 @@ func (i *Index) AdmitsIdentity(identity auth.Identity) (admitted, available bool
 		slog.Warn("workload SVID refused: the policy index is unavailable", "identity", identity.Name, "uid", identity.UID)
 		return false, false
 	}
-	if len(i.Rules.Bindings(reader.Identity(identity))) == 0 {
+	if len(i.Rules.Bindings(reader.Identity{UID: identity.UID})) == 0 {
 		slog.Warn("workload SVID refused: no live PolicyBinding names the Identity", "identity", identity.Name, "uid", identity.UID)
 		return false, true
 	}
