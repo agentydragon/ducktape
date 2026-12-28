@@ -2642,6 +2642,16 @@ or wire removal. Reserve retired protobuf numbers and names. Drop stored project
 after the last supported writer stops producing them. Test fresh install and upgrade with
 a same-name replacement. Track each cleanup until no service treats the name as the key.
 
+**Progress (December 28, 2026).** Identity and environment-target matching is UID-only:
+Identity lookups resolve by UID where the UID is already known (#28582); PolicyService
+selectors and Dispatcher reconcile resolve by UID first (#28584); stored subject
+IdentityRefs match by UID in the revoke paths (#28589); and EnvironmentTargetMatches /
+access Evaluate / inboxaccess match by UID alone, with no name confirmation (#28591).
+A name confirmation carries no security weight when the UID identifies the incarnation.
+Still open: CRD/proto name fields on stored references, history name-only search and
+name-carrying legacy rows, legacy placement decoding, and the identitycache dual
+name/UID index.
+
 ### `POLICY_DELETE_REFERENCED` — what deleting a policy record that others name does
 
 **Decision requested 2026-12-05.** No recommendation yet. For referenced
