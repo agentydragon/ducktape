@@ -26,7 +26,6 @@ const COMMAND_TARGET: { environmentUid: string } = {
 };
 
 const queuedReasons: Map<string, string> = new Map();
-const DISPATCH_WITH_LONG_REASON: string = "5034baaf-0000-4000-8000-000000000001";
 const dispatchWorksets: Map<string, MessageInitShape<typeof DispatchWorksetSchema>> = new Map();
 const dispatchDetails: Map<string, MessageInitShape<typeof DispatchSchema>> = new Map();
 const noticeAcknowledgements: Map<
@@ -213,11 +212,14 @@ export async function rememberDispatch(threadId: string = RUNNING_THREAD): Promi
   });
 }
 
-export function dispatchWorkset(withNoticeVersions = false): void {
+export function dispatchWorkset(withNoticeVersions = false): { queued: string; unknown: string; cancelled: string } {
+  const queued = "7988d401-0000-4000-8000-000000000002";
+  const cancelled = "2e08b63a-0000-4000-8000-000000000003";
+  const unknown = "5034baaf-0000-4000-8000-000000000001";
   const reason =
     "Runner connection was lost while setting the model. The Runtime recorded the command, but the Dispatcher could not obtain an outcome before the Environment became unavailable. A later History update may still establish the result. The last response mentioned the disconnected execution stream.";
   const issue = {
-    commandId: DISPATCH_WITH_LONG_REASON,
+    commandId: unknown,
     operation: Operation.CHANGE_MODEL,
     state: DeliveryState.UNKNOWN,
     updatedAt: timestampAgo(1_000),
@@ -234,7 +236,7 @@ export function dispatchWorkset(withNoticeVersions = false): void {
   dispatchWorksets.set(RUNNING_THREAD, {
     active: [
       {
-        commandId: "7988d401-0000-4000-8000-000000000002",
+        commandId: queued,
         operation: Operation.SUBMIT_INPUT,
         state: DeliveryState.QUEUED_IN_DISPATCHER,
         reason: "sandbox_resuming",
@@ -246,25 +248,26 @@ export function dispatchWorkset(withNoticeVersions = false): void {
     ],
     recentAdmittedOrCancelled: [
       {
-        commandId: "2e08b63a-0000-4000-8000-000000000003",
+        commandId: cancelled,
         operation: Operation.INTERRUPT_TURN,
         state: DeliveryState.CANCELLED_IN_DISPATCHER,
       },
     ],
     moreRecentIssuesAvailable: true,
   });
-  dispatchDetails.set("7988d401-0000-4000-8000-000000000002", {
+  dispatchDetails.set(queued, {
     sessionId: RUNNING_THREAD,
-    commandId: "7988d401-0000-4000-8000-000000000002",
+    commandId: queued,
     operation: Operation.SUBMIT_INPUT,
     state: DeliveryState.QUEUED_IN_DISPATCHER,
     command: {
-      commandId: "7988d401-0000-4000-8000-000000000002",
+      commandId: queued,
       operation: { case: "submitInput", value: { text: "Continue when the Environment is ready." } },
     },
   });
   dispatchDetails.set(issue.commandId, { ...issue, reason, sessionId: RUNNING_THREAD });
   if (withNoticeVersions) dispatchDetails.set(failed.commandId, { ...failed, sessionId: RUNNING_THREAD });
+  return { queued, unknown, cancelled };
 }
 
 type ThreadEntityRows = (threadId: string) => ThreadEntity[];

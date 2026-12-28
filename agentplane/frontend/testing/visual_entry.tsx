@@ -1582,7 +1582,7 @@ const visualHarness = {
 };
 export interface HistoryControls {
   mountSession(session: "idle" | "running"): void;
-  dispatchWorkset(): void;
+  dispatchWorkset(): ReturnType<typeof dispatchWorkset>;
   setState(state: FixtureSyncState): void;
   ageOutage(milliseconds: number): void;
 }

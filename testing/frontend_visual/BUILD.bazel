@@ -8,6 +8,7 @@ filegroup(
     srcs = [
         "assets/chromium_font_preferences.json",
         "assets/frozen_clock.js",
+        ":capture_diagnostics_js",
         ":noto_color_emoji",
     ],
     visibility = ["//agentplane/frontend/testing:__pkg__"],

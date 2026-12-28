@@ -1,20 +1,17 @@
 /// <reference types="node" />
-import {
-  constants,
-  linkSync,
-  unlinkSync,
-  copyFileSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
+import * as fs from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium, type Locator, type Page } from "playwright-core";
 import { createHash } from "node:crypto";
 
 import { expect } from "vitest";
+
+declare global {
+  interface Window {
+    captureDiagnostics(targets: [Element]): { clip: { x: number; y: number; width: number; height: number } };
+  }
+}
 
 interface Viewport {
   width: number;
@@ -36,7 +33,7 @@ function publish(caseId: string, role: "trace" | "screenshot", source: string, c
     .update(JSON.stringify([caseId, checkpoint, role]))
     .digest("hex");
   const root = join(env("TEST_UNDECLARED_OUTPUTS_DIR"), "test-outputs");
-  for (const dir of ["files", "records"]) mkdirSync(join(root, dir), { recursive: true });
+  for (const dir of ["files", "records"]) fs.mkdirSync(join(root, dir), { recursive: true });
   const path = "files/" + key + (role === "trace" ? ".zip" : ".png");
   const record = {
     schema: "ducktape.test-output.v1",
@@ -47,11 +44,11 @@ function publish(caseId: string, role: "trace" | "screenshot", source: string, c
     label: checkpoint ?? caseId,
     title: "Agentplane: history",
   };
-  copyFileSync(source, join(root, path), constants.COPYFILE_EXCL);
+  fs.copyFileSync(source, join(root, path), fs.constants.COPYFILE_EXCL);
   const temp = join(root, key + ".tmp");
-  writeFileSync(temp, JSON.stringify(record), { flag: "wx" });
-  linkSync(temp, join(root, "records", key + ".json"));
-  unlinkSync(temp);
+  fs.writeFileSync(temp, JSON.stringify(record), { flag: "wx" });
+  fs.linkSync(temp, join(root, "records", key + ".json"));
+  fs.unlinkSync(temp);
 }
 
 export async function run(
@@ -62,17 +59,17 @@ export async function run(
   const root = env("TEST_SRCDIR");
   const workspace = join(root, env("TEST_WORKSPACE"));
   const assets = join(workspace, "testing/frontend_visual/assets");
-  const profile = mkdtempSync(join(env("TEST_TMPDIR"), "profile-"));
-  mkdirSync(join(profile, "Default"));
-  copyFileSync(join(assets, "chromium_font_preferences.json"), join(profile, "Default/Preferences"));
+  const profile = fs.mkdtempSync(join(env("TEST_TMPDIR"), "profile-"));
+  fs.mkdirSync(join(profile, "Default"));
+  fs.copyFileSync(join(assets, "chromium_font_preferences.json"), join(profile, "Default/Preferences"));
   const fonts = join(profile, "fonts.conf");
-  writeFileSync(
+  fs.writeFileSync(
     fonts,
     `<fontconfig><include>/etc/fonts/fonts.conf</include>
     <dir>${dirname(join(root, env("DEJAVU")))}</dir><dir>${join(workspace, "testing/frontend_visual/fonts")}</dir>
     <cachedir>${profile}/font-cache</cachedir></fontconfig>`
   );
-  const flags = JSON.parse(readFileSync(join(workspace, "testing/browser/chromium-flags.json"), "utf8")) as {
+  const flags = JSON.parse(fs.readFileSync(join(workspace, "testing/browser/chromium-flags.json"), "utf8")) as {
     containerBase: string[];
     deterministicExtra: string[];
   };
@@ -92,8 +89,9 @@ export async function run(
     reducedMotion: "reduce",
   });
   try {
-    const clock = readFileSync(join(assets, "frozen_clock.js"), "utf8");
-    await context.addInitScript(`(() => { ${clock} frozenClock(1738411200000); })()`);
+    const asset = (name: string) => fs.readFileSync(join(assets, name), "utf8");
+    await context.addInitScript(`(() => { ${asset("frozen_clock.js")} frozenClock(1738411200000);
+window.captureDiagnostics = ${asset("capture_diagnostics.js")} })()`);
     const page = await context.newPage();
     const errors: Error[] = [];
     page.on("pageerror", (e) => errors.push(e));
@@ -131,18 +129,7 @@ export async function run(
         }
         expect(errors).toEqual([]);
         const path = join(profile, "capture.png");
-        // Match the Python visual harness: clip in document coordinates and round both edges.
-        const clip = await target?.evaluate((element) => {
-          const box = element.getBoundingClientRect();
-          const x = Math.round(box.left + window.scrollX);
-          const y = Math.round(box.top + window.scrollY);
-          return {
-            x,
-            y,
-            width: Math.round(box.right + window.scrollX) - x,
-            height: Math.round(box.bottom + window.scrollY) - y,
-          };
-        });
+        const clip = await target?.evaluate((element) => window.captureDiagnostics([element]).clip);
         await page.screenshot({ path, clip, fullPage: clip !== undefined });
         publish(caseId, "screenshot", path, checkpoint);
       });

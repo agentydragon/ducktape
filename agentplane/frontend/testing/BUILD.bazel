@@ -550,6 +550,7 @@ agentplane_vitest_test(
     deps = [
         ":visual_entry_lib",
         ":visual_page",
+        "//:node_modules/playwright-core",
         "//:node_modules/vitest",
     ],
 )
