@@ -82,6 +82,49 @@ func TestBindingWritesNeedUIDPins(t *testing.T) {
 	}
 }
 
+func TestPolicyBindingReadChecksIdentityUIDProjection(t *testing.T) {
+	uid := uuid.MustParse(identityUID)
+	otherUID := uuid.MustParse(setUID)
+	makeRecord := func(subject *resourcepb.Subject, storedUID uuid.NullUUID) PolicyRecord {
+		return PolicyRecord{
+			Kind: Binding, Name: "binding", UID: uuid.New(), IdentityUID: storedUID,
+			Proto: &recordspb.PolicyBinding{Spec: &resourcepb.PolicyBindingSpec{Subject: subject}},
+		}
+	}
+	identitySubject := func(raw string) *resourcepb.Subject {
+		return &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: raw}}}
+	}
+	allIdentities := &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}}
+	serviceAccount := &resourcepb.Subject{Namespace: "tools", Name: "account"}
+	for name, tc := range map[string]struct {
+		record  PolicyRecord
+		wantErr bool
+	}{
+		"identity UIDs agree":        {makeRecord(identitySubject(identityUID), uuid.NullUUID{UUID: uid, Valid: true}), false},
+		"identity UID differs":       {makeRecord(identitySubject(setUID), uuid.NullUUID{UUID: uid, Valid: true}), true},
+		"identity column is missing": {makeRecord(identitySubject(identityUID), uuid.NullUUID{}), true},
+		"allIdentities has no UID":   {makeRecord(allIdentities, uuid.NullUUID{}), false},
+		"allIdentities has a UID":    {makeRecord(allIdentities, uuid.NullUUID{UUID: uid, Valid: true}), true},
+		"ServiceAccount has no UID":  {makeRecord(serviceAccount, uuid.NullUUID{}), false},
+		"ServiceAccount has a UID":   {makeRecord(serviceAccount, uuid.NullUUID{UUID: otherUID, Valid: true}), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			wire, err := proto.Marshal(tc.record.Proto)
+			if err != nil {
+				t.Fatal(err)
+			}
+			row := sqlcdb.PolicyByNameRow{
+				Kind: string(tc.record.Kind), Name: tc.record.Name, UID: tc.record.UID, Revision: 1,
+				IdentityUID: ownerID(tc.record.IdentityUID), Record: wire,
+			}
+			_, err = policyRecord(row, nil)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("policyRecord() error = %v, wantErr %t", err, tc.wantErr)
+			}
+		})
+	}
+}
+
 func TestPolicyEnvironmentOwnerRequiresOneCanonicalUID(t *testing.T) {
 	record := identityBinding()
 	binding := record.Proto.(*recordspb.PolicyBinding)

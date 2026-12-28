@@ -84,6 +84,7 @@ import {
 } from "../../policy/api/policy_service_pb";
 import { EgressAdminService, WatchDecisionsResponseSchema } from "../../egress/api/egress_admin_pb";
 import { SubjectSchema } from "../../policy/api/policy_types_pb";
+import { bindingSubjectIdentityUid } from "../policy/metadata";
 import { ConnectionService } from "../../mcp_edge/api/connection_service_pb";
 import {
   EnvironmentService,
@@ -1159,9 +1160,8 @@ registerRoutes(
       input.selector.case === "everyIdentity"
         ? identityBindings
         : identityUid !== null
-          ? identityBindings.filter((item) => item.subjectIdentityUid === identityUid)
+          ? identityBindings.filter((item) => bindingSubjectIdentityUid(item) === identityUid)
           : BINDINGS.map((item) => clone(PolicyBindingSchema, item)).map((item) => {
-              item.subjectIdentityUid = "";
               item.spec!.subject = create(SubjectSchema, subject);
               return item;
             });

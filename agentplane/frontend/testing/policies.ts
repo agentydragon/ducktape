@@ -111,7 +111,6 @@ export const BINDINGS: PolicyBinding[] = [
 ].map(({ name, source, sets, state, expires, generation = 1n }) =>
   create(PolicyBindingSchema, {
     identity: { namespace: "agentplane-visual", name, uid: `binding-${name}` },
-    subjectIdentityUid: "identity-environment-policy-identity",
     generation,
     labels: source === "git" ? { "kustomize.toolkit.fluxcd.io/name": "harness" } : {},
     environmentOwner: source === "sandbox" ? { uid: "sandbox-uid", controllerManaged: true } : undefined,

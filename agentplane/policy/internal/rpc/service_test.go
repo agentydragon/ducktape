@@ -621,6 +621,16 @@ func identityBinding(name, identity string) *identitystore.PolicyRecord {
 	return bound
 }
 
+func allIdentitiesBinding(name string) *identitystore.PolicyRecord {
+	return &identitystore.PolicyRecord{
+		Kind: identitystore.Binding, Name: name, UID: uuid.New(),
+		Proto: &recordspb.PolicyBinding{Generation: 1, Spec: &resourcepb.PolicyBindingSpec{
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}},
+			PolicySetRefs: requestedSets([]string{"base"}),
+		}},
+	}
+}
+
 func identityCredential(namespace, name string, identity *identitySeed) *registration.Registration {
 	return &registration.Registration{
 		Namespace: namespace, Name: name, Holder: testStandingHolder,
@@ -628,29 +638,20 @@ func identityCredential(namespace, name string, identity *identitySeed) *registr
 	}
 }
 
-func TestBindingMessageUsesOnlyTheStoredIdentityUIDField(t *testing.T) {
-	storedUID := uuid.New()
-	claimedUID := uuid.New()
+func TestBindingMessagePreservesTheTypedIdentitySubject(t *testing.T) {
+	uid := uuid.New()
 	record := identitystore.PolicyRecord{
-		Kind: identitystore.Binding, Name: "agent-grant", UID: uuid.New(), IdentityUID: uuid.NullUUID{UUID: storedUID, Valid: true},
+		Kind: identitystore.Binding, Name: "agent-grant", UID: uuid.New(), IdentityUID: uuid.NullUUID{UUID: uid, Valid: true},
 		Proto: &recordspb.PolicyBinding{Spec: &resourcepb.PolicyBindingSpec{
-			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "agent", Uid: claimedUID.String()}}},
+			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "agent", Uid: uid.String()}}},
 		}},
 	}
 	message, err := PolicyBindingMessage(record, policyNS)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := message.GetSubjectIdentityUid(); got != storedUID.String() {
-		t.Fatalf("subject_identity_uid = %q, want stored UID %q", got, storedUID)
-	}
-	record.IdentityUID = uuid.NullUUID{}
-	message, err = PolicyBindingMessage(record, policyNS)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := message.GetSubjectIdentityUid(); got != "" {
-		t.Fatalf("subject_identity_uid without a stored Identity FK = %q, want empty", got)
+	if got := message.GetSpec().GetSubject().GetIdentity().GetUid(); got != uid.String() {
+		t.Fatalf("typed subject UID = %q, want %q", got, uid)
 	}
 }
 
@@ -660,7 +661,7 @@ func TestIdentityBindingWatchesSelectOnlyIdentitySubjects(t *testing.T) {
 	secondBinding := identityBinding("second-other", otherIdentity.Name)
 	api, _ := fixture(t, identity, otherIdentity,
 		identityBinding("names-agent", identity.Name), identityBinding("names-other", otherIdentity.Name),
-		secondBinding, binding("account", "fake-agent", "base"))
+		secondBinding, allIdentitiesBinding("everyone"), binding("account", "fake-agent", "base"))
 	byUID := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_IdentityUid{IdentityUid: identity.UID}}
 	otherUID := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_IdentityUid{IdentityUid: otherIdentity.UID}}
 	absentUID := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_IdentityUid{IdentityUid: uuid.NewString()}}
@@ -673,20 +674,24 @@ func TestIdentityBindingWatchesSelectOnlyIdentitySubjects(t *testing.T) {
 		{byUID, []string{"names-agent"}},
 		{otherUID, []string{"names-other", "second-other"}},
 		{absentUID, nil},
-		{every, []string{"names-agent", "names-other", "second-other"}},
+		{every, []string{"everyone", "names-agent", "names-other", "second-other"}},
 		{account, []string{"account"}},
 	} {
 		got := bindingWatchSnapshot(t, api["app"], tc.request)
 		var names []string
 		for _, item := range got {
-			names = append(names, item.GetIdentity().GetName())
+			name := item.GetIdentity().GetName()
+			names = append(names, name)
 			wantUID := map[string]string{
 				"names-agent":  identity.UID,
 				"names-other":  otherIdentity.UID,
 				"second-other": otherIdentity.UID,
-			}[item.GetIdentity().GetName()]
-			if wantUID != "" && item.GetSubjectIdentityUid() != wantUID {
-				t.Errorf("%s subject Identity UID = %q, want %q", item.GetIdentity().GetName(), item.GetSubjectIdentityUid(), wantUID)
+			}[name]
+			if gotUID := item.GetSpec().GetSubject().GetIdentity().GetUid(); gotUID != wantUID {
+				t.Errorf("%s typed subject Identity UID = %q, want %q", name, gotUID, wantUID)
+			}
+			if gotAll := item.GetSpec().GetSubject().GetAllIdentities(); gotAll != (name == "everyone") {
+				t.Errorf("%s allIdentities = %t, want %t", name, gotAll, name == "everyone")
 			}
 		}
 		if !reflect.DeepEqual(names, tc.want) {

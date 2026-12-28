@@ -12,7 +12,6 @@ const identity = create(IdentitySchema, { identity: { namespace: "policies", nam
 function binding(name: string, subject: string, ownerUid: string | null, legacyOwnerReference = false) {
   return create(PolicyBindingSchema, {
     identity: { namespace: "policies", name, uid: `uid-${name}` },
-    subjectIdentityUid: subject === "fake-agent" ? (ownerUid ?? "current") : "",
     labels: ownerUid && !legacyOwnerReference ? { [IDENTITY_UID_LABEL]: ownerUid } : {},
     ownerReferences: ownerUid && legacyOwnerReference ? [{ kind: "Identity", name: subject, uid: ownerUid }] : [],
     spec: {
@@ -51,9 +50,12 @@ it("splits the bindings naming an identity into its own and those referencing it
 it("keeps retired Environment owners from qualifying for Identity cleanup", () => {
   const legacy = create(PolicyBindingSchema, {
     identity: { name: "legacy", uid: "binding-uid" },
-    subjectIdentityUid: "current",
     labels: { [IDENTITY_UID_LABEL]: "current" },
     ownerReferences: [{ kind: "Sandbox", uid: "environment-uid" }],
+    spec: {
+      subject: { selector: { case: "identity", value: { uid: "current" } } },
+      policySetRefs: [{ uid: "base-uid" }],
+    },
   });
   expect(identityBindings(identity, [legacy])).toEqual({ own: [], referencing: [legacy] });
 });
