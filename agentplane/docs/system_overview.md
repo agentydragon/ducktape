@@ -133,6 +133,7 @@ flowchart LR
     edge -->|authenticated ActionService gRPC| actions
     edge -->|public MCP client metadata: gRPC| actions
     notif -->|GitHub watches and events: mTLS| gw
+    actions -->|Repository visibility and refresh hints: mTLS| notif
     actions -->|sessions:8080; Actions SVID mTLS: Session commands; typed envelope for delegation| gw
     actions -->|sessions:8080; EnvironmentService: Actions SVID mTLS for orchestration launches and reads; typed delegation for list/get/resume| sandboxctl
     actions -->|Actions SVID mTLS: Session reads; typed envelope for delegation| hs
@@ -856,7 +857,7 @@ their method-specific authentication exceptions.
 ```mermaid
 flowchart LR
     app[App service SVID] -->|mTLS plus operator OIDC| actions[Action Service]
-    actions -->|mTLS: GitHub reads| observer[GitHub Observer]
+    actions -->|mTLS: repository visibility and refresh hints| observer[GitHub Observer]
     mcp[MCP edge service SVID] -->|mTLS + typed Connection delegation| actions
     session[Configured Session service actor] -->|mTLS + typed Session delegation| actions
     workload[Live workload Identity SVID] -->|mTLS: Identity grants| actions

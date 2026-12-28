@@ -17,7 +17,6 @@ go_library(
         "//agentplane/action_service/internal/admission/catalog",
         "//agentplane/action_service/internal/store",
         "//agentplane/action_service/internal/worker",
-        "//agentplane/github_observer/api:reads_go_proto",
         "//agentplane/grpc/actionstatus",
         "//agentplane/identity/auth/grpc",
         "//agentplane/proto:action_go_proto",

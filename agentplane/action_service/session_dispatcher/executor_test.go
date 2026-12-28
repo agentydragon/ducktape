@@ -6,13 +6,8 @@ import (
 	"errors"
 	"maps"
 	"slices"
-	"strings"
 	"testing"
 	"time"
-
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
-	"github.com/agentydragon/ducktape/agentplane/github_observer/api/readspb"
-	"github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
@@ -268,84 +263,14 @@ func TestExecutorOffersOnlySessionActions(t *testing.T) {
 	executortest.AssertProperties(t, actions[contract.ActionChangeEffort].InputSchema,
 		[]string{"command_id", "effort", "session_id"}, []string{"command_id", "effort", "session_id"})
 	got := slices.Sorted(maps.Keys(actions))
-	if want := []string{"attach", "cancel_dispatch", "change_model", "change_reasoning_effort", "create", "get_dispatch", "get_github_watch", "get_session", "interrupt_turn", "list_sessions", "submit_input"}; !slices.Equal(got, want) {
+	if want := []string{"attach", "cancel_dispatch", "change_model", "change_reasoning_effort", "create", "get_dispatch", "get_session", "interrupt_turn", "list_sessions", "submit_input"}; !slices.Equal(got, want) {
 		t.Fatalf("offered actions = %v, want %v", got, want)
 	}
 	for _, action := range got {
 		for _, mode := range []executionprofile.Mode{executionprofile.CallerIdentity, executionprofile.ActionService} {
-			want := action != contract.ActionGitHubWatch || mode == executionprofile.CallerIdentity
-			if executor.SupportsExecutionProfile(action, mode) != want {
-				t.Errorf("action %s support for %s: want %t", action, mode, want)
+			if !executor.SupportsExecutionProfile(action, mode) {
+				t.Errorf("action %s does not support %s", action, mode)
 			}
 		}
-	}
-}
-
-type observationClient struct {
-	readspb.GitHubObservationsServiceClient
-	calls int
-}
-
-func (c *observationClient) GetPullRequest(_ context.Context, w *readspb.GetPullRequestRequest, _ ...grpc.CallOption) (*readspb.GetPullRequestResponse, error) {
-	c.calls++
-	if w.SubscriptionId != serviceexectest.CommandID {
-		return nil, status.Error(codes.NotFound, "unknown watch")
-	}
-	return &readspb.GetPullRequestResponse{PullRequest: &readspb.PullRequestSnapshot{Repository: "org/repo", Number: 7, HeadSha: "abc", Checks: []*readspb.Check{{Conclusion: "failure"}}, Reviews: []*readspb.Review{{State: "APPROVED"}}, ReviewList: &readspb.Freshness{CheckedAtUnixMillis: new(int64(123))}}}, nil
-}
-
-func (c *observationClient) GetBranch(_ context.Context, _ *readspb.GetBranchRequest, _ ...grpc.CallOption) (*readspb.GetBranchResponse, error) {
-	c.calls++
-	return &readspb.GetBranchResponse{Branch: &readspb.BranchSnapshot{Repository: "org/repo", Branch: "main", HeadSha: new("def")}}, nil
-}
-
-func TestGitHubWatchUsesDelegatedSubscription(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		branch    string
-		wantCalls int
-		want      string
-	}{
-		{"pull request", "", 1, "APPROVED"}, {"branch", "main", 1, "def"}, {"branch mismatch", "Main", 1, ""}, {"not owned", "", 0, ""}, {"cancelled", "", 0, ""}, {"expired", "", 0, ""}, {"pending", "", 0, ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			subject := &notificationspb.GitHubSubject{Subject: &notificationspb.GitHubSubject_PullRequest{PullRequest: &notificationspb.PullRequestSubject{Number: 7}}}
-			if tc.branch != "" {
-				subject.Subject = &notificationspb.GitHubSubject_Branch{Branch: &notificationspb.BranchSubject{Name: tc.branch}}
-			}
-			sub := &dispatcherpb.MailboxSubscription{SessionId: serviceexectest.SessionID, SubscriptionId: serviceexectest.CommandID, Accepted: new(true), ExpiresAt: timestamppb.New(time.Now().Add(time.Hour)), Source: &notificationspb.Source{Provider: &notificationspb.Source_Github{Github: &notificationspb.GitHubSource{Repository: "Org/Repo", Subject: subject}}}}
-			switch tc.name {
-			case "not owned":
-				sub = nil
-			case "cancelled":
-				sub.Cancelled = true
-			case "expired":
-				sub.ExpiresAt = timestamppb.New(time.Now().Add(-time.Hour))
-			case "pending":
-				sub.Accepted = nil
-			}
-			observer := new(observationClient)
-			executor := serviceexectest.NewDelegatedExecutor(t, &serviceexectest.RecordingBackend{Subscription: sub}, func(caller, service serviceexec.Peers, budget time.Duration) (*serviceexec.Executor, error) {
-				caller.Observations = observer
-				return sessiondispatcher.NewExecutor(caller, service, budget)
-			}, false)
-			outcome, err := executor.Attempt(t.Context(), requestFor(contract.ActionGitHubWatch, map[string]string{"session_id": serviceexectest.SessionID, "subscription_id": serviceexectest.CommandID}))
-			if err != nil || observer.calls != tc.wantCalls || (outcome.State == store.ExecutionSucceeded) != (tc.want != "") {
-				t.Fatalf("calls=%d outcome=%+v err=%v", observer.calls, outcome, err)
-			}
-			if tc.want != "" {
-				var envelope map[string]json.RawMessage
-				field := "pull_request"
-				if tc.branch != "" {
-					field = "branch"
-				}
-				if err := json.Unmarshal(outcome.Result, &envelope); err != nil || len(envelope) != 1 || !strings.Contains(string(envelope[field]), tc.want) {
-					t.Fatalf("expected %s wrapper, got %s", field, outcome.Result)
-				}
-			}
-			if tc.name == "pull request" && (!strings.Contains(string(outcome.Result), "failure") || !strings.Contains(string(outcome.Result), "checked_at_unix_millis")) {
-				t.Fatalf("missing checks or freshness: %s", outcome.Result)
-			}
-		})
 	}
 }
