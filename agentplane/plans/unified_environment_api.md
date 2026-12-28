@@ -24,9 +24,11 @@ automatic approval within limits for the caller's own Environments. Every PR mus
 once deployed (operator, 2026-12-28).
 
 ```text
-CreateEnvironment {name: build-1, actingIdentityUid: A, spec: {kubernetes: {pod: {
-  resources: {cpu: "2", memory: 4Gi, ephemeralStorage: 24Gi},
-  workspace: {scratch: {sizeLimit: 20Gi}}}}}} → {uid: E}
+CreateEnvironment {name: build-1, actingIdentityUid: A, spec: {
+  workspace: {scratch: {sizeLimit: 20Gi}},
+  kubernetes: {pod: {resources: {
+    requests: {cpu: "1", memory: 4Gi, ephemeralStorage: 24Gi},
+    limits: {cpu: "2", memory: 4Gi, ephemeralStorage: 24Gi}}}}}} → {uid: E}
 ```
 
 Field names are illustrative. This adds scratch storage to the Pod spec from the template work.
@@ -139,15 +141,15 @@ ephemeral storage budget.
 ```text
 CreateVolume {uid: W, poolUid: P, purpose: VOLUME_PURPOSE_WORKSPACE,
   layout: VOLUME_LAYOUT_DIRECTORY_TREE, capacityBytes: "21474836480"} → {volume: {uid: W}}
-pod = {resources: {cpu: "2", memory: 4Gi, ephemeralStorage: 24Gi},
-  workspace: {volumeUid: W}, tmp: {sizeLimit: 20Gi}}
+pod = {resources: {limits: {cpu: "2", memory: 4Gi, ephemeralStorage: 24Gi}, requests: …},
+  tmp: {sizeLimit: 20Gi}}
 CreateEnvironment {name: build-1, actingIdentityUid: A,
-  spec: {kubernetes: {pod: pod}}} → {uid: E}
+  spec: {workspace: {volumeUid: W}, kubernetes: {pod: pod}}} → {uid: E}
 # Wait for readiness, build in W and close the execution stream.
 DeleteEnvironment {environmentUid: E} → {}
 # Wait for W to detach. W stays charged to P until retirement.
 CreateEnvironment {name: build-2, actingIdentityUid: A,
-  spec: {kubernetes: {pod: pod}}} → {uid: F}
+  spec: {workspace: {volumeUid: W}, kubernetes: {pod: pod}}} → {uid: F}
 ```
 
 **Current: operator app launches a native Session.** The staging presets
@@ -200,6 +202,8 @@ CreateSession {sessionId: S, identity: {uid: I}, spec: {cwd: /state/workspaces/p
   them current. They are not caller fields. Flux image automation could write their versions to a
   ConfigMap. Today it pins them [inside each template](../../cluster/k8s/agentplane-staging/image-pins/kustomization.yaml).
 - A running Environment picks up new images on suspend and resume, as today.
+- The workspace and HarnessStore sit beside the backend `oneof`, not inside it: they name Agentplane
+  Volumes. The service checks that the chosen backend can attach each Volume's pool and layout.
 
 **Proposed.** Put Pod and VM inside the Kubernetes variant. Give each field a caller can set an
 explicit message field instead of embedding a [Pod or VM spec](../controlplane/environments/templatespec/types.go).
@@ -256,7 +260,7 @@ This can finish on its own, before any [execution work](#first-milestone-run-a-c
 and retained workspace. Scratch storage and Pods without a HarnessStore come later.
 
 1. **Accept a typed Pod spec** as an alternative to a template name and store it on the Environment.
-   Include CPU, memory and today's Volume UIDs. The controller builds the Pod from the spec and one
+   Include Kubernetes-style resource requests and limits, and today's Volume UIDs. The controller builds the Pod from the spec and one
    ConfigMap holding Agentplane's setup. Generate the ConfigMap and the templates from the same code.
    Leave templates and Environments launched from them unchanged.
    - **Images:** the ConfigMap has one key per image. Flux keeps committing tags to
