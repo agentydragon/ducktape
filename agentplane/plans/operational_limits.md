@@ -3,8 +3,8 @@
 ## Frontend
 
 - [ ] Review the [initial workset and receipt lookup](../frontend/sessions/commands/dispatch_workset.ts) deadlines (60 s and 15 s) and the [catch-up deadline](../frontend/sessions/commands/dispatch_watch.ts) (60 s).
-- [ ] Review the [dispatch batch](../frontend/sessions/client.ts) of 16, [128 retained local commands](../frontend/sessions/commands/local_commands.ts) and [initial watch filter](../frontend/sessions/commands/dispatch_watch.ts) of 1,000 IDs.
-- [ ] Review the [sandbox console](../frontend/sandboxes/console_text.ts) limit of 200,000 characters.
+- [ ] Review the [dispatch batch](../frontend/sessions/dispatcher_client.ts) of 16, [128 retained local commands](../frontend/sessions/commands/local_commands.ts) and [initial watch filter](../frontend/sessions/commands/dispatch_watch.ts) of 1,000 IDs.
+- [ ] Review the [Environment console](../frontend/environments/console_text.ts) limit of 200,000 characters.
 
 ## Other fixed constraints
 
