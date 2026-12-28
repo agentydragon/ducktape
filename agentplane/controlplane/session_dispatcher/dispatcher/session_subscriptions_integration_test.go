@@ -10,7 +10,6 @@ import (
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/sessionaccess"
@@ -213,8 +212,8 @@ func TestSessionSubscriptionRechecksReadGrant(t *testing.T) {
 	}
 	rules := sessionaccess.NewIndex()
 	peers.service.SessionRules = rules
-	rules.PutIdentity(auth.Identity{Name: other.Name, UID: other.Uid})
-	rules.PutIdentity(auth.Identity{Name: peers.owner.Name, UID: peers.owner.Uid})
+	rules.PutIdentity(other.Uid)
+	rules.PutIdentity(peers.owner.Uid)
 	set := uuid.NewString()
 	rules.PutPolicySet(&policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Name: "read", Uid: set}, Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{Operations: []resourcepb.SessionAccess_Operation{resourcepb.SessionAccess_OPERATION_READ}, TargetIdentity: &resourcepb.SessionIdentity{Uid: other.Uid}}}}}}})
 	grant := func() {

@@ -171,7 +171,7 @@ func Methods(rule auth.Rule) auth.Methods {
 }
 
 func identityKey(id *identitypb.Identity) reader.Identity {
-	return reader.Identity{Name: id.GetName(), UID: id.GetUid()}
+	return reader.Identity{UID: id.GetUid()}
 }
 
 // sessionCaller augments the row filter for this operation only. The caller
@@ -186,7 +186,7 @@ func (s *Service) sessionCaller(ctx context.Context, permission sessionaccess.Pe
 	scope := sessionaccess.Resolve(s.SessionRules, self)
 	for target := range scope {
 		if target != self && scope.Allows(target, permission) {
-			c.AdditionalOwners = append(c.AdditionalOwners, &identitypb.Identity{Name: target.Name, Uid: target.UID})
+			c.AdditionalOwners = append(c.AdditionalOwners, &identitypb.Identity{Uid: target.UID})
 		}
 	}
 	// Resume token digests must be stable across map iteration orders.

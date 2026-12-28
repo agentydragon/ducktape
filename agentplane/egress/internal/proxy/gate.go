@@ -161,10 +161,9 @@ func (p *Proxy) authenticate(ctx context.Context, client *connection, supplied b
 	return client.auth, nil
 }
 
-// policySubject is whose bindings decide: an Identity's only while the live Identity of its name
-// still has the UID its credential named.
+// policySubject is whose bindings decide: an Identity's only while its UID is live.
 func policySubject(subject auth.IdentityPrincipal) reader.Identity {
-	return reader.Identity(subject.Identity)
+	return reader.Identity{UID: subject.Identity.UID}
 }
 
 // decisionSubject is the caller as history records it: the authenticated name and UID.

@@ -97,22 +97,22 @@ func (s *Service) scopedReader(ctx context.Context) (*reads.Reader, func() bool,
 	var caller reader.Identity
 	switch identity := admission.(type) {
 	case auth.IdentityAdmission:
-		caller = reader.Identity(identity.Caller.Identity)
+		caller = reader.Identity{UID: identity.Caller.Identity.UID}
 	case auth.ServiceAdmission:
 		return s.reader.WithReadScope(storage.AllSessions()), nil, nil
 	case auth.DelegatedServiceIdentityAdmission:
-		caller = reader.Identity(identity.EffectiveCaller)
+		caller = reader.Identity{UID: identity.EffectiveCaller.UID}
 	default:
 		return s.reader.WithReadScope(storage.ReadScope{}), nil, nil
 	}
 	if s.access == nil {
-		return s.reader.WithReadScope(storage.OwnedByIdentity(storage.Identity(caller))), nil, nil
+		return s.reader.WithReadScope(storage.OwnedByIdentity(storage.Identity{UID: caller.UID})), nil, nil
 	}
 	scope := s.access(caller)
 	var owners []storage.Identity
 	for owner := range scope {
 		if scope.Allows(owner, sessionaccess.Read) {
-			owners = append(owners, storage.Identity(owner))
+			owners = append(owners, storage.Identity{UID: owner.UID})
 		}
 	}
 	// A stream pins its original view. Stop before sending any more data if a

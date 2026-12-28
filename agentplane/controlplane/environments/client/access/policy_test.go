@@ -5,7 +5,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
@@ -121,9 +120,8 @@ func TestEvaluateRequiresAValidSupportedOperationAndIdentityCaller(t *testing.T)
 		environment Environment
 	}{
 		"unsupported operation":  {caller: caller(), operation: 999, environment: target},
-		"caller without a grant": {caller: reader.Identity{Name: "test-other", UID: otherUID}, operation: resourcepb.EnvironmentAccess_OPERATION_RESUME, environment: target},
-		"empty caller name":      {caller: reader.Identity{UID: testUID}, operation: resourcepb.EnvironmentAccess_OPERATION_RESUME, environment: target},
-		"empty caller UID":       {caller: reader.Identity{Name: testCaller}, operation: resourcepb.EnvironmentAccess_OPERATION_RESUME, environment: target},
+		"caller without a grant": {caller: reader.Identity{UID: otherUID}, operation: resourcepb.EnvironmentAccess_OPERATION_RESUME, environment: target},
+		"empty caller UID":       {caller: reader.Identity{}, operation: resourcepb.EnvironmentAccess_OPERATION_RESUME, environment: target},
 		"nil Sandbox":            {caller: caller(), operation: resourcepb.EnvironmentAccess_OPERATION_RESUME},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -175,7 +173,7 @@ func TestUnsupportedRulesAreRefusedByTheSharedReaderAndGrantNothing(t *testing.T
 			ruleWithOperations([]resourcepb.EnvironmentAccess_Operation{999}, &resourcepb.EnvironmentSelector{Sandbox: &resourcepb.SandboxTarget{Uid: testTarget}}),
 		}},
 	})
-	index.PutIdentity(auth.Identity{Name: testCaller, UID: testUID})
+	index.PutIdentity(testUID)
 	index.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Name: "test-binding"},
 		Spec: &resourcepb.PolicyBindingSpec{
@@ -193,12 +191,12 @@ func TestUnsupportedRulesAreRefusedByTheSharedReaderAndGrantNothing(t *testing.T
 	}
 }
 
-func caller() reader.Identity { return reader.Identity{Name: testCaller, UID: testUID} }
+func caller() reader.Identity { return reader.Identity{UID: testUID} }
 
 func environment(name string, uid types.UID, identity string) Environment {
 	result := Environment{Name: name, UID: uid}
 	if identity != "" {
-		result.Identity = &reader.Identity{Name: identity, UID: otherUID}
+		result.Identity = &reader.Identity{UID: otherUID}
 		if identity == testCaller {
 			result.Identity.UID = testUID
 		}
@@ -213,7 +211,7 @@ func indexFor(t *testing.T, selectors ...*resourcepb.EnvironmentSelector) *reade
 		Identity: &policypb.PolicyResourceIdentity{Name: "test-set", Uid: testSetUID},
 		Spec:     &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{rule(selectors...)}},
 	})
-	index.PutIdentity(auth.Identity{Name: testCaller, UID: testUID})
+	index.PutIdentity(testUID)
 	index.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Name: "test-binding"},
 		Spec: &resourcepb.PolicyBindingSpec{

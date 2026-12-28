@@ -109,7 +109,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 			Configuration: &environmentpb.EnvironmentConfiguration{Running: true},
 		}
 		inventory[snapshot.Name] = identityEnvironment{snapshot: snapshot, environment: environment, identity: identity}
-		environmentRules.PutIdentity(workload.Identity)
+		environmentRules.PutIdentity(workload.Identity.UID)
 	}
 	snapshot := inventory[owner.Environment.Name].snapshot
 	foreignEnvironment := inventory[other.Environment.Name].snapshot

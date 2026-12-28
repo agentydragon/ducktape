@@ -70,7 +70,7 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 			if tc.other {
 				caller = other
 			}
-			rules.PutIdentity(caller)
+			rules.PutIdentity(caller.UID)
 			if tc.grant {
 				const policySetUID = "00000000-0000-4000-8000-00000000000e"
 				rules.PutPolicySet(&policypb.PolicySet{

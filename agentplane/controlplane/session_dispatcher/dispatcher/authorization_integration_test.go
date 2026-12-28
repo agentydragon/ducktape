@@ -282,7 +282,7 @@ func TestDispatcherServiceAccountSVIDDoesNotOwnEnvironmentIdentitySessions(t *te
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	inventory := &authorityInventory{snapshot: ownerEnvironment, identity: ownerIdentity}
 	environmentRules := access.NewIndex()
-	environmentRules.PutIdentity(owner.Identity)
+	environmentRules.PutIdentity(owner.Identity.UID)
 	authority := serveAuthoritySVIDServer(t, policy, inventory, environmentRules)
 	requireRejectedLeavesAndMixedAuthentication(t, authority, owner.URI)
 	ownerClient := authority.client(t, owner.URI, authority.ca.Issue(t, owner.URI))
@@ -316,7 +316,7 @@ func TestDispatcherIdentitySVIDDoesNotInheritSameNamedAccountAuthority(t *testin
 	ownerEnvironment := EnvironmentSnapshot{Name: owner.Environment.Name, UID: string(owner.Environment.UID)}
 	inventory := &authorityInventory{snapshot: ownerEnvironment, identity: ownerIdentity}
 	environmentRules := access.NewIndex()
-	environmentRules.PutIdentity(owner.Identity)
+	environmentRules.PutIdentity(owner.Identity.UID)
 	authority := serveAuthoritySVIDServer(t, policy, inventory, environmentRules)
 	requireRejectedLeavesAndMixedAuthentication(t, authority, owner.URI)
 	ownerClient := authority.client(t, owner.URI, authority.ca.Issue(t, owner.URI))
