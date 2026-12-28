@@ -105,6 +105,14 @@ def _vpa_annotations(*policies: ContainerPolicy, mode: Vpa = Vpa.INITIAL) -> dic
     }
 
 
+# Two copies on different nodes, so restarting one node doesn't take down the UI or image pulls.
+_TWO_NODE_PLACEMENT: dict[str, object] = {
+    "antiAffinity": "hard",
+    "affinity": {"podAntiAffinity": {"topologyKey": "kubernetes.io/hostname"}},
+    "tolerations": [node_scheduling.CONTROL_PLANE_TOLERATION],
+}
+
+
 def _values() -> dict[str, object]:
     rollout_strategy = {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0}}
     app_config = {
@@ -176,7 +184,8 @@ def _values() -> dict[str, object]:
         "prometheus": {"install": False},
         "gitlab-runner": {"install": False},
         "registry": {
-            "hpa": {"minReplicas": 1, "maxReplicas": 1},
+            "hpa": {"minReplicas": 2, "maxReplicas": 2},
+            **_TWO_NODE_PLACEMENT,
             "storage": {"secret": f"{REGISTRY_BUCKET}-connection", "key": "config"},
             # Tags are listed from PostgreSQL instead of the bucket, where SeaweedFS lists deleted tags
             # for minutes until it cleans up their emptied directories; this also enables online GC.
@@ -189,8 +198,6 @@ def _values() -> dict[str, object]:
                 "password": {"secret": REGISTRY_PASSWORD.name, "key": "password"},
                 "sslmode": "disable",
             },
-            # Spread pods of the same ReplicaSet across eligible hosts.
-            "topologySpreadConstraints": [node_scheduling.hostname_spread(REGISTRY.pods.selector, min_domains=None)],
             "deployment": {
                 "strategy": rollout_strategy,
                 "annotations": _vpa_annotations(
@@ -243,8 +250,9 @@ def _values() -> dict[str, object]:
                 "affinity": {"podAntiAffinity": {"topologyKey": "kubernetes.io/hostname"}},
             },
             "webservice": {
-                "minReplicas": 1,
-                "maxReplicas": 1,
+                "minReplicas": 2,
+                "maxReplicas": 2,
+                **_TWO_NODE_PLACEMENT,
                 "workerProcesses": 1,
                 "deployment": {
                     "strategy": rollout_strategy,
