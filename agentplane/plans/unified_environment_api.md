@@ -277,11 +277,12 @@ omit both Volumes if the Runtime and its grant allow it;
 
 ### App launching a native agent
 
-Default each required storage slot to **Create new** using the preset's pool,
-layout and size. Offer **Use existing** independently for each one. One click
-on **Launch** runs this exchange for Identity I. Here the app uses its direct
-manager role, with durable pool D and two fresh UIDs.
-The operator has chosen a read-only root and memory-backed temporary files.
+With storage defaults for both slots, the [app](../frontend/SPEC.md#runtime-diagnostics)
+starts each on **Create new**. The operator can choose **Use existing**
+independently for either slot. The app allocates the fresh Volumes as a
+manager and launches for Identity I. Today this requires a template.
+Here is the same flow with the proposed typed Pod spec, durable pool D
+and two fresh Volume UIDs.
 
 ```text
 CreateVolume {uid: V, poolUid: D, purpose: Workspace, layout: DirectoryTree, capacityBytes: "21474836480"}
@@ -300,9 +301,9 @@ CreateEnvironment {name: review-17, actingIdentityUid: I, workspaceVolumeUid: V,
 → {name: review-17, uid: F}
 ```
 
-Show any partial allocation if launch fails. **Retry** keeps both UIDs and
-the original launch intent. Choosing an existing workspace skips its create
-call. The app then calls [Dispatcher](../controlplane/session_dispatcher/api/session_dispatcher.proto)
+After a partial allocation, **Retry launch** keeps both UIDs and the
+original settings. Choosing an existing workspace skips its create call.
+The app then calls [Dispatcher](../controlplane/session_dispatcher/api/session_dispatcher.proto)
 with its separate Session authority:
 
 ```text
@@ -360,13 +361,10 @@ check nor requires proof of a driver limit, even for unattended allocations.
 For example, five active 20 GiB Volumes exhaust a 100 GiB pool whether they
 are empty or the driver lets them store more than 100 GiB in total.
 
-**Migration.** Today's [Volume API](../controlplane/environments/api/environment_service.proto)
-exposes the StorageClass and PVC fields directly. Replace the class in
-`CreateVolume` with a required pool UID. Show the resolved class in the
-Kubernetes backing and current pool assignment on the Volume.
-Remove the database requirement for a StorageClass before accepting
-another backend. Test the common allocation, retry and retirement rules with
-a backend fixture that has no PVCs or StorageClasses.
+**Before adding a second backend**, move the database's required StorageClass
+into Kubernetes-specific storage. Keep the resolved class available even before
+the controller pins a PVC. Test allocation, retry and retirement with a backend
+fixture that has no PVCs or StorageClasses.
 
 ## Implementation and open questions
 
@@ -379,15 +377,19 @@ a backend fixture that has no PVCs or StorageClasses.
 
 **Today.** EnvironmentService admits the app as manager by service SVID.
 Actions is a [launcher](../action_service/orchestration_v1/README.md#the-contract).
-Identity grants cover `read`, `resume` and `bind_session`.
-[Volume RPCs](../controlplane/environments/internal/service/SPEC.md#independent-volumes)
-are manager-only. `CreateEnvironment` requires a template. Staging allocates a
-retained Volume for each omitted template slot. Migrating callers must replace that
-implicit allocation with explicit requests.
+Environment rules cover `read`, `resume` and `bind_session`. When enabled,
+the [Identity Executor](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
+checks the current binding on each direct or delegated call, including use
+of an existing handle. The standalone Runtime Gateway serves Central Sampler
+on a separate route.
 
-The operator decided the split on 2026-12-26: "let's split it. we can do it incompatibly ... cause
-we wanted the harness stuff to be movable between environments". Each staging template has two
-retained volumes ([template schema](../controlplane/environments/templatespec/types.go),
+[Volume RPCs](../controlplane/environments/internal/service/SPEC.md#independent-volumes)
+are manager-only. Each explicit `CreateVolume` requires a pool UID. The
+[Volume API](../controlplane/environments/api/environment_service.proto)
+reports the assignment as `volume.poolUid` and the resolved class as
+`volume.kubernetes.storageClass`. `CreateEnvironment` requires a template.
+Staging still allocates an unpooled retained Volume for each omitted slot
+([template schema](../controlplane/environments/templatespec/types.go),
 [durable state](../env/runtime/SPEC.md#durable-state-and-recovery)):
 
 - **State volume:** `session-resources.db` (Session admission records, History ingress
@@ -408,52 +410,48 @@ Pod as itself, runs a build, deletes the Environment and reuses the checkout
 on a second Pod. No hosted Session or HarnessStore is needed. Verify that a
 second builder with the same role cannot access the first builder's workspace.
 
-**Independent work that can start now:**
+### Finish operator storage rollout
 
-- **Runtime without a HarnessStore.** Separate Executor startup from opening
-  the native Session database. Start a workspace-only Pod, run a command,
-  replace the Pod and read the result from the workspace. Assert that no
-  harness PVC was allocated. Refuse native Session placement on this target
-  and test that the hosted path still recovers its Session after replacement.
-- **Executor authorization.** Start on an existing Environment. Extend the
-  [Runtime proxy](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
-  to admit direct and delegated Identity calls to Executor methods only.
-  Check the [live binding](service_and_storage_boundaries.md#who-can-run-commands-in-an-environment) and
-  incarnation. Test an allowed command, a queued command after a rebind
-  and a stale handle after Runtime replacement.
-- **Storage pools.** [Manager and provider implementation](https://github.com/agentydragon/ducktape/pull/28577).
-  Configure pools and verify new allocations before retiring any existing
-  Volumes. Keep unpooled Volumes usable during the transition.
+1. Staging's `hdd-local` and `ssd-local` operator pools are Ready and Synced,
+   both without ceilings. Run the [disposable workspace check](../../cluster/providers/agentplane/README.md#staging-rollout-and-operator-smoke-check)
+   on each. Verify the pool UID, retry without a second charge and read a
+   marker after Pod replacement. With operator approval, retire the disposable
+   Volume. Verify the charge ends only after PVC absence and retirement.
+   Record each retained PV for operator cleanup.
+2. Configure both slots in [staging presets](../../cluster/cdk8s/agentplane/staging_config.py)
+   with a pool name, compatible layout and exact byte count per
+   [VolumeDefaults](../app/public_config.proto). The app resolves names to UIDs.
+   Verify a fresh launch and one with a reused workspace.
+3. Switch [the old launcher](../action_service/orchestration_v1/launch.go)
+   and remaining template callers to explicit Volume UIDs. Remove **Template
+   default** and implicit allocation once no caller depends on omission.
+4. [Inventory active unpooled Volumes](../controlplane/environments/internal/service/SPEC.md#roll-out-storage-pools).
+   Keep them usable without migration or backfill. Check attachments, retained
+   data and Session dependencies. Use normal deletion only for Volumes the
+   operator approves for retirement. Require a pool on active rows once none
+   remain unpooled. Preserve retired UIDs, including unpooled ones.
 
-**After the pool API is available, two changes can proceed independently:**
+### Enable the builder workflow
 
-- **App.** Keep one-click Launch. The [form](../frontend/sandboxes/list.tsx)
-  already passes selected UIDs and keeps a manual create UID for retries.
-  Today “Template default” sends empty UIDs. Give presets pool, layout and
-  size defaults. For each fresh slot, retain the original request and call
-  `CreateVolume` before launching. Read the resolved StorageClass from
-  the Kubernetes backing. Retry the original pool-only request.
-  Simulate a lost Volume reply followed by a failed launch. Retry must yield
-  exactly one workspace and one HarnessStore. Also test one reused slot.
-- **Agent Volume grants.** Record the effective creator UID. Authorize create
-  against the pool, filter inventory and check attach and delete separately.
-  Exercise the same grants over gRPC and delegation. Verify that a second
-  Session of A can reuse W, while B cannot read, attach or delete it.
-
-**Combine the paths:**
-
-1. Settle the caller-controlled Pod fields and matching rules below. Implement
-   the typed launch request and Environments evaluator together. Require
-   explicit Volume UIDs for required slots on this path. Run the
-   [build exchange](#agent-building-a-checkout) directly, including the
-   three refusals. Use an explicit per-Environment delete grant for this test.
-2. Add thin Actions over the authorized RPCs. Resolve execution stream
-   lifetime and output bounds before replacing `sandbox/exec`. Repeat the
-   build through Actions, including a grant expiring before dispatch.
-3. Migrate [the old launcher](../action_service/orchestration_v1/launch.go)
-   and remaining template callers. Verify no caller relies on omission
-   before removing implicit allocation. Require a pool on every new managed
-   Volume once callers supply it. Defer compute pools and a Docker backend.
+1. **Runtime without a HarnessStore.** Separate Executor startup from opening
+   the native Session database. Start a workspace-only Pod, run a command,
+   replace the Pod and read the result from the workspace. Assert that no
+   harness PVC was allocated. Refuse native Session placement on this target
+   and test that the hosted path still recovers its Session after replacement.
+2. **Agent Volume grants.** Use [separate capped pools](#how-much-can-agents-allocate-without-approval).
+   Record the effective creator UID, authorize creation against the pool,
+   filter inventory and check attach and delete separately. Exercise direct
+   and delegated calls. Verify that another Session of A with the grant can
+   reuse W, while B cannot read, attach or delete it.
+3. **Direct launch.** Settle Pod fields and matching rules. Implement the typed
+   launch request and Environments evaluator together. Require explicit UIDs
+   for required slots. Enable `identity_executor` and run the
+   [build exchange](#agent-building-a-checkout), including the three refusals.
+   Use an explicit per-Environment delete grant for this test.
+4. **Actions.** Resolve execution stream lifetime and output bounds before
+   replacing `sandbox/exec`. Add thin Actions over the authorized RPCs.
+   Allow delegation only for the required Executor methods. Repeat the build
+   through Actions, including a grant expiring or a rebind before dispatch.
 
 **Stop and delete authority.** For now, if A launches an Environment for B,
 only the operator or an approved Action using an Action Service execution
@@ -484,50 +482,16 @@ Neither deletes the Volumes.
 
 ## How much can agents allocate without approval?
 
-If each allocation needs operator approval, quotas could wait. Before allowing
-unattended creation, consider the aggregate: a 20 GiB per-request limit still lets
-one agent reserve 200 GiB across ten requests. A per-Identity quota bounds one
-agent. A shared pool can bound a group even as workers acquire new Identities.
+Use separate [storage pools](../controlplane/environments/internal/service/SPEC.md#storage-pools)
+with explicit ceilings for unattended builds. For example, a 20 GiB request
+limit alone lets one agent reserve 200 GiB across ten requests. A 100 GiB pool
+caps reservations across all builders sharing it, even as new Identities join.
+Decide whether each builder also needs an individual quota. Keep the uncapped
+operator pools out of agent grants.
 
-**Storage pool proposal.** Configure pools through Crossplane. Bind each pool to
-one backend instance. For Kubernetes, start with one cluster and one StorageClass
-per storage pool. For Docker, a pool could select a daemon and volume driver.
-The caller chooses the pool; the pool determines placement and reclaim behavior.
-Pools can share physical storage. Environments tracks reservations.
-
-For example, give agents permission to allocate from a `builds` pool with a 100 GiB
-ceiling. An operator can choose `builds` or `general` even when creating a workspace
-for the same agent.
-
-- `CreateVolume(poolUid, …)` names the pool to charge. Environments checks the
-  caller's grant on that pool and reserves the requested capacity atomically with
-  accepting the create. Concurrent requests compete for the remaining capacity;
-  an exact retry consumes it only once. Apply this to direct RPCs and Actions alike.
-- Keep the pool UID on the Volume. Count the requested capacity of all active
-  claims, including detached Volumes and pending deletions. Release the charge when
-  Environments [retires the Volume](../controlplane/environments/internal/service/SPEC.md#independent-volumes)
-  after confirming the claim is gone. Permission to allocate grants no access to
-  other Volumes in the pool.
-- At Environment creation, check that the compute backend can attach the requested
-  Volumes. Even within one cluster, [node affinity](../controlplane/environments/docs/sandbox_storage.md)
-  can pin a workspace to a node the compute pool excludes.
-
-**Independent storage rollout.** Start with manager calls on one cluster. Test
-two concurrent 20 GiB allocations with only 20 GiB left: exactly one succeeds,
-retrying the winner after a lost reply costs nothing extra, and retiring its
-claim restores 20 GiB. This needs neither compute pools nor agent permissions.
-
-Switch the app and explicit creates to pool UIDs together. Allocation may be
-unavailable until the images reconcile and operators create pools. Verify that
-a new pooled workspace survives Pod replacement and that retirement releases
-its charge.
-
-Keep existing Volumes unpooled. Migrate template defaults so no new unpooled
-Volumes appear. Inventory the remaining active unpooled Volumes and their
-attachments. After the operator confirms the data is no longer needed, detach
-and retire those Volumes through the normal deletion path. Once no active
-Volume lacks a pool, require one on every active row. Keep retired UIDs
-reserved even when the original Volume never belonged to a pool.
+Check the caller's create grant before reserving capacity. Check compute and
+storage compatibility before launch: [node affinity](../controlplane/environments/docs/sandbox_storage.md)
+can pin a workspace to a node the compute target excludes.
 
 **Possible later extension: compute pools.** Give each pool one CPU and memory
 budget. An idle machine still counts, and a single machine can run multiple builds.
@@ -547,13 +511,14 @@ have permission to allocate from the pool?
 
 ## Which Volumes can an agent reuse?
 
-Start with a standing `attach` grant for Volumes the caller created. On
-`CreateEnvironment`, check each supplied Volume against the effective caller's
-Identity UID and the proposed Environment binding. All three UIDs (creator,
-caller and acting Identity) must match for self-service. This lets another Session
-of the same Identity reuse the checkout. An operator-created checkout or one with
-unknown provenance does not match. Check compatibility and exclusive reservation
-as usual. Attachment and deletion require separate grants.
+Require an explicit `attach` grant on every supplied Volume. Neither pool
+access, creation nor the Environment binding confers reuse rights. In the
+[proposed build role](#which-agents-can-launch-a-build-pod), the operator
+grants access to workspaces in P with `createdBy: { self: true }`. Require the
+creator, effective caller and proposed acting Identity UIDs to match. Another
+Session of that Identity can reuse the checkout while the grant holds.
+Operator-created Volumes and those with unknown provenance do not match.
+Keep compatibility and exclusive reservation checks.
 
 ## Which Volumes can an agent delete?
 
@@ -571,9 +536,8 @@ rules:
         createdBy: { self: true }
 ```
 
-Environments records the effective caller's Identity UID at creation, including
-through Actions. On `DeleteVolume(W)`, check the current grant against the stored
-pool UID, purpose and creator together. Two Sessions acting as the same Identity
+On `DeleteVolume(W)`, check the current grant against the stored pool UID,
+purpose and creator together. Two Sessions acting as the same Identity
 can clean up each other's builds. This rule excludes a workspace an operator
 created for them. Require an explicit `createdBy: { any: true }` for pool-wide
 cleanup. Reject an omitted creator selector. Block deletion while the Volume is
@@ -594,6 +558,6 @@ something needs to address the same target across replacement of all those resou
 Today `sandbox/create` starts a plain Pod from an offered template for the requesting Identity.
 `sandbox/exec` runs a bounded script through Kubernetes `pods/exec`. Actions checks its box labels
 and the caller's Identity UID. A hosted Environment has a separate inventory and creation path.
-Its Executor proxy admits configured service peers. The runtime-model plan already proposes shared
-provisioning where the contracts match, and the freezer records eventual convergence.
-[Action box contract](../action_service/sandbox/README.md) · [Executor proxy authorization](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization) · [Convergence proposal](task_freezer.md#sandbox_box_convergence--sandboxes-and-action-boxes-as-one-object-type)
+Use the [Identity Executor](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
+for commands on those Environments. Keep [Action box provisioning](../action_service/sandbox/README.md)
+separate until [convergence](task_freezer.md#sandbox_box_convergence--sandboxes-and-action-boxes-as-one-object-type).
