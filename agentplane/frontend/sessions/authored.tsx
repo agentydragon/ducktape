@@ -110,6 +110,8 @@ export function useThreadAttachment(session: string): ThreadAttachment | undefin
 }
 
 export function BackToThread({ session, id }: { session: string; id: string }): JSX.Element {
+  const { rows } = useOperatorThreadStates();
+  const title = rows?.get(id)?.title || id;
   return (
     <Anchor
       size="sm"
@@ -120,6 +122,7 @@ export function BackToThread({ session, id }: { session: string; id: string }): 
       style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
     >
       <IconMessages aria-hidden="true" />
+      <span c="dimmed">{title}</span>
       <IconArrowLeft aria-hidden="true" />
     </Anchor>
   );
@@ -622,10 +625,13 @@ function InspectLink({
   session,
   id,
   label = "Inspect Session",
+  titleText,
 }: {
   session: string;
   id: string;
   label?: string;
+  /** The Session's title, shown dimmed beside the icon; falls back to the id. */
+  titleText?: string;
 }): JSX.Element {
   return (
     <Anchor
@@ -638,6 +644,7 @@ function InspectLink({
       style={{ display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}
     >
       <IconLogs aria-hidden="true" />
+      <span c="dimmed">{titleText ?? session}</span>
       <IconArrowRight aria-hidden="true" />
     </Anchor>
   );
@@ -672,6 +679,7 @@ function DiscoverSessions({ id, uid }: { id: string; uid: string }): JSX.Element
             <InspectLink
               session={sessionId}
               id={id}
+              titleText={view.metadata.name ?? sessionId}
               label={current.length > 1 ? "Inspect " + sessionId.slice(0, 8) : undefined}
             />
           </Group>
@@ -980,7 +988,7 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
           />
           <ReadProgress id={id} />
           {linked ? (
-            <InspectLink session={session} id={id} />
+            <InspectLink session={session} id={id} titleText={attached?.metadata.name ?? session} />
           ) : (
             thread?.agent?.uid && <DiscoverSessions id={id} uid={thread.agent.uid} />
           )}
