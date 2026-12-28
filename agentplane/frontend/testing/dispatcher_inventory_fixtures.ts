@@ -24,7 +24,7 @@ import { FeedStatus, HistoryService } from "../../history_service/api/history_se
 import { HarnessAttachment_State } from "../../harness_host/harness_host_pb";
 import { AttachedSchema, Harness, HarnessState, SessionSpecSchema, SetupState } from "../../proto/session_pb";
 import {
-  HistoricalThreadSchema,
+  HistoricalSessionSchema,
   ListSessionsResponseSchema,
   SessionDispatcherService,
   SessionActivitySchema,
@@ -34,9 +34,9 @@ import {
   SessionStatus_Admission,
   SessionStatus_Materialization,
   SessionStatus_RequiredEnvironment,
-  WatchHistoricalThreadsResponseSchema,
+  WatchHistoricalSessionsResponseSchema,
   WatchSessionsResponseSchema,
-  type HistoricalThread,
+  type HistoricalSession,
   type Session,
   type SessionActivity,
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
@@ -159,17 +159,17 @@ export function addDispatcherActivityHost(): void {
 
 // Historical inventory carries only archive and Session identity. It is independent of the live
 // Session watch and hides those rows from that watch after its snapshot has been accepted.
-const historicalThreads = new Map<string, HistoricalThread>();
+const historicalSessions = new Map<string, HistoricalSession>();
 
 function historicalInventoryFrames() {
   return [
-    ...[...historicalThreads.values()].map((session) =>
-      create(WatchHistoricalThreadsResponseSchema, {
-        frame: { case: "thread", value: session },
+    ...[...historicalSessions.values()].map((session) =>
+      create(WatchHistoricalSessionsResponseSchema, {
+        frame: { case: "session", value: session },
         resumeToken: "test-historical-snapshot",
       })
     ),
-    create(WatchHistoricalThreadsResponseSchema, {
+    create(WatchHistoricalSessionsResponseSchema, {
       frame: { case: "caughtUp", value: {} },
       resumeToken: "test-historical-caught-up",
     }),
@@ -178,8 +178,8 @@ function historicalInventoryFrames() {
 
 export function setHistoricalSession(sessionId: string, archived: boolean): void {
   requiredSession(sessionId);
-  historicalThreads.set(sessionId, create(HistoricalThreadSchema, { sessionId, archived }));
-  publishStreams(SessionDispatcherService.method.watchHistoricalThreads);
+  historicalSessions.set(sessionId, create(HistoricalSessionSchema, { sessionId, archived }));
+  publishStreams(SessionDispatcherService.method.watchHistoricalSessions);
   publishStreams(SessionDispatcherService.method.watchSessions);
 }
 
@@ -248,7 +248,7 @@ const fixtureSessionCreatedAt = new Map(
 );
 
 function sessionInventoryFrames(sessionFixtures: SessionInventoryState, flags: ReadonlySet<string>) {
-  const sessions = SESSIONS_WITH_ENVIRONMENTS.filter((session) => !historicalThreads.has(session.metadata.sessionId))
+  const sessions = SESSIONS_WITH_ENVIRONMENTS.filter((session) => !historicalSessions.has(session.metadata.sessionId))
     .map(sessionFixtures.mapSession)
     .map((session) =>
       create(SessionSchema, {
@@ -305,9 +305,9 @@ function sessionInventoryFrames(sessionFixtures: SessionInventoryState, flags: R
 
 export function dispatcherInventoryRoutes(sessionFixtures: SessionInventoryState, flags: ReadonlySet<string>): Route[] {
   return [
-    rpcRoute(SessionDispatcherService.method.watchHistoricalThreads, (_input, signal) =>
+    rpcRoute(SessionDispatcherService.method.watchHistoricalSessions, (_input, signal) =>
       liveRpcWatch(
-        SessionDispatcherService.method.watchHistoricalThreads,
+        SessionDispatcherService.method.watchHistoricalSessions,
         historicalInventoryFrames(),
         historicalInventoryFrames,
         signal

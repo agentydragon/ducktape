@@ -1,6 +1,6 @@
 # gazelle:exclude test_visual_notifications.py
 # gazelle:exclude test_visual_disclosures.py
-# gazelle:exclude test_visual_historical_threads.py
+# gazelle:exclude test_visual_historical_sessions.py
 # gazelle:exclude test_visual_history.py
 # gazelle:exclude test_visual_identities.py
 # gazelle:exclude test_visual_environment_identity.py
@@ -209,9 +209,9 @@ agentplane_visual_test(
 )
 
 agentplane_visual_test(
-    name = "visual_historical_threads",
-    src = "test_visual_historical_threads.py",
-    title = "Agentplane: historical Threads",
+    name = "visual_historical_sessions",
+    src = "test_visual_historical_sessions.py",
+    title = "Agentplane: historical Sessions",
 )
 
 agentplane_visual_test(

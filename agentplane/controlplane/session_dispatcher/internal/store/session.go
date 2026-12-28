@@ -349,8 +349,8 @@ func (s *Store) openSession(ctx context.Context, sessionID, environmentName, env
 			DelegatedIdentityUID: attribution.service.uid, ActionRequestID: attribution.service.requestID,
 			ActionExecutionID: attribution.service.executionID,
 		})
-		if threadIDConflict(err) {
-			return ErrThreadIDInUse
+		if sessionIDConflict(err) {
+			return ErrSessionIDInUse
 		}
 		if err != nil {
 			return err

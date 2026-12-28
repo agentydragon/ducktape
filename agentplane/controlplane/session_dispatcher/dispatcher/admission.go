@@ -11,19 +11,19 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// AdmissionMethods restricts the historical Thread catalog and Session admission
+// AdmissionMethods restricts the historical Session catalog and Session admission
 // to the app, except that an Identity with control access can also close a Session.
 func AdmissionMethods(appOnly, closeRule auth.Rule) auth.Methods {
 	return auth.Methods{
-		dispatcherpb.SessionDispatcherService_SetupThreadSubscription_FullMethodName:   appOnly,
-		dispatcherpb.SessionDispatcherService_ArchiveHistoricalThread_FullMethodName:   appOnly,
-		dispatcherpb.SessionDispatcherService_UnarchiveHistoricalThread_FullMethodName: appOnly,
-		dispatcherpb.SessionDispatcherService_ListHistoricalThreads_FullMethodName:     appOnly,
-		dispatcherpb.SessionDispatcherService_WatchHistoricalThreads_FullMethodName:    appOnly,
-		dispatcherpb.SessionDispatcherService_CloseSession_FullMethodName:              closeRule,
-		dispatcherpb.SessionDispatcherService_ReopenSession_FullMethodName:             appOnly,
-		dispatcherpb.SessionDispatcherService_ArchiveSession_FullMethodName:            appOnly,
-		dispatcherpb.SessionDispatcherService_UnarchiveSession_FullMethodName:          appOnly,
+		dispatcherpb.SessionDispatcherService_SetupThreadSubscription_FullMethodName:    appOnly,
+		dispatcherpb.SessionDispatcherService_ArchiveHistoricalSession_FullMethodName:   appOnly,
+		dispatcherpb.SessionDispatcherService_UnarchiveHistoricalSession_FullMethodName: appOnly,
+		dispatcherpb.SessionDispatcherService_ListHistoricalSessions_FullMethodName:     appOnly,
+		dispatcherpb.SessionDispatcherService_WatchHistoricalSessions_FullMethodName:    appOnly,
+		dispatcherpb.SessionDispatcherService_CloseSession_FullMethodName:               closeRule,
+		dispatcherpb.SessionDispatcherService_ReopenSession_FullMethodName:              appOnly,
+		dispatcherpb.SessionDispatcherService_ArchiveSession_FullMethodName:             appOnly,
+		dispatcherpb.SessionDispatcherService_UnarchiveSession_FullMethodName:           appOnly,
 	}
 }
 

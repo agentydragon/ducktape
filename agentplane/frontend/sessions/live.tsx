@@ -13,8 +13,8 @@ import {
 } from "react";
 import { useMatch, useSearchParams } from "react-router";
 
-import { followHistoricalThreads, followSessions } from "../transport/session_dispatcher_client";
-import type { HistoricalThread, Session } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import { followHistoricalSessions, followSessions } from "../transport/session_dispatcher_client";
+import type { HistoricalSession, Session } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 
 import { type Live, type WatchHealth } from "../transport/live";
 import { type StreamConnection } from "../transport/stream_reader";
@@ -152,8 +152,8 @@ export function useSessionsLive(
       kind: "Session metadata",
       key: (row) => row.sessionId,
     });
-    const historicalSessions = new Map<string, HistoricalThread>();
-    let historicalStaging = new Map<string, HistoricalThread>();
+    const historicalSessions = new Map<string, HistoricalSession>();
+    let historicalStaging = new Map<string, HistoricalSession>();
     let historicalSnapshotPending = false;
     let historicalReady = false;
     const sessions = new Map<string, Session>();
@@ -377,7 +377,7 @@ export function useSessionsLive(
         reportConnections();
       },
     });
-    const stopHistorical = followHistoricalThreads({
+    const stopHistorical = followHistoricalSessions({
       onOpen: (snapshot) => {
         if (snapshot) {
           historicalSnapshotPending = true;
@@ -386,7 +386,7 @@ export function useSessionsLive(
       },
       onFrame: (frame) => {
         switch (frame.frame.case) {
-          case "thread": {
+          case "session": {
             const record = frame.frame.value;
             const target = historicalSnapshotPending ? historicalStaging : historicalSessions;
             target.set(record.sessionId, record);

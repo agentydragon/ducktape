@@ -20,7 +20,7 @@ import {
 import { sessionObservationEntry, sessionEvidence, sessionNativeFrames, sessionObservations } from "./history_client";
 import { selectSessionListPage } from "./inventory";
 import {
-  HistoricalThreadSchema,
+  HistoricalSessionSchema,
   BatchGetDispatchesResponse_ResultSchema,
   DispatchSchema,
   ListSessionDispatchesRequestSchema,
@@ -201,7 +201,7 @@ it("lists a Dispatcher Session without History or App metadata and excludes Hist
 
 it("keeps historical catalog rows visible without App metadata or a History summary", () => {
   const id = "10000000-0000-4000-8000-000000000009";
-  const record = create(HistoricalThreadSchema, { sessionId: id, archived: false });
+  const record = create(HistoricalSessionSchema, { sessionId: id, archived: false });
 
   const result = selectSessionListPage(listing, null, [], new Map(), new Map(), new Map([[id, record]]));
 
@@ -217,8 +217,8 @@ it("keeps historical catalog rows visible without App metadata or a History summ
 it("includes historical archives in search, count and filtering while live Sessions win duplicate IDs", () => {
   const historicalId = "10000000-0000-4000-8000-000000000010";
   const liveId = "10000000-0000-4000-8000-000000000011";
-  const archived = create(HistoricalThreadSchema, { sessionId: historicalId, archived: true });
-  const duplicate = create(HistoricalThreadSchema, { sessionId: liveId, archived: true });
+  const archived = create(HistoricalSessionSchema, { sessionId: historicalId, archived: true });
+  const duplicate = create(HistoricalSessionSchema, { sessionId: liveId, archived: true });
   const archivedMetadata = create(SessionMetadataSchema, {
     sessionId: historicalId,
     name: "Old investigation",
@@ -696,16 +696,16 @@ it.each([true, false])("uses the historical archive route when archived=%s", asy
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute(SessionDispatcherService.method.archiveHistoricalThread, (request) => {
-        requests.push({ method: "ArchiveHistoricalThread", request });
-        return create(SessionDispatcherService.method.archiveHistoricalThread.output, {
-          thread: create(HistoricalThreadSchema, { sessionId: "thread", archived }),
+      rpcRoute(SessionDispatcherService.method.archiveHistoricalSession, (request) => {
+        requests.push({ method: "ArchiveHistoricalSession", request });
+        return create(SessionDispatcherService.method.archiveHistoricalSession.output, {
+          session: create(HistoricalSessionSchema, { sessionId: "thread", archived }),
         });
       }),
-      rpcRoute(SessionDispatcherService.method.unarchiveHistoricalThread, (request) => {
-        requests.push({ method: "UnarchiveHistoricalThread", request });
-        return create(SessionDispatcherService.method.unarchiveHistoricalThread.output, {
-          thread: create(HistoricalThreadSchema, { sessionId: "thread", archived }),
+      rpcRoute(SessionDispatcherService.method.unarchiveHistoricalSession, (request) => {
+        requests.push({ method: "UnarchiveHistoricalSession", request });
+        return create(SessionDispatcherService.method.unarchiveHistoricalSession.output, {
+          session: create(HistoricalSessionSchema, { sessionId: "thread", archived }),
         });
       }),
     ])
@@ -713,7 +713,7 @@ it.each([true, false])("uses the historical archive route when archived=%s", asy
   const result = await archiveSession("thread", archived, true);
   expect(requests).toMatchObject([
     {
-      method: archived ? "ArchiveHistoricalThread" : "UnarchiveHistoricalThread",
+      method: archived ? "ArchiveHistoricalSession" : "UnarchiveHistoricalSession",
       request: { sessionId: "thread" },
     },
   ]);

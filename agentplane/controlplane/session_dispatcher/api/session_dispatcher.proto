@@ -144,17 +144,17 @@ service SessionDispatcherService {
   }
   // App-only historical catalog. These UUIDs have no executable Session. Archive creates
   // the record if missing and returns ALREADY_EXISTS for an ID owned by a Session.
-  rpc ArchiveHistoricalThread(ArchiveHistoricalThreadRequest) returns (ArchiveHistoricalThreadResponse) {
+  rpc ArchiveHistoricalSession(ArchiveHistoricalSessionRequest) returns (ArchiveHistoricalSessionResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Unarchive keeps the record in this catalog. A missing historical record returns NOT_FOUND.
-  rpc UnarchiveHistoricalThread(UnarchiveHistoricalThreadRequest) returns (UnarchiveHistoricalThreadResponse) {
+  rpc UnarchiveHistoricalSession(UnarchiveHistoricalSessionRequest) returns (UnarchiveHistoricalSessionResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  rpc ListHistoricalThreads(ListHistoricalThreadsRequest) returns (ListHistoricalThreadsResponse) {
+  rpc ListHistoricalSessions(ListHistoricalSessionsRequest) returns (ListHistoricalSessionsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  rpc WatchHistoricalThreads(WatchHistoricalThreadsRequest) returns (stream WatchHistoricalThreadsResponse) {
+  rpc WatchHistoricalSessions(WatchHistoricalSessionsRequest) returns (stream WatchHistoricalSessionsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc GetDispatch(GetDispatchRequest) returns (GetDispatchResponse) {
@@ -744,36 +744,36 @@ message WatchSessionsResponse {
 }
 
 // A durable archive decision for a canonical Session UUID with no Dispatcher Session.
-message HistoricalThread {
+message HistoricalSession {
   string session_id = 1;
   bool archived = 2;
 }
 
-message ArchiveHistoricalThreadRequest { string session_id = 1; }
-message ArchiveHistoricalThreadResponse { HistoricalThread thread = 1; }
-message UnarchiveHistoricalThreadRequest { string session_id = 1; }
-message UnarchiveHistoricalThreadResponse { HistoricalThread thread = 1; }
+message ArchiveHistoricalSessionRequest { string session_id = 1; }
+message ArchiveHistoricalSessionResponse { HistoricalSession session = 1; }
+message UnarchiveHistoricalSessionRequest { string session_id = 1; }
+message UnarchiveHistoricalSessionResponse { HistoricalSession session = 1; }
 
-message ListHistoricalThreadsRequest {
+message ListHistoricalSessionsRequest {
   // Maximum returned records, 1-100; zero selects 50.
   uint32 limit = 1;
   string page_token = 2;
 }
 
-message ListHistoricalThreadsResponse {
+message ListHistoricalSessionsResponse {
   // Archived and unarchived records in ascending ID order. Each page reads current state.
-  repeated HistoricalThread threads = 1;
+  repeated HistoricalSession sessions = 1;
   string next_page_token = 2;
 }
 
-message WatchHistoricalThreadsRequest {
+message WatchHistoricalSessionsRequest {
   // Empty requests current records followed by changes. Intermediate updates may coalesce.
   string resume_token = 1;
 }
 
-message WatchHistoricalThreadsResponse {
+message WatchHistoricalSessionsResponse {
   oneof frame {
-    HistoricalThread thread = 1;
+    HistoricalSession session = 1;
     CaughtUp caught_up = 2;
     google.protobuf.Empty reconnect_required = 4;
   }

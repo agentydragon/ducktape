@@ -29,12 +29,12 @@ export function sessionListWatchRoutes(
     }
     watch.send({ frame: { case: "caughtUp", value: {} }, resumeToken: "test-snapshot-token" });
   });
-  const historical = rpcWatchRoute(SessionDispatcherService.method.watchHistoricalThreads, (watch) => {
+  const historical = rpcWatchRoute(SessionDispatcherService.method.watchHistoricalSessions, (watch) => {
     for (const sessionItem of (sources.historical ?? sessionItems)()) {
       if (!sessionItem.historical) continue;
       watch.send({
         frame: {
-          case: "thread",
+          case: "session",
           value: { sessionId: sessionItem.metadata.sessionId, archived: sessionItem.metadata.archived },
         },
         resumeToken: "test-historical-snapshot",

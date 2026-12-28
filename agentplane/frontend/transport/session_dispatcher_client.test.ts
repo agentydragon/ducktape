@@ -4,12 +4,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { SessionDispatcherService } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { type ServedRpcWatch, stubRpcWatchFetch } from "../testing/rpc_watch";
-import { followSessions, followHistoricalThreads } from "./session_dispatcher_client";
+import { followSessions, followHistoricalSessions } from "./session_dispatcher_client";
 
 type SessionsWatch = ServedRpcWatch<typeof SessionDispatcherService.method.watchSessions>;
-type HistoricalThreadsWatch = ServedRpcWatch<typeof SessionDispatcherService.method.watchHistoricalThreads>;
+type HistoricalSessionsWatch = ServedRpcWatch<typeof SessionDispatcherService.method.watchHistoricalSessions>;
 let sessionsWatches: SessionsWatch[] = [];
-let historicalThreadsWatches: HistoricalThreadsWatch[] = [];
+let historicalSessionsWatches: HistoricalSessionsWatch[] = [];
 let stop: () => void = () => undefined;
 const opened = vi.fn();
 const applied = vi.fn();
@@ -17,7 +17,7 @@ const applied = vi.fn();
 beforeEach(() => {
   vi.useFakeTimers();
   sessionsWatches = [];
-  historicalThreadsWatches = [];
+  historicalSessionsWatches = [];
 });
 
 afterEach(() => {
@@ -27,15 +27,15 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function follow(watch: "watchSessions" | "watchHistoricalThreads" = "watchSessions"): void {
+function follow(watch: "watchSessions" | "watchHistoricalSessions" = "watchSessions"): void {
   if (watch === "watchSessions") {
     stubRpcWatchFetch(SessionDispatcherService.method.watchSessions, (stream) => sessionsWatches.push(stream));
   } else {
-    stubRpcWatchFetch(SessionDispatcherService.method.watchHistoricalThreads, (stream) =>
-      historicalThreadsWatches.push(stream)
+    stubRpcWatchFetch(SessionDispatcherService.method.watchHistoricalSessions, (stream) =>
+      historicalSessionsWatches.push(stream)
     );
   }
-  stop = (watch === "watchSessions" ? followSessions : followHistoricalThreads)({
+  stop = (watch === "watchSessions" ? followSessions : followHistoricalSessions)({
     onOpen: opened,
     onFrame: applied,
     onConnection: () => undefined,
@@ -48,8 +48,8 @@ function sessionWatch(index: number): SessionsWatch {
   return stream;
 }
 
-function historicalThreadsWatch(index: number): HistoricalThreadsWatch {
-  const stream = historicalThreadsWatches[index];
+function historicalSessionsWatch(index: number): HistoricalSessionsWatch {
+  const stream = historicalSessionsWatches[index];
   if (stream === undefined) throw new Error(`watch ${index} was not opened`);
   return stream;
 }
@@ -94,7 +94,7 @@ it("clears a resume token rejected with INVALID_ARGUMENT", async () => {
   expect(opened.mock.calls.at(-1)).toEqual([true]);
 });
 
-it.each(["watchSessions", "watchHistoricalThreads"] as const)(
+it.each(["watchSessions", "watchHistoricalSessions"] as const)(
   "%s retries from the last applied checkpoint after a consumer failure",
   async (watch) => {
     follow(watch);
@@ -102,7 +102,7 @@ it.each(["watchSessions", "watchHistoricalThreads"] as const)(
     if (watch === "watchSessions") {
       sessionWatch(0).send({ frame: { case: "caughtUp", value: {} }, resumeToken: "test-applied-token" });
     } else {
-      historicalThreadsWatch(0).send({ frame: { case: "caughtUp", value: {} }, resumeToken: "test-applied-token" });
+      historicalSessionsWatch(0).send({ frame: { case: "caughtUp", value: {} }, resumeToken: "test-applied-token" });
     }
     await settle();
     applied.mockImplementationOnce(() => {
@@ -114,34 +114,37 @@ it.each(["watchSessions", "watchHistoricalThreads"] as const)(
         resumeToken: "test-unapplied-token",
       });
     } else {
-      historicalThreadsWatch(0).send({
-        frame: { case: "thread", value: { sessionId: "s" } },
+      historicalSessionsWatch(0).send({
+        frame: { case: "session", value: { sessionId: "s" } },
         resumeToken: "test-unapplied-token",
       });
     }
     await vi.advanceTimersByTimeAsync(1_000);
     expect(applied).toHaveBeenCalledTimes(2);
-    const resumed = watch === "watchSessions" ? sessionWatch(1) : historicalThreadsWatch(1);
+    const resumed = watch === "watchSessions" ? sessionWatch(1) : historicalSessionsWatch(1);
     expect(resumed.request.resumeToken).toBe("test-applied-token");
   }
 );
 
-it("resumes historical Threads after a drop but replaces the snapshot on lease renewal", async () => {
-  follow("watchHistoricalThreads");
+it("resumes historical Sessions after a drop but replaces the snapshot on lease renewal", async () => {
+  follow("watchHistoricalSessions");
   await settle();
-  const first = historicalThreadsWatch(0);
-  first.send({ frame: { case: "thread", value: { sessionId: "s", archived: true } }, resumeToken: "partial+snapshot" });
+  const first = historicalSessionsWatch(0);
+  first.send({
+    frame: { case: "session", value: { sessionId: "s", archived: true } },
+    resumeToken: "partial+snapshot",
+  });
   await settle();
   first.drop();
   await vi.advanceTimersByTimeAsync(1_000);
-  const resumed = historicalThreadsWatch(1);
+  const resumed = historicalSessionsWatch(1);
   expect(resumed.request.resumeToken).toBe("partial+snapshot");
   resumed.send({ frame: { case: "caughtUp", value: {} }, resumeToken: "current" });
   resumed.send({ frame: { case: "reconnectRequired", value: {} }, resumeToken: "current" });
   resumed.end();
   await vi.advanceTimersByTimeAsync(1_000);
-  expect(applied.mock.calls.map(([frame]) => frame.frame.case)).toEqual(["thread", "caughtUp", "reconnectRequired"]);
-  expect(historicalThreadsWatch(2).request.resumeToken).toBe("");
+  expect(applied.mock.calls.map(([frame]) => frame.frame.case)).toEqual(["session", "caughtUp", "reconnectRequired"]);
+  expect(historicalSessionsWatch(2).request.resumeToken).toBe("");
   expect(opened.mock.calls).toEqual([[true], [false], [true]]);
 });
 
