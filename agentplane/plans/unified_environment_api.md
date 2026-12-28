@@ -26,9 +26,9 @@ once deployed (operator, 2026-12-28).
 ```text
 CreateEnvironment {name: build-1, actingIdentityUid: A, spec: {
   workspace: {scratch: {sizeLimit: 20Gi}},
-  kubernetes: {pod: {resources: {
+  kubernetesPod: {resources: {
     requests: {cpu: "1", memory: 4Gi, ephemeralStorage: 24Gi},
-    limits: {cpu: "2", memory: 4Gi, ephemeralStorage: 24Gi}}}}}} → {uid: E}
+    limits: {cpu: "2", memory: 4Gi, ephemeralStorage: 24Gi}}}}} → {uid: E}
 ```
 
 Field names are illustrative. This adds scratch storage to the Pod spec from the template work.
@@ -144,12 +144,12 @@ CreateVolume {uid: W, poolUid: P, purpose: VOLUME_PURPOSE_WORKSPACE,
 pod = {resources: {limits: {cpu: "2", memory: 4Gi, ephemeralStorage: 24Gi}, requests: …},
   tmp: {sizeLimit: 20Gi}}
 CreateEnvironment {name: build-1, actingIdentityUid: A,
-  spec: {workspace: {volumeUid: W}, kubernetes: {pod: pod}}} → {uid: E}
+  spec: {workspace: {volumeUid: W}, kubernetesPod: pod}} → {uid: E}
 # Wait for readiness, build in W and close the execution stream.
 DeleteEnvironment {environmentUid: E} → {}
 # Wait for W to detach. W stays charged to P until retirement.
 CreateEnvironment {name: build-2, actingIdentityUid: A,
-  spec: {workspace: {volumeUid: W}, kubernetes: {pod: pod}}} → {uid: F}
+  spec: {workspace: {volumeUid: W}, kubernetesPod: pod}} → {uid: F}
 ```
 
 **Current: operator app launches a native Session.** The staging presets
@@ -196,8 +196,9 @@ CreateSession {sessionId: S, identity: {uid: I}, spec: {cwd: /state/workspaces/p
 
 - Callers pass a full spec. The service validates it and checks it against what the caller may do.
   A template is a convenience for filling in a spec, never a requirement.
-- The spec is Agentplane's own typed message with a `oneof` per backend. The Kubernetes variant
-  exposes Kubernetes-shaped details. Another backend, such as Docker, would be another variant.
+- The spec is Agentplane's own typed message with a flat `oneof`: `kubernetes_pod`, later
+  `kubernetes_vm`. The Kubernetes variants expose Kubernetes-shaped details. Another backend, such as
+  Docker, would be another variant.
 - Agentplane manages the images it ships, such as the Environment Runtime and executor, and keeps
   them current. They are not caller fields. Flux image automation could write their versions to a
   ConfigMap. Today it pins them [inside each template](../../cluster/k8s/agentplane-staging/image-pins/kustomization.yaml).
@@ -205,7 +206,7 @@ CreateSession {sessionId: S, identity: {uid: I}, spec: {cwd: /state/workspaces/p
 - The workspace and HarnessStore sit beside the backend `oneof`, not inside it: they name Agentplane
   Volumes. The service checks that the chosen backend can attach each Volume's pool and layout.
 
-**Proposed.** Put Pod and VM inside the Kubernetes variant. Give each field a caller can set an
+**Proposed.** Give each field a caller can set an
 explicit message field instead of embedding a [Pod or VM spec](../controlplane/environments/templatespec/types.go).
 
 App presets and guide recipes supply editable starting values. Show resolved settings,
@@ -273,7 +274,9 @@ and retained workspace. Scratch storage and Pods without a HarnessStore come lat
      [Agents get it another way](task_dag.md#buildbuddy_key_from_secret--give-agents-the-buildbuddy-key-through-kubernetes).
    - **Check:** launch through the manually approved `environments/create` Action. The Pod must match a
      template launch except for the choices made.
-2. **Switch the app's Pod launches.** Presets hold specs and the form sends one. Replace the
+2. **Switch the app's Pod launches.** Presets hold specs and the form sends one. A preset has one
+   name, such as `public-coder`, and no separate title (operator, 2026-12-28). Existing Environments
+   store that name, so keep the current ones. Replace the
    [runtime catalog](../controlplane/environments/runtimeconfig/catalog.proto)'s lookup by template name.
 3. **Add VMs** to the spec, with the VM's setup in a ConfigMap too, and switch their launches.
 4. **Convert remaining Environments.** Copy their template's choices into their records.
