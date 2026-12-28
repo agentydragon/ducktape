@@ -1096,7 +1096,7 @@ func TestCodeModeObservationBudgetsBoundWedgedHostWithoutExpiringCaller(t *testi
 func newFakeCodeModeManagerWithLogDirectory(t *testing.T, rpcTimeout, observationTimeout time.Duration, acknowledge ...string) (*CodeModeHost, func() []*runtimetesting.CodeModePeer, string) {
 	t.Helper()
 	manager, peers, directory := runtimetesting.NewCodeModeManager(t, rpcTimeout, observationTimeout, acknowledge...)
-	return NewCodeModeHost(manager, nil, nil, true), peers, directory
+	return NewCodeModeHost(manager, nil, nil, true, samplersettings.DefaultToolBudgets()), peers, directory
 }
 
 func TestOneAdvanceSamplesExecutesAndResamples(t *testing.T) {

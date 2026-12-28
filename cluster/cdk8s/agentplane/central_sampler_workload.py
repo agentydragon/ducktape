@@ -98,6 +98,7 @@ class CentralSampler(Construct):
                 tls=workload_tls.service_client_tls(RUNTIME_PROXY_URI, client_uri=CENTRAL_SAMPLER_URI),
             ),
             max_live_sessions=props.max_live_sessions,
+            tool_budgets=props.tool_budgets,
             buffer_limits=config_pb2.BufferLimits(
                 code_mode_journal_queue_events=256, content_working_set_bytes=1 << 20, content_working_set_entries=1024
             ),

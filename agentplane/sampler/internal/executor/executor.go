@@ -28,6 +28,7 @@ import (
 )
 
 type Executor struct {
+	budgets           samplersettings.ToolBudgets
 	store             *sessionstore.Store
 	owner             sessionstore.Owner
 	transport         *transport.Transport
@@ -73,7 +74,8 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 	}
 	processChanges := &processChangeBroadcaster{}
 	executor := &Executor{
-		store: store, owner: owner, cwd: request.GetSpec().GetCwd(), codexPath: settings.GetExecutorCodex(),
+		budgets: settings.Tools(),
+		store:   store, owner: owner, cwd: request.GetSpec().GetCwd(), codexPath: settings.GetExecutorCodex(),
 		environment: map[string]string{"AGENTPLANE_SESSION_ID": session.ID}, processLocks: map[string]*sync.Mutex{}, processChanges: processChanges,
 	}
 	executor.workspacePrepared.Store(session.WorkspacePrepared)
@@ -296,14 +298,14 @@ func (e *Executor) execCommand(ctx context.Context, arguments json.RawMessage) (
 	ctx = transport.WithExpectedIncarnationUID(ctx, args.ExpectedIncarnationUID)
 	shell := e.transport.ShellSnapshot()
 	if shell != nil {
-		if _, err := args.plan(e.cwd, shell); err != nil {
+		if _, err := args.plan(e.cwd, shell, e.budgets); err != nil {
 			return nil, err
 		}
 	}
 	if err := e.prepareWorkspace(ctx); err != nil {
 		return nil, err
 	}
-	plan, err := planExecCommand(arguments, e.cwd, e.transport.ShellSnapshot())
+	plan, err := planExecCommand(arguments, e.cwd, e.transport.ShellSnapshot(), e.budgets)
 	if err != nil {
 		return nil, err
 	}

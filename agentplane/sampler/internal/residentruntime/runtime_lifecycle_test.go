@@ -609,7 +609,7 @@ func newDrainFixture(t *testing.T, drainSeconds int) *drainFixture {
 		}},
 	}}
 	manager, peers, hostLogDirectory := newFakeCodeModeManagerWithLogDirectory(t, 2*time.Second, 300*time.Second)
-	manager = residentsession.NewCodeModeHost(manager.Manager, store, nil, true)
+	manager = residentsession.NewCodeModeHost(manager.Manager, store, nil, true, samplersettings.DefaultToolBudgets())
 	f.runtime = New(store, settings, manager)
 	f.peers = peers
 	f.hostLogDirectory = hostLogDirectory
@@ -895,5 +895,5 @@ func newFakeCodeModeManager(t *testing.T, acknowledge ...string) (*residentsessi
 func newFakeCodeModeManagerWithLogDirectory(t *testing.T, rpcTimeout, observationTimeout time.Duration, acknowledge ...string) (*residentsession.CodeModeHost, func() []*runtimetesting.CodeModePeer, string) {
 	t.Helper()
 	manager, peers, directory := runtimetesting.NewCodeModeManager(t, rpcTimeout, observationTimeout, acknowledge...)
-	return residentsession.NewCodeModeHost(manager, nil, nil, true), peers, directory
+	return residentsession.NewCodeModeHost(manager, nil, nil, true, samplersettings.DefaultToolBudgets()), peers, directory
 }

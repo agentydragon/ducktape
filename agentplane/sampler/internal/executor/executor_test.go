@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport"
@@ -1543,7 +1545,8 @@ func newFakeExecutor(t *testing.T, store *sessionstore.Store, owner sessionstore
 	}
 	processChanges := &processChangeBroadcaster{}
 	executor := &Executor{
-		store: store, owner: owner, cwd: "/tmp", processLocks: map[string]*sync.Mutex{}, processChanges: processChanges,
+		budgets: samplersettings.DefaultToolBudgets(),
+		store:   store, owner: owner, cwd: "/tmp", processLocks: map[string]*sync.Mutex{}, processChanges: processChanges,
 	}
 	executor.workspacePrepared.Store(true)
 	bindings := &storeBindings{store: store, owner: owner, workspacePrepared: &executor.workspacePrepared}
@@ -1599,7 +1602,7 @@ func TestRetainedTerminalOutputCanBeConsumedAfterTakeover(t *testing.T) {
 	if err := store.ProcessResult(t.Context(), successor, "retained", nil, "running", nil, false); !errors.As(err, new(*sessionstore.LostOwnershipError)) {
 		t.Fatalf("successor changed old remote process state: %v", err)
 	}
-	executor := &Executor{store: store, owner: successor, processLocks: map[string]*sync.Mutex{}, processChanges: &processChangeBroadcaster{}}
+	executor := &Executor{budgets: samplersettings.DefaultToolBudgets(), store: store, owner: successor, processLocks: map[string]*sync.Mutex{}, processChanges: &processChangeBroadcaster{}}
 	invoked, err := executor.Invoke(t.Context(), "write_stdin", json.RawMessage(`{"session_id":4242}`))
 	result, _ := invoked.(*unifiedExecResult)
 	if err != nil || result == nil || result.Output != "retained-output" || result.ExitCode == nil || *result.ExitCode != 0 || result.SessionID != nil {
@@ -1608,5 +1611,43 @@ func TestRetainedTerminalOutputCanBeConsumedAfterTakeover(t *testing.T) {
 	process, err := store.Process(t.Context(), successor, "retained")
 	if err != nil || process.Status != "exited" || len(process.BufferedOutput) != 0 {
 		t.Fatalf("consumed process=%+v err=%v", process, err)
+	}
+}
+
+func TestViewImageGrowthBudget(t *testing.T) {
+	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
+	client := &execfake.Client{OnReadFile: func(_ context.Context, r *executorpb.ReadFileRequest) (*executorpb.ReadFileResponse, error) {
+		return &executorpb.ReadFileResponse{Status: execfake.CompletedStatus(), Data: []byte("ab"), Eof: r.Offset != 0}, nil
+	}}
+	executor := newFakeExecutor(t, store, owner, client)
+	executor.budgets.ViewImageBytes = 3
+	if data, err := executor.readFile(t.Context(), "/image"); data != nil || !errors.As(err, new(*toolcontract.Rejection)) || !strings.Contains(err.Error(), "3 bytes") {
+		t.Fatalf("growing image: %q, %v", data, err)
+	}
+	executor.budgets.ViewImageBytes = 4
+	if data, err := executor.readFile(t.Context(), "/image"); string(data) != "abab" || err != nil {
+		t.Fatalf("at limit: %q, %v", data, err)
+	}
+}
+
+func TestConfiguredYieldHonorsCancellation(t *testing.T) {
+	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var called atomic.Bool
+	client := &execfake.Client{OnReadProcess: func(_ context.Context, r *executorpb.ReadProcessRequest) (*executorpb.ReadProcessResponse, error) {
+		called.Store(true)
+		if r.WaitMs > 625 {
+			t.Errorf("read wait %d exceeds configured yield", r.WaitMs)
+		}
+		cancel()
+		return &executorpb.ReadProcessResponse{Status: execfake.CompletedStatus()}, nil
+	}}
+	executor := newFakeExecutor(t, store, owner, client)
+	executor.environment = map[string]string{}
+	executor.budgets.ForegroundYieldMS = 625
+	_, err := executor.Invoke(ctx, "exec_command", json.RawMessage(`{"cmd":"sleep 100","yield_time_ms":99999}`))
+	if !called.Load() || !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled yield: %v", err)
 	}
 }
