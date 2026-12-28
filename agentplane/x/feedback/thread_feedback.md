@@ -6,16 +6,25 @@
 
 [Inspect Session `8202142a-15ed-48f2-8d34-592bb24b92ed`](https://agentplane-staging.allegedly.works/#/sessions/8202142a-15ed-48f2-8d34-592bb24b92ed)
 
-**Reported.** The operator saw the agent receive repeated Thread notices, assume they
-were unrelated to its work and leave the follow-up unanswered. Recovery is unknown.
+**Observed.** The operator reported an unanswered Thread follow-up. Session History
+shows the agent repeatedly checking CI on inbox notices. After #28735 merged, it
+cancelled the PR watch. The next two notices covered inbox cursors 762 and 763.
+Both showed acknowledgement still at 567. Neither identified the source.
 
-**Triage.** Check Session History for the last Thread change the agent read. Did it
-dismiss the inbox notice before opening the Thread, or read the follow-up and
-misjudge its relevance?
+The agent dismissed the first because the PR had merged and the watch was cancelled.
+It dismissed the second with “No action needed.” It called no tools in either turn:
+no mailbox read, Thread read, reply or acknowledgement (History cursors 892860–892990).
+No recovery appears through the end of that trace.
 
-**Check.** After several notices that require no reply, post a question in the
-attached Thread. Expect the agent to read the new change and answer once in the
-Thread without a separate prompt.
+**Options to try.** Include the inbox entries in the notice instead of just cursor
+numbers. For Thread changes, include the message text so the agent can see the
+request. Alternatively, prompt the agent to read each entry and the latest Thread
+revision before deciding whether to act. Acknowledge only the entries it has
+read and handled, in order.
+
+**Check.** Send several CI notices, merge the PR and cancel its watch. Post a
+question in the still-attached Thread. Expect the agent to read the new change,
+answer once in the Thread without a separate prompt and then acknowledge it.
 
 ## 2026-12-23 · Open: find a Thread independently of its Sessions
 
