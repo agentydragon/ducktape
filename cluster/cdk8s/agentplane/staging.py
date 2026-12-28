@@ -848,6 +848,7 @@ def environment() -> Environment:
         storage_pool_writers=frozenset({CROSSPLANE_PROVIDER_AGENTPLANE_URI}),
         volume_managers=frozenset({ACTIONS_URI}),
         direct_creators=frozenset({ACTIONS_URI}),
+        service_deleters=frozenset({ACTIONS_URI}),
         native_session_handoff=True,
         hostname_spread_services=frozenset(
             {
