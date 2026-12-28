@@ -51,8 +51,8 @@ names for creation and discovery and sends the observed record UID for mutations
 - `status.atProvider.uid` shows the PolicyService record UID. A name collision with a different owner surfaces as a reconcile
   error. A deleted declaration releases its finalizer without touching a foreign record.
 - The provider resolves `subject.identity.name` and each `policySets` name to service record UIDs before writing the
-  binding. PolicySet rules with `credentialRef.name` are resolved to EgressCredential UIDs in the same way.
-- A `storage_pool` rule takes exactly `operations: [read]` and no selectors. It covers lookup and listing
+  binding. PolicySet grants with `credentialRef.name` are resolved to EgressCredential UIDs in the same way.
+- A `readStoragePoolInventory: {}` grant takes no selectors. It covers lookup and listing
   across all pools. To grant a set to every live Identity, including future ones, use
   `subject: {allIdentities: true}` alone and omit `spec.referencePolicies.identity`. This subject applies
   to **all** rules in the bound sets. Set references still resolve to UIDs.
@@ -78,6 +78,22 @@ names for creation and discovery and sends the observed record UID for mutations
 - The policy overrides are `spec.referencePolicies.identity`, `policySets.<name>` and `credentials.<name>`
   on PolicyBinding and PolicySet as applicable. Ducktape declarations that should
   follow Git-managed same-name targets set `Always`; external or intentionally pinned targets use the default.
+
+### Check PolicySet schema compatibility before switching writers
+
+Each entry in `spec.forProvider.grants` selects a single permission. When adding a new
+variant, deploy the provider and service readers first. Before merging the generated
+writer change, run this from the writer checkout against the target cluster:
+
+```bash
+kubectl get crd policysets.agentplane.m.allegedly.works -o json |
+  bash cluster/providers/agentplane/check-policysets.sh cluster/k8s/agentplane-staging/agentplane-staging.k8s.yaml
+```
+
+The check uses jq and kubeconform to catch missing fields, including fields Kubernetes
+would prune. It needs only read access to the CRD. A failure blocks the writer switch:
+wait for the provider and check again. Keep running admission tests for CEL rules;
+schema validation alone does not evaluate them.
 
 ## StandingWorkloadRegistration
 
