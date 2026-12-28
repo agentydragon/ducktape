@@ -13,6 +13,7 @@ import (
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/sessionaccess/sessionrule"
+	"github.com/agentydragon/ducktape/agentplane/policy/grants"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"github.com/google/uuid"
@@ -88,7 +89,11 @@ func (s *Service) GetPolicyBinding(ctx context.Context, request *policypb.GetPol
 // canonicalPolicyRules translates the API discriminator before both validation
 // and create idempotency hashing. Kubernetes and retained records use type.
 func canonicalPolicyRules(spec *resourcepb.PolicySetSpec) (*resourcepb.PolicySetSpec, error) {
-	canonical := proto.CloneOf(spec)
+	legacy, err := grants.Legacy(spec)
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	canonical := proto.CloneOf(legacy)
 	for i, rule := range canonical.GetRules() {
 		var tag string
 		switch rule.GetKind() {

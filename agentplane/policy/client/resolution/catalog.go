@@ -7,6 +7,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/grants"
 )
 
 // NumberedRule is one of a set's rules of the reader's type, numbered by its position among all of
@@ -48,7 +49,11 @@ type ParsedSet[R any] struct {
 // Parse examines rules of this catalog's type. It does not mutate the catalog.
 func (c *Catalog[R]) Parse(set *policypb.PolicySet) ParsedSet[R] {
 	parsed := PolicySet[R]{Name: set.GetIdentity().GetName(), UID: set.GetIdentity().GetUid(), Generation: set.GetGeneration()}
-	for number, raw := range set.GetSpec().GetRules() {
+	spec, err := grants.Legacy(set.GetSpec())
+	if err != nil {
+		return ParsedSet[R]{set: parsed, err: err}
+	}
+	for number, raw := range spec.GetRules() {
 		if !slices.Contains(c.ruleTypes, raw.GetType()) {
 			continue
 		}
