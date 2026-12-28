@@ -17,6 +17,7 @@ py_test(
         "//agentplane/mcp_edge:config_pb2",
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
+        "//agentplane/proto:database_pool_pb2",
         "@pypi//protobuf",
         "@pypi//protovalidate",
         "@pypi//pytest",

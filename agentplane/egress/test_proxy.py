@@ -58,6 +58,7 @@ from agentplane.policy.testing.workload_registrations import (
     request_registration,
     request_standing_registration,
 )
+from agentplane.proto.database_pool_pb2 import DatabasePool
 from agentplane.proto.identity_pb2 import Identity
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer, kubernetes_apiserver
@@ -208,6 +209,7 @@ def replica_settings(
 ) -> Settings:
     cert, key = ca
     return Settings(
+        database_pool=DatabasePool(max_open=2, max_idle=2),
         decision_watch_queues=DecisionWatchQueues(listener=2048, subscriber=16, window_subscriber=16),
         upstream_pools=UpstreamPools(
             max_cached_upstreams=256,

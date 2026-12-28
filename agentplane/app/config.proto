@@ -186,7 +186,7 @@ message Settings {
   reserved 35;
   reserved electric_url;
 
-  agentplane.proto.DatabasePool database_pool = 50;
+  agentplane.proto.DatabasePool database_pool = 50 [(buf.validate.field).required = true];
 }
 
 // Operator-action federation: how a login token becomes an Action Service token.

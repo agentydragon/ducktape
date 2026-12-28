@@ -146,26 +146,17 @@ const customWorkerTiming = `worker_timing:
 `
 
 func TestWorkerTiming(t *testing.T) {
-	for _, tc := range []struct {
-		name, document string
-		want           worker.Timing
-	}{
-		{"pre-rollout file", "", worker.DefaultTiming()},
-		{"configured", customWorkerTiming, worker.Timing{
-			Lease: 12 * time.Second, Sweep: 500 * time.Millisecond,
-			ExecutorHeartbeat: 2 * time.Second, ExecutorHealthTimeout: 16 * time.Second,
-			Drain: 8 * time.Second, Stop: 3 * time.Second,
-		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			c, err := loadTestConfig(t, requiredFile+tc.document)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := c.workerTiming(); got != tc.want {
-				t.Errorf("worker timing = %+v, want %+v", got, tc.want)
-			}
-		})
+	c, err := loadTestConfig(t, requiredFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := worker.Timing{
+		Lease: 12 * time.Second, Sweep: 500 * time.Millisecond,
+		ExecutorHeartbeat: 2 * time.Second, ExecutorHealthTimeout: 16 * time.Second,
+		Drain: 8 * time.Second, Stop: 3 * time.Second,
+	}
+	if got := c.workerTiming(); got != want {
+		t.Errorf("worker timing = %+v, want %+v", got, want)
 	}
 }
 
@@ -183,8 +174,9 @@ func TestInvalidWorkerTiming(t *testing.T) {
 		{"16s", "12s", "worker_timing.health"},
 		{"8s", "57s", "worker_timing.shutdown"},
 	} {
-		document := strings.Replace(customWorkerTiming, tc.from, tc.to, 1)
-		if rules := violatedRules(t, document); !slices.Contains(rules, tc.rule) {
+		timing := strings.Replace(customWorkerTiming, tc.from, tc.to, 1)
+		document := strings.Replace(schemaBase, customWorkerTiming, timing, 1)
+		if rules := documentRules(t, document); !slices.Contains(rules, tc.rule) {
 			t.Errorf("replacing %q with %q: violations %v, want %s", tc.from, tc.to, rules, tc.rule)
 		}
 	}

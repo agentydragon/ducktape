@@ -159,8 +159,7 @@ message Settings {
   // Always carries the caller Identity.
   ServicePeer thread_service = 25;
 
-  // Older settings files omit this block and use the original worker timings.
-  WorkerTiming worker_timing = 36;
+  WorkerTiming worker_timing = 36 [(buf.validate.field).required = true];
 
   // Retired; a file still carrying them gets the unknown-key warning. database_url comes from its Secret.
   reserved database_url, resolve_workloads_via_policy_service;
@@ -168,7 +167,7 @@ message Settings {
   reserved 9, 10;
   reserved direct_wait_seconds, argument_pattern_budget_seconds;
 
-  agentplane.proto.DatabasePool database_pool = 35;
+  agentplane.proto.DatabasePool database_pool = 35 [(buf.validate.field).required = true];
 }
 
 message LinkageTiming {

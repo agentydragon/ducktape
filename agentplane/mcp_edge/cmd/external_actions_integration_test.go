@@ -412,6 +412,11 @@ func startActionsBinary(
 		"service_readers":               []string{peertls.MCPEdgeURI, peertls.GitHubObserverURI},
 		"connection_delegation_service": peertls.MCPEdgeURI,
 		"policy_namespace":              externalPolicyNamespace,
+		"database_pool":                 map[string]any{"max_open": 6, "max_idle": 4},
+		"worker_timing": map[string]any{
+			"lease": "30s", "sweep": "5s", "executor_heartbeat": "10s",
+			"executor_health_timeout": "45s", "drain": "20s", "stop": "5s",
+		},
 		"background_migrations": map[string]any{
 			"lease": "60s", "lock_timeout": "1s", "batch_delay": "0s", "pass_delay": "0s",
 			"poll": "1s", "max_retained_wal_bytes": 1 << 30, "status_interval": "1s",

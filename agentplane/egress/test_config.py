@@ -9,10 +9,12 @@ from agentplane.egress.config_pb2 import DecisionWatchQueues, GitHubAPI, Postgre
 from agentplane.identity.auth import listener_pb2
 from agentplane.net.peertls import config_pb2
 from agentplane.net.peertls.config import EGRESS_PROXY_URI, MCP_EDGE_URI, POLICY_CONTROLLER_URI
+from agentplane.proto.database_pool_pb2 import DatabasePool
 
 
 def _settings(client_uri: str = EGRESS_PROXY_URI) -> Settings:
     return Settings(
+        database_pool=DatabasePool(max_open=2, max_idle=2),
         decision_watch_queues=DecisionWatchQueues(listener=2048, subscriber=16, window_subscriber=16),
         rules_namespace="test-rules",
         credentials_namespace="test-credentials",

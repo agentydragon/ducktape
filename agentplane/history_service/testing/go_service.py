@@ -42,6 +42,7 @@ from agentplane.policy.api import policy_service_pb2
 from agentplane.policy.testing.policy_controller_process import PolicyController, PolicyControllers
 from agentplane.postgres.background import runner_pb2
 from agentplane.proto import event_log_pb2, identity_pb2, session_pb2
+from agentplane.proto.database_pool_pb2 import DatabasePool
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.go_process import GoProcess, RestartGoProcess, WhileStopped, restartable_grpc_service
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
@@ -94,6 +95,9 @@ def migrate_history_database(database_url: str) -> None:
             ca, "spiffe://agentplane/history-ingress", directory, dns_name="localhost"
         )
         settings = config_pb2.Settings(
+            read_database_pool=DatabasePool(max_open=6, max_idle=3),
+            fold_database_pool=DatabasePool(max_open=4, max_idle=2),
+            ingress_database_pool=DatabasePool(max_open=12, max_idle=6),
             policy_service=peertls_config_pb2.PolicyServicePeer(
                 target="test-policy-controller:8443",
                 tls=peertls_config_pb2.ClientTLS(
@@ -429,6 +433,9 @@ async def go_history_service(
             client_uri=CENTRAL_SAMPLER_URI,
         )
         settings = config_pb2.Settings(
+            read_database_pool=DatabasePool(max_open=6, max_idle=3),
+            fold_database_pool=DatabasePool(max_open=4, max_idle=2),
+            ingress_database_pool=DatabasePool(max_open=12, max_idle=6),
             reader_service_callers=[APP_URI, CENTRAL_SAMPLER_URI],
             service_delegation=actions_delegation,
             policy_service=policy_service,

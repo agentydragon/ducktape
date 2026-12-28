@@ -13,6 +13,7 @@ from agentplane.mcp_edge import config_pb2
 # Aliased: both packages name their schema module `config_pb2`.
 from agentplane.net.peertls import config_pb2 as peertls_config
 from agentplane.net.peertls.config import ACTIONS_URI, APP_URI, MCP_EDGE_URI, POLICY_CONTROLLER_URI
+from agentplane.proto.database_pool_pb2 import DatabasePool
 
 _CA = "/etc/agentplane/ca/ca.crt"
 _CLIENT_CA = "/etc/agentplane/tls/client-ca.crt"
@@ -43,6 +44,7 @@ def _listener(listen_address: str) -> listener_pb2.Listener:
 def _settings(**overrides: object) -> config_pb2.Settings:
     """None clears a field."""
     settings = config_pb2.Settings(
+        database_pool=DatabasePool(max_open=6, max_idle=4),
         rpc=_listener("0.0.0.0:8443"),
         actions_target="actions:8080",
         docs_url="http://docs:8080",
