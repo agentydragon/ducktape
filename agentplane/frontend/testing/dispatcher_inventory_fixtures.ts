@@ -284,6 +284,8 @@ function sessionInventoryFrames(threadState: SessionThreadState, flags: Readonly
             thread.metadata.archived || (flags.has("closedThreadSession") && thread.metadata.threadId === IDLE_THREAD)
               ? SessionStatus_Admission.CLOSED
               : SessionStatus_Admission.OPEN,
+          // The retained HarnessStore volume in visual_entry.tsx, so its row shows the linked Session.
+          harnessStoreUid: thread.metadata.threadId === RUNNING_THREAD ? "de124a9d-f271-4533-a721-b15667023ab2" : "",
         },
       })
     );
