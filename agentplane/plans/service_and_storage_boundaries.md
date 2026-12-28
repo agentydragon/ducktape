@@ -965,7 +965,7 @@ Never replay a command with an unknown outcome. Keep time and output bounds on
 [one-shot commands](../action_service/sandbox/README.md#tool-surface).
 
 For this example a policy writer grants A deletion on E after launch.
-Whether to issue that grant automatically is [open](#implementation-and-open-questions).
+Whether to issue that grant automatically is [open](#decisions-still-needed).
 
 ```yaml
 rules:
@@ -988,7 +988,7 @@ DeleteVolume {uid: W} → {}
 To reuse W instead, skip the delete calls for W and pass its UID to the next
 launch, even from another Session of A. A shell that needs only the CLI could
 omit both Volumes if the Runtime and its grant allow it;
-[volume-free startup remains open](#implementation-and-open-questions).
+[volume-free startup remains open](#decisions-still-needed).
 
 ###### App launching a native agent
 
@@ -1107,46 +1107,87 @@ retained volumes ([template schema](../controlplane/environments/templatespec/ty
 Runtime hashes the paths `execution/` and `commands/` under the state directory into systemd
 scope names. Neither path holds stored data.
 
-**Open questions (not decided):**
+##### Implementation sequence
 
-- **Executor access from Actions.** The rule matches the
-  [acting Identity decision](#who-can-run-commands-in-an-environment); the operator, 2026-12-26: "an
-  identity is allowed to operate the executor of any environment that is bound to that identity",
-  in line with [an Identity as the isolation boundary](../docs/adr_identities.md#isolation).
-  The Executor proxy admits only the Sessions service and the central sampler; workload SVIDs and
-  delegation get nothing. How does the Action Service reach an Environment's Executor and check
-  the binding?
-- **Executor gaps for request/response Actions.** An execution session lives on a held
-  `OpenSession` stream: closing it releases file handles, and a detached session's processes are
-  terminated after an hour ([execution SPEC](../env/runtime/execution/SPEC.md#sessions-and-effects)).
-  The Executor has no file write, and no server-side timeout or output bound for a one-shot script.
-  `sandbox/exec` provides the last two today.
-- **Runtime state without a harness volume.** Every Environment template still requires a state
-  volume, and the Runtime opens its Session store there before it starts supervision. Could a box
-  run without persistent storage?
-- **Suspend and resume.** Do they apply to a box?
-- **Volume authorization.** Beyond [reuse by the creator](#which-volumes-can-an-agent-reuse),
-  how should an operator grant another Identity access to a Volume? What should
-  happen to attached Volumes when the Environment changes Identity?
-- **Lifecycle authorization.** The operator: "We would just need to think a bit about how the rbac
-  for them would work - how would we know whether a identity is allowed to delete an environment".
-  Today Environment rules grant Identity callers only `read`, `resume` and `bind_session`; deletion
-  is for configured managers. Delete grants are to name exact Environment UIDs (operator,
-  2026-11-11; [remaining permissions](environment_rules.md#remaining-operations)). Proposal, not
-  decided: the creation workflow writes a launcher grant with `delete` on exactly the Environment it
-  created, pinned to the creator's Identity UID and approved with the create decision, as
-  `launch_sandbox` does for its grants today. Other Identities need an explicit per-UID grant;
-  managers keep deletion.
-  The operator's alternative: "a grant like "you may only delete environments bound to your own
-  identity"". The existing `boundIdentity: {self: true}` selector expresses it once `delete` is an
-  operation, but it replaces the exact-UID rule. Retained Volumes now hold the workspace and
-  harness data that rule protected and survive Environment deletion. For MCP
-  clients the operator would "bind the new boxes to the calling identity and that would be the
-  most common case", so there the creator and the bound Identity coincide. Deferred: binding a new
-  box to an Identity with deliberately fewer permissions than the caller's is useful, but "difficult
-  ... to implement properly at this point ... in a auto approved workflow" (operator, 2026-12-26).
-  It would need a parent and child relation between Identities, and a rule for the child's grants
-  when the parent "just lost permission A and gained permission B".
+**First milestone:** one builder allocates a workspace, launches an allowed
+Pod as itself, runs a build, deletes the Environment and reuses the checkout
+on a second Pod. No hosted Session or HarnessStore is needed. Verify that a
+second builder with the same role cannot access the first builder's workspace.
+
+**Independent work that can start now:**
+
+- **Runtime without a HarnessStore.** Separate Executor startup from opening
+  the native Session database. Start a workspace-only Pod, run a command,
+  replace the Pod and read the result from the workspace. Assert that no
+  harness PVC was allocated. Refuse native Session placement on this target
+  and test that the hosted path still recovers its Session after replacement.
+- **Executor authorization.** Start on an existing Environment. Extend the
+  [Runtime proxy](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
+  to admit direct and delegated Identity calls to Executor methods only.
+  Check the [live binding](#who-can-run-commands-in-an-environment) and
+  incarnation. Test an allowed command, a queued command after a rebind
+  and a stale handle after Runtime replacement.
+- **Storage pools.** [Manager and provider implementation](https://github.com/agentydragon/ducktape/pull/28577).
+  Roll out readers first. Configure pools, inventory legacy Volumes, confirm
+  assignments with the operator and reconcile totals. Keep legacy creates
+  working while callers migrate.
+
+**After the pool API is available, two changes can proceed independently:**
+
+- **App.** Keep one-click Launch. The [form](../frontend/sandboxes/list.tsx)
+  already passes selected UIDs and keeps a manual create UID for retries.
+  Today “Template default” sends empty UIDs. Give presets pool, layout and
+  size defaults. For each fresh slot, retain the original request and call
+  `CreateVolume` before launching. A pool response can include a resolved
+  StorageClass for compatibility; retry the original pool-only request.
+  Simulate a lost Volume reply followed by a failed launch. Retry must yield
+  exactly one workspace and one HarnessStore. Also test one reused slot.
+- **Agent Volume grants.** Record the effective creator UID. Authorize create
+  against the pool, filter inventory and check attach and delete separately.
+  Exercise the same grants over gRPC and delegation. Verify that a second
+  Session of A can reuse W, while B cannot read, attach or delete it.
+
+**Combine the paths:**
+
+1. Settle the caller-controlled Pod fields and matching rules below. Implement
+   the typed launch request and Environments evaluator together. Require
+   explicit Volume UIDs for required slots on this path. Run the
+   [build exchange](#agent-building-a-checkout) directly, including the
+   three refusals. Use an explicit per-Environment delete grant for this test.
+2. Add thin Actions over the authorized RPCs. Resolve execution stream
+   lifetime and output bounds before replacing `sandbox/exec`. Repeat the
+   build through Actions, including a grant expiring before dispatch.
+3. Migrate [the old launcher](../action_service/orchestration_v1/launch.go)
+   and remaining template callers. Verify no caller relies on omission
+   before removing implicit allocation. Require a pool on every new managed
+   Volume once callers supply it. Defer compute pools and a Docker backend.
+
+**Stop and delete authority.** For now, if A launches an Environment for B,
+only the operator or an approved Action using an Action Service execution
+profile may stop or delete it. Require direct service authority for that
+operation and the exact Environment UID. Neither A's launch nor B's binding
+confers this right. Test both callers directly and through delegated Actions.
+An approval for a delegated call never switches it to service authority.
+Stopping preserves attachments; deletion releases them after teardown.
+Neither deletes the Volumes.
+
+###### Decisions still needed
+
+- **Pod options.** Which fields should the service fix? Start with
+  [one exact combination](#which-agents-can-launch-a-build-pod) per rule
+  or support ranges for CPU, memory and temporary storage?
+- **Self-service lifecycle.** For a launch by A as A, should creation issue
+  [a delete grant on the exact UID](environment_rules.md#remaining-operations),
+  or should a standing rule match both creator and current binding? Decide
+  which stop and resume operations to expose on execution-only Environments.
+- **Execution through Actions.** An [execution session](../env/runtime/execution/SPEC.md#sessions-and-effects)
+  lives on a held `OpenSession` stream. Who keeps it open between unary
+  calls and cleans up after the caller disappears? Where should the timeout
+  and output bounds of today's `sandbox/exec` live?
+- **Zero retained Volumes.** Can a CLI-only Environment also omit its workspace?
+  The first milestone requires only that execution can omit the HarnessStore.
+- **Sharing.** How should operators grant another Identity access to a Volume?
+  What must happen to attachments when the Environment changes Identity?
 
 ##### How much can agents allocate without approval?
 
