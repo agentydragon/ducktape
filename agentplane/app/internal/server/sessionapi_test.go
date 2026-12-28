@@ -80,7 +80,9 @@ func (p *sessionTestPeer) GetEnvironment(_ context.Context, request *environment
 }
 
 func (p *sessionTestPeer) GetIdentity(_ context.Context, request *policypb.GetIdentityRequest, _ ...grpc.CallOption) (*policypb.GetIdentityResponse, error) {
-	if request.GetName() != "demo-identity" {
+	if (request.GetName() == "") == (request.GetUid() == "") ||
+		(request.GetName() != "" && request.GetName() != "demo-identity") ||
+		(request.GetUid() != "" && request.GetUid() != "identity-uid") {
 		return nil, status.Error(codes.NotFound, "Identity not found")
 	}
 	return &policypb.GetIdentityResponse{Identity: &policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Name: "demo-identity", Uid: "identity-uid"}}}, nil

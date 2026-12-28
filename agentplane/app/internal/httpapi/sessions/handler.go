@@ -116,6 +116,10 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 	// Resolve by UID: the name only confirms the incarnation the UID names.
 	identity, err := h.identities.GetIdentity(ctx, &policypb.GetIdentityRequest{Uid: environment.GetIdentityUid()})
 	if err != nil {
+		if status.Code(err) == codes.NotFound {
+			// The UID names no live Identity: the recorded binding is stale.
+			return nil, status.Error(codes.FailedPrecondition, "the Sandbox's bound Identity incarnation is unavailable")
+		}
 		return nil, sessionRPCError(err, "Policy service could not look up the Identity")
 	}
 	if environment.GetIdentityUid() == "" || identity.GetIdentity().GetDeletionTimestamp() != nil || identity.GetIdentity().GetIdentity().GetName() != environment.GetIdentityName() || identity.GetIdentity().GetIdentity().GetUid() != environment.GetIdentityUid() {
