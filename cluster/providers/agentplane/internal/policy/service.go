@@ -78,6 +78,29 @@ func policySetDesired(ctx context.Context, service PolicyService, cr *v1alpha1.P
 	if err != nil {
 		return nil, err
 	}
+	// Compare the UID-only selectors that PolicyService stores.
+	for _, grant := range spec.Grants {
+		if target := grant.GetSession().GetTargetIdentity(); target != nil {
+			if err := checkIdentityPin(ctx, service, target.Name, target.Uid); err != nil {
+				return nil, err
+			}
+			target.Name = ""
+		}
+		for _, selector := range grant.GetEnvironment().GetEnvironments() {
+			if b := selector.GetBoundIdentity(); b != nil && !b.Self {
+				if err := checkIdentityPin(ctx, service, b.Name, b.Uid); err != nil {
+					return nil, err
+				}
+				b.Name = ""
+			}
+			if sandbox := selector.GetSandbox(); sandbox != nil {
+				if sandbox.Uid == "" {
+					return nil, fmt.Errorf("sandbox requires a UID")
+				}
+				sandbox.Name = ""
+			}
+		}
+	}
 	configured := cr.Spec.ReferencePolicies
 	var credentialPolicies map[string]v1alpha1.ReferencePolicy
 	if configured != nil {
@@ -103,6 +126,23 @@ func policySetDesired(ctx context.Context, service PolicyService, cr *v1alpha1.P
 		}
 	}
 	return spec, nil
+}
+
+func checkIdentityPin(ctx context.Context, service PolicyService, name, uid string) error {
+	if uid == "" || uid == unresolvedUID {
+		return fmt.Errorf("Identity target requires a pinned UID")
+	}
+	if name == "" {
+		return nil
+	}
+	live, err := identityUID(service)(ctx, name)
+	if err != nil {
+		return err
+	}
+	if uid != live {
+		return fmt.Errorf("Identity %q no longer matches its UID", name)
+	}
+	return nil
 }
 
 func credentialReferences(spec *resourcepb.PolicySetSpec) ([]string, map[string]string, error) {
@@ -134,7 +174,7 @@ func bindingSets(ctx context.Context, service PolicyService, desired v1alpha1.Po
 		if ref.Name != "" {
 			continue
 		}
-		if len(desired.PolicySets) != 0 || len(desired.PolicySetUIDs) != 0 || len(policies) != 0 {
+		if len(policies) != 0 {
 			return nil, fmt.Errorf("UID-only policySetRefs cannot be combined with named PolicySet settings")
 		}
 		refs := make([]*resourcepb.SetReference, len(desired.PolicySetRefs))
@@ -146,10 +186,16 @@ func bindingSets(ctx context.Context, service PolicyService, desired v1alpha1.Po
 		}
 		return refs, nil
 	}
-	if err := desired.ProjectReferences(); err != nil {
-		return nil, err
+	names := make([]string, 0, len(desired.PolicySetRefs))
+	explicit := make(map[string]string)
+	for _, ref := range desired.PolicySetRefs {
+		if uid, ok := explicit[ref.Name]; ok && uid != ref.UID {
+			return nil, fmt.Errorf("conflicting UIDs for set %q", ref.Name)
+		}
+		names = append(names, ref.Name)
+		explicit[ref.Name] = ref.UID
 	}
-	return verifiedSetReferences(ctx, desired.PolicySets, desired.PolicySetUIDs, previous != nil, previous.GetPolicySetRefs(), policies, hints, "policySets", policySetUID(service))
+	return verifiedSetReferences(ctx, names, explicit, previous != nil, previous.GetPolicySetRefs(), policies, hints, "policySets", policySetUID(service))
 }
 
 func verifiedSetReferences(ctx context.Context, names []string, explicit map[string]string, existing bool, previous []*resourcepb.SetReference, policies map[string]v1alpha1.ReferencePolicy, hints map[string]string, field string, lookup getReferenceUID) ([]*resourcepb.SetReference, error) {
@@ -328,12 +374,7 @@ func bindings(service PolicyService) records.Operations[*v1alpha1.PolicyBinding,
 		Get: func(ctx context.Context, name, createKey string) (records.Record[*resourcepb.PolicyBindingSpec], error) {
 			response, err := service.GetPolicyBinding(ctx, &policypb.GetPolicyBindingRequest{Name: name, CreateIdempotencyKey: createKey})
 			got := response.GetBinding()
-			// Ignore the redundant names and UID map returned during the server rollout.
-			spec := got.GetSpec()
-			if spec != nil {
-				spec = &resourcepb.PolicyBindingSpec{Subject: spec.Subject, ExpiresAt: spec.ExpiresAt, PolicySetRefs: spec.PolicySetRefs}
-			}
-			return records.Record[*resourcepb.PolicyBindingSpec]{Key: keyOf(got.GetIdentity()), Spec: spec}, err
+			return records.Record[*resourcepb.PolicyBindingSpec]{Key: keyOf(got.GetIdentity()), Spec: got.GetSpec()}, err
 		},
 		Create: func(ctx context.Context, name, key string, spec *resourcepb.PolicyBindingSpec) error {
 			_, err := service.CreatePolicyBinding(ctx, &policypb.CreatePolicyBindingRequest{Name: name, IdempotencyKey: key, Spec: spec})

@@ -14,12 +14,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
-    PolicySet,
-    PolicySetSpec,
-    PolicySetSpecForProvider,
-    PolicySetSpecForProviderGrantsHttpMethods,
-)
+from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySet, PolicySetSpec, PolicySetSpecForProvider
 from cdk8s import ApiObjectMetadata, App, Chart, Size
 from cdk8s_plus_34 import (
     ConfigMap,
@@ -818,10 +813,7 @@ def add_app(chart: Chart, env: Environment) -> AppFixture:
             for_provider=PolicySetSpecForProvider(
                 grants=[
                     Rule.egress(
-                        hosts=[APP_SERVICE.fqdn],
-                        cluster_internal=True,
-                        methods=[PolicySetSpecForProviderGrantsHttpMethods.GET],
-                        paths=["/test-runtime-grant"],
+                        hosts=[APP_SERVICE.fqdn], cluster_internal=True, methods=["GET"], paths=["/test-runtime-grant"]
                     )
                 ]
             )

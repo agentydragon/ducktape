@@ -17,7 +17,6 @@ from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySetSpecForProvider,
     PolicySetSpecForProviderGrants,
     PolicySetSpecForProviderGrantsHttpCredentialRef,
-    PolicySetSpecForProviderGrantsHttpMethods,
 )
 from cdk8s import ApiObjectMetadata, Duration, Size
 from cdk8s_plus_34 import (
@@ -290,14 +289,14 @@ def _litellm_rules(host: str, cluster_internal: bool, credential: str) -> list[P
         Rule.egress(
             hosts=[host],
             cluster_internal=cluster_internal,
-            methods=[PolicySetSpecForProviderGrantsHttpMethods.GET],
+            methods=["GET"],
             paths=["/v1/models", "/models", "/model/info"],
             credential_ref=PolicySetSpecForProviderGrantsHttpCredentialRef(name=credential),
         ),
         Rule.egress(
             hosts=[host],
             cluster_internal=cluster_internal,
-            methods=[PolicySetSpecForProviderGrantsHttpMethods.POST],
+            methods=["POST"],
             paths=[
                 "/v1/chat/completions",
                 "/v1/completions",
@@ -411,25 +410,17 @@ def _egress_policies(
                             "static.rust-lang.org",
                             # keep-sorted end
                         ],
-                        methods=[
-                            PolicySetSpecForProviderGrantsHttpMethods.GET,
-                            PolicySetSpecForProviderGrantsHttpMethods.HEAD,
-                        ],
+                        methods=["GET", "HEAD"],
                     ),
                     # proxy.golang.org answers a module zip with a signed redirect into its own bucket, so
                     # a Go module fetch fails without it. Only that bucket: the host serves every GCS bucket.
                     Rule.egress(
-                        hosts=["storage.googleapis.com"],
-                        methods=[
-                            PolicySetSpecForProviderGrantsHttpMethods.GET,
-                            PolicySetSpecForProviderGrantsHttpMethods.HEAD,
-                        ],
-                        paths=["/proxy-golang-org-prod/**"],
+                        hosts=["storage.googleapis.com"], methods=["GET", "HEAD"], paths=["/proxy-golang-org-prod/**"]
                     ),
                     # Bazel fetches the pinned Linux headless shell directly from Chrome for Testing.
                     Rule.egress(
                         hosts=["storage.googleapis.com"],
-                        methods=[PolicySetSpecForProviderGrantsHttpMethods.GET],
+                        methods=["GET"],
                         paths=["/chrome-for-testing-public/*/linux64/chrome-headless-shell-linux64.zip"],
                     ),
                 ]
@@ -458,13 +449,7 @@ def _egress_policies(
                     # verbs.
                     Rule.egress(
                         hosts=["api.github.com", "github.com", "codeload.github.com", "*.githubusercontent.com"],
-                        methods=[
-                            PolicySetSpecForProviderGrantsHttpMethods.GET,
-                            PolicySetSpecForProviderGrantsHttpMethods.POST,
-                            PolicySetSpecForProviderGrantsHttpMethods.PUT,
-                            PolicySetSpecForProviderGrantsHttpMethods.PATCH,
-                            PolicySetSpecForProviderGrantsHttpMethods.DELETE,
-                        ],
+                        methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
                         credential_ref=PolicySetSpecForProviderGrantsHttpCredentialRef(name=_GITHUB_PAT_CREDENTIAL),
                     )
                 ]
@@ -487,9 +472,7 @@ def _egress_policies(
                     # a header, so there is nothing for the PAT substitution to attach and no
                     # credentialRef here -- this is the same shape as `packages` below. GET-only:
                     # retrieving a log or artifact archive, never uploading one.
-                    Rule.egress(
-                        hosts=["*.blob.core.windows.net"], methods=[PolicySetSpecForProviderGrantsHttpMethods.GET]
-                    )
+                    Rule.egress(hosts=["*.blob.core.windows.net"], methods=["GET"])
                 ]
             )
         ),
@@ -504,11 +487,7 @@ def _egress_policies(
                     # PR visual review publishes public before/after screenshots under this path.
                     # No credential is sent: GET-only for the report and its image assets, not
                     # general access to the S3 host or arbitrary object storage operations.
-                    Rule.egress(
-                        hosts=["s3.allegedly.works"],
-                        methods=[PolicySetSpecForProviderGrantsHttpMethods.GET],
-                        paths=["/pr-visuals/**"],
-                    )
+                    Rule.egress(hosts=["s3.allegedly.works"], methods=["GET"], paths=["/pr-visuals/**"])
                 ]
             )
         ),
@@ -549,10 +528,7 @@ def _egress_policies(
                     # to).
                     Rule.egress(
                         hosts=["github.com"],
-                        methods=[
-                            PolicySetSpecForProviderGrantsHttpMethods.GET,
-                            PolicySetSpecForProviderGrantsHttpMethods.POST,
-                        ],
+                        methods=["GET", "POST"],
                         paths=[
                             "/*/*.git/info/refs",
                             "/*/*.git/git-upload-pack",

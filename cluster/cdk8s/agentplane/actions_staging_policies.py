@@ -14,7 +14,6 @@ from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySetSpec,
     PolicySetSpecForProvider,
     PolicySetSpecForProviderGrants,
-    PolicySetSpecForProviderGrantsHttpMethods,
 )
 from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import Role, RoleBinding, RolePolicyRule, Secret, ServiceAccount
@@ -95,13 +94,11 @@ HAKU_AGENT = StandingCaller(ServiceAccountRef(namespace=_NAMESPACE, name="haku-a
 
 # Pure-egress rules for assignable Kubernetes role sets that also grant API access.
 ASSIGNABLE_EGRESS_RULES = {
-    access.COINBASE_POLICY: [
-        Rule.egress(hosts=["api.coinbase.com"], methods=[PolicySetSpecForProviderGrantsHttpMethods.GET])
-    ],
+    access.COINBASE_POLICY: [Rule.egress(hosts=["api.coinbase.com"], methods=["GET"])],
     access.OVH_BILLING_POLICY: [
         Rule.egress(
             hosts=["api.us.ovhcloud.com"],
-            methods=[PolicySetSpecForProviderGrantsHttpMethods.GET],
+            methods=["GET"],
             paths=["/1.0/auth/time", "/1.0/me/bill", "/1.0/me/bill/**", "/1.0/service", "/1.0/service/**"],
         )
     ],
@@ -710,10 +707,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
                             # Raw file content off a ref, e.g. `raw.githubusercontent.com/<owner>/<repo>/<ref>/<path>`.
                             "raw.githubusercontent.com",
                         ],
-                        methods=[
-                            PolicySetSpecForProviderGrantsHttpMethods.GET,
-                            PolicySetSpecForProviderGrantsHttpMethods.HEAD,
-                        ],
+                        methods=["GET", "HEAD"],
                     )
                 ]
             )
@@ -732,7 +726,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
                 grants=[
                     Rule.egress(
                         hosts=[mimir.GATEWAY.fqdn],
-                        methods=[PolicySetSpecForProviderGrantsHttpMethods.GET],
+                        methods=["GET"],
                         paths=["/prometheus/api/v1/**"],
                         cluster_internal=True,
                     )
@@ -817,10 +811,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
                             "registry.npmjs.org",
                             # keep-sorted end
                         ],
-                        methods=[
-                            PolicySetSpecForProviderGrantsHttpMethods.GET,
-                            PolicySetSpecForProviderGrantsHttpMethods.HEAD,
-                        ],
+                        methods=["GET", "HEAD"],
                     )
                 ]
             )
@@ -870,10 +861,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
                             "releases.bazel.build",
                             # keep-sorted end
                         ],
-                        methods=[
-                            PolicySetSpecForProviderGrantsHttpMethods.GET,
-                            PolicySetSpecForProviderGrantsHttpMethods.HEAD,
-                        ],
+                        methods=["GET", "HEAD"],
                     )
                 ]
             )
