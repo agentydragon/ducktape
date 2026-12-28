@@ -443,7 +443,26 @@ func TestRevokeRejectsStaleOrOwnedBindings(t *testing.T) {
 	}
 }
 
-func TestGrantDiagnosticsIdentifyInvalidApprovalWithoutValues(t *testing.T) {
+func TestGrantDiagnosticsIdentifyInvalidPermissionWithoutValues(t *testing.T) {
+	credential := &resourcepb.CredentialRef{Name: "private-credential"}
+	git := &resourcepb.Grant{Permission: &resourcepb.Grant_Git{Git: &resourcepb.GitAccess{
+		CredentialRef: credential,
+		Repository:    &resourcepb.GitSmartHTTPRule{RepositoryUrl: "https://example.org/private"},
+	}}}
+	github := &resourcepb.Grant{Permission: &resourcepb.Grant_Github{Github: &resourcepb.GitHubAccess{
+		CredentialRef: credential,
+		Repository:    &resourcepb.GitHubAPIRule{CredentialPrincipalId: "private-id"},
+	}}}
+	postgres := &resourcepb.Grant{Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{
+		CredentialRef: credential,
+		Endpoint: &resourcepb.PostgresRule{
+			Host: "db.example.org", Port: 5432, Username: "reader", Databases: []string{"private-db", "private-db"},
+		},
+	}}}
+	session := &resourcepb.Grant{Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{
+		TargetIdentity: &resourcepb.SessionIdentity{Uid: "private-id"},
+		Operations:     []resourcepb.SessionAccess_Operation{resourcepb.SessionAccess_OPERATION_READ},
+	}}}
 	missing := exactActions(nil, "private-action")
 	missing.GetAutoApprove().Evaluator = nil
 	mixed := exactActions(nil, "private-action")
@@ -454,6 +473,10 @@ func TestGrantDiagnosticsIdentifyInvalidApprovalWithoutValues(t *testing.T) {
 		grant *resourcepb.Grant
 		want  string
 	}{
+		{git, "grants[1]: Git policy needs a repository path and at least one operation"},
+		{github, "grants[1]: invalid GitHub credential principal ID"},
+		{postgres, "grants[1]: duplicate postgres database"},
+		{session, "grants[1].session: target Identity UID must be a valid UUID"},
 		{missing, "grants[1].autoApprove: missing auto-approval evaluator"},
 		{mixed, "grants[1]: unrecognized grant constraint"},
 		{exactActions(new("private*profile"), "change"), "grants[1].autoApprove.executionProfileId: invalid profile ID"},

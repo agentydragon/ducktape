@@ -350,7 +350,7 @@ func ParseRule(g *resourcepb.Grant) (Rule, error) {
 				return Rule{}, errors.New("postgres database must be 1 to 63 bytes and contain no NUL")
 			}
 			if _, duplicate := seenDatabases[database]; duplicate {
-				return Rule{}, fmt.Errorf("postgres database %q is repeated", database)
+				return Rule{}, errors.New("duplicate postgres database")
 			}
 			seenDatabases[database] = struct{}{}
 		}
