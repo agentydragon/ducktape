@@ -163,12 +163,11 @@ a Retain PV may still hold data. A pool confers no authority to use a Volume.
    pre-upgrade request with a lost reply, look up the original UID with `GetVolume`.
    A pooled request cannot reuse an unpooled UID, even for the same class.
 2. Verify new pooled creates, retries, attachment and requested capacity accounting.
-   Existing Volumes and implicit template defaults stay usable without a pool.
+   Existing Volumes stay usable without a pool.
    No pool is inferred from the class or backfilled. For rollback, revert the
    clients and service together, keep the additive schema and check the original
    claim UIDs before resuming writes.
-3. In a later release, switch template defaults to pools. Once all writers use
-   pools, inventory every `ListVolumes` page for active Volumes without a pool UID.
+3. After upgrading all writers, inventory every `ListVolumes` page for active Volumes without a pool UID.
    Have the operator review each one for retained data and Session dependencies.
    Retire only those explicitly approved, through the normal deletion flow.
 4. Require a pool on active records only after no active unpooled Volumes remain.
@@ -212,12 +211,16 @@ Direct managers may set `workspace_volume_uid` and/or `harness_store_uid` on
 `CreateEnvironment`.
 Each supplied Volume must have a pinned claim in the managed namespace and match
 the purpose and layout of its template slot. Its own storage class and size apply.
-With `environment_service.independent_volume_defaults` enabled, each omitted
-state or workspace slot declared by the template gets a new retained Volume. The insert snapshots
-its layout, class and capacity. Templates must request dynamically provisioned
-ReadWriteOnce claims with an explicit class and positive byte size. The controller
-provisions and pins them before launch. Inventory reports the UID, purpose, layout
-and capacity directly on each Volume. Only pooled Volumes have a pool UID.
+With `environment_service.independent_volume_defaults` enabled, new Environments
+require `harness_store_uid` and, for a template declaring a workspace,
+`workspace_volume_uid`. Allocate each new Volume in a pool with `CreateVolume`
+or reuse a compatible retained Volume. The service checks the locked template
+before reserving either slot. It never allocates independent Volumes at launch.
+An exact retry of an older launch still returns its recorded result.
+
+The legacy `orchestration_v1/launch_sandbox` request omits both UIDs and
+cannot create a new Environment in this mode. Use the app or a reviewed
+`environments/create` with the explicit pair and an existing Identity.
 
 This option defaults off, leaving omitted slots on the template claim lifecycle. Changing it does not
 migrate existing Environments.
