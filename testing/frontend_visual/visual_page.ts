@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium, type Locator, type Page } from "playwright";
-import { createHash } from "node:crypto";
+import { publishFile } from "../../devinfra/testing/output_writer";
 
 import { expect, it } from "vitest";
 
@@ -45,30 +45,6 @@ function env(key: string): string {
   return value;
 }
 
-// Match the collector protocol in devinfra/pr_visuals/docs/test_output_protocol.md.
-function publish(caseId: string, role: "trace" | "screenshot", source: string, checkpoint: string | null = null) {
-  const key = createHash("sha256")
-    .update(JSON.stringify([caseId, checkpoint, role]))
-    .digest("hex");
-  const root = join(env("TEST_UNDECLARED_OUTPUTS_DIR"), "test-outputs");
-  for (const dir of ["files", "records"]) fs.mkdirSync(join(root, dir), { recursive: true });
-  const path = "files/" + key + (role === "trace" ? ".zip" : ".png");
-  const record = {
-    schema: "ducktape.test-output.v1",
-    case_id: caseId,
-    checkpoint,
-    role,
-    path,
-    label: checkpoint ?? caseId,
-    title: env("VISUAL_TITLE"),
-  };
-  fs.copyFileSync(source, join(root, path), fs.constants.COPYFILE_EXCL);
-  const temp = join(root, key + ".tmp");
-  fs.writeFileSync(temp, JSON.stringify(record), { flag: "wx" });
-  fs.linkSync(temp, join(root, "records", key + ".json"));
-  fs.unlinkSync(temp);
-}
-
 export async function waitForStable(page: Page): Promise<void> {
   await page.evaluate(async () => {
     await document.fonts.ready;
@@ -82,6 +58,15 @@ export async function waitForStable(page: Page): Promise<void> {
 }
 
 async function run(caseId: string, viewport: Viewport, body: VisualBody): Promise<void> {
+  const publish = (role: "screenshot" | "trace", source: string, checkpoint?: string) =>
+    publishFile(env("TEST_UNDECLARED_OUTPUTS_DIR"), {
+      caseId,
+      role,
+      source,
+      checkpoint,
+      label: checkpoint ?? caseId,
+      title: env("VISUAL_TITLE"),
+    });
   const { width, height, scale, hasTouch } = viewport;
   const root = env("TEST_SRCDIR");
   const workspace = join(root, env("TEST_WORKSPACE"));
@@ -155,7 +140,7 @@ window.captureDiagnostics = ${asset("capture_diagnostics.js")} })()`);
           const path = join(profile, "capture.png");
           const clip = await target?.evaluate((element) => window.captureDiagnostics([element]).clip);
           await page.screenshot({ path, clip, fullPage: clip !== undefined });
-          publish(caseId, "screenshot", path, checkpoint);
+          publish("screenshot", path, checkpoint);
         },
         viewport
       );
@@ -164,7 +149,7 @@ window.captureDiagnostics = ${asset("capture_diagnostics.js")} })()`);
       if (trace) {
         const path = join(profile, "trace.zip");
         await context.tracing.stop({ path });
-        publish(caseId, "trace", path);
+        publish("trace", path);
       }
     }
   } finally {

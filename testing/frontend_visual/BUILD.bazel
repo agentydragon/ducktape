@@ -14,6 +14,7 @@ ts_library(
         "//:node_modules/@types/node",
         "//:node_modules/playwright",
         "//:node_modules/vitest",
+        "//devinfra/testing:output_writer_ts",
     ],
 )
 

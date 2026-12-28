@@ -66,6 +66,7 @@ ts_config(
     name = "tsconfig",
     src = "tsconfig.json",
     visibility = [
+        "//devinfra/testing:__pkg__",
         "//testing/frontend_visual:__pkg__",
         "//util/frontend/transcript:__pkg__",
     ],
