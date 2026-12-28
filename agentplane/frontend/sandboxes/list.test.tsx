@@ -697,9 +697,9 @@ async function renderVolumes(volumes: Volume[], listPools: typeof sandboxClient.
 it("resolves pools by current UID and distinguishes zero, unlimited and unknown", async () => {
   const { container } = await renderVolumes(
     [
-      create(VolumeSchema, { request: { uid: "assigned", poolUid: "original" }, poolUid: "current" }),
-      create(VolumeSchema, { request: { uid: "old" }, poolUid: "retired" }),
-      create(VolumeSchema, { request: { uid: "legacy" } }),
+      create(VolumeSchema, { uid: "assigned", poolUid: "current" }),
+      create(VolumeSchema, { uid: "old", poolUid: "retired" }),
+      create(VolumeSchema, { uid: "legacy" }),
     ],
     async () => [
       create(StoragePoolSchema, {
@@ -724,7 +724,8 @@ it("resolves pools by current UID and distinguishes zero, unlimited and unknown"
 
 it("keeps deletion available during pool reads and drops stale totals on refresh failure", async () => {
   const volume = create(VolumeSchema, {
-    request: { uid: "disk", purpose: "Workspace" },
+    uid: "disk",
+    purpose: "Workspace",
     poolUid: "pool-1",
     claimUid: "claim",
     backingState: "Bound",
@@ -745,7 +746,8 @@ it("keeps deletion available during pool reads and drops stale totals on refresh
 
 it("invalidates an open confirmation when another client attaches a volume", async () => {
   const volume = create(VolumeSchema, {
-    request: { uid: "workspace", purpose: "Workspace" },
+    uid: "workspace",
+    purpose: "Workspace",
     claimUid: "claim",
     backingState: "Bound",
   });
@@ -770,10 +772,19 @@ it("waits for the volumes, named for their watch", async () => {
   expect(table.querySelectorAll('tbody:not([role="status"])')).toHaveLength(0);
 });
 
+it("makes inventory read-only when a volume arrives without a UID", async () => {
+  const volume = create(VolumeSchema, { uid: "disk", claimUid: "claim", backingState: "Bound" });
+  const { container, watch } = await renderVolumes([volume]);
+  expect(volumeButton(container, "Delete volume disk").disabled).toBe(false);
+  await act(async () => watch.send({ frame: { case: "upsert", value: { claimUid: "other" } } }));
+  expect(volumeButton(container, "Delete volume disk").disabled).toBe(true);
+  expect(container.querySelectorAll('table[aria-label="Retained volumes"] tbody tr')).toHaveLength(1);
+});
+
 it("keeps the last rows read-only, marked Last seen, until the full replacement arrives", async () => {
   vi.useFakeTimers();
   try {
-    const volume = create(VolumeSchema, { request: { uid: "disk" }, claimUid: "claim", backingState: "Bound" });
+    const volume = create(VolumeSchema, { uid: "disk", claimUid: "claim", backingState: "Bound" });
     const { container, watch, watches } = await renderVolumes([volume]);
     await act(async () => watch.drop());
     expect(volumeButton(container, "Delete volume disk").disabled).toBe(true);
@@ -782,7 +793,7 @@ it("keeps the last rows read-only, marked Last seen, until the full replacement 
       await vi.advanceTimersByTimeAsync(5000);
     });
     expect(container.textContent).toContain("Last seen");
-    const replacement = create(VolumeSchema, { request: { uid: "new" }, claimUid: "other", backingState: "Bound" });
+    const replacement = create(VolumeSchema, { uid: "new", claimUid: "other", backingState: "Bound" });
     await act(async () => watches[1]!.send({ frame: { case: "upsert", value: replacement } }));
     // The replacement stream is open, but its opening has not caught up: the rows shown are still the old ones.
     expect(container.textContent).toContain("Last seen");
@@ -804,7 +815,8 @@ it("links a detached Session instead of offering its retained store for deletion
   });
   const { container } = await renderVolumes([
     create(VolumeSchema, {
-      request: { uid: "store", purpose: "HarnessStore" },
+      uid: "store",
+      purpose: "HarnessStore",
       claimUid: "owned",
       backingState: "Bound",
     }),
@@ -815,17 +827,17 @@ it("links a detached Session instead of offering its retained store for deletion
 
 it("offers deletion only for unattached volumes with confirmed claim ownership", async () => {
   const rows = ["Pending", "Bound", "Lost", "Missing", "Unknown", "Replaced", "Provisioning", "Terminating"].map(
-    (backingState) => create(VolumeSchema, { request: { uid: backingState }, claimUid: "pinned", backingState })
+    (backingState) => create(VolumeSchema, { uid: backingState, claimUid: "pinned", backingState })
   );
   const { container } = await renderVolumes([
     ...rows,
     create(VolumeSchema, {
-      request: { uid: "attached" },
+      uid: "attached",
       claimUid: "pinned",
       backingState: "Bound",
       environmentUid: "sandbox",
     }),
-    create(VolumeSchema, { request: { uid: "no-pin" }, backingState: "Bound" }),
+    create(VolumeSchema, { uid: "no-pin", backingState: "Bound" }),
   ]);
   expect([...container.querySelectorAll("tbody button")].map((button) => button.getAttribute("aria-label"))).toEqual(
     ["Pending", "Bound", "Lost", "Missing"].map((uid) => "Delete volume " + uid)
@@ -838,19 +850,21 @@ it("only submits confirmed unused volumes and continues after a per-volume refus
     stream: liveStream("Threads"),
   });
   const workspace = create(VolumeSchema, {
-    request: { uid: "workspace", purpose: "Workspace" },
+    uid: "workspace",
+    purpose: "Workspace",
     claimUid: "pinned",
     backingState: "Bound",
   });
   const store = (uid: string) =>
     create(VolumeSchema, {
-      request: { uid, purpose: "HarnessStore" },
+      uid,
+      purpose: "HarnessStore",
       claimUid: uid,
       backingState: "Bound",
     });
   const protectedRows = [
     store("keep"),
-    { ...workspace, request: { ...workspace.request!, uid: "attached" }, environmentUid: "sandbox" },
+    { ...workspace, uid: "attached", environmentUid: "sandbox" },
     { ...store("uncertain"), backingState: "Replaced" },
     { ...store("retry"), deleting: true, backingState: "Terminating" },
   ];
@@ -871,8 +885,12 @@ it("only submits confirmed unused volumes and continues after a per-volume refus
 });
 
 it("observes claim changes after an unconfirmed delete and lets the operator finish it explicitly", async () => {
-  const request = { uid: "volume-a", purpose: "Workspace" };
-  const volume = create(VolumeSchema, { request, claimUid: "pinned", backingState: "Bound" });
+  const volume = create(VolumeSchema, {
+    uid: "volume-a",
+    purpose: "Workspace",
+    claimUid: "pinned",
+    backingState: "Bound",
+  });
   const { container, watch } = await renderVolumes([volume]);
   const remove = vi
     .spyOn(sandboxClient, "deleteVolume")
@@ -895,7 +913,7 @@ it("observes claim changes after an unconfirmed delete and lets the operator fin
   await act(async () => volumeButton(container, "Retry deleting volume volume-a").click());
   await act(async () => confirm().click());
   expect(remove).toHaveBeenCalledTimes(2);
-  await act(async () => watch.send({ frame: { case: "removed", value: { uid: request.uid } } }));
+  await act(async () => watch.send({ frame: { case: "removed", value: { uid: volume.uid } } }));
   expect(container.textContent).toContain("No retained volumes.");
   expect(container.querySelector('[role="alert"]')).toBeNull();
 });
@@ -903,7 +921,8 @@ it("observes claim changes after an unconfirmed delete and lets the operator fin
 it("blocks an unavailable selection but lets the operator switch to defaults while offline", async () => {
   const { container, volumes } = await render();
   const disk = create(VolumeSchema, {
-    request: { uid: "external", purpose: "Workspace" },
+    uid: "external",
+    purpose: "Workspace",
     claimUid: "owned",
     backingState: "Bound",
   });
@@ -934,28 +953,26 @@ it("passes only available retained slots to the launch request", async () => {
     [
       create(VolumeSchema, {
         backing: { case: "kubernetes", value: { storageClass: "hdd" } },
-        request: {
-          uid: "tree",
-          purpose: "Workspace",
-          layout: "DirectoryTree",
-          capacityBytes: 10737418240n,
-        },
+        uid: "tree",
+        purpose: "Workspace",
+        layout: "DirectoryTree",
+        capacityBytes: 10737418240n,
         claimUid: "a",
         backingState: "Bound",
       }),
       create(VolumeSchema, {
         backing: { case: "kubernetes", value: { storageClass: "ssd" } },
-        request: {
-          uid: "store",
-          purpose: "HarnessStore",
-          layout: "DirectoryTree",
-          capacityBytes: 10737418240n,
-        },
+        uid: "store",
+        purpose: "HarnessStore",
+        layout: "DirectoryTree",
+        capacityBytes: 10737418240n,
         claimUid: "b",
         backingState: "Pending",
       }),
       create(VolumeSchema, {
-        request: { uid: "busy", purpose: "HarnessStore", layout: "DirectoryTree" },
+        uid: "busy",
+        purpose: "HarnessStore",
+        layout: "DirectoryTree",
         claimUid: "c",
         backingState: "Bound",
         environmentUid: "other",
@@ -1002,17 +1019,23 @@ it("replays a lost volume reply then retries the same launch without allocating 
   expect(input(container, "Capacity (bytes)").value).toBe("9007199254740993");
   const allocated = new Set<string>();
   let lost = true;
-  const allocate = vi.spyOn(sandboxClient, "createVolume").mockImplementation(async (request) => {
-    allocated.add(request.uid);
-    if (request.purpose === "HarnessStore" && lost) {
-      lost = false;
-      throw new Error("Reply lost");
-    }
-    return create(VolumeSchema, {
-      request,
-      backing: { case: "kubernetes", value: { storageClass: "resolved-storage" } },
+  const allocate = vi
+    .spyOn(sandboxClient, "createVolume")
+    .mockImplementation(async ({ uid, purpose, layout, capacityBytes, poolUid }) => {
+      allocated.add(uid);
+      if (purpose === "HarnessStore" && lost) {
+        lost = false;
+        throw new Error("Reply lost");
+      }
+      return create(VolumeSchema, {
+        uid,
+        purpose,
+        layout,
+        capacityBytes,
+        poolUid,
+        backing: { case: "kubernetes", value: { storageClass: "resolved-storage" } },
+      });
     });
-  });
   const launch = vi
     .spyOn(sandboxClient, "launchEnvironment")
     .mockRejectedValueOnce(new Error("Launch failed"))
@@ -1062,7 +1085,7 @@ it("checks edited byte counts against the positive int64 range without rounding"
   await type(bytes, "9223372036854775807");
   const allocate = vi
     .spyOn(sandboxClient, "createVolume")
-    .mockImplementation(async (request) => create(VolumeSchema, { request }));
+    .mockImplementation(async ({ uid }) => create(VolumeSchema, { uid }));
   vi.spyOn(sandboxClient, "launchEnvironment").mockResolvedValue(CREATED);
   await act(async () => launchButton(container).click());
   expect(allocate.mock.calls[1]![0].capacityBytes).toBe(9223372036854775807n);
@@ -1070,11 +1093,11 @@ it("checks edited byte counts against the positive int64 range without rounding"
 
 it.each(["Workspace", "HarnessStore"])("skips the reused %s and creates only its peer", async (purpose) => {
   const { container } = await pooledForm([
-    create(VolumeSchema, { request: { uid: "retained", purpose }, claimUid: "claim", backingState: "Bound" }),
+    create(VolumeSchema, { uid: "retained", purpose, claimUid: "claim", backingState: "Bound" }),
   ]);
   const allocate = vi
     .spyOn(sandboxClient, "createVolume")
-    .mockImplementation(async (request) => create(VolumeSchema, { request }));
+    .mockImplementation(async ({ uid }) => create(VolumeSchema, { uid }));
   const launch = vi.spyOn(sandboxClient, "launchEnvironment").mockResolvedValue(CREATED);
   const workspace = purpose === "Workspace";
   await act(async () =>

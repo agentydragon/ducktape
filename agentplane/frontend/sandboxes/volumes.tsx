@@ -2,11 +2,7 @@ import { ActionIcon, Anchor, Button, Modal, Table, TextInput, Group, Stack, Text
 import { useQuery } from "@tanstack/react-query";
 import { type JSX, useMemo, useState } from "react";
 import { Link } from "react-router";
-import type {
-  CreateVolumeRequest,
-  StoragePool,
-  Volume,
-} from "../../controlplane/environments/api/environment_service_pb";
+import type { StoragePool, Volume } from "../../controlplane/environments/api/environment_service_pb";
 import { useOptionalSessionsLive, useSessionInventory } from "../sessions/live";
 import { useVolumeInventory } from "./live";
 import { TopbarTitle } from "../shell/topbar";
@@ -25,7 +21,7 @@ function volumeAvailable(v: Volume): boolean {
 // A lost or absent claim can still be retired. A replacement belongs to someone else.
 // DeleteVolume may need an explicit retry after Kubernetes starts removing the claim.
 function canDeleteVolume(v: Volume): boolean {
-  if (!v.request?.uid || v.environmentUid || !v.claimUid) return false;
+  if (!v.uid || v.environmentUid || !v.claimUid) return false;
   return (
     ["Pending", "Bound", "Lost", "Missing"].includes(v.backingState) || (v.deleting && v.backingState === "Terminating")
   );
@@ -47,7 +43,7 @@ export function useVolumeChoices(
   const { items, current, status } = useVolumeInventory();
   const available = useMemo(() => items?.filter(volumeAvailable) ?? null, [items]);
   const selected = (id: string | null, purpose: string) =>
-    id === null || available?.some((v) => v.request?.uid === id && v.request.purpose === purpose);
+    id === null || available?.some((v) => v.uid === id && v.purpose === purpose);
   let selectionError: string | null = null;
   if ((workspace || store) && !current)
     selectionError = "Waiting to verify selected volumes. You can switch to template defaults.";
@@ -120,10 +116,7 @@ function PoolTable({ pools }: { pools: StoragePool[] }): JSX.Element {
 }
 
 function deletable(v: Volume, references: References): boolean {
-  return (
-    canDeleteVolume(v) &&
-    (v.request?.purpose !== "HarnessStore" || (references !== null && !references.has(v.request.uid)))
-  );
+  return canDeleteVolume(v) && (v.purpose !== "HarnessStore" || (references !== null && !references.has(v.uid)));
 }
 
 function VolumeTableHead({ picking }: { picking: boolean }): JSX.Element {
@@ -160,7 +153,7 @@ function VolumeTable({
       references: References;
       /** The stream `references` comes from, which a harness store's delete waits for. */
       referencesStatus: StreamStatus | null;
-      onDelete: (requests: CreateVolumeRequest[]) => void;
+      onDelete: (volumes: Volume[]) => void;
     }
 )): JSX.Element {
   const [query, setQuery] = useState("");
@@ -170,21 +163,19 @@ function VolumeTable({
   );
   const visible = items.filter((v) =>
     [
-      v.request?.uid,
+      v.uid,
       v.poolUid,
       v.poolUid && poolNames?.get(v.poolUid),
       storageClass(v),
-      v.request?.layout,
-      v.request?.purpose,
+      v.layout,
+      v.purpose,
       v.environmentName,
       v.claimName,
       v.backingState,
     ].some((value) => value?.toLowerCase().includes(query.trim().toLowerCase()))
   );
-  const unused = visible.flatMap((v) =>
-    !v.deleting && v.request && ["Workspace", "HarnessStore"].includes(v.request.purpose) && deletable(v, references)
-      ? [v.request]
-      : []
+  const unused = visible.filter(
+    (v) => !v.deleting && ["Workspace", "HarnessStore"].includes(v.purpose) && deletable(v, references)
   );
   if (items.length === 0)
     return <Text size="sm">{onPick ? "No available volumes for this slot." : "No retained volumes."}</Text>;
@@ -219,34 +210,32 @@ function VolumeTable({
             <VolumeTableHead picking={onPick !== undefined} />
             <Table.Tbody>
               {visible.map((v) => {
-                const r = v.request;
-                if (!r) return null;
-                const linked = references?.get(r.uid) ?? [];
-                const needsSessions = r.purpose === "HarnessStore";
+                const linked = references?.get(v.uid) ?? [];
+                const needsSessions = v.purpose === "HarnessStore";
                 return (
-                  <Table.Tr key={r.uid}>
+                  <Table.Tr key={v.uid}>
                     <Table.Td>
                       {onPick ? (
                         <Button
                           size="compact-xs"
                           variant="light"
-                          aria-label={"Select " + r.uid}
+                          aria-label={"Select " + v.uid}
                           disabled={stale}
-                          onClick={() => onPick(r.uid)}
+                          onClick={() => onPick(v.uid)}
                         >
                           Select
                         </Button>
-                      ) : r.purpose === "HarnessStore" ? (
+                      ) : v.purpose === "HarnessStore" ? (
                         "Harness store"
                       ) : (
-                        r.purpose
+                        v.purpose
                       )}
                     </Table.Td>
                     <Table.Td>
                       <details>
-                        <summary style={{ cursor: "pointer", fontFamily: "monospace" }}>{r.uid.slice(0, 8)}</summary>
+                        <summary style={{ cursor: "pointer", fontFamily: "monospace" }}>{v.uid.slice(0, 8)}</summary>
                         <Stack gap={2} w="12rem" style={{ overflowWrap: "anywhere" }}>
-                          <Text size="xs">{r.uid}</Text>
+                          <Text size="xs">{v.uid}</Text>
                           {v.poolUid && <Text size="xs">Pool UID: {v.poolUid}</Text>}
                           {v.claimName && (
                             <Text size="xs">
@@ -293,8 +282,8 @@ function VolumeTable({
                             color="red"
                             disabled={stale}
                             title={v.deleting ? "Retry deletion" : "Delete volume"}
-                            aria-label={`${v.deleting ? "Retry deleting" : "Delete"} volume ${r.uid}`}
-                            onClick={() => onDelete([r])}
+                            aria-label={`${v.deleting ? "Retry deleting" : "Delete"} volume ${v.uid}`}
+                            onClick={() => onDelete([v])}
                           >
                             <IconX aria-hidden="true" />
                           </ActionIcon>
@@ -302,7 +291,7 @@ function VolumeTable({
                       </Table.Td>
                     )}
                     <Table.Td ta="right" style={{ whiteSpace: "nowrap" }}>
-                      {formatBytes(r.capacityBytes)}
+                      {formatBytes(v.capacityBytes)}
                     </Table.Td>
                     {!onPick && (
                       <Table.Td>
@@ -310,7 +299,7 @@ function VolumeTable({
                       </Table.Td>
                     )}
                     <Table.Td>{storageClass(v)}</Table.Td>
-                    <Table.Td>{r.layout}</Table.Td>
+                    <Table.Td>{v.layout}</Table.Td>
                     <Table.Td>{v.backingState || "Unknown"}</Table.Td>
                   </Table.Tr>
                 );
@@ -392,7 +381,7 @@ export function VolumePicker({
       {open && (
         <VolumeTable
           stale={!current}
-          items={items.filter((v) => v.request?.purpose === purpose)}
+          items={items.filter((v) => v.purpose === purpose)}
           onPick={(uid) => {
             onChange(uid);
             setOpen(false);
@@ -407,10 +396,7 @@ export function VolumesPage(): JSX.Element {
   const { items, current, status } = useVolumeInventory();
   // Pools have a list but no watch. Re-read their totals when reservations
   // change. A response for an older set of volumes must not replace this one.
-  const reservations = useMemo(
-    () => items?.flatMap((v) => (v.poolUid ? [[v.poolUid, v.request?.uid]] : [])) ?? [],
-    [items]
-  );
+  const reservations = useMemo(() => items?.flatMap((v) => (v.poolUid ? [[v.poolUid, v.uid]] : [])) ?? [], [items]);
   const pools = useQuery({
     queryKey: ["storage-pool-inventory", reservations],
     queryFn: listStoragePools,
@@ -433,12 +419,12 @@ export function VolumesPage(): JSX.Element {
     }
     return byStore;
   }, [sessions]);
-  const [targets, setTargets] = useState<CreateVolumeRequest[]>([]);
+  const [targets, setTargets] = useState<Volume[]>([]);
   const [progress, setProgress] = useState<number | null>(null);
   const pending = progress !== null;
   const [failures, setFailures] = useState<string[]>([]);
 
-  const eligible = new Set(items?.filter((v) => deletable(v, references)).map((v) => v.request?.uid));
+  const eligible = new Set(items?.filter((v) => deletable(v, references)).map((v) => v.uid));
   const canConfirm = current && targets.every((t) => eligible.has(t.uid));
 
   async function confirmDelete(): Promise<void> {
@@ -446,12 +432,12 @@ export function VolumesPage(): JSX.Element {
     const errors: string[] = [];
     // Only submit the exact IDs shown in the dialog. Each delete rechecks
     // attachment and claim ownership; one refusal need not block the others.
-    for (const [index, request] of targets.entries()) {
+    for (const [index, volume] of targets.entries()) {
       setProgress(index + 1);
       try {
-        await deleteVolume(request.uid);
+        await deleteVolume(volume.uid);
       } catch (error) {
-        errors.push(`Could not confirm deletion of volume ${request.uid}. ${displayableError(error)}`);
+        errors.push(`Could not confirm deletion of volume ${volume.uid}. ${displayableError(error)}`);
       }
     }
     setProgress(null);
@@ -571,8 +557,7 @@ export function VolumesPage(): JSX.Element {
                   </Text>
                   <Text size="sm" c="dimmed">
                     {target.purpose === "HarnessStore" ? "Harness store" : target.purpose} ·{" "}
-                    {formatBytes(target.capacityBytes)} ·{" "}
-                    {storageClass(items?.find((item) => item.request?.uid === target.uid))} · {target.layout}
+                    {formatBytes(target.capacityBytes)} · {storageClass(target)} · {target.layout}
                   </Text>
                 </Stack>
               ))}

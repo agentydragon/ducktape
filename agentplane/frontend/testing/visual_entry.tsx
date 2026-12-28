@@ -345,24 +345,20 @@ const retainedVolumes = [
   {
     poolUid: "test-pool-uid",
     backing: { case: "kubernetes" as const, value: { storageClass: "hdd" } },
-    request: {
-      uid: "98f6fba0-f271-4533-a721-b15667023ab1",
-      purpose: "Workspace",
-      capacityBytes: 107374182400n,
-      layout: "DirectoryTree",
-    },
+    uid: "98f6fba0-f271-4533-a721-b15667023ab1",
+    purpose: "Workspace",
+    capacityBytes: 107374182400n,
+    layout: "DirectoryTree",
     claimUid: "claim-1",
     backingState: "Bound",
   },
   {
     poolUid: "test-fast-pool-uid",
     backing: { case: "kubernetes" as const, value: { storageClass: "ssd" } },
-    request: {
-      uid: "de124a9d-f271-4533-a721-b15667023ab2",
-      purpose: "HarnessStore",
-      capacityBytes: 10737418240n,
-      layout: "DirectoryTree",
-    },
+    uid: "de124a9d-f271-4533-a721-b15667023ab2",
+    purpose: "HarnessStore",
+    capacityBytes: 10737418240n,
+    layout: "DirectoryTree",
     claimUid: "claim-2",
     backingState: "Bound",
     environmentName: "ready-sandbox",
@@ -370,12 +366,10 @@ const retainedVolumes = [
   },
   {
     backing: { case: "kubernetes" as const, value: { storageClass: "ssd" } },
-    request: {
-      uid: "fc25c091-bb49-4553-8bed-f4d704ed26c5",
-      purpose: "HarnessStore",
-      capacityBytes: 10737418240n,
-      layout: "RawDiskImage",
-    },
+    uid: "fc25c091-bb49-4553-8bed-f4d704ed26c5",
+    purpose: "HarnessStore",
+    capacityBytes: 10737418240n,
+    layout: "RawDiskImage",
     claimUid: "claim-3",
     backingState: "Bound",
   },
@@ -633,12 +627,12 @@ registerRoutes(
   rpcRoute(EnvironmentService.method.watchVolumes, (_input, signal) => {
     if (droppedBefore("volumeStreamDropped", EnvironmentService.method.watchVolumes))
       fail(Code.Unavailable, "the harness dropped this stream");
-    let previous = new Set(retainedVolumes.map((v) => v.request!.uid));
+    let previous = new Set(retainedVolumes.map((v) => v.uid));
     return liveRpcWatch(
       EnvironmentService.method.watchVolumes,
       [...retainedVolumes.map((value) => ({ frame: { case: "upsert" as const, value } })), caughtUp],
       () => {
-        const current = new Set(retainedVolumes.map((v) => v.request!.uid));
+        const current = new Set(retainedVolumes.map((v) => v.uid));
         const removed = [...previous]
           .filter((uid) => !current.has(uid))
           .map((uid) => ({ frame: { case: "removed" as const, value: { uid } } }));
@@ -657,17 +651,17 @@ registerRoutes(
       uid,
       name,
       spec: { backend: { case: "kubernetes" as const, value: { storageClass } }, ceilingBytes },
-      requestedBytes: retainedVolumes.reduce(
-        (sum, v) => (v.poolUid === uid ? sum + v.request!.capacityBytes : sum),
-        0n
-      ),
+      requestedBytes: retainedVolumes.reduce((sum, v) => (v.poolUid === uid ? sum + v.capacityBytes : sum), 0n),
     })),
   })),
-  rpcRoute(EnvironmentService.method.createVolume, (request) => {
-    if (request.capacityBytes > 64n << 30n) return fail(Code.ResourceExhausted, "Pool capacity exceeded");
+  rpcRoute(EnvironmentService.method.createVolume, ({ uid, purpose, layout, capacityBytes, poolUid }) => {
+    if (capacityBytes > 64n << 30n) return fail(Code.ResourceExhausted, "Pool capacity exceeded");
     const volume = create(VolumeSchema, {
-      request,
-      poolUid: request.poolUid,
+      uid,
+      purpose,
+      layout,
+      capacityBytes,
+      poolUid,
       backing: { case: "kubernetes", value: { storageClass: "test-storage" } },
       claimUid: "created-claim",
       backingState: "Pending",
@@ -677,7 +671,7 @@ registerRoutes(
     return { volume };
   }),
   rpcRoute(EnvironmentService.method.deleteVolume, ({ uid }) => {
-    const index = retainedVolumes.findIndex((v) => v.request?.uid === uid);
+    const index = retainedVolumes.findIndex((v) => v.uid === uid);
     if (index === -1 || retainedVolumes[index]!.environmentUid)
       throw new ConnectError("Volume unavailable", Code.Aborted);
     retainedVolumes.splice(index, 1);

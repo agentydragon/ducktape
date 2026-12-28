@@ -30,14 +30,15 @@ import {
 afterEach(() => vi.unstubAllGlobals());
 
 it("sends retained volume mutations once over binary Connect", async () => {
-  const volume = create(CreateVolumeRequestSchema, {
+  const fields = {
     uid: "98f6fba0-f271-4533-a721-b15667023ab1",
     purpose: "Workspace",
     poolUid: "pool-a",
     layout: "DirectoryTree",
     capacityBytes: 9007199254740993n,
-  });
-  const created = create(VolumeSchema, { request: volume, claimUid: "pinned" });
+  };
+  const allocation = create(CreateVolumeRequestSchema, fields);
+  const created = create(VolumeSchema, { ...fields, claimUid: "pinned" });
   const fetchMock = vi
     .fn<typeof fetch>()
     .mockResolvedValueOnce(
@@ -47,8 +48,8 @@ it("sends retained volume mutations once over binary Connect", async () => {
     )
     .mockResolvedValueOnce(connectProtoResponse(new Uint8Array()));
   vi.stubGlobal("fetch", fetchMock);
-  expect(await createVolume(volume)).toEqual(created);
-  await deleteVolume(volume.uid);
+  expect(await createVolume(allocation)).toEqual(created);
+  await deleteVolume(allocation.uid);
 
   const requests = fetchMock.mock.calls.map(([input, init]) => new Request(input, init));
   const prefix = "/upstream/environments/agentplane.environments.v1.EnvironmentService/";
@@ -61,8 +62,18 @@ it("sends retained volume mutations once over binary Connect", async () => {
     expect(request.headers.get("Connect-Protocol-Version")).toBe("1");
   }
   const bodies = await Promise.all(requests.map(async (request) => new Uint8Array(await request.arrayBuffer())));
-  expect(fromBinary(CreateVolumeRequestSchema, bodies[0]!)).toEqual(volume);
-  expect(fromBinary(DeleteVolumeRequestSchema, bodies[1]!).uid).toBe(volume.uid);
+  expect(fromBinary(CreateVolumeRequestSchema, bodies[0]!)).toEqual(allocation);
+  expect(fromBinary(DeleteVolumeRequestSchema, bodies[1]!).uid).toBe(allocation.uid);
+});
+
+it.each(["", "other"])("rejects an unconfirmed CreateVolume reply with UID %j", async (uid) => {
+  const response = create(CreateVolumeResponseSchema, { volume: { uid, claimUid: "pinned" } });
+  const fetchMock = vi.fn().mockResolvedValue(connectProtoResponse(toBinary(CreateVolumeResponseSchema, response)));
+  vi.stubGlobal("fetch", fetchMock);
+  await expect(createVolume(create(CreateVolumeRequestSchema, { uid: "expected" }))).rejects.toThrow(
+    "Unexpected volume UID"
+  );
+  expect(fetchMock).toHaveBeenCalledOnce();
 });
 
 it("surfaces an unconfirmed deletion without replaying it over JSON", async () => {

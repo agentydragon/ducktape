@@ -85,7 +85,6 @@ async function runLaunch({ request, launchIdentity, allocations, confirmed }: La
   try {
     for (const allocation of allocations.slice(created.length)) {
       const volume = await createVolume(allocation);
-      if (volume.request?.uid !== allocation.uid) throw new Error("Unexpected volume UID");
       created.push(volume);
     }
     return await (launchIdentity === null

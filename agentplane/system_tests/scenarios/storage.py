@@ -594,7 +594,7 @@ async def _check_managed_launch(
     assert launch.sandbox.control_uri == registration.uri
     assert launch.sandbox.name == target.name
     assert launch.sandbox.uid == target.uid
-    assert launch.harness_store_uid == store.request.uid
+    assert launch.harness_store_uid == store.uid
 
 
 async def retained_volumes_survive_environment_deletion(storage: StorageStack, template: str) -> None:
@@ -653,19 +653,29 @@ async def retained_volumes_survive_environment_deletion(storage: StorageStack, t
                 environment.stub.CreateVolume, request
             )
             volume = created.volume
+            assert volume.uid == request.uid
+            assert volume.purpose == request.purpose
+            assert volume.layout == request.layout
+            assert volume.pool_uid == request.pool_uid
+            assert volume.capacity_bytes == request.capacity_bytes
             assert volume.claim_uid
             return volume
 
         state = await allocate("HarnessStore", "local-path")
         workspace = await allocate("Workspace", name)
-        stack.push_async_callback(delete_volume, workspace.request.uid)
+        stack.push_async_callback(delete_volume, workspace.uid)
 
         async def check_reservation(uid: str) -> None:
             for volume in (state, workspace):
                 read: environment_service_pb2.GetVolumeResponse = await environment.unary(
-                    environment.stub.GetVolume, environment_service_pb2.GetVolumeRequest(uid=volume.request.uid)
+                    environment.stub.GetVolume, environment_service_pb2.GetVolumeRequest(uid=volume.uid)
                 )
                 observed = read.volume
+                assert observed.uid == volume.uid
+                assert observed.purpose == volume.purpose
+                assert observed.layout == volume.layout
+                assert observed.pool_uid == volume.pool_uid
+                assert observed.capacity_bytes == volume.capacity_bytes
                 assert observed.environment_uid == uid
                 assert observed.claim_uid == volume.claim_uid
                 pvc = await cluster.get_object("pvc", volume.claim_name)
@@ -679,8 +689,8 @@ async def retained_volumes_survive_environment_deletion(storage: StorageStack, t
                     name=f"{name}-{suffix}",
                     template=name,
                     acting_identity_uid=identity["uid"],
-                    harness_store_uid=state.request.uid,
-                    workspace_volume_uid=workspace.request.uid,
+                    harness_store_uid=state.uid,
+                    workspace_volume_uid=workspace.uid,
                 )
             )
             try:
@@ -713,5 +723,5 @@ async def retained_volumes_survive_environment_deletion(storage: StorageStack, t
 
         # The probes created durable Sessions. Even detached Sessions must keep their HarnessStore.
         with pytest.raises(RefusedError, match="a retained Session requires this HarnessStore"):
-            await delete_volume(state.request.uid)
+            await delete_volume(state.uid)
         await check_reservation("")

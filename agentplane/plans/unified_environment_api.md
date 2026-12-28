@@ -177,7 +177,7 @@ returns W. A new 20 GiB allocation by B now gets `RESOURCE_EXHAUSTED`.
 
 ```text
 CreateVolume {uid: W, poolUid: P, purpose: Workspace, layout: DirectoryTree, capacityBytes: "21474836480"}
-→ {volume: {request: {uid: W}, poolUid: P, createdByIdentityUid: A}}
+→ {volume: {uid: W, poolUid: P, createdByIdentityUid: A}}
 ```
 
 A submits this proposed `CreateEnvironment` request, either directly or
@@ -266,7 +266,7 @@ Close the execution stream and tear down compute. W stays charged until retireme
 ```text
 DeleteEnvironment {environmentUid: E} → {}
 DeleteVolume {uid: W} → FAILED_PRECONDITION (still attached during teardown)
-ListVolumes {} → {volumes: [{request: {uid: W}, poolUid: P}]}  # after detach
+ListVolumes {} → {volumes: [{uid: W, poolUid: P}]}  # after detach
 DeleteVolume {uid: W} → {}
 ```
 
@@ -286,11 +286,11 @@ and two fresh Volume UIDs.
 
 ```text
 CreateVolume {uid: V, poolUid: D, purpose: Workspace, layout: DirectoryTree, capacityBytes: "21474836480"}
-→ {volume: {request: {uid: V}, poolUid: D}}
+→ {volume: {uid: V, poolUid: D}}
 CreateVolume {uid: H, poolUid: D, purpose: HarnessStore, layout: DirectoryTree, capacityBytes: "8589934592"}
 → DEADLINE_EXCEEDED
 CreateVolume {uid: H, poolUid: D, purpose: HarnessStore, layout: DirectoryTree, capacityBytes: "8589934592"}
-→ {volume: {request: {uid: H}, poolUid: D}}
+→ {volume: {uid: H, poolUid: D}}
 CreateEnvironment {name: review-17, actingIdentityUid: I, workspaceVolumeUid: V, harnessStoreUid: H,
   compute: {kubernetesPod: {
     containers: [{name: executor, securityContext: {readOnlyRootFilesystem: true},
