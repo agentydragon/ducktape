@@ -197,8 +197,8 @@ func serveDiscoveryWithOptions(t *testing.T, policy *policyservicetesting.Fixtur
 	}
 	identities := policy.View()
 	service, err := New(discoveryNamespace, objects.objects, identities, catalog, discoveryLifecycle(t, policy, objects, wakeServiceCallers), objects.options(Options{
-		Claims:         environmentclaims.Disabled(),
-		StorageCluster: "test-cluster", ServiceManagers: sets.New(peertls.ActionsURI), ServiceLaunchers: sets.New(peertls.RuntimeProxyURI),
+		Claims:                   environmentclaims.Disabled(),
+		KubernetesStorageCluster: "test-cluster", ServiceManagers: sets.New(peertls.ActionsURI), ServiceLaunchers: sets.New(peertls.RuntimeProxyURI),
 	}))
 	if err != nil {
 		t.Fatal(err)

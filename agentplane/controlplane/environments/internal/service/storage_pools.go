@@ -40,7 +40,7 @@ func (s *Service) poolSpec(spec *pb.StoragePoolSpec) (recordstore.StoragePool, e
 	if k == nil || k.Cluster == "" || len(validation.IsDNS1123Subdomain(k.StorageClass)) != 0 || spec.GetCeilingBytes() < 0 {
 		return recordstore.StoragePool{}, status.Error(codes.InvalidArgument, "Kubernetes cluster, storage class and nonnegative optional ceiling required")
 	}
-	if k.Cluster != s.storageCluster {
+	if k.Cluster != s.kubernetesStorageCluster {
 		return recordstore.StoragePool{}, status.Error(codes.FailedPrecondition, "cluster is not configured here")
 	}
 	return recordstore.StoragePool{Kubernetes: recordstore.KubernetesPool{Cluster: k.Cluster, StorageClass: k.StorageClass}, CeilingBytes: spec.CeilingBytes}, nil

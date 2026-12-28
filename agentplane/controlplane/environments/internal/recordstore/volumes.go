@@ -39,8 +39,13 @@ type Volume struct {
 	LegacyPoolAssignment bool
 	Purpose              VolumePurpose
 	Layout               templatespec.VolumeLayout
-	StorageClass         string
+	Kubernetes           KubernetesVolume
 	CapacityBytes        int64
+}
+
+// KubernetesVolume holds the resolved PVC configuration, even before a claim is pinned.
+type KubernetesVolume struct {
+	StorageClass string
 }
 
 // ClaimPin identifies the PVC originally bound to a Volume. It says nothing
@@ -56,7 +61,7 @@ func (s *Store) CreateVolume(ctx context.Context, v Volume) (Volume, error) {
 }
 
 func (s *Store) CreatePoolVolume(ctx context.Context, v Volume, cluster string) (Volume, error) {
-	if v.PoolUID == uuid.Nil || cluster == "" || v.StorageClass != "" {
+	if v.PoolUID == uuid.Nil || cluster == "" || v.Kubernetes.StorageClass != "" {
 		return Volume{}, ErrPoolPlacement
 	}
 	return s.createVolume(ctx, v, cluster)
@@ -76,10 +81,10 @@ func (s *Store) createVolume(ctx context.Context, v Volume, cluster string) (Vol
 				return ErrPoolPlacement
 			}
 			poolUID = &v.PoolUID
-			v.StorageClass = pool.Kubernetes.StorageClass
+			v.Kubernetes.StorageClass = pool.Kubernetes.StorageClass
 		}
 		inserted, err := q.InsertVolume(ctx, sqlcdb.InsertVolumeParams{
-			UID: v.UID, Purpose: string(v.Purpose), Layout: string(v.Layout.Type), Filesystem: v.Layout.Filesystem, StorageClass: v.StorageClass, CapacityBytes: v.CapacityBytes, PoolUID: poolUID,
+			UID: v.UID, Purpose: string(v.Purpose), Layout: string(v.Layout.Type), Filesystem: v.Layout.Filesystem, StorageClass: v.Kubernetes.StorageClass, CapacityBytes: v.CapacityBytes, PoolUID: poolUID,
 		})
 		if err != nil {
 			return err
@@ -146,7 +151,7 @@ func volume(ctx context.Context, q *sqlcdb.Queries, uid uuid.UUID) (Volume, *Cla
 	if err != nil {
 		return Volume{}, nil, err
 	}
-	v := Volume{UID: uid, Purpose: VolumePurpose(row.Purpose), StorageClass: row.StorageClass, CapacityBytes: row.CapacityBytes}
+	v := Volume{UID: uid, Purpose: VolumePurpose(row.Purpose), Kubernetes: KubernetesVolume{StorageClass: row.StorageClass}, CapacityBytes: row.CapacityBytes}
 	if row.PoolUID != nil {
 		v.PoolUID = *row.PoolUID
 		v.LegacyPoolAssignment = row.LegacyPoolAssignment

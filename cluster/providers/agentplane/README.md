@@ -106,9 +106,11 @@ GitOps owns account RBAC. PolicyBindings grant use of an account through the egr
 ## StoragePool
 
 Roll out the [pool-aware EnvironmentService](../../../agentplane/controlplane/environments/internal/service/SPEC.md#storage-pools)
-first. After all replicas can read the new settings, set `environment_service.storage_cluster`
+first. After all replicas can read the new settings, set `environment_service.kubernetes_storage.cluster`
 to the stable identifier of the configured cluster and add the provider SVID to
-`environment_service.storage_pool_writers`. This role permits pool CRUD only.
+`environment_service.storage_pool_writers`. These exact service SPIFFE IDs
+can create, get, update and delete pools. Listing pools and all Volume RPCs
+still require a manager.
 Install the generated StoragePool CRD and upgrade the provider before setting
 `storage_pools: true` alongside its existing `environment_service` peer.
 

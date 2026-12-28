@@ -117,7 +117,7 @@ A manager can use `ListStoragePools` to find a UID and send `CreateVolume` with
 Inventory includes the current pool UID and typed Kubernetes backing; the legacy
 fields still show the resolved class and PVC so older readers can display them.
 A pool fixes its backend for life. In this release that is one Kubernetes cluster
-(the operator's stable `environment_service.storage_cluster` identifier for the
+(the operator's stable `environment_service.kubernetes_storage.cluster` identifier for the
 configured client) and StorageClass. A different class requires another pool.
 
 `CreateStoragePool` requires a name, caller-scoped idempotency key and spec.
@@ -132,13 +132,28 @@ missing and deleting Volumes. Only retirement after confirmed PVC absence
 ends a charge. The service never waits for physical storage reclamation:
 a Retain PV may still hold data. A pool confers no authority to use a Volume.
 
-Roll out the additive schema and readers before setting `storage_cluster` or
+Roll out the additive schema and readers before setting `kubernetes_storage` or
 creating pools. Keep the identifier stable across replicas, restarts and restores.
 An older server rejects a pool request because it lacks a storage class. Never
 send both fields. Legacy explicit-class and template creates remain unassigned.
 For rollback stop new pool calls first; leave the schema, assignments and PVCs
 intact. Verify that old inventory shows the class and original claim UIDs.
 Recheck pool totals after restoring pool-aware readers.
+
+**Retiring the legacy StorageClass field.** The app's manual create form still
+sends `storageClass` and its inventory reads `request.storageClass`. Move writers
+to pool UIDs after pools exist, and readers to `volume.kubernetes.storageClass`.
+Keep the original request for retries: an inventory response may carry both
+the pool UID and the compatibility projection of its class. A migrated legacy
+create still replays with the original class. Once those retries and rollback
+clients are retired, drop the projection and reserve field 4 and its name in
+`CreateVolumeRequest`. Template defaults also need an explicit pool before all
+allocations can be charged, but they bypass this RPC.
+
+The existing database still requires a resolved class on every Volume. Move
+it to Kubernetes-specific storage and retire that constraint before adding a
+second backend. A PVC pin is optional during provisioning, so the resolved
+class must be available even without a pin.
 
 ### Assign existing Volumes
 

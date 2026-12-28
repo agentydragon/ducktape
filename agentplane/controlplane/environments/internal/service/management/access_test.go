@@ -517,7 +517,7 @@ func TestCreateRetryPreservesStorageReservations(t *testing.T) {
 	}
 	volume := func(purpose recordstore.VolumePurpose) uuid.UUID {
 		t.Helper()
-		v := recordstore.Volume{UID: uuid.New(), Purpose: purpose, Layout: layout, StorageClass: "fast", CapacityBytes: 1 << 30}
+		v := recordstore.Volume{UID: uuid.New(), Purpose: purpose, Layout: layout, Kubernetes: recordstore.KubernetesVolume{StorageClass: "fast"}, CapacityBytes: 1 << 30}
 		if _, err := rows.store.CreateVolume(ctx, v); err != nil {
 			t.Fatal(err)
 		}

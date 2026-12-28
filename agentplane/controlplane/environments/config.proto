@@ -169,11 +169,16 @@ message EnvironmentService {
     }
   }];
 
-  // Stable operator identifier for the Kubernetes cluster this service manages.
-  // Omission disables pool allocation during rollout.
-  string storage_cluster = 20 [(buf.validate.field).string.hostname = true];
+  message KubernetesStorage {
+    // Stable identifier for the cluster reached by the service's Kubernetes client.
+    string cluster = 1 [(buf.validate.field).string.hostname = true];
+  }
+  // Omit to disable Kubernetes pool allocation during rollout.
+  KubernetesStorage kubernetes_storage = 20;
 
-  // Pool configuration only. Does not grant access to Volumes.
+  // Exact service SPIFFE IDs allowed to call CreateStoragePool, GetStoragePool,
+  // UpdateStoragePool and DeleteStoragePool. This role grants neither ListStoragePools
+  // nor any Volume RPC. Managers already have these permissions.
   repeated string storage_pool_writers = 21 [(buf.validate.field).repeated = {
     unique: true
     items: {

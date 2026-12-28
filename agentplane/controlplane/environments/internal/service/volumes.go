@@ -59,7 +59,7 @@ func (s *Service) CreateVolume(ctx context.Context, r *pb.CreateVolumeRequest) (
 	if err != nil {
 		return nil, err
 	}
-	v := recordstore.Volume{UID: id, Purpose: recordstore.VolumePurpose(r.Purpose), StorageClass: r.StorageClass, CapacityBytes: r.CapacityBytes, Layout: templatespec.VolumeLayout{Type: templatespec.VolumeLayoutType(r.Layout)}}
+	v := recordstore.Volume{UID: id, Purpose: recordstore.VolumePurpose(r.Purpose), Kubernetes: recordstore.KubernetesVolume{StorageClass: r.StorageClass}, CapacityBytes: r.CapacityBytes, Layout: templatespec.VolumeLayout{Type: templatespec.VolumeLayoutType(r.Layout)}}
 	if v.Purpose != recordstore.Workspace && v.Purpose != recordstore.HarnessStore {
 		return nil, status.Error(codes.InvalidArgument, "expected Workspace or HarnessStore")
 	}
@@ -74,7 +74,7 @@ func (s *Service) CreateVolume(ctx context.Context, r *pb.CreateVolumeRequest) (
 		if err != nil {
 			return nil, err
 		}
-	} else if len(validation.IsDNS1123Subdomain(v.StorageClass)) != 0 {
+	} else if len(validation.IsDNS1123Subdomain(v.Kubernetes.StorageClass)) != 0 {
 		return nil, status.Error(codes.InvalidArgument, "storage pool or storage class required")
 	}
 	switch v.Layout.Type {
@@ -85,7 +85,7 @@ func (s *Service) CreateVolume(ctx context.Context, r *pb.CreateVolumeRequest) (
 		return nil, status.Error(codes.InvalidArgument, "unsupported volume layout")
 	}
 	if r.PoolUid != nil {
-		v, err = s.records.CreatePoolVolume(ctx, v, s.storageCluster)
+		v, err = s.records.CreatePoolVolume(ctx, v, s.kubernetesStorageCluster)
 	} else {
 		v, err = s.records.CreateVolume(ctx, v)
 	}
@@ -134,7 +134,7 @@ func (s *Service) readVolume(ctx context.Context, id uuid.UUID) (*pb.Volume, err
 	if err != nil {
 		return nil, rpcerror.Fail(ctx, codes.Internal, "reading volume failed", err)
 	}
-	out := &pb.Volume{Request: &pb.CreateVolumeRequest{Uid: id.String(), Purpose: string(v.Purpose), Layout: string(v.Layout.Type), StorageClass: v.StorageClass, CapacityBytes: v.CapacityBytes}, Namespace: s.namespace, ClaimName: "volume-" + id.String(), BackingState: string(volumebacking.Provisioning)}
+	out := &pb.Volume{Request: &pb.CreateVolumeRequest{Uid: id.String(), Purpose: string(v.Purpose), Layout: string(v.Layout.Type), StorageClass: v.Kubernetes.StorageClass, CapacityBytes: v.CapacityBytes}, Namespace: s.namespace, ClaimName: "volume-" + id.String(), BackingState: string(volumebacking.Provisioning)}
 	out.EnvironmentUid, out.EnvironmentName, out.Deleting, err = s.records.VolumeReservation(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, status.Error(codes.NotFound, "volume not found")
@@ -157,7 +157,7 @@ func (s *Service) readVolume(ctx context.Context, id uuid.UUID) (*pb.Volume, err
 			out.Request.PoolUid = out.PoolUid
 		}
 	}
-	out.Backing = &pb.Volume_Kubernetes{Kubernetes: &pb.KubernetesVolumeBacking{StorageClass: v.StorageClass, Namespace: out.Namespace, ClaimName: out.ClaimName, ClaimUid: out.ClaimUid, State: out.BackingState}}
+	out.Backing = &pb.Volume_Kubernetes{Kubernetes: &pb.KubernetesVolumeBacking{StorageClass: v.Kubernetes.StorageClass, Namespace: out.Namespace, ClaimName: out.ClaimName, ClaimUid: out.ClaimUid, State: out.BackingState}}
 	return out, nil
 }
 
@@ -415,10 +415,10 @@ func (s *Service) AssignVolumePool(ctx context.Context, r *pb.AssignVolumePoolRe
 	if err := s.objects.Get(ctx, client.ObjectKey{Namespace: pin.Namespace, Name: pin.Name}, &pvc); err != nil {
 		return nil, rpcerror.Fail(ctx, codes.Unavailable, "cannot verify pinned PVC", err)
 	}
-	if string(pvc.UID) != pin.UID || pvc.DeletionTimestamp != nil || pvc.Spec.StorageClassName == nil || *pvc.Spec.StorageClassName != v.StorageClass || pvc.Spec.Resources.Requests.Storage().Value() != v.CapacityBytes {
+	if string(pvc.UID) != pin.UID || pvc.DeletionTimestamp != nil || pvc.Spec.StorageClassName == nil || *pvc.Spec.StorageClassName != v.Kubernetes.StorageClass || pvc.Spec.Resources.Requests.Storage().Value() != v.CapacityBytes {
 		return nil, status.Error(codes.FailedPrecondition, "PVC does not match active volume pin and request")
 	}
-	if err := s.records.AssignVolumePool(ctx, id, pool, s.storageCluster); err != nil {
+	if err := s.records.AssignVolumePool(ctx, id, pool, s.kubernetesStorageCluster); err != nil {
 		if errors.Is(err, recordstore.ErrVolumeConflict) {
 			return nil, status.Error(codes.FailedPrecondition, "volume already assigned or deleting")
 		}

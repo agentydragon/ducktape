@@ -772,7 +772,10 @@ message CreateVolumeRequest {
   string uid = 1;
   string purpose = 2; // Workspace or HarnessStore
   string layout = 3; // DirectoryTree, RawDiskImage or BlockFilesystem
-  string storage_class = 4; // Legacy creates only. Omit for a pool allocation.
+  // Legacy Kubernetes creates only. Omit for a pool allocation. Inventory still
+  // projects the resolved class here for old readers. Retire field 4 after
+  // writers and retries use pool_uid and readers use Volume.kubernetes.storage_class.
+  string storage_class = 4;
   int64 capacity_bytes = 5;
   optional string pool_uid = 6;
 }

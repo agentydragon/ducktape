@@ -493,8 +493,8 @@ func TestProvisionReservedVolumesBeforeLaunch(t *testing.T) {
 	box.Spec.WorkspaceVolumeUID = uuid.NewString()
 	recordLegacyEnvironment(t, r, box)
 	for _, v := range []recordstore.Volume{
-		{UID: uuid.MustParse(box.Spec.HarnessStoreUID), Purpose: recordstore.HarnessStore, Layout: template.Spec.StateVolume.Layout, StorageClass: "ssd", CapacityBytes: 10 << 30},
-		{UID: uuid.MustParse(box.Spec.WorkspaceVolumeUID), Purpose: recordstore.Workspace, Layout: template.Spec.WorkspaceVolume.Layout, StorageClass: "hdd", CapacityBytes: 100 << 30},
+		{UID: uuid.MustParse(box.Spec.HarnessStoreUID), Purpose: recordstore.HarnessStore, Layout: template.Spec.StateVolume.Layout, Kubernetes: recordstore.KubernetesVolume{StorageClass: "ssd"}, CapacityBytes: 10 << 30},
+		{UID: uuid.MustParse(box.Spec.WorkspaceVolumeUID), Purpose: recordstore.Workspace, Layout: template.Spec.WorkspaceVolume.Layout, Kubernetes: recordstore.KubernetesVolume{StorageClass: "hdd"}, CapacityBytes: 100 << 30},
 	} {
 		if _, err := r.Rows.CreateVolume(t.Context(), v); err != nil {
 			t.Fatal(err)

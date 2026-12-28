@@ -192,7 +192,7 @@ func New(
 		IndependentVolumeDefaults: settings.GetIndependentVolumeDefaults(),
 		TemplateWriters:           sets.New(settings.GetTemplateWriters()...),
 		StoragePoolWriters:        sets.New(settings.GetStoragePoolWriters()...),
-		StorageCluster:            settings.GetStorageCluster(),
+		KubernetesStorageCluster:  settings.GetKubernetesStorage().GetCluster(),
 		MinimumIdleSuspendAfter:   settings.GetMinimumIdleSuspendAfter().AsDuration(),
 	}
 	if proxy != nil {

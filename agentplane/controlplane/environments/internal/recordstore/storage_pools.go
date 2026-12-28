@@ -177,7 +177,7 @@ func (s *Store) AssignVolumePool(ctx context.Context, uid, poolUID uuid.UUID, cl
 		if err != nil {
 			return err
 		}
-		if pin == nil || p.Kubernetes.Cluster != cluster || p.Kubernetes.StorageClass != v.StorageClass {
+		if pin == nil || p.Kubernetes.Cluster != cluster || p.Kubernetes.StorageClass != v.Kubernetes.StorageClass {
 			return ErrPoolPlacement
 		}
 		if v.PoolUID == poolUID {
