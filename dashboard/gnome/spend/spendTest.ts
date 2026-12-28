@@ -1,6 +1,6 @@
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 
-import { actorGeometry, exportShellTest } from "../../gnome/shellTest";
+import { actorGeometry, exportShellTest } from "./shellTest.js";
 
 export function exportSpendShellTest(
   indicator: any,

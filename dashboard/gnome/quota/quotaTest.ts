@@ -2,7 +2,7 @@ import GLib from "gi://GLib";
 import Clutter from "gi://Clutter";
 import Atk from "gi://Atk";
 
-import { actorTree, exportShellTest } from "../../gnome/shellTest";
+import { actorTree, exportShellTest } from "./shellTest.js";
 
 function decodeBytes(bytes: Uint8Array | { get_data(): Uint8Array }): string {
   return new TextDecoder().decode("get_data" in bytes ? bytes.get_data() : bytes);

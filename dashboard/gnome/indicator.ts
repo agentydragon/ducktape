@@ -3,7 +3,7 @@ import GObject from "gi://GObject";
 import GLib from "gi://GLib";
 import type * as GioTypes from "gi://Gio";
 
-import { ViewDaemon } from "../../gnome/dbus.js";
+import { ViewDaemon } from "./dbus.js";
 import { dashboardStatusText } from "./status.js";
 import { DashboardViewLifecycle } from "./lifecycle.js";
 import * as PanelMenu from "resource:///org/gnome/shell/ui/panelMenu.js";
