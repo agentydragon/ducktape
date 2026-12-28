@@ -261,7 +261,7 @@ async def central_stack(cluster: Cluster, *, template: str) -> AsyncIterator[Cen
                 channel_credentials=sampler_credentials,
                 server_name=f"runtime-gateway.{cluster.namespace}.svc.cluster.local",
             )
-            destination = SandboxDestination(target=EnvironmentTarget(name=sandbox, uid=uid))
+            destination = SandboxDestination(target=EnvironmentTarget(uid=uid))
             sampler_channel = await stack.enter_async_context(
                 dial(
                     sampler_target,

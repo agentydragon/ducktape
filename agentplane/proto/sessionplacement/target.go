@@ -93,10 +93,20 @@ func uniqueBytes(wire []byte, field protowire.Number) ([]byte, bool) {
 	return found, true
 }
 
-// ValidExecutor accepts an exact Environment or the complete historical
-// encoding. The old ServiceAccount was a copy of the target, never authority.
-// A Runtime additionally checks the old scope against its own credential.
+// ValidExecutor accepts an exact Environment by UID alone. Legacy senders
+// that also supplied an owner and target namespace/name are rewritten by
+// the executor_uids background migrations; retained configurations that
+// still carry them are refused until the migration visits them.
 func ValidExecutor(destination *identitypb.SandboxDestination) bool {
+	target := destination.GetTarget()
+	return target.GetUid() != "" && target.GetNamespace() == "" && target.GetName() == "" && destination.GetOwner() == nil
+}
+
+// ValidExecutorLegacy accepts an exact Environment or the complete
+// historical encoding. Only the Session store uses it: retained legacy
+// configurations stay readable and retryable until the background
+// migration rewrites them. Live-use gates use ValidExecutor.
+func ValidExecutorLegacy(destination *identitypb.SandboxDestination) bool {
 	target, owner := destination.GetTarget(), destination.GetOwner()
 	if target.GetUid() == "" {
 		return false

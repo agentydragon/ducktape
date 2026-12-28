@@ -129,7 +129,7 @@ func classify(source, expected string, data []byte) string {
 		dest := c.GetExecutor()
 		expected = dest.GetTarget().GetUid()
 		switch {
-		case !sessionplacement.ValidExecutor(dest) || !canonicaluuid.Valid(expected):
+		case !sessionplacement.ValidExecutorLegacy(dest) || !canonicaluuid.Valid(expected):
 			executor = "invalid_executor/"
 		case dest.GetOwner() != nil:
 			executor = "namespace_owner/"

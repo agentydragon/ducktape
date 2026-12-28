@@ -269,8 +269,8 @@ func TestStoreSessionFreezesPlatformGuidanceAndRetainsRawBriefing(t *testing.T) 
 			Cwd:       "/fixture", Model: "fixture-model", Instructions: briefing,
 		},
 		Executor: &identitypb.SandboxDestination{
-			Owner:  &identitypb.ServiceAccount{Namespace: "fixture-executor-namespace", Name: "fixture-executor"},
-			Target: &identitypb.EnvironmentTarget{Namespace: "fixture-executor-namespace", Name: "fixture-executor", Uid: "fixture-executor-uid"},
+			Owner:  &identitypb.ServiceAccount{Namespace: "fixture", Name: "fixture-executor"},
+			Target: &identitypb.EnvironmentTarget{Namespace: "fixture", Name: "fixture-executor", Uid: "fixture-executor-uid"},
 		},
 		ExecutionIdentity: fixtureExecutionIdentity(),
 	}
@@ -280,7 +280,7 @@ func TestStoreSessionFreezesPlatformGuidanceAndRetainsRawBriefing(t *testing.T) 
 			t.Fatalf("stored prompt lacks Session ID %q: %q", sessionID, prompt)
 		}
 		for _, environmentIdentity := range []string{request.Executor.Target.Namespace, request.Executor.Target.Name, request.Executor.Target.Uid} {
-			if strings.Contains(prompt, environmentIdentity) {
+			if environmentIdentity != "" && strings.Contains(prompt, environmentIdentity) {
 				t.Fatalf("stored prompt contains Sandbox identity %q: %q", environmentIdentity, prompt)
 			}
 		}
@@ -384,8 +384,7 @@ func TestStoreSessionWithoutPlatformGuidanceKeepsCallerPromptAcrossActivation(t 
 			Cwd:       "/fixture", Model: "fixture-model", Instructions: "\n  Fixture raw caller prompt.\n",
 		},
 		Executor: &identitypb.SandboxDestination{
-			Owner:  &identitypb.ServiceAccount{Namespace: "fixture", Name: "fixture-executor"},
-			Target: &identitypb.EnvironmentTarget{Namespace: "fixture", Name: "fixture-executor", Uid: "fixture-executor-uid"},
+			Target: &identitypb.EnvironmentTarget{Uid: "fixture-executor-uid"},
 		},
 		ExecutionIdentity: fixtureExecutionIdentity(),
 	}
@@ -583,8 +582,7 @@ func seedLegacyBlock(t *testing.T, store *Store, session *Session) {
 func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 	store := newTestStore(t)
 	executor := &identitypb.SandboxDestination{
-		Owner:  &identitypb.ServiceAccount{Namespace: "fixture", Name: "fixture-sandbox"},
-		Target: &identitypb.EnvironmentTarget{Namespace: "fixture", Name: "fixture-sandbox", Uid: "fixture-sandbox-uid"},
+		Target: &identitypb.EnvironmentTarget{Uid: "fixture-sandbox-uid"},
 	}
 	const previousIncarnationUID = "fixture-previous-incarnation"
 	const replacementIncarnationUID = "fixture-replacement-incarnation"
@@ -2638,8 +2636,7 @@ func TestDescribePreservesSessionConfigurationAndUpdatesModel(t *testing.T) {
 		ReasoningEffort: "high", Instructions: "stored instructions",
 	}
 	executor := &identitypb.SandboxDestination{
-		Owner:  &identitypb.ServiceAccount{Namespace: "fixture", Name: "fixture-sandbox"},
-		Target: &identitypb.EnvironmentTarget{Namespace: "fixture", Name: "fixture-sandbox", Uid: "fixture-sandbox-uid"},
+		Target: &identitypb.EnvironmentTarget{Uid: "fixture-sandbox-uid"},
 	}
 	session, err := openStoreSession(t, store, &sessionconfig.Configuration{
 		SessionId: uuid.NewString(), Spec: spec, Executor: executor, ExpectedIncarnationUid: "fixture-incarnation-uid",
@@ -3147,7 +3144,7 @@ func TestStoreRequiresIdentityForEveryCreateAndDoesNotRewriteSession(t *testing.
 			Cwd: "/fixture", Model: "fixture-model",
 		},
 		Executor: &identitypb.SandboxDestination{
-			Owner: &identitypb.ServiceAccount{Namespace: target.GetNamespace(), Name: target.GetName()}, Target: target,
+			Target: &identitypb.EnvironmentTarget{Uid: target.Uid},
 		},
 	}
 	if _, err := store.CreateSession(t.Context(), request, "fixture-owner-uid", protocol.APIStyleResponses, nil); !errors.Is(err, protocol.ErrInvalid) {

@@ -46,15 +46,8 @@ class EnvironmentControlClient:
         self, destination: SandboxDestination, expected_incarnation_uid: str | None = None
     ) -> tuple[tuple[str, str], ...]:
         target = destination.target
-        if not target.name or not target.uid:
-            raise ValueError("an exact Environment name and UID are required")
-        legacy = target.namespace or destination.HasField("owner")
-        if legacy and (
-            not target.namespace
-            or destination.owner.namespace != target.namespace
-            or destination.owner.name != target.name
-        ):
-            raise ValueError("inconsistent legacy Environment destination")
+        if not target.uid or target.namespace or target.name or destination.HasField("owner"):
+            raise ValueError("an exact Environment UID is required")
         metadata = ((ENVIRONMENT_UID_HEADER, target.uid),)
         if expected_incarnation_uid is not None:
             return (*metadata, (INCARNATION_UID_HEADER, expected_incarnation_uid))

@@ -209,11 +209,8 @@ class TestGatewayContinuity:
         await gateway_a_runner.list_sessions(expected_incarnation_uid=sandbox.pod_uid)
         await check_runtime(gateway_b_runner)
 
-        scope = executor_pb2.ExecutionScope(
-            destination=sandbox.destination,
-            expected_incarnation_uid=sandbox.pod_uid,
-            session_id=f"gateway-replica-{uuid4().hex}",
-        )
+        scope = executor_pb2.ExecutionScope(destination=sandbox.destination, expected_incarnation_uid=sandbox.pod_uid)
+        scope.session_id = f"gateway-replica-{uuid4().hex}"
         workspace = tmp_path
         ready = workspace / "replica-process-ready"
         release = workspace / "replica-process-release"
