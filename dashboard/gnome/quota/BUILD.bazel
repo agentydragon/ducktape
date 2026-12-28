@@ -12,7 +12,6 @@ pkg_files(
         "icons/zai-symbolic.svg",
         "quota.js",
         "quotaTest.js",
-        "schemas/org.gnome.shell.extensions.aiquota.gschema.xml",
     ],
     strip_prefix = strip_prefix.from_pkg(),
     visibility = ["//dashboard/gnome:__pkg__"],
