@@ -410,11 +410,11 @@ func parseProtocolRule(g *resourcepb.Grant) (Rule, error) {
 			permission := gitsmarthttp.PushPermission{Refs: push.Refs}
 			for _, action := range push.Operations {
 				switch action {
-				case "create":
+				case resourcepb.GitPushRule_OPERATION_CREATE:
 					permission.Create = true
-				case "forcePush":
+				case resourcepb.GitPushRule_OPERATION_FORCE_PUSH:
 					permission.ForcePush = true
-				case "delete":
+				case resourcepb.GitPushRule_OPERATION_DELETE:
 					permission.Delete = true
 				default:
 					return Rule{}, errors.New("unsupported Git push operation")
@@ -456,18 +456,10 @@ func parseProtocolRule(g *resourcepb.Grant) (Rule, error) {
 				}
 				p.CreateHeadRefs = pr.Create.HeadRefs
 			}
-			for _, auth := range []*resourcepb.GitHubPRAuthor{pr.Edit, pr.Close} {
-				if auth != nil && auth.Author != "credentialPrincipal" {
-					return Rule{}, errors.New("unsupported PR author selector")
-				}
-			}
-			p.EditOwn, p.CloseOwn = pr.Edit != nil, pr.Close != nil
+			p.EditOwn, p.CloseOwn = pr.EditOwn, pr.CloseOwn
 		}
 		if stacks := cfg.Stacks; stacks != nil {
-			p.Stacks = &githubapi.StackPolicy{Read: stacks.Read, Create: stacks.Create, Append: stacks.Append, Unstack: stacks.Unstack}
-			if members := stacks.MemberPullRequests; members != nil {
-				p.Stacks.MemberPullRequests = &githubapi.StackMemberSelector{Author: members.Author, HeadRefs: members.HeadRefs}
-			}
+			p.Stacks = &githubapi.StackPolicy{Read: stacks.Read, Create: stacks.Create, Append: stacks.Append, Unstack: stacks.Unstack, MemberHeadRefs: stacks.MemberHeadRefs}
 		}
 		rule.Endpoint, err = p.Endpoint()
 		if err != nil {

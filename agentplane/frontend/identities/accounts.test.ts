@@ -18,7 +18,7 @@ function set(name: string, credentials: string[]): PolicySet {
           },
         })),
         { permission: { case: "http" as const, value: { hosts: ["no-credential.invalid"] } } },
-        { permission: { case: "autoApprove", value: { type: "exact_actions" } } },
+        { permission: { case: "autoApprove", value: { evaluator: { case: "exactActions", value: {} } } } },
       ],
     },
   });

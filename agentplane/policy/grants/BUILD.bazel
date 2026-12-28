@@ -5,7 +5,6 @@ go_library(
     srcs = [
         "action.go",
         "check.go",
-        "convert.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/policy/grants",
     visibility = [
@@ -22,7 +21,7 @@ go_library(
 
 go_test(
     name = "grants_test",
-    srcs = ["convert_test.go"],
+    srcs = ["check_test.go"],
     embed = [":grants"],
     deps = [
         "//agentplane/policy/api:policy_types_go_proto",
