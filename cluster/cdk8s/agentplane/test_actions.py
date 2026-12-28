@@ -273,7 +273,7 @@ def test_staging_session_delegation_tools_and_peer_credentials(
     assert set(environments["direct_tools"]) == {"get", "list", "resume"} | pools
     for name in pools:
         assert environments["actions"][name]["allowed_profiles"] == ["caller_identity"]
-    for name in ("create_volume", "get_volume", "list_volumes", "delete_volume"):
+    for name in ("create", "delete", "create_volume", "get_volume", "list_volumes", "delete_volume"):
         assert environments["actions"][name] == {"allowed_profiles": ["action_service"]}
     assert groups["sessions"]["executor"]["executor_kind"] == "EXECUTOR_KIND_SESSION_DISPATCHER"
     assert set(groups["sessions"]["direct_tools"]) == {
