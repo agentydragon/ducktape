@@ -15,13 +15,10 @@ import {
   changeReasoningEffort,
   submitInput,
   CommandSubmissionRefused,
-  threadObservationEntry,
-  threadEvidence,
-  threadNativeFrames,
-  threadObservations,
   listSessionDispatches,
-  selectSessionListPage,
-} from "./client";
+} from "./dispatcher_client";
+import { threadObservationEntry, threadEvidence, threadNativeFrames, threadObservations } from "./history_client";
+import { selectSessionListPage } from "./inventory";
 import {
   HistoricalThreadSchema,
   BatchGetDispatchesResponse_ResultSchema,

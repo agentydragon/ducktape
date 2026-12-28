@@ -10,7 +10,7 @@ import { cleanupMounted, mountWithMantine } from "../../../util/frontend/testing
 import { AppService, RenameThreadRequestSchema, ThreadMetadataSchema } from "../../app/api/app_service_pb";
 import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import { createAppQueryClient } from "../transport/query";
-import type { SessionListItem } from "./client";
+import { type SessionListItem } from "./inventory";
 import { ThreadRenameFailure, ThreadTitle } from "./session_title";
 import { threadView } from "./testing/state";
 

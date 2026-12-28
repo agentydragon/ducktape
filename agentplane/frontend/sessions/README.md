@@ -24,7 +24,12 @@ outcomes. `history/sync_context.ts`
 defines the view-facing contract, and `history_sync/sync.tsx` implements it over History's Events,
 which `fold/thread_fold.ts` folds into rows in the browser as History's Go fold does. `history/cards.tsx` renders bodies and cards, while `history/evidence.tsx`
 owns their lazy evidence paging. History rows, local commands, Thread
-status, title, chronological debug, Thread API calls, and the shell's shared Session listing stream belong to this feature. The Session create/get/rejection and identity inventory helpers live in `session_client.ts`; the harness behavior and model catalog helpers live alongside the Thread UI because that UI owns their consumers. The sidebar shell lives in `../shell/`; HTTP transport lives in `../transport/`, and the Sandbox status model lives in `../sandboxes/sandbox_status.ts`. Generic transcript rendering lives in `util/frontend/transcript`.
+status, title, chronological debug, Thread API calls, and the shell's shared Session listing stream belong to this feature.
+
+RPC adapters follow the service that owns the operation: `app_client.ts` for creation and metadata,
+`history_client.ts` for summaries, observations, and evidence, and `dispatcher_client.ts` for live Sessions,
+commands, and archival. `inventory.ts` joins the projections for listings and detail views.
+The harness behavior and model catalog helpers live alongside the Thread UI because that UI owns their consumers. The sidebar shell lives in `../shell/`; HTTP transport lives in `../transport/`, and the Sandbox status model lives in `../sandboxes/sandbox_status.ts`. Generic transcript rendering lives in `util/frontend/transcript`.
 
 The Bazel targets live in `BUILD.bazel`. Import icons through [the shared UI module](../ui/icons.tsx).
 See the [scrolling guarantees](../SPEC.md#thread-history-scrolling),

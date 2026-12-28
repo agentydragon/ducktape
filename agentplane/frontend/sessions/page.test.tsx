@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { IDBDatabase, IDBFactory } from "fake-indexeddb";
 import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
-import type * as ThreadClientModule from "./client";
+import type * as InventoryModule from "./inventory";
+import type * as Dispatcher from "./dispatcher_client";
 import { Code, ConnectError } from "@connectrpc/connect";
 import {
   ThreadPayloadField,
@@ -66,8 +67,8 @@ import {
   interruptTurn,
   getDispatch,
   listSessionDispatches,
-  getThread,
-} from "./client";
+} from "./dispatcher_client";
+import { getThread } from "./inventory";
 import { resumeSandbox } from "../sandboxes/client";
 import { historyRows, rowKey } from "./history/rows";
 import { SandboxesLiveProvider, useRequiredSandboxesLive } from "../sandboxes/live";
@@ -104,16 +105,19 @@ function dispatchFixture(fields: MessageInitShape<typeof DispatchSchema>): Dispa
   return create(DispatchSchema, { sessionId: THREAD.metadata.threadId, ...fields });
 }
 
-type SessionListItem = ThreadClientModule.SessionListItem;
+type SessionListItem = InventoryModule.SessionListItem;
 
-vi.mock("./client", async (importOriginal) => ({
-  ...(await importOriginal<typeof ThreadClientModule>()),
+vi.mock("./dispatcher_client", async (importOriginal) => ({
+  ...(await importOriginal<typeof Dispatcher>()),
   submitInput: vi.fn(),
   changeModel: vi.fn(),
   changeReasoningEffort: vi.fn(),
   interruptTurn: vi.fn(),
   getDispatch: vi.fn(),
   listSessionDispatches: vi.fn(),
+}));
+vi.mock("./inventory", async (importOriginal) => ({
+  ...(await importOriginal<typeof InventoryModule>()),
   getThread: vi.fn(),
 }));
 vi.mock("../sandboxes/client", async (importOriginal) => ({

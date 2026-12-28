@@ -13,7 +13,7 @@ import { noticeKey, type NoticeAttention } from "./command_notice_attention";
 import { readFullDispatchReason, type ReadDispatchReceipts, type ReasonLookup } from "./dispatch_workset";
 
 import type { ThreadDeliveryState } from "./session_delivery";
-import { MAX_DISPATCH_BATCH } from "../client";
+import { MAX_DISPATCH_BATCH } from "../dispatcher_client";
 import { itemMutation, useMutationProgress } from "../../transport/query";
 import { ChangeFailure } from "../../ui/change_failure";
 

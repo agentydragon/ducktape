@@ -1,5 +1,5 @@
 import { Operation } from "../../../proto/command_pb";
-import { MAX_DISPATCH_BATCH } from "../client";
+import { MAX_DISPATCH_BATCH } from "../dispatcher_client";
 import { readDispatchReceipts } from "./dispatch_workset";
 import type { LocalCommandSnapshot } from "./local_commands";
 

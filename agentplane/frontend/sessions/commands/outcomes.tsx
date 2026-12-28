@@ -8,7 +8,7 @@ import { EvidencePanel, EvidenceToggle, revealEvidenceOnTap } from "../history/e
 import { type CommandIssue } from "./command_delivery";
 import type { LocalCommands, LocalCommand, PendingCommand } from "./local_commands";
 import { useSessionHistorySync } from "../history/sync_context";
-import { normalizeDeliveryState } from "../client";
+import { normalizeDeliveryState } from "../dispatcher_client";
 import { deliveryOperationLabel } from "./delivery_labels";
 import { DismissNotice, DispatchReceiptProgress, useDispatchOriginals } from "./delivery_notice";
 import {

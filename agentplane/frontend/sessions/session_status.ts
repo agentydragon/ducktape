@@ -9,7 +9,7 @@ import { HarnessAttachment_State, type Session } from "../../harness_host/harnes
 import { SetupState } from "../../proto/session_pb";
 import type { Live } from "../transport/live";
 import type { ThreadTabStatus } from "../shell/tab_metadata";
-import type { SessionListItem } from "./client";
+import { type SessionListItem } from "./inventory";
 import { turnErrorLabel } from "./history/rows";
 import { itemMutation } from "../transport/query";
 

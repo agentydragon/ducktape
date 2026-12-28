@@ -1,7 +1,8 @@
 import { ActionIcon, Button, Group, Menu, Skeleton, Stack, Table, Text } from "@mantine/core";
 import type { TraceSearch } from "../../app/public_config_pb";
 import { useMutation } from "@tanstack/react-query";
-import { archiveThread, type SessionListItem } from "./client";
+import { archiveThread } from "./dispatcher_client";
+import { type SessionListItem } from "./inventory";
 import { GrafanaIcon } from "../ui/brand_icons";
 import { IconArchive, IconArchiveOff, IconDotsVertical } from "../ui/icons";
 import type { JSX } from "react";

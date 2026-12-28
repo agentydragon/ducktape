@@ -36,7 +36,7 @@ import {
 // The Dispatcher package also exports Session, so name this host-side Session schema explicitly.
 import { HarnessAttachment_State, SessionSchema as HarnessSessionSchema } from "../../../harness_host/harness_host_pb";
 
-import type { SessionListItem } from "../client";
+import { type SessionListItem } from "../inventory";
 import { confirmedCommandIds, type SessionHistoryState, type SessionHistorySync } from "../history/sync_context";
 
 type PartialMessage<T extends { $typeName: string }> = Partial<Omit<T, "$typeName" | "$unknown">>;

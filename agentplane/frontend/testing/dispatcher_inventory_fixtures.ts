@@ -18,7 +18,7 @@ import {
   UNNAMED_STOPPED_THREAD,
 } from "./thread_ids";
 import { threadFixture, threadView } from "./thread_fixture";
-import type { SessionListItem } from "../sessions/client";
+import { type SessionListItem } from "../sessions/inventory";
 import { AppService } from "../../app/api/app_service_pb";
 import { FeedStatus, HistoryService } from "../../history_service/api/history_service_pb";
 import { HarnessAttachment_State } from "../../harness_host/harness_host_pb";

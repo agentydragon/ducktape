@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { appActionRendering } from "../actions/rendering/index";
 import { ActionRenderingContext } from "../actions/rendering/dispatch";
-import type * as ThreadClientModule from "../sessions/client";
+import type { SessionListItem } from "../sessions/inventory";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import {
@@ -43,8 +43,6 @@ import {
   threadView,
   type ThreadViewInit,
 } from "../sessions/testing/state";
-
-type SessionListItem = ThreadClientModule.SessionListItem;
 
 const dispatcher = SessionDispatcherService.method;
 type SubscriptionList = MessageInitShape<typeof dispatcher.listSubscriptions.output>;

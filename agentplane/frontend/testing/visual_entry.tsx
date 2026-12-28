@@ -106,7 +106,7 @@ import App from "../shell/app";
 import { Code, ConnectError } from "@connectrpc/connect";
 
 import { HarnessAttachment_State } from "../../harness_host/harness_host_pb";
-import type { SessionListItem } from "../sessions/client";
+import { type SessionListItem } from "../sessions/inventory";
 import {
   AppService,
   JournalStore,

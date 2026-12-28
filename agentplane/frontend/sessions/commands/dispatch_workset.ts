@@ -11,7 +11,7 @@ import { displayableError } from "../../transport/client";
 import { followConnect } from "../../transport/connect";
 import { sessionDispatcherClient } from "../../transport/session_dispatcher_client";
 import type { StreamConnection } from "../../transport/stream_reader";
-import { batchGetDispatches } from "../client";
+import { batchGetDispatches } from "../dispatcher_client";
 
 const LEASE_RENEWAL_GRACE_MS = 3_000;
 const INITIAL_WORKSET_TIMEOUT_MS = 60_000;

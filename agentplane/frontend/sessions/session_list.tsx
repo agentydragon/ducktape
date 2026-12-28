@@ -10,7 +10,8 @@ import { IconArchive, IconArchiveOff, IconChevronDown, IconFingerprint, IconHist
 import { type JSX, useId, useState } from "react";
 import { Link, useLocation, useMatch, useNavigate } from "react-router";
 
-import { type SessionListItem, archiveThread } from "./client";
+import { type SessionListItem } from "./inventory";
+import { archiveThread } from "./dispatcher_client";
 import { type Live } from "../transport/live";
 import { useMutationProgress } from "../transport/query";
 import { Placeholder, SkeletonText } from "../ui/placeholder";

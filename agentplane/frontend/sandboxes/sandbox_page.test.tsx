@@ -35,7 +35,7 @@ import {
 } from "../../policy/api/policy_service_pb";
 
 import { readySandbox as makeReadySandbox } from "../testing/sandbox";
-import type { SessionListItem } from "../sessions/client";
+import { type SessionListItem } from "../sessions/inventory";
 import { TEST_REASONING_EFFORTS, testModelCatalog } from "../sessions/testing/model_catalog";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { ActionService, type WatchActionPolicyRequest } from "../../action_service/api/action_service_pb";

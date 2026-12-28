@@ -39,3 +39,12 @@ export function displayableError(error: unknown): string {
   if (typeof error === "object" && error !== null) return JSON.stringify(error);
   return String(error);
 }
+
+export async function readIfFound<T>(read: () => Promise<T>): Promise<T | null> {
+  try {
+    return await read();
+  } catch (error) {
+    if (error instanceof ConnectError && error.code === Code.NotFound) return null;
+    throw error;
+  }
+}

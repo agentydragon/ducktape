@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { type SessionListItem } from "../inventory";
 import {
-  type SessionListItem,
   changeModel,
   changeReasoningEffort,
   CommandSubmissionRefused,
   interruptTurn,
   getDispatch,
   submitInput,
-} from "../client";
+} from "../dispatcher_client";
 import { displayableError } from "../../transport/client";
 import { watchDispatches } from "./dispatch_watch";
 import { DeliveryState, type Dispatch } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
