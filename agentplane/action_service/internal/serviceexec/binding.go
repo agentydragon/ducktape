@@ -57,6 +57,10 @@ func (g *Group) AddUnaryMethods(svc protoreflect.ServiceDescriptor, group string
 		if name == "" {
 			name = strings.ToLower(boundary.ReplaceAllString(string(m.Name()), "${1}_${2}"))
 		}
+		alias := string(m.Name())
+		if alias == name {
+			alias = ""
+		}
 		description := a.GetDescription()
 		if description == "" {
 			return fmt.Errorf("%s: missing action.description", m.FullName())
@@ -69,14 +73,14 @@ func (g *Group) AddUnaryMethods(svc protoreflect.ServiceDescriptor, group string
 		if err != nil {
 			return err
 		}
-		if err := g.bind(name, m, a, document, validator, budget); err != nil {
+		if err := g.bind(name, alias, m, a, document, validator, budget); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (g *Group) bind(name string, m protoreflect.MethodDescriptor, a *actionpb.Action, schema json.RawMessage, validator protovalidate.Validator, budget time.Duration) error {
+func (g *Group) bind(name, alias string, m protoreflect.MethodDescriptor, a *actionpb.Action, schema json.RawMessage, validator protovalidate.Validator, budget time.Duration) error {
 	title := string(m.Name())
 	read := a.GetEffect() == actionpb.Action_EFFECT_READ
 	method := "/" + string(m.Parent().FullName()) + "/" + title
@@ -97,7 +101,10 @@ func (g *Group) bind(name string, m protoreflect.MethodDescriptor, a *actionpb.A
 		return err
 	}
 	def.RPCMethod = method
-	return g.Register(name, def, func(ctx context.Context, c grpc.ClientConnInterface, raw json.RawMessage) (any, error) {
+	if alias != "" {
+		def.Aliases = []string{alias}
+	}
+	run := func(ctx context.Context, c grpc.ClientConnInterface, raw json.RawMessage) (any, error) {
 		req := dynamicpb.NewMessage(m.Input())
 		if protojson.Unmarshal(raw, req) != nil {
 			return nil, catalog.ErrInvalidArguments
@@ -115,5 +122,12 @@ func (g *Group) bind(name string, m protoreflect.MethodDescriptor, a *actionpb.A
 			return RPCReadResult(title, out, err)
 		}
 		return nil, worker.ErrOutcomeUnknown
-	})
+	}
+	if err := g.Register(name, def, run); err != nil {
+		return err
+	}
+	if alias != "" {
+		return g.RegisterAlias(alias, name)
+	}
+	return nil
 }
