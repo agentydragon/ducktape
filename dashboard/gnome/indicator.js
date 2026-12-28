@@ -17,6 +17,7 @@ export const DashboardIndicator = GObject.registerClass(
       this._viewLifecycle = new DashboardViewLifecycle();
       this._destroyed = false;
       this._status = "starting";
+      this._remoteView = "";
       this._error = "";
       this._hasView = false;
       this._sourceHealth = "unknown";
@@ -80,6 +81,7 @@ export const DashboardIndicator = GObject.registerClass(
       if (accepted.kind === "accepted") {
         if (accepted.status) this._status = accepted.status;
         this._hasView = true;
+        this._remoteView = rawView;
         this._onAcceptedView?.(accepted);
         this._render();
         return;
