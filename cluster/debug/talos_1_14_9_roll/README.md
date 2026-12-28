@@ -12,9 +12,9 @@ Times are UTC.
 | `ovh-ns103656`  | done    | Cordoned 16:06, upgraded 16:18–16:25, uncordoned 16:26                               |
 | `ovh-ns103711`  | done    | Cordoned 17:21, upgraded 17:22–17:32, uncordoned 17:34, backup service back by 17:56 |
 | `ovh-ns1001419` | done    | Cordoned 18:08, upgraded 18:13–18:15, uncordoned 18:17, recovered by 18:19           |
-| `ovh-ns104963`  | blocked | Repair out-of-sync volumes first; 6 primaries, BuildBuddy worker VM                  |
-| `ovh-ns104952`  | blocked | Same volumes; 10 primaries                                                           |
-| `ovh-ns102453`  | waiting | Agent sandbox `public-coder-threads-8`; large volumes, see below                     |
+| `ovh-ns104963`  | waiting | Ready to plan; 9 primaries, BuildBuddy worker VM                                     |
+| `ovh-ns104952`  | waiting | Ready to plan; 10 primaries, etcd leader                                             |
+| `ovh-ns102453`  | done    | Cordoned 18:45, upgraded 18:47–18:54, uncordoned 18:57                               |
 | `optiplex`      | done    | Cordoned 18:27, upgraded 18:28–18:29, uncordoned 18:31, recovered by 18:33           |
 
 ## Before the next nodes
@@ -22,15 +22,17 @@ Times are UTC.
 - [x] Limit automatic DRBD copies during the roll. Needed before `ovh-ns102453`: `oci-cache/zot-cache`
       (100 GiB) and `llm-archive/langfuse-archive` (400 GiB) both have a copy there. Set to 60 minutes
       at 18:02 on 2026-12-28, on the live `piraeus-hdd-2` resource group
-      `sc-b7d4d3d9-5345-5ff1-86ff-e8f17b32f612`. Not exercised by a drain yet.
+      `sc-b7d4d3d9-5345-5ff1-86ff-e8f17b32f612`. During the `ovh-ns102453` drain, `zot-cache` moved to a node that already had a copy, so the wait itself was not tested.
 - [ ] **After the last node: set that group to 10 minutes.** The operator wants 60 only during rolls and
       5–10 minutes otherwise. It was 1 before.
       `linstor resource-group set-property sc-b7d4d3d9-5345-5ff1-86ff-e8f17b32f612 DrbdOptions/auto-diskful 10`
 - [ ] Set the same 10 minutes for `piraeus-hdd-2` in `cluster/cdk8s/piraeus.py`. StorageClass parameters are
       immutable, so this means deleting the StorageClass before the HelmRelease upgrade.
-- [ ] Repair the volumes marked out of sync between `ovh-ns104952` and `ovh-ns104963` although
+- [x] Repair the volumes marked out of sync between `ovh-ns104952` and `ovh-ns104963` although
       `UpToDate`: `grocy-{sf,vallejo}/grocy-config-piraeus-backup` and `haku-sandbox/wal-haku-ui-1`
       (1.1–1.8 GB each). Establish which copy is good first.
+- [ ] Operator decision: run two replicas of GitLab's web service and registry, or serve cluster images from
+      another repository.
 - [ ] After the last OVH node: resume SeaweedFS `replication-repair`.
 - [ ] After that: review the surplus SeaweedFS copies. At least three volumes gained slightly stale
       copies on `ovh-ns103656` (337, 1275, 1702). Pruning must keep the complete copies.
@@ -101,7 +103,9 @@ Cause not known. Rebooting either node could overwrite its copy from the other o
 `wal-haku-ui-1` was empty and was replaced at 18:34 with operator approval. The new volume has 0 bytes out of
 sync. Its reclaim policy is `Retain`, so the old volume `pvc-1dee3003-bbad-43e7-b10e-2e82142e2df6` still exists,
 unused, and still reports the mismatch. The two Grocy volumes are VolSync destinations refreshed every six
-hours. They still need repair before either node rolls.
+hours. Both were replaced from 18:40 to 18:42 with operator
+approval, and a full sync from the live data succeeded for each. The new volumes have 0 bytes out of sync. The old
+ones, `pvc-b09b8d2b-7ca2-4844-ab89-de3b2a389e28` and `pvc-c140e84e-c194-499d-b95d-68a57122eca3`, are kept unused.
 
 ### First control plane (`ovh-ns1001419`)
 
@@ -118,6 +122,10 @@ A KubeVirt label contains the measured TSC frequency, so its name changed (`tsc-
 
 Draining the node with the only GitLab webservice Pod made new pulls from
 `registry-gitlab.allegedly.works` fail until it was ready elsewhere, about 8 minutes on the first roll.
+
+It happened again on `ovh-ns102453`. The Pod was replaced at 18:45:38 and ready at 18:53:04. At least eight Pods hit
+`ImagePullBackOff`, including Agentplane `threads` and `mcp-edge`, Haku Console, LiteLLM and Study Casino. None were
+still failing to pull at 18:57.
 
 ### Network results so far
 

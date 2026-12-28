@@ -262,6 +262,21 @@ only after confirming two other `UpToDate` copies connected to each other, delet
 incomplete copy with `linstor resource delete`. See the
 [v1.14.9 roll notes](../../debug/talos_1_14_9_roll/README.md).
 
+### GitLab web service and registry
+
+`gitlab-webservice-default` and `gitlab-registry` each run one replica (`minReplicas` and
+`maxReplicas` are 1 in [`gitlab/app.py`](../../cdk8s/gitlab/app.py)). The web service issues the
+registry's pull tokens. While either is down, new pulls from `registry-gitlab.allegedly.works` fail,
+including for Pods the same drain just displaced. The web service took 7–8 minutes to become ready.
+
+Check whether either Pod is on the target. If so, warn the operator before draining: Pods whose
+image is not already on their new node stay in `ImagePullBackOff` until GitLab is ready, then
+recover without intervention.
+
+```bash
+kubectl -n gitlab get pods -l 'app in (webservice,registry)' -o wide
+```
+
 ### Drain
 
 ```bash
