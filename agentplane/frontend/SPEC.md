@@ -597,7 +597,8 @@ contributes no effective sets or Kubernetes accounts.
 
 The Policies table displays the conditions delivered by the PolicyService binding watch.
 The Identity page's **Action policy** tab and the Sandbox **Identity** tab show the Action
-Service's effective auto-approval rules in evaluation order. Both watch an exact Identity
+Service's effective auto-approval rules in evaluation order. A caller identity rule covers all Actions
+running as the caller; it has no Action list or profile ID. Both tabs watch an exact Identity
 UID. A missing or replaced binding never selects a successor's policy. A Sandbox without
 a verified Identity opens neither policy watch. A disconnected watch labels the
 last complete result until a new frame arrives.

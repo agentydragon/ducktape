@@ -78,11 +78,7 @@ func (s *Service) SubmitActionRequest(ctx context.Context, request *action_servi
 		RequestID: uuid.New(), Attribution: grpcgate.Admitted(ctx).Attribution,
 		PresentationContract: definition.PresentationContract, PresentationBindingID: definition.PresentationBindingID,
 	}
-	var profileID *string
-	if input.ExecutionProfile != nil {
-		profileID = &input.ExecutionProfile.ID
-	}
-	switch decision := s.decide(ctx, caller, input.Action, profileID, arguments).(type) {
+	switch decision := s.decide(ctx, caller, input.Action, input.ExecutionProfile, arguments).(type) {
 	case policies.Allow:
 		admission.Vote = &decision.Vote
 	case policies.NoOpinion:
@@ -161,10 +157,10 @@ func (s *Service) runnable(ctx context.Context, action store.ActionIdentity) (ca
 
 // decide asks the decision provider about the request, against the caller's bindings as the policy index holds them
 // now. Nothing is decided while the index is unavailable.
-func (s *Service) decide(ctx context.Context, caller store.Owner, action store.ActionIdentity, profileID *string, arguments map[string]any) policies.Decision {
+func (s *Service) decide(ctx context.Context, caller store.Owner, action store.ActionIdentity, profile *executionprofile.Profile, arguments map[string]any) policies.Decision {
 	ctx, cancel := context.WithTimeout(ctx, providerTimeout)
 	defer cancel()
-	return s.submissions.Provider.Decide(ctx, s.policy.ResolveBindings(policySubject(caller)), action, profileID, arguments)
+	return s.submissions.Provider.Decide(ctx, s.policy.ResolveBindings(policySubject(caller)), action, profile, arguments)
 }
 
 // policySubject is whom the owner's PolicyBindings name: its ServiceAccount, or its Identity incarnation.

@@ -4507,34 +4507,6 @@ spec:
     grants:
       - autoApprove:
           actions:
-            environments:
-              - get
-              - list
-              - resume
-            history:
-              - get_session_summary
-              - list_session_turns
-              - read_session_events
-              - wait_for_turn
-            sessions:
-              - cancel_dispatch
-              - change_model
-              - change_reasoning_effort
-              - create
-              - get_dispatch
-              - get_session
-              - interrupt_turn
-              - list_sessions
-              - submit_input
-            threads:
-              - read_thread
-              - read_message
-              - post_message
-              - edit_message
-          exactActions: {}
-          executionProfileId: caller_identity
-      - autoApprove:
-          actions:
             orchestration_v1:
               - list_launch_presets
           exactActions: {}
@@ -8550,7 +8522,7 @@ data:
     2. Inspect `agentplane rpc actions GetActionPolicy '{}'`: if `synced` is true, match the exact Action group/name and
        intended arguments against `auto_approve_if`. Check argument-schema constraints,
        owner/repository constraints, and any server-side repository visibility requirement.
-    3. For a profiled Action, the rule must name the selected profile ID. A rule without a selector only matches unprofiled requests. A confirmed match is expected to auto-approve. No match, or `synced: false`, requires operator
+    3. A `caller_identity` rule matches any Action whose resolved profile runs as the caller, regardless of profile ID. For rules listing Actions, check the exact profile ID; an omitted selector matches only unprofiled requests. A confirmed match is expected to auto-approve. No match, or `synced: false`, requires operator
        approval; an unresolved constraint may require it. Bindings can expire, policy can change, and
        server-side checks can fail. The submitted decision is authoritative. Do not submit requests
        just to discover whether they prompt the operator.
@@ -14558,6 +14530,33 @@ spec:
   referencePolicies:
     policySets:
       storage-pool-read:
+        resolve: Always
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
+  name: auto-approve-caller-identity
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    grants:
+      - autoApprove:
+          callerIdentity: {}
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicyBinding
+metadata:
+  name: auto-approve-caller-identity
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    policySets:
+      - auto-approve-caller-identity
+    subject:
+      allIdentities: true
+  referencePolicies:
+    policySets:
+      auto-approve-caller-identity:
         resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1

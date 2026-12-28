@@ -88,6 +88,10 @@ ServiceAccount uses only `namespace` and `name`. Explicit `allIdentities: false`
 is invalid, even with a ServiceAccount name and namespace.
 Launcher and operator grants still require one Identity.
 
+The `auto_approve` evaluator `caller_identity` selects by resolved execution mode alone.
+It accepts no Action list or profile ID. Other evaluators require a nonempty Action list.
+An approval does not grant access to resources checked by the receiving service.
+
 Roll out PolicyService and the relevant readers before writing these bindings.
 Older readers do not recognize the new subject and cannot grant it to an Identity.
 

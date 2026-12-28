@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -164,16 +165,16 @@ func TestWatchedAutoApprovalRulesKeepTheirExecutionProfileScope(t *testing.T) {
 	provider := policies.NewProvider(nil)
 	for _, check := range []struct {
 		subject reader.ServiceAccount
-		profile *string
+		profile *executionprofile.Profile
 		model   string
 		allowed bool
 	}{
 		{legacy, nil, "approved", true},
-		{legacy, new("caller"), "approved", false},
+		{legacy, &executionprofile.Profile{ID: "caller", Mode: executionprofile.CallerIdentity}, "approved", false},
 		{profiled, nil, "approved", false},
-		{profiled, new("other"), "approved", false},
-		{profiled, new("caller"), "other", false},
-		{profiled, new("caller"), "approved", true},
+		{profiled, &executionprofile.Profile{ID: "other", Mode: executionprofile.CallerIdentity}, "approved", false},
+		{profiled, &executionprofile.Profile{ID: "caller", Mode: executionprofile.CallerIdentity}, "other", false},
+		{profiled, &executionprofile.Profile{ID: "caller", Mode: executionprofile.CallerIdentity}, "approved", true},
 	} {
 		// Profile-shaped arguments must have no effect on the policy's selection.
 		arguments := map[string]any{"model": check.model, "execution_profile_id": "caller"}
