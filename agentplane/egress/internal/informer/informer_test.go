@@ -40,9 +40,9 @@ func TestIndexFollowsTheAPIServer(t *testing.T) {
 		return response.GetRecord()
 	}
 	credential := create("test-cred", "test-secret")
-	create("test-cred-elsewhere", "test-elsewhere")
+	other := create("test-cred-elsewhere", "test-elsewhere")
 	f.policy.SeedDatabasePolicySet(t, "test-egress", &resourcepb.PolicySetSpec{
-		Grants: []*resourcepb.Grant{egressRule("test-cred"), egressRule("test-cred-elsewhere")},
+		Grants: []*resourcepb.Grant{egressRule(credential.Identity.Uid), egressRule(other.Identity.Uid)},
 	})
 	set := f.policy.DatabasePolicySet(t, "test-egress")
 	f.policy.SeedDatabasePolicyBinding(t, "test-grant", &resourcepb.PolicyBindingSpec{

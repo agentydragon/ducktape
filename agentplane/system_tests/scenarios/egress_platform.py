@@ -89,7 +89,7 @@ async def standing_account(cluster: Cluster, account: str, policy_set: str) -> A
     )
     try:
         async with PolicyObjects(cluster=cluster) as policies:
-            await policies.create_egress_credential(
+            credential_uid = await policies.create_egress_credential(
                 policy_set,
                 {
                     "description": f"Impersonate {account_namespace}/{account}.",
@@ -104,7 +104,7 @@ async def standing_account(cluster: Cluster, account: str, policy_set: str) -> A
                         "http": {
                             "hosts": [KUBERNETES_HOST],
                             "clusterInternal": True,
-                            "credentialRef": {"name": policy_set},
+                            "credentialRef": {"uid": credential_uid},
                         }
                     }
                 ],
