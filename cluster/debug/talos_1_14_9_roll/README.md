@@ -32,8 +32,8 @@ Times are UTC.
       (1.1–1.8 GB each). Establish which copy is good first.
 - [ ] Run two replicas of GitLab's web service and registry. The operator wants required spreading across nodes and
       is fine with control planes. Needs about 3 GB of memory and no persistent storage.
-- [ ] Resume SeaweedFS `replication-repair`: [#28744](https://github.com/agentydragon/ducktape/pull/28744).
-- [ ] After that: review the surplus SeaweedFS copies. At least three volumes gained slightly stale
+- [x] Resume SeaweedFS `replication-repair`: [#28744](https://github.com/agentydragon/ducktape/pull/28744).
+- [ ] Review the surplus SeaweedFS copies. At least three volumes gained slightly stale
       copies on `ovh-ns103656` (337, 1275, 1702). Pruning must keep the complete copies.
 
 ## Findings
@@ -42,7 +42,8 @@ Times are UTC.
 
 The hourly repair started at 16:17 while the node was down and listed all 830 of its volumes. It was
 aborted after 26. `ovh-ns102453` sent up to about 490 Mbit/s against a 500 Mbit/s allowance and lost
-UDP and DNS probes. The job is now suspended for the roll.
+UDP and DNS probes. The job was suspended for the rest of the roll
+and resumed afterwards. The 20:17 and 21:17 runs completed.
 
 ### DRBD auto-diskful copied a 100 GiB volume (`ovh-ns103711`)
 
@@ -110,6 +111,9 @@ ones, `pvc-b09b8d2b-7ca2-4844-ab89-de3b2a389e28` and `pvc-c140e84e-c194-499d-b95
 
 The upgrade took 86 seconds on NVMe. `cdviz/db`, `nix-cache/attic-db` and `study-casino/study-casino-db`
 primaries moved to `ovh-ns104963`, and etcd leadership to `ovh-ns104952`. They were not moved back.
+
+After the roll, `ovh-ns1001419` held 15 primaries. Eight were moved one at a time at 21:12–21:16, which left 7 on
+`ovh-ns1001419`, 7 on `ovh-ns104963` and 5 on `ovh-ns104952`.
 
 A BuildBuddy KVM worker accepted a CI job just as the drain began, so its drain took about 5 minutes. Its
 shutdown grace is about 24 hours. Check for running work before draining, and let it finish.
