@@ -14,8 +14,8 @@ Times are UTC.
 | `ovh-ns1001419` | done    | Cordoned 18:08, upgraded 18:13–18:15, uncordoned 18:17, recovered by 18:19           |
 | `ovh-ns104963`  | blocked | Repair out-of-sync volumes first; 6 primaries, BuildBuddy worker VM                  |
 | `ovh-ns104952`  | blocked | Same volumes; 10 primaries                                                           |
-| `ovh-ns102453`  | waiting | Agent sandboxes `public-coder-threads-{8,12}`; large volumes, see below              |
-| `optiplex`      | last    | Home Assistant database singleton, CPAP VM, unmanaged probe Pod                      |
+| `ovh-ns102453`  | waiting | Agent sandbox `public-coder-threads-8`; large volumes, see below                     |
+| `optiplex`      | done    | Cordoned 18:27, upgraded 18:28–18:29, uncordoned 18:31, recovered by 18:33           |
 
 ## Before the next nodes
 
@@ -78,6 +78,30 @@ of the log, so the cause is unknown.
 
 Maintenance mode for `session-archive-db-hdd` was set at 17:20:55. At 17:21:37 Flux applied the Cluster
 and the PDB was recreated in the same second. The drain still succeeded.
+
+### Flux undid a `kubectl` pause (`optiplex`)
+
+`home-assistant-db` has one instance on node-local storage, so it went down with the node, with operator
+approval. Flux's `home-assistant` Kustomization was paused with `kubectl patch` at 18:26. Its parent
+`flux-system/flux-system` applied it again at 18:30:44, which removed the pause. The maintenance setting went too, and
+the PDB was back at 18:30:45. The drain had finished at 18:27:40, so it was not blocked. A slower drain would
+have been. The same mechanism explains the setting disappearing on `session-archive-db-hdd`.
+
+### Mismatched copies on `ovh-ns104952` and `ovh-ns104963`
+
+`drbd_peerdevice_outofsync_bytes` was non-zero for three volumes while LINSTOR reported both copies `UpToDate`.
+Cause not known. Rebooting either node could overwrite its copy from the other one, whichever is good.
+
+| Volume                                      | Out of sync | Since             |
+| ------------------------------------------- | ----------- | ----------------- |
+| `haku-sandbox/wal-haku-ui-1`                | 1.08 GB     | Dec 19            |
+| `grocy-sf/grocy-config-piraeus-backup`      | 1.78 GB     | Dec 20            |
+| `grocy-vallejo/grocy-config-piraeus-backup` | 1.78 GB     | Dec 14 or earlier |
+
+`wal-haku-ui-1` was empty and was replaced at 18:34 with operator approval. The new volume has 0 bytes out of
+sync. Its reclaim policy is `Retain`, so the old volume `pvc-1dee3003-bbad-43e7-b10e-2e82142e2df6` still exists,
+unused, and still reports the mismatch. The two Grocy volumes are VolSync destinations refreshed every six
+hours. They still need repair before either node rolls.
 
 ### First control plane (`ovh-ns1001419`)
 

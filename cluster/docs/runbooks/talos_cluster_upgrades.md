@@ -213,9 +213,21 @@ Stop for operator review on other singletons. Preserve the existing PVC.
   during any node roll. It is a disposable view derived from Restic, with no replica or
   database backup.
 
-**Deviation:** suspend the owning Flux Kustomization first, and resume it after
-`maintenance unset`. For `session-archive-db-hdd` that is `ducktape-flux/ai-session-archive`.
-Flux appears to remove the maintenance setting on its next apply, which brings back the PDB.
+**Deviation:** pause Flux at both levels first. The root `flux-system/flux-system` applies the owning
+Kustomization, which applies the Cluster. With only the owner paused, the root can undo that within
+10 minutes. Flux then removes the maintenance setting and CNPG recreates the PDB. The owner is
+`ai-session-archive` for `session-archive-db-hdd` and `home-assistant` for `home-assistant-db`.
+
+```bash
+flux suspend kustomization flux-system -n flux-system &&
+flux suspend kustomization "${owner:?set owning Kustomization}" -n ducktape-flux
+```
+
+Pausing the root holds back new and changed Kustomizations cluster-wide. The others keep
+reconciling. Keep the pause short. Use `flux suspend`, not `kubectl patch`: Flux drops fields set by
+`kubectl`. Pausing both levels has not been tried yet, so check both pauses and the maintenance
+setting immediately before the drain. After the node returns, run `maintenance unset`, then resume
+the owner and the root.
 
 ```bash
 kubectl cnpg -n "${ns:?set namespace}" maintenance set "${db:?set approved singleton}" --reusePVC -y
