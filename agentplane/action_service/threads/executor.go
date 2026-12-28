@@ -19,5 +19,5 @@ func NewExecutor(delegated, service serviceexec.Peers, budget time.Duration) (*s
 	if err != nil {
 		return nil, err
 	}
-	return serviceexec.NewBound(delegated, service, budget, RequiredServicePeers, bindings, func(p serviceexec.SelectedPeers) grpc.ClientConnInterface { return p.Threads })
+	return serviceexec.NewBound(delegated, service, budget, RequiredServicePeers, bindings, func(p serviceexec.Peers) grpc.ClientConnInterface { return p.Threads })
 }

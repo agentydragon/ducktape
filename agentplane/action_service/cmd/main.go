@@ -708,7 +708,6 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		visibility.Client = readspb.NewGitHubReadsServiceClient(conn)
 		hintClient = readspb.NewGitHubHintsServiceClient(conn)
 		hints = make(githubHints, 1)
-		callerPeers.Observations = readspb.NewGitHubObservationsServiceClient(conn)
 	}
 	// Use the service's SVID for reflection, independent of the authority
 	// selected for each invocation. Reuse the connection across reads.
