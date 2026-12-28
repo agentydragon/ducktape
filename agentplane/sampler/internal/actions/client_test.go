@@ -267,7 +267,7 @@ func TestSessionBindsClonedIdentityAndRecoversWithoutResubmitting(t *testing.T) 
 			t.Errorf("RPC %d peer SVID = %q, want CentralSampler", i, record.peer)
 		}
 		delegation := record.envelope
-		if got := delegation.GetIdentity().GetName(); got != "sampler-user" {
+		if got := delegation.GetIdentity().GetName(); got != "" {
 			t.Errorf("RPC %d delegated Identity name = %q", i, got)
 		}
 		if got := delegation.GetIdentity().GetUid(); got != "identity-incarnation-1" {

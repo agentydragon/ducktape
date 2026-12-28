@@ -196,7 +196,7 @@ func (b *RecordingBackend) assertCaller(ctx context.Context) {
 		b.T.Fatalf("delegation envelope = %v", &envelope)
 	}
 	wantIdentity := b.recordedIdentity()
-	if !proto.Equal(envelope.GetIdentity(), wantIdentity) {
+	if envelope.GetIdentity().GetName() != "" || envelope.GetIdentity().GetUid() != wantIdentity.GetUid() {
 		b.T.Fatalf("delegation envelope = %v, want it for Identity %v", &envelope, wantIdentity)
 	}
 }

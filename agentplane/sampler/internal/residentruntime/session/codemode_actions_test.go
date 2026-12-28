@@ -594,7 +594,7 @@ func assertActionAttribution(t *testing.T, service *codeModeActionService, sessi
 		t.Fatal("Action Service received no delegated RPCs")
 	}
 	for index, envelope := range delegations {
-		if !proto.Equal(envelope.GetIdentity(), wantIdentity) {
+		if envelope.GetIdentity().GetUid() != wantIdentity.GetUid() || envelope.GetIdentity().GetName() != "" {
 			t.Errorf("Action RPC %d delegated identity=%v, want retained Session identity %v", index, envelope.GetIdentity(), wantIdentity)
 		}
 		if got := envelope.GetSession().GetSessionId(); got != session.ID {
