@@ -15,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/push"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -87,6 +88,21 @@ func (c *config) argumentPatternBudget() time.Duration {
 		return budget.AsDuration()
 	}
 	return time.Second
+}
+
+func (c *config) workerTiming() worker.Timing {
+	w := c.settings.GetWorkerTiming()
+	if w == nil {
+		return worker.DefaultTiming()
+	}
+	return worker.Timing{
+		Lease:                 w.GetLease().AsDuration(),
+		Sweep:                 w.GetSweep().AsDuration(),
+		ExecutorHeartbeat:     w.GetExecutorHeartbeat().AsDuration(),
+		ExecutorHealthTimeout: w.GetExecutorHealthTimeout().AsDuration(),
+		Drain:                 w.GetDrain().AsDuration(),
+		Stop:                  w.GetStop().AsDuration(),
+	}
 }
 
 func (c *config) directWait() time.Duration {

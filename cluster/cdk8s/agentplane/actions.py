@@ -399,6 +399,14 @@ class Actions(Construct):
                     ),
                     caller_service_account_namespaces=sorted(props.caller_service_account_namespaces),
                     # The service defaults are spelled out, so the file states every value the service runs with.
+                    worker_timing=config_pb2.WorkerTiming(
+                        lease=duration_pb2.Duration(seconds=30),
+                        sweep=duration_pb2.Duration(seconds=5),
+                        executor_heartbeat=duration_pb2.Duration(seconds=10),
+                        executor_health_timeout=duration_pb2.Duration(seconds=45),
+                        drain=duration_pb2.Duration(seconds=20),
+                        stop=duration_pb2.Duration(seconds=5),
+                    ),
                     direct_wait=duration_pb2.Duration(seconds=30),
                     background_migrations=database.background_migrations(),
                     argument_pattern_budget=duration_pb2.Duration(seconds=1),
