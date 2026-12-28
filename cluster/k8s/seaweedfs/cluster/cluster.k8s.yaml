@@ -428,7 +428,7 @@ spec:
     unlock
   startingDeadlineSeconds: 300
   successfulJobsHistoryLimit: 1
-  suspend: false
+  suspend: true
   timeZone: Etc/UTC
 ---
 apiVersion: seaweed.seaweedfs.com/v1
