@@ -533,7 +533,7 @@ func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
 	scope := &executorpb.ExecutionScope{
 		Destination: &identitypb.SandboxDestination{
 			Target: &identitypb.EnvironmentTarget{Uid: config.EnvironmentUID},
-		}, ExpectedIncarnationUid: config.IncarnationUID, SessionId: "test-session",
+		}, ExpectedIncarnationUid: config.IncarnationUID, Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "test-session"},
 	}
 	connect := func(server executorpb.ExecutorServer) executorpb.ExecutorClient {
 		g := grpc.NewServer()
@@ -626,7 +626,7 @@ func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
 func TestExactExecutionDestination(t *testing.T) {
 	config := Config{EnvironmentUID: "uid", IncarnationUID: "pod"}
 	scope := &executorpb.ExecutionScope{
-		SessionId: "session", ExpectedIncarnationUid: "pod",
+		Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "session"}, ExpectedIncarnationUid: "pod",
 		Destination: &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: "uid"}},
 	}
 	if err := config.admit(t.Context(), scope); err != nil {

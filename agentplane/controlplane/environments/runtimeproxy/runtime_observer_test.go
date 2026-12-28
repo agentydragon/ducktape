@@ -342,7 +342,7 @@ func testRuntimeObserver(t *testing.T, mode peertls.SecurityMode) {
 	}
 	unfenced := &executorpb.ExecutionScope{Destination: &identitypb.SandboxDestination{
 		Target: &identitypb.EnvironmentTarget{Uid: string(f.environment.UID)},
-	}, SessionId: "test-runner-exec-session"}
+	}, Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "test-runner-exec-session"}}
 	resumedID := opened.GetExecutionSessionId()
 	resume, err := executorpb.NewExecutorClient(publicConn).OpenSession(execCtx, &executorpb.OpenSessionRequest{Scope: unfenced, ResumeSessionId: &resumedID, RequestId: "unfenced-resume"})
 	if err == nil {
