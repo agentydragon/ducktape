@@ -37,6 +37,7 @@ type config struct {
 // durations are the settings' Duration fields, resolved once. Zero PostgreSQL durations mean no
 // postgres block.
 type durations struct {
+	databaseOperationTimeout                                        time.Duration
 	idleTimeout, readHeaderTimeout, decisionRetention               time.Duration
 	postgresCancelTimeout, postgresSetupTimeout, postgresDrainGrace time.Duration
 }
@@ -80,16 +81,21 @@ func resolveUpstreamPools(p *egressconfig.UpstreamPools) proxy.UpstreamPoolLimit
 func resolveDurations(s *egressconfig.Settings) durations {
 	postgres := s.GetPostgres()
 	return durations{
-		idleTimeout:           s.GetIdleTimeout().AsDuration(),
-		readHeaderTimeout:     s.GetReadHeaderTimeout().AsDuration(),
-		decisionRetention:     protosettings.DurationOr(s.GetDecisionRetention(), 7*24*time.Hour),
-		postgresCancelTimeout: postgres.GetCancelTimeout().AsDuration(),
-		postgresSetupTimeout:  postgres.GetSetupTimeout().AsDuration(),
-		postgresDrainGrace:    postgres.GetDrainGrace().AsDuration(),
+		databaseOperationTimeout: protosettings.DurationOr(s.GetDatabaseOperationTimeout(), 2*time.Second),
+		idleTimeout:              s.GetIdleTimeout().AsDuration(),
+		readHeaderTimeout:        s.GetReadHeaderTimeout().AsDuration(),
+		decisionRetention:        protosettings.DurationOr(s.GetDecisionRetention(), 7*24*time.Hour),
+		postgresCancelTimeout:    postgres.GetCancelTimeout().AsDuration(),
+		postgresSetupTimeout:     postgres.GetSetupTimeout().AsDuration(),
+		postgresDrainGrace:       postgres.GetDrainGrace().AsDuration(),
 	}
 }
 
 func applyDefaults(s *egressconfig.Settings) {
+	// Previous ConfigMaps predate the configurable cancellation worker ceiling.
+	if s.PgcancelWorkerLimit == nil {
+		s.PgcancelWorkerLimit = proto.Int32(32)
+	}
 	if s.AdminListenAddress == nil {
 		s.AdminListenAddress = proto.String("0.0.0.0:8081")
 	}

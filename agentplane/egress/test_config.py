@@ -14,6 +14,8 @@ from agentplane.proto.database_pool_pb2 import DatabasePool
 
 def _settings(client_uri: str = EGRESS_PROXY_URI) -> Settings:
     return Settings(
+        database_operation_timeout=Duration(seconds=2),
+        pgcancel_worker_limit=32,
         database_pool=DatabasePool(max_open=2, max_idle=2),
         decision_watch_queues=DecisionWatchQueues(listener=2048, subscriber=16, window_subscriber=16),
         rules_namespace="test-rules",

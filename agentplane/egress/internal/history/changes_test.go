@@ -20,10 +20,10 @@ import (
 
 func TestConnectionStringBoundsConnectsUnlessTheURLSaysOtherwise(t *testing.T) {
 	for _, test := range []struct{ url, timeout, application string }{
-		{"postgresql://test-user:test-password@db.test/history", "2", "test-app"},
+		{"postgresql://test-user:test-password@db.test/history", "1", "test-app"},
 		{"postgres://db.test/history?connect_timeout=9&application_name=other", "9", "other"},
 	} {
-		dsn, err := database.URL(test.url, "test-app")
+		dsn, err := (database.Config{URL: test.url, OperationTimeout: 250 * time.Millisecond}).DSN("test-app")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -43,7 +43,7 @@ func TestInvalidDatabaseURLNeverEchoesThePassword(t *testing.T) {
 		"postgres://test-user:test-secret@db.test:not-a-port/history",
 		"mysql://test-user:test-secret@db.test/history",
 	} {
-		_, err := database.URL(bad, "test-app")
+		_, err := (database.Config{URL: bad, OperationTimeout: time.Second}).DSN("test-app")
 		if err == nil {
 			t.Fatalf("%q accepted", bad)
 		}
@@ -54,7 +54,7 @@ func TestInvalidDatabaseURLNeverEchoesThePassword(t *testing.T) {
 }
 
 func TestFollowFailsWithoutSubscribingWhenTheDatabaseIsDown(t *testing.T) {
-	changes, err := NewChanges("postgresql://test-user:test-password@"+listenertest.RefusingAddress(t)+"/history?sslmode=disable", time.Hour, ChangeQueues{Listener: 2, Subscriber: 1})
+	changes, err := NewChanges(database.Config{URL: "postgresql://test-user:test-password@" + listenertest.RefusingAddress(t) + "/history?sslmode=disable", OperationTimeout: 2 * time.Second}, time.Hour, ChangeQueues{Listener: 2, Subscriber: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

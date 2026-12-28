@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/database"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
@@ -19,17 +20,59 @@ func TestMain(m *testing.M) {
 	os.Exit(postgres.RunIntegrationTests(m.Run, postgres.NoMigrations, &integrationDatabase))
 }
 
+func testDatabaseConfig() database.Config {
+	return database.Config{URL: integrationDatabase.URL, OperationTimeout: 2 * time.Second}
+}
+
+func TestCancelWorkerLimit(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := postgres.Open(t, integrationDatabase.URL)
+	limits := Limits{Capacity: 10, Workers: 3, WorkerLimit: 2, Timeout: 5 * time.Second}
+	if bus, err := NewBus(t.Context(), db, testDatabaseConfig(), key, limits); err == nil {
+		bus.Close()
+		t.Fatal("accepted workers above the configured ceiling")
+	}
+	limits.Workers = 2
+	bus, err := NewBus(t.Context(), db, testDatabaseConfig(), key, limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bus.Close()
+	started := make(chan struct{}, 3)
+	release := make(chan struct{})
+	defer close(release)
+	for range 3 {
+		bus.queue <- queuedCancel{deadline: time.Now().Add(limits.Timeout), send: func(context.Context) {
+			started <- struct{}{}
+			<-release
+		}}
+	}
+	for range 2 {
+		channeltest.ReceiveWithin(t, time.Second, started, "two concurrent cancellations")
+	}
+	select {
+	case <-started:
+		t.Fatal("third callback ran while both workers were busy")
+	case <-time.After(100 * time.Millisecond):
+	}
+	release <- struct{}{}
+	channeltest.ReceiveWithin(t, time.Second, started, "queued cancellation after a worker was released")
+}
+
 func TestCancelBusRoutesAcrossReplicasAndChecksIdentity(t *testing.T) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := NewBus(t.Context(), postgres.Open(t, integrationDatabase.URL), integrationDatabase.URL, key, 10, 4, 2*time.Second)
+	first, err := NewBus(t.Context(), postgres.Open(t, integrationDatabase.URL), testDatabaseConfig(), key, Limits{Capacity: 10, Workers: 4, WorkerLimit: 8, Timeout: 2 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(first.Close)
-	second, err := NewBus(t.Context(), postgres.Open(t, integrationDatabase.URL), integrationDatabase.URL, key, 10, 4, 2*time.Second)
+	second, err := NewBus(t.Context(), postgres.Open(t, integrationDatabase.URL), testDatabaseConfig(), key, Limits{Capacity: 10, Workers: 4, WorkerLimit: 8, Timeout: 2 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +103,7 @@ func TestCancelBusSlowCallbackDoesNotBlockAnotherCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bus, err := NewBus(t.Context(), postgres.Open(t, integrationDatabase.URL), integrationDatabase.URL, key, 10, 4, 2*time.Second)
+	bus, err := NewBus(t.Context(), postgres.Open(t, integrationDatabase.URL), testDatabaseConfig(), key, Limits{Capacity: 10, Workers: 4, WorkerLimit: 8, Timeout: 2 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -209,6 +209,8 @@ def replica_settings(
 ) -> Settings:
     cert, key = ca
     return Settings(
+        database_operation_timeout=Duration(seconds=2),
+        pgcancel_worker_limit=32,
         database_pool=DatabasePool(max_open=2, max_idle=2),
         decision_watch_queues=DecisionWatchQueues(listener=2048, subscriber=16, window_subscriber=16),
         upstream_pools=UpstreamPools(

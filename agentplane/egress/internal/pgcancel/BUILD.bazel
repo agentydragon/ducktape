@@ -19,6 +19,7 @@ go_test(
     embed = [":pgcancel"],
     tags = ["requires_docker"],
     deps = [
+        "//agentplane/egress/internal/database",
         "//agentplane/testing/channeltest",
         "//agentplane/testing/postgres",
     ],
