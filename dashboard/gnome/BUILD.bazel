@@ -16,9 +16,11 @@ pkg_files(
     name = "extension_files",
     srcs = [
         "extension.js",
+        "indicator.js",
         "lifecycle.js",
         "metadata.json",
         "prefs.js",
+        "schemas/org.gnome.shell.extensions.dashboard.gschema.xml",
         "session.js",
         "settings.js",
         "status.js",

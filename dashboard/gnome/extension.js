@@ -6,27 +6,26 @@ import * as Main from "resource:///org/gnome/shell/ui/main.js";
 
 import { QuotaIndicator } from "./quota.js";
 import { DashboardSession } from "./session.js";
-import { SPEND_SCHEMA, QUOTA_SCHEMA } from "./settings.js";
+import { DASHBOARD_SCHEMA } from "./settings.js";
 import { PlaidSpendIndicator } from "./spend.js";
 
 export default class DashboardExtension extends Extension {
   enable() {
     const busAddress = GLib.getenv("DASHBOARD_DEVKIT_HOST_BUS_ADDRESS");
-    const quotaSettings = this.getSettings(QUOTA_SCHEMA);
-    const spendSettings = this.getSettings(SPEND_SCHEMA);
+    const settings = this.getSettings(DASHBOARD_SCHEMA);
     const openPreferences = () => this.openPreferences();
     this._session = new DashboardSession(busAddress);
-    this._quota = new QuotaIndicator(quotaSettings, this.path, openPreferences, busAddress, this._session);
-    this._spend = new PlaidSpendIndicator(spendSettings, openPreferences, busAddress, this._session);
-    for (const [id, indicator, settings] of [
-      ["quota", this._quota, quotaSettings],
-      ["spend", this._spend, spendSettings],
+    this._quota = new QuotaIndicator(settings, this.path, openPreferences, busAddress, this._session);
+    this._spend = new PlaidSpendIndicator(settings, openPreferences, busAddress, this._session);
+    for (const [id, indicator, showKey] of [
+      ["quota", this._quota, "quota-show-indicator"],
+      ["spend", this._spend, "spend-show-indicator"],
     ]) {
       // Empty panel-position uses the Shell default (right panel box).
       // A named box appends the indicator to that box instead.
       const box = settings.get_string("panel-position");
       Main.panel.addToStatusArea(`${this.uuid}-${id}`, indicator, box ? -1 : undefined, box || undefined);
-      settings.bind("show-indicator", indicator, "visible", Gio.SettingsBindFlags.GET);
+      settings.bind(showKey, indicator, "visible", Gio.SettingsBindFlags.GET);
     }
   }
 
