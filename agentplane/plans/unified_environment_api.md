@@ -7,6 +7,43 @@ needs its original HarnessStore to resume, even if its workspace changes.
 
 ## Implementation sequence
 
+### First milestone: run a command from MCP in agentplane-staging
+
+Keep `orchestration_v1/launch_sandbox` until the following works through the
+staging MCP endpoint. An operator configures the role once. Caller A starts
+an approved Pod as A, runs a command and removes the Environment without
+any request waiting for user approval. No new Identity or native Session is
+needed. A's code in the Pod has A's authority.
+
+1. **Choose storage for the demo.** Compare these options before committing
+   to either. Keep the template, caller and command the same.
+   - **Disposable disk:** try an Executor-only template with disk-backed
+     `emptyDir`, no PVCs and no Volume RPCs. Verify startup without either
+     attachment, including the HarnessStore. Bound Pod count and lifetime,
+     set ephemeral storage requests and limits, and test node accounting
+     for logs, writable layers and scratch. Eviction can lag writes.
+     The caller must tolerate losing files on Pod replacement.
+   - **Retained storage:** use `environments/create_volume` twice in a capped,
+     approved pool. Pass the workspace and HarnessStore UIDs to
+     `environments/create`. Require [Volume grants](#agent-volume-grants)
+     for allocation, attachment and cleanup. Reuse UIDs on retry.
+2. **Authorize the caller.** Run thin Actions under the delegated caller
+   Identity. At creation, Environments must match the acting UID to the
+   authenticated caller and enforce the template and resource bounds. An
+   Action argument schema alone cannot check that UID relationship. Scope
+   readiness, execution, suspension and deletion to the authorized target.
+3. **Run a bounded command.** Wait for authenticated readiness. Have the
+   Action executor hold [OpenSession](../env/api/executor.proto) for one
+   command, pin the incarnation, and bound time and output. Recheck the
+   [Identity binding](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
+   at dispatch. Report an uncertain start without retrying it.
+4. **Prove it in staging.** From MCP, print distinct markers to stdout and
+   stderr and exit 7. Check both markers and the exit code, then suspend,
+   delete and verify capacity returns, including after a timeout. Inspect
+   Action receipts for automatic approval throughout. Give B the same role:
+   B must fail to launch as A, execute on or delete A's Pod, or attach A's
+   Volumes. Reject an over-budget request before reserving resources.
+
 ### Finish operator storage rollout
 
 1. **Check the launch form in a browser.** Start from a [staging preset](../../cluster/cdk8s/agentplane/staging.py).
