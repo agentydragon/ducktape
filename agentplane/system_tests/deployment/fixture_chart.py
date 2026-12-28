@@ -227,7 +227,7 @@ _ONE_REPLICA = ReplicaProfile(count=1, strategy=DeploymentStrategy.recreate(), m
 _EGRESS_CA = "systest-egress-ca"
 _LITELLM_KEY_SECRET = "litellm-key-cheap-experiments"
 _SESSION_PRESETS = {launch_preset.SESSION_PRESET: launch_preset.session_preset(model=GPT6_LUNA_RESPONSES.id)}
-_ENVIRONMENT_PRESETS = [launch_preset.environment_preset(template=POD_TEMPLATE, policy_sets=[egress.PACKAGES_POLICY])]
+_ENVIRONMENT_PRESETS = [launch_preset.environment_preset(policy_sets=[egress.PACKAGES_POLICY])]
 
 
 def add_secret(
@@ -951,7 +951,7 @@ def add_vm_templates(
         labels=labels,
         state_storage_class=state_storage_class,
         workspace_storage_class=block_storage.STORAGE_CLASS,
-    )
+    ).add_vm_setup()
     oom_config = ConfigMap(
         scope,
         "oom-vm-config",

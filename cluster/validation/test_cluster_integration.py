@@ -285,15 +285,16 @@ def test_staging_environment_templates_use_their_pinned_images(cluster: ParsedCl
                 assert tag == pins[name], (template.name, image)
 
 
-def test_staging_environment_pod_setup_uses_pinned_images(cluster: ParsedCluster, k8s_dir: Path) -> None:
+@pytest.mark.parametrize("setup_key", ["pod.json", "vm.json"])
+def test_staging_environment_setups_use_pinned_images(cluster: ParsedCluster, k8s_dir: Path, setup_key: str) -> None:
     component = yaml.safe_load((k8s_dir / "agentplane-staging/image-pins/kustomization.yaml").read_text())
     pins = {entry["name"]: entry["newTag"] for entry in component["images"]}
     [setup] = [
         resource
         for resource in cluster.rendered_resources["agentplane-staging"]
-        if isinstance(resource, ConfigMapResource) and "pod.json" in resource.data
+        if isinstance(resource, ConfigMapResource) and setup_key in resource.data
     ]
-    images = {key: value for key, value in setup.data.items() if key != "pod.json"}
+    images = {key: value for key, value in setup.data.items() if key != setup_key}
     assert images
     for key, image in images.items():
         name, _, tag = image.rpartition(":")

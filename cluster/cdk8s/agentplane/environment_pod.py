@@ -420,7 +420,7 @@ class RunnerPodTemplate(Construct):
 
         Each image is its own key, which `pod.json` names in place of a reference, because kustomize's
         `images:` can't reach into JSON (image-pins/kustomizeconfig lists the keys). The launch supplies
-        what is left out: the executor's resources, the state and workspace volumes, and any key files."""
+        what is left out: the executor's resources and the state and workspace volumes."""
         images = {
             "pod_tools": f"{self.image}:{_PLACEHOLDER_TAG}",
             "runner_disk": environment_vm.RUNNER_DISK_IMAGE,
@@ -429,16 +429,11 @@ class RunnerPodTemplate(Construct):
         keys = {reference: key for key, reference in images.items()}
         pod = copy.deepcopy(self.spec.pod)
         spec = pod["spec"]
-        secrets = {key.secret_name for key in self.key_files}
-        variables = {key.env_var for key in self.key_files}
-        spec["volumes"] = [volume for volume in spec["volumes"] if volume["name"] not in secrets]
         for volume in spec["volumes"]:
             if "image" in volume:
                 volume["image"]["reference"] = keys[volume["image"]["reference"]]
         for container in (*spec["containers"], *spec["initContainers"]):
             container["image"] = keys[container["image"]]
-            container["env"] = [item for item in container["env"] if item["name"] not in variables]
-            container["volumeMounts"] = [mount for mount in container["volumeMounts"] if mount["name"] not in secrets]
             if container["name"] == _EXECUTOR_CONTAINER_NAME:
                 del container["resources"]
         ConfigMap(

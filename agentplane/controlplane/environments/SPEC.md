@@ -5,10 +5,10 @@ running or not; an **incarnation** is one Pod, or one run of the VM. An Environm
 
 - a template: the template UID it pins, a record in the Environments database, sets exactly one of `pod` or `vm`;
 - a [typed spec](internal/service/SPEC.md#typed-specs), stored in its own record and immutable.
-  For `kubernetes_pod`, the controller combines the spec with the ConfigMap named by `pod_setup_config_map`:
-  Agentplane's images, sidecar, certificates and security settings. It reads that through the Kubernetes API at each
+  The controller combines it with Agentplane's images, certificates, configuration and security settings, from the
+  ConfigMap named by `pod_setup_config_map` for `kubernetes_pod` or `vm_setup_config_map` for `kubernetes_vm`. It reads that through the Kubernetes API at each
   start, so a running Environment keeps its images and picks up newer ones after suspend and resume. A missing or
-  invalid setup holds a start at `PodSetupInvalid`, rechecked every minute, and does not disturb a running Environment.
+  invalid setup holds a start at `SetupInvalid`, rechecked every minute, and does not disturb a running Environment.
 
 ## Deployment settings
 

@@ -33,7 +33,7 @@ func requiredSettings() map[string]any {
 			"default-thread": map[string]any{"title": "Default", "harness": "HARNESS_CLAUDE", "model": "model-a"},
 		},
 		"environment_preset_list": []any{
-			map[string]any{"name": "work-space", "title": "Work", "template": "linux", "session_preset": "default-thread"},
+			map[string]any{"name": "work-space", "session_preset": "default-thread"},
 		},
 		"egress_admin_url":       "http://egress.test.invalid:8080",
 		"connection_service_url": "http://connection.test.invalid:8080",
@@ -447,7 +447,7 @@ func TestInvalidSettingsFilesAreRefused(t *testing.T) {
 
 func TestEnvironmentPresetsKeepTheListOrder(t *testing.T) {
 	preset := func(name string) map[string]any {
-		return map[string]any{"name": name, "title": name, "template": "linux", "session_preset": "default-thread"}
+		return map[string]any{"name": name, "session_preset": "default-thread"}
 	}
 	settings := requiredSettings()
 	settings["environment_preset_list"] = []any{preset("zeta"), preset("alpha")}
@@ -472,13 +472,14 @@ func TestEnvironmentPresetsKeepTheListOrder(t *testing.T) {
 			func(s map[string]any) { s["environment_preset_list"] = []any{preset("alpha"), preset("alpha")} },
 			"settings.environment_preset_names",
 		},
-		"disk layout for harness store": {
+		"Pod without memory": {
 			func(s map[string]any) {
-				entry := preset("disk")
-				entry["harness_store"] = map[string]any{"pool_name": "builds", "layout": "VOLUME_LAYOUT_RAW_DISK_IMAGE", "capacity_bytes": 8 << 30}
+				entry := preset("small")
+				size := map[string]any{"cpu": "1"}
+				entry["kubernetes_pod"] = map[string]any{"resources": map[string]any{"requests": size, "limits": size}}
 				s["environment_preset_list"] = []any{entry}
 			},
-			"environment_preset.harness_store_layout",
+			"memory",
 		},
 		"unnamed entry": {
 			func(s map[string]any) { s["environment_preset_list"] = []any{preset("")} },
@@ -490,15 +491,15 @@ func TestEnvironmentPresetsKeepTheListOrder(t *testing.T) {
 }
 
 func TestVolumeDefaults(t *testing.T) {
-	configure := func(settings map[string]any, layout any, capacity int64) {
+	configure := func(settings map[string]any, capacity int64) {
 		settings["environment_preset_list"] = []any{map[string]any{
-			"name": "pooled", "title": "Pooled", "template": "linux", "session_preset": "default-thread",
-			"workspace": map[string]any{"pool_name": "builds", "layout": layout, "capacity_bytes": capacity},
+			"name": "pooled", "session_preset": "default-thread",
+			"workspace": map[string]any{"pool_name": "builds", "capacity_bytes": capacity},
 		}}
 	}
 	const bytes = 1<<53 + 1
 	settings := requiredSettings()
-	configure(settings, "VOLUME_LAYOUT_DIRECTORY_TREE", bytes)
+	configure(settings, bytes)
 	writeSettings(t, settings)
 	c, err := Load()
 	if err != nil {
@@ -507,10 +508,7 @@ func TestVolumeDefaults(t *testing.T) {
 	if got := c.Settings.GetEnvironmentPresetList()[0].GetWorkspace().GetCapacityBytes(); got != bytes {
 		t.Fatalf("capacity_bytes = %d, want %d", got, bytes)
 	}
-	for _, layout := range []any{"VOLUME_LAYOUT_UNSPECIFIED", 99} {
-		refused(t, func(s map[string]any) { configure(s, layout, bytes) }, "layout")
-	}
 	for _, capacity := range []int64{-1, 0} {
-		refused(t, func(s map[string]any) { configure(s, "VOLUME_LAYOUT_DIRECTORY_TREE", capacity) }, "capacity_bytes")
+		refused(t, func(s map[string]any) { configure(s, capacity) }, "capacity_bytes")
 	}
 }

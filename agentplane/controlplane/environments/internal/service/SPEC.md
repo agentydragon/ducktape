@@ -140,6 +140,9 @@ spec:
 - `resources` apply to the container where commands run, as Kubernetes quantities. `ephemeralStorage` is
   optional. Quantities must be positive, and no request may exceed its limit. Agentplane fixes everything else
   about the Pod; unknown fields are refused.
+- `kubernetesVm: {}` in place of `kubernetesPod` runs a VM. It has one fixed size, and its workspace needs layout
+  `VOLUME_LAYOUT_BLOCK_FILESYSTEM`. Every other workspace, and every harness store, is a
+  `VOLUME_LAYOUT_DIRECTORY_TREE`.
 - `configuration.spec` returns the stored spec, with quantities in canonical form. `configuration.template` is then
   empty.
 

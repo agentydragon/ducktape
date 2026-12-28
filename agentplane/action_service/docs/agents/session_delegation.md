@@ -57,8 +57,8 @@ Request `environments/create`. An operator reviews it. Supply:
   `environments/create_volume` and layout `VOLUME_LAYOUT_DIRECTORY_TREE`. Choose the pool with
   `environments__list_storage_pools`.
 
-For a VM, supply `template` instead of `spec`, with top-level `workspace_volume_uid` and
-`harness_store_uid`. Ask the operator for the template's name.
+For a VM, use `"kubernetes_vm": {}` instead of `kubernetes_pod`, and create the workspace Volume with layout
+`VOLUME_LAYOUT_BLOCK_FILESYSTEM`. A VM's size is fixed.
 
 Creation grants nothing. To open a Session there, use `sessions/create` with that Identity UID. As
 yourself, you need `create` on the Identity and `bind_session` on the Environment. Without those

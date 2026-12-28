@@ -153,7 +153,7 @@ CreateEnvironment {name: build-2, actingIdentityUid: A,
 ```
 
 **Current: operator app launches a native Session.** The staging presets
-request a 50 GiB workspace and a 5 GiB HarnessStore in the template’s pool.
+request a 50 GiB workspace and a 5 GiB HarnessStore.
 For an existing workspace, skip the first call.
 
 ```text
@@ -161,8 +161,8 @@ CreateVolume {uid: V, poolUid: D, purpose: VOLUME_PURPOSE_WORKSPACE,
   layout: VOLUME_LAYOUT_DIRECTORY_TREE, capacityBytes: "53687091200"} → {volume: {uid: V}}
 CreateVolume {uid: H, poolUid: D, purpose: VOLUME_PURPOSE_HARNESS_STORE,
   layout: VOLUME_LAYOUT_DIRECTORY_TREE, capacityBytes: "5368709120"} → {volume: {uid: H}}
-CreateEnvironment {name: review-1, template: environment-tools, actingIdentityUid: I,
-  workspaceVolumeUid: V, harnessStoreUid: H} → {uid: G}
+CreateEnvironment {name: review-1, actingIdentityUid: I,
+  spec: {workspace: {volumeUid: V}, harnessStoreUid: H, kubernetesPod: pod}} → {uid: G}
 CreateSession {sessionId: S, identity: {uid: I}, spec: {cwd: /state/workspaces/project,
   placement: {environmentHosted: {environmentUid: G, harness: HARNESS_CODEX}}}} → {session: {sessionId: S}}
 ```
@@ -196,7 +196,7 @@ CreateSession {sessionId: S, identity: {uid: I}, spec: {cwd: /state/workspaces/p
 
 - Callers pass a full spec. The service validates it and checks it against what the caller may do.
   A template is a convenience for filling in a spec, never a requirement.
-- The spec is Agentplane's own typed message with a flat `oneof`: `kubernetes_pod`, later
+- The spec is Agentplane's own typed message with a flat `oneof`: `kubernetes_pod` or
   `kubernetes_vm`. The Kubernetes variants expose Kubernetes-shaped details. Another backend, such as
   Docker, would be another variant.
 - Agentplane manages the images it ships, such as the Environment Runtime and executor, and keeps
@@ -240,7 +240,7 @@ Stopping preserves attachments; deletion releases them after teardown.
 ### Split up templates
 
 An [`EnvironmentTemplate`](../controlplane/environments/templatespec/types.go) mixes the caller's
-choices, Agentplane's own Pod setup and a name for both. `CreateEnvironment` requires one, and the
+choices, Agentplane's own Pod setup and a name for both. The
 controller [rereads it at each start](../controlplane/environments/SPEC.md). Split it
 (operator approved, 2026-12-28):
 
@@ -259,18 +259,18 @@ This can finish on its own, before any [execution work](#first-milestone-run-a-c
 (operator, 2026-12-28). It covers only what the app launches today: Pods and VMs with a HarnessStore
 and retained workspace. Scratch storage and Pods without a HarnessStore come later.
 
-1. **Check [typed Pod specs](../controlplane/environments/internal/service/SPEC.md#typed-specs) in staging.**
-   Launch one through the manually approved `environments/create` Action. The Pod must match a template
-   launch except for the choices made. Check that a new image arrives on suspend and resume. Later, the
+1. **Check [typed specs](../controlplane/environments/internal/service/SPEC.md#typed-specs) in staging.**
+   Launch a Pod and a VM from the app. Each must match a template launch except for the choices made.
+   Check that a new image arrives on suspend and resume. Later, the
    app could show that a restart would apply newer ones.
-2. **Switch the app's Pod launches.** Presets hold specs and the form sends one. A preset has one
-   name, such as `public-coder`, and no separate title (operator, 2026-12-28). Existing Environments
-   store that name, so keep the current ones. Replace the
-   [runtime catalog](../controlplane/environments/runtimeconfig/catalog.proto)'s lookup by template name.
-3. **Add VMs** to the spec, with the VM's setup in a ConfigMap too, and switch their launches.
-4. **Convert remaining Environments.** Copy their template's choices into their records.
-5. **Delete templates:** the request field, RPCs, table, writer role, Crossplane kind and provider
-   controller. Count Environments that still use one first.
+2. **Convert remaining Environments.** Copy their template's choices into their records.
+3. **Delete templates:** the request field, RPCs, table, writer role, Crossplane kind, provider
+   controller and [runtime catalog](../controlplane/environments/runtimeconfig/catalog.proto) lookup. Count
+   Environments that still use one first. Also finish the `CLEANUP` in
+   [`EnvironmentPreset`](../app/public_config.proto).
+
+Later: let callers choose a VM's size. Its Runtime's own limits are
+[configured separately](../env/config.proto) (`GuestResources`), so they must first follow from the VM's size.
 
 ### Additional backends
 

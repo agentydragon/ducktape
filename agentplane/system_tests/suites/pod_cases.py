@@ -80,7 +80,7 @@ async def an_identity_drives_a_session_it_was_granted(worker: Worker) -> None:
 async def a_preset_launches_an_initialized_editable_codex_session(worker: Worker) -> None:
     async with worker.fresh_environments() as case:
         await launch_presets.a_preset_launches_an_initialized_editable_codex_session(
-            case.client, worker.dispatcher, case.environments, worker.scripted
+            worker.cluster, case.client, worker.dispatcher, case.environments, worker.scripted
         )
 
 

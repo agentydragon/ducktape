@@ -9,6 +9,7 @@ from more_itertools import one
 from pydantic import AnyHttpUrl
 
 from agentplane.app import config_pb2, public_config_pb2
+from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.environments.runtimeconfig import catalog_pb2
 from agentplane.controlplane.environments.runtimeconfig.model_catalog import (
     WORKSPACE_ROOT,
@@ -135,7 +136,7 @@ def runtime_catalog(
     return catalog_pb2.Catalog(
         models=model_catalog(models, central_sampler_enabled=central_sampler_enabled).config(),
         templates=dict.fromkeys(templates, guidance),
-        kubernetes_pod=guidance,
+        typed_specs=guidance,
     )
 
 
@@ -145,6 +146,15 @@ def write_service_timeouts(settings: config_pb2.Settings) -> None:
     settings.history_service_request_timeout.FromSeconds(20)
     settings.egress_admin_request_timeout.FromSeconds(5)
     settings.shutdown_drain_timeout.FromSeconds(5)
+
+
+# The size every preset starts with.
+PRESET_POD = environment_service_pb2.KubernetesPod(
+    resources=environment_service_pb2.KubernetesResourceRequirements(
+        requests=environment_service_pb2.KubernetesResources(cpu="250m", memory="1Gi", ephemeral_storage="2Gi"),
+        limits=environment_service_pb2.KubernetesResources(cpu="2", memory="8Gi"),
+    )
+)
 
 
 def session_preset(
@@ -169,10 +179,21 @@ def session_preset(
 
 
 def environment_preset(
-    *, name: str, title: str, template: str, session_preset: str, policy_sets: list[str] | None = None
+    *,
+    name: str,
+    template: str,
+    kubernetes_pod: environment_service_pb2.KubernetesPod,
+    session_preset: str,
+    policy_sets: list[str] | None = None,
 ) -> public_config_pb2.EnvironmentPreset:
+    """`template` and the title are only for the app before #28774 (public_config.proto CLEANUP)."""
     return public_config_pb2.EnvironmentPreset(
-        name=name, title=title, template=template, policy_sets=policy_sets, session_preset=session_preset
+        name=name,
+        title=name,
+        template=template,
+        kubernetes_pod=kubernetes_pod,
+        policy_sets=policy_sets,
+        session_preset=session_preset,
     )
 
 
@@ -224,7 +245,7 @@ def settings(
         notice_page_size=100,
         models=runtime_catalog.models,
         # App-owned launch-form presets. The browser expands one into editable concrete
-        # template, policy, and SessionSpec fields; neither a Sandbox CR nor a
+        # backend, policy, and SessionSpec fields; neither a Sandbox CR nor a
         # runner receives a preset name.
         session_presets={
             _SESSION_PRESET_PUBLIC_CODER_CODEX: session_preset(
@@ -238,8 +259,8 @@ def settings(
         environment_preset_list=[
             environment_preset(
                 name="public-coder",
-                title="Public coder",
                 template=sandbox_template,
+                kubernetes_pod=PRESET_POD,
                 policy_sets=[
                     PACKAGES_POLICY,
                     GITHUB_AGENTYDRAGON_AGENT_POLICY,

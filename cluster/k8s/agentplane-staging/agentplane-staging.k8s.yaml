@@ -7337,7 +7337,7 @@ data:
       token_renew_before: 30s
     environment_preset_list:
       - name: public-coder
-        title: Public coder
+        title: public-coder
         template: environment-tools
         policy_sets:
           - basic
@@ -7370,8 +7370,17 @@ data:
           pool_name: hdd-local
           layout: VOLUME_LAYOUT_DIRECTORY_TREE
           capacity_bytes: "5368709120"
+        kubernetes_pod:
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+              ephemeral_storage: 2Gi
+            limits:
+              cpu: "2"
+              memory: 8Gi
       - name: haku
-        title: Haku
+        title: haku
         template: environment-tools
         policy_sets:
           - basic
@@ -7416,8 +7425,17 @@ data:
           pool_name: hdd-local
           layout: VOLUME_LAYOUT_DIRECTORY_TREE
           capacity_bytes: "5368709120"
+        kubernetes_pod:
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+              ephemeral_storage: 2Gi
+            limits:
+              cpu: "2"
+              memory: 8Gi
       - name: finance-agent
-        title: Finance agent
+        title: finance-agent
         template: environment-tools
         policy_sets:
           - basic
@@ -7453,8 +7471,17 @@ data:
           pool_name: hdd-local
           layout: VOLUME_LAYOUT_DIRECTORY_TREE
           capacity_bytes: "5368709120"
+        kubernetes_pod:
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+              ephemeral_storage: 2Gi
+            limits:
+              cpu: "2"
+              memory: 8Gi
       - name: public-coder-ducktape
-        title: Public coder / ducktape
+        title: public-coder-ducktape
         template: environment-tools
         policy_sets:
           - basic
@@ -7487,8 +7514,17 @@ data:
           pool_name: hdd-local
           layout: VOLUME_LAYOUT_DIRECTORY_TREE
           capacity_bytes: "5368709120"
+        kubernetes_pod:
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+              ephemeral_storage: 2Gi
+            limits:
+              cpu: "2"
+              memory: 8Gi
       - name: public-coder-ducktape-ssd
-        title: Public coder / ducktape / SSD
+        title: public-coder-ducktape-ssd
         template: environment-tools-ssd
         policy_sets:
           - basic
@@ -7521,8 +7557,17 @@ data:
           pool_name: ssd-local
           layout: VOLUME_LAYOUT_DIRECTORY_TREE
           capacity_bytes: "5368709120"
+        kubernetes_pod:
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+              ephemeral_storage: 2Gi
+            limits:
+              cpu: "2"
+              memory: 8Gi
       - name: public-coder-threads
-        title: Public coder / Threads
+        title: public-coder-threads
         template: environment-tools
         policy_sets:
           - basic
@@ -7555,6 +7600,15 @@ data:
           pool_name: hdd-local
           layout: VOLUME_LAYOUT_DIRECTORY_TREE
           capacity_bytes: "5368709120"
+        kubernetes_pod:
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+              ephemeral_storage: 2Gi
+            limits:
+              cpu: "2"
+              memory: 8Gi
     session_dispatcher_request_timeout: 20s
     history_service_request_timeout: 20s
     egress_admin_request_timeout: 5s
@@ -8726,8 +8780,8 @@ data:
       `environments/create_volume` and layout `VOLUME_LAYOUT_DIRECTORY_TREE`. Choose the pool with
       `environments__list_storage_pools`.
 
-    For a VM, supply `template` instead of `spec`, with top-level `workspace_volume_uid` and
-    `harness_store_uid`. Ask the operator for the template's name.
+    For a VM, use `"kubernetes_vm": {}` instead of `kubernetes_pod`, and create the workspace Volume with layout
+    `VOLUME_LAYOUT_BLOCK_FILESYSTEM`. A VM's size is fixed.
 
     Creation grants nothing. To open a Session there, use `sessions/create` with that Identity UID. As
     yourself, you need `create` on the Identity and `bind_session` on the Environment. Without those
@@ -11131,6 +11185,135 @@ spec:
         filesystem: ext4
         type: BlockFilesystem
       name: workspace
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: environment-vm-setup
+  namespace: agentplane-staging
+data:
+  runner_disk: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runner-disk:unset
+  vm.json: |
+    {
+      "template": {
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/name": "agentplane-environment-runtime",
+            "agentplane.io/otel-emitter": "true",
+            "agentplane.io/otel-class": "environment-runtime"
+          }
+        },
+        "spec": {
+          "domain": {
+            "cpu": {
+              "cores": 1
+            },
+            "devices": {
+              "autoattachGraphicsDevice": false,
+              "disks": [
+                {
+                  "bootOrder": 1,
+                  "disk": {
+                    "bus": "virtio"
+                  },
+                  "name": "rootdisk"
+                },
+                {
+                  "disk": {
+                    "bus": "virtio"
+                  },
+                  "name": "config",
+                  "serial": "agentplane-config"
+                },
+                {
+                  "disk": {
+                    "bus": "virtio"
+                  },
+                  "name": "trust",
+                  "serial": "agentplane-trust"
+                },
+                {
+                  "disk": {
+                    "bus": "virtio"
+                  },
+                  "name": "runner",
+                  "serial": "agentplane-runner"
+                },
+                {
+                  "disk": {
+                    "bus": "virtio"
+                  },
+                  "name": "workspace",
+                  "serial": "workspace"
+                }
+              ],
+              "interfaces": [
+                {
+                  "masquerade": {},
+                  "name": "default",
+                  "ports": [
+                    {
+                      "port": 22
+                    },
+                    {
+                      "port": 9090
+                    }
+                  ]
+                }
+              ]
+            },
+            "firmware": {
+              "bootloader": {
+                "efi": {
+                  "secureBoot": false
+                }
+              }
+            },
+            "resources": {
+              "requests": {
+                "memory": "8192Mi"
+              }
+            }
+          },
+          "networks": [
+            {
+              "name": "default",
+              "pod": {}
+            }
+          ],
+          "volumes": [
+            {
+              "containerDisk": {
+                "image": "vm_root",
+                "imagePullPolicy": "IfNotPresent"
+              },
+              "name": "rootdisk"
+            },
+            {
+              "configMap": {
+                "name": "environment-vm-config"
+              },
+              "name": "config"
+            },
+            {
+              "configMap": {
+                "name": "agentplane-egress-ca"
+              },
+              "name": "trust"
+            },
+            {
+              "containerDisk": {
+                "image": "runner_disk",
+                "imagePullPolicy": "IfNotPresent"
+              },
+              "name": "runner"
+            }
+          ]
+        }
+      }
+    }
+  vm_root: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environment-vm:unset
+immutable: false
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy

@@ -527,7 +527,7 @@ func TestCreateFromAVMSpec(t *testing.T) {
 	request := podSpecRequest("typed-vm", tree, harness)
 	request.Spec.Backend = &environmentpb.EnvironmentSpec_KubernetesVm{KubernetesVm: &environmentpb.KubernetesVm{}}
 	setCreateIdentityUID(t, access, request)
-	if _, err := access.Create(t.Context(), request); !isConflict(err) {
+	if _, err := access.Create(t.Context(), request); !errors.Is(err, recordstore.ErrVolumeConflict) {
 		t.Fatalf("a directory tree as a VM workspace: got %v, want conflict", err)
 	}
 	request.Spec.Workspace.Source = &environmentpb.WorkspaceSource_VolumeUid{VolumeUid: disk}
@@ -584,7 +584,7 @@ func TestCreateRetryPreservesStorageReservations(t *testing.T) {
 	}
 	volume := func(purpose volumepb.VolumePurpose) uuid.UUID {
 		t.Helper()
-		return createVolume(t, rows.store, purpose)
+		return createVolume(t, rows.store, purpose, layout)
 	}
 	workspace, harness := volume(volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE), volume(volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE)
 	req := &environmentpb.CreateEnvironmentRequest{
@@ -596,12 +596,12 @@ func TestCreateRetryPreservesStorageReservations(t *testing.T) {
 		t.Fatal(err)
 	}
 	changed := proto.CloneOf(req)
-	changed.WorkspaceVolumeUid = volume(volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, directoryTree).String()
+	changed.WorkspaceVolumeUid = volume(volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE).String()
 	if _, err := access.Create(ctx, changed); !isConflict(err) {
 		t.Fatalf("changed workspace: got %v, want conflict", err)
 	}
 	changed = proto.CloneOf(req)
-	changed.HarnessStoreUid = volume(volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, directoryTree).String()
+	changed.HarnessStoreUid = volume(volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE).String()
 	if _, err := access.Create(ctx, changed); !isConflict(err) {
 		t.Fatalf("changed HarnessStore: got %v, want conflict", err)
 	}

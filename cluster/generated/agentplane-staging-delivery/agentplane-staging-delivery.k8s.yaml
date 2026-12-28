@@ -656,7 +656,7 @@ data:
             workspace_provenance: DEPLOYMENT_CONFIG
             workspace_root_enforced: true
             creates_missing_cwd: true
-        kubernetes_pod:
+        typed_specs:
           workspace_root: /state/workspaces
           workspace_provenance: DEPLOYMENT_CONFIG
           workspace_root_enforced: true
@@ -697,6 +697,7 @@ data:
     runtime_watch_heartbeat_timeout: 30s
     quiesce_timeout: 30s
     pod_setup_config_map: environment-pod-setup
+    vm_setup_config_map: environment-vm-setup
 immutable: false
 ---
 apiVersion: v1
