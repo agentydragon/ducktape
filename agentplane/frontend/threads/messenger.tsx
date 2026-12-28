@@ -65,6 +65,7 @@ function DiscoverSessions({ id, uid }: { id: string; uid: string }): JSX.Element
             <InspectLink
               session={sessionId}
               id={id}
+              titleText={view.metadata.name ?? sessionId}
               label={current.length > 1 ? "Inspect " + sessionId.slice(0, 8) : undefined}
             />
           </Group>
@@ -258,7 +259,7 @@ function Messenger({
           />
           <ReadProgress id={id} />
           {linked ? (
-            <InspectLink session={session} id={id} />
+            <InspectLink session={session} id={id} titleText={attached?.metadata.name ?? session} />
           ) : (
             thread?.agent?.uid && <DiscoverSessions id={id} uid={thread.agent.uid} />
           )}
