@@ -190,7 +190,7 @@ message EnvironmentService {
   reserved resolve_workloads_via_policy_service;
 }
 
-// The optional Runtime proxy receiver. Only the exact service allowlists confer authority.
+// The optional Runtime proxy receiver.
 message RuntimeProxy {
   reserved 3, 5;
   reserved session_callers, executor_callers;
@@ -223,6 +223,13 @@ message RuntimeProxy {
   // Retired; a file still carrying it gets the unknown-key warning.
   reserved 6;
   reserved audience;
+
+  // Presence enables Executor for the exact Identity bound to the Environment.
+  message IdentityExecutor {
+    // Only Executor methods can be delegated.
+    agentplane.identity.auth.delegation.ServiceDelegation service_delegation = 1;
+  }
+  IdentityExecutor identity_executor = 11;
 }
 
 // Settings for the Runtime gateway.

@@ -144,19 +144,31 @@ func environmentPhase(resource *environmentapi.Environment) string {
 // right after publishing `Quiescing`, while this replica can still read the prior `Suspending`
 // snapshot, which otherwise returned UNAVAILABLE until the controller's one-minute retry.
 func (r *environmentResolver) destination(ctx context.Context, environmentUID string, writes, allowSuspending bool) (environmentView, error) {
+	record, err := r.record(ctx, environmentUID)
+	if err != nil {
+		return environmentView{}, err
+	}
+	return r.readyDestination(ctx, record, writes, allowSuspending)
+}
+
+func (r *environmentResolver) record(ctx context.Context, environmentUID string) (*environmentapi.Environment, error) {
 	if environmentUID == "" {
-		return environmentView{}, status.Error(codes.InvalidArgument, "environment UID is required")
+		return nil, status.Error(codes.InvalidArgument, "environment UID is required")
 	}
 	if !r.health.Available() {
-		return environmentView{}, status.Error(codes.Unavailable, "Sandbox inventory is not synchronized")
+		return nil, status.Error(codes.Unavailable, "Sandbox inventory is not synchronized")
 	}
 	record, err := r.rows.GetByUID(ctx, r.namespace, environmentUID)
 	if errors.Is(err, recordstore.ErrNotFound) {
-		return environmentView{}, status.Error(codes.NotFound, "environment not found")
+		return nil, status.Error(codes.NotFound, "environment not found")
 	}
 	if err != nil {
-		return environmentView{}, fmt.Errorf("resolve environment UID: %w", err)
+		return nil, fmt.Errorf("resolve environment UID: %w", err)
 	}
+	return record, nil
+}
+
+func (r *environmentResolver) readyDestination(ctx context.Context, record *environmentapi.Environment, writes, allowSuspending bool) (environmentView, error) {
 	view := routingView(environmentreader.View{Identity: &environmentreader.Identity{Namespace: record.Namespace, Name: record.Name, Uid: string(record.UID)}, Resource: record})
 	span := trace.SpanFromContext(ctx)
 	span.SetAttributes(
@@ -182,7 +194,7 @@ func (r *environmentResolver) destination(ctx context.Context, environmentUID st
 		return environmentView{}, environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_STARTING)
 	}
 	var pod corev1.Pod
-	err = r.objects.Get(ctx, client.ObjectKey{Namespace: r.namespace, Name: view.incarnation.Name}, &pod)
+	err := r.objects.Get(ctx, client.ObjectKey{Namespace: r.namespace, Name: view.incarnation.Name}, &pod)
 	if apierrors.IsNotFound(err) {
 		return environmentView{}, environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_NOT_READY)
 	}

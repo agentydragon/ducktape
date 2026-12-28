@@ -45,14 +45,26 @@ Forwarded calls retain the caller's deadline.
 
 ## Environment Runtime proxy authorization
 
-Admission uses exact service SVIDs with no TokenReview resolver or proxy bearer audience.
-Bearer metadata is refused even alongside an admitted service certificate. Workload Identity
-SVIDs and delegation grant no proxy admission.
+Admission uses mTLS. Bearer metadata is refused even alongside an admitted certificate.
 
 - The [gateway method grants](server.go) admit Sessions for HarnessHost (including
   inspection and restore during handoff) and Central Sampler for Executor.
 - On Environments, `environment_service.runtime_proxy.readers` grants EnvironmentRuntime
   `GetStatus`. The `controller_callers` list grants `Quiesce`. `WatchState` remains private to Runtime observation.
+- Environments registers Executor only when `environment_service.runtime_proxy.identity_executor`
+  is present. An empty block enables direct workload Identity calls. Its optional
+  `service_delegation` grants exact actors permission to [delegate](../../../docs/delegated_authorization.md)
+  on named Executor methods only. Neither grant admits a direct service call.
+
+For each Identity call, including operations on held handles, Environments matches the live
+effective Identity name and UID to the current Sandbox row before disclosing routing state.
+The same row must have a serving assignment matching the ready workload and authenticated
+Runtime endpoint, peer, incarnation and boot. A queued command sent after rebind fails this
+check even if the caller previously opened a stream. Each stream response rechecks credentials,
+binding and connection. Revocation does not undo work already admitted.
+
+Identity clients omit `scope.session_id`: the proxy supplies `identity:<uid>` as the
+Runtime attribution key, replacing any caller-provided value. No sampler Session is required.
 
 Runtime Session creation and commands, including queued interrupts, are writes: the proxy
 refuses forwarding once its inventory observes `Quiescing` or deletion. Diagnostics

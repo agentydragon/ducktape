@@ -87,7 +87,7 @@ Follow-ups are tracked in [TODO.md](../../TODO.md).
 
 <a id="optional-runtime-proxy-and-executor-receiver"></a>
 
-## Optional Runtime lifecycle and diagnostics receiver
+## Optional Runtime lifecycle, diagnostics and Executor receiver
 
 `environment_service.runtime_proxy` enables [Runtime forwarding](runtimeproxy/SPEC.md) on the
 same every-replica listener. It is omitted in deployment configuration until
@@ -100,7 +100,8 @@ connection; calls retain Sandbox UID, Pod UID and boot-ID fencing and no automat
 
 Controller lifecycle calls use this proxy. App diagnostics use
 `EnvironmentService.GetRuntimeDiagnostics`. Sessions delivery and central sampler Executor
-use the separate [Runtime Gateway](../../runtime_gateway/SPEC.md).
+use the separate [Runtime Gateway](../../runtime_gateway/SPEC.md). Direct and delegated Identity
+execution requires the [identity_executor opt-in](runtimeproxy/SPEC.md#environment-runtime-proxy-authorization).
 
 ## State PVC
 

@@ -387,7 +387,7 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 	identity := &environmentreader.Identity{Namespace: f.namespace, Name: f.environment.Name, Uid: string(f.environment.UID)}
 	c := &runtimeConnection{identity: identity, podUID: string(f.pod.UID), bootID: "boot", ended: make(chan struct{}), destination: runtimeDestination{identity: identity, podUID: string(f.pod.UID), peerURI: "spiffe://agentplane/" + f.namespace + "/" + f.environment.Name + "/test-peer", target: "localhost:9090"}}
 	gateway := assignedGateway(t, c)
-	server := &executorServer{server: gateway}
+	server := &executorServer{route: gateway.executionRoute, timeout: gateway.timeout}
 	scope := &executorpb.ExecutionScope{
 		Destination: &identitypb.SandboxDestination{
 			Target: &identitypb.EnvironmentTarget{Namespace: f.namespace, Name: f.environment.Name, Uid: string(f.environment.UID)}, Owner: &identitypb.ServiceAccount{Namespace: f.namespace, Name: f.environment.Name},
