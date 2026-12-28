@@ -467,13 +467,23 @@ confirms its exact namespace, name and UID with Environment Service and passes t
 as a precondition. Execution uses the same authority throughout. A refusal never causes a retry with
 another principal. Ambiguous mutation replies end as `execution_unknown` without replay.
 
-The `environments` and `sessions` Actions support per-Action profile allowlists. Discovery lists the
+Reflection compiles annotated unary methods into bindings shared by discovery and dispatch.
+A group's `caller_profile_id` pins direct tools to caller authority. Its optional `service_profile_id`
+adds a choice for explicit requests. Per-Action profile allowlists replace these defaults. Policy
+discovery expands the caller-mode grant from the observed bindings, excluding hidden Actions.
+Discovery lists the
 allowed IDs. Submission rejects an explicit profile on an unprofiled Action, selects a sole allowed
 profile implicitly, and requires an explicit choice among multiple profiles. The request pins its
 profile at admission. Auto-approval matches the resolved mode for `caller_identity`, or the profile ID,
 Action and arguments together for listed Actions. A request with no matching rule waits for an operator
 unless the caller required a policy decision. The decision covers that request's Action, arguments
 and profile. Each receiver still enforces its grants at execution.
+
+Admission records the full gRPC method path independently of its Action name, or a distinct
+identifier for the custom History wait. Under the lease, the worker refreshes discovery and
+rejects a missing or changed target or a removed or changed authority before dispatch.
+This pins the method, not a schema revision. Drain queued service requests before upgrading:
+older rows lack a method pin and a new worker will reject them.
 
 `environments/list` and `environments/get` return the current snapshot immediately. Caller Identity
 inventory contains only Environments bound to that exact live Identity. A service profile can return

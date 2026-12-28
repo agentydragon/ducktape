@@ -28,7 +28,7 @@ from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import Promet
 
 from agentplane.action_service import config_pb2
 from agentplane.action_service.api import execution_profile_mode_pb2, executor_kind_pb2
-from agentplane.action_service.catalog import EXECUTOR_KIND_BY_GROUP, SERVICE_PROFILE_PEERS_BY_GROUP
+from agentplane.action_service.catalog import EXECUTOR_KIND_BY_GROUP
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
@@ -175,28 +175,31 @@ def history_service_callers(env: Environment) -> dict[ServiceAccountRef, Pods]:
     return {ServiceAccountRef(namespace=env.namespace, name=NAME): service(env.namespace).pods}
 
 
-def service_profile_actions(env: Environment) -> set[tuple[str, str]]:
-    groups = configured_service_action_groups(env)
-    for group_key, group_props in groups.items():
-        _validate_action_profiles(group_key, group_props)
-    return {
-        (group_key, name)
-        for group_key, group_props in groups.items()
-        for name, profiles in group_props.action_profiles.items()
-        if any(
-            env.actions.execution_profiles[profile].execution_mode
-            == execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_ACTION_SERVICE
-            for profile in profiles
-        )
-    }
+def service_enabled(env: Environment, group: str, name: str | None = None, *, exclude: tuple[str, ...] = ()) -> bool:
+    """Does the group (or a specific Action) use a service connection?"""
+    props = configured_service_action_groups(env).get(group)
+    if props is None:
+        return False
+    if props.service_profile_id and (name is None or name not in props.action_profiles):
+        return True
+    return any(
+        env.actions.execution_profiles[profile].execution_mode
+        == execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_ACTION_SERVICE
+        for action, profiles in props.action_profiles.items()
+        if action not in exclude and (name is None or name == action)
+        for profile in profiles
+    )
 
 
 def service_profile_peers(env: Environment) -> set[str]:
-    return {
-        peer
-        for group_key, name in service_profile_actions(env)
-        for peer in SERVICE_PROFILE_PEERS_BY_GROUP[group_key][name]
-    }
+    peers = set()
+    if service_enabled(env, ENVIRONMENTS_GROUP) or service_enabled(env, SESSIONS_GROUP, "create"):
+        peers.add("environment_service")
+    if service_enabled(env, SESSIONS_GROUP):
+        peers.add("session_service_dispatcher")
+    if service_enabled(env, HISTORY_GROUP):
+        peers.add("session_service_history")
+    return peers
 
 
 def _profile_definitions(
@@ -246,6 +249,8 @@ def _service_action_groups(
             description=group_description,
             executor=config_pb2.Executor(executor_kind=EXECUTOR_KIND_BY_GROUP[group_key], description=description),
             available=True,
+            caller_profile_id=group_props.caller_profile_id,
+            service_profile_id=group_props.service_profile_id,
             direct_tools=sorted(group_props.direct_tools or ()),
             actions=_profile_definitions(group_props.action_profiles, group_props.direct_tool_profiles),
         )
@@ -253,13 +258,10 @@ def _service_action_groups(
 
 
 def _validate_action_profiles(group_key: str, props: ServiceActionGroupProps) -> None:
-    if group_key not in SERVICE_PROFILE_PEERS_BY_GROUP:
+    if group_key not in EXECUTOR_KIND_BY_GROUP:
         raise ValueError(f"unknown service Action group: {group_key}")
-    unknown_actions = set(props.action_profiles) - set(SERVICE_PROFILE_PEERS_BY_GROUP[group_key])
-    if unknown_actions:
-        raise ValueError(f"service Action profiles name unknown {group_key} Actions: {sorted(unknown_actions)}")
-    if unknown_actions := set(props.direct_tools or ()) - set(SERVICE_PROFILE_PEERS_BY_GROUP[group_key]):
-        raise ValueError(f"service Action direct tools name unknown {group_key} Actions: {sorted(unknown_actions)}")
+    if props.caller_profile_id and props.direct_tools:
+        raise ValueError("reflected caller tools cannot use a static direct tool list")
     if missing_tools := set(props.direct_tool_profiles) - set(props.direct_tools or ()):
         raise ValueError(
             f"service Action direct tool profiles name non-direct {group_key} Actions: {sorted(missing_tools)}"
@@ -363,7 +365,7 @@ class Actions(Construct):
             groups[ORCHESTRATION_GROUP] = _orchestration_group(env, props.orchestration_v1)
             dispatcher_peer = _peer(self.dispatcher, SESSION_DISPATCHER_URI, _PEER_TIMEOUT_SECONDS)
         if service_groups:
-            groups.update(_service_action_groups(service_groups, service_profile=bool(service_profile_actions(env))))
+            groups.update(_service_action_groups(service_groups, service_profile=bool(service_profile_peers(env))))
         dispatcher_delegation = session_dispatcher_delegation_enabled(env) or (
             props.environments is not None and environment_service_endpoint is None
         )

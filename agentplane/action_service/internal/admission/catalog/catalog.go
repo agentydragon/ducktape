@@ -11,6 +11,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -38,6 +39,8 @@ type ActionDefinition struct {
 	InputSchemaValidation *action_servicepb.InputSchemaValidation
 	// Arguments is InputSchema compiled once, shared by every check of this Action.
 	Arguments *CompiledSchema
+	// RPCMethod pins the reflected target independently of its Action alias.
+	RPCMethod string
 	// ValidateRPC checks the reflected wire type and rules JSON Schema cannot express.
 	ValidateRPC func(json.RawMessage) error
 	// Title is the Action's display name; nil when it has none.
@@ -135,6 +138,9 @@ type Group struct {
 	// ObservedActions is the last discovery published for open watches. Nil means
 	// unavailable. New requests still call Discover, including after failures.
 	ObservedActions map[string]ActionDefinition
+	// Reflected groups derive their profiles and direct tools from each discovery.
+	CallerProfileID  string
+	ServiceProfileID string
 	// ActionProfileOverrides are profile allowlists from settings, applied when an executor offers the Action.
 	ActionProfileOverrides map[string][]string
 	// HiddenActions remain executable for already-admitted requests but are not discoverable or newly submittable.
@@ -156,7 +162,21 @@ func (g *Group) Current(ctx context.Context) *Group {
 	var err error
 	snapshot.Actions, err = g.Discover(ctx)
 	snapshot.Available = err == nil
+	snapshot.ResolveDirectTools()
 	return &snapshot
+}
+
+// ResolveDirectTools updates a private snapshot, never the shared group.
+func (g *Group) ResolveDirectTools() {
+	if g.CallerProfileID == "" {
+		return
+	}
+	g.DirectTools = make(map[string]*string)
+	for name, def := range g.Actions {
+		if _, hidden := g.HiddenActions[name]; !hidden && slices.Contains(def.AllowedProfiles, g.CallerProfileID) {
+			g.DirectTools[name] = &g.CallerProfileID
+		}
+	}
 }
 
 // Catalog is the groups this process was started with, by key. The zero Catalog holds none.
@@ -309,6 +329,22 @@ func New(
 		if err != nil {
 			return nil, fmt.Errorf("group %s: %w", key, err)
 		}
+		if group.CallerProfileID != "" || group.ServiceProfileID != "" {
+			service, ok := group.Executor.(ServiceBinding)
+			if !ok || len(group.DirectTools) != 0 || c.profiles[group.CallerProfileID].Mode != executionprofile.CallerIdentity {
+				return nil, fmt.Errorf("group %s: automatic direct tools require a reflected group, caller profile and no explicit direct_tools", key)
+			}
+			if id := group.ServiceProfileID; id != "" && (service.Kind == Threads || c.profiles[id].Mode != executionprofile.ActionService) {
+				return nil, fmt.Errorf("group %s: invalid service profile", key)
+			}
+			for name, ids := range group.ActionProfileOverrides {
+				for _, id := range ids {
+					if id != group.CallerProfileID && id != group.ServiceProfileID {
+						return nil, fmt.Errorf("group %s: %s profile %s outside group defaults", key, name, id)
+					}
+				}
+			}
+		}
 		if mcp, ok := group.Executor.(MCPBinding); ok && mcp.PresentationBindingID != "" {
 			if previous, exists := presentationBindings[mcp.PresentationBindingID]; exists {
 				return nil, fmt.Errorf("group %s: presentation_binding_id already used by group %s", key, previous)
@@ -327,6 +363,8 @@ func newGroup(key string, s *actionconfig.ActionGroup, patternBudget time.Durati
 	}
 	g := &Group{
 		Title:                  s.GetTitle(),
+		CallerProfileID:        s.GetCallerProfileId(),
+		ServiceProfileID:       s.GetServiceProfileId(),
 		Description:            s.GetDescription(),
 		Executor:               executor,
 		Available:              s.GetAvailable(),
@@ -441,6 +479,16 @@ func newAction(s *actionconfig.Action, patternBudget time.Duration) (ActionDefin
 func ApplyActionProfileOverrides(group *Group, actions map[string]ActionDefinition) (map[string]ActionDefinition, error) {
 	result := make(map[string]ActionDefinition, len(actions))
 	for name, definition := range actions {
+		if group.CallerProfileID != "" {
+			if !IsKey(name) || strings.Contains(name, "__") {
+				return nil, fmt.Errorf("invalid direct Action name %q", name)
+			}
+			definition.AllowedProfiles = []string{group.CallerProfileID}
+			if group.ServiceProfileID != "" {
+				definition.AllowedProfiles = append(definition.AllowedProfiles, group.ServiceProfileID)
+				slices.Sort(definition.AllowedProfiles)
+			}
+		}
 		result[name] = definition
 	}
 	for name, profiles := range group.ActionProfileOverrides {

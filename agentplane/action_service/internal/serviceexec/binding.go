@@ -41,13 +41,6 @@ func Local(api *grpc.ServiceDesc) protoreflect.ServiceDescriptor {
 	return d.(protoreflect.ServiceDescriptor)
 }
 
-func (p Peers) Descriptor(api *grpc.ServiceDesc) protoreflect.ServiceDescriptor {
-	if remote := p.Descriptors[protoreflect.FullName(api.ServiceName)]; remote != nil {
-		return remote
-	}
-	return Local(api)
-}
-
 func Bindings(svc protoreflect.ServiceDescriptor, group string) (map[string]Binding, error) {
 	if proto.GetExtension(svc.Options(), actionpb.E_ActionGroup).(string) != group {
 		return nil, fmt.Errorf("%s: expected action_group %q", svc.FullName(), group)
@@ -102,6 +95,7 @@ func bind(m protoreflect.MethodDescriptor, a *actionpb.Action, schema json.RawMe
 			if err != nil {
 				return def, err
 			}
+			def.RPCMethod = method
 			def.ValidateRPC = func(raw json.RawMessage) error {
 				req := dynamicpb.NewMessage(m.Input())
 				if err := protojson.Unmarshal(raw, req); err != nil {
@@ -138,31 +132,33 @@ func bind(m protoreflect.MethodDescriptor, a *actionpb.Action, schema json.RawMe
 	}
 }
 
-// NewBound compiles the group's schemas once. The selector receives only the
-// peers chosen for this request's admitted execution profile.
-func NewBound(delegated, service Peers, budget time.Duration, requirements func(string) ServicePeerRequirements, bindings map[string]Binding, client func(Peers) grpc.ClientConnInterface) (*Executor, error) {
+// Compile builds a single service snapshot for discovery and dispatch.
+func Compile(bindings map[string]Binding, connections Connections, budget time.Duration) (*Table, error) {
 	defs := make(map[string]catalog.ActionDefinition, len(bindings))
 	for name, b := range bindings {
 		def, err := b.Definition(budget)
 		if err != nil {
 			return nil, err
 		}
+		if def.RPCMethod == "" {
+			return nil, fmt.Errorf("missing RPC identity for %s", name)
+		}
 		defs[name] = def
 	}
-	dispatch := func(ctx context.Context, r store.ExecutionRequest, p Peers) (any, error) {
-		name := r.Action.Name
-		b, ok := bindings[name]
-		if !ok {
-			return nil, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, "unknown action %q", name)
-		}
-		c := client(p)
-		if c == nil {
-			return nil, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE, "service unavailable")
-		}
-		if err := catalog.DecodeArguments(ctx, defs[name].Arguments, r.Arguments, nil); err != nil {
-			return nil, err
-		}
-		return b.Invoke(ctx, c, r.Arguments)
+	return &Table{connections: connections, actions: defs, bindings: bindings}, nil
+}
+
+func (t *Table) dispatch(ctx context.Context, r store.ExecutionRequest, c grpc.ClientConnInterface) (any, error) {
+	name := r.Action.Name
+	b, ok := t.bindings[name]
+	if !ok {
+		return nil, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, "unknown action %q", name)
 	}
-	return &Executor{delegated: delegated, service: service, requirements: requirements, actions: defs, dispatch: dispatch}, nil
+	if c == nil {
+		return nil, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE, "service unavailable")
+	}
+	if err := catalog.DecodeArguments(ctx, t.actions[name].Arguments, r.Arguments, nil); err != nil {
+		return nil, err
+	}
+	return b.Invoke(ctx, c, r.Arguments)
 }

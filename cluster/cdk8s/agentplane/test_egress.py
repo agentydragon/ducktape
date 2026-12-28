@@ -178,19 +178,8 @@ def test_caller_identity_approval_and_static_preset_listing(staging_manifests: l
     groups = {"environments", "sessions", "history", "threads"}
     for group in groups:
         settings_group = settings["action_groups"][group]
-        names = settings_group["direct_tools"]
-        definitions = settings_group["actions"]
-        assert set(names) == {
-            name for name, action in definitions.items() if caller_profile in action["allowed_profiles"]
-        }
-        for name in names:
-            action = definitions[name]
-            caller_only = group == "threads" or (
-                group == "environments" and name in {"get_storage_pool", "list_storage_pools"}
-            )
-            expected = {caller_profile} if caller_only else {caller_profile, service_profile}
-            assert set(action["allowed_profiles"]) == expected
-            assert action["direct_tool_profile_id"] == caller_profile
+        assert settings_group["caller_profile_id"] == caller_profile
+        assert settings_group.get("service_profile_id") == (None if group == "threads" else service_profile)
     assert orchestration["actions"]["launch_sandbox"]["allowed_profiles"] == [service_profile]
 
     # Any other standing grant selecting service authority for these groups would bypass operator review.
@@ -206,9 +195,9 @@ def test_caller_identity_approval_and_static_preset_listing(staging_manifests: l
                 assert "*" not in approved
                 if "environments" in approved:
                     assert policy["executionProfileId"] == caller_profile
-                    assert set(approved["environments"]) <= set(
-                        settings["action_groups"]["environments"]["direct_tools"]
-                    )
+                    for name in approved["environments"]:
+                        override = settings["action_groups"]["environments"]["actions"].get(name)
+                        assert override is None or caller_profile in override["allowed_profiles"]
                 if policy.get("executionProfileId") == service_profile:
                     assert groups.isdisjoint(approved)
 

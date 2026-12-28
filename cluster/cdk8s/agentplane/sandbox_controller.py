@@ -13,7 +13,7 @@ from google.protobuf.duration_pb2 import Duration
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 
 from agentplane.action_service.api import execution_profile_mode_pb2
-from agentplane.action_service.catalog import POOL_READ_ACTIONS, SERVICE_PROFILE_PEERS_BY_GROUP, VOLUME_ACTIONS
+from agentplane.action_service.catalog import POOL_READ_ACTIONS, VOLUME_ACTIONS
 from agentplane.controlplane.environments import config_pb2
 from agentplane.identity.auth import delegation_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
@@ -96,13 +96,10 @@ def environment_service_authority(
         if ServiceAccountRef(namespace=env.namespace, name=actions.NAME) in launchers
         else frozenset()
     )
-    service_actions = actions.service_profile_actions(env)
-    storage_actions = {(actions.ENVIRONMENTS_GROUP, name) for name in (*VOLUME_ACTIONS, *POOL_READ_ACTIONS)}
     # Storage Actions use the same endpoint but need no Environment inventory grant.
-    needs_reader = any(
-        "environment_service" in SERVICE_PROFILE_PEERS_BY_GROUP[group][name]
-        for group, name in service_actions - storage_actions
-    )
+    needs_reader = actions.service_enabled(
+        env, actions.ENVIRONMENTS_GROUP, exclude=(*VOLUME_ACTIONS, *POOL_READ_ACTIONS)
+    ) or actions.service_enabled(env, actions.SESSIONS_GROUP, "create")
     delegated_methods = list(_ENVIRONMENT_SERVICE_DELEGATED_METHODS)
     if env.actions.environments is not None:
         for action, method in (("get_storage_pool", "GetStoragePool"), ("list_storage_pools", "ListStoragePools")):
@@ -122,7 +119,11 @@ def environment_service_authority(
         volume_managers=env.volume_managers,
         service_launchers=orchestration,
         service_operators=operator_service_callers
-        | (frozenset({ACTIONS_URI}) if (actions.ENVIRONMENTS_GROUP, "resume") in service_actions else frozenset()),
+        | (
+            frozenset({ACTIONS_URI})
+            if actions.service_enabled(env, actions.ENVIRONMENTS_GROUP, "resume")
+            else frozenset()
+        ),
         wake_service_callers=wake_service_callers,
         # The Session Dispatcher reserves its wake budget, then asks WakeEnvironment to wake.
         wake_executors=frozenset({SESSIONS_URI}),

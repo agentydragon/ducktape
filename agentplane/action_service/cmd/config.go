@@ -14,7 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/push"
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator"
@@ -163,22 +163,37 @@ func (c *config) validate() error {
 	return nil
 }
 
-func (c *config) serviceProfileRequirements() (needs serviceexec.ServicePeerRequirements) {
+type peerRequirements struct {
+	Environment, Dispatcher, Threads, History bool
+}
+
+func (c *config) usesService(group *catalog.Group) bool {
+	if group.ServiceProfileID != "" {
+		return true
+	}
+	for _, ids := range group.ActionProfileOverrides {
+		for _, id := range ids {
+			if profile, ok := c.actionGroups.Profile(id); ok && profile.Mode == executionprofile.ActionService {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (c *config) serviceProfileRequirements() (needs peerRequirements) {
 	for _, group := range c.actionGroups.Groups() {
 		binding, ok := group.Executor.(catalog.ServiceBinding)
-		if !ok {
+		if !ok || !c.usesService(group) {
 			continue
 		}
-		for action, profileIDs := range group.ActionProfileOverrides {
-			for _, id := range profileIDs {
-				profile, found := c.actionGroups.Profile(id)
-				if found && profile.Mode == executionprofile.ActionService {
-					peers := serviceFactories[binding.Kind].requirements(action)
-					needs.Environment = needs.Environment || peers.Environment
-					needs.Dispatcher = needs.Dispatcher || peers.Dispatcher
-					needs.History = needs.History || peers.History
-				}
-			}
+		switch binding.Kind {
+		case catalog.Environments:
+			needs.Environment = true
+		case catalog.SessionDispatcher:
+			needs.Dispatcher = true
+		case catalog.History:
+			needs.History = true
 		}
 	}
 	return needs
@@ -218,7 +233,7 @@ func (c *config) validateExecutionProfilePeers() error {
 
 // Caller delegation can reach Environment Service through the Dispatcher endpoint
 // when the deployment has no dedicated Environment endpoint.
-func (c *config) delegatedPeerRequirements() (needs serviceexec.ServicePeerRequirements) {
+func (c *config) delegatedPeerRequirements() (needs peerRequirements) {
 	for _, group := range c.actionGroups.Groups() {
 		if binding, ok := group.Executor.(catalog.ServiceBinding); ok {
 			switch binding.Kind {

@@ -1,24 +1,10 @@
-load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+load("@io_bazel_rules_go//go:def.bzl", "go_test")
 
 package(default_visibility = ["//agentplane/action_service:__subpackages__"])
-
-go_library(
-    name = "environments",
-    srcs = [
-        "executor.go",
-    ],
-    importpath = "github.com/agentydragon/ducktape/agentplane/action_service/environments",
-    deps = [
-        "//agentplane/action_service/internal/serviceexec",
-        "//agentplane/controlplane/environments/api:environment_service_go_proto",
-        "@org_golang_google_grpc//:grpc",
-    ],
-)
 
 go_test(
     name = "executor_test",
     srcs = ["executor_test.go"],
-    embed = [":environments"],
     deps = [
         "//agentplane/action_service/client/executionprofile",
         "//agentplane/action_service/internal/store",

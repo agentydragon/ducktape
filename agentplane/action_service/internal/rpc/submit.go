@@ -75,6 +75,7 @@ func (s *Service) SubmitActionRequest(ctx context.Context, request *action_servi
 		return nil, status.Error(codes.Internal, "the Action's input schema cannot be used")
 	}
 	admission := store.Admission{
+		RPCMethod: definition.RPCMethod,
 		RequestID: uuid.New(), Attribution: grpcgate.Admitted(ctx).Attribution,
 		PresentationContract: definition.PresentationContract, PresentationBindingID: definition.PresentationBindingID,
 	}

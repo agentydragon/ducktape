@@ -78,7 +78,7 @@ func TestReflectedActions(t *testing.T) {
 	v1.RegisterServerReflectionServer(server, reflection.NewServerV1(reflection.ServerOptions{Services: server, DescriptorResolver: peer}))
 	conn := grpcserver.ConnectInMemory(t, server)
 
-	discover := func() *serviceexec.Executor {
+	discover := func() *serviceexec.Table {
 		t.Helper()
 		remote, err := discovery.Service(t.Context(), conn, linked.FullName())
 		if err != nil {
@@ -88,9 +88,7 @@ func TestReflectedActions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ex, err := serviceexec.NewBound(serviceexec.Peers{}, serviceexec.Peers{}, time.Second,
-			func(string) serviceexec.ServicePeerRequirements { return serviceexec.ServicePeerRequirements{} },
-			bindings, func(serviceexec.Peers) grpc.ClientConnInterface { return conn })
+		ex, err := serviceexec.Compile(bindings, serviceexec.Connections{Delegated: conn}, time.Second)
 		if err != nil {
 			t.Fatal(err)
 		}

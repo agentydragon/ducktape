@@ -134,6 +134,7 @@ func groupViews(ctx context.Context, groups *catalog.Catalog, healthDetail, refr
 		// update, alternating upstream versions could keep waking each other.
 		observed := *group
 		observed.Actions = group.ObservedActions
+		observed.ResolveDirectTools()
 		observed.Available = group.Available && observed.Actions != nil
 		item.group = &observed
 	}

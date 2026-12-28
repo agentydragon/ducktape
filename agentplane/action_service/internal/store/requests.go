@@ -22,6 +22,7 @@ import (
 
 // requestRow is a request with the position in history its first non-pending Event gave it.
 type requestRow struct {
+	RPCMethod string
 	ActionRequest
 	HistoryAt *time.Time
 }
@@ -126,7 +127,7 @@ func decodeAttribution(actorProto []byte, sessionID, connectionID, connectionGra
 }
 
 func decodeRequest(row sqlcdb.ActionRequest) (requestRow, error) {
-	r := requestRow{ActionRequest: ActionRequest{
+	r := requestRow{RPCMethod: row.RpcMethod, ActionRequest: ActionRequest{
 		ID: row.ID, IdempotencyKey: row.IdempotencyKey, Action: ActionIdentity{Group: row.ActionGroup, Name: row.ActionName},
 		Title: row.Title, Description: row.Description, Arguments: row.Arguments, Version: row.Version,
 		CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(),
@@ -462,7 +463,7 @@ func (s *Store) Submit(ctx context.Context, owner Owner, input ActionRequestInpu
 			Title: input.Title, Description: input.Description, CallerNamespace: namespace, CallerName: name, CallerUID: uid,
 			CallerIdentityName: identityName, CallerIdentityUID: identityUID, CreatedAt: at,
 			DelegationActorProto: delegationActor, ProvenanceSessionID: sessionID, ProvenanceConnectionID: connectionID, ProvenanceConnectionGrantID: connectionGrantID,
-			Profile: executionProfileJSON, PresentationContract: admission.PresentationContract, PresentationBindingID: admission.PresentationBindingID,
+			RpcMethod: admission.RPCMethod, Profile: executionProfileJSON, PresentationContract: admission.PresentationContract, PresentationBindingID: admission.PresentationBindingID,
 		}
 		q := sqlcdb.New(tx)
 		var saved sqlcdb.ActionRequest

@@ -180,26 +180,6 @@ _HOSTNAME = "agentplane-staging.allegedly.works"
 _ACTIONS_HOSTNAME = "agentplane-actions-staging.allegedly.works"
 _CALLER_IDENTITY_PROFILE = "caller_identity"
 _ACTION_SERVICE_PROFILE = "action_service"
-_ENVIRONMENT_ACTIONS = ("get", "list", "resume")
-# Service-backed Actions configured for caller-Identity execution and exposed as direct tools pinned to that Identity.
-_CALLER_ACTIONS = {
-    "environments": [*_ENVIRONMENT_ACTIONS, *POOL_READ_ACTIONS],
-    "sessions": [
-        "cancel_dispatch",
-        "change_model",
-        "change_reasoning_effort",
-        "create",
-        "get_dispatch",
-        "get_session",
-        "interrupt_turn",
-        "list_sessions",
-        "submit_input",
-    ],
-    "threads": ["read_thread", "read_message", "post_message", "edit_message"],
-    "history": ["get_session_summary", "list_session_turns", "read_session_events", "wait_for_turn"],
-}
-_SESSION_PROFILE_IDS = frozenset({_CALLER_IDENTITY_PROFILE, _ACTION_SERVICE_PROFILE})
-
 _ACTION_EXECUTION_PROFILES = {
     _CALLER_IDENTITY_PROFILE: action_config_pb2.ExecutionProfile(
         execution_mode=execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_CALLER_IDENTITY,
@@ -1057,28 +1037,19 @@ def environment() -> Environment:
                 direct_tools=frozenset({"list_launch_presets"}),
             ),
             environments=ServiceActionGroupProps(
-                direct_tools=frozenset(_CALLER_ACTIONS["environments"]),
+                caller_profile_id=_CALLER_IDENTITY_PROFILE,
+                service_profile_id=_ACTION_SERVICE_PROFILE,
                 action_profiles={
-                    **dict.fromkeys(_ENVIRONMENT_ACTIONS, _SESSION_PROFILE_IDS),
                     **dict.fromkeys(POOL_READ_ACTIONS, frozenset({_CALLER_IDENTITY_PROFILE})),
                     **dict.fromkeys(VOLUME_ACTIONS, frozenset({_ACTION_SERVICE_PROFILE})),
                 },
-                direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["environments"], _CALLER_IDENTITY_PROFILE),
             ),
             sessions=ServiceActionGroupProps(
-                direct_tools=frozenset(_CALLER_ACTIONS["sessions"]),
-                action_profiles=dict.fromkeys(_CALLER_ACTIONS["sessions"], _SESSION_PROFILE_IDS),
-                direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["sessions"], _CALLER_IDENTITY_PROFILE),
+                caller_profile_id=_CALLER_IDENTITY_PROFILE, service_profile_id=_ACTION_SERVICE_PROFILE
             ),
-            threads=ServiceActionGroupProps(
-                direct_tools=frozenset(_CALLER_ACTIONS["threads"]),
-                action_profiles=dict.fromkeys(_CALLER_ACTIONS["threads"], frozenset({_CALLER_IDENTITY_PROFILE})),
-                direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["threads"], _CALLER_IDENTITY_PROFILE),
-            ),
+            threads=ServiceActionGroupProps(caller_profile_id=_CALLER_IDENTITY_PROFILE),
             history=ServiceActionGroupProps(
-                direct_tools=frozenset(_CALLER_ACTIONS["history"]),
-                action_profiles=dict.fromkeys(_CALLER_ACTIONS["history"], _SESSION_PROFILE_IDS),
-                direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["history"], _CALLER_IDENTITY_PROFILE),
+                caller_profile_id=_CALLER_IDENTITY_PROFILE, service_profile_id=_ACTION_SERVICE_PROFILE
             ),
         ),
         mcp_edge=McpEdgeProps(

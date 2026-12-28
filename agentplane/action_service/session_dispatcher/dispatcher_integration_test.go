@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/action_service/testing/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/access"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
@@ -154,7 +154,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = appConnection.Close() })
 	app := dispatcherpb.NewSessionDispatcherServiceClient(appConnection)
-	executor, err := NewExecutor(serviceexec.Peers{Dispatcher: connection}, serviceexec.Peers{}, time.Second)
+	executor, err := serviceexectest.Compile(&dispatcherpb.SessionDispatcherService_ServiceDesc, "sessions", connection, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

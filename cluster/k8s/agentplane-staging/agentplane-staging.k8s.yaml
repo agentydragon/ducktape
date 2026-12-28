@@ -11898,41 +11898,20 @@ data:
           delete_volume:
             allowed_profiles:
               - action_service
-          get:
-            allowed_profiles:
-              - action_service
-              - caller_identity
-            direct_tool_profile_id: caller_identity
           get_storage_pool:
             allowed_profiles:
               - caller_identity
-            direct_tool_profile_id: caller_identity
           get_volume:
             allowed_profiles:
               - action_service
-          list:
-            allowed_profiles:
-              - action_service
-              - caller_identity
-            direct_tool_profile_id: caller_identity
           list_storage_pools:
             allowed_profiles:
               - caller_identity
-            direct_tool_profile_id: caller_identity
           list_volumes:
             allowed_profiles:
               - action_service
-          resume:
-            allowed_profiles:
-              - action_service
-              - caller_identity
-            direct_tool_profile_id: caller_identity
-        direct_tools:
-          - get
-          - get_storage_pool
-          - list
-          - list_storage_pools
-          - resume
+        caller_profile_id: caller_identity
+        service_profile_id: action_service
       github:
         title: GitHub MCP
         description: GitHub's operator-linked MCP tools; every Action remains subject to operator approval.
@@ -12114,32 +12093,8 @@ data:
           description: Uses the authority selected for the Action. See its allowed execution profiles.
           executor_kind: EXECUTOR_KIND_HISTORY
         available: true
-        actions:
-          get_session_summary:
-            allowed_profiles:
-              - action_service
-              - caller_identity
-            direct_tool_profile_id: caller_identity
-          list_session_turns:
-            allowed_profiles:
-              - action_service
-              - caller_identity
-            direct_tool_profile_id: caller_identity
-          read_session_events:
-            allowed_profiles:
-              - action_service
-              - caller_identity
-            direct_tool_profile_id: caller_identity
-          wait_for_turn:
-            allowed_profiles:
-              - action_service
-              - caller_identity
-            direct_tool_profile_id: caller_identity
-        direct_tools:
-          - get_session_summary
-          - list_session_turns
-          - read_session_events
-          - wait_for_turn
+        caller_profile_id: caller_identity
+        service_profile_id: action_service
       home_assistant:
         title: Home Assistant MCP
         description: Home Assistant tools; every Action remains subject to operator approval.
@@ -13031,62 +12986,8 @@ data:
           description: Uses the authority selected for the Action. See its allowed execution profiles.
           executor_kind: EXECUTOR_KIND_SESSION_DISPATCHER
         available: true
-        actions:
-          cancel_dispatch:
-            allowed_profiles:
-              - action_service
-              - caller_identity
-            direct_tool_profile_id: caller_identity
-          change_model:
-            allowed_profiles:
-              - action_service
-              - caller_identity
-            direct_tool_profile_id: caller_identity
-          change_reasoning_effort:
-            allowed_profiles:
-              - action_service
-              - caller_identity
-            direct_tool_profile_id: caller_identity
-          create:
-            allowed_profiles:
-              - action_service
-              - caller_identity
-            direct_tool_profile_id: caller_identity
-          get_dispatch:
-            allowed_profiles:
-              - action_service
-              - caller_identity
-            direct_tool_profile_id: caller_identity
-          get_session:
-            allowed_profiles:
-              - action_service
-              - caller_identity
-            direct_tool_profile_id: caller_identity
-          interrupt_turn:
-            allowed_profiles:
-              - action_service
-              - caller_identity
-            direct_tool_profile_id: caller_identity
-          list_sessions:
-            allowed_profiles:
-              - action_service
-              - caller_identity
-            direct_tool_profile_id: caller_identity
-          submit_input:
-            allowed_profiles:
-              - action_service
-              - caller_identity
-            direct_tool_profile_id: caller_identity
-        direct_tools:
-          - cancel_dispatch
-          - change_model
-          - change_reasoning_effort
-          - create
-          - get_dispatch
-          - get_session
-          - interrupt_turn
-          - list_sessions
-          - submit_input
+        caller_profile_id: caller_identity
+        service_profile_id: action_service
       ssh:
         title: SSH
         description: SSH commands on configured targets; every Action remains subject to operator approval.
@@ -13142,28 +13043,7 @@ data:
           description: Uses the authority selected for the Action. See its allowed execution profiles.
           executor_kind: EXECUTOR_KIND_THREADS
         available: true
-        actions:
-          edit_message:
-            allowed_profiles:
-              - caller_identity
-            direct_tool_profile_id: caller_identity
-          post_message:
-            allowed_profiles:
-              - caller_identity
-            direct_tool_profile_id: caller_identity
-          read_message:
-            allowed_profiles:
-              - caller_identity
-            direct_tool_profile_id: caller_identity
-          read_thread:
-            allowed_profiles:
-              - caller_identity
-            direct_tool_profile_id: caller_identity
-        direct_tools:
-          - edit_message
-          - post_message
-          - read_message
-          - read_thread
+        caller_profile_id: caller_identity
     execution_profiles:
       action_service:
         description: Use the Agentplane Action Service workload SVID. Results are limited to the service's grants and the requested scope.

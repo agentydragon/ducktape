@@ -15,62 +15,29 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
-	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
-// Peers is a set of backend clients configured to use the same authority.
-type Peers struct {
-	Descriptors map[protoreflect.FullName]protoreflect.ServiceDescriptor
-	Environment grpc.ClientConnInterface
-	Dispatcher  grpc.ClientConnInterface
-	Threads     grpc.ClientConnInterface
-	History     grpc.ClientConnInterface
+type Connections struct {
+	Delegated grpc.ClientConnInterface
+	Service   grpc.ClientConnInterface
 }
 
-// ServicePeerRequirements names which direct clients an Action uses with a service profile.
-type ServicePeerRequirements struct {
-	Environment bool
-	Dispatcher  bool
-	Threads     bool
-	History     bool
+// Table belongs to one reflected service. Only the worker-facing cache holds a lease.
+type Table struct {
+	connections Connections
+	actions     map[string]catalog.ActionDefinition
+	bindings    map[string]Binding
 }
 
-type Executor struct {
-	delegated, service Peers
-	requirements       func(string) ServicePeerRequirements
-	actions            map[string]catalog.ActionDefinition
-	dispatch           func(context.Context, store.ExecutionRequest, Peers) (any, error)
+func (t *Table) Actions() map[string]catalog.ActionDefinition { return t.actions }
+
+func (t *Table) SupportsExecutionProfile(action string, mode executionprofile.Mode) bool {
+	_, ok := t.actions[action]
+	return ok && (mode == executionprofile.CallerIdentity || (mode == executionprofile.ActionService && t.connections.Service != nil))
 }
 
-func (e *Executor) Actions() map[string]catalog.ActionDefinition { return e.actions }
-
-// SupportsExecutionProfile reports the profile modes this executor can apply to the Action.
-func (e *Executor) SupportsExecutionProfile(action string, mode executionprofile.Mode) bool {
-	needs := e.requirements(action)
-	if needs == (ServicePeerRequirements{}) {
-		return false
-	}
-	switch mode {
-	case executionprofile.CallerIdentity:
-		return true
-	case executionprofile.ActionService:
-		return !needs.Threads && (!needs.Environment || e.service.Environment != nil) &&
-			(!needs.Dispatcher || e.service.Dispatcher != nil) &&
-			(!needs.History || e.service.History != nil)
-	default:
-		return false
-	}
-}
-
-func (e *Executor) Execute(ctx context.Context, request store.ExecutionRequest, lease *worker.Lease) (store.ExecutionOutcome, error) {
-	return worker.Hold(ctx, lease, func(ctx context.Context) (store.ExecutionOutcome, error) {
-		return e.Attempt(ctx, request)
-	})
-}
-
-// Attempt runs one execution while Execute holds the worker lease.
-func (e *Executor) Attempt(ctx context.Context, request store.ExecutionRequest) (store.ExecutionOutcome, error) {
-	return Attempt(ctx, request, e.selectExecution, e.dispatch)
+func (t *Table) Attempt(ctx context.Context, request store.ExecutionRequest) (store.ExecutionOutcome, error) {
+	return Attempt(ctx, request, t.selectExecution, t.dispatch)
 }
 
 // Attempt keeps failures selecting authority separate from errors after dispatch,
@@ -105,30 +72,23 @@ func Attempt[Backend any](
 	}
 }
 
-// selectExecution chooses the context and every backend client from the admitted authority.
-func (e *Executor) selectExecution(ctx context.Context, request store.ExecutionRequest) (context.Context, Peers, error) {
+func (t *Table) selectExecution(ctx context.Context, request store.ExecutionRequest) (context.Context, grpc.ClientConnInterface, error) {
 	if profile := request.ExecutionProfile; profile != nil {
-		if e.requirements(request.Action.Name) == (ServicePeerRequirements{}) {
-			return nil, Peers{}, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "this Action does not support execution profiles")
-		}
 		switch profile.Mode {
 		case executionprofile.CallerIdentity:
 		case executionprofile.ActionService:
-			if !e.SupportsExecutionProfile(request.Action.Name, profile.Mode) {
-				return nil, Peers{}, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE, "the selected service profile is not configured")
-			}
-			return ctx, e.service, nil
+			return ctx, t.connections.Service, nil
 		default:
-			return nil, Peers{}, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the stored execution profile mode is not supported")
+			return nil, nil, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the stored execution profile mode is not supported")
 		}
 	}
-	delegated, err := e.delegatedContext(ctx, request)
-	return delegated, e.delegated, err
+	delegated, err := delegatedContext(ctx, request)
+	return delegated, t.connections.Delegated, err
 }
 
 // delegatedContext names the request's recorded Identity incarnation as the effective caller of every
 // backend call. Retained ServiceAccount Actions fail closed; they are never re-attributed to an Identity.
-func (e *Executor) delegatedContext(ctx context.Context, request store.ExecutionRequest) (context.Context, error) {
+func delegatedContext(ctx context.Context, request store.ExecutionRequest) (context.Context, error) {
 	if request.RequestID == uuid.Nil || request.ExecutionID == uuid.Nil {
 		return nil, errors.New("the Action correlation identity is incomplete")
 	}
