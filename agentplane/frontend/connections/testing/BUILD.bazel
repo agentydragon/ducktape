@@ -40,6 +40,23 @@ ts_library(
     ],
 )
 
+ts_library(
+    name = "connection_fixtures",
+    srcs = ["connection_fixtures.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":fixture",
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/action_service/api:action_service_pb",
+        "//agentplane/egress/api:egress_admin_pb",
+        "//agentplane/frontend/testing:clock",
+        "//agentplane/frontend/testing:connect_fetch",
+        "//agentplane/frontend/testing:network",
+        "//agentplane/mcp_edge/api:connection_service_pb",
+        "//agentplane/proto:identity_pb",
+    ],
+)
+
 typed_lint_sources(
     name = "typed_lint_srcs",
     visibility = ["//agentplane/frontend:__pkg__"],

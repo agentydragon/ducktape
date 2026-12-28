@@ -10,7 +10,7 @@ import {
   sandboxNamed,
   runningContainerStatus,
   visualNativeSpec,
-} from "./environment_inventory";
+} from "../environments/testing/environment_inventory";
 import {
   CentralSamplerV1PlacementSchema,
   Harness,

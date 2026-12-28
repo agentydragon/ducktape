@@ -1,8 +1,8 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate, timestampFromMs } from "@bufbuild/protobuf/wkt";
 
-import { Verdict } from "../../action_service/api/action_service_pb";
-import { EgressAdminService, WatchCredentialsResponseSchema } from "../../egress/api/egress_admin_pb";
+import { Verdict } from "../../../action_service/api/action_service_pb";
+import { EgressAdminService, WatchCredentialsResponseSchema } from "../../../egress/api/egress_admin_pb";
 import {
   ConnectionService,
   ConnectionSchema,
@@ -10,12 +10,12 @@ import {
   GrantStatus,
   ListConnectionIdentitiesResponseSchema,
   type Connection,
-} from "../../mcp_edge/api/connection_service_pb";
-import { IdentitySchema as PrincipalIdentitySchema } from "../../proto/identity_pb";
-import { PERSONAL_IDENTITY_UID, sampleConnection } from "../connections/testing/fixture";
-import { NOW } from "./clock";
-import { rpcRoute, type RpcRoute } from "./connect_fetch";
-import { liveRpcWatch, rpcWatch } from "./network";
+} from "../../../mcp_edge/api/connection_service_pb";
+import { IdentitySchema as PrincipalIdentitySchema } from "../../../proto/identity_pb";
+import { PERSONAL_IDENTITY_UID, sampleConnection } from "./fixture";
+import { NOW } from "../../testing/clock";
+import { rpcRoute, type RpcRoute } from "../../testing/connect_fetch";
+import { liveRpcWatch, rpcWatch } from "../../testing/network";
 
 const caughtUp = { frame: { case: "caughtUp", value: {} } } as const;
 

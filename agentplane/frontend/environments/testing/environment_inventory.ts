@@ -5,10 +5,10 @@ import {
   ReadinessSchema,
   ReadinessState,
   type EnvironmentDescriptor,
-} from "../../controlplane/environments/api/environment_service_pb";
+} from "../../../controlplane/environments/api/environment_service_pb";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
-import { Harness, SessionSpecSchema, type SessionSpec } from "../../proto/session_pb";
-import { HOUR, ago, timestampAgo } from "./clock";
+import { Harness, SessionSpecSchema, type SessionSpec } from "../../../proto/session_pb";
+import { HOUR, ago, timestampAgo } from "../../testing/clock";
 
 function visualSandbox(
   init: MessageInitShape<typeof EnvironmentDescriptorSchema>,

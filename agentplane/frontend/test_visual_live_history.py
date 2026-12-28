@@ -17,8 +17,7 @@ import pytest_bazel
 from playwright.async_api import Locator, Page, TimeoutError as PlaywrightTimeoutError, expect
 
 from agentplane.app.testing import session_view_marks
-from agentplane.frontend.testing.app import RUNNING_THREAD, AgentplaneFixture, Flag, LiveThread
-from agentplane.frontend.testing.history_interactions import (
+from agentplane.frontend.sessions.testing.history_interactions import (
     capture_reading_anchor,
     expect_history_bottom,
     expect_projected_cursor,
@@ -32,6 +31,7 @@ from agentplane.frontend.testing.history_interactions import (
     wheel,
     wheel_and_capture_anchor_at_scrollend,
 )
+from agentplane.frontend.testing.app import RUNNING_THREAD, AgentplaneFixture, Flag, LiveThread
 from agentplane.proto import event_pb2
 from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.viewports import DESKTOP, MOBILE, MOBILE_TOUCH, SMALL_MOBILE, Viewport

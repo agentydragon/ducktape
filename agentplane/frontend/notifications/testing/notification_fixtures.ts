@@ -1,8 +1,8 @@
 import { create, enumFromJson, type MessageInitShape } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { liveRpcWatch, rpcWatch } from "./network";
-import { rpcRoute, UNANSWERED, type Route } from "./fetch_mock";
-import { HOUR, timestampAgo } from "./clock";
+import { liveRpcWatch, rpcWatch } from "../../testing/network";
+import { rpcRoute, UNANSWERED, type Route } from "../../testing/fetch_mock";
+import { HOUR, timestampAgo } from "../../testing/clock";
 import {
   ACTION_REQUEST_ID,
   ARCHIVED_THREAD,
@@ -12,7 +12,7 @@ import {
   RUNNING_THREAD,
   THREE_UNPROCESSED_THREAD,
   UNNAMED_STOPPED_THREAD,
-} from "./thread_ids";
+} from "../../testing/thread_ids";
 import {
   DeliveryState,
   DeliveryStateSchema,
@@ -21,8 +21,8 @@ import {
   type MailboxStatusSchema,
   type MailboxSubscriptionSchema,
   SessionDispatcherService,
-} from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
-import { SourceFailureKind, type SubscriptionSchema } from "../../subscriptions/api/notifications_pb";
+} from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import { SourceFailureKind, type SubscriptionSchema } from "../../../subscriptions/api/notifications_pb";
 
 type MailboxStatusInit = MessageInitShape<typeof MailboxStatusSchema>;
 

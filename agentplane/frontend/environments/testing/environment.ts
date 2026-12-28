@@ -13,7 +13,7 @@ import {
   type EnvironmentDescriptor,
   type EnvironmentObservedState,
   type KubernetesDiagnostics,
-} from "../../controlplane/environments/api/environment_service_pb";
+} from "../../../controlplane/environments/api/environment_service_pb";
 
 /** A fresh Environment with a fixed creation time and identity. */
 export function testSandbox(name: string, uid: string): EnvironmentDescriptor {

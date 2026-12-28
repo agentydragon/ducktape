@@ -1,6 +1,6 @@
 import { clone, create, fromJson } from "@bufbuild/protobuf";
 import { timestampFromMs, type Timestamp, ValueSchema } from "@bufbuild/protobuf/wkt";
-import { ago, HOUR, NOW, timestampAgo } from "./clock";
+import { ago, HOUR, NOW, timestampAgo } from "../../testing/clock";
 import {
   ActionGroupSchema,
   ActionRequestSchema,
@@ -20,21 +20,16 @@ import {
   Verdict,
   type ActionGroup,
   type ActionRequest,
-} from "../../action_service/api/action_service_pb";
+} from "../../../action_service/api/action_service_pb";
 import {
   McpLinkageStatus,
   McpRefreshAction,
   McpServerLinkageSchema,
   type McpServerLinkage,
-} from "../../action_service/api/operator_action_service_pb";
-import { ExecutorKind } from "../../action_service/api/executor_kind_pb";
-import { ExecutionProfileMode } from "../../action_service/api/execution_profile_mode_pb";
-import {
-  COMPACT_POD_ACTION,
-  SSH_COMPLETED_ACTION,
-  SSH_EXEC_RESULT,
-  SSH_PENDING_ACTION,
-} from "../actions/testing/visual_fixtures";
+} from "../../../action_service/api/operator_action_service_pb";
+import { ExecutorKind } from "../../../action_service/api/executor_kind_pb";
+import { ExecutionProfileMode } from "../../../action_service/api/execution_profile_mode_pb";
+import { COMPACT_POD_ACTION, SSH_COMPLETED_ACTION, SSH_EXEC_RESULT, SSH_PENDING_ACTION } from "./visual_fixtures";
 
 // A 32x32 checkerboard, 95 bytes: a real image, small enough to inline.
 const DIAGRAM_PNG =

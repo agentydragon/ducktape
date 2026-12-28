@@ -3,7 +3,6 @@ load("//agentplane/frontend:visual_tests.bzl", "agentplane_visual_bundle")
 load("//agentplane/frontend:vitest.bzl", "agentplane_vitest_test")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
-load("//devinfra/js:vite_script.bzl", "vite_script")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs")
 load("//devinfra/python:defs.bzl", "py_library")
 
@@ -38,19 +37,6 @@ py_library(
 )
 
 TSCONFIG = "//agentplane/frontend:tsconfig"
-
-ts_library(
-    name = "cache_probe",
-    srcs = ["cache_probe.ts"],
-    tsconfig = TSCONFIG,
-)
-
-vite_script(
-    name = "cache_probe_bundle",
-    srcs = [":cache_probe"],
-    out = "bundled/cache_probe.js",
-    entry_point = "cache_probe.js",
-)
 
 ts_library(
     name = "topbar",
@@ -99,38 +85,6 @@ ts_library(
     tsconfig = TSCONFIG,
 )
 
-ts_library(
-    name = "thread_metadata",
-    srcs = ["thread_metadata.ts"],
-    tsconfig = TSCONFIG,
-    deps = [
-        ":connect_fetch",
-        ":rpc_watch",
-        "//agentplane/app/api:app_service_pb",
-    ],
-)
-
-ts_library(
-    name = "environment",
-    srcs = ["environment.ts"],
-    tsconfig = TSCONFIG,
-    deps = [
-        "//:node_modules/@bufbuild/protobuf",
-        "//agentplane/controlplane/environments/api:environment_service_pb",
-    ],
-)
-
-ts_library(
-    name = "runtime_diagnostics",
-    srcs = ["runtime_diagnostics.ts"],
-    tsconfig = TSCONFIG,
-    deps = [
-        "//:node_modules/@bufbuild/protobuf",
-        "//agentplane/controlplane/environments/api:environment_service_pb",
-        "//agentplane/proto:session_pb",
-    ],
-)
-
 py_library(
     name = "app",
     srcs = ["app.py"],
@@ -144,18 +98,6 @@ py_library(
 typed_lint_sources(
     name = "typed_lint_srcs",
     visibility = ["//agentplane/frontend:__pkg__"],
-)
-
-py_library(
-    name = "history_interactions",
-    srcs = ["history_interactions.py"],
-    data = ["thread_page.js"],
-    deps = [
-        "//agentplane/app/testing:session_view_marks",
-        "//devinfra/testing:undeclared_outputs",
-        "@pypi//playwright",
-        "@rules_python//python/runfiles",
-    ],
 )
 
 # Python visual tests mount the app against canned inventory and runner events.
@@ -205,8 +147,6 @@ agentplane_vitest_test(
 ts_library(
     name = "visual_entry_lib",
     srcs = [
-        "action_fixtures.ts",
-        "connection_fixtures.ts",
         "disclosure_visual.tsx",
         "dispatch_fixtures.ts",
         "dispatcher_inventory_fixtures.ts",
@@ -214,16 +154,12 @@ ts_library(
         "environment_fixtures.ts",
         "fixture_history_sync.tsx",
         "live_thread.ts",
-        "notification_fixtures.ts",
         "paged_history.ts",
-        "switch_probe.ts",
         "visual_entry.tsx",
     ],
     tsconfig = TSCONFIG,
     deps = [
         ":egress",
-        ":environment",
-        ":environment_inventory",
         ":fetch_mock",
         ":history_archive",
         ":identities",
@@ -231,7 +167,6 @@ ts_library(
         ":network",
         ":policies",
         ":realistic_policy_grants",
-        ":runtime_diagnostics",
         ":shell_call_data",
         ":stream_status",
         ":thread_fixture",
@@ -247,8 +182,6 @@ ts_library(
         "//:node_modules/react",
         "//:node_modules/react-router",
         "//agentplane/action_service/api:action_service_pb",
-        "//agentplane/action_service/api:execution_profile_mode_pb",
-        "//agentplane/action_service/api:executor_kind_pb",
         "//agentplane/action_service/api:operator_action_service_pb",
         "//agentplane/action_service/api:web_push_service_pb",
         "//agentplane/app:public_config_pb",
@@ -257,14 +190,19 @@ ts_library(
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/egress/api:egress_admin_pb",
         "//agentplane/frontend/actions:action_client",
+        "//agentplane/frontend/actions/testing:action_fixtures",
         "//agentplane/frontend/actions/testing:visual_fixtures",
-        "//agentplane/frontend/connections/testing:fixture",
+        "//agentplane/frontend/connections/testing:connection_fixtures",
         "//agentplane/frontend/egress:decision_fixture",
         "//agentplane/frontend/environments:client",
         "//agentplane/frontend/environments:environment_status",
         "//agentplane/frontend/environments:environment_status_view",
         "//agentplane/frontend/environments:live",
+        "//agentplane/frontend/environments/testing:environment",
+        "//agentplane/frontend/environments/testing:environment_inventory",
+        "//agentplane/frontend/environments/testing:runtime_diagnostics",
         "//agentplane/frontend/notifications:notification_status",
+        "//agentplane/frontend/notifications/testing:notification_fixtures",
         "//agentplane/frontend/sessions:chronological_debug",
         "//agentplane/frontend/sessions:environment_identity",
         "//agentplane/frontend/sessions:history_evidence",
@@ -280,6 +218,7 @@ ts_library(
         "//agentplane/frontend/sessions/testing:model_catalog",
         "//agentplane/frontend/sessions/testing:session_summary_mask",
         "//agentplane/frontend/sessions/testing:state",
+        "//agentplane/frontend/sessions/testing:switch_probe",
         "//agentplane/frontend/shell:app",
         "//agentplane/frontend/transport:client",
         "//agentplane/frontend/transport:listeners",
@@ -301,7 +240,6 @@ ts_library(
         "//agentplane/proto:kubernetes_pb",
         "//agentplane/proto:session_pb",
         "//agentplane/proto:volume_pb",
-        "//agentplane/subscriptions/api:notifications_pb",
         "//agentplane/thread_service/api:threads_pb",
         "//util/frontend:clamped_block",
         "//util/frontend:disclosure",
@@ -401,18 +339,6 @@ ts_library(
 )
 
 ts_library(
-    name = "environment_inventory",
-    srcs = ["environment_inventory.ts"],
-    tsconfig = TSCONFIG,
-    deps = [
-        ":clock",
-        "//:node_modules/@bufbuild/protobuf",
-        "//agentplane/controlplane/environments/api:environment_service_pb",
-        "//agentplane/proto:session_pb",
-    ],
-)
-
-ts_library(
     name = "policies",
     srcs = ["policies.ts"],
     tsconfig = TSCONFIG,
@@ -472,9 +398,9 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":clock",
-        ":environment_inventory",
         "//:node_modules/@bufbuild/protobuf",
         "//agentplane/app/api:app_service_pb",
+        "//agentplane/frontend/environments/testing:environment_inventory",
         "//agentplane/frontend/sessions:inventory",
         "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:session_pb",
@@ -487,10 +413,10 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":clock",
-        ":environment_inventory",
         ":thread_fixture",
         ":thread_ids",
         "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/frontend/environments/testing:environment_inventory",
         "//agentplane/frontend/sessions:inventory",
         "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:session_pb",

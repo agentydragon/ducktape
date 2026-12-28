@@ -1,6 +1,6 @@
-import { AppService, type ThreadMetadata } from "../../app/api/app_service_pb";
-import type { RpcRoute } from "./connect_fetch";
-import { rpcWatchRoute, type ServedRpcWatch } from "./rpc_watch";
+import { AppService, type ThreadMetadata } from "../../../app/api/app_service_pb";
+import type { RpcRoute } from "../../testing/connect_fetch";
+import { rpcWatchRoute, type ServedRpcWatch } from "../../testing/rpc_watch";
 
 /** Serve the Thread metadata watch: each connection opens with an upsert per row of `list()`, then caught_up. */
 export function threadMetadataRoute(list: () => ThreadMetadata[]): {
