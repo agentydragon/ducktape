@@ -524,12 +524,13 @@ retry over JSON. Both launch pickers share a watch. An unavailable selection sta
 and blocks launch until it becomes available again or the operator changes it. During reconnect,
 the last choices stay visible but cannot be selected. Template defaults need no inventory.
 
-Workspace and harness store each offer **Create new**, **Use existing** and the
-template default. A preset with storage settings starts that slot on **Create new**
-and fills the pool, layout and capacity. Whole GiB amounts appear in GiB;
+For each workspace or harness store configured by a preset, choose **Create new**
+in a storage pool or **Use existing**. Existing volumes without a pool remain
+available for reuse. The preset starts each configured slot on **Create new**
+and fills the pool, layout and capacity. A missing pool blocks that allocation;
+choose another pool or reuse an available volume. Whole GiB amounts appear in GiB;
 other capacities appear in bytes. Edits and retries preserve exact bytes.
-A missing pool blocks that allocation. An
-unspecified slot keeps the template default, even when there are no pools.
+Bare templates and slots omitted by a preset still offer the template default.
 
 **New Environment** allocates fresh slots in order, then launches with the resulting
 and reused IDs. A failure shows each requested ID and whether creation was

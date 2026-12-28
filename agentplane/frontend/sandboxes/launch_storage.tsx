@@ -26,7 +26,7 @@ const GIB = 1n << 30n;
 const MAX_BYTES = (1n << 63n) - 1n;
 
 type Draft = { poolName: string; poolUid?: string; layout: VolumeLayout; size: string; unit: "GiB" | "bytes" };
-type Slot = { existing: string | null; draft: Draft | null };
+type Slot = { existing: string | null; draft: Draft | null; required: boolean };
 
 function volumeDraft(defaults?: VolumeDefaults): Draft {
   const bytes = defaults?.capacityBytes ?? 10n * GIB;
@@ -40,7 +40,7 @@ function volumeDraft(defaults?: VolumeDefaults): Draft {
 }
 
 function slot(defaults?: VolumeDefaults): Slot {
-  return { existing: null, draft: defaults ? volumeDraft(defaults) : null };
+  return { existing: null, draft: defaults ? volumeDraft(defaults) : null, required: !!defaults };
 }
 
 function selectedPool(draft: Draft, pools: StoragePool[] | undefined): StoragePool | undefined {
@@ -57,12 +57,13 @@ function allocation(purpose: VolumePurpose, draft: Draft, pools: StoragePool[] |
   const pool = selectedPool(draft, pools);
   const { layout } = draft;
   const capacityBytes = capacity(draft);
-  if (!pool || !LAYOUTS.some((item) => item.layout === layout) || capacityBytes === null) return null;
+  if (!pool?.uid || !LAYOUTS.some((item) => item.layout === layout) || capacityBytes === null) return null;
   return { purpose, layout, poolUid: pool.uid, capacityBytes };
 }
 
 function resolve(value: Slot, purpose: VolumePurpose, pools: StoragePool[] | undefined) {
-  if (value.existing || !value.draft) return { uid: value.existing ?? "", create: null };
+  if (value.existing) return { uid: value.existing, create: null };
+  if (!value.draft) return value.required ? null : { uid: "", create: null };
   const spec = allocation(purpose, value.draft, pools);
   return spec && { uid: "", create: spec };
 }
@@ -166,8 +167,8 @@ function SlotFields({
             value={value.existing}
             onChange={(existing) => change({ ...value, existing })}
             fresh={!!value.draft}
-            onCreate={() => change({ existing: null, draft: volumeDraft() })}
-            onDefault={() => change(slot())}
+            onCreate={() => change({ ...value, existing: null, draft: volumeDraft() })}
+            onDefault={value.required ? undefined : () => change(slot())}
           />
         </LastSeen>
       )}

@@ -94,12 +94,11 @@ export function useVolumeChoices(
   const selected = (id: string | null, purpose: VolumePurpose) =>
     id === null || available?.some((v) => v.uid === id && v.purpose === purpose);
   let selectionError: string | null = null;
-  if ((workspace || store) && !current)
-    selectionError = "Waiting to verify selected volumes. You can switch to template defaults.";
+  if ((workspace || store) && !current) selectionError = "Waiting to verify selected volumes.";
   else if (!selected(workspace, VolumePurpose.WORKSPACE))
-    selectionError = "The selected workspace volume is unavailable. Choose another or use the template default.";
+    selectionError = "The selected workspace volume is unavailable. Choose another or create a new one.";
   else if (!selected(store, VolumePurpose.HARNESS_STORE))
-    selectionError = "The selected harness store is unavailable. Choose another or use the template default.";
+    selectionError = "The selected harness store is unavailable. Choose another or create a new one.";
   return { items: available, current, status, selectionError };
 }
 
@@ -385,7 +384,7 @@ export function VolumePicker({
   purpose: VolumePurpose;
   fresh: boolean;
   onCreate: () => void;
-  onDefault: () => void;
+  onDefault: (() => void) | undefined;
   value: string | null;
   onChange: (uid: string | null) => void;
 }): JSX.Element {
@@ -423,7 +422,7 @@ export function VolumePicker({
             Create new
           </Button>
         )}
-        {(value || fresh) && (
+        {onDefault && (value || fresh) && (
           <Button
             variant="subtle"
             size="compact-xs"
