@@ -1,4 +1,4 @@
-"""Real-browser acceptance for a thread's window: one stream, paged back into, resumed after a gap."""
+"""Real-browser acceptance for a Session's window: one stream, paged back into, resumed after a gap."""
 
 import asyncio
 import json
@@ -11,7 +11,7 @@ import pytest_bazel
 from playwright.async_api import Page, Request, Route, expect
 
 from agentplane.app.testing.history_requests import older_page_bound, window_read
-from agentplane.app.testing.thread_browser import ThreadBrowser, append_items, message_composer
+from agentplane.app.testing.session_browser import SessionBrowser, append_items, message_composer
 from agentplane.frontend.testing.history_interactions import capture_reading_anchor, expect_reading_anchor, frames
 from agentplane.history_service.api import history_service_pb2
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -73,7 +73,7 @@ async def _holding_older_pages(page: Page) -> AsyncIterator[_HeldPages]:
         yield held
     finally:
         held.release.set()
-        # Keep the released route until page close, like test_thread_browser.route_once.
+        # Keep the released route until page close, like test_session_browser.route_once.
         # Removing the last route disables Chromium interception while the next live request
         # starts, which can leave that request paused forever (see PR #10094).
 
@@ -87,14 +87,14 @@ async def open_without_saved_history(page: Page) -> None:
     await page.goto(url)
 
 
-async def test_a_growing_thread_stays_one_stream_and_scrolling_back_keeps_the_reader_s_place(
-    thread_browser: ThreadBrowser,
+async def test_a_growing_session_stays_one_stream_and_scrolling_back_keeps_the_reader_s_place(
+    session_browser: SessionBrowser,
 ) -> None:
-    page = thread_browser.page
-    thread_browser.opened.replay.set()
+    page = session_browser.page
+    session_browser.opened.replay.set()
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible(timeout=30_000)
     appended = range(130)
-    latest = append_items(thread_browser, "window-item", appended)
+    latest = append_items(session_browser, "window-item", appended)
     await expect(page.locator(f'[data-projection-cursor="{latest.cursor}"]')).to_have_count(1, timeout=30_000)
 
     # Opened now, the thread is longer than its opening: older turns are still a page away.
@@ -132,14 +132,14 @@ async def test_a_growing_thread_stays_one_stream_and_scrolling_back_keeps_the_re
 
     # The tail grows by more than a screen while the reader stays back in the thread: its rows
     # arrive on the same stream, and the row the reader is at does not move.
-    latest = append_items(thread_browser, "window-item", range(130, 165))
+    latest = append_items(session_browser, "window-item", range(130, 165))
     try:
         await expect(page.locator(f'[data-projection-cursor="{latest.cursor}"]')).to_have_count(1, timeout=30_000)
     except AssertionError as error:
         # Best-effort evidence must neither wedge the test nor replace its browser assertion.
         try:
             async with asyncio.timeout(10):
-                summary = await thread_browser.content.session_summary(thread_browser.source.session_id)
+                summary = await session_browser.content.session_summary(session_browser.source.session_id)
                 if summary is None:
                     raise AssertionError("History has no Session summary for the seeded thread")
                 browser_cursor = await page.locator("[data-projection-cursor]").get_attribute("data-projection-cursor")
@@ -173,15 +173,15 @@ async def test_a_growing_thread_stays_one_stream_and_scrolling_back_keeps_the_re
     await page.screenshot(path=undeclared_outputs_dir() / "thread-window-retained-reader.png")
 
 
-async def test_a_thread_shorter_than_the_eager_load_shows_in_full_without_a_scroll(
-    thread_browser: ThreadBrowser,
+async def test_a_session_shorter_than_the_eager_load_shows_in_full_without_a_scroll(
+    session_browser: SessionBrowser,
 ) -> None:
     """A thread this short (with the eager initial load's headroom) loads in full up front, not
     via a separate request a scroll -- or a too-short-tail safety net -- would otherwise trigger."""
-    page = thread_browser.page
-    thread_browser.opened.replay.set()
+    page = session_browser.page
+    session_browser.opened.replay.set()
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible(timeout=30_000)
-    latest = append_items(thread_browser, "short-item", range(32))
+    latest = append_items(session_browser, "short-item", range(32))
     await expect(page.locator(f'[data-projection-cursor="{latest.cursor}"]')).to_have_count(1, timeout=30_000)
 
     # Opened again in a view taller than the whole (short) thread: there is no scrollbar, and
@@ -208,12 +208,12 @@ async def test_a_thread_shorter_than_the_eager_load_shows_in_full_without_a_scro
 
 
 async def test_a_long_offline_gap_resumes_the_same_stream_without_losing_the_draft(
-    thread_browser: ThreadBrowser,
+    session_browser: SessionBrowser,
 ) -> None:
-    page, store, source = thread_browser.page, thread_browser.store, thread_browser.source
-    thread_browser.opened.replay.set()
+    page, store, source = session_browser.page, session_browser.store, session_browser.source
+    session_browser.opened.replay.set()
     await page.get_by_text("Test retained prefix", exact=True).wait_for(state="visible")
-    (thread,) = await store.list_threads()
+    (thread,) = await store.list_sessions()
     composer = message_composer(page)
     await composer.fill("Draft retained across a long offline gap")
     document = await page.evaluate_handle("document")
@@ -228,9 +228,9 @@ async def test_a_long_offline_gap_resumes_the_same_stream_without_losing_the_dra
     try:
         # Offline fails only new requests; the live stream ends with its connection.
         async with page.expect_event("requestfailed", predicate=following):
-            await thread_browser.ingress.drop_connections()
-        latest = append_items(thread_browser, "offline-item", range(70))
-        await thread_browser.history.service.folded(thread.id, latest.cursor)
+            await session_browser.ingress.drop_connections()
+        latest = append_items(session_browser, "offline-item", range(70))
+        await session_browser.history.service.folded(thread.id, latest.cursor)
         await expect(composer).to_have_value("Draft retained across a long offline gap")
         async with page.expect_response(lambda response: following(response.request) and response.ok):
             await page.context.set_offline(False)

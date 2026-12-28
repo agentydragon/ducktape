@@ -7,7 +7,7 @@ from playwright.async_api import expect
 
 from agentplane.app.testing.connect import procedure
 from agentplane.app.testing.replication_process import GatewayAccess
-from agentplane.app.testing.thread_browser import BrowserApp
+from agentplane.app.testing.session_browser import BrowserApp
 from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.environments.testing.controller_site import ControllerSite, reconciled_site
 from testing.frontend_visual.capture import VisualPage

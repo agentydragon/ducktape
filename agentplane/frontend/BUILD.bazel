@@ -225,7 +225,7 @@ agentplane_visual_test(
     src = "test_visual_live_history.py",
     shard_count = 2,
     test_deps = [
-        "//agentplane/app/testing:thread_view_marks",
+        "//agentplane/app/testing:session_view_marks",
         "//agentplane/frontend/testing:history_interactions",
         "//agentplane/proto:event_pb2",
         "@pypi//protobuf",

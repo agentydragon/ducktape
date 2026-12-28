@@ -151,7 +151,7 @@ py_library(
     srcs = ["history_interactions.py"],
     data = ["thread_page.js"],
     deps = [
-        "//agentplane/app/testing:thread_view_marks",
+        "//agentplane/app/testing:session_view_marks",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//playwright",
         "@rules_python//python/runfiles",

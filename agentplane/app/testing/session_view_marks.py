@@ -1,8 +1,8 @@
 """The history's User Timing marks (`HistoryEvent` in util/frontend/transcript/history_diagnostics.ts),
 collected from the `agentplane:thread-view:` namespace by the Playwright init script
-(thread_view_marks.js) and read back as typed events.
+(session_view_marks.js) and read back as typed events.
 
-`HistoryEvent` there and the `ThreadViewEvent` models here are one contract: an event kind or field
+`HistoryEvent` there and the `SessionViewEvent` models here are one contract: an event kind or field
 added on either side fails the parse of the other, loudly, rather than being dropped from a failure's dump."""
 
 import asyncio
@@ -129,7 +129,7 @@ class Settled(_Recorded):
     settled: bool
 
 
-ThreadViewEvent = Annotated[
+SessionViewEvent = Annotated[
     Follow
     | Scroll
     | Input
@@ -149,9 +149,9 @@ ThreadViewEvent = Annotated[
 ]
 
 
-class TimedThreadViewEvent(_Recorded):
+class TimedSessionViewEvent(_Recorded):
     at: float = Field(description="`performance.now()` in the page, in milliseconds.")
-    event: ThreadViewEvent
+    event: SessionViewEvent
 
 
 class EstimateError(_Recorded):
@@ -160,14 +160,14 @@ class EstimateError(_Recorded):
 
 
 def script_path() -> Path:
-    return Runfiles.CreateOrRaise().root() / "ducktape/agentplane/app/testing/thread_view_marks.js"
+    return Runfiles.CreateOrRaise().root() / "ducktape/agentplane/app/testing/session_view_marks.js"
 
 
-_EVENTS = TypeAdapter(list[TimedThreadViewEvent])
+_EVENTS = TypeAdapter(list[TimedSessionViewEvent])
 _ESTIMATE_ERRORS = TypeAdapter(list[EstimateError])
 
 
-async def events(page: Page, since: float = 0.0) -> list[TimedThreadViewEvent]:
+async def events(page: Page, since: float = 0.0) -> list[TimedSessionViewEvent]:
     """The history's recorded decisions at or after `since`, a `performance.now()` reading."""
     return _EVENTS.validate_python(
         await page.evaluate(
@@ -182,7 +182,7 @@ async def estimate_errors(page: Page) -> list[EstimateError]:
     )
 
 
-def as_json_lines(recorded: Sequence[TimedThreadViewEvent]) -> str:
+def as_json_lines(recorded: Sequence[TimedSessionViewEvent]) -> str:
     """One line per event, in the names the test harness's User Timing observer shows."""
     return "\n".join(entry.model_dump_json(by_alias=True) for entry in recorded)
 
