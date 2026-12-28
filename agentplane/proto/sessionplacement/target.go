@@ -103,9 +103,10 @@ func ValidExecutor(destination *identitypb.SandboxDestination) bool {
 }
 
 // ValidExecutorLegacy accepts an exact Environment or the complete
-// historical encoding. Only the Session store uses it: retained legacy
-// configurations stay readable and retryable until the background
-// migration rewrites them. Live-use gates use ValidExecutor.
+// historical encoding. Only journal protection reads use it: retained
+// legacy configurations stay protectable until the background migration
+// rewrites them, and the binding comparison against History's stored pin
+// fences a changed executor.
 func ValidExecutorLegacy(destination *identitypb.SandboxDestination) bool {
 	target, owner := destination.GetTarget(), destination.GetOwner()
 	if target.GetUid() == "" {

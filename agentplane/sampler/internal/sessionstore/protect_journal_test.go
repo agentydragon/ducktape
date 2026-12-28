@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/postgres/background"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
@@ -72,12 +73,12 @@ func TestStoppedSamplerReopensWithOriginalHistoryBinding(t *testing.T) {
 	historical, current := samplerAdmissions(t)
 	migrated := proto.CloneOf(historical)
 	migrated.Spec.Placement = current.Spec.Placement
+	migrated.Executor = current.Executor
 	for _, tc := range []struct {
 		name      string
 		admission *sessionconfig.Configuration
 		migrate   bool
 	}{
-		{"namespace_owner", historical, false},
 		{"migrated_executor", migrated, true},
 		{"uid_only", current, false},
 	} {
@@ -207,8 +208,20 @@ func TestExecutorMigrationFencesInFlightJournalProof(t *testing.T) {
 	store := newTestStore(t)
 	original, current := samplerAdmissions(t)
 	original.Spec.Placement = current.Spec.Placement
-	session, err := openStoreSession(t, store, original, "fixture-account", protocol.APIStyleResponses)
+	session, err := openStoreSession(t, store, current, "fixture-account", protocol.APIStyleResponses)
 	if err != nil {
+		t.Fatal(err)
+	}
+	// Store the legacy executor shape the migration rewrites, as a
+	// pre-cutover sampler would have written it.
+	legacy := proto.CloneOf(current)
+	legacy.Executor.Owner = &identitypb.ServiceAccount{Namespace: "legacy", Name: "executor"}
+	legacy.Executor.Target.Namespace, legacy.Executor.Target.Name = "legacy", "executor"
+	legacyWire, err := proto.MarshalOptions{Deterministic: true}.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB().ExecContext(ctx, "UPDATE sampler_session SET configuration=$2 WHERE id=$1", session.ID, legacyWire); err != nil {
 		t.Fatal(err)
 	}
 	options := background.Options{Lease: time.Minute, LockTimeout: time.Second, Poll: time.Second, MaxRetainedWAL: 1 << 30}

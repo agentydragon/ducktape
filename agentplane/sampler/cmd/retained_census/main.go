@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/agentydragon/ducktape/agentplane/sampler/cmd/retained_census/sqlcdb"
@@ -113,6 +114,20 @@ func census(ctx context.Context, db *sql.DB, mode string) (map[string]int, error
 	return counts, nil
 }
 
+// validExecutorLegacy accepts an exact Environment or the complete
+// historical encoding. The census classifies retained rows, so it must
+// recognize legacy shapes instead of reporting them all invalid.
+func validExecutorLegacy(destination *identitypb.SandboxDestination) bool {
+	target, owner := destination.GetTarget(), destination.GetOwner()
+	if target.GetUid() == "" {
+		return false
+	}
+	if target.GetNamespace() == "" {
+		return owner == nil
+	}
+	return target.GetName() != "" && owner.GetNamespace() == target.GetNamespace() && owner.GetName() == target.GetName()
+}
+
 func classify(source, expected string, data []byte) string {
 	if data == nil {
 		return "absent"
@@ -129,7 +144,7 @@ func classify(source, expected string, data []byte) string {
 		dest := c.GetExecutor()
 		expected = dest.GetTarget().GetUid()
 		switch {
-		case !sessionplacement.ValidExecutorLegacy(dest) || !canonicaluuid.Valid(expected):
+		case !validExecutorLegacy(dest) || !canonicaluuid.Valid(expected):
 			executor = "invalid_executor/"
 		case dest.GetOwner() != nil:
 			executor = "namespace_owner/"

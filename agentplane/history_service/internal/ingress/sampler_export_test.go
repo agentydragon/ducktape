@@ -24,6 +24,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres/background"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/exporttest"
@@ -260,18 +261,14 @@ func (f samplerExportFixture) openSessionExecutingAs(t *testing.T, identity *ide
 
 func (f samplerExportFixture) openSessionWithAPI(t *testing.T, identity *identitypb.Identity, api protocol.APIStyle) string {
 	t.Helper()
-	return f.openSessionWithExecutor(t, identity, api, false)
+	return f.openSessionWithExecutor(t, identity, api)
 }
 
-func (f samplerExportFixture) openSessionWithExecutor(t *testing.T, identity *identitypb.Identity, api protocol.APIStyle, legacy bool) string {
+func (f samplerExportFixture) openSessionWithExecutor(t *testing.T, identity *identitypb.Identity, api protocol.APIStyle) string {
 	t.Helper()
 	platformInstructions := "Fixture Agentplane platform guidance."
 	executorUID := uuid.NewString()
-	create := f.source.CreateSession
-	if legacy {
-		create = f.source.CreateLegacySession
-	}
-	sessionID, err := create(t.Context(), &harnesshostpb.CreateSessionRequest{
+	sessionID, err := f.source.CreateSession(t.Context(), &harnesshostpb.CreateSessionRequest{
 		SessionId: uuid.NewString(),
 		Spec: &sessionpb.SessionSpec{
 			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{
@@ -449,15 +446,53 @@ func (c dropJournalProofReply) ProtectPrefix(ctx context.Context, req *session_i
 }
 
 func TestBulkJournalReclamationWithHistory(t *testing.T) {
-	t.Run("current", func(t *testing.T) { bulkJournalReclamation(t, false) })
-	t.Run("migrate after lost proof reply", func(t *testing.T) { bulkJournalReclamation(t, true) })
+	t.Run("current", func(t *testing.T) { bulkJournalReclamation(t) })
 }
 
-func bulkJournalReclamation(t *testing.T, migrate bool) {
+func bulkJournalReclamation(t *testing.T) {
 	ctx := t.Context()
 	f := newSamplerExportFixtureWithOptions(t, storage.Options{SamplerServiceActor: transport.CentralSamplerURI},
 		newSamplerExportPlan(0, 0, false), newSamplerExportPlan(0, 0, false))
-	id := f.openSessionWithExecutor(t, &identitypb.Identity{Name: f.identity.Identity.Name, Uid: string(f.identity.Identity.UID)}, protocol.APIStyleResponses, migrate)
+	id := f.openSessionWithExecutor(t, &identitypb.Identity{Name: f.identity.Identity.Name, Uid: string(f.identity.Identity.UID)}, protocol.APIStyleResponses)
+	before, err := f.source.Outbox().ExportSnapshot(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := before.Description.GetExecutor().GetTarget()
+	identity := before.Description.GetAttached().GetExecutionIdentity()
+	// Rewrite the stored configuration to the legacy executor shape the
+	// migration rewrites, then register its executor selection.
+	var stored sessionconfig.Configuration
+	var storedBytes []byte
+	if err := f.samplerDB.QueryRowContext(ctx, "SELECT configuration FROM sampler_session WHERE id=$1", id).Scan(&storedBytes); err != nil {
+		t.Fatal(err)
+	}
+	if err := proto.Unmarshal(storedBytes, &stored); err != nil {
+		t.Fatal(err)
+	}
+	stored.Executor.Owner = &identitypb.ServiceAccount{Namespace: "legacy", Name: "worker"}
+	stored.Executor.Target.Namespace, stored.Executor.Target.Name = "legacy", "worker"
+	legacyWire, err := proto.MarshalOptions{Deterministic: true}.Marshal(&stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.samplerDB.ExecContext(ctx, "UPDATE sampler_session SET configuration=$2 WHERE id=$1", id, legacyWire); err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, f.samplerDB, `INSERT INTO sampler_executor_selection VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+		id, before.SourceID, identity.Name, identity.Uid, target.Uid, "worker", "legacy")
+	options := background.Options{Lease: time.Minute, LockTimeout: time.Second, Poll: time.Second, MaxRetainedWAL: 1 << 30}
+	if err := migrations.Background.RequireFinished("session_executor_uids", options)(ctx, f.samplerDB); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := f.source.Outbox().ExportSnapshot(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	executor := snapshot.Description.GetExecutor()
+	if executor.GetOwner() != nil || executor.GetTarget().GetNamespace() != "" || executor.GetTarget().GetName() != "" {
+		t.Fatal("migration did not rewrite the executor to UID-only")
+	}
 	if err := f.source.ChangeModels(ctx, id, 6, "before-reclamation"); err != nil {
 		t.Fatal(err)
 	}
@@ -482,29 +517,6 @@ func bulkJournalReclamation(t *testing.T, migrate bool) {
 	}
 	if events, err := f.source.Outbox().Events(ctx, id, 0, 100); err != nil || len(events) != len(original) {
 		t.Fatalf("lost reply shortened Sampler journal: %d entries, %v", len(events), err)
-	}
-	if migrate {
-		before, err := f.source.Outbox().ExportSnapshot(ctx, id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		target := before.Description.GetExecutor().GetTarget()
-		identity := before.Description.GetAttached().GetExecutionIdentity()
-		postgres.Exec(t, f.samplerDB, `INSERT INTO sampler_executor_selection VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-			id, before.SourceID, identity.Name, identity.Uid, target.Uid, target.Name, target.Namespace)
-		options := background.Options{Lease: time.Minute, LockTimeout: time.Second, Poll: time.Second, MaxRetainedWAL: 1 << 30}
-		if err := migrations.Background.RequireFinished("session_executor_uids", options)(ctx, f.samplerDB); err != nil {
-			t.Fatal(err)
-		}
-		snapshot, err := f.source.Outbox().ExportSnapshot(ctx, id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		executor := snapshot.Description.GetExecutor()
-		if executor.GetOwner() != nil || executor.GetTarget().GetNamespace() != "" || executor.GetTarget().GetName() != "" ||
-			postgres.Count(t, f.historyDB, "SELECT count(*) FROM session_history WHERE id=$1 AND source_id=$2 AND environment_uid=$3 AND environment_name='worker' AND protected_through=3", id, snapshot.SourceID, executor.GetTarget().GetUid()) != 1 {
-			t.Fatal("expected UID-only retry against the original named History journal")
-		}
 	}
 	floor, err = f.source.ReclaimJournal(ctx, f.historyDB, id, f.target, client)
 	if err != nil || floor != tail-1 {

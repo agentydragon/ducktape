@@ -48,30 +48,12 @@ func (s *Store) ResolveRetryIdentityName(ctx context.Context, request *harnessho
 	return retry, nil
 }
 
-// sameAdmission compares private copies. A retry across the writer cutover
-// may add or omit the old redundant owner pair. Never collapse two different
-// legacy scopes, unknown owner data or a malformed pair. Retained bytes and
-// History protection pins stay untouched.
+// sameAdmission compares private copies. Retained bytes and History
+// protection pins stay untouched.
 func sameAdmission(previous, admission *sessionconfig.Configuration) bool {
 	left, right := previous.GetExecutor(), admission.GetExecutor()
-	if !sessionplacement.ValidExecutorLegacy(left) || !sessionplacement.ValidExecutorLegacy(right) {
+	if !sessionplacement.ValidExecutor(left) || !sessionplacement.ValidExecutor(right) {
 		return false
-	}
-	if (left.Owner == nil) != (right.Owner == nil) {
-		legacy := left
-		if legacy.Owner == nil {
-			legacy = right
-		}
-		if len(legacy.Owner.ProtoReflect().GetUnknown()) != 0 {
-			return false
-		}
-		legacy.Owner = nil
-		legacy.Target.Namespace = ""
-	}
-	// A UID-only retry may omit a historical routing name. Never reconcile
-	// different supplied names, or discard any other executor metadata.
-	if left.Target.Name == "" || right.Target.Name == "" {
-		left.Target.Name, right.Target.Name = "", ""
 	}
 	for _, config := range []*sessionconfig.Configuration{previous, admission} {
 		p := config.GetSpec().GetPlacement()
@@ -106,7 +88,7 @@ func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Config
 		return nil, protocol.ErrInvalid
 	}
 	executor := request.GetExecutor()
-	if !sessionplacement.ValidExecutorLegacy(executor) {
+	if !sessionplacement.ValidExecutor(executor) {
 		return nil, protocol.ErrInvalid
 	}
 	placement := request.GetSpec().GetPlacement()

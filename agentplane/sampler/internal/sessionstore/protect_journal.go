@@ -184,6 +184,9 @@ func readJournalProtectionState(ctx context.Context, db sqlcdb.DBTX, sessionID, 
 		return state, err
 	}
 	executor := config.GetExecutor().GetTarget()
+	// Retained legacy configurations stay protectable until the executor
+	// migration rewrites them; the binding comparison against History's
+	// stored pin is what fences a changed executor.
 	if session.SourceID == "" || !sessionplacement.ValidExecutorLegacy(config.GetExecutor()) {
 		return state, errors.New("incomplete Sampler journal binding")
 	}

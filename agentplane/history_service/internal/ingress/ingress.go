@@ -184,7 +184,7 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 		announce = sampler.GetSession()
 		executor := sampler.GetExecutor()
 		if announce == nil || announce.GetSpec().GetPlacement().GetCentralSamplerV1() == nil ||
-			!sessionplacement.ValidExecutorLegacy(executor) ||
+			!sessionplacement.ValidExecutor(executor) ||
 			sessionplacement.TargetUID(announce.GetSpec().GetPlacement()) != executor.GetTarget().GetUid() {
 			return status.Error(codes.InvalidArgument, "central sampler announcement is incomplete")
 		}

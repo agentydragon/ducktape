@@ -13,6 +13,7 @@ go_library(
         "//agentplane/canonicaluuid",
         "//agentplane/history_service/api:history_service_go_proto",
         "//agentplane/postgres",
+        "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",
         "//agentplane/proto/sessionplacement",
         "//agentplane/sampler/cmd/retained_census/sqlcdb",
