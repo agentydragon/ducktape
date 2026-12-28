@@ -1,16 +1,21 @@
 import { ActionIcon, Anchor, Button, Modal, Table, TextInput, Group, Stack, Text, Title } from "@mantine/core";
+import { useQuery } from "@tanstack/react-query";
 import { type JSX, useMemo, useState } from "react";
 import { Link } from "react-router";
-import type { CreateVolumeRequest, Volume } from "../../controlplane/environments/api/environment_service_pb";
+import type {
+  CreateVolumeRequest,
+  StoragePool,
+  Volume,
+} from "../../controlplane/environments/api/environment_service_pb";
 import { useSessionInventory } from "../sessions/live";
 import { useVolumeInventory } from "./live";
 import { TopbarTitle } from "../shell/topbar";
 import { displayableError } from "../transport/client";
-import type { StreamStatus } from "../transport/stream_status";
+import { streamRegistry, type StreamStatus } from "../transport/stream_status";
 import { IconX } from "../ui/icons";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
-import { deleteVolume } from "./client";
+import { deleteVolume, listStoragePools } from "./client";
 import { formatBytes } from "./resources";
 
 function volumeAvailable(v: Volume): boolean {
@@ -72,6 +77,48 @@ function Attachment({ volume: v }: { volume: Volume }): JSX.Element {
 
 type References = ReadonlyMap<string, string[]> | null;
 
+function PoolTable({ pools }: { pools: StoragePool[] }): JSX.Element {
+  if (!pools.length) return <Text size="sm">No storage pools configured.</Text>;
+  return (
+    <Table aria-label="Storage pools">
+      <Table.Thead>
+        <Table.Tr>
+          <Table.Th>Pool</Table.Th>
+          <Table.Th ta="right">Requested</Table.Th>
+          <Table.Th ta="right">Ceiling</Table.Th>
+        </Table.Tr>
+      </Table.Thead>
+      <Table.Tbody>
+        {pools.map(({ uid, name, spec, requestedBytes }) => {
+          const backend = spec?.backend;
+          const ceiling = spec?.ceilingBytes;
+          return (
+            <Table.Tr key={uid}>
+              <Table.Td style={{ overflowWrap: "anywhere" }}>
+                <details>
+                  <summary style={{ cursor: "pointer" }}>{name}</summary>
+                  <Text size="xs" ff="monospace">
+                    Pool UID: {uid}
+                  </Text>
+                  <Text size="xs">Requested: {requestedBytes.toString()} bytes</Text>
+                  {ceiling !== undefined && <Text size="xs">Ceiling: {ceiling.toString()} bytes</Text>}
+                </details>
+                <Text size="xs" c="dimmed">
+                  {backend?.case === "kubernetes" ? "Kubernetes · " + backend.value.storageClass : "Unknown backend"}
+                </Text>
+              </Table.Td>
+              <Table.Td ta="right">{formatBytes(requestedBytes)}</Table.Td>
+              <Table.Td ta="right">
+                {!spec ? "Unknown" : ceiling === undefined ? "Unlimited" : formatBytes(ceiling)}
+              </Table.Td>
+            </Table.Tr>
+          );
+        })}
+      </Table.Tbody>
+    </Table>
+  );
+}
+
 function deletable(v: Volume, references: References): boolean {
   return (
     canDeleteVolume(v) &&
@@ -84,7 +131,7 @@ function VolumeTableHead({ picking }: { picking: boolean }): JSX.Element {
     <Table.Thead>
       <Table.Tr>
         {picking ? <Table.Th>Choose</Table.Th> : <Table.Th>Purpose</Table.Th>}
-        <Table.Th>Volume ID</Table.Th>
+        <Table.Th>{picking ? "Volume ID" : "Volume ID / Pool"}</Table.Th>
         {!picking && <Table.Th>Actions</Table.Th>}
         <Table.Th ta="right">Capacity</Table.Th>
         {!picking && <Table.Th>Attachment</Table.Th>}
@@ -103,10 +150,12 @@ function VolumeTable({
   stale = false,
   references = null,
   referencesStatus = null,
+  poolNames,
 }: { items: Volume[]; stale?: boolean } & (
-  | { onPick: (uid: string) => void; onDelete?: never; references?: never; referencesStatus?: never }
+  | { onPick: (uid: string) => void; onDelete?: never; references?: never; referencesStatus?: never; poolNames?: never }
   | {
       onPick?: never;
+      poolNames: ReadonlyMap<string, string> | undefined;
       references: References;
       /** The stream `references` comes from, which a harness store's delete waits for. */
       referencesStatus: StreamStatus | null;
@@ -117,6 +166,8 @@ function VolumeTable({
   const visible = items.filter((v) =>
     [
       v.request?.uid,
+      v.poolUid,
+      v.poolUid && poolNames?.get(v.poolUid),
       storageClass(v),
       v.request?.layout,
       v.request?.purpose,
@@ -191,6 +242,7 @@ function VolumeTable({
                         <summary style={{ cursor: "pointer", fontFamily: "monospace" }}>{r.uid.slice(0, 8)}</summary>
                         <Stack gap={2} w="12rem" style={{ overflowWrap: "anywhere" }}>
                           <Text size="xs">{r.uid}</Text>
+                          {v.poolUid && <Text size="xs">Pool UID: {v.poolUid}</Text>}
                           {v.claimName && (
                             <Text size="xs">
                               Claim: {v.namespace}/{v.claimName}
@@ -200,6 +252,14 @@ function VolumeTable({
                           {v.environmentUid && <Text size="xs">Sandbox UID: {v.environmentUid}</Text>}
                         </Stack>
                       </details>
+                      {onDelete && (
+                        <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
+                          {!v.poolUid
+                            ? "Unpooled"
+                            : (poolNames?.get(v.poolUid) ??
+                              (poolNames ? "Unknown pool · " : "Pool UID · ") + v.poolUid)}
+                        </Text>
+                      )}
                     </Table.Td>
                     {onDelete && (
                       <Table.Td>
@@ -339,6 +399,23 @@ export function VolumePicker({
 
 export function VolumesPage(): JSX.Element {
   const { items, current, status } = useVolumeInventory();
+  // Pools have a list but no watch. Re-read their totals when reservations
+  // change. A response for an older set of volumes must not replace this one.
+  const reservations = useMemo(
+    () => items?.flatMap((v) => (v.poolUid ? [[v.poolUid, v.request?.uid]] : [])) ?? [],
+    [items]
+  );
+  const pools = useQuery({
+    queryKey: ["storage-pool-inventory", reservations],
+    queryFn: listStoragePools,
+    gcTime: 0,
+    staleTime: 0,
+  });
+  const [since] = useState(() => streamRegistry.now());
+  const poolNames = useMemo(
+    () => (pools.isSuccess ? new Map(pools.data.map((pool) => [pool.uid, pool.name])) : undefined),
+    [pools.data, pools.isSuccess]
+  );
   const inventory = useSessionInventory();
   const sessions = inventory?.sessions;
   const references = useMemo(() => {
@@ -383,6 +460,31 @@ export function VolumesPage(): JSX.Element {
           Volumes
         </Title>
       </TopbarTitle>
+      <Stack gap="xs">
+        <Group gap="sm">
+          <Title order={2} size="h5">
+            Storage pools
+          </Title>
+          <Button size="compact-sm" variant="subtle" loading={pools.isFetching} onClick={() => void pools.refetch()}>
+            Refresh pools
+          </Button>
+        </Group>
+        <Text size="sm" c="dimmed">
+          Snapshot of requested capacity, including volumes pending deletion.
+        </Text>
+        {pools.isFetching || pools.isPending ? (
+          <Placeholder waitingFor="Storage pools" since={since} shape="lines" count={2} />
+        ) : pools.isError ? (
+          <Text size="sm" role="alert" c="red">
+            Could not list storage pools. {displayableError(pools.error)}
+          </Text>
+        ) : (
+          <PoolTable pools={pools.data} />
+        )}
+      </Stack>
+      <Title order={2} size="h5">
+        Retained volumes
+      </Title>
       <Text size="sm">These volumes survive sandbox deletion. Storage owned by a sandbox is not listed here.</Text>
       {failures.map((failure) => (
         <Text key={failure} role="alert" c="red" style={{ overflowWrap: "anywhere" }}>
@@ -430,6 +532,7 @@ export function VolumesPage(): JSX.Element {
         <LastSeen status={status}>
           <VolumeTable
             items={items}
+            poolNames={poolNames}
             references={references}
             referencesStatus={inventory?.stream ?? null}
             onDelete={setTargets}
