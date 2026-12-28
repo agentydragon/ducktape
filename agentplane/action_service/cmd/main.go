@@ -263,16 +263,6 @@ func offer(key string, group *catalog.Group, executor declaredExecutor, groups *
 			}
 		}
 	}
-	// Older settings must not advertise new privileged Actions before their
-	// profile allowlists have been configured.
-	if binding, ok := group.Executor.(catalog.ServiceBinding); ok {
-		requirements := serviceFactories[binding.Kind].requirements
-		for name, action := range offered {
-			if len(action.AllowedProfiles) == 0 && requirements(name).RequireProfile {
-				delete(offered, name)
-			}
-		}
-	}
 	group.Actions = offered
 	var unoffered []string
 	for tool := range group.DirectTools {

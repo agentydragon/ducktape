@@ -214,23 +214,15 @@ func TestServiceProfileForwardsPoolReadsAndExactVolumeRetries(t *testing.T) {
 	}
 }
 
-func TestStorageRequiresProfileBeforeDelegating(t *testing.T) {
+func TestUnprofiledStorageDelegatesToRecordedCaller(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t}
 	executor := serviceexectest.NewDelegatedExecutor(t, backend, environments.NewExecutor, false)
 	request := requestFor("get_storage_pool", map[string]any{"name": "builds"})
 	create := requestFor("create_volume", volumeArguments())
-	for _, unprofiled := range []store.ExecutionRequest{request, create} {
-		outcome, err := executor.Attempt(t.Context(), unprofiled)
-		if err != nil || outcome.State != store.ExecutionFailed || backend.CreatedVolume != nil || backend.GotPool != nil {
-			t.Fatalf("unprofiled %s: outcome=%+v error=%v", unprofiled.Action.Name, outcome, err)
-		}
-	}
-	request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.CallerIdentity}
 	outcome, err := executor.Attempt(t.Context(), request)
 	if err != nil || outcome.State != store.ExecutionSucceeded || backend.GotPool.GetName() != "builds" {
 		t.Fatalf("outcome=%+v error=%v GetStoragePool request=%v", outcome, err, backend.GotPool)
 	}
-	create.ExecutionProfile = request.ExecutionProfile
 	outcome, err = executor.Attempt(t.Context(), create)
 	if err != nil || outcome.State != store.ExecutionSucceeded || backend.CreatedVolume.GetUid() != serviceexectest.CommandID {
 		t.Fatalf("outcome=%+v error=%v CreateVolume request=%v", outcome, err, backend.CreatedVolume)

@@ -184,26 +184,6 @@ func TestGitHubHintIsLossyAndPreservesExecution(t *testing.T) {
 	}
 }
 
-func TestUnprofiledEnvironmentGroupDoesNotOfferStorage(t *testing.T) {
-	groups := newCatalog(t, `{"environments":{"title":"t","description":"d","available":true,"executor":{"executor_kind":"EXECUTOR_KIND_ENVIRONMENTS","description":"rpc"}}}`)
-	group, _ := groups.Group("environments")
-	executor, err := serviceFactories[catalog.Environments].newExecutor(serviceexec.Peers{}, serviceexec.Peers{}, time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := offer("environments", group, executor, groups); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"get", "list", "resume"} {
-		if _, found := group.Actions[name]; !found {
-			t.Errorf("missing unprofiled Action %s", name)
-		}
-	}
-	if len(group.Actions) != 3 {
-		t.Fatalf("offered %d Actions without storage profiles", len(group.Actions))
-	}
-}
-
 func TestReflectedActionRefresh(t *testing.T) {
 	groups := newCatalog(t, `{"threads":{"title":"t","description":"d","available":true,"executor":{"executor_kind":"EXECUTOR_KIND_THREADS","description":"rpc"}}}`)
 	cfg := config{actionGroups: groups}

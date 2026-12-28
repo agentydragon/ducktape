@@ -10,12 +10,7 @@ import (
 )
 
 func RequiredServicePeers(action string) serviceexec.ServicePeerRequirements {
-	needs := serviceexec.ServicePeerRequirements{Environment: true}
-	switch action {
-	case "create_volume", "get_volume", "list_volumes", "delete_volume", "get_storage_pool", "list_storage_pools":
-		needs.RequireProfile = true
-	}
-	return needs
+	return serviceexec.ServicePeerRequirements{Environment: true}
 }
 
 func NewExecutor(delegated, service serviceexec.Peers, budget time.Duration) (*serviceexec.Executor, error) {

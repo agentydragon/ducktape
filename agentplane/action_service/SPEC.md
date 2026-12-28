@@ -489,8 +489,8 @@ unavailable and require no live Environment lookup. Session creation leaves the 
 the first task separately. `spec.instructions` supplies an additive standing brief. These
 Actions operate on existing Environments under existing grants.
 
-The `environments` group offers six storage Actions only when their profile allowlists are
-configured. Each allowlist can select `caller_identity`, `action_service` or both.
+Storage Actions use the same profile selection as other `environments` Actions. Without
+a configured allowlist, they delegate to the recorded caller Identity.
 The Environment Service checks the selected principal's grants on every call.
 Use the pool UID returned by `list_storage_pools` or `get_storage_pool` (by name) for
 `create_volume`. The other Volume Actions are `get_volume`, `list_volumes` and
