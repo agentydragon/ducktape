@@ -15,7 +15,7 @@ import { LifecycleFailure, ResumeSandboxButton } from "../sandboxes/lifecycle";
 import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../sandboxes/live";
 import { useRequiredSessionsLive } from "./live";
 import { ChronologicalDebugProvider } from "./chronological_debug";
-import { BackToThread, useThreadAttachment } from "./authored";
+import { BackToThread, useThreadAttachment } from "./thread_links";
 import { ThreadRenameFailure, ThreadTitle } from "./thread_title";
 import { ThreadStatusIndicator } from "./thread_status_indicator";
 import { installThreadFavicon } from "./thread_favicon";
