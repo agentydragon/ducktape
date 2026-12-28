@@ -51,10 +51,8 @@ class Flag(StrEnum):
     GMAIL_DRAFT_HISTORY = "gmailDraftHistory"
     PAGED_ACTION_HISTORY = "pagedActionHistory"
     ACTION_GROUPS_UNAVAILABLE = "actionGroupsUnavailable"
-    NOTIFICATION_STATUS_UNAVAILABLE = "notificationStatusUnavailable"
     NOTIFICATION_STREAM_DROPPED = "notificationStreamDropped"
     NOTIFICATION_EXTRA_ENTRY = "notificationExtraEntry"
-    PUSH_BROWSER_ADDED = "pushBrowserAdded"
     CONNECTION_RENAMED = "connectionRenamed"
     UNKNOWN_MCP_STATUS = "unknownMcpStatus"
     MCP_LINKAGE_CHANGED = "mcpLinkageChanged"
@@ -222,34 +220,10 @@ class AgentplaneFixture:
             [sandbox, identity],
         )
 
-    async def set_thread_archived(self, thread_id: str, archived: bool) -> None:
-        await self.page.evaluate(
-            "([threadId, archived]) => window.agentplaneVisual.setThreadArchived(threadId, archived)",
-            [thread_id, archived],
-        )
-
     async def set_historical_thread(self, thread_id: str, archived: bool) -> None:
         await self.page.evaluate(
             "([threadId, archived]) => window.agentplaneVisual.setHistoricalThread(threadId, archived)",
             [thread_id, archived],
-        )
-
-    async def set_required_environment(self, thread_id: str, deleted: bool) -> None:
-        await self.page.evaluate(
-            "([threadId, deleted]) => window.agentplaneVisual.setRequiredEnvironment(threadId, deleted)",
-            [thread_id, deleted],
-        )
-
-    async def set_retained_mailbox(self, session_id: str, state: str, reason: str | None) -> None:
-        await self.page.evaluate(
-            "([sessionId, state, reason]) => window.agentplaneVisual.setRetainedMailbox(sessionId, state, reason)",
-            [session_id, state, reason],
-        )
-
-    async def mount_notification_status(self, thread_id: str, *, deleted: bool) -> None:
-        await self.page.evaluate(
-            "([threadId, deleted]) => window.agentplaneVisual.mountNotificationStatus(threadId, deleted)",
-            [thread_id, deleted],
         )
 
     async def name_thread(self, thread_id: str, name: str) -> None:

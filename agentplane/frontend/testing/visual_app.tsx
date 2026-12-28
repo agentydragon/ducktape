@@ -28,7 +28,6 @@ import {
   queueCreateResponse,
   sessionActivityOverrides,
   setHistoricalThread,
-  setRequiredEnvironment,
   setDispatcherActivity,
 } from "./dispatcher_inventory_fixtures";
 import { historyArchive } from "./history_archive";
@@ -164,7 +163,7 @@ import {
   pendingActions,
 } from "../actions/testing/action_fixtures";
 import { draftRoutes } from "./draft_fixtures";
-import { notificationRoutes, setRetainedMailbox } from "../notifications/testing/notification_fixtures";
+import { notificationRoutes } from "../notifications/testing/notification_fixtures";
 import { connectionRoutes, credentialRoutes } from "../connections/testing/connection_fixtures";
 import {
   commandRoutes,
@@ -1242,7 +1241,7 @@ registerRoutes(
 // Mutable mock service state; Python fixture methods change it before mounting React.
 let previewAction: ActionRequest | null = null;
 let actionIntegrationSummaries: Record<string, JsonValue> | null = null;
-function mountApp(route: string): void {
+export function mountApp(route: string): void {
   window.location.hash = route;
   const sync =
     currentPagedHistory === null ? sessionHistorySync.sync : createSessionHistorySync(currentPagedHistory.reads);
@@ -1269,6 +1268,35 @@ export function mountSession(session: "idle" | "running" | "suspended"): void {
 export function setHistoryState(state: FixtureSyncState): void {
   historyState = state;
   sessionHistorySync.changed();
+}
+
+function publishFlag(flag: keyof typeof publications): void {
+  flags.add(flag);
+  for (const method of publications[flag]) publishStreams(method);
+}
+
+export function publish(flag: "notificationExtraEntry" | "pushBrowserAdded"): void {
+  publishFlag(flag);
+}
+
+export function setThreadArchived(threadId: string, archived: boolean): void {
+  const thread = requiredThread(threadId);
+  thread.metadata.archived = archived;
+  publishStreams(SessionDispatcherService.method.watchSessions);
+}
+
+export function mountNotificationStatus(threadId: string, deleted: boolean): void {
+  const sandbox = threadById(threadId)?.summary.environmentName;
+  if (sandbox === undefined) throw new Error(`Missing Environment for Thread ${threadId}`);
+  mount(
+    <NotificationStatus
+      sandbox={sandbox}
+      sessionIds={[threadId]}
+      deletedEnvironmentSessionIds={deleted ? [threadId] : []}
+      opened
+      onClose={() => undefined}
+    />
+  );
 }
 
 /** Callable fixture builders, not a name-to-recipe dispatcher. Python owns their composition. */
@@ -1322,14 +1350,7 @@ const visualHarness = {
   },
   setSandboxPreset,
   bindSandboxIdentity,
-  setThreadArchived(threadId: string, archived: boolean): void {
-    const thread = requiredThread(threadId);
-    thread.metadata.archived = archived;
-    publishStreams(SessionDispatcherService.method.watchSessions);
-  },
   setHistoricalThread,
-  setRequiredEnvironment,
-  setRetainedMailbox,
   nameThread(threadId: string, name: string): void {
     const thread = requiredThread(threadId);
     thread.metadata.name = name;
@@ -1382,19 +1403,6 @@ const visualHarness = {
       </div>
     );
   },
-  mountNotificationStatus(threadId: string, deleted: boolean): void {
-    const sandbox = threadById(threadId)?.summary.environmentName;
-    if (sandbox === undefined) throw new Error(`Missing Environment for Thread ${threadId}`);
-    mount(
-      <NotificationStatus
-        sandbox={sandbox}
-        sessionIds={[threadId]}
-        deletedEnvironmentSessionIds={deleted ? [threadId] : []}
-        opened
-        onClose={() => undefined}
-      />
-    );
-  },
   mountDebugHistory(): void {
     mount(
       <ChronologicalDebugProvider threadId={IDLE_THREAD}>
@@ -1432,10 +1440,7 @@ const visualHarness = {
   projectQueuedSession,
   set: setFlag,
   setDispatcherActivity,
-  publish(flag: keyof typeof publications): void {
-    flags.add(flag);
-    for (const method of publications[flag]) publishStreams(method);
-  },
+  publish: publishFlag,
   ageOutage,
   showActionPreview(
     action: { group: string; name: string },

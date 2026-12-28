@@ -24,7 +24,7 @@ def agentplane_visual_bundle(name, entry_point, output_dir, deps):
     native.filegroup(name = name + "_js", testonly = True, srcs = [script])
     native.filegroup(name = name + "_css", testonly = True, srcs = [stylesheet])
 
-def agentplane_ts_visual_test(suite):
+def agentplane_ts_visual_test(suite, title):
     """Pair a Vitest spec with its own browser entry and the common HTML shell."""
     agentplane_visual_bundle(
         name = suite + "_bundle",
@@ -43,7 +43,7 @@ def agentplane_ts_visual_test(suite):
         assets = [":" + suite + "_bundle_css", ":" + suite + "_bundle_js"],
         harness = ":" + suite + "_index",
         test_rule = agentplane_vitest_test,
-        title = "Agentplane: history",
+        title = "Agentplane: " + title,
         deps = [":visual_entry_lib"],
     )
 

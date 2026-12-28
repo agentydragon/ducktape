@@ -156,6 +156,7 @@ ts_library(
         "fixture_history_sync.tsx",
         "history_connection_entry.ts",
         "live_thread.ts",
+        "notifications_entry.ts",
         "paged_history.ts",
         "python_entry.ts",
         "visual_app.tsx",
@@ -448,10 +449,11 @@ filegroup(
 )
 
 [
-    agentplane_ts_visual_test(suite)
-    for suite in [
-        "history_connection",
-        "command_delivery",
+    agentplane_ts_visual_test(suite, title)
+    for suite, title in [
+        ("history_connection", "history"),
+        ("command_delivery", "history"),
+        ("notifications", "notification diagnostics"),
     ]
 ]
 

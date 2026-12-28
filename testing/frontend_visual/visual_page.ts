@@ -9,6 +9,7 @@ import { expect, it } from "vitest";
 
 declare global {
   interface Window {
+    __visualNetworkLedger__?: { pending: string[]; violations: string[] };
     captureDiagnostics(targets: [Element]): { clip: { x: number; y: number; width: number; height: number } };
   }
 }
@@ -47,6 +48,17 @@ function env(key: string): string {
 
 export async function waitForStable(page: Page): Promise<void> {
   await page.evaluate(async () => {
+    // Match page_capture.py: require three quiet frames from harnesses with a fetch ledger.
+    const ledger = window.__visualNetworkLedger__;
+    if (ledger) {
+      const deadline = performance.now() + 10000;
+      for (let quiet = 0; quiet < 3;) {
+        if (ledger.violations.length) throw new Error(ledger.violations.join("\n"));
+        if (performance.now() > deadline) throw new Error("Requests still pending: " + ledger.pending.join(", "));
+        quiet = ledger.pending.length ? 0 : quiet + 1;
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      }
+    }
     await document.fonts.ready;
     await Promise.all(
       Array.from(document.images)
