@@ -27,6 +27,16 @@ NAME = "monitoring-stack"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/monitoring"
 _HELM_REPOSITORY = "prometheus-community"
 
+# The flag replaces node-exporter's list instead of adding to it. The first lines are the
+# v1.13.1 default (`node_exporter --help`); the last adds IP discards and reassembly.
+_NETSTAT_FIELDS = (
+    "^(.*_(InErrors|InErrs)|Ip_Forwarding|Ip(6|Ext)_(InOctets|OutOctets)|Icmp6?_(InMsgs|OutMsgs)"
+    "|TcpExt_(Listen.*|Syncookies.*|TCPSynRetrans|TCPTimeouts|TCPOFOQueue|TCPRcvQDrop)"
+    "|Tcp_(ActiveOpens|InSegs|OutSegs|OutRsts|PassiveOpens|RetransSegs|CurrEstab)"
+    "|Udp6?_(InDatagrams|OutDatagrams|NoPorts|RcvbufErrors|SndbufErrors)"
+    "|Ip_(InDiscards|OutDiscards|ReasmFails|ReasmReqds))$"
+)
+
 
 # Only namespaced managed resources from the in-repo providers. Keep the
 # metric definitions and list/watch grants in lockstep; no core Secret access.
@@ -335,6 +345,11 @@ def _values() -> dict[str, object]:
                 "--collector.ethtool",
                 "--collector.ethtool.device-include=^eno1$",
                 "--collector.ethtool.metrics-include=^rx_(packets|bytes|(missed|fifo)_errors|no_buffer_count|queue_[0-9]+_(packets|bytes|drops))$",
+                # Packets a qdisc drops never reach the device, so the interface drop
+                # counters can miss them.
+                "--collector.qdisc",
+                "--collector.qdisc.device-include=^(eno1|nebula1)$",
+                f"--collector.netstat.fields={_NETSTAT_FIELDS}",
             ],
         },
         "nodeExporter": {"enabled": True},
