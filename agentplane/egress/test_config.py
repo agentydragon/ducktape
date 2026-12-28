@@ -5,7 +5,7 @@ import pytest
 import pytest_bazel
 from google.protobuf.duration_pb2 import Duration
 
-from agentplane.egress.config_pb2 import DecisionWatchQueues, GitHubAPI, Postgres, Settings
+from agentplane.egress.config_pb2 import DecisionWatchQueues, GitHubAPI, Postgres, Settings, UpstreamPools
 from agentplane.identity.auth import listener_pb2
 from agentplane.net.peertls import config_pb2
 from agentplane.net.peertls.config import EGRESS_PROXY_URI, MCP_EDGE_URI, POLICY_CONTROLLER_URI
@@ -21,6 +21,12 @@ def _settings(client_uri: str = EGRESS_PROXY_URI) -> Settings:
             listen_address="127.0.0.1:8888",
             tls=listener_pb2.TLS(cert_file="/svid/tls.crt", key_file="/svid/tls.key"),
             spiffe=listener_pb2.SpiffeAuth(ca_file="/svid/ca.crt"),
+        ),
+        upstream_pools=UpstreamPools(
+            max_cached_upstreams=256,
+            max_idle_per_upstream=4,
+            idle_timeout=Duration(seconds=90),
+            tls_handshake_timeout=Duration(seconds=10),
         ),
         idle_timeout=Duration(seconds=120),
         read_header_timeout=Duration(seconds=30),

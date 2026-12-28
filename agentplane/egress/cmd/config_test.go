@@ -196,6 +196,44 @@ func TestRuntimeSettingsRequireAtLeastOneSettingsFile(t *testing.T) {
 	}
 }
 
+func TestUpstreamPools(t *testing.T) {
+	const pools = `upstream_pools:
+  max_cached_upstreams: 2
+  max_idle_per_upstream: 3
+  idle_timeout: 45s
+  tls_handshake_timeout: 7s
+`
+	for _, test := range []struct {
+		settings        string
+		cached, perHost int
+		idle, handshake time.Duration
+	}{
+		{"", 256, 4, 90 * time.Second, 10 * time.Second}, // Previous ConfigMap.
+		{pools, 2, 3, 45 * time.Second, 7 * time.Second},
+	} {
+		c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings+test.settings))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := c.upstreamPools
+		if got.MaxCachedUpstreams != test.cached || got.MaxIdlePerUpstream != test.perHost ||
+			got.IdleTimeout != test.idle || got.TLSHandshakeTimeout != test.handshake {
+			t.Fatalf("unexpected upstream pools: %+v", got)
+		}
+	}
+	for _, invalid := range []string{
+		strings.Replace(pools, "upstreams: 2", "upstreams: 0", 1),
+		strings.Replace(pools, "upstream: 3", "upstream: -1", 1),
+		strings.Replace(pools, "45s", "0s", 1),
+		strings.Replace(pools, "7s", "-1s", 1),
+		strings.Replace(pools, "tls_handshake_timeout: 7s", "", 1),
+	} {
+		if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings+invalid)); err == nil {
+			t.Errorf("accepted invalid settings: %s", invalid)
+		}
+	}
+}
+
 func TestProxyTimeoutSettingsRequirePositiveDurations(t *testing.T) {
 	for field, valid := range map[string]string{"idle_timeout": "173s", "read_header_timeout": "19s"} {
 		for name, value := range map[string]string{"missing": "", "zero": "0s", "negative": "-1s", "not a duration": "173"} {

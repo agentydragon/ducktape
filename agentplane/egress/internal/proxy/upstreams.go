@@ -13,16 +13,13 @@ import (
 	"time"
 )
 
-const (
-	// maxUpstreamPools bounds how many distinct upstreams keep idle connections; the least recently
-	// used one beyond it has its idle connections closed.
-	maxUpstreamPools = 256
-	// Idle connections per upstream. HTTP/2 multiplexes onto one; HTTP/1.1 clients such as Bazel's
-	// downloader fetch a few files at a time.
-	maxIdlePerUpstream     = 4
-	upstreamIdleTimeout    = 90 * time.Second
-	upstreamHandshakeLimit = 10 * time.Second
-)
+// UpstreamPoolLimits bounds cached HTTP transports and their idle connections.
+type UpstreamPoolLimits struct {
+	MaxCachedUpstreams  int
+	MaxIdlePerUpstream  int
+	IdleTimeout         time.Duration
+	TLSHandshakeTimeout time.Duration
+}
 
 // upstreamKey is everything an upstream connection is made for. A connection is reused only by a
 // request that agrees on all of it: the authority admitted, which is also the server name its TLS
@@ -40,7 +37,8 @@ type upstreamKey struct {
 // an address other than the one its admission pinned: a host that re-resolves to another address
 // gets another key, and the old connections idle out.
 type upstreams struct {
-	roots *x509.CertPool
+	roots  *x509.CertPool
+	limits UpstreamPoolLimits
 
 	mu    sync.Mutex
 	pools map[upstreamKey]*list.Element
@@ -53,8 +51,8 @@ type upstreamPool struct {
 	transport *http.Transport
 }
 
-func newUpstreams(roots *x509.CertPool) *upstreams {
-	return &upstreams{roots: roots, pools: map[upstreamKey]*list.Element{}, recent: list.New()}
+func newUpstreams(roots *x509.CertPool, limits UpstreamPoolLimits) *upstreams {
+	return &upstreams{roots: roots, limits: limits, pools: map[upstreamKey]*list.Element{}, recent: list.New()}
 }
 
 // transport returns the transport for key, creating it and evicting the least recently used one
@@ -70,9 +68,10 @@ func (u *upstreams) transport(key upstreamKey) *http.Transport {
 		Proxy: nil, DisableCompression: true,
 		ForceAttemptHTTP2:   key.attemptHTTP2,
 		TLSClientConfig:     &tls.Config{RootCAs: u.roots, MinVersion: tls.VersionTLS12},
-		TLSHandshakeTimeout: upstreamHandshakeLimit,
-		MaxIdleConns:        maxIdlePerUpstream, MaxIdleConnsPerHost: maxIdlePerUpstream,
-		IdleConnTimeout: upstreamIdleTimeout,
+		TLSHandshakeTimeout: u.limits.TLSHandshakeTimeout,
+		MaxIdleConns:        u.limits.MaxIdlePerUpstream,
+		MaxIdleConnsPerHost: u.limits.MaxIdlePerUpstream,
+		IdleConnTimeout:     u.limits.IdleTimeout,
 		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 			// The transport lowercases the host it dials; the target was admitted as written.
 			if !strings.EqualFold(address, key.target) {
@@ -89,7 +88,7 @@ func (u *upstreams) transport(key upstreamKey) *http.Transport {
 		transport.Protocols.SetUnencryptedHTTP2(true)
 	}
 	u.pools[key] = u.recent.PushFront(&upstreamPool{key: key, transport: transport})
-	if u.recent.Len() > maxUpstreamPools {
+	if u.recent.Len() > u.limits.MaxCachedUpstreams {
 		oldest := u.recent.Remove(u.recent.Back()).(*upstreamPool)
 		delete(u.pools, oldest.key)
 		// Connections still carrying a response finish it, then idle out.

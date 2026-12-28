@@ -52,6 +52,7 @@ type Options struct {
 	CA tls.Certificate
 	// UpstreamRoots verifies the destinations, independently of CA.
 	UpstreamRoots  *x509.CertPool
+	UpstreamPools  UpstreamPoolLimits
 	Authentication *identity.Authenticator
 	Policy         *policy.Index
 	Upstream       *upstream.Resolver
@@ -89,6 +90,10 @@ func New(options Options) (*Proxy, error) {
 	if options.IdleTimeout <= 0 || options.ReadHeaderTimeout <= 0 {
 		return nil, errors.New("idle and read header timeouts must be positive")
 	}
+	limits := options.UpstreamPools
+	if limits.MaxCachedUpstreams <= 0 || limits.MaxIdlePerUpstream <= 0 || limits.IdleTimeout <= 0 || limits.TLSHandshakeTimeout <= 0 {
+		return nil, errors.New("upstream pool limits and timeouts must be positive")
+	}
 	if (options.PostgresCancels == nil) != (options.PostgresSetupTimeout == 0) || options.PostgresSetupTimeout < 0 ||
 		(options.PostgresCancels == nil) != (options.PostgresDrainGrace == 0) || options.PostgresDrainGrace < 0 {
 		return nil, errors.New("PostgreSQL cancellation, setup timeout, and drain grace must be configured together")
@@ -102,7 +107,7 @@ func New(options Options) (*Proxy, error) {
 	}
 	p := &Proxy{
 		options: options, leaves: leaves, producer: uuid.New(), flights: newFlights(), postgresFlights: newFlights(),
-		upstreams: newUpstreams(options.UpstreamRoots),
+		upstreams: newUpstreams(options.UpstreamRoots, limits),
 	}
 	p.server = &http.Server{
 		Handler: observability.HTTPHandler(http.HandlerFunc(p.serve)), ReadHeaderTimeout: options.ReadHeaderTimeout,

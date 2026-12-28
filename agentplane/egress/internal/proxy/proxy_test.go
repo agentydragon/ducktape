@@ -214,6 +214,10 @@ func newLabWithPolicy(t *testing.T, identityPolicy *policyservice.Fixture, idleT
 		t.Fatal(err)
 	}
 	l.options = Options{
+		UpstreamPools: UpstreamPoolLimits{
+			MaxCachedUpstreams: 2, MaxIdlePerUpstream: 3,
+			IdleTimeout: 45 * time.Second, TLSHandshakeTimeout: 7 * time.Second,
+		},
 		CA: intercept, UpstreamRoots: upstreamRoot, Policy: l.index, RecordDenial: l.records.record,
 		CommitAdmission: func(_ context.Context, record decision.Record) error {
 			l.records.record(record)
@@ -635,6 +639,29 @@ func (l *lab) get(t *testing.T, port, path string, encrypted bool) string {
 		t.Fatalf("%s: status %d, %v", path, response.StatusCode, err)
 	}
 	return string(body)
+}
+
+func TestUpstreamPoolLimits(t *testing.T) {
+	l := newLab(t)
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("done")) })
+	a, first := l.upstream(t, fixtureHost, false, handler)
+	b, second := l.upstream(t, fixtureHost, false, handler)
+	c, _ := l.upstream(t, fixtureHost, false, handler)
+	// Refresh A so adding C to the two-entry cache must evict B.
+	for _, server := range []*httptest.Server{a, b, a, c} {
+		l.get(t, portOf(server), "/allowed", false)
+	}
+	channeltest.ReceiveWithin(t, 5*time.Second, second.closed, "least recently used idle upstream closure")
+	l.get(t, portOf(a), "/allowed", false)
+	if got := first.accepts.Load(); got != 1 {
+		t.Fatalf("recently used upstream accepted %d connections, want 1", got)
+	}
+
+	tr := l.proxy.upstreams.transport(upstreamKey{target: "example.org:443", scheme: "https"})
+	if tr.MaxIdleConns != 3 || tr.MaxIdleConnsPerHost != 3 || tr.IdleConnTimeout != 45*time.Second || tr.TLSHandshakeTimeout != 7*time.Second {
+		t.Fatalf("unexpected transport limits: idle %d, per host %d, idle timeout %v, handshake %v",
+			tr.MaxIdleConns, tr.MaxIdleConnsPerHost, tr.IdleConnTimeout, tr.TLSHandshakeTimeout)
+	}
 }
 
 func TestUpstreamConnectionIsReusedAcrossTunnelsForOnePinAndClosedOnDrain(t *testing.T) {
