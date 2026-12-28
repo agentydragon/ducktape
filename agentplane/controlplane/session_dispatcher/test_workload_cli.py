@@ -94,10 +94,10 @@ async def test_workload_session_binding(
             "bind",
             {
                 "grants": [
-                    {"session": {"operations": ["CREATE"], "targetIdentity": {"uid": identity.uid}}},
+                    {"session": {"operations": ["OPERATION_CREATE"], "targetIdentity": {"uid": identity.uid}}},
                     {
                         "environment": {
-                            "operations": ["BIND_SESSION"],
+                            "operations": ["OPERATION_BIND_SESSION"],
                             "environments": [{"sandbox": {"uid": sandbox.uid}, "boundIdentity": {"self": True}}],
                         }
                     },
