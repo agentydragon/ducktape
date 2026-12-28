@@ -54,6 +54,12 @@ message Settings {
     (buf.validate.field).string.min_len = 1
   ];
 
+  // Bounds the initial Runtime binding and silence between gateway observations.
+  // Omitted in pre-rollout settings files: 30s.
+  google.protobuf.Duration runtime_watch_heartbeat_timeout = 13 [(buf.validate.field).duration.gt = {}];
+  // Bounds each gateway Quiesce call. Omitted in pre-rollout settings files: 30s.
+  google.protobuf.Duration quiesce_timeout = 14 [(buf.validate.field).duration.gt = {}];
+
   reserved 9, 10;
   reserved runner_gateway_target, runner_gateway_token_file;
 }

@@ -16,7 +16,7 @@ func TestListEffectivePolicies(t *testing.T) {
 		[]*policypb.PolicySet{
 			policySet("github", githubRule, publicRule),
 			policySet("dangling", egress([]string{"x.example.com"}, nil, nil, "gone")),
-			policySet("another-reader", &resourcepb.Rule{Type: "actions"}),
+			policySet("another-reader", &resourcepb.Grant{Permission: &resourcepb.Grant_ReadStoragePoolInventory{ReadStoragePoolInventory: &resourcepb.ReadStoragePoolInventory{}}}),
 		},
 		binding("a", "github", "missing", "another-reader"),
 		binding("b", "github", "dangling"),

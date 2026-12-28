@@ -38,14 +38,6 @@ func ProtoResult(message proto.Message) (json.RawMessage, error) {
 	return protojson.MarshalOptions{UseProtoNames: true}.Marshal(message)
 }
 
-func ProtoEnvelope(field string, message proto.Message) (map[string]json.RawMessage, error) {
-	result, err := ProtoResult(message)
-	if err != nil {
-		return nil, err
-	}
-	return map[string]json.RawMessage{field: result}, nil
-}
-
 // ReadFailure is safe to return as a failed Action because reads do not mutate backend state.
 func ReadFailure(source string, err error) error {
 	return Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE, "%s read failed: %s", source, status.Convert(err).Code())

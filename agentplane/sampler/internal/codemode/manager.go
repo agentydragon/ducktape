@@ -34,6 +34,7 @@ type Manager struct {
 	cancelHost         context.CancelFunc
 	rpcTimeout         time.Duration
 	observationTimeout time.Duration
+	journalQueueEvents int
 
 	connectMu  sync.Mutex
 	mu         sync.Mutex
@@ -59,12 +60,12 @@ type codePending struct {
 	initial  chan codeReply
 }
 
-func NewManager(parent context.Context, binary, logs string, rpcTimeout, observationTimeout time.Duration) *Manager {
+func NewManager(parent context.Context, binary, logs string, rpcTimeout, observationTimeout time.Duration, journalQueueEvents int) *Manager {
 	lifetime, cancel := context.WithCancel(parent)
 	return &Manager{
 		binary: binary, logs: logs,
 		hostLifetime: lifetime, cancelHost: cancel,
-		rpcTimeout: rpcTimeout, observationTimeout: observationTimeout,
+		rpcTimeout: rpcTimeout, observationTimeout: observationTimeout, journalQueueEvents: journalQueueEvents,
 		pending: map[int64]*codePending{}, active: map[string]*Session{}, delegates: map[int64]*Session{},
 		sessionIDs: map[string]string{}, openedSessions: map[string]struct{}{},
 		writeGate:  make(chan struct{}, 1),

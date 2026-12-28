@@ -94,16 +94,13 @@ func TestGitHubCLIDraft(t *testing.T) {
 	}
 	l.index.PutCredential(credential)
 	l.index.PutSecret(resources.NewSecret("github", map[string]string{"token": "fixture-token"}))
-	rule := func(repo string) *resourcepb.Rule {
-		return &resourcepb.Rule{
-			Type: resources.GitHubAPIRuleType, CredentialRef: &resourcepb.CredentialRef{Name: credential.Name, Uid: credential.UID},
-			GithubApi: &resourcepb.GitHubAPIRule{
-				ApiBaseUrl: origin + "/api/v3", Repository: repo, CredentialPrincipalId: "42",
-				PullRequests: &resourcepb.GitHubPullRequestRule{
-					Read: true, Edit: &resourcepb.GitHubPRAuthor{Author: "credentialPrincipal"},
-				},
+	rule := func(repo string) *resourcepb.Grant {
+		return &resourcepb.Grant{Permission: &resourcepb.Grant_Github{Github: &resourcepb.GitHubAccess{CredentialRef: &resourcepb.CredentialRef{Name: credential.Name, Uid: credential.UID}, Repository: &resourcepb.GitHubAPIRule{
+			ApiBaseUrl: origin + "/api/v3", Repository: repo, CredentialPrincipalId: "42",
+			PullRequests: &resourcepb.GitHubPullRequestRule{
+				Read: true, Edit: &resourcepb.GitHubPRAuthor{Author: "credentialPrincipal"},
 			},
-		}
+		}}}}
 	}
 	// A shared credential can have multiple grants. The native GraphQL
 	// URL is identical for both, so rule order must not select the repository.

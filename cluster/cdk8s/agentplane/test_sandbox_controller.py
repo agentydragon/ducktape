@@ -186,6 +186,8 @@ def test_environment_receiver_owns_authority_on_shared_listener(
     assert controller_settings.HasField("environment_service")
     receiver = controller_settings.environment_service
     assert controller_settings.lifecycle_gateway_target
+    assert controller_settings.runtime_watch_heartbeat_timeout.ToJsonString() == "30s"
+    assert controller_settings.quiesce_timeout.ToJsonString() == "30s"
     assert set(receiver.service_readers) == {ACTIONS_URI, APP_URI, SESSIONS_URI, POLICY_CONTROLLER_URI}
     assert set(receiver.service_managers) == {APP_URI}
     assert list(receiver.storage_pool_writers) == [CROSSPLANE_PROVIDER_AGENTPLANE_URI]

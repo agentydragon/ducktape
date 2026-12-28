@@ -56,6 +56,12 @@ def test_egress_proxy_settings_and_credentials(staging_manifests: list[dict[str,
     )
     config = mounted_settings.egress(staging_manifests)
     assert config["decision_watch_queues"] == {"listener": 2048, "subscriber": 16, "window_subscriber": 16}
+    assert config["upstream_pools"] == {
+        "max_cached_upstreams": 256,
+        "max_idle_per_upstream": 4,
+        "idle_timeout": "90s",
+        "tls_handshake_timeout": "10s",
+    }
     assert config["postgres"] == {
         "cancel_capacity": 2000,
         "cancel_workers": 8,

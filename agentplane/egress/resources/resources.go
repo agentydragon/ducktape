@@ -24,11 +24,6 @@ import (
 const (
 	// CredentialsPlural is the plural of the EgressCredential kind.
 	CredentialsPlural = "egresscredentials"
-	// EgressRuleType is the PolicySet rule type this proxy enforces.
-	EgressRuleType       = "egress"
-	GitSmartHTTPRuleType = "gitSmartHttp"
-	GitHubAPIRuleType    = "githubApi"
-	PostgresRuleType     = "postgres"
 	// PlaceholderPrefix starts every placeholder; see Placeholder.
 	PlaceholderPrefix = "agentplane-credential-"
 
@@ -50,10 +45,8 @@ const (
 	MethodPostgresPassword TargetMethod = "postgresPassword"
 )
 
-// EgressRuleTypes is the complete set of PolicySet rule types parsed by egress enforcement and
-// PolicyService diagnostics. It returns a fresh slice so callers cannot change the shared catalog.
-func EgressRuleTypes() []string {
-	return []string{EgressRuleType, GitSmartHTTPRuleType, GitHubAPIRuleType, PostgresRuleType}
+func IsEgress(g *resourcepb.Grant) bool {
+	return g.GetHttp() != nil || g.GetGit() != nil || g.GetGithub() != nil || g.GetPostgres() != nil
 }
 
 // Placeholder is what a sandbox sends where the credential goes. It is derived and never
@@ -343,14 +336,10 @@ func (g PathGlob) Matches(path string) bool {
 }
 
 // ParseRule validates one egress rule of a PolicySet.
-func ParseRule(rule *resourcepb.Rule) (Rule, error) {
-	if rule.Type == PostgresRuleType {
-		cfg := rule.Postgres
-		if cfg == nil || rule.CredentialRef == nil || rule.CredentialRef.Name == "" ||
-			rule.GitSmartHttp != nil || rule.GithubApi != nil || rule.Hosts != nil ||
-			rule.Methods != nil || rule.Paths != nil || rule.ClusterInternal || rule.Role != nil ||
-			rule.Namespaces != nil || rule.ClusterRole != "" || rule.Policy != nil ||
-			rule.Operations != nil || rule.Targets != nil || rule.Environments != nil ||
+func ParseRule(g *resourcepb.Grant) (Rule, error) {
+	if rule := g.GetPostgres(); rule != nil {
+		cfg := rule.Endpoint
+		if cfg == nil || rule.CredentialRef.GetName() == "" ||
 			cfg.Host == "" || len(cfg.Host) > maxHostLength || len(validation.IsDNS1123Subdomain(cfg.Host)) != 0 ||
 			cfg.Port < 1 || cfg.Port > 65535 || !validPostgresName(cfg.Username) || len(cfg.Databases) == 0 {
 			return Rule{}, errors.New("invalid postgres rule")
@@ -367,14 +356,12 @@ func ParseRule(rule *resourcepb.Rule) (Rule, error) {
 		}
 		return Rule{CredentialRef: rule.CredentialRef, Postgres: cfg}, nil
 	}
-	if rule.Postgres != nil {
-		return Rule{}, errors.New("postgres settings must match the rule type")
+	if g.GetGit() != nil || g.GetGithub() != nil {
+		return parseProtocolRule(g)
 	}
-	if rule.Type == GitSmartHTTPRuleType || rule.Type == GitHubAPIRuleType {
-		return parseProtocolRule(rule)
-	}
-	if rule.GitSmartHttp != nil || rule.GithubApi != nil {
-		return Rule{}, errors.New("protocol settings must match the rule type")
+	rule := g.GetHttp()
+	if rule == nil {
+		return Rule{}, errors.New("expected egress permission")
 	}
 	if len(rule.Hosts) == 0 || len(rule.Hosts) > maxHostsPerRule {
 		return Rule{}, fmt.Errorf("hosts needs 1 to %d entries", maxHostsPerRule)
@@ -408,19 +395,14 @@ func validPostgresName(value string) bool {
 	return len(value) > 0 && len(value) <= 63 && !strings.ContainsRune(value, '\x00')
 }
 
-func parseProtocolRule(raw *resourcepb.Rule) (Rule, error) {
-	if raw.CredentialRef == nil || raw.CredentialRef.Name == "" || raw.Hosts != nil ||
-		raw.Methods != nil || raw.Paths != nil || raw.ClusterInternal || raw.Role != nil ||
-		raw.Namespaces != nil || raw.ClusterRole != "" || raw.Policy != nil ||
-		raw.Operations != nil || raw.Targets != nil || raw.Environments != nil {
-		return Rule{}, errors.New("protocol rule requires a credentialRef and its protocol settings")
-	}
-	rule := Rule{CredentialRef: raw.CredentialRef}
+func parseProtocolRule(g *resourcepb.Grant) (Rule, error) {
+	var rule Rule
 	var err error
-	switch raw.Type {
-	case GitSmartHTTPRuleType:
-		cfg := raw.GitSmartHttp
-		if cfg == nil || raw.GithubApi != nil {
+	switch raw := g.GetPermission().(type) {
+	case *resourcepb.Grant_Git:
+		rule.CredentialRef = raw.Git.GetCredentialRef()
+		cfg := raw.Git.GetRepository()
+		if cfg == nil || rule.CredentialRef.GetName() == "" {
 			return Rule{}, errors.New("expected gitSmartHttp settings")
 		}
 		p := gitsmarthttp.SmartHTTPPolicy{RepositoryURL: cfg.RepositoryUrl, Fetch: cfg.Fetch}
@@ -448,9 +430,10 @@ func parseProtocolRule(raw *resourcepb.Rule) (Rule, error) {
 		path := strings.TrimRight(rule.Endpoint.Path, "/")
 		rule.Methods = []string{"GET", "POST"}
 		rule.Paths = []PathGlob{NewPathGlob(path + "/info/refs"), NewPathGlob(path + "/git-upload-pack"), NewPathGlob(path + "/git-receive-pack")}
-	case GitHubAPIRuleType:
-		cfg := raw.GithubApi
-		if cfg == nil || raw.GitSmartHttp != nil {
+	case *resourcepb.Grant_Github:
+		rule.CredentialRef = raw.Github.GetCredentialRef()
+		cfg := raw.Github.GetRepository()
+		if cfg == nil || rule.CredentialRef.GetName() == "" {
 			return Rule{}, errors.New("expected githubApi settings")
 		}
 		pr := cfg.PullRequests

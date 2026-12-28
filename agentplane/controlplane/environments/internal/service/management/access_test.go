@@ -23,6 +23,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -515,7 +516,7 @@ func TestCreateRetryPreservesStorageReservations(t *testing.T) {
 	if _, err := rows.store.CreateTemplate(ctx, "storage", spec, nil); err != nil {
 		t.Fatal(err)
 	}
-	volume := func(purpose recordstore.VolumePurpose) uuid.UUID {
+	volume := func(purpose volumepb.VolumePurpose) uuid.UUID {
 		t.Helper()
 		v := recordstore.Volume{UID: uuid.New(), Purpose: purpose, Layout: layout, Kubernetes: recordstore.KubernetesVolume{StorageClass: "fast"}, CapacityBytes: 1 << 30}
 		if _, err := rows.store.CreateVolume(ctx, v); err != nil {
@@ -527,7 +528,7 @@ func TestCreateRetryPreservesStorageReservations(t *testing.T) {
 		}
 		return v.UID
 	}
-	workspace, harness := volume(recordstore.Workspace), volume(recordstore.HarnessStore)
+	workspace, harness := volume(volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE), volume(volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE)
 	req := &environmentpb.CreateEnvironmentRequest{
 		Name: "reserved", Template: "storage", WorkspaceVolumeUid: workspace.String(), HarnessStoreUid: harness.String(),
 	}
@@ -537,12 +538,12 @@ func TestCreateRetryPreservesStorageReservations(t *testing.T) {
 		t.Fatal(err)
 	}
 	changed := proto.CloneOf(req)
-	changed.WorkspaceVolumeUid = volume(recordstore.Workspace).String()
+	changed.WorkspaceVolumeUid = volume(volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE).String()
 	if _, err := access.Create(ctx, changed); !isConflict(err) {
 		t.Fatalf("changed workspace: got %v, want conflict", err)
 	}
 	changed = proto.CloneOf(req)
-	changed.HarnessStoreUid = volume(recordstore.HarnessStore).String()
+	changed.HarnessStoreUid = volume(volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE).String()
 	if _, err := access.Create(ctx, changed); !isConflict(err) {
 		t.Fatalf("changed HarnessStore: got %v, want conflict", err)
 	}

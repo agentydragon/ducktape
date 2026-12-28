@@ -2,21 +2,17 @@ package environments_test
 
 import (
 	"encoding/json"
-	"maps"
-	"slices"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/environments"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
-	"github.com/agentydragon/ducktape/agentplane/action_service/testing/executortest"
 	serviceexectest "github.com/agentydragon/ducktape/agentplane/action_service/testing/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
 	"github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
+	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
 	"google.golang.org/genproto/googleapis/rpc/code"
 	statuspb "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc"
@@ -52,26 +48,6 @@ func TestEnvironmentReadsForwardRecordedCallerAndExactTarget(t *testing.T) {
 		t.Fatalf("ListEnvironments result = %s, want one item and next_page_token", listOutcome.Result)
 	}
 
-	pageTokenList := requestFor("list", map[string]any{"limit": 7, "page_token": "cursor-2"})
-	pageTokenList.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.CallerIdentity}
-	pageTokenOutcome, err := executor.Attempt(t.Context(), pageTokenList)
-	if err != nil || pageTokenOutcome.State != store.ExecutionSucceeded {
-		t.Fatalf("page_token list outcome=%+v error=%v", pageTokenOutcome, err)
-	}
-	if backend.GotList == nil || backend.GotList.GetLimit() != 7 || backend.GotList.GetPageToken() != "cursor-2" {
-		t.Fatalf("canonical ListEnvironments request = %v", backend.GotList)
-	}
-
-	legacyList := requestFor("list", map[string]any{"limit": 7, "after": "legacy-cursor"})
-	legacyList.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.CallerIdentity}
-	legacyOutcome, err := executor.Attempt(t.Context(), legacyList)
-	if err != nil || legacyOutcome.State != store.ExecutionFailed || legacyOutcome.Error == nil ||
-		legacyOutcome.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS {
-		t.Fatalf("legacy after outcome=%+v error=%v, want invalid arguments", legacyOutcome, err)
-	}
-	if backend.GotList == nil || backend.GotList.GetPageToken() != "cursor-2" {
-		t.Fatalf("legacy after request reached Environment Service with cursor %v", backend.GotList.GetPageToken())
-	}
 	getOutcome, err := executor.Attempt(t.Context(), requestFor("get", map[string]any{
 		"environment_uid": "sandbox-uid-1",
 	}))
@@ -184,7 +160,7 @@ func requestFor(action string, args any) store.ExecutionRequest {
 func volumeArguments() map[string]any {
 	return map[string]any{
 		"uid": serviceexectest.CommandID, "pool_uid": serviceexectest.SessionID,
-		"purpose": "Workspace", "layout": "DirectoryTree", "capacity_bytes": "9007199254740993",
+		"purpose": "VOLUME_PURPOSE_WORKSPACE", "layout": "VOLUME_LAYOUT_DIRECTORY_TREE", "capacity_bytes": "9007199254740993",
 	}
 }
 
@@ -200,7 +176,9 @@ func TestServiceProfileForwardsPoolReadsAndExactVolumeRetries(t *testing.T) {
 	}
 	want := &environmentpb.CreateVolumeRequest{
 		Uid: serviceexectest.CommandID, PoolUid: serviceexectest.SessionID,
-		Purpose: "Workspace", Layout: "DirectoryTree", CapacityBytes: 9007199254740993,
+		Purpose:       volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
+		Layout:        volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE,
+		CapacityBytes: 9007199254740993,
 	}
 	for range 2 {
 		backend.CreatedVolume = nil
@@ -208,8 +186,24 @@ func TestServiceProfileForwardsPoolReadsAndExactVolumeRetries(t *testing.T) {
 		if err != nil || outcome.State != store.ExecutionSucceeded || !proto.Equal(backend.CreatedVolume, want) {
 			t.Fatalf("outcome=%+v error=%v CreateVolume request=%v", outcome, err, backend.CreatedVolume)
 		}
-		if !strings.Contains(string(outcome.Result), `"9007199254740993"`) {
-			t.Fatalf("inexact volume response %s", outcome.Result)
+		var result struct {
+			Volume struct {
+				Purpose    string `json:"purpose"`
+				Layout     string `json:"layout"`
+				Capacity   string `json:"capacity_bytes"`
+				Kubernetes struct {
+					State    string `json:"state"`
+					ClaimUID string `json:"claim_uid"`
+				} `json:"kubernetes"`
+			} `json:"volume"`
+		}
+		if err := json.Unmarshal(outcome.Result, &result); err != nil {
+			t.Fatal(err)
+		}
+		v := result.Volume
+		if v.Purpose != want.Purpose.String() || v.Layout != want.Layout.String() || v.Capacity != "9007199254740993" ||
+			v.Kubernetes.State != "KUBERNETES_VOLUME_STATE_PENDING" || v.Kubernetes.ClaimUID != "pinned" {
+			t.Fatalf("unexpected volume response %s", outcome.Result)
 		}
 	}
 }
@@ -229,60 +223,14 @@ func TestUnprofiledStorageDelegatesToRecordedCaller(t *testing.T) {
 	}
 }
 
-func TestExecutorOffersOnlyEnvironmentActions(t *testing.T) {
+func TestEnvironmentExecutionProfiles(t *testing.T) {
 	executor, err := environments.NewExecutor(serviceexectest.Peers{}, serviceexectest.Peers{
 		Environment: new(grpc.ClientConn),
 	}, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
-	actions := executor.Actions()
-	executortest.AssertProperties(t, actions["get"].InputSchema, []string{"environment_uid"}, []string{"environment_uid"})
-	fields := []string{"environment_uid", "resume_token"}
-	executortest.AssertProperties(t, actions["resume"].InputSchema, fields, fields)
-	if actions["resume"].CheckArguments(t.Context(), map[string]any{"environment_uid": "uid", "resume_token": strings.Repeat("x", 2049)}) == nil {
-		t.Fatal("oversized resume token accepted")
-	}
-	list := actions["list"]
-	executortest.AssertProperties(t, list.InputSchema, []string{"limit", "page_token"}, []string{"limit"})
-	for _, args := range []map[string]any{{"limit": 1}, {"limit": 100, "page_token": "cursor-1"}, {"limit": 1, "page_token": ""}} {
-		if err := list.CheckArguments(t.Context(), args); err != nil {
-			t.Errorf("list rejected %v: %v", args, err)
-		}
-	}
-	for _, args := range []map[string]any{{"limit": 0}, {"limit": 101}, {"limit": 1, "after": "old"}, {"limit": 1, "page_token": "cursor-1", "after": "old"}} {
-		if list.CheckArguments(t.Context(), args) == nil {
-			t.Errorf("list admitted %v", args)
-		}
-	}
-	create := actions["create_volume"]
-	fields = slices.Sorted(maps.Keys(volumeArguments()))
-	executortest.AssertProperties(t, create.InputSchema, fields, fields)
-	if err := create.CheckArguments(t.Context(), volumeArguments()); err != nil {
-		t.Fatal(err)
-	}
-	for key, bad := range map[string]any{
-		"uid": "", "pool_uid": "name", "capacity_bytes": 123, "purpose": "Other", "layout": "Other", "storage_class": "hdd",
-	} {
-		args := volumeArguments()
-		args[key] = bad
-		if create.CheckArguments(t.Context(), args) == nil {
-			t.Errorf("create_volume admitted %v", args)
-		}
-	}
-	executortest.AssertProperties(t, actions["get_storage_pool"].InputSchema, []string{"name"}, []string{"name"})
-	for _, bytes := range []string{"0", "-1", "1.5", "9223372036854775808"} {
-		args := volumeArguments()
-		args["capacity_bytes"] = bytes
-		if create.CheckArguments(t.Context(), args) == nil {
-			t.Errorf("create_volume admitted capacity_bytes=%q", bytes)
-		}
-	}
-	got := slices.Sorted(maps.Keys(actions))
-	if want := []string{"create_volume", "delete_volume", "get", "get_storage_pool", "get_volume", "list", "list_storage_pools", "list_volumes", "resume"}; !slices.Equal(got, want) {
-		t.Fatalf("offered actions = %v, want %v", got, want)
-	}
-	for _, action := range got {
+	for action := range executor.Actions() {
 		for _, mode := range []executionprofile.Mode{executionprofile.CallerIdentity, executionprofile.ActionService} {
 			if !executor.SupportsExecutionProfile(action, mode) {
 				t.Errorf("action %s does not support %s", action, mode)

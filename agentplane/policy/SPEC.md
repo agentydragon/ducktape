@@ -61,6 +61,20 @@ For the matching rules see [Environment access](../controlplane/environments/cli
 [inbox access](client/inboxaccess/policy.go), [session access](client/sessionaccess/policy.go)
 and [credential resolution](../egress/internal/policy/index.go).
 
+## Typed permissions
+
+A PolicySet contains one to 256 ordered grants. Each grant selects one permission.
+A storage inventory read takes no arguments. A Session or Environment permission
+uses the operations of that resource only. Every operation in an Environment grant
+applies to each listed selector; a single selector must match all of its constraints.
+Use separate grants for different operation/target pairs. Binding a Session requires
+a bound Identity constraint. Evaluate self against the caller even for a shared binding.
+
+Enforcers dispatch on the selected permission, retaining its original index for
+diagnostics. A missing permission or unknown constraint invalidates the set.
+Crossplane compiles its declaration before submission. The declaration encoding
+also fixes the historical create digest independently of the pinned record.
+
 ## Grants
 
 A `PolicyBinding` grants until deletion or expiry. It pins each PolicySet by UID.

@@ -21,9 +21,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// testRuleType is a real rule type, so the API server admits the sets these tests create. What its
-// reader makes of the rules is not under test here.
-const testRuleType = "egress"
+func testRuleType(g *resourcepb.Grant) bool { return g.GetHttp() != nil }
 
 // testCondition is the condition the reader under test keeps on each binding.
 var testCondition = Condition{Type: "SessionMailboxAccessReady", Rules: "test rules", Reason: "TestEnforced"}
@@ -197,10 +195,10 @@ func testConditionOf(binding *policypb.PolicyBinding) *resourcepb.Condition {
 	return nil
 }
 
-func (f *fixture) policySet(name string, rules ...*resourcepb.Rule) *policypb.PolicySet {
+func (f *fixture) policySet(name string, rules ...*resourcepb.Grant) *policypb.PolicySet {
 	return &policypb.PolicySet{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: f.namespace, Name: name},
-		Spec:     &resourcepb.PolicySetSpec{Rules: rules},
+		Spec:     &resourcepb.PolicySetSpec{Grants: rules},
 	}
 }
 
@@ -212,14 +210,14 @@ func (f *fixture) policyBinding(name string, sets ...string) *policypb.PolicyBin
 }
 
 // testRule is a rule of the test type, which the API server admits and parseHosts reads.
-func testRule() *resourcepb.Rule {
-	return &resourcepb.Rule{Type: testRuleType, Hosts: []string{"reader-test.invalid"}}
+func testRule() *resourcepb.Grant {
+	return &resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"reader-test.invalid"}}}}
 }
 
 // parseHosts reads a rule as its hosts, refusing one with none.
-func parseHosts(rule *resourcepb.Rule) ([]string, error) {
-	if len(rule.Hosts) == 0 {
+func parseHosts(rule *resourcepb.Grant) ([]string, error) {
+	if len(rule.GetHttp().Hosts) == 0 {
 		return nil, errors.New("names no host")
 	}
-	return rule.Hosts, nil
+	return rule.GetHttp().Hosts, nil
 }

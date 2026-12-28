@@ -33,7 +33,7 @@ type Config struct {
 }
 
 func (c Config) DatabasePoolLimits() (maxOpen, maxIdle int) {
-	return postgres.PoolLimitsOr(c.settings.GetDatabasePool(), 8, 4)
+	return postgres.PoolLimits(c.settings.GetDatabasePool())
 }
 
 func (c Config) DatabaseURL() string   { return c.databaseURL }
@@ -113,10 +113,6 @@ func (c Config) runtimeGatewayTLS() *peertls.ClientTLS {
 
 func (c Config) wakePolicy() store.WakePolicy {
 	budget := c.settings.GetWakeBudget()
-	if budget == nil {
-		// CLEANUP(added 2026-12-28): Require wake_budget once all settings files include it.
-		return store.WakePolicy{AttemptsPerCaller: 10, Window: time.Minute, Deadline: 10 * time.Minute}
-	}
 	return store.WakePolicy{
 		AttemptsPerCaller: int64(budget.GetAttemptsPerCaller()),
 		Window:            budget.GetWindow().AsDuration(),

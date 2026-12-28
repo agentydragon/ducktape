@@ -345,7 +345,7 @@ func TestVerifiedWorkingSetOwnsPayloadsAndRetainsOnlyCurrentRows(t *testing.T) {
 	if err := writer.Save(); err != nil {
 		t.Fatal(err)
 	}
-	if set, _ := writer.TakeWorkingSet(); set != nil {
+	if set, _ := writer.TakeWorkingSet(1<<20, 1024); set != nil {
 		t.Fatal("write transaction was allowed to share uncommitted content")
 	}
 	if err := tx.Commit(); err != nil {
@@ -366,7 +366,7 @@ func TestVerifiedWorkingSetOwnsPayloadsAndRetainsOnlyCurrentRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	row.Payload[1] = 'x'
-	first, reads := reader.TakeWorkingSet()
+	first, reads := reader.TakeWorkingSet(1<<20, 1024)
 	if first == nil || reads != (WorkingSetReads{Fetched: 2}) {
 		t.Fatalf("cold render counts: %+v, retained=%t", reads, first != nil)
 	}
@@ -380,7 +380,7 @@ func TestVerifiedWorkingSetOwnsPayloadsAndRetainsOnlyCurrentRows(t *testing.T) {
 	if err := reader.Prefetch([]content.ContentID{selected, added, added}); err != nil {
 		t.Fatal(err)
 	}
-	latest, reads := reader.TakeWorkingSet()
+	latest, reads := reader.TakeWorkingSet(1<<20, 1024)
 	if reads != (WorkingSetReads{Reused: 1, Fetched: 1, HadPrevious: true}) {
 		t.Fatalf("extended render counts: %+v", reads)
 	}
@@ -389,7 +389,27 @@ func TestVerifiedWorkingSetOwnsPayloadsAndRetainsOnlyCurrentRows(t *testing.T) {
 	}
 }
 
+func TestVerifiedWorkingSetByteLimit(t *testing.T) {
+	row, err := content.CanonicalContent(content.ContentText, json.RawMessage("1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Retention pins the backing array, even for a short slice.
+	row.Payload = make([]byte, 1, 4096)
+	row.Payload[0] = '1'
+	budget := workingSetBytes + entryBytes + len(row.ID) + len(row.Kind) + cap(row.Payload)
+	reader := NewCachedReader(t.Context(), nil, providerrequest.ContentReferences, nil)
+	reader.cache[row.ID] = row
+	if set, _ := reader.TakeWorkingSet(budget-1, 1); set != nil {
+		t.Fatal("retained a payload exceeding the byte budget")
+	}
+	if set, _ := reader.TakeWorkingSet(budget, 1); set == nil {
+		t.Fatal("rejected a working set exactly at both limits")
+	}
+}
+
 func TestVerifiedWorkingSetEntryLimit(t *testing.T) {
+	const maxWorkingSetEntries = 2
 	reader := NewCachedReader(t.Context(), nil, providerrequest.ContentReferences, nil)
 	for i := range maxWorkingSetEntries + 1 {
 		row, err := content.CanonicalContent(content.ContentText, json.RawMessage(fmt.Sprintf("%d", i)))
@@ -398,7 +418,7 @@ func TestVerifiedWorkingSetEntryLimit(t *testing.T) {
 		}
 		reader.cache[row.ID] = row
 	}
-	set, reads := reader.TakeWorkingSet()
+	set, reads := reader.TakeWorkingSet(1<<20, maxWorkingSetEntries)
 	if set != nil || reads != (WorkingSetReads{Fetched: maxWorkingSetEntries + 1}) {
 		t.Fatalf("oversized render counts: %+v, retained=%t", reads, set != nil)
 	}

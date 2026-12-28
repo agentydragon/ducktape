@@ -9,6 +9,7 @@ import "agentplane/proto/environment_lifecycle.proto";
 import "agentplane/proto/identity.proto";
 import "agentplane/proto/kubernetes.proto";
 import "agentplane/proto/session.proto";
+import "agentplane/proto/volume.proto";
 import "agentplane/proto/browser_access.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
@@ -799,9 +800,7 @@ message DeleteStoragePoolResponse {}
 // Retry with the same UUID and identical request. The claim name is derived from the UUID.
 message CreateVolumeRequest {
   string uid = 1 [(buf.validate.field).string.uuid = true];
-  string purpose = 2 [(buf.validate.field).string = {min_len: 1 in: ["Workspace", "HarnessStore"]}];
-  string layout = 3 [(buf.validate.field).string = {min_len: 1 in: ["DirectoryTree", "RawDiskImage", "BlockFilesystem"]}];
-  reserved 4;
+  reserved 2, 3, 4;
   reserved "storage_class";
   int64 capacity_bytes = 5 [
     (buf.validate.field).int64.gt = 0,
@@ -809,21 +808,18 @@ message CreateVolumeRequest {
   ];
   // Required for CreateVolume. Supply the exact UID of the storage pool.
   string pool_uid = 6 [(buf.validate.field).string.uuid = true];
+  agentplane.proto.VolumePurpose purpose = 7 [(buf.validate.field).enum = {defined_only: true not_in: [0]}];
+  agentplane.proto.VolumeLayout layout = 8 [(buf.validate.field).enum = {defined_only: true not_in: [0]}];
 }
 
 message Volume {
-  reserved 1;
-  reserved "request";
+  reserved 1, 2, 3, 4, 5, 7, 12, 13;
+  reserved "request", "namespace", "claim_name", "claim_uid", "backing_state", "environment_name";
   string uid = 11;
-  string purpose = 12;
-  string layout = 13;
+  agentplane.proto.VolumePurpose purpose = 15;
+  agentplane.proto.VolumeLayout layout = 16;
   int64 capacity_bytes = 14;
-  string namespace = 2;
-  string claim_name = 3;
-  string claim_uid = 4;
-  string backing_state = 5;
   string environment_uid = 6;
-  string environment_name = 7;
   bool deleting = 8;
   // Absent for unpooled Volumes created before pools existed or by legacy template defaults.
   optional string pool_uid = 9;
@@ -837,7 +833,20 @@ message KubernetesVolumeBacking {
   string namespace = 2;
   string claim_name = 3;
   string claim_uid = 4;
-  string state = 5;
+  reserved 5;
+  KubernetesVolumeState state = 6;
+}
+
+enum KubernetesVolumeState {
+  KUBERNETES_VOLUME_STATE_UNSPECIFIED = 0;
+  KUBERNETES_VOLUME_STATE_UNKNOWN = 1;
+  KUBERNETES_VOLUME_STATE_PROVISIONING = 2;
+  KUBERNETES_VOLUME_STATE_MISSING = 3;
+  KUBERNETES_VOLUME_STATE_REPLACED = 4;
+  KUBERNETES_VOLUME_STATE_TERMINATING = 5;
+  KUBERNETES_VOLUME_STATE_PENDING = 6;
+  KUBERNETES_VOLUME_STATE_BOUND = 7;
+  KUBERNETES_VOLUME_STATE_LOST = 8;
 }
 
 message CreateVolumeResponse { Volume volume = 1; }

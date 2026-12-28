@@ -42,7 +42,9 @@ const rpcListener = `rpc:
   spiffe: {ca_file: /etc/agentplane/tls/client-ca.crt}
 `
 
-const settingsWithoutPolicyService = `actions_target: actions:8080
+const (
+	databasePool                 = "database_pool: {max_open: 6, max_idle: 4}\n"
+	settingsWithoutPolicyService = databasePool + `actions_target: actions:8080
 docs_url: http://docs:8080
 docs_timeout: 10s
 ` + rpcListener + `operator_oidc:
@@ -50,6 +52,7 @@ docs_timeout: 10s
   audience: edge
   jwks_uri: https://operator.example/jwks
 ` + identityClaimsOffSettings + actionsSVIDSettings
+)
 
 const testSettings = settingsWithoutPolicyService + policyServiceSettings
 
@@ -101,8 +104,15 @@ func TestLoadConfigReadsDatabaseURLFromExplicitSecretInput(t *testing.T) {
 	}
 }
 
+func TestMissingDatabasePool(t *testing.T) {
+	settingsFile(t, strings.Replace(testSettings, databasePool, "", 1))
+	if _, err := loadConfig(); err == nil {
+		t.Fatal("accepted missing database_pool")
+	}
+}
+
 func TestOperatorServicesAreExactServiceSVIDs(t *testing.T) {
-	baseSettings := `actions_target: actions:8080
+	baseSettings := databasePool + `actions_target: actions:8080
 docs_url: http://docs:8080
 docs_timeout: 10s
 operator_oidc:

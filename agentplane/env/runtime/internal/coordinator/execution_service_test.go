@@ -26,12 +26,16 @@ func TestRuntimeExecutionServiceConfigCarriesResolvedReadiness(t *testing.T) {
 			URL: "ws://127.0.0.1:4501", ContainerSocket: "/run/executor.sock", Readiness: want,
 		},
 	}
+	config.ExecutionBackend.CommandTimeouts.Startup = 45 * time.Second
 	resolved, err := runtimeExecutionServiceConfig(config, "test-incarnation", nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if resolved.LegacyNamespace != "test-namespace" {
 		t.Fatalf("embedded service lost the launch credential namespace: %q", resolved.LegacyNamespace)
+	}
+	if resolved.CommandTimeouts != config.ExecutionBackend.CommandTimeouts {
+		t.Fatalf("lost command deadlines: %+v", resolved.CommandTimeouts)
 	}
 	if resolved.Readiness != want {
 		t.Fatalf("embedded service readiness = %+v, want configured values %+v", resolved.Readiness, want)

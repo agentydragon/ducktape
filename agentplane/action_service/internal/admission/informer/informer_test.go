@@ -15,31 +15,30 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
-	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
 var testAction = store.ActionIdentity{Group: "test-group", Name: "test-action"}
 
-func exactActions() *resourcepb.Rule {
-	return &resourcepb.Rule{Type: policies.RuleType, Policy: &resourcepb.ActionPolicy{
+func exactActions() *resourcepb.Grant {
+	return &resourcepb.Grant{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
 		Type: string(store.PolicyExactActions), Actions: map[string]*structpb.ListValue{testAction.Group: policyspec.ActionNames(testAction.Name)},
-	}}
+	}}}
 }
 
 // otherReaders is a rule another reader enforces, which this one skips but numbers its own rules around.
-func otherReaders() *resourcepb.Rule {
-	return &resourcepb.Rule{Type: "egress", Hosts: []string{"informer-test.invalid"}}
+func otherReaders() *resourcepb.Grant {
+	return &resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"informer-test.invalid"}}}}
 }
 
 // refusedSchema is an argument_schema rule the CRD admits and this service refuses: its schema is no JSON Schema.
-func refusedSchema() *resourcepb.Rule {
-	return &resourcepb.Rule{Type: policies.RuleType, Policy: &resourcepb.ActionPolicy{
+func refusedSchema() *resourcepb.Grant {
+	return &resourcepb.Grant{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
 		Type:    string(store.PolicyArgumentSchema),
 		Actions: map[string]*structpb.ListValue{testAction.Group: policyspec.ActionNames(testAction.Name)},
 		Schema:  policyspec.Object(`{"type": 5}`),
-	}}
+	}}}
 }
 
 func TestNothingIsAdmittedOrResolvedWhileAKindFails(t *testing.T) {
@@ -155,13 +154,10 @@ func TestWatchedAutoApprovalRulesKeepTheirExecutionProfileScope(t *testing.T) {
 	profiled := reader.ServiceAccount{Namespace: f.callers, Name: "profiled-caller"}
 	f.seed(f.policySet("legacy-rule", exactActions()))
 	f.seed(f.policyBinding(f.policy, "legacy-grant", legacy, "legacy-rule"))
-	f.seed(f.policySet("profiled-rule", &resourcepb.Rule{
-		Type: resolution.ActionAutoApproveRuleType,
-		Policy: &resourcepb.ActionPolicy{
-			Type: string(store.PolicyArgumentSchema), Actions: map[string]*structpb.ListValue{testAction.Group: policyspec.ActionNames(testAction.Name)},
-			ExecutionProfileId: new("caller"), Schema: policyspec.Object(`{"required":["model"],"properties":{"model":{"const":"approved"}}}`),
-		},
-	}))
+	f.seed(f.policySet("profiled-rule", &resourcepb.Grant{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
+		Type: string(store.PolicyArgumentSchema), Actions: map[string]*structpb.ListValue{testAction.Group: policyspec.ActionNames(testAction.Name)},
+		ExecutionProfileId: new("caller"), Schema: policyspec.Object(`{"required":["model"],"properties":{"model":{"const":"approved"}}}`),
+	}}}))
 	f.seed(f.policyBinding(f.policy, "profiled-grant", profiled, "profiled-rule"))
 	f.start()
 	f.eventually("the profile policy to sync", f.available)

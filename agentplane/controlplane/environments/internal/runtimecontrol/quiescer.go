@@ -19,9 +19,6 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// quiesceTimeout bounds each lifecycle call.
-const quiesceTimeout = 30 * time.Second
-
 func quiesceResult(response *sessionpb.QuiesceResponse) sandboxcontroller.QuiesceResult {
 	return sandboxcontroller.QuiesceResult{Quiescing: response.GetStage() != sessionpb.QuiesceStage_QUIESCE_STAGE_QUIESCED}
 }
@@ -29,12 +26,13 @@ func quiesceResult(response *sessionpb.QuiesceResponse) sandboxcontroller.Quiesc
 // LifecycleGateway uses one channel for controller-only RPCs. Each durable attempt
 // chooses exactly one transport, even on an ambiguous Unavailable response.
 type LifecycleGateway struct {
-	holder string
-	conn   *grpc.ClientConn
-	client environmentruntimepb.GatewayLifecycleServiceClient
+	holder         string
+	conn           *grpc.ClientConn
+	client         environmentruntimepb.GatewayLifecycleServiceClient
+	quiesceTimeout time.Duration
 }
 
-func NewLifecycleGateway(target string, controller *peertls.ClientTLS, holder string) (*LifecycleGateway, error) {
+func NewLifecycleGateway(target string, controller *peertls.ClientTLS, holder string, quiesceTimeout time.Duration) (*LifecycleGateway, error) {
 	tls := *controller
 	tls.ServerURI = peertls.RuntimeProxyURI
 	creds, err := tls.Credentials()
@@ -45,7 +43,10 @@ func NewLifecycleGateway(target string, controller *peertls.ClientTLS, holder st
 	if err != nil {
 		return nil, err
 	}
-	return &LifecycleGateway{holder: holder, conn: conn, client: environmentruntimepb.NewGatewayLifecycleServiceClient(conn)}, nil
+	return &LifecycleGateway{
+		holder: holder, conn: conn, client: environmentruntimepb.NewGatewayLifecycleServiceClient(conn),
+		quiesceTimeout: quiesceTimeout,
+	}, nil
 }
 
 func (g *LifecycleGateway) Close() error { return g.conn.Close() }
@@ -79,7 +80,7 @@ func (g *LifecycleGateway) Quiesce(ctx context.Context, sb *environmentapi.Envir
 	if idle != nil {
 		request.IfIdleSince = timestamppb.New(*idle)
 	}
-	ctx, cancel := context.WithTimeout(ctx, quiesceTimeout)
+	ctx, cancel := context.WithTimeout(ctx, g.quiesceTimeout)
 	defer cancel()
 	response, err := g.client.Quiesce(ctx, &environmentruntimepb.GatewayLifecycleServiceQuiesceRequest{
 		Fence:          g.fence(sb, environmentruntimepb.LifecycleFence_OPERATION_QUIESCE),

@@ -64,7 +64,8 @@ func runOwned(ctx context.Context, config Config, ready func(executorpb.Executor
 	}
 	return runWithReady(ctx, config, backend.StartOwned(backend.StartConfig{
 		Config: backend.Config{
-			URL: config.ExecutorURL, Owner: config.Owner, ContainerSocket: config.ContainerSocket, Shell: config.Shell,
+			CommandTimeouts: config.CommandTimeouts,
+			URL:             config.ExecutorURL, Owner: config.Owner, ContainerSocket: config.ContainerSocket, Shell: config.Shell,
 			Implementation: config.Implementation, LimitsJSON: config.LimitsJSON, Placement: config.Placement,
 		},
 		Binary: config.binary(), StateDir: config.WorkingDirectory, Environment: config.Environment, Supervisor: supervisor, CommandSupervisor: config.CommandSupervisor, LaunchProcess: launchProcess,

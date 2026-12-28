@@ -6,7 +6,7 @@ import type { Credential } from "../../egress/api/egress_rules_pb";
 import type { PolicySet } from "../../policy/api/policy_service_pb";
 import { useCredentialMetadata } from "../egress/credential_watch";
 import { TimeAgo } from "../ui/time_ago";
-import { hasVisibleEgressResolution } from "./metadata";
+import { displayRules, hasVisibleEgressResolution } from "./metadata";
 import { policyRuleTitle, PolicyRulePreview, PolicyRuleRenderer } from "./rule_renderer";
 
 export interface SetBinding {
@@ -36,7 +36,7 @@ function PolicySetRules({
       <Text size="xs" c="dimmed">
         Configured rules only; binding references and runtime policy determine which rules apply.
       </Text>
-      {(policySet.spec?.rules ?? []).map((rule, index) => (
+      {displayRules(policySet).map((rule, index) => (
         <Stack key={index} gap={2} pl="sm">
           <Text size="xs" c="dimmed">
             rules[{index}] · {policyRuleTitle(rule)}
@@ -56,7 +56,7 @@ function PolicySetPreview({
   policySet: PolicySet;
   egressLabel: (index: number) => string;
 }): JSX.Element {
-  const rules = policySet.spec?.rules ?? [];
+  const rules = displayRules(policySet);
   return (
     <Stack gap={2}>
       <Text size="sm" fw={600}>
@@ -224,7 +224,7 @@ export function PolicySetBadge({
                     {diagnostic}
                   </Text>
                 )}
-                {policySet.spec?.rules.some((rule) => hasVisibleEgressResolution(rule.type)) && (
+                {displayRules(policySet).some((rule) => hasVisibleEgressResolution(rule.type)) && (
                   <Text size="xs" c="dimmed">
                     Egress catalog diagnostics do not verify credentials, proxy propagation, or access for a particular
                     request.

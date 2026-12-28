@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { VolumeLayout, VolumePurpose } from "../../proto/volume_pb";
 import { connectProtoResponse } from "../testing/connect_proto";
 import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -12,6 +13,7 @@ import {
   CreateVolumeRequestSchema,
   CreateVolumeResponseSchema,
   DeleteVolumeRequestSchema,
+  KubernetesVolumeState as State,
   VolumeSchema,
 } from "../../controlplane/environments/api/environment_service_pb";
 import { PolicyService } from "../../policy/api/policy_service_pb";
@@ -32,13 +34,16 @@ afterEach(() => vi.unstubAllGlobals());
 it("sends retained volume mutations once over binary Connect", async () => {
   const fields = {
     uid: "98f6fba0-f271-4533-a721-b15667023ab1",
-    purpose: "Workspace",
+    purpose: VolumePurpose.WORKSPACE,
     poolUid: "pool-a",
-    layout: "DirectoryTree",
+    layout: VolumeLayout.DIRECTORY_TREE,
     capacityBytes: 9007199254740993n,
   };
   const allocation = create(CreateVolumeRequestSchema, fields);
-  const created = create(VolumeSchema, { ...fields, claimUid: "pinned" });
+  const created = create(VolumeSchema, {
+    ...fields,
+    backing: { case: "kubernetes", value: { claimUid: "pinned", state: State.BOUND } },
+  });
   const fetchMock = vi
     .fn<typeof fetch>()
     .mockResolvedValueOnce(
@@ -67,7 +72,9 @@ it("sends retained volume mutations once over binary Connect", async () => {
 });
 
 it.each(["", "other"])("rejects an unconfirmed CreateVolume reply with UID %j", async (uid) => {
-  const response = create(CreateVolumeResponseSchema, { volume: { uid, claimUid: "pinned" } });
+  const response = create(CreateVolumeResponseSchema, {
+    volume: { uid, backing: { case: "kubernetes", value: { claimUid: "pinned", state: State.BOUND } } },
+  });
   const fetchMock = vi.fn().mockResolvedValue(connectProtoResponse(toBinary(CreateVolumeResponseSchema, response)));
   vi.stubGlobal("fetch", fetchMock);
   await expect(createVolume(create(CreateVolumeRequestSchema, { uid: "expected" }))).rejects.toThrow(

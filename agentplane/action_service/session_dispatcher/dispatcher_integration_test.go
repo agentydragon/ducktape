@@ -9,7 +9,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
-	"github.com/agentydragon/ducktape/agentplane/action_service/session_dispatcher/contract"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/access"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
@@ -187,7 +186,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 		}
 		request := store.ExecutionRequest{
 			RequestID: uuid.New(), ExecutionID: uuid.New(), Arguments: encoded, Caller: caller,
-			Action: store.ActionIdentity{Group: contract.GroupSessions, Name: action},
+			Action: store.ActionIdentity{Group: "sessions", Name: action},
 		}
 		outcome, err := executor.Attempt(t.Context(), request)
 		if err != nil {
@@ -197,7 +196,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	}
 	command := uuid.NewString()
 
-	submitted, request := run(contract.ActionSubmitInput, map[string]any{
+	submitted, request := run("submit_input", map[string]any{
 		"session_id": owned, "command_id": command, "text": "Do the requested work.",
 	})
 	if submitted.State != store.ExecutionSucceeded {
@@ -224,7 +223,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 		}
 	}
 	record := &dispatcherpb.GetSessionResponse{}
-	read(contract.ActionDispatcherSession, map[string]any{"session_id": owned}, record)
+	read("get_session", map[string]any{"session_id": owned}, record)
 	if record.GetSession().GetSessionId() != owned || record.GetSession().GetStatus() == nil {
 		t.Fatalf("Dispatcher Session record = %v", record)
 	}
@@ -232,11 +231,11 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 		var result actionstatus.Result
 		return out.State == store.ExecutionSucceeded && json.Unmarshal(out.Result, &result) == nil && result.RPCError.Code == "NOT_FOUND"
 	}
-	if hidden, _ := run(contract.ActionDispatcherSession, map[string]any{"session_id": foreign}); !notFound(hidden) {
+	if hidden, _ := run("get_session", map[string]any{"session_id": foreign}); !notFound(hidden) {
 		t.Fatalf("foreign Session lookup = %+v", hidden)
 	}
 	dispatch := &dispatcherpb.GetDispatchResponse{}
-	read(contract.ActionGetDispatch, map[string]any{"command_id": command}, dispatch)
+	read("get_dispatch", map[string]any{"command_id": command}, dispatch)
 	if !proto.Equal(queued, dispatch) {
 		t.Fatalf("Action returned %v, want Dispatcher response %v", dispatch, queued)
 	}
@@ -245,7 +244,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	args := map[string]any{"limit": 1}
 	for range 2 {
 		page := &dispatcherpb.ListSessionsResponse{}
-		read(contract.ActionListSessions, args, page)
+		read("list_sessions", args, page)
 		if len(page.Sessions) != 1 {
 			t.Fatalf("Dispatcher page = %v", page)
 		}
@@ -258,7 +257,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 		t.Fatalf("visible Session IDs = %v, final token = %v", visible, args["page_token"])
 	}
 
-	if refused, _ := run(contract.ActionSubmitInput, map[string]any{"session_id": foreign, "command_id": uuid.NewString(), "text": "foreign"}); !notFound(refused) {
+	if refused, _ := run("submit_input", map[string]any{"session_id": foreign, "command_id": uuid.NewString(), "text": "foreign"}); !notFound(refused) {
 		t.Fatalf("submit_input for another Identity's Session: %+v", refused)
 	}
 	foreignCommand := uuid.NewString()
@@ -267,14 +266,14 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if refused, _ := run(contract.ActionCancelDispatch, map[string]any{"command_id": foreignCommand}); !notFound(refused) {
+	if refused, _ := run("cancel_dispatch", map[string]any{"command_id": foreignCommand}); !notFound(refused) {
 		t.Fatalf("cancel_dispatch for another Identity's command: %+v", refused)
 	}
 	if receipt, err := app.GetDispatch(t.Context(), &dispatcherpb.GetDispatchRequest{CommandId: foreignCommand}); err != nil || receipt.GetDispatch().GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER {
 		t.Fatalf("foreign command after denied cancellation: %v %v", receipt, err)
 	}
 	cancelled := &dispatcherpb.CancelDispatchResponse{}
-	read(contract.ActionCancelDispatch, map[string]any{"command_id": command}, cancelled)
+	read("cancel_dispatch", map[string]any{"command_id": command}, cancelled)
 	if cancelled.GetDispatch().GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_CANCELLED_IN_DISPATCHER {
 		t.Fatalf("cancel_dispatch of the Identity's own command: %v", cancelled)
 	}

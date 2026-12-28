@@ -1,5 +1,5 @@
 import { useLaunchStorage } from "./launch_storage";
-import { storageClass } from "./volumes";
+import { purposeName, storageClass } from "./volumes";
 import { ResourceWarningBadge, useResourceWarnings } from "./resources";
 import { SandboxStatusTrigger } from "./status_tooltip";
 import {
@@ -306,7 +306,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
               const volume = recovering.confirmed[index];
               return (
                 <Text key={request.uid} size="sm" style={{ overflowWrap: "anywhere" }}>
-                  {request.purpose}: {request.uid} ·{" "}
+                  {purposeName(request.purpose)}: {request.uid} ·{" "}
                   {volume
                     ? "Created · " + storageClass(volume)
                     : index === recovering.confirmed.length

@@ -48,11 +48,11 @@ func TestLivePolicyRevocationClosesIdleKubernetesWatchesOnEachReplica(t *testing
 	}
 	credentialUID := credentialResponse.GetRecord().GetIdentity().GetUid()
 	revocableRule := rule(revokedPath, account)
-	revocableRule.CredentialRef.Uid = credentialUID
+	revocableRule.GetHttp().CredentialRef.Uid = credentialUID
 	retainedRule := rule(retainedPath, account)
-	retainedRule.CredentialRef.Uid = credentialUID
-	l.policy.SeedDatabasePolicySet(t, "revocable", &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{revocableRule}})
-	l.policy.SeedDatabasePolicySet(t, "retained", &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{retainedRule}})
+	retainedRule.GetHttp().CredentialRef.Uid = credentialUID
+	l.policy.SeedDatabasePolicySet(t, "revocable", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{revocableRule}})
+	l.policy.SeedDatabasePolicySet(t, "retained", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{retainedRule}})
 	identity := l.workload.Subject.Identity
 	subject := &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: identity.UID}}}
 	retainedSet := l.policy.DatabasePolicySet(t, "retained")
@@ -187,9 +187,7 @@ func TestLivePolicyRevocationClosesIdleKubernetesWatchesOnEachReplica(t *testing
 		})
 	}
 	set := l.policy.DatabasePolicySet(t, "revocable")
-	updatedRule := rule("/other", account)
-	updatedRule.CredentialRef.Uid = set.Spec.Rules[0].CredentialRef.Uid
-	set.Spec.Rules[0] = updatedRule
+	set.Spec.Grants[0].GetHttp().Paths = []string{"/other"}
 	revocation, stopRevocation := context.WithTimeout(t.Context(), settings.PolicyChangeBound)
 	defer stopRevocation()
 	l.policy.UpdateDatabasePolicySet(t, set)
@@ -245,7 +243,7 @@ func TestActiveRequestRevokedWhenPinnedCredentialUIDChanges(t *testing.T) {
 	credential.UID = "00000000-0000-4000-8000-000000000001"
 	l.index.PutCredential(credential)
 	watchRule := rule("/watch", credential.Name)
-	watchRule.CredentialRef.Uid = credential.UID
+	watchRule.GetHttp().CredentialRef.Uid = credential.UID
 	l.allow(watchRule)
 	canceled := make(chan struct{})
 	upstream, _ := l.upstream(t, fixtureHost, true, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {

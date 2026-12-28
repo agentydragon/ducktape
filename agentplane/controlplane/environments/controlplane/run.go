@@ -140,12 +140,15 @@ func (c Config) run(ctx context.Context, ready chan<- EnvironmentAPI) error {
 		return err
 	}
 	gatewayTLS := peertls.ClientTLSFromConfig(s.GetRunnerGatewayTls())
-	gateway, err := runtimecontrol.NewLifecycleGateway(s.GetLifecycleGatewayTarget(), gatewayTLS, owner)
+	gateway, err := runtimecontrol.NewLifecycleGateway(s.GetLifecycleGatewayTarget(), gatewayTLS, owner, s.GetQuiesceTimeout().AsDuration())
 	if err != nil {
 		return err
 	}
 	defer gateway.Close()
-	watcher := runtimecontrol.RuntimeWatcher{Security: peertls.SecurityFromConfig(s.GetRunnerSecurity()), Gateway: gateway}
+	watcher := runtimecontrol.RuntimeWatcher{
+		Security: peertls.SecurityFromConfig(s.GetRunnerSecurity()), Gateway: gateway,
+		HeartbeatTimeout: s.GetRuntimeWatchHeartbeatTimeout().AsDuration(),
+	}
 	states := sandboxcontroller.NewRuntimeStates(watcher, time.Now)
 	if err := mgr.Add(states); err != nil {
 		return err

@@ -35,12 +35,8 @@ func DriverURL(dsn string) string {
 	return dsn
 }
 
-// PoolLimitsOr uses the previous limits only for settings files predating database_pool.
-// Protovalidate requires both fields when present, including an explicit zero for no idle connections.
-func PoolLimitsOr(pool *databasepool.DatabasePool, legacyOpen, legacyIdle int) (maxOpen, maxIdle int) {
-	if pool == nil {
-		return legacyOpen, legacyIdle
-	}
+// PoolLimits converts validated serving pool settings to database/sql limits.
+func PoolLimits(pool *databasepool.DatabasePool) (maxOpen, maxIdle int) {
 	return int(pool.GetMaxOpen()), int(pool.GetMaxIdle())
 }
 

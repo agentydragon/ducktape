@@ -1,4 +1,5 @@
 import "./switch_probe";
+import { VolumeLayout, VolumePurpose } from "../../proto/volume_pb";
 import { registerRoutes, rpcRoute, UNANSWERED } from "./fetch_mock";
 import { ThreadService } from "../../thread_service/api/threads_pb";
 import { WebPushService } from "../../action_service/api/web_push_service_pb";
@@ -87,6 +88,7 @@ import { ConnectionService } from "../../mcp_edge/api/connection_service_pb";
 import {
   EnvironmentService,
   RuntimeAdmission,
+  KubernetesVolumeState as State,
   VolumeSchema,
   ResourceStatus,
   WatchEnvironmentResourceSummariesResponseSchema,
@@ -113,7 +115,7 @@ import {
   WatchThreadMetadataResponseSchema,
   WatchOperatorThreadStatesResponseSchema,
 } from "../../app/api/app_service_pb";
-import { HeadlampSchema, VolumeLayout } from "../../app/public_config_pb";
+import { HeadlampSchema } from "../../app/public_config_pb";
 import { ItemKind, TurnStatus } from "../../proto/event_pb";
 import { MigrationService } from "../../postgres/migrationstatus/migrations_pb";
 import { Harness, HarnessState, ProcessState, SetupState } from "../../proto/session_pb";
@@ -344,34 +346,27 @@ type Flag =
 const retainedVolumes = [
   {
     poolUid: "test-pool-uid",
-    backing: { case: "kubernetes" as const, value: { storageClass: "hdd" } },
+    backing: { case: "kubernetes" as const, value: { storageClass: "hdd", claimUid: "claim-1", state: State.BOUND } },
     uid: "98f6fba0-f271-4533-a721-b15667023ab1",
-    purpose: "Workspace",
+    purpose: VolumePurpose.WORKSPACE,
     capacityBytes: 107374182400n,
-    layout: "DirectoryTree",
-    claimUid: "claim-1",
-    backingState: "Bound",
+    layout: VolumeLayout.DIRECTORY_TREE,
   },
   {
     poolUid: "test-fast-pool-uid",
-    backing: { case: "kubernetes" as const, value: { storageClass: "ssd" } },
+    backing: { case: "kubernetes" as const, value: { storageClass: "ssd", claimUid: "claim-2", state: State.BOUND } },
     uid: "de124a9d-f271-4533-a721-b15667023ab2",
-    purpose: "HarnessStore",
+    purpose: VolumePurpose.HARNESS_STORE,
     capacityBytes: 10737418240n,
-    layout: "DirectoryTree",
-    claimUid: "claim-2",
-    backingState: "Bound",
-    environmentName: "ready-sandbox",
-    environmentUid: "ready-sandbox-uid",
+    layout: VolumeLayout.DIRECTORY_TREE,
+    environmentUid: requiredSandbox("ready-sandbox").uid,
   },
   {
-    backing: { case: "kubernetes" as const, value: { storageClass: "ssd" } },
+    backing: { case: "kubernetes" as const, value: { storageClass: "ssd", claimUid: "claim-3", state: State.BOUND } },
     uid: "fc25c091-bb49-4553-8bed-f4d704ed26c5",
-    purpose: "HarnessStore",
+    purpose: VolumePurpose.HARNESS_STORE,
     capacityBytes: 10737418240n,
-    layout: "RawDiskImage",
-    claimUid: "claim-3",
-    backingState: "Bound",
+    layout: VolumeLayout.RAW_DISK_IMAGE,
   },
 ].map((volume) => create(VolumeSchema, volume));
 
@@ -662,9 +657,10 @@ registerRoutes(
       layout,
       capacityBytes,
       poolUid,
-      backing: { case: "kubernetes", value: { storageClass: "test-storage" } },
-      claimUid: "created-claim",
-      backingState: "Pending",
+      backing: {
+        case: "kubernetes",
+        value: { storageClass: "test-storage", claimUid: "created-claim", state: State.PENDING },
+      },
     });
     retainedVolumes.push(volume);
     publishStreams(EnvironmentService.method.watchVolumes);

@@ -68,6 +68,7 @@ def test_default_runtime_settings(runtime: dict[str, Any]) -> None:
     config = json_format.ParseDict(runtime, config_pb2.Configuration())
     assert config.harness_environment.values["HOME"] == "/state/home"
     assert not config.HasField("session_reconcile_concurrency")
+    assert not config.HasField("deadlines")
     assert not config.HasField("codex_readiness")
     assert config.environment.supervision == "systemd"
     assert config.environment.HasField("console_autologin")
@@ -75,13 +76,19 @@ def test_default_runtime_settings(runtime: dict[str, Any]) -> None:
 
 
 def test_runtime_overrides_reach_the_vm_guest() -> None:
+    deadlines = config_pb2.RuntimeDeadlines(
+        session_startup=duration_pb2.Duration(seconds=110),
+        command_startup=duration_pb2.Duration(seconds=40),
+        command_message=duration_pb2.Duration(nanos=250_000_000),
+        command_fence=duration_pb2.Duration(seconds=150),
+    )
     readiness = config_pb2.CodexReadiness(
         exec_server_ready_timeout=duration_pb2.Duration(seconds=60),
         exec_server_probe_timeout=duration_pb2.Duration(seconds=5),
         exec_server_dependency_timeout=duration_pb2.Duration(seconds=120),
     )
     data = environment_guest.guest_config_data(
-        replace(staging.ENV, vm_console_autologin=True),
+        replace(staging.ENV, vm_console_autologin=True, runtime_deadlines=deadlines),
         session_reconcile_concurrency=2048,
         codex_readiness=readiness,
         codex_config_values=PRODUCTION_CONFIG,
@@ -90,6 +97,7 @@ def test_runtime_overrides_reach_the_vm_guest() -> None:
     assert config.environment.supervision == "systemd"
     assert config.environment.console_autologin is True
     assert config.session_reconcile_concurrency == 2048
+    assert config.deadlines == deadlines
     assert config.codex_readiness == readiness
     assert config.environment.block_devices == [guest_contract.KUBEVIRT["disks"]["workspace"]["device"]]
 

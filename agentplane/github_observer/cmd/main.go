@@ -9,8 +9,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/snapshot"
-
 	"github.com/agentydragon/ducktape/agentplane/github_observer/api/readspb"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/publicrepo"
 
@@ -178,8 +176,6 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		return err
 	}
 	methods[readspb.GitHubReadsService_GetRepositoryVisibility_FullMethodName] = reads
-	methods[readspb.GitHubObservationsService_GetBranch_FullMethodName] = reads
-	methods[readspb.GitHubObservationsService_GetPullRequest_FullMethodName] = reads
 	methods[readspb.GitHubHintsService_Nudge_FullMethodName] = reads
 	visibility, err := publicrepo.NewVisibility(publicrepo.GitHubAPIBaseURL)
 	if err != nil {
@@ -204,9 +200,6 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	healthpb.RegisterHealthServer(grpcServer, health)
 	readspb.RegisterGitHubHintsServiceServer(grpcServer, hints)
 	readspb.RegisterGitHubReadsServiceServer(grpcServer, &publicrepo.Server{Visibility: visibility})
-	if c.githubEnabled() {
-		readspb.RegisterGitHubObservationsServiceServer(grpcServer, &snapshot.Server{DB: db, AppID: int64(app.GetAppId()), MaxAge: durations.AppFreshness(app)})
-	}
 	routes := newRoutes(webhookHandler)
 	server := &http.Server{Handler: observability.HTTPHandler(routes), ReadHeaderTimeout: readHeaderTimeout}
 

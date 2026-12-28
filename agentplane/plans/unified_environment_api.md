@@ -101,14 +101,14 @@ spec:
         operations: [create]
         volumes:
           - pool: { uid: P }
-            purpose: Workspace
-            layout: DirectoryTree
+            purpose: VOLUME_PURPOSE_WORKSPACE
+            layout: VOLUME_LAYOUT_DIRECTORY_TREE
             maxCapacityBytes: "21474836480"
       - type: volume
         operations: [read, attach, delete]
         volumes:
           - pool: { uid: P }
-            purpose: Workspace
+            purpose: VOLUME_PURPOSE_WORKSPACE
             createdBy: { self: true }
 ```
 
@@ -176,7 +176,7 @@ call consumes the remaining budget. An exact retry after a lost response
 returns W. A new 20 GiB allocation by B now gets `RESOURCE_EXHAUSTED`.
 
 ```text
-CreateVolume {uid: W, poolUid: P, purpose: Workspace, layout: DirectoryTree, capacityBytes: "21474836480"}
+CreateVolume {uid: W, poolUid: P, purpose: VOLUME_PURPOSE_WORKSPACE, layout: VOLUME_LAYOUT_DIRECTORY_TREE, capacityBytes: "21474836480"}
 → {volume: {uid: W, poolUid: P, createdByIdentityUid: A}}
 ```
 
@@ -285,11 +285,11 @@ Here is the same flow with the proposed typed Pod spec, durable pool D
 and two fresh Volume UIDs.
 
 ```text
-CreateVolume {uid: V, poolUid: D, purpose: Workspace, layout: DirectoryTree, capacityBytes: "21474836480"}
+CreateVolume {uid: V, poolUid: D, purpose: VOLUME_PURPOSE_WORKSPACE, layout: VOLUME_LAYOUT_DIRECTORY_TREE, capacityBytes: "21474836480"}
 → {volume: {uid: V, poolUid: D}}
-CreateVolume {uid: H, poolUid: D, purpose: HarnessStore, layout: DirectoryTree, capacityBytes: "8589934592"}
+CreateVolume {uid: H, poolUid: D, purpose: VOLUME_PURPOSE_HARNESS_STORE, layout: VOLUME_LAYOUT_DIRECTORY_TREE, capacityBytes: "8589934592"}
 → DEADLINE_EXCEEDED
-CreateVolume {uid: H, poolUid: D, purpose: HarnessStore, layout: DirectoryTree, capacityBytes: "8589934592"}
+CreateVolume {uid: H, poolUid: D, purpose: VOLUME_PURPOSE_HARNESS_STORE, layout: VOLUME_LAYOUT_DIRECTORY_TREE, capacityBytes: "8589934592"}
 → {volume: {uid: H, poolUid: D}}
 CreateEnvironment {name: review-17, actingIdentityUid: I, workspaceVolumeUid: V, harnessStoreUid: H,
   compute: {kubernetesPod: {
@@ -532,7 +532,7 @@ rules:
     operations: [delete]
     volumes:
       - pool: { uid: <builds-pool-uid> }
-        purpose: Workspace
+        purpose: VOLUME_PURPOSE_WORKSPACE
         createdBy: { self: true }
 ```
 

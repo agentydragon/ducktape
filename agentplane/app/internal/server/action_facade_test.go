@@ -14,6 +14,7 @@ import (
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 
 	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
@@ -536,7 +537,7 @@ func (s *generatedEnvironmentService) ListVolumes(ctx context.Context, req *envi
 func (s *generatedEnvironmentService) CreateVolume(_ context.Context, req *environmentpb.CreateVolumeRequest) (*environmentpb.CreateVolumeResponse, error) {
 	return &environmentpb.CreateVolumeResponse{Volume: &environmentpb.Volume{
 		Uid: req.Uid, Purpose: req.Purpose, Layout: req.Layout, CapacityBytes: req.CapacityBytes,
-		PoolUid: proto.String(req.PoolUid), ClaimUid: "pinned",
+		PoolUid: proto.String(req.PoolUid), Backing: &environmentpb.Volume_Kubernetes{Kubernetes: &environmentpb.KubernetesVolumeBacking{ClaimUid: "pinned"}},
 	}}, nil
 }
 
@@ -552,11 +553,20 @@ func TestVolumeConnectUsesAppCredentialsAndDeadline(t *testing.T) {
 	if err := proto.Unmarshal(response.Body.Bytes(), &page); err != nil || page.GetNextAfterUid() != "next" {
 		t.Fatalf("page: %v, %v", &page, err)
 	}
-	req := &environmentpb.CreateVolumeRequest{Uid: "volume-a", CapacityBytes: 1 << 40, Purpose: "Workspace", PoolUid: "pool-a", Layout: "DirectoryTree"}
+	req := &environmentpb.CreateVolumeRequest{
+		Uid: "volume-a", CapacityBytes: 1 << 40,
+		Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
+		PoolUid: "pool-a",
+		Layout:  volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE,
+	}
 	response = forwardConnect(t, upstream, prefix, environmentpb.EnvironmentService_CreateVolume_FullMethodName, req)
 	var created environmentpb.CreateVolumeResponse
 	want := &environmentpb.Volume{
-		Uid: "volume-a", CapacityBytes: 1 << 40, Purpose: "Workspace", PoolUid: proto.String("pool-a"), Layout: "DirectoryTree", ClaimUid: "pinned",
+		Uid: "volume-a", CapacityBytes: 1 << 40,
+		Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
+		PoolUid: proto.String("pool-a"),
+		Layout:  volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE,
+		Backing: &environmentpb.Volume_Kubernetes{Kubernetes: &environmentpb.KubernetesVolumeBacking{ClaimUid: "pinned"}},
 	}
 	if err := proto.Unmarshal(response.Body.Bytes(), &created); err != nil || !proto.Equal(created.GetVolume(), want) {
 		t.Fatalf("volume: %v, %v", &created, err)

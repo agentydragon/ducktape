@@ -504,13 +504,16 @@ layout and exact positive byte count. For example:
 {
   "uid": "b89feaa4-47cf-4711-9cc4-e404b4d41714",
   "pool_uid": "39116e9c-6f2d-4d70-8fbd-ce81eaf29870",
-  "purpose": "Workspace",
-  "layout": "DirectoryTree",
+  "purpose": "VOLUME_PURPOSE_WORKSPACE",
+  "layout": "VOLUME_LAYOUT_DIRECTORY_TREE",
   "capacity_bytes": "21474836480"
 }
 ```
 
-Keep the byte count as a decimal string. If provisioning is uncertain, check `get_volume`
+Use the enum names advertised in the Action schema for purpose and layout. Numeric values
+and `UNSPECIFIED` are invalid. Keep the byte count as a decimal string. The returned Volume
+reports the attachment by `environment_uid` and the claim and state under `kubernetes`.
+If provisioning is uncertain, check `get_volume`
 by UID and retry creation with the identical request. A fresh UID allocates another Volume.
 Deletion targets one UID and destroys its backing data. Check that same UID if deletion
 remains unconfirmed.
