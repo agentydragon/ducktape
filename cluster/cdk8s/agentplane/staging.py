@@ -812,6 +812,7 @@ def environment() -> Environment:
         runtime_catalog=_RUNTIME_CATALOG,
         resource_metrics_enabled=True,
         independent_volume_defaults=True,
+        storage_pool_writers=frozenset({CROSSPLANE_PROVIDER_AGENTPLANE_URI}),
         native_session_handoff=True,
         hostname_spread_services=frozenset(
             {
