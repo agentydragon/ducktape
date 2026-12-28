@@ -179,6 +179,7 @@ func Run(ctx context.Context, config settings.Config) error {
 		ThreadOpener: threadStore,
 	})
 	threadMetadata := threadhttp.NewHandler(threadhttp.Dependencies{
+		ThreadPageSize: int(s.GetThreadPageSize()), NoticePageSize: s.GetNoticePageSize(),
 		Store: threadStore, Dispatcher: dispatcher,
 		Updates: wakeupHub, DrainDone: server.DrainDone(),
 	})

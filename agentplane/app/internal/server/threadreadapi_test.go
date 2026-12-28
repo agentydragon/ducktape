@@ -31,7 +31,8 @@ type threadReadStoreFake struct {
 	threadhttp.OperatorThreadStateStore
 	mu sync.Mutex
 	// rows are in listing order, newest first.
-	rows []threads.Thread
+	rows   []threads.Thread
+	limits []int
 }
 
 func (f *threadReadStoreFake) GetThread(_ context.Context, id uuid.UUID) (*threads.Thread, error) {
@@ -49,6 +50,7 @@ func (f *threadReadStoreFake) GetThread(_ context.Context, id uuid.UUID) (*threa
 func (f *threadReadStoreFake) ListPage(_ context.Context, limit int, after *threads.PageCursor) (threads.Page, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.limits = append(f.limits, limit)
 	start := 0
 	if after != nil {
 		start = slices.IndexFunc(f.rows, func(row threads.Thread) bool { return row.ID == after.ID }) + 1
@@ -114,13 +116,13 @@ func TestThreadMetadataConnect(t *testing.T) {
 			fixture := testauth.New(t)
 			changes := &threadMetadataChangesFake{updates: make(chan struct{}, 1), unsubscribed: make(chan struct{})}
 			changes.connected.Store(true)
-			// One more than a page, so the opening reads two.
+			// Equal timestamps exercise the ID tiebreaker across three short pages.
 			store := &threadReadStoreFake{}
-			for range threads.MaxPage + 1 {
+			for range 5 {
 				store.rows = append(store.rows, threads.Thread{ID: uuid.New(), CreatedAt: time.Unix(1, 0).UTC()})
 			}
 			server := newHTTPServer(fixture.Auth)
-			handler := threadhttp.NewHandler(threadhttp.Dependencies{Store: store, Updates: changes, DrainDone: server.DrainDone()})
+			handler := threadhttp.NewHandler(threadhttp.Dependencies{ThreadPageSize: 2, Store: store, Updates: changes, DrainDone: server.DrainDone()})
 			handler.RegisterRoutes(server)
 			httpServer := httptest.NewServer(server.Handler(fixture.Auth))
 			t.Cleanup(httpServer.Close)
@@ -172,7 +174,13 @@ func TestThreadMetadataConnect(t *testing.T) {
 				t.Fatalf("opening: got %d upserts, want every Thread newest first", len(got))
 			}
 
-			renamed := store.rows[threads.MaxPage].ID
+			store.mu.Lock()
+			limits := slices.Clone(store.limits)
+			store.mu.Unlock()
+			if !slices.Equal(limits, []int{2, 2, 2}) {
+				t.Fatalf("opening page sizes: %v", limits)
+			}
+			renamed := store.rows[4].ID
 			if _, err := store.Rename(t.Context(), renamed, proto.String("test-renamed")); err != nil {
 				t.Fatal(err)
 			}
