@@ -25,7 +25,7 @@ import { useComposerDrafts, type ComposerDraftState } from "../composer/drafts";
 import { useCacheAccount } from "../composer/draft_presence";
 import { useOperatorThreadStates } from "./operator_thread_states";
 import { useRequiredSessionsLive } from "../sessions/live";
-import { threadDisplayStatus, sessionActivityFresh, observedSession } from "../sessions/session_status";
+import { sessionDisplayStatus, sessionActivityFresh, observedSession } from "../sessions/session_status";
 import { SessionStatusIndicator } from "../sessions/session_status_indicator";
 import { attachedID, deliveryStopped, pendingThread, setupThread } from "../thread_sessions/attachments";
 import { publish, revision } from "./client";
@@ -61,7 +61,7 @@ function DiscoverSessions({ id, uid }: { id: string; uid: string }): JSX.Element
               threadId={index === 0 ? id : undefined}
               status={notices.bySession.get(sessionId)}
               live={notices.live.has(sessionId)}
-              {...threadDisplayStatus(view, sessionActivityFresh(live))}
+              {...sessionDisplayStatus(view, sessionActivityFresh(live))}
             />
             <InspectLink
               session={sessionId}
@@ -119,7 +119,7 @@ function Messenger({
     ? liveThreads.snapshot?.sessionItems.find((t) => t.metadata.sessionId === session)
     : undefined;
   const fresh = !stale && sessionActivityFresh(liveThreads);
-  const status = threadDisplayStatus(attached, fresh);
+  const status = sessionDisplayStatus(attached, fresh);
   const activeTurn = observedSession(attached, fresh)?.activeTurnId || null;
   const [retry, setRetry] = useState(0);
   const [setupError, setSetupError] = useState("");

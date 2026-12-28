@@ -15,7 +15,7 @@ import { Placeholder, SkeletonText } from "../ui/placeholder";
 import { useThreadInventory } from "./inventory";
 import { useOperatorThreadStates } from "./operator_thread_states";
 import { useRequiredSessionsLive } from "../sessions/live";
-import { threadDisplayStatus, sessionActivityFresh } from "../sessions/session_status";
+import { sessionDisplayStatus, sessionActivityFresh } from "../sessions/session_status";
 import { AuthoredDraftBadge, SessionStatusIndicator } from "../sessions/session_status_indicator";
 import { attachedID, deliveryStopped } from "../thread_sessions/attachments";
 import { IndexDetails } from "./index_provider";
@@ -108,7 +108,7 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
             unreadBadge={index === 0 ? badge : null}
             status={notices.bySession.get(session.sessionId)}
             live={notices.live.has(session.sessionId)}
-            {...threadDisplayStatus(view, sessionActivityFresh(live))}
+            {...sessionDisplayStatus(view, sessionActivityFresh(live))}
           />
         </span>
       );
