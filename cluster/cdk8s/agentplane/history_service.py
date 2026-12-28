@@ -54,7 +54,7 @@ _HISTORY_READ_METHODS = (
     "/agentplane.history_service.HistoryService/ReadSessionObservations",
     "/agentplane.history_service.HistoryService/GetSessionSummary",
     "/agentplane.history_service.HistoryService/BatchGetSessionSummaries",
-    "/agentplane.history_service.HistoryService/ReadThreadEntities",
+    "/agentplane.history_service.HistoryService/ReadSessionViewEntities",
     "/agentplane.history_service.HistoryService/ReadEntityEvidence",
     "/agentplane.history_service.HistoryService/ReadNativeFrames",
     "/agentplane.history_service.HistoryService/FindSessions",

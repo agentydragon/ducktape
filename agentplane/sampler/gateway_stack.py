@@ -108,13 +108,13 @@ async def assert_history_ready(history: GoHistoryService, session_id: str, throu
     summary = await history.folded(UUID(session_id), through)
     assert summary.committed_cursor >= through, summary
     assert summary.feed_status == history_service_pb2.FEED_STATUS_ACTIVE, summary
-    entities = await history.reader.read_thread_entities(
-        history_service_pb2.ReadThreadEntitiesRequest(
+    entities = await history.reader.read_session_view_entities(
+        history_service_pb2.ReadSessionViewEntitiesRequest(
             session_id=session_id, range=history_service_pb2.EntityRange(limit=200)
         )
     )
     (view,) = [entity.view_state for entity in entities.entities if entity.HasField("view_state")]
-    assert view.operational.status == history_service_pb2.THREAD_FEED_STATUS_ACTIVE, view
+    assert view.operational.status == history_service_pb2.SESSION_VIEW_FEED_STATUS_ACTIVE, view
     assert not view.controls.HasField("active_turn_id"), view
 
 
@@ -208,7 +208,7 @@ async def gateway_stack(
                     "ListSessionTurns",
                     "ReadSessionEvents",
                     "FollowSession",
-                    "ReadThreadEntities",
+                    "ReadSessionViewEntities",
                     "WatchSessionSummaries",
                 )
                 if delegated

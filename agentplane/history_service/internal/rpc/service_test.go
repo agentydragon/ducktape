@@ -419,7 +419,7 @@ func TestAnUnfoldedOrUnknownSessionReadsAsNotFoundWhereItHasNoHistory(t *testing
 	server := newServer(t, time.Minute)
 	ctx := callContext(t)
 	sessionID := uuid.NewString()
-	entity := &historypb.EntityKey{EntityKind: historypb.ThreadEntityKind_THREAD_ENTITY_KIND_ITEM, EntityId: "test-entity"}
+	entity := &historypb.EntityKey{EntityKind: historypb.SessionViewEntityKind_SESSION_VIEW_ENTITY_KIND_ITEM, EntityId: "test-entity"}
 	for name, call := range map[string]func() error{
 		"events": func() error {
 			_, err := server.client.ReadSessionEvents(ctx, &historypb.ReadSessionEventsRequest{SessionId: sessionID, Limit: 10})

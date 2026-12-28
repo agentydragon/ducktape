@@ -10,7 +10,7 @@ import {
   DeliveryState,
   ListSessionDispatchesResponse_Coverage,
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
-import { ThreadCommandOutcome, type ThreadEntity } from "../../history_service/api/history_service_pb";
+import { SessionViewCommandOutcome, type SessionViewEntity } from "../../history_service/api/history_service_pb";
 import { CommandSchema, Operation } from "../../proto/command_pb";
 import { ItemKind } from "../../proto/event_pb";
 import { RUNNING_SESSION } from "./session_ids";
@@ -267,7 +267,7 @@ export function dispatchWorkset(withNoticeVersions = false): void {
   if (withNoticeVersions) dispatchDetails.set(failed.commandId, { ...failed, sessionId: RUNNING_SESSION });
 }
 
-type SessionViewRows = (sessionId: string) => ThreadEntity[];
+type SessionViewRows = (sessionId: string) => SessionViewEntity[];
 type SessionViewRowsState = { sessionViewRows: SessionViewRows };
 
 export function outstandingCommandConversation(state: SessionViewRowsState): void {
@@ -377,7 +377,7 @@ export function outstandingCommandConversation(state: SessionViewRowsState): voi
             ItemKind.ASSISTANT_TEXT,
             "The previous deployment is healthy. I can check the pending changes next."
           ),
-          command(37, projectedId, Operation.SUBMIT_INPUT, ThreadCommandOutcome.PENDING, {
+          command(37, projectedId, Operation.SUBMIT_INPUT, SessionViewCommandOutcome.PENDING, {
             text: "Save a deployment summary.",
           }),
         ]

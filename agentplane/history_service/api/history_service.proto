@@ -56,7 +56,7 @@ service HistoryService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Fails with FAILED_PRECONDITION when the caller's projection epoch is no longer current.
-  rpc ReadThreadEntities(ReadThreadEntitiesRequest) returns (ReadThreadEntitiesResponse) {
+  rpc ReadSessionViewEntities(ReadSessionViewEntitiesRequest) returns (ReadSessionViewEntitiesResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // The observations an entity was folded from, and the native harness frames behind each.
@@ -90,7 +90,7 @@ message FollowSessionRequest {
   repeated EventKind kinds = 5;
   // False ends successfully after caught_up; true ends with reconnect_required.
   bool follow = 6;
-  // Filters for a thread view. Absent sends every entry the kinds select.
+  // Filters for a Session view. Absent sends every entry the kinds select.
   ViewFilter view = 7;
   // The reader already holds the window through after_cursor, as left by an earlier stream of its own
   // that caught up: the context frames leave out the window state and the items it continues, and send
@@ -505,7 +505,7 @@ message SessionSummary {
   uint64 committed_cursor = 4;
   // Absent until the fold has materialized a view. An authenticated runner admission can
   // materialize the empty prefix at zero before any native Event or effective controls.
-  // A stalled fold reports its error in the Thread's view state.
+  // A stalled fold reports its error in the Session's view state.
   optional string projection_epoch = 5;
   uint64 folded_through = 6;
   google.protobuf.Timestamp first_event_at = 7;
@@ -563,7 +563,7 @@ message SessionEnvironment {
   optional string environment_uid = 4;
 }
 
-message ReadThreadEntitiesRequest {
+message ReadSessionViewEntitiesRequest {
   string session_id = 1;
   // The scope the caller holds rows of. Empty reads whichever scope is current.
   string projection_epoch = 2;
@@ -580,18 +580,18 @@ message EntityRange {
   uint32 limit = 2;
 }
 
-enum ThreadEntityKind {
-  THREAD_ENTITY_KIND_UNSPECIFIED = 0;
-  THREAD_ENTITY_KIND_VIEW_STATE = 1;
-  THREAD_ENTITY_KIND_ITEM = 2;
-  THREAD_ENTITY_KIND_CONFIRMED_INPUT = 3;
-  THREAD_ENTITY_KIND_LIFECYCLE = 4;
-  THREAD_ENTITY_KIND_COMMAND = 5;
+enum SessionViewEntityKind {
+  SESSION_VIEW_ENTITY_KIND_UNSPECIFIED = 0;
+  SESSION_VIEW_ENTITY_KIND_VIEW_STATE = 1;
+  SESSION_VIEW_ENTITY_KIND_ITEM = 2;
+  SESSION_VIEW_ENTITY_KIND_CONFIRMED_INPUT = 3;
+  SESSION_VIEW_ENTITY_KIND_LIFECYCLE = 4;
+  SESSION_VIEW_ENTITY_KIND_COMMAND = 5;
 }
 
 message EntityKey {
   // Unspecified and unrecognized kinds are invalid.
-  ThreadEntityKind entity_kind = 1;
+  SessionViewEntityKind entity_kind = 1;
   string entity_id = 2;
 }
 
@@ -600,58 +600,58 @@ message EntityKeys {
   repeated EntityKey keys = 1;
 }
 
-message ReadThreadEntitiesResponse {
+message ReadSessionViewEntitiesResponse {
   // Empty, with no entities, before the fold has materialized anything.
   string projection_epoch = 1;
   uint64 through_cursor = 2;
   // A range ascends by entity index; keys return the rows that exist.
-  repeated ThreadEntity entities = 3;
+  repeated SessionViewEntity entities = 3;
 }
 
-// PayloadField names the immutable body a Thread entity references.
-enum ThreadPayloadField {
-  THREAD_PAYLOAD_FIELD_UNSPECIFIED = 0;
-  THREAD_PAYLOAD_FIELD_TEXT = 1;
-  THREAD_PAYLOAD_FIELD_ARGUMENTS = 2;
-  THREAD_PAYLOAD_FIELD_OUTPUT = 3;
-  THREAD_PAYLOAD_FIELD_CONFIRMED_INPUT = 4;
-  THREAD_PAYLOAD_FIELD_COMMAND_INPUT = 5;
+// PayloadField names the immutable body a Session view entity references.
+enum SessionViewPayloadField {
+  SESSION_VIEW_PAYLOAD_FIELD_UNSPECIFIED = 0;
+  SESSION_VIEW_PAYLOAD_FIELD_TEXT = 1;
+  SESSION_VIEW_PAYLOAD_FIELD_ARGUMENTS = 2;
+  SESSION_VIEW_PAYLOAD_FIELD_OUTPUT = 3;
+  SESSION_VIEW_PAYLOAD_FIELD_CONFIRMED_INPUT = 4;
+  SESSION_VIEW_PAYLOAD_FIELD_COMMAND_INPUT = 5;
 }
 
-// The result of a Thread command. PENDING also means the synchronized command row is pending.
-enum ThreadCommandOutcome {
-  THREAD_COMMAND_OUTCOME_UNSPECIFIED = 0;
-  THREAD_COMMAND_OUTCOME_PENDING = 1;
-  THREAD_COMMAND_OUTCOME_EFFECTED = 2;
-  THREAD_COMMAND_OUTCOME_FAILED = 3;
-  THREAD_COMMAND_OUTCOME_NOOP = 4;
+// The result of a Session command. PENDING also means the synchronized command row is pending.
+enum SessionViewCommandOutcome {
+  SESSION_VIEW_COMMAND_OUTCOME_UNSPECIFIED = 0;
+  SESSION_VIEW_COMMAND_OUTCOME_PENDING = 1;
+  SESSION_VIEW_COMMAND_OUTCOME_EFFECTED = 2;
+  SESSION_VIEW_COMMAND_OUTCOME_FAILED = 3;
+  SESSION_VIEW_COMMAND_OUTCOME_NOOP = 4;
 }
 
-enum ThreadFeedStatus {
-  THREAD_FEED_STATUS_UNSPECIFIED = 0;
-  THREAD_FEED_STATUS_ACTIVE = 1;
-  THREAD_FEED_STATUS_ENDED = 2;
-  THREAD_FEED_STATUS_FAILED = 3;
+enum SessionViewFeedStatus {
+  SESSION_VIEW_FEED_STATUS_UNSPECIFIED = 0;
+  SESSION_VIEW_FEED_STATUS_ACTIVE = 1;
+  SESSION_VIEW_FEED_STATUS_ENDED = 2;
+  SESSION_VIEW_FEED_STATUS_FAILED = 3;
 }
 
 // A reference to an immutable payload revision. ProtoJSON renders each uint64 as a decimal string.
-message ThreadPayloadReference {
+message SessionViewPayloadReference {
   string projection_epoch = 1;
   uint64 owner_cursor = 2;
   string owner_id = 3;
-  ThreadPayloadField field = 4;
+  SessionViewPayloadField field = 4;
   uint64 revision_cursor = 5;
   uint64 generation = 6;
   // How many chunks of the generation this revision spans; a reader renders at most these.
   uint64 chunk_count = 7;
 }
 
-message ThreadFeedError {
+message SessionViewFeedError {
   optional uint64 cursor = 1;
   string message = 2;
 }
 
-message ThreadControls {
+message SessionViewControls {
   optional string applied_model = 1;
   optional string applied_reasoning_effort = 2;
   optional string active_turn_id = 3;
@@ -659,62 +659,62 @@ message ThreadControls {
 }
 
 // Feed lifecycle has an independent version and does not fabricate a runner cursor.
-message ThreadOperational {
-  ThreadFeedStatus status = 1;
+message SessionViewOperational {
+  SessionViewFeedStatus status = 1;
   uint64 last_verified_cursor = 2;
-  ThreadFeedError feed_error = 3;
+  SessionViewFeedError feed_error = 3;
 }
 
-message ThreadViewState {
-  ThreadControls controls = 1;
-  ThreadOperational operational = 2;
+message SessionViewState {
+  SessionViewControls controls = 1;
+  SessionViewOperational operational = 2;
 }
 
-message ThreadItemTextCompletion {}
+message SessionViewItemTextCompletion {}
 
-message ThreadItemToolCompletion {
+message SessionViewItemToolCompletion {
   bool succeeded = 1;
 }
 
-message ThreadItem {
+message SessionViewItem {
   agentplane.proto.ItemKind kind = 1;
   string tool_name = 2;
   oneof completion {
-    ThreadItemTextCompletion text = 3;
-    ThreadItemToolCompletion tool = 4;
+    SessionViewItemTextCompletion text = 3;
+    SessionViewItemToolCompletion tool = 4;
   }
   optional agentplane.proto.RecoveryDisposition recovery = 5;
   optional string recovery_reason = 6;
   optional string turn_id = 7;
-  ThreadPayloadReference text_ref = 8;
-  ThreadPayloadReference arguments_ref = 9;
-  ThreadPayloadReference output_ref = 10;
+  SessionViewPayloadReference text_ref = 8;
+  SessionViewPayloadReference arguments_ref = 9;
+  SessionViewPayloadReference output_ref = 10;
 }
 
-message ThreadConfirmedInput {
+message SessionViewConfirmedInput {
   string harness_message_id = 1;
   repeated string origin_command_ids = 2;
   optional string turn_id = 3;
-  ThreadPayloadReference input_ref = 4;
+  SessionViewPayloadReference input_ref = 4;
 }
 
 // Event's observation oneof carries the lifecycle kind; no duplicate string discriminator is needed.
-message ThreadLifecycle {
+message SessionViewLifecycle {
   agentplane.proto.Event event = 1;
 }
 
-message ThreadCommand {
+message SessionViewCommand {
   agentplane.proto.Operation operation = 1;
-  ThreadCommandOutcome outcome = 2;
+  SessionViewCommandOutcome outcome = 2;
   optional uint64 outcome_cursor = 3;
   optional string outcome_reason = 4;
   optional string requested_value = 5;
-  ThreadPayloadReference input_ref = 6;
+  SessionViewPayloadReference input_ref = 6;
 }
 
 // The canonical typed contract for the rows that History's fold and the browser's fold produce.
 // EntityKey names a row by its entity kind and ID.
-message ThreadEntity {
+message SessionViewEntity {
   string session_id = 1;
   string projection_epoch = 2;
   string entity_id = 3;
@@ -722,11 +722,11 @@ message ThreadEntity {
   uint64 cursor = 5;
   uint64 revision_cursor = 6;
   oneof entity {
-    ThreadViewState view_state = 10;
-    ThreadItem item = 11;
-    ThreadConfirmedInput confirmed_input = 12;
-    ThreadLifecycle lifecycle = 13;
-    ThreadCommand command = 14;
+    SessionViewState view_state = 10;
+    SessionViewItem item = 11;
+    SessionViewConfirmedInput confirmed_input = 12;
+    SessionViewLifecycle lifecycle = 13;
+    SessionViewCommand command = 14;
   }
 }
 

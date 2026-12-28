@@ -1059,7 +1059,7 @@ Return an incremental UX and migration proposal. Changing defaults, tool access 
 dag".** Tool results become ordered parts (text, image) in the harness-neutral vocabulary instead of one string.
 Today `event.proto` carries `ToolResult.output`, `ToolOutputDelta.text` and `RecoveredContent.output` as strings,
 the Claude adapter's `resultText()` (`env/runtime/internal/harnesses/claude/protocol.go`) joins text blocks and drops images, and the
-History fold's `THREAD_PAYLOAD_FIELD_OUTPUT` is one text field that deltas append to. Scope: the proto, both
+History fold's `SESSION_VIEW_PAYLOAD_FIELD_OUTPUT` is one text field that deltas append to. Scope: the proto, both
 runner adapters, the History fold with its storage and reads, the app API, the frontend tool cards, and the fold,
 span and visual fixtures. Archived event logs and History rows hold `output` strings and sealed archives cannot be rewritten; the
 default under "deployed state is disposable" is to drop that data in its own data-deletion PR, which is the
@@ -1069,7 +1069,7 @@ operator's call. Exit: an image a Claude tool returns renders in its tool card.
 
 **Unscheduled; operator, 2026-10-21 07:11 UTC: "It would be nice if we could get the code mode also out of codex
 app server for fidelity but I'm guessing that might not be trivial".** Surface Codex code-mode `exec` cells (the
-script and what it emitted) as runner items. Codex app-server has no `ThreadItem` for them, in 0.157.0 or on
+script and what it emitted) as runner items. Codex app-server has no `SessionViewItem` for them, in 0.157.0 or on
 `openai/codex` main at `c7234c11` (2026-10-21), and core emits the call output only to hooks, so the runner sees
 only the nested `commandExecution`. Needs upstream support, or reading the rollout or the native frames. Multi-block
 cell output likely needs `STRUCTURED_TOOL_OUTPUT`.

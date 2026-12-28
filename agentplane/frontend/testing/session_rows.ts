@@ -2,20 +2,20 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { EventSchema, ItemKind, RecoveryDisposition, TurnStatus, type Event } from "../../proto/event_pb";
 import { Operation } from "../../proto/command_pb";
 import {
-  ThreadCommandOutcome,
-  ThreadCommandSchema,
-  ThreadConfirmedInputSchema,
-  ThreadEntitySchema,
-  ThreadFeedStatus,
-  ThreadItemSchema,
-  ThreadItemToolCompletionSchema,
-  ThreadItemTextCompletionSchema,
-  ThreadLifecycleSchema,
-  ThreadPayloadField,
-  ThreadPayloadReferenceSchema,
-  ThreadViewStateSchema,
-  type ThreadEntity,
-  type ThreadPayloadReference,
+  SessionViewCommandOutcome,
+  SessionViewCommandSchema,
+  SessionViewConfirmedInputSchema,
+  SessionViewEntitySchema,
+  SessionViewFeedStatus,
+  SessionViewItemSchema,
+  SessionViewItemToolCompletionSchema,
+  SessionViewItemTextCompletionSchema,
+  SessionViewLifecycleSchema,
+  SessionViewPayloadField,
+  SessionViewPayloadReferenceSchema,
+  SessionViewStateSchema,
+  type SessionViewEntity,
+  type SessionViewPayloadReference,
 } from "../../history_service/api/history_service_pb";
 import { IDLE_SESSION, SUSPENDED_SESSION, UNNAMED_STOPPED_SESSION } from "./session_ids";
 import { CONVERSATION_EPOCH } from "./session_fixture";
@@ -27,18 +27,18 @@ export const CONVERSATION_SOURCE = "visual-runner";
 export const payloadBodies: Map<string, { ownerCursor: number; chunks: string[] }> = new Map();
 
 /** `field` is the payload table's name for it, as a chunk shape's path and rows give it. */
-export function payloadKey(ownerId: string, field: ThreadPayloadField | string, generation: string): string {
-  return `${ownerId}:${typeof field === "string" ? field : ThreadPayloadField[field].toLowerCase()}:${generation}`;
+export function payloadKey(ownerId: string, field: SessionViewPayloadField | string, generation: string): string {
+  return `${ownerId}:${typeof field === "string" ? field : SessionViewPayloadField[field].toLowerCase()}:${generation}`;
 }
 
 export function payload(
   ownerCursor: number,
   ownerId: string,
-  field: ThreadPayloadField,
+  field: SessionViewPayloadField,
   body: string,
   revisionCursor: number = ownerCursor
-): ThreadPayloadReference {
-  const reference = create(ThreadPayloadReferenceSchema, {
+): SessionViewPayloadReference {
+  const reference = create(SessionViewPayloadReferenceSchema, {
     projectionEpoch: CONVERSATION_EPOCH,
     ownerCursor: BigInt(ownerCursor),
     ownerId,
@@ -54,10 +54,10 @@ export function payload(
 export function entity(
   id: string,
   cursor: number,
-  entity: ThreadEntity["entity"],
+  entity: SessionViewEntity["entity"],
   extra: { sessionId?: string } = {}
-): ThreadEntity {
-  return create(ThreadEntitySchema, {
+): SessionViewEntity {
+  return create(SessionViewEntitySchema, {
     sessionId: extra.sessionId ?? SESSIONS[0].metadata.sessionId,
     projectionEpoch: CONVERSATION_EPOCH,
     entityId: id,
@@ -68,19 +68,19 @@ export function entity(
 }
 
 /** `row`, as a row of `sessionId`. */
-export function inSession(sessionId: string, row: ThreadEntity): ThreadEntity {
+export function inSession(sessionId: string, row: SessionViewEntity): SessionViewEntity {
   return { ...row, sessionId };
 }
 
 export function viewState(
   throughCursor: number,
   activeTurn: string | null,
-  status: ThreadFeedStatus = ThreadFeedStatus.ACTIVE,
+  status: SessionViewFeedStatus = SessionViewFeedStatus.ACTIVE,
   appliedModel: string | null = "harness-claude-model"
-): ThreadEntity {
+): SessionViewEntity {
   return entity("current", throughCursor, {
     case: "viewState",
-    value: create(ThreadViewStateSchema, {
+    value: create(SessionViewStateSchema, {
       controls: {
         appliedModel: appliedModel ?? undefined,
         activeTurnId: activeTurn ?? undefined,
@@ -94,7 +94,7 @@ export function viewState(
   });
 }
 
-function scopeToSession(sessionId: string, rows: ThreadEntity[]): ThreadEntity[] {
+function scopeToSession(sessionId: string, rows: SessionViewEntity[]): SessionViewEntity[] {
   return rows.map((row) => (row.entity.case === "viewState" ? inSession(sessionId, row) : row));
 }
 
@@ -102,11 +102,11 @@ function fixtureEvent(observation: MessageInitShape<typeof EventSchema>["observa
   return create(EventSchema, { observation });
 }
 
-export function lifecycle(cursor: number, event: Event, sessionId?: string): ThreadEntity {
+export function lifecycle(cursor: number, event: Event, sessionId?: string): SessionViewEntity {
   return entity(
     String(cursor),
     cursor,
-    { case: "lifecycle", value: create(ThreadLifecycleSchema, { event }) },
+    { case: "lifecycle", value: create(SessionViewLifecycleSchema, { event }) },
     { sessionId }
   );
 }
@@ -127,35 +127,35 @@ export function item(
     turn?: string;
     sessionId?: string;
   } = {}
-): ThreadEntity {
+): SessionViewEntity {
   const completion =
     extra.complete === false
       ? undefined
       : kind === ItemKind.TOOL_CALL
         ? {
             case: "tool" as const,
-            value: create(ThreadItemToolCompletionSchema, { succeeded: extra.failed !== true }),
+            value: create(SessionViewItemToolCompletionSchema, { succeeded: extra.failed !== true }),
           }
-        : { case: "text" as const, value: create(ThreadItemTextCompletionSchema, {}) };
+        : { case: "text" as const, value: create(SessionViewItemTextCompletionSchema, {}) };
   return entity(
     id,
     cursor,
     {
       case: "item",
-      value: create(ThreadItemSchema, {
+      value: create(SessionViewItemSchema, {
         kind,
         toolName: extra.tool ?? "",
         completion,
         recovery: extra.recovery,
         recoveryReason: extra.recoveryReason,
         turnId: extra.turn,
-        textRef: text === null ? undefined : payload(cursor, id, ThreadPayloadField.TEXT, text),
+        textRef: text === null ? undefined : payload(cursor, id, SessionViewPayloadField.TEXT, text),
         argumentsRef:
           extra.arguments === undefined
             ? undefined
-            : payload(cursor, id, ThreadPayloadField.ARGUMENTS, extra.arguments),
+            : payload(cursor, id, SessionViewPayloadField.ARGUMENTS, extra.arguments),
         outputRef:
-          extra.output === undefined ? undefined : payload(cursor, id, ThreadPayloadField.OUTPUT, extra.output),
+          extra.output === undefined ? undefined : payload(cursor, id, SessionViewPayloadField.OUTPUT, extra.output),
       }),
     },
     {
@@ -168,19 +168,21 @@ export function command(
   cursor: number,
   id: string,
   operation: Operation,
-  outcome: ThreadCommandOutcome,
+  outcome: SessionViewCommandOutcome,
   options: { reason?: string; text?: string; requestedValue?: string } = {}
-): ThreadEntity {
+): SessionViewEntity {
   return entity(id, cursor, {
     case: "command",
-    value: create(ThreadCommandSchema, {
+    value: create(SessionViewCommandSchema, {
       operation,
       outcome,
-      outcomeCursor: outcome === ThreadCommandOutcome.PENDING ? undefined : BigInt(cursor),
+      outcomeCursor: outcome === SessionViewCommandOutcome.PENDING ? undefined : BigInt(cursor),
       outcomeReason: options.reason,
       requestedValue: options.requestedValue,
       inputRef:
-        options.text === undefined ? undefined : payload(cursor, id, ThreadPayloadField.COMMAND_INPUT, options.text),
+        options.text === undefined
+          ? undefined
+          : payload(cursor, id, SessionViewPayloadField.COMMAND_INPUT, options.text),
     }),
   });
 }
@@ -192,18 +194,18 @@ export function confirmedInput(
   originCommandIds: string[],
   text: string,
   { sessionId, turnId }: { sessionId?: string; turnId?: string } = {}
-): ThreadEntity {
+): SessionViewEntity {
   const ownerId = harnessMessageId || `confirmed:${cursor}`;
   return entity(
     entityId,
     cursor,
     {
       case: "confirmedInput",
-      value: create(ThreadConfirmedInputSchema, {
+      value: create(SessionViewConfirmedInputSchema, {
         harnessMessageId,
         originCommandIds,
         turnId,
-        inputRef: payload(cursor, ownerId, ThreadPayloadField.CONFIRMED_INPUT, text),
+        inputRef: payload(cursor, ownerId, SessionViewPayloadField.CONFIRMED_INPUT, text),
       }),
     },
     { sessionId }
@@ -221,7 +223,7 @@ export const fixtureStderr: Event = fixtureEvent({
   value: { data: new TextEncoder().encode("warning: fixture stderr") },
 });
 
-export function standardRows(sessionId: string): ThreadEntity[] {
+export function standardRows(sessionId: string): SessionViewEntity[] {
   const suspended = sessionId === SUSPENDED_SESSION;
   const session = sessionById(sessionId);
   if (!session) throw new Error(`Unknown fixture Thread: ${sessionId}`);
@@ -229,7 +231,7 @@ export function standardRows(sessionId: string): ThreadEntity[] {
     viewState(
       34,
       suspended ? null : "turn-visual",
-      suspended ? ThreadFeedStatus.ENDED : ThreadFeedStatus.ACTIVE,
+      suspended ? SessionViewFeedStatus.ENDED : SessionViewFeedStatus.ACTIVE,
       session.summary.attached?.spec?.model
     ),
     confirmedInput(4, "user-1", "user-1", ["input-1"], "List the repository files.", {
@@ -268,7 +270,7 @@ export const failedTurnEvent: Event = fixtureEvent({
   },
 });
 
-export function failedRows(sessionId: string, afterContent: boolean): ThreadEntity[] {
+export function failedRows(sessionId: string, afterContent: boolean): SessionViewEntity[] {
   const rows = [
     viewState(afterContent ? 8 : 6, null),
     confirmedInput(4, "failed-input", "failed-input", ["input-failed"], "Inspect the test repository.", {
@@ -297,7 +299,7 @@ export const interruptedTurnEvent: Event = fixtureEvent({
   value: { turnId: "interleaved-turn", status: TurnStatus.INTERRUPTED, interruptedByCommandId: "interrupt" },
 });
 
-export function interleavedRows(sessionId: string): ThreadEntity[] {
+export function interleavedRows(sessionId: string): SessionViewEntity[] {
   const rows = [
     viewState(18, null),
     item(3, "tool-1", ItemKind.TOOL_CALL, null, {
@@ -330,19 +332,19 @@ export function interleavedRows(sessionId: string): ThreadEntity[] {
 }
 
 /** Close-packed command states so the semaphore and its real labels can be inspected on a phone. */
-export function commandProgressRows(sessionId: string): ThreadEntity[] {
-  const model = command(2, "progress-model", Operation.CHANGE_MODEL, ThreadCommandOutcome.PENDING, {
+export function commandProgressRows(sessionId: string): SessionViewEntity[] {
+  const model = command(2, "progress-model", Operation.CHANGE_MODEL, SessionViewCommandOutcome.PENDING, {
     requestedValue: "test-model-next",
   });
-  const effort = command(3, "progress-effort", Operation.CHANGE_REASONING_EFFORT, ThreadCommandOutcome.FAILED, {
+  const effort = command(3, "progress-effort", Operation.CHANGE_REASONING_EFFORT, SessionViewCommandOutcome.FAILED, {
     reason: "Not supported by harness",
     requestedValue: "high",
   });
-  const noop = command(4, "progress-noop", Operation.CHANGE_MODEL, ThreadCommandOutcome.NOOP, {
+  const noop = command(4, "progress-noop", Operation.CHANGE_MODEL, SessionViewCommandOutcome.NOOP, {
     reason: "Model already selected",
     requestedValue: "current-model",
   });
-  const effected = command(5, "progress-effected", Operation.CHANGE_MODEL, ThreadCommandOutcome.EFFECTED, {
+  const effected = command(5, "progress-effected", Operation.CHANGE_MODEL, SessionViewCommandOutcome.EFFECTED, {
     requestedValue: "applied-model",
   });
   const input =
@@ -353,17 +355,17 @@ export function commandProgressRows(sessionId: string): ThreadEntity[] {
     effort,
     noop,
     effected,
-    command(9, "progress-applied-input", Operation.SUBMIT_INPUT, ThreadCommandOutcome.EFFECTED, {
+    command(9, "progress-applied-input", Operation.SUBMIT_INPUT, SessionViewCommandOutcome.EFFECTED, {
       text: input,
     }),
-    command(6, "progress-input", Operation.SUBMIT_INPUT, ThreadCommandOutcome.PENDING, {
+    command(6, "progress-input", Operation.SUBMIT_INPUT, SessionViewCommandOutcome.PENDING, {
       text: input,
     }),
-    command(8, "progress-failed-input", Operation.SUBMIT_INPUT, ThreadCommandOutcome.FAILED, {
+    command(8, "progress-failed-input", Operation.SUBMIT_INPUT, SessionViewCommandOutcome.FAILED, {
       text: input,
       reason: "The harness stopped before processing the message.",
     }),
-    command(7, "progress-noop-input", Operation.SUBMIT_INPUT, ThreadCommandOutcome.NOOP, {
+    command(7, "progress-noop-input", Operation.SUBMIT_INPUT, SessionViewCommandOutcome.NOOP, {
       reason: "Nothing to do",
       text: "Already handled.",
     }),
@@ -371,15 +373,15 @@ export function commandProgressRows(sessionId: string): ThreadEntity[] {
 }
 
 /** Local and remote pending inputs whose payload references are present but bodies are withheld. */
-export function pendingInputEchoRows(sessionId: string): ThreadEntity[] {
-  const local = command(15, "locally-retained", Operation.SUBMIT_INPUT, ThreadCommandOutcome.PENDING, {
+export function pendingInputEchoRows(sessionId: string): SessionViewEntity[] {
+  const local = command(15, "locally-retained", Operation.SUBMIT_INPUT, SessionViewCommandOutcome.PENDING, {
     text: "This browser already knows the text it sent.",
   });
-  const remote = command(16, "remote-pending", Operation.SUBMIT_INPUT, ThreadCommandOutcome.PENDING, {
+  const remote = command(16, "remote-pending", Operation.SUBMIT_INPUT, SessionViewCommandOutcome.PENDING, {
     text: "This text is still unknown here.",
   });
-  payloadBodies.delete(payloadKey("locally-retained", ThreadPayloadField.COMMAND_INPUT, "15"));
-  payloadBodies.delete(payloadKey("remote-pending", ThreadPayloadField.COMMAND_INPUT, "16"));
+  payloadBodies.delete(payloadKey("locally-retained", SessionViewPayloadField.COMMAND_INPUT, "15"));
+  payloadBodies.delete(payloadKey("remote-pending", SessionViewPayloadField.COMMAND_INPUT, "16"));
   return [inSession(sessionId, viewState(16, "t-input-echo")), local, remote];
 }
 
@@ -391,10 +393,10 @@ export function pendingInputEchoRows(sessionId: string): ThreadEntity[] {
  * vertical room at phone width, so the queued-input dot at the bottom falls off the page; the desktop
  * capture is where every state here is visible.
  */
-export function statesRows(sessionId: string, outcomes = false): ThreadEntity[] {
+export function statesRows(sessionId: string, outcomes = false): SessionViewEntity[] {
   const suspended = sessionId === SUSPENDED_SESSION;
   const rows = [
-    viewState(28, suspended ? null : "t2", suspended ? ThreadFeedStatus.ENDED : ThreadFeedStatus.ACTIVE),
+    viewState(28, suspended ? null : "t2", suspended ? SessionViewFeedStatus.ENDED : SessionViewFeedStatus.ACTIVE),
     item(7, "tool-0", ItemKind.TOOL_CALL, null, {
       sessionId,
       tool: "Bash",
@@ -419,7 +421,7 @@ export function statesRows(sessionId: string, outcomes = false): ThreadEntity[] 
       24,
       "queued-model",
       Operation.CHANGE_MODEL,
-      outcomes ? ThreadCommandOutcome.FAILED : ThreadCommandOutcome.PENDING,
+      outcomes ? SessionViewCommandOutcome.FAILED : SessionViewCommandOutcome.PENDING,
       {
         reason: outcomes ? "Model unavailable" : undefined,
       }
@@ -428,19 +430,19 @@ export function statesRows(sessionId: string, outcomes = false): ThreadEntity[] 
       25,
       "queued-interrupt",
       Operation.INTERRUPT_TURN,
-      outcomes ? ThreadCommandOutcome.NOOP : ThreadCommandOutcome.PENDING,
+      outcomes ? SessionViewCommandOutcome.NOOP : SessionViewCommandOutcome.PENDING,
       { reason: outcomes ? "Target turn already ended" : undefined }
     ),
     // Admitted and still pending, so it renders inline as a pending message bubble rather than in
     // the pending-commands box below -- see conversation.tsx's pendingSentMessage.
-    command(26, "queued-submit", Operation.SUBMIT_INPUT, ThreadCommandOutcome.PENDING, {
+    command(26, "queued-submit", Operation.SUBMIT_INPUT, SessionViewCommandOutcome.PENDING, {
       text: "Continue past the failing test once it lands.",
     }),
-    command(27, "failed-submit", Operation.SUBMIT_INPUT, ThreadCommandOutcome.FAILED, {
+    command(27, "failed-submit", Operation.SUBMIT_INPUT, SessionViewCommandOutcome.FAILED, {
       reason: "Runner could not start this turn.",
       text: "Run the rejected input.",
     }),
-    command(28, "noop-submit", Operation.SUBMIT_INPUT, ThreadCommandOutcome.NOOP, {
+    command(28, "noop-submit", Operation.SUBMIT_INPUT, SessionViewCommandOutcome.NOOP, {
       reason: "The harness was already stopping.",
       text: "Run the input that was not applied.",
     }),
@@ -450,10 +452,10 @@ export function statesRows(sessionId: string, outcomes = false): ThreadEntity[] 
 
 /** Mirror the screenshot's order: assistant text, a folded run, then an unfinished assistant-text
  * item whose streaming badge renders before its body. Copy is synthetic; only the row states matter. */
-export function streamingInterleavedRows(sessionId: string): ThreadEntity[] {
+export function streamingInterleavedRows(sessionId: string): SessionViewEntity[] {
   const activeTurn = "streaming-turn";
   let cursor = 1;
-  const rows: ThreadEntity[] = [];
+  const rows: SessionViewEntity[] = [];
 
   const appendAssistantText = (id: string, text: string, streaming: boolean): void => {
     rows.push(
@@ -524,7 +526,7 @@ export function streamingInterleavedRows(sessionId: string): ThreadEntity[] {
 
 /** Three mundane observations that collapse into one comma-joined row, then a prominent one
  * (harness lost) that stands alone, then one final mundane one -- lone, so it groups with nothing. */
-export function lifecycleGroupRows(sessionId: string): ThreadEntity[] {
+export function lifecycleGroupRows(sessionId: string): SessionViewEntity[] {
   const rows = [
     viewState(50, null),
     lifecycle(10, fixtureEvent({ case: "turnStarted", value: { turnId: "turn-visual" } }), sessionId),
@@ -540,11 +542,11 @@ export function lifecycleGroupRows(sessionId: string): ThreadEntity[] {
   return scopeToSession(sessionId, rows);
 }
 
-export function shortSessionSwitchRows(sessionId: string): ThreadEntity[] {
+export function shortSessionSwitchRows(sessionId: string): SessionViewEntity[] {
   if (sessionId !== IDLE_SESSION && sessionId !== UNNAMED_STOPPED_SESSION) {
     return [inSession(sessionId, viewState(80, null))];
   }
-  const rekey = (row: ThreadEntity, id: string): ThreadEntity => ({ ...row, entityId: id });
+  const rekey = (row: SessionViewEntity, id: string): SessionViewEntity => ({ ...row, entityId: id });
   return [
     inSession(sessionId, viewState(80, null)),
     rekey(lifecycle(1, fixtureEvent({ case: "setupStarted", value: {} }), sessionId), "visual-setup"),
@@ -591,7 +593,7 @@ export function shortSessionSwitchRows(sessionId: string): ThreadEntity[] {
 
 /** Finished long Bash calls amid variable-height messages, matching the browser integration
  * history's content and virtualizer load. Tests choose geometry and perform every gesture. */
-export function collapsibleCommandRows(sessionId: string, below: number): ThreadEntity[] {
+export function collapsibleCommandRows(sessionId: string, below: number): SessionViewEntity[] {
   let cursor = 0;
   const message = (prefix: string, index: number) =>
     item(
@@ -620,7 +622,7 @@ export function collapsibleCommandRows(sessionId: string, below: number): Thread
   return [inSession(sessionId, viewState(cursor, null)), ...rows];
 }
 
-export function setupRows(sessionId: string, running = false): ThreadEntity[] {
+export function setupRows(sessionId: string, running = false): SessionViewEntity[] {
   const output = (cursor: number, channel: "stdout" | "stderr", text: string) =>
     lifecycle(
       cursor,
@@ -647,7 +649,7 @@ export function setupRows(sessionId: string, running = false): ThreadEntity[] {
 }
 
 /** A standalone reasoning body tall enough to scroll under its sticky heading. */
-export function longStandaloneReasoningRows(sessionId: string): ThreadEntity[] {
+export function longStandaloneReasoningRows(sessionId: string): SessionViewEntity[] {
   const rows = [
     viewState(24, null),
     confirmedInput(4, "user-1", "user-1", ["input-1"], "What should we try next?", {
@@ -663,7 +665,7 @@ export function longStandaloneReasoningRows(sessionId: string): ThreadEntity[] {
 /** Shell tool calls in the shapes the two harnesses record them: Claude's `Bash` with the model's
  * description, a script past the input's cap, and Codex's joined `bash -lc` command with output past
  * the output's. Neighbouring reasoning keeps them one run. */
-export function shellCallRows(sessionId: string): ThreadEntity[] {
+export function shellCallRows(sessionId: string): SessionViewEntity[] {
   const calls = shellCallFixtureData();
   const rows = [
     viewState(60, null),
@@ -696,7 +698,7 @@ export function shellCallRows(sessionId: string): ThreadEntity[] {
 /** Two reasoning steps with no neighbouring tool call, so each stands alone, both unfinished: one in
  * the turn the harness is running, which is streaming, and one in an earlier turn that ended without
  * finishing it, which is incomplete. */
-export function unfinishedReasoningRows(sessionId: string): ThreadEntity[] {
+export function unfinishedReasoningRows(sessionId: string): SessionViewEntity[] {
   const rows = [
     viewState(30, "turn-visual"),
     item(10, "r-stalled", ItemKind.REASONING, "A step its turn ended without finishing.", {
@@ -715,7 +717,7 @@ export function unfinishedReasoningRows(sessionId: string): ThreadEntity[] {
 }
 
 /** What a recovery leaves on most of a finished turn: every item retained and finished, none badged. */
-function quietRecoveryRows(sessionId: string): ThreadEntity[] {
+function quietRecoveryRows(sessionId: string): SessionViewEntity[] {
   const retained = { sessionId, recovery: RecoveryDisposition.RETAINED };
   const retainedTool = (cursor: number, id: string) =>
     item(cursor, id, ItemKind.TOOL_CALL, null, {
@@ -734,7 +736,7 @@ function quietRecoveryRows(sessionId: string): ThreadEntity[] {
   ];
 }
 
-export function recoveryRows(sessionId: string, kind: "messages" | "tools" | "quiet"): ThreadEntity[] {
+export function recoveryRows(sessionId: string, kind: "messages" | "tools" | "quiet"): SessionViewEntity[] {
   if (kind === "quiet") return quietRecoveryRows(sessionId);
   const rows =
     kind === "tools"
@@ -799,7 +801,7 @@ export function recoveryRows(sessionId: string, kind: "messages" | "tools" | "qu
   if (kind === "tools") {
     const { entity: revised } = rows[0];
     if (revised.case !== "item") throw new Error("the revised tool fixture is an item");
-    revised.value.outputRef = payload(10, "revised-tool", ThreadPayloadField.OUTPUT, "aborted");
+    revised.value.outputRef = payload(10, "revised-tool", SessionViewPayloadField.OUTPUT, "aborted");
   }
   return [inSession(sessionId, viewState(40, null)), ...rows];
 }

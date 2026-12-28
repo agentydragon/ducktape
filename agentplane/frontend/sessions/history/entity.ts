@@ -2,32 +2,32 @@ import { create } from "@bufbuild/protobuf";
 import {
   EntityKeySchema,
   type EntityKey,
-  ThreadEntityKind,
-  type ThreadEntity,
+  SessionViewEntityKind,
+  type SessionViewEntity,
 } from "../../../history_service/api/history_service_pb";
 
-export function threadEntityKind(entity: ThreadEntity): ThreadEntityKind {
+export function sessionViewEntityKind(entity: SessionViewEntity): SessionViewEntityKind {
   switch (entity.entity.case) {
     case "viewState":
-      return ThreadEntityKind.VIEW_STATE;
+      return SessionViewEntityKind.VIEW_STATE;
     case "item":
-      return ThreadEntityKind.ITEM;
+      return SessionViewEntityKind.ITEM;
     case "confirmedInput":
-      return ThreadEntityKind.CONFIRMED_INPUT;
+      return SessionViewEntityKind.CONFIRMED_INPUT;
     case "lifecycle":
-      return ThreadEntityKind.LIFECYCLE;
+      return SessionViewEntityKind.LIFECYCLE;
     case "command":
-      return ThreadEntityKind.COMMAND;
+      return SessionViewEntityKind.COMMAND;
     case undefined:
       throw new Error("Thread entity has no oneof variant.");
   }
 }
 
-export function threadEntityKey(entity: ThreadEntity): EntityKey {
-  return create(EntityKeySchema, { entityKind: threadEntityKind(entity), entityId: entity.entityId });
+export function threadEntityKey(entity: SessionViewEntity): EntityKey {
+  return create(EntityKeySchema, { entityKind: sessionViewEntityKind(entity), entityId: entity.entityId });
 }
 
-export function threadEntityTurnId(entity: ThreadEntity): string | null {
+export function threadEntityTurnId(entity: SessionViewEntity): string | null {
   switch (entity.entity.case) {
     case "item":
       return entity.entity.value.turnId ?? null;

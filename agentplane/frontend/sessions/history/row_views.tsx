@@ -3,8 +3,11 @@ import { type JSX, type ReactNode, useCallback, useEffect, useState } from "reac
 
 import { Markdown } from "../../../../util/frontend/markdown";
 import { useSessionHistorySync } from "./sync_context";
-import { type ThreadEntity, type ThreadPayloadReference } from "../../../history_service/api/history_service_pb";
-import { threadEntityKind } from "./entity";
+import {
+  type SessionViewEntity,
+  type SessionViewPayloadReference,
+} from "../../../history_service/api/history_service_pb";
+import { sessionViewEntityKind } from "./entity";
 import { summarizeLifecycleGroup, summarizeRun, setupPreview, type HistoryRow, type RunContent } from "./rows";
 import { RetainedDisclosure, useRetainedDisclosure } from "../../../../util/frontend/transcript/retained_disclosures";
 import { EntityCard, itemStatus, pendingSentMessage } from "./cards";
@@ -43,8 +46,8 @@ function EntityCards({
   live,
 }: {
   sessionId: string;
-  entities: ThreadEntity[];
-  live: (entity: ThreadEntity) => boolean;
+  entities: SessionViewEntity[];
+  live: (entity: SessionViewEntity) => boolean;
 }): JSX.Element {
   return (
     <>
@@ -61,7 +64,7 @@ function ReasoningSummaryPart({
   onText,
 }: {
   entityId: string;
-  reference: ThreadPayloadReference;
+  reference: SessionViewPayloadReference;
   onText: (entityId: string, text: string) => void;
 }): null {
   const { body } = useSessionHistorySync().usePayload(reference, "preview");
@@ -75,11 +78,11 @@ function ReasoningGroup({
   live,
 }: {
   sessionId: string;
-  entities: [ThreadEntity, ...ThreadEntity[]];
-  live: (entity: ThreadEntity) => boolean;
+  entities: [SessionViewEntity, ...SessionViewEntity[]];
+  live: (entity: SessionViewEntity) => boolean;
 }): JSX.Element {
   const first = entities[0];
-  const id = `${first.projectionEpoch}:${threadEntityKind(first)}:${first.entityId}:reasoning-group`;
+  const id = `${first.projectionEpoch}:${sessionViewEntityKind(first)}:${first.entityId}:reasoning-group`;
   const [open, setOpen] = useRetainedDisclosure(id);
   const [texts, setTexts] = useState<ReadonlyMap<string, string>>(() => new Map());
   const onText = useCallback((entityId: string, text: string) => {
@@ -132,7 +135,7 @@ function RunContentView({
 }: {
   content: RunContent;
   sessionId: string;
-  live: (entity: ThreadEntity) => boolean;
+  live: (entity: SessionViewEntity) => boolean;
 }): JSX.Element {
   if (content.kind === "item")
     return <EntityCard sessionId={sessionId} entity={content.entity} live={live(content.entity)} />;
@@ -148,14 +151,14 @@ function RunView({
   live,
 }: {
   sessionId: string;
-  entities: ThreadEntity[];
+  entities: SessionViewEntity[];
   contents: RunContent[];
-  live: (entity: ThreadEntity) => boolean;
+  live: (entity: SessionViewEntity) => boolean;
 }): JSX.Element {
   const first = entities[0];
   return (
     <CollapsibleRows
-      id={`${first.projectionEpoch}:${threadEntityKind(first)}:${first.entityId}:run`}
+      id={`${first.projectionEpoch}:${sessionViewEntityKind(first)}:${first.entityId}:run`}
       summary={
         <Flex component="span" display="inline-flex" gap="xs" align="center" wrap="wrap">
           <Text size="sm" c="dimmed">
@@ -178,7 +181,7 @@ function RunView({
   );
 }
 
-function SetupSummary({ entities }: { entities: ThreadEntity[] }): JSX.Element {
+function SetupSummary({ entities }: { entities: SessionViewEntity[] }): JSX.Element {
   const { summary, lines } = setupPreview(entities);
   return (
     <Box component="span" style={{ display: "grid", gap: 2 }}>
@@ -197,7 +200,7 @@ function SetupSummary({ entities }: { entities: ThreadEntity[] }): JSX.Element {
 export interface HistoryRowViewProps {
   sessionId: string;
   row: HistoryRow;
-  live: (entity: ThreadEntity) => boolean;
+  live: (entity: SessionViewEntity) => boolean;
   inputEchoes?: ReadonlyMap<string, string>;
   onInputEchoLoaded?: (commandId: string) => void;
   deliveryProgress?: JSX.Element | null;
@@ -216,7 +219,7 @@ export function HistoryRowView({
     const setup = row.kind === "setup";
     return (
       <CollapsibleRows
-        id={`${first.projectionEpoch}:${threadEntityKind(first)}:${first.entityId}:${setup ? "setup" : "lifecycle"}`}
+        id={`${first.projectionEpoch}:${sessionViewEntityKind(first)}:${first.entityId}:${setup ? "setup" : "lifecycle"}`}
         summary={
           setup ? (
             <SetupSummary entities={row.entities} />

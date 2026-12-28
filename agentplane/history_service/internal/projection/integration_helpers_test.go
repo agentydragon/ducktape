@@ -48,16 +48,16 @@ func withTx(t *testing.T, db *sql.DB, f func(tx *sql.Tx) error) error {
 	return tx.Commit()
 }
 
-func record(t *testing.T, db *sql.DB, threadID uuid.UUID, page *historypb.ReadSessionEventsResponse) error {
+func record(t *testing.T, db *sql.DB, sessionID uuid.UUID, page *historypb.ReadSessionEventsResponse) error {
 	t.Helper()
 	return withTx(t, db, func(tx *sql.Tx) error {
-		return RecordSessionFold(context.Background(), tx, threadID, testSource, page, testEpoch)
+		return RecordSessionFold(context.Background(), tx, sessionID, testSource, page, testEpoch)
 	})
 }
 
-func mustRecord(t *testing.T, db *sql.DB, threadID uuid.UUID, page *historypb.ReadSessionEventsResponse) {
+func mustRecord(t *testing.T, db *sql.DB, sessionID uuid.UUID, page *historypb.ReadSessionEventsResponse) {
 	t.Helper()
-	if err := record(t, db, threadID, page); err != nil {
+	if err := record(t, db, sessionID, page); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -66,14 +66,14 @@ type storedEntity struct {
 	kind, id         string
 	cursor, revision uint64
 	index            uint64
-	textRef          *historypb.ThreadPayloadReference
+	textRef          *historypb.SessionViewPayloadReference
 	state            []byte
 }
 
-func entities(t *testing.T, db *sql.DB, threadID uuid.UUID) map[string]storedEntity {
+func entities(t *testing.T, db *sql.DB, sessionID uuid.UUID) map[string]storedEntity {
 	t.Helper()
 	rows, err := db.Query(`SELECT entity_kind, entity_id, cursor, revision_cursor, entity_index, state
-		FROM thread_entity WHERE thread_id = $1`, threadID)
+		FROM thread_entity WHERE thread_id = $1`, sessionID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func entities(t *testing.T, db *sql.DB, threadID uuid.UUID) map[string]storedEnt
 		}
 		entity.state = state
 		if entity.kind == "item" {
-			item := &historypb.ThreadItem{}
+			item := &historypb.SessionViewItem{}
 			if err := proto.Unmarshal(state, item); err != nil {
 				t.Fatal(err)
 			}
@@ -102,11 +102,11 @@ func entities(t *testing.T, db *sql.DB, threadID uuid.UUID) map[string]storedEnt
 }
 
 // bodyOf reads the text a reference spans, straight from the chunk table.
-func bodyOf(t *testing.T, db *sql.DB, threadID uuid.UUID, reference historypb.ThreadPayloadReference) string {
+func bodyOf(t *testing.T, db *sql.DB, sessionID uuid.UUID, reference historypb.SessionViewPayloadReference) string {
 	t.Helper()
 	field, err := payloadFieldSQLName(reference.Field)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return historytesting.PayloadText(t, db, threadID, &reference, field)
+	return historytesting.PayloadText(t, db, sessionID, &reference, field)
 }

@@ -20,9 +20,9 @@ import {
 import type { SessionDeliveryState } from "./session_delivery";
 import { LastSeen } from "../../ui/last_seen";
 import {
-  ThreadCommandOutcome,
-  type ThreadCommand,
-  type ThreadEntity,
+  SessionViewCommandOutcome,
+  type SessionViewCommand,
+  type SessionViewEntity,
 } from "../../../history_service/api/history_service_pb";
 import { Operation } from "../../../proto/command_pb";
 import {
@@ -30,7 +30,7 @@ import {
   type DispatchWorksetItem,
 } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 
-type CommandEntity = ThreadEntity & { entity: { case: "command"; value: ThreadCommand } };
+type CommandEntity = SessionViewEntity & { entity: { case: "command"; value: SessionViewCommand } };
 export type LocalNotice = (command: LocalCommand) =>
   | {
       acknowledged: boolean;
@@ -40,7 +40,7 @@ export type LocalNotice = (command: LocalCommand) =>
     }
   | undefined;
 
-function isCommandEntity(entity: ThreadEntity): entity is CommandEntity {
+function isCommandEntity(entity: SessionViewEntity): entity is CommandEntity {
   return entity.entity.case === "command";
 }
 
@@ -69,14 +69,14 @@ function localReceiptReason(receipt: LocalCommand["dispatch"]): string | undefin
 }
 
 function progressStage(
-  outcome: ThreadCommandOutcome | null,
+  outcome: SessionViewCommandOutcome | null,
   admitted: boolean,
   receipt?: LocalCommand["dispatch"],
   issue?: CommandIssue
 ): CommandStage {
-  if (outcome === ThreadCommandOutcome.EFFECTED) return "effected";
-  if (outcome === ThreadCommandOutcome.FAILED) return "failed";
-  if (outcome === ThreadCommandOutcome.NOOP) return "noop";
+  if (outcome === SessionViewCommandOutcome.EFFECTED) return "effected";
+  if (outcome === SessionViewCommandOutcome.FAILED) return "failed";
+  if (outcome === SessionViewCommandOutcome.NOOP) return "noop";
   const state = receipt ? normalizeDeliveryState(receipt.state) : undefined;
   if (admitted && state !== DeliveryState.UNKNOWN) return "admitted";
   if (!receipt) return issue?.kind ?? "local";
@@ -109,14 +109,14 @@ function CommandOutcome({
 }
 
 export function executionNoticeProgress(
-  row: ThreadEntity,
+  row: SessionViewEntity,
   attention: ReturnType<typeof useNoticeAcknowledgements>
 ): JSX.Element | undefined {
   if (!isCommandEntity(row)) return;
   const notice = executionNotice(row);
   if (!notice) return;
   if (attention.acknowledged(notice)) return;
-  const noop = row.entity.value.outcome === ThreadCommandOutcome.NOOP;
+  const noop = row.entity.value.outcome === SessionViewCommandOutcome.NOOP;
   return (
     <>
       <CommandProgress
@@ -142,7 +142,7 @@ export function LocalControlCommands({
   localNotice,
 }: {
   commands: LocalCommand[];
-  entities: ThreadEntity[];
+  entities: SessionViewEntity[];
   store: LocalCommands;
   errors: ReadonlyMap<string, CommandIssue>;
   deliver: (value: LocalCommand) => Promise<void>;
@@ -181,8 +181,8 @@ export function PendingInputMessages({
 }: {
   confirmedCommandIds: ReadonlySet<string>;
   commands: LocalCommand[];
-  entities: ThreadEntity[];
-  localSendRows: ThreadEntity[];
+  entities: SessionViewEntity[];
+  localSendRows: SessionViewEntity[];
   inputEchoes?: ReadonlyMap<string, string>;
   onInputEchoLoaded?: (commandId: string) => void;
   errors: ReadonlyMap<string, CommandIssue>;
@@ -205,8 +205,8 @@ export function PendingInputMessages({
       (row): row is CommandEntity =>
         isCommandEntity(row) &&
         row.entity.value.operation === Operation.SUBMIT_INPUT &&
-        row.entity.value.outcome !== ThreadCommandOutcome.PENDING &&
-        row.entity.value.outcome !== ThreadCommandOutcome.UNSPECIFIED &&
+        row.entity.value.outcome !== SessionViewCommandOutcome.PENDING &&
+        row.entity.value.outcome !== SessionViewCommandOutcome.UNSPECIFIED &&
         !dismissedExecutionIds.has(row.entityId) &&
         !localCommandIds.has(row.entityId) &&
         !confirmedCommandIds.has(row.entityId)
@@ -242,15 +242,15 @@ export function PendingInputMessages({
         const stage = progressStage(outcome, admitted, value.dispatch, issue);
         const failed =
           notice?.failed ||
-          outcome === ThreadCommandOutcome.FAILED ||
+          outcome === SessionViewCommandOutcome.FAILED ||
           stage === "dispatch_failed" ||
           stage === "runner_refused" ||
           stage === "cancelled" ||
           stage === "unknown" ||
           stage === "delivery_error_unknown" ||
           stage === "admitted_unknown";
-        const noop = outcome === ThreadCommandOutcome.NOOP || stage === "noop";
-        const effected = outcome === ThreadCommandOutcome.EFFECTED;
+        const noop = outcome === SessionViewCommandOutcome.NOOP || stage === "noop";
+        const effected = outcome === SessionViewCommandOutcome.EFFECTED;
         const outcomeReason = commandRow?.entity.value.outcomeReason ?? null;
         return (
           <UserInputBubble
@@ -258,7 +258,7 @@ export function PendingInputMessages({
             commandId={id}
             text={value.command.operation.value.text}
             phase={failed ? "failed" : noop ? "noop" : effected ? "confirmed" : admitted ? "pending" : "local"}
-            pending={(outcome === null || outcome === ThreadCommandOutcome.PENDING) && !failed && !noop}
+            pending={(outcome === null || outcome === SessionViewCommandOutcome.PENDING) && !failed && !noop}
             progress={
               effected ? undefined : (
                 <>
@@ -289,8 +289,8 @@ export function PendingInputMessages({
       })}
       {projectedOutcomes.map((row) => {
         const command = row.entity.value;
-        const failed = command.outcome === ThreadCommandOutcome.FAILED;
-        const noop = command.outcome === ThreadCommandOutcome.NOOP;
+        const failed = command.outcome === SessionViewCommandOutcome.FAILED;
+        const noop = command.outcome === SessionViewCommandOutcome.NOOP;
         return (
           <UserInputBubble
             key={row.entityId}
@@ -326,8 +326,8 @@ function LocalControlRows({
   deliver,
   localNotice,
 }: {
-  rows: ThreadEntity[];
-  entities: ThreadEntity[];
+  rows: SessionViewEntity[];
+  entities: SessionViewEntity[];
   commands: LocalCommand[];
   store: LocalCommands;
   errors: ReadonlyMap<string, CommandIssue>;
@@ -402,7 +402,7 @@ function ControlCommandBubble({
   modelChange: boolean;
   progress?: ReactNode;
   action?: ReactNode;
-  entity?: ThreadEntity;
+  entity?: SessionViewEntity;
   children?: ReactNode;
 }): JSX.Element {
   return (
@@ -436,7 +436,7 @@ export function ProjectedControlCommand({
   deliveryProgress,
 }: {
   sessionId: string;
-  row: ThreadEntity;
+  row: SessionViewEntity;
   deliveryProgress?: JSX.Element | null;
 }): JSX.Element | null {
   if (!isCommandEntity(row) || row.entity.value.operation === Operation.SUBMIT_INPUT) return null;
@@ -510,11 +510,11 @@ export function inlineDispatches(delivery: SessionDeliveryState): DispatchWorkse
   });
 }
 
-export function selectedHistoryCommands(entities: readonly ThreadEntity[]): Set<string> {
+export function selectedHistoryCommands(entities: readonly SessionViewEntity[]): Set<string> {
   return new Set(
     entities.flatMap((row) => {
       if (row.entity.case === "confirmedInput") return row.entity.value.originCommandIds;
-      return row.entity.case === "command" && row.entity.value.outcome !== ThreadCommandOutcome.UNSPECIFIED
+      return row.entity.case === "command" && row.entity.value.outcome !== SessionViewCommandOutcome.UNSPECIFIED
         ? [row.entityId]
         : [];
     })

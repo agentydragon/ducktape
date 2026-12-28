@@ -44,14 +44,14 @@ type Projector struct {
 
 // ProjectBatch resumes from the fold's checkpoint. A failed fold leaves that checkpoint unchanged, and
 // history the fold cannot apply is retained as the feed's failed operational state.
-func (p *Projector) ProjectBatch(ctx context.Context, threadID uuid.UUID, lease Lease) (Progress, error) {
-	after, err := checkpointCursor(ctx, p.DB, threadID)
+func (p *Projector) ProjectBatch(ctx context.Context, sessionID uuid.UUID, lease Lease) (Progress, error) {
+	after, err := checkpointCursor(ctx, p.DB, sessionID)
 	if err != nil {
 		return Progress{}, err
 	}
-	progress, err := p.projectPrefix(ctx, threadID, lease, after)
+	progress, err := p.projectPrefix(ctx, sessionID, lease, after)
 	if err != nil && isUnfoldable(err) {
-		if retained := p.recordFailure(ctx, threadID, lease, after, err); retained != nil {
+		if retained := p.recordFailure(ctx, sessionID, lease, after, err); retained != nil {
 			return progress, errors.Join(err, fmt.Errorf("retain projection failure: %w", retained))
 		}
 		return progress, &permanentError{cause: err}
@@ -69,12 +69,12 @@ func isUnfoldable(err error) bool {
 		errors.Is(err, ErrInconsistentFold) || errors.Is(err, storage.ErrInvalidArgument)
 }
 
-func (p *Projector) recordFailure(ctx context.Context, threadID uuid.UUID, lease Lease, after uint64, cause error) error {
+func (p *Projector) recordFailure(ctx context.Context, sessionID uuid.UUID, lease Lease, after uint64, cause error) error {
 	return postgres.Transaction(ctx, p.DB, sql.TxOptions{}, func(tx *sql.Tx) error {
-		if err := FenceLease(ctx, tx, lease, threadID); err != nil {
+		if err := FenceLease(ctx, tx, lease, sessionID); err != nil {
 			return err
 		}
-		checkpoint, err := lockCheckpoint(ctx, tx, threadID)
+		checkpoint, err := lockCheckpoint(ctx, tx, sessionID)
 		if err != nil {
 			return err
 		}
@@ -90,15 +90,15 @@ func (p *Projector) recordFailure(ctx context.Context, threadID uuid.UUID, lease
 			errorCursor = replicationError.Cursor
 		}
 		message := stalledMessage
-		if _, err := SetOperational(ctx, tx, threadID, historypb.ThreadFeedStatus_THREAD_FEED_STATUS_FAILED, &message, errorCursor); err != nil {
+		if _, err := SetOperational(ctx, tx, sessionID, historypb.SessionViewFeedStatus_SESSION_VIEW_FEED_STATUS_FAILED, &message, errorCursor); err != nil {
 			return err
 		}
 		return notify(ctx, tx, ChannelSummaries)
 	})
 }
 
-func (p *Projector) projectPrefix(ctx context.Context, threadID uuid.UUID, lease Lease, after uint64) (Progress, error) {
-	page, err := p.History.ReadFoldPage(ctx, threadID, after, p.PageSize)
+func (p *Projector) projectPrefix(ctx context.Context, sessionID uuid.UUID, lease Lease, after uint64) (Progress, error) {
+	page, err := p.History.ReadFoldPage(ctx, sessionID, after, p.PageSize)
 	if err != nil {
 		return Progress{}, err
 	}
@@ -122,17 +122,17 @@ func (p *Projector) projectPrefix(ctx context.Context, threadID uuid.UUID, lease
 	err = postgres.Transaction(ctx, p.DB, sql.TxOptions{}, func(tx *sql.Tx) error {
 		// Serializes with other writes under this lease, including a delayed batch from an old owner. The
 		// fence is not held over the page read.
-		if err := FenceLease(ctx, tx, lease, threadID); err != nil {
+		if err := FenceLease(ctx, tx, lease, sessionID); err != nil {
 			return err
 		}
-		current, err := checkpointCursor(ctx, tx, threadID)
+		current, err := checkpointCursor(ctx, tx, sessionID)
 		if err != nil {
 			return err
 		}
 		if current != after {
 			return errCheckpointAdvanced
 		}
-		summary, err := loadSummary(ctx, tx, threadID)
+		summary, err := loadSummary(ctx, tx, sessionID)
 		if err != nil {
 			return err
 		}
@@ -140,9 +140,9 @@ func (p *Projector) projectPrefix(ctx context.Context, threadID uuid.UUID, lease
 			return replication(nil, "missing fold summary")
 		}
 		if len(page.GetEntries()) == 0 {
-			progress, err = p.projectEmptyPage(ctx, tx, threadID, summary, page, after, removedSuffix)
+			progress, err = p.projectEmptyPage(ctx, tx, sessionID, summary, page, after, removedSuffix)
 		} else {
-			progress, err = p.projectEntries(ctx, tx, threadID, summary, page)
+			progress, err = p.projectEntries(ctx, tx, sessionID, summary, page)
 		}
 		return err
 	})
@@ -150,7 +150,7 @@ func (p *Projector) projectPrefix(ctx context.Context, threadID uuid.UUID, lease
 }
 
 func (p *Projector) projectEmptyPage(
-	ctx context.Context, tx *sql.Tx, threadID uuid.UUID, summary *summary, page *historypb.ReadSessionEventsResponse,
+	ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, summary *summary, page *historypb.ReadSessionEventsResponse,
 	after uint64, removedSuffix bool,
 ) (Progress, error) {
 	// Admission can precede every native Event. Only the authenticated retained attachment establishes this
@@ -158,23 +158,23 @@ func (p *Projector) projectEmptyPage(
 	initialized := false
 	if after == 0 && page.GetFeedState().GetAttached() != nil {
 		var err error
-		if initialized, err = RecordEmptySessionFold(ctx, tx, threadID, p.Epoch); err != nil {
+		if initialized, err = RecordEmptySessionFold(ctx, tx, sessionID, p.Epoch); err != nil {
 			return Progress{}, err
 		}
 	}
 	through := after
 	if removedSuffix {
 		through = page.GetLastCursor()
-		if err := SkipRemovedSuffix(ctx, tx, threadID, through); err != nil {
+		if err := SkipRemovedSuffix(ctx, tx, sessionID, through); err != nil {
 			return Progress{}, err
 		}
 	}
-	changed, err := projectLifecycle(ctx, tx, threadID, summary, page, through)
+	changed, err := projectLifecycle(ctx, tx, sessionID, summary, page, through)
 	if err != nil {
 		return Progress{}, err
 	}
 	if changed {
-		if err := summary.store(ctx, tx, threadID); err != nil {
+		if err := summary.store(ctx, tx, sessionID); err != nil {
 			return Progress{}, err
 		}
 	}
@@ -187,7 +187,7 @@ func (p *Projector) projectEmptyPage(
 }
 
 func (p *Projector) projectEntries(
-	ctx context.Context, tx *sql.Tx, threadID uuid.UUID, summary *summary, page *historypb.ReadSessionEventsResponse,
+	ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, summary *summary, page *historypb.ReadSessionEventsResponse,
 ) (Progress, error) {
 	entries := page.GetEntries()
 	sourceID := entries[0].GetOrigin().GetSourceId()
@@ -196,10 +196,10 @@ func (p *Projector) projectEntries(
 			return Progress{}, replication(nil, "mixed source identities in projection page")
 		}
 	}
-	if err := RecordSessionFold(ctx, tx, threadID, sourceID, page, p.Epoch); err != nil {
+	if err := RecordSessionFold(ctx, tx, sessionID, sourceID, page, p.Epoch); err != nil {
 		return Progress{}, err
 	}
-	if err := recordModelActivity(ctx, tx, threadID, entries); err != nil {
+	if err := recordModelActivity(ctx, tx, sessionID, entries); err != nil {
 		return Progress{}, err
 	}
 	for _, entry := range entries {
@@ -216,10 +216,10 @@ func (p *Projector) projectEntries(
 		summary.IdleSince = nextIdleSince(summary.IdleSince, entry.GetEvent())
 	}
 	last := entries[len(entries)-1].GetCursor()
-	if _, err := projectLifecycle(ctx, tx, threadID, summary, page, last); err != nil {
+	if _, err := projectLifecycle(ctx, tx, sessionID, summary, page, last); err != nil {
 		return Progress{}, err
 	}
-	if err := summary.store(ctx, tx, threadID); err != nil {
+	if err := summary.store(ctx, tx, sessionID); err != nil {
 		return Progress{}, err
 	}
 	if err := notify(ctx, tx, ChannelSummaries); err != nil {
@@ -234,8 +234,8 @@ type querier interface {
 }
 
 // checkpointCursor is how far the fold has folded the Session; zero before its first batch.
-func checkpointCursor(ctx context.Context, db querier, threadID uuid.UUID) (uint64, error) {
-	checkpointCursorRow, err := sqlcdb.New(db).CheckpointCursor(ctx, threadID)
+func checkpointCursor(ctx context.Context, db querier, sessionID uuid.UUID) (uint64, error) {
+	checkpointCursorRow, err := sqlcdb.New(db).CheckpointCursor(ctx, sessionID)
 	through := uint64(checkpointCursorRow)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil

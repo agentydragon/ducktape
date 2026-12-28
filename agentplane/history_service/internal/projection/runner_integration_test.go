@@ -324,7 +324,7 @@ func TestPermanentAttachmentFailureParksOnlyItsPendingVersion(t *testing.T) {
 		}
 	})
 	f.cycle(t, runner)
-	if view, _ := viewStateOf(t, f.db, failed); view.Operational.Status != historypb.ThreadFeedStatus_THREAD_FEED_STATUS_ACTIVE {
+	if view, _ := viewStateOf(t, f.db, failed); view.Operational.Status != historypb.SessionViewFeedStatus_SESSION_VIEW_FEED_STATUS_ACTIVE {
 		t.Fatalf("failed diagnostic transaction changed operational state: %+v", view.Operational)
 	}
 	if _, err := f.db.Exec(`ALTER TABLE thread_entity DROP CONSTRAINT test_reject_failure`); err != nil {
@@ -333,7 +333,7 @@ func TestPermanentAttachmentFailureParksOnlyItsPendingVersion(t *testing.T) {
 	logs.Reset()
 	f.cycle(t, runner)
 	view, _ := viewStateOf(t, f.db, failed)
-	if view.Operational.Status != historypb.ThreadFeedStatus_THREAD_FEED_STATUS_FAILED || view.Operational.FeedError == nil || view.Operational.FeedError.Message != stalledMessage {
+	if view.Operational.Status != historypb.SessionViewFeedStatus_SESSION_VIEW_FEED_STATUS_FAILED || view.Operational.FeedError == nil || view.Operational.FeedError.Message != stalledMessage {
 		t.Fatalf("operational = %+v, want permanent projection failure", view.Operational)
 	}
 	if _, through := checkpointOf(t, f.db, failed); through != 1 {

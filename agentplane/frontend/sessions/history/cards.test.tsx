@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import {
-  ThreadPayloadField,
-  ThreadCommandOutcome,
-  type ThreadItemSchema,
-  type ThreadEntity,
+  SessionViewPayloadField,
+  SessionViewCommandOutcome,
+  type SessionViewItemSchema,
+  type SessionViewEntity,
 } from "../../../history_service/api/history_service_pb";
 
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
@@ -22,7 +22,7 @@ import { SessionHistorySyncContext } from "./sync_context";
 afterEach(cleanupMounted);
 
 function renderCard(
-  card: ThreadEntity,
+  card: SessionViewEntity,
   bodies: Record<string, string>,
   live = false,
   stopped: ReadonlyMap<string, () => void> = new Map()
@@ -56,7 +56,7 @@ async function disclose(container: HTMLElement, summary: string): Promise<void> 
 const PROSE = "Run **every** test\n- first";
 
 describe("recovery presentation", () => {
-  it.each<[MessageInitShape<typeof ThreadItemSchema>["completion"], string[]]>([
+  it.each<[MessageInitShape<typeof SessionViewItemSchema>["completion"], string[]]>([
     [{ case: undefined }, ["Interrupted"]],
     [{ case: "text", value: {} }, []],
   ])("badges retained text that completed as %j with %j", async (completion, badges) => {
@@ -65,7 +65,7 @@ describe("recovery presentation", () => {
         1,
         ItemKind.ASSISTANT_TEXT,
         { completion, recovery: RecoveryDisposition.RETAINED },
-        { textRef: reference("test-entity-1", ThreadPayloadField.TEXT) }
+        { textRef: reference("test-entity-1", SessionViewPayloadField.TEXT) }
       ),
       { "test-entity-1:text": "Remember the name in the margin" }
     );
@@ -79,7 +79,7 @@ describe("recovery presentation", () => {
         1,
         ItemKind.ASSISTANT_TEXT,
         { completion: { case: undefined }, recovery: RecoveryDisposition.ABSENT },
-        { textRef: reference("test-entity-1", ThreadPayloadField.TEXT) }
+        { textRef: reference("test-entity-1", SessionViewPayloadField.TEXT) }
       ),
       { "test-entity-1:text": "The seam widened." }
     );
@@ -100,7 +100,7 @@ describe("recovery presentation", () => {
           recovery: RecoveryDisposition.UNKNOWN,
           recoveryReason: "The harness history could not be inspected.",
         },
-        { textRef: reference("test-entity-1", ThreadPayloadField.TEXT) }
+        { textRef: reference("test-entity-1", SessionViewPayloadField.TEXT) }
       ),
       { "test-entity-1:text": "The bells were ringing." }
     );
@@ -119,7 +119,7 @@ describe("recovery presentation", () => {
           completion: { case: undefined },
           recovery: RecoveryDisposition.REVISED,
         },
-        { outputRef: reference("test-entity-1", ThreadPayloadField.OUTPUT) }
+        { outputRef: reference("test-entity-1", SessionViewPayloadField.OUTPUT) }
       ),
       { "test-entity-1:output": "aborted" }
     );
@@ -142,7 +142,7 @@ describe("recovery presentation", () => {
           completion: { case: "tool", value: { succeeded: true } },
           recovery: RecoveryDisposition.REVISED,
         },
-        { outputRef: reference("test-entity-1", ThreadPayloadField.OUTPUT) }
+        { outputRef: reference("test-entity-1", SessionViewPayloadField.OUTPUT) }
       ),
       { "test-entity-1:output": "Created report.txt" }
     );
@@ -161,7 +161,7 @@ describe("recovery presentation", () => {
           completion: { case: "tool", value: { succeeded: true } },
           recovery: RecoveryDisposition.ABSENT,
         },
-        { outputRef: reference("test-entity-1", ThreadPayloadField.OUTPUT) }
+        { outputRef: reference("test-entity-1", SessionViewPayloadField.OUTPUT) }
       ),
       { "test-entity-1:output": "Created report.txt" }
     );
@@ -195,7 +195,7 @@ describe("an item the recovery left as it was", () => {
         1,
         kind,
         { recovery: RecoveryDisposition.RETAINED },
-        { textRef: reference("test-entity-1", ThreadPayloadField.TEXT) }
+        { textRef: reference("test-entity-1", SessionViewPayloadField.TEXT) }
       ),
       bodies
     );
@@ -215,8 +215,8 @@ describe("an item the recovery left as it was", () => {
           recovery: RecoveryDisposition.RETAINED,
         },
         {
-          argumentsRef: reference("test-entity-1", ThreadPayloadField.ARGUMENTS),
-          outputRef: reference("test-entity-1", ThreadPayloadField.OUTPUT),
+          argumentsRef: reference("test-entity-1", SessionViewPayloadField.ARGUMENTS),
+          outputRef: reference("test-entity-1", SessionViewPayloadField.OUTPUT),
         }
       ),
       bodies
@@ -241,8 +241,8 @@ describe("an item the recovery left as it was", () => {
           recovery: RecoveryDisposition.RETAINED,
         },
         {
-          argumentsRef: reference("test-entity-1", ThreadPayloadField.ARGUMENTS),
-          outputRef: reference("test-entity-1", ThreadPayloadField.OUTPUT),
+          argumentsRef: reference("test-entity-1", SessionViewPayloadField.ARGUMENTS),
+          outputRef: reference("test-entity-1", SessionViewPayloadField.OUTPUT),
         }
       ),
       bodies
@@ -252,7 +252,7 @@ describe("an item the recovery left as it was", () => {
   });
 });
 
-function toolEntity(toolName: string): ThreadEntity {
+function toolEntity(toolName: string): SessionViewEntity {
   return entity({
     case: "item",
     value: {
@@ -261,8 +261,8 @@ function toolEntity(toolName: string): ThreadEntity {
       completion: { case: "tool", value: { succeeded: true } },
       recovery: undefined,
       recoveryReason: undefined,
-      argumentsRef: reference("test-tool", ThreadPayloadField.ARGUMENTS),
-      outputRef: reference("test-tool", ThreadPayloadField.OUTPUT),
+      argumentsRef: reference("test-tool", SessionViewPayloadField.ARGUMENTS),
+      outputRef: reference("test-tool", SessionViewPayloadField.OUTPUT),
     },
   });
 }
@@ -279,7 +279,7 @@ const lineOf = (container: HTMLElement): string | undefined =>
   container.querySelector(".transcript-step-preview")?.textContent ?? undefined;
 
 describe("reasoning step marks", () => {
-  const reasoningStep = (state: MessageInitShape<typeof ThreadItemSchema>): ThreadEntity =>
+  const reasoningStep = (state: MessageInitShape<typeof SessionViewItemSchema>): SessionViewEntity =>
     entity({
       case: "item",
       value: {
@@ -289,7 +289,7 @@ describe("reasoning step marks", () => {
         recovery: undefined,
         recoveryReason: undefined,
         ...state,
-        textRef: reference("test-reasoning", ThreadPayloadField.TEXT),
+        textRef: reference("test-reasoning", SessionViewPayloadField.TEXT),
       },
     });
   const bodies = { "test-reasoning:text": "Weighing the next step." };
@@ -439,7 +439,7 @@ describe("tool call rows", () => {
           completion: { case: "tool", value: { succeeded: false } },
           recovery: undefined,
           recoveryReason: undefined,
-          outputRef: reference("test-tool", ThreadPayloadField.OUTPUT),
+          outputRef: reference("test-tool", SessionViewPayloadField.OUTPUT),
         },
       }),
       { "test-tool:output": "test-failure" }
@@ -469,7 +469,7 @@ describe("tool call rows", () => {
             completion: { case: undefined },
             recovery: undefined,
             recoveryReason: undefined,
-            outputRef: reference("test-tool", ThreadPayloadField.OUTPUT),
+            outputRef: reference("test-tool", SessionViewPayloadField.OUTPUT),
           },
         }),
         { "test-tool:output": "test-partial" },
@@ -529,7 +529,7 @@ describe("a row whose body stopped loading", () => {
       completion: { case: "text", value: {} },
       recovery: undefined,
       recoveryReason: undefined,
-      textRef: reference("test-reasoning", ThreadPayloadField.TEXT),
+      textRef: reference("test-reasoning", SessionViewPayloadField.TEXT),
     },
   });
 
@@ -571,7 +571,7 @@ describe("EntityCard", () => {
           completion: { case: "text", value: {} },
           recovery: undefined,
           recoveryReason: undefined,
-          textRef: reference("test-reply", ThreadPayloadField.TEXT),
+          textRef: reference("test-reply", SessionViewPayloadField.TEXT),
         },
       }),
       { "test-reply:text": `${PROSE}\n\n[Source](https://example.test/source)` }
@@ -591,7 +591,7 @@ describe("EntityCard", () => {
         value: {
           harnessMessageId: "test-message",
           originCommandIds: [],
-          inputRef: reference("test-message", ThreadPayloadField.CONFIRMED_INPUT),
+          inputRef: reference("test-message", SessionViewPayloadField.CONFIRMED_INPUT),
         },
       }),
       { "test-message:confirmed_input": PROSE }
@@ -606,11 +606,11 @@ describe("EntityCard", () => {
         case: "command",
         value: {
           operation: Operation.SUBMIT_INPUT,
-          outcome: ThreadCommandOutcome.PENDING,
+          outcome: SessionViewCommandOutcome.PENDING,
           outcomeCursor: undefined,
           outcomeReason: undefined,
           requestedValue: undefined,
-          inputRef: reference("test-message", ThreadPayloadField.COMMAND_INPUT),
+          inputRef: reference("test-message", SessionViewPayloadField.COMMAND_INPUT),
         },
       }),
       { "test-message:command_input": PROSE }

@@ -5,7 +5,7 @@ import { type JSX, useState } from "react";
 import { ClampedBlock } from "../../../util/frontend/clamped_block";
 import { Disclosure, DisclosureBody } from "../../../util/frontend/disclosure";
 import { RetainedDisclosureProvider } from "../../../util/frontend/transcript/retained_disclosures";
-import { type ThreadEntity, ThreadPayloadField } from "../../history_service/api/history_service_pb";
+import { type SessionViewEntity, SessionViewPayloadField } from "../../history_service/api/history_service_pb";
 import { ItemKind } from "../../proto/event_pb";
 import { ChronologicalDebugProvider, useOpenChronologicalDebug } from "../sessions/history/chronological_debug";
 import { HistoryRowView } from "../sessions/history/row_views";
@@ -24,7 +24,7 @@ function HistoryRowVisual({
   bodies,
 }: {
   width: number;
-  entities: ThreadEntity[];
+  entities: SessionViewEntity[];
   bodies: ReadonlyMap<string, string>;
 }): JSX.Element {
   const [client] = useState(createAppQueryClient);
@@ -70,11 +70,11 @@ export function MessageVisual({
           case: "confirmedInput",
           value: {
             harnessMessageId: "test-entity-1",
-            inputRef: reference("test-entity-1", ThreadPayloadField.CONFIRMED_INPUT),
+            inputRef: reference("test-entity-1", SessionViewPayloadField.CONFIRMED_INPUT),
           },
         })
       : testItem(1, ItemKind.ASSISTANT_TEXT, streaming ? { completion: { case: undefined } } : {}, {
-          textRef: reference("test-entity-1", ThreadPayloadField.TEXT),
+          textRef: reference("test-entity-1", SessionViewPayloadField.TEXT),
         });
   const field = author === "user" ? "confirmed_input" : "text";
   return <HistoryRowVisual width={width} entities={[message]} bodies={new Map([[`test-entity-1:${field}`, text]])} />;
@@ -103,7 +103,7 @@ export function ReasoningVisual({
     const id = `test-entity-${cursor}`;
     if (typeof step === "string") {
       bodies.set(`${id}:text`, step);
-      return testItem(cursor, ItemKind.REASONING, {}, { textRef: reference(id, ThreadPayloadField.TEXT) });
+      return testItem(cursor, ItemKind.REASONING, {}, { textRef: reference(id, SessionViewPayloadField.TEXT) });
     }
     bodies.set(`${id}:arguments`, typeof step.arguments === "string" ? step.arguments : JSON.stringify(step.arguments));
     if (step.output !== undefined) bodies.set(`${id}:output`, step.output);
@@ -116,8 +116,8 @@ export function ReasoningVisual({
           step.complete === false ? { case: undefined } : { case: "tool", value: { succeeded: step.failed !== true } },
       },
       {
-        argumentsRef: reference(id, ThreadPayloadField.ARGUMENTS),
-        outputRef: step.output === undefined ? undefined : reference(id, ThreadPayloadField.OUTPUT),
+        argumentsRef: reference(id, SessionViewPayloadField.ARGUMENTS),
+        outputRef: step.output === undefined ? undefined : reference(id, SessionViewPayloadField.OUTPUT),
       }
     );
   });
@@ -132,16 +132,16 @@ export function ToolRunVisual({ width }: { width: number }): JSX.Element {
       ItemKind.TOOL_CALL,
       { toolName: "Bash", completion: { case: "tool", value: { succeeded: true } } },
       {
-        argumentsRef: reference("test-entity-1", ThreadPayloadField.ARGUMENTS),
-        outputRef: reference("test-entity-1", ThreadPayloadField.OUTPUT),
+        argumentsRef: reference("test-entity-1", SessionViewPayloadField.ARGUMENTS),
+        outputRef: reference("test-entity-1", SessionViewPayloadField.OUTPUT),
       }
     ),
-    testItem(2, ItemKind.REASONING, {}, { textRef: reference("test-entity-2", ThreadPayloadField.TEXT) }),
+    testItem(2, ItemKind.REASONING, {}, { textRef: reference("test-entity-2", SessionViewPayloadField.TEXT) }),
     testItem(
       3,
       ItemKind.TOOL_CALL,
       { toolName: "Bash", completion: { case: undefined } },
-      { argumentsRef: reference("test-entity-3", ThreadPayloadField.ARGUMENTS) }
+      { argumentsRef: reference("test-entity-3", SessionViewPayloadField.ARGUMENTS) }
     ),
   ];
   const bodies = new Map([

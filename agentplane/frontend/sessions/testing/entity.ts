@@ -1,20 +1,20 @@
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 
 import {
-  ThreadEntitySchema,
-  ThreadItemSchema,
-  ThreadItemTextCompletionSchema,
-  type ThreadItem,
-  type ThreadEntity,
+  SessionViewEntitySchema,
+  SessionViewItemSchema,
+  SessionViewItemTextCompletionSchema,
+  type SessionViewItem,
+  type SessionViewEntity,
 } from "../../../history_service/api/history_service_pb";
 import type { ItemKind } from "../../../proto/event_pb";
 
 export function testEntity(
   cursor: number,
-  entity: MessageInitShape<typeof ThreadEntitySchema>["entity"],
-  overrides: MessageInitShape<typeof ThreadEntitySchema> = {}
-): ThreadEntity {
-  return create(ThreadEntitySchema, {
+  entity: MessageInitShape<typeof SessionViewEntitySchema>["entity"],
+  overrides: MessageInitShape<typeof SessionViewEntitySchema> = {}
+): SessionViewEntity {
+  return create(SessionViewEntitySchema, {
     sessionId: "test-thread",
     projectionEpoch: "test-epoch",
     entityId: `test-entity-${cursor}`,
@@ -30,14 +30,14 @@ export function testEntity(
 export function testItem(
   cursor: number,
   kind: ItemKind,
-  item: MessageInitShape<typeof ThreadItemSchema> = {},
-  references: Pick<Partial<ThreadItem>, "textRef" | "argumentsRef" | "outputRef"> = {}
-): ThreadEntity {
-  const value = create(ThreadItemSchema, item);
+  item: MessageInitShape<typeof SessionViewItemSchema> = {},
+  references: Pick<Partial<SessionViewItem>, "textRef" | "argumentsRef" | "outputRef"> = {}
+): SessionViewEntity {
+  const value = create(SessionViewItemSchema, item);
   value.kind = kind;
   value.turnId ??= "test-turn";
   if (item.completion === undefined) {
-    value.completion = { case: "text", value: create(ThreadItemTextCompletionSchema) };
+    value.completion = { case: "text", value: create(SessionViewItemTextCompletionSchema) };
   }
   Object.assign(value, references);
   return testEntity(cursor, { case: "item", value });

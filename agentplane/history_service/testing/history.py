@@ -17,9 +17,12 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async
 
 from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.channels import Channel
-from agentplane.history_service.fold.models import ThreadCheckpoint, ThreadEntity
+from agentplane.history_service.fold.models import SessionViewCheckpoint, SessionViewEntity
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService, go_history_service
-from agentplane.history_service.testing.protojson import thread_entity_from_record, thread_entity_state_bytes
+from agentplane.history_service.testing.protojson import (
+    session_view_entity_from_record,
+    session_view_entity_state_bytes,
+)
 from agentplane.net.peertls.config import HISTORY_SERVICE_URI
 from agentplane.policy.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import event_log_pb2, session_pb2
@@ -106,20 +109,22 @@ class History:
     async def fail_feed(self, session_id: UUID, *, error: str, error_cursor: int | None = None) -> None:
         """A folded failure state for UI tests, not a fake archive failure."""
         async with self.sessions.begin() as session:
-            checkpoint = await session.get(ThreadCheckpoint, session_id)
+            checkpoint = await session.get(SessionViewCheckpoint, session_id)
             if checkpoint is None:
                 raise ValueError("record the Session's first entries before failing its feed")
-            row = await session.get(ThreadEntity, (session_id, checkpoint.projection_epoch, "view_state", "current"))
+            row = await session.get(
+                SessionViewEntity, (session_id, checkpoint.projection_epoch, "view_state", "current")
+            )
             if row is None:
                 raise ValueError("thread checkpoint has no current controls")
-            view = thread_entity_from_record(row)
+            view = session_view_entity_from_record(row)
             operational = view.view_state.operational
-            operational.status = history_service_pb2.THREAD_FEED_STATUS_FAILED
+            operational.status = history_service_pb2.SESSION_VIEW_FEED_STATUS_FAILED
             operational.last_verified_cursor = checkpoint.through_cursor
             if error_cursor is not None:
                 operational.feed_error.cursor = error_cursor
             operational.feed_error.message = error
-            row.state = thread_entity_state_bytes(view)
+            row.state = session_view_entity_state_bytes(view)
             await session.execute(select(func.pg_notify(Channel.SUMMARIES, "")))
 
     @asynccontextmanager

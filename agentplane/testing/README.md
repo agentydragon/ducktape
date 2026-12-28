@@ -118,7 +118,7 @@ here or in the owning service's `testing/`.
   - [`session_events.py`](../history_service/testing/session_events.py),
     [`unstored_ranges.py`](../history_service/testing/unstored_ranges.py),
     [`protojson.py`](../history_service/testing/protojson.py): correction-aware event paging, unstored ranges,
-    ThreadEntity ProtoJSON.
+    SessionViewEntity ProtoJSON.
 - `policy/testing/`
   - [`fixtures.py`](../policy/testing/fixtures.py) shares a
     [Policy Controller process](../policy/testing/policy_controller_process.py) per policy namespace.

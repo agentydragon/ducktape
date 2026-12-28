@@ -28,39 +28,39 @@ func foldedReply(t *testing.T, f fixture) uuid.UUID {
 	return sessionID
 }
 
-func entityRange(start uint64, limit uint32) *historypb.ReadThreadEntitiesRequest_Range {
-	return &historypb.ReadThreadEntitiesRequest_Range{Range: &historypb.EntityRange{StartEntityIndex: start, Limit: limit}}
+func entityRange(start uint64, limit uint32) *historypb.ReadSessionViewEntitiesRequest_Range {
+	return &historypb.ReadSessionViewEntitiesRequest_Range{Range: &historypb.EntityRange{StartEntityIndex: start, Limit: limit}}
 }
 
-func entityKeys(keys ...*historypb.EntityKey) *historypb.ReadThreadEntitiesRequest_Keys {
-	return &historypb.ReadThreadEntitiesRequest_Keys{Keys: &historypb.EntityKeys{Keys: keys}}
+func entityKeys(keys ...*historypb.EntityKey) *historypb.ReadSessionViewEntitiesRequest_Keys {
+	return &historypb.ReadSessionViewEntitiesRequest_Keys{Keys: &historypb.EntityKeys{Keys: keys}}
 }
 
-func readEntities(t *testing.T, f fixture, request *historypb.ReadThreadEntitiesRequest) *historypb.ReadThreadEntitiesResponse {
+func readEntities(t *testing.T, f fixture, request *historypb.ReadSessionViewEntitiesRequest) *historypb.ReadSessionViewEntitiesResponse {
 	t.Helper()
-	response, err := f.reader.ReadThreadEntities(t.Context(), request)
+	response, err := f.reader.ReadSessionViewEntities(t.Context(), request)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return response
 }
 
-func entityKind(t *testing.T, entity *historypb.ThreadEntity) historypb.ThreadEntityKind {
+func entityKind(t *testing.T, entity *historypb.SessionViewEntity) historypb.SessionViewEntityKind {
 	t.Helper()
 	switch entity.Entity.(type) {
-	case *historypb.ThreadEntity_ViewState:
-		return historypb.ThreadEntityKind_THREAD_ENTITY_KIND_VIEW_STATE
-	case *historypb.ThreadEntity_Item:
-		return historypb.ThreadEntityKind_THREAD_ENTITY_KIND_ITEM
-	case *historypb.ThreadEntity_ConfirmedInput:
-		return historypb.ThreadEntityKind_THREAD_ENTITY_KIND_CONFIRMED_INPUT
-	case *historypb.ThreadEntity_Lifecycle:
-		return historypb.ThreadEntityKind_THREAD_ENTITY_KIND_LIFECYCLE
-	case *historypb.ThreadEntity_Command:
-		return historypb.ThreadEntityKind_THREAD_ENTITY_KIND_COMMAND
+	case *historypb.SessionViewEntity_ViewState:
+		return historypb.SessionViewEntityKind_SESSION_VIEW_ENTITY_KIND_VIEW_STATE
+	case *historypb.SessionViewEntity_Item:
+		return historypb.SessionViewEntityKind_SESSION_VIEW_ENTITY_KIND_ITEM
+	case *historypb.SessionViewEntity_ConfirmedInput:
+		return historypb.SessionViewEntityKind_SESSION_VIEW_ENTITY_KIND_CONFIRMED_INPUT
+	case *historypb.SessionViewEntity_Lifecycle:
+		return historypb.SessionViewEntityKind_SESSION_VIEW_ENTITY_KIND_LIFECYCLE
+	case *historypb.SessionViewEntity_Command:
+		return historypb.SessionViewEntityKind_SESSION_VIEW_ENTITY_KIND_COMMAND
 	default:
 		t.Fatalf("unknown entity variant %T", entity.Entity)
-		return historypb.ThreadEntityKind_THREAD_ENTITY_KIND_UNSPECIFIED
+		return historypb.SessionViewEntityKind_SESSION_VIEW_ENTITY_KIND_UNSPECIFIED
 	}
 }
 
@@ -68,7 +68,7 @@ func TestARangeWindowReadsBackTheFoldedStream(t *testing.T) {
 	f := newFixture(t)
 	sessionID := foldedReply(t, f)
 
-	window := readEntities(t, f, &historypb.ReadThreadEntitiesRequest{
+	window := readEntities(t, f, &historypb.ReadSessionViewEntitiesRequest{
 		SessionId: sessionID.String(), ProjectionEpoch: testEpoch, Window: entityRange(0, 200),
 	})
 
@@ -80,7 +80,7 @@ func TestARangeWindowReadsBackTheFoldedStream(t *testing.T) {
 			t.Fatalf("entity %d has index %d, want a dense numbering from 0", position, entity.EntityIndex)
 		}
 	}
-	var reply *historypb.ThreadEntity
+	var reply *historypb.SessionViewEntity
 	for _, entity := range window.Entities {
 		if entity.EntityId == "test-reply" {
 			reply = entity
@@ -98,13 +98,13 @@ func TestARangeWindowReadsBackTheFoldedStream(t *testing.T) {
 func TestAWindowHoldsExactlyTheRequestedIndexes(t *testing.T) {
 	f := newFixture(t)
 	sessionID := foldedReply(t, f)
-	all := readEntities(t, f, &historypb.ReadThreadEntitiesRequest{SessionId: sessionID.String(), Window: entityRange(0, 200)})
+	all := readEntities(t, f, &historypb.ReadSessionViewEntitiesRequest{SessionId: sessionID.String(), Window: entityRange(0, 200)})
 	if len(all.Entities) < 3 {
 		t.Fatalf("the folded Thread has %d entities, the test needs 3", len(all.Entities))
 	}
 
-	middle := readEntities(t, f, &historypb.ReadThreadEntitiesRequest{SessionId: sessionID.String(), Window: entityRange(1, 1)})
-	past := readEntities(t, f, &historypb.ReadThreadEntitiesRequest{SessionId: sessionID.String(), Window: entityRange(uint64(len(all.Entities)), 5)})
+	middle := readEntities(t, f, &historypb.ReadSessionViewEntitiesRequest{SessionId: sessionID.String(), Window: entityRange(1, 1)})
+	past := readEntities(t, f, &historypb.ReadSessionViewEntitiesRequest{SessionId: sessionID.String(), Window: entityRange(uint64(len(all.Entities)), 5)})
 
 	if len(middle.Entities) != 1 || middle.Entities[0].EntityIndex != 1 {
 		t.Fatalf("window of index 1 = %v", middle.Entities)
@@ -118,11 +118,11 @@ func TestKeysReturnTheRowsThatExist(t *testing.T) {
 	f := newFixture(t)
 	sessionID := foldedReply(t, f)
 
-	window := readEntities(t, f, &historypb.ReadThreadEntitiesRequest{
+	window := readEntities(t, f, &historypb.ReadSessionViewEntitiesRequest{
 		SessionId: sessionID.String(),
 		Window: entityKeys(
-			&historypb.EntityKey{EntityKind: historypb.ThreadEntityKind_THREAD_ENTITY_KIND_ITEM, EntityId: "test-reply"},
-			&historypb.EntityKey{EntityKind: historypb.ThreadEntityKind_THREAD_ENTITY_KIND_COMMAND, EntityId: "test-never-sent"},
+			&historypb.EntityKey{EntityKind: historypb.SessionViewEntityKind_SESSION_VIEW_ENTITY_KIND_ITEM, EntityId: "test-reply"},
+			&historypb.EntityKey{EntityKind: historypb.SessionViewEntityKind_SESSION_VIEW_ENTITY_KIND_COMMAND, EntityId: "test-never-sent"},
 		),
 	})
 
@@ -134,14 +134,14 @@ func TestKeysReturnTheRowsThatExist(t *testing.T) {
 func TestAKeyMatchesAnEntityByItsKindAndItsIdTogether(t *testing.T) {
 	f := newFixture(t)
 	sessionID := foldedReply(t, f)
-	all := readEntities(t, f, &historypb.ReadThreadEntitiesRequest{SessionId: sessionID.String(), Window: entityRange(0, 200)}).Entities
+	all := readEntities(t, f, &historypb.ReadSessionViewEntitiesRequest{SessionId: sessionID.String(), Window: entityRange(0, 200)}).Entities
 	first := all[0]
-	second := all[slices.IndexFunc(all, func(entity *historypb.ThreadEntity) bool {
+	second := all[slices.IndexFunc(all, func(entity *historypb.SessionViewEntity) bool {
 		return entityKind(t, entity) != entityKind(t, first) && entity.EntityId != first.EntityId
 	})]
 
 	// Each key pairs one entity's kind with the other's id, so no entity has either.
-	window := readEntities(t, f, &historypb.ReadThreadEntitiesRequest{
+	window := readEntities(t, f, &historypb.ReadSessionViewEntitiesRequest{
 		SessionId: sessionID.String(),
 		Window: entityKeys(
 			&historypb.EntityKey{EntityKind: entityKind(t, first), EntityId: second.EntityId},
@@ -159,14 +159,14 @@ func TestReadsRefuseAStaleEpochAndAnUnknownSession(t *testing.T) {
 	sessionID := foldedReply(t, f)
 	for _, test := range []struct {
 		name    string
-		request *historypb.ReadThreadEntitiesRequest
+		request *historypb.ReadSessionViewEntitiesRequest
 		want    error
 	}{
-		{"stale epoch", &historypb.ReadThreadEntitiesRequest{SessionId: sessionID.String(), ProjectionEpoch: "v1", Window: entityRange(0, 10)}, ErrScopeReset},
-		{"unknown Session", &historypb.ReadThreadEntitiesRequest{SessionId: uuid.NewString(), Window: entityRange(0, 10)}, storage.ErrNotFound},
-		{"malformed Session", &historypb.ReadThreadEntitiesRequest{SessionId: "not-a-uuid", Window: entityRange(0, 10)}, storage.ErrInvalidArgument},
+		{"stale epoch", &historypb.ReadSessionViewEntitiesRequest{SessionId: sessionID.String(), ProjectionEpoch: "v1", Window: entityRange(0, 10)}, ErrScopeReset},
+		{"unknown Session", &historypb.ReadSessionViewEntitiesRequest{SessionId: uuid.NewString(), Window: entityRange(0, 10)}, storage.ErrNotFound},
+		{"malformed Session", &historypb.ReadSessionViewEntitiesRequest{SessionId: "not-a-uuid", Window: entityRange(0, 10)}, storage.ErrInvalidArgument},
 	} {
-		if _, err := f.reader.ReadThreadEntities(t.Context(), test.request); !errors.Is(err, test.want) {
+		if _, err := f.reader.ReadSessionViewEntities(t.Context(), test.request); !errors.Is(err, test.want) {
 			t.Errorf("%s: %v, want %v", test.name, err, test.want)
 		}
 	}
@@ -176,8 +176,8 @@ func TestASessionTheFoldHasNotReachedReadsAsEmpty(t *testing.T) {
 	f := newFixture(t)
 	sessionID := f.session(t, f.history, environmentName("unfolded-"), turnStarted(1))
 
-	empty := readEntities(t, f, &historypb.ReadThreadEntitiesRequest{SessionId: sessionID.String(), Window: entityRange(0, 10)})
-	_, held := f.reader.ReadThreadEntities(t.Context(), &historypb.ReadThreadEntitiesRequest{
+	empty := readEntities(t, f, &historypb.ReadSessionViewEntitiesRequest{SessionId: sessionID.String(), Window: entityRange(0, 10)})
+	_, held := f.reader.ReadSessionViewEntities(t.Context(), &historypb.ReadSessionViewEntitiesRequest{
 		SessionId: sessionID.String(), ProjectionEpoch: testEpoch, Window: entityRange(0, 10),
 	})
 
@@ -194,25 +194,25 @@ func TestOnlyAWellFormedWindowIsRead(t *testing.T) {
 	sessionID := foldedReply(t, f)
 	tooMany := make([]*historypb.EntityKey, 201)
 	for index := range tooMany {
-		tooMany[index] = &historypb.EntityKey{EntityKind: historypb.ThreadEntityKind_THREAD_ENTITY_KIND_ITEM, EntityId: strconv.Itoa(index)}
+		tooMany[index] = &historypb.EntityKey{EntityKind: historypb.SessionViewEntityKind_SESSION_VIEW_ENTITY_KIND_ITEM, EntityId: strconv.Itoa(index)}
 	}
-	for name, window := range map[string]func(*historypb.ReadThreadEntitiesRequest){
-		"no window":         func(*historypb.ReadThreadEntitiesRequest) {},
-		"empty range":       func(r *historypb.ReadThreadEntitiesRequest) { r.Window = entityRange(0, 0) },
-		"oversized range":   func(r *historypb.ReadThreadEntitiesRequest) { r.Window = entityRange(0, 201) },
-		"range off the end": func(r *historypb.ReadThreadEntitiesRequest) { r.Window = entityRange(math.MaxInt64-5, 10) },
-		"no keys":           func(r *historypb.ReadThreadEntitiesRequest) { r.Window = entityKeys() },
-		"unspecified key kind": func(r *historypb.ReadThreadEntitiesRequest) {
+	for name, window := range map[string]func(*historypb.ReadSessionViewEntitiesRequest){
+		"no window":         func(*historypb.ReadSessionViewEntitiesRequest) {},
+		"empty range":       func(r *historypb.ReadSessionViewEntitiesRequest) { r.Window = entityRange(0, 0) },
+		"oversized range":   func(r *historypb.ReadSessionViewEntitiesRequest) { r.Window = entityRange(0, 201) },
+		"range off the end": func(r *historypb.ReadSessionViewEntitiesRequest) { r.Window = entityRange(math.MaxInt64-5, 10) },
+		"no keys":           func(r *historypb.ReadSessionViewEntitiesRequest) { r.Window = entityKeys() },
+		"unspecified key kind": func(r *historypb.ReadSessionViewEntitiesRequest) {
 			r.Window = entityKeys(&historypb.EntityKey{EntityId: "item"})
 		},
-		"unknown key kind": func(r *historypb.ReadThreadEntitiesRequest) {
-			r.Window = entityKeys(&historypb.EntityKey{EntityKind: historypb.ThreadEntityKind(12345), EntityId: "item"})
+		"unknown key kind": func(r *historypb.ReadSessionViewEntitiesRequest) {
+			r.Window = entityKeys(&historypb.EntityKey{EntityKind: historypb.SessionViewEntityKind(12345), EntityId: "item"})
 		},
-		"too many keys": func(r *historypb.ReadThreadEntitiesRequest) { r.Window = entityKeys(tooMany...) },
+		"too many keys": func(r *historypb.ReadSessionViewEntitiesRequest) { r.Window = entityKeys(tooMany...) },
 	} {
-		request := &historypb.ReadThreadEntitiesRequest{SessionId: sessionID.String()}
+		request := &historypb.ReadSessionViewEntitiesRequest{SessionId: sessionID.String()}
 		window(request)
-		if _, err := f.reader.ReadThreadEntities(t.Context(), request); !errors.Is(err, storage.ErrInvalidArgument) {
+		if _, err := f.reader.ReadSessionViewEntities(t.Context(), request); !errors.Is(err, storage.ErrInvalidArgument) {
 			t.Errorf("%s: %v, want ErrInvalidArgument", name, err)
 		}
 	}
@@ -226,8 +226,8 @@ func TestAStoredEntityOutsideTheViewContractIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := f.reader.ReadThreadEntities(t.Context(), &historypb.ReadThreadEntitiesRequest{
-		SessionId: sessionID.String(), Window: entityKeys(&historypb.EntityKey{EntityKind: historypb.ThreadEntityKind_THREAD_ENTITY_KIND_ITEM, EntityId: "test-reply"}),
+	_, err := f.reader.ReadSessionViewEntities(t.Context(), &historypb.ReadSessionViewEntitiesRequest{
+		SessionId: sessionID.String(), Window: entityKeys(&historypb.EntityKey{EntityKind: historypb.SessionViewEntityKind_SESSION_VIEW_ENTITY_KIND_ITEM, EntityId: "test-reply"}),
 	})
 
 	if !errors.Is(err, ErrInvalidStoredEntity) {
