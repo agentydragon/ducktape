@@ -17,7 +17,7 @@ import type { FrameHandlers, StreamConnection } from "../transport/stream_reader
 import { createAppQueryClient } from "../transport/query";
 import { DEGRADED_AFTER_MS } from "../transport/stream_status";
 import { AuthoredRoute } from "./authored";
-import { pendingThread } from "./authored_client";
+import { pendingThread } from "./attachments";
 import type * as AuthoredClientModule from "./authored_client";
 import type * as ComposerDraftsModule from "./composer_drafts";
 import type * as ConnectModule from "../transport/connect";
@@ -30,12 +30,17 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("./authored_client", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthoredClientModule>()),
-  followMessages: (_id: string, _limit: number, handlers: (typeof mocks.messages)[number]) => {
+  publish: mocks.publish,
+}));
+vi.mock("./message_sync", () => ({
+  followMessages: (_id: string, _account: string | null, handlers: (typeof mocks.messages)[number]) => {
     mocks.messages.push(handlers);
     return () => {};
   },
+}));
+vi.mock("./attachments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./attachments")>()),
   setupThread: mocks.setup,
-  publish: mocks.publish,
 }));
 // The messenger's only Connect watch is its Thread's subscriptions.
 vi.mock("../transport/connect", async (importOriginal) => ({

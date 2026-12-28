@@ -6,7 +6,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { SessionDispatcherService } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { ThreadService } from "../../thread_service/api/threads_pb";
 import { RpcStream, rpcFetch, rpcRoute } from "../testing/connect_fetch";
-import { followMessages, pendingThread, setupThread } from "./authored_client";
+import { followMessages } from "./message_sync";
+import { pendingThread, setupThread } from "./attachments";
 
 afterEach(() => {
   vi.unstubAllGlobals();

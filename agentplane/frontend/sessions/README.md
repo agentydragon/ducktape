@@ -1,6 +1,8 @@
 # Session frontend
 
-`authored.tsx` owns the authored Thread index and messenger at `/threads` and `/threads/:id`.
+`thread_index.tsx` renders the Thread list and `authored.tsx` the messenger.
+`thread_index_provider.tsx` shares the attachment watches and preview budget.
+Session pages use `thread_links.tsx` for navigation without loading the messenger.
 
 `home.tsx` owns the Sessions landing page, and `session_list.tsx` owns the grouped
 Session list used there and in the sidebar. `sandbox_threads.tsx` and `new_thread_form.tsx`
