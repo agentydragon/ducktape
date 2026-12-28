@@ -534,7 +534,10 @@ func (s *generatedEnvironmentService) ListVolumes(ctx context.Context, req *envi
 }
 
 func (s *generatedEnvironmentService) CreateVolume(_ context.Context, req *environmentpb.CreateVolumeRequest) (*environmentpb.CreateVolumeResponse, error) {
-	return &environmentpb.CreateVolumeResponse{Volume: &environmentpb.Volume{Request: req, ClaimUid: "pinned"}}, nil
+	return &environmentpb.CreateVolumeResponse{Volume: &environmentpb.Volume{
+		Uid: req.Uid, Purpose: req.Purpose, Layout: req.Layout, CapacityBytes: req.CapacityBytes,
+		PoolUid: proto.String(req.PoolUid), ClaimUid: "pinned",
+	}}, nil
 }
 
 func TestVolumeConnectUsesAppCredentialsAndDeadline(t *testing.T) {
@@ -552,7 +555,10 @@ func TestVolumeConnectUsesAppCredentialsAndDeadline(t *testing.T) {
 	req := &environmentpb.CreateVolumeRequest{Uid: "volume-a", CapacityBytes: 1 << 40, Purpose: "Workspace", PoolUid: "pool-a", Layout: "DirectoryTree"}
 	response = forwardConnect(t, upstream, prefix, environmentpb.EnvironmentService_CreateVolume_FullMethodName, req)
 	var created environmentpb.CreateVolumeResponse
-	if err := proto.Unmarshal(response.Body.Bytes(), &created); err != nil || !proto.Equal(created.GetVolume().GetRequest(), req) || created.GetVolume().GetClaimUid() != "pinned" {
+	want := &environmentpb.Volume{
+		Uid: "volume-a", CapacityBytes: 1 << 40, Purpose: "Workspace", PoolUid: proto.String("pool-a"), Layout: "DirectoryTree", ClaimUid: "pinned",
+	}
+	if err := proto.Unmarshal(response.Body.Bytes(), &created); err != nil || !proto.Equal(created.GetVolume(), want) {
 		t.Fatalf("volume: %v, %v", &created, err)
 	}
 	response = forwardConnect(t, upstream, prefix, environmentpb.EnvironmentService_DeleteVolume_FullMethodName, &environmentpb.DeleteVolumeRequest{Uid: req.GetUid()})

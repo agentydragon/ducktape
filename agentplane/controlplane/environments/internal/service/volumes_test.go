@@ -67,7 +67,7 @@ func TestVolumeManagerOnlyHasUnaryVolumeAccess(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got, err := rpc.GetVolume(ctx, &pb.GetVolumeRequest{Uid: r.Uid}); err != nil || got.Volume.Request.CapacityBytes != r.CapacityBytes {
+	if got, err := rpc.GetVolume(ctx, &pb.GetVolumeRequest{Uid: r.Uid}); err != nil || got.Volume.CapacityBytes != r.CapacityBytes {
 		t.Fatalf("get volume = %v, %v", got, err)
 	}
 	if got, err := rpc.ListVolumes(ctx, &pb.ListVolumesRequest{}); err != nil || len(got.Volumes) != 1 {
@@ -282,7 +282,7 @@ func TestWatchVolumes(t *testing.T) {
 		}
 		return frame
 	}
-	if rows := grpcstream.Opening(t, stream); len(rows) != 1 || rows[0].Request.Uid != first.Request.Uid {
+	if rows := grpcstream.Opening(t, stream); len(rows) != 1 || rows[0].Uid != first.Uid {
 		t.Fatalf("opening: %v", rows)
 	}
 	// Backing changes without a record write must reach the same stream.
@@ -293,19 +293,19 @@ func TestWatchVolumes(t *testing.T) {
 	if err := objects.objects.Delete(ctx, &pvc); err != nil {
 		t.Fatal(err)
 	}
-	if row := next().GetUpsert(); row.GetBackingState() != "Missing" || row.Request.Uid != first.Request.Uid {
+	if row := next().GetUpsert(); row.GetBackingState() != "Missing" || row.Uid != first.Uid {
 		t.Fatalf("claim removal: %v", row)
 	}
-	if _, err := rpc.DeleteVolume(ctx, &pb.DeleteVolumeRequest{Uid: first.Request.Uid}); err != nil {
+	if _, err := rpc.DeleteVolume(ctx, &pb.DeleteVolumeRequest{Uid: first.Uid}); err != nil {
 		t.Fatal(err)
 	}
-	for next().GetRemoved().GetUid() != first.Request.Uid {
+	for next().GetRemoved().GetUid() != first.Uid {
 		// A deleting update may precede retirement.
 	}
 	second := create()
 	for {
 		row := next().GetUpsert()
-		if row.GetRequest().GetUid() != second.Request.Uid {
+		if row.GetUid() != second.Uid {
 			t.Fatalf("unexpected update: %v", row)
 		}
 		if row.BackingState == "Bound" {
@@ -369,7 +369,8 @@ func TestStoragePoolLastAllocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := got.Volume
-	if v.GetPoolUid() != uid || v.GetKubernetes().GetStorageClass() != "ssd-retain" || v.GetKubernetes().GetClaimUid() != v.ClaimUid || v.EnvironmentUid != "" {
+	if v.Uid != a.Uid || v.Purpose != a.Purpose || v.Layout != a.Layout || v.CapacityBytes != a.CapacityBytes ||
+		v.GetPoolUid() != uid || v.GetKubernetes().GetStorageClass() != "ssd-retain" || v.GetKubernetes().GetClaimUid() != v.ClaimUid || v.EnvironmentUid != "" {
 		t.Fatal(v)
 	}
 	if _, err := rpc.GetVolume(ctx, &pb.GetVolumeRequest{Uid: b.Uid}); status.Code(err) != codes.NotFound {
@@ -539,7 +540,9 @@ func TestUnpooledVolumeKeepsItsUID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if vol := got.Volume; vol.PoolUid != nil || vol.Request.PoolUid != "" || vol.GetKubernetes().GetStorageClass() != class || vol.ClaimUid != pin.UID || vol.BackingState != "Bound" {
+	if vol := got.Volume; vol.PoolUid != nil || vol.Uid != legacy.Uid || vol.Purpose != legacy.Purpose ||
+		vol.Layout != legacy.Layout || vol.CapacityBytes != legacy.CapacityBytes ||
+		vol.GetKubernetes().GetStorageClass() != class || vol.ClaimUid != pin.UID || vol.BackingState != "Bound" {
 		t.Fatalf("legacy inventory changed: %v", vol)
 	}
 	usage, err := rpc.GetStoragePool(ctx, &pb.GetStoragePoolRequest{Name: "builds"})

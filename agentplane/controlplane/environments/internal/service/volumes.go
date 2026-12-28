@@ -131,7 +131,10 @@ func (s *Service) readVolume(ctx context.Context, id uuid.UUID) (*pb.Volume, err
 	if err != nil {
 		return nil, rpcerror.Fail(ctx, codes.Internal, "reading volume failed", err)
 	}
-	out := &pb.Volume{Request: &pb.CreateVolumeRequest{Uid: id.String(), Purpose: string(v.Purpose), Layout: string(v.Layout.Type), CapacityBytes: v.CapacityBytes}, Namespace: s.namespace, ClaimName: "volume-" + id.String(), BackingState: string(volumebacking.Provisioning)}
+	out := &pb.Volume{
+		Uid: id.String(), Purpose: string(v.Purpose), Layout: string(v.Layout.Type), CapacityBytes: v.CapacityBytes,
+		Namespace: s.namespace, ClaimName: "volume-" + id.String(), BackingState: string(volumebacking.Provisioning),
+	}
 	out.EnvironmentUid, out.EnvironmentName, out.Deleting, err = s.records.VolumeReservation(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, status.Error(codes.NotFound, "volume not found")
@@ -150,7 +153,6 @@ func (s *Service) readVolume(ctx context.Context, id uuid.UUID) (*pb.Volume, err
 	}
 	if v.PoolUID != uuid.Nil {
 		out.PoolUid = new(v.PoolUID.String())
-		out.Request.PoolUid = *out.PoolUid
 	}
 	out.Backing = &pb.Volume_Kubernetes{Kubernetes: &pb.KubernetesVolumeBacking{StorageClass: v.Kubernetes.StorageClass, Namespace: out.Namespace, ClaimName: out.ClaimName, ClaimUid: out.ClaimUid, State: out.BackingState}}
 	return out, nil
@@ -312,7 +314,7 @@ func (s *Service) WatchVolumes(_ *pb.WatchVolumesRequest, stream grpc.ServerStre
 			return err
 		}
 		for _, v := range page.Volumes {
-			seen[v.Request.Uid] = v
+			seen[v.Uid] = v
 			if err := send(&pb.WatchVolumesResponse{Frame: &pb.WatchVolumesResponse_Upsert{Upsert: v}}); err != nil {
 				return err
 			}

@@ -115,7 +115,10 @@ func (b *RecordingBackend) GetStoragePool(ctx context.Context, request *environm
 func (b *RecordingBackend) CreateVolume(ctx context.Context, request *environmentpb.CreateVolumeRequest) (*environmentpb.CreateVolumeResponse, error) {
 	b.assertCaller(ctx)
 	b.CreatedVolume = proto.CloneOf(request)
-	return &environmentpb.CreateVolumeResponse{Volume: &environmentpb.Volume{Request: request}}, nil
+	return &environmentpb.CreateVolumeResponse{Volume: &environmentpb.Volume{
+		Uid: request.Uid, Purpose: request.Purpose, Layout: request.Layout,
+		CapacityBytes: request.CapacityBytes, PoolUid: proto.String(request.PoolUid),
+	}}, nil
 }
 
 func (b *RecordingBackend) recordedIdentity() *identitypb.Identity {

@@ -207,8 +207,8 @@ With `environment_service.independent_volume_defaults` enabled, each omitted
 state or workspace slot declared by the template gets a new retained Volume. The insert snapshots
 its layout, class and capacity. Templates must request dynamically provisioned
 ReadWriteOnce claims with an explicit class and positive byte size. The controller
-provisions and pins them before launch. If deletion interrupts provisioning,
-a manager can retry CreateVolume with the request returned by GetVolume.
+provisions and pins them before launch. Inventory reports the UID, purpose, layout
+and capacity directly on each Volume. Only pooled Volumes have a pool UID.
 
 This option defaults off, leaving omitted slots on the template claim lifecycle. Changing it does not
 migrate existing Environments.

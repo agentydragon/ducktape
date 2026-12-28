@@ -812,8 +812,12 @@ message CreateVolumeRequest {
 }
 
 message Volume {
-  // In inventory, request.pool_uid is empty for older unpooled Volumes.
-  CreateVolumeRequest request = 1;
+  reserved 1;
+  reserved "request";
+  string uid = 11;
+  string purpose = 12;
+  string layout = 13;
+  int64 capacity_bytes = 14;
   string namespace = 2;
   string claim_name = 3;
   string claim_uid = 4;
