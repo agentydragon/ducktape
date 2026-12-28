@@ -50,7 +50,7 @@ func (s *Service) watchDispatchWorkset(
 			return status.Error(codes.Unavailable, "dispatcher workset updates disconnected")
 		}
 		if !proto.Equal(previous, workset) {
-			if err := sendWatchDispatch(leaseCtx, stream, &dispatcherpb.WatchDispatchesResponse{
+			if err := s.sendWatchDispatch(leaseCtx, stream, &dispatcherpb.WatchDispatchesResponse{
 				Frame:       &dispatcherpb.WatchDispatchesResponse_Workset{Workset: workset},
 				ResumeToken: resumetoken.Encode(through, digest),
 			}); err != nil {

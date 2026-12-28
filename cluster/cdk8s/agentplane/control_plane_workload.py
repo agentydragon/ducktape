@@ -289,6 +289,7 @@ class ControlPlane(Construct):
                 deadline=duration_pb2.Duration(seconds=600),
             ),
             dispatcher_watch_lease=duration_pb2.Duration(seconds=300),
+            watch_write_timeout=duration_pb2.Duration(seconds=5),
             mailbox_message_body_limit_bytes=32 * 1024,
             mailbox_notice_quiet=duration_pb2.Duration(seconds=2),
             mailbox_notice_max_wait=duration_pb2.Duration(seconds=10),

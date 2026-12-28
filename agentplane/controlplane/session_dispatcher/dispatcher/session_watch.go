@@ -127,7 +127,7 @@ func (w currentRecordWatch[Row, Frame]) run(s *Service, token string, stream grp
 	caughtUp := false
 	send := func(sendCtx context.Context, frame *Frame) error {
 		w.setToken(frame, resumetoken.Encode(last, w.digest))
-		err := streaming.SendWithin(sendCtx, watchWriteTimeout, stream.Send, frame)
+		err := streaming.SendWithin(sendCtx, s.watchWriteTimeout(), stream.Send, frame)
 		if errors.Is(err, streaming.ErrSendTimeout) {
 			return status.Error(codes.DeadlineExceeded, "record watch write deadline expired")
 		}

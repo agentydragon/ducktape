@@ -228,7 +228,7 @@ func filesystemWarning(reading *environmentpb.ResourceReading, capacity, free in
 }
 
 // Resource measurements are point samples. Each stream has at most one read in flight.
-func watchResources[Request, Response any](request *Request, stream grpc.ServerStreamingServer[Response], read func(context.Context, *Request) (*Response, error)) error {
+func watchResources[Request, Response any](timeout time.Duration, request *Request, stream grpc.ServerStreamingServer[Response], read func(context.Context, *Request) (*Response, error)) error {
 	ctx := stream.Context()
 	for {
 		if err := auth.RevalidateStream(ctx); err != nil {
@@ -240,7 +240,7 @@ func watchResources[Request, Response any](request *Request, stream grpc.ServerS
 		if err != nil {
 			return err
 		}
-		if err := sendEnvironmentWatch(ctx, stream.Send, value); err != nil {
+		if err := sendEnvironmentWatch(ctx, timeout, stream.Send, value); err != nil {
 			return err
 		}
 		select {
@@ -252,9 +252,9 @@ func watchResources[Request, Response any](request *Request, stream grpc.ServerS
 }
 
 func (s *Service) WatchEnvironmentResources(request *environmentpb.WatchEnvironmentResourcesRequest, stream grpc.ServerStreamingServer[environmentpb.WatchEnvironmentResourcesResponse]) error {
-	return watchResources(request, stream, s.environmentResources)
+	return watchResources(s.watchWriteTimeout, request, stream, s.environmentResources)
 }
 
 func (s *Service) WatchEnvironmentResourceSummaries(request *environmentpb.WatchEnvironmentResourceSummariesRequest, stream grpc.ServerStreamingServer[environmentpb.WatchEnvironmentResourceSummariesResponse]) error {
-	return watchResources(request, stream, s.environmentResourceSummaries)
+	return watchResources(s.watchWriteTimeout, request, stream, s.environmentResourceSummaries)
 }

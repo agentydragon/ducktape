@@ -627,6 +627,7 @@ class Egress(Construct):
             # The proxy's own defaults, kept explicit so the rendered file stays as it was.
             decision_history_size=200,
             decision_retention=duration_pb2.Duration(seconds=7 * 24 * 3600),
+            watch_write_timeout=duration_pb2.Duration(seconds=5),
             decision_queue_size=2000,
             decision_batch_size=100,
             decision_watch_queues=DecisionWatchQueues(listener=2048, subscriber=16, window_subscriber=16),

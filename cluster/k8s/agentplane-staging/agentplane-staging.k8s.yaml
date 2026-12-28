@@ -4039,6 +4039,7 @@ data:
       max_idle_per_upstream: 4
       idle_timeout: 90s
       tls_handshake_timeout: 10s
+    watch_write_timeout: 5s
 immutable: false
 ---
 apiVersion: v1
@@ -13291,6 +13292,7 @@ data:
       max_retry_delay: 900s
       discovery_timeout: 10s
       token_timeout: 15s
+    watch_write_timeout: 5s
 immutable: false
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -13901,6 +13903,7 @@ data:
     database_pool:
       max_open: 6
       max_idle: 4
+    watch_write_timeout: 5s
 immutable: false
 ---
 apiVersion: gateway.networking.k8s.io/v1
@@ -18089,6 +18092,7 @@ data:
         key_file: /run/agentplane/workload-tls/tls.key
       spiffe:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+    watch_write_timeout: 5s
 immutable: false
 ---
 apiVersion: v1

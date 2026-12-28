@@ -81,6 +81,7 @@ def test_runtime_overrides_reach_the_vm_guest() -> None:
         command_startup=duration_pb2.Duration(seconds=40),
         command_message=duration_pb2.Duration(nanos=250_000_000),
         command_fence=duration_pb2.Duration(seconds=150),
+        session_watch_write_timeout=duration_pb2.Duration(seconds=7),
     )
     readiness = config_pb2.CodexReadiness(
         exec_server_ready_timeout=duration_pb2.Duration(seconds=60),

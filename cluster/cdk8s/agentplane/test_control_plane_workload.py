@@ -39,6 +39,18 @@ from cluster.cdk8s.agentplane.environment import ServiceActionGroupProps
 from cluster.cdk8s.testing.manifests import find_resource, mounted_config_yaml
 
 
+def test_watch_write_deadlines(staging_manifests: list[dict[str, Any]]) -> None:
+    for settings in (
+        mounted_settings.sessions(staging_manifests),
+        mounted_settings.environments(staging_manifests)["environment_service"],
+        mounted_settings.actions(staging_manifests),
+        mounted_settings.egress(staging_manifests),
+        mounted_settings.mcp_edge(staging_manifests),
+        mounted_settings.policy_controller(staging_manifests),
+    ):
+        assert settings["watch_write_timeout"] == "5s"
+
+
 def test_dispatcher_serves_and_dials_with_its_respective_identities(
     staging_delivery_manifests: list[dict[str, Any]],
 ) -> None:

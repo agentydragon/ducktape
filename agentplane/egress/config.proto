@@ -129,6 +129,9 @@ message Settings {
   reserved github_author_timeout_seconds, github_stack_pr_lookup_parallelism, github_author_timeout;
 
   agentplane.proto.DatabasePool database_pool = 32 [(buf.validate.field).required = true];
+
+  // Bounds each watch response write to a slow reader. Defaults to 5s.
+  google.protobuf.Duration watch_write_timeout = 37 [(buf.validate.field).duration.gt = {}];
 }
 
 message FeatureGates {

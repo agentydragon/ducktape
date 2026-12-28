@@ -315,6 +315,7 @@ def mount_settings(
         runtime_catalog=env.runtime_catalog,
         sandbox_ownership_duration=env.sandbox_ownership.duration,
         sandbox_writer_timeout=env.sandbox_ownership.writer_timeout,
+        watch_write_timeout=Duration(seconds=5),
         minimum_idle_suspend_after=env.minimum_idle_suspend_after,
         resource_metrics=(
             config_pb2.ResourceMetrics(

@@ -36,6 +36,7 @@ type Gate interface {
 
 // Service is the ConnectionService server.
 type Service struct {
+	WatchWriteTimeout time.Duration
 	pb.UnimplementedConnectionServiceServer
 	store *Store
 	gate  Gate

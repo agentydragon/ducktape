@@ -168,6 +168,9 @@ message Settings {
   reserved direct_wait_seconds, argument_pattern_budget_seconds;
 
   agentplane.proto.DatabasePool database_pool = 35 [(buf.validate.field).required = true];
+
+  // Bounds each watch response write to a slow reader. Defaults to 5s.
+  google.protobuf.Duration watch_write_timeout = 38 [(buf.validate.field).duration.gt = {}];
 }
 
 message LinkageTiming {

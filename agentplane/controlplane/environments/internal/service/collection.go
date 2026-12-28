@@ -33,7 +33,7 @@ func (s *Service) WatchEnvironments(_ *environmentpb.WatchEnvironmentsRequest, s
 		return err
 	}
 	return s.watchInventory(ctx, identity, auth.RevalidateStream, func(frame *environmentpb.WatchEnvironmentsResponse) error {
-		return sendEnvironmentWatch(ctx, stream.Send, frame)
+		return sendEnvironmentWatch(ctx, s.watchWriteTimeout, stream.Send, frame)
 	})
 }
 

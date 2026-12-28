@@ -303,7 +303,7 @@ func (s *Service) WatchVolumes(_ *pb.WatchVolumesRequest, stream grpc.ServerStre
 	}
 	defer claims.Stop()
 	send := func(frame *pb.WatchVolumesResponse) error {
-		return sendEnvironmentWatch(ctx, stream.Send, frame)
+		return sendEnvironmentWatch(ctx, s.watchWriteTimeout, stream.Send, frame)
 	}
 	seen := make(map[string]*pb.Volume)
 	for after := ""; ; {

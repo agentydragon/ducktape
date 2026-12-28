@@ -69,7 +69,9 @@ func (s *Service) watchIdentities(stream grpc.ServerStreamingServer[policypb.Wat
 	}
 	defer unsubscribe()
 	view := &identityView{ctx: ctx, store: s.policies, namespace: s.namespace}
-	return follow(ctx, changes, view.read, func(frame *policypb.WatchIdentitiesResponse) error { return send(ctx, stream, frame) }, view.frames())
+	return follow(ctx, changes, view.read, func(frame *policypb.WatchIdentitiesResponse) error {
+		return send(ctx, s.WatchWriteTimeout, stream, frame)
+	}, view.frames())
 }
 
 // frames are the stream's frames: a caught_up carries the revision of the read it ends, an upsert its Identity's

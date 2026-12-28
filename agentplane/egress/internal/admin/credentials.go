@@ -35,7 +35,7 @@ func (s *Service) WatchCredentials(_ *egressadminpb.WatchCredentialsRequest, str
 		if !s.credentials.Health.Available() {
 			return status.Error(codes.Unavailable, "credential inventory unavailable")
 		}
-		if err := streaming.SendWithin(ctx, watchWriteTimeout, stream.Send, frame); err != nil {
+		if err := streaming.SendWithin(ctx, s.watchWriteTimeout, stream.Send, frame); err != nil {
 			if errors.Is(err, streaming.ErrSendTimeout) {
 				return status.Error(codes.DeadlineExceeded, "credential watch write deadline exceeded")
 			}

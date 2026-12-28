@@ -155,6 +155,9 @@ message Settings {
   reserved runner_token_file;
 
   agentplane.proto.DatabasePool database_pool = 37 [(buf.validate.field).required = true];
+
+  // Bounds each watch response write to a slow reader. Defaults to 5s.
+  google.protobuf.Duration watch_write_timeout = 39 [(buf.validate.field).duration.gt = {}];
 }
 
 message WakeBudget {

@@ -184,7 +184,8 @@ func New(
 		}
 	}
 	serviceOptions := environmentservice.Options{
-		Claims: claims, Records: records, WorkloadInspector: inspector, RegistrationWatch: policy,
+		WatchWriteTimeout: settings.GetWatchWriteTimeout().AsDuration(),
+		Claims:            claims, Records: records, WorkloadInspector: inspector, RegistrationWatch: policy,
 		ServiceReaders:            sets.New(settings.GetServiceReaders()...),
 		ServiceManagers:           sets.New(settings.GetServiceManagers()...),
 		VolumeManagers:            sets.New(settings.GetVolumeManagers()...),

@@ -60,6 +60,7 @@ type Config struct {
 	ExecutionBackend            *backend.Config
 	HarnessEnvironment          map[string]string
 	SessionStartupTimeout       time.Duration
+	SessionWatchWriteTimeout    time.Duration
 	SessionReconcileConcurrency int
 	Claude, Codex               *harness.LaunchConfig
 	CodexAppServerReadiness     codexappserver.Readiness

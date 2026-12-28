@@ -226,6 +226,7 @@ def test_runtime_overrides_reach_the_runner_container(scratch_chart: Chart) -> N
         command_startup=duration_pb2.Duration(seconds=40),
         command_message=duration_pb2.Duration(nanos=250_000_000),
         command_fence=duration_pb2.Duration(seconds=150),
+        session_watch_write_timeout=duration_pb2.Duration(seconds=7),
     )
     template = EnvironmentSandboxTemplate(
         scratch_chart,
@@ -253,6 +254,7 @@ def test_runtime_overrides_reach_the_runner_container(scratch_chart: Chart) -> N
         "command_startup": "40s",
         "command_message": "0.250s",
         "command_fence": "150s",
+        "session_watch_write_timeout": "7s",
     }
     assert config["session_reconcile_concurrency"] == 2048
     assert config["codex_readiness"] == {
