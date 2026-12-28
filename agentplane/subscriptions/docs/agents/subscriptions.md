@@ -1,6 +1,15 @@
 # Subscribe, wait, and clean up
 
-Use `agentplane notifications …` for these operations. The App browser facade is separate from the workload CLI.
+## Inspect a watch without a shell
+
+In Code Mode, call `sessions__get_subscription` with the receiving `session_id` and a
+`subscription_id` from an inbox event's `subscription_ids`. Check the returned subscription's
+`source`, `expires_at` and `cancelled`. An absent `accepted` means the decision is pending;
+when present, `decision_cursor` points to the provider's explanation in the inbox.
+
+To find a watch, call `sessions__list_subscriptions` with the receiving `session_id`.
+Pass the last `version` as a decimal string in `after_version` until the page is empty.
+Versions are separate from inbox cursors. Neither read returns live provider diagnostics.
 
 ## Follow another Session
 

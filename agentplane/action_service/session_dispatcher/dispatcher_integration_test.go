@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/access"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcherconfig"
 	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -28,7 +30,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
+	grpcstatus "google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"k8s.io/apimachinery/pkg/util/sets"
@@ -126,10 +130,16 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	appOnly, err := auth.Services([]string{peertls.AppURI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	served[dispatcherpb.SessionDispatcherService_SetupThreadSubscription_FullMethodName] = appOnly
 	service := dispatcher.NewIsolatedServiceForTest(postgres.Open(t, dispatcherDatabase.Clone(t)), 10)
 	service.DispatcherServices = sets.New(peertls.ActionsURI, peertls.AppURI)
 	service.WatchLease = 10 * time.Second
 	service.MailboxNoticeDebounce.MaxWait = time.Minute
+	service.SubscriptionLimits = &dispatcherconfig.SubscriptionLimits{ActivePerSession: proto.Int32(2), SessionsPerIdentity: proto.Int32(1)}
 	service.Environments = inventory
 	service.EnvironmentRules = environmentRules
 	service.PolicyReady = func() error { return nil }
@@ -259,6 +269,44 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 		if hidden, _ := run(action, args); !notFound(hidden) {
 			t.Fatalf("%s for another Identity's mailbox = %+v", action, hidden)
 		}
+	}
+	watch := func(sessionID, ownerUID string) *dispatcherpb.MailboxSubscription {
+		t.Helper()
+		result, err := app.SetupThreadSubscription(t.Context(), &dispatcherpb.SetupThreadSubscriptionRequest{
+			SessionId: sessionID, ExpectedIdentityUid: ownerUID, ThreadId: uuid.NewString(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result.Subscription
+	}
+	firstWatch := watch(owned, ownerIdentity.Uid)
+	nextWatch := watch(owned, ownerIdentity.Uid)
+	page := &dispatcherpb.ListSubscriptionsResponse{}
+	read("list_subscriptions", map[string]any{"session_id": owned, "after_version": strconv.FormatInt(firstWatch.Version, 10)}, page)
+	if len(page.Subscriptions) != 1 || !proto.Equal(page.Subscriptions[0], nextWatch) {
+		t.Fatalf("subscriptions after version %d = %v, want only %v", firstWatch.Version, page, nextWatch)
+	}
+	detail := &dispatcherpb.GetSubscriptionResponse{}
+	read("get_subscription", map[string]any{"session_id": owned, "subscription_id": page.Subscriptions[0].SubscriptionId}, detail)
+	if !proto.Equal(detail.Subscription, nextWatch) {
+		t.Fatalf("get_subscription = %v, want %v", detail, nextWatch)
+	}
+	foreignWatch := watch(foreign, string(other.Identity.UID))
+	direct, err := svidclient.Dial(serverAddr, 10*time.Second, actionsTLS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = direct.Close() })
+	actions := dispatcherpb.NewSessionDispatcherServiceClient(direct)
+	if _, err := actions.ListSubscriptions(t.Context(), &dispatcherpb.ListSubscriptionsRequest{SessionId: foreign}); grpcstatus.Code(err) != codes.PermissionDenied {
+		t.Fatalf("list with the Actions service's own credentials: %v", err)
+	}
+	if hidden, _ := run("list_subscriptions", map[string]any{"session_id": foreign}); !notFound(hidden) {
+		t.Fatalf("another Identity's subscriptions = %+v", hidden)
+	}
+	if hidden, _ := run("get_subscription", map[string]any{"session_id": foreign, "subscription_id": foreignWatch.SubscriptionId}); !notFound(hidden) {
+		t.Fatalf("another Identity's subscription = %+v", hidden)
 	}
 	dispatch := &dispatcherpb.GetDispatchResponse{}
 	read("get_dispatch", map[string]any{"command_id": command}, dispatch)

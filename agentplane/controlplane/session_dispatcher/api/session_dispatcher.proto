@@ -34,11 +34,21 @@ service SessionDispatcherService {
   rpc SetupThreadSubscription(SetupThreadSubscriptionRequest) returns (SetupThreadSubscriptionResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // List and watch also admit Dispatcher service callers: read-only, creation keys omitted.
+  // List and watch also admit diagnostic service callers: read-only, creation keys omitted.
+  // Actions must delegate the inbox owner's Identity.
   rpc ListSubscriptions(ListSubscriptionsRequest) returns (ListSubscriptionsResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "List up to 128 subscriptions for a Session inbox you own, in increasing version order. Start at zero and pass the last version as after_version for the next page."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  rpc GetSubscription(GetSubscriptionRequest) returns (GetSubscriptionResponse) {}
+  rpc GetSubscription(GetSubscriptionRequest) returns (GetSubscriptionResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Inspect one subscription for a Session inbox you own. Use a subscription_id from an inbox event to check the source, expiry and provider decision. An absent accepted field means the decision is pending."
+    };
+  }
   rpc RenewSubscription(RenewSubscriptionRequest) returns (RenewSubscriptionResponse) {}
   rpc CancelSubscription(CancelSubscriptionRequest) returns (CancelSubscriptionResponse) {}
   // Start at zero for current state. Apply upserts by ID through caught_up,
@@ -1057,8 +1067,8 @@ message CreateSubscriptionResponse {
 }
 
 message GetSubscriptionRequest {
-  string session_id = 1;
-  string subscription_id = 2;
+  string session_id = 1 [(buf.validate.field).string.min_len = 1];
+  string subscription_id = 2 [(buf.validate.field).string.min_len = 1];
 }
 
 message GetSubscriptionResponse {
@@ -1086,10 +1096,10 @@ message RenewSubscriptionResponse {
 }
 
 message ListSubscriptionsRequest {
-  string session_id = 1;
+  string session_id = 1 [(buf.validate.field).string.min_len = 1];
   // Exclusive. Pages hold at most 128 current records in increasing version order.
-  int64 after_version = 2;
-  bool include_provider_status = 3;
+  int64 after_version = 2 [(buf.validate.field).int64.gte = 0];
+  bool include_provider_status = 3 [(agentplane.proto.action_omit) = true];
 }
 
 message WatchSubscriptionsRequest {

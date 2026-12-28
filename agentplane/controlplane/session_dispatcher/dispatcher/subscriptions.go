@@ -22,11 +22,16 @@ import (
 )
 
 // subscriptionReader admits the Session's mailbox readers: its owning Identity,
-// scoped by the store, or any Dispatcher service.
+// scoped by the store, or a Dispatcher service reading diagnostics.
 func (s *Service) subscriptionReader(ctx context.Context, session string) (store.Caller, error) {
 	caller, err := s.caller(ctx)
 	if err != nil {
 		return nil, err
+	}
+	// The Actions service is also a provider. Its service credentials must
+	// not give a subscription Action access to another Identity's inbox.
+	if caller == (store.ServiceCaller{SPIFFEID: peertls.ActionsURI}) {
+		return nil, status.Error(codes.PermissionDenied, "subscription Actions require caller Identity delegation")
 	}
 	if s.SubscriptionLimits == nil {
 		return nil, status.Error(codes.Unavailable, "Dispatcher subscription management is disabled")
