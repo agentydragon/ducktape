@@ -19,7 +19,7 @@ import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { deleteVolume, listStoragePools } from "./client";
 import { formatBytes } from "./resources";
 
-export const LAYOUTS = [
+export const LAYOUTS: readonly { layout: VolumeLayout; name: string }[] = [
   { layout: VolumeLayout.DIRECTORY_TREE, name: "DirectoryTree" },
   { layout: VolumeLayout.RAW_DISK_IMAGE, name: "RawDiskImage" },
   { layout: VolumeLayout.BLOCK_FILESYSTEM, name: "BlockFilesystem" },
