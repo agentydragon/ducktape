@@ -18,6 +18,7 @@ go_library(
     visibility = ["//agentplane/sampler:__subpackages__"],
     deps = [
         "//agentplane/env/jsonrpc",
+        "//agentplane/sampler/internal/settings",
         "//agentplane/sampler/protocol",
         "@com_github_invopop_jsonschema//:jsonschema",
     ],

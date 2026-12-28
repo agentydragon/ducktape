@@ -291,6 +291,36 @@ message Settings {
   agentplane.proto.DatabasePool database_pool = 91 [(buf.validate.field).required = true];
   // Older settings files omit this block. When present all three limits are mandatory.
   BufferLimits buffer_limits = 92;
+  // Older projections omit the block. All four fields are required together.
+  ToolBudgets tool_budgets = 93;
+}
+
+// Yield ceilings use the tool protocol's integral milliseconds.
+message ToolBudgets {
+  int32 foreground_yield_ms = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gte = 250
+  ];
+  int32 background_yield_ms = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gte = 5000
+  ];
+  // Raw file bytes. Keep the base64 result within a 64 MiB Code Mode frame.
+  int32 view_image_bytes = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gt: 0
+      lte: 33554432
+    }
+  ];
+  // Encoded payload bytes before decoding an inline prompt image.
+  int32 prompt_image_input_bytes = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gt: 0
+      lte: 1073741824
+    }
+  ];
 }
 
 message BufferLimits {

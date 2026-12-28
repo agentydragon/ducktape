@@ -905,3 +905,29 @@ func TestBufferLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestToolBudgets(t *testing.T) {
+	legacy, err := newSettings(func(c *samplerconfig.Settings) { c.ToolBudgets = nil })
+	if err != nil || legacy.Tools() != (ToolBudgets{ForegroundYieldMS: 30000, BackgroundYieldMS: 300000, ViewImageBytes: 32 << 20, PromptImageInputBytes: 1 << 30}) {
+		t.Fatalf("legacy budgets: %+v %v", legacy.Tools(), err)
+	}
+	configured, err := newSettings(func(c *samplerconfig.Settings) {
+		c.ToolBudgets = &samplerconfig.ToolBudgets{ForegroundYieldMs: proto.Int32(350), BackgroundYieldMs: proto.Int32(6000), ViewImageBytes: proto.Int32(2048), PromptImageInputBytes: proto.Int32(4096)}
+	})
+	if err != nil || configured.Tools() != (ToolBudgets{ForegroundYieldMS: 350, BackgroundYieldMS: 6000, ViewImageBytes: 2048, PromptImageInputBytes: 4096}) {
+		t.Fatalf("custom budgets: %+v %v", configured.Tools(), err)
+	}
+	for _, mutate := range []func(*samplerconfig.ToolBudgets){
+		func(b *samplerconfig.ToolBudgets) { b.ForegroundYieldMs = nil },
+		func(b *samplerconfig.ToolBudgets) { b.ForegroundYieldMs = proto.Int32(249) },
+		func(b *samplerconfig.ToolBudgets) { b.BackgroundYieldMs = proto.Int32(4999) },
+		func(b *samplerconfig.ToolBudgets) { b.ViewImageBytes = proto.Int32(0) },
+		func(b *samplerconfig.ToolBudgets) { b.ViewImageBytes = proto.Int32(32<<20 + 1) },
+		func(b *samplerconfig.ToolBudgets) { b.PromptImageInputBytes = proto.Int32(-1) },
+		func(b *samplerconfig.ToolBudgets) { b.PromptImageInputBytes = proto.Int32(1<<30 + 1) },
+	} {
+		if c, err := newSettings(func(c *samplerconfig.Settings) { mutate(c.ToolBudgets) }); err == nil {
+			t.Errorf("accepted invalid budgets %v", c.GetToolBudgets())
+		}
+	}
+}

@@ -937,6 +937,12 @@ def environment() -> Environment:
                 )
             },
             max_live_sessions=32,
+            tool_budgets=sampler_config.ToolBudgets(
+                foreground_yield_ms=30_000,
+                background_yield_ms=300_000,
+                view_image_bytes=32 << 20,
+                prompt_image_input_bytes=1 << 30,
+            ),
             # Off by operator decision (2026-12-19): each exec frame repeats the ~0.8 MiB tool catalog,
             # which had grown to ~69 GiB across the Sampler and History journals.
             journal_code_mode_frames=False,

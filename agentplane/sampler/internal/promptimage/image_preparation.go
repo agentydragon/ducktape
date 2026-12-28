@@ -32,10 +32,7 @@ const (
 )
 
 // Codex rust-v0.162.1 utils/image/src/lib.rs.
-const (
-	promptImagePatchSize     = 32
-	maxPromptImageInputBytes = 1024 * 1024 * 1024
-)
+const promptImagePatchSize = 32
 
 type promptImageLimits struct {
 	maxDimension int
@@ -68,12 +65,12 @@ func (e *imagePreparationError) Unwrap() error { return e.err }
 // provider request and every sampling intent's journaled body carries their full base64 again.
 // The 32 MiB view_image cap (view_image.go) also differs from upstream, which has none and
 // fails only at the 64 MiB WebSocket message or code-mode frame bounds.
-func PrepareOutputImages(parts []protocol.ContentPart) ([]protocol.ContentPart, error) {
+func PrepareOutputImages(maxInputBytes int, parts []protocol.ContentPart) ([]protocol.ContentPart, error) {
 	for index, part := range parts {
 		if part.Type != "input_image" {
 			continue
 		}
-		prepared, err := prepareOutputImage(part)
+		prepared, err := prepareOutputImage(part, maxInputBytes)
 		if failed := (*imagePreparationError)(nil); errors.As(err, &failed) {
 			slog.Warn("failed to prepare tool output image", "error", err)
 			parts[index] = protocol.ContentPart{Type: "input_text", Text: failed.placeholder}
@@ -88,7 +85,7 @@ func PrepareOutputImages(parts []protocol.ContentPart) ([]protocol.ContentPart, 
 }
 
 // Codex rust-v0.162.1 core/src/image_preparation.rs resize_image.
-func prepareOutputImage(part protocol.ContentPart) (protocol.ContentPart, error) {
+func prepareOutputImage(part protocol.ContentPart, maxInputBytes int) (protocol.ContentPart, error) {
 	var fields map[string]json.RawMessage
 	if err := jsonrpc.UnmarshalObject(part.Raw, &fields); err != nil {
 		return protocol.ContentPart{}, err
@@ -126,7 +123,7 @@ func prepareOutputImage(part protocol.ContentPart) (protocol.ContentPart, error)
 			return protocol.ContentPart{}, fmt.Errorf("unsupported input_image detail %q", *detail)
 		}
 	}
-	mime, data, err := loadDataURLForPrompt(imageURL, limits)
+	mime, data, err := loadDataURLForPrompt(imageURL, limits, maxInputBytes)
 	if err != nil {
 		return protocol.ContentPart{}, err
 	}
@@ -151,7 +148,7 @@ func hasFoldedPrefix(value, prefix string) bool {
 }
 
 // Codex rust-v0.162.1 utils/image/src/lib.rs load_data_url_for_prompt_with.
-func loadDataURLForPrompt(imageURL string, limits promptImageLimits) (string, []byte, error) {
+func loadDataURLForPrompt(imageURL string, limits promptImageLimits, maxInputBytes int) (string, []byte, error) {
 	processing := func(err error) error {
 		return &imagePreparationError{placeholder: imageProcessingErrorPlaceholder, err: err}
 	}
@@ -166,7 +163,7 @@ func loadDataURLForPrompt(imageURL string, limits promptImageLimits) (string, []
 	if !base64Encoded {
 		return "", nil, processing(errors.New("invalid data URL: only base64 data URLs are supported"))
 	}
-	if len(encoded) > maxPromptImageInputBytes {
+	if len(encoded) > maxInputBytes {
 		return "", nil, &imagePreparationError{placeholder: imageTooLargePlaceholder, err: fmt.Errorf("base64 payload is %d bytes", len(encoded))}
 	}
 	data, err := base64.StdEncoding.DecodeString(encoded)

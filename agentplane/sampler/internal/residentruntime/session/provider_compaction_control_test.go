@@ -74,7 +74,7 @@ func TestCompactionRecoveryRejectsChangedPolicy(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			plan, err := adapter.PrepareCompaction(conversation, session, protocol.SessionAttribution{})
+			plan, err := adapter.PrepareCompaction(conversation, session, protocol.SessionAttribution{}, samplersettings.DefaultToolBudgets())
 			if err != nil {
 				t.Fatal(err)
 			}

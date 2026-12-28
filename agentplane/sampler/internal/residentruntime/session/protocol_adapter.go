@@ -116,7 +116,7 @@ type compactionPlan struct {
 type protocolAdapter interface {
 	providerSampler
 	CanAutoCompact(protocol.Context) bool
-	PrepareCompaction(*sessionstore.Conversation, *sessionstore.Session, protocol.SessionAttribution) (*compactionPlan, error)
+	PrepareCompaction(*sessionstore.Conversation, *sessionstore.Session, protocol.SessionAttribution, samplersettings.ToolBudgets) (*compactionPlan, error)
 }
 
 type (
@@ -140,9 +140,9 @@ func adapterFor(config *samplerconfig.Model) (protocolAdapter, error) {
 }
 
 // requestPreparation captures Session inputs before the Store builds its native request under lock.
-func requestPreparation(config *samplerconfig.Model, session *sessionstore.Session, attribution protocol.SessionAttribution, compaction bool) *providerrequest.Preparation {
+func requestPreparation(config *samplerconfig.Model, session *sessionstore.Session, attribution protocol.SessionAttribution, compaction bool, budgets samplersettings.ToolBudgets) *providerrequest.Preparation {
 	return &providerrequest.Preparation{
-		Model: config, SessionEffort: session.Effort, SessionConfiguration: append([]byte(nil), session.Configuration...),
+		ToolBudgets: budgets, Model: config, SessionEffort: session.Effort, SessionConfiguration: append([]byte(nil), session.Configuration...),
 		Attribution: attribution, Compaction: compaction,
 	}
 }
@@ -228,12 +228,12 @@ func (a responsesAdapter) CanAutoCompact(protocol.Context) bool { return true }
 
 func (a anthropicAdapter) CanAutoCompact(protocol.Context) bool { return true }
 
-func (a responsesAdapter) PrepareCompaction(c *sessionstore.Conversation, s *sessionstore.Session, attribution protocol.SessionAttribution) (*compactionPlan, error) {
+func (a responsesAdapter) PrepareCompaction(c *sessionstore.Conversation, s *sessionstore.Session, attribution protocol.SessionAttribution, budgets samplersettings.ToolBudgets) (*compactionPlan, error) {
 	original := c.Context().(*responses.Context)
 	var response *responses.Response
 	var result *sampleResult
 	return &compactionPlan{
-		Preparation: requestPreparation(a.config, s, attribution, true),
+		Preparation: requestPreparation(a.config, s, attribution, true, budgets),
 		Sampler: samplerFunc(func(ctx context.Context, client *http.Client, connection *samplerconfig.Connection, wire []byte, evidence protocol.EvidenceSink, attribution providerAttribution, compaction bool, hooks protocol.ProviderHooks) (*sampleResult, error) {
 			var err error
 			response, result, err = a.sample(ctx, client, connection, wire, evidence, attribution, compaction, hooks)
@@ -250,8 +250,8 @@ func (a responsesAdapter) PrepareCompaction(c *sessionstore.Conversation, s *ses
 }
 
 // The Store fills the request's cache-diagnostics previous message ID under the conversation lock.
-func (a anthropicAdapter) PrepareCompaction(c *sessionstore.Conversation, s *sessionstore.Session, attribution protocol.SessionAttribution) (*compactionPlan, error) {
-	preparation := requestPreparation(a.config, s, attribution, true)
+func (a anthropicAdapter) PrepareCompaction(c *sessionstore.Conversation, s *sessionstore.Session, attribution protocol.SessionAttribution, budgets samplersettings.ToolBudgets) (*compactionPlan, error) {
+	preparation := requestPreparation(a.config, s, attribution, true, budgets)
 	params, err := providerrequest.AnthropicParams(*preparation, c.Instructions)
 	if err != nil {
 		return nil, err
@@ -302,7 +302,7 @@ func (a chatAdapter) CanAutoCompact(state protocol.Context) bool {
 	return state.(*chatcompletions.Context).CanCompact(int(a.config.GetChatCompaction().GetKeepRecentTokens()))
 }
 
-func (a chatAdapter) PrepareCompaction(c *sessionstore.Conversation, session *sessionstore.Session, attribution protocol.SessionAttribution) (*compactionPlan, error) {
+func (a chatAdapter) PrepareCompaction(c *sessionstore.Conversation, session *sessionstore.Session, attribution protocol.SessionAttribution, budgets samplersettings.ToolBudgets) (*compactionPlan, error) {
 	config := a.config.GetChatCompaction()
 	if config == nil {
 		return nil, protocol.ErrPrecondition
@@ -313,7 +313,7 @@ func (a chatAdapter) PrepareCompaction(c *sessionstore.Conversation, session *se
 	}
 	var response *chatcompletions.Result
 	return &compactionPlan{
-		Preparation: requestPreparation(a.config, session, attribution, true),
+		Preparation: requestPreparation(a.config, session, attribution, true, budgets),
 		Sampler: samplerFunc(func(ctx context.Context, client *http.Client, connection *samplerconfig.Connection, wire []byte, evidence protocol.EvidenceSink, attribution providerAttribution, compaction bool, hooks protocol.ProviderHooks) (*sampleResult, error) {
 			var result *sampleResult
 			var err error

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/outputbuffer"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
@@ -17,8 +19,6 @@ import (
 const (
 	minYieldTimeMS            = 250
 	minEmptyYieldTimeMS       = 5_000
-	maxYieldTimeMS            = 30_000
-	maxBackgroundYieldTimeMS  = 300_000
 	defaultExecCommandYieldMS = 10_000
 	defaultWriteStdinYieldMS  = 250
 	interruptInput            = "\x03"
@@ -141,15 +141,15 @@ func parseExecCommand(input json.RawMessage) (execCommandArgs, error) {
 // planExecCommand validates arguments and resolves the command line.
 // Codex rust-v0.162.1 core/src/tools/handlers/unified_exec/exec_command.rs
 // ExecCommandHandler::handle_call and unified_exec.rs get_command, for a remote environment.
-func planExecCommand(input json.RawMessage, cwd string, shell *transport.Shell) (*execCommandPlan, error) {
+func planExecCommand(input json.RawMessage, cwd string, shell *transport.Shell, b samplersettings.ToolBudgets) (*execCommandPlan, error) {
 	args, err := parseExecCommand(input)
 	if err != nil {
 		return nil, err
 	}
-	return args.plan(cwd, shell)
+	return args.plan(cwd, shell, b)
 }
 
-func (args execCommandArgs) plan(cwd string, shell *transport.Shell) (*execCommandPlan, error) {
+func (args execCommandArgs) plan(cwd string, shell *transport.Shell, b samplersettings.ToolBudgets) (*execCommandPlan, error) {
 	if args.Workdir != nil && *args.Workdir != "" {
 		if filepath.IsAbs(*args.Workdir) {
 			cwd = filepath.Clean(*args.Workdir)
@@ -189,7 +189,7 @@ func (args execCommandArgs) plan(cwd string, shell *transport.Shell) (*execComma
 	}
 	return &execCommandPlan{
 		argv: argv, cwd: cwd, tty: args.TTY != nil && *args.TTY,
-		yieldMS: int(min(max(yieldMS, minYieldTimeMS), maxYieldTimeMS)), maxOutputTokens: tokenBudget(args.MaxOutputTokens),
+		yieldMS: int(min(max(yieldMS, minYieldTimeMS), b.ForegroundYieldMS)), maxOutputTokens: tokenBudget(args.MaxOutputTokens),
 	}, nil
 }
 
@@ -212,7 +212,7 @@ type writeStdinPlan struct {
 }
 
 // Codex rust-v0.162.1 core/src/unified_exec/process_manager.rs write_stdin_inner yield bounds.
-func planWriteStdin(input json.RawMessage) (*writeStdinPlan, error) {
+func planWriteStdin(input json.RawMessage, b samplersettings.ToolBudgets) (*writeStdinPlan, error) {
 	var args writeStdinArgs
 	if err := decodeFunctionArguments("write_stdin", input, &args); err != nil {
 		return nil, err
@@ -230,9 +230,9 @@ func planWriteStdin(input json.RawMessage) (*writeStdinPlan, error) {
 	}
 	yieldMS = max(yieldMS, minYieldTimeMS)
 	if plan.chars == "" {
-		yieldMS = min(max(yieldMS, minEmptyYieldTimeMS), maxBackgroundYieldTimeMS)
+		yieldMS = min(max(yieldMS, minEmptyYieldTimeMS), b.BackgroundYieldMS)
 	} else {
-		yieldMS = min(yieldMS, maxYieldTimeMS)
+		yieldMS = min(yieldMS, b.ForegroundYieldMS)
 	}
 	plan.yieldMS = int(yieldMS)
 	return plan, nil

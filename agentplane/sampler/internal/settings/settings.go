@@ -101,3 +101,21 @@ func (s Settings) Buffers() BufferLimits {
 		WorkingSetEntries:  int(b.GetContentWorkingSetEntries()),
 	}
 }
+
+// ToolBudgets applies to nested executor tools and inline Code Mode images.
+type ToolBudgets struct {
+	ForegroundYieldMS, BackgroundYieldMS  uint64
+	ViewImageBytes, PromptImageInputBytes int
+}
+
+func DefaultToolBudgets() ToolBudgets {
+	return ToolBudgets{ForegroundYieldMS: 30_000, BackgroundYieldMS: 300_000, ViewImageBytes: 32 << 20, PromptImageInputBytes: 1 << 30}
+}
+
+func (s Settings) Tools() ToolBudgets {
+	b := s.GetToolBudgets()
+	if b == nil {
+		return DefaultToolBudgets()
+	}
+	return ToolBudgets{ForegroundYieldMS: uint64(b.GetForegroundYieldMs()), BackgroundYieldMS: uint64(b.GetBackgroundYieldMs()), ViewImageBytes: int(b.GetViewImageBytes()), PromptImageInputBytes: int(b.GetPromptImageInputBytes())}
+}

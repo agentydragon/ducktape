@@ -79,6 +79,7 @@ class CentralSamplerProps:
     models: Mapping[str, sampler_config.Model]
     connections: Mapping[str, sampler_config.Connection]
     max_live_sessions: int
+    tool_budgets: sampler_config.ToolBudgets
     rpc_timeout: duration_pb2.Duration
     lease: duration_pb2.Duration
     journal_code_mode_frames: bool

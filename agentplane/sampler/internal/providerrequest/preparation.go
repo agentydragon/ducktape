@@ -75,6 +75,7 @@ type Recipe struct {
 // intent state. Snapshot carries the locked values used by native assembly. The Session fields are
 // filled for every API; each native builder reads the ones its request uses.
 type Preparation struct {
+	ToolBudgets          samplersettings.ToolBudgets
 	Model                *samplerconfig.Model
 	SessionEffort        string
 	SessionConfiguration []byte
@@ -98,7 +99,7 @@ func AnthropicParams(p Preparation, instructions *string) (anthropic.RequestPara
 		}
 		effort = launch.GetSpec().GetReasoningEffort()
 	}
-	tools, err := toolcontract.ModelSurface(samplersettings.ExecEncoding(p.Model))
+	tools, err := toolcontract.ModelSurface(samplersettings.ExecEncoding(p.Model), p.ToolBudgets)
 	if err != nil {
 		return anthropic.RequestParams{}, err
 	}
@@ -120,7 +121,7 @@ func (chatNative) prepare(store content.ReadWriter, snapshot Snapshot, p Prepara
 	profile, system := snapshot.PreviousProfileID, snapshot.PreviousFirstID
 	sampling := chatcompletions.SamplingFromConfig(p.Model.GetChatSampling())
 	if profile == "" {
-		tools, err := toolcontract.ModelSurface(samplersettings.ExecEncoding(p.Model))
+		tools, err := toolcontract.ModelSurface(samplersettings.ExecEncoding(p.Model), p.ToolBudgets)
 		if err != nil {
 			return Recipe{}, err
 		}
@@ -154,7 +155,7 @@ func (chatNative) prepare(store content.ReadWriter, snapshot Snapshot, p Prepara
 }
 
 func (responsesNative) prepare(store content.ReadWriter, snapshot Snapshot, p Preparation) (Recipe, error) {
-	tools, err := toolcontract.ModelSurface(samplersettings.ExecEncoding(p.Model))
+	tools, err := toolcontract.ModelSurface(samplersettings.ExecEncoding(p.Model), p.ToolBudgets)
 	if err != nil {
 		return Recipe{}, err
 	}
