@@ -12,14 +12,12 @@ import (
 	"fmt"
 	"time"
 
-	"google.golang.org/protobuf/types/known/structpb"
 	"k8s.io/apimachinery/pkg/util/sets"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/approval"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-
-	"github.com/agentydragon/ducktape/agentplane/policy/grants"
 )
 
 // Policy is an `autoApprove` grant's policy: one kind's test and, for named Actions, its scope.
@@ -64,53 +62,33 @@ func (Indeterminate) isOutcome() {}
 // catalog.CompileSchema takes it.
 func ParseRule(rule *resourcepb.Grant, patternBudget time.Duration) (Policy, error) {
 	spec := rule.GetAutoApprove()
-	if err := grants.CheckAction(spec); err != nil {
+	compiled, err := approval.Compile(spec, patternBudget)
+	if err != nil {
 		return Policy{}, err
 	}
 
 	if spec.GetCallerIdentity() != nil {
 		return Policy{Kind: CallerIdentity{}}, nil
 	}
-	actions := make(map[string]sets.Set[string], len(spec.Actions))
-	for group, list := range spec.Actions {
-		names := sets.New[string]()
-		for _, v := range list.Values {
-			names.Insert(v.GetStringValue())
-		}
-		actions[group] = names
-	}
-	kind, err := parseKind(spec, actions, patternBudget)
+	kind, err := parseKind(spec, compiled)
 	if err != nil {
 		return Policy{}, err
 	}
-	return Policy{Actions: actions, ExecutionProfileID: spec.ExecutionProfileId, Kind: kind}, nil
+	return Policy{Actions: compiled.Actions, ExecutionProfileID: spec.ExecutionProfileId, Kind: kind}, nil
 }
 
-// stringsOf reads a list whose every entry is a string.
-func stringsOf(list *structpb.ListValue) ([]string, error) {
-	values := make([]string, len(list.GetValues()))
-	for i, value := range list.GetValues() {
-		text, ok := value.GetKind().(*structpb.Value_StringValue)
-		if !ok {
-			return nil, fmt.Errorf("entry %d is not a string", i)
-		}
-		values[i] = text.StringValue
-	}
-	return values, nil
-}
-
-func parseKind(spec *resourcepb.ActionPolicy, actions map[string]sets.Set[string], patternBudget time.Duration) (listedKind, error) {
+func parseKind(spec *resourcepb.ActionPolicy, compiled *approval.Compiled) (listedKind, error) {
 	switch e := spec.Evaluator.(type) {
 	case *resourcepb.ActionPolicy_ExactActions:
 		return ExactActions{}, nil
 	case *resourcepb.ActionPolicy_ArgumentSchema:
-		return parseArgumentSchema(e.ArgumentSchema, patternBudget)
+		return ArgumentSchema{Schema: e.ArgumentSchema, compiled: compiled.Schema}, nil
 	case *resourcepb.ActionPolicy_GithubRepository:
 		return GitHubRepository{Owner: e.GithubRepository.Owner, Repository: e.GithubRepository.Repository}, nil
 	case *resourcepb.ActionPolicy_GithubPublicRepository:
 		return GitHubPublicRepository{}, nil
 	case *resourcepb.ActionPolicy_HomeAssistantEntityControl:
-		return parseHomeAssistantEntityControl(e.HomeAssistantEntityControl, actions)
+		return HomeAssistantEntityControl{Entities: compiled.Entities}, nil
 	default:
 		return nil, errors.New("missing evaluator")
 	}
