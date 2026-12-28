@@ -110,20 +110,20 @@ function LocationProbe(): JSX.Element {
   return <div data-testid="location">{location.pathname}</div>;
 }
 
-type ThreadWatchEnd = ServedRpcWatch<typeof AppService.method.watchSessionMetadata>[];
+type SessionMetadataWatches = ServedRpcWatch<typeof AppService.method.watchSessionMetadata>[];
 type InventoryWatches = ServedRpcWatch<typeof EnvironmentService.method.watchEnvironments>[];
 let listedSessions: SessionListItem[] = [];
 let sessionWatches: ServedRpcWatch<typeof dispatcher.watchSessions>[] = [];
 
 /** Send every listed Thread, then caughtUp: a connection's opening, or a batch of changes. */
-function sendListedThreads(watch: ThreadWatchEnd[number], connected: boolean): void {
+function sendListedSessions(watch: SessionMetadataWatches[number], connected: boolean): void {
   for (const row of listedSessions)
     watch.send({ frame: { case: "upsert", value: row.metadata }, updatesConnected: connected });
   watch.send({ frame: { case: "caughtUp", value: {} }, updatesConnected: connected });
 }
 
-async function pushThreadChange(stream: ThreadWatchEnd, connected = true): Promise<void> {
-  await act(async () => sendListedThreads(stream.at(-1)!, connected));
+async function pushSessionChange(stream: SessionMetadataWatches, connected = true): Promise<void> {
+  await act(async () => sendListedSessions(stream.at(-1)!, connected));
 }
 
 async function pushSessionChange(session: NonNullable<ThreadViewInit["session"]>): Promise<void> {
@@ -176,7 +176,7 @@ async function render(
 ): Promise<{
   onOpenSettings: ReturnType<typeof vi.fn>;
   onClose: ReturnType<typeof vi.fn>;
-  stream: ThreadWatchEnd;
+  stream: SessionMetadataWatches;
   sandboxStream: InventoryWatches;
   noticeSessionIds: string[];
 }> {
@@ -209,17 +209,17 @@ async function render(
     watch.send({ frame: { case: "caughtUp", value: {} } });
   });
   const metadata = rpcWatchRoute(AppService.method.watchSessionMetadata, (watch) => {
-    if (!metadata.served.some((previous) => previous.dropped)) sendListedThreads(watch, true);
+    if (!metadata.served.some((previous) => previous.dropped)) sendListedSessions(watch, true);
   });
-  const sessionWatches = sessionListWatchRoutes(() => listedSessions);
-  sessionWatches = sessionWatches.sessions;
+  const listRoutes = sessionListWatchRoutes(() => listedSessions);
+  sessionWatches = listRoutes.sessions;
   vi.stubGlobal(
     "fetch",
     rpcFetch([
       mailboxes.route,
       inventory.route,
       metadata.route,
-      ...sessionWatches.routes,
+      ...listRoutes.routes,
       rpcWatchRoute(EnvironmentService.method.watchEnvironmentResourceSummaries, (watch) => watch.send({ items: [] }))
         .route,
       rpcRoute(AppService.method.listModels, listModels),
@@ -297,7 +297,7 @@ it("applies pushed renames and Environment state without marking a suspended har
 
   const renamed = { ...running, metadata: { ...running.metadata, name: "Renamed in another replica" } };
   listedSessions = [renamed];
-  await pushThreadChange(stream);
+  await pushSessionChange(stream);
   await pushSandboxChanges(sandboxStream, [
     sandbox("test-sandbox", {
       observedState: { operatingMode: OperatingMode.SUSPENDED, phase: EnvironmentPhase.SUSPENDED, conditions: [] },
@@ -395,7 +395,7 @@ it("shows chevrons in the shared status indicator when a fresh sidebar thread ha
   expect(indicator?.getAttribute("data-status")).toBe("running");
   expect(indicator?.querySelector("svg")).not.toBeNull();
 
-  await pushThreadChange(stream, false);
+  await pushSessionChange(stream, false);
   const stillCurrent = container.querySelector('.agentplane-session-status-indicator[aria-label="Turn running"]');
   expect(stillCurrent?.getAttribute("data-status")).toBe("running");
 });
@@ -431,14 +431,14 @@ it("keeps Dispatcher activity live while retained History rows reconnect", async
   expect(container.textContent).toContain("Retained thread");
   expect(container.querySelectorAll(".agentplane-session-status-indicator[data-status='idle']")).toHaveLength(1);
 
-  await pushThreadChange(stream, false);
+  await pushSessionChange(stream, false);
   expect(container.querySelector('[data-connection="stale"]')?.getAttribute("aria-label")).toContain(
     "Session updates disconnected"
   );
   expect(container.querySelectorAll(".agentplane-session-status-indicator[data-status='idle']")).toHaveLength(1);
 
   listedSessions = [{ ...threads[0], metadata: { ...threads[0].metadata, name: "Current thread" } }];
-  await pushThreadChange(stream, true);
+  await pushSessionChange(stream, true);
   expect(container.textContent).not.toContain("Retained thread");
   expect(container.querySelector("[data-connection]")).toBeNull();
   expect(container.querySelectorAll(".agentplane-session-status-indicator[data-status='idle']")).toHaveLength(1);
