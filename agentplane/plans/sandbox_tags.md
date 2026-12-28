@@ -18,6 +18,15 @@ tags” with [service naming](task_dag.md#8-ownership-and-naming-cleanup).
 - Apply preset defaults at launch only. A removed tag stays removed. Replacements get their own
   tags. No computed membership or collection object is required.
 
+Operator choices from October 2026, made when Sandboxes were Kubernetes objects. Confirm them for
+EnvironmentService records:
+
+- Sending must not depend on History. Inbox tags are not archived. History may read history tags.
+- Only Flux and the app set tags. Ordinary write authorization suffices, with no admission webhook.
+- Collections keep covering Sandboxes that no longer exist.
+- History keeps its records in its own database and reconciles them with live Sandboxes. No separate
+  Kubernetes record object.
+
 ## Grants
 
 Match direct targets, history tags and namespace-wide `allSandboxes` on History's record.

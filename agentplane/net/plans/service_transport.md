@@ -32,7 +32,7 @@ and R3 is "hand-kept SPIFFE ID lists". Open decisions are at the end.
   `listener.ServerCredentials(settings, peertls.HistoryIngressURI)`. Some clients do too:
   - Sampler's Action Service client hard-codes `CentralSamplerURI` and `ActionsURI` (`sampler/internal/actions/client.go`).
   - The dispatcher's HarnessHost client overwrites `ServerURI` with `RuntimeProxyURI`
-    (`session_dispatcher/dispatcher/runtime_client.go`).
+    (`controlplane/session_dispatcher/dispatcher/runtime_client.go`).
 
   The settings copies of those strings add nothing but a chance to mistype them.
 

@@ -17,15 +17,6 @@ Compare cold reads before and after repeated compaction with equal active contex
 increasing archived history. Count rows and payload bytes fetched, lock duration and WAL.
 Check empty tails, damaged boundaries, retries, restart and historical replay.
 
-### Verified process snapshots
-
-[SnapshotProcesses](../internal/sqlcdb/process.sql) reads handle metadata and leaves output
-on the keyed read path. On the staging primary at Goose 76 on 2026-12-26 UTC, `EXPLAIN`
-selected `sampler_process_snapshot_idx` for this query. Between 03:45:36 and 03:45:55,
-`pg_stat_user_indexes.idx_scan` for that index rose from 57,363,222 to 57,363,560 while
-`pg_stat_user_tables.seq_scan` for `sampler_process` stayed at zero. The
-[baseline](../migrations/00071_baseline.sql) includes the partial index.
-
 ## Retire compatibility storage
 
 When changing [provider results](../../plans/storage_representations.md#verify-provider-evidence), preserve the distinction between generic effects, settlement presence and provider state. A superseded attempt can have a different budget from its step.
