@@ -366,7 +366,7 @@ async function render({
         rpcWatch(resourcesFrame ? [{ ...resourcesFrame, environmentUid }] : [], signal)
       ),
       rpcRoute(environments.watchEnvironmentIdentityRecord, (_, signal) => rpcWatch([readIdentity()], signal)),
-      rpcRoute(appMethods.getThreadMetadata, readMetadata),
+      rpcRoute(appMethods.getSessionMetadata, readMetadata),
       rpcRoute(HistoryService.method.getSessionSummary, readSummary),
       rpcRoute(dispatcher.archiveSession, ({ sessionId }) => {
         archiveRequests.push({ archive: true, sessionId });
@@ -460,7 +460,7 @@ async function choose(label: string, value: string): Promise<void> {
 it("does not join an old detail frame to a same-name replacement", async () => {
   mutableSnapshot.sandbox_uid = "00000000-0000-4000-8000-000000000099";
   live.snapshot.thread_snapshot_uid = mutableSnapshot.sandbox_uid;
-  live.snapshot.threads = [threadView({ metadata: { threadId: "old-thread", name: "Old incarnation thread" } })];
+  live.snapshot.threads = [threadView({ metadata: { sessionId: "old-thread", name: "Old incarnation thread" } })];
   await render();
   expect(container.textContent).not.toContain("Old incarnation thread");
   expect(container.textContent).not.toContain("There is no sandbox startup-test any more.");
@@ -472,7 +472,7 @@ it("does not join an old detail frame to a same-name replacement", async () => {
 it("does not use an incomplete target as an environment identity", async () => {
   const uid = readySandbox.uid;
   readySandbox.uid = "";
-  live.snapshot.threads = [threadView({ metadata: { threadId: "old-thread", name: "Old incarnation thread" } })];
+  live.snapshot.threads = [threadView({ metadata: { sessionId: "old-thread", name: "Old incarnation thread" } })];
   try {
     await render();
     expect(container.textContent).not.toContain("Old incarnation thread");
@@ -1021,17 +1021,17 @@ it("uses the configured preset working directory template and setup script for l
 it("uses observed Dispatcher setup activity in the Thread status", async () => {
   live.snapshot.threads = [
     threadView({
-      metadata: { threadId: "legacy" },
+      metadata: { sessionId: "legacy" },
       summary: { attached: { harnessState: HarnessState.STOPPED, setupState: undefined } },
       session: observedHostedSession("legacy", { harnessState: HarnessAttachment_State.DETACHED }),
     }),
     threadView({
-      metadata: { threadId: "prepared" },
+      metadata: { sessionId: "prepared" },
       summary: { attached: { harnessState: HarnessState.RUNNING, setupState: SetupState.SUCCEEDED } },
       session: observedHostedSession("prepared"),
     }),
     threadView({
-      metadata: { threadId: "preparing" },
+      metadata: { sessionId: "preparing" },
       summary: { attached: { harnessState: HarnessState.STOPPED, setupState: SetupState.RUNNING } },
       session: observedHostedSession("preparing", {
         harnessState: HarnessAttachment_State.DETACHED,
@@ -1039,7 +1039,7 @@ it("uses observed Dispatcher setup activity in the Thread status", async () => {
       }),
     }),
     threadView({
-      metadata: { threadId: "broken" },
+      metadata: { sessionId: "broken" },
       summary: { attached: { harnessState: HarnessState.STOPPED, setupState: SetupState.FAILED } },
       session: observedHostedSession("broken", {
         harnessState: HarnessAttachment_State.DETACHED,
@@ -1086,7 +1086,7 @@ function menuItem(text: string): HTMLElement {
 }
 
 async function openSandboxActionsMenuForTraceSearch(): Promise<HTMLButtonElement> {
-  live.snapshot.threads = [threadView({ metadata: { threadId: "existing-session" } })];
+  live.snapshot.threads = [threadView({ metadata: { sessionId: "existing-session" } })];
   await render();
   await act(async () => Promise.resolve());
 
@@ -1106,7 +1106,7 @@ async function openThreadActionsMenu(threadId: string): Promise<void> {
 
 it("keeps retained History Threads visible through ready to suspended with no runner inventory read", async () => {
   const retained = threadView({
-    metadata: { threadId: "retained-session", name: "Previously active thread" },
+    metadata: { sessionId: "retained-session", name: "Previously active thread" },
     summary: {
       feedStatus: FeedStatus.ACTIVE,
       foldedThrough: 12n,
@@ -1281,7 +1281,7 @@ it("recovers a lost Create from its Thread without sending a second Create", asy
   const onOpenThread = await render({ createSession: sessions });
   await submitNewThread();
   const first = createdSession(sessions);
-  live.snapshot.threads = [threadView({ metadata: { threadId: first.sessionId } })];
+  live.snapshot.threads = [threadView({ metadata: { sessionId: first.sessionId } })];
   await act(async () => button("Check Session status").click());
   expect(onOpenThread).toHaveBeenCalledWith(first.sessionId);
   expect(sessions.mock.calls).toHaveLength(1);
@@ -1312,7 +1312,7 @@ it("resolves an accepted Session from the live matching Thread projection exactl
   expect(container.textContent).toContain("Waiting for the placement owner");
   expect(onOpenThread).not.toHaveBeenCalled();
 
-  live.snapshot.threads = [threadView({ metadata: { threadId: sessionId } })];
+  live.snapshot.threads = [threadView({ metadata: { sessionId: sessionId } })];
   await rerender();
   expect(onOpenThread).toHaveBeenCalledTimes(1);
   expect(onOpenThread).toHaveBeenCalledWith(sessionId);
@@ -1326,7 +1326,7 @@ it("resolves an accepted Session from the live matching Thread projection exactl
 it("resumes a persisted pending Session when its matching Thread is already projected after remount", async () => {
   const sessionId = "recovered-open-session";
   sessionStorage.setItem("agentplane:pending-create:startup-test", sessionId);
-  live.snapshot.threads = [threadView({ metadata: { threadId: sessionId } })];
+  live.snapshot.threads = [threadView({ metadata: { sessionId: sessionId } })];
   const sessions = failedCreate();
 
   const onOpenThread = await render({ createSession: sessions });
@@ -1340,7 +1340,7 @@ it("does not resolve a pending Session from an unrelated Thread or clear it on m
   const sessionId = "pending-session";
   const otherSessionId = "other-session";
   sessionStorage.setItem("agentplane:pending-create:startup-test", sessionId);
-  live.snapshot.threads = [threadView({ metadata: { threadId: otherSessionId } })];
+  live.snapshot.threads = [threadView({ metadata: { sessionId: otherSessionId } })];
   const onOpenThread = await render();
 
   expect(onOpenThread).not.toHaveBeenCalled();
@@ -1378,7 +1378,7 @@ it("opens the client-minted Session ID returned by CreateSession", async () => {
   let publicId = "";
   const sessions = vi.fn<CreateSession>(({ sessionId }) => {
     publicId = sessionId;
-    live.snapshot.threads = [threadView({ metadata: { threadId: publicId } })];
+    live.snapshot.threads = [threadView({ metadata: { sessionId: publicId } })];
     return {
       session: {
         sessionId: publicId,
@@ -1403,7 +1403,7 @@ it("opens the client-minted Session ID returned by CreateSession", async () => {
 });
 
 it("hides an archived Thread by default, reveals it via Show archived, and unarchives it", async () => {
-  live.snapshot.threads = [threadView({ metadata: { threadId: "existing-session", archived: true } })];
+  live.snapshot.threads = [threadView({ metadata: { sessionId: "existing-session", archived: true } })];
   await render();
   expect(container.textContent).not.toContain("existing-session");
 
@@ -1423,7 +1423,7 @@ it("hides an archived Thread by default, reveals it via Show archived, and unarc
 it("allows archiving an idle Thread while its harness is running", async () => {
   live.snapshot.threads = [
     threadView({
-      metadata: { threadId: "existing-session" },
+      metadata: { sessionId: "existing-session" },
       summary: { attached: { harnessState: HarnessState.RUNNING } },
     }),
   ];
@@ -1461,7 +1461,7 @@ it.each([
 ] as const)("blocks archiving when Dispatcher Session work is visible: %o", async (session, reason) => {
   live.snapshot.threads = [
     threadView({
-      metadata: { threadId: "existing-session" },
+      metadata: { sessionId: "existing-session" },
       summary: { attached: { harnessState: HarnessState.RUNNING, activeTurnId: "history-only-turn" } },
       session,
     }),
@@ -1476,7 +1476,7 @@ it.each([
 });
 
 it("defaults new threads to an offered harness while retaining existing Claude threads", async () => {
-  live.snapshot.threads = [threadView({ metadata: { threadId: "old-session", name: "Existing Claude" } })];
+  live.snapshot.threads = [threadView({ metadata: { sessionId: "old-session", name: "Existing Claude" } })];
   presetDefaults = { harness: Harness.CODEX, model: "test-model" };
   const sessions = failedCreate("Launch recorded", Code.Unavailable);
   await render({ createSession: sessions, claudePaused: true });
@@ -1672,7 +1672,7 @@ it("hides Langfuse links independently when Langfuse search is unconfigured", as
 it("keeps Dispatcher activity current while History Thread updates are not being heard", async () => {
   live.snapshot.threads = [
     threadView({
-      metadata: { threadId: "quiet", name: "Quiet thread" },
+      metadata: { sessionId: "quiet", name: "Quiet thread" },
       summary: { feedStatus: FeedStatus.ACTIVE, attached: { harnessState: HarnessState.RUNNING } },
     }),
   ];
@@ -1687,7 +1687,7 @@ it("keeps Dispatcher activity current while History Thread updates are not being
 
 it("does not show a previous incarnation's Threads after same-name Environment replacement", async () => {
   live.snapshot.thread_snapshot_uid = readySandbox.uid;
-  live.snapshot.threads = [threadView({ metadata: { threadId: "old-session", name: "Old Thread" } })];
+  live.snapshot.threads = [threadView({ metadata: { sessionId: "old-session", name: "Old Thread" } })];
   await render();
   expect(container.textContent).toContain("Old Thread");
   await act(async () => {

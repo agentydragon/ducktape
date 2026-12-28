@@ -65,12 +65,12 @@ export function commandRoutes(flags: ReadonlySet<string>): RpcRoute[] {
       dispatch: create(DispatchSchema, { ...COMMAND_TARGET, ...dispatchDetails.get(input.commandId) }),
     })),
     rpcRoute(AppService.method.listCommandNoticeAcknowledgements, (input) => ({
-      acknowledgements: (noticeAcknowledgements.get(input.threadId) ?? []).filter(({ notice }) =>
+      acknowledgements: (noticeAcknowledgements.get(input.sessionId) ?? []).filter(({ notice }) =>
         input.executionFailures ? notice.outcomeCursor !== undefined : notice.receiptVersion !== undefined
       ),
     })),
     rpcRoute(AppService.method.batchGetCommandNoticeAcknowledgements, (input) => {
-      const acknowledgements = (noticeAcknowledgements.get(input.threadId) ?? []).filter(({ notice }) =>
+      const acknowledgements = (noticeAcknowledgements.get(input.sessionId) ?? []).filter(({ notice }) =>
         input.notices.some(
           (item) =>
             item.commandId === notice.commandId &&
@@ -83,9 +83,9 @@ export function commandRoutes(flags: ReadonlySet<string>): RpcRoute[] {
     rpcRoute(AppService.method.acknowledgeCommandNotice, (input) => {
       if (!input.notice) throw new Error("Acknowledgement requires a notice");
 
-      noticeAcknowledgements.set(input.threadId, [
+      noticeAcknowledgements.set(input.sessionId, [
         { notice: input.notice, acknowledgedAt: timestampAgo(0) },
-        ...(noticeAcknowledgements.get(input.threadId) ?? []),
+        ...(noticeAcknowledgements.get(input.sessionId) ?? []),
       ]);
       return {};
     }),
@@ -156,14 +156,14 @@ export function commandRoutes(flags: ReadonlySet<string>): RpcRoute[] {
 }
 
 export async function rememberInput(text: string): Promise<void> {
-  await new LocalCommands(THREADS[2].metadata.threadId).remember(
+  await new LocalCommands(THREADS[2].metadata.sessionId).remember(
     create(CommandSchema, { commandId: "locally-retained", operation: { case: "submitInput", value: { text } } })
   );
 }
 
 export async function rememberSettledCommands(): Promise<void> {
   // A settled command shows while the browser that sent it still holds it.
-  const local = new LocalCommands(THREADS[2].metadata.threadId);
+  const local = new LocalCommands(THREADS[2].metadata.sessionId);
   await local.remember(
     create(CommandSchema, {
       commandId: "queued-model",

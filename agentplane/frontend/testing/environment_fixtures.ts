@@ -156,7 +156,7 @@ export function autosuspendCountdown(state: SandboxThreadFixtureState): void {
   sandbox.observedState!.idleSuspendAt = timestampAgo(-12 * 60_000);
   state.threadEntityRows = interleavedRows;
   state.mapThread = (thread) =>
-    thread.metadata.threadId === IDLE_THREAD
+    thread.metadata.sessionId === IDLE_THREAD
       ? {
           ...thread,
           metadata: { ...thread.metadata, name: "Idle thread awaiting autosuspend" },
@@ -182,11 +182,11 @@ export function autosuspendBusy(state: SandboxThreadFixtureState): void {
   const countdownThread = state.mapThread;
   state.mapThread = (thread) => {
     const mapped = countdownThread(thread);
-    if (thread.metadata.threadId === IDLE_THREAD)
+    if (thread.metadata.sessionId === IDLE_THREAD)
       return { ...mapped, metadata: { ...mapped.metadata, name: "Idle thread sharing a busy Environment" } };
-    if (thread.metadata.threadId === RUNNING_THREAD)
+    if (thread.metadata.sessionId === RUNNING_THREAD)
       return { ...mapped, metadata: { ...mapped.metadata, name: "Session running a turn" } };
-    if (thread.metadata.threadId === UNNAMED_STOPPED_THREAD) {
+    if (thread.metadata.sessionId === UNNAMED_STOPPED_THREAD) {
       return {
         ...mapped,
         metadata: { ...mapped.metadata, name: "Session running setup" },
@@ -220,7 +220,7 @@ export async function autosuspendStarting(
   const countdownThread = state.mapThread;
   state.mapThread = (thread) => {
     const mapped = countdownThread(thread);
-    return thread.metadata.threadId === IDLE_THREAD
+    return thread.metadata.sessionId === IDLE_THREAD
       ? {
           ...mapped,
           metadata: { ...mapped.metadata, name: "Thread waiting for Environment startup" },

@@ -58,7 +58,7 @@ export function entity(
   extra: { threadId?: string } = {}
 ): ThreadEntity {
   return create(ThreadEntitySchema, {
-    sessionId: extra.threadId ?? THREADS[0].metadata.threadId,
+    sessionId: extra.threadId ?? THREADS[0].metadata.sessionId,
     projectionEpoch: CONVERSATION_EPOCH,
     entityId: id,
     cursor: BigInt(cursor),

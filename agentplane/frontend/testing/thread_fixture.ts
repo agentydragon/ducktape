@@ -1,20 +1,20 @@
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { type SessionListItem } from "../sessions/inventory";
-import { ThreadMetadataSchema } from "../../app/api/app_service_pb";
+import { SessionMetadataSchema } from "../../app/api/app_service_pb";
 import type { Harness, HarnessState, LaunchOutcome, SetupState } from "../../proto/session_pb";
 import { FeedStatus, SessionSummarySchema } from "../../history_service/api/history_service_pb";
 import { timestampAgo } from "./clock";
 import { sandboxNamed, visualNativeSpec } from "../environments/testing/environment_inventory";
 
 export function threadView(
-  metadata: MessageInitShape<typeof ThreadMetadataSchema>,
+  metadata: MessageInitShape<typeof SessionMetadataSchema>,
   summary: MessageInitShape<typeof SessionSummarySchema>,
   archived = false
 ): SessionListItem {
   return {
-    metadata: { ...create(ThreadMetadataSchema, metadata), archived },
+    metadata: { ...create(SessionMetadataSchema, metadata), archived },
     summary: create(SessionSummarySchema, {
-      sessionId: metadata.threadId,
+      sessionId: metadata.sessionId,
       foldedThrough: 0n,
       feedStatus: FeedStatus.UNSPECIFIED,
       ...summary,
@@ -44,7 +44,7 @@ export function threadFixture(fixture: ThreadFixture): SessionListItem {
   const { id, name, createdAgo, archived, foldedThrough, firstEventAgo, lastEventAgo, sandbox, harnessState } = fixture;
   return threadView(
     {
-      threadId: id,
+      sessionId: id,
       createdAt: timestampAgo(createdAgo),
       ...(name === undefined ? {} : { name }),
     },

@@ -13,7 +13,7 @@ import {
   type SessionSummary,
   SessionSummarySchema,
 } from "../../../history_service/api/history_service_pb";
-import { ThreadMetadataSchema, type ThreadMetadata } from "../../../app/api/app_service_pb";
+import { SessionMetadataSchema, type SessionMetadata } from "../../../app/api/app_service_pb";
 import {
   AttachedSchema,
   type Attached,
@@ -42,7 +42,7 @@ import { confirmedCommandIds, type SessionHistoryState, type SessionHistorySync 
 type PartialMessage<T extends { $typeName: string }> = Partial<Omit<T, "$typeName" | "$unknown">>;
 
 export type ThreadViewInit = {
-  metadata?: PartialMessage<ThreadMetadata> & { archived?: boolean };
+  metadata?: PartialMessage<SessionMetadata> & { archived?: boolean };
   historical?: boolean;
   summary?: PartialMessage<Omit<SessionSummary, "attached" | "environmentName" | "environmentUid">> & {
     attached?:
@@ -119,7 +119,7 @@ export function environmentDownSession(
 }
 
 export function threadView({ metadata = {}, summary = {}, historical, ...init }: ThreadViewInit = {}): SessionListItem {
-  const threadId = metadata.threadId ?? summary.sessionId ?? "10000000-0000-4000-8000-000000000001";
+  const threadId = metadata.sessionId ?? summary.sessionId ?? "10000000-0000-4000-8000-000000000001";
   const sandbox = { name: "composer-test", uid: "20000000-0000-4000-8000-000000000001" };
   const { environment, ...summaryFields } = summary;
   const sandboxInit = Object.hasOwn(summary, "environment") ? environment : sandbox;
@@ -221,8 +221,8 @@ export function threadView({ metadata = {}, summary = {}, historical, ...init }:
   };
   return {
     metadata: {
-      ...create(ThreadMetadataSchema, {
-        threadId,
+      ...create(SessionMetadataSchema, {
+        sessionId: threadId,
         createdAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
         ...metadata,
       }),
@@ -251,7 +251,7 @@ export function viewState({
   activeTurn?: string | null;
 } = {}): ThreadEntity {
   return create(ThreadEntitySchema, {
-    sessionId: THREAD.metadata.threadId,
+    sessionId: THREAD.metadata.sessionId,
     projectionEpoch: "test-epoch",
     entityId: "current",
     cursor: 1n,

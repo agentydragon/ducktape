@@ -19,12 +19,12 @@ function watchClient(route: RpcRoute) {
 }
 
 it("delivers queued frames before reporting a dropped watch", async () => {
-  const fixture = rpcWatchRoute(AppService.method.watchThreadMetadata, (watch) => {
+  const fixture = rpcWatchRoute(AppService.method.watchSessionMetadata, (watch) => {
     watch.send({ updatesConnected: true });
     watch.send({ updatesConnected: false });
     watch.drop();
   });
-  const watch = watchClient(fixture.route).watchThreadMetadata({})[Symbol.asyncIterator]();
+  const watch = watchClient(fixture.route).watchSessionMetadata({})[Symbol.asyncIterator]();
 
   expect((await watch.next()).value?.updatesConnected).toBe(true);
   expect((await watch.next()).value?.updatesConnected).toBe(false);
@@ -34,10 +34,10 @@ it("delivers queued frames before reporting a dropped watch", async () => {
 it("disconnects an idle watch without advancing the clock", async () => {
   vi.useFakeTimers();
   try {
-    const fixture = rpcWatchRoute(AppService.method.watchThreadMetadata, (watch) => {
+    const fixture = rpcWatchRoute(AppService.method.watchSessionMetadata, (watch) => {
       watch.send({ updatesConnected: true });
     });
-    const watch = watchClient(fixture.route).watchThreadMetadata({})[Symbol.asyncIterator]();
+    const watch = watchClient(fixture.route).watchSessionMetadata({})[Symbol.asyncIterator]();
     expect((await watch.next()).value?.updatesConnected).toBe(true);
     fixture.served[0]!.drop();
     expect(vi.getTimerCount()).toBe(0);
@@ -49,10 +49,10 @@ it("disconnects an idle watch without advancing the clock", async () => {
 
 it("aborts a pending read when the client leaves", async () => {
   const aborting = new AbortController();
-  const fixture = rpcWatchRoute(AppService.method.watchThreadMetadata, (watch) => {
+  const fixture = rpcWatchRoute(AppService.method.watchSessionMetadata, (watch) => {
     watch.send({ updatesConnected: true });
   });
-  const frames = watchClient(fixture.route).watchThreadMetadata({}, { signal: aborting.signal });
+  const frames = watchClient(fixture.route).watchSessionMetadata({}, { signal: aborting.signal });
   const watch = frames[Symbol.asyncIterator]();
   expect((await watch.next()).value?.updatesConnected).toBe(true);
   const pending = watch.next();

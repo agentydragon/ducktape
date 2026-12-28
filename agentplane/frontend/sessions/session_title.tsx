@@ -1,38 +1,38 @@
 import { type JSX } from "react";
-import type { ThreadMetadata } from "../../app/api/app_service_pb";
+import type { SessionMetadata } from "../../app/api/app_service_pb";
 import { Group } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
 import { type SessionListItem } from "./inventory";
-import { renameThread } from "./app_client";
+import { renameSession } from "./app_client";
 import { InlineName } from "../ui/inline_name";
 import { PendingMark } from "../ui/pending_mark";
 import "./session_title.css";
 
-function renameChange(threadId: string, name: string | null): ReturnType<typeof itemMutation> {
-  return itemMutation("thread", threadId, "rename", `Rename session ${name ?? threadId}`);
+function renameChange(sessionId: string, name: string | null): ReturnType<typeof itemMutation> {
+  return itemMutation("session", sessionId, "rename", `Rename session ${name ?? sessionId}`);
 }
 
-/** The thread's name. The placeholder is the thread ID; a blank name clears it back to that. A refused rename shows
- * wherever the view puts `ThreadRenameFailure`. */
-export function ThreadTitle({
-  threadId,
+/** The Session's name. The placeholder is the Session ID; a blank name clears it back to that. A refused rename shows
+ * wherever the view puts `SessionRenameFailure`. */
+export function SessionTitle({
+  sessionId,
   thread,
   className,
   onRenamed,
 }: {
-  threadId: string;
+  sessionId: string;
   thread: SessionListItem | null;
   /** The root element's, for the caller to place the title. */
   className?: string;
-  onRenamed: (metadata: ThreadMetadata) => void;
+  onRenamed: (metadata: SessionMetadata) => void;
 }): JSX.Element {
-  const change = renameChange(threadId, thread?.metadata.name ?? null);
+  const change = renameChange(sessionId, thread?.metadata.name ?? null);
   const { mutate: rename } = useMutation({
     ...change,
-    mutationFn: (name: string | null) => renameThread(threadId, name),
+    mutationFn: (name: string | null) => renameSession(sessionId, name),
     onSuccess: (metadata) => onRenamed(metadata),
   });
 
@@ -42,7 +42,7 @@ export function ThreadTitle({
         className="agentplane-thread-title-name"
         label="Session name"
         name={thread?.metadata.name ?? null}
-        placeholder={threadId}
+        placeholder={sessionId}
         maxLength={200}
         disabled={thread === null || thread.historical === true}
         mark={<PendingMark mutationKey={change.mutationKey} />}
@@ -52,7 +52,7 @@ export function ThreadTitle({
   );
 }
 
-/** Why this Thread's latest rename failed, until its next one. */
-export function ThreadRenameFailure({ threadId }: { threadId: string }): JSX.Element | null {
-  return <ChangeFailure error={useMutationProgress(renameChange(threadId, null).mutationKey).error} />;
+/** Why this Session's latest rename failed, until its next one. */
+export function SessionRenameFailure({ sessionId }: { sessionId: string }): JSX.Element | null {
+  return <ChangeFailure error={useMutationProgress(renameChange(sessionId, null).mutationKey).error} />;
 }

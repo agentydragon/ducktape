@@ -17,8 +17,8 @@ import (
 
 // RegisterRoutes mounts Connect handlers behind the app's authentication boundary.
 func (h *Handler) RegisterRoutes(server httpapi.RouteRegistrar) {
-	httpapi.RegisterUnary(server, apppb.AppService_GetThreadMetadata_FullMethodName, h.GetThreadMetadata, false)
-	httpapi.RegisterUnary(server, apppb.AppService_RenameThread_FullMethodName, h.RenameThread, false)
+	httpapi.RegisterUnary(server, apppb.AppService_GetSessionMetadata_FullMethodName, h.GetSessionMetadata, false)
+	httpapi.RegisterUnary(server, apppb.AppService_RenameSession_FullMethodName, h.RenameSession, false)
 	httpapi.RegisterUnary(server, apppb.AppService_AcknowledgeCommandNotice_FullMethodName, h.AcknowledgeCommandNotice, true)
 	httpapi.RegisterUnary(server, apppb.AppService_BatchGetCommandNoticeAcknowledgements_FullMethodName, h.BatchGetCommandNoticeAcknowledgements, true)
 	httpapi.RegisterUnary(server, apppb.AppService_ListCommandNoticeAcknowledgements_FullMethodName, h.ListCommandNoticeAcknowledgements, true)
@@ -26,49 +26,49 @@ func (h *Handler) RegisterRoutes(server httpapi.RouteRegistrar) {
 	server.RegisterRawRoute("POST /upstream/app"+threadStates, connect.NewServerStreamHandler(threadStates, h.watchOperatorThreadStates), true)
 	httpapi.RegisterUnary(server, apppb.AppService_MarkThreadSeen_FullMethodName, h.MarkThreadSeen, true)
 	httpapi.RegisterUnary(server, apppb.AppService_SetThreadTitle_FullMethodName, h.SetThreadTitle, true)
-	const watch = apppb.AppService_WatchThreadMetadata_FullMethodName
+	const watch = apppb.AppService_WatchSessionMetadata_FullMethodName
 	server.RegisterRawRoute("POST /upstream/app"+watch, connect.NewServerStreamHandler(watch, h.connectWatch), false)
 }
 
-func (h *Handler) subscribeThreadMetadata(ctx context.Context) (<-chan struct{}, func(), error) {
+func (h *Handler) subscribeSessionMetadata(ctx context.Context) (<-chan struct{}, func(), error) {
 	if h.updates == nil {
-		return nil, nil, status.Error(codes.Unavailable, "Thread metadata updates are unavailable")
+		return nil, nil, status.Error(codes.Unavailable, "Session metadata updates are unavailable")
 	}
 	updates, unsubscribe, err := h.updates.Subscribe(threadstore.UpdatesChannel)
 	if err != nil {
-		return nil, nil, rpcerror.Fail(ctx, codes.Internal, "subscribe to Thread metadata updates", err)
+		return nil, nil, rpcerror.Fail(ctx, codes.Internal, "subscribe to Session metadata updates", err)
 	}
 	return updates, unsubscribe, nil
 }
 
-func (h *Handler) connectWatch(ctx context.Context, _ *connect.Request[apppb.WatchThreadMetadataRequest], stream *connect.ServerStream[apppb.WatchThreadMetadataResponse]) error {
+func (h *Handler) connectWatch(ctx context.Context, _ *connect.Request[apppb.WatchSessionMetadataRequest], stream *connect.ServerStream[apppb.WatchSessionMetadataResponse]) error {
 	// Subscribe before the first read so a change made during it wakes another read.
-	updates, unsubscribe, err := h.subscribeThreadMetadata(ctx)
+	updates, unsubscribe, err := h.subscribeSessionMetadata(ctx)
 	if err != nil {
 		return httpapi.ConnectError(err)
 	}
 	defer unsubscribe()
-	shown := make(map[string]*apppb.ThreadMetadata)
+	shown := make(map[string]*apppb.SessionMetadata)
 	for {
 		// Every change of the listener state wakes this loop, so either order of the two reads is current.
 		connected := h.updates.Connected()
-		threads, err := h.readThreadMetadata(ctx)
+		rows, err := h.readSessionMetadata(ctx)
 		if err != nil {
-			return httpapi.ConnectError(rpcerror.Fail(ctx, codes.Internal, "list Thread metadata", err))
+			return httpapi.ConnectError(rpcerror.Fail(ctx, codes.Internal, "list Session metadata", err))
 		}
-		for _, thread := range threads {
-			if held, ok := shown[thread.GetThreadId()]; ok && proto.Equal(held, thread) {
+		for _, row := range rows {
+			if held, ok := shown[row.GetSessionId()]; ok && proto.Equal(held, row) {
 				continue
 			}
-			shown[thread.GetThreadId()] = thread
-			if err := stream.Send(&apppb.WatchThreadMetadataResponse{
-				Frame: &apppb.WatchThreadMetadataResponse_Upsert{Upsert: thread}, UpdatesConnected: connected,
+			shown[row.GetSessionId()] = row
+			if err := stream.Send(&apppb.WatchSessionMetadataResponse{
+				Frame: &apppb.WatchSessionMetadataResponse_Upsert{Upsert: row}, UpdatesConnected: connected,
 			}); err != nil {
 				return err
 			}
 		}
-		if err := stream.Send(&apppb.WatchThreadMetadataResponse{
-			Frame: &apppb.WatchThreadMetadataResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}, UpdatesConnected: connected,
+		if err := stream.Send(&apppb.WatchSessionMetadataResponse{
+			Frame: &apppb.WatchSessionMetadataResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}, UpdatesConnected: connected,
 		}); err != nil {
 			return err
 		}
@@ -76,8 +76,8 @@ func (h *Handler) connectWatch(ctx context.Context, _ *connect.Request[apppb.Wat
 		case <-ctx.Done():
 			return httpapi.ConnectError(status.FromContextError(ctx.Err()).Err())
 		case <-h.drainDone:
-			return stream.Send(&apppb.WatchThreadMetadataResponse{
-				Frame:            &apppb.WatchThreadMetadataResponse_ReconnectRequired{ReconnectRequired: &emptypb.Empty{}},
+			return stream.Send(&apppb.WatchSessionMetadataResponse{
+				Frame:            &apppb.WatchSessionMetadataResponse_ReconnectRequired{ReconnectRequired: &emptypb.Empty{}},
 				UpdatesConnected: h.updates.Connected(),
 			})
 		case <-updates:

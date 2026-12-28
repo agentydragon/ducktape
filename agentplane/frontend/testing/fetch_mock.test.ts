@@ -31,7 +31,7 @@ it("tracks each fetch until its handler resolves or rejects, even for identical 
 
 it("lets an explicitly unanswered command stay open without settling a sibling on abort", async () => {
   const started = deferred<void>();
-  const route = rpcRoute(AppService.method.getThreadMetadata, () => {
+  const route = rpcRoute(AppService.method.getSessionMetadata, () => {
     started.resolve();
     return UNANSWERED;
   });
@@ -81,17 +81,17 @@ const client = createClient(
 );
 
 it("reports a broken unary fixture even when the client catches the RPC error", async () => {
-  const route = rpcRoute(AppService.method.getThreadMetadata, () => {
+  const route = rpcRoute(AppService.method.getSessionMetadata, () => {
     throw new Error("invalid fixture");
   });
   registerRoutes(route);
-  await expect(client.getThreadMetadata({})).rejects.toMatchObject({ code: Code.Internal });
+  await expect(client.getSessionMetadata({})).rejects.toMatchObject({ code: Code.Internal });
   expect(ledger.violations).toEqual([`fixture failed for POST ${route.path}: Error: invalid fixture`]);
 });
 
 it("reports failures from a watch body after fetch has settled", async () => {
   const route = rpcRoute(
-    AppService.method.watchThreadMetadata,
+    AppService.method.watchSessionMetadata,
     () =>
       new RpcStream(
         new ReadableStream<never>({
@@ -102,23 +102,23 @@ it("reports failures from a watch body after fetch has settled", async () => {
       )
   );
   registerRoutes(route);
-  const watch = client.watchThreadMetadata({})[Symbol.asyncIterator]();
+  const watch = client.watchSessionMetadata({})[Symbol.asyncIterator]();
   await expect(watch.next()).rejects.toMatchObject({ code: Code.Internal });
   expect(ledger.violations).toEqual([`fixture failed for POST ${route.path}: Error: bad frame`]);
 });
 
 it("allows intentional service errors", async () => {
   registerRoutes(
-    rpcRoute(AppService.method.getThreadMetadata, () => {
+    rpcRoute(AppService.method.getSessionMetadata, () => {
       throw new ConnectError("offline", Code.Unavailable);
     })
   );
-  await expect(client.getThreadMetadata({})).rejects.toMatchObject({ code: Code.Unavailable });
+  await expect(client.getSessionMetadata({})).rejects.toMatchObject({ code: Code.Unavailable });
   expect(ledger.violations).toEqual([]);
 });
 
 it("rejects duplicate RPC paths even when their handlers differ", () => {
-  const method = AppService.method.getThreadMetadata;
+  const method = AppService.method.getSessionMetadata;
   const route = rpcRoute(method, () => ({}));
   registerRoutes(route);
   expect(() => registerRoutes(rpcRoute(method, () => ({ metadata: { name: "other" } })))).toThrow(

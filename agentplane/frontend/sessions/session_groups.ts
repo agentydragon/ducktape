@@ -34,7 +34,7 @@ export function groupThreads(
   const identity = (name: string, uid: string | undefined) => JSON.stringify([name, uid || null]);
   const byUid = new Map(Object.values(sandboxes).map((s) => [s.uid, s]));
   for (const thread of threads) {
-    const threadId = thread.metadata.threadId;
+    const threadId = thread.metadata.sessionId;
     const historical = thread.historical === true;
     const recordedSandbox = historical ? summaryEnvironment(thread.summary) : undefined;
     const uid = sessionEnvironmentUid(thread.session);

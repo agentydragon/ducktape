@@ -42,7 +42,7 @@ export function useThreadCommands(
   confirmedCommandIds: ReadonlySet<string>,
   { local, store }: Pick<ThreadDeliveryState, "local" | "store">
 ): ThreadCommands {
-  const threadId = thread.metadata.threadId;
+  const threadId = thread.metadata.sessionId;
   const [errors, setErrors] = useState(new Map<string, CommandIssue>());
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const active = useRef(new Set<string>());

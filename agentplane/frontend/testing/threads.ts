@@ -131,7 +131,7 @@ export const THREADS_WITH_SANDBOXES: SessionListItem[] = [
 ];
 
 export const threadById = (threadId: string): SessionListItem | undefined =>
-  THREADS_WITH_SANDBOXES.find((thread) => thread.metadata.threadId === threadId);
+  THREADS_WITH_SANDBOXES.find((thread) => thread.metadata.sessionId === threadId);
 
 export function requiredThread(threadId: string): SessionListItem {
   const thread = threadById(threadId);

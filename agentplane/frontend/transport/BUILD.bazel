@@ -154,8 +154,8 @@ ts_library(
 )
 
 ts_library(
-    name = "thread_metadata",
-    srcs = ["thread_metadata.ts"],
+    name = "session_metadata",
+    srcs = ["session_metadata.ts"],
     tsconfig = "//agentplane/frontend:tsconfig",
     deps = [
         ":app_service_client",

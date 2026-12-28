@@ -973,10 +973,10 @@ async def test_composer_drafts_fork_across_tabs_and_restore_offline(session_brow
     await session_browser.start_replay()
     composer = message_composer(page)
     drafts = page.get_by_role("button", name=re.compile(r"^Drafts"))
-    path = "**/upstream/app/agentplane.app.AppService/{ListThreadDrafts,WriteThreadDraft}"
+    path = "**/upstream/app/agentplane.app.AppService/{ListDrafts,WriteDraft}"
 
     def saved(response: Response) -> bool:
-        return response.request.method == "POST" and response.url.endswith("/WriteThreadDraft") and response.ok
+        return response.request.method == "POST" and response.url.endswith("/WriteDraft") and response.ok
 
     await expect(drafts).to_be_visible()
     async with page.expect_response(saved):
@@ -1005,7 +1005,7 @@ async def test_composer_drafts_fork_across_tabs_and_restore_offline(session_brow
     await expect(pencil).to_have_count(0)
 
     second = await page.context.new_page()
-    listing_path = "**/upstream/app/agentplane.app.AppService/ListThreadDrafts"
+    listing_path = "**/upstream/app/agentplane.app.AppService/ListDrafts"
     try:
         # Like a reload, the new tab must verify the account before showing the saved draft.
         async with second.expect_response(listing_path) as listing:
@@ -1036,7 +1036,7 @@ async def test_composer_drafts_fork_across_tabs_and_restore_offline(session_brow
         await second.unroute(path)
         async with second.expect_response(saved) as synced:
             await second.evaluate("window.dispatchEvent(new Event('online'))")
-        body = app_service_pb2.WriteThreadDraftRequest.FromString((await synced.value).request.post_data_buffer or b"")
+        body = app_service_pb2.WriteDraftRequest.FromString((await synced.value).request.post_data_buffer or b"")
         assert body.HasField("sequence")
         assert body.text == "Independent edit in the second tab"
         await expect(second.get_by_text("Saved as a separate draft", exact=True)).to_be_visible()
@@ -1062,7 +1062,7 @@ async def test_history_updates_do_not_reload_the_session_list(session_browser: S
     def observe(request: Request) -> None:
         path = urlsplit(request.url).path
         if path in (
-            "/upstream/app/agentplane.app.AppService/WatchThreadMetadata",
+            "/upstream/app/agentplane.app.AppService/WatchSessionMetadata",
             "/upstream/history/agentplane.history_service.HistoryService/BatchGetSessionSummaries",
         ):
             reads.append(path)
@@ -1085,13 +1085,13 @@ async def test_sidebar_receives_rename_and_archive_from_another_app_replica(
     sidebar = page.locator("nav.agentplane-sidebar")
     await expect(sidebar.get_by_text("Browser thread", exact=True)).to_be_visible()
     requests = await page.requests()
-    path = "/upstream/app/agentplane.app.AppService/WatchThreadMetadata"
+    path = "/upstream/app/agentplane.app.AppService/WatchSessionMetadata"
     assert any(
         urlsplit(request.url).path == path
         and request.method == "POST"
         and request.headers.get("content-type") == "application/connect+proto"
         for request in requests
-    ), "missing binary Connect request for WatchThreadMetadata"
+    ), "missing binary Connect request for WatchSessionMetadata"
     (thread,) = await store.list_sessions(sandbox=SANDBOX)
     await store.rename(thread.id, "Test rename from another replica")
     await expect(sidebar.get_by_text("Test rename from another replica", exact=True)).to_be_visible()
@@ -1584,14 +1584,14 @@ async def test_transferred_commands_show_unknown_and_queued_delivery_after_reloa
                 await expect(dismiss).to_have_count(0)
         # The command rows can arrive before App has retired the corresponding drafts, and
         # the picker can be empty before its first list has loaded. Check the saved revisions.
-        request = app_service_pb2.ListThreadDraftsRequest(
+        request = app_service_pb2.ListDraftsRequest(
             attachment=app_service_pb2.DraftAttachment(session_id=str(thread.id))
         )
         async for attempt in assertion_attempts(timeout=30, interval=0.25, reraise=True):
             with attempt:
-                listing = await rpc(session_browser.store.http, "app", "ListThreadDrafts", request)
+                listing = await rpc(session_browser.store.http, "app", "ListDrafts", request)
                 listing.raise_for_status()
-                drafts = json_format.ParseDict(listing.json(), app_service_pb2.ListThreadDraftsResponse())
+                drafts = json_format.ParseDict(listing.json(), app_service_pb2.ListDraftsResponse())
                 remaining = {draft.revision_id for draft in drafts.drafts}.intersection(ids)
                 assert not remaining, f"Sent inputs still have saved drafts: {remaining}"
         await page.get_by_role("button", name="Drafts", exact=True).wait_for(state="visible")

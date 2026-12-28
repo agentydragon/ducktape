@@ -162,7 +162,7 @@ function AutosuspendHint({
     const sibling = hint.blockers.find((blocker) => blocker.sessionId && blocker.sessionId !== threadId);
     const siblingId = sibling?.sessionId;
     const sessionName = (id: string) =>
-      live.snapshot?.threads.find((thread) => thread.metadata.threadId === id)?.metadata.name ||
+      live.snapshot?.threads.find((thread) => thread.metadata.sessionId === id)?.metadata.name ||
       `Session ${id.slice(0, 8)}`;
     return (
       <Text component="div" className={className} size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
@@ -284,7 +284,7 @@ function ConversationBody({
   const syncWritable = history.caughtUp && history.error === null;
   const sessionsLive = useRequiredSessionsLive();
   const activityFresh = sessionActivityFresh(sessionsLive);
-  const snapshotThread = sessionsLive.snapshot?.threads.find((candidate) => candidate.metadata.threadId === threadId);
+  const snapshotThread = sessionsLive.snapshot?.threads.find((candidate) => candidate.metadata.sessionId === threadId);
   const observed = observedSession(snapshotThread, activityFresh);
   const setup = observed?.host.value?.setup;
   const threadCanAcceptInput =
@@ -313,7 +313,7 @@ function ConversationBody({
   const langfuseTraceUrl = !langfuseSearch
     ? null
     : llmTraceScope === "session"
-      ? langfuseSessionTraceUrl(langfuseSearch, thread.metadata.threadId)
+      ? langfuseSessionTraceUrl(langfuseSearch, thread.metadata.sessionId)
       : sandboxTraceIdentity
         ? langfuseSandboxTraceUrl(langfuseSearch, sandboxTraceIdentity)
         : null;
@@ -686,10 +686,10 @@ function ConversationBody({
                 </Button>
                 <NotificationStatus
                   sandbox={sandboxLabel}
-                  sessionIds={[thread.metadata.threadId]}
+                  sessionIds={[thread.metadata.sessionId]}
                   deletedEnvironmentSessionIds={
                     thread.session?.status?.requiredEnvironment === SessionStatus_RequiredEnvironment.DELETED
-                      ? [thread.metadata.threadId]
+                      ? [thread.metadata.sessionId]
                       : []
                   }
                   opened={notificationsOpen}
@@ -747,7 +747,7 @@ function ConversationBody({
                 {traceSearch && (
                   <Menu.Item
                     component="a"
-                    href={traceSearchUrl(traceSearch, { kind: "session", id: thread.metadata.threadId })}
+                    href={traceSearchUrl(traceSearch, { kind: "session", id: thread.metadata.sessionId })}
                     target="_blank"
                     rel="noreferrer"
                     leftSection={<GrafanaIcon />}
