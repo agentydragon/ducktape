@@ -550,7 +550,7 @@ func TestNameDiscoveryReturnsNewUIDAndExactReadStillFencesReplacement(t *testing
 }
 
 func TestStoragePoolIdentityRead(t *testing.T) {
-	for _, mode := range []string{"none", "bound", "all"} {
+	for _, mode := range []string{"none", "bound"} {
 		t.Run(mode, func(t *testing.T) {
 			objects := baseReader(t)
 			policy := newPolicy(t)
@@ -575,7 +575,7 @@ func TestStoragePoolIdentityRead(t *testing.T) {
 			var unhealthy atomic.Bool
 			manager, err := resume.NewManager(lifecycle.Options{
 				Namespace: discoveryNamespace, Objects: objects.objects, Records: objects.records(), Identities: identities,
-				EnvironmentRules: rules, AllIdentitiesReadStoragePools: mode == "all",
+				EnvironmentRules: rules,
 				PolicyReady: func() error {
 					if unhealthy.Load() {
 						return errors.New("policy unhealthy")
