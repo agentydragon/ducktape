@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 from typing import Any
 
 import pytest_bazel
 import yaml
 from more_itertools import one
+from python.runfiles import Runfiles
 
 from agentplane.egress.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
 from agentplane.net.peertls.config import (
@@ -42,6 +45,11 @@ from cluster.cdk8s.agentplane.egress import (
     admin,
 )
 from cluster.cdk8s.testing.manifests import find_resource
+
+
+def test_staging_auto_approvals(staging_manifests: list[dict[str, Any]], runfiles: Runfiles) -> None:
+    specs = {m["metadata"]["name"]: m["spec"]["forProvider"] for m in staging_manifests if m["kind"] == "PolicySet"}
+    subprocess.run([runfiles.root() / os.environ["CHECK_APPROVALS"]], input=json.dumps(specs), text=True, check=True)
 
 
 def test_egress_proxy_settings_and_credentials(staging_manifests: list[dict[str, Any]]) -> None:
