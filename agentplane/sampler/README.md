@@ -6,7 +6,7 @@ logical Sessions. `store()` / `load()` values persist across cells and idle turn
 memory. Each code-mode cell runs in a fresh V8 isolate with no JavaScript globals shared between
 cells, and provider continuation remains in the sampler. `notify()` outputs are queued durably and
 enter the conversation where Codex would place them ([SPEC.md](SPEC.md)). Shell, stdin, patch, `view_image` and
-filesystem operations use the typed `Executor` API. The service terminates at the Sandbox's Runner;
+filesystem operations use the typed `Executor` API. The service terminates at the Environment's Runner;
 Environments proxies that same contract when production routing and caller authorization are needed.
 The Runner's sandbox-local adapter connects it to the loopback exec-server. Existing wrapped Codex and Claude
 retain their current paths. The optional Agentplane cdk8s construct deploys the service when an
@@ -435,11 +435,11 @@ Gateway and History callers have no bearer option.
 - Gateway `central_sampler.tls` presents the Sessions role SVID and verifies the sampler server.
   The sampler's `gateway.tls` presents its own SVID and verifies the Gateway server for Executor calls.
   The [Gateway method rules](../controlplane/environments/runtimeproxy/server.go) authorize the Central Sampler
-  service SVID for the `Executor` API the Runner serves inside the Sandbox.
+  service SVID for the `Executor` API the Runner serves inside the Environment.
 - The sampler exports to History with `history_tls` configured
   with the History server URI, trust bundle, and central sampler client SVID. History explicitly
   grants the sampler service in its ingress policy; it retains the distinct executor
-  Sandbox identity. With
+  Environment identity. With
   `ingress.sampler_service_actor`, History also admits the sampler pushing a Session's journal
   as a delegating actor for the Identity the Session executes as ([SPEC.md](SPEC.md#identity-and-admission)).
 - The app's `HARNESS_CENTRAL_SAMPLER` offer maps to the `central_sampler_v1` placement and offers
@@ -452,7 +452,7 @@ Gateway and History callers have no bearer option.
 - A central Session reaches LLM ingress only through a typed delegation envelope; ingress refuses a
   bare `x-agentplane-session-id` header
   ([attribution](../llm_ingress/README.md#trusted-central-session-attribution)). Ingress validates a
-  canonical UUID and generates trusted metadata. Langfuse links filter by public Session ID; Sandbox
+  canonical UUID and generates trusted metadata. Langfuse links filter by public Session ID; Environment
   identity describes execution.
   Each provider call also sends `x-agentplane-step-id` (`provider_step_id`, shared by the retries of
   one request), `x-agentplane-attempt-id` (its `sampler_intent` ID) and `x-agentplane-attempt-no`, so a
@@ -464,11 +464,11 @@ Gateway and History callers have no bearer option.
   typed Identity and Session envelope is retained in either mode; SVID mode carries no Authorization
   header. `bearer` connections are never delegated to.
 
-Readiness for the first open still requires a running executor. Binding is fixed to the Sandbox UID. After suspend/resume or replacement of its execution Pod,
+Readiness for the first open still requires a running executor. Binding is fixed to the Environment UID. After suspend/resume or replacement of its execution Pod,
 initialization can adopt the authenticated new incarnation, abandon old execution handles, and
 notify the model before continuing with a fresh execution session. Previous mutations are never replayed. A subsequent missing/suspended executor fails tool connection or execution;
 central controls and persisted conversation remain on the sampler. Dispatcher commands still need
-the extant bound Sandbox object; the standalone API can inspect/control its own persisted Session.
+the extant bound Environment object; the standalone API can inspect/control its own persisted Session.
 
 ## Verification
 
@@ -688,7 +688,7 @@ central Session into a native harness Session.
 
 ## Codex features left out
 
-- Sandboxing, execpolicy, approvals and the network proxy: the Sandbox, egress proxy and Action
+- Sandboxing, execpolicy, approvals and the network proxy: the Environment, egress proxy and Action
   Service own these boundaries.
 - Codex local persistence (rollout files, thread store, state DB): PostgreSQL and History replace it.
 - Turn diffs, review mode, desktop in-app panes and fast mode.

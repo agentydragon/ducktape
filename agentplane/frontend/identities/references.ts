@@ -25,7 +25,7 @@ export function identityBindings(identity: Identity, bindings: readonly PolicyBi
   };
 }
 
-/** References the Sandbox delete will leave behind. The selected Sandbox itself is going away. */
+/** References the Environment delete will leave behind. The selected Environment itself is going away. */
 export function remainingIdentityReferences(
   identity: Identity,
   bindings: readonly PolicyBinding[],
@@ -41,13 +41,13 @@ export function remainingIdentityReferences(
   for (const sandbox of sandboxes) {
     if (sandbox.identityUid ? sandbox.identityUid !== uid : sandbox.identityName !== name) continue;
     if (!sandbox.name || !sandbox.uid) {
-      references.push("A Sandbox with an incomplete identity");
+      references.push("An Environment with an incomplete identity");
     } else if (!deleting || sandbox.uid !== deleting.uid) {
-      references.push(`Sandbox ${sandbox.name}${sandbox.identityUid ? "" : " (unknown Identity UID)"}`);
+      references.push(`Environment ${sandbox.name}${sandbox.identityUid ? "" : " (unknown Identity UID)"}`);
     }
   }
-  // Dispatcher retains Sessions independently of Sandbox deletion. Even a Session placed on the
-  // selected Sandbox remains a reference, so a cleanup choice is withheld until it is retired.
+  // Dispatcher retains Sessions independently of Environment deletion. Even a Session placed on the
+  // selected Environment remains a reference, so a cleanup choice is withheld until it is retired.
   for (const session of sessions) {
     if (session.identity?.uid === uid) {
       references.push(`Session ${session.sessionId}`);

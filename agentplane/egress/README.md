@@ -7,11 +7,11 @@ one decision is in <docs/egress_composition.md>. Transport choices and rejected 
 <docs/design.md>.
 
 The shared guide service hosts the [egress guide](docs/agents/index.md) and its credential and refusal guide, available with `agentplane guide /egress/index.md`.
-Run `agentplane guide /egress/index.md` or `agentplane guide /egress/credentials.md` inside a Sandbox.
+Run `agentplane guide /egress/index.md` or `agentplane guide /egress/credentials.md` inside an Environment.
 
 ## PostgreSQL
 
-The proxy can authenticate a PostgreSQL connection without giving its password to the Sandbox.
+The proxy can authenticate a PostgreSQL connection without giving its password to the Environment.
 An Identity needs a `postgres` policy rule for the exact upstream hostname, port, database and
 login role. The rule references an `EgressCredential` whose Secret source contains the real
 password and whose target is `postgresPassword`. For example, the PolicyService object specs are:
@@ -40,8 +40,8 @@ role and password; PostgreSQL enforces its SQL privileges. Internal hosts additi
 `clusterInternal: true` in the `postgres` block. Conflicting grants for one hostname, database
 and role fail closed.
 
-After the central proxy enables `postgres` and the Sandbox relay enables its PostgreSQL listener,
-the Sandbox can connect using its trusted interception CA:
+After the central proxy enables `postgres` and the Environment relay enables its PostgreSQL listener,
+the Environment can connect using its trusted interception CA:
 
 ```sh
 PGPASSWORD=agentplane-credential-prod-db-reader \
@@ -106,7 +106,7 @@ rules:
     credentialRef: { name: reports-api }
 ```
 
-With that PolicySet bound to its Identity, the Sandbox presents the HTTP placeholder:
+With that PolicySet bound to its Identity, the Environment presents the HTTP placeholder:
 
 ```sh
 curl https://api.example.com/v1/reports \
@@ -478,7 +478,7 @@ Secrets. It does not need Kubernetes access to the native EgressCredential kind 
 to the policy database. Each replica watches policy independently and cannot report binding conditions.
 
 Substituted credentials live in a namespace of their own because RBAC cannot filter Secrets by
-label: a namespace-wide read where the sandboxes run would hand the proxy the model key and the
+label: a namespace-wide read where the Environments run would hand the proxy the model key and the
 database credential along with the ones it is meant to substitute. Staging uses
 `agentplane-staging-egress-credentials`.
 

@@ -41,7 +41,7 @@ Read these docs rather than relying on summaries; the constraints in them decide
 
 ## 1. Access
 
-You may run on the operator's workstation or inside an Agentplane Sandbox. Probe which access you
+You may run on the operator's workstation or inside an Agentplane Environment. Probe which access you
 have, then use the first route that works:
 
 - **Direct `kubectl`** (e.g. the operator's machine): the service databases are on the CNPG cluster

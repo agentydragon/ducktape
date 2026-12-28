@@ -102,7 +102,7 @@ export function ConfirmIdentityDelete({
     <Modal opened={opened} onClose={onClose} title={`Delete ${name}?`}>
       <Stack>
         <Text size="sm">
-          Its own bindings go with it. A Sandbox still naming it cannot start a workload until it names another.
+          Its own bindings go with it. An Environment still naming it cannot start a workload until it names another.
         </Text>
         {refusal && <Refusal refusal={refusal} />}
         <Group justify="flex-end">

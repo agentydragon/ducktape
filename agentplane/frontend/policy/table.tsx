@@ -40,15 +40,15 @@ function provenance(binding: PolicyBinding): keyof typeof PROVENANCE {
 const PROVENANCE = {
   unsupported: "Unsupported owner",
   git: "from git",
-  sandbox: "Sandbox",
-  sandboxGrant: "Sandbox grant",
+  sandbox: "Environment",
+  sandboxGrant: "Environment grant",
   identity: "identity's own",
   operator: "operator",
 } as const;
 const NOT_REVOCABLE = {
   unsupported: "The binding has unsupported Environment ownership.",
   git: "Applied by Flux: remove it in the repository, or the next reconcile applies it again.",
-  sandbox: "Kept equal to the Sandbox's policy sets by its controller, which would recreate it.",
+  sandbox: "Kept equal to the Environment's policy sets by its controller, which would recreate it.",
   identity: "Owned by its identity, and deleted with it.",
 } as const;
 

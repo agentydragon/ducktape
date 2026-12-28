@@ -63,7 +63,7 @@ const CREATED_INVENTORY = testSandbox(CREATED.name, CREATED.uid);
 CREATED_INVENTORY.observedState!.operatingMode = OperatingMode.RUNNING;
 CREATED_INVENTORY.observedState!.phase = EnvironmentPhase.CREATING;
 
-// What the app serves when its configuration leaves the new-Sandbox defaults unset.
+// What the app serves when its configuration leaves the new-Environment defaults unset.
 const UNSET_DEFAULTS: NewSandboxDefaults = create(NewSandboxDefaultsSchema);
 
 async function render(
@@ -179,7 +179,7 @@ function options(container: HTMLElement, label: string): HTMLElement[] {
   return [...list.querySelectorAll<HTMLElement>('[role="option"]')];
 }
 
-it("keeps session defaults in the app config instead of writing them onto a Sandbox", async () => {
+it("keeps session defaults in the app config instead of writing them onto an Environment", async () => {
   const { container } = await render();
   expect(input(container, "Runtime template").value).toBe("test-template");
   expect(container.textContent).toContain("Session defaults stay in app configuration");
@@ -292,7 +292,9 @@ it("keeps lifecycle actions unavailable until the controller reports a mode", as
     </QueryClientProvider>
   );
 
-  expect(container.querySelector<HTMLButtonElement>('[aria-label="Sandbox mode unavailable"]')?.disabled).toBe(true);
+  expect(container.querySelector<HTMLButtonElement>('[aria-label="Environment mode unavailable"]')?.disabled).toBe(
+    true
+  );
   expect(deletable(unknown)).toBe(false);
 });
 
@@ -310,7 +312,7 @@ it("creates under the preset-derived placeholder when the name is left empty", a
   );
 });
 
-it("skips retained identities and occupied Sandbox names when launching with preset grants", async () => {
+it("skips retained identities and occupied Environment names when launching with preset grants", async () => {
   liveSandboxData.opening = { environments: [testSandbox("test-preset-2", CREATED.uid)] };
   const { container } = await render(UNSET_DEFAULTS, ["test-preset-1"]);
   expect(input(container, "Name").placeholder).toBe("test-preset-3");
@@ -373,14 +375,14 @@ it("waits for the Runtime templates under a mark named for them, until they are 
   expect(waiting()).toBeNull();
 });
 
-it("waits for the Sandbox inventory before launching with a suggested name", async () => {
+it("waits for the Environment inventory before launching with a suggested name", async () => {
   liveSandboxData.opening = null;
   const { container } = await render();
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox")!;
   expect(button.disabled).toBe(true);
 });
 
-it("lets an operator opt a new Sandbox into wake on message", async () => {
+it("lets an operator opt a new Environment into wake on message", async () => {
   const { container } = await render();
   const wakeCheckbox = container.querySelector<HTMLInputElement>('input[type="checkbox"]');
   if (!wakeCheckbox) throw new Error("Missing Wake on message checkbox");
@@ -401,7 +403,7 @@ it("lets an operator opt a new Sandbox into wake on message", async () => {
   );
 });
 
-it("starts a new Sandbox with the app's wake and idle suspension defaults whatever the preset", async () => {
+it("starts a new Environment with the app's wake and idle suspension defaults whatever the preset", async () => {
   const { container } = await render(
     create(NewSandboxDefaultsSchema, { wakeOnSend: true, idleSuspendAfter: create(DurationSchema, { seconds: 900n }) })
   );
@@ -423,7 +425,7 @@ it("starts a new Sandbox with the app's wake and idle suspension defaults whatev
   );
 });
 
-it("shows existing wake policy and updates the displayed Sandbox incarnation", async () => {
+it("shows existing wake policy and updates the displayed Environment incarnation", async () => {
   const sandbox = clone(EnvironmentDescriptorSchema, CREATED_INVENTORY);
   sandbox.configuration!.wakeOnSend = true;
   liveSandboxData.opening = { environments: [sandbox] };
@@ -431,7 +433,7 @@ it("shows existing wake policy and updates the displayed Sandbox incarnation", a
   const checkbox = container.querySelector<HTMLInputElement>(
     'input[aria-label="Wake on message for test-created-sandbox"]'
   );
-  if (!checkbox) throw new Error("Missing existing Sandbox Wake on message checkbox");
+  if (!checkbox) throw new Error("Missing existing Environment Wake on message checkbox");
   expect(checkbox.checked).toBe(true);
 
   const patch = vi.spyOn(sandboxClient, "setEnvironmentWakeOnSend").mockResolvedValue(undefined);
@@ -452,7 +454,7 @@ it("clears the pending wake policy when the request fails at the transport", asy
   const checkbox = container.querySelector<HTMLInputElement>(
     'input[aria-label="Wake on message for test-created-sandbox"]'
   );
-  if (!checkbox) throw new Error("Missing existing Sandbox Wake on message checkbox");
+  if (!checkbox) throw new Error("Missing existing Environment Wake on message checkbox");
   vi.spyOn(sandboxClient, "setEnvironmentWakeOnSend").mockRejectedValue(new Error("Network disconnected"));
 
   await act(async () => checkbox.click());
@@ -490,7 +492,7 @@ function idleInput(container: HTMLElement): HTMLInputElement {
   const control = container.querySelector<HTMLInputElement>(
     'input[aria-label="Idle suspend minutes for test-created-sandbox"]'
   );
-  if (!control) throw new Error("Missing existing Sandbox idle suspend input");
+  if (!control) throw new Error("Missing existing Environment idle suspend input");
   return control;
 }
 
@@ -500,7 +502,7 @@ async function press(element: HTMLElement, key: string): Promise<void> {
   });
 }
 
-it("shows a Sandbox's idle suspension time and saves an edit to the incarnation shown", async () => {
+it("shows an Environment's idle suspension time and saves an edit to the incarnation shown", async () => {
   const sandbox = clone(EnvironmentDescriptorSchema, CREATED_INVENTORY);
   sandbox.configuration!.idleSuspendAfter = create(DurationSchema, { seconds: 1800n });
   liveSandboxData.opening = { environments: [sandbox] };
@@ -547,7 +549,7 @@ it("puts back the stored idle suspension time and reports a refused edit", async
   expect(idleInput(container).value).toBe("30");
 });
 
-it("holds and reports only the Sandbox being suspended while another one is suspended too", async () => {
+it("holds and reports only the Environment being suspended while another one is suspended too", async () => {
   liveSandboxData.opening = {
     environments: [readySandbox("test-sandbox-a", "test-uid-a"), readySandbox("test-sandbox-b", "test-uid-b")],
   };
@@ -607,14 +609,14 @@ it("requires a sample of the pressured resource before declaring recovery", () =
   ).toEqual([]);
 });
 
-it("waits for the Sandboxes, named for their watch", async () => {
+it("waits for the Environments, named for their watch", async () => {
   liveSandboxData.opening = null;
   const { container } = await render();
-  expect(container.querySelector('[aria-label="Waiting for Sandboxes"]')).not.toBeNull();
+  expect(container.querySelector('[aria-label="Waiting for Environments"]')).not.toBeNull();
   expect(container.querySelector('button[aria-label="Suspend"]')).toBeNull();
 });
 
-it("retains Sandbox rows under Last seen but fences their controls until the replacement inventory completes", async () => {
+it("retains Environment rows under Last seen but fences their controls until the replacement inventory completes", async () => {
   liveSandboxData.opening = null;
   const { container, inventory: watches } = await render();
   const inventory = () => watches.at(-1)!;

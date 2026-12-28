@@ -10,7 +10,7 @@ const settings: LangfuseSearch = {
   projectId: "langfuse-litellm-project",
 };
 
-it("builds Langfuse's metadata-filter URL for the Sandbox's bound Identity incarnation", () => {
+it("builds Langfuse's metadata-filter URL for the Environment's bound Identity incarnation", () => {
   const url = new URL(
     langfuseSandboxTraceUrl(settings, {
       name: "ready-sandbox-identity",
@@ -59,7 +59,7 @@ it("uses the Langfuse origin when the configured base URL has no path", () => {
   expect(url.pathname).toBe("/project/langfuse-litellm-project/traces");
 });
 
-it("does not build a Sandbox filter when Identity metadata keys are absent", () => {
+it("does not build an Environment filter when Identity metadata keys are absent", () => {
   expect(
     langfuseSandboxTraceUrl(
       { ...settings, sandboxIdentityMetadataKey: "", sandboxIdentityUidMetadataKey: "" },
@@ -68,7 +68,7 @@ it("does not build a Sandbox filter when Identity metadata keys are absent", () 
   ).toBeNull();
 });
 
-it("does not build a Sandbox filter with only one Identity metadata key", () => {
+it("does not build an Environment filter with only one Identity metadata key", () => {
   expect(
     langfuseSandboxTraceUrl(
       { ...settings, sandboxIdentityUidMetadataKey: "" },
@@ -77,7 +77,7 @@ it("does not build a Sandbox filter with only one Identity metadata key", () => 
   ).toBeNull();
 });
 
-it("scopes central sampling traces to the public Session independently of its execution Sandbox", () => {
+it("scopes central sampling traces to the public Session independently of its execution Environment", () => {
   const url = new URL(
     langfuseSessionTraceUrl({ ...settings, sessionMetadataKey: "attributes.agentplane.session_id" }, "central-session")
   );

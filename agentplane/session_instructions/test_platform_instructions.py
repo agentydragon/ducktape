@@ -31,12 +31,12 @@ def test_platform_guide_describes_the_selected_runtime(runtime: SessionRuntime) 
     assert "/platform.md" in guide
     match runtime:
         case SessionRuntime.NATIVE_HARNESS:
-            assert "You run inside an Agentplane Sandbox" in guide
+            assert "You run inside an Agentplane Environment" in guide
             assert "runs your native harness" in guide
-            assert "outside the Sandbox" not in guide
+            assert "outside the Environment" not in guide
         case SessionRuntime.CENTRAL_SAMPLER:
-            assert "outside the Sandbox" in guide
-            assert "You run inside an Agentplane Sandbox" not in guide
+            assert "outside the Environment" in guide
+            assert "You run inside an Agentplane Environment" not in guide
             assert "provider conversation and Code Mode host run in the central sampler" in guide
 
 

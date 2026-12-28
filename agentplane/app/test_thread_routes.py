@@ -23,7 +23,7 @@ from agentplane.history_service.api import history_service_pb2
 from agentplane.proto import session_pb2
 from agentplane.testing.retry import assertion_attempts
 
-# These plugins provide the real App, Dispatcher, History, Sandbox, and Go Runtime fixtures.
+# These plugins provide the real App, Dispatcher, History, Environment, and Go Runtime fixtures.
 # gazelle:include_dep //agentplane/app/testing:integration_fixtures
 # gazelle:include_dep //agentplane/testing:runtime_fixtures
 pytest_plugins = ("agentplane.app.testing.integration_fixtures", "agentplane.testing.runtime_fixtures")

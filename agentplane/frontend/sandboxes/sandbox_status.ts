@@ -124,7 +124,7 @@ export function launcherVmi(sandbox: EnvironmentDescriptor | null): OwnerReferen
   );
 }
 
-/** Whether the current Sandbox incarnation is the VMI-backed Pod whose serial console is available. */
+/** Whether the current Environment incarnation is the VMI-backed Pod whose serial console is available. */
 export function hasVmConsole(sandbox: EnvironmentDescriptor | null): boolean {
   return launcherVmi(sandbox) !== undefined;
 }
@@ -153,7 +153,7 @@ export function sandboxStarting(sandbox: EnvironmentDescriptor): boolean {
   );
 }
 
-/** Why a Sandbox is suspended, as the views word it; null while it runs and until the controller reports. */
+/** Why an Environment is suspended, as the views word it; null while it runs and until the controller reports. */
 export function suspensionReason(sandbox: EnvironmentDescriptor): "idle" | "on request" | null {
   const suspendedBy = sandbox.observedState?.suspendedBy;
   switch (suspendedBy) {

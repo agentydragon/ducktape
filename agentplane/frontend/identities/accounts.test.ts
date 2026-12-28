@@ -69,7 +69,7 @@ it.each([
   });
 });
 
-it("does not infer accounts from a retired Sandbox owner", () => {
+it("does not infer accounts from a retired Environment owner", () => {
   const legacy = create(PolicyBindingSchema, {
     spec: binding("shared-use").spec,
     ownerReferences: [{ kind: "Sandbox", uid: "environment-uid" }],

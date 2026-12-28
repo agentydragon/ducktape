@@ -6,8 +6,8 @@ A stream's opening set replaces the local inventory at its first `caught_up`; la
 
 ## Controller lifecycle
 
-Only the Sandbox Controller identity can call [GatewayLifecycleService](../env/api/environment_runtime.proto).
-The controller requires [`lifecycle_gateway_target`](../controlplane/environments/config.proto) for Quiesce and observations. Before forwarding a lifecycle operation and before accepting its result, the gateway checks the draining generation and has Environments verify the [unexpired Sandbox owner and revision](../controlplane/environments/internal/recordstore/ownership.go) and saved operation. Wake, takeover or reconnect can invalidate a receipt after the command took effect. Never replay a lost Quiesce reply over another transport.
+Only the Environment Controller identity can call [GatewayLifecycleService](../env/api/environment_runtime.proto).
+The controller requires [`lifecycle_gateway_target`](../controlplane/environments/config.proto) for Quiesce and observations. Before forwarding a lifecycle operation and before accepting its result, the gateway checks the draining generation and has Environments verify the [unexpired Environment owner and revision](../controlplane/environments/internal/recordstore/ownership.go) and saved operation. Wake, takeover or reconnect can invalidate a receipt after the command took effect. Never replay a lost Quiesce reply over another transport.
 
 The controller makes a direct authenticated observe-only call to bind the workload and learn
 its boot ID. It closes that stream without publishing the frame. The gateway checks the pinned

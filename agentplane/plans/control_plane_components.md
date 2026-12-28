@@ -261,7 +261,7 @@ This protects allocation; moving a shared store still requires shutdown and rele
 
 ## Resource queries and Mimir
 
-Preserve [the resource API](../controlplane/environments/SPEC.md#sandbox-resource-readings). An
+Preserve [the resource API](../controlplane/environments/SPEC.md#environment-resource-readings). An
 operator read never wakes compute. Resolve exact UIDs, batch at most 100 targets, group
 by installation and namespace and issue one bounded Mimir instant query per group.
 Return a result per target in request order. `ResourceTarget` includes assignment,

@@ -203,7 +203,7 @@ export function IdentityList({ onOpen }: { onOpen: (name: string) => void }): JS
         </Title>
       </TopbarTitle>
       <Text c="dimmed" size="sm">
-        An identity carries grants independently of the sandboxes that use it.
+        An identity carries grants independently of the Environments that use it.
       </Text>
       <Switch
         label="Only identities without referring bindings"
@@ -216,7 +216,7 @@ export function IdentityList({ onOpen }: { onOpen: (name: string) => void }): JS
         }}
       />
       <Text size="xs" c="dimmed">
-        References counted here are bindings the identity does not own. Sandboxes, Sessions and Connections naming an
+        References counted here are bindings the identity does not own. Environments, Sessions and Connections naming an
         identity are not shown yet.
       </Text>
       {rows === null && (

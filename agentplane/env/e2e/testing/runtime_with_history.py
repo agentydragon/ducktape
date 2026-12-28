@@ -1,4 +1,4 @@
-"""Start an exact Sandbox Runtime with authenticated History ingress and Environments control."""
+"""Start an exact Environment Runtime with authenticated History ingress and Environments control."""
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -45,7 +45,7 @@ async def run_runtime_with_history(
         ),
     )
     launched = replace(config, launch=replace(config.launch, sandbox=sandbox.identity))
-    # The second History replica verifies the Runtime's Sandbox Identity against the test API server.
+    # The second History replica verifies the Runtime's Environment Identity against the test API server.
     # Component readers and scripted writers keep using the original replica on the same database.
     ingress_directory = directory / "runner-history"
     ingress_directory.mkdir()

@@ -39,12 +39,12 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 async def test_running_sandbox_status_hover(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_running_sandbox_conditions("ready-sandbox")
     await app.mount_app("/sandboxes/ready-sandbox")
-    status = view.page.locator(".agentplane-topbar-title").get_by_role("button", name="Sandbox status: Ready")
+    status = view.page.locator(".agentplane-topbar-title").get_by_role("button", name="Environment status: Ready")
     await expect(status.get_by_role("img", name="Low memory", exact=True)).to_be_visible()
     await expect(status.get_by_role("img", name="Low disk space", exact=True)).to_be_visible()
     await view.capture(name="sandbox-header-resource-warnings", target=view.page.locator(".agentplane-topbar-title"))
     await status.hover()
-    preview = view.page.get_by_role("dialog", name="Sandbox status")
+    preview = view.page.get_by_role("dialog", name="Environment status")
     usage = preview.get_by_role("table", name="Resource usage")
     for resource, warning, used in (
         ("codex-executor", "Low memory", "90.3%"),
@@ -68,9 +68,9 @@ async def test_running_sandbox_status_hover(view: VisualPage, app: AgentplaneFix
 @DESKTOP_AND_MOBILE
 async def test_starting_sandbox_status_hover(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_sandbox_status_trigger("pending-sandbox")
-    status = view.page.get_by_role("button", name="Sandbox status: Starting")
+    status = view.page.get_by_role("button", name="Environment status: Starting")
     await status.hover()
-    tooltip = view.page.get_by_role("dialog", name="Sandbox status")
+    tooltip = view.page.get_by_role("dialog", name="Environment status")
     await expect(tooltip).to_contain_text("Waiting for the sandbox Pod to become ready")
     await expect(tooltip).to_be_in_viewport(ratio=1)
     await status.click()
@@ -162,9 +162,9 @@ async def test_threads(view: VisualPage, app: AgentplaneFixture) -> None:
 
 @MOBILE_ONLY
 async def test_threads_phone(view: VisualPage, app: AgentplaneFixture) -> None:
-    """A phone opens on the landing page's Sandboxes and Threads, not behind the drawer."""
+    """A phone opens on the landing page's Environments and Threads, not behind the drawer."""
     await app.mount_app("/")
-    home = view.page.get_by_role("region", name="Sandboxes and sessions")
+    home = view.page.get_by_role("region", name="Environments and sessions")
     await expect(home.locator(".agentplane-thread-list-row-detail time").first).to_be_visible()
     await view.capture(target=view.page.locator("#app"))
 
@@ -202,13 +202,13 @@ async def test_thread_list_waiting(view: VisualPage, app: AgentplaneFixture) -> 
     await app.set_flag(Flag.THREADS_WAITING)
     await app.age_outage(6000)
     await app.mount_app("/")
-    thread_list = view.page.get_by_role("region", name="Sandboxes and sessions")
+    thread_list = view.page.get_by_role("region", name="Environments and sessions")
     await expect(thread_list.get_by_text(re.compile(r"^Waiting for Sessions · \d+ s$"))).to_be_visible()
     await view.capture(target=thread_list)
 
 
 async def test_sandbox_threads_waiting(view: VisualPage, app: AgentplaneFixture) -> None:
-    """The Sandbox page's threads before their watch sends anything: a skeleton, not an empty table."""
+    """The Environment page's threads before their watch sends anything: a skeleton, not an empty table."""
     await app.set_flag(Flag.THREADS_WAITING)
     await app.age_outage(6000)
     await app.mount_app("/sandboxes/ready-sandbox")
@@ -221,20 +221,20 @@ async def test_thread_list_waits_for_sandboxes(view: VisualPage, app: Agentplane
     await app.set_flag(Flag.INVENTORY_WAITING)
     await app.age_outage(6000)
     await app.mount_app("/")
-    thread_list = view.page.get_by_role("region", name="Sandboxes and sessions")
-    await expect(thread_list.get_by_role("status", name="Waiting for Sandboxes").first).to_be_visible()
+    thread_list = view.page.get_by_role("region", name="Environments and sessions")
+    await expect(thread_list.get_by_role("status", name="Waiting for Environments").first).to_be_visible()
     await expect(thread_list.get_by_text("Idle thread", exact=True)).to_be_visible()
     await view.capture(target=thread_list)
 
 
 async def test_sandboxes_waiting(view: VisualPage, app: AgentplaneFixture) -> None:
-    """The Sandboxes table keeps its header while its rows wait, each skeleton row as tall as a Sandbox's."""
+    """The Environments table keeps its header while its rows wait, each skeleton row as tall as an Environment's."""
     await app.set_flag(Flag.INVENTORY_WAITING)
     await app.age_outage(6000)
     await app.mount_app("/sandboxes")
-    # The thread list's Sandbox marks wait on the same watch; the table's rows are the one status in a table body.
-    rows = view.page.locator('tbody[role="status"][aria-label="Waiting for Sandboxes"]')
-    await expect(rows).to_have_text(re.compile(r"^Waiting for Sandboxes · \d+ s$"))
+    # The thread list's Environment marks wait on the same watch; the table's rows are the one status in a table body.
+    rows = view.page.locator('tbody[role="status"][aria-label="Waiting for Environments"]')
+    await expect(rows).to_have_text(re.compile(r"^Waiting for Environments · \d+ s$"))
     table = view.page.locator("table").filter(has=rows)
     # The table starts below the fold, in the page's scrolling pane.
     await table.scroll_into_view_if_needed()
@@ -242,7 +242,7 @@ async def test_sandboxes_waiting(view: VisualPage, app: AgentplaneFixture) -> No
 
 
 def _thread_list_rows(page: Page) -> Locator:
-    return page.get_by_role("region", name="Sandboxes and sessions").locator(".agentplane-thread-list-row")
+    return page.get_by_role("region", name="Environments and sessions").locator(".agentplane-thread-list-row")
 
 
 def _table_rows(header: str) -> Callable[[Page], Locator]:
@@ -263,9 +263,11 @@ async def _row_heights(rows: Locator) -> list[float]:
     ("viewport", "flag", "route", "waiting_for", "rows"),
     [
         pytest.param(DESKTOP, Flag.THREADS_WAITING, "/", "Sessions", _thread_list_rows, id="thread-list"),
-        pytest.param(DESKTOP, Flag.INVENTORY_WAITING, "/sandboxes", "Sandboxes", _table_rows("Name"), id="sandboxes"),
         pytest.param(
-            MOBILE, Flag.INVENTORY_WAITING, "/sandboxes", "Sandboxes", _table_rows("Name"), id="sandboxes-mobile"
+            DESKTOP, Flag.INVENTORY_WAITING, "/sandboxes", "Environments", _table_rows("Name"), id="sandboxes"
+        ),
+        pytest.param(
+            MOBILE, Flag.INVENTORY_WAITING, "/sandboxes", "Environments", _table_rows("Name"), id="sandboxes-mobile"
         ),
         # Phones show each loaded health check as a card of its own, and the skeleton rows as one card.
         pytest.param(
@@ -282,7 +284,7 @@ async def test_skeleton_rows_are_as_tall_as_loaded_rows(
     # Past the moment a skeleton stays hidden, short of the caption: the rows are the skeleton's alone.
     await app.age_outage(1000)
     await app.mount_app(route)
-    # On the Sandboxes page, the thread list's Sandbox marks wait on the same watch.
+    # On the Environments page, the thread list's Environment marks wait on the same watch.
     await expect(page.get_by_role("status", name=f"Waiting for {waiting_for}", exact=True).first).to_be_visible()
     skeleton = await _row_heights(rows(page))
     await page.reload()
@@ -385,7 +387,7 @@ async def test_create_thread_disabled_tooltip(
 async def test_sandbox_create_thread_suspended(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.ADD_SUSPENDED_SANDBOXES)
     await app.mount_app("/sandboxes/idle-suspended-sandbox")
-    await expect(view.page.get_by_text("Creating a session will wake the Sandbox.", exact=False)).to_be_visible()
+    await expect(view.page.get_by_text("Creating a session will wake the Environment.", exact=False)).to_be_visible()
     await view.page.get_by_role("button", name="New session", exact=True).click()
     await expect(view.page.get_by_role("combobox", name="Model")).not_to_have_value("")
     await expect(view.page.get_by_role("button", name="Create session")).to_be_enabled()
@@ -513,14 +515,14 @@ async def test_sandbox(view: VisualPage, app: AgentplaneFixture) -> None:
     page = view.page
     await expect(page.get_by_role("table")).to_be_visible()
     await view.capture(target=page.locator("#app"))
-    await page.get_by_role("button", name="More Sandbox actions").click()
-    await expect(page.get_by_role("menuitem", name="Sandbox traces Grafana")).to_be_visible()
+    await page.get_by_role("button", name="More Environment actions").click()
+    await expect(page.get_by_role("menuitem", name="Environment traces Grafana")).to_be_visible()
     await expect(page.get_by_role("menuitem", name="Identity LLM traces Langfuse")).to_be_visible()
-    for brand_item in ("Sandbox traces Grafana", "Identity LLM traces Langfuse"):
+    for brand_item in ("Environment traces Grafana", "Identity LLM traces Langfuse"):
         icon = page.get_by_role("menuitem", name=brand_item).locator("img")
         await page.wait_for_function("img => img.complete && img.naturalWidth > 0", arg=await icon.element_handle())
     await view.capture(name="sandbox_trace_menu")
-    await page.get_by_role("button", name="More Sandbox actions").click()
+    await page.get_by_role("button", name="More Environment actions").click()
     await page.get_by_role("button", name=f"More actions for {IDLE_THREAD}").click()
     await expect(page.get_by_role("menuitem", name="Session traces Grafana")).to_be_visible()
     await view.capture(name="thread_trace_menu")
@@ -594,7 +596,7 @@ async def test_central_sampler_unavailable_executor(view: VisualPage, app: Agent
     await app.mount_thread(IDLE_THREAD)
     page = view.page
     await expect(
-        page.get_by_text("Execution Sandbox is unavailable. Central sampling controls remain available.")
+        page.get_by_text("Execution Environment is unavailable. Central sampling controls remain available.")
     ).to_be_visible()
     await expect(page.get_by_role("textbox", name="Message", exact=True)).to_be_enabled()
     if page.viewport_size and page.viewport_size["width"] < 768:
@@ -605,12 +607,12 @@ async def test_central_sampler_unavailable_executor(view: VisualPage, app: Agent
         await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_enabled()
         await expect(page.get_by_role("combobox", name="Model", exact=True)).to_have_value("Harness Codex Model")
     await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_enabled()
-    await expect(page.get_by_role("button", name="Resume Sandbox", exact=True)).to_have_count(0)
+    await expect(page.get_by_role("button", name="Resume Environment", exact=True)).to_have_count(0)
     await page.get_by_role("textbox", name="Message", exact=True).fill("Continue the conversation")
     await expect(page.get_by_role("button", name="Send", exact=True)).to_be_enabled()
     await view.capture()
     await page.get_by_role("button", name="More", exact=True).click()
-    await expect(page.get_by_role("menu").get_by_text(f"Sandbox: {sandbox}", exact=True)).to_be_visible()
+    await expect(page.get_by_role("menu").get_by_text(f"Environment: {sandbox}", exact=True)).to_be_visible()
     link = page.get_by_role("menuitem", name="Session LLM traces Langfuse", exact=True)
     await expect(link).to_be_visible()
     href = await link.get_attribute("href")
@@ -700,7 +702,7 @@ async def test_sandbox_status_headlamp_links(view: VisualPage, app: AgentplaneFi
 async def test_sandbox_status_unmet_conditions(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
     await app.mount_sandbox_status("pending-sandbox", width=routed_content_width(viewport))
     page = view.page
-    status = page.locator(".mantine-Accordion-root").filter(has_text="Sandbox conditions")
+    status = page.locator(".mantine-Accordion-root").filter(has_text="Environment conditions")
     pending = status.get_by_role("cell", name="PodPending", exact=True)
     failure = status.get_by_role("cell", name=re.compile("ImagePullBackOff"))
     await expect(page.get_by_text("Loading Runtime diagnostics…")).to_have_count(0)
@@ -807,17 +809,17 @@ async def test_session_deleted_sandbox(view: VisualPage, app: AgentplaneFixture)
 @DESKTOP_AND_MOBILE
 async def test_session_suspended_sandbox(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_thread(SUSPENDED_THREAD)
-    await view.page.wait_for_selector('[aria-label="Environment down · Sandbox suspended"]', state="attached")
+    await view.page.wait_for_selector('[aria-label="Environment suspended"]', state="attached")
     field = view.page.get_by_role("textbox", name="Message")
     await expect(field).to_be_editable()
     await expect(field).to_have_attribute(
         "placeholder",
-        "Sandbox is suspended. Wake on message is off; submitted commands stay queued until you resume it manually.",
+        "Environment is suspended. Wake on message is off; submitted commands stay queued until you resume it manually.",
     )
-    await expect(view.page.get_by_text("Sandbox is suspended.", exact=True)).to_have_count(0)
+    await expect(view.page.get_by_text("Environment is suspended.", exact=True)).to_have_count(0)
     await expect(view.page.get_by_role("button", name="Interrupt")).to_have_count(0)
     await expect(view.page.get_by_role("button", name="Send")).to_have_count(0)
-    await expect(view.page.get_by_role("button", name="Resume Sandbox")).to_be_visible()
+    await expect(view.page.get_by_role("button", name="Resume Environment")).to_be_visible()
     await view.page.wait_for_selector('[data-thread-anchor="34"]', state="attached")
     await field.fill("Pick up the rollout review after resuming.")
     await field.press("Enter")

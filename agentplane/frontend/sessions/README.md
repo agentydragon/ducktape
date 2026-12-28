@@ -5,7 +5,7 @@
 
 `home.tsx` owns the Sessions landing page, and `session_list.tsx` owns the grouped
 Session list used there and in the sidebar. `sandbox_sessions.tsx` and `new_session_form.tsx`
-own the Session list and creation form on a Sandbox. `session_groups.ts`, the status indicator,
+own the Session list and creation form on an Environment. `session_groups.ts`, the status indicator,
 and the Thread tab favicon belong with that navigation.
 Dispatcher mailbox watches and their Thread-facing badge and hook live in `../notifications`.
 
@@ -29,7 +29,7 @@ status, title, chronological debug, Thread API calls, and the shell's shared Ses
 RPC adapters follow the service that owns the operation: `app_client.ts` for creation and metadata,
 `history_client.ts` for summaries, observations, and evidence, and `dispatcher_client.ts` for live Sessions,
 commands, and archival. `inventory.ts` joins the projections for listings and detail views.
-The harness behavior and model catalog helpers live alongside the Thread UI because that UI owns their consumers. The sidebar shell lives in `../shell/`; HTTP transport lives in `../transport/`, and the Sandbox status model lives in `../sandboxes/sandbox_status.ts`. Generic transcript rendering lives in `util/frontend/transcript`.
+The harness behavior and model catalog helpers live alongside the Thread UI because that UI owns their consumers. The sidebar shell lives in `../shell/`; HTTP transport lives in `../transport/`, and the Environment status model lives in `../sandboxes/sandbox_status.ts`. Generic transcript rendering lives in `util/frontend/transcript`.
 
 The Bazel targets live in `BUILD.bazel`. Import icons through [the shared UI module](../ui/icons.tsx).
 See the [scrolling guarantees](../SPEC.md#thread-history-scrolling),

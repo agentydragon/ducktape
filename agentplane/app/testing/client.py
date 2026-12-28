@@ -147,7 +147,7 @@ class Client:
         return identity_pb2.EnvironmentTarget(name=created.name, uid=created.uid)
 
     async def get_environment(self, target: EnvironmentRef) -> environment_service_pb2.EnvironmentDescriptor:
-        """Read one authorized Sandbox target, fenced by its UID."""
+        """Read one authorized Environment target, fenced by its UID."""
         # The Dispatcher and EnvironmentService roll together. Only retry this read,
         # with the original UID, even if a proxy lost the response after forwarding it.
         request = environment_service_pb2.GetEnvironmentRequest(environment_uid=self._environment_uid(target))
@@ -210,7 +210,7 @@ class Client:
                     else:
                         raise RuntimeError(f"Environment watch failed: {error.error}") from error
             if not reconnect:
-                raise RuntimeError("the Sandbox inventory stream ended")
+                raise RuntimeError("the Environment inventory stream ended")
             await asyncio.sleep(RECONNECT_PAUSE_SECONDS)
 
     async def suspend_sandbox(self, target: EnvironmentRef) -> None:
@@ -281,7 +281,7 @@ class Client:
     ) -> session_dispatcher_pb2.Session:
         """Create once and return its first durable materialization state."""
         if not sandbox_uid or not identity_uid:
-            raise ValueError("Sandbox and Identity UIDs are required")
+            raise ValueError("Environment and Identity UIDs are required")
         body = app_service_pb2.CreateSessionRequest(
             session_id=str(session_id), environment_uid=sandbox_uid, identity_uid=identity_uid, spec=overrides or {}
         )

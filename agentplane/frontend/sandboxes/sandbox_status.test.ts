@@ -47,7 +47,7 @@ function protoSandbox(overrides: SandboxChanges = {}): EnvironmentDescriptor {
   return changedSandbox(testSandbox("test-sandbox", UID), overrides);
 }
 
-describe("a Sandbox exposes the VM console only for a VMI-backed incarnation", () => {
+describe("an Environment exposes the VM console only for a VMI-backed incarnation", () => {
   it("distinguishes its own Pod from a KubeVirt launcher Pod", () => {
     const podSandbox = sandbox([{ type: "Ready", status: "True" }]);
     const vmSandbox = changedSandbox(podSandbox, {
@@ -160,7 +160,7 @@ describe("the shared status helpers accept generated environment descriptors", (
   });
 });
 
-describe("a Sandbox's summary follows its phase over its Pod", () => {
+describe("an Environment's summary follows its phase over its Pod", () => {
   it.each([
     [EnvironmentPhase.QUIESCING, { label: "Quiescing", kind: "pending" }],
     [EnvironmentPhase.TEARING_DOWN, { label: "Deleting", kind: "gone" }],
@@ -172,7 +172,7 @@ describe("a Sandbox's summary follows its phase over its Pod", () => {
     ).toEqual(summary);
   });
 
-  it("does not report an unreconciled Sandbox as suspended", () => {
+  it("does not report an unreconciled Environment as suspended", () => {
     const unknown = changedSandbox(sandbox([{ type: "Ready", status: "True" }]), {
       observedState: { operatingMode: OperatingMode.UNSPECIFIED, phase: EnvironmentPhase.UNSPECIFIED },
       kubernetesDiagnostics: { pod: undefined },
@@ -191,7 +191,7 @@ describe("a Sandbox's summary follows its phase over its Pod", () => {
   });
 });
 
-describe("a suspended Sandbox says why it is suspended", () => {
+describe("a suspended Environment says why it is suspended", () => {
   const suspended = changedSandbox(sandbox([]), {
     observedState: { operatingMode: OperatingMode.SUSPENDED, phase: EnvironmentPhase.SUSPENDED },
     kubernetesDiagnostics: { pod: undefined },
@@ -212,7 +212,7 @@ describe("a suspended Sandbox says why it is suspended", () => {
     expect(sandboxPreviewDetail(requested)).toBeNull();
   });
 
-  it("names it while the Sandbox is still suspending, and says nothing before the controller reports", () => {
+  it("names it while the Environment is still suspending, and says nothing before the controller reports", () => {
     expect(
       sandboxSummary(
         changedSandbox(suspended, { observedState: { phase: EnvironmentPhase.SUSPENDING, suspendedBy: "Idle" } })

@@ -80,7 +80,7 @@ export function SandboxThreadsPlaceholder({ status }: { status: StreamStatus }):
   );
 }
 
-/** A Sandbox's Threads, newest activity as History last projected it. */
+/** An Environment's Threads, newest activity as History last projected it. */
 export function SandboxThreadsTable({
   threads,
   traceSearch,

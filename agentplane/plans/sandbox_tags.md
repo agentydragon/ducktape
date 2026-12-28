@@ -3,7 +3,7 @@
 **Conditional proposal.** The operator favored separate tags in October 2026 and reopened
 Sandbox scope on November 4. Review [access grouping](task_dag.md#session_access_grouping_design--access-groups-across-independent-sessions-and-environments)
 and the [held read policy](scoped_session_reads.md) before extending
-[live inbox tags](../controlplane/environments/README.md#sandbox-records).
+[live inbox tags](../controlplane/environments/README.md#environment-records).
 [Alternatives](architecture_overview.md#keeping-finished-sandboxes-as-records) ·
 [Implementation gates](task_dag.md#3-multiagent-decisions-before-implementations)
 
@@ -27,7 +27,7 @@ shape with [scoped reads](scoped_session_reads.md#scope-identity-and-enforcement
 ## History's record of a Sandbox
 
 Store one row in History per Sandbox UID with namespace, name and last observed tags.
-Use the [recorded association](../history_service/README.md#session-writer-and-execution-sandbox).
+Use the [recorded association](../history_service/README.md#session-writer-and-execution-environment).
 Check how a Session moving between Environments would select the applicable record.
 
 Grant History read access to the relevant EnvironmentService records before starting the watch.
@@ -38,7 +38,7 @@ edit during downtime if deletion follows before recovery.
 ## Deleting a Sandbox
 
 Keep the last observed record after deletion. History retains evidence and cannot restore a
-workspace. Stop a Sandbox meant to run again. Review [deletion and cleanup](../frontend/SPEC.md#sandbox-deletion-and-identity-cleanup)
+workspace. Stop a Sandbox meant to run again. Review [deletion and cleanup](../frontend/SPEC.md#environment-deletion-and-identity-cleanup)
 separately from archive access.
 
 ## Deferred

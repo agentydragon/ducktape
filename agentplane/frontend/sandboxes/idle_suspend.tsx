@@ -20,7 +20,7 @@ export function idleSeconds(minutes: number | string): number | null {
   return typeof minutes === "number" ? Math.round(minutes * SECONDS_PER_MINUTE) : null;
 }
 
-/** The minutes input of the Sandbox creation form; the API refuses under one minute, so the input does too. */
+/** The minutes input of the Environment creation form; the API refuses under one minute, so the input does too. */
 export function IdleSuspendField({
   seconds,
   onChange,

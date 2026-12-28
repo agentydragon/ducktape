@@ -183,7 +183,7 @@ export function autosuspendBusy(state: SandboxThreadFixtureState): void {
   state.mapThread = (thread) => {
     const mapped = countdownThread(thread);
     if (thread.metadata.threadId === IDLE_THREAD)
-      return { ...mapped, metadata: { ...mapped.metadata, name: "Idle thread sharing a busy Sandbox" } };
+      return { ...mapped, metadata: { ...mapped.metadata, name: "Idle thread sharing a busy Environment" } };
     if (thread.metadata.threadId === RUNNING_THREAD)
       return { ...mapped, metadata: { ...mapped.metadata, name: "Session running a turn" } };
     if (thread.metadata.threadId === UNNAMED_STOPPED_THREAD) {
@@ -223,7 +223,7 @@ export async function autosuspendStarting(
     return thread.metadata.threadId === IDLE_THREAD
       ? {
           ...mapped,
-          metadata: { ...mapped.metadata, name: "Thread waiting for Sandbox startup" },
+          metadata: { ...mapped.metadata, name: "Thread waiting for Environment startup" },
           summary: {
             ...mapped.summary,
             environmentName: "starting-sandbox",
@@ -249,7 +249,7 @@ export function enableSuspendedSandboxWakeOnMessage(): void {
 
 export function asVmSandbox(name: string): void {
   const sandbox = sandboxNamed(name);
-  if (!sandbox?.kubernetesDiagnostics?.pod) throw new Error(`Sandbox ${name} has no running Pod fixture`);
+  if (!sandbox?.kubernetesDiagnostics?.pod) throw new Error(`Environment ${name} has no running Pod fixture`);
   const pod = sandbox.kubernetesDiagnostics.pod;
   if (pod.status) {
     pod.status.containerStatuses = VM_APP_CONTAINERS.map(runningContainerStatus);
@@ -300,7 +300,7 @@ export function setRunningSandboxConditions(name: string): void {
 
 export function setSandboxPreset(sandboxName: string, preset: string): void {
   const sandbox = sandboxNamed(sandboxName);
-  if (!sandbox?.configuration) throw new Error(`Sandbox ${sandboxName} has no configuration fixture`);
+  if (!sandbox?.configuration) throw new Error(`Environment ${sandboxName} has no configuration fixture`);
   sandbox.configuration.preset = preset;
 }
 

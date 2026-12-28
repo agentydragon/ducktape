@@ -97,7 +97,7 @@ export function useThreadCommands(
             return;
           }
           // Only a missing live receipt for a Session-addressed command permits an exact retry.
-          // Dispatcher serializes the command ID and fences admission on the Session's immutable Sandbox UID.
+          // Dispatcher serializes the command ID and fences admission on the Session's immutable Environment UID.
         }
         if (!(await store.markAttempted(id, value.attempted ? value.command : undefined)) || signal.aborted) return;
         const operation = value.command.operation;

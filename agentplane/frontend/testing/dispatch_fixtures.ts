@@ -207,7 +207,7 @@ export function recordDispatchCoverageLoss(threadId: string): Promise<void> {
 }
 
 export async function rememberDispatch(threadId: string = RUNNING_THREAD): Promise<void> {
-  await rememberDispatched(threadId, "queued-dispatch", "Continue when the Sandbox is ready.", {
+  await rememberDispatched(threadId, "queued-dispatch", "Continue when the Environment is ready.", {
     state: DeliveryState.QUEUED_IN_DISPATCHER,
     reason: "sandbox_resuming",
   });
@@ -215,7 +215,7 @@ export async function rememberDispatch(threadId: string = RUNNING_THREAD): Promi
 
 export function dispatchWorkset(withNoticeVersions = false): void {
   const reason =
-    "Runner connection was lost while setting the model. The Runtime recorded the command, but the Dispatcher could not obtain an outcome before the Sandbox became unavailable. A later History update may still establish the result. The last response mentioned the disconnected execution stream.";
+    "Runner connection was lost while setting the model. The Runtime recorded the command, but the Dispatcher could not obtain an outcome before the Environment became unavailable. A later History update may still establish the result. The last response mentioned the disconnected execution stream.";
   const issue = {
     commandId: DISPATCH_WITH_LONG_REASON,
     operation: Operation.CHANGE_MODEL,
@@ -260,7 +260,7 @@ export function dispatchWorkset(withNoticeVersions = false): void {
     state: DeliveryState.QUEUED_IN_DISPATCHER,
     command: {
       commandId: "7988d401-0000-4000-8000-000000000002",
-      operation: { case: "submitInput", value: { text: "Continue when the Sandbox is ready." } },
+      operation: { case: "submitInput", value: { text: "Continue when the Environment is ready." } },
     },
   });
   dispatchDetails.set(issue.commandId, { ...issue, reason, sessionId: RUNNING_THREAD });
@@ -324,7 +324,7 @@ export function outstandingCommandConversation(state: ThreadEntityRowsState): vo
     updatedAt: timestampAgo(500),
   };
   const archiveTestInput =
-    "Review the deployment once the Sandbox is ready. Include build status and the last deployment result in the report.";
+    "Review the deployment once the Environment is ready. Include build status and the last deployment result in the report.";
   dispatchDetails.set(queuedId, {
     ...queued,
     sessionId: RUNNING_THREAD,
@@ -396,7 +396,7 @@ export async function rememberFailedAndUnknownDispatches(): Promise<void> {
   await rememberDispatched(
     RUNNING_THREAD,
     "wake-deadline-dispatch",
-    "Please start the Sandbox when capacity is available.",
+    "Please start the Environment when capacity is available.",
     {
       state: DeliveryState.FAILED,
       reason: "wake_deadline_expired: Ready=False/Unschedulable: 0/2 nodes are available: PVC is not bound",

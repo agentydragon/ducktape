@@ -52,7 +52,7 @@ export function autosuspendHint(
 
   if (sandbox.observedState?.phase === EnvironmentPhase.SUSPENDING) {
     return {
-      text: `Sandbox ${sandbox.observedState?.suspendedBy === "Idle" ? "suspending (idle)" : "suspending"}`,
+      text: `Environment ${sandbox.observedState?.suspendedBy === "Idle" ? "suspending (idle)" : "suspending"}`,
       deadline: null,
     };
   }
@@ -63,7 +63,7 @@ export function autosuspendHint(
         : sandbox.observedState?.suspendedBy === "Requested"
           ? " (on request)"
           : "";
-    return { text: `Sandbox suspended${reason}`, deadline: null };
+    return { text: `Environment suspended${reason}`, deadline: null };
   }
 
   const duration = sandbox.configuration?.idleSuspendAfter;
@@ -87,7 +87,7 @@ export function autosuspendHint(
     }
   }
 
-  if (sandboxStarting(sandbox)) return { text: "Autosuspend waiting: Sandbox starting", deadline: null };
+  if (sandboxStarting(sandbox)) return { text: "Autosuspend waiting: Environment starting", deadline: null };
   if (sandbox.observedState?.phase !== EnvironmentPhase.RUNNING || !sandboxReady(sandbox)) {
     return { text: "Autosuspend timing unavailable", deadline: null };
   }
@@ -101,5 +101,5 @@ export function autosuspendHint(
   const deadline = deadlineDate.toISOString();
   if (deadlineMs <= now) return { text: "Autosuspend pending", deadline };
 
-  return { text: `Sandbox autosuspends in ~${compactDuration((deadlineMs - now) / 1000)}`, deadline };
+  return { text: `Environment autosuspends in ~${compactDuration((deadlineMs - now) / 1000)}`, deadline };
 }

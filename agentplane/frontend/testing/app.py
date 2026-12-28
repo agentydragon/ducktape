@@ -75,7 +75,7 @@ class Flag(StrEnum):
     HEALTH_CHECKS_WAITING = "healthChecksWaiting"
     # The Thread metadata watch opens and sends nothing.
     THREADS_WAITING = "threadsWaiting"
-    # The Sandboxes inventory watch opens and sends nothing.
+    # The Environments inventory watch opens and sends nothing.
     INVENTORY_WAITING = "inventoryWaiting"
     # The pending Action watch opens and sends nothing.
     ACTIONS_WAITING = "actionsWaiting"

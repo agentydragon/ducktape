@@ -74,7 +74,7 @@ import {
 import { HarnessAttachment_State } from "../../harness_host/harness_host_pb";
 import { environmentDownSession, observedHostedSession, threadView } from "../sessions/testing/state";
 
-// Rendering the full Sandbox route can take more than five seconds on a busy CI worker.
+// Rendering the full Environment route can take more than five seconds on a busy CI worker.
 vi.setConfig({ testTimeout: 15_000 });
 
 const policyWatch = vi.hoisted(() => ({
@@ -100,7 +100,7 @@ const live = vi.hoisted(
       },
       health: { healthy: true, failing: {} },
       stream: {
-        name: "Sandbox startup-test",
+        name: "Environment startup-test",
         connection: { phase: "live", since: 0 },
         stalled: null,
         standing: "current",
@@ -167,7 +167,7 @@ policyWatch.identities = [policyIdentity];
 const inventory = {
   snapshot: [readySandbox],
   health: { healthy: true, failing: {} },
-  stream: liveStream("Sandboxes"),
+  stream: liveStream("Environments"),
 };
 // The Environment watch reports the inventory's stream unless a case gives it its own.
 const environmentWatch: { stream: StreamStatus | null } = { stream: null };
@@ -236,7 +236,7 @@ let headlampSettings: Headlamp | null = HEADLAMP_SETTINGS;
 afterEach(async () => {
   await cleanupMounted();
   environmentWatch.stream = null;
-  inventory.stream = liveStream("Sandboxes");
+  inventory.stream = liveStream("Environments");
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.clearAllMocks();
@@ -464,7 +464,7 @@ it("does not join an old detail frame to a same-name replacement", async () => {
   await render();
   expect(container.textContent).not.toContain("Old incarnation thread");
   expect(container.textContent).not.toContain("There is no sandbox startup-test any more.");
-  expect(container.querySelector('[aria-label="Sandbox status: Ready"]')).not.toBeNull();
+  expect(container.querySelector('[aria-label="Environment status: Ready"]')).not.toBeNull();
   if (newThread().getAttribute("aria-expanded") !== "true") await act(async () => newThread().click());
   expect(createThreadButton().disabled).toBe(false);
 });
@@ -498,7 +498,7 @@ it("watches and labels policy bindings for the selected Identity", async () => {
   expect(container.textContent).not.toContain("No binding names this ServiceAccount.");
 });
 
-it("shows all Identity grants without Sandbox revocation controls", async () => {
+it("shows all Identity grants without Environment revocation controls", async () => {
   const policySet = create(PolicySetSchema, {
     identity: { name: "pypi", uid: "pypi-uid" },
     generation: 1n,
@@ -527,7 +527,7 @@ it("shows all Identity grants without Sandbox revocation controls", async () => 
   const policySetButton = Array.from(container.querySelectorAll("button")).find(
     (button) => button.textContent === "pypi"
   );
-  if (!(policySetButton instanceof HTMLButtonElement)) throw new Error("Missing Sandbox grant PolicySet button");
+  if (!(policySetButton instanceof HTMLButtonElement)) throw new Error("Missing Environment grant PolicySet button");
   await act(async () => policySetButton.click());
   expect(container.textContent).toContain("packages.example.org");
   expect(container.textContent).toContain("resolves for egress");
@@ -554,7 +554,7 @@ it("does not show a same-name replacement's bindings or Action rules", async () 
   expect(container.textContent).not.toContain("Manage Identity bindings");
 });
 
-it("uses the Sandbox's exact Identity UID for egress, even if its name has been reused", async () => {
+it("uses the Environment's exact Identity UID for egress, even if its name has been reused", async () => {
   const replacedUid = "replacement-uid";
   policyWatch.identities = [
     create(IdentitySchema, { identity: { namespace: "policies", name: "test-identity", uid: replacedUid } }),
@@ -562,7 +562,7 @@ it("uses the Sandbox's exact Identity UID for egress, even if its name has been 
   readySandbox.identityUid = undefined;
   await render();
   await act(async () => tab("Egress log").click());
-  expect(container.textContent).toContain("The egress log requires a verified Sandbox Identity binding.");
+  expect(container.textContent).toContain("The egress log requires a verified Environment Identity binding.");
   expect(egressWatches).toHaveLength(0);
 
   readySandbox.identityUid = "test-identity-uid";
@@ -583,17 +583,17 @@ it("skips both policy watches when no Identity is bound", async () => {
 
   expect(policyWatch.selector).toBeUndefined();
   expect(actionPolicies).toHaveLength(0);
-  expect(container.textContent).toContain("This Sandbox has no Identity for policy bindings.");
+  expect(container.textContent).toContain("This Environment has no Identity for policy bindings.");
 });
 
-it("explains when the Sandbox has no Identity", async () => {
+it("explains when the Environment has no Identity", async () => {
   readySandbox.identityName = undefined;
   policyWatch.identities = [];
   await render();
   await act(async () => tab("Identity").click());
 
   expect(policyWatch.selector).toBeUndefined();
-  expect(container.textContent).toContain("This Sandbox has no Identity for policy bindings.");
+  expect(container.textContent).toContain("This Environment has no Identity for policy bindings.");
   expect(container.textContent).not.toContain("Grant policy sets");
 });
 
@@ -688,7 +688,7 @@ it("links the Pod and Node on the Pod row of the Status tab into Headlamp", asyn
   expect(headlampLink("VirtualMachine")).toBeUndefined();
 });
 
-it("links a VM Sandbox's VirtualMachine and VirtualMachineInstance on the Pod row", async () => {
+it("links a VM Environment's VirtualMachine and VirtualMachineInstance on the Pod row", async () => {
   const pod = readySandbox.kubernetesDiagnostics!.pod!;
   const owners = pod.ownerReferences;
   pod.ownerReferences = [
@@ -740,7 +740,7 @@ it("opens the Kubernetes status items that have an unmet condition and no others
   await render();
   await act(async () => tab("Status").click());
 
-  expect(kubernetesItem("Sandbox conditions").getAttribute("aria-expanded")).toBe("true");
+  expect(kubernetesItem("Environment conditions").getAttribute("aria-expanded")).toBe("true");
   expect(container.textContent).toContain("9007199254740993");
   expect(kubernetesItem("Pod conditions").getAttribute("aria-expanded")).toBe("false");
   await act(async () => kubernetesItem("Pod conditions").click());
@@ -865,7 +865,7 @@ function diagnosticsError(): string | null {
   return status?.connection.phase === "reconnecting" ? status.connection.lastError : null;
 }
 
-it("waits for the Sandbox's threads under a placeholder, not an empty table", async () => {
+it("waits for the Environment's threads under a placeholder, not an empty table", async () => {
   live.snapshot.threads = null;
   await render();
   // The table's header stays; no rows claim it is empty.
@@ -882,14 +882,14 @@ it("waits for resource readings under a placeholder until the first frame says t
   await render();
   await act(async () => tab("Status").click());
   await vi.waitFor(() => expect(container.textContent).toContain("boot-visual-001"));
-  expect(container.querySelector('[aria-label="Waiting for Sandbox resources"]')).not.toBeNull();
+  expect(container.querySelector('[aria-label="Waiting for Environment resources"]')).not.toBeNull();
   expect(container.textContent).not.toContain("No fresh resource readings.");
   await cleanupMounted();
   resourcesFrame = { status: ResourceStatus.UNAVAILABLE };
   await render();
   await act(async () => tab("Status").click());
   await vi.waitFor(() => expect(container.textContent).toContain("No fresh resource readings."));
-  expect(container.querySelector('[aria-label="Waiting for Sandbox resources"]')).toBeNull();
+  expect(container.querySelector('[aria-label="Waiting for Environment resources"]')).toBeNull();
 });
 
 it("keeps the Status tab through an Environment outage, under Last seen, with its settings held", async () => {
@@ -907,13 +907,13 @@ it("keeps the Status tab through an Environment outage, under Last seen, with it
   expect(wake().disabled).toBe(true);
 });
 
-it("keeps the Status tab through a Sandboxes inventory outage, under Last seen, with its settings held", async () => {
+it("keeps the Status tab through a Environments inventory outage, under Last seen, with its settings held", async () => {
   await render();
   await act(async () => tab("Status").click());
   await vi.waitFor(() => expect(container.textContent).toContain("boot-visual-001"));
   const wake = () =>
     container.querySelector<HTMLInputElement>(`input[aria-label="Wake on message for ${readySandbox.name}"]`)!;
-  inventory.stream = streamOutage("Sandboxes", "degraded");
+  inventory.stream = streamOutage("Environments", "degraded");
   await rerender();
   expect(container.textContent).toContain("Last seen");
   expect(container.textContent).toContain("boot-visual-001");
@@ -957,7 +957,7 @@ function createdSession(sessions: Mock<CreateSession>) {
   return { ...request, spec: request.spec };
 }
 
-it("keeps a model selected when the Sandbox loses its preset after the catalog loads", async () => {
+it("keeps a model selected when the Environment loses its preset after the catalog loads", async () => {
   await render();
   await act(async () => newThread().click());
   expect(labeledInput("Model").value).toBe("Test Model");
@@ -970,7 +970,7 @@ it("keeps a model selected when the Sandbox loses its preset after the catalog l
   expect(createThreadButton().disabled).toBe(false);
 });
 
-it("preserves a Sandbox reasoning default through model loading and submits it on later Thread launch", async () => {
+it("preserves an Environment reasoning default through model loading and submits it on later Thread launch", async () => {
   presetDefaults = { harness: Harness.CLAUDE, model: "test-model", reasoningEffort: "high" };
   const sessions = failedCreate();
   await render({ createSession: sessions });
@@ -979,7 +979,7 @@ it("preserves a Sandbox reasoning default through model loading and submits it o
   expect(createdSession(sessions).spec.reasoningEffort).toBe("high");
 });
 
-it("submits empty form values instead of restoring the Sandbox preset", async () => {
+it("submits empty form values instead of restoring the Environment preset", async () => {
   presetDefaults = { harness: Harness.CLAUDE, model: "test-model", reasoningEffort: "high", instructions: "preset" };
   const catalog = testModelCatalog([{ model: "test-model", displayName: "Test Model", reasoningEfforts: [] }], []);
   modelCatalogResponse = Promise.resolve(catalog);
@@ -1090,8 +1090,8 @@ async function openSandboxActionsMenuForTraceSearch(): Promise<HTMLButtonElement
   await render();
   await act(async () => Promise.resolve());
 
-  const button = container.querySelector<HTMLButtonElement>('[aria-label="More Sandbox actions"]');
-  if (!button) throw new Error("Missing Sandbox actions menu");
+  const button = container.querySelector<HTMLButtonElement>('[aria-label="More Environment actions"]');
+  if (!button) throw new Error("Missing Environment actions menu");
   await act(async () => button.click());
   return button;
 }
@@ -1152,8 +1152,8 @@ it("keeps retained History Threads visible through ready to suspended with no ru
       candidate.textContent?.includes("Previously active thread")
     );
   expect(retainedRow()).toBeDefined();
-  expect(sessionStatus("Previously active thread")).toBe("Environment down · Sandbox suspended");
-  expect(container.textContent).toContain("New sessions need a ready Sandbox");
+  expect(sessionStatus("Previously active thread")).toBe("Environment suspended");
+  expect(container.textContent).toContain("New sessions need a ready Environment");
   expect(createThreadButton().disabled).toBe(true);
   expect((await createThreadTooltip())?.textContent).toContain("Resume it or enable wake on send");
   expect(listSessions).not.toHaveBeenCalled();
@@ -1162,7 +1162,7 @@ it("keeps retained History Threads visible through ready to suspended with no ru
 
   readySandbox.configuration!.wakeOnSend = true;
   await rerender();
-  expect(container.textContent).toContain("Creating a session will wake the Sandbox.");
+  expect(container.textContent).toContain("Creating a session will wake the Environment.");
   expect(createThreadButton().disabled).toBe(false);
   expect(listSessions).not.toHaveBeenCalled();
   expect(readSession).not.toHaveBeenCalled();
@@ -1172,7 +1172,7 @@ it("keeps retained History Threads visible through ready to suspended with no ru
   await rerender();
   expect(createThreadButton().disabled).toBe(true);
 
-  // History outlives the Sandbox row itself. Removing the Sandbox must not hide authored Threads.
+  // History outlives the Environment row itself. Removing the Environment must not hide authored Threads.
   mutableSnapshot.sandbox_uid = null;
   inventory.snapshot = [];
   await rerender();
@@ -1190,7 +1190,7 @@ it("keeps retained History Threads visible through ready to suspended with no ru
   ];
   await rerender();
   const stoppedMenuButton = actionButton();
-  if (!stoppedMenuButton) throw new Error("Missing retained Thread actions menu after Sandbox deletion");
+  if (!stoppedMenuButton) throw new Error("Missing retained Thread actions menu after Environment deletion");
   await act(async () => stoppedMenuButton.click());
   await act(async () => menuItem("Archive").click());
   live.snapshot.threads = [
@@ -1516,7 +1516,7 @@ it("keeps lifecycle controls when Session summaries are unavailable", async () =
   live.snapshot.threads = { kind: "unavailable", code: "UNAUTHENTICATED" };
   await render();
   expect(container.querySelector('[aria-label="Suspend"]')).not.toBeNull();
-  expect(container.querySelector('[aria-label="More Sandbox actions"]')).not.toBeNull();
+  expect(container.querySelector('[aria-label="More Environment actions"]')).not.toBeNull();
   expect(container.textContent).toContain("Session summaries are unavailable (UNAUTHENTICATED)");
 });
 
@@ -1533,7 +1533,7 @@ it("keeps the creation form closed until asked, and keeps what was entered when 
   expect(labeledInput("Reasoning effort").value).toBe("medium");
 });
 
-it("preserves the new Thread draft when switching Sandbox tabs", async () => {
+it("preserves the new Thread draft when switching Environment tabs", async () => {
   presetDefaults = { ...DEFAULT_PRESET_DEFAULTS, reasoningEffort: "high" };
   await render();
   await act(async () => newThread().click());
@@ -1547,7 +1547,7 @@ it("preserves the new Thread draft when switching Sandbox tabs", async () => {
   expect(labeledInput("Reasoning effort").value).toBe("medium");
 });
 
-it("offers Delete in the actions menu only for a suspended Sandbox", async () => {
+it("offers Delete in the actions menu only for a suspended Environment", async () => {
   await render();
   const deleteItem = () => {
     const item = [...document.querySelectorAll('[role="menuitem"]')].find((node) =>
@@ -1556,11 +1556,11 @@ it("offers Delete in the actions menu only for a suspended Sandbox", async () =>
     if (!(item instanceof HTMLButtonElement)) throw new Error("Missing Delete menu item");
     return item;
   };
-  const menuButton = container.querySelector<HTMLButtonElement>('[aria-label="More Sandbox actions"]');
-  if (!menuButton) throw new Error("Missing Sandbox actions menu");
+  const menuButton = container.querySelector<HTMLButtonElement>('[aria-label="More Environment actions"]');
+  if (!menuButton) throw new Error("Missing Environment actions menu");
   await act(async () => menuButton.click());
   expect(deleteItem().disabled).toBe(true);
-  expect(deleteItem().textContent).toContain("Suspend the sandbox before deleting it");
+  expect(deleteItem().textContent).toContain("Suspend the Environment before deleting it");
   await act(async () => menuButton.click());
 
   readySandbox.observedState!.operatingMode = OperatingMode.SUSPENDED;
@@ -1589,9 +1589,9 @@ it("offers Delete in the actions menu only for a suspended Sandbox", async () =>
   );
 });
 
-it("links the Sandbox and its Threads to their scoped Grafana trace searches", async () => {
+it("links the Environment and its Threads to their scoped Grafana trace searches", async () => {
   const sandboxMenuButton = await openSandboxActionsMenuForTraceSearch();
-  const sandboxLink = menuItem("Sandbox traces Grafana");
+  const sandboxLink = menuItem("Environment traces Grafana");
   expect(sandboxLink).toBeInstanceOf(HTMLAnchorElement);
   expect(new URL((sandboxLink as HTMLAnchorElement).href).searchParams.get("panes")).toContain("span.sandbox.name");
   const langfuseLink = menuItem("Identity LLM traces Langfuse");
@@ -1609,7 +1609,7 @@ it("links the Sandbox and its Threads to their scoped Grafana trace searches", a
   expect(new URL((sessionLink as HTMLAnchorElement).href).searchParams.get("panes")).toContain("span.session.id");
 });
 
-it("links the Sandbox's Pod and Node into Headlamp", async () => {
+it("links the Environment's Pod and Node into Headlamp", async () => {
   const sandboxMenuButton = await openSandboxActionsMenuForTraceSearch();
   expect((menuItem("Pod Headlamp") as HTMLAnchorElement).href).toBe(
     "https://headlamp.test.invalid/c/test-cluster/pods/agentplane-test/startup-test"
@@ -1629,7 +1629,7 @@ it("hides Headlamp links when the app leaves Headlamp unconfigured", async () =>
   await act(async () => sandboxMenuButton.click());
 });
 
-it("hides Sandbox Langfuse links without the bound Identity UID", async () => {
+it("hides Environment Langfuse links without the bound Identity UID", async () => {
   readySandbox.identityUid = undefined;
   const sandboxMenuButton = await openSandboxActionsMenuForTraceSearch();
   expect(
@@ -1645,7 +1645,7 @@ it("hides trace links when the app leaves trace search unconfigured", async () =
   const sandboxMenuButton = await openSandboxActionsMenuForTraceSearch();
   expect(
     [...document.querySelectorAll('[role="menuitem"]')].some((node) =>
-      node.textContent?.includes("Sandbox traces Grafana")
+      node.textContent?.includes("Environment traces Grafana")
     )
   ).toBe(false);
   await act(async () => sandboxMenuButton.click());
@@ -1685,7 +1685,7 @@ it("keeps Dispatcher activity current while History Thread updates are not being
   }
 });
 
-it("does not show a previous incarnation's Threads after same-name Sandbox replacement", async () => {
+it("does not show a previous incarnation's Threads after same-name Environment replacement", async () => {
   live.snapshot.thread_snapshot_uid = readySandbox.uid;
   live.snapshot.threads = [threadView({ metadata: { threadId: "old-session", name: "Old Thread" } })];
   await render();

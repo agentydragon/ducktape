@@ -141,13 +141,13 @@
       and last upstream error; and make upstream body/error text consistent across error construction paths
       (showing the upstream text is acceptable). Design TBD.
 
-- [ ] Expand [Sandbox resource readings](controlplane/environments/SPEC.md#sandbox-resource-readings) to
+- [ ] Expand [Sandbox resource readings](controlplane/environments/SPEC.md#environment-resource-readings) to
       custom guest mounts, and writable scratch pressure. Keep guest,
       launcher, backing filesystem, and storage pool readings separate.
 - [ ] Low priority: explore retaining multiple [Firecracker checkpoints](firecracker/SPEC.md)
       per Environment. Keep one default resume point and make rollback to an older checkpoint
       explicit: restoring guest memory and disks cannot undo external effects.
-- [ ] Verify that [staging's enabled Mimir queries](controlplane/environments/SPEC.md#sandbox-resource-readings)
+- [ ] Verify that [staging's enabled Mimir queries](controlplane/environments/SPEC.md#environment-resource-readings)
       return fresh cAdvisor memory and kubelet filesystem PVC readings for a running Sandbox.
 - [ ] Show recent OOM and eviction evidence with its source and retain it across workload replacement.
 - [ ] Defer historical Sandbox charts until needed. A Grafana dashboard may suffice.

@@ -1,4 +1,4 @@
-"""Register the browser suites' real App, scripted Sandbox, and shard-local services."""
+"""Register the browser suites' real App, scripted Environment, and shard-local services."""
 
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor

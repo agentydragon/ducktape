@@ -28,7 +28,7 @@ import { deleteEnvironment, type EnvironmentRef, resumeSandbox, suspendEnvironme
 import { sandboxOperatingMode, sandboxPhase } from "./sandbox_status";
 import { IconPlayerPause, IconPlayerPlay } from "../ui/icons";
 
-export const DELETE_NEEDS_SUSPENDED = "Suspend the sandbox before deleting it";
+export const DELETE_NEEDS_SUSPENDED = "Suspend the Environment before deleting it";
 
 /** Whether the API will accept a deletion: only a suspended sandbox may go. */
 export function deletable(sandbox: EnvironmentDescriptor): boolean {
@@ -41,7 +41,7 @@ export function deleting(sandbox: EnvironmentDescriptor): boolean {
   return phase === "Quiescing" || phase === "Tearing down";
 }
 
-/** Suspend and resume of one Sandbox incarnation are one kind of change: they run in order, and the latest one's
+/** Suspend and resume of one Environment incarnation are one kind of change: they run in order, and the latest one's
  * failure is the one that stands. */
 function lifecycleChange(sandbox: EnvironmentRef, action: "suspend" | "resume"): ReturnType<typeof itemMutation> {
   return itemMutation(
@@ -52,12 +52,12 @@ function lifecycleChange(sandbox: EnvironmentRef, action: "suspend" | "resume"):
   );
 }
 
-/** The key that this Sandbox's suspends and resumes are read back by. */
+/** The key that this Environment's suspends and resumes are read back by. */
 export function lifecycleKey(sandbox: EnvironmentRef): MutationKey {
   return lifecycleChange(sandbox, "suspend").mutationKey;
 }
 
-/** Sends this Sandbox's suspend or resume, from whichever view offers it, and reads back its progress. What follows
+/** Sends this Environment's suspend or resume, from whichever view offers it, and reads back its progress. What follows
  * shows in its watched status; its failure shows wherever the view puts `LifecycleFailure`. */
 function useLifecycleChange(sandbox: EnvironmentDescriptor): {
   send: (action: "suspend" | "resume") => void;
@@ -74,7 +74,7 @@ function useLifecycleChange(sandbox: EnvironmentDescriptor): {
   };
 }
 
-/** Holds only this Sandbox while its suspend or resume is sent. */
+/** Holds only this Environment while its suspend or resume is sent. */
 export function SuspendResume({
   stale = false,
   sandbox,
@@ -89,7 +89,7 @@ export function SuspendResume({
   const modeUnknown = mode === null;
   const disabled = stale || deleting(sandbox) || modeUnknown;
   const label = deleting(sandbox)
-    ? "Sandbox deleting"
+    ? "Environment deleting"
     : modeUnknown
       ? "Waiting for controller status"
       : resume
@@ -100,7 +100,7 @@ export function SuspendResume({
       <ActionIcon
         ref={progress.shownBy}
         variant="light"
-        aria-label={modeUnknown ? "Sandbox mode unavailable" : resume ? "Resume" : "Suspend"}
+        aria-label={modeUnknown ? "Environment mode unavailable" : resume ? "Resume" : "Suspend"}
         loading={pending}
         disabled={!pending && disabled}
         onClick={() => send(resume ? "resume" : "suspend")}
@@ -111,17 +111,17 @@ export function SuspendResume({
   );
 }
 
-/** Resumes a suspended Sandbox where a view offers nothing else, such as the composer in place of Send. */
+/** Resumes a suspended Environment where a view offers nothing else, such as the composer in place of Send. */
 export function ResumeSandboxButton({ sandbox }: { sandbox: EnvironmentDescriptor }): JSX.Element {
   const { send, progress } = useLifecycleChange(sandbox);
   return (
     <Button ref={progress.shownBy} size="xs" variant="light" loading={progress.pending} onClick={() => send("resume")}>
-      Resume Sandbox
+      Resume Environment
     </Button>
   );
 }
 
-/** Why this Sandbox's latest suspend or resume failed, until its next one. */
+/** Why this Environment's latest suspend or resume failed, until its next one. */
 export function LifecycleFailure({ sandbox }: { sandbox: EnvironmentRef }): JSX.Element | null {
   return <ChangeFailure error={useMutationProgress(lifecycleKey(sandbox)).error} />;
 }
@@ -173,7 +173,7 @@ export function ConfirmDelete({
     canDeleteIdentity || sandboxDeleted
       ? null
       : !identityUid
-        ? { reason: "The Sandbox has no verified Identity binding." }
+        ? { reason: "The Environment has no verified Identity binding." }
         : identities && !identity
           ? { reason: "The bound Identity incarnation is unavailable." }
           : references?.length
@@ -188,7 +188,7 @@ export function ConfirmDelete({
                         ? "Policy bindings"
                         : !sessions
                           ? "Sessions"
-                          : "Sandboxes",
+                          : "Environments",
                 };
 
   const latest = useRef({ inventory, identities, identitiesCurrent, identity, policy });
@@ -224,10 +224,12 @@ export function ConfirmDelete({
       excludingTarget &&
       (selectedSandbox?.identityName !== identityName || selectedSandbox?.identityUid !== identityUid)
     ) {
-      throw new Error("The selected Sandbox or its identity changed; cleanup was not attempted");
+      throw new Error("The selected Environment or its identity changed; cleanup was not attempted");
     }
     if (!excludingTarget && selectedSandbox) {
-      throw new Error("Sandbox deletion has not completed in inventory; retry identity cleanup after it disappears");
+      throw new Error(
+        "Environment deletion has not completed in inventory; retry identity cleanup after it disappears"
+      );
     }
     const blockers = remainingIdentityReferences(
       expected,
@@ -345,7 +347,7 @@ export function ConfirmDelete({
                   )}
                 </Group>
               }
-              description="The identity and bindings it owns have a separate lifetime from this Sandbox."
+              description="The identity and bindings it owns have a separate lifetime from this Environment."
               checked={selected}
               disabled={sandboxDeleted || pending || (!selected && !canDeleteIdentity)}
               onChange={(event) => setSelected(event.currentTarget.checked)}
@@ -380,8 +382,8 @@ export function ConfirmDelete({
         )}
         {sandboxDeleted && outcome && (
           <Text size="sm">
-            Sandbox deletion was requested. The identity remains; retry after the Sandbox disappears and its references
-            are gone.
+            Environment deletion was requested. The identity remains; retry after the Environment disappears and its
+            references are gone.
           </Text>
         )}
         <Group justify="flex-end">

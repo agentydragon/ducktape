@@ -16,8 +16,8 @@ import (
 	"kubevirt.io/client-go/kubecli"
 )
 
-// ConsoleUnavailableError means Kubernetes refused an attach because this Sandbox has no
-// attachable VM console, for example because it is a Pod Sandbox or its console is already held.
+// ConsoleUnavailableError means Kubernetes refused an attach because this Environment has no
+// attachable VM console, for example because it is a Pod Environment or its console is already held.
 type ConsoleUnavailableError struct {
 	Name   string
 	Status int

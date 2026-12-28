@@ -57,8 +57,8 @@ The state PVC is mounted before this move, and a collision fails closed without 
 
 ## Ducktape development image
 
-`nix build .#environment-tools-image` builds the `environment-tools` container every staging Pod Sandbox
-runs. It reuses this runner, both harnesses, and the sandbox substrate, adding `preCommitPackages`
+`nix build .#environment-tools-image` builds the `environment-tools` container every staging Pod Environment
+runs. It reuses this runner, both harnesses, and the Environment substrate, adding `preCommitPackages`
 and `repoBuildClients` from the shared flake tool definitions, plus the repo-configured Gazelle.
 This includes `bb`, `bbr`, Bazelisk, pre-commit and the pinned formatters without duplicating their
 package/version list.
@@ -69,7 +69,7 @@ network-policy identities, so it stays the environment's one Pod execution envir
 hooks in a sandboxed Nix derivation, using the exact tool closure included in the image. The
 image workflow runs that check and a thin non-root container smoke test for the assembled
 filesystem, entrypoint and tool availability. These prove local tooling, not authenticated BuildBuddy execution;
-a deployed sandbox must separately prove the normal proxy/CA/credential route for `bbr`.
+a deployed Environment must separately prove the normal proxy/CA/credential route for `bbr`.
 No credentials are embedded in the image. The staging container workflow is BuildBuddy-hosted
 builds, not a local Bazel client with remote actions. Local Bazel execution is deferred until
 VM-backed environments; package availability does not imply permission to run it. Adding tools

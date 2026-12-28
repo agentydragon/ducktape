@@ -27,7 +27,7 @@ function apiMessage(reason: unknown): string {
   return displayableError(reason);
 }
 
-/** The Sandbox's Identity, and its change while stopped once `current`: the descriptor shown may be one kept through a
+/** The Environment's Identity, and its change while stopped once `current`: the descriptor shown may be one kept through a
  * reconnect. */
 export function EnvironmentIdentity({
   sandbox,

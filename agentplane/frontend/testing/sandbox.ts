@@ -15,7 +15,7 @@ import {
   type KubernetesDiagnostics,
 } from "../../controlplane/environments/api/environment_service_pb";
 
-/** A fresh Sandbox with a fixed creation time and identity. */
+/** A fresh Environment with a fixed creation time and identity. */
 export function testSandbox(name: string, uid: string): EnvironmentDescriptor {
   return create(EnvironmentDescriptorSchema, {
     uid,
@@ -29,7 +29,7 @@ export function testSandbox(name: string, uid: string): EnvironmentDescriptor {
   });
 }
 
-/** A running Sandbox with a ready Pod; callers can change fields for their scenario. */
+/** A running Environment with a ready Pod; callers can change fields for their scenario. */
 export function readySandbox(name: string, uid: string): EnvironmentDescriptor {
   const sandbox = testSandbox(name, uid);
   sandbox.observedState!.operatingMode = OperatingMode.RUNNING;
@@ -49,7 +49,7 @@ export function readySandbox(name: string, uid: string): EnvironmentDescriptor {
   return sandbox;
 }
 
-/** A suspended Sandbox with no current Pod. */
+/** A suspended Environment with no current Pod. */
 export function suspendedSandbox(name: string, uid: string): EnvironmentDescriptor {
   const sandbox = testSandbox(name, uid);
   sandbox.observedState!.operatingMode = OperatingMode.SUSPENDED;

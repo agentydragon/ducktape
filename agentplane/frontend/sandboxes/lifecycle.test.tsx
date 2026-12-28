@@ -96,14 +96,14 @@ async function mountConfirmation(identityUid: string | undefined) {
   return { target, sandbox, render, checkbox, button, onDeleted, unmount, settled };
 }
 
-it("waits for Sandbox removal and rechecks references before retrying identity deletion", async () => {
+it("waits for Environment removal and rechecks references before retrying identity deletion", async () => {
   const { target, render, checkbox, button, onDeleted, unmount, settled } = await mountConfirmation("reader-uid");
   expect(checkbox.disabled).toBe(false);
   await act(async () => checkbox.click());
   await act(async () => button("Delete").click());
   expect(mocks.deleteEnvironment).toHaveBeenCalledWith(target);
   expect(mocks.deleteIdentity).not.toHaveBeenCalled();
-  expect(document.body.textContent).toContain("Sandbox deletion has not completed in inventory");
+  expect(document.body.textContent).toContain("Environment deletion has not completed in inventory");
   mocks.inventory = { ...(mocks.inventory as object), snapshot: [] };
   await render();
   await settled();
@@ -114,7 +114,7 @@ it("waits for Sandbox removal and rechecks references before retrying identity d
 });
 
 it.each(["former-reader-uid", undefined])(
-  "leaves Sandbox-only deletion available when its binding UID is %s",
+  "leaves Environment-only deletion available when its binding UID is %s",
   async (identityUid) => {
     const { target, checkbox, button, onDeleted, unmount } = await mountConfirmation(identityUid);
     expect(checkbox.disabled).toBe(true);
@@ -126,7 +126,7 @@ it.each(["former-reader-uid", undefined])(
   }
 );
 
-it("rechecks the Sandbox's binding UID after the Session inventory returns", async () => {
+it("rechecks the Environment's binding UID after the Session inventory returns", async () => {
   const { target, sandbox, render, checkbox, button, unmount, settled } = await mountConfirmation("reader-uid");
   await act(async () => checkbox.click());
   let finishListing!: () => void;
@@ -139,7 +139,7 @@ it("rechecks the Sandbox's binding UID after the Session inventory returns", asy
   sandbox.identityUid = "rebound-reader-uid";
   await render();
   await act(async () => finishListing());
-  expect(document.body.textContent).toContain("The selected Sandbox or its identity changed");
+  expect(document.body.textContent).toContain("The selected Environment or its identity changed");
   expect(mocks.deleteEnvironment).not.toHaveBeenCalled();
   expect(mocks.deleteIdentity).not.toHaveBeenCalled();
   await settled();
