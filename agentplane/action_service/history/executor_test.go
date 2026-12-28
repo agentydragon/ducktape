@@ -203,10 +203,7 @@ func TestHistoryServiceProfileUsesItsIndependentServiceIdentityWithoutDispatcher
 }
 
 func TestHistoryWaitStopsAtTheFirstCompletionAfterTheReadCursor(t *testing.T) {
-	called := make(chan string, 1)
 	backend := &serviceexectest.RecordingBackend{T: t, Follow: func(request *historypb.FollowSessionRequest, stream historypb.HistoryService_FollowSessionServer) error {
-		method, _ := grpc.MethodFromServerStream(stream)
-		called <- method
 		if !request.GetFollow() || request.GetAfterCursor() != 1000 || len(request.GetKinds()) != 1 ||
 			request.GetKinds()[0] != historypb.EventKind_EVENT_KIND_TURN_COMPLETED {
 			t.Errorf("wait follow request = %v", request)
@@ -227,8 +224,8 @@ func TestHistoryWaitStopsAtTheFirstCompletionAfterTheReadCursor(t *testing.T) {
 	if err != nil || outcome.State != store.ExecutionSucceeded {
 		t.Fatalf("outcome=%+v error=%v", outcome, err)
 	}
-	if method, pin := <-called, executor.Actions()["wait_for_turn"].RPCMethod; method == "" || method != pin {
-		t.Fatalf("History wait called %q, catalog pinned %q", method, pin)
+	if pin := executor.Actions()["wait_for_turn"].RPCMethod; pin != "" {
+		t.Fatalf("local wait pinned to %q", pin)
 	}
 	var result history.TurnWait
 	if err := json.Unmarshal(outcome.Result, &result); err != nil {

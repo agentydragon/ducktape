@@ -298,7 +298,14 @@ func TestReflectedActionRefresh(t *testing.T) {
 		}
 	}
 	rejected()
+	// Neither side of a local/unary substitution may inherit an approval.
+	req.RPCMethod = ""
+	rejected()
 	req.RPCMethod = snapshot.actions["read_thread"].RPCMethod
+	remote := snapshot
+	snapshot = &serviceSnapshot{actions: map[string]catalog.ActionDefinition{"read_thread": {AllowedProfiles: []string{"self"}}}}
+	rejected()
+	snapshot = remote
 	req.ExecutionProfile = nil
 	rejected()
 	method.InputType = proto.String(".missing.Type")

@@ -479,11 +479,11 @@ Action and arguments together for listed Actions. A request with no matching rul
 unless the caller required a policy decision. The decision covers that request's Action, arguments
 and profile. Each receiver still enforces its grants at execution.
 
-Admission records the full gRPC method path independently of its Action name, including
-`FollowSession` for the History wait. Under the lease, the worker refreshes discovery and
-rejects a missing or changed target or a removed or changed authority before dispatch.
-This pins the method, not a schema revision. Drain queued service requests before upgrading:
-older rows lack a method pin and a new worker will reject them.
+For reflected unary Actions, admission records the full RPC path independently of the Action
+name. Local Actions such as `wait_for_turn` own their behavior and have no RPC pin. Under
+the lease, the worker rejects a missing Action, a changed method, a switch between local
+and unary handlers, or an authority no longer supported. This pins the method, not a schema
+revision. Drain older unary requests before upgrading: they lack the required method pin.
 
 `environments/list` and `environments/get` return the current snapshot immediately. Caller Identity
 inventory contains only Environments bound to that exact live Identity. A service profile can return

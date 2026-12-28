@@ -317,28 +317,28 @@ func newSchemaCache(c config, key string, group *catalog.Group, binding catalog.
 				return nil, err
 			}
 			budget := c.argumentPatternBudget()
-			table, err := serviceexec.Compile(svc, key, connections, budget)
-			if err != nil {
+			handlers := serviceexec.NewGroup(connections)
+			if err := handlers.AddUnaryMethods(svc, key, budget); err != nil {
 				return nil, err
 			}
 			if binding.Kind == catalog.History {
-				if err := historyactions.AddWaitBinding(table, budget); err != nil {
+				if err := historyactions.RegisterWait(handlers, budget); err != nil {
 					return nil, err
 				}
 			}
 			current := *group
-			if err := offer(key, &current, table, c.actionGroups); err != nil {
+			if err := offer(key, &current, handlers, c.actionGroups); err != nil {
 				return nil, err
 			}
-			return &serviceSnapshot{actions: current.Actions, table: table}, nil
+			return &serviceSnapshot{actions: current.Actions, handlers: handlers}, nil
 		},
 	}
 }
 
 type serviceSnapshot struct {
-	files   *descriptorpb.FileDescriptorSet
-	actions map[string]catalog.ActionDefinition
-	table   *serviceexec.Table
+	files    *descriptorpb.FileDescriptorSet
+	actions  map[string]catalog.ActionDefinition
+	handlers *serviceexec.Group
 }
 
 // TODO: Measure whether caching saves enough validator construction to justify it.
@@ -413,13 +413,15 @@ func (s *serviceSnapshot) attempt(ctx context.Context, groups *catalog.Catalog, 
 	if !ok {
 		return worker.Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, "unknown service action"), nil
 	}
-	if request.RPCMethod != def.RPCMethod || request.RPCMethod == "" {
+	// Only unary Actions have method pins. Equality also rejects a switch
+	// between a local handler and a reflected method in either direction.
+	if request.RPCMethod != def.RPCMethod {
 		return worker.Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "RPC method changed or was not recorded"), nil
 	}
 	if !supportsAuthority(groups, def, request.ExecutionProfile) {
 		return worker.Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "approved authority no longer supported"), nil
 	}
-	return s.table.Attempt(ctx, request)
+	return s.handlers.Attempt(ctx, request)
 }
 
 func supportsAuthority(groups *catalog.Catalog, def catalog.ActionDefinition, profile *executionprofile.Profile) bool {

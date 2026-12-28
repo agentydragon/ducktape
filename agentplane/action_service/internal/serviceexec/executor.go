@@ -3,7 +3,9 @@ package serviceexec
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
@@ -22,22 +24,53 @@ type Connections struct {
 	Service   grpc.ClientConnInterface
 }
 
-// Table belongs to one reflected service. Only the worker-facing cache holds a lease.
-type Table struct {
+// Group shares authority selection and argument validation across local handlers
+// and reflected methods. A handler may make any number of calls as that authority.
+type Group struct {
 	connections Connections
 	actions     map[string]catalog.ActionDefinition
-	invoke      map[string]Invoke
+	handlers    map[string]Handler
 }
 
-func (t *Table) Actions() map[string]catalog.ActionDefinition { return t.actions }
+type Handler func(context.Context, grpc.ClientConnInterface, json.RawMessage) (any, error)
 
-func (t *Table) SupportsExecutionProfile(action string, mode executionprofile.Mode) bool {
-	_, ok := t.actions[action]
-	return ok && (mode == executionprofile.CallerIdentity || (mode == executionprofile.ActionService && t.connections.Service != nil))
+func NewGroup(connections Connections) *Group {
+	return &Group{connections: connections, actions: map[string]catalog.ActionDefinition{}, handlers: map[string]Handler{}}
 }
 
-func (t *Table) Attempt(ctx context.Context, request store.ExecutionRequest) (store.ExecutionOutcome, error) {
-	return Attempt(ctx, request, t.selectExecution, t.dispatch)
+func (g *Group) Register(name string, def catalog.ActionDefinition, run Handler) error {
+	if _, exists := g.actions[name]; exists {
+		return fmt.Errorf("duplicate action %s", name)
+	}
+	g.actions[name] = def
+	g.handlers[name] = run
+	return nil
+}
+
+func (g *Group) dispatch(ctx context.Context, r store.ExecutionRequest, c grpc.ClientConnInterface) (any, error) {
+	name := r.Action.Name
+	run, ok := g.handlers[name]
+	if !ok {
+		return nil, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, "unknown action %q", name)
+	}
+	if c == nil {
+		return nil, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE, "service unavailable")
+	}
+	if err := catalog.DecodeArguments(ctx, g.actions[name].Arguments, r.Arguments, nil); err != nil {
+		return nil, err
+	}
+	return run(ctx, c, r.Arguments)
+}
+
+func (g *Group) Actions() map[string]catalog.ActionDefinition { return g.actions }
+
+func (g *Group) SupportsExecutionProfile(action string, mode executionprofile.Mode) bool {
+	_, ok := g.actions[action]
+	return ok && (mode == executionprofile.CallerIdentity || (mode == executionprofile.ActionService && g.connections.Service != nil))
+}
+
+func (g *Group) Attempt(ctx context.Context, request store.ExecutionRequest) (store.ExecutionOutcome, error) {
+	return Attempt(ctx, request, g.selectExecution, g.dispatch)
 }
 
 // Attempt keeps failures selecting authority separate from errors after dispatch,
@@ -72,18 +105,18 @@ func Attempt[Backend any](
 	}
 }
 
-func (t *Table) selectExecution(ctx context.Context, request store.ExecutionRequest) (context.Context, grpc.ClientConnInterface, error) {
+func (g *Group) selectExecution(ctx context.Context, request store.ExecutionRequest) (context.Context, grpc.ClientConnInterface, error) {
 	if profile := request.ExecutionProfile; profile != nil {
 		switch profile.Mode {
 		case executionprofile.CallerIdentity:
 		case executionprofile.ActionService:
-			return ctx, t.connections.Service, nil
+			return ctx, g.connections.Service, nil
 		default:
 			return nil, nil, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the stored execution profile mode is not supported")
 		}
 	}
 	delegated, err := delegatedContext(ctx, request)
-	return delegated, t.connections.Delegated, err
+	return delegated, g.connections.Delegated, err
 }
 
 // delegatedContext names the request's recorded Identity incarnation as the effective caller of every

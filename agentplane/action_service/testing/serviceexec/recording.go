@@ -30,17 +30,17 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func Compile(api *grpc.ServiceDesc, group string, delegated, service grpc.ClientConnInterface) (*serviceexec.Table, error) {
-	table, err := serviceexec.Compile(serviceexec.Local(api), group, serviceexec.Connections{Delegated: delegated, Service: service}, time.Second)
-	if err != nil {
+func Compile(api *grpc.ServiceDesc, group string, delegated, service grpc.ClientConnInterface) (*serviceexec.Group, error) {
+	handlers := serviceexec.NewGroup(serviceexec.Connections{Delegated: delegated, Service: service})
+	if err := handlers.AddUnaryMethods(serviceexec.Local(api), group, time.Second); err != nil {
 		return nil, err
 	}
 	if group == "history" {
-		if err := history.AddWaitBinding(table, time.Second); err != nil {
+		if err := history.RegisterWait(handlers, time.Second); err != nil {
 			return nil, err
 		}
 	}
-	return table, nil
+	return handlers, nil
 }
 
 const (
@@ -309,7 +309,7 @@ var (
 	executionID = uuid.MustParse("44444444-4444-4444-8444-444444444444")
 )
 
-func NewDelegatedExecutor(t *testing.T, backend *RecordingBackend, api *grpc.ServiceDesc, group string, opts ...grpc.ServerOption) *serviceexec.Table {
+func NewDelegatedExecutor(t *testing.T, backend *RecordingBackend, api *grpc.ServiceDesc, group string, opts ...grpc.ServerOption) *serviceexec.Group {
 	t.Helper()
 	if backend.T == nil {
 		backend.T = t
@@ -337,7 +337,7 @@ func NewDelegatedExecutor(t *testing.T, backend *RecordingBackend, api *grpc.Ser
 	return executor
 }
 
-func NewServiceProfileExecutor(t *testing.T, backend *RecordingBackend, api *grpc.ServiceDesc, group string) *serviceexec.Table {
+func NewServiceProfileExecutor(t *testing.T, backend *RecordingBackend, api *grpc.ServiceDesc, group string) *serviceexec.Group {
 	t.Helper()
 	if backend.T == nil {
 		backend.T = t

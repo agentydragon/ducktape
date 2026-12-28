@@ -26,14 +26,14 @@ type waitForTurnArgs struct {
 
 const waitAction = "wait_for_turn"
 
-func AddWaitBinding(table *serviceexec.Table, budget time.Duration) error {
+func RegisterWait(group *serviceexec.Group, budget time.Duration) error {
 	wait, err := catalog.NewServiceInput[waitForTurnArgs](budget, waitAction,
 		"Wait for the first completed turn after `after_cursor` in one exact Session retained History, for at most `wait_seconds`. History Service authorizes that Session for the selected authority. A reply with `completed` false reports `resume_after_cursor`; repeat with that cursor. A completed turn is a model-turn fact, not proof that the requested task was correct. This wait neither cancels nor replays work.",
 		"Wait for session turn", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)})
 	if err != nil {
 		return err
 	}
-	return table.Add(waitAction, historypb.HistoryService_FollowSession_FullMethodName, wait.Definition(),
+	return group.Register(waitAction, wait.Definition(),
 		func(ctx context.Context, conn grpc.ClientConnInterface, raw json.RawMessage) (any, error) {
 			return waitForTurn(ctx, historypb.NewHistoryServiceClient(conn), raw)
 		})

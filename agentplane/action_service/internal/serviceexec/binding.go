@@ -10,9 +10,7 @@ import (
 	"time"
 
 	"buf.build/go/protovalidate"
-	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
 	"github.com/agentydragon/ducktape/agentplane/proto/actionpb"
@@ -25,22 +23,6 @@ import (
 	"google.golang.org/protobuf/types/dynamicpb"
 )
 
-type Invoke func(context.Context, grpc.ClientConnInterface, json.RawMessage) (any, error)
-
-// Add registers a compiled Action and its RPC together during discovery.
-func (t *Table) Add(name, method string, def catalog.ActionDefinition, invoke Invoke) error {
-	if _, exists := t.actions[name]; exists {
-		return fmt.Errorf("duplicate action %s", name)
-	}
-	if method == "" {
-		return fmt.Errorf("missing RPC method for %s", name)
-	}
-	def.RPCMethod = method
-	t.actions[name] = def
-	t.invoke[name] = invoke
-	return nil
-}
-
 var boundary = regexp.MustCompile("([a-z0-9])([A-Z])")
 
 // Local resolves a linked descriptor for offline validation and bootstrap.
@@ -52,17 +34,16 @@ func Local(api *grpc.ServiceDesc) protoreflect.ServiceDescriptor {
 	return d.(protoreflect.ServiceDescriptor)
 }
 
-// Compile builds the unary bindings from a single reflected service snapshot.
-func Compile(svc protoreflect.ServiceDescriptor, group string, connections Connections, budget time.Duration) (*Table, error) {
+// AddUnaryMethods registers just the annotated unary RPCs of a reflected service.
+func (g *Group) AddUnaryMethods(svc protoreflect.ServiceDescriptor, group string, budget time.Duration) error {
 	if proto.GetExtension(svc.Options(), actionpb.E_ActionGroup).(string) != group {
-		return nil, fmt.Errorf("%s: expected action_group %q", svc.FullName(), group)
+		return fmt.Errorf("%s: expected action_group %q", svc.FullName(), group)
 	}
 	// Keep the validator's descriptor cache scoped to this service snapshot.
 	validator, err := protovalidate.New()
 	if err != nil {
-		return nil, err
+		return err
 	}
-	table := &Table{connections: connections, actions: map[string]catalog.ActionDefinition{}, invoke: map[string]Invoke{}}
 	for i := 0; i < svc.Methods().Len(); i++ {
 		m := svc.Methods().Get(i)
 		a := proto.GetExtension(m.Options(), actionpb.E_Action).(*actionpb.Action)
@@ -70,7 +51,7 @@ func Compile(svc protoreflect.ServiceDescriptor, group string, connections Conne
 			continue
 		}
 		if m.IsStreamingClient() || m.IsStreamingServer() || (a.GetEffect() != actionpb.Action_EFFECT_READ && a.GetEffect() != actionpb.Action_EFFECT_WRITE) {
-			return nil, fmt.Errorf("%s: expected unary READ or WRITE", string(m.Name()))
+			return fmt.Errorf("%s: expected unary READ or WRITE", string(m.Name()))
 		}
 		name := a.GetName()
 		if name == "" {
@@ -78,24 +59,24 @@ func Compile(svc protoreflect.ServiceDescriptor, group string, connections Conne
 		}
 		description := a.GetDescription()
 		if description == "" {
-			return nil, fmt.Errorf("%s: missing action.description", m.FullName())
+			return fmt.Errorf("%s: missing action.description", m.FullName())
 		}
 		schema, err := inputSchema(m.Input(), 0)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		document, err := json.Marshal(schema)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		if err := table.bind(name, m, a, document, validator, budget); err != nil {
-			return nil, err
+		if err := g.bind(name, m, a, document, validator, budget); err != nil {
+			return err
 		}
 	}
-	return table, nil
+	return nil
 }
 
-func (t *Table) bind(name string, m protoreflect.MethodDescriptor, a *actionpb.Action, schema json.RawMessage, validator protovalidate.Validator, budget time.Duration) error {
+func (g *Group) bind(name string, m protoreflect.MethodDescriptor, a *actionpb.Action, schema json.RawMessage, validator protovalidate.Validator, budget time.Duration) error {
 	title := string(m.Name())
 	read := a.GetEffect() == actionpb.Action_EFFECT_READ
 	method := "/" + string(m.Parent().FullName()) + "/" + title
@@ -115,7 +96,8 @@ func (t *Table) bind(name string, m protoreflect.MethodDescriptor, a *actionpb.A
 		}
 		return err
 	}
-	return t.Add(name, method, def, func(ctx context.Context, c grpc.ClientConnInterface, raw json.RawMessage) (any, error) {
+	def.RPCMethod = method
+	return g.Register(name, def, func(ctx context.Context, c grpc.ClientConnInterface, raw json.RawMessage) (any, error) {
 		req := dynamicpb.NewMessage(m.Input())
 		if protojson.Unmarshal(raw, req) != nil {
 			return nil, catalog.ErrInvalidArguments
@@ -134,19 +116,4 @@ func (t *Table) bind(name string, m protoreflect.MethodDescriptor, a *actionpb.A
 		}
 		return nil, worker.ErrOutcomeUnknown
 	})
-}
-
-func (t *Table) dispatch(ctx context.Context, r store.ExecutionRequest, c grpc.ClientConnInterface) (any, error) {
-	name := r.Action.Name
-	invoke, ok := t.invoke[name]
-	if !ok {
-		return nil, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, "unknown action %q", name)
-	}
-	if c == nil {
-		return nil, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE, "service unavailable")
-	}
-	if err := catalog.DecodeArguments(ctx, t.actions[name].Arguments, r.Arguments, nil); err != nil {
-		return nil, err
-	}
-	return invoke(ctx, c, r.Arguments)
 }
