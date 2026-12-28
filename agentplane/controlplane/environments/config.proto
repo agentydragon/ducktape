@@ -141,10 +141,15 @@ message EnvironmentService {
       string: {[agentplane.net.peertls.service_spiffe_id]: true}
     }
   }];
-  // Direct services trusted to create Environments with an explicit pair of
-  // Volumes and delete their own suspended direct creations. These services
-  // authorize the acting Identity and both Volume UIDs before calling.
+  // Authorize the acting Identity and both Volume UIDs before creation.
   repeated string direct_creators = 24 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
+    }
+  }];
+  // Authorize deletion of a suspended Environment by exact UID regardless of creator.
+  repeated string service_deleters = 25 [(buf.validate.field).repeated = {
     unique: true
     items: {
       string: {[agentplane.net.peertls.service_spiffe_id]: true}

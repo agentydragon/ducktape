@@ -162,14 +162,10 @@ func (s *Service) DeleteEnvironment(ctx context.Context, request *environmentpb.
 	if err != nil {
 		return nil, err
 	}
-	manager := s.serviceManagers.Has(caller)
-	if !manager && !s.directCreators.Has(caller) {
+	if !s.serviceManagers.Has(caller) && !s.deleters.Has(caller) {
 		return nil, status.Error(codes.PermissionDenied, "service caller cannot delete environments")
 	}
 	return mutated(&environmentpb.DeleteEnvironmentResponse{}, s.applyMutation(ctx, caller, request, func(access *management.Access, name, uid string) error {
-		if !manager {
-			return access.DeleteDirectCreate(ctx, name, uid)
-		}
 		return access.Delete(ctx, name, uid)
 	}))
 }

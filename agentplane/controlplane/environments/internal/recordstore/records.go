@@ -99,20 +99,6 @@ func (r Records) creation(ctx context.Context, uid, caller string) (*environment
 	return &original, nil
 }
 
-// MatchesDirectCreate requires the original service, acting Identity and
-// explicit attachments. Launcher receipts never confer direct ownership.
-func (r Records) MatchesDirectCreate(ctx context.Context, env *environmentapi.Environment, caller string) (bool, error) {
-	req, err := r.creation(ctx, string(env.UID), caller)
-	if err != nil || req == nil {
-		return false, err
-	}
-	spec := &env.Spec
-	return req.GetLaunchOrigin() == nil && req.GetName() == env.Name &&
-		spec.Identity != nil && spec.Identity.UID != "" && req.GetActingIdentityUid() == spec.Identity.UID &&
-		spec.WorkspaceVolumeUID != "" && req.GetWorkspaceVolumeUid() == spec.WorkspaceVolumeUID &&
-		spec.HarnessStoreUID != "" && req.GetHarnessStoreUid() == spec.HarnessStoreUID, nil
-}
-
 // MatchesCreation compares the receipt with the complete original request.
 func (r Records) MatchesCreation(ctx context.Context, uid, caller string, request *environmentpb.CreateEnvironmentRequest) (bool, error) {
 	original, err := r.creation(ctx, uid, caller)
