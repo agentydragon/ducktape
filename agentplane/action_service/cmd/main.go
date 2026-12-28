@@ -86,12 +86,6 @@ import (
 	"k8s.io/client-go/rest"
 )
 
-const (
-	// maxConnections and idleConnections size the pool: four kept and two more under load.
-	maxConnections  = 6
-	idleConnections = 4
-)
-
 // deps supplies the API server for policy watches and Kubernetes-backed executors, and the transport
 // for browser push services.
 type deps struct {
@@ -151,8 +145,9 @@ func run(ctx context.Context, c config) error {
 	return serve(ctx, c, cluster, ln)
 }
 
-func openDatabase(ctx context.Context, databaseURL string) (*sql.DB, error) {
-	db, err := postgres.Open(ctx, databaseURL, maxConnections, idleConnections)
+func openDatabase(ctx context.Context, c config) (*sql.DB, error) {
+	maxOpen, maxIdle := postgres.PoolLimitsOr(c.settings.GetDatabasePool(), 6, 4)
+	db, err := postgres.Open(ctx, c.databaseURL, maxOpen, maxIdle)
 	if err != nil {
 		return nil, fmt.Errorf("Action Service PostgreSQL unavailable: %w", err)
 	}
@@ -574,7 +569,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	if err != nil {
 		return err
 	}
-	db, err := openDatabase(ctx, c.databaseURL)
+	db, err := openDatabase(ctx, c)
 	if err != nil {
 		return err
 	}

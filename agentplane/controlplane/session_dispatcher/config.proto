@@ -8,6 +8,7 @@ import "agentplane/identity/auth/delegation.proto";
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
 import "agentplane/postgres/background/runner.proto";
+import "agentplane/proto/database_pool.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 
@@ -150,6 +151,8 @@ message Settings {
   // Retired bearer caller credential; the Sessions SVID is the only one.
   reserved 7;
   reserved runner_token_file;
+
+  agentplane.proto.DatabasePool database_pool = 37;
 }
 
 message HandoffHistory {

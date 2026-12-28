@@ -127,6 +127,27 @@ func TestStaticSettingsComeOnlyFromFileAndDatabaseURLIsExplicit(t *testing.T) {
 	}
 }
 
+func TestDatabasePoolSettings(t *testing.T) {
+	for _, pool := range []string{
+		"{}", "{max_open: 4}", "{max_idle: 0}",
+		"{max_open: 0, max_idle: 0}", "{max_open: 1025, max_idle: 0}",
+		"{max_open: 1, max_idle: -1}", "{max_open: 1, max_idle: 2}",
+	} {
+		contents := validSettings + "database_pool: " + pool + "\n"
+		if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, contents)); err == nil {
+			t.Errorf("accepted database_pool: %s", pool)
+		}
+	}
+	contents := validSettings + "database_pool: {max_open: 3, max_idle: 0}\n"
+	c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, contents))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pool := c.settings.GetDatabasePool(); pool.GetMaxOpen() != 3 || pool.GetMaxIdle() != 0 {
+		t.Fatalf("unexpected pool: %v", pool)
+	}
+}
+
 func TestIgnoresRetiredSettings(t *testing.T) {
 	for _, line := range []string{
 		"resolve_workloads_via_policy_service: true\n", "listen_port: 8888\n", "database_url: postgresql://file@db/egress\n",

@@ -36,6 +36,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"golang.org/x/sync/errgroup"
@@ -264,7 +265,8 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 		return err
 	}
 
-	db, err := database.Open(c.databaseURL, "agentplane-egress-decision-history")
+	maxOpen, maxIdle := postgres.PoolLimitsOr(c.settings.GetDatabasePool(), 2, 2)
+	db, err := database.Open(c.databaseURL, "agentplane-egress-decision-history", maxOpen, maxIdle)
 	if err != nil {
 		return err
 	}

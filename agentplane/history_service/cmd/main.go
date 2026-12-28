@@ -80,8 +80,8 @@ func readOnly(databaseURL string) (string, error) {
 	return target.String(), nil
 }
 
-func openDatabase(ctx context.Context, databaseURL string, connections int) (*sql.DB, error) {
-	db, err := postgres.Open(ctx, databaseURL, connections, connections/2)
+func openDatabase(ctx context.Context, databaseURL string, maxOpen, maxIdle int) (*sql.DB, error) {
+	db, err := postgres.Open(ctx, databaseURL, maxOpen, maxIdle)
 	if err != nil {
 		return nil, fmt.Errorf("History Service PostgreSQL unavailable: %w", err)
 	}
@@ -143,22 +143,25 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	if err != nil {
 		return err
 	}
-	readDB, err := openDatabase(ctx, readURL, 6)
+	maxOpen, maxIdle := postgres.PoolLimitsOr(c.settings.GetReadDatabasePool(), 6, 3)
+	readDB, err := openDatabase(ctx, readURL, maxOpen, maxIdle)
 	if err != nil {
 		return err
 	}
 	defer readDB.Close()
-	foldDB, err := openDatabase(ctx, c.databaseURL, 4)
+	maxOpen, maxIdle = postgres.PoolLimitsOr(c.settings.GetFoldDatabasePool(), 4, 2)
+	foldDB, err := openDatabase(ctx, c.databaseURL, maxOpen, maxIdle)
 	if err != nil {
 		return err
 	}
 	defer foldDB.Close()
-	ingressDB, err := openDatabase(ctx, c.databaseURL, 12)
+	maxOpen, maxIdle = postgres.PoolLimitsOr(c.settings.GetIngressDatabasePool(), 12, 6)
+	ingressDB, err := openDatabase(ctx, c.databaseURL, maxOpen, maxIdle)
 	if err != nil {
 		return err
 	}
 	defer ingressDB.Close()
-	migrationDB, err := openDatabase(ctx, c.databaseURL, 2)
+	migrationDB, err := openDatabase(ctx, c.databaseURL, 2, 1)
 	if err != nil {
 		return err
 	}

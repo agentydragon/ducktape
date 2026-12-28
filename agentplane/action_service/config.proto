@@ -14,6 +14,7 @@ import "agentplane/identity/auth/listener.proto";
 import "agentplane/identity/operator/config.proto";
 import "agentplane/net/peertls/config.proto";
 import "agentplane/postgres/background/runner.proto";
+import "agentplane/proto/database_pool.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 import "google/protobuf/struct.proto";
@@ -161,6 +162,8 @@ message Settings {
   // Retired seconds forms of direct_wait and argument_pattern_budget.
   reserved 9, 10;
   reserved direct_wait_seconds, argument_pattern_budget_seconds;
+
+  agentplane.proto.DatabasePool database_pool = 35;
 }
 
 // A gRPC service this one calls as its workload.
