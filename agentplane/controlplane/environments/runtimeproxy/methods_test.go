@@ -81,7 +81,7 @@ func TestUnauthorizedExecutorCallerCannotReadEnvironmentFailureState(t *testing.
 			Destination: &identitypb.SandboxDestination{
 				Target: &identitypb.EnvironmentTarget{Namespace: f.namespace, Name: f.environment.Name, Uid: string(f.environment.UID)}, Owner: &identitypb.ServiceAccount{Namespace: f.namespace, Name: f.environment.Name},
 			},
-			ExpectedIncarnationUid: string(f.pod.UID), SessionId: "sampler-session",
+			ExpectedIncarnationUid: string(f.pod.UID), Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "sampler-session"},
 		},
 	})
 	if err == nil {

@@ -190,6 +190,6 @@ func (g *Gateway) RegisterGateway(server *grpc.Server) {
 func (g *Server) RegisterProxy(server *grpc.Server) {
 	environmentruntimepb.RegisterEnvironmentRuntimeServer(server, &environmentRuntimeProxy{server: g})
 	if g.executorMethods != nil {
-		executorpb.RegisterExecutorServer(server, &executorServer{route: g.identityExecutionRoute, timeout: g.config.ControlTiming.LivenessTimeout, revalidate: true})
+		executorpb.RegisterExecutorServer(server, &executorServer{route: g.identityExecutionRoute, timeout: g.config.ControlTiming.LivenessTimeout, identityScoped: true})
 	}
 }

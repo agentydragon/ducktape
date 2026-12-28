@@ -57,14 +57,16 @@ Admission uses mTLS. Bearer metadata is refused even alongside an admitted certi
   on named Executor methods only. Neither grant admits a direct service call.
 
 For each Identity call, including operations on held handles, Environments matches the live
-effective Identity name and UID to the current Sandbox row before disclosing routing state.
+effective Identity UID to the current Sandbox row before disclosing routing state.
+A missing binding or empty UID denies access. The Identity name is for display only.
 The same row must have a serving assignment matching the ready workload and authenticated
 Runtime endpoint, peer, incarnation and boot. A queued command sent after rebind fails this
 check even if the caller previously opened a stream. Each stream response rechecks credentials,
 binding and connection. Revocation does not undo work already admitted.
 
-Identity clients omit `scope.session_id`: the proxy supplies `identity:<uid>` as the
-Runtime attribution key, replacing any caller-provided value. No sampler Session is required.
+Identity clients must omit `scope.attribution`. Environments supplies `identity_uid`
+from the admitted caller. The standalone gateway requires Central Sampler's `session_id`.
+These are distinct alternatives in [ExecutionScope](../../../env/api/executor.proto).
 
 Runtime Session creation and commands, including queued interrupts, are writes: the proxy
 refuses forwarding once its inventory observes `Quiescing` or deletion. Diagnostics

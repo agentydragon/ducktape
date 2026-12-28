@@ -22,9 +22,9 @@ import (
 
 type executorServer struct {
 	executorpb.UnimplementedExecutorServer
-	route      func(context.Context, *executorpb.ExecutionScope, bool) (*runtimeConnection, error)
-	timeout    time.Duration
-	revalidate bool
+	route          func(context.Context, *executorpb.ExecutionScope, bool) (*runtimeConnection, error)
+	timeout        time.Duration
+	identityScoped bool
 }
 
 // An execution handle never substitutes for admission on a new request.
@@ -35,6 +35,9 @@ func (s *executorServer) executionConnection(
 ) (context.Context, *runtimeConnection, context.CancelFunc, error) {
 	if !sessionplacement.ValidExecutor(scope.GetDestination()) || !newSession && scope.GetExpectedIncarnationUid() == "" {
 		return nil, nil, nil, status.Error(codes.InvalidArgument, "exact executor and expected incarnation are required")
+	}
+	if s.identityScoped && scope.GetAttribution() != nil {
+		return nil, nil, nil, status.Error(codes.InvalidArgument, "Identity callers must omit execution attribution")
 	}
 	connection, err := s.route(ctx, scope, newSession)
 	if err != nil {
@@ -120,7 +123,7 @@ func (s *executorServer) OpenSession(
 			}
 			return err
 		}
-		if s.revalidate {
+		if s.identityScoped {
 			if err := auth.RevalidateStream(ctx); err != nil {
 				return err
 			}
@@ -216,7 +219,7 @@ func (g *Server) identityExecutionRoute(ctx context.Context, scope *executorpb.E
 	if err != nil {
 		return nil, err
 	}
-	if !record.Spec.Identity.Matches(caller.Name, caller.UID) {
+	if binding := record.Spec.Identity; binding == nil || binding.UID == "" || binding.UID != caller.UID {
 		return nil, status.Error(codes.PermissionDenied, "Environment is not bound to the caller")
 	}
 	view, err := g.environments.readyDestination(ctx, record, true, false)
@@ -233,8 +236,7 @@ func (g *Server) identityExecutionRoute(ctx context.Context, scope *executorpb.E
 		a.ExpectedPeerURI != c.destination.peerURI || net.JoinHostPort(a.Host, strconv.Itoa(int(a.Port))) != c.destination.target {
 		return nil, environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE)
 	}
-	// Identity calls have no sampler Session. Scope handles to the authenticated UID.
-	scope.SessionId = "identity:" + caller.UID
+	scope.Attribution = &executorpb.ExecutionScope_IdentityUid{IdentityUid: caller.UID}
 	return checkedExecutor(scope, c)
 }
 

@@ -531,7 +531,7 @@ func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
 		Destination: &identitypb.SandboxDestination{
 			Owner:  &identitypb.ServiceAccount{Namespace: config.LegacyNamespace, Name: config.EnvironmentName},
 			Target: &identitypb.EnvironmentTarget{Namespace: config.LegacyNamespace, Name: config.EnvironmentName, Uid: config.EnvironmentUID},
-		}, ExpectedIncarnationUid: config.IncarnationUID, SessionId: "test-session",
+		}, ExpectedIncarnationUid: config.IncarnationUID, Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "test-session"},
 	}
 	connect := func(server executorpb.ExecutorServer) executorpb.ExecutorClient {
 		g := grpc.NewServer()
@@ -570,6 +570,15 @@ func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
 			if info, err := metadata(t.Context(), scope); err != nil || !info.GetIsDirectory() {
 				t.Fatalf("metadata for current scope: %v, %v", info, err)
 			}
+			identity := proto.CloneOf(scope)
+			identity.Attribution = &executorpb.ExecutionScope_IdentityUid{IdentityUid: scope.GetSessionId()}
+			if _, err := metadata(t.Context(), identity); status.Code(err) != codes.PermissionDenied {
+				t.Fatalf("Identity used a sampler handle with an equal attribution string: %v", err)
+			}
+			asIdentity, err := open(identity)
+			if err != nil || asIdentity.GetExecutionSessionId() == "" {
+				t.Fatalf("open as Identity: %v, %v", asIdentity, err)
+			}
 			for _, test := range []struct {
 				name   string
 				change func(*executorpb.ExecutionScope)
@@ -581,8 +590,12 @@ func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
 				{"sandbox", func(s *executorpb.ExecutionScope) { s.Destination.Target.Name = "another-sandbox" }, codes.PermissionDenied},
 				{"uid", func(s *executorpb.ExecutionScope) { s.Destination.Target.Uid = "another-uid" }, codes.PermissionDenied},
 				{"incarnation", func(s *executorpb.ExecutionScope) { s.ExpectedIncarnationUid = "old-incarnation" }, codes.FailedPrecondition},
-				{"session", func(s *executorpb.ExecutionScope) { s.SessionId = "" }, codes.InvalidArgument},
-				{"session-too-long", func(s *executorpb.ExecutionScope) { s.SessionId = strings.Repeat("x", 129) }, codes.InvalidArgument},
+				{"missing attribution", func(s *executorpb.ExecutionScope) { s.Attribution = nil }, codes.InvalidArgument},
+				{"identity", func(s *executorpb.ExecutionScope) { s.Attribution = &executorpb.ExecutionScope_IdentityUid{} }, codes.InvalidArgument},
+				{"session", func(s *executorpb.ExecutionScope) { s.Attribution = &executorpb.ExecutionScope_SessionId{} }, codes.InvalidArgument},
+				{"session-too-long", func(s *executorpb.ExecutionScope) {
+					s.Attribution = &executorpb.ExecutionScope_SessionId{SessionId: strings.Repeat("x", 129)}
+				}, codes.InvalidArgument},
 			} {
 				t.Run(test.name, func(t *testing.T) {
 					candidate := proto.CloneOf(scope)
@@ -606,7 +619,7 @@ func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
 func TestExactExecutionDestination(t *testing.T) {
 	config := Config{EnvironmentName: "runner", EnvironmentUID: "uid", IncarnationUID: "pod"}
 	scope := &executorpb.ExecutionScope{
-		SessionId: "session", ExpectedIncarnationUid: "pod",
+		Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "session"}, ExpectedIncarnationUid: "pod",
 		Destination: &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Name: "runner", Uid: "uid"}},
 	}
 	if err := config.admit(t.Context(), scope); err != nil {

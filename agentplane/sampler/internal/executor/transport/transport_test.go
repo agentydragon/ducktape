@@ -170,7 +170,7 @@ func TestEnsureSessionPreservesIncarnationFenceAndJournalFailure(t *testing.T) {
 	t.Cleanup(func() { _ = transport.Close() })
 	transport.scope = &executorpb.ExecutionScope{
 		Destination:            &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: "fake-sandbox"}},
-		ExpectedIncarnationUid: "fake-original", SessionId: "fake-sampler-session",
+		ExpectedIncarnationUid: "fake-original", Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "fake-sampler-session"},
 	}
 
 	candidateUID := "fake-candidate"
@@ -649,7 +649,7 @@ func newTestTransport(client *executorfake.Client, journal *memoryJournal, initi
 	}
 	return New(Config{
 		Client: client, Journal: journal, Bindings: bindings, ProcessChanges: options.processChanges,
-		Scope: &executorpb.ExecutionScope{SessionId: "fake-sampler-session"}, Lifetime: context.Background(),
+		Scope: &executorpb.ExecutionScope{Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "fake-sampler-session"}}, Lifetime: context.Background(),
 		InitialSessionID: initialSessionID, RPCTimeout: options.rpcTimeout,
 		EffectJournalTimeout: options.effectJournalTimeout,
 		InitializeTimeout:    options.initializeTimeout, ReconnectTimeout: options.reconnectTimeout,
@@ -831,7 +831,7 @@ func TestFirstOpenBindsReturnedIncarnationAndFencesResume(t *testing.T) {
 	}
 	transport, journal := newTestTransport(client, nil, "", transportOptions{})
 	t.Cleanup(func() { _ = transport.Close() })
-	transport.setScope(&executorpb.ExecutionScope{Destination: &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: "sandbox-uid"}}, SessionId: "sampler-session"})
+	transport.setScope(&executorpb.ExecutionScope{Destination: &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: "sandbox-uid"}}, Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "sampler-session"}})
 	if err := transport.openSession(t.Context(), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -862,7 +862,7 @@ func TestOpenRejectsMissingOrMismatchedIncarnation(t *testing.T) {
 			}}
 			transport, journal := newTestTransport(client, nil, "", transportOptions{})
 			t.Cleanup(func() { _ = transport.Close() })
-			transport.setScope(&executorpb.ExecutionScope{Destination: &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: "sandbox-uid"}}, ExpectedIncarnationUid: tc.expected, SessionId: "sampler-session"})
+			transport.setScope(&executorpb.ExecutionScope{Destination: &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: "sandbox-uid"}}, ExpectedIncarnationUid: tc.expected, Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "sampler-session"}})
 			if err := transport.openSession(t.Context(), nil); err == nil {
 				t.Fatal("accepted invalid incarnation response")
 			}

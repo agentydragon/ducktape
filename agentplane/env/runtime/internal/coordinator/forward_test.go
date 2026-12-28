@@ -114,7 +114,7 @@ func testRuntimeHealthAndFencing(t *testing.T, mode environmentruntimetransport.
 				Destination: &identitypb.SandboxDestination{
 					Target: &identitypb.EnvironmentTarget{Namespace: "test", Name: "sandbox", Uid: "sandbox-uid"}, Owner: &identitypb.ServiceAccount{Namespace: "test", Name: "sandbox"},
 				},
-				ExpectedIncarnationUid: "pod-uid-2", SessionId: "sampler-session",
+				ExpectedIncarnationUid: "pod-uid-2", Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "sampler-session"},
 			},
 			RequestId: "stale-open-session",
 		},
@@ -305,7 +305,7 @@ func TestForwardRuntimeRejectsUnconfiguredExecutionSession(t *testing.T) {
 			Destination: &identitypb.SandboxDestination{
 				Target: &identitypb.EnvironmentTarget{Namespace: "test", Name: "sandbox", Uid: "sandbox-uid"}, Owner: &identitypb.ServiceAccount{Namespace: "test", Name: "sandbox"},
 			},
-			ExpectedIncarnationUid: "pod-uid", SessionId: "session-1",
+			ExpectedIncarnationUid: "pod-uid", Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "session-1"},
 		},
 		RequestId: "open-unconfigured-session",
 	})

@@ -106,7 +106,8 @@ func TestIdentityExecutor(t *testing.T) {
 		}
 	}
 	f.environment.Spec.Running = true
-	bind(a.Identity)
+	// A stale display name matches B. Only A holds the bound UID.
+	bind(auth.Identity{Name: b.Identity.Name, UID: a.Identity.UID})
 	f.serveIdentityRuntime(t, g, "first-boot")
 	target := &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Name: f.environment.Name, Uid: string(f.environment.UID)}}
 	open := func(ctx context.Context) *executorpb.StartProcessRequest {
@@ -130,6 +131,11 @@ func TestIdentityExecutor(t *testing.T) {
 	}
 	command := open(direct)
 	start(direct, command, codes.OK)
+	command.Scope.Attribution = &executorpb.ExecutionScope_IdentityUid{IdentityUid: b.Identity.UID}
+	start(direct, command, codes.InvalidArgument)
+	command.Scope.Attribution = &executorpb.ExecutionScope_SessionId{SessionId: a.Identity.UID}
+	start(delegated, command, codes.InvalidArgument)
+	command.Scope.Attribution = nil
 	queued := open(delegated)
 	start(delegated, queued, codes.OK)
 	start(grpcmethods.Caller(ctx, b.URI), command, codes.PermissionDenied)
@@ -153,6 +159,13 @@ func TestIdentityExecutor(t *testing.T) {
 	second := grpcmethods.Caller(ctx, b.URI)
 	current := open(second)
 	start(second, current, codes.OK)
+
+	f.environment.Spec.Identity = nil
+	if err := f.rows.WriteSpec(ctx, f.environment); err != nil {
+		t.Fatal(err)
+	}
+	start(second, current, codes.PermissionDenied)
+	bind(b.Identity)
 
 	// The observer remains connected while the controller replaces its accepted boot.
 	f.environment.Status.RuntimeAssignment.AcceptedBootID = "replacement"
