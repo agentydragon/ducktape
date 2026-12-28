@@ -120,7 +120,7 @@ async def _kill_harness(runner: RunningRunner, sandbox_runner: EnvironmentRunner
 def sandbox_runner(
     sandbox: EnvironmentCluster, sandbox_control: EnvironmentControlClient, runner: RunningRunner
 ) -> EnvironmentRunner:
-    """The production Runtime proxy for this test's Sandbox."""
+    """The production Runtime proxy for this test's Environment."""
     return sandbox_control.runner(sandbox.destination)
 
 

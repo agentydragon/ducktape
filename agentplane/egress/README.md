@@ -7,11 +7,11 @@ one decision is in <docs/egress_composition.md>. Transport choices and rejected 
 <docs/design.md>.
 
 The shared guide service hosts the [egress guide](docs/agents/index.md) and its credential and refusal guide, available with `agentplane guide /egress/index.md`.
-Run `agentplane guide /egress/index.md` or `agentplane guide /egress/credentials.md` inside a Sandbox.
+Run `agentplane guide /egress/index.md` or `agentplane guide /egress/credentials.md` inside an Environment.
 
 ## PostgreSQL
 
-The proxy can authenticate a PostgreSQL connection without giving its password to the Sandbox.
+The proxy can authenticate a PostgreSQL connection without giving its password to the Environment.
 An Identity needs a `postgres` policy rule for the exact upstream hostname, port, database and
 login role. The rule references an `EgressCredential` whose Secret source contains the real
 password and whose target is `postgresPassword`. For example, the PolicyService object specs are:
@@ -25,14 +25,14 @@ targets:
   - method: postgresPassword
 ---
 # PolicySet app-db-read
-rules:
-  - type: postgres
-    credentialRef: { name: prod-db-reader }
-    postgres:
-      host: db.example.com
-      port: 5432
-      databases: [app]
-      username: app_reader
+grants:
+  - postgres:
+      credentialRef: { name: prod-db-reader }
+      endpoint:
+        host: db.example.com
+        port: 5432
+        databases: [app]
+        username: app_reader
 ```
 
 Bind the PolicySet to the Identity with a PolicyBinding. The database must already accept the
@@ -40,8 +40,8 @@ role and password; PostgreSQL enforces its SQL privileges. Internal hosts additi
 `clusterInternal: true` in the `postgres` block. Conflicting grants for one hostname, database
 and role fail closed.
 
-After the central proxy enables `postgres` and the Sandbox relay enables its PostgreSQL listener,
-the Sandbox can connect using its trusted interception CA:
+After the central proxy enables `postgres` and the Environment relay enables its PostgreSQL listener,
+the Environment can connect using its trusted interception CA:
 
 ```sh
 PGPASSWORD=agentplane-credential-prod-db-reader \
@@ -98,15 +98,15 @@ targets:
   - { method: schemeToken, header: Authorization, scheme: Bearer }
 ---
 # PolicySet reports-read
-rules:
-  - type: egress
-    hosts: [api.example.com]
-    methods: [GET]
-    paths: [/v1/reports]
-    credentialRef: { name: reports-api }
+grants:
+  - http:
+      hosts: [api.example.com]
+      methods: [GET]
+      paths: [/v1/reports]
+      credentialRef: { name: reports-api }
 ```
 
-With that PolicySet bound to its Identity, the Sandbox presents the HTTP placeholder:
+With that PolicySet bound to its Identity, the Environment presents the HTTP placeholder:
 
 ```sh
 curl https://api.example.com/v1/reports \
@@ -118,7 +118,7 @@ For example, a PolicyBinding named `my-agent-access` grants both PolicySets to a
 ```yaml
 subject:
   identity: { name: my-agent }
-policySets: [app-db-read, reports-read]
+policySetRefs: [{ name: app-db-read }, { name: reports-read }]
 ```
 
 ```sh
@@ -182,15 +182,15 @@ Review all rules referencing the same credential when adding a destination.
   including across slashes. `refs/heads/agent/*` covers both `agent/fix`
   and `agent/finance/fix`. Exclude the source and `+` from the
   [push refspec](https://git-scm.com/docs/git-push) when defining the pattern.
-  [Policy operations](resources/resources.go) are `create`, `forcePush`
-  (any update to an existing branch) and `delete`. There is no
+  [Policy operations](resources/resources.go) are `OPERATION_CREATE`, `OPERATION_FORCE_PUSH`
+  (any update to an existing branch) and `OPERATION_DELETE`. There is no
   fast-forward-only grant. One denied command rejects the entire request.
 - [REST](internal/github_api/pull_requests.go) uses `repository`.
   Grant PR reads separately. Creation requires a same-repo head matching
   `headRefs`. The base may be any valid branch, including a previous PR's
   head. Opening or retargeting a PR confers no push or merge rights.
-- For `edit` (title, body, base) or `close` (`state: closed`), grant each
-  operation with `author: credentialPrincipal`. No reopen. Set
+- `editOwn` (title, body, base) and `closeOwn` (`state: closed`) apply only to PRs
+  authored by the credential principal. No reopen. Set
   `credentialPrincipalId` to the numeric GitHub account ID (the bot user
   ID for an App) and configure the lookup timeout. Missing or mismatched
   authors fail closed. All callers sharing the credential act as that
@@ -230,7 +230,7 @@ rule. GitHub CLI displays its message, including the link to this section.
 
 ### GitHub native stacks
 
-GitHub native stack access is opt-in under `githubApi.stacks`. Grant `read`, `create`, `append`, and
+GitHub native stack access is opt-in under `github.repository.stacks`. Grant `read`, `create`, `append`, and
 `unstack` separately. Stack writes require an explicit member selector and the rule's
 `credentialPrincipalId`:
 
@@ -240,9 +240,7 @@ stacks:
   create: true
   append: true
   unstack: true
-  memberPullRequests:
-    author: credentialPrincipal
-    headRefs: ["refs/heads/agent/*"]
+  memberHeadRefs: ["refs/heads/agent/*"]
 ```
 
 The selector applies to every affected PR, including existing stack members for append and
@@ -478,7 +476,7 @@ Secrets. It does not need Kubernetes access to the native EgressCredential kind 
 to the policy database. Each replica watches policy independently and cannot report binding conditions.
 
 Substituted credentials live in a namespace of their own because RBAC cannot filter Secrets by
-label: a namespace-wide read where the sandboxes run would hand the proxy the model key and the
+label: a namespace-wide read where the Environments run would hand the proxy the model key and the
 database credential along with the ones it is meant to substitute. Staging uses
 `agentplane-staging-egress-credentials`.
 

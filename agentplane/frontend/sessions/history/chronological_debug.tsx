@@ -3,7 +3,7 @@ import { create, toJson } from "@bufbuild/protobuf";
 import { createContext, type JSX, type ReactNode, useContext, useEffect, useState } from "react";
 import { IconHistory } from "../../ui/icons";
 
-import { nextStored, threadObservationEntry, threadObservations } from "../client";
+import { nextStored, threadObservationEntry, threadObservations } from "../history_client";
 import { displayableError } from "../../transport/client";
 import { streamRegistry } from "../../transport/stream_status";
 import { Placeholder, SkeletonText } from "../../ui/placeholder";

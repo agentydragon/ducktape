@@ -40,12 +40,14 @@ from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpe
 # Aliased: the LLM ingress's config_pb2 is also imported.
 from agentplane.action_service import config_pb2 as action_config_pb2
 from agentplane.action_service.api import execution_profile_mode_pb2, executor_kind_pb2
+from agentplane.action_service.catalog import DIRECT_ENVIRONMENT_ACTIONS, POOL_READ_ACTIONS, VOLUME_ACTIONS
 from agentplane.action_service.sandbox.contract.actions import Action
 
 # Aliased: several packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
 from agentplane.app import config_pb2 as app_config
 from agentplane.egress.config_pb2 import FeatureGates, GitHubAPI
 from agentplane.env import config_pb2 as env_config
+from agentplane.history_service import config_pb2 as history_config
 from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with the service config_pb2
 from agentplane.llm_ingress import config_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
@@ -63,6 +65,7 @@ from agentplane.net.peertls.config import (
 
 # Aliased: these packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
 from agentplane.policy import config_pb2 as policy_controller_config
+from agentplane.proto import volume_pb2
 from agentplane.sampler import config_pb2 as sampler_config
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import (
@@ -94,6 +97,7 @@ from cluster.cdk8s.agentplane import (
     policy_controller,
     policy_controller_rbac,
     staging_config,
+    template_storage,
     workload_certificate_admission,
     workload_tls,
 )
@@ -130,7 +134,7 @@ from cluster.cdk8s.agentplane.environment import (
     ServiceActionGroupProps,
     WebPushProps,
 )
-from cluster.cdk8s.agentplane.environment_sandbox import EnvironmentSandboxTemplate, KeyFile
+from cluster.cdk8s.agentplane.environment_pod import KeyFile, RunnerPodTemplate
 from cluster.cdk8s.agentplane.generation import ManifestLayout
 from cluster.cdk8s.agentplane.kubernetes_account_ref import shared_diagnostics
 from cluster.cdk8s.agentplane.kubernetes_accounts import KubernetesAccount, KubernetesAccounts
@@ -179,9 +183,10 @@ _HOSTNAME = "agentplane-staging.allegedly.works"
 _ACTIONS_HOSTNAME = "agentplane-actions-staging.allegedly.works"
 _CALLER_IDENTITY_PROFILE = "caller_identity"
 _ACTION_SERVICE_PROFILE = "action_service"
+_ENVIRONMENT_ACTIONS = ("get", "list", "resume")
 # Service-backed Actions configured for caller-Identity execution and exposed as direct tools pinned to that Identity.
 _CALLER_ACTIONS = {
-    "environments": ["get", "list", "resume"],
+    "environments": [*_ENVIRONMENT_ACTIONS, *POOL_READ_ACTIONS],
     "sessions": [
         "cancel_dispatch",
         "change_model",
@@ -323,6 +328,9 @@ _CONNECTION_SERVICE = mcp_edge.tls_service(STAGING_NAMESPACE)
 # select the SSD template in the launch form.
 POD_TEMPLATE = "environment-tools"
 SSD_POD_TEMPLATE = "environment-tools-ssd"
+_HDD_POOL = "hdd-local"
+_SSD_POOL = "ssd-local"
+_WORKSPACE_SIZE_GIB = 50
 _RUNTIME_CATALOG = runtime_catalog(
     STAGING_APP_MODELS, templates=(POD_TEMPLATE, SSD_POD_TEMPLATE, environment_vm.NAME), central_sampler_enabled=True
 )
@@ -811,6 +819,16 @@ def environment() -> Environment:
         app_origin=app_origin,
         oidc_issuer=oidc_issuer,
     )
+    # Only the operator app allocates Volumes. Orchestration still launches by template.
+    pod_pools = {POD_TEMPLATE: _HDD_POOL, SSD_POD_TEMPLATE: _SSD_POOL}
+    for preset in config.sandbox_preset_list:
+        for slot, size_gib in (
+            (preset.workspace, _WORKSPACE_SIZE_GIB),
+            (preset.harness_store, template_storage.STATE_SIZE_GIB),
+        ):
+            slot.pool_name = pod_pools[preset.template]
+            slot.layout = volume_pb2.VOLUME_LAYOUT_DIRECTORY_TREE
+            slot.capacity_bytes = size_gib * 1024**3
     return Environment(
         namespace=STAGING_NAMESPACE,
         description=(
@@ -828,6 +846,9 @@ def environment() -> Environment:
         resource_metrics_enabled=True,
         independent_volume_defaults=True,
         storage_pool_writers=frozenset({CROSSPLANE_PROVIDER_AGENTPLANE_URI}),
+        volume_managers=frozenset({ACTIONS_URI}),
+        direct_creators=frozenset({ACTIONS_URI}),
+        service_deleters=frozenset({ACTIONS_URI}),
         native_session_handoff=True,
         hostname_spread_services=frozenset(
             {
@@ -845,6 +866,10 @@ def environment() -> Environment:
         central_sampler=CentralSamplerProps(
             context_source_writes=True,
             event_block_v2_writes=True,
+            event_block_profile=history_config.EventBlockProfile(
+                read_limits=history_config.EventBlockLimits(max_bytes=8 << 20, max_entries=256),
+                write_limits=history_config.EventBlockLimits(max_bytes=8 << 20, max_entries=256),
+            ),
             # Staging Responses terminal events can exceed 400 KiB, so keep
             # the stream reader buffer large enough to hold a complete event.
             provider_read_buffer_bytes=512 * 1024,
@@ -937,6 +962,12 @@ def environment() -> Environment:
                 )
             },
             max_live_sessions=32,
+            tool_budgets=sampler_config.ToolBudgets(
+                foreground_yield_ms=30_000,
+                background_yield_ms=300_000,
+                view_image_bytes=32 << 20,
+                prompt_image_input_bytes=1 << 30,
+            ),
             # Off by operator decision (2026-12-19): each exec frame repeats the ~0.8 MiB tool catalog,
             # which had grown to ~69 GiB across the Sampler and History journals.
             journal_code_mode_frames=False,
@@ -949,6 +980,10 @@ def environment() -> Environment:
         history_commit_byte_limit=4 << 20,
         history_frame_queue_limit=16,
         history_event_block_writes=True,
+        history_event_block_profile=history_config.EventBlockProfile(
+            read_limits=history_config.EventBlockLimits(max_bytes=8 << 20, max_entries=256),
+            write_limits=history_config.EventBlockLimits(max_bytes=8 << 20, max_entries=256),
+        ),
         threads=True,
         github_observer_app=GitHubAppProps(app_id=5188971, secret_name="agentplane-github-app"),
         llm_ingress=LlmIngressProps(
@@ -1055,7 +1090,12 @@ def environment() -> Environment:
             ),
             environments=ServiceActionGroupProps(
                 direct_tools=frozenset(_CALLER_ACTIONS["environments"]),
-                action_profiles=dict.fromkeys(_CALLER_ACTIONS["environments"], _SESSION_PROFILE_IDS),
+                action_profiles={
+                    **dict.fromkeys(_ENVIRONMENT_ACTIONS, _SESSION_PROFILE_IDS),
+                    **dict.fromkeys(POOL_READ_ACTIONS, frozenset({_CALLER_IDENTITY_PROFILE})),
+                    **dict.fromkeys(VOLUME_ACTIONS, frozenset({_ACTION_SERVICE_PROFILE})),
+                    **dict.fromkeys(DIRECT_ENVIRONMENT_ACTIONS, frozenset({_ACTION_SERVICE_PROFILE})),
+                },
                 direct_tool_profiles=dict.fromkeys(_CALLER_ACTIONS["environments"], _CALLER_IDENTITY_PROFILE),
             ),
             sessions=ServiceActionGroupProps(
@@ -1081,7 +1121,7 @@ def environment() -> Environment:
             extra_egress=(cilium.egress_via_gateway("auth.allegedly.works"), EgressRule.to_fqdns("claude.ai")),
         ),
         vm_sandboxes=True,
-        workspace_claim_size="50Gi",
+        workspace_claim_size=f"{_WORKSPACE_SIZE_GIB}Gi",
         # The replicated class pins its copies and its diskless attachments to
         # topology.kubernetes.io/zone=hil-ovh, which kept VM guests off wyrm2 and
         # optiplex. The single-copy local class admits them, so these Sandboxes stay on the node that
@@ -1195,7 +1235,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
                 subject=PolicyBindingSpecForProviderSubject(all_identities=True), policy_sets=[policy_set.name]
             ),
         )
-    for name, storage_class in (("hdd-local", piraeus_storage.HDD_LOCAL), ("ssd-local", piraeus_storage.SSD_LOCAL)):
+    for name, storage_class in ((_HDD_POOL, piraeus_storage.HDD_LOCAL), (_SSD_POOL, piraeus_storage.SSD_LOCAL)):
         StoragePool(
             chart,
             f"storage-pool-{name}",
@@ -1206,7 +1246,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
                 )
             ),
         )
-    EnvironmentSandboxTemplate(
+    RunnerPodTemplate(
         chart,
         "runner-template-ssd",
         env,

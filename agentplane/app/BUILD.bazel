@@ -212,7 +212,7 @@ py_test(
         "//agentplane/app/testing:connect_stream",
         "//agentplane/app/testing:integration_fixtures",
         "//agentplane/app/testing:replication_process",
-        "//agentplane/app/testing:thread_test_support",
+        "//agentplane/app/testing:session_test_support",
         "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/controlplane/environments/testing/environmentcluster:kubernetes",
         "//util:net",
@@ -407,7 +407,7 @@ py_test(
         "//agentplane/app/testing:integration_fixtures",
         "//agentplane/app/testing:peer_tls",
         "//agentplane/app/testing:replication_process",
-        "//agentplane/app/testing:thread_test_support",
+        "//agentplane/app/testing:session_test_support",
         "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/controlplane/environments/testing/environmentcluster:environment_namespace",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
@@ -433,9 +433,9 @@ py_test(
 )
 
 py_test(
-    name = "test_thread_debug",
+    name = "test_session_debug",
     size = "medium",
-    srcs = ["test_thread_debug.py"],
+    srcs = ["test_session_debug.py"],
     requires_docker = True,
     deps = [
         "//:conftest",
@@ -444,7 +444,7 @@ py_test(
         "//agentplane/app/testing:integration_fixtures",
         "//agentplane/app/testing:replication_process",
         "//agentplane/app/testing:replication_source",
-        "//agentplane/app/testing:thread_test_support",
+        "//agentplane/app/testing:session_test_support",
         "//agentplane/history_service/api:history_service_pb2",
         "//agentplane/history_service/testing:history",
         "//agentplane/proto:command_pb2",
@@ -487,9 +487,9 @@ runtime_integration_test(
 )
 
 runtime_integration_test(
-    name = "test_thread_routes",
+    name = "test_session_routes",
     size = "medium",
-    srcs = ["test_thread_routes.py"],
+    srcs = ["test_session_routes.py"],
     data = ["//agentplane/env/native:pinned_clis"],  # keep
     env = {"OTEL_SDK_DISABLED": "true"},
     exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,

@@ -1,6 +1,6 @@
 import { HistoryService } from "../../../history_service/api/history_service_pb";
 import { SessionDispatcherService } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
-import type { SessionListItem } from "../client";
+import { type SessionListItem } from "../inventory";
 import { rpcWatchRoute, type ServedRpcWatch } from "../../testing/rpc_watch";
 import type { RpcRoute } from "../../testing/connect_fetch";
 import { maskSessionSummary } from "./session_summary_mask";

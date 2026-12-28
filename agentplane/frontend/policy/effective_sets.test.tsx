@@ -68,7 +68,7 @@ it("opens configured rules and withholds aggregate egress claims when active bin
   expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain("resolves for egress");
 });
 
-it("excludes grants with a retired Sandbox owner", async () => {
+it("excludes grants with a retired Environment owner", async () => {
   const legacy = create(PolicyBindingSchema, {
     identity: { name: "legacy", uid: "binding-uid" },
     spec: { policySetRefs: [{ uid: policySet.identity!.uid }] },

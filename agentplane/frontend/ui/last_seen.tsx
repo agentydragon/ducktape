@@ -7,7 +7,8 @@
 import { Box, Text, Tooltip } from "@mantine/core";
 import type { JSX, ReactNode } from "react";
 
-import { streamDetail, streamRegistry, type StreamStatus } from "../transport/stream_status";
+import { streamDetail } from "./stream_detail";
+import { streamRegistry, type StreamStatus } from "../transport/stream_status";
 import { isoTime, timeAgo } from "./format_time";
 import { IconHistory } from "./icons";
 import { useNow } from "./time_ago";

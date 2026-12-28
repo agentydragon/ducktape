@@ -126,7 +126,7 @@ when assigning H to E2. Defer automatic scheduling and live migration.
 
 Use the [existing index](../controlplane/session_dispatcher/migrations/migrations.go)
 on `session.harness_store_uid` to enumerate every Session that needs H.
-Show [volume dependencies](../frontend/sandboxes/volumes.tsx) alongside
+Show [volume dependencies](../frontend/environments/volumes.tsx) alongside
 each recovery result. Keep input eligibility separate.
 
 - [Environments reserves H](../controlplane/environments/internal/recordstore/volumes.go)
@@ -625,7 +625,7 @@ multi-target UI need not block initial zero-Environment support.
   Keep [reads](../history_service/api/history_service.proto) available
   by Session ID without live placement. Preserve [Action authority](../action_service/history/executor.go).
 - [App listings](../app/TODO.md#session-and-environment-listings) —
-  adapt [Thread views](../frontend/sessions/client.ts),
+  adapt [Thread views](../frontend/sessions/inventory.ts),
   [grouping](../frontend/sessions/session_groups.ts), pagination and
   [History presentation](task_dag.md#session_history_presentation--represent-sessions-without-a-required-sandbox).
 - [Gateway](../controlplane/environments/runtimeproxy/environments.go),

@@ -7,7 +7,7 @@ import { Markdown } from "../../../util/frontend/markdown";
 import type { Thread } from "../../thread_service/api/threads_pb";
 import { streamRegistry } from "../transport/stream_status";
 import { TopbarTitle } from "../shell/topbar";
-import { sessionListItem } from "../sessions/client";
+import { sessionListItem } from "../sessions/inventory";
 import { IconWithBadges } from "../ui/icon_with_badges";
 import { IconMessageCircle } from "../ui/icons";
 import { LastSeen } from "../ui/last_seen";

@@ -79,6 +79,7 @@ func (h *Handler) ListCommandNoticeAcknowledgements(ctx context.Context, request
 	if size == 0 {
 		size = 25
 	}
+	size = min(size, h.noticePageSize)
 	scope, err := h.operatorScope(ctx, request.GetThreadId())
 	if err != nil {
 		return nil, err

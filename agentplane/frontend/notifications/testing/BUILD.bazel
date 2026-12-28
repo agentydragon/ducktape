@@ -1,0 +1,33 @@
+load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+
+package(
+    default_testonly = True,
+    default_visibility = [
+        "//agentplane/app:__subpackages__",
+        "//agentplane/frontend:__subpackages__",
+    ],
+)
+
+TSCONFIG = "//agentplane/frontend:tsconfig"
+
+ts_library(
+    name = "notification_fixtures",
+    srcs = ["notification_fixtures.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/testing:clock",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:network",
+        "//agentplane/frontend/testing:thread_ids",
+        "//agentplane/subscriptions/api:notifications_pb",
+    ],
+)
+
+typed_lint_sources(
+    name = "typed_lint_srcs",
+    visibility = ["//agentplane/frontend:__pkg__"],
+)

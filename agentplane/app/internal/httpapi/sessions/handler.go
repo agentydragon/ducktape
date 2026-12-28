@@ -1,4 +1,4 @@
-// Package sessions owns browser Session creation routes. It consumes the current Sandbox identity
+// Package sessions owns browser Session creation routes. It consumes the current Environment identity
 // and narrow Session, Environment and Thread dependencies, and emits generated AppService
 // responses. The caller registrar enforces browser authentication; the Dispatcher owns durable
 // Session delivery, and the threads package owns Thread metadata.
@@ -103,14 +103,14 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 	}
 	read, err := h.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: request.GetEnvironmentUid()})
 	if err != nil {
-		return nil, sessionRPCError(err, "Environment service could not look up the Sandbox")
+		return nil, sessionRPCError(err, "Environment service could not look up the Environment")
 	}
 	environment := read.GetEnvironment()
 	if !reference.IsValidEnvironmentName(environment.GetName()) || environment.GetUid() != request.GetEnvironmentUid() {
-		return nil, status.Error(codes.NotFound, "Sandbox not found")
+		return nil, status.Error(codes.NotFound, "Environment not found")
 	}
 	if environment.GetIdentityName() == "" || request.GetIdentityUid() == "" || request.GetIdentityUid() != environment.GetIdentityUid() {
-		return nil, status.Error(codes.FailedPrecondition, "the selected Identity is not the Identity the Sandbox runs as")
+		return nil, status.Error(codes.FailedPrecondition, "the selected Identity is not the Identity the Environment runs as")
 	}
 	// Confirm the recorded binding against PolicyService before creating Thread metadata.
 	// Resolve by UID: the name only confirms the incarnation the UID names.
@@ -118,12 +118,12 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
 			// The UID names no live Identity: the recorded binding is stale.
-			return nil, status.Error(codes.FailedPrecondition, "the Sandbox's bound Identity incarnation is unavailable")
+			return nil, status.Error(codes.FailedPrecondition, "the Environment's bound Identity incarnation is unavailable")
 		}
 		return nil, sessionRPCError(err, "Policy service could not look up the Identity")
 	}
 	if environment.GetIdentityUid() == "" || identity.GetIdentity().GetDeletionTimestamp() != nil || identity.GetIdentity().GetIdentity().GetName() != environment.GetIdentityName() || identity.GetIdentity().GetIdentity().GetUid() != environment.GetIdentityUid() {
-		return nil, status.Error(codes.FailedPrecondition, "the Sandbox's bound Identity incarnation is unavailable")
+		return nil, status.Error(codes.FailedPrecondition, "the Environment's bound Identity incarnation is unavailable")
 	}
 	defaults, setupScript, err := sessionDefaults(h.environmentPresets, h.threadPresets, environment, request.GetSetupScript() != nil, setupScript)
 	if err != nil {
@@ -137,7 +137,7 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 		return nil, status.Error(codes.InvalidArgument, "setup script exceeds maximum length")
 	}
 	if !matchesEnvironment(environment.GetUid(), spec.GetPlacement()) {
-		return nil, status.Error(codes.InvalidArgument, "Session placement does not match requested Sandbox")
+		return nil, status.Error(codes.InvalidArgument, "Session placement does not match requested Environment")
 	}
 	spec.Cwd = replaceSessionID(spec.GetCwd(), id.String())
 	if err := h.thread.OpenThread(ctx, id); err != nil {
@@ -198,11 +198,11 @@ func sessionDefaults(environmentPresets map[string]*publicconfig.SandboxPreset, 
 	if presetName := environment.GetConfiguration().GetPreset(); presetName != "" {
 		preset, ok := environmentPresets[presetName]
 		if !ok {
-			return nil, nil, errors.New("Sandbox names preset " + quote(presetName) + ", but it is not in the app's preset catalog")
+			return nil, nil, errors.New("Environment names preset " + quote(presetName) + ", but it is not in the app's preset catalog")
 		}
 		thread, ok := threadPresets[preset.GetThreadPreset()]
 		if !ok {
-			return nil, nil, errors.New("Sandbox preset " + quote(presetName) + " names an unknown ThreadPreset")
+			return nil, nil, errors.New("Environment preset " + quote(presetName) + " names an unknown ThreadPreset")
 		}
 		defaults.Placement = sessionplacement.ForHarness(thread.GetHarness(), environment.GetUid())
 		defaults.Model = thread.GetModel()

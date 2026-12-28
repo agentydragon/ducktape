@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
@@ -29,9 +28,8 @@ type Index[R any] struct {
 	bindings map[string]*policypb.PolicyBinding
 	// expiries fire a change at each binding's expiresAt, when it stops granting with no event.
 	expiries map[string]*time.Timer
-	// identities holds the UID of each live Identity in the policy namespace, by name.
-	identities map[string]string
-	namesByUID map[string]string
+	// identities holds the UIDs of live Identities in the policy namespace.
+	identities map[string]bool
 	// Keep the last observed identities through a watch outage for egress revocation checks.
 	identitiesStale bool
 	changed         chan struct{}
@@ -44,9 +42,9 @@ func NewIndex[R any](matches func(*resourcepb.Grant) bool, parse func(*resourcep
 		catalog:    resolution.New(matches, parse),
 		bindings:   map[string]*policypb.PolicyBinding{},
 		expiries:   map[string]*time.Timer{},
-		identities: map[string]string{}, namesByUID: map[string]string{},
-		changed: make(chan struct{}),
-		now:     time.Now,
+		identities: map[string]bool{},
+		changed:    make(chan struct{}),
+		now:        time.Now,
 	}
 }
 
@@ -178,23 +176,22 @@ func (i *Index[R]) stopExpiry(name string) {
 	}
 }
 
-// PutIdentity records the UID of a live Identity. A binding names an Identity lookup only while the
-// Identity of its name has the lookup's UID.
-func (i *Index[R]) PutIdentity(identity auth.Identity) {
+// PutIdentity records a live Identity by UID. A binding names an Identity lookup only while the
+// lookup's UID is live.
+func (i *Index[R]) PutIdentity(uid string) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	defer i.notifyChanged()
-	delete(i.namesByUID, i.identities[identity.Name])
-	i.identities[identity.Name] = identity.UID
-	i.namesByUID[identity.UID] = identity.Name
+	if uid != "" {
+		i.identities[uid] = true
+	}
 }
 
-func (i *Index[R]) DeleteIdentity(name string) {
+func (i *Index[R]) DeleteIdentity(uid string) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	defer i.notifyChanged()
-	delete(i.namesByUID, i.identities[name])
-	delete(i.identities, name)
+	delete(i.identities, uid)
 }
 
 // Subject is who a lookup asks about: a ServiceAccount or an Identity. A binding names exactly one
@@ -208,8 +205,9 @@ type ServiceAccount struct {
 	Name      string
 }
 
-// Identity is one incarnation of an Identity in the policy namespace: its name and UID. It names the
-// bindings pinned to that UID and those for all Identities, only while that incarnation is live.
+// Identity is one incarnation of an Identity in the policy namespace, identified by UID. It names
+// the bindings pinned to that UID and those for all Identities, only while that incarnation is live.
+// Policy evaluation matches by UID alone; the name is attribution, not authority.
 //
 // UID fencing protects stale principals: a credential of a deleted incarnation gains nothing from a
 // same-named successor. A binding with a retired Identity owner reference fails closed; it cannot
@@ -217,7 +215,9 @@ type ServiceAccount struct {
 //
 // The WorkloadCredential resolver yields Identity subjects (agentplane/docs/workload_authentication.md,
 // "How a verifier resolves a peer").
-type Identity auth.Identity
+type Identity struct {
+	UID string
+}
 
 func (ServiceAccount) subject() {}
 func (Identity) subject()       {}
@@ -250,10 +250,10 @@ func (i *Index[R]) KnownGrants(caller Subject) []Grant[R] {
 
 // IdentityByUID resolves a policy query against the last observed Identity view.
 // As for explicitly named queries, Bindings independently checks liveness and freshness.
-func (i *Index[R]) IdentityByUID(uid string) Identity {
+func (i *Index[R]) IdentityByUID(uid string) (Identity, bool) {
 	i.mu.RLock()
 	defer i.mu.RUnlock()
-	return Identity{Name: i.namesByUID[uid], UID: uid}
+	return Identity{UID: uid}, i.identities[uid]
 }
 
 // KnowsIdentity reports whether the last observed view contains this Identity incarnation.
@@ -264,8 +264,7 @@ func (i *Index[R]) KnowsIdentity(caller Identity) bool {
 }
 
 func (i *Index[R]) knowsIdentity(caller Identity) bool {
-	live, ok := i.identities[caller.Name]
-	return ok && resolution.MatchesUID(caller.UID, live)
+	return caller.UID != "" && i.identities[caller.UID]
 }
 
 func (i *Index[R]) knownGrants(caller Subject) []Grant[R] {
@@ -341,7 +340,7 @@ func (i *Index[R]) names(binding *policypb.PolicyBinding, subject Subject) bool 
 		ownerUID := binding.GetLabels()[resolution.IdentityUIDLabel]
 		for _, owner := range binding.GetOwnerReferences() {
 			if owner.GetKind() == "Identity" {
-				if owner.GetApiVersion() != resolution.IdentityOwnerAPIVersion || owner.GetName() != subject.Name ||
+				if owner.GetApiVersion() != resolution.IdentityOwnerAPIVersion ||
 					owner.GetUid() == "" || owner.GetUid() != ownerUID {
 					return false
 				}

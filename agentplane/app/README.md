@@ -1,7 +1,7 @@
 # Agentplane integration app
 
 The human-facing API is a Go service built from `//agentplane/app/cmd:agentplane-app` and packaged as
-`//agentplane/app:image`. It proxies Sandbox management through the Sandbox Controller
+`//agentplane/app:image`. It proxies Environment management through the Environment Controller
 `EnvironmentService` with its App service SVID, creates Sessions and submits commands through
 the Session Dispatcher, and reads live Runtime diagnostics through
 `EnvironmentService.GetRuntimeDiagnostics`. The App enforces operator authority at its browser
@@ -67,16 +67,16 @@ does not restart running Sessions. Reconcile an interrupted mutation before subm
 
 ## Environments health configuration rollout
 
-The status page probes the same `environment_service` peer that the App uses for Sandbox operations.
+The status page probes the same `environment_service` peer that the App uses for Environment operations.
 
-## Sandbox lifecycle ownership
+## Environment lifecycle ownership
 
-The Sandbox Controller serves `EnvironmentService` on every replica for Sandbox creation, templates, suspend, delete, wake
+The Environment Controller serves `EnvironmentService` on every replica for Environment creation, templates, suspend, delete, wake
 policy, idle suspend policy, and stopped-Sandbox identity changes. The app authenticates the operator and forwards Connect requests over native
-gRPC with its App service SVID, verifying the exact Sandbox Controller server SVID. The service applies configured default policy
-sets and fences mutations on Sandbox UID and resourceVersion. Identity changes additionally use
-Dispatcher's per-Sandbox Session admission lock and retained-Session check. The app still reads Sandbox inventory
-through its existing read routes and watch. The Sandbox Controller reconciles the requested `spec`
+gRPC with its App service SVID, verifying the exact Environment Controller server SVID. The service applies configured default policy
+sets and fences mutations on Environment UID and resourceVersion. Identity changes additionally use
+Dispatcher's per-Sandbox Session admission lock and retained-Session check. The app still reads Environment inventory
+through its existing read routes and watch. The Environment Controller reconciles the requested `spec`
 and owns `status`.
 
 ## Dependency boundary
@@ -87,7 +87,7 @@ attachments, and app-only provisioning or prompt/bootstrap state, including in v
 [service dependency rule](../docs/service_boundaries.md).
 
 Backend responsibilities needed by another service move to an independent owner, not a temporary
-app endpoint. EnvironmentService on the Sandbox Controller owns inventory reads, watches and management;
+app endpoint. EnvironmentService on the Environment Controller owns inventory reads, watches and management;
 the app calls its authenticated gRPC API. The app retains Thread and policy composition. The [Session Dispatcher](../controlplane/session_dispatcher/dispatcher/README.md)
 owns logical Session records and durable command delivery; [Environments](../controlplane/environments/README.md)
 owns Runtime transport and the EnvironmentService diagnostics API; the
@@ -104,7 +104,7 @@ sets; like any state the app holds, these are candidates to move into a dedicate
 service ([principles](../docs/principles.md#composable-services-not-a-platform-you-sign-up-for-whole)).
 
 The current bridge's session-scoped runner attachment is implementation state, not
-the desired product model. [Thread, runner, and harness layering](../docs/thread_layering.md) is
+the desired product model. [Sessions, authored Threads and execution](../docs/session_layering.md) is
 the authoritative design for Dispatcher submission receipts, runner admission, native effects,
 multi-session Thread history, and folded/Raw projections.
 
@@ -116,10 +116,10 @@ bbr test //agentplane/app/...
 
 Session membership and App metadata stay available. History summaries, Thread views, and retained-event
 reads report the History Service error.
-The Dispatcher Connect facade remains available: it validates the Session and current Sandbox
+The Dispatcher Connect facade remains available: it validates the Session and current Environment
 UID independently of History. A selected Thread with a live Dispatcher workset can verify retained
 originals and release their browser copies while History is unavailable. Running marks and the
-archive guard read Dispatcher activity independently of History. Sandbox lifecycle and Action review
+archive guard read Dispatcher activity independently of History. Environment lifecycle and Action review
 keep working. Browser History watches reconnect and refresh summaries when the service recovers.
 
 ## Implementation and testing
@@ -185,7 +185,7 @@ A runner admission proves the command reached the runner journal. History suppli
 
 While the selected Thread has a live Session workset, the browser checks attempted commands with
 `BatchGetDispatches`. A current receipt can release the persisted browser copy when the Session,
-command ID, operation and payload match and the receipt agrees with any saved Sandbox name and UID.
+command ID, operation and payload match and the receipt agrees with any saved Environment name and UID.
 A missing receipt, an unreadable response, or a workset disconnect during the
 lookup leaves the copy in place. This check only reads receipts. After reload, the conversation
 shows a bounded set of outstanding commands. Delivery history pages through older retained originals.
@@ -201,16 +201,16 @@ the Dispatches of any Session id. Command writes do not check the app's History 
 catalog before reaching the Dispatcher. The frontend model picker remains catalog-backed; the backend
 and executor report command failures after submission.
 
-The Sandbox page lists Sessions from the Dispatcher's retained inventory, including Sessions that
+The Environment page lists Sessions from the Dispatcher's retained inventory, including Sessions that
 History has not recorded. Materialization and required Environment state come from Dispatcher;
 a row's running/idle mark comes from Dispatcher activity and is Unknown while its watch is disconnected.
-The Status tab shows the Sandbox's state and lets an operator change its wake-on-message and idle-suspend
+The Status tab shows the Environment's state and lets an operator change its wake-on-message and idle-suspend
 settings, as the list does; the Kubernetes conditions and containers below start open only where one is
 unmet. It reads
 `EnvironmentService.GetRuntimeDiagnostics`
 through the EnvironmentService Connect facade for current runner process and Session diagnostics; it does not
-wake a suspended Sandbox. A missing or unavailable runner is
-shown as unavailable, while suspended Sandboxes show that diagnostics are unavailable until resumed.
+wake a suspended Environment. A missing or unavailable runner is
+shown as unavailable, while suspended Environments show that diagnostics are unavailable until resumed.
 Archiving closes Session admission, while the host process may remain live. The UI disables archive
 for observable active turns, setup, pending commands, harness startup or unknown activity. Dispatcher
 enforces the close even if another client submits work concurrently.
@@ -220,8 +220,8 @@ a `checkedAt` timestamp. It uses the same authenticated caller boundary and refr
 15 seconds in the browser.
 It is an interface for the app's human frontend, not an API for in-cluster services. Backend callers
 use the [Session Dispatcher](../controlplane/session_dispatcher/dispatcher/README.md) directly with a complete
-`SessionSpec` and do not depend on app orchestration. The app interface resolves the Sandbox's
-configured preset, applies the caller's overrides, validates the current Sandbox UID, expands the
+`SessionSpec` and do not depend on app orchestration. The app interface resolves the Environment's
+configured preset, applies the caller's overrides, validates the current Environment UID, expands the
 Session ID in `cwd`, and creates app-owned Thread metadata before submitting the resolved spec to
 the Dispatcher with `CreateSession`. Dispatcher owns the durable logical Session, delivery and
 materialization status. Session reads use `SessionDispatcherService.GetSession`, which
@@ -233,11 +233,11 @@ uses the preset; null clears it; a string (including empty) replaces it. Request
 response codecs are generated from the proto; the nested override map intentionally preserves JSON
 presence rather than duplicating the `SessionSpec` scalar schema.
 The resolved preset carries the placement: native presets use `environment_hosted` with the exact
-current Sandbox identity and harness, while the central-sampler offer uses `central_sampler_v1`
+current Environment identity and harness, while the central-sampler offer uses `central_sampler_v1`
 with that same fixed executor environment. Before writing Thread metadata, the app checks that
-the merged placement targets the requested Sandbox UID. Missing, cleared or mismatched
+the merged placement targets the requested Environment UID. Missing, cleared or mismatched
 targets return `invalid_argument`. After dispatch, a missing Session or a reply with the wrong Session ID
-or Sandbox target leaves the outcome uncertain. Reconcile using the original Session ID.
+or Environment target leaves the outcome uncertain. Reconcile using the original Session ID.
 The Connect handlers run the app-owned service in process after operator-cookie-or-OIDC-ID-token
 admission and cookie CSRF checks. Operator ID-token admission also supports scripts and integration
 tests; it does not make this a backend service API. The app calls the Dispatcher over gRPC.
@@ -251,9 +251,9 @@ contains a `session` field.
 
 The catalog's `HARNESS_CENTRAL_SAMPLER` model list adds **Central sampler** to the launch form alongside the
 native harness offerings. The Dispatcher selects the sampler service from deployment configuration;
-the app catalog and session-creation requests contain no service name or URL. Setup scripts run once on the bound Sandbox executor before sampling begins. For an existing
-central Session, a suspended or unready execution Sandbox leaves conversation history and central
-controls available while the bound Sandbox object remains in the current inventory.
+the app catalog and session-creation requests contain no service name or URL. Setup scripts run once on the bound Environment executor before sampling begins. For an existing
+central Session, a suspended or unready execution Environment leaves conversation history and central
+controls available while the bound Environment object remains in the current inventory.
 
 Thread names are set, changed, or cleared explicitly by operators in the thread view.
 
@@ -262,23 +262,23 @@ The app ConfigMap groups browser-safe links under one optional `frontend_config`
 under `frontendConfig`. The browser maps absent settings to `null` in its view model.
 
 `frontend_config.trace_search` is null unless the app configures a Grafana base URL, Tempo datasource
-UID, and deployment environment. When configured, Sandbox, Session, and active Thread ellipsis menus
+UID, and deployment environment. When configured, Environment, Session, and active Thread ellipsis menus
 link to Grafana Explore with a Tempo TraceQL search scoped to
-`resource.deployment.environment.name`. Sandbox links match `span.sandbox.name`; Session and Thread
-links match `span.session.id`. Current spans do not carry a Sandbox UID, so a Sandbox name reused
-after deletion can match traces from both Sandbox instances.
+`resource.deployment.environment.name`. Environment links match `span.sandbox.name`; Session and Thread
+links match `span.session.id`. Current spans do not carry an Environment UID, so an Environment name reused
+after deletion can match traces from both Environment instances.
 
 `frontend_config.langfuse_search` is null unless the app configures a Langfuse base URL, project ID,
-and metadata keys for the Sandbox namespace and ServiceAccount. When configured, Sandbox and active
-Thread ellipsis menus link to the project's last-24-hour traces. Native Thread and Sandbox links
-filter by those two metadata values; they can include other Sessions and older same-name Sandbox
+and metadata keys for the Environment namespace and ServiceAccount. When configured, Environment and active
+Thread ellipsis menus link to the project's last-24-hour traces. Native Thread and Environment links
+filter by those two metadata values; they can include other Sessions and older same-name Environment
 instances. Central Thread links instead filter by the public Session ID, using `session_metadata_key`
 (default `attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id`). That attribution
 requires an explicitly trusted sampler, LLM ingress and LiteLLM metadata promotion. The configured
 keys must match the producer's exported attributes; links alone do not create trace attribution.
 
 `frontend_config.headlamp` is null unless the app configures a Headlamp base URL and the cluster's
-Headlamp name. When configured, the Sandbox page links its Kubernetes objects into Headlamp; the
+Headlamp name. When configured, the Environment page links its Kubernetes objects into Headlamp; the
 links work for operators who can log in to Headlamp.
 
 The app copies no runner events and folds none. Each runner pushes its Sessions' events to the
@@ -289,7 +289,7 @@ App metadata rows are created on first title write, independently of History rec
 Opening a Thread does not restart its harness.
 A composer may submit
 input to an eligible dormant Session; the Dispatcher wakes and admits the Session as needed. A
-suspended Sandbox still follows its `wake_on_send` policy. Exact-turn interruption remains available
+suspended Environment still follows its `wake_on_send` policy. Exact-turn interruption remains available
 while that turn is active.
 
 After interruption/resume, runner `ConversationReconciled` events give each affected item a
@@ -323,15 +323,15 @@ coalesces consecutive setup observations into one disclosure: its summary shows 
 bounded stdout/stderr progress lines (carriage-return updates replace the current line), then
 the exit/interruption outcome. Expanding retains the original ordered, unmodified setup events;
 reconnect rebuilds the same preview from archived events rather than a separate progress feed. See
-[the sync design](../docs/thread_view_sync.md) for query, revision and memory contracts and the
+[the sync design](../docs/session_view_sync.md) for query, revision and memory contracts and the
 remaining acceptance gates.
 
-Sidebar entries remain navigable after Sandbox deletion. Availability comes from the separate
-live inventory snapshot; suspended/deleted Sandboxes disable runner controls. Unfinished
+Sidebar entries remain navigable after Environment deletion. Availability comes from the separate
+live inventory snapshot; suspended/deleted Environments disable runner controls. Unfinished
 retained items are labelled incomplete rather than actively streaming. Environments
 owns Runtime attachment; loading a thread never rebuilds its history.
 
-`browser/test_thread_browser.py` loads the built SPA in hermetic Chromium against real application
+`browser/test_session_browser.py` loads the built SPA in hermetic Chromium against real application
 processes, PostgreSQL and History through a real HTTP/2 ingress. Only the runner source,
 Kubernetes and authentication boundaries are controlled. Its cases are split across Bazel
 shards. Traces and screenshots are test artifacts; inspect the images as well as results.
@@ -391,25 +391,25 @@ retired, they follow the same compaction path as new drafts.
 
 ### Inventory snapshots
 
-The Volumes page and Sandbox form use binary Connect for `ListStoragePools`, `WatchVolumes`, `ListVolumes`, `CreateVolume` and
+The Volumes page and Environment form use binary Connect for `ListStoragePools`, `WatchVolumes`, `ListVolumes`, `CreateVolume` and
 `DeleteVolume` under `/upstream/environments/agentplane.environments.v1.EnvironmentService/`.
 The App requires an operator browser session for these procedures.
 
-The shared Sandbox inventory uses the generated EnvironmentService watch `WatchEnvironments`.
+The shared Environment inventory uses the generated EnvironmentService watch `WatchEnvironments`.
 The opening upserts replace the inventory
-at `caught_up`; subsequent upserts and UID-fenced removals update individual Sandboxes. The
+at `caught_up`; subsequent upserts and UID-fenced removals update individual Environments. The
 Action Service watch separately streams the execution account's effective Action policy.
-The Sandbox page filters the Dispatcher Session inventory by the exact Environment UID, then joins
+The Environment page filters the Dispatcher Session inventory by the exact Environment UID, then joins
 App titles and History summaries; archive state comes from Dispatcher. Harness and turn fields remain last-observed
 History values. Sessions without History appear with their materialization state; removing a runner
 Pod does not remove a Session. Archived Threads stay hidden unless the operator chooses **Show archived**.
-The archived count uses the same Dispatcher membership and Sandbox UID filter.
+The archived count uses the same Dispatcher membership and Environment UID filter.
 
 The Egress log follows `EgressAdminService.WatchDecisions` over Connect.
 The browser follows the exact Environment target and filters by its Identity, clearing the displayed
-window when either observation becomes stale. A Sandbox without an Identity has no egress log. An
+window when either observation becomes stale. An Environment without an Identity has no egress log. An
 initial Egress snapshot and subsequent additions and removals maintain the recent window for that
-Identity. The window is the Identity's, not the Sandbox's: it includes every Sandbox using that
+Identity. The window is the Identity's, not the Environment's: it includes every Environment using that
 Identity and its earlier incarnations; the tab says so. The app's Egress system-status
 probe uses gRPC health on the same admin endpoint. Runner availability affects operations that need a live Session and
 whether the page can open a new one; it does not determine whether a retained Dispatcher Session appears
@@ -480,11 +480,11 @@ Session ID; metadata creation time orders metadata pages. They do not read
 History, filter by Environment, synthesize membership, or relay History notifications. Browsers get
 summary updates from `HistoryService.WatchSessionSummaries` over Connect.
 
-The shell shares its EnvironmentService inventory watch across its Sandbox views. Thread connection
+The shell shares its EnvironmentService inventory watch across its Environment views. Thread connection
 health combines the inventory, History and App metadata watches and PostgreSQL listener state.
 
 The landing route (`/`) is the same Thread list as a whole page, with each Thread's harness, model
-and last activity, so a phone opens on its Sandboxes and Threads rather than behind the drawer. The
+and last activity, so a phone opens on its Environments and Threads rather than behind the drawer. The
 sidebar and the landing page share one browser listing and its search.
 
 The retained snapshot stays navigable during an outage, and the browser connection, stale
@@ -495,7 +495,7 @@ open-thread composer can use the same status-dot component. These are operationa
 replacements for a Thread's runner Event prefix.
 
 Every status indicator is drawn from one table, [`frontend/ui/status_mark.ts`](../frontend/ui/status_mark.ts), which gives each thread
-and Sandbox status its icon component (a Tabler icon, or one of `custom_mark_icons.tsx`) and color,
+and Environment status its icon component (a Tabler icon, or one of `custom_mark_icons.tsx`) and color,
 and each thread status also its favicon shape and tab-title glyph. The in-page glyph (`mark_glyph.tsx`)
 and the browser-tab favicon (`thread_favicon.ts`, which hand-draws its own SVG) only render what it
 says. A thread shows two green chevrons moving left to right in the page while a turn runs, a steady
@@ -503,7 +503,7 @@ light blue dot when its harness is live and waiting, a red warning triangle inst
 the last turn to complete failed, was lost or ended without a status (an interrupt does not count; the
 next turn to complete without an error brings the dot back), a gray power icon when its harness is
 down, a red dot when its runner feed failed, and a gray dot when nothing else is live. An amber
-question mark means activity is unknown; an amber dot means pending work or setup. A Sandbox shows a light blue
+question mark means activity is unknown; an amber dot means pending work or setup. An Environment shows a light blue
 play icon when its Pod is ready, a yellow clock while it comes up, a gray pause when suspended, a red
 cross when failed, and a gray cross once deleted or ended.
 
@@ -520,18 +520,18 @@ LLM-request recency: model output can arrive well after
 an upstream request, and a request with no model output may not be represented. The UI does
 not report a provider request time or a cache hit. The value remains meaningful during a
 long-running tool or an active turn, and is unknown when no qualifying event was observed.
-There is no ingress-side measurement: ingress can authenticate a Sandbox, but not distinguish its
+There is no ingress-side measurement: ingress can authenticate an Environment, but not distinguish its
 co-resident Threads.
 
-The composer also shows the Sandbox Controller's next autosuspend deadline, counting down on the
+The composer also shows the Environment Controller's next autosuspend deadline, counting down on the
 browser's clock. Runner busy reasons take precedence over a retained deadline. When a sibling
-Session keeps the Sandbox busy, the hint links directly to that Thread. Opening the details lists
+Session keeps the Environment busy, the hint links directly to that Thread. Opening the details lists
 every reason and links to the responsible Thread for Session work, including a Session outside
 the current Thread listing. The reasons describe active turns, pending commands,
 setup, activation and command admission; terminals and background processes do not count.
-During startup, including message-triggered wake, the hint identifies the Sandbox as starting;
+During startup, including message-triggered wake, the hint identifies the Environment as starting;
 the countdown waits for readiness. Stale inventory shows timing as unavailable. These facts use the
-existing heartbeat, Lease and Sandbox watches; browser countdown ticks send no requests.
+existing heartbeat, Lease and Environment watches; browser countdown ticks send no requests.
 
 ## Server timeouts
 
@@ -568,9 +568,9 @@ integration app
                                                                model traffic through egress
 ```
 
-Environments owns Sandbox inventory and reconciles workloads in Kubernetes. A Sandbox carries its
+Environments owns Environment inventory and reconciles workloads in Kubernetes. An Environment carries its
 preset label; the app resolves Session defaults from its configured catalog at launch. History
-retains the event archive and Thread projection after a Sandbox is deleted.
+retains the event archive and Thread projection after an Environment is deleted.
 
 ## External-client consent
 
@@ -650,7 +650,7 @@ already claimed executions. An ineligible current account is flagged separately 
 lifecycle status. A Connection's name is edited in place, like a Thread's name: Enter or moving
 away commits, Escape restores, and a blank name keeps the stored one.
 
-Each current account has a **View grants** disclosure, reusing the Sandbox bindings list and Action-policy
+Each current account has a **View grants** disclosure, reusing the Environment bindings list and Action-policy
 renderer. It watches PolicyBindings for the account and PolicySets through the app's
 PolicyService Connect facade. The disclosure is read-only and does not calculate arbitrary Kubernetes RBAC.
 Egress credential descriptions and target methods come from the EgressAdminService credential watch through
@@ -694,31 +694,31 @@ constructing OIDC callback URLs, so there is no released-port allocation window.
 
 ## Launch presets
 
-The browser reads configured models, Sandbox presets and browser-safe search settings through the
+The browser reads configured models, Environment presets and browser-safe search settings through the
 generated `AppService` methods `ListModels`, `ListSandboxPresets` and `GetFrontendConfig`.
 These in-process handlers share the app's caller authentication boundary.
 `EnvironmentService.CreateEnvironment` stores the selected preset
-label alongside the concrete Sandbox choices; it does not
+label alongside the concrete Environment choices; it does not
 store per-Sandbox Session defaults. When creating a new Thread, the app resolves the defaults from its
-configured preset catalog using that Sandbox label, then overlays fields explicitly supplied for
-the Thread. `policy_sets` are the Sandbox's grants beside the deployment's defaults, and a set name
-the namespace does not hold is refused with 422 before the Sandbox exists.
+configured preset catalog using that Environment label, then overlays fields explicitly supplied for
+the Thread. `policy_sets` are the Environment's grants beside the deployment's defaults, and a set name
+the namespace does not hold is refused with 422 before the Environment exists.
 The form records the picked preset in the URL (`/#/?preset=<name>`) so a launch form can be linked
 to.
 
 The models response includes ordered picker sections in `grouping.groups` when configured.
 Each group lists its member route IDs. Harness offers control eligibility and defaults.
 
-A Sandbox takes `policy_sets` alone. The shared inventory validates the app's configured default sets
+An Environment takes `policy_sets` alone. The shared inventory validates the app's configured default sets
 with the submitted policy sets; Action policy sets and Kubernetes grants are not create inputs.
 `AppService.GetSandboxForm` returns a sorted snapshot of the PolicySet names visible to the app and
 the app-level `new_sandbox_defaults`; it does not expose policy rules. A preset names `PolicySet`s
 only. The wake-on-message and idle-suspend values are the form's initial values regardless of the
 preset; the EnvironmentService create request stores only what the caller sends, so an API caller
 that omits them gets neither. A preset's `inbox_tags` likewise prefill the form, and the create request writes the submitted
-ones as the Sandbox's initial `spec.inboxTags`: editing a preset changes only later launches.
+ones as the Environment's initial `spec.inboxTags`: editing a preset changes only later launches.
 
-The selected Sandbox preset determines the complete default `SessionSpec` even though the Sandbox stores only its preset label. An explicit
+The selected Environment preset determines the complete default `SessionSpec` even though the Environment stores only its preset label. An explicit
 request can override those defaults, including with empty strings. The app composes the Session's preset and task instructions. The Runner composes those with the
 deployment-wide platform instructions before starting the harness, including for direct
 `SessionSpec` API launches ([Runtime session protocol](../env/runtime/docs/session_protocol.md)). The shared block teaches agents
@@ -729,7 +729,7 @@ the requested outcome.
 Thread defaults may also include a one-time setup script. The app includes the resolved cwd and
 setup source in `CreateSession`; the placement owner records setup stdout, stderr and completion in
 Session History, then starts the harness only after setup succeeds. A setup failure is
-recorded against the Session and setup cannot be replayed under the same Session ID. The Sandbox page
+recorded against the Session and setup cannot be replayed under the same Session ID. The Environment page
 uses the configured cwd template instead of replacing it with a hardcoded workspace path.
 
 A new Thread's id is the public Session ID the browser mints and the `CreateSession` API preserves;
@@ -745,10 +745,10 @@ up.
 
 ## Policy bindings
 
-The Sandbox page's Identity tab lists the bindings of the Identity it acts as. The Identity's
+The Environment page's Identity tab lists the bindings of the Identity it acts as. The Identity's
 Bindings tab manages grants, which apply to all clients and workloads using that Identity. Grant
 policy sets creates an Identity-owned binding with an optional expiry. Identity-owned grants can be
-revoked there, as can existing Sandbox-owned operator grants; the latter retain their Sandbox
+revoked there, as can existing Sandbox-owned operator grants; the latter retain their Environment
 lifecycle. Flux-managed and controller-owned bindings are not revoked from the UI. Binding rows
 show provenance, expiry, sets, and catalog diagnostics. A binding with issues can still grant
 access through its valid sets; verify actual access through the proxy in use.
@@ -756,18 +756,18 @@ access through its valid sets; verify actual access through the proxy in use.
 ## Decisions
 
 - **Model credentials:** staging's LLM ingress holds the dedicated Agentplane LiteLLM key;
-  direct experiment calls use the isolated `cheap-experiments` key. Sandbox Pods hold no
+  direct experiment calls use the isolated `cheap-experiments` key. Environment Pods hold no
   provider key: see [LLM ingress](../llm_ingress/README.md) and the
   [egress design](../egress/docs/adr_sandbox_proxy_gateway.md).
 - The browser reads Thread titles from `AppService.WatchThreadMetadata`, over binary Connect under
   `/upstream/app`. Each connection opens with every Thread and then `caught_up`; the sidebar keeps
   the last titles through a reconnect until the new opening completes.
-- **Deletion takes only a suspended sandbox:** it removes the Pod and the volume with everything on
+- **Deletion takes only a suspended Environment:** it removes the Pod and the volume with everything on
   it, and nothing brings that back. The rule lives in the API rather than in the browser, so it also
   binds the agent driving staging with a token; the two clicks it costs an operator are suspend and
-  then delete. `DeleteEnvironment` refuses a running Sandbox and asks the operator to suspend it.
+  then delete. `DeleteEnvironment` refuses a running Environment and asks the operator to suspend it.
 - **Resume is owned by EnvironmentService:** the browser calls
-  `EnvironmentService.ResumeEnvironment` over Connect with the current Sandbox UID. The app
+  `EnvironmentService.ResumeEnvironment` over Connect with the current Environment UID. The app
   forwards the RPC with its App service SVID. The
   service rechecks target state and operator authority before changing desired state; the app does
   not patch `running` or `wakeGeneration`. A response confirms acceptance only, not readiness.
@@ -776,7 +776,7 @@ access through its valid sets; verify actual access through the proxy in use.
   state. Compact Event summaries sit between those blocks; expanded details retain the full generated
   envelope, native payload, and causal references. JSON wraps instead of forcing horizontal scrolling.
   Cards are labelled as current aggregates, not historical snapshots at their first cursor. The
-  [projection contract](../docs/thread_layering.md#timeline-pending-queue-and-operational-state) separates
+  [projection contract](../docs/session_layering.md#timeline-pending-queue-and-operational-state) separates
   this evidence from the pending-command queue and operational snapshot.
 - **Failed model turns:** normal and Raw views show the terminal failure and its plain-text
   diagnostic at the completion position, retaining any partial output. A confirmed input remains

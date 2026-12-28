@@ -25,7 +25,7 @@ func (h *Handler) RegisterRoutes(server httpapi.RouteRegistrar) {
 	server.RegisterRawRoute("POST /upstream/app"+threadStates, connect.NewServerStreamHandler(threadStates, h.watchOperatorThreadStates), true)
 	httpapi.RegisterUnary(server, apppb.AppService_MarkThreadSeen_FullMethodName, h.MarkThreadSeen, true)
 	httpapi.RegisterUnary(server, apppb.AppService_SetThreadTitle_FullMethodName, h.SetThreadTitle, true)
-	httpapi.RegisterUnary(server, apppb.AppService_ListDraftThreads_FullMethodName, h.ListDraftThreads, true)
+	httpapi.RegisterUnary(server, apppb.AppService_ListDraftPresence_FullMethodName, h.ListDraftPresence, true)
 	httpapi.RegisterUnary(server, apppb.AppService_ListThreadDrafts_FullMethodName, h.ListThreadDrafts, true)
 	httpapi.RegisterUnary(server, apppb.AppService_WriteThreadDraft_FullMethodName, h.WriteThreadDraft, true)
 	const drafts = apppb.AppService_WatchDraftChanges_FullMethodName

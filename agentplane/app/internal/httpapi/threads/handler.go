@@ -52,6 +52,9 @@ type Updates interface {
 
 // Dependencies are the concrete inputs needed to serve app-owned Thread metadata.
 type Dependencies struct {
+	ThreadPageSize int
+	NoticePageSize uint32
+
 	Store      Store
 	Dispatcher SessionReader
 	Updates    Updates
@@ -60,6 +63,9 @@ type Dependencies struct {
 
 // Handler implements the app's Thread metadata RPCs and its typed watch stream.
 type Handler struct {
+	threadPageSize int
+	noticePageSize uint32
+
 	store      Store
 	dispatcher SessionReader
 	updates    Updates
@@ -69,6 +75,9 @@ type Handler struct {
 // NewHandler creates a Thread metadata handler from its owning stores and readers.
 func NewHandler(dependencies Dependencies) *Handler {
 	return &Handler{
+		threadPageSize: dependencies.ThreadPageSize,
+		noticePageSize: dependencies.NoticePageSize,
+
 		store:      dependencies.Store,
 		dispatcher: dependencies.Dispatcher,
 		updates:    dependencies.Updates,
@@ -167,7 +176,7 @@ func (h *Handler) readThreadMetadata(ctx context.Context) ([]*apppb.ThreadMetada
 	var threads []*apppb.ThreadMetadata
 	var after *threadstore.PageCursor
 	for {
-		page, err := h.store.ListPage(ctx, threadstore.MaxPage, after)
+		page, err := h.store.ListPage(ctx, h.threadPageSize, after)
 		if err != nil {
 			return nil, err
 		}

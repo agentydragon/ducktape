@@ -66,3 +66,57 @@ func TestWire(t *testing.T) {
 		}
 	}
 }
+
+func TestIndependentBlockLimits(t *testing.T) {
+	profile := DefaultProfile(32)
+	profile.WriteLimits = Limits{MaxEntries: 2, MaxBytes: 12}
+	p, err := NewPacker(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frames := [][]byte{[]byte("ab"), []byte("cd")}
+	b, err := p.Encode(frames)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := profile.WriteLimits.Decode(b); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		sizes []int
+		cut   Cut
+	}{
+		{[]int{1, 1, 1}, Cut{Seal, 2}},
+		{[]int{3, 2}, Cut{Seal, 1}},
+		{[]int{9}, Cut{Standalone, 1}},
+	} {
+		if got := p.NextSizes(tc.sizes, false); got != tc.cut {
+			t.Errorf("sizes %v: got %v, want %v", tc.sizes, got, tc.cut)
+		}
+	}
+	old, err := NewPacker(DefaultProfile(32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, large := range [][][]byte{{nil, nil, nil}, {make([]byte, 9)}} {
+		if _, err := p.Encode(large); err == nil {
+			t.Fatal("encoded above write limit")
+		}
+		wire, err := old.Encode(large)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := profile.ReadLimits.Decode(wire); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := profile.WriteLimits.Decode(wire); err == nil {
+			t.Fatal("accepted above read limit")
+		}
+	}
+	for _, limits := range []Limits{{MaxEntries: 1}, {MaxBytes: 11}, {MaxEntries: MaxEntries + 1}, {MaxBytes: MaxBytes + 1}} {
+		profile.ReadLimits = limits
+		if _, err := NewPacker(profile); err == nil {
+			t.Fatalf("accepted incompatible read limits %+v", limits)
+		}
+	}
+}

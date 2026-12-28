@@ -1,419 +1,83 @@
-# Architecture overview: where Agentplane's objects and data live
+# Architecture overview: what outlives an Environment
 
-Status: **the store axis is settled kind by kind; the rest stays open.** Every Agentplane record
-kind is now a PostgreSQL row behind its owning service: Identities, policy, account and egress
-credential definitions and workload registrations in PolicyService, Sandboxes and templates in
-EnvironmentService (since 2026-12-05). GitOps declares them as Crossplane kinds in
-`agentplane.m.allegedly.works`, and Kubernetes only realizes workloads, accounts and Secrets. The
-operator has not adopted D4 as a stated target (2026-11-26). The lifetime axis, collection
-membership and read grants remain open. Written at the operator's request for one overview
-before the design lanes go further (01:12 UTC: "some kind of unified idea/overview/plan"), about
-"where do what objects live" (01:37). Per-kind decisions are summarized in
-[the map today](#the-map-today) and their owning docs.
+**Open: how long retained history, access to it and Environment records live after the
+Environment is gone.** Agentplane's own records already live in service databases
+([catalog](../../cluster/cdk8s/agentplane/service_database.py),
+[Identities](../docs/adr_identities.md#the-record-and-its-declaration),
+[Environments](../controlplane/environments/README.md#environment-records)).
+[Kubernetes decoupling](kubernetes_decoupling.md) covers what still needs an API server.
+[Boundary review](service_and_storage_boundaries.md#how-to-choose-a-boundary) covers
+service and database placement.
 
-## Why the questions are one cluster
+## Lifetime directions
 
-One reason to redraw the boundaries is the cost of operating tightly coupled services.
-For each direction, compare [what must run, change and recover together](service_and_storage_boundaries.md#how-to-choose-a-boundary)
-across a whole workflow. A count of deployments alone misses that cost.
+Whatever names a deleted Environment dangles unless some store keeps a record of it.
+Moving records into databases did not settle this.
 
-Each of these changes the others:
+- **History ends with its Environment.** Finish an Environment by retiring it: stop it,
+  disable wake and drop its workspace. Deleting it also deletes its history. Every retired
+  Environment keeps its harness storage. The operator called this "one other consistent
+  option" (2026-10-19), not a choice.
+- **History outlives its Environment.** This is [today's behavior](../controlplane/environments/SPEC.md#deletion).
+  Collection membership and read grants for a deleted Environment then need a retained
+  record keyed by its UID ([history tags](sandbox_tags.md)). Neither exists.
 
-- whether a Sandbox's history outlives it;
-- which control plane holds Agentplane's records: the outer cluster's Kubernetes API, Agentplane's
-  own, or a database;
-- where collection membership lives;
-- whether History records the Sandbox UID, and keys Sessions by it;
-- whether reads of retained history carry grants of their own.
+The [deletion rule per kind of link](service_and_storage_boundaries.md#how-should-deleting-a-record-treat-the-records-linked-to-it)
+and [Session purge](service_and_storage_boundaries.md#delete-one-session-by-id) apply under both.
 
-The first two are the axes, and the other three follow from where a direction puts them. On the
-first, the operator: keeping grants for Sandboxes that no longer exist is "mostly an artifact of my
-workflow being a weird hybrid", and "one other consistent option would be e.g. 'deleting a Sandbox
-also deletes its history records'" (02:04). The operator then made "Sandbox" concrete (09:42): its
-workspace PVC "should be disposable without history disappearing", while its harness state PVC,
-"whose size is O(history)", and its metadata are parts "I do not really need to dispose
-independently, I think". So the lifetime axis is about what is left once the compute and the
-workspace are gone, which suspending and a [workspace drop](#right-under-every-direction) dispose of
-on their own. Suspension retains both volumes. Deletion releases reservations on
-[managed Volumes](../controlplane/environments/internal/recordstore/volumes.go), which can
-outlive the Environment. Dropping a workspace while keeping the same Environment is separate work.
-The four directions below compare storage and retention for Kubernetes-hosted Sandboxes.
-The [boundary review](service_and_storage_boundaries.md#what-agentplane-must-support) also considers
-workflows with no Kubernetes cluster.
+**Hold until one is chosen:** deleting history with its Environment, archive grants apart
+from live grants, a retired state that watchers treat specially, and re-keying History by
+Environment UID.
 
-Where a record lives does not change what deleting its Sandbox does to it. On a second plane or in a
-database, whatever names a deleted Sandbox still dangles unless the store keeps a record of that
-Sandbox, so lifetime is an axis of its own rather than a consequence of the store.
+Operator positions that still bind the choice:
 
-## Four directions
+- The workspace "should be disposable without history disappearing". Harness state and
+  metadata need no independent disposal, "I think" (2026-10-19).
+- No history purge operation yet (2026-10-19).
+- Archived records' history tags must stay editable from the app. That can wait
+  (2026-10-19). Store them once per Environment, never per Session, and match at read time.
+- Database-backed records without an API server are a tentative hunch, "not confident it is
+  the good path", and not a stated target (2026-11-26). Moving the record kinds did not
+  change that. The [principles](../docs/principles.md) do require a useful installation
+  without Kubernetes.
 
-These are the October design alternatives. The workflow and cost tables use the original
-Kubernetes deployment as their baseline. See [the current map](#the-map-today) for the
-implemented ownership and retention rules.
+The operator suggested making the choice "configurable within sane options" (2026-10-19).
+A cascade could be a setting per Environment or installation. Membership and grants keyed
+by Environment UID work under both settings. Each setting is another mode to test, so
+limit configurability to this one.
 
-- **D1. The Sandbox is the unit.** History dies with its Sandbox. A finished Sandbox is retired
-  rather than deleted: stopped with `spec.wakeOnSend: false` (both fields exist today), its
-  workspace dropped (not possible yet). Deleting it is the one act that drops its history. Every
-  record stays in the outer cluster's API, and anything that names a Sandbox, such as collection
-  membership, is a Kubernetes object it owns.
-- **D2. Kubernetes for live objects, databases for what outlives them.** Extend today's retained
-  Session history so a deleted Sandbox's proposed collection membership and archive grants also
-  stay in service databases keyed by Sandbox UID, with git-authored sets reconciled in. Those
-  Sandbox records and grants are not implemented. Live grants stay in `PolicySet`s.
-- **D3. Agentplane's own control plane.** A nodeless kube-apiserver per environment, on kine over the
-  CNPG cluster, holds the Agentplane kinds; workloads stay on the cluster. Either lifetime works, and
-  retiring comes naturally, since retired Sandboxes then cost the cluster's control plane nothing.
-- **D4. Database-backed Agentplane.** A service owns Agentplane's records as rows behind its own API,
-  as the Dispatcher owns its queue, and tofu-controller or an importer reconciles the git-authored
-  ones in, as `tf/gitops/` does for Authentik and Forgejo. A controller still writes the workload
-  objects into the cluster. Either lifetime works, and outliving comes naturally, since a deleted
-  Sandbox can stay a row.
+## Keeping finished Sandboxes as records
 
-D1 and D2 differ only in lifetime; D3 and D4 change the store.
+**Proposal.** Separate three operations. The [history tags design](sandbox_tags.md) covers
+the retained record.
 
-## The operator's workflows in each
+|                                                               | Retire                             | Archive                                                                                                                               | Delete |
+| ------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| Environment record and workload children                      | Kept, stopped                      | Gone                                                                                                                                  | Gone   |
+| State and workspace storage                                   | Kept; the workspace can be dropped | Gone, except [independent Volumes](../controlplane/environments/internal/service/SPEC.md#independent-volumes) with their own lifetime | Same   |
+| History transcript                                            | Kept                               | Kept, read-only                                                                                                                       | Gone   |
+| History's record of the Environment (name, UID, history tags) | Kept                               | Kept                                                                                                                                  | Purged |
+| Can run again                                                 | Yes                                | No                                                                                                                                    | No     |
 
-| Workflow                                                                                                                         | D1                                                                                                                                      | D2                                                                       | D3                                                                                                                    | D4                                                                                           |
-| -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Launch a Sandbox                                                                                                                 | As today                                                                                                                                | As today                                                                 | The app writes it to the Agentplane plane; the controller creates its children on the cluster and deletes them itself | The app calls the records service; the controller follows its watch and creates the children |
-| Finish with a Sandbox                                                                                                            | Retire it and drop its workspace                                                                                                        | Delete it; its history, membership and grants stay                       | Either                                                                                                                | Either; retired or deleted is a row state                                                    |
-| Haku moves to a fresh Sandbox ([story 4](user_stories.md#4-haku-itself-lives-here): "the sandbox is disposable and Haku is not") | The old Sandbox's threads go if it is deleted, so it stays retired                                                                      | The old threads stay readable                                            | As D1 or D2                                                                                                           | The old threads stay readable                                                                |
-| A coordinator audits its agents, finished ones included                                                                          | Grants on Sandboxes that still exist                                                                                                    | Grants matched on History's record of the writer, apart from live grants | As D1 or D2                                                                                                           | Grants and membership are rows beside the Sandbox rows                                       |
-| Grant a git-authored collection                                                                                                  | Flux applies `PolicySet`s; membership is tags on Sandboxes (`spec.inboxTags` today)                                                     | Flux applies `PolicySet`s; a reconciler copies the sets into History     | Flux applies to the second plane (`spec.kubeConfig`)                                                                  | tofu-controller or an importer writes rows                                                   |
-| Try a CRD change on testing first                                                                                                | Not possible: one cluster-scoped CRD set from `devel` serves both                                                                       | Not possible                                                             | Possible: each plane has its own CRDs                                                                                 | Possible: each environment has its own database                                              |
-| Inspect records with `kubectl`                                                                                                   | Yes                                                                                                                                     | Live ones; retained data through History's API                           | Yes, with the second plane's kubeconfig                                                                               | No; the records service's HTTP API                                                           |
-| 100 Sandboxes a day for a year (the operator, 09:50)                                                                             | 36,500 retired ones stay in the cluster's etcd, about 365 MB, each with its state PVC ([below](#keeping-finished-sandboxes-as-records)) | Only live ones stay                                                      | Off the cluster's etcd, still in every watcher's cache                                                                | Off the cluster's etcd                                                                       |
+Deleting an Environment today is an archive without History's record of its tags. Open native
+Sessions can also [continue on a retained HarnessStore](../controlplane/session_dispatcher/README.md#reattaching-a-native-session).
+Commands, receipts and mailboxes follow the [Session lifetime decision](session_lifecycle.md).
+An archive need not support restoring an Environment from history alone (operator, 2026-10-19).
 
-The 365 MB is arithmetic from staging's object sizes on 2026-10-18: a Sandbox with its
-`PolicyBinding` and ServiceAccount, `managedFields` included, was about 10 KB. It is not a
-measurement.
+The operator expects perhaps 100 Environments a day for a year. Weigh the storage each
+retired one keeps and the inventory every watcher loads. Record size alone was never the
+constraint (about 365 MB a year by the October estimate).
 
-## What each costs, how hard it is to back out of, and what it bets on
+## Drop a workspace without deleting the Environment
 
-|     | Build from today                                                                                                                                                                                                                                                                                                                                                                                         | Back out later                                                    | Bets that                                                                                                                                           |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| D1  | A delete cascades, held by the Sandbox Controller's finalizer: a History delete RPC (none exists) keyed by a recorded Sandbox UID, Notification's inboxes and entries, and app Threads from the app's own watch, since no service calls the app. History's and the app's documented promise that history outlives the Sandbox changes                                                                    | Cheap: stop cascading. History deleted meanwhile is gone          | The operator never wants a deleted Sandbox's history back, and retired Sandboxes stay affordable in the cluster's etcd and their state PVCs on disk |
-| D2  | The Sandbox UID recorded in History; a membership table with a git reconciler; archive grants apart from live grants; possibly the History re-key, which touches 11 of its 12 tables                                                                                                                                                                                                                     | Moderate: membership and grants move back into Kubernetes objects | Kubernetes and the databases stay consistent through UID keys and a reconciler                                                                      |
-| D3  | A control plane per environment to run. Children deleted explicitly, since ownership does not cross apiservers. A new Pod-to-Sandbox binding for the Gateway and the launcher relay policy. Token authentication through the primary (not tried). A second client in services that read records and touch cluster objects, such as the app, both controllers, the Gateway, egress and the Action Service | Moderate: the protocol is the same; owner references come back    | Running a control plane costs less than what it buys: a separate etcd, CRDs per environment, CNPG backups                                           |
-| D4  | The records service with a resumable watch, status, conflict checks, cascade deletion, authorization and audit, the watch being the hard piece; every reader ported; a tofu provider or importer. Reverses the [2026-10-14 decision](../controlplane/docs/adr_sandbox_session_control.md#decisions) that there is no Sandbox Service                                                                     | Expensive: re-create the CRDs and port every reader back          | Rebuilding the Kubernetes record machinery pays for itself in lifetime and schema freedom                                                           |
+**Deferred by the operator, 2026-10-19: "not needed for this plan".** An operator can already
+delete the Environment, keep its independent HarnessStore and reattach its Sessions to a new
+Environment with a fresh workspace. Dropping the workspace of an Environment that keeps its
+UID is not built. A missing claim blocks the next start with
+[`VolumeLayoutMismatch`](../controlplane/environments/internal/controller/workspace.go).
+Sketch: a request on a suspended Environment deletes the claim and clears
+`status.volumes.workspace`, so the next start creates a fresh one.
 
-D3 does not by itself keep records out of memory: the
-[kube-apiserver reference](https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/)
-says `--watch-cache` defaults to true and `--watch-cache-sizes` does not apply to CRDs, and whether
-`--watch-cache=false` covers custom resources was not checked. The documented promises are
-in the [History README](../history_service/README.md) ("its history outlives the Sandbox") and the
-[app README](../app/README.md).
-
-## What Agentplane borrows from Kubernetes
-
-"The Kubernetes API" is two things here. The **cluster** is kubelet, Pods, ServiceAccount tokens and
-RBAC over real objects, and every direction keeps it. The **record machinery** is CRDs,
-conflict-checked writes, watches, Leases and garbage collection: D3 runs a second copy of it and D4
-replaces it. The capabilities were traced to their call sites on 2026-10-18 by the borrowed-Kubernetes
-exploration (#10990, closed after this section absorbed it).
-
-### Anchored to the cluster in every direction
-
-- **Workload objects.** The Sandbox Controller creates a Pod or KubeVirt VM, the state and workspace
-  PVCs, the launch ConfigMap and the ServiceAccount for each Sandbox (`environments/`). Lifecycle
-  calls use `sessions:8080`; HarnessHost and Executor use `runtime-gateway:8082`.
-  Both dial the Runtime at its Pod IP; the code creates no per-Sandbox control Service or EndpointSlice and publishes no
-  connection Lease. Existing route objects, if present, remain owned by the Sandbox for normal
-  garbage collection. These workloads need
-  scheduling, image pulls, kubelet mounts, cluster DNS and Cilium NetworkPolicy.
-- **Workload identity.** Workload SVIDs resolve through live `WorkloadCredential` and Identity
-  records, with Pod/controller provenance where available
-  ([workload authentication](../docs/workload_authentication.md)). First-party services authenticate
-  with role service SVIDs and exact method grants; no receiver calls TokenReview. Moving records to
-  another API server must preserve the live lookup/revocation contract and its policy namespace.
-- **RBAC.** Agents run `kubectl` against the real apiserver as their Sandbox's ServiceAccount through
-  the egress proxy ([Sandbox Actions](../action_service/sandbox/README.md)): product behavior, not a
-  record. `PolicySet` `kubernetes_*` rules become native RoleBindings
-  ([policy sets](../docs/adr_policy_sets.md)); the `egress` and `action_auto_approve` rules are
-  evaluated by Agentplane's own readers, not by the apiserver.
-- **Secrets.** Egress credentials are Secrets in an isolated namespace, populated by External
-  Secrets and SOPS, listed and watched by the egress proxy.
-- **KubeVirt.** virt-controller and virt-handler on KVM nodes, the VM on the same apiserver as the
-  Sandbox's other children, and the console through the `subresources.kubevirt.io` aggregated API.
-- **Admission.** Kyverno policies admit a VM Sandbox's launcher Pod only for a live VMI of a
-  VirtualMachine labelled as a Sandbox's, whose controller recorded that VMI and its credential as
-  accepted, and inject the relay (`cluster/cdk8s/agentplane/launcher_relay.py`). They read no
-  Sandbox record.
-
-### Keeping finished Sandboxes as records
-
-The design agreed from this is in [Sandbox tags and History's Sandbox records](sandbox_tags.md).
-
-The operator's knot (09:50): "when you delete a Sandbox CR, that deletes also all its history; if
-you want to 'archive', that's some different operation that keeps the CR alive", and the question it
-raises: "is it a good idea to keep around potentially all sandboxes I've ever ran if I made like 100
-a day and I run agentplane for a year". That is 36,500 Sandboxes. Their bytes fit, 365 MB at the
-10 KB above against etcd's default 2 GiB quota, but three costs grow with every Sandbox kept rather
-than with the live ones:
-
-- the apiserver's watch cache holds every object of a kind in memory;
-- every service watching Sandboxes caches and relists all of them; a label selector keeps retired
-  ones out of a watcher's cache, not out of the apiserver's;
-- each keeps its node-local state PVC (`piraeus-hdd-local` in the checked-in templates).
-
-Agentplane's own apiserver (D3) takes the first and the quota off the cluster's control plane. The
-watchers and the PVCs cost the same, and kine is slower than etcd at large lists (not measured
-here).
-
-Kubernetes keeps live objects and bounds what has finished: terminated Pods are collected past
-`--terminated-pod-gc-threshold` (12,500 by default), Events expire after `--event-ttl` (1 h), and
-Jobs take `ttlSecondsAfterFinished`. Projects whose CRs record finished work keep them in a database
-instead: [Tekton Results](https://tekton.dev/docs/results/) stores PipelineRuns and TaskRuns so the
-cluster can delete them, and the
-[Argo workflow archive](https://argo-workflows.readthedocs.io/en/latest/workflow-archive/) keeps
-completed Workflows in Postgres or MySQL.
-
-The operator's "archive" keeps the CR, which is D1's retiring. The precedent suggests a second kind
-of archive, a move out of Kubernetes: the CR and state PVC go, History keeps the transcript and its
-record of the Sandbox, and that record keeps what read grants need, the Sandbox's history reader
-tags. Inbox tags go with the CR, since they do "not make sense to archive" (2026-10-20 00:21).
-The history tags stay editable, since freezing them "would be a bit inconvenient" (10:24): once the
-CR is gone History's copy is the only one. Editing them can wait, but a mistaken tag must stay
-fixable, from the app (10:43), so no importer is needed. Until History has that write path, two
-things keep it possible: the tags live once per archived Sandbox, never copied into each Session's
-rows, and grants match them at read time, not at archive time. Retired Sandboxes, which can resume,
-stay CRs and stay few. It is D2 with an explicit archive step. It needs no restore: the operator
-would not ask for "given just history records and no Sandbox or PVC anymore, make a new Sandbox and
-make it restore and continue that history" (09:53).
-
-What each operation leaves:
-
-|                                                                      | Retire                             | Archive         | Delete |
-| -------------------------------------------------------------------- | ---------------------------------- | --------------- | ------ |
-| Sandbox CR and workload children (ServiceAccount, bindings)          | Kept, stopped                      | Gone            | Gone   |
-| State and workspace PVCs                                             | Kept; the workspace can be dropped | Gone            | Gone   |
-| Dispatcher queue rows                                                | Kept                               | Gone            | Gone   |
-| History transcript and app Thread                                    | Kept                               | Kept, read-only | Gone   |
-| History's record of the Sandbox (namespace, name, UID, history tags) | Kept                               | Kept            | Purged |
-| Can run again                                                        | Yes                                | No              | No     |
-
-Deleting a Sandbox today is an archive without History's record of the Sandbox. The operator
-(23:24): "history's record of a Sandbox would be an entity in History Service, and Sandbox CR could
-stop existing without the History Service records disappearing", but "I'm not sure if sandbox
-controller should be involved". It need not be: History already records each Session's writer
-namespace, name and UID on the first push ([History
-README](../history_service/README.md#session-writer-and-execution-sandbox)) and lacks only the
-tags, and a purge can be a History call the app makes after removing the CR; the operator deferred
-purging (23:33). The operator keeps two kinds of tag apart (2026-10-20 00:21): "recipient tags" and
-"history reader tags" are "permission gates for different services", since renamed inbox tags and
-history tags after the service each gates (04:04). Inbox tags stay on the CR,
-since "history should not be required for the tags feature": sending is checked against them with no
-History involved (23:27), and History never looks at them. History tags are History's own gate. They
-are a second, separately named set on the CR, the operator's pick (2026-10-20 00:32), so git and the
-app set both when they create a Sandbox. History watches that set and keeps the last values it saw
-once the CR goes, with no finalizer. The only gap is a history-tag edit made while History is down
-just before a delete, which an app retag fixes. The operator agreed History may read Sandbox tags
-(23:29), which relaxes "never routes to, reads or manages Sandboxes" ([service
-boundaries](../docs/service_boundaries.md)) to reading them; the rule changes with the change that
-adds the watch. Setting history tags only through History would have kept the rule and given live and
-archived Sandboxes one write path, but git would have no way to set them.
-
-The operator also raised (23:48) making "a sandbox's historical record" "a separate k8s object with
-its own finalizer that might do purging". It costs far less than keeping Sandboxes: no PVCs, about
-1 KB each (estimated, about 37 MB a year at 100 a day), watched only by History and the app. Git
-could set history tags on it even for a Sandbox the app created, as it could on a membership CR, and
-the finalizer is the Kubernetes form of the deferred purge. Against it, records grow in etcd again,
-which reopens where they are stored (D3), and History takes on a CRD and a reconcile loop. The
-operator leans away from it (2026-10-20 00:12): "since history manages all the historical bulk in
-the database, it should probably not split its storage", so History keeps "its own records and a
-reconciler if needed between those and live sandboxes", which the history-tag watch above is.
-
-## Right under every direction
-
-Already landed under every direction: History records and checks the writing Sandbox's UID on every
-push, keyed by the global Session ID ([History README](../history_service/README.md#session-writer-and-execution-sandbox)),
-and inbox tags live on the Sandbox as `spec.inboxTags`
-([Sandbox records](../controlplane/environments/README.md#sandbox-records)). The remaining candidates still
-need the operator's go.
-
-- **History's record of the Sandbox and history tags** (`HISTORY_SANDBOX_RECORD`), per the
-  [design](sandbox_tags.md). D1 deletes by the recorded UID, D2 keys grants by it, and D3 and D4
-  still identify a Sandbox by it.
-- **Drop a Sandbox's workspace without deleting the Sandbox.** Deferred by the operator, "not needed
-  for this plan" (23:32). [Independent Volumes](../controlplane/environments/internal/service/SPEC.md#independent-volumes)
-  now exist and can be attached when an Environment is created; dropping a live Sandbox's
-  workspace is still not built. The Sandbox owns `<sandbox>-workspace`, and a missing one blocks the next
-  start with `VolumeLayoutMismatch` (`environments/internal/controller/workspace.go`), so deleting the Sandbox is
-  the only way to free its workspace, and that takes the state PVC with the runner's journals and
-  native resume files. A request in the Sandbox's spec, acted on while it is suspended, would delete
-  the claim and clear `status.volumes.workspace`; the next start creates a fresh claim, so an agent
-  such as Haku can re-clone and resume. The operator: dropping the workspace "should still in
-  principle let a harness start and continue" (09:50). The catch: a Session's working directory is
-  under the workspace (`/state/workspaces/{session_id}/...` in the presets), and its one-time setup
-  script, which creates it, does not rerun under the same Session ID ([app
-  README](../app/README.md)). D1 and D3 finish a Sandbox this way; D2 and D4 can keep one without
-  its storage.
-
-## Configurable within sane options
-
-The operator: "one way to make things no-regret might also be to make the 'what lives where'
-configurable, or configurable within sane options" (02:19).
-
-- **Whether history outlives its Sandbox.** The delete cascade can be a setting, per Sandbox or per
-  environment. Membership and grants are the catch: Sandbox-owned CRs work only when history dies
-  with the Sandbox, while rows keyed by Sandbox UID, or history tags that History keeps once a
-  Sandbox is archived, work under both settings.
-  Each setting is another mode to test and keep working, so configurability stays at this one.
-
-## Moves that pick a direction
-
-Held until one is chosen:
-
-- deleting history with its Sandbox (D1), or archive grants apart from live grants (D2);
-- a retired state that watchers treat specially (D1, D3);
-- the History re-key by Sandbox UID (D2).
-
-## The map today
-
-### Kubernetes declarations and live records
-
-- **Crossplane declarations.** GitOps declares `Identity`, `PolicySet`, `PolicyBinding`, Kubernetes
-  account and grant intent, `EgressCredential`, standing workload registrations and
-  `EnvironmentTemplate` through the Agentplane provider in `agentplane.m.allegedly.works`. The
-  provider writes records through PolicyService or EnvironmentService.
-- **Sandbox.** A row in the Environment schema of the Sessions database. EnvironmentService owns management operations,
-  the Sandbox Controller writes status, and the shared lifecycle manager handles authorized
-  wake/resume. Policy bindings are PolicyService records.
-  Operator: wants its history kept (2026-10-18 23:29), floated suspending instead of deleting,
-  offered deleting the history with the Sandbox (2026-10-19 02:04), and wants the workspace
-  disposable on its own while the state PVC and metadata stay with the history (09:42).
-- **Sandbox resources.** The controller tears down Pod or KubeVirt compute
-  and Sandbox-owned storage. A managed workspace or HarnessStore has its own Volume
-  record and lifetime. Suspension retains storage and reservations.
-- **Workload credentials.** Registrations and their issuer status live in PolicyService's
-  PostgreSQL database (since 2026-12-05); the issuer realizes each as a cert-manager Certificate and
-  Secret. Sandbox registrations may bind an accepted Pod or VMI; standing declarations can remain
-  unbound.
-- **Kubernetes effects.** PolicyService stores policy and account/grant intent; its leader realizes
-  native ServiceAccounts and bindings. The Sandbox Controller reconciles native children from the
-  Sandbox record.
-- **Leases.** Runtime lifecycle facts come from direct Controller observation and stay in memory.
-  Dispatcher delivery holds a PostgreSQL lease per Session, not a Kubernetes Lease
-  ([contract](../controlplane/session_dispatcher/dispatcher/SPEC.md#session-delivery-lease)).
-
-### Databases and runner storage
-
-- **Session history** (raw Events, observations, settlements, the Thread fold). The History database
-  `sandbox_service`, which outlives the Sandbox; the browser reads its Events through the App.
-  Operator: agent traces and big objects should not go into the control-plane etcd (2026-10-18 22:39).
-- **Policy Controller store.** PostgreSQL holds Identity, policy, Kubernetes account/grant intent,
-  egress credential definition and workload registration records. The Crossplane declarations reconcile through
-  PolicyService. Egress source values remain in Kubernetes Secrets; the database stores references
-  and presentation rules, not secret material.
-- **Which Sandbox wrote a Session.** History records the Sandbox namespace, name and UID as writer
-  provenance. The runner authenticates with its workload SVID, resolved through PolicyService;
-  History checks its accepted binding and keeps the globally unique Session ID
-  key ([History README](../history_service/README.md#session-writer-and-execution-sandbox)).
-- **Thread** (the app's link and metadata for a Session). The app database, keyed by Session ID with
-  no Sandbox column. The app carries the recorded History UID in Thread views, filters Sandbox pages by
-  UID, and sends Session commands to Dispatcher by Session ID; Dispatcher resolves and fences the
-  recorded placement.
-- **Commands and Sessions.** Dispatcher retains the Session, commands, receipts and
-  placement generation in `session_dispatcher`. Environment deletion fences delivery.
-  An eligible detached Session can queue input until an explicit
-  [native reattachment](../controlplane/session_dispatcher/README.md#reattaching-a-native-session).
-  [Session lifetime](session_environment_model.md) is a separate decision.
-- **Inbox entries, peer messages, notices and subscriptions** live in the Dispatcher database.
-  GitHub Observer keeps GitHub observations and provider checkpoints in `notifications`.
-- **Action requests and Decisions** (Actions database), **Connections and external OAuth state**
-  (MCP edge database), **egress admission decisions** (egress database), **launch presets** (app configuration).
-- **Runtime journal.** Each native Session has a local SQLite journal. History keeps the
-  exported evidence. A scoped HarnessStore can retain native state and local journals
-  across host replacement. See [handoff requirements](session_environment_model.md#moving-a-shared-harnessstore).
-
-### Not stored yet
-
-- **History tags** (which Sandboxes a history-read grant's collection covers). Agreed, not
-  implemented: a second set-typed list on the Sandbox, kept by History in its own record of each
-  Sandbox, keyed by Sandbox UID ([design](sandbox_tags.md)). Inbox tags are stored as
-  `spec.inboxTags`.
-- **Broader History-read grants** (who may read another principal's Sessions). History's configured
-  `reader_service_callers` provide backend-wide access; ordinary callers can read Sessions owned by their
-  exact retained execution principal. Dispatcher checks `session_inbox_access` for
-  [cross-Identity sends](../controlplane/session_dispatcher/dispatcher/mailbox.go). Proposed: a rule type of their own for broader reads, in
-  `PolicySet`s, enforced by History
-  ([plan](multiagent_communication.md#tentative-implementation-direction)). Operator: archive
-  permissions maybe "in a possibly separate universe" from live objects (2026-10-18 22:31,
-  tentative); read decisions held (2026-10-17 10:56).
-
-## What the operator has said
-
-| Date (UTC)       | Operator                                                                                                                                                         | Consequence                                                                                 |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| 2026-10-17 03:30 | Sender receipts that tell "was this acked" from "did a notice cover this"                                                                                        | Receipts in v1                                                                              |
-| 2026-10-17 03:41 | OAuth callers get an SA through an Actions connection and send from an actions-sandbox                                                                           | No separate OAuth sender path                                                               |
-| 2026-10-17 04:12 | Messages come with the Sandbox; wake-on-send does not look it up from a Session                                                                                  | No Session-to-Sandbox registry                                                              |
-| 2026-10-17 05:58 | `allSandboxes` in v1, "under some kind of scope of the controller"                                                                                               | Bounded to the PolicySet's namespace                                                        |
-| 2026-10-17 10:56 | Keep read-permission decisions held "for now"                                                                                                                    | Read grants stay held                                                                       |
-| 2026-10-18 22:39 | Agent traces and archives should not go into the control-plane etcd                                                                                              | Per-Session data stays out of Kubernetes records                                            |
-| 2026-10-18 22:46 | Sending and reading transcripts are "really separate capabilities we probably don't need to bundle"                                                              | The send rule carries sending only                                                          |
-| 2026-10-18 23:19 | No need to name a different namespace                                                                                                                            | Direct targets are same-namespace                                                           |
-| 2026-10-18 23:33 | Collections keep covering Sandboxes no longer alive                                                                                                              | Rules out live-members-only collections for reads                                           |
-| 2026-10-19 01:37 | Python and Go ports can be sequenced in any order relative to the other things                                                                                   | Ports are not part of this map                                                              |
-| 2026-10-19 02:14 | No definite pick yet on where data and objects live                                                                                                              | No direction chosen                                                                         |
-| 2026-10-19 09:42 | The workspace PVC "should be disposable without history disappearing"                                                                                            | A workspace drop is right under every direction                                             |
-| 2026-10-19 09:50 | Dropping the workspace "should still in principle let a harness start and continue"                                                                              | The drop keeps the Sandbox resumable                                                        |
-| 2026-10-19 09:53 | No restoring a Sandbox from history records alone                                                                                                                | An archive need not be resumable                                                            |
-| 2026-10-19 10:24 | Freezing an archived Sandbox's collections "would be a bit inconvenient"                                                                                         | Archived Sandboxes' tags stay editable                                                      |
-| 2026-10-19 10:43 | Retagging an archived Sandbox can wait, but must stay possible, from the app                                                                                     | No importer; tags stored once, matched at read time                                         |
-| 2026-10-19 23:27 | Tags must not need History: sending checks them without it                                                                                                       | Tags stay on the Sandbox CR                                                                 |
-| 2026-10-19 23:29 | History may read Sandbox tags                                                                                                                                    | History mirrors history tags for read grants                                                |
-| 2026-10-19 23:32 | The workspace drop "can be deferred, not needed for this plan"                                                                                                   | Deferred                                                                                    |
-| 2026-10-19 23:33 | No history purge operation yet                                                                                                                                   | Purge deferred; history outlives its Sandbox as documented                                  |
-| 2026-10-19 23:48 | Tags could split into sendability and readability tags; a Sandbox's record could be its own k8s object whose finalizer purges                                    | Split adopted at 00:21; record object declined at 00:12                                     |
-| 2026-10-20 00:12 | History keeps its own records in its database, with a reconciler against live Sandboxes if needed                                                                | No Kubernetes record object; the tag watch is that reconciler                               |
-| 2026-10-20 00:21 | Recipient tags and history reader tags are separate gates for different services; recipient tags are not archived                                                | Two tag sets; only history tags outlive the CR                                              |
-| 2026-10-20 00:32 | History tags as a second set on the Sandbox CR that History watches                                                                                              | History's watch reads only history tags; git can declare them                               |
-| 2026-10-20 00:36 | Tags as set-typed spec lists rather than labels                                                                                                                  | `spec.inboxTags` and `spec.historyTags`, like `spec.policySets`                             |
-| 2026-10-20 01:17 | Only Flux and the app may set tags                                                                                                                               | Flux and the app are the tag writers                                                        |
-| 2026-10-20 01:29 | No webhook for tag writes; Sandbox RBAC is enough                                                                                                                | No admission rule                                                                           |
-| 2026-10-20 04:04 | Name each tag kind after its service: "inbox tags" and "history tags"                                                                                            | `spec.inboxTags` and `spec.historyTags`                                                     |
-| 2026-10-20 04:05 | Consider "transcript tags", with History renamed to a transcript service                                                                                         | `HISTORY_SERVICE_RENAME` on the task DAG                                                    |
-| 2026-10-21 03:36 | Accepted the 30-day payload expiry, the cap of 128 unacknowledged messages per sender and inbox, and the idempotency key                                         | The peer message contract is agreed                                                         |
-| 2026-10-21 03:43 | Send rule `session_inbox_access` with `send_message`; reads take "a different kind of rule", like their tags                                                     | Reads get a rule type of their own                                                          |
-| 2026-11-09       | Asked whether identity, policy and grants should live in Kubernetes authoritatively, given Session-bound identity lifetimes; CRs could stay as reconciled inputs | Evidence for D4; Identities later moved to PolicyService ([ADR](../docs/adr_identities.md)) |
-
-Tentative words, not decisions: archive permissions "in a possibly separate universe" (2026-10-18
-22:31), suspending instead of deleting Sandboxes as "one consistent way" (23:29), a second control
-plane "if it came to it" (22:54), membership in a database with a reconciler (2026-10-19 01:10),
-deleting a Sandbox's history with it as "one other consistent option" (02:04), the state PVC and
-metadata as parts "I do not really need to dispose independently, I think" (09:42), "one valid way
-to cut the knot might be" deleting history with the Sandbox CR and archiving as "some different
-operation that keeps the CR alive" (09:50), and "I guess I could treat a 'collection' as just
-something like a tag" (09:58).
-
-**2026-11-26, a tentative hunch toward D4, explicitly not a goal.** The operator "might" see it as
-the "platonically most correct" direction but is "not confident it is the good path", and does not
-want it stated as a target yet. The shape:
-
-- Core services (Session Dispatcher, app, History) run without an apiserver.
-- Agentplane reaches into Kubernetes only to: let Flux author Agentplane objects (e.g. an Identity
-  CR reconciled into Agentplane's record); realize Sandboxes as Pods or KubeVirt VMs (in principle
-  another backend, e.g. a local binary pointed at `EnvironmentService`, though building one is not
-  proposed); and treat Kubernetes accounts as an external system the Policy Controller realizes,
-  like an agent's account in a corporate CRM.
-- Sandbox records may belong in the database, so an environment needs no apiserver, which could also
-  let e2e tests skip k3s.
-
-Reasons given: no apiserver load from Agentplane's traffic, indexing and queries over records, and
-no hard Kubernetes dependency. The operator's bar: move first where today's straddling ownership is
-"obviously wrong", suspecting Identity, WorkloadCredentials and Sandboxes; Identity they called "a
-pretty clear case" ([Identity ownership](identity_ownership.md)). The [principles](../docs/principles.md) now
-require a useful installation without Kubernetes. On December 2 the operator selected an Agentplane
-database for the durable Sandbox record. The object boundaries and database allocation are open.
-[Environment model](service_and_storage_boundaries.md#what-is-an-environment-across-backends)
-
-## Assumed by a lane and never confirmed
-
-| Assumption                                         | Where it lives         | What the operator said                                |
-| -------------------------------------------------- | ---------------------- | ----------------------------------------------------- |
-| Records stay in the outer cluster's Kubernetes API | #10990 "Take" (closed) | Treated as open (2026-10-19 01:58); D1 and D2 keep it |
-
-## Parked
-
-[API aggregation](task_freezer.md#api_aggregation--serve-agent-facing-records-as-a-kubernetes-aggregated-api) is held by the operator. Nothing waits on it.
+The operator expects that dropping it "should still in principle let a harness start and
+continue". A Session's working directory can be under the workspace, and its one-time setup
+script does not rerun under the same Session ID. Decide what recreates the directory.

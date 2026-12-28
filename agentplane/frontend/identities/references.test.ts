@@ -48,7 +48,7 @@ it("splits the bindings naming an identity into its own and those referencing it
   expect(split.referencing.map((item) => item.identity?.name)).toEqual(["standing-grant", "legacy-owner-reference"]);
 });
 
-it("keeps retired Sandbox owners from qualifying for Identity cleanup", () => {
+it("keeps retired Environment owners from qualifying for Identity cleanup", () => {
   const legacy = create(PolicyBindingSchema, {
     identity: { name: "legacy", uid: "binding-uid" },
     subjectIdentityUid: "current",
@@ -70,7 +70,7 @@ it("does not match bindings without a resolved subject UID to an incomplete Iden
   expect(identityBindings(incomplete, [unresolved])).toEqual({ own: [], referencing: [] });
 });
 
-it("blocks cleanup for other Sandboxes, retained Sessions and unowned bindings", () => {
+it("blocks cleanup for other Environments, retained Sessions and unowned bindings", () => {
   const deleting = { uid: "one-uid" };
   const sandbox = (name: string, uid: string, identityName: string, identityUid?: string) =>
     create(EnvironmentDescriptorSchema, {
@@ -100,8 +100,8 @@ it("blocks cleanup for other Sandboxes, retained Sessions and unowned bindings",
     )
   ).toEqual([
     "PolicyBinding external",
-    "Sandbox two",
-    "Sandbox unverified-sandbox (unknown Identity UID)",
+    "Environment two",
+    "Environment unverified-sandbox (unknown Identity UID)",
     "Session same-sandbox-session",
     "Session unverified-incarnation (unknown Identity UID)",
   ]);

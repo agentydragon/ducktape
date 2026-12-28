@@ -9,7 +9,7 @@ import { HarnessAttachment_State, type Session } from "../../harness_host/harnes
 import { SetupState } from "../../proto/session_pb";
 import type { Live } from "../transport/live";
 import type { ThreadTabStatus } from "../shell/tab_metadata";
-import type { SessionListItem } from "./client";
+import { type SessionListItem } from "./inventory";
 import { turnErrorLabel } from "./history/rows";
 import { itemMutation } from "../transport/query";
 
@@ -119,9 +119,9 @@ function threadActivityFromSnapshot(thread: SessionListItem | undefined, fresh: 
   if (activity?.case === "environmentDown") {
     switch (activity.value.cause) {
       case SessionActivity_EnvironmentDown_Cause.SUSPENDED:
-        return { kind: "suspended", label: "Environment down · Sandbox suspended", tabLabel: "Environment down" };
+        return { kind: "suspended", label: "Environment suspended", tabLabel: "Environment down" };
       case SessionActivity_EnvironmentDown_Cause.DELETED:
-        return { kind: "environment_down", label: "Environment down · Sandbox deleted", tabLabel: "Environment down" };
+        return { kind: "environment_down", label: "Environment deleted", tabLabel: "Environment down" };
       default:
         return unknown("unrecognised Environment state");
     }

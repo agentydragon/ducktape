@@ -76,20 +76,20 @@ func (d *dependencies) unresolved(entries []*eventlogpb.EventEntry) (items, comm
 // on, and what those depend on in turn, and marks them all sent. It reads items only when the kinds include
 // ItemStarted and commands only when they include CommandAdmitted: a lookup ends at the item's start or the command's
 // admission.
-func (d *dependencies) lookup(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, kinds []historypb.EventKind, items, commands map[string]bool) ([]*eventlogpb.EventEntry, error) {
+func (d *dependencies) lookup(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID uuid.UUID, kinds []historypb.EventKind, items, commands map[string]bool) ([]*eventlogpb.EventEntry, error) {
 	request := pageRequest{kinds: kinds}
 	found := map[uint64]*eventlogpb.EventEntry{}
 	for len(items) > 0 || len(commands) > 0 {
 		var read []*eventlogpb.EventEntry
 		if len(items) > 0 && request.requestsKind(historypb.EventKind_EVENT_KIND_ITEM_STARTED) {
-			entries, err := d.itemEntries(ctx, tx, sessionID, request, items)
+			entries, err := d.itemEntries(ctx, readLimits, tx, sessionID, request, items)
 			if err != nil {
 				return nil, err
 			}
 			read = append(read, entries...)
 		}
 		if len(commands) > 0 && request.requestsKind(historypb.EventKind_EVENT_KIND_COMMAND_ADMITTED) {
-			entries, err := d.commandEntries(ctx, tx, sessionID, request, commands)
+			entries, err := d.commandEntries(ctx, readLimits, tx, sessionID, request, commands)
 			if err != nil {
 				return nil, err
 			}
@@ -106,11 +106,11 @@ func (d *dependencies) lookup(ctx context.Context, tx *sql.Tx, sessionID uuid.UU
 }
 
 // itemEntries reads each item's ItemStarted at or before the start and the reconciliations naming the items there.
-func (d *dependencies) itemEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, request pageRequest, items map[string]bool) ([]*eventlogpb.EventEntry, error) {
+func (d *dependencies) itemEntries(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID uuid.UUID, request pageRequest, items map[string]bool) ([]*eventlogpb.EventEntry, error) {
 	missing := maps.Clone(items)
 	var entries []*eventlogpb.EventEntry
 	first := uint64(0)
-	err := scan(ctx, tx, sessionID, []historypb.EventKind{historypb.EventKind_EVENT_KIND_ITEM_STARTED}, 0, d.start, true, func(entry *eventlogpb.EventEntry) bool {
+	err := scan(ctx, readLimits, tx, sessionID, []historypb.EventKind{historypb.EventKind_EVENT_KIND_ITEM_STARTED}, 0, d.start, true, func(entry *eventlogpb.EventEntry) bool {
 		if id := entry.GetEvent().GetItemStarted().GetItemId(); missing[id] {
 			delete(missing, id)
 			entries = append(entries, entry)
@@ -124,7 +124,7 @@ func (d *dependencies) itemEntries(ctx context.Context, tx *sql.Tx, sessionID uu
 	if len(missing) > 0 {
 		first = 0
 	}
-	err = scan(ctx, tx, sessionID, []historypb.EventKind{historypb.EventKind_EVENT_KIND_CONVERSATION_RECONCILED}, first, d.start, false, func(entry *eventlogpb.EventEntry) bool {
+	err = scan(ctx, readLimits, tx, sessionID, []historypb.EventKind{historypb.EventKind_EVENT_KIND_CONVERSATION_RECONCILED}, first, d.start, false, func(entry *eventlogpb.EventEntry) bool {
 		if slices.ContainsFunc(namedItems(entry), func(id string) bool { return items[id] }) {
 			entries = append(entries, entry)
 		}
@@ -134,7 +134,7 @@ func (d *dependencies) itemEntries(ctx context.Context, tx *sql.Tx, sessionID uu
 }
 
 // commandEntries reads each command's admission at or before the start and the requested entries settling it there.
-func (d *dependencies) commandEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, request pageRequest, commands map[string]bool) ([]*eventlogpb.EventEntry, error) {
+func (d *dependencies) commandEntries(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID uuid.UUID, request pageRequest, commands map[string]bool) ([]*eventlogpb.EventEntry, error) {
 	kinds := []historypb.EventKind{historypb.EventKind_EVENT_KIND_COMMAND_ADMITTED}
 	for _, kind := range settlingKinds {
 		if request.requestsKind(kind) {
@@ -143,7 +143,7 @@ func (d *dependencies) commandEntries(ctx context.Context, tx *sql.Tx, sessionID
 	}
 	missing := maps.Clone(commands)
 	var entries []*eventlogpb.EventEntry
-	err := scan(ctx, tx, sessionID, kinds, 0, d.start, true, func(entry *eventlogpb.EventEntry) bool {
+	err := scan(ctx, readLimits, tx, sessionID, kinds, 0, d.start, true, func(entry *eventlogpb.EventEntry) bool {
 		if admitted := entry.GetEvent().GetCommandAdmitted(); admitted != nil {
 			if id := admitted.GetCommand().GetCommandId(); missing[id] {
 				delete(missing, id)
@@ -163,14 +163,14 @@ func (d *dependencies) commandEntries(ctx context.Context, tx *sql.Tx, sessionID
 // the items the view reads, then the entries through through that the context and held entries depend on and neither
 // holds. The read items need nothing earlier: the reader holds a followed item's start, and a read item's span begins
 // there. It returns the context in cursor order and what it resolved.
-func contextDependencies(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, request pageRequest, items itemSelection, contextEntries, held []*eventlogpb.EventEntry, through uint64) ([]*eventlogpb.EventEntry, *dependencies, error) {
+func contextDependencies(ctx context.Context, readLimits blockReadLimits, tx *sql.Tx, sessionID uuid.UUID, request pageRequest, items itemSelection, contextEntries, held []*eventlogpb.EventEntry, through uint64) ([]*eventlogpb.EventEntry, *dependencies, error) {
 	contextEntries = slices.DeleteFunc(contextEntries, func(entry *eventlogpb.EventEntry) bool { return !request.requests(entry) })
 	if len(items) > 0 && request.requestsKind(historypb.EventKind_EVENT_KIND_CONVERSATION_RECONCILED) {
 		first := through
 		for _, span := range items {
 			first = min(first, span.first)
 		}
-		err := scan(ctx, tx, sessionID, []historypb.EventKind{historypb.EventKind_EVENT_KIND_CONVERSATION_RECONCILED}, first-1, through, false, func(entry *eventlogpb.EventEntry) bool {
+		err := scan(ctx, readLimits, tx, sessionID, []historypb.EventKind{historypb.EventKind_EVENT_KIND_CONVERSATION_RECONCILED}, first-1, through, false, func(entry *eventlogpb.EventEntry) bool {
 			if slices.ContainsFunc(namedItems(entry), func(id string) bool { span, read := items[id]; return read && entry.GetCursor() >= span.first }) {
 				contextEntries = append(contextEntries, entry)
 			}
@@ -189,7 +189,7 @@ func contextDependencies(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, r
 		holds[entry.GetCursor()] = true
 	}
 	pendingItems, pendingCommands := deps.unresolved(slices.Concat(contextEntries, held))
-	needed, err := deps.lookup(ctx, tx, sessionID, request.kinds, pendingItems, pendingCommands)
+	needed, err := deps.lookup(ctx, readLimits, tx, sessionID, request.kinds, pendingItems, pendingCommands)
 	if err != nil {
 		return nil, nil, err
 	}

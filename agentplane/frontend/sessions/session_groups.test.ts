@@ -6,7 +6,7 @@ import {
   type EnvironmentDescriptor,
 } from "../../controlplane/environments/api/environment_service_pb";
 
-import { testSandbox } from "../testing/sandbox";
+import { testSandbox } from "../environments/testing/environment";
 import { groupThreads } from "./session_groups";
 import { threadView } from "./testing/state";
 
@@ -24,7 +24,7 @@ function thread(id: string, sandboxName: string, uid: string, archived = false) 
   });
 }
 
-it("groups threads by exact Sandbox identity, newest thread first fixing each group's order", () => {
+it("groups threads by exact Environment identity, newest thread first fixing each group's order", () => {
   const newest = thread("t-newest", "sb-b", `00000000-0000-4000-8000-${"sb-b".padStart(12, "0")}`);
   const middle = thread("t-middle", "sb-a", `00000000-0000-4000-8000-${"sb-a".padStart(12, "0")}`);
   const oldest = thread("t-oldest", "sb-a", `00000000-0000-4000-8000-${"sb-a".padStart(12, "0")}`);
@@ -40,7 +40,7 @@ it("groups threads by exact Sandbox identity, newest thread first fixing each gr
   expect(groups[0].sandbox?.observedState?.operatingMode).toBe(OperatingMode.SUSPENDED);
 });
 
-it("hides archived Threads without hiding their existing Sandbox", () => {
+it("hides archived Threads without hiding their existing Environment", () => {
   const archived = thread("t-1", "sb-a", `00000000-0000-4000-8000-${"sb-a".padStart(12, "0")}`, true);
   const kept = thread("t-2", "sb-b", `00000000-0000-4000-8000-${"sb-b".padStart(12, "0")}`);
   const sandboxes = { "sb-a": sandbox("sb-a"), "sb-b": sandbox("sb-b") };
@@ -65,8 +65,8 @@ it("keeps the open Thread in its group even when it is archived and archived Thr
 });
 
 it.each([
-  ["a recreated Sandbox with the same name", "old-sandbox-uid"],
-  ["a live Sandbox when the history has no UID", ""],
+  ["a recreated Environment with the same name", "old-sandbox-uid"],
+  ["a live Environment when the history has no UID", ""],
 ])("does not attach retained history to %s", (_case, uid) => {
   const retained = thread("retained", "sb-a", uid);
   const currentSandbox = sandbox("sb-a");
@@ -79,7 +79,7 @@ it.each([
   ]);
 });
 
-it("groups historical Threads by retained Sandbox facts without attaching them to a live Sandbox", () => {
+it("groups historical Threads by retained Environment facts without attaching them to a live Environment", () => {
   const uid = `00000000-0000-4000-8000-${"sb-a".padStart(12, "0")}`;
   const retained = threadView({
     metadata: { threadId: "historical" },

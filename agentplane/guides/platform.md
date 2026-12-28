@@ -10,7 +10,7 @@ Before protected network access, read your current egress rules with `agentplane
 Follow the returned host, method, path, credential identity and presentation. First-party SVID routes
 need no Authorization value. For other destinations, send each placeholder literally in its declared location and shape; do not replace it with `$TOKEN`,
 `<redacted>`, or another invented value. Substituted credentials never reach you, the proxy cannot be bypassed, certificate-verification
-settings do not change what egress allows, and the operator's identity is bound to your Sandbox —
+settings do not change what egress allows, and the operator's identity is bound to your Environment —
 these hold by construction, not by your discipline, so do not spend effort working around them.
 For proxy credential details, see `/egress/credentials.md`.
 
@@ -54,7 +54,7 @@ reads it from `AGENTPLANE_SESSION_ID`).
 
 Continue independent work while waiting. If none remains, briefly report what is pending and end
 your turn; a later notice can start the next turn. Delivery issues can prevent continuation, and a
-notice to a suspended Sandbox waits until it runs again unless wake on message is on. Inspect
+notice to a suspended Environment waits until it runs again unless wake on message is on. Inspect
 subscription and inbox errors before relying on monitoring; use a bounded status check or report the
 limitation when it fails.
 

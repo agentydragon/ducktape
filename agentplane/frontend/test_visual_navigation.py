@@ -81,7 +81,7 @@ async def test_failed_materialization_without_history(view: VisualPage, app: Age
     )
     await app.mount_thread(thread_id)
     await expect(view.page.get_by_role("alert").filter(has_text="invalid model")).to_be_visible()
-    await expect(view.page.get_by_text("Sandbox no longer exists", exact=False)).to_have_count(0)
+    await expect(view.page.get_by_text("Environment no longer exists", exact=False)).to_have_count(0)
     await expect(view.page.get_by_text("Session sync failed", exact=False)).to_have_count(0)
     await view.capture()
 
@@ -99,7 +99,7 @@ async def test_unknown_materialization(view: VisualPage, app: AgentplaneFixture,
     )
     await app.mount_thread(thread_id)
     await expect(view.page.get_by_role("alert").filter(has_text="reservation outcome unknown")).to_be_visible()
-    await expect(view.page.get_by_text("Sandbox no longer exists", exact=False)).to_have_count(0)
+    await expect(view.page.get_by_text("Environment no longer exists", exact=False)).to_have_count(0)
     if retained:
         await expect(view.page.get_by_text("I found the project files and the relevant tests.")).to_be_visible()
     await expect(view.page.get_by_role("textbox", name="Message")).to_be_enabled()
@@ -274,7 +274,7 @@ async def test_thread_row_archive_button_on_hover_or_keyboard_focus(view: Visual
 async def test_thread_row_archive_button_without_hover(view: VisualPage, app: AgentplaneFixture) -> None:
     """Without hover, rows always show their archive button, since a tap on the row opens the Thread."""
     await app.mount_app("/")
-    home = view.page.get_by_role("region", name="Sandboxes and sessions")
+    home = view.page.get_by_role("region", name="Environments and sessions")
     archive = home.get_by_role("button", name="Archive Idle thread", exact=True)
     await expect(archive).to_have_css("opacity", "1")
     await expect(archive).not_to_have_css("position", "absolute")
@@ -319,7 +319,7 @@ async def test_current_sandbox_highlight(view: VisualPage, app: AgentplaneFixtur
     await expect(current.locator(".agentplane-thread-list-group-name")).to_have_text("ready-sandbox")
     group = current.locator("..")
     await expect(group).to_have_class(re.compile(r"\bcurrent\b"))
-    status = group.get_by_role("button", name="Sandbox status: Ready")
+    status = group.get_by_role("button", name="Environment status: Ready")
     await expect(status.get_by_role("img", name="Low memory", exact=True)).to_be_visible()
     await expect(status.get_by_role("img", name="Low disk space", exact=True)).to_be_visible()
     # Warning, healthy, and deleted sandbox rows should start their names in the same column.
@@ -350,23 +350,23 @@ async def test_vm_console_to_threads_tab(view: VisualPage, app: AgentplaneFixtur
 
 @DESKTOP_AND_MOBILE
 async def test_pod_sandbox_hides_vm_console(view: VisualPage, app: AgentplaneFixture) -> None:
-    """A Pod Sandbox has no Console tab, including when a link requests the VM-only tab."""
+    """A Pod Environment has no Console tab, including when a link requests the VM-only tab."""
     await app.mount_app("/sandboxes/ready-sandbox?tab=console")
     page = view.page
     await expect(
-        page.locator(".agentplane-topbar-title").get_by_role("button", name="Sandbox status: Ready")
+        page.locator(".agentplane-topbar-title").get_by_role("button", name="Environment status: Ready")
     ).to_be_visible()
     await expect(page.get_by_role("tab", name="Sessions")).to_have_attribute("aria-selected", "true")
     await expect(page.get_by_role("tab", name="Console")).to_have_count(0)
     await expect(page.get_by_label("Console output")).to_have_count(0)
-    await view.check(context="Pod Sandbox opened without the VM console")
+    await view.check(context="Pod Environment opened without the VM console")
     await view.capture(target=page.get_by_role("tablist"))
 
 
 async def test_waiting_session_follows_live_projection_and_survives_return(
     view: VisualPage, app: AgentplaneFixture
 ) -> None:
-    """A waiting Session follows its History projection; the Sandbox table lists it on return."""
+    """A waiting Session follows its History projection; the Environment table lists it on return."""
     await app.queue_create_response()
     await app.mount_app("/sandboxes/ready-sandbox?tab=sessions")
     page = view.page
@@ -390,7 +390,7 @@ async def test_waiting_session_follows_live_projection_and_survives_return(
     await expect(
         page.locator(".agentplane-thread-list-row-name").filter(has_text="Waiting Session thread")
     ).to_be_visible()
-    await view.check(context="accepted Session projected and listed after returning to its Sandbox")
+    await view.check(context="accepted Session projected and listed after returning to its Environment")
     await view.capture(target=page.locator("#app"))
 
 
@@ -530,7 +530,7 @@ async def test_mobile_navigation_toggle_same_spot(view: VisualPage, app: Agentpl
     await page.mouse.click(x, y)
     drawer = page.locator(".agentplane-sidebar-open")
     await expect(drawer).to_be_visible()
-    new_thread = drawer.get_by_role("button", name="New session (via Sandboxes)")
+    new_thread = drawer.get_by_role("button", name="New session (via Environments)")
     new_box = await new_thread.bounding_box()
     assert page.viewport_size is not None
     assert new_box is not None
@@ -712,15 +712,15 @@ async def test_uid_only_sandbox_menu_before_inventory(view: VisualPage, app: Age
     await app.mount_thread(IDLE_THREAD)
     await view.page.get_by_role("button", name="More", exact=True).click()
     menu = view.page.get_by_role("menu")
-    await expect(menu.get_by_text(f"Sandbox: {_READY_ENVIRONMENT['uid']}", exact=True)).to_be_visible()
+    await expect(menu.get_by_text(f"Environment: {_READY_ENVIRONMENT['uid']}", exact=True)).to_be_visible()
     await view.capture(target=menu)
 
 
 @DESKTOP_AND_MOBILE
 async def test_long_thread_name_sandbox_label(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
-    """A phone's topbar gives a long thread name the row and drops the Sandbox label, which the More
+    """A phone's topbar gives a long thread name the row and drops the Environment label, which the More
     menu still lists; a desktop topbar has room for both."""
-    await app.name_thread(IDLE_THREAD, "Idle thread whose long name leaves its Sandbox no room in a phone topbar")
+    await app.name_thread(IDLE_THREAD, "Idle thread whose long name leaves its Environment no room in a phone topbar")
     await app.mount_thread(IDLE_THREAD)
     await view.check(context="fixture ready")
     page = view.page
@@ -731,7 +731,7 @@ async def test_long_thread_name_sandbox_label(view: VisualPage, app: AgentplaneF
         await expect(label).to_be_in_viewport()
     await view.capture("topbar", target=page.locator(".agentplane-topbar"))
     await page.get_by_role("button", name="More", exact=True).click()
-    await expect(page.get_by_role("menu")).to_contain_text("Sandbox: ready-sandbox")
+    await expect(page.get_by_role("menu")).to_contain_text("Environment: ready-sandbox")
     await view.capture()
 
 

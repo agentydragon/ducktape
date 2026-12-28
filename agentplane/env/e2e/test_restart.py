@@ -317,7 +317,7 @@ async def test_environment_runtime_startup_keeps_unselected_sessions_dormant_and
     spec: session_pb2.SessionSpec,
     driver: RunnerDriver,
 ) -> None:
-    """A restarted Sandbox keeps dormant native sessions stopped until one has pending work."""
+    """A restarted Environment keeps dormant native sessions stopped until one has pending work."""
     first_runner = await start_runner()
 
     async def seed_and_stop(session_id: str, suffix: str) -> tuple[int, str]:

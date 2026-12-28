@@ -43,7 +43,7 @@ async def test_two_sandboxes_using_one_identity(view: VisualPage, app: Agentplan
     await app.bind_sandbox_identity("ready-sandbox", "referenced-identity")
     await app.bind_sandbox_identity("suspended-sandbox", "referenced-identity")
     await _open_identity(view, app, "referenced-identity")
-    section = view.page.get_by_role("region", name="Sandboxes using this identity")
+    section = view.page.get_by_role("region", name="Environments using this identity")
     for name in ["ready-sandbox", "suspended-sandbox"]:
         await expect(section.get_by_role("link", name=name)).to_have_attribute("href", f"/#/sandboxes/{name}")
     await view.capture()
@@ -236,13 +236,13 @@ async def test_sandbox_page_delete_offers_independent_identity_cleanup(
 ) -> None:
     await app.bind_sandbox_identity("suspended-sandbox", "unreferenced-identity")
     await app.mount_app("/sandboxes/suspended-sandbox")
-    await view.page.get_by_role("button", name="More Sandbox actions").click()
+    await view.page.get_by_role("button", name="More Environment actions").click()
     await view.page.get_by_role("menuitem", name="Delete").click()
     dialog = view.page.get_by_role("dialog", name="Delete suspended-sandbox?")
     cleanup = dialog.get_by_role("checkbox", name="Delete identity unreferenced-identity too")
     await expect(cleanup).to_be_enabled()
     await expect(cleanup).not_to_be_checked()
-    await view.check(context="Sandbox page identity cleanup choice loaded")
+    await view.check(context="Environment page identity cleanup choice loaded")
     await view.capture(target=dialog)
 
 
@@ -253,7 +253,7 @@ async def test_sandbox_list_delete_shows_identity_cleanup(view: VisualPage, app:
     await view.page.get_by_role("menuitem", name="Delete").click()
     dialog = view.page.get_by_role("dialog", name="Delete suspended-sandbox?")
     await expect(dialog.get_by_role("checkbox", name="Delete identity unreferenced-identity too")).to_be_enabled()
-    await view.check(context="Sandbox list identity cleanup choice loaded")
+    await view.check(context="Environment list identity cleanup choice loaded")
     await view.capture(target=dialog)
 
 
@@ -267,7 +267,7 @@ async def test_sandbox_delete_requires_closed_sessions(view: VisualPage, app: Ag
         }
     )
     await app.mount_app("/sandboxes/suspended-sandbox")
-    await view.page.get_by_role("button", name="More Sandbox actions").click()
+    await view.page.get_by_role("button", name="More Environment actions").click()
     await view.page.get_by_role("menuitem", name="Delete").click()
     dialog = view.page.get_by_role("dialog", name="Delete suspended-sandbox?")
     await expect(dialog.get_by_role("link", name=session_id)).to_be_visible()
@@ -278,41 +278,41 @@ async def test_sandbox_delete_requires_closed_sessions(view: VisualPage, app: Ag
 async def test_sandbox_delete_refuses_referenced_identity_cleanup(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.bind_sandbox_identity("suspended-sandbox", "referenced-identity")
     await app.mount_app("/sandboxes/suspended-sandbox")
-    await view.page.get_by_role("button", name="More Sandbox actions").click()
+    await view.page.get_by_role("button", name="More Environment actions").click()
     await view.page.get_by_role("menuitem", name="Delete").click()
     dialog = view.page.get_by_role("dialog", name="Delete suspended-sandbox?")
     await expect(dialog.get_by_role("checkbox", name="Delete identity referenced-identity too")).to_be_disabled()
     await expect(dialog.get_by_text("PolicyBinding referenced-identity-operator-grant")).to_be_visible()
     await expect(dialog.get_by_role("button", name="Delete", exact=True)).to_be_enabled()
-    await view.check(context="Sandbox delete offers no cleanup for a referenced identity")
+    await view.check(context="Environment delete offers no cleanup for a referenced identity")
     await view.capture(target=dialog)
 
 
 async def test_sandbox_delete_reports_missing_identity(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.bind_sandbox_identity("suspended-sandbox", "removed-identity")
     await app.mount_app("/sandboxes/suspended-sandbox")
-    await view.page.get_by_role("button", name="More Sandbox actions").click()
+    await view.page.get_by_role("button", name="More Environment actions").click()
     await view.page.get_by_role("menuitem", name="Delete").click()
     dialog = view.page.get_by_role("dialog", name="Delete suspended-sandbox?")
     await expect(dialog.get_by_role("checkbox", name="Delete identity removed-identity too")).to_be_disabled()
     await expect(dialog.get_by_text("The bound Identity incarnation is unavailable.")).to_be_visible()
-    await view.check(context="Sandbox deletion explains missing Identity without blocking Sandbox deletion")
+    await view.check(context="Environment deletion explains missing Identity without blocking Environment deletion")
     await view.capture(target=dialog)
 
 
 async def test_sandbox_delete_identity_cleanup_waits_for_controller(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.bind_sandbox_identity("suspended-sandbox", "unreferenced-identity")
     await app.mount_app("/sandboxes/suspended-sandbox")
-    await view.page.get_by_role("button", name="More Sandbox actions").click()
+    await view.page.get_by_role("button", name="More Environment actions").click()
     await view.page.get_by_role("menuitem", name="Delete").click()
     dialog = view.page.get_by_role("dialog", name="Delete suspended-sandbox?")
     await dialog.get_by_role("checkbox", name="Delete identity unreferenced-identity too").check()
     await dialog.get_by_role("button", name="Delete", exact=True).click()
     await expect(
-        dialog.get_by_text("Sandbox deletion was requested. The identity remains", exact=False)
+        dialog.get_by_text("Environment deletion was requested. The identity remains", exact=False)
     ).to_be_visible()
     await expect(dialog.get_by_role("button", name="Retry identity deletion")).to_be_enabled()
-    await view.check(context="asynchronous Sandbox removal leaves an explicit identity cleanup retry")
+    await view.check(context="asynchronous Environment removal leaves an explicit identity cleanup retry")
     await view.capture(target=dialog)
 
 

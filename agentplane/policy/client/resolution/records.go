@@ -1,7 +1,6 @@
 package resolution
 
 import (
-	"regexp"
 	"slices"
 	"time"
 
@@ -81,11 +80,4 @@ func EnvironmentTargetPinned(target *resourcepb.SandboxTarget) bool {
 // A name on the target is authoring residue; only the UID matches.
 func EnvironmentTargetMatches(target *resourcepb.SandboxTarget, uid string) bool {
 	return EnvironmentTargetPinned(target) && target.GetUid() == uid
-}
-
-var executionProfileIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,199}$`)
-
-// ValidExecutionProfileID accepts an absent execution profile or one that names a profile.
-func ValidExecutionProfileID(policy *resourcepb.ActionPolicy) bool {
-	return policy.ExecutionProfileId == nil || executionProfileIDPattern.MatchString(policy.GetExecutionProfileId())
 }

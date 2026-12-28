@@ -23,9 +23,6 @@ const (
 	// Deviation: upstream reads whole files with fs/readFile. Its base64 reply exceeds the
 	// Environment Runtime relay's 1 MiB message bound for files above ~750 KiB, so reads use fs/readBlock.
 	viewImageBlockBytes = 512 * 1024
-	// Deviation: upstream has no view_image size limit. The result travels to the host as one
-	// base64 code-mode frame, bounded by maxCodeModeFrame.
-	maxViewImageBytes = 32 * 1024 * 1024
 )
 
 // Codex rust-v0.162.1 core/src/tools/handlers/view_image.rs VIEW_IMAGE_INVALID_MESSAGE
@@ -83,8 +80,8 @@ func (e *Executor) viewImage(ctx context.Context, arguments json.RawMessage) (*V
 	if !metadata.IsFile {
 		return nil, &toolcontract.Rejection{Message: fmt.Sprintf("image path `%s` is not a file", path)}
 	}
-	if metadata.Size > maxViewImageBytes {
-		return nil, &toolcontract.Rejection{Message: fmt.Sprintf("image at `%s` is %d bytes; view_image reads at most %d bytes", path, metadata.Size, maxViewImageBytes)}
+	if metadata.Size > uint64(e.budgets.ViewImageBytes) {
+		return nil, &toolcontract.Rejection{Message: fmt.Sprintf("image at `%s` is %d bytes; view_image reads at most %d bytes", path, metadata.Size, e.budgets.ViewImageBytes)}
 	}
 	data, err := e.readFile(ctx, path)
 	if rejected := transport.FindFailure(err, transport.FailureRejected); rejected != nil {
@@ -124,6 +121,9 @@ func (e *Executor) readFile(ctx context.Context, path string) ([]byte, error) {
 func (e *Executor) readBlocks(ctx context.Context, handle string) ([]byte, error) {
 	var data []byte
 	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		block, err := operationValue(e.transport.ReadBlock(ctx, transport.ReadBlockRequest{HandleID: handle, Offset: uint64(len(data)), Len: viewImageBlockBytes}))
 		if err != nil {
 			return nil, err
@@ -131,10 +131,10 @@ func (e *Executor) readBlocks(ctx context.Context, handle string) ([]byte, error
 		if len(block.Chunk) > viewImageBlockBytes {
 			return nil, fmt.Errorf("fs/readBlock returned %d bytes; requested at most %d", len(block.Chunk), viewImageBlockBytes)
 		}
-		data = append(data, block.Chunk...)
-		if len(data) > maxViewImageBytes {
-			return nil, &toolcontract.Rejection{Message: fmt.Sprintf("image grew past %d bytes while being read", maxViewImageBytes)}
+		if len(block.Chunk) > e.budgets.ViewImageBytes-len(data) {
+			return nil, &toolcontract.Rejection{Message: fmt.Sprintf("image grew past %d bytes while being read", e.budgets.ViewImageBytes)}
 		}
+		data = append(data, block.Chunk...)
 		if block.EOF {
 			return data, nil
 		}

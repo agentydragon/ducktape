@@ -1,7 +1,9 @@
 load("//agentplane/frontend:vitest.bzl", "agentplane_vitest_test")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+load("//devinfra/js:vite_script.bzl", "vite_script")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs")
+load("//devinfra/python:defs.bzl", "py_library")
 
 package(
     default_testonly = True,
@@ -46,8 +48,8 @@ ts_library(
         "//:node_modules/react",
         "//agentplane/app/api:app_service_pb",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
-        "//agentplane/frontend/sessions:client",
         "//agentplane/frontend/sessions:history_sync_context",
+        "//agentplane/frontend/sessions:inventory",
         "//agentplane/harness_host:harness_host_pb",
         "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:session_pb",
@@ -84,11 +86,53 @@ ts_library(
         ":session_summary_mask",
         "//:node_modules/@bufbuild/protobuf",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
-        "//agentplane/frontend/sessions:client",
+        "//agentplane/frontend/sessions:inventory",
         "//agentplane/frontend/testing:connect_fetch",
         "//agentplane/frontend/testing:rpc_watch",
         "//agentplane/history_service/api:history_service_pb",
     ],
+)
+
+py_library(
+    name = "history_interactions",
+    srcs = ["history_interactions.py"],
+    data = ["thread_page.js"],
+    deps = [
+        "//agentplane/app/testing:session_view_marks",
+        "//devinfra/testing:undeclared_outputs",
+        "@pypi//playwright",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+ts_library(
+    name = "cache_probe",
+    srcs = ["cache_probe.ts"],
+    tsconfig = TSCONFIG,
+)
+
+ts_library(
+    name = "switch_probe",
+    srcs = ["switch_probe.ts"],
+    tsconfig = TSCONFIG,
+)
+
+ts_library(
+    name = "thread_metadata",
+    srcs = ["thread_metadata.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/frontend/testing:connect_fetch",
+        "//agentplane/frontend/testing:rpc_watch",
+    ],
+)
+
+vite_script(
+    name = "cache_probe_bundle",
+    srcs = [":cache_probe"],
+    out = "bundled/cache_probe.js",
+    entry_point = "cache_probe.js",
 )
 
 typed_lint_sources(

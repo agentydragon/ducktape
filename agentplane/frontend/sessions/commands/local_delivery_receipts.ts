@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import type { DispatchWorksetItem } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { displayableError } from "../../transport/client";
-import { MAX_DISPATCH_BATCH } from "../client";
+import { MAX_DISPATCH_BATCH } from "../dispatcher_client";
 import { isDeliveryIssue, NO_ISSUES, noticeKey, refreshNoticeReads } from "./command_notice_attention";
 import {
   readSelectedDispatchReceipts,

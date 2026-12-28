@@ -7,49 +7,80 @@ needs its original HarnessStore to resume, even if its workspace changes.
 
 ## Implementation sequence
 
+### First milestone: run a command from MCP in agentplane-staging
+
+**Next goal (operator, 2026-12-28).** An agent connected through MCP starts a Pod from a
+[typed spec](#typed-launch), runs a command in it and removes it, all automatically approved
+by policy. Caller A launches as A, so no new Identity or native Session is needed. Code in the
+Pod has A's authority. An operator configures the role once.
+
+It replaces the `sandbox/*` Actions ([Action boxes](../action_service/sandbox/README.md)), which the
+`claude-ai` caller uses to run commands on the cluster. **Keep those working for `claude-ai` until it
+has moved.** No template step comes first.
+
+```text
+CreateEnvironment {name: build-1, actingIdentityUid: A, spec: {kubernetes: {pod: {
+  resources: {cpu: "2", memory: 4Gi, ephemeralStorage: 24Gi},
+  workspace: {scratch: {sizeLimit: 20Gi}}}}}} → {uid: E}
+```
+
+Field names are illustrative. Start with a Kubernetes Pod, its resources and its workspace.
+VMs, image choice, placement and retained Volumes come later as new fields.
+
+1. **Choose workspace storage.** Undecided. Proposal: scratch first, then retained Volumes.
+   The spec's workspace is a choice between them. Omitting it is an error.
+   - **Scratch:** a disk-backed `emptyDir`. It belongs to one Pod, so attaching it needs no Volume
+     permission. Suspending loses the files: consider allowing only deletion, with idle suspend
+     and wake refused. Require ephemeral storage requests and limits. Test node accounting for
+     logs, writable layers and scratch. Eviction can lag writes.
+   - **Retained Volume:** record the creator's Identity UID and let a caller attach and delete
+     Volumes it created ([Volume grants](#agent-volume-grants)). This also keeps a checkout
+     between Pods. It needs cleanup and a storage cap.
+2. **Start without a HarnessStore.** Draft [#28579](https://github.com/agentydragon/ducktape/pull/28579)
+   removes the native Session store but still requires a workspace Volume. Verify startup without
+   either.
+3. **Authorize the caller.** `CreateEnvironment` [accepts only services](../controlplane/environments/internal/service/management.go)
+   today. Accept the delegated caller, require its UID to match the acting Identity and check the
+   spec against its grant. An Action argument schema cannot check that UID relationship. Cap
+   Environments and their lifetime per Identity, because nobody reviews these launches. Scope
+   readiness, execution and deletion to the authorized target.
+4. **Run a bounded command and prove it in staging.** Proposed: add a unary RPC to Environments or
+   Runtime Gateway that runs one command within time and output limits, and generate its Action like
+   the others. The Action Service then needs no stream handling of its own. After authenticated
+   readiness, the RPC holds [OpenSession](../env/api/executor.proto) for one command and pins the
+   incarnation. Recheck the
+   [Identity binding](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
+   at dispatch. Report an uncertain start without retrying it.
+   - From MCP, print distinct markers to stdout and stderr and exit 7. Check both and the exit
+     code. Delete the Environment and verify that capacity returns, including after a timeout.
+     Inspect Action receipts for automatic approval throughout.
+   - Give B the same role. B must fail to launch as A, or to execute on or delete A's Pod. If
+     Volumes are included, B must fail to attach A's. Reject an over-budget request before
+     reserving resources.
+5. **Move `claude-ai`, then remove the `sandbox` group.** Cover what it uses today: `create`, `exec`,
+   `get`, `list` and `dispose`. Meet the box
+   [recovery](task_dag.md#action_build_box_lifecycle--recover-and-clean-up-command-boxes) and
+   [storage](task_dag.md#action_build_box_storage--size-storage-for-build-boxes) needs on
+   Environments. Watch a `claude-ai` conversation do its work on the new path. Then delete the group,
+   its executor and the Action Service's own Pod and `pods/exec` permissions.
+6. **Later: launch workers with their own Identity.** `launch_sandbox` is being deleted without a
+   replacement for this (operator, 2026-12-28). Until then, use manually approved `environments/create`
+   with an existing Identity. [`AGENT_IDENTITY_PROVISIONING`](task_dag.md#agent_identity_provisioning--let-agents-request-new-identities-and-permissions) covers the rest.
+
 ### Finish operator storage rollout
 
-**Merged, 2026-12-28.** See the [typed API](../controlplane/environments/api/environment_service.proto),
-[pool accounting and Volume recovery](../controlplane/environments/internal/service/SPEC.md#storage-pools),
-[app inventory, selection and launch retries](../frontend/SPEC.md#runtime-diagnostics)
-and [storage Actions](../action_service/SPEC.md#session-delegation-actions).
-The [staging configuration](../../cluster/cdk8s/agentplane/staging.py) grants
-all live Identities pool reads and [caller-Identity auto-approval](../action_service/README.md#execution-profiles).
-Pool reads confer no Volume access. Auto-approval covers Actions running as the
-caller; the backend still checks that caller's grants. Service execution needs
-separate approval. These changes establish the contracts and staging policy.
-The operator workflow still needs an end-to-end check.
-
-**Still to verify or enable:**
-
-1. **Activate storage Actions in staging.** [#28672](https://github.com/agentydragon/ducktape/pull/28672)
-   is separate from the merged Action definitions and
-   [unary Volume manager role](../controlplane/environments/internal/service/SPEC.md#independent-volumes).
-   Verify the deployed catalog, resolved profiles and effective permissions:
-   a caller can list pools, a delegated Volume call fails,
-   and the reviewed service profile can manage Volumes. Never retry a denied
-   delegated request as the service.
-2. **Support paired launch and cleanup.** The
-   [orchestration launcher](../action_service/orchestration_v1/README.md#the-contract)
-   still needs a reviewed path for an explicit workspace and HarnessStore.
-   Test attachment authority separately from allocation. Verify cleanup of a
-   suspended launch by exact Environment UID, release of reservations after
-   teardown and independent retirement of approved disposable Volumes.
-3. **Verify both operator pools.** Staging's `hdd-local` and `ssd-local` were
-   observed Ready and Synced without ceilings. Run the
-   [disposable workspace check](../../cluster/providers/agentplane/README.md#staging-rollout-and-operator-smoke-check)
-   on each. Verify one charge across retries and a marker surviving Pod
-   replacement. Get operator approval before deletion. Confirm retirement,
-   release of the charge and the retained PVs left for cleanup.
-4. **Default the app to explicit allocations.** [#28606](https://github.com/agentydragon/ducktape/pull/28606)
-   would set both slots in the staging Pod presets. Verify a fresh launch,
-   a reused workspace, and recovery after a lost reply without reallocating.
-5. **Retire implicit allocation.** Today omitted slots can still allocate
-   unpooled Volumes from the template. Move remaining callers to explicit UIDs
-   before removing **Template default**. Then require UIDs for required slots
-   and leave omitted optional slots empty. Follow the
-   [unpooled inventory and retirement procedure](../controlplane/environments/internal/service/SPEC.md#roll-out-storage-pools)
-   before requiring pools on all active records.
+1. **Check the launch form in a browser.** Start from a [staging preset](../../cluster/cdk8s/agentplane/staging.py).
+   Launch with fresh Volumes, then reuse an existing workspace. Simulate a
+   lost reply and check that the form retries with the original UIDs and
+   incurs no second charge. The [service smoke check](../../cluster/providers/agentplane/README.md#staging-rollout-and-operator-smoke-check)
+   exercises storage and reattachment but does not cover the form.
+2. **Retire unpooled Volumes.** New ones already require a pool. Follow the
+   [inventory and retirement procedure](../controlplane/environments/internal/service/SPEC.md#roll-out-storage-pools)
+   before requiring pools on historical records that are still active. Preserve
+   their retries, reattachment and cleanup until then.
+3. **Retire implicit allocation.** Staging already refuses a launch that omits a
+   required slot. Once `launch_sandbox` is gone, remove the template claim lifecycle that applies with
+   `independent_volume_defaults` off. Leave omitted optional slots empty.
 
 ### Enable the builder workflow
 
@@ -91,29 +122,26 @@ ephemeral storage budget.
 ```text
 CreateVolume {uid: W, poolUid: P, purpose: VOLUME_PURPOSE_WORKSPACE,
   layout: VOLUME_LAYOUT_DIRECTORY_TREE, capacityBytes: "21474836480"} → {volume: {uid: W}}
-pod = {containers: [{name: executor, securityContext: {readOnlyRootFilesystem: true},
-  resources: {requests: {cpu: 500m, memory: 1Gi, ephemeral-storage: 4Gi},
-              limits: {cpu: "2", memory: 4Gi, ephemeral-storage: 24Gi}},
-  volumeMounts: [{name: tmp, mountPath: /tmp}]}],
-  volumes: [{name: tmp, emptyDir: {sizeLimit: 20Gi}}]}
-CreateEnvironment {name: build-1, actingIdentityUid: A, workspaceVolumeUid: W,
-  compute: {kubernetesPod: pod}} → {uid: E}
+pod = {resources: {cpu: "2", memory: 4Gi, ephemeralStorage: 24Gi},
+  workspace: {volumeUid: W}, tmp: {sizeLimit: 20Gi}}
+CreateEnvironment {name: build-1, actingIdentityUid: A,
+  spec: {kubernetes: {pod: pod}}} → {uid: E}
 # Wait for readiness, build in W and close the execution stream.
 DeleteEnvironment {environmentUid: E} → {}
 # Wait for W to detach. W stays charged to P until retirement.
-CreateEnvironment {name: build-2, actingIdentityUid: A, workspaceVolumeUid: W,
-  compute: {kubernetesPod: pod}} → {uid: F}
+CreateEnvironment {name: build-2, actingIdentityUid: A,
+  spec: {kubernetes: {pod: pod}}} → {uid: F}
 ```
 
-**Current: operator app launches a native Session.** A manager can supply a
-pair with a template today. Preset defaults and reviewed launch via Actions
-are separate rollout steps. For an existing workspace, skip the first call.
+**Current: operator app launches a native Session.** The staging presets
+request a 50 GiB workspace and a 5 GiB HarnessStore in the template’s pool.
+For an existing workspace, skip the first call.
 
 ```text
 CreateVolume {uid: V, poolUid: D, purpose: VOLUME_PURPOSE_WORKSPACE,
   layout: VOLUME_LAYOUT_DIRECTORY_TREE, capacityBytes: "53687091200"} → {volume: {uid: V}}
 CreateVolume {uid: H, poolUid: D, purpose: VOLUME_PURPOSE_HARNESS_STORE,
-  layout: VOLUME_LAYOUT_DIRECTORY_TREE, capacityBytes: "8589934592"} → {volume: {uid: H}}
+  layout: VOLUME_LAYOUT_DIRECTORY_TREE, capacityBytes: "5368709120"} → {volume: {uid: H}}
 CreateEnvironment {name: review-1, template: environment-tools, actingIdentityUid: I,
   workspaceVolumeUid: V, harnessStoreUid: H} → {uid: G}
 CreateSession {sessionId: S, identity: {uid: I}, spec: {cwd: /state/workspaces/project,
@@ -133,7 +161,7 @@ CreateSession {sessionId: S, identity: {uid: I}, spec: {cwd: /state/workspaces/p
   for each Volume. For a builder's own workspace, match the stored creator,
   effective caller and proposed acting Identity by UID. Unknown provenance
   and operator-created Volumes fail that test. Check compatibility, including
-  [node affinity](../controlplane/environments/docs/sandbox_storage.md), and
+  [node affinity](../controlplane/environments/docs/environment_storage.md), and
   exclusive reservation before launch.
 - **Delete.** Allow cleanup of disposable workspaces only with a current rule
   matching pool, purpose and creator. Require an explicit creator selector:
@@ -145,9 +173,24 @@ CreateSession {sessionId: S, identity: {uid: I}, spec: {cwd: /state/workspaces/p
 
 ### Typed launch
 
-Let callers specify compute without naming a mutable
-[template](../controlplane/environments/templatespec/types.go). App presets
-and guide recipes supply editable starting values. Show resolved settings,
+**Decided (operator, 2026-12-28).**
+
+- Callers pass a full spec. The service validates it and checks it against what the caller may do.
+  A template is a convenience for filling in a spec, never a requirement.
+- The spec is Agentplane's own typed message with a `oneof` per backend. The Kubernetes variant
+  exposes Kubernetes-shaped details. Another backend, such as Docker, would be another variant.
+- Agentplane manages the images it ships, such as the Environment Runtime and executor, and keeps
+  them current. They are not caller fields. Flux image automation could write their versions to a
+  ConfigMap. Today it pins them [inside each template](../../cluster/k8s/agentplane-staging/image-pins/kustomization.yaml).
+- A running Environment picks up new images on suspend and resume, as today.
+
+**Proposed.** Put Pod and VM inside the Kubernetes variant. Give each field a caller can set an
+explicit message field instead of embedding a [Pod or VM spec](../controlplane/environments/templatespec/types.go).
+Copy a template's values into the Environment at creation, so later template edits do not reach it.
+Today each start [rereads the template](../controlplane/environments/SPEC.md). Start by listing the
+fields that current templates use.
+
+App presets and guide recipes supply editable starting values. Show resolved settings,
 acting Identity and requested grants for review. Persist the checked spec
 for retries and wake, return it in `GetEnvironment` and explain unsupported
 combinations. Start with actionable errors rather than a discovery RPC.
@@ -167,7 +210,7 @@ defaults for unlisted optional fields. Deny on missing or stale policy.
   [eviction](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/#setting-requests-and-limits-for-local-ephemeral-storage)
   can lag writes. Use quotas where limits must be hard.
 - The service supplies security settings, credentials, retained mounts and
-  [executor and proxy images](../../cluster/cdk8s/agentplane/environment_sandbox.py).
+  [executor and proxy images](../../cluster/cdk8s/agentplane/environment_pod.py).
   Pin digests for retries of one incarnation. Verify that replacement,
   resume and automatic wake pick up new pins with the same Volume UIDs.
 
@@ -191,6 +234,16 @@ reference on that record. Verify the expected `kube-system` namespace UID as
 a cross-check; cloned snapshots can share it.
 
 ## Decisions still needed
+
+- **Command filesystem.** The operator wants Agentplane to manage the executor binary and users to
+  choose the filesystem their commands see, and leans toward running a mounted Agentplane binary
+  in the user's image if that works (2026-12-28). Pods already start the
+  [executor from a separate image volume](../../cluster/cdk8s/agentplane/environment_pod.py).
+  Trial Debian, Alpine and a minimal image before deciding. Check the shell, non-root home, CA
+  certificates and whether the binary needs system libraries. Claude runs its commands in its own
+  container, so it also needs its harness mounted there
+  ([delivery decision](task_dag.md#runner_harness_delivery_design--choose-how-runners-obtain-harness-binaries)).
+  A VM root image needs a kernel and boot setup, so an ordinary container image cannot serve.
 
 - **Launch and quotas.** Allow ranges for CPU, memory and scratch, or require
   exact combinations? Does each builder need an individual quota? If compute

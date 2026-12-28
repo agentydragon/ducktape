@@ -96,7 +96,8 @@ func TestLoadReadsTheFileTheSecretAndDefaults(t *testing.T) {
 		c.EnvironmentServiceRequestTimeout() != 12*time.Second || s.GetHistoryServiceTarget() != "history.test.invalid:9090" {
 		t.Fatalf("settings were not read: %v", s)
 	}
-	if s.GetListenAddress() != "127.0.0.1:8080" || c.SystemStatusTimeout() != 5*time.Second ||
+	if s.GetThreadPageSize() != 200 || s.GetNoticePageSize() != 100 ||
+		s.GetListenAddress() != "127.0.0.1:8080" || c.SystemStatusTimeout() != 5*time.Second ||
 		c.HTTPReadHeaderTimeout() != 10*time.Second ||
 		c.SessionDispatcherRequestTimeout() != 20*time.Second || c.HistoryServiceRequestTimeout() != 20*time.Second ||
 		c.EgressAdminRequestTimeout() != 5*time.Second || c.ShutdownDrainTimeout() != 5*time.Second {
@@ -355,7 +356,7 @@ func TestFrontendConfig(t *testing.T) {
 			}},
 			"tempo_datasource_uid",
 		},
-		"one Sandbox Identity key": {
+		"one Environment Identity key": {
 			map[string]any{"langfuse_search": func() map[string]any {
 				l := langfuse()
 				l["sandbox_identity_metadata_key"] = "identity"
@@ -386,7 +387,7 @@ func TestFrontendConfig(t *testing.T) {
 	}
 	if got := c.Settings.GetFrontendConfig().GetLangfuseSearch(); got.GetSessionMetadataKey() != "attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id" ||
 		got.SandboxIdentityMetadataKey != nil {
-		t.Fatalf("Langfuse settings = %v, want the Session key default and no Sandbox Identity filter", got)
+		t.Fatalf("Langfuse settings = %v, want the Session key default and no Environment Identity filter", got)
 	}
 }
 
@@ -407,6 +408,24 @@ func TestOIDCComesFromTheFileAndSecretInputs(t *testing.T) {
 	if c.OIDC == nil || c.OIDC.Issuer != "https://auth.example.test/application/o/agentplane/" || c.OIDC.ClientSecret != "client-secret" ||
 		c.OIDC.SessionMaxSeconds != 604800 || c.OIDC.TokenRenewBeforeSeconds != 0 {
 		t.Fatalf("OIDC settings = %+v", c.OIDC)
+	}
+}
+
+func TestPageSizes(t *testing.T) {
+	settings := requiredSettings()
+	settings["thread_page_size"], settings["notice_page_size"] = 2, 1
+	writeSettings(t, settings)
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Settings.GetThreadPageSize() != 2 || c.Settings.GetNoticePageSize() != 1 {
+		t.Fatal("configured page sizes were not loaded")
+	}
+	for field, maximum := range map[string]int{"thread_page_size": 200, "notice_page_size": 100} {
+		for _, invalid := range []int{0, maximum + 1} {
+			refused(t, func(s map[string]any) { s[field] = invalid }, field)
+		}
 	}
 }
 

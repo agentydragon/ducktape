@@ -1,8 +1,7 @@
 # Agentplane TODOs
 
 - [ ] Follow up on shared storage contention when interpreting Agentplane latency and
-      archive headroom. Track the [DRBD read-ahead change](https://github.com/agentydragon/ducktape/pull/25929)
-      and [DNS loss](https://github.com/agentydragon/ducktape/issues/25665) (capture both
+      archive headroom. Track [DNS loss](https://github.com/agentydragon/ducktape/issues/25665) (capture both
       ends of a failed exchange and evaluate a reversible RX ring trial on one worker).
       Check [heartbeat loss](https://github.com/agentydragon/ducktape/issues/24930) and
       [volume server OOMs](https://github.com/agentydragon/ducktape/issues/25209) before
@@ -14,12 +13,11 @@
       they keep consuming PR API budget for days. Consider ending or shortening a watch once its PR
       is merged or closed, and deleting expired `subscription` rows (760 then), which nothing removes.
 
-- [ ] Release Sandbox volumes Agentplane no longer needs, once Volumes are decoupled from
-      Environments. Sandbox state/workspace PVCs use `piraeus-hdd-local` (`Retain`), so deleting a
-      Sandbox leaves a Released PV whose LINSTOR resource keeps disk and a per-node DRBD port. On
-      2026-12-16, 87 such volumes filled `wyrm2`'s port range and blocked every new Sandbox there;
-      107 were deleted by hand. Decide which owner deletes the PV when a Volume is deleted (and
-      whether Environment deletion offers it; see `LINKED_DELETE_RULES` in
+- [ ] Release the storage behind deleted Volumes. `DeleteVolume` removes the PVC, but state and
+      workspace PVCs use `piraeus-hdd-local` (`Retain`), so a Released PV stays behind and its
+      LINSTOR resource keeps disk and a per-node DRBD port. On 2026-12-16, 87 such volumes filled
+      `wyrm2`'s port range and blocked every new Sandbox there; 107 were deleted by hand. Decide
+      which owner deletes the PV (and whether Environment deletion offers it; see `LINKED_DELETE_RULES` in
       [task DAG](plans/task_dag.md)), and alert on Released PVs piling up until then.
 
 - [ ] Check settings protos (`agentplane/*/config.proto`) for breaking changes in CI: `buf breaking`
@@ -45,17 +43,12 @@
     `PutSandboxLauncherGrant` (`policy/api/policy_service.proto`); `ListSandboxPresets`,
     `GetSandboxForm`, `SandboxPreset` and `NewSandboxDefaults` (`app/`); `SandboxDestination`
     (`proto/identity.proto`).
-  - Dispatcher columns: `mailbox_entry.sender_sandbox{,_uid}` and the `sandbox_name`/`sandbox_uid`
+  - Dispatcher columns: `mailbox_entry.sender_sandbox{,_uid}` and the `environment_name`/`sandbox_uid`
     columns ([baseline](controlplane/session_dispatcher/migrations/00056_baseline.sql)). Rename them in new
     migrations that old and new replicas can both run against.
   - Decide one noun, Session or Thread, for the same object across the APIs.
-  - Settings fields (`sandbox_namespace`, `NewSandboxDefaults`, `env/config.proto`'s `Sandbox`) wait for protobuf settings adoption: settings
+  - Settings fields (`sandbox_namespace`, `NewSandboxDefaults`, `env/config.proto`'s `Sandbox`). Settings
     files are keyed by field name.
-
-- [ ] Replace the string-tagged PolicySet rule schema with a typed protobuf `oneof` or enum. A
-      `oneof` could represent each rule's fields directly; decide how to evolve stored policies,
-      Kubernetes declarations and PolicyService clients together, including unknown future variants.
-      Today the CRD validates the string while generated clients expose only `string`.
 
 - [ ] Recheck staging query plans after applying the candidate indexes. Before the first GitHub
       fanout index, `EXPLAIN ANALYZE` used `github_delivery_position_repository`, filtered 271,937
@@ -77,12 +70,6 @@
       accepting weaker or unordered delivery ordering remains open. Sampler plans now use the
       active-process, live-cell and intent indexes; collect post-index stats before adding more.
 
-- [ ] Add Session model and reasoning-effort changes to the CLI and MCP using the existing
-      Dispatcher RPCs. Resolve which execution profiles these Actions may use and how each is
-      authorized, and how callers observe applied, no-op, and failed changes in History
-      ([Session tool surface convergence](plans/task_dag.md#session_tool_surface_convergence_design--review-a-common-agentplane-tool-surface)).
-      Preserve the existing orchestration operations until the review explicitly replaces or retires
-      their distinct authority path ([Session tool consolidation](plans/task_dag.md#session_tool_surface_consolidation--consolidate-orchestration-and-session-delegation)).
 - [ ] Consider an entry cap and retention for Session mailboxes; they start unbounded
       ([`DISPATCHER_MAILBOX_LIMITS`](plans/task_dag.md)).
 - [ ] Review [Gaffer CI authority](plans/gaffer_private_push.md#before-extending-access)
@@ -141,13 +128,10 @@
       and last upstream error; and make upstream body/error text consistent across error construction paths
       (showing the upstream text is acceptable). Design TBD.
 
-- [ ] Expand [Sandbox resource readings](controlplane/environments/SPEC.md#sandbox-resource-readings) to
+- [ ] Expand [Sandbox resource readings](controlplane/environments/SPEC.md#environment-resource-readings) to
       custom guest mounts, and writable scratch pressure. Keep guest,
       launcher, backing filesystem, and storage pool readings separate.
-- [ ] Low priority: explore retaining multiple [Firecracker checkpoints](firecracker/SPEC.md)
-      per Environment. Keep one default resume point and make rollback to an older checkpoint
-      explicit: restoring guest memory and disks cannot undo external effects.
-- [ ] Verify that [staging's enabled Mimir queries](controlplane/environments/SPEC.md#sandbox-resource-readings)
+- [ ] Verify that [staging's enabled Mimir queries](controlplane/environments/SPEC.md#environment-resource-readings)
       return fresh cAdvisor memory and kubelet filesystem PVC readings for a running Sandbox.
 - [ ] Show recent OOM and eviction evidence with its source and retain it across workload replacement.
 - [ ] Defer historical Sandbox charts until needed. A Grafana dashboard may suffice.
@@ -177,12 +161,12 @@
       whether Langfuse Sessions should mean Agentplane Sessions only. Verified `agentplane.*` metadata is not
       affected by any of these. Contract: [LLM ingress README](llm_ingress/README.md).
 
-- [ ] Keep thread transcripts current for chatty central-sampler Sessions. On 2026-12-17 one 8-hour
+- [ ] Keep Session summaries current for chatty central-sampler Sessions. On 2026-12-17 one 8-hour
       staging Session held about 5M History events: about 1.8M each of `BOUNDARY_RECORD` and
       `EXECUTION_PROGRESS` and 1.4M `TEXT_DELTA`, about three per generated token (1.65M completion tokens,
-      mostly reasoning). The History fold advanced one 1,000-event page per 5–9 s cycle, so the transcript
-      ran about 30 minutes behind and a failed turn looked mid-turn. (1) Read why each provider stream chunk
+      mostly reasoning). The History fold advanced one 1,000-event page per 5–9 s cycle and ran about
+      30 minutes behind. The browser now [folds the transcript itself](docs/session_view_sync.md), but
+      summaries still depend on that fold. (1) Read why each provider stream chunk
       becomes a `BoundaryRecord` and an `ExecutionProgress` twin, and who reads them; consider coalescing
       chunks while keeping raw evidence. (2) Profile one fold cycle before changing page size or
-      pages per cycle. (3) Show fold lag on the thread page (fold checkpoint vs stored `last_cursor`)
-      so a lagging transcript is labelled rather than looking live.
+      pages per cycle.

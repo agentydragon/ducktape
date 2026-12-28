@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { type SessionListItem } from "../inventory";
 import {
-  type SessionListItem,
   changeModel,
   changeReasoningEffort,
   CommandSubmissionRefused,
   interruptTurn,
   getDispatch,
   submitInput,
-} from "../client";
+} from "../dispatcher_client";
 import { displayableError } from "../../transport/client";
 import { watchDispatches } from "./dispatch_watch";
 import { DeliveryState, type Dispatch } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
@@ -97,7 +97,7 @@ export function useThreadCommands(
             return;
           }
           // Only a missing live receipt for a Session-addressed command permits an exact retry.
-          // Dispatcher serializes the command ID and fences admission on the Session's immutable Sandbox UID.
+          // Dispatcher serializes the command ID and fences admission on the Session's immutable Environment UID.
         }
         if (!(await store.markAttempted(id, value.attempted ? value.command : undefined)) || signal.aborted) return;
         const operation = value.command.operation;

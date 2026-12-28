@@ -87,7 +87,7 @@ Follow react-query's mutation model and the records the services already watch; 
   change has run 1 s with none on screen, the topbar's spinner lists it by its label (`transport/change_views.ts`). No
   component-level busy flags (`useState<string | null>` of the id in flight) or page-wide error slots: they track one
   change at a time and lose the others. Example: `useActionDecision` in `actions/requests.tsx`.
-- Work that outlives its RPC (a Sandbox starting or suspending, a Session closing) shows the item's watched status from
+- Work that outlives its RPC (an Environment starting or suspending, a Session closing) shows the item's watched status from
   its record or operation record, not the request's pending state. Where the backend has no status to watch, add one to
   the owning service instead of tracking the work in the browser.
 - Composer commands are the exception: `sessions/commands/local_commands.ts` keeps them in IndexedDB across reloads (`SPEC.md`

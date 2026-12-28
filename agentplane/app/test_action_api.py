@@ -61,7 +61,7 @@ def reject_refresh_token() -> bool:
 
 @pytest.fixture
 def history_writer_namespaces() -> tuple[str, ...]:
-    """These tests have no Sandbox writer; retain only the scripted test writer."""
+    """These tests have no Environment writer; retain only the scripted test writer."""
     return (WRITER.namespace,)
 
 

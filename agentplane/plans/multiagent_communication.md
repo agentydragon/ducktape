@@ -8,7 +8,7 @@ Use the service contracts for current behavior.
 
 - [Dispatcher](../controlplane/session_dispatcher/dispatcher/mailbox.go) checks the sender against
   the Session's recorded execution Identity. For another Identity, it checks
-  [Sandbox targets](../policy/client/inboxaccess/policy.go) under `session_inbox_access`.
+  [Sandbox targets](../policy/client/inboxaccess/policy.go) under its `send_message` grant.
   [Mailbox admission](../controlplane/session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes)
   is separate from command submission.
 - [Session access](../policy/client/sessionaccess/README.md) scopes read, control and creation to the
@@ -60,8 +60,8 @@ rule-level expiry.
   or a model must leave grants intact. Decide whether a standing address resolves to an agent, role,
   mailbox or Session, and when to pin it.
 - Decide which tasks can share files, credentials, lifecycle and budgets under the Sandbox
-  [isolation](../docs/thread_layering.md#sandbox-isolation-boundary) and
-  [persistence](../controlplane/environments/docs/sandbox_storage.md) constraints.
+  [isolation](../docs/session_layering.md#environment-isolation-boundary) and
+  [persistence](../controlplane/environments/docs/environment_storage.md) constraints.
 
 ## Independent permissions and static rules
 
@@ -166,7 +166,7 @@ runner state and standing addresses. Sending to a known address requires no list
 
 For broader creation, bound models, setup, budgets, creator visibility, images, mounts, secrets,
 credentials, PolicySets, resources, fanout, lifetime and later edits. Compare a constrained
-[launch service](../action_service/orchestration_v1/README.md) with admission checks and reviewed
+launch service with admission checks and reviewed
 templates or grants. For native RBAC, account for [workload privileges](https://kubernetes.io/docs/concepts/security/rbac-good-practices/#workload-creation)
 and [create restrictions](https://kubernetes.io/docs/reference/access-authn-authz/rbac/#referring-to-resources).
 A manager might provision a role it cannot exercise. Define further delegation, expiry, revocation

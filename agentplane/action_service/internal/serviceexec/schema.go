@@ -44,11 +44,16 @@ func inputSchema(input protoreflect.MessageDescriptor, depth int) (object, error
 				required = append(required, name)
 				rules.ClearRequired()
 			}
-			nested, err := inputSchema(f.Message(), depth+1)
-			if err != nil {
-				return nil, err
+			if f.Message().FullName() == "google.protobuf.Duration" {
+				// ProtoJSON encodes Duration as a seconds string, not an object.
+				prop["type"] = "string"
+			} else {
+				nested, err := inputSchema(f.Message(), depth+1)
+				if err != nil {
+					return nil, err
+				}
+				prop = nested
 			}
-			prop = nested
 		case protoreflect.BoolKind:
 			prop["type"] = "boolean"
 		case protoreflect.EnumKind:

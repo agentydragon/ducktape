@@ -12,10 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
-    PolicySetSpecForProviderGrants,
-    PolicySetSpecForProviderGrantsHttpMethods,
-)
+from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySetSpecForProviderGrants
 from cdk8s_plus_34 import Group, ISubject, ServiceAccount, k8s
 from constructs import Construct
 
@@ -178,9 +175,7 @@ def seaweedfs_status_egress_rules() -> list[PolicySetSpecForProviderGrants]:
     """
 
     def get(hosts: Sequence[str], paths: Sequence[str]) -> PolicySetSpecForProviderGrants:
-        return Rule.egress(
-            hosts=hosts, methods=[PolicySetSpecForProviderGrantsHttpMethods.GET], paths=paths, cluster_internal=True
-        )
+        return Rule.egress(hosts=hosts, methods=["GET"], paths=paths, cluster_internal=True)
 
     return [
         get(

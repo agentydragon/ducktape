@@ -1,6 +1,6 @@
 # EnvironmentService
 
-`EnvironmentService` owns managed Sandbox creation, template listing, discovery, watches, and
+`EnvironmentService` owns managed Environment creation, template listing, discovery, watches, and
 separately authorized lifecycle and policy mutations. It is a separate gRPC service from the Session Dispatcher,
 served by every Control Plane replica on the shared listener at `sessions:8080`. Its public contract is defined in
 [`agentplane/controlplane/environments/api/environment_service.proto`](../../api/environment_service.proto).
@@ -16,11 +16,11 @@ Its discovery and resume method paths are:
 The receiver admits workload SVIDs naming the live Identity and exact service SVID role grants.
 It rejects Kubernetes bearers and performs no TokenReview. Actions delegation uses a service SVID
 and typed effective-Identity/provenance metadata on explicitly configured methods. Read, management,
-launcher and operator grants remain independent. Identity callers can list/get/watch only Sandboxes
+launcher and operator grants remain independent. Identity callers can list/get/watch only Environments
 whose current acting Identity pin exactly matches their live name and UID. Recreating an Identity
-under the same name does not transfer access; the Sandbox must be explicitly rebound to the new UID.
+under the same name does not transfer access; the Environment must be explicitly rebound to the new UID.
 Credentials for the old UID are refused.
-Use `environment_uid` to select an exact Sandbox. Resolve a name with `GetEnvironmentByName` first.
+Use `environment_uid` to select an exact Environment. Resolve a name with `GetEnvironmentByName` first.
 Absent, replaced and unauthorized targets
 remain `NOT_FOUND`.
 
@@ -38,7 +38,7 @@ and reconnect to observe again. Waiting for readiness is a client operation over
 neither get nor watch requests resume. CLI and Action/MCP wait adapters are separate work.
 
 List requires a limit from 1..100. Identity
-callers page through their visible Sandboxes with a lexical Sandbox-name cursor; it only skips
+callers page through their visible Environments with a lexical Sandbox-name cursor; it only skips
 entries and cannot widen access. Broad direct readers may page over the namespace using a Kubernetes
 continuation token.
 
@@ -46,7 +46,7 @@ continuation token.
 rule or direct operator authority through the shared [lifecycle manager](../../lifecycle/README.md).
 Identity grants cannot override operator stops. Ordinary ServiceAccount self-resume remains denied. Listing or reading a target does not authorize
 changing it. The observed wake generation and opaque resume precondition bind an ordinary request to
-that Sandbox UID and generation; the backend rechecks current identity, policy and state when the
+that Environment UID and generation; the backend rechecks current identity, policy and state when the
 token is used.
 
 Workspace paths and harness/model/effort choices are deployment-configured facts. They are returned
@@ -54,7 +54,7 @@ only when the target's exact template has a published mapping; custom templates 
 these fields as unavailable. The workspace descriptor says whether the configured root is enforced
 by that template's Runner; it does not add a cwd restriction. The current Runner creates missing
 requested cwd directories while materializing a Session.
-Per-target instructions are absent because the Sandbox API has no such field. Platform guidance is a separate source.
+Per-target instructions are absent because the Environment API has no such field. Platform guidance is a separate source.
 
 Readiness, operating mode, stop stage, automatic wake-on-send status and explicit-resume eligibility
 are separate current facts. Explicit-resume eligibility includes a denial reason and is evaluated
@@ -78,7 +78,7 @@ unique names; the store assigns each template a UID. A create may carry an idemp
 with the same spec returns the template it made, and a key whose template is gone stays spent.
 Update and delete name the UID and fail `FAILED_PRECONDITION` once the name holds another template.
 Specs decode strictly into `EnvironmentTemplateSpec` and must pass the controller's own template checks.
-Sandboxes start from these rows, and `ListEnvironmentTemplates`, for Environment launchers and managers,
+Environments start from these rows, and `ListEnvironmentTemplates`, for Environment launchers and managers,
 lists their names. The template-writer RPCs have no HTTP facade.
 
 Call `EnvironmentService.ResumeEnvironment` explicitly, then observe the same target again.
@@ -98,8 +98,8 @@ workflow organization, not isolation.
 by per-environment upserts and UID-fenced removals. List, get, and both watches
 use `EnvironmentDescriptor`, with configuration, observed state, caller-specific actions, and
 Kubernetes diagnostics grouped into separate submessages. Reconnection opens a new set;
-intermediate changes may be coalesced. Exact service SVIDs in `service_readers` can read all Sandboxes;
-the grant authorizes no writes and is not inherited by delegated callers. Identity callers see their own Sandboxes and those covered by an explicit read grant. Their descriptors
+intermediate changes may be coalesced. Exact service SVIDs in `service_readers` can read all Environments;
+the grant authorizes no writes and is not inherited by delegated callers. Identity callers see their own Environments and those covered by an explicit read grant. Their descriptors
 omit automatic-wake eligibility. They expose resume eligibility,
 wake generation and a token only while an explicit rule authorizes resume. A delegated Action's component reader grant is never inherited by the
 effective Identity.

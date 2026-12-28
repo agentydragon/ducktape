@@ -40,7 +40,7 @@ can carry an executor name, a legacy namespace and a matching owner. A retry com
 other admission fields without rewriting that original destination or its History journal pin.
 The public creation request carries no executor destination or expected incarnation.
 Its first fresh Executor `OpenSession` through Environments omits that precondition. Environments resolves the exact
-Sandbox and verifies its current Runtime connection, binds the forwarded request to that
+Environment and verifies its current Runtime connection, binds the forwarded request to that
 incarnation, and returns it in the first response. Before using the execution session, the sampler
 atomically stores that verified incarnation and the execution-session ID under its owner lease.
 All later calls fence on that incarnation. Retained legacy Session configurations keep their
@@ -49,7 +49,7 @@ message. Older readers need UID placement support before new writers are enabled
 immutable configuration,
 independently of changes to the stored incarnation. History announcements carry the derived
 `SandboxDestination` and repeat the placement equality check. The
-Dispatcher requires and supplies the complete execution Identity named by the executor's Sandbox,
+Dispatcher requires and supplies the complete execution Identity named by the executor's Environment,
 retaining it in the immutable configuration across retries and restarts. The authenticated sampler
 actor remains the journal producer identity and is retained separately by History. Deployed History and
 Gateway connections verify the exact receiver service URI and present
@@ -75,7 +75,7 @@ provenance. LLM ingress receives the same typed proof when the connection select
 `auth.agentplane_ingress`; the deployed connection uses the central sampler
 service SVID. Neither JavaScript nor tool arguments can name or override the typed delegation; History
 refuses a push whose announced Identity, Session or journal kind differs from the envelope, and both
-receivers refuse an Identity incarnation that no longer exists, as they refuse a Sandbox whose
+receivers refuse an Identity incarnation that no longer exists, as they refuse an Environment whose
 Identity is gone. Direct Anthropic connections carry no delegation. Executor and Gateway calls stay
 the sampler's own: they are environment-bound, not caller-bound.
 Reusing an identifier with a different payload conflicts. The integration app owns neither this
@@ -136,7 +136,7 @@ Dispatcher routes `SessionSpec.placement=central_sampler_v1` directly to a confi
 native `HarnessHostClient` continues to serve wrapped Codex/Claude selected by
 `environment_hosted.harness`. There is no central-to-native fallback. Initial open
 requires a ready incarnation; later central commands do not wake or wait for executor readiness.
-The executor Sandbox UID is fixed for the Session (V1 requires an exact executor environment). A verified new incarnation of that same Sandbox can be adopted at
+The executor Environment UID is fixed for the Session (V1 requires an exact executor environment). A verified new incarnation of that same Environment can be adopted at
 execution-session initialization, including after suspend and resume.
 
 The executor `OpenSession` initialization handshake has its own positive
@@ -182,7 +182,7 @@ operation that found the lost session is not dispatched, affected process handle
 and the model is notified before later operations can use the fresh session.
 
 An authenticated Gateway may report `ExecutionEnvironmentFailure` after it verifies the exact
-Sandbox UID and refuses a request before forwarding it. Scoped Runtime may report a local
+Environment UID and refuses a request before forwarding it. Scoped Runtime may report a local
 readiness refusal before native dispatch. The catchable error exposes `environment_state` as the
 proto enum name (for example, `"STATE_SUSPENDED"`) and
 `request_outcome: "not_dispatched"`; it never wakes, resumes, provisions or retries the operation.
@@ -194,13 +194,13 @@ the environment is available; no current request is replayed and the JavaScript 
 attached.
 
 A typed `SandboxIncarnationChanged` detail from the authenticated Gateway or Runner permits the
-sampler to adopt a new incarnation only when its Sandbox UID matches the fixed destination. The
+sampler to adopt a new incarnation only when its Environment UID matches the fixed destination. The
 new fence, retirement of old execution handles, and a model-visible notice commit atomically before
 a fresh native session opens. The notice names the old/new incarnation and explains lost process
 state and unknown unfinished outcomes. Buffered process output is retained and central JavaScript
 cells and `store()` / `load()` values remain intact. Workspace preparation may continue into a new
 command immediately; an operation using an old handle is rejected. Previously dispatched mutations
-are never replayed. A plain error string, missing UID, foreign Sandbox UID or unavailable destination
+are never replayed. A plain error string, missing UID, foreign Environment UID or unavailable destination
 does not authorize rebinding. Only one fresh open is attempted per call; if it fails, the durable
 new fence allows a later explicit call to initialize there. Pending provider tool calls receive
 the notice after their tool result and before the next model request.
@@ -254,7 +254,7 @@ it waits for an operator decision.
 The Go delegate handler submits each invocation under the exact Identity retained with its logical
 Session. Neither JavaScript nor Action arguments supply that effective caller. The sampler
 authenticates with its own service SVID and sends the shared typed Session delegation envelope;
-this path needs no Sandbox, executor destination or environment lookup. Executor tools keep their
+this path needs no Environment, executor destination or environment lookup. Executor tools keep their
 existing Gateway path and are only offered when an executor is bound.
 
 A nested intent is committed before submission and supplies the Action idempotency key. For profiled
@@ -649,7 +649,7 @@ restart inside the same Pod, and native process/file handles remain bound to the
 execution session.
 
 **Deviation:** `exec_command` omits upstream's approval parameters (`sandbox_permissions`,
-`justification`, `prefix_rule`); Agentplane's Sandbox, egress and Action Service own those
+`justification`, `prefix_rule`); Agentplane's Environment, egress and Action Service own those
 boundaries, and sampler approvals are out of scope.
 
 TODO: Revisit the approval parameters upstream `exec_command` includes if the sampler gains an
@@ -715,7 +715,7 @@ remain fenced, including late writes from the old generation. During shutdown, l
 a five-second timeout; an unreleased owner remains fenced by lease expiry. Shutdown waits for
 ownership acquisition and release to finish.
 
-Executor failure leaves continuation and retained conversation outside the failed Sandbox.
+Executor failure leaves continuation and retained conversation outside the failed Environment.
 
 The conversation records the actual Code Mode host process generation after its logical Session
 opens. A host restart within one Pod rotates that generation. Before the next model step, a new
@@ -823,7 +823,7 @@ Abandoned handles are excluded from scheduling and global blocking but remain in
 an uncaught rejection produces the normal `Script failed` result for the model to handle.
 
 After an ordinary connection failure, a later explicit executor tool call may reconnect under the
-current Sandbox incarnation fence and resume the same retained exec-server session, or follow the
+current Environment incarnation fence and resume the same retained exec-server session, or follow the
 authenticated incarnation-change initialization described above. The failed
 call itself is never replayed. Only cursor-based `process/read` may be retried within its original
 call, because it does not consume remote output. If idle process reconciliation exhausts its
@@ -831,7 +831,17 @@ reconnect window or its retried read also fails, it marks that process abandoned
 observed cursor and buffered output, then lets the scheduler continue. Failures to persist operation results,
 native frames, or ownership state remain operational failures rather than catchable remote tool
 errors.
-Nested `view_image` has no external effect: missing, unreadable, oversized (over 32 MiB)
+The Sampler's `tool_budgets` block controls nested tool waits and image sizes. Older settings
+files may omit it for the defaults below. Supply all four fields together. Keep the defaults
+during rollout because older Samplers ignore the block.
+
+- `foreground_yield_ms` (30000, minimum 250) caps `exec_command` and nonempty `write_stdin`.
+- `background_yield_ms` (300000, minimum 5000) caps empty `write_stdin` polls.
+- `view_image_bytes` limits raw file bytes before and during reading (1–33554432, default 32 MiB).
+- `prompt_image_input_bytes` limits each inline image's base64 payload before decoding
+  (1–1073741824, default 1 GiB). The separate Code Mode frame and image resizing limits still apply.
+
+Nested `view_image` has no external effect: missing, unreadable, oversized
 or non-image files reject the cell's tool promise with upstream's message and resolve the intent.
 Its reads and result journal digests, not image bytes. Images a cell emits are prepared like upstream
 tool output (bounded to high- or original-detail size, labelled with their real MIME type) before
@@ -860,7 +870,7 @@ cursor and buffered output for inspection, but retains no runtime slot. Truly ru
 live JS cells retain a runtime slot.
 
 A transport failure during cursor-based `process/read` permits one read retry within the
-call's deadline. The sampler resumes the retained exec-server session under the same Sandbox
+call's deadline. The sampler resumes the retained exec-server session under the same Environment
 incarnation fence and reuses the read intent, process ID and cursor. The read does not consume remote
 output; only its durable result advances the sampler's cursor. An expired session, changed session
 ID, failed reconnect or second transport failure settles the affected intent and process as unknown.
@@ -884,7 +894,7 @@ The exact native rejection `unknown session id <retained-id>` with JSON-RPC code
 session loss only when both its native response frames and semantic rejection result are durably
 recorded. The sampler then abandons live process handles while retaining observed output, clears the
 stale session binding, and durably records a model notice before opening a fresh exec-server session
-under the same Sandbox incarnation. If the model's outer exec call is still pending, the notice is
+under the same Environment incarnation. If the model's outer exec call is still pending, the notice is
 queued and appended after that call's tool result, before the next sample; otherwise it is appended
 directly. The operation that discovered the lost session is returned as not dispatched and is never
 replayed; only later model-requested operations may use the fresh session. A generic `Unavailable`,
@@ -945,17 +955,17 @@ same transaction, fencing late writes and forcing a new logical JavaScript sessi
 The continuation cannot access prior `store()` / `load()` values or live-cell handles; old shared-host
 memory may remain inaccessible until that host exits. Operator recovery never retries an uncertain
 executor operation or the provider request it explicitly abandoned. An optional operator-supplied `replacement_incarnation_uid` rebinds only the
-incarnation of the same Sandbox, clears retained native-session identity, and records old/new UIDs
+incarnation of the same Environment, clears retained native-session identity, and records old/new UIDs
 after old handles are abandoned. Ordinary same-Sandbox incarnation changes can also rebind automatically at initialization as described
 above; this operator path remains for a blocked Session. See [blocked Session recovery](docs/blocked_session_recovery.md).
 
 The sampler uses one generated typed `Executor` client for direct local-test and Gateway targets.
-The `Executor` service contract terminates at the Sandbox's Runner, which reaches only its configured
+The `Executor` service contract terminates at the Environment's Runner, which reaches only its configured
 loopback adapter; Gateway proxies the same service after authorizing the sampler and checking the
-Sandbox UID and incarnation. The configured Gateway target is the stable `runtime-gateway` Service;
-each replica routes to its local Runner connection using the Sandbox UID and incarnation. No
+Environment UID and incarnation. The configured Gateway target is the stable `runtime-gateway` Service;
+each replica routes to its local Runner connection using the Environment UID and incarnation. No
 caller-chosen executor URL crosses the API. The Runner's adapter holds its local WebSocket on the server-streaming
-`OpenSession` connection. An active stream blocks executor Sandbox autosuspend until it closes.
+`OpenSession` connection. An active stream blocks executor Environment autosuspend until it closes.
 Dispatcher does not relay tools.
 
 The adapter limits open or opening `OpenSession` streams per Runner via
@@ -967,7 +977,7 @@ to 30 seconds, after which pinned Codex 0.171.0 expires it and terminates remain
 the [Executor API resource and lifecycle contract](../env/runtime/execution/SPEC.md) for connection budgets
 and ownership.
 
-Each unary operation carries the sampler's Sandbox scope, execution-session ID and durable nested
+Each unary operation carries the sampler's Environment scope, execution-session ID and durable nested
 intent ID as `request_id`. The ID correlates the typed call and its exact native-frame evidence; it
 does not provide deduplication or a cached receipt. A lost reply to a mutation remains unknown and
 the JavaScript promise is rejected without replay. Cursor-based `process/read` may reconnect to the

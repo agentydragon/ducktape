@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { IDBDatabase, IDBFactory } from "fake-indexeddb";
 import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
-import type * as ThreadClientModule from "./client";
+import type * as InventoryModule from "./inventory";
+import type * as Dispatcher from "./dispatcher_client";
 import { Code, ConnectError } from "@connectrpc/connect";
 import {
   ThreadPayloadField,
@@ -12,7 +13,7 @@ import {
 } from "../../history_service/api/history_service_pb";
 import { AutosuspendBlockerSchema } from "../../proto/environment_lifecycle_pb";
 import { DurationSchema, TimestampSchema, timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { changedSandbox, readySandbox, suspendedSandbox } from "../testing/sandbox";
+import { changedSandbox, readySandbox, suspendedSandbox } from "../environments/testing/environment";
 import {
   EnvironmentConditionSchema,
   EnvironmentPhase,
@@ -55,9 +56,9 @@ import {
   type DispatchWorksetSchema,
   SessionStatus_Materialization,
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
-import type * as SandboxClientModule from "../sandboxes/client";
+import type * as SandboxClientModule from "../environments/client";
 import { LANGFUSE_SEARCH_SETTINGS } from "../observability/langfuse_search_fixture";
-import { threadMetadataRoute } from "../testing/thread_metadata";
+import { threadMetadataRoute } from "./testing/thread_metadata";
 import * as appConfigClient from "../app_config/client";
 import {
   submitInput,
@@ -66,11 +67,11 @@ import {
   interruptTurn,
   getDispatch,
   listSessionDispatches,
-  getThread,
-} from "./client";
-import { resumeSandbox } from "../sandboxes/client";
+} from "./dispatcher_client";
+import { getThread } from "./inventory";
+import { resumeSandbox } from "../environments/client";
 import { historyRows, rowKey } from "./history/rows";
-import { SandboxesLiveProvider, useRequiredSandboxesLive } from "../sandboxes/live";
+import { SandboxesLiveProvider, useRequiredSandboxesLive } from "../environments/live";
 import { SessionsLiveProvider, useRequiredSessionsLive } from "./live";
 import { LocalCommands } from "./commands/local_commands";
 import { STREAMING_CURSOR } from "../../../util/frontend/markdown";
@@ -104,19 +105,22 @@ function dispatchFixture(fields: MessageInitShape<typeof DispatchSchema>): Dispa
   return create(DispatchSchema, { sessionId: THREAD.metadata.threadId, ...fields });
 }
 
-type SessionListItem = ThreadClientModule.SessionListItem;
+type SessionListItem = InventoryModule.SessionListItem;
 
-vi.mock("./client", async (importOriginal) => ({
-  ...(await importOriginal<typeof ThreadClientModule>()),
+vi.mock("./dispatcher_client", async (importOriginal) => ({
+  ...(await importOriginal<typeof Dispatcher>()),
   submitInput: vi.fn(),
   changeModel: vi.fn(),
   changeReasoningEffort: vi.fn(),
   interruptTurn: vi.fn(),
   getDispatch: vi.fn(),
   listSessionDispatches: vi.fn(),
+}));
+vi.mock("./inventory", async (importOriginal) => ({
+  ...(await importOriginal<typeof InventoryModule>()),
   getThread: vi.fn(),
 }));
-vi.mock("../sandboxes/client", async (importOriginal) => ({
+vi.mock("../environments/client", async (importOriginal) => ({
   ...(await importOriginal<typeof SandboxClientModule>()),
   resumeSandbox: vi.fn(),
 }));
@@ -325,7 +329,7 @@ beforeEach(async () => {
       environmentRoute.route,
       ...threadWatches.routes,
       dispatchRoute.route,
-      rpcRoute(AppService.method.listDraftThreads, () => create(AppService.method.listDraftThreads.output)),
+      rpcRoute(AppService.method.listDraftPresence, () => create(AppService.method.listDraftPresence.output)),
       rpcRoute(AppService.method.listThreadDrafts, () =>
         create(AppService.method.listThreadDrafts.output, { accountKey: "test-operator" })
       ),
@@ -374,7 +378,7 @@ it("offers a Grafana trace link from the thread menu when configured", async () 
   expect(new URL((link as HTMLAnchorElement).href).searchParams.get("panes")).toContain("span.session.id");
 });
 
-it("offers a Sandbox-scoped Langfuse link from the active Thread menu", async () => {
+it("offers an Environment-scoped Langfuse link from the active Thread menu", async () => {
   const link = menuItem(await threadMenuItems(), "Identity LLM traces Langfuse");
   expect(link).toBeInstanceOf(HTMLAnchorElement);
   const url = new URL((link as HTMLAnchorElement).href);
@@ -385,19 +389,19 @@ it("offers a Sandbox-scoped Langfuse link from the active Thread menu", async ()
   expect((link as HTMLAnchorElement).target).toBe("_blank");
 });
 
-it("keeps the Langfuse link available from a stale Sandbox snapshot", async () => {
+it("keeps the Langfuse link available from a stale Environment snapshot", async () => {
   inventoryFresh = false;
   expect(menuItem(await threadMenuItems(), "Identity LLM traces Langfuse")).toBeDefined();
 });
 
-it("hides the Sandbox Langfuse link when the snapshot lacks an Identity UID", async () => {
+it("hides the Environment Langfuse link when the snapshot lacks an Identity UID", async () => {
   const sandbox = inventorySandbox();
   sandbox.identityUid = undefined;
   sandboxes = [sandbox];
   expect(menuItem(await threadMenuItems(), "Identity LLM traces Langfuse")).toBeUndefined();
 });
 
-it("resolves a UID-only central Sandbox in More and keeps its Langfuse link scoped to the Session", async () => {
+it("resolves a UID-only central Environment in More and keeps its Langfuse link scoped to the Session", async () => {
   sharedThread = {
     summary: {
       environment: { uid: COMMAND_TARGET.environmentUid },
@@ -416,7 +420,7 @@ it("resolves a UID-only central Sandbox in More and keeps its Langfuse link scop
     },
   };
   const link = menuItem(await threadMenuItems(), "Session LLM traces Langfuse");
-  expect(document.querySelector('[role="menu"]')?.textContent).toContain("Sandbox: composer-test");
+  expect(document.querySelector('[role="menu"]')?.textContent).toContain("Environment: composer-test");
   expect(link).toBeInstanceOf(HTMLAnchorElement);
   expect(new URL((link as HTMLAnchorElement).href).searchParams.get("filter")).toBe(
     "metadata;stringObject;attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id;=;" +
@@ -637,12 +641,12 @@ it("counts down from the controller deadline on the UI clock without reconnectin
   sandboxes = [autosuspendSandbox("2026-01-01T12:12:00Z")];
   const container = await render();
   const hint = container.querySelector(".agentplane-composer-autosuspend");
-  expect(hint?.textContent).toBe("Sandbox autosuspends in ~12m");
+  expect(hint?.textContent).toBe("Environment autosuspends in ~12m");
   const streams = inventoryWatches.length;
 
   await act(async () => vi.advanceTimersByTimeAsync(60_000));
 
-  expect(hint?.textContent).toBe("Sandbox autosuspends in ~11m");
+  expect(hint?.textContent).toBe("Environment autosuspends in ~11m");
   expect(inventoryWatches).toHaveLength(streams);
   expect(hint?.getAttribute("title")).toContain("Next suspension attempt: 2026-01-01T12:12:00.000Z");
 });
@@ -684,7 +688,7 @@ it("explains every runner blocker and links sessions outside the loaded thread l
   const inventories = inventoryWatches.length;
   const mailboxes = mailboxWatches.length;
   const hint = container.querySelector(".agentplane-composer-autosuspend");
-  expect(hint?.textContent).toBe("Sandbox in active use by Session 00000000 · Details");
+  expect(hint?.textContent).toBe("Environment in active use by Session 00000000 · Details");
   expect(hint?.querySelector("a")?.getAttribute("href")).toBe(`/sessions/${unlistedSession}`);
   await act(async () => hint?.querySelector("button")?.click());
   const details = document.querySelector('[role="dialog"]');
@@ -726,7 +730,7 @@ it.each([null, "2026-01-01T12:12:00Z"])(
     ];
     const container = await render();
     const hint = container.querySelector(".agentplane-composer-autosuspend");
-    expect(hint?.textContent).toBe("Sandbox in active use by Busy sibling · Details");
+    expect(hint?.textContent).toBe("Environment in active use by Busy sibling · Details");
     expect(hint?.querySelector("a")?.getAttribute("href")).toBe(`/sessions/${sibling.metadata.threadId}`);
     expect(hint?.textContent).not.toContain("autosuspends in");
   }
@@ -770,7 +774,7 @@ it.each([
   expect(hint?.tagName).not.toBe("BUTTON");
 });
 
-it("explains executor activity before the Sandbox becomes ready", async () => {
+it("explains executor activity before the Environment becomes ready", async () => {
   sandboxes = [
     changedSandbox(autosuspendSandbox(null), {
       observedState: {
@@ -887,16 +891,16 @@ function renderSuspendedThread({ wakeOnSend }: { wakeOnSend: boolean }): Promise
   return render(stoppedThread());
 }
 
-it("queues a message through the Dispatcher for a fresh suspended Sandbox with wake-on-message", async () => {
+it("queues a message through the Dispatcher for a fresh suspended Environment with wake-on-message", async () => {
   const container = await renderSuspendedThread({ wakeOnSend: true });
   const field = composer(container);
   expect(field.disabled).toBe(false);
   expect(button(container, "Send").disabled).toBe(true);
   expect(field.placeholder).toBe(
-    "Sandbox is suspended (on request). Wake on message is on; submitted commands will queue while it wakes. Enter sends, Shift+Enter or Ctrl+Enter for a new line"
+    "Environment is suspended (on request). Wake on message is on; submitted commands will queue while it wakes. Enter sends, Shift+Enter or Ctrl+Enter for a new line"
   );
   expect(container.querySelector('[role="status"]')).toBeNull();
-  expect(buttonIn(container, "Resume Sandbox")).toBeUndefined();
+  expect(buttonIn(container, "Resume Environment")).toBeUndefined();
 
   await type(field, "Continue after resume");
   await press(field, {});
@@ -906,18 +910,18 @@ it("queues a message through the Dispatcher for a fresh suspended Sandbox with w
   expect(sentOperations()).toMatchObject([{ case: "submitInput", value: { text: "Continue after resume" } }]);
 });
 
-it("allows drafting and offers resume for a fresh suspended Sandbox without wake-on-message", async () => {
+it("allows drafting and offers resume for a fresh suspended Environment without wake-on-message", async () => {
   vi.mocked(resumeSandbox).mockResolvedValue(undefined);
   const container = await renderSuspendedThread({ wakeOnSend: false });
   const field = composer(container);
   expect(field.disabled).toBe(false);
   expect(field.placeholder).toBe(
-    "Sandbox is suspended (on request). Wake on message is off; submitted commands stay queued until you resume it manually."
+    "Environment is suspended (on request). Wake on message is off; submitted commands stay queued until you resume it manually."
   );
   expect(container.querySelector('[role="status"]')).toBeNull();
   expect(container.querySelector('button[aria-label="Interrupt"]')).toBeNull();
   expect(container.querySelector('button[aria-label="Send"]')).toBeNull();
-  const resume = buttonIn(container.querySelector(".agentplane-composer-controls"), "Resume Sandbox");
+  const resume = buttonIn(container.querySelector(".agentplane-composer-controls"), "Resume Environment");
   expect(resume).toBeDefined();
   await act(async () => resume?.click());
   expect(resumeSandbox).toHaveBeenCalledExactlyOnceWith(
@@ -959,8 +963,8 @@ it.each([SetupState.FAILED, SetupState.INTERRUPTED])(
 );
 
 it.each<[string, Inventory, boolean]>([
-  ["a stale suspended Sandbox", [inventorySandbox("suspended", true)], false],
-  ["a missing Sandbox", [], true],
+  ["a stale suspended Environment", [inventorySandbox("suspended", true)], false],
+  ["a missing Environment", [], true],
 ])("does not submit through %s inventory", async (_name, inventory, fresh) => {
   sandboxes = inventory;
   inventoryFresh = fresh;
@@ -968,7 +972,7 @@ it.each<[string, Inventory, boolean]>([
   expect(submitInput).not.toHaveBeenCalled();
 });
 
-it("blocks sending on an archived Thread when its suspended Sandbox would wake on message", async () => {
+it("blocks sending on an archived Thread when its suspended Environment would wake on message", async () => {
   sandboxes = [inventorySandbox("suspended", true)];
   sharedThread = { metadata: { archived: true } };
   await expectDraftRetained(await render());
@@ -1096,8 +1100,8 @@ it("shows a historical Thread as read only and hides live Session controls", asy
   expect(submitInput).not.toHaveBeenCalled();
 });
 
-// The topbar drops its Sandbox label when the name leaves no room, so the menu must carry it.
-it("lists the thread's Sandbox and harness in the More menu", async () => {
+// The topbar drops its Environment label when the name leaves no room, so the menu must carry it.
+it("lists the thread's Environment and harness in the More menu", async () => {
   const container = await render();
   await act(async () => button(container, "More").click());
   const menu = document.querySelector('[role="menu"]');
@@ -1105,7 +1109,7 @@ it("lists the thread's Sandbox and harness in the More menu", async () => {
   expect(menu?.textContent).toContain("Claude");
 });
 
-it("shows the placement UID when History still names a previous Sandbox after handoff", async () => {
+it("shows the placement UID when History still names a previous Environment after handoff", async () => {
   const session = threadView().session;
   sharedThread = {
     session,
@@ -1114,7 +1118,7 @@ it("shows the placement UID when History still names a previous Sandbox after ha
   sandboxes = [readySandbox("previous", "20000000-0000-4000-8000-000000000002")];
   await threadMenuItems();
   const menu = document.querySelector('[role="menu"]');
-  expect(menu?.textContent).toContain(`Sandbox: ${COMMAND_TARGET.environmentUid}`);
+  expect(menu?.textContent).toContain(`Environment: ${COMMAND_TARGET.environmentUid}`);
   expect(menu?.textContent).not.toContain("previous");
   expect(document.body.textContent).not.toContain("Autosuspend off");
 });
@@ -1125,40 +1129,43 @@ it("keeps the recorded name as text without linking to a same-name replacement",
   sandboxes = [replacement];
   const items = await threadMenuItems();
   const menu = document.querySelector('[role="menu"]');
-  expect(menu?.textContent).toContain("Sandbox: composer-test");
+  expect(menu?.textContent).toContain("Environment: composer-test");
   expect(menu?.querySelector('a[href*="/sandboxes/"]')).toBeNull();
   expect(menuItem(items, "Identity LLM traces Langfuse")).toBeUndefined();
   expect(document.body.textContent).not.toContain("Autosuspend off");
 });
 
-it("reads the Sandbox for the topbar and the composer from the one inventory stream", async () => {
+it("reads the Environment for the topbar and the composer from the one inventory stream", async () => {
   sandboxes = [changedSandbox(inventorySandbox("suspended", true), { observedState: { suspendedBy: "Requested" } })];
   sharedThread = { session: environmentDownSession(THREAD.metadata.threadId) };
   const { container, title } = await mountWithTopbar(page());
   const indicator = title.querySelector(".agentplane-thread-status-indicator");
   expect(indicator?.getAttribute("data-status")).toBe("suspended");
-  expect(composer(container).placeholder).toMatch(/^Sandbox is suspended \(on request\)\./);
+  expect(composer(container).placeholder).toMatch(/^Environment is suspended \(on request\)\./);
 });
 
 it.each<["Idle" | "Requested", string]>([
   ["Idle", "idle"],
   ["Requested", "on request"],
-])("says a Sandbox suspended by %s was suspended %s, in the indicator and composer", async (suspendedBy, reason) => {
-  sandboxes = [changedSandbox(inventorySandbox("suspended"), { observedState: { suspendedBy } })];
-  sharedThread = { session: environmentDownSession(THREAD.metadata.threadId) };
-  const container = await render();
-  expect(container.querySelector(".agentplane-thread-status-indicator")?.getAttribute("aria-label")).toBe(
-    "Environment down · Sandbox suspended"
-  );
-  expect(composer(container).placeholder).toContain(`Sandbox is suspended (${reason}). Wake on message is off;`);
-  expect(container.querySelector('[role="status"]')).toBeNull();
-});
+])(
+  "says an Environment suspended by %s was suspended %s, in the indicator and composer",
+  async (suspendedBy, reason) => {
+    sandboxes = [changedSandbox(inventorySandbox("suspended"), { observedState: { suspendedBy } })];
+    sharedThread = { session: environmentDownSession(THREAD.metadata.threadId) };
+    const container = await render();
+    expect(container.querySelector(".agentplane-thread-status-indicator")?.getAttribute("aria-label")).toBe(
+      "Environment suspended"
+    );
+    expect(composer(container).placeholder).toContain(`Environment is suspended (${reason}). Wake on message is off;`);
+    expect(container.querySelector('[role="status"]')).toBeNull();
+  }
+);
 
-it("offers to resume a suspended Sandbox, and only from a current inventory", async () => {
+it("offers to resume a suspended Environment, and only from a current inventory", async () => {
   vi.mocked(resumeSandbox).mockResolvedValue(undefined);
   sandboxes = [inventorySandbox("suspended")];
   const container = await render();
-  const button = buttonIn(container, "Resume Sandbox");
+  const button = buttonIn(container, "Resume Environment");
   await act(async () => button?.click());
   expect(resumeSandbox).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ name: THREAD.summary.environmentName!, uid: "20000000-0000-4000-8000-000000000001" })
@@ -1166,15 +1173,15 @@ it("offers to resume a suspended Sandbox, and only from a current inventory", as
 });
 
 it.each([
-  ["a running Sandbox", [inventorySandbox()], true],
-  ["a suspended Sandbox on a stale inventory", [inventorySandbox("suspended")], false],
+  ["a running Environment", [inventorySandbox()], true],
+  ["a suspended Environment on a stale inventory", [inventorySandbox("suspended")], false],
 ])("does not offer to resume %s", async (_, inventory, fresh) => {
   sandboxes = inventory;
   inventoryFresh = fresh;
-  expect(buttonIn(await render(), "Resume Sandbox")).toBeUndefined();
+  expect(buttonIn(await render(), "Resume Environment")).toBeUndefined();
 });
 
-it("holds Resume Sandbox while its resume is sent, then shows why it was refused", async () => {
+it("holds Resume Environment while its resume is sent, then shows why it was refused", async () => {
   let refuse: (reason: Error) => void = () => undefined;
   vi.mocked(resumeSandbox).mockImplementation(
     () =>
@@ -1184,19 +1191,19 @@ it("holds Resume Sandbox while its resume is sent, then shows why it was refused
   );
   sandboxes = [inventorySandbox("suspended")];
   const container = await render();
-  await act(async () => buttonIn(container, "Resume Sandbox")?.click());
+  await act(async () => buttonIn(container, "Resume Environment")?.click());
 
-  await vi.waitFor(() => expect(buttonIn(container, "Resume Sandbox")?.dataset.loading).toBe("true"));
+  await vi.waitFor(() => expect(buttonIn(container, "Resume Environment")?.dataset.loading).toBe("true"));
   expect(container.querySelector('[role="alert"]')).toBeNull();
 
-  await act(async () => refuse(new Error("the Sandbox is being deleted")));
+  await act(async () => refuse(new Error("the Environment is being deleted")));
   await vi.waitFor(() =>
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("the Sandbox is being deleted")
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("the Environment is being deleted")
   );
-  expect(buttonIn(container, "Resume Sandbox")?.dataset.loading).toBeUndefined();
+  expect(buttonIn(container, "Resume Environment")?.dataset.loading).toBeUndefined();
 });
 
-// A send to a suspended Sandbox wakes it: it is Running again with no Pod and no Ready condition until
+// A send to a suspended Environment wakes it: it is Running again with no Pod and no Ready condition until
 // the controller has started the incarnation.
 const waking: EnvironmentDescriptor = changedSandbox(autosuspendSandbox(null), {
   observedState: {
@@ -1208,19 +1215,19 @@ const waking: EnvironmentDescriptor = changedSandbox(autosuspendSandbox(null), {
 });
 
 it.each([
-  ["a current", true, "Sandbox is starting. Submitted commands will queue until it is ready."],
+  ["a current", true, "Environment is starting. Submitted commands will queue until it is ready."],
   [
     "a stale",
     false,
-    "Last observed Sandbox and Pod: Not started. Showing retained Session history; sending and runtime controls are unavailable.",
+    "Last observed Environment and Pod: Not started. Showing retained Session history; sending and runtime controls are unavailable.",
   ],
-])("words a waking Sandbox on %s inventory without calling it a lasting state", async (_, fresh, notice) => {
+])("words a waking Environment on %s inventory without calling it a lasting state", async (_, fresh, notice) => {
   sandboxes = [waking];
   inventoryFresh = fresh;
   const container = await render();
   expect(container.querySelector('[role="status"]')?.textContent).toBe(notice);
   expect(container.querySelector(".agentplane-composer-autosuspend")?.textContent).toBe(
-    fresh ? "Autosuspend waiting: Sandbox starting" : "Autosuspend timing unavailable"
+    fresh ? "Autosuspend waiting: Environment starting" : "Autosuspend timing unavailable"
   );
   expect(composer(container).disabled).toBe(false);
 });
@@ -1244,12 +1251,12 @@ it.each([null, "2026-01-01T12:12:00Z"])(
       }),
     ];
     const hint = (await render()).querySelector(".agentplane-composer-autosuspend");
-    expect(hint?.textContent).toBe("Autosuspend waiting: Sandbox starting");
+    expect(hint?.textContent).toBe("Autosuspend waiting: Environment starting");
     expect(hint?.getAttribute("title")).not.toContain("Next suspension attempt");
   }
 );
 
-it("does not call a failed Pod a Sandbox that is starting", async () => {
+it("does not call a failed Pod an Environment that is starting", async () => {
   const running = autosuspendSandbox(null);
   sandboxes = [
     changedSandbox(running, {
@@ -1264,7 +1271,7 @@ it("does not call a failed Pod a Sandbox that is starting", async () => {
   ];
   const container = await render();
   expect(container.querySelector('[role="status"]')?.textContent).toBe(
-    "Last observed Sandbox and Pod: Failed. Showing retained Session history; sending and runtime controls are unavailable."
+    "Last observed Environment and Pod: Failed. Showing retained Session history; sending and runtime controls are unavailable."
   );
   expect(container.querySelector(".agentplane-composer-autosuspend")?.textContent).toBe(
     "Autosuspend timing unavailable"
@@ -1288,7 +1295,7 @@ it("shows the Dispatcher's active turn when History reports the runner stopped",
   expect(indicator?.getAttribute("data-status")).toBe("running");
 });
 
-it("does not infer Dispatcher activity from missing Sandbox inventory", async () => {
+it("does not infer Dispatcher activity from missing Environment inventory", async () => {
   sharedThread = { metadata: { archived: false } };
   sandboxes = [];
   const indicator = (
@@ -1300,7 +1307,7 @@ it("does not infer Dispatcher activity from missing Sandbox inventory", async ()
 
 const RUNNING = inventorySandbox();
 const SUSPENDED = inventorySandbox("suspended");
-const ABSENT = "Sandbox absent from last inventory snapshot. Current availability unknown";
+const ABSENT = "Environment absent from last inventory snapshot. Current availability unknown";
 
 function matching(text: string | RegExp): unknown {
   return typeof text === "string" ? expect.stringContaining(text) : expect.stringMatching(text);
@@ -1332,32 +1339,35 @@ it("fetches thread metadata when it is absent from the live snapshot", async () 
 it.each([
   ["failed", SessionStatus_Materialization.FAILED],
   ["unknown", SessionStatus_Materialization.UNKNOWN],
-])("shows materialization %s without treating missing History as a deleted Sandbox", async (label, materialization) => {
-  sharedThread = {
-    summary: { environment: undefined, attached: undefined },
-    session: {
-      sessionId: THREAD.metadata.threadId,
-      placement: {
-        kind: {
-          case: "centralSamplerV1",
-          value: {
-            executorEnvironmentUid: COMMAND_TARGET.environmentUid,
+])(
+  "shows materialization %s without treating missing History as a deleted Environment",
+  async (label, materialization) => {
+    sharedThread = {
+      summary: { environment: undefined, attached: undefined },
+      session: {
+        sessionId: THREAD.metadata.threadId,
+        placement: {
+          kind: {
+            case: "centralSamplerV1",
+            value: {
+              executorEnvironmentUid: COMMAND_TARGET.environmentUid,
+            },
           },
         },
+        status: {
+          materialization,
+          reason: "invalid model",
+        },
       },
-      status: {
-        materialization,
-        reason: "invalid model",
-      },
-    },
-  };
-  const container = await renderAfterSessionsSnapshot();
-  expect(container.textContent).toContain(`Session materialization ${label} · invalid model`);
-  expect(container.textContent).not.toContain("Sandbox no longer exists");
-  expect(container.textContent).toContain("composer-test · Central sampler");
-  expect(composer(container).disabled).toBe(false);
-  expect(button(container, "Send").disabled).toBe(true);
-});
+    };
+    const container = await renderAfterSessionsSnapshot();
+    expect(container.textContent).toContain(`Session materialization ${label} · invalid model`);
+    expect(container.textContent).not.toContain("Environment no longer exists");
+    expect(container.textContent).toContain("composer-test · Central sampler");
+    expect(composer(container).disabled).toBe(false);
+    expect(button(container, "Send").disabled).toBe(true);
+  }
+);
 
 it.each([
   ["failed", SessionStatus_Materialization.FAILED],
@@ -1381,21 +1391,21 @@ it.each([
   expect(composer(container).disabled).toBe(false);
 });
 
-it("does not infer deletion when no exact Sandbox identity is known", async () => {
+it("does not infer deletion when no exact Environment identity is known", async () => {
   sharedThread = { summary: { environment: undefined, attached: undefined }, session: undefined };
   const container = await renderAfterSessionsSnapshot();
-  expect(container.textContent).toContain("Sandbox identity unavailable");
-  expect(container.textContent).not.toContain("Sandbox no longer exists");
+  expect(container.textContent).toContain("Environment identity unavailable");
+  expect(container.textContent).not.toContain("Environment no longer exists");
   expect(composer(container).disabled).toBe(false);
 });
 
-// The Sandbox inventory controls whether commands can run or queue; Dispatcher activity owns the
-// Session status and stays independent from stale or missing Sandbox inventory.
+// The Environment inventory controls whether commands can run or queue; Dispatcher activity owns the
+// Session status and stays independent from stale or missing Environment inventory.
 it.each<[string, Inventory, { fresh?: boolean; droppedFor?: number }, string | null]>([
   ["a running sandbox", [RUNNING], {}, null],
   ["an inventory not yet heard from", null, {}, null],
   ["a suspended sandbox", [SUSPENDED], {}, null],
-  ["a deleted sandbox", [], {}, "Sandbox no longer exists."],
+  ["a deleted sandbox", [], {}, "Environment no longer exists."],
   ["a running sandbox on a stale inventory", [RUNNING], { fresh: false }, null],
   ["an absence from a stale inventory", [], { fresh: false }, ABSENT],
   ["a running sandbox on a stream that just dropped", [RUNNING], { droppedFor: 0 }, null],
@@ -1416,7 +1426,7 @@ it.each<[string, Inventory, { fresh?: boolean; droppedFor?: number }, string | n
 });
 
 it.each(["running", "dormant", "setup", "suspended", "waking"])(
-  "queues an effort change with a %s harness or Sandbox without optimistically changing it",
+  "queues an effort change with a %s harness or Environment without optimistically changing it",
   async (state) => {
     if (state === "suspended") sandboxes = [inventorySandbox("suspended", true)];
     if (state === "waking") sandboxes = [waking];
@@ -1582,10 +1592,10 @@ it("does not send a retained command whose admission it already holds", async ()
 });
 
 it.each([
-  ["sandbox_resuming", "Sandbox is waking; message is queued"],
-  ["wake_on_send_disabled", "Message is queued; wake on message is off, so resume the Sandbox manually to send it"],
-  ["sandbox_wake_failed", "Dispatcher could not wake the Sandbox and keeps retrying"],
-  ["sandbox_wake_failed: unavailable", "Dispatcher could not wake the Sandbox and keeps retrying: unavailable"],
+  ["sandbox_resuming", "Environment is waking; message is queued"],
+  ["wake_on_send_disabled", "Message is queued; wake on message is off, so resume the Environment manually to send it"],
+  ["sandbox_wake_failed", "Dispatcher could not wake the Environment and keeps retrying"],
+  ["sandbox_wake_failed: unavailable", "Dispatcher could not wake the Environment and keeps retrying: unavailable"],
   [
     "runner_unreachable: Unavailable: lost runner reply",
     "Dispatcher could not reach the runner and keeps retrying: Unavailable: lost runner reply",
@@ -1613,7 +1623,7 @@ it.each([
   expect(buttonIn(row, "Cancel")).toBeUndefined();
 });
 
-it("shows the cause when a send-triggered Sandbox wake misses its deadline", async () => {
+it("shows the cause when a send-triggered Environment wake misses its deadline", async () => {
   const failed = message("wake-deadline");
   await (await restoredStore(THREAD.metadata.threadId)).remember(failed);
   const reason = "wake_deadline_expired: Ready=False/Unschedulable: 0/2 nodes are available: PVC is not bound";
@@ -1631,7 +1641,7 @@ it("shows the cause when a send-triggered Sandbox wake misses its deadline", asy
   expect(row.querySelector('[data-stage="dispatch_failed"]')).not.toBeNull();
   expect(row.querySelector('[role="alert"]')?.textContent).toBe("Delivery failed");
   expect((await openDeliveryDetails(row)).textContent).toContain(
-    "Sandbox did not become Ready within 10 minutes: Ready=False/Unschedulable: 0/2 nodes are available: PVC is not bound"
+    "Environment did not become Ready within 10 minutes: Ready=False/Unschedulable: 0/2 nodes are available: PVC is not bound"
   );
   expect(buttonIn(row, "Retry")).toBeUndefined();
   expect(buttonIn(row, "Cancel")).toBeUndefined();
@@ -2465,7 +2475,7 @@ it("replaces a queued Dispatcher receipt with the failure its stream reports", a
   vi.mocked(submitInput).mockResolvedValue(queued);
 
   const container = await render();
-  expect(progressLabel(container, waiting.commandId)).toBe("Sandbox is not ready; message is queued");
+  expect(progressLabel(container, waiting.commandId)).toBe("Environment is not ready; message is queued");
   await sendDispatches([
     dispatchReceipt(
       waiting.commandId,

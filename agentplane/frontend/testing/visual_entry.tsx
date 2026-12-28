@@ -1,4 +1,4 @@
-import "./switch_probe";
+import "../sessions/testing/switch_probe";
 import { VolumeLayout, VolumePurpose } from "../../proto/volume_pb";
 import { registerRoutes, rpcRoute, UNANSWERED } from "./fetch_mock";
 import { ThreadService } from "../../thread_service/api/threads_pb";
@@ -12,7 +12,7 @@ import {
   requiredSandbox,
   sandboxByUid,
   visualNativeSpec,
-} from "./sandbox_inventory";
+} from "../environments/testing/environment_inventory";
 import { BINDINGS, POLICY_SETS, TEST_CODER_POLICY_SETS } from "./policies";
 import { deleteIdentity, identities, identityBindings } from "./identities";
 import { realisticPolicyGrants } from "./realistic_policy_grants";
@@ -95,7 +95,10 @@ import {
 } from "../../controlplane/environments/api/environment_service_pb";
 
 import { TEST_REASONING_EFFORTS } from "../sessions/testing/model_catalog";
-import { acknowledgedQuiescingLifecycleFixture, runtimeDiagnosticsFixture } from "./runtime_diagnostics";
+import {
+  acknowledgedQuiescingLifecycleFixture,
+  runtimeDiagnosticsFixture,
+} from "../environments/testing/runtime_diagnostics";
 import "@mantine/core/styles.css";
 import { Paper } from "@mantine/core";
 import { HashRouter } from "react-router";
@@ -106,7 +109,7 @@ import App from "../shell/app";
 import { Code, ConnectError } from "@connectrpc/connect";
 
 import { HarnessAttachment_State } from "../../harness_host/harness_host_pb";
-import type { SessionListItem } from "../sessions/client";
+import { type SessionListItem } from "../sessions/inventory";
 import {
   AppService,
   JournalStore,
@@ -130,8 +133,8 @@ import {
 import { actionIntegrationSummaryRoutes, actionPreview } from "../actions/testing/visual_fixtures";
 import { maskSessionSummary } from "../sessions/testing/session_summary_mask";
 import { NotificationStatus } from "../notifications/notification_status";
-import { SandboxStatusTrigger } from "../sandboxes/status_tooltip";
-import { StatusView } from "../sandboxes/sandbox_status_view";
+import { SandboxStatusTrigger } from "../environments/status_tooltip";
+import { StatusView } from "../environments/environment_status_view";
 import { mount } from "./mount";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createAppQueryClient } from "../transport/query";
@@ -144,7 +147,7 @@ import {
   ShellCallVisual,
   ToolRunVisual,
 } from "./disclosure_visual";
-import { setEnvironmentIdentity } from "../sandboxes/client";
+import { setEnvironmentIdentity } from "../environments/client";
 import { EnvironmentIdentity } from "../sessions/environment_identity";
 import { rememberRowHeight } from "../../../util/frontend/transcript/history_sizes";
 import { streamRegistry } from "../transport/stream_status";
@@ -160,10 +163,10 @@ import {
   MCP_GROUPS,
   mcpLinkages,
   pendingActions,
-} from "./action_fixtures";
+} from "../actions/testing/action_fixtures";
 import { draftRoutes } from "./draft_fixtures";
-import { notificationRoutes, setRetainedMailbox } from "./notification_fixtures";
-import { connectionRoutes, credentialRoutes } from "./connection_fixtures";
+import { notificationRoutes, setRetainedMailbox } from "../notifications/testing/notification_fixtures";
+import { connectionRoutes, credentialRoutes } from "../connections/testing/connection_fixtures";
 import {
   commandRoutes,
   dispatchWorkset,
@@ -189,7 +192,7 @@ import {
   setRunningSandboxConditions,
   setSandboxPreset,
   visualResources,
-} from "./sandbox_fixtures";
+} from "./environment_fixtures";
 
 // Each test owns its local-command fixtures.
 localStorage.clear();
@@ -893,7 +896,7 @@ registerRoutes(
 
 registerRoutes(
   ...dispatcherInventoryRoutes(threadState, flags),
-  // The current WorkloadCredential record is independent of a Sandbox's configured Identity.
+  // The current WorkloadCredential record is independent of an Environment's configured Identity.
   rpcRoute(EnvironmentService.method.watchEnvironmentIdentityRecord, (input, signal) => {
     const sandbox = sandboxByUid(input.environmentUid);
     if (!sandbox) return fail(Code.NotFound, "environment not found");
@@ -1118,8 +1121,8 @@ registerRoutes(
   }),
   rpcRoute(EnvironmentService.method.deleteEnvironment, (input) => {
     const sandbox = sandboxByUid(input.environmentUid);
-    if (!sandbox) return fail(Code.Aborted, "Sandbox changed");
-    // The controller removes a Sandbox asynchronously; keep it in the watch until the test advances it.
+    if (!sandbox) return fail(Code.Aborted, "Environment changed");
+    // The controller removes an Environment asynchronously; keep it in the watch until the test advances it.
     return {};
   }),
   rpcRoute(EgressAdminService.method.watchDecisions, (input, signal) => {
@@ -1345,7 +1348,7 @@ const visualHarness = {
           <EnvironmentIdentity
             identityName={identityName}
             identityUid={identityUid}
-            environmentStream={liveStream("Sandboxes")}
+            environmentStream={liveStream("Environments")}
           />
         </Paper>
       </HashRouter>
@@ -1379,7 +1382,7 @@ const visualHarness = {
   },
   mountNotificationStatus(threadId: string, deleted: boolean): void {
     const sandbox = threadById(threadId)?.summary.environmentName;
-    if (sandbox === undefined) throw new Error(`Missing Sandbox for Thread ${threadId}`);
+    if (sandbox === undefined) throw new Error(`Missing Environment for Thread ${threadId}`);
     mount(
       <NotificationStatus
         sandbox={sandbox}

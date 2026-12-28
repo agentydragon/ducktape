@@ -8,7 +8,7 @@ The image has neither `nix` nor `direnv`; do not run `direnv allow` here.
 
 Outbound access still follows Agentplane egress policy. Check the current rules for credentials
 and destinations; tool availability does not imply authenticated BuildBuddy access. Preserve the
-sandbox's proxy and CA configuration, and report an unavailable route rather than bypassing it.
+Environment's proxy and CA configuration, and report an unavailable route rather than bypassing it.
 
 This is still a container sharing resources with the harness, not a VM with isolated tool
 processes. A large local build or indiscriminate process kill can terminate your own session.

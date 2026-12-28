@@ -73,8 +73,8 @@ func packJournal(entries []packingEntry, packer *eventblock.Packer, through uint
 	return nil
 }
 
-func verifyJournalBlock(payload []byte, first, last uint64, source []packingEntry) error {
-	decoded, err := decodeAPBJournalBlock(payload, first, last)
+func verifyJournalBlock(readLimits blockReadLimits, payload []byte, first, last uint64, source []packingEntry) error {
+	decoded, err := decodeAPBJournalBlock(readLimits, payload, first, last)
 	if err != nil {
 		return fmt.Errorf("verify output block %d–%d: %w", first, last, err)
 	}

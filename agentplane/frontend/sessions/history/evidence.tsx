@@ -5,7 +5,7 @@ import { EventEntrySchema } from "../../../proto/event_log_pb";
 import { createContext, useContext, type Context, type CSSProperties, type JSX, type MouseEvent } from "react";
 
 import { displayableError } from "../../transport/client";
-import { threadEvidence, threadNativeFrames } from "../client";
+import { threadEvidence, threadNativeFrames } from "../history_client";
 import { DisclosureBody } from "../../../../util/frontend/disclosure";
 import { JsonView } from "../../../../util/frontend/json_view";
 import { ChronologicalDebugIcon } from "./chronological_debug";

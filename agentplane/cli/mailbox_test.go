@@ -59,7 +59,7 @@ func (s *mailboxServer) GetMailboxMessage(_ context.Context, request *dispatcher
 }
 
 // serveMailbox runs the Dispatcher servicer and returns the environment that reaches it, as a Session in a
-// Sandbox has it.
+// Environment has it.
 func serveMailbox(t *testing.T, servicer *mailboxServer) map[string]string {
 	t.Helper()
 	server := servicer.newServer()

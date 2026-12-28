@@ -15,7 +15,7 @@ Revocation fails queued commands; a command already claimed may run. Receipts ke
 caller and service actor. Mailbox delivery uses its own policy.
 
 The listener verifies workload certificates locally and resolves registrations through PolicyService
-using the Sessions service SVID, scoped to the Sandbox namespace. The Dispatcher uses the [in-process Environment API](component/server.go) for its `WatchEnvironments` inventory, uncached authorization and cleanup reads, and automatic wake. It shares a process and ServiceAccount with the Kubernetes reconciler.
+using the Sessions service SVID, scoped to the Environment namespace. The Dispatcher uses the [in-process Environment API](component/server.go) for its `WatchEnvironments` inventory, uncached authorization and cleanup reads, and automatic wake. It shares a process and ServiceAccount with the Kubernetes reconciler.
 
 Sessions calls HarnessHost through the [Runtime gateway](../../runtime_gateway/SPEC.md)
 at `runtime-gateway:8082`, presenting `spiffe://agentplane/sessions` and verifying
@@ -37,7 +37,7 @@ The required `rpc` block configures listener TLS and SPIFFE trust. `gateway_tls`
 ## Replica ownership decision
 
 Runtime routing works on any gateway replica: no connection Lease, epoch
-or per-Sandbox control EndpointSlice; every proxy replica may call the Controller-bound Sandbox UID
+or per-Sandbox control EndpointSlice; every proxy replica may call the Controller-bound Environment UID
 and workload Pod UID with the observed Runtime boot ID. Watch loss closes only that replica's route;
 Runtime restart or same-name replacement invalidates stale fences. Uncertain mutations are never
 automatically replayed. The [proxy specification](../environments/runtimeproxy/SPEC.md) owns this

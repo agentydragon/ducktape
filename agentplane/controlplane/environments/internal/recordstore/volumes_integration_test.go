@@ -124,7 +124,7 @@ func TestVolumeReservationsFollowEnvironmentLifetime(t *testing.T) {
 		t.Fatalf("unsupported workspace: %v", err)
 	}
 	box.Spec.WorkspaceVolumeUID = ""
-	if err := s.Create(ctx, box); err != nil {
+	if err := s.create(ctx, box, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !get(t, s, box).Spec.ScopeRuntimeState {
@@ -155,7 +155,7 @@ func TestVolumeReservationsFollowEnvironmentLifetime(t *testing.T) {
 	}
 }
 
-func TestDefaultVolumesReservedWithEnvironment(t *testing.T) {
+func TestIndependentVolumesRequireExplicitUIDs(t *testing.T) {
 	s := openMigrated(t)
 	ctx := t.Context()
 	spec := templateSpec("state")
@@ -169,20 +169,15 @@ func TestDefaultVolumesReservedWithEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	box := testEnvironment("defaults", "", testTemplate, "")
-	if err := s.create(ctx, box, true, nil); err != nil {
-		t.Fatal(err)
+	if err := s.create(ctx, box, true, nil); !errors.Is(err, ErrHarnessStoreRequired) {
+		t.Fatalf("missing HarnessStore: %v", err)
 	}
-	got := get(t, s, box)
-	for _, want := range []Volume{
-		{UID: uuid.MustParse(got.Spec.HarnessStoreUID), Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, Layout: spec.StateVolume.Layout, Kubernetes: KubernetesVolume{StorageClass: "ssd"}, CapacityBytes: 10 << 30},
-		{UID: uuid.MustParse(got.Spec.WorkspaceVolumeUID), Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, Layout: spec.StateVolume.Layout, Kubernetes: KubernetesVolume{StorageClass: "hdd"}, CapacityBytes: 100 << 30},
-	} {
-		if v, pin, err := s.Volume(ctx, want.UID); err != nil || pin != nil || v != want {
-			t.Fatalf("default: %+v %v %v", v, pin, err)
-		}
-		if err := s.BeginVolumeDeletion(ctx, want.UID); !errors.Is(err, ErrVolumeConflict) {
-			t.Fatalf("reservation: %v", err)
-		}
+	box.Spec.HarnessStoreUID = uuid.NewString()
+	if err := s.create(ctx, box, true, nil); !errors.Is(err, ErrWorkspaceRequired) {
+		t.Fatalf("missing workspace: %v", err)
+	}
+	if _, err := s.Get(ctx, box.Key()); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("rejected launch left an Environment: %v", err)
 	}
 }
 

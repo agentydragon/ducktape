@@ -1,3 +1,4 @@
+import { ThreadIndex } from "../threads/index";
 import { ThreadIndexProvider } from "../threads/index_provider";
 import { ActionRenderingChunk, ActionRenderingContext } from "../actions/rendering/dispatch";
 import { ActionIcon, Modal, Stack, Text, Title } from "@mantine/core";
@@ -13,11 +14,11 @@ import { SessionStatus_RequiredEnvironment } from "../../controlplane/session_di
 import { NotificationStatus } from "../notifications/notification_status";
 import { OpenInbox } from "../notifications/thread_notices";
 import { useRequiredSessionsLive, RoutedSessionsLiveProvider } from "../sessions/live";
-import { SandboxesLiveProvider } from "../sandboxes/live";
+import { SandboxesLiveProvider } from "../environments/live";
 import type { SettingsTab } from "../settings/dialog";
 import { Sidebar } from "./sidebar";
 import { useOffScreenChanges } from "../transport/change_views";
-import { ConnectionIndicator } from "../transport/stream_status";
+import { ConnectionIndicator } from "./connection_indicator";
 import { ThreadInventoryProvider } from "../threads/inventory";
 import { OperatorThreadStatesProvider } from "../threads/operator_thread_states";
 import { DraftPresenceProvider } from "../composer/draft_presence";
@@ -46,8 +47,11 @@ const IdentityPage = lazyScreen(
   "Identity page",
   async () => (await import("../identities/identity_page")).IdentityPage
 );
-const SandboxList = lazyScreen("Sandboxes page", async () => (await import("../sandboxes/list")).SandboxList);
-const SandboxRoute = lazyScreen("Sandbox page", async () => (await import("../sandboxes/sandbox_page")).SandboxRoute);
+const SandboxList = lazyScreen("Environments page", async () => (await import("../environments/list")).SandboxList);
+const SandboxRoute = lazyScreen(
+  "Environment page",
+  async () => (await import("../environments/environment_page")).SandboxRoute
+);
 // A dialog: until its chunk arrives, nothing opens.
 const Settings = lazyChunk(async () => (await import("../settings/dialog")).Settings);
 
@@ -60,9 +64,8 @@ function SettingsPlaceholder({ opened, onClose }: { opened: boolean; onClose: ()
   );
 }
 const SystemStatus = lazyScreen("System page", async () => (await import("../system/system")).SystemStatus);
-const ThreadIndex = lazyScreen("authored threads page", async () => (await import("../threads/index")).ThreadIndex);
 const SessionPage = lazyScreen("session page", async () => (await import("../sessions/page")).SessionPage);
-const VolumesPage = lazyScreen("Volumes page", async () => (await import("../sandboxes/volumes")).VolumesPage);
+const VolumesPage = lazyScreen("Volumes page", async () => (await import("../environments/volumes")).VolumesPage);
 
 // Most of what Action views weigh, so the first load leaves them out; one with no Action to show never fetches them.
 const APP_ACTION_RENDERING = new ActionRenderingChunk(
@@ -141,7 +144,7 @@ function AppRoutes(): JSX.Element {
   const sessionRoute = useMatch("/sessions/:sessionId");
   const actionsRoute = useMatch("/actions/*");
   // Not legacy-path compatibility: the MCP-linkage OAuth callback (agentplane/app/internal/httpapi/operator/routes.go)
-  // redirects the browser here on completion, and it needs to land showing the result rather than the Sandboxes list.
+  // redirects the browser here on completion, and it needs to land showing the result rather than the Environments list.
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(() =>
     location.pathname === "/mcp-servers" ? "mcp-servers" : null
   );

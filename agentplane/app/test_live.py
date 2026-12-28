@@ -23,7 +23,7 @@ from agentplane.app.testing.egress_proxy import FakeEgressAdmin, decision
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.peer_tls import app_peer_tls
 from agentplane.app.testing.replication_process import AppProcess, EnvironmentsAccess, GatewayAccess, app_process
-from agentplane.app.testing.thread_test_support import ThreadHTTP
+from agentplane.app.testing.session_test_support import SessionHTTP
 from agentplane.controlplane.environments.api.environment_service_pb2 import SetEnvironmentIdentityRequest
 from agentplane.controlplane.environments.testing.environmentcluster.environment_namespace import EnvironmentNamespace
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
@@ -47,7 +47,7 @@ pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
 @pytest.fixture
 async def seeded(namespace: EnvironmentNamespace, policy_controllers: PolicyControllers) -> None:
     policy = await policy_controllers.serving(namespace.name)
-    # PolicyService registers a Sandbox's runner only for the Identity the Sandbox names.
+    # PolicyService registers an Environment's runner only for the Identity the Environment names.
     runner = await policy.create_identity("test-live-runner-identity", "Test runner Identity")
     shelved = await policy.create_identity("test-live-shelved-identity", "Test shelved Identity")
     await namespace.site.run_pod(await namespace.site.create("runner-1", runner.identity.uid))
@@ -161,7 +161,7 @@ async def test_history_summary_watch_does_not_create_app_thread_metadata(
         assert summary.status_code == 200, summary.text
         metadata = await rpc(http, "app", "GetThreadMetadata", {"threadId": str(thread_id)})
         assert metadata.status_code == 404
-        store = ThreadHTTP(http)
+        store = SessionHTTP(http)
         assert await store.metadata() == []
 
         await store.rename(thread_id, "Explicit App metadata")
@@ -189,7 +189,7 @@ async def test_thread_metadata_watch_does_not_depend_on_history(
         asyncio.timeout(10),
     ):
         thread_id = uuid4()
-        store = ThreadHTTP(http)
+        store = SessionHTTP(http)
         await store.rename(thread_id, "Metadata without History")
         assert [thread.thread_id for thread in await store.metadata()] == [thread_id]
 
@@ -216,7 +216,7 @@ async def test_thread_metadata_watch_follows_replica_commits(
         ) as replica,
         httpx.AsyncClient(base_url=replica.url, cookies=replica.cookies, headers={"Origin": replica.url}) as other,
     ):
-        store = ThreadHTTP(other)
+        store = SessionHTTP(other)
         async with asyncio.timeout(15), rpc_stream(http, "app", "WatchThreadMetadata") as response:
             stream = results(response)
             assert await anext(stream) == {"caughtUp": {}, "updatesConnected": True}
@@ -280,7 +280,7 @@ async def test_thread_metadata_watch_follows_replica_commits(
             assert session["status"]["admission"] == "ADMISSION_CLOSED"
 
 
-async def test_thread_metadata_watch_opens_newest_first(store: ThreadHTTP) -> None:
+async def test_thread_metadata_watch_opens_newest_first(store: SessionHTTP) -> None:
     oldest, middle, newest = uuid4(), uuid4(), uuid4()
     for thread_id, name in zip(
         (oldest, middle, newest), ("Oldest metadata", "Middle metadata", "Newest metadata"), strict=True
@@ -327,7 +327,7 @@ async def test_thread_metadata_watch_reports_listener_loss_and_reconnect(
         # The watch reports current state on each wakeup, not only connection transitions.
         await _upserts_until_updates_connected(stream, connected=False)
         thread_id = uuid4()
-        await ThreadHTTP(http).rename(thread_id, "Metadata during listener gap")
+        await SessionHTTP(http).rename(thread_id, "Metadata during listener gap")
         reconnect.set()
         # The lost notification is made up by the reread the listener's return wakes.
         assert await _upserts_until_updates_connected(stream, connected=True) == [str(thread_id)]

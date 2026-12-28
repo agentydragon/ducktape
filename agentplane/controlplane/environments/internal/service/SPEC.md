@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Own Sandbox creation, templates, management mutations, discovery and observation in the Environments
+Own Environment creation, templates, management mutations, discovery and observation in the Environments
 binary. List/get/watch return facts needed to choose a target and prepare a Session
 request. All read and watch methods return the same `EnvironmentDescriptor` contract. `ResumeEnvironment`
 delegates guarded mutation to the lifecycle manager. Creation and policy mutations use private
@@ -23,7 +23,7 @@ used to request an explicit resume. `kubernetes_diagnostics` retains the
 current-incarnation Pod projection, including the raw Pod status consumed by the frontend's
 conditions and container diagnostics. Raw Kubernetes status supplements `observed_state`; it does
 not replace its canonical fields.
-`identity_name` projects the Sandbox spec's selected Identity name, if any. It is a requested
+`identity_name` projects the Environment spec's selected Identity name, if any. It is a requested
 binding, not proof that a current or prior runtime used that Identity.
 
 ## Caller and object authorization
@@ -47,34 +47,42 @@ binding, not proof that a current or prior runtime used that Identity.
   authorize resume. Ordinary ServiceAccount self-resume remains retired. Missing grants are hidden
   as `NOT_FOUND` when the Identity cannot read the target, otherwise `PERMISSION_DENIED`. A matching
   grant can authorize a resume without granting inventory access.
-- Management methods require an exact service SVID explicitly listed as a manager.
+- General management requires an exact service SVID explicitly listed as a manager.
   The Action Service may be listed separately as a launcher, which permits only Create with a
   complete Action caller and group origin. For an Identity caller, the UID is required. New launches
   resolve its name from the current Identity view. Retries use the name saved in the receipt, even
   after Identity deletion. Any supplied name must match. Roll out every Environment reader before
   the Action Service omits caller names. Delegation, a read grant, and a launcher grant never
   confer general management. The service records both the authenticated broker and launch origin
-  in create intent, so an identical retry can recover the same Sandbox while a different caller or
+  in create intent, so an identical retry can recover the same Environment while a different caller or
   request cannot adopt its name. Create returns the persisted object's exact target handle. A
   successful write retains the UID assigned by the record store even if the name is later replaced;
   an uncertain write succeeds only after the same create intent is found in the live record.
+- Services in `direct_creators` and managers may create without a launch origin under
+  the same storage requirements. The service must authorize the exact acting Identity,
+  template and any supplied Volumes before creation. Identity claims prevent deletion;
+  they neither confer authority nor exclude another Environment from using the Identity.
+  Creation grants no deletion authority.
+- A service in `service_deleters` may request deletion by exact UID regardless of
+  who created the Environment. The service must authorize that target. This
+  grant does not allow suspension.
 - Suspend, delete and policy changes [take an Environment UID](../../api/environment_service.proto)
   and fence writes on the live record UID and resourceVersion. Delete requires reported
   suspension. Reconcile uncertain outcomes against the same intent before retrying.
 - A manager may change or clear `spec.identity` with an optimistic, UID/resourceVersion-fenced
-  write. The current Sandbox must report `stopStage: Stopped` (or have no first status report);
+  write. The current Environment must report `stopStage: Stopped` (or have no first status report);
   otherwise the change fails `FAILED_PRECONDITION`. Retained Sessions do not prevent rebinding and
   keep their recorded Identity. Dispatcher rechecks the live Identity
   at admission, placement and command delivery; their next command fails `execution_identity_changed`.
   On bind, the service registers a claim on the selected Identity and stores both its name
-  and UID in the Sandbox spec. A same-name replacement has a different UID.
+  and UID in the Environment spec. A same-name replacement has a different UID.
 - Workspace and state volumes carry over a rebind: the next Identity reads whatever the previous one
   left, including privileged files. Accepted risk (operator, 2026-11-10); the app warns when an
-  identity change is requested (`frontend/sandboxes/identity.tsx`).
+  identity change is requested (`frontend/environments/identity.tsx`).
 - `GetEnvironment` and `WatchEnvironment` take the Environment UID. Identity
   callers get `NOT_FOUND` for missing, replaced, deleting or unreadable targets.
   Broad service readers may see targets during creation and deletion.
-- Identity list uses the last visible Sandbox name as a lexical cursor. A cursor
+- Identity list uses the last visible Environment name as a lexical cursor. A cursor
   can skip items but cannot widen visibility.
   Identity descriptors omit execution-account and automatic-wake authority facts. Resume eligibility,
   generation and token are exposed only while an explicit grant currently authorizes resume. Broad direct readers
@@ -88,13 +96,13 @@ mutation-time checks.
 
 ## Independent Volumes
 
-Direct service managers can create, get, list, watch and delete Volumes without a Sandbox.
+Direct service managers can create, get, list, watch and delete Volumes without an Environment.
 The optional `volume_managers` list grants exact service SPIFFE IDs only the four unary
 Volume methods: create, get, list and delete. This lets the Action Service manage retained
 Volumes without granting a watch, pool access or the ability to attach Volumes to Environments.
 These methods accept only direct service calls.
 
-The App watches these volumes on the Volumes page and fetches them automatically on the Sandboxes page. A reservation
+The App watches these volumes on the Volumes page and fetches them automatically on the Environments page. A reservation
 reports the Environment UID even while it is suspended. The launch
 form offers unattached Bound and Pending claims; creation checks the requested
 slot and layout again. The App requires operator login for Volume routes.
@@ -155,12 +163,11 @@ a Retain PV may still hold data. A pool confers no authority to use a Volume.
    pre-upgrade request with a lost reply, look up the original UID with `GetVolume`.
    A pooled request cannot reuse an unpooled UID, even for the same class.
 2. Verify new pooled creates, retries, attachment and requested capacity accounting.
-   Existing Volumes and implicit template defaults stay usable without a pool.
+   Existing Volumes stay usable without a pool.
    No pool is inferred from the class or backfilled. For rollback, revert the
    clients and service together, keep the additive schema and check the original
    claim UIDs before resuming writes.
-3. In a later release, switch template defaults to pools. Once all writers use
-   pools, inventory every `ListVolumes` page for active Volumes without a pool UID.
+3. After upgrading all writers, inventory every `ListVolumes` page for active Volumes without a pool UID.
    Have the operator review each one for retained data and Session dependencies.
    Retire only those explicitly approved, through the normal deletion flow.
 4. Require a pool on active records only after no active unpooled Volumes remain.
@@ -200,22 +207,27 @@ HarnessStore even after the Environment is deleted or the Session is archived.
 HarnessStore deletion returns `Unavailable` until the Dispatcher migration verifies
 the continuation index and enforces it on writes.
 
-Direct managers may set `workspace_volume_uid` and/or `harness_store_uid` on
+Managers and direct creators may set `workspace_volume_uid` and/or `harness_store_uid` on
 `CreateEnvironment`.
-Each supplied Volume must have a pinned claim in the managed namespace and match
-the purpose and layout of its template slot. Its own storage class and size apply.
-With `environment_service.independent_volume_defaults` enabled, each omitted
-state or workspace slot declared by the template gets a new retained Volume. The insert snapshots
-its layout, class and capacity. Templates must request dynamically provisioned
-ReadWriteOnce claims with an explicit class and positive byte size. The controller
-provisions and pins them before launch. Inventory reports the UID, purpose, layout
-and capacity directly on each Volume. Only pooled Volumes have a pool UID.
+Supplied UIDs must be canonical and distinct. Each Volume must have a pinned
+claim in the managed namespace and match the purpose and layout of its template
+slot. Its own storage class and size apply.
+With `environment_service.independent_volume_defaults` enabled, new Environments
+require `harness_store_uid` and, for a template declaring a workspace,
+`workspace_volume_uid`. Allocate each new Volume in a pool with `CreateVolume`
+or reuse a compatible retained Volume. The service checks the locked template
+before reserving either slot. It never allocates independent Volumes at launch.
+An exact retry of an older launch still returns its recorded result.
+
+The legacy `orchestration_v1/launch_sandbox` request omits both UIDs and
+cannot create a new Environment in this mode. Use the app or a reviewed
+`environments/create` with the required Volume UIDs and an existing Identity.
 
 This option defaults off, leaving omitted slots on the template claim lifecycle. Changing it does not
 migrate existing Environments.
 
-The Sandbox insert reserves both requested Volumes atomically. Reservations are
-exclusive and immutable through suspension and teardown. Removing the Sandbox row
+The Environment insert reserves both requested Volumes atomically. Reservations are
+exclusive and immutable through suspension and teardown. Removing the Environment row
 releases them without deleting the claims. A Volume deletion reserves the Volume
 before calling Kubernetes so no new attachment can race the delete. The service briefly
 rechecks the pinned claim while Kubernetes removes it. Only confirmed absence retires
@@ -225,11 +237,11 @@ the Volume. If removal remains unconfirmed, a manager can retry the same Volume 
 
 `WatchRuntimeDiagnostics` sends an immediate observation and repeats the fenced read
 five seconds after each delivery while the App stream is open. Each read has a ten-second
-timeout. A failed read ends the stream. Neither diagnostic RPC wakes a Sandbox.
+timeout. A failed read ends the stream. Neither diagnostic RPC wakes an Environment.
 
 `GetRuntimeDiagnostics` is the App-only live diagnostic read described in the
 [Environments contract](../../SPEC.md#live-runtime-diagnostics). It uses replica-local fenced
-Runtime transport and uncached Sandbox incarnation checks, separately from inventory and lifecycle
+Runtime transport and uncached Environment incarnation checks, separately from inventory and lifecycle
 roles. The read has no wake or mutation effect.
 
 ## Runtime assignments
@@ -237,12 +249,12 @@ roles. The read has no wake or mutation effect.
 EnvironmentService publishes each Environment's expected Runtime endpoint even while every
 gateway replica is down. The [record store](../recordstore/) keeps one typed `runtime_assignment`
 row per Environment UID: generation, incarnation, dial address, expected peer URI, admission mode
-and accepted boot. The Sandbox owner publishes accepted bindings; the
+and accepted boot. The Environment owner publishes accepted bindings; the
 [Runtime gateway](../../../../runtime_gateway/SPEC.md) watches assignments and authenticates each Runtime
 connection itself.
 
 - The App and Runtime gateway can use `WatchRuntimeAssignments`. The App displays the current set
-  on the Sandboxes page. Only the App can list assignments or read one
+  on the Environments page. Only the App can list assignments or read one
   by Environment UID. Discovery grants no right to change a binding or submit work.
 - When reconciling a draining assignment, the controller publishes a boot ID only from a fresh
   authenticated snapshot matching the current target, even if the workload has lost readiness.
@@ -262,19 +274,19 @@ connection itself.
 ## Snapshot reads and watches
 
 `GetEnvironment` returns the current descriptor without waiting for a condition.
-`GetEnvironmentIdentityRecord` reads the Sandbox's current registration from PolicyService on
-demand. It returns an Identity subject only when the registration's holder is the exact Sandbox
+`GetEnvironmentIdentityRecord` reads the Environment's current registration from PolicyService on
+demand. It returns an Identity subject only when the registration's holder is the exact Environment
 UID. A missing registration, one without an Identity, or one held by another workload gives an
 empty record; read failures are reported as unavailable. Credentials are revoked as workloads
 stop, and no retained series is available, so this endpoint is not historical proof. `WatchEnvironmentIdentityRecord` follows the same projection through PolicyService,
-including changes independent of Sandbox status. Each observation rechecks the exact target.
+including changes independent of Environment status. Each observation rechecks the exact target.
 `WatchEnvironment` sends an initial `WatchEnvironmentResponse.environment` and subsequent complete
 snapshots when descriptor facts change. Changes only to `observed_at` or unprojected Kubernetes
 metadata do not emit a new snapshot. There is no readiness predicate or server-side readiness wait.
 
 Observation depends on the control plane, not on a connection to the environment Runtime;
 suspended targets remain observable. After authorizing the target,
-[WatchEnvironment](watch.go) subscribes to Sandbox record changes and
+[WatchEnvironment](watch.go) subscribes to Environment record changes and
 watches Pods.
 The service rechecks target UID and access after
 assembling a descriptor. An already admitted Identity stream never follows a replacement target or
@@ -300,11 +312,11 @@ incomplete opening on disconnect. Afterwards, `upsert` replaces one descriptor a
 the given UID. A same-name
 replacement removes the prior UID before upserting the new one. Visibility loss also removes an item.
 Intermediate changes may be coalesced. Reconnecting opens a fresh set; there is no replay cursor
-or transition history. The view spans Sandbox records and Kubernetes objects.
+or transition history. The view spans Environment records and Kubernetes objects.
 It has no globally atomic snapshot.
 
 [Collection watches](collection.go) subscribe to record changes before listing
-Sandboxes. Reconnects require a fresh inventory. The service watches Pods and indexes current incarnation Pod names,
+Environments. Reconnects require a fresh inventory. The service watches Pods and indexes current incarnation Pod names,
 including VM Pods. Unrelated Pod events do not reread the inventory.
 Visibility follows the same self, explicit read and service grants as list.
 A missing or stale Pod is never substituted for the
@@ -315,16 +327,16 @@ the stream; a successful review leaves it open. A stalled send is bounded by fiv
 
 ## Returned facts
 
-Operator resource watches send a summary batch or a single Sandbox detail immediately,
+Operator resource watches send a summary batch or a single Environment detail immediately,
 then sample again 30 seconds after each delivery. Each read rechecks authorization.
 
-- `target` is the Sandbox object's immutable identity; a runner Pod or VM incarnation UID is separate.
+- `target` is the Environment object's immutable identity; a runner Pod or VM incarnation UID is separate.
 - Diagnostic fields include creation time, preset, controller lifecycle phase, idle
   suspension settings and blockers, controller conditions, and the current Pod. Pod diagnostics are
   present only when name, namespace, and UID match the controller-reported incarnation.
 - `identity_name` and `identity_uid` describe the recorded Identity binding. The default Pod
-  ServiceAccount is shared and does not identify a Sandbox.
-- Readiness and operating state come from the current Sandbox status; `observed_at` records when the
+  ServiceAccount is shared and does not identify an Environment.
+- Readiness and operating state come from the current Environment status; `observed_at` records when the
   descriptor was assembled.
 - Explicit-resume eligibility checks a direct service's exact SVID and configured operator
   authority, or an Identity's live UID and current explicit grant. Identity descriptors expose
@@ -335,7 +347,7 @@ then sample again 30 seconds after each delivery. Each read rechecks authorizati
 - Automatic wake eligibility remains a separate assessment using `wakeOnSend` and Environments'
   configured wake-caller policy. Dispatcher reserves budget for the requester before calling `WakeEnvironment`.
 - The descriptor's wake generation and opaque resume token bind an ordinary resume precondition to
-  the observed Sandbox UID and generation. The token is not authority; the manager rechecks current
+  the observed Environment UID and generation. The token is not authority; the manager rechecks current
   identity, policy and state at mutation time.
 - Runtime choices and workspace guidance are labeled `DEPLOYMENT_CONFIG` and apply only to an exact
   template included in EnvironmentService's published runtime catalog.
@@ -351,8 +363,8 @@ then sample again 30 seconds after each delivery. Each read rechecks authorizati
 ## Pagination and errors
 
 `ListEnvironments.limit` is required and ranges from 1 through 100. Identity
-callers page over visible Sandboxes with a lexical name cursor; it cannot grant access to another
-Sandbox. Broad readers can continue namespace pages; their grant permits seeing all names.
+callers page over visible Environments with a lexical name cursor; it cannot grant access to another
+Environment. Broad readers can continue namespace pages; their grant permits seeing all names.
 
 Malformed requests and nonempty cursors from ordinary callers fail `INVALID_ARGUMENT`. Object authorization failures fail
 `NOT_FOUND`. Reads of the exact candidate or its live ownership fail closed with
@@ -370,10 +382,10 @@ exact service operator grants, Identity policy checks, generation-bound precondi
 and unknown outcome handling. List/get/watch remain read-only; resume permission is
 evaluated independently.
 `REQUESTED` means the desired running state was accepted, not that the environment is ready. The
-Sandbox Controller remains responsible for startup and readiness.
+Environment Controller remains responsible for startup and readiness.
 
 Direct service SVIDs have independent, exact-SPIFFE-ID grants through
-`service_readers`, `service_managers`,
+`service_readers`, `service_managers`, `direct_creators`,
 `service_launchers`, and `service_operators`. Managers may create directly;
 launchers may create only with an Action launch origin. Neither role implies the other. Service operators may
 explicitly resume, including a requested stop; delegated callers never inherit those roles.

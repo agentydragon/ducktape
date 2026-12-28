@@ -180,7 +180,27 @@ enum EventBlockCompression {
   EVENT_BLOCK_COMPRESSION_ZSTD = 1;
 }
 
+// APB v1 ceilings. Lower writes before restricting reads of persisted data.
+message EventBlockLimits {
+  int32 max_bytes = 1 [
+    default = 8388608,
+    (buf.validate.field).int32 = {
+      gte: 4
+      lte: 8388608
+    }
+  ];
+  int32 max_entries = 2 [
+    default = 256,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 256
+    }
+  ];
+}
+
 message EventBlockProfile {
+  EventBlockLimits read_limits = 6;
+  EventBlockLimits write_limits = 7;
   int32 target_bytes = 1 [
     default = 65536,
     (buf.validate.field).int32 = {

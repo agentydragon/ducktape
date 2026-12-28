@@ -1,8 +1,8 @@
 /**
- * Sessions grouped by their Sandbox, including empty Sandboxes and retained Sessions whose
- * Sandbox no longer exists: the sidebar's navigation and the landing page's whole content.
+ * Sessions grouped by their Environment, including empty Environments and retained Sessions whose
+ * Environment no longer exists: the sidebar's navigation and the landing page's whole content.
  */
-import { SandboxStatusTrigger } from "../sandboxes/status_tooltip";
+import { SandboxStatusTrigger } from "../environments/status_tooltip";
 import { ActionIcon, Button, Skeleton, Switch, Text, TextInput, Tooltip } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
 import type { EnvironmentDescriptor } from "../../controlplane/environments/api/environment_service_pb";
@@ -10,7 +10,8 @@ import { IconArchive, IconArchiveOff, IconChevronDown, IconFingerprint, IconHist
 import { type JSX, useId, useState } from "react";
 import { Link, useLocation, useMatch, useNavigate } from "react-router";
 
-import { type SessionListItem, archiveThread } from "./client";
+import { type SessionListItem } from "./inventory";
+import { archiveThread } from "./dispatcher_client";
 import { type Live } from "../transport/live";
 import { useMutationProgress } from "../transport/query";
 import { Placeholder, SkeletonText } from "../ui/placeholder";
@@ -18,10 +19,10 @@ import { ChangeFailure } from "../ui/change_failure";
 import { harnessLabel } from "./model_catalog";
 import { attachedHarness } from "./harness_behavior";
 import { SESSION_PAGE, useRequiredSessionsLive, useSessionListing } from "./live";
-import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../sandboxes/live";
+import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../environments/live";
 import { IconWithBadges } from "../ui/icon_with_badges";
 import { MarkGlyph } from "../ui/mark_glyph";
-import { sandboxSummary } from "../sandboxes/sandbox_status";
+import { sandboxSummary } from "../environments/environment_status";
 import { SANDBOX_STATUS_MARKS } from "../ui/status_mark";
 import "./session_list.css";
 import { groupThreads, type ThreadGroup } from "./session_groups";
@@ -63,7 +64,7 @@ function GroupStateIcon({
     return <Placeholder waitingFor={inventory.stream.name} since={inventory.stream.connection.since} shape="dot" />;
   if (sandbox === null) {
     return (
-      <Tooltip label="Sandbox deleted" withArrow>
+      <Tooltip label="Environment deleted" withArrow>
         <span className="agentplane-thread-list-state-icon" data-status="gone">
           <IconWithBadges>
             <MarkGlyph mark={SANDBOX_STATUS_MARKS.gone} size="small" />
@@ -125,7 +126,9 @@ function SessionRow({
       className={className}
       role="button"
       tabIndex={0}
-      title={historical ? "Historical transcript — read only" : readonly ? "Sandbox deleted — read only" : undefined}
+      title={
+        historical ? "Historical transcript — read only" : readonly ? "Environment deleted — read only" : undefined
+      }
       onClick={() => onOpen(thread)}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget) return;
@@ -228,7 +231,7 @@ function ThreadGroupSection({
             <Link
               className="agentplane-thread-list-group-link"
               aria-current={currentSandbox ? "page" : undefined}
-              // A suspended Sandbox's name is the gray of its icon rather than the link blue.
+              // A suspended Environment's name is the gray of its icon rather than the link blue.
               style={suspended ? { color: SANDBOX_STATUS_MARKS.suspended.color } : undefined}
               to={`/sandboxes/${encodeURIComponent(group.sandboxName)}`}
               onClick={onNavigate}

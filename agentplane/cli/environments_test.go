@@ -395,7 +395,7 @@ func TestDiscoveryChecksTheReturnedName(t *testing.T) {
 	fixture := &environmentFixture{}
 	code, out, _ := invoke(environmentVars(environmentEndpoint(t, fixture)), "environments", "get", "another-name")
 	if code == 0 || out != "" {
-		t.Fatalf("accepted different Sandbox: %d, %q", code, out)
+		t.Fatalf("accepted different Environment: %d, %q", code, out)
 	}
 	onlyRequest[*environmentpb.GetEnvironmentByNameRequest](t, &fixture.unaryLog)
 }

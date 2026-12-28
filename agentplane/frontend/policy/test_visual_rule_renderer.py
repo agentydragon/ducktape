@@ -23,7 +23,7 @@ async def test_policy_rule_renderer_gallery(view: VisualPage, viewport: Viewport
         ("Compact rule previews", 19, "policy_rule_compact_previews"),
         ("Egress and Action rules", 9, "policy_rule_egress_actions"),
         ("Session inbox and environment rules", 4, "policy_rule_sessions_environments"),
-        ("Kubernetes rules", 2, "policy_rule_kubernetes"),
+        ("Session and storage access", 2, "policy_rule_session_storage"),
         ("Git rules", 3, "policy_rule_git"),
         ("PostgreSQL rules", 1, "policy_rule_postgres"),
     )

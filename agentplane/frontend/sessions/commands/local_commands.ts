@@ -8,7 +8,7 @@ import {
   type Dispatch,
 } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 
-import { normalizeDeliveryState } from "../client";
+import { normalizeDeliveryState } from "../dispatcher_client";
 import type { StreamConnection } from "../../transport/stream_reader";
 
 /** A typed operation retained for lost-response recovery; Command protobuf belongs to the journal. */

@@ -284,7 +284,7 @@ async def test_composer_autosuspend_countdown(view: VisualPage, app: AgentplaneF
         ".agentplane-composer-model-activity:visible, .agentplane-thread-tail-model-activity:visible"
     )
     await expect(autosuspend).to_be_visible()
-    await expect(autosuspend).to_have_text("Sandbox autosuspends in ~12m")
+    await expect(autosuspend).to_have_text("Environment autosuspends in ~12m")
     await expect(activity).to_be_visible()
     await expect(activity).to_contain_text("Model activity: 13 min ago · Idle")
     await view.check(context="autosuspend composer ready")
@@ -297,7 +297,7 @@ async def test_composer_autosuspend_busy(view: VisualPage, app: AgentplaneFixtur
     await app.mount_thread(IDLE_THREAD)
     await view.page.wait_for_selector("[aria-label='Session history'][data-layout-settled='true']", state="attached")
     hint = view.page.locator(".agentplane-composer-autosuspend:visible, .agentplane-thread-tail-autosuspend:visible")
-    await expect(hint).to_have_text("Sandbox in active use by Session running a turn · Details")
+    await expect(hint).to_have_text("Environment in active use by Session running a turn · Details")
     await expect(hint.get_by_role("link", name="Session running a turn")).to_have_attribute(
         "href", f"#/sessions/{RUNNING_THREAD}"
     )
@@ -317,8 +317,8 @@ async def test_composer_autosuspend_starting(view: VisualPage, app: AgentplaneFi
     await app.mount_thread(IDLE_THREAD)
     await view.page.wait_for_selector("[aria-label='Session history'][data-layout-settled='true']", state="attached")
     hint = view.page.locator(".agentplane-composer-autosuspend:visible, .agentplane-thread-tail-autosuspend:visible")
-    await expect(hint).to_have_text("Autosuspend waiting: Sandbox starting")
-    await expect(view.page.get_by_text("Continue when the Sandbox is ready.", exact=True)).to_be_visible()
+    await expect(hint).to_have_text("Autosuspend waiting: Environment starting")
+    await expect(view.page.get_by_text("Continue when the Environment is ready.", exact=True)).to_be_visible()
     await view.capture()
 
 
@@ -709,18 +709,18 @@ async def test_dispatcher_queued_while_sandbox_wakes(
     await expect(page.get_by_role("textbox", name="Message")).to_be_enabled()
     await expect(page.get_by_role("textbox", name="Message")).to_have_attribute(
         "placeholder",
-        "Sandbox is suspended (on request). Wake on message is on; submitted commands will queue while it wakes. Enter sends, Shift+Enter or Ctrl+Enter for a new line",
+        "Environment is suspended (on request). Wake on message is on; submitted commands will queue while it wakes. Enter sends, Shift+Enter or Ctrl+Enter for a new line",
     )
-    await expect(page.get_by_text("Sandbox is suspended", exact=False)).to_have_count(0)
-    await expect(page.get_by_role("button", name="Resume Sandbox")).to_have_count(0)
+    await expect(page.get_by_text("Environment is suspended", exact=False)).to_have_count(0)
+    await expect(page.get_by_role("button", name="Resume Environment")).to_have_count(0)
     row = page.locator('[data-command-id="queued-dispatch"]')
-    await expect(row).to_contain_text("Sandbox is waking; message is queued")
+    await expect(row).to_contain_text("Environment is waking; message is queued")
     await expect(row.locator('[data-stage="queued"]')).to_be_visible()
     await expect(row.locator(".agentplane-command-light")).to_have_count(4)
     await expect(row.get_by_role("button", name="Retry")).to_have_count(0)
     await expect(row.get_by_role("button", name="Cancel")).to_have_count(0)
     await view.capture(name="wake_composer_placeholder")
-    await page.get_by_role("textbox", name="Message").fill("Please wake the Sandbox and continue.")
+    await page.get_by_role("textbox", name="Message").fill("Please wake the Environment and continue.")
     await expect(page.get_by_role("button", name="Send")).to_be_enabled()
     await view.capture()
 
@@ -778,7 +778,7 @@ async def test_dispatcher_workset(view: VisualPage, app: AgentplaneFixture) -> N
     queued = view.page.locator('[data-command-id="7988d401-0000-4000-8000-000000000002"]')
     unknown = view.page.locator('[data-command-id="5034baaf-0000-4000-8000-000000000001"]')
     cancelled = view.page.locator('[data-command-id="2e08b63a-0000-4000-8000-000000000003"]')
-    await expect(queued).to_contain_text("Continue when the Sandbox is ready.")
+    await expect(queued).to_contain_text("Continue when the Environment is ready.")
     history = view.page.get_by_role("region", name="Session history")
     await expect(history).to_have_count(0)
     await view.capture(name="pending_before_history")
@@ -887,7 +887,7 @@ async def test_outstanding_command_conversation(view: VisualPage, app: Agentplan
     await expect(model_text).to_have_text("Set model: chatgpt-sub/oai-responses/gpt-6.2-sol")
     await expect(model_text).to_have_css("font-style", "italic")
     await expect(model_text).to_have_css("text-align", "right")
-    await expect(queued).to_contain_text("Review the deployment once the Sandbox is ready.")
+    await expect(queued).to_contain_text("Review the deployment once the Environment is ready.")
     await expect(history.locator('[data-command-id^="ad710000-"]')).to_have_count(0)
     await expect(view.page.get_by_text("More commands in Delivery history")).to_have_count(0)
 
@@ -978,7 +978,9 @@ async def test_outstanding_command_conversation(view: VisualPage, app: Agentplan
     await view.page.get_by_role("button", name="More", exact=True).click()
     await view.page.get_by_role("menuitem", name="Delivery history", exact=True).click()
     archive = view.page.get_by_role("dialog", name="Delivery history")
-    await expect(archive.get_by_text("Review the deployment once the Sandbox is ready.", exact=False)).to_be_visible()
+    await expect(
+        archive.get_by_text("Review the deployment once the Environment is ready.", exact=False)
+    ).to_be_visible()
     label = archive.get_by_text("Change model to chatgpt-sub/oai-responses/gpt-6-astra · Outcome unknown", exact=True)
     await expect(label).to_be_visible()
     await view.page.mouse.move(0, 0)
@@ -1037,7 +1039,7 @@ async def test_dispatcher_reports_failed_and_unknown_outcomes_inline(view: Visua
     await view.capture(name="delivery_failure_and_unknown")
     await failure.get_by_role("button", name="Delivery failed · delivery details").click()
     details = view.page.get_by_role("dialog", name="Delivery details")
-    await expect(details).to_contain_text("Sandbox did not become Ready within 10 minutes")
+    await expect(details).to_contain_text("Environment did not become Ready within 10 minutes")
     await expect(details).to_contain_text("Unschedulable: 0/2 nodes are available: PVC is not bound")
     await row.scroll_into_view_if_needed()
     await expect(failure).to_be_in_viewport(ratio=1)
@@ -1080,7 +1082,7 @@ async def test_detail_of_a_short_message_stays_on_the_page(
         await indicator.hover()
     tooltip = row.get_by_role("tooltip")
     await expect(tooltip).to_be_visible()
-    await expect(tooltip).to_contain_text("could not wake the Sandbox")
+    await expect(tooltip).to_contain_text("could not wake the Environment")
     await expect(tooltip).to_be_in_viewport(ratio=1)
     assert await view.page.evaluate(
         "() => document.documentElement.scrollWidth <= document.documentElement.clientWidth"

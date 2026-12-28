@@ -52,7 +52,7 @@ it("reads exact Identity windows, clears on disconnect, and cancels for a same-n
   const { served, container, root, render } = mount();
   await act(async () => render("first"));
   expect(served[0]!.request.filter?.scope).toEqual({ case: "identityUid", value: "first" });
-  expect(container.textContent).toContain("across all Sandboxes using this incarnation");
+  expect(container.textContent).toContain("across all Environments using this incarnation");
   await act(async () => {
     served[0]?.send({ frame: { case: "upsert", value: FIRST } });
     served[0]?.send({ frame: { case: "caughtUp", value: {} } });

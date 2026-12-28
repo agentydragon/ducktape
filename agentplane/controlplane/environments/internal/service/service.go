@@ -59,6 +59,8 @@ type Service struct {
 	serviceReaders         sets.Set[string]
 	serviceManagers        sets.Set[string]
 	volumeManagers         sets.Set[string]
+	directCreators         sets.Set[string]
+	deleters               sets.Set[string]
 	serviceLaunchers       sets.Set[string]
 	wakeExecutors          sets.Set[string]
 	templateWriters        sets.Set[string]
@@ -104,6 +106,8 @@ func New(
 		serviceReaders:         options.ServiceReaders,
 		serviceManagers:        options.ServiceManagers,
 		volumeManagers:         options.VolumeManagers,
+		directCreators:         options.DirectCreators,
+		deleters:               options.Deleters,
 		serviceLaunchers:       options.ServiceLaunchers,
 		wakeExecutors:          options.WakeExecutors,
 		templateWriters:        options.TemplateWriters,
@@ -130,6 +134,8 @@ type Options struct {
 	ServiceReaders    sets.Set[string]
 	ServiceManagers   sets.Set[string]
 	VolumeManagers    sets.Set[string]
+	DirectCreators    sets.Set[string]
+	Deleters          sets.Set[string]
 	ServiceLaunchers  sets.Set[string]
 	// WakeExecutors may call WakeEnvironment for the requester a waiting delivery names.
 	WakeExecutors             sets.Set[string]
@@ -232,7 +238,7 @@ func (caller environmentCaller) valid() bool {
 	if caller.service != nil {
 		return caller.service.SPIFFEID != ""
 	}
-	return caller.identity != nil && caller.identity.Name != "" && caller.identity.UID != ""
+	return caller.identity != nil && caller.identity.UID != ""
 }
 
 func (caller environmentCaller) isIdentity() bool { return caller.identity != nil }
@@ -242,7 +248,7 @@ func (s *Service) canReadEnvironment(ctx context.Context, identity *auth.Identit
 	if err != nil || !found {
 		return false, err
 	}
-	return s.lifecycle.CanRead(ctx, &identitypb.EnvironmentTarget{Namespace: target.Namespace, Name: target.Name, Uid: target.Uid}, &identitypb.Identity{Name: identity.Name, Uid: identity.UID}, bound)
+	return s.lifecycle.CanRead(ctx, &identitypb.EnvironmentTarget{Namespace: target.Namespace, Name: target.Name, Uid: target.Uid}, &identitypb.Identity{Uid: identity.UID}, bound)
 }
 
 // broadReader applies only to direct credentials; delegated actors never lend their grants to a caller.

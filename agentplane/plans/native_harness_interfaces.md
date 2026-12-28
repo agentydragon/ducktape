@@ -56,7 +56,7 @@ under both alternatives.
   [observes activity](../controlplane/session_dispatcher/dispatcher/SPEC.md#harnesshost-activity-observation)
   without driving the native protocol.
 - **Content.** Check [History Actions](../action_service/history/executor.go),
-  [Thread fold](../history_service/internal/threadfold/fold.go) and [summaries](../history_service/internal/projection/summary.go).
+  [Thread fold](../history_service/internal/sessionfold/fold.go) and [summaries](../history_service/internal/projection/summary.go).
   [Delta settlement](../history_service/internal/storage/settlement.go) and
   [shell rendering](../frontend/sessions/history/shell_calls.ts) already depend
   on harness details. [Codex image views](task_freezer.md#codex_image_view_item--project-workspace-image-view-lifecycle)
@@ -114,8 +114,7 @@ mismatch from the Session record. Review content retention independently.
 **Held separately.** A proposed `CommandSettled` would carry command ID,
 outcome (`EFFECTED`, `FAILED` or `NOOP`), reason and turn ID at the existing
 terminal journal write. Keep `HarnessUserMessageConfirmed` as evidence.
-Check History, notices, `session_client` and remaining `orchestration_v1`
-consumers. Upgrade readers before sampler and Runtime writers. Continue reading earlier
+Check History, notices and `session_client` consumers. Upgrade readers before sampler and Runtime writers. Continue reading earlier
 [terminal events](../env/runtime/docs/session_protocol.md#commands-and-effects)
 throughout mixed-image operation.
 

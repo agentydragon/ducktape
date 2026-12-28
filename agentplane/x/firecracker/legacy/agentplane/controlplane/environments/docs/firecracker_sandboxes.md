@@ -39,7 +39,7 @@ serve different purposes. The workspace stays on `/dev/vdd`.
 State and Runtime each use an ext4 `RawDiskImage` on a Filesystem PVC. Workspace accepts
 that layout or an ext4 `BlockFilesystem` on a Block PVC. The launcher preserves existing
 ext4, rejects unknown signatures and formats a new block workspace only after a full zero
-scan. [Layout changes](sandbox_storage.md#formatting-and-conversion) require explicit conversion.
+scan. [Layout changes](environment_storage.md#formatting-and-conversion) require explicit conversion.
 
 [Staging](../../../../cluster/cdk8s/agentplane/staging.py) sizes new state, Runtime and workspace
 images at 2, 1 and 8 GiB respectively. The [chart](../../../../cluster/cdk8s/agentplane/template_storage.py)

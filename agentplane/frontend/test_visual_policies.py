@@ -1268,7 +1268,7 @@ async def test_volumes_session_link_shows_name(view: VisualPage, app: Agentplane
     link = table.get_by_role("link", name="Running thread")
     await expect(link).to_be_visible()
     await expect(link).to_have_attribute("href", "#/sessions/5f1c4a2e-0000-4000-8000-000000000002")
-    await view.capture(target=table)
+    await view.capture(target=link.locator("xpath=ancestor::tr[1]"))
 
 
 @DESKTOP_AND_MOBILE
@@ -1284,7 +1284,7 @@ async def test_sandbox_form_test_coder_preset_layout(view: VisualPage, app: Agen
             "Fills the runtime template, policy sets, and inbox tags. Session defaults stay in app configuration."
         )
     ).to_be_visible()
-    await expect(view.page.get_by_text("The Pod or VM shape this Sandbox runs on")).to_be_visible()
+    await expect(view.page.get_by_text("The Pod or VM shape this Environment runs on")).to_be_visible()
     await view.page.wait_for_selector('.mantine-Pill-root:has-text("test-pr-failed-jobs")', state="attached")
     await expect(view.page.locator(".mantine-Pill-root")).to_have_count(14)
     sandboxes = view.page.get_by_role("table").filter(

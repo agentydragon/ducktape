@@ -20,7 +20,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/structpb"
+
 	"k8s.io/apimachinery/pkg/util/validation"
 )
 
@@ -92,11 +92,9 @@ func (s *Service) CreatePolicySet(ctx context.Context, request *policypb.CreateP
 		return nil, err
 	}
 	stored := &recordspb.PolicySet{Generation: 1, Spec: canonical}
-	digestInput, err := grants.DigestInput(canonical)
-	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, err.Error())
-	}
-	record, err := createPolicy(ctx, s, identitystore.Set, request.GetName(), stored, digestInput, request.GetIdempotencyKey())
+	// Hash the submitted grants before pinning references. For receipts from
+	// before the digest change, recover by keyed Get; never reuse a mismatched key.
+	record, err := createPolicy(ctx, s, identitystore.Set, request.GetName(), stored, canonical, request.GetIdempotencyKey())
 	if err != nil {
 		return nil, err
 	}
@@ -530,41 +528,32 @@ func validateSubject(subject *resourcepb.Subject) error {
 	return status.Error(codes.InvalidArgument, "PolicyBinding subject must name only an Identity")
 }
 
-// stringLists reports whether every list names only strings, as Action admission reads them.
-func stringLists(lists map[string]*structpb.ListValue) bool {
-	for _, list := range lists {
-		for _, value := range list.GetValues() {
-			if _, ok := value.GetKind().(*structpb.Value_StringValue); !ok {
-				return false
-			}
-		}
-	}
-	return true
-}
-
 func validateRules(rules []*resourcepb.Grant) error {
 	if len(rules) < 1 || len(rules) > 256 {
-		return status.Error(codes.InvalidArgument, "a PolicySet needs 1 to 256 rules")
+		return status.Error(codes.InvalidArgument, "a PolicySet needs 1 to 256 grants")
 	}
-	for _, rule := range rules {
+	for i, rule := range rules {
 		valid := false
 		if err := grants.Check(rule); err != nil {
-			return status.Error(codes.InvalidArgument, err.Error())
+			return status.Errorf(codes.InvalidArgument, "grants[%d]: %v", i, err)
 		}
 		switch p := rule.GetPermission().(type) {
-		case *resourcepb.Grant_Http:
-			h := p.Http
-			valid = len(h.GetHosts()) > 0 && len(h.Hosts) <= 256 && !slices.Contains(h.Hosts, "") && (!slices.Contains(h.Hosts, "*") || (!h.ClusterInternal && h.CredentialRef == nil))
-		case *resourcepb.Grant_Git, *resourcepb.Grant_Github, *resourcepb.Grant_Postgres:
-			_, err := resources.ParseRule(rule)
-			valid = err == nil
+		case *resourcepb.Grant_Http, *resourcepb.Grant_Git, *resourcepb.Grant_Github, *resourcepb.Grant_Postgres:
+			if _, err := resources.ParseRule(rule); err != nil {
+				return status.Errorf(codes.InvalidArgument, "grants[%d]: %v", i, err)
+			}
+			valid = true
 		case *resourcepb.Grant_AutoApprove:
 			policy := p.AutoApprove
-			valid = grants.CheckAction(policy) == nil && resolution.ValidExecutionProfileID(policy) &&
-				stringLists(policy.Actions) && stringLists(policy.GetHomeAssistantEntityControl().GetEntities())
+			if err := grants.CheckAction(policy); err != nil {
+				return status.Errorf(codes.InvalidArgument, "grants[%d].autoApprove: %v", i, err)
+			}
+			valid = true
 		case *resourcepb.Grant_Session:
-			_, err := sessionrule.ParseRule(rule)
-			valid = err == nil
+			if _, err := sessionrule.ParseRule(rule); err != nil {
+				return status.Errorf(codes.InvalidArgument, "grants[%d].session: %v", i, err)
+			}
+			valid = true
 		case *resourcepb.Grant_SendMessage:
 			targets := p.SendMessage
 			valid = targets != nil && (targets.AllSandboxes || len(targets.Sandboxes) != 0 || len(targets.InboxTags) != 0)
@@ -574,20 +563,11 @@ func validateRules(rules []*resourcepb.Grant) error {
 		case *resourcepb.Grant_ReadStoragePoolInventory:
 			valid = p.ReadStoragePoolInventory != nil
 		case *resourcepb.Grant_Environment:
-			rule := p.Environment
-			valid = len(rule.GetOperations()) > 0 && len(rule.GetEnvironments()) > 0 && len(rule.GetEnvironments()) <= 256
-			for i, operation := range rule.GetOperations() {
-				valid = valid && (operation == resourcepb.EnvironmentAccess_OPERATION_READ || operation == resourcepb.EnvironmentAccess_OPERATION_RESUME || operation == resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION) && !slices.Contains(rule.Operations[:i], operation)
+			if err := resolution.CheckEnvironment(p.Environment, true); err != nil {
+				return status.Errorf(codes.InvalidArgument, "grants[%d].environment: %v", i, err)
 			}
-			for _, target := range rule.GetEnvironments() {
-				valid = valid && (target.Sandbox != nil || target.BoundIdentity != nil)
-				if bound := target.BoundIdentity; bound != nil {
-					valid = valid && ((bound.Name != "" || bound.Uid != "") != bound.Self)
-				}
-				if target.Sandbox != nil {
-					valid = valid && resolution.EnvironmentTargetPinned(target.Sandbox) && (!slices.Contains(rule.Operations, resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION) || target.BoundIdentity != nil)
-				}
-			}
+			valid = true
+
 		}
 		if ref := grants.Credential(rule); ref != nil {
 			if len(validation.IsDNS1123Subdomain(ref.Name)) != 0 {
@@ -598,7 +578,7 @@ func validateRules(rules []*resourcepb.Grant) error {
 			}
 		}
 		if !valid {
-			return status.Errorf(codes.InvalidArgument, "invalid policy grant %T", rule.GetPermission())
+			return status.Errorf(codes.InvalidArgument, "grants[%d]: invalid %T", i, rule.GetPermission())
 		}
 	}
 	return nil

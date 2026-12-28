@@ -62,7 +62,7 @@ func (s *supersession) superseded(entry *eventlogpb.EventEntry) bool {
 
 // drop removes superseded deltas from ascending entries, first scanning completions forward from the earliest
 // delta until every delta's field has a later completion or the scan reaches through.
-func (s *supersession) drop(ctx context.Context, entries []*eventlogpb.EventEntry) ([]*eventlogpb.EventEntry, error) {
+func (s *supersession) drop(ctx context.Context, readLimits blockReadLimits, entries []*eventlogpb.EventEntry) ([]*eventlogpb.EventEntry, error) {
 	unresolved := func() bool {
 		return slices.ContainsFunc(entries, func(entry *eventlogpb.EventEntry) bool {
 			return deltaTarget(entry) != nil && !s.superseded(entry)
@@ -77,7 +77,7 @@ func (s *supersession) drop(ctx context.Context, entries []*eventlogpb.EventEntr
 		if err != nil {
 			return nil, err
 		}
-		completions, err := loadEntries(ctx, s.tx, s.sessionID, page)
+		completions, err := loadEntries(ctx, readLimits, s.tx, s.sessionID, page)
 		if err != nil {
 			return nil, err
 		}

@@ -4,6 +4,7 @@ go_library(
     name = "resolution",
     srcs = [
         "catalog.go",
+        "environment.go",
         "records.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/policy/client/resolution",

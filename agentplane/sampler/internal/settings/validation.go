@@ -47,6 +47,9 @@ func invalidSettingWithCause(field, cause string, err error) error {
 
 // validate checks what config.proto cannot state; New has applied the schema's rules.
 func (s Settings) validate() error {
+	if err := s.PackingProfile().Validate(); err != nil {
+		return err
+	}
 	if err := auth.ValidateServiceCallers(s.GetServiceCallers()); err != nil {
 		return invalidSettingWithCause("service_callers", "unsupported or repeated service SPIFFE ID", err)
 	}

@@ -14,7 +14,7 @@ from agentplane.net.peertls.config import RUNTIME_PROXY_URI
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import (
     central_sampler,
-    environment_sandbox,
+    environment_pod,
     environment_service,
     session_dispatcher,
     workload_tls,
@@ -99,7 +99,7 @@ class RuntimeGateway(Construct):
             path="/etc/agentplane-runtime-gateway/config.yaml",
         ).mount_into(workload.container, env=CONFIG_FILE_ENV)
 
-        runtimes = environment_sandbox.pods(namespace)
+        runtimes = environment_pod.pods(namespace)
         clients = [session_dispatcher.sessions_service(namespace).pods]
         if env.central_sampler is not None:
             clients.append(central_sampler.pods(namespace))
@@ -112,7 +112,7 @@ class RuntimeGateway(Construct):
                 endpoint_selector=client.selector,
                 egress=[gateway.egress()],
             )
-        runtime_port = environment_sandbox.ENVIRONMENT_RUNTIME_SERVICE_PORT
+        runtime_port = environment_pod.ENVIRONMENT_RUNTIME_SERVICE_PORT
         NetworkPolicy(
             self,
             "network",

@@ -340,3 +340,19 @@ func TestEventBlockProfileDefaultsApplyPerField(t *testing.T) {
 		t.Errorf("boundary record target = %d, want 2 MiB", got)
 	}
 }
+
+func TestBlockLimitsFromYAML(t *testing.T) {
+	c, err := loadTestConfig(t, requiredFile+"  event_block_profile: {read_limits: {max_entries: 4}, write_limits: {max_entries: 2, max_bytes: 32}}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	packers, err := eventPackers(c.settings.GetIngress())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for kind, p := range packers {
+		if p.Profile().ReadLimits.MaxEntries != 4 || p.NextSizes([]int{1, 1, 1}, false).N != 2 || p.NextSizes([]int{29}, false).Decision != eventblock.Standalone {
+			t.Fatalf("missing limits for %v", kind)
+		}
+	}
+}

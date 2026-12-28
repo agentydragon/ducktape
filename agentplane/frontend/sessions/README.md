@@ -4,8 +4,8 @@
 [`thread_sessions/links.tsx`](../thread_sessions/links.tsx) for navigation.
 
 `home.tsx` owns the Sessions landing page, and `session_list.tsx` owns the grouped
-Session list used there and in the sidebar. `sandbox_sessions.tsx` and `new_session_form.tsx`
-own the Session list and creation form on a Sandbox. `session_groups.ts`, the status indicator,
+Session list used there and in the sidebar. `environment_sessions.tsx` and `new_session_form.tsx`
+own the Session list and creation form on an Environment. `session_groups.ts`, the status indicator,
 and the Thread tab favicon belong with that navigation.
 Dispatcher mailbox watches and their Thread-facing badge and hook live in `../notifications`.
 
@@ -22,13 +22,18 @@ Agentplane label, download prefix, and sidebar menu position. `commands/command_
 owns retained command submission, receipts, and retries; `commands/outcomes.tsx` renders command
 outcomes. `history/sync_context.ts`
 defines the view-facing contract, and `history_sync/sync.tsx` implements it over History's Events,
-which `fold/thread_fold.ts` folds into rows in the browser as History's Go fold does. `history/cards.tsx` renders bodies and cards, while `history/evidence.tsx`
+which `fold/session_fold.ts` folds into rows in the browser as History's Go fold does. `history/cards.tsx` renders bodies and cards, while `history/evidence.tsx`
 owns their lazy evidence paging. History rows, local commands, Thread
-status, title, chronological debug, Thread API calls, and the shell's shared Session listing stream belong to this feature. The Session create/get/rejection and identity inventory helpers live in `session_client.ts`; the harness behavior and model catalog helpers live alongside the Thread UI because that UI owns their consumers. The sidebar shell lives in `../shell/`; HTTP transport lives in `../transport/`, and the Sandbox status model lives in `../sandboxes/sandbox_status.ts`. Generic transcript rendering lives in `util/frontend/transcript`.
+status, title, chronological debug, Thread API calls, and the shell's shared Session listing stream belong to this feature.
+
+RPC adapters follow the service that owns the operation: `app_client.ts` for creation and metadata,
+`history_client.ts` for summaries, observations, and evidence, and `dispatcher_client.ts` for live Sessions,
+commands, and archival. `inventory.ts` joins the projections for listings and detail views.
+The harness behavior and model catalog helpers live alongside the Thread UI because that UI owns their consumers. The sidebar shell lives in `../shell/`; HTTP transport lives in `../transport/`, and the Environment status model lives in `../environments/environment_status.ts`. Generic transcript rendering lives in `util/frontend/transcript`.
 
 The Bazel targets live in `BUILD.bazel`. Import icons through [the shared UI module](../ui/icons.tsx).
 See the [scrolling guarantees](../SPEC.md#thread-history-scrolling),
-[verification guide](scrolling_verification.md) and [sync design](../../docs/thread_view_sync.md).
+[verification guide](scrolling_verification.md) and [sync design](../../docs/session_view_sync.md).
 
 ## Disclosure layout ownership
 

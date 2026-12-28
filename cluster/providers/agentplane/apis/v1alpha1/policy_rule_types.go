@@ -49,7 +49,7 @@ type GitPushRule struct {
 	Refs string `json:"refs"`
 	// +listType=set
 	// +kubebuilder:validation:MinItems=1
-	// +kubebuilder:validation:items:Enum=create;forcePush;delete
+	// +kubebuilder:validation:items:Enum=OPERATION_CREATE;OPERATION_FORCE_PUSH;OPERATION_DELETE
 	Operations []string `json:"operations"`
 }
 
@@ -66,37 +66,26 @@ type GitHubAPIRule struct {
 
 // GitHubStackRule grants native stack operations. Writes require the credential principal
 // to have authored every member PR and each head to be a matching branch in the repository.
-// +kubebuilder:validation:XValidation:rule="!(has(self.create) && self.create || has(self.append) && self.append || has(self.unstack) && self.unstack) || has(self.memberPullRequests)",message="Stack writes require memberPullRequests."
+// +kubebuilder:validation:XValidation:rule="!(has(self.create) && self.create || has(self.append) && self.append || has(self.unstack) && self.unstack) || has(self.memberHeadRefs)",message="Stack writes require member head refs."
 type GitHubStackRule struct {
-	Unstack            bool                       `json:"unstack,omitempty"`
-	Read               bool                       `json:"read,omitempty"`
-	Create             bool                       `json:"create,omitempty"`
-	Append             bool                       `json:"append,omitempty"`
-	MemberPullRequests *GitHubStackMemberSelector `json:"memberPullRequests,omitempty"`
-}
-
-type GitHubStackMemberSelector struct {
-	// +kubebuilder:validation:Enum=credentialPrincipal
-	Author string `json:"author"`
 	// +kubebuilder:validation:MinItems=1
-	HeadRefs []string `json:"headRefs"`
+	MemberHeadRefs []string `json:"memberHeadRefs,omitempty"`
+	Unstack        bool     `json:"unstack,omitempty"`
+	Read           bool     `json:"read,omitempty"`
+	Create         bool     `json:"create,omitempty"`
+	Append         bool     `json:"append,omitempty"`
 }
 
 type GitHubPullRequestRule struct {
-	Read   bool            `json:"read,omitempty"`
-	Create *GitHubPRCreate `json:"create,omitempty"`
-	Edit   *GitHubPRAuthor `json:"edit,omitempty"`
-	Close  *GitHubPRAuthor `json:"close,omitempty"`
+	EditOwn  bool            `json:"editOwn,omitempty"`
+	CloseOwn bool            `json:"closeOwn,omitempty"`
+	Read     bool            `json:"read,omitempty"`
+	Create   *GitHubPRCreate `json:"create,omitempty"`
 }
 
 type GitHubPRCreate struct {
 	// +kubebuilder:validation:MinItems=1
 	HeadRefs []string `json:"headRefs"`
-}
-
-type GitHubPRAuthor struct {
-	// +kubebuilder:validation:Enum=credentialPrincipal
-	Author string `json:"author"`
 }
 
 // SandboxTargets names Sandboxes in the PolicySet's namespace by name, by inbox tag, or all of them. The fields
@@ -118,7 +107,7 @@ type SandboxTargets struct {
 	InboxTags []string `json:"inboxTags,omitempty"`
 }
 
-// SandboxTarget requires a UID. A supplied name must also match.
+// SandboxTarget requires a UID. Only the UID participates in matching.
 // +kubebuilder:validation:XValidation:rule="has(self.uid)",message="Specify a Sandbox UID."
 type SandboxTarget struct {
 	// +kubebuilder:validation:MinLength=1
@@ -139,7 +128,7 @@ type EnvironmentSelector struct {
 }
 
 // BoundIdentitySelector selects a specific Identity or the rule's subject.
-// +kubebuilder:validation:XValidation:rule="(has(self.name) || has(self.uid)) != (has(self.self) && self.self)",message="Specify an Identity or self, exclusively."
+// +kubebuilder:validation:XValidation:rule="has(self.self) && self.self ? !has(self.name) && !has(self.uid) : has(self.uid)",message="Specify a pinned Identity UID or self, exclusively."
 type BoundIdentitySelector struct {
 	// Name is the exact name of the Sandbox's bound Identity.
 	// +kubebuilder:validation:MinLength=1
@@ -187,6 +176,7 @@ type Subject struct {
 // SetReference identifies a set by UID. Name is retained for authoring and diagnostics.
 // +kubebuilder:validation:XValidation:rule="has(self.name) || has(self.uid)",message="Specify a UID or legacy name."
 type SetReference struct {
+	// +kubebuilder:validation:MinLength=1
 	Name string `json:"name,omitempty"`
 	UID  string `json:"uid,omitempty"`
 }

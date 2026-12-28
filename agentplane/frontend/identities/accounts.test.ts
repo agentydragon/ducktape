@@ -18,7 +18,7 @@ function set(name: string, credentials: string[]): PolicySet {
           },
         })),
         { permission: { case: "http" as const, value: { hosts: ["no-credential.invalid"] } } },
-        { permission: { case: "autoApprove", value: { type: "exact_actions" } } },
+        { permission: { case: "autoApprove", value: { evaluator: { case: "exactActions", value: {} } } } },
       ],
     },
   });
@@ -69,7 +69,7 @@ it.each([
   });
 });
 
-it("does not infer accounts from a retired Sandbox owner", () => {
+it("does not infer accounts from a retired Environment owner", () => {
   const legacy = create(PolicyBindingSchema, {
     spec: binding("shared-use").spec,
     ownerReferences: [{ kind: "Sandbox", uid: "environment-uid" }],

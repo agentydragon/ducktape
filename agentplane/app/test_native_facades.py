@@ -283,7 +283,7 @@ async def test_another_replica_logout_ends_only_its_sessions_stream(
 
 async def test_draft_presence_requires_the_requested_session(http: httpx.AsyncClient, peer: Peer) -> None:
     visible, hidden = str(uuid4()), str(uuid4())
-    account = (await rpc(http, "app", "ListDraftThreads")).raise_for_status().json()["accountKey"]
+    account = (await rpc(http, "app", "ListDraftPresence")).raise_for_status().json()["accountKey"]
     for thread in (visible, hidden):
         peer.service.sessions[thread] = session_dispatcher_pb2.Session(session_id=thread)
         target = {"attachment": {"sessionId": thread}}
@@ -292,11 +292,14 @@ async def test_draft_presence_requires_the_requested_session(http: httpx.AsyncCl
         assert (await rpc(http, "app", "WriteThreadDraft", {**target, **body})).status_code == 400
         body["revisionId"] = "11111111-1111-8111-8111-111100000001"
         (await rpc(http, "app", "WriteThreadDraft", {**target, **body})).raise_for_status()
-    assert set((await rpc(http, "app", "ListDraftThreads")).raise_for_status().json()["threadIds"]) == {visible, hidden}
+    assert set((await rpc(http, "app", "ListDraftPresence")).raise_for_status().json()["sessionIds"]) == {
+        visible,
+        hidden,
+    }
     del peer.service.sessions[hidden]
-    assert (await rpc(http, "app", "ListDraftThreads")).raise_for_status().json()["threadIds"] == [visible]
+    assert (await rpc(http, "app", "ListDraftPresence")).raise_for_status().json()["sessionIds"] == [visible]
     peer.service.sessions[hidden] = peer.service.sessions[visible]
-    assert (await rpc(http, "app", "ListDraftThreads")).status_code == 503
+    assert (await rpc(http, "app", "ListDraftPresence")).status_code == 503
 
 
 async def test_authored_drafts_are_independent_of_sessions(http: httpx.AsyncClient, peer: Peer) -> None:
@@ -311,7 +314,9 @@ async def test_authored_drafts_are_independent_of_sessions(http: httpx.AsyncClie
     assert (await rpc(http, "app", "ListThreadDrafts")).status_code == 400
     for invalid in ({}, {"sessionId": thread, "authoredThreadId": thread}):
         assert (await rpc(http, "app", "WriteThreadDraft", {**body, "attachment": invalid})).status_code == 400
-    assert not (await rpc(http, "app", "ListDraftThreads")).raise_for_status().json().get("threadIds")
+    presence = (await rpc(http, "app", "ListDraftPresence")).raise_for_status().json()
+    assert presence["authoredThreadIds"] == [thread]
+    assert not presence.get("sessionIds")
     for other in ({"sessionId": thread}, {"authoredThreadId": str(uuid4())}):
         assert (
             not (await rpc(http, "app", "ListThreadDrafts", {"attachment": other}))
@@ -369,7 +374,7 @@ async def test_notice_acknowledgements_follow_only_the_same_operator_across_logi
             history_service,
             sandboxes=EnvironmentsAccess(sandbox.server.kubeconfig, sandbox.namespace),
             gateway=gateway_access,
-            config=app_config,
+            config=app_config | {"notice_page_size": 1},
         ) as replica,
         httpx.AsyncClient(base_url=replica.url, cookies=app.cookies, headers={"Origin": replica.url}) as other,
         # This login uses the other test issuer but has the same username and subject.
@@ -383,12 +388,13 @@ async def test_notice_acknowledgements_follow_only_the_same_operator_across_logi
         execution_acks = await lookup(other, [execution, later_execution])
         assert [item["notice"] for item in execution_acks.raise_for_status().json()["acknowledgements"]] == [execution]
         (await acknowledge(other, later_execution)).raise_for_status()
-        execution_query: dict[str, object] = {"executionFailures": True, "pageSize": 1}
-        execution_page = (await page(http, execution_query)).raise_for_status().json()
+        execution_query: dict[str, object] = {"executionFailures": True, "pageSize": 100}
+        execution_page = (await page(other, execution_query)).raise_for_status().json()
         assert [item["notice"] for item in execution_page["acknowledgements"]] == [later_execution]
         execution_next = {**execution_query, "pageToken": execution_page["nextPageToken"]}
         execution_page = (await page(http, execution_next)).raise_for_status().json()
         assert [item["notice"] for item in execution_page["acknowledgements"]] == [execution]
+        assert "nextPageToken" not in execution_page
         assert (await page(other, execution_next, other_id)).status_code == 400
         assert (await page(unrelated, execution_next)).status_code == 400
         assert (await page(http, {"pageToken": execution_next["pageToken"]})).status_code == 400
@@ -397,7 +403,8 @@ async def test_notice_acknowledgements_follow_only_the_same_operator_across_logi
         assert (await acknowledge(other, newer)).status_code == 200
         # Replaying the old click cannot suppress the new revision or reorder acknowledgement history.
         assert (await acknowledge(other, older)).status_code == 200
-        history = (await page(http, {"pageSize": 1})).json()
+        # Start on the capped replica with no requested size and resume on the default replica.
+        history = (await page(other)).raise_for_status().json()
         assert [item["notice"] for item in history["acknowledgements"]] == [newer]
         next_page = (await page(http, {"pageSize": 1, "pageToken": history["nextPageToken"]})).json()
         assert next_page["acknowledgements"] == [first_ack]

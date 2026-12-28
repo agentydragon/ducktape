@@ -18,6 +18,16 @@ intra-Sandbox hardening reminder here.
 
 ## Current state and scheduling
 
+### Next goal, 2026-12-28
+
+**An agent connected through MCP starts a Pod and runs commands in it under automatic approval**
+([plan](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging)).
+Launch from a typed spec, not a template. `launch_sandbox` is being deleted. Keep `sandbox/*` working for `claude-ai` until it has moved.
+Also wanted in the short to medium term, unranked:
+
+- [One map of callers to RPCs](#service_caller_method_map--one-map-of-callers-to-rpcs).
+- [A consistent title bar](#page_title_bar--one-title-bar-layout-across-pages).
+
 ### Operator interests, 2026-11-22
 
 Unranked. Aim for reliable long-running agents with independently addressable child Sessions.
@@ -72,8 +82,8 @@ Investigate on recurrence. Later passes and Runtime COSI changes establish no ca
 
 ### Release decisions
 
-Hold `CommandSettled` ([native harness interfaces](native_harness_interfaces.md) option b),
-full `orchestration_v1` retirement and automatic launcher access beyond explicit grants.
+Hold `CommandSettled` ([native harness interfaces](native_harness_interfaces.md) option b)
+and automatic access to a worker beyond explicit grants.
 The stable provider prefix design [awaits operator review](#awaiting-operator-review).
 
 ### Sandbox-free central Sessions
@@ -325,30 +335,17 @@ flowchart LR
     SUBSCRIPTION_AUTHORIZATION_DESIGN[Deferred: subscription authorization]
     SUBSCRIPTION_AUTHORIZATION[Blocked: enforce reviewed creation and continuing source grants]
     SUBSCRIPTION_AUTHORIZATION_DESIGN --> SUBSCRIPTION_AUTHORIZATION
-    SESSION_UPDATE_SUBSCRIPTION[Unscheduled: subscribe to updates from a Session]
-    SESSION_UPDATE_SUBSCRIPTION -. authorization example .-> SUBSCRIPTION_AUTHORIZATION_DESIGN
     GITHUB_MERGEABILITY_FRESHNESS[Ready: current mergeability after base-only changes]
     GITHUB_SUBSCRIBE_COMMENT_REMINDER[Unscheduled: remind agents to read existing PR feedback]
 ```
-
-### `SESSION_UPDATE_SUBSCRIPTION` — subscribe to updates from a Session
-
-**Operator request, 2026-12-23; unscheduled.** Let an orchestrator subscribe to a particular
-worker Session so it can learn when the worker finishes or needs attention without polling
-or asking the worker to send progress messages. Define which changes to report and what
-the inbox entry contains. Keep the subscription tied to the Session even if its
-[Thread attachments](../x/feedback/thread_feedback.md) change.
-
-**Exit:** Subscribe to one of two workers, observe an update from that worker in the
-orchestrator's inbox, cancel, and verify later updates stop. Check that the other worker's
-activity never appears.
 
 ### `SUBSCRIPTION_AUTHORIZATION_DESIGN` — auto-allow and operator-approved subscriptions
 
 **Deferred by the operator.** Compare an Action with auto-allow and operator approval against
 Dispatcher policy. Review [source and renewal cases](persistent_agents.md#subscription-authority)
-including same-Identity Session updates and bounded Kubernetes observation. Separate initial
-approval, continuing access and destination ownership. Existing GitHub gap recovery can proceed.
+including bounded Kubernetes observation. [Session subscriptions](../controlplane/session_dispatcher/README.md#session-status-subscriptions)
+already recheck read access before each append. Separate initial approval,
+continuing access and destination ownership. Existing GitHub gap recovery can proceed.
 
 ### `SUBSCRIPTION_AUTHORIZATION` — creation gate and continuing enforcement
 
@@ -401,15 +398,11 @@ flowchart TD
     SESSION_ACCESS_GROUPING_DESIGN[Decision: Session access grouping, section 13]
     HISTORY_SANDBOX_RECORD[Conditional: Sandbox history record and tags]
     THREAD_READ_POLICY[Blocked: ServiceAccount archive reads]
-    HISTORY_SANDBOX_ASSOCIATION_SOURCE[Unscheduled: an authoritative Sandbox UID source for History]
     PLATFORM_GUIDANCE_OWNERSHIP_DESIGN[Later decision: platform-guidance ownership and composition]
     PLATFORM_GUIDANCE_SINGLE_OWNER[Later refactor: one platform-guidance owner]
     PLATFORM_GUIDANCE_OWNERSHIP_DESIGN --> PLATFORM_GUIDANCE_SINGLE_OWNER
     SESSION_TOOL_SURFACE_CONVERGENCE_DESIGN[Decision recorded; remaining interface review open]
-    SESSION_TOOL_SURFACE_CONSOLIDATION[Retire the remaining broker launch and submit paths]
-    SESSION_TOOL_SURFACE_CONVERGENCE_DESIGN --> SESSION_TOOL_SURFACE_CONSOLIDATION
     ACTION_SERVICE_RPC_SCOPING[Maybe later: limit direct Actions service authority by RPC]
-    ACTION_PROTO_CONTRACT_DESIGN[Later design: deriving RPC-backed Actions and MCP tools from protobuf]
     ENVIRONMENT_SHARED_IDENTITY[Blocked: environments sharing an Identity]
     ENVIRONMENT_TEMPLATE_CATALOGUE_DESIGN[Later decision: catalogue ownership and publication]
     ENVIRONMENT_MANAGEMENT[Deferred: environment catalogue and creation]
@@ -428,8 +421,7 @@ flowchart TD
     DAILY_CI_AGENT[Unscheduled capstone: daily CI-maintenance agent]
     SCHEDULED_AGENT_WAKE --> DAILY_CI_AGENT
     AGENT_LAUNCH_POLICY_DESIGN --> AGENT_SANDBOX_LAUNCH
-    ORCHESTRATION_V1_BACKEND_GRANTS[Migrate active launcher grants and retire broker privileges]
-    AGENT_SANDBOX_LAUNCH -->|provisioning retirement only| ORCHESTRATION_V1_BACKEND_GRANTS
+    AGENT_IDENTITY_PROVISIONING[Later: let agents request new Identities and permissions]
     RUNNER_HARNESS_OBJECTS_DESIGN[Decision: process diagnostics and placement]
     HARNESS_IDENTITY_DESIGN[Decision: private store and native Session mapping]
     HARNESS_IDENTITY_DESIGN --> RUNNER_HARNESS_OBJECTS_DESIGN
@@ -470,14 +462,6 @@ including reconnect, revocation and stale-policy cutoff, plus a bounded deployed
 through EnvironmentService first. Preserve last-seen tags across deletion and test replacement
 and catch-up. Recording a UID alone leaves grouping open.
 
-### `HISTORY_SANDBOX_ASSOCIATION_SOURCE` — an authoritative Sandbox UID source for History
-
-**Unscheduled TODO (operator, #11835).** [History](../history_service/README.md#session-writer-and-execution-sandbox)
-uses the WorkloadCredential's Sandbox controller owner for Runtime pushes. The ServiceAccount
-owner lookup applied to legacy writers. Decide how to prove a new attachment and reject stale
-writers during Session reassignment. Keep the current writer and Sandbox UID checks until
-that handoff is defined; a Sandbox UID alone cannot replace writer authentication.
-
 ### `PLATFORM_GUIDANCE_OWNERSHIP_DESIGN` — decide platform-guidance ownership and composition
 
 **Later decision.** Who configures, composes and distributes [instructions](../session_instructions/README.md)?
@@ -500,8 +484,7 @@ additive caller briefs and harness or provider base prompts. Verify both workflo
 
 **Decision on remaining workflows.** The operator favors exposing suitable service APIs
 through [thin adapters](service_and_storage_boundaries.md#how-should-actions-expose-agentplane-services).
-Decide who may provision Environments, mint child Identities and grant access. Keep full
-broker retirement on hold.
+Decide who may provision Environments. `AGENT_IDENTITY_PROVISIONING` covers child Identities.
 
 #### Capability and authority review
 
@@ -509,18 +492,9 @@ Compare inputs, results, approvals, execution profiles and recovery in CLI, dire
 Check launch, model changes, listing, History, observation and control across calls. Preserve
 explicit caller versus service authority, including tools pinned to a single profile.
 
-- [Brokered launch](../action_service/orchestration_v1/README.md) provides presets, provisioning
-  and explicit grants. Retaining distinct-Identity workers needs launch and delegation policy.
-- [Caller delegation](session_delegation_workflows.md) reuses Environments. Fresh provisioning
-  needs a published, pinned catalogue and recoverable approved creation.
-
-### `SESSION_TOOL_SURFACE_CONSOLIDATION` — consolidate orchestration and Session delegation
-
-**Launch remains.** Replace launch and preset listing after `AGENT_SANDBOX_LAUNCH`.
-[Check remaining consumers](../action_service/orchestration_v1/retirement.md#recheck-before-retirement)
-and approval policies. Verify positive, denied and revoked access, replacement and lost replies
-via workload CLI and external MCP without the app. Retire broker-only roles, settings and docs
-after release and migration of the last caller.
+- [Caller delegation](session_delegation_workflows.md) reuses Environments. `environments/create`
+  provisions with operator approval in staging. [Caller-authorized creation](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging)
+  and a published, pinned catalogue remain.
 
 ### `ACTION_SERVICE_RPC_SCOPING` — optional per-RPC limits on direct Actions service authority
 
@@ -530,43 +504,10 @@ within a service. One exposure declaration could describe an RPC-backed Action a
 receiver grant; composite workflows would declare their backend calls. This is optional hardening
 for direct service calls. Caller Identity delegation and profile-aware Action approval are separate.
 
-### `ACTION_PROTO_CONTRACT_DESIGN` — generating RPC-backed Actions and MCP tools
-
-**Later design decision.** Compare a handwritten adapter with a generated Action, MCP tool and JSON
-Schema for one unary RPC. Start with [`ListEnvironments`](../controlplane/environments/api/environment_service.proto)
-and its [Action input](../controlplane/environments/api/environment_service.proto). Show the tool an
-agent would discover, a sample call, and its result.
-
-- Trace a method comment and a request field comment into MCP tool and JSON Schema `description`
-  fields. Protobuf can carry comments in `FileDescriptorProto.source_code_info` when descriptor sets
-  include source info (`protoc --include_source_info`). The [current EnvironmentService descriptor
-  set](https://app.buildbuddy.io/invocation/86572197-4002-4f7b-9113-f485597b5bd1) omits
-  `source_code_info`, including the comment on `ListEnvironmentsRequest.limit`. Compare retaining
-  source info for tool generation with explicit protobuf options where a tool needs different wording.
-- Compare two boundaries for the worked example. At the Actions boundary, try gRPC → Action and
-  OpenAPI → Action: derive a catalog entry and an executor that calls the backend under the admitted
-  profile. Show how the CLI, Central Sampler and MCP Edge would consume the same Action. At the
-  MCP boundary, consider building or reusing a Go adapter in MCP Edge to present an existing Action
-  as a tool. Identify which Action definitions and executors would still need to exist.
-- Evaluate reuse at each boundary. [`proto_openapi`](../../devinfra/go/proto_openapi.bzl) emits
-  Swagger 2 from annotated proto sources, including comments. [Grocy MCP](../../grocy_mcp/server.py)
-  uses FastMCP’s `OpenAPIProvider` with OpenAPI 3.1. Check version compatibility and distinguish
-  reusable schema conversion from HTTP or gRPC dispatch. Trace both an auto-approved invocation
-  and one waiting for operator approval through each proposed design.
-- Check input and output fidelity: field names, presence, `oneof`, defaults, ProtoJSON encoding,
-  validation constraints, pagination and which resources the caller can see. Record what needs an
-  explicit override to preserve an existing tool contract.
-- Decide how an RPC is selected for publication and where tool naming, execution profiles and Action
-  approval metadata live. Identify workflows that combine calls or add semantics, such as Sandbox
-  launch, and whether streaming RPCs fit the proposed interface.
-
-Deliver a design note with the worked example, alternatives, tradeoffs and a recommendation. Generator
-implementation and migration are separate decisions; current Action work can proceed independently.
-
 ### `PUBLIC_CODER_WORKER_CREATE` — complete self-service worker creation
 
-**Open; no prerequisites.** The public-coder preset auto-approves `sessions/create` under
-`caller_identity`, but the [Dispatcher denied placement](https://github.com/agentydragon/ducktape/pull/27567)
+**Open; no prerequisites.** Staging auto-approves every `caller_identity` Action, including
+`sessions/create`, but the [Dispatcher denied placement](https://github.com/agentydragon/ducktape/pull/27567)
 even in the caller's own Environment. Complete the existing delegation path so an agent can
 start a worker as itself in its current Environment. Cover both `session_access.create`
 on the execution Identity and `bind_session` on that Environment. Keep the grants scoped
@@ -595,7 +536,9 @@ the run and results, including the case for no fix. Sampler disruption drills st
 
 ### `ENVIRONMENT_SHARED_IDENTITY` — environments acting as one existing Identity
 
-**Fresh agent provisioning deferred.** Decide who may name or delegate a shared
+**Fresh agent provisioning deferred.** `CreateEnvironment` already accepts an
+[existing Identity UID](../controlplane/environments/internal/service/SPEC.md#caller-and-object-authorization)
+that other Environments use. Decide who may name or delegate a shared
 [Identity](identity_and_kubernetes_accounts.md#identity-lifetime). Review native and unbound
 creation with `SESSION_IDENTITY_CONTRACT` and `ENVIRONMENT_IDENTITY_BINDING_DESIGN`.
 Verify controller rendering, admission, History and public projections agree across Environments.
@@ -612,8 +555,10 @@ alone do not give callers the published catalogue. Keep reuse independent of thi
 
 ### `ENVIRONMENT_MANAGEMENT` — dedicated environment tools and creation
 
-**Deferred. Requires catalogue review and `ENVIRONMENT_SHARED_IDENTITY`.** Implement the
-[approved workflow and recovery cases](session_delegation_workflows.md#accepted-choices-2026-10-31)
+**Deferred. Requires catalogue review and `ENVIRONMENT_SHARED_IDENTITY`.** Environment and Volume
+Actions exist, with creation and deletion behind operator approval in staging. The
+[unified API plan](unified_environment_api.md) owns caller-authorized creation and builder use.
+Here, implement the remaining [approved workflow and recovery cases](session_delegation_workflows.md#accepted-choices-2026-10-31)
 over shared domain code. Include backend reads and CLI without the app. Track any remaining
 Action-only interfaces. Preserve exact caller UID, configuration and separate creation and Action keys.
 Recover unknown outcomes without replay. Never infer a legacy caller's incarnation.
@@ -636,26 +581,36 @@ Review the operator's October 2026 questions.
 
 ### `AGENT_SANDBOX_LAUNCH` — constrained agent-requested launch
 
-**Blocked on launch policy.** Enforce the reviewed
+**Blocked on launch policy, except launching as the caller's own Identity, which the
+[next goal](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging) covers.** Enforce the reviewed
 effective spec and delegation server-side. Test allowed and forbidden launch parameters and
 concurrent retries. Reuse the EnvironmentService create path and shared inventory. Launch alone
 does not grant history read, messaging, credentials or execution of another principal's Actions.
 
-### `ORCHESTRATION_V1_BACKEND_GRANTS` — `orchestration_v1` operations on backend grants
+### `AGENT_IDENTITY_PROVISIONING` — let agents request new Identities and permissions
 
-Review [grant lifetimes](session_send_authority.md#launcher-lifetime-and-migration)
-before changing ownership or approval scope. Keep [launcher grants](../action_service/orchestration_v1/README.md#the-contract)
-explicit. Identity grants reach future Sessions. Preserve exact placement and inbox scope.
-Never expand past approvals or reconstruct grants from stopped or archived launches.
+**Later; operator, 2026-12-28.** Deleting `launch_sandbox` leaves agents no way to give a worker its
+own Identity. Until this lands, a worker runs as an existing Identity and holds all its permissions.
 
-Keep presets and launch until `AGENT_SANDBOX_LAUNCH` replaces them. Review wake separately.
-Retire broker-only approvals and roles after all consumers migrate. Preserve receipts and retry recovery.
+- **TODO: create an Identity.** Expose PolicyService [`CreateIdentity`](../policy/api/policy_service.proto)
+  as a manually approved Action.
+- **TODO: bind permissions.** Expose `GrantIdentityPolicyBinding` the same way. Show the reviewer every
+  PolicySet and the target Identity UID. Decide which PolicySets a caller may request.
+- **TODO: give the requester access to the worker.** Use ordinary [Session access](../policy/client/sessionaccess/README.md)
+  and Environment grants, requested explicitly. Do not rebuild launcher grants. Decide when they end.
+- **TODO: clean up.** Decide who removes an Identity whose launch failed or whose worker is gone.
+
+Prefer separate generated Actions over one that does every step, so each approval and retry covers
+one change. Decide if one approval can cover a group of them.
+
+**Exit:** through MCP, an agent creates an Identity, binds an approved PolicySet, launches a worker as
+it and drives its Session. Unapproved PolicySets are refused, and access ends on revocation.
 
 ### `RUNNER_HARNESS_OBJECTS_DESIGN` — decide process diagnostics and placement policy
 
 **Placement decision remains open; lifecycle ownership approved (operator, 2026-10-17).** The runner
-owns harness processes. Provisional process and Session diagnostics, including a frontend Sandbox-page
-view, are selected in the [lifecycle contract](../docs/runner_delivery_and_harness_design.md#runtime-lifecycle); their exact shape may change. No public process
+owns harness processes. The Environment page shows [provisional process and Session diagnostics](../docs/runner_delivery_and_harness_design.md#runtime-lifecycle);
+their exact shape may change. No public process
 kill/restart API is introduced. Decide placement/store policy separately; expose a store API only if
 its public need is selected.
 Use the merged Codex multi-thread test and Claude's separate-store single-root characterization
@@ -696,7 +651,7 @@ authorize native-subagent implementation.
 
 ## 4. VM environment phases
 
-[Fresh VM trials](../controlplane/environments/docs/vm_sandboxes.md#fresh-vm-trial-readiness) may proceed independently of
+[Fresh VM trials](../controlplane/environments/docs/vm_environments.md#fresh-vm-trial-readiness) may proceed independently of
 the [remaining KubeVirt gates](kubevirt_environments.md) and this unranked work. Local Bazel in
 current agent containers remains unauthorized. Keep [runner control](../docs/runner_control.md)
 separate from command durability and the runner journal, whichever end initiates the connection.
@@ -716,7 +671,7 @@ flowchart LR
 ### `VM_INTRA_SANDBOX_HARDENING` — optional process and state hardening inside one Sandbox
 
 **Deferred, nonblocking.** Sessions share the Sandbox's files, credentials and process
-trust. [Guest UIDs](../controlplane/environments/docs/vm_sandboxes.md#guest-resource-controls) and harness cgroups for
+trust. [Guest UIDs](../controlplane/environments/docs/vm_environments.md#guest-resource-controls) and harness cgroups for
 limits and teardown provide no per-Session isolation. Revisit Runner-private state,
 sibling stores and tool-child access separately on a product requirement, incident
 or decision under `RUNTIME_STATE_EXPOSURE_DESIGN`.
@@ -741,7 +696,7 @@ including failed/interrupted suspend and reconnect. This decision alone selects 
 
 **Optional, blocked on `ENVIRONMENT_SUSPEND_MODES_DESIGN` (operator, 2026-10-13).** Resolve
 how a live harness and its journal resume before sealing. Compare KubeVirt dumps and snapshots
-for actual RAM restore. Test compatibility with [both virtiofs mounts](../controlplane/environments/docs/vm_sandboxes.md#guest-and-storage)
+for actual RAM restore. Test compatibility with [both virtiofs mounts](../controlplane/environments/docs/vm_environments.md#guest-and-storage)
 and any future `STATE_VOLUME_BLOCK` attachment. Check process and memory continuity, clock repair,
 runner control reconnect and credential refresh. Keep cold stop/start where unsupported.
 
@@ -774,7 +729,7 @@ Scratch checkouts filled the 20 GiB `/tmp` on the kubelet partition.
 Use one layout across Pod and KubeVirt. Keep harness state on its own
 claim, agent files in visible workspace directories, and ordinary temporary files in
 `/tmp`. No nested mounts or mounts at `/home`. Share only what each container needs.
-See [current paths](../controlplane/environments/docs/sandbox_storage.md#agent-paths-in-the-templates).
+See [current paths](../controlplane/environments/docs/environment_storage.md#agent-paths-in-the-templates).
 
 ```mermaid
 flowchart LR
@@ -842,6 +797,8 @@ flowchart LR
     CLAUDE_CODE_WEB_BRIDGE[Unscheduled: a frontend for Claude Code web sessions]
     SESSION_LAUNCH_FRICTION[Alongside: fewer clicks on reused environments]
     ENVIRONMENT_BULK_DELETE[Unscheduled: delete selected Environments]
+    SERVICE_CALLER_METHOD_MAP[Candidate: one map of callers to RPCs]
+    PAGE_TITLE_BAR[Candidate: one title bar layout across pages]
     VM_STARTUP_LATENCY[Later: measure production VM startup]
     ACTION_SURFACES_DESIGN[Decision: where and in what states Actions render]
     EGRESS_RELAY_RENAME[Deferred: rename egress sidecar to relay]
@@ -913,11 +870,10 @@ can feed `DAILY_CI_AGENT` without waiting for scheduled wake. Use the
 
 ### Session navigation and operator recovery
 
-- **`HISTORY_LARGE_SESSION_READS` — bounded History navigation.** A backtrace over
-  5.3 million events exposed only summary and raw cursor pages in the
-  [direct CLI](../cli/internal/history/history.go). A 10,000-entry request returned
-  INVALID_ARGUMENT; a 1,000-entry page exceeded the 4 MiB gRPC receive limit, while 100
-  worked at that cursor. Surface supported limits and make forward progress across
+- **`HISTORY_LARGE_SESSION_READS` — bounded History navigation.** On a Session of
+  5.3 million events, a 1,000-entry page exceeded the 4 MiB gRPC receive limit, while 100
+  worked at that cursor. [`ReadSessionEvents`](../history_service/api/history_service.proto)
+  limits entries but not bytes. Make forward progress across
   variable-sized pages, with an explicit error for one oversized entry. Exercise compact
   turn navigation on a long synthetic Session with tool output, removed ranges and
   settlements. Find operator requests and replies without scanning every delta or
@@ -936,10 +892,46 @@ can feed `DAILY_CI_AGENT` without waiting for scheduled wake. Use the
   Preserve the [close and archive fence](../controlplane/session_dispatcher/internal/store/admission.go).
   Verify one History writer, unchanged retained events and no duplicate delivery.
 
+### `SERVICE_CALLER_METHOD_MAP` — one map of callers to RPCs
+
+**Candidate; operator, 2026-12-28.** [Environments settings](../controlplane/environments/config.proto)
+hold a separate caller list for nearly every permission, so exposing an RPC to Actions often adds a
+setting in proto, Go and [cdk8s](../../cluster/cdk8s/agentplane/environment_controller.py). Replace
+the lists with a map from caller to allowed gRPC methods.
+
+- Keep methods a service calls with its own authority separate from methods it calls on behalf of
+  an Identity. The second kind still checks that Identity's grants.
+- Let each service declare which RPCs support delegation. Refuse unknown or non-delegatable methods
+  at startup. The server already [expands its lists per method](../controlplane/environments/internal/service/methods.go);
+  remove the handler checks that repeat them.
+- Some lists are not method access. `service_launchers` may assert a `launch_origin`,
+  `wake_service_callers` names accepted requesters, and `service_operators` feeds the lifecycle
+  policy. Decide each separately.
+
+Start with Environments. Policy, History, Sampler and Dispatcher have smaller versions. Settings
+files outlive a rollout, so add the map, move writers, then remove the lists.
+
+**Exit:** delegating an existing delegatable RPC to Actions changes one settings entry. Denied
+callers, unknown methods and direct use of a delegated-only method are tested.
+
+### `PAGE_TITLE_BAR` — one title bar layout across pages
+
+**Candidate; operator, 2026-12-28.** Title bars differ in size and layout between Threads, Sessions,
+Environments and lists. The [shared top bar](../frontend/shell/topbar.tsx) offers two free-form
+slots, and each page arranges its own content. A Thread puts its Session link after the name, while a
+Session puts its Thread link before it. Environment names use a different text style, and the Thread
+list repeats its title in the page.
+
+Use shared named slots, for example status, parent link, name, details, related link and actions.
+Keep one height and text size, whether or not the name is editable, and put the Thread and Session
+links in the same place. Choose what collapses on a phone.
+
+**Exit:** visual tests show every page type at desktop and phone widths.
+
 ### `ENVIRONMENT_BULK_DELETE` — delete selected Environments
 
 **Unscheduled. No prerequisites.** Add row checkboxes and a **Delete selected** action to the
-Sandboxes page. Confirm the selected Environments together and show which deletions failed.
+Environments page. Confirm the selected Environments together and show which deletions failed.
 Test a mixed result: a denied deletion stays visible, and unselected Environments and replacements
 with the same name are untouched.
 
@@ -960,7 +952,7 @@ directory, with intended defaults and override behavior visible. Include the nor
 PDT.** First measure one ordinary staging `environment-vm` start using
 the production NixOS guest on a KVM-schedulable node. The [prior-work audit](../debug/vm_startup_latency/2026_11_01_vm_startup_latency.md)
 records the boot, image, and runner-disk improvements already shipped, and why the recent Debian/QEMU
-system-test timings do not measure this product path. The staging [fresh VM acceptance](../controlplane/environments/docs/vm_sandboxes.md#fresh-vm-trial-readiness)
+system-test timings do not measure this product path. The staging [fresh VM acceptance](../controlplane/environments/docs/vm_environments.md#fresh-vm-trial-readiness)
 currently records functional readiness but no durations.
 
 Record the exact guest image digest, node, storage class, and naturally observed image/cache state.
@@ -1011,7 +1003,7 @@ respect Thread access, revocation and operator-private titles.
 
 **Unscheduled.** Replace [paged `ReadThread` then `WatchThread`](../frontend/threads/message_sync.ts)
 with one stream for the requested window and its changes. Follow the [stream conventions](../docs/grpc_services.md#watch-and-follow-rpcs)
-and compare [History sync](../docs/thread_view_sync.md). Verify opening a large Thread reads only
+and compare [History sync](../docs/session_view_sync.md). Verify opening a large Thread reads only
 that window, out-of-window edits stay off the stream and reconnect resumes without rereading it.
 
 ### `AGENT_AUTHORED_CONVERSATIONS_DESIGN` — conversations agents act on through tools
@@ -1122,7 +1114,7 @@ Hosted harnesses already have the primitive, and Agentplane uses neither
 ([protocol roster](../env/native/docs/protocol_roster.md)): Claude Code's `--fork-session`, and Codex's
 `thread/fork` (`lastTurnId`, `beforeTurnId`). A Codex fork keeps the original thread's dynamic
 tools ([driver tools](../env/native/docs/driver_tools.md)). The Thread view contract leaves forks out
-([Thread view sync](../docs/thread_view_sync.md)). `SAMPLER_RESPONSES_WS_LANES` forks a provider
+([Session view sync](../docs/session_view_sync.md)). `SAMPLER_RESPONSES_WS_LANES` forks a provider
 lane inside one Session; it is related but not a Session fork.
 
 **Open questions:** where a fork may start (a completed turn only, or mid-turn); what happens to the
@@ -1208,12 +1200,8 @@ a bounded continuation with a tool call on a route without native compaction.
 
 ### `CENTRAL_SAMPLER_COMPACTION_HEADROOM` — keep room for reasoning and tool calls
 
-**Unscheduled measurement.** The Nov 24 regression (261K input past a 192K threshold) was fixed by
-#19867 (no live-cell guard) and #19865 (handoff plus recent user messages under a token budget);
-see the [sampler contract](../sampler/SPEC.md).
-
-Measure whether the current policy leaves room for both the summary and the next ordinary
-completion. Repeating a nearly full prompt can exhaust even a bounded retry budget. Compare the
+**Unscheduled measurement.** Measure whether the [current policy](../sampler/SPEC.md) leaves room for both
+the summary and the next ordinary completion. Repeating a nearly full prompt can exhaust even a bounded retry budget. Compare the
 current replacement with a last-N-item tail that keeps a parallel tool-call batch and its results
 together. For that alternative, evaluate omitting historical reasoning from the copied tail and
 preserve the current task across a cut inside a user turn. Compare with
@@ -1330,7 +1318,7 @@ and surface or peer requirement that diverged.
 **Decision; operator, 2026-10-13 PDT: rethink it, since it is a patchwork and possibly redundant.**
 Decide every place an Action is shown and in which states, then reduce the code to that. Surfaces
 found in `frontend/actions/` and the service worker: the sidebar rows (collapsed and expanded,
-with card decision buttons only where the Action type's `offersCardDecisionButtons` says so), the top "Actions waiting" strip (a count),
+with card decision buttons only where the Action type's `offersCardDecisionButtons` says so), the top "Actions waiting" strip (the first two compact cards, the rest behind "Show N more"),
 the Actions page queue and the detail view (`PendingActionCard`, the full `ActionCall`, with a raw
 and a pretty toggle), history, the policy view, and the Web Push notification (formatters in a
 registry separate from the React one). Several of them choose independently what to render, whether
@@ -1341,14 +1329,15 @@ Whether a card offers its decision buttons is decided by the Action type's own
 `offersCardDecisionButtons(args, profile)` for each invocation, from its content (for example a read-only call
 against a listed resource), not by a per-kind allowlist. The names **compact card** (the glance form in
 the sidebar and the strip), **card decision buttons** (Approve/Deny on a compact card) and **attention
-strip** (the top "Actions waiting" count) are already used in code and tests. Still to settle with the
+strip** (the top "Actions waiting" strip) are already used in code and tests. Still to settle with the
 design: **full card** (the detail view with the whole `ActionCall`) and **notification buttons**
 (Approve/Deny on a Web Push notification), then use every name everywhere (UI copy, docs), since "quick
 approve" could mean the buttons on a card or on a desktop notification. `NOTIFICATION_PRESENTATION` (section 2) renders notices on the same surfaces and uses the same card
 names.
 Known inconsistency, left as is (operator, 2026-10-24: acceptable for now, handling still to be
 thought through): notification buttons ignore `offersCardDecisionButtons`. The service worker offers
-Approve/Deny whenever exactly one Action waits, whatever its arguments, so a notification can approve
+Approve/Deny when exactly one Action waits, withholding it only for [reads or execution profiles it
+cannot verify](../frontend/actions/notifications/decision.ts), so a notification can approve
 a call (a long shell script, a large file push) that the app offers only on the full card.
 
 ### `DOCKABLE_PANES` — dockable panes in the web app
@@ -1444,9 +1433,6 @@ For the selected workflow, identify what must start, authenticate callers and en
 there is no API server. A lighter test fixture can proceed independently.
 [Deployment options](kubernetes_decoupling.md#options)
 
-PolicyService owns Identities, policy sets and bindings in PostgreSQL; EnvironmentService has owned
-Sandbox, template and WorkloadCredential records there since 2026-12-05.
-
 ### `BUILD_BOX_BAZEL` — build Sandboxes can run Bazel
 
 **Unscheduled; held by the [BuildBuddy auth policy](../egress/docs/buildbuddy_remote_auth.md): no local Bazel client in an agent container until agents have VM-backed environments, which is `LOCAL_BAZEL`'s outcome.** Not the same outcome as `LOCAL_BAZEL`: build Sandboxes are Pods today, so a candidate route is letting Action-service Sandboxes be VM-backed (operator, 2026-10-18), after which `LOCAL_BAZEL`'s client would serve them. A build Sandbox cannot run Bazel here: the repo's configuration uses `remote.buildbuddy.io`,
@@ -1458,7 +1444,8 @@ egress proxy as a header substitution, as the staging `claude-ai` Sandboxes' `BU
 
 ### `ACTION_BUILD_BOX_LIFECYCLE` — recover and clean up command boxes
 
-**Unscheduled; operator, 2026-12-07.** Investigate how agents use Action-service command
+**Part of the [Environment unification](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging)
+(operator, 2026-12-28); requested 2026-12-07.** Meet these needs on Environments. Investigate how agents use Action-service command
 boxes for builds and make their lifecycle manageable when commands finish, hang, or the box is
 unschedulable or evicted. Staging had completed and evicted boxes left behind: five exceeded the
 20 GiB `home` emptyDir limit, and two others were pending on scheduler capacity. Command boxes
@@ -1470,12 +1457,14 @@ Define and implement appropriate cleanup and recovery, including how agents dete
 or dispose wedged boxes, and avoid abandoned boxes after interruption. Disposal must revoke the
 box credential and remove the Pod without touching another incarnation; account for useful work
 and ephemeral data before automatic cleanup. Cover normal completion, eviction, pending and stuck
-work, interrupted callers, and credential cleanup. Coordinate with `BUILD_BOX_BAZEL`, but do not
+work, interrupted callers, and credential cleanup. [`ACTION_BOX_IDLE_REAPER`](#action_box_idle_reaper--delete-action-boxes-nobody-uses)
+owns idle deletion and orphaned credentials. Coordinate with `BUILD_BOX_BAZEL`, but do not
 make lifecycle cleanup wait for a new Bazel execution route.
 
 ### `ACTION_BUILD_BOX_STORAGE` — size storage for build boxes
 
-**Unscheduled; operator, 2026-12-07.** Assess build-box storage needs and whether to raise or
+**Part of the [Environment unification](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging)
+(operator, 2026-12-28); requested 2026-12-07.** Assess build-box storage needs and whether to raise or
 make configurable the current 20 GiB `home` emptyDir limit. Measure representative build and
 checkout usage, consider node ephemeral-storage capacity and scheduling, and make exhaustion
 visible and recoverable. Choose limits and validate them against the actual agent build workflow;
@@ -1542,7 +1531,7 @@ creating subscriptions or inbox entries. Record the result once; no exhaustive p
 
 Keep state across Pod and VM incarnations (operator, 2026-10-12 PDT).
 [Fleet image upgrades](task_freezer.md#runner_image_rollout--upgrade-runner-images-on-existing-sandboxes)
-remain deferred. Separate [retained volumes](../controlplane/environments/docs/sandbox_storage.md)
+remain deferred. Separate [retained volumes](../controlplane/environments/docs/environment_storage.md)
 from [Session lifetime after Environment loss](session_lifecycle.md).
 A seal closes one incarnation. History survives Sandbox deletion.
 
@@ -1603,7 +1592,7 @@ docs. Preserve other virtiofs users, including the credential mounts. Any data d
 ### `VOLUME_LAYOUT_CONVERSION` — explicit offline volume conversion
 
 **Unscheduled, much later (operator 2026-10-13 PDT).** Keep rejecting
-[incompatible layouts](../controlplane/environments/docs/sandbox_storage.md#formatting-and-conversion).
+[incompatible layouts](../controlplane/environments/docs/environment_storage.md#formatting-and-conversion).
 A future converter needs a stopped Sandbox, explicit destination, verified data and metadata,
 a crash-safe binding switch and separate authorization for source cleanup.
 Neither compatible edits nor fresh VM trials need it.
@@ -1619,7 +1608,7 @@ affinity. Keep other users of the template unchanged. [Moving data](#workspace_n
 
 **Unscheduled, operator 2026-10-13 PDT.** Allow an explicit template or Pod/VM kind change in
 the app only while suspended. Before replacing the workload, reject incompatible retained
-[state and workspace layouts](../controlplane/environments/docs/sandbox_storage.md). Preserve compatible volumes and
+[state and workspace layouts](../controlplane/environments/docs/environment_storage.md). Preserve compatible volumes and
 keep the preset label accurate. No dependency on `VOLUME_LAYOUT_CONVERSION`.
 
 ### `WORKSPACE_NODE_PORTABILITY` — move a workspace between nodes
@@ -1739,10 +1728,6 @@ deletion without starting a never-scheduled Pod and supported recovery or deleti
 cannot return. Identify durable proofs and race handling across Pod and KubeVirt.
 Schedule implementation only after review.
 
-The [draft Dispatcher admission guard #27253](https://github.com/agentydragon/ducktape/pull/27253)
-proposes checking concurrent deletion during admission, wake reservation and debit. It checks the
-Environment row and the Dispatcher's UID fence. Quiescence and teardown remain separate.
-
 ### `SESSION_ACTIVITY_STREAM` — schedule inbox notices by Session idleness
 
 **Unscheduled.** Compare [current inbox timing](../controlplane/session_dispatcher/dispatcher/README.md#contract)
@@ -1771,7 +1756,6 @@ and the [deletion fence](../controlplane/session_dispatcher/dispatcher/SPEC.md#d
 Keep [component grants](../../cluster/cdk8s/agentplane/control_plane_workload.py) separate from
 delegation. Do not extend App or notification privileges to agents or other services.
 The operator limited orchestration to Action Decisions until migration (2026-10-26).
-Respect [Session broker retirement and rollback](../action_service/orchestration_v1/retirement.md).
 
 ### `RESUME_CREDENTIALS_VALID` — grants and tokens still valid after a long suspension
 
@@ -1798,17 +1782,17 @@ flowchart TD
 ### `HISTORY_SERVICE_RENAME` — rename History to the Journal service
 
 **Unscheduled, name decided 2026-11-14 UTC.** Apply [Journal](../docs/adr_journal_and_thread.md)
-to protos, token audiences, images, `agentplane/history_service`, docs and [tags](sandbox_tags.md#tags).
+to protos, images, `agentplane/history_service`, docs and [tags](sandbox_tags.md#tags).
 Coordinate the [database rename](#history_database_rename--name-the-database-for-its-owner).
 
 ### `APP_SERVER_NAME` — a better name for the App server
 
 **Low priority; operator, 2026-12-26: keep `app` for now, rename if a better name comes up.**
-Once the frontend leaves `agentplane/app/` for `agentplane/frontend/`, `app/` holds the browser's
-server: operator auth, the plain upstream proxies and frontend config, plus features without an
-owning service yet (drafts, thread titles, notice acknowledgements, system status, journal stats).
-`app` matches the Deployment; a rename covers the directory, Deployment, image and SVID together.
-Considered and not taken: `bff`, `web_edge`, `web_gateway`, `console` (already the VM console).
+`agentplane/app/` holds the browser's server: operator auth, the plain upstream proxies and frontend
+config, plus features without an owning service yet (drafts, thread titles, notice acknowledgements,
+system status, journal stats). `app` matches the Deployment; a rename covers the directory,
+Deployment, image and SVID together. Considered and not taken: `bff`, `web_edge`, `web_gateway`,
+`console` (already the VM console).
 
 ### `ACTION_BOX_IDLE_REAPER` — delete Action boxes nobody uses
 
@@ -1837,7 +1821,7 @@ a lost push, resumed harness or revived incarnation still needs. [Delta settleme
 ### `HISTORY_INGRESS_OUTCOME_DESIGN` — item completion and command outcome invariants at History ingress
 
 **Decision, unscheduled (operator 2026-11-10).** Define item completion and command outcomes
-separately. The [fold](../history_service/internal/threadfold/fold.go) tolerates
+separately. The [fold](../history_service/internal/sessionfold/fold.go) tolerates
 `HarnessUserMessageConfirmed` then `CommandFailed` for the same `SubmitInput` only for
 `session blocked by unresolved effects`. Other conflicts can stall projection after
 [cursor-valid append](../history_service/internal/storage/store.go).
@@ -1850,7 +1834,7 @@ histories. Schedule implementation only if the operator chooses a protocol chang
 
 ## 11. History reads and follows
 
-[History reads](../history_service/README.md#read-and-follow-one-session) · [Browser fold](../docs/thread_view_sync.md) · [Thread view budgets](thread_sync/README.md)
+[History reads](../history_service/README.md#read-and-follow-one-session) · [Browser fold](../docs/session_view_sync.md) · [Thread view budgets](thread_sync/README.md)
 
 ```mermaid
 flowchart TD
@@ -2000,7 +1984,7 @@ the block-size experiment without gating tuning. Coordinate retained content wit
 **Decision, unscheduled. Implementation deferred 2026-12-23.** Compare stored projections with
 verbatim [journals](../docs/adr_journal_and_thread.md) rendered by kind on read. Prefer the
 latter. Define common inputs, turns, status and usage. Can [adapter normalization](native_harness_interfaces.md#output)
-go too? Account for the [browser fold](../docs/thread_view_sync.md). Decide input separately.
+go too? Account for the [browser fold](../docs/session_view_sync.md). Decide input separately.
 
 Before [sharing bodies](storage_representations.md#share-bodies-across-events-and-projections),
 measure copies and settle representation, ownership, read authority, retention, replay and
@@ -2572,7 +2556,6 @@ flowchart LR
     IDENTITY_SUBJECT_AUDIT[Decision: who may send mail without a Sandbox]
     POLICY_SUBJECTS_IDENTITY_ONLY[Planned: retire ServiceAccount subjects after grant migration]
     IDENTITY_OWNERSHIP_DESIGN -. binding shape .-> POLICY_SUBJECTS_IDENTITY_ONLY
-    POLICY_SUBJECTS_IDENTITY_ONLY -. launcher grant shape .-> ORCHESTRATION_V1_BACKEND_GRANTS
     IDENTITY_OWNERSHIP_DESIGN -. cross-store invariants .-> RECORD_COLOCATION_DESIGN
     IDENTITY_CLAIMS_RETIRE[Unscheduled: retire the Identity claims mechanism]
     ENVIRONMENT_DECLARATIONS[Unscheduled: declare Environments through Crossplane]
@@ -2632,8 +2615,15 @@ display and Git. Choose pinning or following replacement per declaration.
 - Keep [mail sender admission](service_and_storage_boundaries.md#which-operations-assume-the-caller-runs-in-a-sandbox)
   narrow pending the privilege decision. Resolve names at API and CLI edges, display UIDs
   and remove namespace dependencies from service targets.
-- Keep unknown historical UIDs out of [exact log results](../frontend/egress/egress.tsx).
-  Decide how missing UIDs affect [cleanup previews](identity_ownership.md#follow-ups).
+- Remove the name fields still carried beside UIDs: `IdentityRef`, `SandboxTarget`,
+  `BoundIdentitySelector` and `SetReference` in the
+  [policy records](../../cluster/providers/agentplane/apis/v1alpha1/policy_rule_types.go) and their protos.
+  `CredentialRef` still [looks up by name](../policy/SPEC.md#where-names-still-matter).
+- Decide what replaces History's [name-only Session search](../history_service/api/history_service.proto)
+  and how to treat rows that carry only a name.
+- Retire the [nested placement and legacy executor readers](../proto/sessionplacement/target.go)
+  after the [retained-row census](migration_census.md#retained-executor-addresses-and-session-placements).
+- Decide how missing UIDs affect [cleanup previews](identity_ownership.md#follow-ups).
   Require the PolicyService dry run before optional Identity deletion in the Sandbox dialog.
 
 **Per-reference removal gate.** Ship compatible readers before writers. Backfill only with
@@ -2641,16 +2631,6 @@ reliable evidence. Verify clients and supported rollback images before direct-on
 or wire removal. Reserve retired protobuf numbers and names. Drop stored projections only
 after the last supported writer stops producing them. Test fresh install and upgrade with
 a same-name replacement. Track each cleanup until no service treats the name as the key.
-
-**Progress (December 28, 2026).** Identity and environment-target matching is UID-only:
-Identity lookups resolve by UID where the UID is already known (#28582); PolicyService
-selectors and Dispatcher reconcile resolve by UID first (#28584); stored subject
-IdentityRefs match by UID in the revoke paths (#28589); and EnvironmentTargetMatches /
-access Evaluate / inboxaccess match by UID alone, with no name confirmation (#28591).
-A name confirmation carries no security weight when the UID identifies the incarnation.
-Still open: CRD/proto name fields on stored references, history name-only search and
-name-carrying legacy rows, legacy placement decoding, and the identitycache dual
-name/UID index.
 
 ### `POLICY_DELETE_REFERENCED` — what deleting a policy record that others name does
 
@@ -2699,16 +2679,15 @@ If registration shares a database with Identity, a reference could replace the S
 
 ### `ENVIRONMENT_RECORD_GRANULARITY` — reconsider the Environment record's granularity
 
-**Unscheduled** (operator sequencing, 2026-12-04: move the record to the database first, then
-consider granularity; the move landed 2026-12-05). Compare splitting
-the registration, credential binding, runtime attachment and optional provisioning intent, using
-the managed Pod and local process traces in the
-[Environment sketch](service_and_storage_boundaries.md#sketch-two-ways-to-start-an-environment).
-Also test the split against [shutdown and deletion](service_and_storage_boundaries.md#what-must-stop-before-an-environment-can-go-away).
-Share the compute resource type and Identity binding across
-[Action boxes and Session hosts](service_and_storage_boundaries.md#could-an-action-box-be-an-execution-only-environment).
-Keep workspace and harness storage independently manageable.
-Decide whether Session hosting needs a separate lifetime and what depends on it.
+**Unscheduled.** Compare splitting the registration, credential binding, runtime attachment and
+optional provisioning intent, using the managed Pod and local process traces in the [Environment
+sketch](service_and_storage_boundaries.md#sketch-two-ways-to-start-an-environment). Also test the
+split against [shutdown and
+deletion](service_and_storage_boundaries.md#what-must-stop-before-an-environment-can-go-away). Share
+the compute resource type and Identity binding across [Action boxes and Session
+hosts](service_and_storage_boundaries.md#could-an-action-box-be-an-execution-only-environment). Keep
+workspace and harness storage independently manageable. Decide whether Session hosting needs a
+separate lifetime and what depends on it.
 
 ### `WORKLOAD_LAUNCH_LIFECYCLE` — credentials for a launched workload
 
@@ -2781,7 +2760,7 @@ A Sandbox can own a grant or scope a rule independently of which Identity receiv
 
 **Exit:** only Identities receive Agentplane policy. Test fresh install, upgrade, expiry,
 revocation and same-name replacement. Coordinate grant lifetimes with
-`ORCHESTRATION_V1_BACKEND_GRANTS`, `SESSION_ACCESS_GROUPING_DESIGN` and `RECORD_COLOCATION_DESIGN`.
+`AGENT_IDENTITY_PROVISIONING`, `SESSION_ACCESS_GROUPING_DESIGN` and `RECORD_COLOCATION_DESIGN`.
 
 ### `RECORD_COLOCATION_DESIGN` — which records share a database or service
 
@@ -2798,7 +2777,6 @@ before moving records. Choose service and process boundaries independently.
   and which [provider work](../github_observer/README.md) can follow by durable handoff.
   Preserve new subscriptions on quick reopen. Keep purge scope with `SESSION_AND_INBOX_LIFETIME`.
 - Trace deletion through Sandbox launcher grants and Session mail, History and receipts.
-  Resolve read-after-write gaps when a watch misses a newly created Identity (#20298).
 
 **Exit.** Map each record to its owner and store. For every edge specify a transaction,
 fenced cascade, tombstone or outbox and the cleanup owner. Start with the [reference inventory](identity_ownership.md#follow-ups).
@@ -2808,7 +2786,7 @@ Feed `KUBERNETES_DECOUPLING_DESIGN`.
 
 **Paused.** Shipped slices are in the app's
 [Thread creation](../frontend/SPEC.md#thread-creation) and
-[Sandbox deletion and cleanup](../frontend/SPEC.md#sandbox-deletion-and-identity-cleanup)
+[Sandbox deletion and cleanup](../frontend/SPEC.md#environment-deletion-and-identity-cleanup)
 contracts. Remaining slices, each independent:
 
 - Track the [permission approval card](#agent_permission_requests--an-action-type-and-approval-view-for-permission-requests)
@@ -2818,10 +2796,8 @@ contracts. Remaining slices, each independent:
   only when creation evidence identifies the Identity the app minted for that launch. Today only
   Flux origin is recognizable. `SESSION_MANAGED_IDENTITY` must stamp Session-created Identities
   so `identities/origin.ts` can distinguish them.
-- On Connection consent (`/#/connection-enrollments/{handle}`) and OAuth client rebind, let the
-  operator choose an eligible live Identity in the policy namespace. **View grants** should show
-  its bindings. The Identity page should list its bound Connections alongside Sandboxes and
-  Sessions (operator, 2026-11-09). [Current Connection flow](../app/README.md)
+- List an Identity's bound Connections and Sessions on its
+  [page](../frontend/identities/identity_page.tsx), beside its Environments (operator, 2026-11-09).
 - Choose a retained source and retention policy for the Identities an environment previously ran
   as. Its current Sandbox-owned WorkloadCredential and revoked records give an incomplete history.
 
@@ -2833,7 +2809,7 @@ contracts. Remaining slices, each independent:
 Decide what extra authority a parent Session needs. A [creation receipt](../docs/adr_environment_rules.md#decisions)
 alone grants no access to the child. Keep configured services' creation path and
 same-Identity read, steer, interrupt and cancel rights. Preserve operator-provisioned
-steering and the approved `orchestration_v1` broker flow.
+steering.
 
 Use the [delegation contract](../docs/delegated_authorization.md) and verified sender
 attribution for same-Identity messaging and wake. Coordinate Sandbox-free creation with
@@ -2846,7 +2822,7 @@ choices in Environment discovery.
 
 Inbox ownership and History workload reads use the recorded Session Identity. The
 [Dispatcher](../controlplane/session_dispatcher/dispatcher/mailbox.go) allows same-Identity sends without
-a recipient grant. Cross-Identity sends require `session_inbox_access` bound to the sender
+a recipient grant. Cross-Identity sends require a `send_message` grant bound to the sender
 and targeting the recipient's Sandbox or tags. Track the
 [sender's Sandbox requirement](#identity_subject_audit--find-operations-that-assume-a-sandbox-caller)
 separately. Implement the [Identity target](session_send_authority.md#proposed-inbox-rule)
@@ -2854,8 +2830,7 @@ after reviewing the schema and rollout. Keep Sandbox and tag enforcement for leg
 Proposed ServiceAccount collection reads remain held by `THREAD_READ_POLICY_DESIGN`.
 
 **Exit:** test same-Identity and delegated sends, cross-Identity denial on a shared host,
-recipient reattachment, revocation, replacement and accepted retries. Coordinate new
-launcher grants with `ORCHESTRATION_V1_BACKEND_GRANTS`. Grouping beyond a single target
+recipient reattachment, revocation, replacement and accepted retries. Grouping beyond a single target
 Identity remains under `SESSION_ACCESS_GROUPING_DESIGN`.
 
 **Open design option for Identity-to-Identity mail.** Consider one send RPC that takes
@@ -2864,16 +2839,14 @@ permission for each recipient Identity. Producers own content schemas and subscr
 Keep recipient lists and subscription IDs out of the shared payload so recipients cannot see
 each other's delivery metadata.
 
-[Dispatcher migrations 46 and 47](../controlplane/session_dispatcher/README.md#mailbox-storage) separate
-content from deliveries and share identical provider events across Sessions. Notifications
-still appends per subscription. Direct messages still have one recipient. For multi-recipient
-sends, store one immutable message per logical send and give each receiving mailbox its own entry
-pointing to it. Each mailbox keeps its own cursor, acknowledgement, wakeup and retention rules.
-Retain the payload while any delivery needs it. A retry of the same send must not duplicate
-successful deliveries. Two intentional sends with identical bytes still get distinct message IDs.
-Decide whether to return per-recipient results or require atomic delivery, how long retries are
-safe after pruning, and whether producers need to add recipients in later batches. This can
-follow the current Dispatcher append consolidation independently.
+Direct messages have one recipient. For multi-recipient sends, build on the [shared mailbox
+content](../controlplane/session_dispatcher/README.md#mailbox-storage): store one immutable message
+per logical send and give each receiving mailbox its own entry pointing to it. Each mailbox keeps
+its own cursor, acknowledgement, wakeup and retention rules. Retain the payload while any delivery
+needs it. A retry of the same send must not duplicate successful deliveries. Two intentional sends
+with identical bytes still get distinct message IDs. Decide whether to return per-recipient results
+or require atomic delivery, how long retries are safe after pruning, and whether producers need to
+add recipients in later batches.
 
 ### `WAKE_ON_DELIVERY_DESIGN` — whether delivering Session work wakes its environment
 
@@ -2897,9 +2870,9 @@ Questions for the operator (2026-11-16):
 - **Send contract.** The operator's candidate: a send grant is held at Session level ("may send to
   Session X") and implies reviving that Session's Sandbox as needed. Constraints from the current
   code: lifecycle policy already tells an idle-suspended Sandbox from a requested stop
-  (`requestedStop`), and a requested stop wins over automatic wake today; one Sandbox can host several
-  Sessions, so waking it for one wakes them all; wake budgets are reserved per waking caller
-  (ServiceAccount, Identity or broker service). Session-scoped send grants are also open under
+  (`WAKE_REASON_OPERATOR_REQUESTED_STOP`), and a requested stop wins over automatic wake today; one
+  Sandbox can host several Sessions, so waking it for one wakes them all; wake budgets are reserved
+  per waking caller (Identity or broker service). Session-scoped send grants are also open under
   [`SESSION_ACCESS_GROUPING_DESIGN`](#session_access_grouping_design--access-groups-across-independent-sessions-and-environments).
 - **State machine.** One model of Session and Sandbox states and the transitions between them (send,
   idle suspension, requested stop, resume, deletion), including central Sessions with no environment,
@@ -2922,17 +2895,13 @@ use needs it. **Exit:** a decided design, or a recorded decision not to allow it
 
 Deletions and simplifications that exist only because of a transition, a migration, a superseded
 design or a track that has landed: dead code, met gates, compatibility shims, stale names, redundant
-tests and docs. Census of 2026-11-10 over the `CLEANUP(added …)` tombstones, component `TODO.md`
-files, `TODO` comments, sections 13 and 14, the identity plans, open PRs and the freezer; it absorbs
-the 2026-10-10 legacy burn-down and the 2026-10-21 census of the lanes. **Unblocked**
-has no gate, or a gate met on devel; **Blocked** names the node, PR or merge it waits for;
-**Future** waits on an undecided design or a track not started. Each entry says what goes, where,
-the gate and the source; a removal a track's own node lists is linked, not copied, and feature or
-design nodes stay in their sections. Not cleanups: fakes kept to inject faults the real API server
-cannot produce (named at the fake); the delta settlement flag (operator, 2026-10-13 PDT);
-upstream-gated tombstones with a verifiable condition in code (the jsdom pragma in
-`markdown.test.tsx`). Doing one still
-needs the gate observed on devel and every reader found.
+tests and docs. **Unblocked** has no gate, or a gate met on devel; **Blocked** names the node, PR or
+merge it waits for; **Future** waits on an undecided design or a track not started. Each entry says
+what goes, where, the gate and the source; a removal a track's own node lists is linked, not copied,
+and feature or design nodes stay in their sections. Not cleanups: fakes kept to inject faults the
+real API server cannot produce (named at the fake); the delta settlement flag (operator, 2026-10-13
+PDT); upstream-gated tombstones with a verifiable condition in code. Doing one still needs the gate
+observed on devel and every reader found.
 
 ```mermaid
 flowchart LR
@@ -2974,14 +2943,10 @@ same schema.
 ### Awaiting operator review
 
 - **`SAMPLER_STABLE_PROVIDER_PREFIX`** ([#16401](https://github.com/agentydragon/ducktape/pull/16401)):
-  a sampler rollout must not break the request prefix an
-  existing conversation already sent. #15591 edited the `write_stdin` schema text inside the
-  sampler's `exec` tool, and Anthropic then rejected every older Thread's signed thinking ("The
-  `tools` list differs from the one this block was created with"), because the tool list and
-  instructions are rendered from current code on every request and staging sets
-  `prefix_mismatch_behavior: error`. Those Threads cannot continue. **Operator, 2026-11-14 UTC:**
-  "older threads can stay broken"; the fix only stops future prompt changes from breaking Threads,
-  with no repair or migration of existing ones.
+  decide whether and how changed tools or instructions reach an existing conversation. The sampler
+  [reuses the previous request's tools and instructions](../sampler/internal/providerrequest/preparation.go)
+  on later requests, so a rollout leaves them unchanged. **Operator, 2026-11-14 UTC:** "older threads
+  can stay broken"; no repair or migration of Threads broken by earlier prompt changes.
 
   Provider rules, from current documentation (2026-11-14):
 
@@ -3002,13 +2967,13 @@ same schema.
     `configuration_update` item for effort or output schema, and an appended developer message for
     instructions.
 
-  Design: persist the rendered tools and instructions with each conversation as its frozen
-  baseline. On each request, compare it with what current code renders, and express any difference
-  through the provider's append-only form at the next turn boundary. A difference with no such form
-  on that route waits for an explicit boundary (new Thread, compaction). Never edit the baseline;
-  keep `drop_block` off. Test by rendering a stored conversation under a changed tool description
-  and asserting the provider accepts the continuation and keeps its reasoning (empty
-  `input_transformations` on both APIs). Covers the Responses and Anthropic Messages paths.
+  Proposal: at a turn boundary, compare the stored baseline with what current code renders and express
+  the difference through the provider's append-only form. A difference with no such form on that
+  route waits for an explicit boundary (new Thread, compaction). Never edit the baseline; keep
+  `drop_block` off. Test by continuing a stored conversation under a changed tool description and
+  asserting that the provider accepts it and keeps its reasoning (empty `input_transformations` on
+  both APIs). Covers the Responses and Anthropic Messages paths. Tool changes within a Session are
+  [`CENTRAL_SAMPLER_DYNAMIC_TOOLS`](#central_sampler_dynamic_tools--change-tool-definitions-during-a-session).
 
 ### Blocked
 
@@ -3028,15 +2993,16 @@ The gate is a decision not yet made or a track not started; nothing here is disp
 
 #### `PROTO_PACKAGE_ALIGNMENT` — align protobuf packages with their directories
 
-**Future; operator, 2026-11-12: revisit after the source moves.** Inventory Agentplane-owned
-`.proto` package declarations against their filesystem locations, including the History read API.
-Operator, 2026-12-22: for now, no version in package names or directories. Decide the rest of the scheme and document deliberate exceptions;
-moving a file does not by itself require a wire rename.
-A package rename changes fully qualified message and service names, including gRPC method paths and
-`Any` type URLs, even if field numbers stay the same. Before each proposed migration, inventory
-clients, persisted or queued payloads, descriptors, reflection, authorization rules and mixed-version
-rollouts; define compatibility, data handling and rollback, with tests for old/new interoperability.
-Dispatch reviewed migrations separately, rather than coupling them to package-directory moves.
+**Future; the source moves it waited for (operator, 2026-11-12) are done, the naming scheme is
+undecided.** Inventory Agentplane-owned `.proto` package declarations against their filesystem
+locations, including the History read API. Operator, 2026-12-22: for now, no version in package
+names or directories. Decide the rest of the scheme and document deliberate exceptions; moving a
+file does not by itself require a wire rename. A package rename changes fully qualified message and
+service names, including gRPC method paths and `Any` type URLs, even if field numbers stay the same.
+Before each proposed migration, inventory clients, persisted or queued payloads, descriptors,
+reflection, authorization rules and mixed-version rollouts; define compatibility, data handling and
+rollback, with tests for old/new interoperability. Dispatch reviewed migrations separately, rather
+than coupling them to package-directory moves.
 
 #### Decisions and tracks
 
@@ -3044,9 +3010,8 @@ Dispatch reviewed migrations separately, rather than coupling them to package-di
   recommendation A):** `central_sampler_v1` is retired in the cutover that adds the `central_sampler`
   placement: `CentralSamplerV1Placement` in `proto/session.proto`,
   `controlplane/session_dispatcher/internal/placement/placement.go`'s `CentralSampler`,
-  the `central_sampler_v1` cases in `app/testing/client.py` and
-  `controlplane/session_dispatcher/dispatcher/testing_client.py`, `sampler/testing.py` and
-  `system_tests/scenarios/central_sampler.py`; each V1 row becomes a `central_sampler` Session with
+  the `central_sampler_v1` cases in `app/testing/client.py`, `sampler/testing.py` and
+  `system_tests/{driver,scenarios}/`; each V1 row becomes a `central_sampler` Session with
   one `executor` attachment. The plan file `central_session_contract.md` burns down with its three decisions.
 - **The observation naming layer** (`Event.observation`, Runtime's observation handling, History's
   `ReadSessionObservations` and `ReadNativeFrames`, the debug UI): squash to "Event" if the operator
@@ -3088,26 +3053,16 @@ state and routing metadata remain in scope.
 **SAMPLER_RECEIPT_ENCODING** is a separate decision about Action receipts in BoundaryRecord
 evidence. Preserve correlation and fragment ordering during reconstruction.
 
-### Action result storage
-
-Store the public Action result as JSON once at completion, including any response wrapper.
-Retries and history read that document even after RPC schemas change. Do not migrate historical
-JSON to match a new schema. Typed RPC messages remain the service interface.
-
-The binary result backfill is retired. Follow the [upgrade sequence](migration_census.md#actions-actions)
-before bringing an older populated database through Goose 36.
-
 ### Existing Go layout work
 
 Use the [Go reorganization plan](https://agentydragon.github.io/ducktape/agentplane-organization/) for evidence and line-level steps.
 
 Before another fixture split, check whether the [December selector replay](../../devinfra/ci/debug/system_test_feedback/selector_fanout_2026_12_12.md) still covers the proposed change. Measure matched warm and cold required feedback in the [qualification tracker](https://github.com/agentydragon/ducktape/issues/16099).
 
-| Plan stage                      | DAG node                                                              |
-| ------------------------------- | --------------------------------------------------------------------- |
-| 3. Agreed moves                 | `orchestration_v1` retirement is `SESSION_TOOL_SURFACE_CONSOLIDATION` |
-| 5. Waiting on service decisions | `JOURNAL_REPRESENTATION_DESIGN`                                       |
-| 6. Deferred                     | `PROTO_PACKAGE_ALIGNMENT`                                             |
+| Plan stage                      | DAG node                        |
+| ------------------------------- | ------------------------------- |
+| 5. Waiting on service decisions | `JOURNAL_REPRESENTATION_DESIGN` |
+| 6. Deferred                     | `PROTO_PACKAGE_ALIGNMENT`       |
 
 ```mermaid
 flowchart LR

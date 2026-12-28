@@ -54,7 +54,7 @@ func TestNothingIsAdmittedOrResolvedWhileAKindFails(t *testing.T) {
 	})
 	f.start()
 
-	subject := reader.Identity(bound)
+	subject := reader.Identity{UID: bound.UID}
 	f.eventually("the index to sync", f.available)
 	if ok, available := f.index.AdmitsIdentity(bound); !ok || !available || len(f.index.ResolveBindings(subject)) != 1 {
 		t.Fatal("a synced index does not admit the Identity or resolve its binding")

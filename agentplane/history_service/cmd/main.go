@@ -180,13 +180,19 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	if err != nil {
 		return fmt.Errorf("configure History append metrics: %w", err)
 	}
+	profile := blockProfile(ingressSettings)
+	if err := profile.Validate(); err != nil {
+		return fmt.Errorf("configure History event blocks: %w", err)
+	}
 	ingressOptions := storage.Options{
+		BlockReadLimits:     profile.ReadLimits,
 		SettleDeltas:        ingressSettings.GetSettleDeltas(),
 		SamplerServiceActor: ingressSettings.GetSamplerServiceActor(),
 		AppendMetrics:       appendMetrics,
 	}
 	follow := c.settings.GetFollowLimits()
 	history := storage.NewStore(readDB, storage.Options{
+		BlockReadLimits: profile.ReadLimits,
 		FollowLimits: storage.FollowLimits{
 			Entries: int(follow.GetEntries()), Settlements: int(follow.GetSettlements()), MaxBytes: int(follow.GetMaxBytes()),
 		},

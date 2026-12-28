@@ -114,6 +114,11 @@ func TestPolicyCatalogUsesFencedCRUDAndWatches(t *testing.T) {
 	if frame, err := ss.Recv(); err != nil || frame.GetUpsert().GetGeneration() != 2 {
 		t.Fatalf("updated policy event = %v, %v", frame, err)
 	}
+	if retry, err := f.provider.CreatePolicySet(ctx, create); err != nil || !proto.Equal(retry.GetPolicySet(), update.GetPolicySet()) {
+		t.Fatalf("original create after update = %v, %v", retry, err)
+	}
+	_, err = f.provider.CreatePolicySet(ctx, changed)
+	wantCode(t, "update does not replace create receipt", err, codes.AlreadyExists)
 	deleteSet := &policypb.DeletePolicySetRequest{Name: create.Name, RecordUid: uid}
 	if _, err := f.provider.DeletePolicySet(ctx, deleteSet); err != nil {
 		t.Fatal(err)
@@ -736,10 +741,12 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 			Host: "db.example.org", Port: 5432, Username: "app_reader", Databases: []string{"app"},
 		}}}},
 	}})
-	bad := createSet("bad", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{
+	// Invalid historical records still need diagnostics, even though Create now refuses them.
+	bad := newRecord(identitystore.Set, "bad", &recordspb.PolicySet{Generation: 1, Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{
 		{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"not-allowed.example.org"}}}},
 		{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{strings.Repeat("x", 257)}}}},
-	}})
+	}}})
+	seedPolicy(t, f.store, &bad)
 	absent := createSet("absent", egressPolicySpec("original.example.org")).GetIdentity().GetUid()
 	created, err := f.provider.CreatePolicyBinding(ctx, &policypb.CreatePolicyBindingRequest{
 		Name: "mixed", Spec: &resourcepb.PolicyBindingSpec{
@@ -795,7 +802,7 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 	// A later creation cannot satisfy the deleted pin. Fix a live set in
 	// place to force diagnostics to refresh without editing the binding.
 	createSet("absent", egressPolicySpec("later.example.org"))
-	if _, err := f.provider.UpdatePolicySet(ctx, &policypb.UpdatePolicySetRequest{Name: "bad", RecordUid: bad.GetIdentity().GetUid(), Spec: egressPolicySpec("restored.example.org")}); err != nil {
+	if _, err := f.provider.UpdatePolicySet(ctx, &policypb.UpdatePolicySetRequest{Name: "bad", RecordUid: bad.UID.String(), Spec: egressPolicySpec("restored.example.org")}); err != nil {
 		t.Fatal(err)
 	}
 	frame, err = operator.Recv()

@@ -21,7 +21,7 @@ from agentplane.system_tests.driver.environment import VM_TEMPLATE
 from agentplane.system_tests.driver.native_environment import native_environment_scope
 from agentplane.system_tests.driver.native_platform import native_platform_clients
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
-from agentplane.system_tests.scenarios import vm_sandbox
+from agentplane.system_tests.scenarios import vm_environment
 from agentplane.system_tests.vm.configuration import SUPERVISION_TEMPLATE
 from agentplane.system_tests.vm.trace_contract import assert_vm_process_trace_contract
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -99,7 +99,7 @@ async def vm_cases(
                     model_id = selected_model_ids.codex
                 case _:
                     raise ValueError(f"unsupported VM harness: {case.harness}")
-            uid = await vm_sandbox.vm_sandbox_turn(
+            uid = await vm_environment.vm_environment_turn(
                 cluster, platform, sandboxes, case.harness, model_id, scripted, case.template
             )
         # Assert only this case's identities, so harness selection and a failed peer do

@@ -64,7 +64,7 @@ func (a admission) check(t *testing.T, name string, fields, policies object, val
 func TestAdmission(t *testing.T) {
 	c := crdtest.Start(t).Client
 	action := object{"autoApprove": object{
-		"actions":        object{"testGroup": []any{"testAction"}},
+		"actions":        object{"test_group": []any{"test_action"}},
 		"argumentSchema": object{"properties": object{"testArgument": object{"type": "string"}}, "required": []any{"testArgument"}},
 	}}
 	pod := object{"spec": object{"containers": []any{object{"name": "test-runtime", "image": "test-image:1"}}}}
@@ -215,7 +215,12 @@ func checkGrants(t *testing.T, a admission) {
 	bind := []any{"OPERATION_BIND_SESSION"}
 
 	credential := object{"name": "token"}
+	check("extension-method", true, object{"http": object{"hosts": hosts, "methods": []any{"M-SEARCH"}}})
+	check("invalid-method", false, object{"http": object{"hosts": hosts, "methods": []any{"BAD METHOD"}}})
 	check("git", true, object{"git": object{"credentialRef": credential, "repository": object{"repositoryUrl": "https://github.com/example/repo.git", "fetch": true}}})
+	check("git-push", true, object{"git": object{"credentialRef": credential, "repository": object{"repositoryUrl": "https://github.com/example/repo.git", "push": []any{object{"refs": "refs/heads/agent/*", "operations": []any{"OPERATION_CREATE", "OPERATION_FORCE_PUSH", "OPERATION_DELETE"}}}}}})
+	check("github-own", true, object{"github": object{"credentialRef": credential, "repository": object{"repository": "example/repo", "credentialPrincipalId": "123", "pullRequests": object{"editOwn": true, "closeOwn": true}, "stacks": object{"append": true, "memberHeadRefs": []any{"refs/heads/agent/*"}}}}})
+	check("github-no-heads", false, object{"github": object{"credentialRef": credential, "repository": object{"repository": "example/repo", "credentialPrincipalId": "123", "stacks": object{"append": true}}}})
 	check("github", true, object{"github": object{"credentialRef": credential, "repository": object{"repository": "example/repo", "stacks": object{"read": true}}}})
 	check("postgres", true, object{"postgres": object{"credentialRef": credential, "endpoint": object{"host": "db.example.com", "port": int64(5432), "databases": []any{"db"}, "username": "reader"}}})
 	for name, profile := range map[string]any{"null-profile": nil, "profile": "calling-identity", "empty-profile": "", "wildcard-profile": "*"} {
@@ -232,13 +237,13 @@ func checkGrants(t *testing.T, a admission) {
 	check("inbox-pinned", true, inbox(object{"sandboxes": []any{pinned}}))
 	check("inbox-all", true, inbox(all))
 	check("inbox-tags", true, inbox(object{"inboxTags": []any{"test-group"}, "sandboxes": []any{pinned}}))
-	check("sandbox-and-identity", true, environment(resume, object{"sandbox": object{"name": "worker", "uid": uid}, "boundIdentity": worker}))
-	check("identity", true, environment(resume, object{"boundIdentity": worker}))
+	check("sandbox-and-identity", true, environment(resume, object{"sandbox": object{"name": "worker", "uid": uid}, "boundIdentity": pinned}))
+	check("unpinned-identity", false, environment(resume, object{"boundIdentity": worker}))
 	check("pinned-identity", true, environment(resume, object{"boundIdentity": pinned}))
 	check("self", true, environment(resume, self))
 	check("bind-self", true, environment(bind, self))
 	check("read", true, environment([]any{"OPERATION_READ"}, object{"sandbox": pinned}))
-	check("multiple-operations", true, environment([]any{"OPERATION_READ", "OPERATION_RESUME", "OPERATION_BIND_SESSION"}, object{"sandbox": pinned, "boundIdentity": worker}))
+	check("multiple-operations", true, environment([]any{"OPERATION_READ", "OPERATION_RESUME", "OPERATION_BIND_SESSION"}, object{"sandbox": pinned, "boundIdentity": pinned}))
 	check("multiple-targets", true, environment(resume, object{"sandbox": pinned}, self))
 
 	check("invalid-host", false, object{"http": object{"hosts": []any{"*example.com"}}})
@@ -270,7 +275,7 @@ func checkGrants(t *testing.T, a admission) {
 func checkBindings(t *testing.T, a admission) {
 	account := object{"namespace": "test", "name": "test-workload"}
 	identity := object{"identity": object{"name": "test-agent"}}
-	sets := []any{"basic"}
+	sets := []any{object{"name": "basic"}}
 	for _, tc := range []struct {
 		name    string
 		valid   bool
@@ -293,16 +298,16 @@ func checkBindings(t *testing.T, a admission) {
 		{"empty-namespace", false, object{"namespace": "", "name": "test-workload"}},
 		{"empty-identity-name", false, object{"identity": object{"name": ""}}},
 	} {
-		a.check(t, tc.name, object{"subject": tc.subject, "policySets": sets}, nil, tc.valid)
+		a.check(t, tc.name, object{"subject": tc.subject, "policySetRefs": sets}, nil, tc.valid)
 	}
 	pin := object{"uid": "11111111-1111-4111-8111-111111111111"}
 	a.check(t, "direct-pins", object{"subject": object{"identity": pin}, "policySetRefs": []any{pin}}, nil, true)
 	a.check(t, "empty-refs", object{"subject": identity, "policySetRefs": []any{}}, nil, false)
-	a.check(t, "missing-subject", object{"policySets": sets}, nil, false)
+	a.check(t, "missing-subject", object{"policySetRefs": sets}, nil, false)
 	a.check(t, "missing-sets", object{"subject": account}, nil, false)
-	a.check(t, "empty-sets", object{"subject": account, "policySets": []any{}}, nil, false)
-	a.check(t, "empty-set-name", object{"subject": account, "policySets": []any{""}}, nil, false)
-	fields := object{"subject": identity, "policySets": sets}
+	a.check(t, "empty-sets", object{"subject": account, "policySetRefs": []any{}}, nil, false)
+	a.check(t, "empty-set-name", object{"subject": account, "policySetRefs": []any{object{"name": ""}}}, nil, false)
+	fields := object{"subject": identity, "policySetRefs": sets}
 	a.check(t, "identity-resolution", fields, object{
 		"identity":   object{"resolve": "IfNotPresent"},
 		"policySets": object{"basic": object{"resolve": "Always"}},

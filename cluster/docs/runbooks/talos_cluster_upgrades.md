@@ -98,6 +98,32 @@ The drain may temporarily reduce redundancy below the desired count. Surplus cop
 or a cluster-wide misplacement report alone need no cleanup. Do not create excess
 copies or run a delete repair for a roll. Repeat the check after each server returns.
 
+### Pause recurring SeaweedFS repair
+
+**Before cordoning any node with a volume server**, pause the hourly
+`replication-repair` AdminScript. While the server is away, a run treats every volume
+on it as under-replicated and copies them to other nodes. It keeps working through that
+list after the server returns. The copies are surplus and can fill a node's
+[OVH bandwidth allowance](../lessons_learned/2026_07_05_nebula_overlay_packet_loss_investigation.md),
+which drops unrelated traffic, including DNS.
+
+1. Set `suspend=True` for `replication-repair` in
+   [`cluster.py`](../../cdk8s/seaweedfs/cluster.py), regenerate and merge. Flux reverts a
+   live patch. `_maintenance_script` is shared: keep `filer-log-purge` running.
+2. Require `SUSPEND` true on the CronJob and no active repair Job. Suspending does not
+   stop a running Job. Wait for it to finish, then repeat the per-volume check.
+
+   ```bash
+   kubectl -n seaweedfs get cronjob replication-repair
+   kubectl -n seaweedfs get jobs | grep replication-repair
+   ```
+
+3. Keep it paused between nodes in the same maintenance window. Resume it in Git once
+   every volume server is Ready and the per-volume check passes.
+
+Do not rely on fitting a roll between runs. The first v1.14.9 roll took 25 minutes from
+cordon to recovery and crossed the `:17` start.
+
 ## 2. Prepare only the target's Terraform machine configuration
 
 **Use the DRBD installer.** [`drbd.tf`](../../terraform/main/drbd.tf) builds
@@ -180,12 +206,20 @@ An evicted local replica may stay Pending until its node returns.
 
 ### Explicitly approved single-instance CNPG
 
-**Disposable test clusters with approved downtime only.** Stop for operator review
-on other singletons. Preserve the existing PVC.
+**Disposable test clusters with approved downtime, and the standing approvals below.**
+Stop for operator review on other singletons. Preserve the existing PVC.
+
+- **Standing approval:** `session-backup/session-archive-db-hdd` may be down temporarily
+  during any node roll. It is a disposable view derived from Restic, with no replica or
+  database backup.
 
 ```bash
 kubectl cnpg -n "${ns:?set namespace}" maintenance set "${db:?set approved singleton}" --reusePVC -y
 ```
+
+**Gotcha:** plugin v1.30.2 prompts `Do you want to proceed? [y/n]` despite `-y`. A script
+hangs there with nothing changed. Pipe the answer: `echo y | kubectl cnpg …`. Expect the
+same from `maintenance unset`.
 
 Require `spec.nodeMaintenanceWindow.inProgress: true`, `reusePVC: true` and
 operator removal of the blocking PDB.
@@ -234,6 +268,7 @@ Run `kubectl uncordon "$node"` only after the checks above.
 - Require SeaweedFS volume servers Ready. Repeat the [per-volume check](#seaweedfs-volume-servers)
   and require a clean replication dry run under the same per-volume criteria.
 - Compare Flux, workloads, alerts and warnings with baseline.
+- After the last node, resume [`replication-repair`](#pause-recurring-seaweedfs-repair).
 
 Stop on identity drift, rollback, unhealthy etcd, missing storage or incomplete recovery.
 Preserve evidence and diagnose before another node. Never attempt a broad apply to recover.

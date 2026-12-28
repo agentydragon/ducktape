@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.replication_process import AppProcess, EnvironmentsAccess, GatewayAccess, app_process
-from agentplane.app.testing.thread_test_support import ThreadHTTP
+from agentplane.app.testing.session_test_support import SessionHTTP
 from agentplane.controlplane.environments.testing.controller_site import EnvironmentSite
 from agentplane.controlplane.environments.testing.environmentcluster.environment_namespace import EnvironmentNamespace
 from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
@@ -195,8 +195,8 @@ async def http(app: AppProcess) -> AsyncIterator[httpx.AsyncClient]:
 
 
 @pytest.fixture
-def store(http: httpx.AsyncClient) -> ThreadHTTP:
-    return ThreadHTTP(http)
+def store(http: httpx.AsyncClient) -> SessionHTTP:
+    return SessionHTTP(http)
 
 
 @pytest.fixture

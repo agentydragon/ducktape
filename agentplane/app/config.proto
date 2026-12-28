@@ -187,6 +187,22 @@ message Settings {
   reserved electric_url;
 
   agentplane.proto.DatabasePool database_pool = 50 [(buf.validate.field).required = true];
+  // Rows per metadata query when opening or refreshing the Thread watch.
+  int32 thread_page_size = 51 [
+    default = 200,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 200
+    }
+  ];
+  // Cap receipt and execution failure history pages, including the API default of 25.
+  uint32 notice_page_size = 52 [
+    default = 100,
+    (buf.validate.field).uint32 = {
+      gte: 1
+      lte: 100
+    }
+  ];
 }
 
 // Operator-action federation: how a login token becomes an Action Service token.

@@ -8,7 +8,7 @@ import type { StreamStatus } from "../transport/stream_status";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder } from "../ui/placeholder";
 
-/** Read-only identity and grants attached to the selected Sandbox. */
+/** Read-only identity and grants attached to the selected Environment. */
 export function EnvironmentIdentity({
   identityName,
   identityUid,
@@ -33,7 +33,7 @@ export function EnvironmentIdentity({
   if (identityName === null) {
     return (
       <Stack component="section" aria-label="Environment identity" gap="xs">
-        <Title order={5}>Sandbox identity</Title>
+        <Title order={5}>Environment identity</Title>
         <Text size="sm" c="dimmed">
           No identity is assigned to this environment.
         </Text>
@@ -63,7 +63,7 @@ function NamedEnvironmentIdentity({
 
   return (
     <Stack component="section" aria-label="Environment identity" gap="xs">
-      <Title order={5}>Sandbox identity</Title>
+      <Title order={5}>Environment identity</Title>
       {!identityState.identities ? (
         <Placeholder
           waitingFor={identityState.status.name}
@@ -73,7 +73,7 @@ function NamedEnvironmentIdentity({
         />
       ) : !identityUid ? (
         <Alert color="red" role="alert" title="Identity incarnation unavailable">
-          The Sandbox does not report an Identity UID, so its bindings are not shown.
+          The Environment does not report an Identity UID, so its bindings are not shown.
         </Alert>
       ) : !identity ? (
         <Alert color="red" role="alert" title="Environment identity is missing">

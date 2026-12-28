@@ -51,7 +51,7 @@ func withTx(t *testing.T, db *sql.DB, f func(tx *sql.Tx) error) error {
 func record(t *testing.T, db *sql.DB, threadID uuid.UUID, page *historypb.ReadSessionEventsResponse) error {
 	t.Helper()
 	return withTx(t, db, func(tx *sql.Tx) error {
-		return RecordThreadFold(context.Background(), tx, threadID, testSource, page, testEpoch)
+		return RecordSessionFold(context.Background(), tx, threadID, testSource, page, testEpoch)
 	})
 }
 

@@ -15,6 +15,8 @@ type Callers struct {
 	Readers            []string
 	Managers           []string
 	VolumeManagers     []string
+	DirectCreators     []string
+	Deleters           []string
 	Launchers          []string
 	Operators          []string
 	WakeExecutors      []string
@@ -41,7 +43,7 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 	}
 	launchers := slices.Concat(c.Managers, c.Launchers)
 	slices.Sort(launchers)
-	create, err := auth.Services(slices.Compact(launchers))
+	templates, err := auth.Services(slices.Compact(launchers))
 	if err != nil {
 		return nil, fmt.Errorf("environment launchers: %w", err)
 	}
@@ -56,6 +58,18 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 	resume, err := allowWorkload(c.Operators)
 	if err != nil {
 		return nil, fmt.Errorf("environment operators: %w", err)
+	}
+	creators := slices.Concat(c.Managers, c.Launchers, c.DirectCreators)
+	slices.Sort(creators)
+	create, err := auth.Services(slices.Compact(creators))
+	if err != nil {
+		return nil, fmt.Errorf("environment creators: %w", err)
+	}
+	deleteServices := slices.Concat(c.Managers, c.Deleters)
+	slices.Sort(deleteServices)
+	deleters, err := auth.Services(slices.Compact(deleteServices))
+	if err != nil {
+		return nil, fmt.Errorf("environment deleters: %w", err)
 	}
 	poolServices := slices.Concat(c.Managers, c.StoragePoolWriters)
 	slices.Sort(poolServices)
@@ -104,11 +118,11 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 		environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName:                 resume,
 		environmentpb.EnvironmentService_WakeEnvironment_FullMethodName:                   wake,
 		environmentpb.EnvironmentService_SuspendEnvironment_FullMethodName:                managers,
-		environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName:                 managers,
+		environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName:                 deleters,
 		environmentpb.EnvironmentService_SetEnvironmentWakeOnSend_FullMethodName:          managers,
 		environmentpb.EnvironmentService_SetEnvironmentIdleSuspend_FullMethodName:         managers,
 		environmentpb.EnvironmentService_SetEnvironmentIdentity_FullMethodName:            managers,
-		environmentpb.EnvironmentService_ListEnvironmentTemplates_FullMethodName:          create,
+		environmentpb.EnvironmentService_ListEnvironmentTemplates_FullMethodName:          templates,
 		environmentpb.EnvironmentService_CreateEnvironment_FullMethodName:                 create,
 		environmentpb.EnvironmentService_CreateStoragePool_FullMethodName:                 poolManagers,
 		environmentpb.EnvironmentService_GetStoragePool_FullMethodName:                    poolReaders,

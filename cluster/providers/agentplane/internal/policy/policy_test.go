@@ -10,7 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/records"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/records/recordstest"
 	"google.golang.org/grpc"
-	"google.golang.org/protobuf/encoding/protowire"
+
 	"google.golang.org/protobuf/proto"
 )
 
@@ -40,19 +40,6 @@ func (f setService) DeletePolicySet(_ context.Context, in *policypb.DeletePolicy
 	return &policypb.DeletePolicySetResponse{}, f.Delete(records.Key{Name: in.GetName(), UID: in.GetRecordUid()})
 }
 
-// A rolling PolicyService also returns field 2 (names) and 4 (UID map).
-// Exercise those wire fields even after the client reserves their numbers.
-func addLegacyProjection(spec proto.Message, refs []*resourcepb.SetReference) error {
-	var wire []byte
-	for _, ref := range refs {
-		wire = protowire.AppendString(protowire.AppendTag(wire, 2, protowire.BytesType), ref.Name)
-		entry := protowire.AppendString(protowire.AppendTag(nil, 1, protowire.BytesType), ref.Name)
-		entry = protowire.AppendString(protowire.AppendTag(entry, 2, protowire.BytesType), ref.Uid)
-		wire = protowire.AppendBytes(protowire.AppendTag(wire, 4, protowire.BytesType), entry)
-	}
-	return (proto.UnmarshalOptions{Merge: true}).Unmarshal(wire, spec)
-}
-
 type bindingService struct {
 	PolicyService
 	*recordstest.Store[*resourcepb.PolicyBindingSpec]
@@ -76,9 +63,6 @@ func (f bindingService) GetPolicyBinding(_ context.Context, in *policypb.GetPoli
 		return nil, err
 	}
 	spec := proto.CloneOf(got.Spec)
-	if err := addLegacyProjection(spec, spec.PolicySetRefs); err != nil {
-		return nil, err
-	}
 	return &policypb.GetPolicyBindingResponse{Binding: &policypb.PolicyBinding{Identity: identity(got.Key), Spec: spec}}, nil
 }
 
@@ -136,7 +120,7 @@ func TestStoragePoolReadForAllIdentities(t *testing.T) {
 	}
 	binding := &v1alpha1.PolicyBinding{}
 	binding.Spec.ForProvider = v1alpha1.PolicyBindingParameters{
-		Subject: v1alpha1.Subject{AllIdentities: true}, PolicySets: []string{"pool-reader"},
+		Subject: v1alpha1.Subject{AllIdentities: true}, PolicySetRefs: []v1alpha1.SetReference{{Name: "pool-reader"}},
 	}
 	spec, err := bindings(bindingService{}).Desired(t.Context(), binding, nil)
 	if err != nil {
@@ -151,7 +135,7 @@ func TestPolicyBindingLifecycle(t *testing.T) {
 	recordstest.CheckLifecycle(t, func() *v1alpha1.PolicyBinding {
 		return &v1alpha1.PolicyBinding{Spec: v1alpha1.PolicyBindingSpec{
 			ForProvider: v1alpha1.PolicyBindingParameters{
-				Subject: v1alpha1.Subject{Identity: &v1alpha1.IdentityRef{Name: "test-identity"}}, PolicySets: []string{"test-set-one"},
+				Subject: v1alpha1.Subject{Identity: &v1alpha1.IdentityRef{Name: "test-identity"}}, PolicySetRefs: []v1alpha1.SetReference{{Name: "test-set-one"}},
 			},
 		}}
 	}, func(store *recordstest.Store[*resourcepb.PolicyBindingSpec]) records.Operations[*v1alpha1.PolicyBinding, *resourcepb.PolicyBindingSpec] {
@@ -163,7 +147,9 @@ func TestPolicyBindingLifecycle(t *testing.T) {
 		Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: "identity-uid"}}},
 		PolicySetRefs: []*resourcepb.SetReference{{Uid: "policy-set-test-set-two"}},
 	},
-		func(cr *v1alpha1.PolicyBinding) { cr.Spec.ForProvider.PolicySets = []string{"test-set-two"} })
+		func(cr *v1alpha1.PolicyBinding) {
+			cr.Spec.ForProvider.PolicySetRefs = []v1alpha1.SetReference{{Name: "test-set-two"}}
+		})
 }
 
 type credentialService struct {

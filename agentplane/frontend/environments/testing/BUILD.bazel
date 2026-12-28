@@ -1,0 +1,50 @@
+load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+
+package(
+    default_testonly = True,
+    default_visibility = [
+        "//agentplane/app:__subpackages__",
+        "//agentplane/frontend:__subpackages__",
+    ],
+)
+
+TSCONFIG = "//agentplane/frontend:tsconfig"
+
+ts_library(
+    name = "environment",
+    srcs = ["environment.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+    ],
+)
+
+ts_library(
+    name = "environment_inventory",
+    srcs = ["environment_inventory.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/frontend/testing:clock",
+        "//agentplane/proto:session_pb",
+    ],
+)
+
+ts_library(
+    name = "runtime_diagnostics",
+    srcs = ["runtime_diagnostics.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/proto:session_pb",
+    ],
+)
+
+typed_lint_sources(
+    name = "typed_lint_srcs",
+    visibility = ["//agentplane/frontend:__pkg__"],
+)

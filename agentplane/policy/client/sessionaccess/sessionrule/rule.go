@@ -31,7 +31,7 @@ func ParseRule(g *resourcepb.Grant) (Rule, error) {
 		return Rule{}, errors.New("session_access requires an exact target Identity and operations")
 	}
 	if err := uuid.Validate(target.GetUid()); err != nil {
-		return Rule{}, fmt.Errorf("invalid target Identity UID: %w", err)
+		return Rule{}, errors.New("target Identity UID must be a valid UUID")
 	}
 	var permissions Permission
 	for _, op := range r.Operations {

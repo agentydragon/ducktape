@@ -62,10 +62,10 @@ class DraftPresence extends Listeners {
       busy = true;
       const before = new Map(this.observations);
       try {
-        const summary = await appServiceClient.listDraftThreads({}, { signal: controller.signal });
+        const summary = await appServiceClient.listDraftPresence({}, { signal: controller.signal });
         if (controller.signal.aborted || !summary.accountKey) return;
         this.setAccount(summary.accountKey);
-        this.remote = new Set([...summary.threadIds, ...summary.authoredThreadIds.map(authoredDraftKey)]);
+        this.remote = new Set([...summary.sessionIds, ...summary.authoredThreadIds.map(authoredDraftKey)]);
         for (const [thread, obs] of before) {
           if (
             this.observations.get(thread) === obs &&

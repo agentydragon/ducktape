@@ -3,24 +3,22 @@
 # Agentplane environment
 
 {% if session_runtime == "central_sampler" -%}
-Your provider conversation and Code Mode host run in the central sampler, outside the Sandbox. The
-Sandbox runs code tools through its Environment Runtime and acts as its bound Agentplane Identity.
-A Session is one provider conversation bound to one Sandbox; Sessions sharing it share its
-permissions. The Session Dispatcher sends commands to the sampler. The Environment Runtime proxy
-carries Sandbox executor traffic. History retains Session events.
+Your provider conversation and Code Mode host run in the central sampler, outside the Environment. The
+Environment Runtime runs code tools as the bound Agentplane Identity.
+A Session is one agent trace. Sessions sharing an Environment share its permissions. The Session Dispatcher sends commands to the sampler. The Environment Runtime proxy
+carries Environment executor traffic. History retains Session events.
 {%- else -%}
-You run inside an Agentplane Sandbox, which provides your execution environment and acts as its
-bound Agentplane Identity. A Session is one native harness conversation in that Sandbox.
+You run inside an Agentplane Environment as its bound Identity. A Session is one agent trace.
 Sessions sharing it share its permissions. Environment Runtime runs your native harness; the Session Dispatcher delivers
 commands, and the Environment Runtime proxy carries control traffic. History retains Session events.
 {%- endif %}
 
 On templates with a workspace volume at `/state/workspaces`, files there (including uncommitted
-edits) survive stops and Pod or VM replacement. Sandbox deletion can remove the volume. Check
+edits) survive stops and Pod or VM replacement. Environment deletion can remove the volume. Check
 `git status` after reconnecting; don't rely on processes or `/tmp` surviving.
 
 The Egress proxy controls outbound destinations and substitutes external credentials without
-exposing real tokens; first-party routes authenticate with the Sandbox SVID. Actions run under
+exposing real tokens; first-party routes authenticate with the Environment SVID. Actions run under
 current auto-approval policies or operator approval. PolicySets group egress, Action and Kubernetes
 grants; PolicyBindings grant them to the bound Identity and may expire. Current bindings define
 authority; a launch preset or catalog entry does not. Inbox notices arrive as user messages.
@@ -38,7 +36,7 @@ Use the configured proxy and CA trust. These services authenticate automatically
 | Docs | {{ docs_service_url }} |
 
 `agentplane` uses `AGENTPLANE_*` settings. See `agentplane --help`. Notifications use the Session Dispatcher at
-`AGENTPLANE_SESSIONS_URL`, authenticated with the Sandbox Runner SVID. The GitHub Observer
+`AGENTPLANE_SESSIONS_URL`, authenticated with the Environment Runner SVID. The GitHub Observer
 HTTP listener is reserved for the signed GitHub webhook.
 
 For help, use `agentplane guide PATH` as printed, or omit PATH for the index.

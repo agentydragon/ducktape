@@ -56,10 +56,10 @@ func exactActions(group string, names ...string) *resourcepb.Grant {
 func (s *served) bind(t *testing.T, rules ...*resourcepb.Grant) {
 	t.Helper()
 	s.namespace.identities.SeedDatabasePolicySet(t, "test-set", &resourcepb.PolicySetSpec{Grants: rules})
-	subject := reader.Identity(s.caller.Identity)
+	subject := reader.Identity{UID: s.caller.Identity.UID}
 	s.removeCallerBinding(t)
 	s.namespace.identities.SeedDatabasePolicyBinding(t, testPolicyBinder, &resourcepb.PolicyBindingSpec{
-		Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: subject.Name}}}, PolicySetRefs: policyspec.RequestedSets("test-set"),
+		Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: subject.UID}}}, PolicySetRefs: policyspec.RequestedSets("test-set"),
 	})
 	if err := wait.PollUntilContextTimeout(t.Context(), 20*time.Millisecond, callDeadline, true, func(context.Context) (bool, error) {
 		bindings := s.index.ResolveBindings(subject)
@@ -131,7 +131,7 @@ sessions:
 		Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}}, PolicySetRefs: policyspec.RequestedSets("delegated"),
 	})
 	if err := wait.PollUntilContextTimeout(t.Context(), 20*time.Millisecond, callDeadline, true, func(context.Context) (bool, error) {
-		bindings := s.index.ResolveBindings(reader.Identity(s.caller.Identity))
+		bindings := s.index.ResolveBindings(reader.Identity{UID: s.caller.Identity.UID})
 		return len(bindings) == 1 && bindings[0].Name == "everyone" && len(bindings[0].PolicySets) == 1, nil
 	}); err != nil {
 		t.Fatal(err)

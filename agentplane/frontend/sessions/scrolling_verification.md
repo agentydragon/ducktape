@@ -9,13 +9,13 @@ plan. It alone writes scroll positions. A stable scrollbar gutter prevents overf
 
 Inspect the **Session history** region. `data-scroll-mode` is `following` at the tail or `reading`
 away from it. For a line's resting position, use
-[`holding_still`](../testing/history_interactions.py). By default it waits for
+[`holding_still`](testing/history_interactions.py). By default it waits for
 `data-layout-settled=true` before measuring drift. That covers mounted rows, their scroll correction
 and their busy content. Off-screen rows and undrawn lines in wrapped CodeMirror blocks can still
 change height. See the [scrolling review scenes](../AGENTS.md#scrolling-review-scenes).
 
-- **Browser tests.** The [Thread browser fixture](../../app/testing/thread_browser.py) installs
-  [the mark collector](../../app/testing/thread_view_marks.js) before the app starts. Tests can read the
+- **Browser tests.** The [Session browser fixture](../../app/testing/session_browser.py) installs
+  [the mark collector](../../app/testing/session_view_marks.js) before the app starts. Tests can read the
   last 2,000 decisions through `window.__threadViewTiming.events()`. Look for
   `<test>-thread-view-marks.jsonl` in undeclared outputs and relevant excerpts in failure messages.
 - **Production.** Choose **Session view recorder → Start recording** to enable the same
@@ -39,14 +39,14 @@ change height. See the [scrolling review scenes](../AGENTS.md#scrolling-review-s
 These Playwright targets exercise the production frontend. Replication and live updates use the
 real backend. Finished command layout uses deterministic fixtures.
 
-- [`//agentplane/app/browser:test_thread_browser`](../../app/browser/test_thread_browser.py) checks
+- [`//agentplane/app/browser:test_session_browser`](../../app/browser/test_session_browser.py) checks
   switching to the tail, disengaging and resuming follow (desktop and phone, normal and raw),
   and jumping back to a live tail after scrolling up or opening a row. It covers a streaming message
   taller than the viewport on both devices, expanding streaming output, resize above an upward
   gesture, a small upward scroll during streaming, and text still loading. The tall unsent-message
   case scrolls beyond the last visible row while a message arrives above the reader. Also check
   recovery from a refused stream and lazy chronological debug pagination.
-- [`//agentplane/app/browser:test_thread_window_browser`](../../app/browser/test_thread_window_browser.py)
+- [`//agentplane/app/browser:test_session_window_browser`](../../app/browser/test_session_window_browser.py)
   checks eager loading, short threads without extra requests or scrollbars, and a growing tail while
   reading earlier pages. Exercise older pages arriving mid-gesture, continuous scrolling across a
   prepend, repeated pagination through uneven heights, and following on from the same cursor with the draft intact after a

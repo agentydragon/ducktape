@@ -205,6 +205,7 @@ from cluster.cdk8s.monitoring import (
     namespace as monitoring_namespace,
     network_alerts,
     ovh_dns_probes,
+    ovh_path_probes,
     rules as monitoring_rules,
     smokeping,
     stack as monitoring_stack,
@@ -589,6 +590,24 @@ def generate_manifests(root: Path) -> None:
             # the PodMonitor and PrometheusRule CRDs
             flux.flux_kustomization_depends_on(monitoring_crds_kustomization)
         ],
+    )
+    monitoring_ovh_path_probes_artifact = artifact("monitoring-ovh-path-probes", ovh_path_probes.OUTPUT_DIR)
+    flux.flux_kustomization(
+        flux_chart,
+        f"{monitoring_namespace.NAMESPACE}-{ovh_path_probes.NAME}",
+        write_directory(
+            root,
+            monitoring_ovh_path_probes_artifact,
+            functools.partial(ovh_path_probes.chart, mesh=mesh),
+            namespace=monitoring_namespace.NAMESPACE,
+            config_map_generator=[ovh_path_probes.config_map(mesh)],
+        ),
+        timeout="5m",
+        depends_on=[
+            # the PodMonitor CRD
+            flux.flux_kustomization_depends_on(monitoring_crds_kustomization)
+        ],
+        description="One-way UDP loss between OVH nodes over the public and Nebula paths.",
     )
     monitoring_smokeping_artifact = artifact("monitoring-smokeping", smokeping.OUTPUT_DIR)
     flux.flux_kustomization(
@@ -2345,6 +2364,7 @@ def generate_manifests(root: Path) -> None:
             monitoring_loki_artifact,
             monitoring_mimir_artifact,
             monitoring_mktxp_artifact,
+            monitoring_ovh_path_probes_artifact,
             monitoring_smokeping_artifact,
             monitoring_tempo_artifact,
             node_feature_discovery_artifact,

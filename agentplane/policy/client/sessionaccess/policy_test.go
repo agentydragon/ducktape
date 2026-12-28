@@ -8,20 +8,19 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/policy/client/sessionaccess/sessionrule"
 
-	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
 )
 
 func TestIdentityGrants(t *testing.T) {
-	caller := reader.Identity{Name: "parent", UID: "parent-uid"}
-	worker := reader.Identity{Name: "worker", UID: "00000000-0000-4000-8000-000000000001"}
+	caller := reader.Identity{UID: "parent-uid"}
+	worker := reader.Identity{UID: "00000000-0000-4000-8000-000000000001"}
 	index := NewIndex()
-	index.PutIdentity(auth.Identity(caller))
+	index.PutIdentity(caller.UID)
 	check := func(want Permission) {
 		t.Helper()
 		scope := Resolve(index, caller)
 		if scope[caller] != Read|Control || scope[worker] != want ||
-			scope[reader.Identity{Name: worker.Name, UID: "replacement"}] != 0 {
+			scope[reader.Identity{UID: "replacement"}] != 0 {
 			t.Fatalf("scope = %v, want worker permissions %d and only implicit self access", scope, want)
 		}
 	}
@@ -41,23 +40,23 @@ func TestIdentityGrants(t *testing.T) {
 		})
 	}
 	check(0)
-	bind("create", worker.Name)
+	bind("create", "worker")
 	check(0)
 	bind("control", "")
 	check(0)
-	index.PutIdentity(auth.Identity(worker))
+	index.PutIdentity(worker.UID)
 	check(Control | Read)
 	bind("create", "")
 	check(Create | Control | Read)
 	bind("read", "")
 	index.DeleteBinding("control")
 	check(Create | Read)
-	index.DeleteIdentity(worker.Name)
-	index.PutIdentity(auth.Identity{Name: worker.Name, UID: "replacement"})
+	index.DeleteIdentity(worker.UID)
+	index.PutIdentity("replacement")
 	check(0)
 	index.DeleteBinding("read")
 	check(0)
-	index.DeleteIdentity(caller.Name)
+	index.DeleteIdentity(caller.UID)
 	check(0)
 }
 

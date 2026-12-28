@@ -17,7 +17,8 @@ import {
   UnstyledButton,
 } from "@mantine/core";
 import type { LangfuseSearch, TraceSearch } from "../../app/public_config_pb";
-import { setSessionAdmission, type SessionListItem } from "./client";
+import { setSessionAdmission } from "./dispatcher_client";
+import { type SessionListItem } from "./inventory";
 import { Operation } from "../../proto/command_pb";
 import { HarnessAttachment_State } from "../../harness_host/harness_host_pb";
 import { Harness, SetupState } from "../../proto/session_pb";
@@ -66,7 +67,7 @@ import { isoTime, timeAgo } from "../ui/format_time";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder } from "../ui/placeholder";
 import { TimeAgo, useNow } from "../ui/time_ago";
-import { AUTOSUSPEND_BLOCKER_LABELS, autosuspendHint } from "./sandbox_autosuspend";
+import { AUTOSUSPEND_BLOCKER_LABELS, autosuspendHint } from "./environment_autosuspend";
 import { NotificationStatus } from "../notifications/notification_status";
 import { DeliveryHistoryFallback } from "./commands/command_delivery_history";
 import { TopbarActions } from "../shell/topbar";
@@ -156,7 +157,7 @@ function AutosuspendHint({
 }): JSX.Element | null {
   const live = useRequiredSessionsLive();
   if (!hint) return null;
-  const title = "Autosuspend waits until all sessions on this Sandbox are idle; new work resets the timer.";
+  const title = "Autosuspend waits until all sessions on this Environment are idle; new work resets the timer.";
   if (hint.blockers?.length) {
     const sibling = hint.blockers.find((blocker) => blocker.sessionId && blocker.sessionId !== threadId);
     const siblingId = sibling?.sessionId;
@@ -167,7 +168,7 @@ function AutosuspendHint({
       <Text component="div" className={className} size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
         {siblingId && (
           <>
-            {"Sandbox in active use by "}
+            {"Environment in active use by "}
             <Anchor component={Link} to={`/sessions/${encodeURIComponent(siblingId)}`} size="xs">
               {sessionName(siblingId)}
             </Anchor>
@@ -176,7 +177,7 @@ function AutosuspendHint({
         )}
         <Popover position="top-end" width={320} withinPortal>
           <Popover.Target>
-            <UnstyledButton aria-label="Show autosuspend blockers" title="Show what keeps this Sandbox busy">
+            <UnstyledButton aria-label="Show autosuspend blockers" title="Show what keeps this Environment busy">
               <Text component="span" size="xs" c="dimmed" td="underline">
                 {siblingId ? "Details" : hint.text}
               </Text>
@@ -709,7 +710,7 @@ function ConversationBody({
                 ) : (
                   <>
                     {/* Always here: the topbar drops the same label when the thread's name leaves it no room. */}
-                    <Menu.Label style={{ overflowWrap: "anywhere" }}>Sandbox: {sandboxLabel}</Menu.Label>
+                    <Menu.Label style={{ overflowWrap: "anywhere" }}>Environment: {sandboxLabel}</Menu.Label>
                     <Menu.Label>Harness: {harnessLabel(harness)}</Menu.Label>
                   </>
                 )}
