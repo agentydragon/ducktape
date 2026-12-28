@@ -1597,4 +1597,19 @@ const visualHarness = {
     serveRollout("Reported thread excerpt", reportedRollout);
   },
 };
-Object.assign(window, { agentplaneVisual: visualHarness });
+export interface HistoryControls {
+  mountRunningSession(): void;
+  setState(state: "waiting" | "reconnecting" | "live"): void;
+  ageOutage(milliseconds: number): void;
+}
+
+const historyControls: HistoryControls = {
+  mountRunningSession: () => visualHarness.mountApp(`/sessions/${RUNNING_THREAD}`),
+  setState(state) {
+    visualHarness.set("threadWindowWaiting", state === "waiting");
+    visualHarness.set("sessionHistorySyncReconnecting", state === "reconnecting");
+  },
+  ageOutage: visualHarness.ageOutage,
+};
+
+Object.assign(window, { agentplaneVisual: visualHarness, historyControls });

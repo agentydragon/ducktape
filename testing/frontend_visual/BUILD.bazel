@@ -3,6 +3,16 @@ load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 package(default_testonly = True)
 
+filegroup(
+    name = "ts_probe_assets",
+    srcs = [
+        "assets/chromium_font_preferences.json",
+        "assets/frozen_clock.js",
+        ":noto_color_emoji",
+    ],
+    visibility = ["//agentplane/frontend/testing:__pkg__"],
+)
+
 # Reuse the GNOME test image's snapshot-pinned package without depending on its desktop layer.
 genrule(
     name = "noto_color_emoji",

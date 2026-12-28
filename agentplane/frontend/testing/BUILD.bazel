@@ -518,6 +518,32 @@ filegroup(
     srcs = ["visual/index.html"],
 )
 
+agentplane_vitest_test(
+    name = "history_probe_test",
+    srcs = ["history_probe.test.ts"],
+    copy_data_to_bin = False,
+    data = [
+        ":visual_bundle_css",
+        ":visual_bundle_js",
+        ":visual_index_html",
+        "//testing/browser:chromium-flags.json",
+        "//testing/frontend_visual:ts_probe_assets",
+        "@chrome_headless_shell//:executable",
+        "@visual_fallback_fonts//:ttf/DejaVuSans.ttf",
+    ],
+    env = {
+        "CHROME": "$(rlocationpath @chrome_headless_shell//:executable)",
+        "DEJAVU": "$(rlocationpath @visual_fallback_fonts//:ttf/DejaVuSans.ttf)",
+    },
+    tags = ["manual"],
+    deps = [
+        ":visual_entry_lib",
+        "//:node_modules/@types/node",
+        "//:node_modules/playwright-core",
+        "//:node_modules/vitest",
+    ],
+)
+
 check_vitest_specs()
 
 ts_library(
