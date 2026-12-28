@@ -121,8 +121,7 @@ prove caller consent. Compare with these paths in source.
   component authority. Per-Identity client keys would need a separate decision
   on issuance, renewal, scope and attribution across Sessions sharing an Identity.
 - Compare [workload issuance](../../docs/workload_authentication.md#workload-registrations)
-  for Runtimes, sidecars and Action boxes with [broker](../../action_service/orchestration_v1/README.md#the-contract)
-  and [wake](../../controlplane/environments/lifecycle/SPEC.md) powers. Substituting
+  for Runtimes, sidecars and Action boxes with [wake](../../controlplane/environments/lifecycle/SPEC.md) powers. Substituting
   an upstream key or impersonating a Kubernetes account does not authorize central
   to assert workload identity to Dispatcher.
 

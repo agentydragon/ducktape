@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
 from pathlib import Path
 
-from google.protobuf import struct_pb2
 from google.protobuf.duration_pb2 import Duration
 from more_itertools import one
 from pydantic import AnyHttpUrl
@@ -287,33 +285,3 @@ def settings(
     )
     write_service_timeouts(configured)
     return configured
-
-
-def orchestration_presets(
-    *,
-    sandbox_presets: Iterable[public_config_pb2.SandboxPreset],
-    thread_presets: Mapping[str, public_config_pb2.ThreadPreset],
-) -> struct_pb2.Struct:
-    """The app's presets as the orchestration_v1 executor's launch presets (orchestration_v1/presets.go)."""
-    presets = struct_pb2.Struct()
-    for sandbox in sandbox_presets:
-        thread = thread_presets[sandbox.thread_preset]
-        presets[sandbox.name] = {
-            "title": sandbox.title,
-            "launch": {
-                "template": sandbox.template,
-                "policy_sets": list(sandbox.policy_sets),
-                "inbox_tags": list(sandbox.inbox_tags),
-            },
-            "create_session": {
-                "spec": {
-                    "harness": session_pb2.Harness.Name(thread.harness),
-                    "model": thread.model,
-                    "cwd": thread.cwd,
-                    "reasoning_effort": thread.reasoning_effort,
-                    "instructions": thread.instructions,
-                },
-                "setup_script": thread.setup_script,
-            },
-        }
-    return presets

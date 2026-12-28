@@ -121,8 +121,8 @@ keep a cluster case only for the part of the contract that crosses these boundar
 - [Dispatcher](#dispatcher-queue-and-replicas): replace the owner after Runtime admission,
   rebind a stopped Sandbox and check opt-in wake with a new incarnation. Ordinary admission belongs to
   [TestOnlyRunnerAdmissionRecordsAdmission](../controlplane/session_dispatcher/internal/store/store_integration_test.go).
-- [Orchestration](scenarios/orchestration.py): launch a Sandbox from a Pod and drive a Session in it
-  through the workload CLI. Keep a subscribe/read/ack round trip there;
+- [Session delegation](scenarios/session_delegation.py): create and drive another Identity's Session
+  from a Pod through the workload CLI. Keep a subscribe/read/ack round trip there;
   [TestSubscriptionLifecycle](../controlplane/session_dispatcher/dispatcher/subscriptions_integration_test.go)
   owns retry identity and [TestOwnerAndLostReceipt](../action_service/internal/subscriptions/provider_test.go)
   checks ordered Action events, routing and recovery across workers.
@@ -138,8 +138,8 @@ keep a cluster case only for the part of the contract that crosses these boundar
 
 - Workload Echo execution, Action argument matching and binding expiry are exercised by
   `//agentplane/action_service/cmd:no_kube_startup_test` using a registered workload SVID,
-  PostgreSQL, and a loopback MCP tool. The `test_pod` launcher case covers native harness CLI calls
-  through launcher grants. The App process suite tests operator decisions.
+  PostgreSQL, and a loopback MCP tool. The `test_pod` Session delegation case covers native harness CLI calls
+  through PolicySet grants. The App process suite tests operator decisions.
 
 - [`test_bridge.py`](../app/test_bridge.py) checks concurrent typed History readers,
   cursor resume, command identity, and turns that complete without a reader. These cases use the App

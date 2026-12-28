@@ -219,9 +219,7 @@ or reuse a compatible retained Volume. The service checks the locked template
 before reserving either slot. It never allocates independent Volumes at launch.
 An exact retry of an older launch still returns its recorded result.
 
-The legacy `orchestration_v1/launch_sandbox` request omits both UIDs and
-cannot create a new Environment in this mode. Use the app or a reviewed
-`environments/create` with the required Volume UIDs and an existing Identity.
+Use the app or a reviewed `environments/create` with the required Volume UIDs and an existing Identity.
 
 This option defaults off, leaving omitted slots on the template claim lifecycle. Changing it does not
 migrate existing Environments.

@@ -34,8 +34,6 @@ does not serve the corresponding resources.
 [`RunTests`](servicetest/records.go) from `TestMain` and use `NewRecords(t)` for a private PostgreSQL clone.
 Both clients resolve Identities through the supplied PolicyService.
 
-- [`Launcher`](servicetest/launcher.go) grants Actions inventory reads and launch. It also connects PolicyService
-  to the same inventory for Environment checks.
 - [`Sessions`](servicetest/sessions.go) grants the Dispatcher inventory reads and wake execution.
   `wakeServiceCallers` selects whose automatic wake requests Environments accepts.
 

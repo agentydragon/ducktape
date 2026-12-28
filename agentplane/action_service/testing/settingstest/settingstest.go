@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
-	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/postgres/background/backgroundconfig"
@@ -36,12 +35,11 @@ func WorkerTiming() *actionconfig.WorkerTiming {
 	}
 }
 
-// PolicyNamespace is the settings' policy_namespace unless an orchestration_v1 group names another.
+// PolicyNamespace is the settings' policy_namespace.
 const PolicyNamespace = "test-agentplane"
 
 // ActionGroups decodes document, an `action_groups` mapping in YAML or JSON, as the service decodes its settings file,
-// with profiles as `execution_profiles`. It completes the settings a catalog doesn't need, including the peers and
-// policy_namespace an orchestration_v1 group requires, and checks config.proto's rules.
+// with profiles as `execution_profiles`. It completes the settings a catalog doesn't need and checks config.proto's rules.
 func ActionGroups(document string, profiles map[string]*actionconfig.ExecutionProfile) (*actionconfig.Settings, error) {
 	settings := &actionconfig.Settings{}
 	indented := "action_groups:\n  " + strings.ReplaceAll(strings.TrimSpace(document), "\n", "\n  ") + "\n"
@@ -70,12 +68,6 @@ func ActionGroups(document string, profiles map[string]*actionconfig.ExecutionPr
 	}
 	settings.PolicyService = &peertlsconfig.PolicyServicePeer{Target: new("test-policy-controller:8443"), Tls: svid("policy-controller")}
 	settings.PolicyNamespace = new(PolicyNamespace)
-	for _, group := range settings.GetActionGroups() {
-		if executor := group.GetExecutor(); executor.GetExecutorKind() == action_servicepb.ExecutorKind_EXECUTOR_KIND_ORCHESTRATION_V1 {
-			settings.PolicyNamespace = new(executor.GetNamespace())
-			settings.SessionDispatcher = peer("test-sessions:8080", "session-dispatcher")
-		}
-	}
 	return settings, protosettings.Validate(settings)
 }
 
@@ -84,10 +76,6 @@ func svid(server string) *peertlsconfig.ClientTLS {
 		CaFile: new("/test/workload-ca.crt"), ServerUri: new("spiffe://agentplane/" + server),
 		CertFile: new("/test/actions.crt"), KeyFile: new("/test/actions.key"), ClientUri: new("spiffe://agentplane/actions"),
 	}
-}
-
-func peer(target, server string) *actionconfig.ServicePeer {
-	return &actionconfig.ServicePeer{Target: new(target), RequestTimeout: durationpb.New(5 * time.Second), Tls: svid(server)}
 }
 
 // WebPush returns fresh settings, the configured PKCS #8 PEM, and the public key a browser subscribes with.

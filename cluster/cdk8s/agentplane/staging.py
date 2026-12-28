@@ -83,7 +83,6 @@ from cluster.cdk8s import (
 from cluster.cdk8s.agentplane import (
     actions,
     app as app_component,
-    app_settings,
     central_sampler,
     command_sandbox,
     control_plane_workload,
@@ -129,7 +128,6 @@ from cluster.cdk8s.agentplane.environment import (
     GitHubAppProps,
     LlmIngressProps,
     McpEdgeProps,
-    OrchestrationProps,
     ReplicaProfile,
     ServiceActionGroupProps,
     WebPushProps,
@@ -801,7 +799,7 @@ def _chat_model(route: Route) -> sampler_config.Model:
 
 
 def environment() -> Environment:
-    """Build staging with Identity grants for both app and orchestration presets."""
+    """Build staging with Identity grants for the app presets."""
     # Subscription routes follow Codex's pinned route metadata. Direct API routes
     # use OpenAI's published input budget in _OPENAI_API_AUTO_COMPACT_TOKENS above.
     subscription_compaction_tokens = codex_auto_compact_tokens(
@@ -819,7 +817,7 @@ def environment() -> Environment:
         app_origin=app_origin,
         oidc_issuer=oidc_issuer,
     )
-    # Only the operator app allocates Volumes. Orchestration still launches by template.
+    # Only the operator app allocates Volumes.
     pod_pools = {POD_TEMPLATE: _HDD_POOL, SSD_POD_TEMPLATE: _SSD_POOL}
     for preset in config.sandbox_preset_list:
         for slot, size_gib in (
@@ -1012,8 +1010,11 @@ def environment() -> Environment:
         ),
         egress=EgressProps(
             basic_action_rules=(
-                # Static preset discovery has no execution profile. Launches still require approval.
-                AutoApproveIf.exact_actions(actions={actions.ORCHESTRATION_GROUP: ["list_launch_presets"]}),
+                # The group no longer exists, so this approves nothing. A PolicySet needs at least one grant and this
+                # is the only one `basic` has here.
+                # CLEANUP(added 2026-12-28): delete this rule together with staging's `basic` PolicySet once no
+                #   PolicyBinding in the policy database and no preset in staging_config.py names `basic`.
+                AutoApproveIf.exact_actions(actions={"orchestration_v1": ["list_launch_presets"]}),
             ),
             feature_gates=FeatureGates(git_smart_http=True),
             github_api=GitHubAPI(author_timeout=duration_pb2.Duration(seconds=5), stack_pr_lookup_parallelism=4),
@@ -1080,14 +1081,6 @@ def environment() -> Environment:
                 cilium.egress_via_gateway("grocy-mcp-sf.allegedly.works"),
                 EgressRule.to_endpoints(cilium.AUTHENTIK_SERVER_LABELS, 9000, server_names=["auth.allegedly.works"]),
             ],
-            # Session operations use the caller-scoped sessions and history groups.
-            orchestration_v1=OrchestrationProps(
-                action_profiles={"launch_sandbox": frozenset({_ACTION_SERVICE_PROFILE})},
-                presets=app_settings.orchestration_presets(
-                    sandbox_presets=config.sandbox_preset_list, thread_presets=config.thread_presets
-                ),
-                direct_tools=frozenset({"list_launch_presets"}),
-            ),
             environments=ServiceActionGroupProps(
                 direct_tools=frozenset(_CALLER_ACTIONS["environments"]),
                 action_profiles={

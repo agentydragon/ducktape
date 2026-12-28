@@ -20,7 +20,7 @@ type requestState struct {
 }
 
 // Result returns a request's outcome as the tool it ran would have answered: an MCP group's stored
-// CallToolResult is relayed, a Sandbox or orchestration group's result object is structured
+// CallToolResult is relayed, a Sandbox or service group's result object is structured
 // content, and otherwise text explains what it waits on or why it has no result.
 func Result(request *pb.ActionRequest, executor pb.ExecutorKind, maxWaitSeconds float64) (*mcp.CallToolResult, error) {
 	var d Decoder
@@ -123,8 +123,7 @@ func succeededResult(stored *structpb.Value, executor pb.ExecutorKind) (*mcp.Cal
 			return nil, fmt.Errorf("stored MCP result: %w", err)
 		}
 		return &result, nil
-	case pb.ExecutorKind_EXECUTOR_KIND_POD, pb.ExecutorKind_EXECUTOR_KIND_ORCHESTRATION_V1,
-		pb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS,
+	case pb.ExecutorKind_EXECUTOR_KIND_POD, pb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS,
 		pb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER, pb.ExecutorKind_EXECUTOR_KIND_HISTORY, pb.ExecutorKind_EXECUTOR_KIND_THREADS:
 		fields := stored.GetStructValue()
 		if fields == nil {

@@ -63,7 +63,7 @@ func TestWhatADeploymentLeavesUnsetTakesItsDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.databaseURL == "" || c.settings.GetRpc().GetListenAddress() != "0.0.0.0:8080" || c.settings.GetOperatorOidc() != nil ||
-		c.directWait() != 30*time.Second || c.argumentPatternBudget() != time.Second {
+		c.argumentPatternBudget() != time.Second {
 		t.Errorf("settings: %v", c.settings)
 	}
 }
@@ -342,44 +342,6 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 	}
 }
 
-func TestTheOrchestrationPeerIsSetExactlyWhenAnOrchestrationGroupCallsIt(t *testing.T) {
-	const orchestration = `action_groups:
-  test-orchestration:
-    title: Test orchestration
-    description: test group description
-    executor: {executor_kind: EXECUTOR_KIND_ORCHESTRATION_V1, description: test executor, namespace: test-agentplane}
-`
-	const dispatcher = `session_dispatcher:
-  target: test-dispatcher:8080
-  tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/session-dispatcher", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
-  request_timeout: 15s
-`
-	c, err := loadTestConfig(t, requiredFile+orchestration+dispatcher)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if peer := c.settings.GetSessionDispatcher(); peer.GetTarget() != "test-dispatcher:8080" || requestTimeout(peer) != 15*time.Second ||
-		peer.GetTls().GetServerUri() != peertls.SessionDispatcherURI || peer.GetTls().GetClientUri() != peertls.ActionsURI {
-		t.Errorf("session_dispatcher = %v", peer)
-	}
-	if peer := c.subscriptionDispatcher(); peer != c.settings.GetSessionDispatcher() {
-		t.Errorf("a file without subscription_dispatcher sends subscriptions to %v", peer)
-	}
-	for name, file := range map[string]string{
-		"executor without the Dispatcher":         orchestration,
-		"executor outside the policy namespace":   strings.Replace(orchestration, "test-agentplane", "another-namespace", 1) + dispatcher,
-		"the peer without an orchestration group": dispatcher,
-		"a peer without a timeout":                orchestration + strings.Replace(dispatcher, "  request_timeout: 15s\n", "", 1),
-		"a group launching in another namespace":  strings.Replace(orchestration, "namespace: test-agentplane", "namespace: test-other", 1) + dispatcher,
-	} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := loadTestConfig(t, requiredFile+file); err == nil {
-				t.Error("accepted")
-			}
-		})
-	}
-}
-
 func TestSessionDelegationPeersAreSetExactlyWhenADelegationGroupCallsThem(t *testing.T) {
 	const group = `action_groups:
   environments:
@@ -425,60 +387,6 @@ func TestSessionDelegationPeersAreSetExactlyWhenADelegationGroupCallsThem(t *tes
 				t.Fatal("accepted")
 			}
 		})
-	}
-}
-
-func TestSubscriptionsReachTheirDispatcherWithoutAnOrchestrationGroup(t *testing.T) {
-	c, err := loadTestConfig(t, requiredFile+svidPeer("subscription_dispatcher", peertls.SessionDispatcherURI, peertls.ActionsURI))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if peer := c.subscriptionDispatcher(); peer == nil || peer != c.settings.GetSubscriptionDispatcher() {
-		t.Errorf("subscriptions reach %v", peer)
-	}
-}
-
-func TestOrchestrationCallerProfilesRequireOnlyDelegatedPeers(t *testing.T) {
-	const profiles = `execution_profiles:
-  caller:
-    execution_mode: EXECUTION_PROFILE_MODE_CALLER_IDENTITY
-    description: Use the submitting Identity.
-  broker:
-    execution_mode: EXECUTION_PROFILE_MODE_ACTION_SERVICE
-    description: Use Action Service authority.
-action_groups:
-  orchestration_v1:
-    title: Orchestration
-    description: Launch and drive a Session Sandbox.
-    executor: {executor_kind: EXECUTOR_KIND_ORCHESTRATION_V1, description: brokered orchestration, namespace: test-agentplane}
-    actions:
-      launch_sandbox: {description: Create a Sandbox, allowed_profiles: [broker]}
-      submit_input: {description: Submit input, allowed_profiles: [caller, broker]}
-`
-	const orchestrationPeers = `session_dispatcher:
-  target: test-dispatcher:8080
-  tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/session-dispatcher", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
-  request_timeout: 15s
-`
-	const callerPeers = `session_delegation_dispatcher:
-  target: test-dispatcher:8080
-  tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/session-dispatcher", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
-  request_timeout: 40s
-session_delegation_history:
-  target: test-history:8080
-  tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/history-ingress", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
-  request_timeout: 40s
-`
-	c, err := loadTestConfig(t, requiredFile+profiles+orchestrationPeers+callerPeers)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, found := c.actionGroups.Profile("caller"); !found {
-		t.Fatal("caller profile is not in the Action catalog")
-	}
-	if _, err := loadTestConfig(t, requiredFile+profiles+orchestrationPeers); err == nil ||
-		!strings.Contains(err.Error(), "session_delegation_dispatcher is required") {
-		t.Fatalf("load without caller peers = %v, want delegated peer requirement", err)
 	}
 }
 
@@ -686,12 +594,6 @@ func TestActionsPeersPresentTheActionServiceSVID(t *testing.T) {
 				t.Fatal("accepted invalid caller authentication")
 			}
 		})
-	}
-	// The orchestration peer shares the same validation and service role.
-	source = strings.ReplaceAll(source, "session_delegation_dispatcher:", "session_dispatcher:")
-	source = strings.Replace(source, "executor_kind: EXECUTOR_KIND_ENVIRONMENTS, description: forwards the caller", "executor_kind: EXECUTOR_KIND_ORCHESTRATION_V1, description: test executor, namespace: test-agentplane", 1)
-	if _, err := loadTestConfig(t, source); err != nil {
-		t.Fatal(err)
 	}
 }
 

@@ -9,7 +9,7 @@ Each renderer group has a screenshot suite under `//agentplane/frontend/actions`
 `bbr test //agentplane/frontend/actions:visual_github`. The suite mounts the production
 sidebar, detail, and history cards with that group's renderer map. Session Actions live in
 `rendering/environments`, `rendering/sessions`, and `rendering/history`; `rendering/session_widgets.tsx`
-holds widgets shared with orchestration. Their notification formatters and safe read scopes stay
+holds the widgets they share. Their notification formatters and safe read scopes stay
 React-free in `notifications/` and `schemas/session_reads.ts`. Register new groups in the App catalog in
 `rendering/index.tsx` and in `visual_groups.bzl`. The catalog test checks group coverage, and each
 browser suite checks that every registered Action has a named example.

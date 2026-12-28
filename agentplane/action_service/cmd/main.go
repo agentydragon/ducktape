@@ -1,6 +1,6 @@
 // Command actions is the Go Action Service, over the Action Service's PostgreSQL database. It serves Action,
 // operator, linkage, Web Push and health APIs over gRPC. It runs the dispatch worker, which
-// runs the Actions of the sandbox, orchestration_v1, native service and MCP groups, refreshes linked OAuth tokens,
+// runs the Actions of the sandbox, native service and MCP groups, refreshes linked OAuth tokens,
 // pushes requests awaiting a Decision to operators' browsers when Web Push is configured, and keeps its policy index
 // equal to the API server's.
 package main
@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"net"
 	"net/http"
 	"slices"
@@ -49,7 +48,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/subscriptions"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/migrations"
-	orchestrationv1 "github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1"
 	"github.com/agentydragon/ducktape/agentplane/action_service/sandbox"
 	sessiondispatcher "github.com/agentydragon/ducktape/agentplane/action_service/session_dispatcher"
 	threadactions "github.com/agentydragon/ducktape/agentplane/action_service/threads"
@@ -270,15 +268,6 @@ func offer(key string, group *catalog.Group, executor declaredExecutor, groups *
 		return fmt.Errorf("ActionGroup %s direct_tools names Actions it does not offer: %q", key, unoffered)
 	}
 	return nil
-}
-
-func orchestrationExecutors(
-	groups *catalog.Catalog, policy policypb.PolicyServiceClient,
-	environment environmentpb.EnvironmentServiceClient, directWait, patternBudget time.Duration,
-) (map[string]worker.Executor, error) {
-	return declaredExecutors(groups, func(key string, binding catalog.OrchestrationBinding) (declaredExecutor, error) {
-		return orchestrationv1.NewExecutor(key, binding, policy, environment, directWait, patternBudget)
-	})
 }
 
 // Each service owns both its operations and the direct clients they require.
@@ -616,24 +605,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	if err != nil {
 		return err
 	}
-	var orchestrationEnvironment environmentpb.EnvironmentServiceClient
-	if c.settings.GetSessionDispatcher() != nil {
-		dispatcher, err := dial(c.settings.GetSessionDispatcher())
-		if err != nil {
-			return err
-		}
-		defer dispatcher.Close()
-		environmentConnection := dispatcher
-		if c.settings.GetEnvironmentService() != nil {
-			environmentConnection, err = dial(c.settings.GetEnvironmentService())
-			if err != nil {
-				return fmt.Errorf("dial Environment Service: %w", err)
-			}
-			defer environmentConnection.Close()
-		}
-		orchestrationEnvironment = environmentpb.NewEnvironmentServiceClient(environmentConnection)
-	}
-	subscriptionPeer := c.subscriptionDispatcher()
+	subscriptionPeer := c.settings.GetSubscriptionDispatcher()
 	var subscriptionDispatcher dispatcherpb.SessionDispatcherServiceClient
 	if subscriptionPeer != nil {
 		conn, err := dial(subscriptionPeer)
@@ -736,14 +708,6 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		cache := newSchemaCache(c, key, group, binding, callerPeers, profilePeers, conn, api, peer)
 		group.Discover = cache.discover
 		byGroup[key] = cache
-	}
-	if c.settings.GetSessionDispatcher() != nil {
-		orchestrators, err := orchestrationExecutors(c.actionGroups, policyClient,
-			orchestrationEnvironment, c.directWait(), c.argumentPatternBudget())
-		if err != nil {
-			return err
-		}
-		maps.Copy(byGroup, orchestrators)
 	}
 	requests := store.New(db)
 	supervisors, err := mcpExecutors(c.actionGroups, linkages, c.argumentPatternBudget())

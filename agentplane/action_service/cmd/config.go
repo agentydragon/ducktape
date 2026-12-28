@@ -102,23 +102,8 @@ func (c *config) workerTiming() worker.Timing {
 	}
 }
 
-func (c *config) directWait() time.Duration {
-	if wait := c.settings.GetDirectWait(); wait != nil {
-		return wait.AsDuration()
-	}
-	return 30 * time.Second
-}
-
 func requestTimeout(p *actionconfig.ServicePeer) time.Duration {
 	return p.GetRequestTimeout().AsDuration()
-}
-
-// subscriptionDispatcher receives the events of subscribed Action requests; nil delivers none.
-func (c *config) subscriptionDispatcher() *actionconfig.ServicePeer {
-	if peer := c.settings.GetSubscriptionDispatcher(); peer != nil {
-		return peer
-	}
-	return c.settings.GetSessionDispatcher()
 }
 
 func (c *config) policyService() identitycache.Peer {
@@ -228,29 +213,19 @@ func (c *config) validateExecutionProfilePeers() error {
 // when the deployment has no dedicated Environment endpoint.
 func (c *config) delegatedPeerRequirements() (needs serviceexec.ServicePeerRequirements) {
 	for _, group := range c.actionGroups.Groups() {
-		if binding, ok := group.Executor.(catalog.ServiceBinding); ok {
-			switch binding.Kind {
-			case catalog.Threads:
-				needs.Threads = true
-			case catalog.History:
-				needs.History = true
-			case catalog.SessionDispatcher:
-				needs.Dispatcher = true
-			case catalog.Environments:
-				needs.Environment = true
-			}
+		binding, ok := group.Executor.(catalog.ServiceBinding)
+		if !ok {
 			continue
 		}
-		if _, ok := group.Executor.(catalog.OrchestrationBinding); !ok {
-			continue
-		}
-		for _, profileIDs := range group.ActionProfileOverrides {
-			for _, id := range profileIDs {
-				profile, found := c.actionGroups.Profile(id)
-				if found && profile.Mode == executionprofile.CallerIdentity {
-					needs.Dispatcher, needs.History, needs.Environment = true, true, true
-				}
-			}
+		switch binding.Kind {
+		case catalog.Threads:
+			needs.Threads = true
+		case catalog.History:
+			needs.History = true
+		case catalog.SessionDispatcher:
+			needs.Dispatcher = true
+		case catalog.Environments:
+			needs.Environment = true
 		}
 	}
 	if needs.Environment && c.settings.GetEnvironmentService() == nil {
@@ -261,7 +236,7 @@ func (c *config) delegatedPeerRequirements() (needs serviceexec.ServicePeerRequi
 
 func (c *config) validateSessionDelegation() error {
 	needs := c.delegatedPeerRequirements()
-	return requirePeers("the service Actions and orchestration caller_identity profiles",
+	return requirePeers("the service Actions",
 		calledPeer{"session_delegation_dispatcher", c.settings.GetSessionDelegationDispatcher(), needs.Dispatcher},
 		calledPeer{"thread_service", c.settings.GetThreadService(), needs.Threads},
 		calledPeer{"session_delegation_history", c.settings.GetSessionDelegationHistory(), needs.History},
