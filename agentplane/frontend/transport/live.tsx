@@ -2,7 +2,7 @@
  * The shape of a pushed view: a page renders the last snapshot its stream delivered, and the honesty
  * that goes with it. A stream that goes quiet looks exactly like nothing happening, so neither is
  * assumed: the stream's connection and the watch's health both go to the app's one connection
- * indicator (`stream_status.tsx`).
+ * indicator (`../shell/connection_indicator.tsx`).
  */
 import { type StreamStatus } from "./stream_status";
 

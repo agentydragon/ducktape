@@ -1,3 +1,4 @@
+import { ThreadIndex } from "../threads/index";
 import { ThreadIndexProvider } from "../threads/index_provider";
 import { ActionRenderingChunk, ActionRenderingContext } from "../actions/rendering/dispatch";
 import { ActionIcon, Modal, Stack, Text, Title } from "@mantine/core";
@@ -17,7 +18,7 @@ import { SandboxesLiveProvider } from "../sandboxes/live";
 import type { SettingsTab } from "../settings/dialog";
 import { Sidebar } from "./sidebar";
 import { useOffScreenChanges } from "../transport/change_views";
-import { ConnectionIndicator } from "../transport/stream_status";
+import { ConnectionIndicator } from "./connection_indicator";
 import { ThreadInventoryProvider } from "../threads/inventory";
 import { OperatorThreadStatesProvider } from "../threads/operator_thread_states";
 import { DraftPresenceProvider } from "../composer/draft_presence";
@@ -60,7 +61,6 @@ function SettingsPlaceholder({ opened, onClose }: { opened: boolean; onClose: ()
   );
 }
 const SystemStatus = lazyScreen("System page", async () => (await import("../system/system")).SystemStatus);
-const ThreadIndex = lazyScreen("authored threads page", async () => (await import("../threads/index")).ThreadIndex);
 const SessionPage = lazyScreen("session page", async () => (await import("../sessions/page")).SessionPage);
 const VolumesPage = lazyScreen("Volumes page", async () => (await import("../sandboxes/volumes")).VolumesPage);
 

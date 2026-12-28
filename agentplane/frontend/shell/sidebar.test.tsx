@@ -34,7 +34,8 @@ import { SandboxesLiveProvider } from "../sandboxes/live";
 import { Sidebar } from "./sidebar";
 import { threadViewRecorder } from "../sessions/history/view_recorder";
 import { threadListWatchRoutes } from "../sessions/testing/thread_list_watch_routes";
-import { ConnectionIndicator, DEGRADED_AFTER_MS } from "../transport/stream_status";
+import { ConnectionIndicator } from "./connection_indicator";
+import { DEGRADED_AFTER_MS } from "../transport/stream_status";
 import { rpcWatchRoute, type ServedRpcWatch } from "../testing/rpc_watch";
 import {
   environmentDownSession,

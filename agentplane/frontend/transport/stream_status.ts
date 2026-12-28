@@ -11,10 +11,8 @@
  * nothing on screen shows (`change_views.ts`), and lists them after the streams. The spinner is out of the topbar's
  * flow, so showing or hiding it never moves anything.
  */
-import { Box, Loader, Tooltip } from "@mantine/core";
-import { type JSX, useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
-import { isoTime, timeAgo } from "../ui/format_time";
 import type { StreamConnection } from "./stream_reader";
 import { Listeners } from "./listeners";
 
@@ -136,62 +134,9 @@ export function useOptionalStreamStatus(name: string, connection: StreamConnecti
   return connection === null ? null : statusOf(reported, name, connection, null);
 }
 
-/** One line saying how a stream stands: its phase and since when, and why it is not current. */
-export function streamDetail({ name, connection, stalled }: StreamStatus): string {
-  const since = connection.since;
-  const parts = [`${name}: ${connection.phase} since ${timeAgo(since, streamRegistry.now())} (${isoTime(since)})`];
-  if (connection.phase === "reconnecting") {
-    parts.push(`attempt ${connection.attempt}`);
-    if (connection.lastError !== null) parts.push(connection.lastError);
-  }
-  if (stalled !== null) parts.push(`${stalled}; the server keeps retrying`);
-  return parts.join(" · ");
-}
-
 /** A change the browser has sent and not yet heard back about: what it is (`label`), and since when (epoch
  * milliseconds). */
 export interface ChangeInFlight {
   label: string;
   since: number;
-}
-
-/** Nothing while every stream is current and no change waits; otherwise a spinner, amber once a stream is stale,
- * whose tooltip names each stream that is not current, since when and why, then each change in `changes` and how long
- * it has run. Every stream retries by itself. */
-export function ConnectionIndicator({ changes }: { changes: readonly ChangeInFlight[] }): JSX.Element | null {
-  const statuses = useSyncExternalStore(streamRegistry.subscribe, streamRegistry.getStatuses);
-  const affected = [...statuses.values()].filter((status) => status.standing !== "current");
-  if (affected.length === 0 && changes.length === 0) return null;
-  const standing = affected.some((status) => status.standing === "stale")
-    ? "stale"
-    : affected.length > 0
-      ? "degraded"
-      : "changing";
-  const now = streamRegistry.now();
-  const lines = [
-    ...affected.map(streamDetail),
-    ...changes.map(({ label, since }) => `${label} · ${timeAgo(since, now, { showDirection: false })}`),
-  ];
-  return (
-    <Tooltip
-      label={lines.map((line) => (
-        <div key={line}>{line}</div>
-      ))}
-      multiline
-      withArrow
-      position="bottom"
-      events={{ hover: true, focus: true, touch: true }}
-    >
-      <Box
-        component="span"
-        role="img"
-        tabIndex={0}
-        aria-label={lines.join("; ")}
-        data-connection={standing}
-        className="agentplane-connection-indicator"
-      >
-        <Loader size="xs" color={standing === "stale" ? "yellow" : "var(--mantine-color-dimmed)"} />
-      </Box>
-    </Tooltip>
-  );
 }
