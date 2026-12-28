@@ -785,8 +785,7 @@ History delivery or Session quiescence. It still has to
 **Design direction, 2026-12-28.** The integration app and agents compose the same RPCs.
 An agent can call gRPC directly or use one thin Action per RPC. Actions owns approval,
 delegation and the Action result. The receiving service checks the effective caller's
-authority. The app can present several calls behind one button. Examples below are
-pseudocode, not deployed methods or a rollout decision.
+authority. The examples below sketch the proposed API, not a rollout decision.
 
 **Specify the behavior the caller depends on.** Give `CreateEnvironment` a typed
 compute spec with backend-specific settings. The app can prefill it from a preset;
@@ -850,10 +849,18 @@ replay a command with an unknown outcome.
 A shell that needs only the CLI could omit both Volumes if the Runtime supports it;
 [volume-free startup remains open](#implementation-and-open-questions).
 
-**App launching a native agent.** Select or create Identity `I`, workspace `W` and a
-separate `HarnessStore` Volume `H`. Supply both UIDs to `CreateEnvironment`, then call
-Dispatcher's `CreateSession` with Session ID `S`, Identity `I` and host `E`. Send turns
-to `S`. Suspend and resume `E` to release compute between uses. Moving the conversation
+**App launching a native agent.** Default each required storage slot to **Create new**
+using the preset's pool, layout and size. The operator can click **Launch** without
+opening storage settings. Offer **Use existing** independently for the workspace
+and harness store.
+
+On that one click, the app resolves or creates Identity `I`, calls `CreateVolume`
+for each new Volume and passes the workspace `W` and harness store `H` UIDs to
+`CreateEnvironment` to get `E`. If launch fails partway through, show which Volumes
+were created. **Retry** reuses their UIDs automatically.
+
+Call Dispatcher's `CreateSession` with Session ID `S`, Identity `I` and host `E`.
+Send turns to `S`. Suspend and resume `E` to release compute between uses. Moving the conversation
 requires [reattaching with `H`](session_environment_model.md#two-relationships-one-session);
 mounting `W` alone restores only files. A central Session using `E` solely for commands
 needs no local harness store.
