@@ -248,23 +248,23 @@ message PostgresAccess {
 
 message SessionAccess {
   enum Operation {
-    UNSPECIFIED = 0;
-    READ = 1;
-    CONTROL = 2;
-    CREATE = 3;
+    OPERATION_UNSPECIFIED = 0;
+    OPERATION_READ = 1;
+    OPERATION_CONTROL = 2;
+    OPERATION_CREATE = 3;
   }
   repeated Operation operations = 1;
   SessionIdentity target_identity = 2;
 }
 
 // Every operation applies to every listed selector. Constraints within
-// a selector are conjunctive. BIND_SESSION requires a bound identity.
+// a selector are conjunctive. OPERATION_BIND_SESSION requires a bound identity.
 message EnvironmentAccess {
   enum Operation {
-    UNSPECIFIED = 0;
-    READ = 1;
-    RESUME = 2;
-    BIND_SESSION = 3;
+    OPERATION_UNSPECIFIED = 0;
+    OPERATION_READ = 1;
+    OPERATION_RESUME = 2;
+    OPERATION_BIND_SESSION = 3;
   }
   repeated Operation operations = 1;
   repeated EnvironmentSelector environments = 2;

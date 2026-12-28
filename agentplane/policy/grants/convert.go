@@ -10,11 +10,14 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// Rule operations are the enum value names without operationPrefix, lowercased.
+const operationPrefix = "OPERATION_"
+
 func operations[T ~int32](names []string, values map[string]int32) ([]T, error) {
 	var result []T
 	seen := map[string]bool{}
 	for _, name := range names {
-		value := values[strings.ToUpper(name)]
+		value := values[operationPrefix+strings.ToUpper(name)]
 		if value == 0 || strings.ToLower(name) != name || seen[name] {
 			return nil, fmt.Errorf("invalid or duplicate operation %q", name)
 		}
@@ -27,7 +30,7 @@ func operations[T ~int32](names []string, values map[string]int32) ([]T, error) 
 func names[T ~int32](ops []T, labels map[int32]string) []string {
 	var result []string
 	for _, op := range ops {
-		result = append(result, strings.ToLower(labels[int32(op)]))
+		result = append(result, strings.ToLower(strings.TrimPrefix(labels[int32(op)], operationPrefix)))
 	}
 	return result
 }

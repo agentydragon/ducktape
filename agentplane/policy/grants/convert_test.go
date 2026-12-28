@@ -20,7 +20,7 @@ func TestPreserveConstraintsAndPositions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Grants[0].GetEnvironment().Operations[0] != pb.EnvironmentAccess_BIND_SESSION ||
+	if got.Grants[0].GetEnvironment().Operations[0] != pb.EnvironmentAccess_OPERATION_BIND_SESSION ||
 		got.Grants[1].GetReadStoragePoolInventory() == nil || got.Grants[2].GetHttp().CredentialRef.Uid != "pin" {
 		t.Fatalf("wrong grants: %v", got)
 	}
