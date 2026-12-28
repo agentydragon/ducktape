@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/grants"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"github.com/google/uuid"
@@ -33,10 +34,17 @@ func backfillGrants(ctx context.Context, tx *sql.Tx) error {
 		if err := proto.Unmarshal(record, &set); err != nil {
 			return fmt.Errorf("decode PolicySet %s: %w", uid, err)
 		}
-		if len(set.GetSpec().GetRules()) == 0 {
+		if set.Spec == nil || len(set.Spec.ProtoReflect().GetUnknown()) == 0 {
 			continue
 		}
-		set.Spec, err = grants.Typed(set.Spec)
+		var declaration resourcepb.PolicySetDeclaration
+		if err := proto.Unmarshal(set.Spec.ProtoReflect().GetUnknown(), &declaration); err != nil {
+			return err
+		}
+		if len(set.Spec.Grants) != 0 || len(declaration.ProtoReflect().GetUnknown()) != 0 || len(declaration.Rules) == 0 {
+			return fmt.Errorf("unsupported PolicySet %s", uid)
+		}
+		set.Spec, err = grants.Compile(&declaration)
 		if err != nil {
 			return fmt.Errorf("convert PolicySet %s: %w", uid, err)
 		}

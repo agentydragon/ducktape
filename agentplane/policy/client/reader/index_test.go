@@ -21,7 +21,7 @@ func TestResolveSeparatesMissingRefusedAndGranting(t *testing.T) {
 	index.PutPolicySet(&policypb.PolicySet{
 		Identity:   &policypb.PolicyResourceIdentity{Uid: "uid-test-broken", Name: "test-broken"},
 		Generation: 7,
-		Spec:       &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: testRuleType}}},
+		Spec:       &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{}}}}},
 	})
 	got := index.Resolve([]string{"test-web", "test-late", "test-broken"})
 	if got.Rules() != 2 || !slices.Equal(got.Missing, []string{"test-late"}) || len(got.Refused) != 1 ||
@@ -46,13 +46,13 @@ func TestGrantsAreTheCallersBindingsWithRulesOfTheType(t *testing.T) {
 	// Another reader's rule sits beside this reader's, and keeps its position in the numbering.
 	index.PutPolicySet(&policypb.PolicySet{
 		Identity: &policypb.PolicyResourceIdentity{Uid: "uid-test-mixed", Name: "test-mixed"},
-		Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{
-			{Type: "kubernetes_cluster_role_binding", ClusterRole: "test-role"}, testRule(),
+		Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{
+			{Permission: &resourcepb.Grant_ReadStoragePoolInventory{ReadStoragePoolInventory: &resourcepb.ReadStoragePoolInventory{}}}, testRule(),
 		}},
 	})
 	index.PutPolicySet(&policypb.PolicySet{
 		Identity: &policypb.PolicyResourceIdentity{Uid: "uid-test-other-reader", Name: "test-other-reader"},
-		Spec:     &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: "kubernetes_cluster_role_binding", ClusterRole: "test-role"}}},
+		Spec:     &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_ReadStoragePoolInventory{ReadStoragePoolInventory: &resourcepb.ReadStoragePoolInventory{}}}}},
 	})
 	other := &resourcepb.Subject{Namespace: subject.Namespace, Name: "test-other-workload"}
 	// An Identity subject never answers a ServiceAccount lookup.
@@ -86,11 +86,11 @@ func TestBindingsAreEveryBindingNamingTheSubjectWithEachSetsStanding(t *testing.
 	index.PutPolicySet(&policypb.PolicySet{
 		Identity:   &policypb.PolicyResourceIdentity{Uid: "uid-test-other-reader", Name: "test-other-reader"},
 		Generation: 3,
-		Spec:       &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: "kubernetes_cluster_role_binding", ClusterRole: "test-role"}}},
+		Spec:       &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_ReadStoragePoolInventory{ReadStoragePoolInventory: &resourcepb.ReadStoragePoolInventory{}}}}},
 	})
 	index.PutPolicySet(&policypb.PolicySet{
 		Identity: &policypb.PolicyResourceIdentity{Uid: "uid-test-broken", Name: "test-broken"},
-		Spec:     &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: testRuleType}}},
+		Spec:     &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{}}}}},
 	})
 	other := &resourcepb.Subject{Namespace: subject.Namespace, Name: "test-other-workload"}
 	// An Identity subject never answers a ServiceAccount lookup.
@@ -229,7 +229,7 @@ func closed(changed <-chan struct{}) bool {
 func testSet(name string, rules int) *policypb.PolicySet {
 	set := &policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Name: name, Uid: "uid-" + name}, Spec: &resourcepb.PolicySetSpec{}}
 	for range rules {
-		set.Spec.Rules = append(set.Spec.Rules, testRule())
+		set.Spec.Grants = append(set.Spec.Grants, testRule())
 	}
 	return set
 }

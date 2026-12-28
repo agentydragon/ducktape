@@ -121,10 +121,10 @@ func credentialSpec(secret string) *policypb.EgressCredentialSpec {
 	}
 }
 
-func egressRule(credential string) *resourcepb.Rule {
-	rule := &resourcepb.Rule{Type: resources.EgressRuleType, Hosts: []string{host}}
+func egressRule(credential string) *resourcepb.Grant {
+	rule := &resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{host}}}}
 	if credential != "" {
-		rule.CredentialRef = &resourcepb.CredentialRef{Name: credential}
+		rule.GetHttp().CredentialRef = &resourcepb.CredentialRef{Name: credential}
 	}
 	return rule
 }

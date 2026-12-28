@@ -38,16 +38,14 @@ func addEnvironmentGrant(
 	rules *reader.Index[access.Rule],
 	name string,
 	subject auth.Identity,
-	operation string,
+	operation resourcepb.EnvironmentAccess_Operation,
 	selector *resourcepb.EnvironmentSelector,
 	expiresAt *timestamppb.Timestamp,
 ) {
 	policySetUID := uuid.NewString()
 	rules.PutPolicySet(&policypb.PolicySet{
 		Identity: &policypb.PolicyResourceIdentity{Name: name, Uid: policySetUID},
-		Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{
-			Type: "environment", Operations: []string{operation}, Environments: []*resourcepb.EnvironmentSelector{selector},
-		}}},
+		Spec:     &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Operations: []resourcepb.EnvironmentAccess_Operation{operation}, Environments: []*resourcepb.EnvironmentSelector{selector}}}}}},
 	})
 	rules.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Name: name},
@@ -119,7 +117,7 @@ func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	if _, err := client.CreateSession(t.Context(), request()); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("missing bind_session grant on caller's own Sandbox = %v, want PermissionDenied", err)
 	}
-	addEnvironmentGrant(rules, "resume-only", owner.Identity, "resume", &resourcepb.EnvironmentSelector{
+	addEnvironmentGrant(rules, "resume-only", owner.Identity, resourcepb.EnvironmentAccess_RESUME, &resourcepb.EnvironmentSelector{
 		BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true},
 	}, nil)
 	if _, err := client.CreateSession(t.Context(), request()); status.Code(err) != codes.PermissionDenied {
@@ -128,7 +126,7 @@ func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	rules.DeleteBinding("resume-only")
 	rules.DeletePolicySet("resume-only")
 
-	addEnvironmentGrant(rules, "expired-bind-session", owner.Identity, "bind_session", &resourcepb.EnvironmentSelector{
+	addEnvironmentGrant(rules, "expired-bind-session", owner.Identity, resourcepb.EnvironmentAccess_BIND_SESSION, &resourcepb.EnvironmentSelector{
 		BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true},
 	}, timestamppb.New(time.Now().Add(-time.Minute)))
 	if _, err := client.CreateSession(t.Context(), request()); status.Code(err) != codes.PermissionDenied {
@@ -137,7 +135,7 @@ func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	rules.DeleteBinding("expired-bind-session")
 	rules.DeletePolicySet("expired-bind-session")
 
-	addEnvironmentGrant(rules, "live-bind-session", owner.Identity, "bind_session", &resourcepb.EnvironmentSelector{
+	addEnvironmentGrant(rules, "live-bind-session", owner.Identity, resourcepb.EnvironmentAccess_BIND_SESSION, &resourcepb.EnvironmentSelector{
 		BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true},
 	}, nil)
 	rules.PutIdentity(auth.Identity{Name: owner.Identity.Name, UID: uuid.NewString()})
@@ -194,7 +192,7 @@ func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	if _, err := client.CreateSession(t.Context(), newCentral); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("central creation without bind grant = %v, want PermissionDenied", err)
 	}
-	addEnvironmentGrant(rules, "live-bind-session", owner.Identity, "bind_session", &resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}}, nil)
+	addEnvironmentGrant(rules, "live-bind-session", owner.Identity, resourcepb.EnvironmentAccess_BIND_SESSION, &resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}}, nil)
 
 	inventory.mu.Lock()
 	inventory.identityMissing = true
@@ -240,7 +238,7 @@ func TestIdentityNativeCreateRechecksTargetAfterEnvironmentLock(t *testing.T) {
 	inventory := &authorityInventory{snapshot: environment, identity: ownerIdentity}
 	rules := access.NewIndex()
 	rules.PutIdentity(owner.Identity)
-	addEnvironmentGrant(rules, "lock-bind-session", owner.Identity, "bind_session", &resourcepb.EnvironmentSelector{
+	addEnvironmentGrant(rules, "lock-bind-session", owner.Identity, resourcepb.EnvironmentAccess_BIND_SESSION, &resourcepb.EnvironmentSelector{
 		BoundIdentity: &resourcepb.BoundIdentitySelector{Name: ownerIdentity.GetName(), Uid: ownerIdentity.GetUid()},
 	}, nil)
 	queueStore, dial := serveIdentitySVIDsWithPolicy(t, policy, inventory, rules, func() error { return nil }, func(s *Service) { s.SessionRules = createRules(ownerIdentity) })
@@ -279,7 +277,7 @@ func TestIdentityNativeCreateHidesEnvironmentDeletedWhileWaitingForLock(t *testi
 	inventory := &authorityInventory{snapshot: environment, identity: identity}
 	rules := access.NewIndex()
 	rules.PutIdentity(owner.Identity)
-	addEnvironmentGrant(rules, "deleted-bind-session", owner.Identity, "bind_session", &resourcepb.EnvironmentSelector{
+	addEnvironmentGrant(rules, "deleted-bind-session", owner.Identity, resourcepb.EnvironmentAccess_BIND_SESSION, &resourcepb.EnvironmentSelector{
 		BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true},
 	}, nil)
 	queueStore, dial := serveIdentitySVIDsWithPolicy(t, policy, inventory, rules, func() error { return nil }, func(s *Service) { s.SessionRules = createRules(identity) })
@@ -312,7 +310,7 @@ func createRules(id *identitypb.Identity) *reader.Index[sessionaccess.Rule] {
 	rules := sessionaccess.NewIndex()
 	rules.PutIdentity(auth.Identity{Name: id.Name, UID: id.Uid})
 	policySetUID := uuid.NewString()
-	rules.PutPolicySet(&policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Name: "create", Uid: policySetUID}, Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: sessionaccess.RuleType, Operations: []string{"create"}, TargetIdentity: &resourcepb.SessionIdentity{Uid: id.GetUid()}}}}})
+	rules.PutPolicySet(&policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Name: "create", Uid: policySetUID}, Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{Operations: []resourcepb.SessionAccess_Operation{resourcepb.SessionAccess_CREATE}, TargetIdentity: &resourcepb.SessionIdentity{Uid: id.GetUid()}}}}}}})
 	rules.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Name: "create"},
 		Spec: &resourcepb.PolicyBindingSpec{

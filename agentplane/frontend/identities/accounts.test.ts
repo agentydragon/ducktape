@@ -10,14 +10,15 @@ function set(name: string, credentials: string[]): PolicySet {
   return create(PolicySetSchema, {
     identity: { name, uid: `uid-${name}` },
     spec: {
-      rules: [
+      grants: [
         ...credentials.map((credential) => ({
-          type: "egress",
-          hosts: ["fake.invalid"],
-          credentialRef: { name: credential, uid: `uid-${credential}` },
+          permission: {
+            case: "http" as const,
+            value: { hosts: ["fake.invalid"], credentialRef: { name: credential, uid: `uid-${credential}` } },
+          },
         })),
-        { type: "egress", hosts: ["no-credential.invalid"] },
-        { type: "action_auto_approve", policy: { type: "exact_actions" } },
+        { permission: { case: "http" as const, value: { hosts: ["no-credential.invalid"] } } },
+        { permission: { case: "autoApprove", value: { type: "exact_actions" } } },
       ],
     },
   });
@@ -85,11 +86,15 @@ it("does not infer accounts from the PolicySet that replaced a pinned one", () =
     create(PolicySetSchema, {
       identity: { name: "shared-use", uid: "new-uid" },
       spec: {
-        rules: [
+        grants: [
           {
-            type: "egress",
-            hosts: ["fake.invalid"],
-            credentialRef: { name: "impersonate-shared", uid: "uid-impersonate-shared" },
+            permission: {
+              case: "http" as const,
+              value: {
+                hosts: ["fake.invalid"],
+                credentialRef: { name: "impersonate-shared", uid: "uid-impersonate-shared" },
+              },
+            },
           },
         ],
       },
@@ -112,11 +117,15 @@ it("does not infer accounts from a replaced or unpinned credential", () => {
   const policySet = create(PolicySetSchema, {
     identity: { name: "credential-use", uid: "credential-use-uid" },
     spec: {
-      rules: [
+      grants: [
         {
-          type: "egress",
-          hosts: ["fake.invalid"],
-          credentialRef: { name: "impersonate-shared", uid: "old-credential-uid" },
+          permission: {
+            case: "http" as const,
+            value: {
+              hosts: ["fake.invalid"],
+              credentialRef: { name: "impersonate-shared", uid: "old-credential-uid" },
+            },
+          },
         },
       ],
     },
@@ -132,7 +141,14 @@ it("does not infer accounts from a replaced or unpinned credential", () => {
   const unpinned = create(PolicySetSchema, {
     identity: { name: "credential-use", uid: "credential-use-uid" },
     spec: {
-      rules: [{ type: "egress", hosts: ["fake.invalid"], credentialRef: { name: "impersonate-shared" } }],
+      grants: [
+        {
+          permission: {
+            case: "http" as const,
+            value: { hosts: ["fake.invalid"], credentialRef: { name: "impersonate-shared" } },
+          },
+        },
+      ],
     },
   });
   expect(kubernetesAccounts([bindingForCredentialSet], policySetsByUid([unpinned]), credentials)).toEqual({

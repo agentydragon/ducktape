@@ -6,7 +6,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	"github.com/agentydragon/ducktape/agentplane/policy/grants"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -128,12 +127,6 @@ func checkStoredRecords(t *testing.T, database string, want map[string]proto.Mes
 		got := expected.ProtoReflect().New().Interface()
 		if err := proto.Unmarshal(record, got); err != nil {
 			t.Fatalf("%s %s record: %v", kind, uid, err)
-		}
-		if set, ok := expected.(*recordspb.PolicySet); ok {
-			set.Spec, err = grants.Typed(set.Spec)
-			if err != nil {
-				t.Fatal(err)
-			}
 		}
 		if !proto.Equal(got, expected) {
 			t.Errorf("%s %s record = %v, want %v", kind, uid, prototext.Format(got), prototext.Format(expected))

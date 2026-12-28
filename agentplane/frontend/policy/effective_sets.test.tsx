@@ -20,7 +20,7 @@ vi.mock("../egress/credential_watch", () => ({ useCredentialMetadata: () => null
 const policySet = create(PolicySetSchema, {
   identity: { name: "shared-policy", uid: "shared-uid" },
   generation: 4n,
-  spec: { rules: [{ type: "egress", hosts: ["shared.example.org"] }] },
+  spec: { grants: [{ permission: { case: "http", value: { hosts: ["shared.example.org"] } } }] },
 });
 
 // PolicyService serves each reference as its UID alone.
@@ -98,11 +98,15 @@ it("shows resolved and refused diagnostics for a PostgreSQL-only set", async () 
     identity: { name: "postgres-only", uid: "postgres-uid" },
     generation: 7n,
     spec: {
-      rules: [
+      grants: [
         {
-          type: "postgres",
-          credentialRef: { name: "db-reader" },
-          postgres: { host: "db.example.org", port: 5432, username: "app_reader", databases: ["app"] },
+          permission: {
+            case: "postgres",
+            value: {
+              credentialRef: { name: "db-reader" },
+              endpoint: { host: "db.example.org", port: 5432, username: "app_reader", databases: ["app"] },
+            },
+          },
         },
       ],
     },

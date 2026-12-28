@@ -14,10 +14,10 @@ func CredentialRef(name string) *resourcepb.CredentialRef {
 
 func setUID(name string) string { return "test-policy-set-" + name }
 
-func Set(namespace, name string, rules ...*resourcepb.Rule) *policypb.PolicySet {
+func Set(namespace, name string, rules ...*resourcepb.Grant) *policypb.PolicySet {
 	return &policypb.PolicySet{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: namespace, Name: name, Uid: setUID(name)},
-		Spec:     &resourcepb.PolicySetSpec{Rules: rules},
+		Spec:     &resourcepb.PolicySetSpec{Grants: rules},
 	}
 }
 

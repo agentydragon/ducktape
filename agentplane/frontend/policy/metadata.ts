@@ -35,7 +35,7 @@ export function hasVisibleEgressResolution(ruleType: string): boolean {
 
 /** Preserve catalog positions when displaying egress diagnostics. */
 export function displayRules(set: PolicySet): Rule[] {
-  if (!set.spec?.grants.length) return set.spec?.rules ?? [];
+  if (!set.spec) return [];
   return set.spec.grants.map(({ permission: p }) => {
     switch (p.case) {
       case "http":

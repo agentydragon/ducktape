@@ -43,7 +43,7 @@ async def catalog(tmp_path: Path, empty_postgres_url: str) -> AsyncIterator[Poli
 async def test_policy_cleanup_never_deletes_a_replacement(catalog: PolicyController) -> None:
     name = "cleanup"
     key = str(uuid4())
-    spec = {"rules": [{"type": "egress", "hosts": ["example.org"], "paths": ["/public"]}]}
+    spec = {"grants": [{"http": {"hosts": ["example.org"], "paths": ["/public"]}}]}
     async with catalog.client(POLICY_MANAGER_URI) as manager:
         original = await manager.create_policy_set(name, spec, idempotency_key=key)
         assert await manager.get_policy_set(name, create_idempotency_key=key) == original
@@ -73,7 +73,7 @@ async def test_identity_policy_watch(catalog: PolicyController) -> None:
 
     async with catalog.client(POLICY_MANAGER_URI) as manager:
         policy = await manager.create_policy_set(
-            "ordinary", {"rules": [{"type": "egress", "hosts": ["example.org"], "paths": ["/public"]}]}
+            "ordinary", {"grants": [{"http": {"hosts": ["example.org"], "paths": ["/public"]}}]}
         )
         assert policy.identity.uid
         assert await manager.get_policy_set(policy.identity.name) == policy

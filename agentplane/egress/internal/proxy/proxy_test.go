@@ -243,10 +243,7 @@ func (l *lab) seedEgress() {
 	l.index.Rules.PutIdentity(l.workload.Identity)
 	l.index.PutCredential(keyCredential)
 	l.index.PutSecret(resources.NewSecret("keys", map[string]string{"key": "real-secret"}))
-	l.allow(&resourcepb.Rule{
-		Type: resources.EgressRuleType, Hosts: []string{fixtureHost}, CredentialRef: &resourcepb.CredentialRef{Name: "key", Uid: keyCredential.UID},
-		Paths: []string{"/allowed", "/stream", "/sse", "/ws", "/cancel"},
-	})
+	l.allow(&resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{fixtureHost}, CredentialRef: &resourcepb.CredentialRef{Name: "key", Uid: keyCredential.UID}, Paths: []string{"/allowed", "/stream", "/sse", "/ws", "/cancel"}}}})
 }
 
 func TestProxyTimeoutsApplyToForwardAndInterceptedServers(t *testing.T) {
@@ -277,7 +274,7 @@ func TestProxyTimeoutsApplyToForwardAndInterceptedServers(t *testing.T) {
 }
 
 // allow grants runner exactly rules, replacing what it was granted.
-func (l *lab) allow(rules ...*resourcepb.Rule) {
+func (l *lab) allow(rules ...*resourcepb.Grant) {
 	l.index.Rules.PutPolicySet(policytest.Set(policyNamespace, "egress", rules...))
 	l.index.Rules.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Name: "runner", Namespace: policyNamespace},

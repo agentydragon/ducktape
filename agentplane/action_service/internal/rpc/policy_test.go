@@ -12,7 +12,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
@@ -59,7 +58,7 @@ func TestWatchActionPolicyFollowsPolicyAndHealth(t *testing.T) {
 	until("binding and its policy", func(policy *action_servicepb.CallerActionPolicy) bool {
 		return policy.GetSynced() && len(policy.GetBindings()) == 1 && len(policy.GetAutoApproveIf()) == 1
 	})
-	set.Spec.Grants = []*resourcepb.Grant{{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: exactActions(testGroup, "test-other-action").Policy}}}
+	set.Spec.Grants = []*resourcepb.Grant{exactActions(testGroup, "test-other-action")}
 	namespace.identities.UpdateDatabasePolicySet(t, set)
 	until("updated PolicySet", func(policy *action_servicepb.CallerActionPolicy) bool {
 		actions := policy.GetAutoApprovalCandidates()
@@ -229,11 +228,11 @@ func TestIdleActionPolicyWatchEndsWhenCredentialIsRevoked(t *testing.T) {
 // unboundAccount is an account no binding names.
 var unboundAccount = auth.Account{Namespace: "test-elsewhere", Name: "test-unbound"}
 
-func (n policyNamespace) policySet(t *testing.T, name string, rules ...*resourcepb.Rule) *policypb.PolicySet {
+func (n policyNamespace) policySet(t *testing.T, name string, rules ...*resourcepb.Grant) *policypb.PolicySet {
 	t.Helper()
 	set := &policypb.PolicySet{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: n.name, Name: name},
-		Spec:     &resourcepb.PolicySetSpec{Rules: rules},
+		Spec:     &resourcepb.PolicySetSpec{Grants: rules},
 	}
 	n.identities.SeedPolicies(t, set)
 	return n.identities.DatabasePolicySet(t, name)
@@ -257,12 +256,12 @@ const (
 )
 
 // refusedSchema is an argument_schema rule the CRD admits and this service refuses: its schema is no JSON Schema.
-func refusedSchema() *resourcepb.Rule {
-	return &resourcepb.Rule{Type: policies.RuleType, Policy: &resourcepb.ActionPolicy{
+func refusedSchema() *resourcepb.Grant {
+	return &resourcepb.Grant{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
 		Type:    string(store.PolicyArgumentSchema),
 		Actions: map[string]*structpb.ListValue{testGroup: policyspec.ActionNames(testAction)},
 		Schema:  policyspec.Object(`{"type": 5}`),
-	}}
+	}}}
 }
 
 // accountView is the account as a request or a view names it.

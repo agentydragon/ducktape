@@ -21,7 +21,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policytest"
-	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
@@ -370,7 +369,7 @@ const (
 func identityRulesIndex(testAgent auth.Identity) *policy.Index {
 	index := policy.NewIndex()
 	index.Rules.PutIdentity(testAgent)
-	index.Rules.PutPolicySet(policytest.Set(testPolicyNS, rulesPolicyName, &resourcepb.Rule{Type: resources.EgressRuleType, Hosts: []string{rulesHost}}))
+	index.Rules.PutPolicySet(policytest.Set(testPolicyNS, rulesPolicyName, &resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{rulesHost}}}}))
 	index.Rules.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: testPolicyNS, Name: testAgent.Name},
 		Spec: &resourcepb.PolicyBindingSpec{

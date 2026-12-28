@@ -62,48 +62,14 @@ func openPolicyFixture(t *testing.T, environments ...*environmentRecord) policyF
 
 func TestStoragePoolReadPolicy(t *testing.T) {
 	f := openPolicyFixture(t)
-	rule := &resourcepb.Rule{Kind: resourcepb.RuleKind_RULE_KIND_STORAGE_POOL, Operations: []string{"read"}}
-	request := &policypb.CreatePolicySetRequest{Name: "pool-read", IdempotencyKey: "pool", Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{rule}}}
+	request := &policypb.CreatePolicySetRequest{Name: "pool-read", IdempotencyKey: "pool", Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_ReadStoragePoolInventory{ReadStoragePoolInventory: &resourcepb.ReadStoragePoolInventory{}}}}}}
 	result, err := f.provider.CreatePolicySet(t.Context(), request)
 	if err != nil || result.PolicySet.Spec.Grants[0].GetReadStoragePoolInventory() == nil {
 		t.Fatalf("pool read: %v, %v", result, err)
 	}
-	request.Spec = &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{
-		Permission: &resourcepb.Grant_ReadStoragePoolInventory{ReadStoragePoolInventory: &resourcepb.ReadStoragePoolInventory{}},
-	}}}
-	retry, err := f.provider.CreatePolicySet(t.Context(), request)
-	if err != nil || retry.GetPolicySet().GetIdentity().GetUid() != result.GetPolicySet().GetIdentity().GetUid() {
-		t.Fatalf("typed retry: %v, %v", retry, err)
-	}
-	request.Spec = &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{rule}}
-	rule.Operations = []string{"write"}
-	request.Name = "pool-write"
-	request.IdempotencyKey = "write"
+	request.Spec.Grants[0].GetReadStoragePoolInventory().ProtoReflect().SetUnknown([]byte{8, 1})
 	_, err = f.provider.CreatePolicySet(t.Context(), request)
-	wantCode(t, "pool mutation", err, codes.InvalidArgument)
-}
-
-func TestTypedRuleRetriesLegacyCreationAndRejectsConflicts(t *testing.T) {
-	f := openPolicyFixture(t)
-	ctx := testContext(t)
-	create := &policypb.CreatePolicySetRequest{Name: "typed", IdempotencyKey: "original", Spec: egressPolicySpec("example.org")}
-	first, err := f.provider.CreatePolicySet(ctx, create)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rule := create.Spec.Rules[0]
-	rule.Type, rule.Kind = "", resourcepb.RuleKind_RULE_KIND_EGRESS
-	retry, err := f.provider.CreatePolicySet(ctx, create)
-	if err != nil || retry.GetPolicySet().GetIdentity().GetUid() != first.GetPolicySet().GetIdentity().GetUid() {
-		t.Fatalf("typed retry = %v, %v", retry, err)
-	}
-	update := &policypb.UpdatePolicySetRequest{Name: create.Name, RecordUid: first.GetPolicySet().GetIdentity().GetUid(), Spec: create.Spec}
-	rule.Type = "egress"
-	for _, kind := range []resourcepb.RuleKind{resourcepb.RuleKind_RULE_KIND_ENVIRONMENT, 999} {
-		rule.Kind = kind
-		_, err := f.provider.UpdatePolicySet(ctx, update)
-		wantCode(t, "invalid kind with valid legacy type", err, codes.InvalidArgument)
-	}
+	wantCode(t, "unknown pool selector", err, codes.InvalidArgument)
 }
 
 func TestPolicyCatalogUsesFencedCRUDAndWatches(t *testing.T) {
@@ -181,7 +147,7 @@ func TestBoundIdentityPinsSurviveReplacement(t *testing.T) {
 	}
 	uid := create()
 	bound := &resourcepb.BoundIdentitySelector{Name: "worker"}
-	spec := &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: "environment", Operations: []string{"read"}, Environments: []*resourcepb.EnvironmentSelector{{BoundIdentity: bound}}}}}
+	spec := &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Operations: []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_READ}, Environments: []*resourcepb.EnvironmentSelector{{BoundIdentity: bound}}}}}}}
 	request := &policypb.CreatePolicySetRequest{Name: "worker-read", Spec: spec}
 	created, err := f.provider.CreatePolicySet(ctx, request)
 	if err != nil {
@@ -199,7 +165,7 @@ func TestBoundIdentityPinsSurviveReplacement(t *testing.T) {
 	}
 	replacement := create()
 	update := &policypb.UpdatePolicySetRequest{Name: request.Name, RecordUid: created.GetPolicySet().GetIdentity().GetUid(), Spec: spec}
-	spec.Rules[0].Operations = []string{"resume"}
+	spec.Grants[0].GetEnvironment().Operations = []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_RESUME}
 	_, err = f.provider.UpdatePolicySet(ctx, update)
 	wantCode(t, "name-only edit cannot adopt the replacement", err, codes.FailedPrecondition)
 	bound.Uid = uid
@@ -216,13 +182,13 @@ func TestBoundIdentityPinsSurviveReplacement(t *testing.T) {
 	_, err = f.provider.UpdatePolicySet(ctx, update)
 	wantCode(t, "deleted UID without a name", err, codes.NotFound)
 	bound.Uid = replacement
-	spec.Rules[0].Environments[0].Sandbox = &resourcepb.SandboxTarget{Uid: uuid.NewString()}
+	spec.Grants[0].GetEnvironment().Environments[0].Sandbox = &resourcepb.SandboxTarget{Uid: uuid.NewString()}
 	changed, err = f.provider.UpdatePolicySet(ctx, update)
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := changed.GetPolicySet().GetSpec().GetGrants()[0].GetEnvironment().GetEnvironments()[0]
-	if !proto.Equal(got, spec.Rules[0].Environments[0]) {
+	if !proto.Equal(got, spec.Grants[0].GetEnvironment().Environments[0]) {
 		t.Fatalf("UID-only selector changed on write: %v", got)
 	}
 	if _, err := f.operator.DeleteIdentity(ctx, &policypb.DeleteIdentityRequest{Name: "worker", Namespace: policyNS, Uid: replacement}); err != nil {
@@ -421,7 +387,7 @@ func TestPolicyBindingWatchesAndIdentityReference(t *testing.T) {
 }
 
 func egressPolicySpec(host string) *resourcepb.PolicySetSpec {
-	return &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: "egress", Hosts: []string{host}}}}
+	return &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{host}}}}}}
 }
 
 func TestGrantAndIdentityDeletionFenceAcrossReplicas(t *testing.T) {
@@ -694,9 +660,9 @@ func TestPolicySetCredentialPinsSurviveReplacementAndNameOnlyUpdates(t *testing.
 	original := createCredential("test-credential")
 	request := &policypb.CreatePolicySetRequest{
 		Name: "test-credential-policy", IdempotencyKey: "test-key",
-		Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{
-			{Type: "egress", Hosts: []string{"test.example"}, CredentialRef: &resourcepb.CredentialRef{Name: "test-credential"}},
-			{Type: "egress", Hosts: []string{"later.example"}, CredentialRef: &resourcepb.CredentialRef{Name: "test-later"}},
+		Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{
+			{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"test.example"}, CredentialRef: &resourcepb.CredentialRef{Name: "test-credential"}}}},
+			{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"later.example"}, CredentialRef: &resourcepb.CredentialRef{Name: "test-later"}}}},
 		}},
 	}
 	checkPins := func(set *policypb.PolicySet, credential, later string) {
@@ -727,21 +693,21 @@ func TestPolicySetCredentialPinsSurviveReplacementAndNameOnlyUpdates(t *testing.
 	checkPins(retried.GetPolicySet(), original, resolution.UnresolvedCredentialUID)
 
 	update := &policypb.UpdatePolicySetRequest{Name: request.Name, RecordUid: policyUID, Spec: proto.CloneOf(request.Spec)}
-	update.Spec.Rules[0].Paths = []string{"/changed"}
+	update.Spec.Grants[0].GetHttp().Paths = []string{"/changed"}
 	changed, err := f.provider.UpdatePolicySet(ctx, update)
 	if err != nil {
 		t.Fatal(err)
 	}
 	checkPins(changed.GetPolicySet(), original, resolution.UnresolvedCredentialUID)
 
-	update.Spec.Rules[0].CredentialRef.Uid = successor
-	update.Spec.Rules[1].CredentialRef.Uid = later
+	update.Spec.Grants[0].GetHttp().CredentialRef.Uid = successor
+	update.Spec.Grants[1].GetHttp().CredentialRef.Uid = later
 	changed, err = f.provider.UpdatePolicySet(ctx, update)
 	if err != nil {
 		t.Fatal(err)
 	}
 	checkPins(changed.GetPolicySet(), successor, later)
-	update.Spec.Rules[0].CredentialRef.Uid = original
+	update.Spec.Grants[0].GetHttp().CredentialRef.Uid = original
 	_, err = f.provider.UpdatePolicySet(ctx, update)
 	wantCode(t, "an explicit stale credential UID cannot rebind a rule", err, codes.FailedPrecondition)
 }
@@ -761,21 +727,18 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 		}
 		return got.GetPolicySet()
 	}
-	good := createSet("good", &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{
-		{Type: "session_inbox_access", Operations: []string{"send_message"}, Targets: &resourcepb.SandboxTargets{AllSandboxes: true}},
-		{Type: "egress", Hosts: []string{"allowed.example.org"}},
+	good := createSet("good", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{
+		{Permission: &resourcepb.Grant_SendMessage{SendMessage: &resourcepb.SandboxTargets{AllSandboxes: true}}},
+		{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"allowed.example.org"}}}},
 	}})
-	postgres := createSet("postgres", &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{
-		{
-			Type: "postgres", CredentialRef: &resourcepb.CredentialRef{Name: "db-reader"},
-			Postgres: &resourcepb.PostgresRule{
-				Host: "db.example.org", Port: 5432, Username: "app_reader", Databases: []string{"app"},
-			},
-		},
+	postgres := createSet("postgres", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{
+		{Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{CredentialRef: &resourcepb.CredentialRef{Name: "db-reader"}, Endpoint: &resourcepb.PostgresRule{
+			Host: "db.example.org", Port: 5432, Username: "app_reader", Databases: []string{"app"},
+		}}}},
 	}})
-	bad := createSet("bad", &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{
-		{Type: "egress", Hosts: []string{"not-allowed.example.org"}},
-		{Type: "egress", Hosts: []string{strings.Repeat("x", 257)}},
+	bad := createSet("bad", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{
+		{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"not-allowed.example.org"}}}},
+		{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{strings.Repeat("x", 257)}}}},
 	}})
 	absent := createSet("absent", egressPolicySpec("original.example.org")).GetIdentity().GetUid()
 	created, err := f.provider.CreatePolicyBinding(ctx, &policypb.CreatePolicyBindingRequest{
@@ -911,7 +874,7 @@ func TestEditCannotRepairMissingPinsByName(t *testing.T) {
 		if err := pinBinding(tx, binding, true); status.Code(err) != codes.FailedPrecondition {
 			t.Fatalf("missing set pin: %v", err)
 		}
-		set := &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{CredentialRef: &resourcepb.CredentialRef{Name: "missing"}}}}
+		set := &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{CredentialRef: &resourcepb.CredentialRef{Name: "missing"}}}}}}
 		if err := tx.PinPolicySetCredentials(set, proto.CloneOf(set)); !errors.Is(err, identitystore.ErrCredentialReference) {
 			t.Fatalf("missing credential pin: %v", err)
 		}

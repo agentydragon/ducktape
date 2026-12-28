@@ -120,7 +120,7 @@ func TestPolicySetCarriesProfileScopeToPolicyService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := wire.GetRules()[0]; got.GetPolicy().GetExecutionProfileId() != "caller" {
+	if got := wire.GetGrants()[0]; got.GetAutoApprove().GetExecutionProfileId() != "caller" {
 		t.Fatalf("PolicyService received %v", got)
 	}
 }
@@ -132,7 +132,7 @@ func TestStoragePoolReadForAllIdentities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := wire.GetRules()[0]; got.GetType() != "storage_pool" || len(got.GetOperations()) != 1 || got.GetOperations()[0] != "read" {
+	if got := wire.GetGrants(); len(got) != 1 || got[0].GetReadStoragePoolInventory() == nil {
 		t.Fatalf("PolicyService received %v", got)
 	}
 	binding := &v1alpha1.PolicyBinding{}

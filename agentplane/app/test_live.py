@@ -59,7 +59,7 @@ async def seeded(namespace: EnvironmentNamespace, policy_controllers: PolicyCont
     await namespace.site.suspend(parked.uid)
     async with policy.client(POLICY_MANAGER_URI) as manager:
         await manager.create_policy_set(
-            "github", {"rules": [{"type": "egress", "hosts": ["api.github.com"], "methods": ["GET"]}]}
+            "github", {"grants": [{"http": {"hosts": ["api.github.com"], "methods": ["GET"]}}]}
         )
         for name, subject in (("runner-1-picked", runner), ("elsewhere", shelved)):
             await manager.create_policy_binding(
