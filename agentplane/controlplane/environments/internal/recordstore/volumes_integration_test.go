@@ -273,7 +273,7 @@ func TestHarnessStoreKeptAfterHostRelease(t *testing.T) {
 	if err := s.BeginVolumeDeletion(ctx, unverified); !errors.Is(err, ErrHarnessStoreIndexUnavailable) {
 		t.Fatalf("unvalidated constraint: %v", err)
 	}
-	if _, _, deleting, err := s.VolumeReservation(ctx, unverified); deleting || err != nil {
+	if _, deleting, err := s.VolumeReservation(ctx, unverified); deleting || err != nil {
 		t.Fatalf("unverified store deletion state: %t, %v", deleting, err)
 	}
 }

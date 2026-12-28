@@ -11,6 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -42,18 +43,41 @@ func createVolumePool(t *testing.T, rpc pb.EnvironmentServiceClient, class strin
 	return p.Pool.Uid
 }
 
+func TestCreateVolumeRejectsUnspecifiedAndUnknownEnums(t *testing.T) {
+	objects := baseReader(t)
+	rpc := serveDiscovery(t, objects.reading(claimServer{objects.objects}), runtimeconfig.Catalog{})
+	ctx := serviceContext(t, peertls.ActionsURI)
+	pool := createVolumePool(t, rpc, "ssd")
+	for _, value := range []int32{0, 99} {
+		r := &pb.CreateVolumeRequest{
+			Uid: uuid.NewString(), PoolUid: pool, CapacityBytes: 1 << 30,
+			Purpose: volumepb.VolumePurpose(value), Layout: volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE,
+		}
+		if _, err := rpc.CreateVolume(ctx, r); status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("purpose %d: %v", value, err)
+		}
+		r.Purpose = volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE
+		r.Layout = volumepb.VolumeLayout(value)
+		if _, err := rpc.CreateVolume(ctx, r); status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("layout %d: %v", value, err)
+		}
+	}
+}
+
 func TestIndependentVolumeClasses(t *testing.T) {
 	objects := baseReader(t)
 	rpc := serveDiscovery(t, objects.reading(claimServer{objects.objects}), runtimeconfig.Catalog{})
 	ctx := serviceContext(t, peertls.ActionsURI)
 	launcher := serviceContext(t, peertls.RuntimeProxyURI)
 	for _, tt := range []struct {
-		purpose, layout, class string
-		mode                   corev1.PersistentVolumeMode
-		size                   int64
+		purpose volumepb.VolumePurpose
+		layout  volumepb.VolumeLayout
+		class   string
+		mode    corev1.PersistentVolumeMode
+		size    int64
 	}{
-		{"Workspace", "BlockFilesystem", "piraeus-hdd-local", corev1.PersistentVolumeBlock, 100 << 30},
-		{"HarnessStore", "RawDiskImage", "piraeus-ssd-local", corev1.PersistentVolumeFilesystem, 10 << 30},
+		{volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, volumepb.VolumeLayout_VOLUME_LAYOUT_BLOCK_FILESYSTEM, "piraeus-hdd-local", corev1.PersistentVolumeBlock, 100 << 30},
+		{volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, volumepb.VolumeLayout_VOLUME_LAYOUT_RAW_DISK_IMAGE, "piraeus-ssd-local", corev1.PersistentVolumeFilesystem, 10 << 30},
 	} {
 		r := &pb.CreateVolumeRequest{Uid: uuid.NewString(), Purpose: tt.purpose, Layout: tt.layout, PoolUid: createVolumePool(t, rpc, tt.class), CapacityBytes: tt.size}
 		if _, err := rpc.CreateVolume(launcher, r); status.Code(err) != codes.PermissionDenied {
@@ -64,23 +88,26 @@ func TestIndependentVolumeClasses(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if got.GetLayout() != r.Layout || got.GetPurpose() != r.Purpose || got.GetKubernetes().GetNamespace() != discoveryNamespace {
+			t.Fatalf("inventory mismatch: %v", got)
+		}
 		var pvc corev1.PersistentVolumeClaim
-		if err := objects.objects.Get(ctx, client.ObjectKey{Namespace: discoveryNamespace, Name: got.ClaimName}, &pvc); err != nil {
+		if err := objects.objects.Get(ctx, client.ObjectKey{Namespace: discoveryNamespace, Name: got.GetKubernetes().GetClaimName()}, &pvc); err != nil {
 			t.Fatal(err)
 		}
-		if *pvc.Spec.StorageClassName != tt.class || *pvc.Spec.VolumeMode != tt.mode || pvc.Spec.Resources.Requests.Storage().Value() != tt.size || got.ClaimUid != string(pvc.UID) {
+		if *pvc.Spec.StorageClassName != tt.class || *pvc.Spec.VolumeMode != tt.mode || pvc.Spec.Resources.Requests.Storage().Value() != tt.size || got.GetKubernetes().GetClaimUid() != string(pvc.UID) {
 			t.Fatal(pvc.Spec)
 		}
 		retryResponse, err := rpc.CreateVolume(ctx, r)
 		retry := retryResponse.GetVolume()
-		if err != nil || retry.ClaimUid != got.ClaimUid {
+		if err != nil || retry.GetKubernetes().GetClaimUid() != got.GetKubernetes().GetClaimUid() {
 			t.Fatalf("retry %v %v", retry, err)
 		}
 		del := &pb.DeleteVolumeRequest{Uid: r.Uid}
 		if _, err := rpc.DeleteVolume(launcher, del); status.Code(err) != codes.PermissionDenied {
 			t.Fatalf("launcher delete: %v", err)
 		}
-		if tt.purpose == "Workspace" {
+		if tt.purpose == volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE {
 			if err := objects.objects.Delete(ctx, &pvc); err != nil {
 				t.Fatal(err)
 			}
@@ -105,7 +132,7 @@ func TestIndependentVolumeClasses(t *testing.T) {
 		}
 	}
 	list, err := rpc.ListVolumes(ctx, &pb.ListVolumesRequest{})
-	if err != nil || len(list.Volumes) != 1 || list.Volumes[0].BackingState != "Replaced" {
+	if err != nil || len(list.Volumes) != 1 || list.Volumes[0].GetKubernetes().GetState() != pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_REPLACED {
 		t.Fatalf("remaining: %v %v", list, err)
 	}
 }
@@ -130,14 +157,19 @@ func TestDeleteVolumeWaitsForClaimProtection(t *testing.T) {
 	objects := baseReader(t)
 	rpc := serveDiscovery(t, objects.reading(protectedClaimServer{claimServer{objects.objects}}), runtimeconfig.Catalog{})
 	ctx := serviceContext(t, peertls.ActionsURI)
-	r := &pb.CreateVolumeRequest{Uid: uuid.NewString(), Purpose: "Workspace", Layout: "DirectoryTree", PoolUid: createVolumePool(t, rpc, "ssd"), CapacityBytes: 1 << 30}
+	r := &pb.CreateVolumeRequest{
+		Uid:     uuid.NewString(),
+		Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
+		Layout:  volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE,
+		PoolUid: createVolumePool(t, rpc, "ssd"), CapacityBytes: 1 << 30,
+	}
 	volumeResponse, err := rpc.CreateVolume(ctx, r)
 	volume := volumeResponse.GetVolume()
 	if err != nil {
 		t.Fatal(err)
 	}
 	var pvc corev1.PersistentVolumeClaim
-	if err := objects.objects.Get(ctx, client.ObjectKey{Namespace: discoveryNamespace, Name: volume.ClaimName}, &pvc); err != nil {
+	if err := objects.objects.Get(ctx, client.ObjectKey{Namespace: discoveryNamespace, Name: volume.GetKubernetes().GetClaimName()}, &pvc); err != nil {
 		t.Fatal(err)
 	}
 	pvc.Finalizers = []string{"kubernetes.io/pvc-protection"}
@@ -166,7 +198,12 @@ func TestVolumeRecoveryRequiresOriginalAllocation(t *testing.T) {
 	rpc := serveDiscovery(t, objects.reading(lostReply{claimServer{objects.objects}}), runtimeconfig.Catalog{})
 	ctx := serviceContext(t, peertls.ActionsURI)
 	for _, foreign := range []bool{false, true} {
-		r := &pb.CreateVolumeRequest{Uid: uuid.NewString(), Purpose: "HarnessStore", Layout: "DirectoryTree", PoolUid: createVolumePool(t, rpc, "ssd"), CapacityBytes: 1 << 30}
+		r := &pb.CreateVolumeRequest{
+			Uid:     uuid.NewString(),
+			Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE,
+			Layout:  volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE,
+			PoolUid: createVolumePool(t, rpc, "ssd"), CapacityBytes: 1 << 30,
+		}
 		if _, err := rpc.CreateVolume(ctx, r); status.Code(err) != codes.Unavailable {
 			t.Fatalf("lost response: %v", err)
 		}
@@ -186,7 +223,7 @@ func TestVolumeRecoveryRequiresOriginalAllocation(t *testing.T) {
 		}
 		gotResponse, err := rpc.CreateVolume(ctx, r)
 		got := gotResponse.GetVolume()
-		if err != nil || got.ClaimUid != string(pvc.UID) {
+		if err != nil || got.GetKubernetes().GetClaimUid() != string(pvc.UID) {
 			t.Fatalf("recovery: %v %v", got, err)
 		}
 		if err := objects.objects.Delete(ctx, &pvc); err != nil {
@@ -194,7 +231,7 @@ func TestVolumeRecoveryRequiresOriginalAllocation(t *testing.T) {
 		}
 		gotResponse, err = rpc.CreateVolume(ctx, r)
 		got = gotResponse.GetVolume()
-		if err != nil || got.BackingState != "Missing" || got.ClaimUid != string(pvc.UID) {
+		if err != nil || got.GetKubernetes().GetState() != pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_MISSING || got.GetKubernetes().GetClaimUid() != string(pvc.UID) {
 			t.Fatalf("missing: %v %v", got, err)
 		}
 	}
@@ -207,7 +244,12 @@ func TestWatchVolumes(t *testing.T) {
 	defer cancel()
 	create := func() *pb.Volume {
 		t.Helper()
-		volumeResponse, err := rpc.CreateVolume(ctx, &pb.CreateVolumeRequest{Uid: uuid.NewString(), Purpose: "Workspace", Layout: "DirectoryTree", PoolUid: createVolumePool(t, rpc, "ssd"), CapacityBytes: 1 << 30})
+		volumeResponse, err := rpc.CreateVolume(ctx, &pb.CreateVolumeRequest{
+			Uid:     uuid.NewString(),
+			Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
+			Layout:  volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE,
+			PoolUid: createVolumePool(t, rpc, "ssd"), CapacityBytes: 1 << 30,
+		})
 		volume := volumeResponse.GetVolume()
 		if err != nil {
 			t.Fatal(err)
@@ -227,33 +269,33 @@ func TestWatchVolumes(t *testing.T) {
 		}
 		return frame
 	}
-	if rows := grpcstream.Opening(t, stream); len(rows) != 1 || rows[0].Request.Uid != first.Request.Uid {
+	if rows := grpcstream.Opening(t, stream); len(rows) != 1 || rows[0].Uid != first.Uid {
 		t.Fatalf("opening: %v", rows)
 	}
 	// Backing changes without a record write must reach the same stream.
 	var pvc corev1.PersistentVolumeClaim
-	if err := objects.objects.Get(ctx, client.ObjectKey{Namespace: discoveryNamespace, Name: first.ClaimName}, &pvc); err != nil {
+	if err := objects.objects.Get(ctx, client.ObjectKey{Namespace: discoveryNamespace, Name: first.GetKubernetes().GetClaimName()}, &pvc); err != nil {
 		t.Fatal(err)
 	}
 	if err := objects.objects.Delete(ctx, &pvc); err != nil {
 		t.Fatal(err)
 	}
-	if row := next().GetUpsert(); row.GetBackingState() != "Missing" || row.Request.Uid != first.Request.Uid {
+	if row := next().GetUpsert(); row.GetKubernetes().GetState() != pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_MISSING || row.Uid != first.Uid {
 		t.Fatalf("claim removal: %v", row)
 	}
-	if _, err := rpc.DeleteVolume(ctx, &pb.DeleteVolumeRequest{Uid: first.Request.Uid}); err != nil {
+	if _, err := rpc.DeleteVolume(ctx, &pb.DeleteVolumeRequest{Uid: first.Uid}); err != nil {
 		t.Fatal(err)
 	}
-	for next().GetRemoved().GetUid() != first.Request.Uid {
+	for next().GetRemoved().GetUid() != first.Uid {
 		// A deleting update may precede retirement.
 	}
 	second := create()
 	for {
 		row := next().GetUpsert()
-		if row.GetRequest().GetUid() != second.Request.Uid {
+		if row.GetUid() != second.Uid {
 			t.Fatalf("unexpected update: %v", row)
 		}
-		if row.BackingState == "Bound" {
+		if row.GetKubernetes().GetState() == pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_BOUND {
 			break
 		}
 	}
@@ -281,7 +323,12 @@ func TestStoragePoolLastAllocation(t *testing.T) {
 	}
 	uid := resp.Pool.Uid
 	request := func(n int64) *pb.CreateVolumeRequest {
-		return &pb.CreateVolumeRequest{Uid: uuid.NewString(), PoolUid: uid, Purpose: "Workspace", Layout: "DirectoryTree", CapacityBytes: n}
+		return &pb.CreateVolumeRequest{
+			Uid:     uuid.NewString(),
+			PoolUid: uid,
+			Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
+			Layout:  volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE, CapacityBytes: n,
+		}
 	}
 	usage := func(want int64) {
 		t.Helper()
@@ -314,7 +361,8 @@ func TestStoragePoolLastAllocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := got.Volume
-	if v.GetPoolUid() != uid || v.GetKubernetes().GetStorageClass() != "ssd-retain" || v.GetKubernetes().GetClaimUid() != v.ClaimUid || v.EnvironmentUid != "" {
+	if v.Uid != a.Uid || v.Purpose != a.Purpose || v.Layout != a.Layout || v.CapacityBytes != a.CapacityBytes ||
+		v.GetPoolUid() != uid || v.GetKubernetes().GetStorageClass() != "ssd-retain" || v.GetKubernetes().GetClaimUid() == "" || v.EnvironmentUid != "" {
 		t.Fatal(v)
 	}
 	if _, err := rpc.GetVolume(ctx, &pb.GetVolumeRequest{Uid: b.Uid}); status.Code(err) != codes.NotFound {
@@ -333,7 +381,7 @@ func TestStoragePoolLastAllocation(t *testing.T) {
 	}
 	// The PVC protection finalizer blocks retirement. A retained PV does not.
 	var pvc corev1.PersistentVolumeClaim
-	if err := objects.objects.Get(ctx, client.ObjectKey{Namespace: discoveryNamespace, Name: v.ClaimName}, &pvc); err != nil {
+	if err := objects.objects.Get(ctx, client.ObjectKey{Namespace: discoveryNamespace, Name: v.GetKubernetes().GetClaimName()}, &pvc); err != nil {
 		t.Fatal(err)
 	}
 	pv := &corev1.PersistentVolume{}
@@ -385,7 +433,12 @@ func TestStoragePoolPendingAndRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	uid := got.Pool.Uid
-	r := &pb.CreateVolumeRequest{Uid: uuid.NewString(), PoolUid: uid, Purpose: "Workspace", Layout: "DirectoryTree", CapacityBytes: 20 << 30}
+	r := &pb.CreateVolumeRequest{
+		Uid:     uuid.NewString(),
+		PoolUid: uid,
+		Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
+		Layout:  volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE, CapacityBytes: 20 << 30,
+	}
 	if _, err := rpc.CreateVolume(ctx, r); status.Code(err) != codes.Unavailable {
 		t.Fatalf("lost reply: %v", err)
 	}
@@ -451,7 +504,11 @@ func TestUnpooledVolumeKeepsItsUID(t *testing.T) {
 	rpc := serveDiscovery(t, objects.reading(claimServer{objects.objects}), runtimeconfig.Catalog{})
 	ctx := serviceContext(t, peertls.ActionsURI)
 	const class = "ssd-retain"
-	legacy := &pb.CreateVolumeRequest{Uid: uuid.NewString(), Purpose: "Workspace", Layout: "DirectoryTree", CapacityBytes: 20 << 30}
+	legacy := &pb.CreateVolumeRequest{
+		Uid:     uuid.NewString(),
+		Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
+		Layout:  volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE, CapacityBytes: 20 << 30,
+	}
 	if _, err := rpc.CreateVolume(ctx, legacy); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("missing pool: %v", err)
 	}
@@ -484,7 +541,9 @@ func TestUnpooledVolumeKeepsItsUID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if vol := got.Volume; vol.PoolUid != nil || vol.Request.PoolUid != "" || vol.GetKubernetes().GetStorageClass() != class || vol.ClaimUid != pin.UID || vol.BackingState != "Bound" {
+	if vol := got.Volume; vol.PoolUid != nil || vol.Uid != legacy.Uid || vol.Purpose != legacy.Purpose ||
+		vol.Layout != legacy.Layout || vol.CapacityBytes != legacy.CapacityBytes ||
+		vol.GetKubernetes().GetStorageClass() != class || vol.GetKubernetes().GetClaimUid() != pin.UID || vol.GetKubernetes().GetState() != pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_BOUND {
 		t.Fatalf("legacy inventory changed: %v", vol)
 	}
 	usage, err := rpc.GetStoragePool(ctx, &pb.GetStoragePoolRequest{Name: "builds"})

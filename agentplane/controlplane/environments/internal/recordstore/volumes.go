@@ -412,10 +412,9 @@ func (s *Store) finishFailedClaimProvision(ctx context.Context, id uuid.UUID, re
 }
 
 // VolumeReservation reports the exclusive attachment, including suspended hosts.
-func (s *Store) VolumeReservation(ctx context.Context, id uuid.UUID) (uid, name string, deleting bool, err error) {
-	volumeOwnerRow, err := s.queries.VolumeOwner(ctx, id)
-	uid, name, deleting = volumeOwnerRow.SandboxUID, volumeOwnerRow.Name, volumeOwnerRow.Deleting
-	return
+func (s *Store) VolumeReservation(ctx context.Context, id uuid.UUID) (uid string, deleting bool, err error) {
+	row, err := s.queries.VolumeOwner(ctx, id)
+	return row.SandboxUID, row.Deleting, err
 }
 
 // Call after locking the Volume. The activity writer takes a conflicting

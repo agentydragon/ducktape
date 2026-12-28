@@ -6,6 +6,7 @@ edition = "2023";
 package agentplane.app.config;
 
 import "agentplane/proto/session.proto";
+import "agentplane/proto/volume.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 
@@ -27,20 +28,13 @@ message ThreadPreset {
   string setup_script = 7 [(buf.validate.field).string.max_len = 65536];
 }
 
-enum VolumeLayout {
-  VOLUME_LAYOUT_UNSPECIFIED = 0;
-  VOLUME_LAYOUT_DIRECTORY_TREE = 1;
-  VOLUME_LAYOUT_RAW_DISK_IMAGE = 2;
-  VOLUME_LAYOUT_BLOCK_FILESYSTEM = 3;
-}
-
 // The app resolves the pool name to a UID before allocation.
 message VolumeDefaults {
   string pool_name = 1 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
-  VolumeLayout layout = 2 [
+  agentplane.proto.VolumeLayout layout = 2 [
     (buf.validate.field).required = true,
     (buf.validate.field).enum = {
       defined_only: true
