@@ -185,7 +185,7 @@ func TestOperatorIssuerIsRead(t *testing.T) {
 	}
 	wantOperators := operator.Settings{
 		Issuer: "https://issuer.test.example/", Audience: "test-actions-audience", JWKSURI: "https://issuer.test.example/jwks/",
-		TokenProfile: operator.ProfileAuthentik,
+		JWKSTimeout: 10 * time.Second, TokenProfile: operator.ProfileAuthentik,
 	}
 	if got := operator.SettingsFromConfig(c.settings.GetOperatorOidc()); got != wantOperators {
 		t.Errorf("operator settings: %+v", got)

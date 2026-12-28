@@ -38,6 +38,20 @@ func (c config) identityClaimsEnabled() bool {
 	return c.settings.GetIdentityClaims().GetMode() == identityClaimsOn
 }
 
+func (c config) clientMetadataTimeout() time.Duration {
+	if d := c.settings.GetClientMetadataTimeout(); d != nil {
+		return d.AsDuration()
+	}
+	return 10 * time.Second
+}
+
+func (c config) upstreamTimeout() time.Duration {
+	if d := c.settings.GetUpstreamTimeout(); d != nil {
+		return d.AsDuration()
+	}
+	return 10 * time.Second
+}
+
 func (c config) docsTimeout() time.Duration {
 	return c.settings.GetDocsTimeout().AsDuration()
 }

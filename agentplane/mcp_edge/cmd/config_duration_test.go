@@ -33,6 +33,25 @@ identity_claims:
 
 const claimsOnly = "identity_claims: {mode: \"off\", call_timeout: 5s, sync_period: 60s}\n"
 
+func TestOAuthTimeouts(t *testing.T) {
+	for _, tc := range []struct {
+		document           string
+		metadata, upstream time.Duration
+	}{
+		{"", 10 * time.Second, 10 * time.Second},
+		{"client_metadata_timeout: 0.25s\nupstream_timeout: 2s\n", 250 * time.Millisecond, 2 * time.Second},
+	} {
+		settingsFile(t, durationBase+durationForm+tc.document)
+		c, err := loadConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.clientMetadataTimeout() != tc.metadata || c.upstreamTimeout() != tc.upstream {
+			t.Errorf("%q: metadata %v, upstream %v", tc.document, c.clientMetadataTimeout(), c.upstreamTimeout())
+		}
+	}
+}
+
 func TestDurationSettingsRead(t *testing.T) {
 	for name, tc := range map[string]struct {
 		document string
@@ -57,6 +76,8 @@ func TestDurationSettingsRead(t *testing.T) {
 func TestDurationSettingsRejections(t *testing.T) {
 	for name, tc := range map[string]struct{ document, rule string }{
 		"valid":                    {durationForm, ""},
+		"zero metadata timeout":    {durationForm + "client_metadata_timeout: 0s\n", "duration.gt"},
+		"negative upstream":        {durationForm + "upstream_timeout: -1s\n", "duration.gt"},
 		"no docs_timeout":          {claimsOnly, "required"},
 		"no call_timeout":          {"docs_timeout: 10s\nidentity_claims: {mode: \"off\", sync_period: 60s}\n", "required"},
 		"no sync_period":           {"docs_timeout: 10s\nidentity_claims: {mode: \"off\", call_timeout: 5s}\n", "required"},

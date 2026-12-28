@@ -11907,6 +11907,7 @@ data:
       audience: agentplane-staging-actions
       jwks_uri: https://auth.allegedly.works/application/o/agentplane-staging-actions/jwks/
       profile: TOKEN_PROFILE_AUTHENTIK
+      jwks_timeout: 10s
     action_groups:
       environments:
         title: Environments
@@ -13894,6 +13895,7 @@ data:
       audience: agentplane-staging-actions
       jwks_uri: https://auth.allegedly.works/application/o/agentplane-staging-actions/jwks/
       profile: TOKEN_PROFILE_AUTHENTIK
+      jwks_timeout: 10s
     identity_claims:
       mode: "on"
       call_timeout: 5s
@@ -13911,6 +13913,8 @@ data:
     database_pool:
       max_open: 6
       max_idle: 4
+    client_metadata_timeout: 10s
+    upstream_timeout: 10s
 immutable: false
 ---
 apiVersion: gateway.networking.k8s.io/v1
