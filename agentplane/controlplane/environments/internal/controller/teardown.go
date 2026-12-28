@@ -100,13 +100,13 @@ func skipClaim(sb *environmentapi.Environment, pvc *corev1.PersistentVolumeClaim
 		return false
 	}
 	if state := volumes.State; state != nil && state.Name == pvc.Name {
-		return sb.Spec.HarnessStoreUID != "" || state.UID != string(pvc.UID)
+		return sb.Spec.Volumes().HarnessStoreUID != "" || state.UID != string(pvc.UID)
 	}
 	if runtime := volumes.Runtime; runtime != nil && runtime.Name == pvc.Name {
 		return runtime.UID != string(pvc.UID)
 	}
 	workspace := volumes.Workspace
-	return workspace != nil && workspace.Name == pvc.Name && (sb.Spec.WorkspaceVolumeUID != "" || workspace.UID != string(pvc.UID))
+	return workspace != nil && workspace.Name == pvc.Name && (sb.Spec.Volumes().WorkspaceVolumeUID != "" || workspace.UID != string(pvc.UID))
 }
 
 func deleting(kind, name string) *unready {

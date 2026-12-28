@@ -191,9 +191,14 @@ message CreateEnvironmentRequest {
   // Direct managers can attach independent storage at creation. Empty selects template defaults.
   string workspace_volume_uid = 18;
   string harness_store_uid = 19;
-  // Direct managers only. Requires a Pod template with a workspace. Omit
-  // harness_store_uid: this Environment cannot host native Sessions.
-  bool execution_only = 20;
+  // Complete list for direct managers. Mutually exclusive with the flat fields above.
+  VolumeAttachments attachments = 20;
+}
+
+// A workspace is required. Without a HarnessStore only a Pod Executor can run.
+message VolumeAttachments {
+  string workspace_volume_uid = 1;
+  string harness_store_uid = 2;
 }
 
 message EnvironmentLaunchOrigin {
@@ -563,8 +568,8 @@ message EnvironmentConfiguration {
   bool running = 11;
   // Independently managed state Volume, when configured.
   string harness_store_uid = 12;
-  // No native Session host or retained harness storage.
-  bool execution_only = 13;
+  // Absent for legacy requests, whose state is managed or template-owned.
+  VolumeAttachments attachments = 13;
 }
 
 message EnvironmentObservedState {

@@ -6,8 +6,10 @@ harness controllers, History delivery and Execution. Components have direct depe
 independent COSI observations inside Runtime's single engine. The `EnvironmentRuntime` API carries
 Sandbox lifecycle and process diagnostics; `HarnessHost` carries Session creation, commands and status.
 
-For an [execution-only Pod](../../controlplane/environments/internal/service/SPEC.md#independent-volumes),
-the launch file sets `execution_only`. Runtime requires the Pod Executor and keeps lifecycle
+For [explicit attachments](../../controlplane/environments/internal/service/SPEC.md#independent-volumes),
+the launch file carries the Sandbox identity with its workspace Volume UID. A legacy top-level
+identity still implies template-owned state when no managed store UID is present.
+With an explicit workspace and no HarnessStore, Runtime requires the Pod Executor and keeps lifecycle
 state in memory. It serves `EnvironmentRuntime` and `Executor` without opening Session storage,
 registering `HarnessHost`, starting native harnesses or exporting History. Quiescence still
 fences execution. The workspace survives Pod replacement; the old process handles do not.

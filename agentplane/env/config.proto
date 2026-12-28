@@ -544,15 +544,21 @@ message DebugCheckpoint {
 
 // The Sandbox controller's binary per-Sandbox launch file.
 message Launch {
-  Sandbox sandbox = 1 [(buf.validate.field).required = true];
+  Sandbox sandbox = 1;
   // Scope the Session records on the state volume to this Sandbox's UID.
   bool scope_runtime_state = 2;
   reserved 3;
   reserved bootstrap;
   // Pin the independent HarnessStore volume across Runtime restarts.
   string harness_store_uid = 4;
-  // Pod with an Executor and no native Session store or HarnessHost.
-  bool execution_only = 5;
+  // Explicit attachments carry the identity here instead of field 1. Older
+  // Runtimes require field 1 and must not start with implicit owned state.
+  WorkspaceLaunch workspace = 5;
+}
+
+message WorkspaceLaunch {
+  Sandbox sandbox = 1 [(buf.validate.field).required = true];
+  string volume_uid = 2 [(buf.validate.field).required = true];
 }
 
 message Sandbox {

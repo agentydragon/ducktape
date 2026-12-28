@@ -158,10 +158,10 @@ func startExecutorTestGRPC(t *testing.T, service executorpb.ExecutorServer) stri
 	return grpcserver.ServeRegistered(t, func(server *grpc.Server) { executorpb.RegisterExecutorServer(server, service) })
 }
 
-func TestExecutionOnlyRuntimeServesExecutorWithoutSessionStorage(t *testing.T) {
+func TestWorkspaceWithoutHarnessStoreServesExecutorWithoutSessionStorage(t *testing.T) {
 	url, _, _ := startNativeExecutionTestServer(t, false)
 	config := executionRuntimeConfig(t, url, nil)
-	config.Launch.ExecutionOnly = new(true)
+	config.Launch.Workspace = &envconfig.WorkspaceLaunch{Sandbox: config.Launch.Sandbox, VolumeUid: new("00000000-0000-4000-8000-000000000001")}
 	config.StateDir = filepath.Join(t.TempDir(), "absent")
 	r := newLifecycleRuntime(t, config)
 	client := startDirectExecutionTestClient(t, r, "workspace-incarnation")

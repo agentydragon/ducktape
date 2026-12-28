@@ -13,11 +13,30 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
+// VolumeAttachments is the complete set of independent volumes; no defaults apply.
+type VolumeAttachments struct {
+	WorkspaceVolumeUID string `json:"workspaceVolumeUID"`
+	HarnessStoreUID    string `json:"harnessStoreUID,omitempty"`
+}
+
+// Legacy records without an explicit attachment list have template-owned state
+// when no independent HarnessStore was supplied, even before their first binding.
+func (s *EnvironmentSpec) HasHarnessStore() bool {
+	return s.Attachments == nil || s.Attachments.HarnessStoreUID != ""
+}
+
+func (s *EnvironmentSpec) Volumes() VolumeAttachments {
+	if s.Attachments != nil {
+		return *s.Attachments
+	}
+	return VolumeAttachments{WorkspaceVolumeUID: s.WorkspaceVolumeUID, HarnessStoreUID: s.HarnessStoreUID}
+}
+
 type EnvironmentSpec struct {
 	// Immutable references to independently managed storage. Empty selects template-owned storage.
-	WorkspaceVolumeUID string `json:"workspaceVolumeUID,omitempty"`
-	HarnessStoreUID    string `json:"harnessStoreUID,omitempty"`
-	ExecutionOnly      bool   `json:"executionOnly,omitempty"`
+	WorkspaceVolumeUID string             `json:"workspaceVolumeUID,omitempty"`
+	HarnessStoreUID    string             `json:"harnessStoreUID,omitempty"`
+	Attachments        *VolumeAttachments `json:"attachments,omitempty"`
 	// ScopeRuntimeState isolates lifecycle records on newly attached harness stores.
 	ScopeRuntimeState bool `json:"scopeRuntimeState,omitempty"`
 	// Template is the display name and watch key of the template chosen at create.

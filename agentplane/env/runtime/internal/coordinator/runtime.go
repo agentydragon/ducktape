@@ -48,6 +48,11 @@ const (
 	HarnessScopeID supervision.SystemdScopeID = "harness"
 )
 
+// A legacy launch without a managed UID still has template-owned state.
+func (c Config) hasHarnessStore() bool {
+	return c.Launch.GetWorkspace() == nil || c.Launch.HarnessStoreUid != nil
+}
+
 // Config contains the resolved environment configuration.
 type Config struct {
 	// ControlInterceptor is an in-process control transport interceptor.
@@ -179,12 +184,12 @@ func sessionStore(dir string) cosistate.Store {
 // selects the production Runtime lifecycle store; a nonnil one lets focused tests inject controller
 // state without changing the production process topology.
 func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Runtime, error) {
-	if config.Launch.GetExecutionOnly() {
+	if !config.hasHarnessStore() {
 		if config.Supervision != "pid1" || config.ExecutionBackend == nil {
-			return nil, errors.New("execution-only Runtime requires a Pod Executor")
+			return nil, errors.New("a workspace without a HarnessStore requires a Pod Executor")
 		}
 		if config.Launch.GetScopeRuntimeState() || config.Launch.HarnessStoreUid != nil || config.HarnessStoreUID != "" {
-			return nil, errors.New("execution-only Runtime cannot use a HarnessStore")
+			return nil, errors.New("workspace launch has inconsistent HarnessStore settings")
 		}
 	} else if !filepath.IsAbs(config.StateDir) {
 		return nil, errors.New("environment state directory must be absolute")
@@ -235,7 +240,7 @@ func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Ru
 	// BoltDB lock excludes another Runtime for the lifetime of this state.
 	lifecycleState := injectedState
 	var lifecycleStore io.Closer
-	if config.Launch.GetExecutionOnly() {
+	if !config.hasHarnessStore() {
 		lifecycleState = state.WrapCore(inmem.NewState())
 	} else if lifecycleState == nil {
 		if err := retained.EnsureDirectory(config.StateDir); err != nil {
@@ -298,7 +303,7 @@ func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Ru
 		return nil, err
 	}
 	var host harnesshostpb.HarnessHostServer
-	if !config.Launch.GetExecutionOnly() {
+	if config.hasHarnessStore() {
 		host = &harnessHost{runtime: r}
 	}
 	r.control = control.New(control.Config{

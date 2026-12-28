@@ -239,7 +239,7 @@ func (r *Reconciler) finalize(ctx context.Context, environment *environmentapi.E
 		return w, nil, err
 	}
 	own := pvc != nil && ownedBy(pvc, environment)
-	if environment.Spec.HarnessStoreUID != "" {
+	if environment.Spec.Volumes().HarnessStoreUID != "" {
 		// A retained store is not labelled as a Sandbox child. A previously
 		// published incarnation still has to seal before the reservation is released.
 		own = true
@@ -254,7 +254,7 @@ func (r *Reconciler) finalize(ctx context.Context, environment *environmentapi.E
 	}
 	if needsQuiesce {
 		var blocked *unready
-		if environment.Spec.HarnessStoreUID != "" {
+		if environment.Spec.Volumes().HarnessStoreUID != "" {
 			if blocked, err := r.ensureStateVolume(ctx, environment, &w); blocked != nil || err != nil {
 				return w, blocked, err
 			}
@@ -588,7 +588,7 @@ func render(environment *environmentapi.Environment, template *recordstore.Templ
 	}
 	for _, volume := range managed {
 		source := corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: volume.claim}}
-		if environment.Spec.ExecutionOnly && volume.name == template.Spec.StateVolume.Name {
+		if !environment.Spec.HasHarnessStore() && volume.name == template.Spec.StateVolume.Name {
 			// Keep the template's working directory and nested workspace mount.
 			source = corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}
 		}

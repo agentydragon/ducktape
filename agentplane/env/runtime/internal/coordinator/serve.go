@@ -64,7 +64,7 @@ func (r *Runtime) startSessions() error {
 	if closing {
 		return errors.New("environment Runtime is closing")
 	}
-	if r.config.Launch.GetExecutionOnly() {
+	if !r.config.hasHarnessStore() {
 		// The aggregate still owns admission, quiescence and the Executor fence.
 		if err := r.initializeSessionLifecycle(); err != nil {
 			r.lifecycleInitErr = err

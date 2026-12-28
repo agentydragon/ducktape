@@ -528,6 +528,46 @@ func TestCreateRetryPreservesStorageReservations(t *testing.T) {
 		}
 		return v.UID
 	}
+	for _, name := range []string{"legacy", "workspace", "pair"} {
+		w := volume(volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE).String()
+		req := &environmentpb.CreateEnvironmentRequest{Name: name, Template: "storage", WorkspaceVolumeUid: w}
+		setCreateIdentityUID(t, access, req)
+		if name != "legacy" {
+			req.Attachments = &environmentpb.VolumeAttachments{WorkspaceVolumeUid: w}
+			if _, err := access.Create(ctx, req); err == nil {
+				t.Fatal("mixed storage accepted")
+			}
+			req.WorkspaceVolumeUid = ""
+			if name == "pair" {
+				req.Attachments.HarnessStoreUid = volume(volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE).String()
+			}
+		}
+		created, err := access.Create(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resource, err := access.read(ctx, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resource.Spec.HasHarnessStore() != (name != "workspace") || resource.Spec.Volumes().WorkspaceVolumeUID != w || (name == "legacy" && resource.Status.Volumes.State != nil) {
+			t.Fatalf("%s: %+v", name, resource.Spec)
+		}
+		if retry, err := access.Create(ctx, proto.CloneOf(req)); err != nil || !proto.Equal(retry, created) {
+			t.Fatalf("%s retry: %v %v", name, retry, err)
+		}
+		changed := proto.CloneOf(req)
+		if req.Attachments == nil {
+			changed.WorkspaceVolumeUid = ""
+			changed.Attachments = &environmentpb.VolumeAttachments{WorkspaceVolumeUid: w}
+		} else {
+			changed.Attachments = nil
+			changed.WorkspaceVolumeUid = w
+		}
+		if _, err := access.Create(ctx, changed); !isConflict(err) {
+			t.Fatalf("%s adopted other storage intent: %v", name, err)
+		}
+	}
 	workspace, harness := volume(volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE), volume(volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE)
 	req := &environmentpb.CreateEnvironmentRequest{
 		Name: "reserved", Template: "storage", WorkspaceVolumeUid: workspace.String(), HarnessStoreUid: harness.String(),

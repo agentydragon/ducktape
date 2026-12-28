@@ -21,8 +21,10 @@ import (
 func environmentView(resource *environmentapi.Environment, pod *corev1.Pod) (*environmentpb.EnvironmentDescriptor, error) {
 	configuration := &environmentpb.EnvironmentConfiguration{
 		Template: resource.Spec.Template, WakeOnSend: resource.Spec.WakeOnSend, InboxTags: resource.Spec.InboxTags,
-		ExecutionOnly: resource.Spec.ExecutionOnly,
-		Running:       resource.Spec.Running, HarnessStoreUid: resource.Spec.HarnessStoreUID,
+		Running: resource.Spec.Running, HarnessStoreUid: resource.Spec.Volumes().HarnessStoreUID,
+	}
+	if a := resource.Spec.Attachments; a != nil {
+		configuration.Attachments = &environmentpb.VolumeAttachments{WorkspaceVolumeUid: a.WorkspaceVolumeUID, HarnessStoreUid: a.HarnessStoreUID}
 	}
 	observedState := &environmentpb.EnvironmentObservedState{
 		Phase: environmentPhase(resource), StopStage: string(resource.Status.StopStage),

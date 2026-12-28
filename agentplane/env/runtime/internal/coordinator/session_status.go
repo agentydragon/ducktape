@@ -188,7 +188,7 @@ func (r *Runtime) sessionFacts(ctx context.Context) (*environmentruntimestatepb.
 	var sessions []*session.Session
 	if manager != nil {
 		sessions = manager.Inventory()
-	} else if !r.config.Launch.GetExecutionOnly() {
+	} else if r.config.hasHarnessStore() {
 		return &environmentruntimestatepb.EnvironmentRuntimeFacts{}, nil
 	}
 	var blockers []*environmentlifecyclepb.AutosuspendBlocker

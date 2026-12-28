@@ -111,17 +111,22 @@ For example, `agentplane rpc environments ListVolumes '{}'` lists one page (cont
 `poolUid` and `capacityBytes`. For `CreateEnvironment` supply `name`, `actingIdentityUid`,
 `template` and optional `workspaceVolumeUid` or `harnessStoreUid`.
 
-A direct manager can set `executionOnly: true` on `CreateEnvironment` with a Pod
-template that provides an Executor and a workspace. The workspace follows the
-usual attachment and allocation rules. Leave `harnessStoreUid` unset: the controller
-uses an emptyDir for the template's state mount and allocates no state claim.
-Dispatcher rejects native creation and reattachment. A central Session may still
-use the Executor. The mode is fixed at creation; an omitted HarnessStore UID alone
-does not select it.
+For a complete list of attachments a direct manager may instead send
+`attachments: {workspaceVolumeUid: W, harnessStoreUid: H}`. The workspace is
+required. These fields cannot be mixed with the flat UIDs. Only the flat API
+applies template defaults to omitted slots. Retries must repeat the original form.
 
-Before requesting this mode, roll out support in Environments, Dispatcher and the
-template's Runtime image. Older readers can ignore the mode. Before reverting,
-stop creating execution-only Environments and remove those already created.
+With `attachments: {workspaceVolumeUid: W}`, use a Pod template with a workspace
+and an Executor. The controller uses an emptyDir for the template's state mount
+and allocates no state claim. A central Session may use the Executor. Dispatcher
+rejects native creation and reattachment. The list is immutable: a missing
+requested claim blocks launch rather than changing the attachment list.
+
+Upgrade all EnvironmentService replicas, controllers, Dispatcher and Runtime
+images before sending explicit attachments. Old Runtimes reject the new launch
+identity location. Old controllers cannot interpret the stored list; drain and
+delete these Environments before rolling back. Existing flat requests and records
+keep their original behavior, including pending template-owned state claims.
 
 A HarnessStore supplies the state volume at `/state`. The controller passes its Volume UID
 in `launch.pb`. Suspension preserves the claim.

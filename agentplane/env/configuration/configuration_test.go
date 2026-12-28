@@ -982,6 +982,26 @@ func TestVMExecutionLimits(t *testing.T) {
 	}
 }
 
+func TestWorkspaceLaunchRequiresOneIdentity(t *testing.T) {
+	_, _, path := configurationFixture(t)
+	var original envconfig.Launch
+	if err := loadLaunch(path, &original); err != nil {
+		t.Fatal(err)
+	}
+	workspace := &envconfig.WorkspaceLaunch{Sandbox: original.Sandbox, VolumeUid: new("00000000-0000-4000-8000-000000000001")}
+	wire := &envconfig.Launch{Workspace: workspace}
+	writeLaunchFixture(t, path, wire)
+	var parsed envconfig.Launch
+	if err := loadLaunch(path, &parsed); err != nil || !proto.Equal(parsed.Sandbox, original.Sandbox) || parsed.GetWorkspace() == nil {
+		t.Fatalf("workspace launch: %v, %v", &parsed, err)
+	}
+	wire.Sandbox = original.Sandbox
+	writeLaunchFixture(t, path, wire)
+	if err := loadLaunch(path, &parsed); err == nil {
+		t.Fatal("mixed launch accepted")
+	}
+}
+
 func TestLaunchBinaryHarnessStorePin(t *testing.T) {
 	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
 	value, path, launchPath := configurationFixture(t)

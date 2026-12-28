@@ -47,7 +47,8 @@ async def pod_exec_session_rebinds_after_sandbox_suspend_resume(
             namespace=cluster.namespace, name=deployed.sandbox, uid=deployed.sandbox_uid
         )
         initial = await environments.get_environment(target)
-        assert initial.configuration.execution_only
+        assert initial.configuration.attachments.workspace_volume_uid
+        assert not initial.configuration.attachments.harness_store_uid
         assert not initial.configuration.harness_store_uid
         workspace = initial.observed_state.workspace_binding
         assert workspace.uid
@@ -76,7 +77,7 @@ async def pod_exec_session_rebinds_after_sandbox_suspend_resume(
                 timeout=15,
             )
         assert refused.value.code() == grpc.StatusCode.FAILED_PRECONDITION
-        assert "execution-only" in (refused.value.details() or "")
+        assert "HarnessStore" in (refused.value.details() or "")
         model = scripted.session_model(session_id, session_pb2.HARNESS_CODEX)
         assert isinstance(model, CodexModel)
         created = await create_exact_codex_session(deployed, session_id, model_id=model_id, cwd=cwd, setup_script=":\n")

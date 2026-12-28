@@ -84,8 +84,8 @@ func (s *Service) ListEnvironmentTemplates(ctx context.Context, _ *environmentpb
 }
 
 func (s *Service) CreateEnvironment(ctx context.Context, request *environmentpb.CreateEnvironmentRequest) (*environmentpb.CreateEnvironmentResponse, error) {
-	if request.GetLaunchOrigin() != nil && (request.GetExecutionOnly() || request.GetHarnessStoreUid() != "" || request.GetWorkspaceVolumeUid() != "") {
-		return nil, status.Error(codes.PermissionDenied, "only direct managers may select execution-only mode or attach independent volumes")
+	if request.GetLaunchOrigin() != nil && (request.GetAttachments() != nil || request.GetHarnessStoreUid() != "" || request.GetWorkspaceVolumeUid() != "") {
+		return nil, status.Error(codes.PermissionDenied, "only direct managers may attach independent volumes")
 	}
 	access, err := s.managementAccess(ctx, request.GetLaunchOrigin())
 	if err != nil {

@@ -466,11 +466,13 @@ func environmentForCreate(
 	resource := &environmentapi.Environment{
 		Namespace: namespace, Name: request.GetName(), Preset: request.Preset,
 		Spec: environmentapi.EnvironmentSpec{
-			ExecutionOnly:      request.GetExecutionOnly(),
 			WorkspaceVolumeUID: request.GetWorkspaceVolumeUid(), HarnessStoreUID: request.GetHarnessStoreUid(),
 			Template: request.GetTemplate(), Running: true, Identity: &environmentapi.IdentityRef{Name: identity.Name, UID: identity.UID},
 			WakeOnSend: request.GetWakeOnSend(), InboxTags: inboxTags,
 		},
+	}
+	if a := request.GetAttachments(); a != nil {
+		resource.Spec.Attachments = &environmentapi.VolumeAttachments{WorkspaceVolumeUID: a.WorkspaceVolumeUid, HarnessStoreUID: a.HarnessStoreUid}
 	}
 	if request.IdleSuspendAfter != nil {
 		resource.Spec.IdleSuspendAfter = &metav1.Duration{Duration: request.IdleSuspendAfter.AsDuration()}
@@ -482,8 +484,13 @@ func validateCreate(request *environmentpb.CreateEnvironmentRequest, minimumIdle
 	if request == nil {
 		return &InvalidEnvironmentError{Reason: "valid name and template are required"}
 	}
-	if request.GetExecutionOnly() && request.GetHarnessStoreUid() != "" {
-		return &InvalidEnvironmentError{Reason: "execution-only Environments cannot attach a HarnessStore"}
+	if a := request.GetAttachments(); a != nil {
+		if request.GetWorkspaceVolumeUid() != "" || request.GetHarnessStoreUid() != "" {
+			return &InvalidEnvironmentError{Reason: "attachments cannot be combined with flat volume UIDs"}
+		}
+		if a.WorkspaceVolumeUid == "" || len(a.ProtoReflect().GetUnknown()) != 0 {
+			return &InvalidEnvironmentError{Reason: "attachments require a workspace and supported volume fields"}
+		}
 	}
 	name := request.GetName()
 	if !reference.IsValidEnvironmentName(name) || len(validation.IsDNS1123Subdomain(request.GetTemplate())) != 0 {

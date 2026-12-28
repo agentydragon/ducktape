@@ -43,16 +43,16 @@ func (r *Reconciler) ensureStateVolume(ctx context.Context, environment *environ
 		w.template = template
 		volume = &template.Spec.StateVolume
 	}
-	if environment.Spec.ExecutionOnly {
-		if binding != nil || environment.Spec.HarnessStoreUID != "" {
-			return layoutMismatch("execution-only Environments cannot attach a HarnessStore"), nil
+	if !environment.Spec.HasHarnessStore() {
+		if binding != nil || environment.Spec.ScopeRuntimeState {
+			return layoutMismatch("unexpected state for a workspace without a HarnessStore"), nil
 		}
 		if w.template.Spec.Pod == nil || w.template.Spec.WorkspaceVolume == nil {
-			return layoutMismatch("execution-only Environments require a Pod template with a workspace"), nil
+			return layoutMismatch("a workspace without a HarnessStore requires a Pod template with a workspace"), nil
 		}
 		return nil, nil
 	}
-	if environment.Spec.HarnessStoreUID != "" {
+	if environment.Spec.Volumes().HarnessStoreUID != "" {
 		pvc, err := r.Kube.stateVolume(ctx, environment)
 		if err != nil {
 			return nil, err
@@ -132,14 +132,14 @@ func (r *Reconciler) ensureOwnedState(ctx context.Context, environment *environm
 }
 
 func stateClaimName(sb *environmentapi.Environment) string {
-	if sb.Spec.HarnessStoreUID != "" && sb.Status.Volumes != nil && sb.Status.Volumes.State != nil {
+	if sb.Spec.Volumes().HarnessStoreUID != "" && sb.Status.Volumes != nil && sb.Status.Volumes.State != nil {
 		return sb.Status.Volumes.State.Name
 	}
 	return StateVolumeName(sb.Name)
 }
 
 func workspaceClaimName(sb *environmentapi.Environment) string {
-	if sb.Spec.WorkspaceVolumeUID != "" && sb.Status.Volumes != nil && sb.Status.Volumes.Workspace != nil {
+	if sb.Spec.Volumes().WorkspaceVolumeUID != "" && sb.Status.Volumes != nil && sb.Status.Volumes.Workspace != nil {
 		return sb.Status.Volumes.Workspace.Name
 	}
 	return WorkspaceVolumeName(sb.Name)
@@ -168,7 +168,7 @@ func (r *Reconciler) bindDefaults(ctx context.Context, sb *environmentapi.Enviro
 		b = &environmentapi.EnvironmentVolumes{}
 	}
 	changed := false
-	if raw := sb.Spec.HarnessStoreUID; raw != "" && b.State == nil {
+	if raw := sb.Spec.Volumes().HarnessStoreUID; raw != "" && b.State == nil {
 		v, pin, err := bind(raw, volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE)
 		if err != nil {
 			return false, err
@@ -176,7 +176,7 @@ func (r *Reconciler) bindDefaults(ctx context.Context, sb *environmentapi.Enviro
 		b.State = &environmentapi.StateBinding{Name: pin.Name, UID: pin.UID, Layout: v.Layout}
 		changed = true
 	}
-	if raw := sb.Spec.WorkspaceVolumeUID; raw != "" && b.Workspace == nil {
+	if raw := sb.Spec.Volumes().WorkspaceVolumeUID; raw != "" && b.Workspace == nil {
 		v, pin, err := bind(raw, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE)
 		if err != nil {
 			return false, err

@@ -18,7 +18,13 @@ message RecordDetails {
   string operating_mode = 9;
   bool suspended_by_idle = 10;
   repeated Blocker idle_blockers = 11;
-  bool execution_only = 12;
+  // Absent records use the original fields with template defaults.
+  Attachments attachments = 12;
+}
+
+message Attachments {
+  string workspace_volume_uid = 1;
+  string harness_store_uid = 2;
 }
 
 message Blocker {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/migrations"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
@@ -155,7 +156,7 @@ func TestVolumeReservationsFollowEnvironmentLifetime(t *testing.T) {
 	}
 }
 
-func TestExecutionOnlyDefaultsAllocateOnlyWorkspace(t *testing.T) {
+func TestExplicitWorkspaceBypassesHarnessDefault(t *testing.T) {
 	s := openMigrated(t)
 	ctx := t.Context()
 	spec := templateSpec("state")
@@ -171,13 +172,24 @@ func TestExecutionOnlyDefaultsAllocateOnlyWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	box := testEnvironment("workspace-only", "", testTemplate, "")
-	box.Spec.ExecutionOnly = true
+	workspace := Volume{UID: uuid.New(), Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, Layout: spec.WorkspaceVolume.Layout, Kubernetes: KubernetesVolume{StorageClass: "test"}, CapacityBytes: 1 << 30}
+	if _, err := s.CreateVolume(ctx, workspace); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PinClaim(ctx, workspace.UID, ClaimPin{Namespace: box.Namespace, Name: "workspace", UID: uuid.NewString()}); err != nil {
+		t.Fatal(err)
+	}
+	box.Spec.Attachments = &environmentapi.VolumeAttachments{WorkspaceVolumeUID: workspace.UID.String(), HarnessStoreUID: uuid.NewString()}
+	if err := s.create(ctx, box, true, nil); !errors.Is(err, ErrVolumeConflict) {
+		t.Fatalf("unknown store: %v", err)
+	}
+	box.Spec.Attachments.HarnessStoreUID = ""
 	if err := s.create(ctx, box, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	got := get(t, s, box)
 	ids, err := s.VolumeIDs(ctx, uuid.Nil, 2)
-	if err != nil || len(ids) != 1 || ids[0].String() != got.Spec.WorkspaceVolumeUID || !got.Spec.ExecutionOnly || got.Spec.HarnessStoreUID != "" {
+	if err != nil || len(ids) != 1 || ids[0] != workspace.UID || got.Spec.HasHarnessStore() || got.Spec.Volumes().WorkspaceVolumeUID != workspace.UID.String() || got.Status.Volumes.State != nil {
 		t.Fatalf("unexpected reservations: spec=%+v volumes=%v err=%v", got.Spec, ids, err)
 	}
 }

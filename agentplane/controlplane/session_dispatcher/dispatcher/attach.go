@@ -68,8 +68,8 @@ func (s *Service) attachTarget(ctx context.Context, caller store.Caller, row *st
 			return zero, status.Error(codes.FailedPrecondition, "destination execution Identity changed")
 		}
 	}
-	if current.ExecutionOnly {
-		return zero, status.Error(codes.FailedPrecondition, "execution-only Environments cannot host native Sessions")
+	if current.Attachments != nil && current.Attachments.GetHarnessStoreUid() != row.Continuation.GetHarnessStoreUid() {
+		return zero, status.Error(codes.FailedPrecondition, "destination must attach the Session HarnessStore")
 	}
 	if current.Deleting || current.Blocker != "" {
 		return zero, status.Error(codes.FailedPrecondition, "destination is not ready")

@@ -49,9 +49,11 @@ func projectDetails(ctx context.Context, q *sqlcdb.Queries, s *environmentapi.En
 	spec, status := s.Spec, s.Status
 	d := &detailspb.RecordDetails{
 		ObjectMetaProto: data, HasResumePolicy: spec.ResumePolicy != nil,
-		ExecutionOnly: spec.ExecutionOnly,
-		InboxTags:     spec.InboxTags, HarnessStoreUid: spec.HarnessStoreUID, WorkspaceVolumeUid: spec.WorkspaceVolumeUID,
+		InboxTags: spec.InboxTags, HarnessStoreUid: spec.HarnessStoreUID, WorkspaceVolumeUid: spec.WorkspaceVolumeUID,
 		OperatingMode: string(status.OperatingMode), SuspendedByIdle: status.SuspendedBy != nil && *status.SuspendedBy == observedstate.SuspendedByIdle,
+	}
+	if a := spec.Attachments; a != nil {
+		d.Attachments = &detailspb.Attachments{WorkspaceVolumeUid: a.WorkspaceVolumeUID, HarnessStoreUid: a.HarnessStoreUID}
 	}
 	if spec.Identity != nil {
 		d.IdentityName = &spec.Identity.Name
@@ -127,8 +129,13 @@ func typedEnvironment(row sqlcdb.ReadEnvironmentsRow) (*environmentapi.Environme
 		Running: row.DesiredRunning.Bool, WakeOnSend: row.WakeOnSend.Bool,
 		WakeGeneration: row.WakeGeneration.Int64, ScopeRuntimeState: row.ScopeRuntimeState.Bool,
 		InboxTags:       d.InboxTags,
-		ExecutionOnly:   d.ExecutionOnly,
 		HarnessStoreUID: d.HarnessStoreUid, WorkspaceVolumeUID: d.WorkspaceVolumeUid,
+	}
+	if a := d.Attachments; a != nil {
+		if a.WorkspaceVolumeUid == "" || d.WorkspaceVolumeUid != "" || d.HarnessStoreUid != "" {
+			return nil, fmt.Errorf("invalid volume attachments for Environment %s", row.UID)
+		}
+		s.Spec.Attachments = &environmentapi.VolumeAttachments{WorkspaceVolumeUID: a.WorkspaceVolumeUid, HarnessStoreUID: a.HarnessStoreUid}
 	}
 	if row.IdleSuspendAfterNs.Valid {
 		s.Spec.IdleSuspendAfter = &metav1.Duration{Duration: time.Duration(row.IdleSuspendAfterNs.Int64)}
