@@ -25,8 +25,9 @@ Times are UTC.
       `sc-b7d4d3d9-5345-5ff1-86ff-e8f17b32f612`. During the `ovh-ns102453` drain, `zot-cache` moved to a node that already had a copy, so the wait itself was not tested.
 - [x] Set that group to 10 minutes after the last node (done 19:48). The operator wants 60 only during rolls and
       5–10 minutes otherwise. It was 1 before.
-- [ ] Set the same 10 minutes for `piraeus-hdd-2` in `cluster/cdk8s/piraeus.py`. StorageClass parameters are
-      immutable, so this means deleting the StorageClass before the HelmRelease upgrade.
+- [x] Set the same 10 minutes for `piraeus-hdd-2` in `cluster/cdk8s/piraeus.py`:
+      [#28760](https://github.com/agentydragon/ducktape/pull/28760). StorageClass parameters are immutable,
+      so the live StorageClass was deleted and Flux recreated it at 22:18 on 2026-12-28.
 - [x] Repair the volumes marked out of sync between `ovh-ns104952` and `ovh-ns104963` although
       `UpToDate`: `grocy-{sf,vallejo}/grocy-config-piraeus-backup` and `haku-sandbox/wal-haku-ui-1`
       (1.1–1.8 GB each). Establish which copy is good first.
@@ -47,7 +48,7 @@ and resumed afterwards. The 20:17 and 21:17 runs completed.
 
 ### DRBD auto-diskful copied a 100 GiB volume (`ovh-ns103711`)
 
-`piraeus-hdd-2` sets `DrbdOptions/auto-diskful: "1"`. The drain moved `session-backup` to
+`piraeus-hdd-2` set `DrbdOptions/auto-diskful: "1"` at the time (now `"10"`). The drain moved `session-backup` to
 `ovh-ns103656`, which had no local copy. A full resync from `ovh-ns102453` started at 17:22:49 and used
 about 500 Mbit/s until 17:53.
 
