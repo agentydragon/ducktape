@@ -3,7 +3,6 @@ package resolver_test
 import (
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -67,17 +66,8 @@ func TestPolicyServiceResolvesLiveRegistration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("RPC resolution of %s: %v", cert.record.Name, err)
 		}
-		if got := proof.GetIdentity(); got.GetNamespace() != policyNamespace || got.GetName() != subjectIdentity || got.GetUid() != uid {
-			t.Fatalf("resolved Identity = %v, want %s/%s UID %s", got, policyNamespace, subjectIdentity, uid)
-		}
-		exact := request(cert)
-		exact.ExactProof = true
-		current, err := reader.ResolveWorkloadCredential(t.Context(), exact)
-		if err != nil || current.GetIdentity() != nil || current.GetOwner() != nil ||
-			current.GetSubject().GetName() != subjectIdentity || current.GetSubject().GetUid() != uid ||
-			current.GetEnvironment().GetUid() != proof.GetOwner().GetUid() || current.GetEnvironment().GetName() != proof.GetOwner().GetName() ||
-			current.GetPodUid() != proof.GetPodUid() || current.GetVmiUid() != proof.GetVmiUid() {
-			t.Fatalf("exact proof of %s = %v, %v, legacy = %v", cert.record.Name, current, err, proof)
+		if got := proof.GetIdentityUid(); got != uid {
+			t.Fatalf("resolved Identity UID = %s, want %s", got, uid)
 		}
 		return proof
 	}
@@ -94,36 +84,30 @@ func TestPolicyServiceResolvesLiveRegistration(t *testing.T) {
 	subject := registration.Identity{Name: subjectIdentity, UID: types.UID(identity.UID)}
 	managed := register(t, fixture, ca, servedNamespace, "resolve-managed", environmentHolder("owner-managed"), subject, podBinding(pod), credentialIDs[0])
 	proof := resolve(managed, identity.UID)
-	owner := proof.GetOwner()
-	if holder := environmentHolder("owner-managed").(registration.Environment); owner.GetApiVersion() != reference.EnvironmentAPIVersion || owner.GetKind() != reference.SandboxKind ||
-		owner.GetName() != holder.Name || owner.GetUid() != string(holder.UID) || !owner.GetController() {
-		t.Fatalf("managed owner proof = %v, want %+v", owner, holder)
-	}
-	if proof.GetPodUid() != string(pod) || proof.GetPod().GetUid() != string(pod) || proof.GetPod().GetName() != podBinding(pod).Name {
-		t.Fatalf("managed Pod proof = %v", proof)
+	if holder := environmentHolder("owner-managed").(registration.Environment); proof.GetEnvironmentUid() != string(holder.UID) {
+		t.Fatalf("managed Environment proof = %v", proof)
 	}
 
 	const vmiUID = types.UID("22222222-2222-4222-8222-222222222222")
 	vm := register(t, fixture, ca, servedNamespace, "resolve-vmi", environmentHolder("owner-vm"), subject, registration.VMI{UID: vmiUID}, credentialIDs[0])
-	proof = resolve(vm, identity.UID)
-	if proof.GetVmiUid() != string(vmiUID) || proof.GetPod() != nil || proof.GetOwner().GetKind() != reference.SandboxKind {
-		t.Fatalf("VMI before launcher Pod = %v", proof)
+	if _, err := reader.ResolveWorkloadCredential(t.Context(), request(vm)); status.Code(err) != codes.NotFound {
+		t.Fatalf("Egress resolved a VMI before its launcher Pod: %v", err)
 	}
 	fixture.UpdateWorkload(t, servedNamespace, vm.record.Name, subject, registration.VMI{UID: vmiUID, Launcher: &registration.Pod{Name: "launcher-pod", UID: pod}})
 	proof = resolve(vm, identity.UID)
-	if proof.GetVmiUid() != string(vmiUID) || proof.GetPod().GetUid() != string(pod) || proof.GetPod().GetName() != "launcher-pod" {
+	if holder := environmentHolder("owner-vm").(registration.Environment); proof.GetEnvironmentUid() != string(holder.UID) {
 		t.Fatalf("VMI with launcher Pod = %v", proof)
 	}
 
 	box := register(t, fixture, ca, servedNamespace, "resolve-action-box", boxHolder, subject, podBinding(pod), credentialIDs[0])
 	proof = resolve(box, identity.UID)
-	if proof.GetOwner() != nil || proof.GetPodUid() != string(pod) || proof.GetPod().GetUid() != string(pod) {
+	if proof.EnvironmentUid != nil {
 		t.Fatalf("Action box proof = %v", proof)
 	}
 
 	standing := register(t, fixture, ca, servedNamespace, "resolve-standing", standingHolder, subject, nil, credentialIDs[0])
 	proof = resolve(standing, identity.UID)
-	if proof.GetOwner() != nil || proof.GetAcceptedBinding() != nil || proof.GetPod() != nil {
+	if proof.EnvironmentUid != nil {
 		t.Fatalf("standing credential gained provenance: %v", proof)
 	}
 
@@ -151,8 +135,8 @@ func TestPolicyServiceResolvesLiveRegistration(t *testing.T) {
 	})
 	refuse(managed)
 	rotated := issuedOf(t, ca, fixture.Workload(t, servedNamespace, managed.record.Name))
-	if got := resolve(rotated, identity.UID).GetPodUid(); got != string(newPod) {
-		t.Fatalf("rotated Pod UID = %q, want %s", got, newPod)
+	if got := resolve(rotated, identity.UID).GetEnvironmentUid(); got != string(environmentHolder("owner-managed").(registration.Environment).UID) {
+		t.Fatalf("rotation changed Environment: %q", got)
 	}
 
 	// The old reader connection and the still-valid certificates cannot outlive revocation.

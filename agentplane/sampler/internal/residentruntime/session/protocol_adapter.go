@@ -63,11 +63,11 @@ func sessionAuthorization(connection *samplerconfig.Connection, attribution prov
 	if samplersettings.AuthType(connection.GetAuth()) != samplersettings.AuthTypeAgentplaneIngress {
 		return "Bearer " + credential, map[string]string{"x-agentplane-session-id": attribution.SessionID}, nil
 	}
-	if attribution.Identity == nil || attribution.Identity.GetName() == "" || attribution.Identity.GetUid() == "" {
+	if attribution.Identity == nil || attribution.Identity.GetUid() == "" {
 		return "", nil, protocol.ErrInvalid
 	}
 	encoded, err := auth.EncodeDelegationHeader(&delegationpb.Delegation{
-		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: attribution.Identity},
+		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Uid: attribution.Identity.GetUid()}},
 		Provenance:      &delegationpb.Delegation_Session{Session: &delegationpb.SessionProvenance{SessionId: attribution.SessionID}},
 	})
 	if err != nil {

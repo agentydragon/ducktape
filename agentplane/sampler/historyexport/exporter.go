@@ -7,6 +7,8 @@ import (
 	"io"
 	"time"
 
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 
 	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/session_ingresspb"
@@ -99,11 +101,11 @@ func dialHistory(target string, tls *peertls.ClientTLS, timeout time.Duration) (
 // pushContext delegates one Session's push to the exact Identity recorded at admission.
 func pushContext(ctx context.Context, session *sessionpb.Attached) (context.Context, error) {
 	identity := session.GetExecutionIdentity()
-	if identity == nil || identity.GetName() == "" || identity.GetUid() == "" {
+	if identity == nil || identity.GetUid() == "" {
 		return nil, errors.New("History export Session has no execution Identity")
 	}
 	return workloadgrpc.WithDelegation(ctx, &delegationpb.Delegation{
-		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: identity},
+		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Uid: identity.GetUid()}},
 		Provenance:      &delegationpb.Delegation_Session{Session: &delegationpb.SessionProvenance{SessionId: session.GetSessionId()}},
 	})
 }

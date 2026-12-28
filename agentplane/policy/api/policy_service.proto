@@ -238,37 +238,19 @@ message ResolveWorkloadCredentialRequest {
   // registration namespace, name and credential ID. Never taken from a request header or body
   // supplied by the workload to the verifier.
   string uri = 1;
-  // Older servers ignore this and return the legacy identity and owner pair.
-  bool exact_proof = 2;
-  // Ask for just the verified subjects. Older servers still return exact_proof.
+  reserved 2;
+  reserved "exact_proof";
+  // Request UIDs when talking to the preceding PolicyService release.
   bool uid_only = 3;
 }
 
 message ResolveWorkloadCredentialResponse {
-  // Mutually exclusive with all legacy proof fields. Only runners have an Environment.
-  string identity_uid = 8;
-  optional string environment_uid = 9;
-  // The live Identity in the policy namespace, including its exact UID.
-  PolicyResourceIdentity identity = 1;
-  // The registration's controller reference, if present. It is provenance from the live
-  // registration, not an independent liveness check of the owner.
-  agentplane.proto.OwnerReference owner = 2;
-  // The incarnation accepted for this credential ID. Absent for a standing registration.
-  oneof accepted_binding {
-    string pod_uid = 3;
-    string vmi_uid = 4;
-  }
-  // The Pod the owner named for this binding, once known. For a VMI, this is its launcher Pod.
-  ResolvedWorkloadPod pod = 5;
-  // Exact proof replaces fields 1 and 2 together. Only an Environment runner
-  // has an environment. Its name and UID must both be populated.
-  agentplane.proto.Identity subject = 6;
-  agentplane.policy.resource.v1.SandboxTarget environment = 7;
-}
+  reserved 1 to 7;
+  reserved "identity", "owner", "pod_uid", "vmi_uid", "pod", "subject", "environment";
 
-message ResolvedWorkloadPod {
-  string name = 1;
-  string uid = 2;
+  string identity_uid = 8;
+  // Present only for an Environment runner.
+  optional string environment_uid = 9;
 }
 
 message PutSandboxLauncherGrantRequest {

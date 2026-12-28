@@ -123,7 +123,7 @@ func (c *Client) Bind(sessionID string, identity *identitypb.Identity) (*Session
 	if identity == nil {
 		return nil, errors.New("Session Identity is required")
 	}
-	trustedIdentity := proto.CloneOf(identity)
+	trustedIdentity := &identitypb.Identity{Uid: identity.GetUid()}
 	envelope := &delegationpb.Delegation{
 		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: trustedIdentity},
 		Provenance:      &delegationpb.Delegation_Session{Session: &delegationpb.SessionProvenance{SessionId: sessionID}},

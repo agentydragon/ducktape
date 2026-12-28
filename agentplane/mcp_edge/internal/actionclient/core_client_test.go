@@ -84,7 +84,7 @@ func wantDelegation(t *testing.T, md metadata.MD) {
 	if err := proto.Unmarshal([]byte(delegations[0]), envelope); err != nil {
 		t.Fatal(err)
 	}
-	if got := envelope.GetIdentity(); got == nil || got.GetName() != testIdentity.Name || got.GetUid() != testIdentity.UID {
+	if got := envelope.GetIdentity(); got == nil || got.GetName() != "" || got.GetUid() != testIdentity.UID {
 		t.Fatalf("effective Identity %v", got)
 	}
 	provenance := envelope.GetConnection()

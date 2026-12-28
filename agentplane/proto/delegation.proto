@@ -13,8 +13,7 @@ message Delegation {
   // The Identity the RPC acts for. A receiver that predates this field reads
   // the envelope as having no effective Identity and refuses it.
   oneof effective_caller {
-    // An Identity in the receiver's policy namespace, by name and the UID of
-    // the incarnation the actor recorded.
+    // Only identity.uid is sent. Resolve that UID in the receiver's policy namespace.
     Identity identity = 4;
   }
   reserved 1, 2, 3;
