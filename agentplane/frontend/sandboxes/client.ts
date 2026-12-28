@@ -23,15 +23,15 @@ export async function listEnvironmentTemplates(): Promise<string[]> {
 }
 
 export async function createEnvironment(request: CreateEnvironmentRequest): Promise<EnvironmentRef> {
-  if (!request.actingIdentityUid) throw new Error("An exact Identity is required to create a Sandbox");
+  if (!request.actingIdentityUid) throw new Error("An exact Identity is required to create an Environment");
   const { uid, name } = await environments.createEnvironment(request);
   if (!uid || name !== request.name) throw new Error("EnvironmentService returned an invalid created target");
   return { uid, name };
 }
 
 /**
- * Launches a Sandbox as three operations: the Identity it acts as, that Identity's PolicySets, then
- * the Sandbox naming it. If a step is refused, the Identity is deleted, and with it its grant; a
+ * Launches an Environment as three operations: the Identity it acts as, that Identity's PolicySets, then
+ * the Environment naming it. If a step is refused, the Identity is deleted, and with it its grant; a
  * failure whose outcome is unknown leaves it for the Identities page.
  */
 export async function launchEnvironment(
@@ -39,7 +39,7 @@ export async function launchEnvironment(
   identityName: string,
   policySets: string[]
 ): Promise<EnvironmentRef> {
-  const identity = await createIdentity(identityName, `Agent of Sandbox ${request.name}, launched from the app.`);
+  const identity = await createIdentity(identityName, `Agent of Environment ${request.name}, launched from the app.`);
   try {
     if (policySets.length > 0) await grantIdentityPolicyBinding(identity, policySets);
     return await createEnvironment({
@@ -75,7 +75,7 @@ export async function setEnvironmentIdentity(
   target: EnvironmentRef,
   identity: Pick<Identity, "name" | "uid"> | null
 ): Promise<void> {
-  if (identity && !identity.uid) throw new Error("An exact Identity is required to bind a Sandbox");
+  if (identity && !identity.uid) throw new Error("An exact Identity is required to bind an Environment");
   await environments.setEnvironmentIdentity({ environmentUid: target.uid, actingIdentityUid: identity?.uid });
 }
 

@@ -88,10 +88,10 @@ function notReadyReason(sandbox: EnvironmentDescriptor): JSX.Element {
         {waiting.message && <div>{waiting.message}</div>}
       </>
     );
-  return <>Sandbox: {sandboxSummary(sandbox).label}. See Status for details.</>;
+  return <>Environment: {sandboxSummary(sandbox).label}. See Status for details.</>;
 }
 
-/** The `/sandboxes/:name` route: each Sandbox gets a fresh page, forms included. */
+/** The `/sandboxes/:name` route: each Environment gets a fresh page, forms included. */
 export function SandboxRoute(): JSX.Element {
   const { name } = useParams();
   if (name === undefined) throw new Error("route parameter name is missing");
@@ -206,7 +206,7 @@ export function SandboxPage({
     langfuseSearch && identityName && identityUid
       ? langfuseSandboxTraceUrl(langfuseSearch, { name: identityName, uid: identityUid })
       : null;
-  // Fence policy watches by both the Sandbox and its verified Identity incarnation.
+  // Fence policy watches by both the Environment and its verified Identity incarnation.
   const verifiedUid = identity?.identity?.uid;
   const policySelector = verifiedUid ? { case: "identityUid" as const, value: verifiedUid } : undefined;
   const policyFence = target?.uid && verifiedUid ? `${target.uid}\0${verifiedUid}` : undefined;
@@ -217,7 +217,7 @@ export function SandboxPage({
     isTab(requestedTab) && (requestedTab !== "console" || vmConsoleAvailable) ? requestedTab : DEFAULT_TAB;
   const currentThreads = threadUID && threadLive.snapshot?.sandbox_uid === threadUID ? threadLive.snapshot : null;
   const threadsUnavailable = threadLive.stream.stalled;
-  // Until the Sandbox's UID is known, its threads wait on the inventory that names it.
+  // Until the Environment's UID is known, its threads wait on the inventory that names it.
   const threadsSource = threadUID ? threadLive.stream : inventory.stream;
   const threads = currentThreads?.threads ?? [];
   const ready = sandboxReady(sandbox);
@@ -226,11 +226,11 @@ export function SandboxPage({
     ? "An earlier Session creation is unconfirmed. Check its status before creating another session."
     : !sandbox
       ? deleted
-        ? "This Sandbox no longer exists."
-        : "Waiting for Sandbox status to load."
+        ? "This Environment no longer exists."
+        : "Waiting for Environment status to load."
       : !ready && !canWakeForThread
         ? sandboxSuspended(sandbox)
-          ? "The Sandbox is suspended. Resume it or enable wake on send before creating a session."
+          ? "The Environment is suspended. Resume it or enable wake on send before creating a session."
           : notReadyReason(sandbox)
         : null;
   useEffect(() => {
@@ -262,7 +262,7 @@ export function SandboxPage({
   async function createThread(spec: SessionSpec, setupScript: string, authored: boolean): Promise<void> {
     if (!sandbox || pendingCreate) return;
     if (!identityUid) {
-      setError("This Sandbox has no Identity. Assign one before creating a session.");
+      setError("This Environment has no Identity. Assign one before creating a session.");
       return;
     }
     const threadId = crypto.randomUUID();
@@ -380,7 +380,7 @@ export function SandboxPage({
         <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
           {displayedSandbox && <SandboxStatusTrigger stale={!sandbox} sandbox={displayedSandbox} />}
           <Anchor component="button" type="button" size="sm" c="dimmed" visibleFrom="sm" onClick={onBack}>
-            Sandboxes ›
+            Environments ›
           </Anchor>
           <Title
             order={1}
@@ -411,7 +411,7 @@ export function SandboxPage({
           <SuspendResume sandbox={sandbox} />
           <Menu position="bottom-end">
             <Menu.Target>
-              <ActionIcon size="sm" variant="subtle" color="gray" aria-label="More Sandbox actions">
+              <ActionIcon size="sm" variant="subtle" color="gray" aria-label="More Environment actions">
                 <IconDotsVertical />
               </ActionIcon>
             </Menu.Target>
@@ -427,7 +427,7 @@ export function SandboxPage({
                   rel="noreferrer"
                   leftSection={<GrafanaIcon />}
                 >
-                  Sandbox traces Grafana
+                  Environment traces Grafana
                 </Menu.Item>
               )}
               {langfuseSandboxUrl && (
@@ -503,10 +503,10 @@ export function SandboxPage({
       )}
       {sandbox && !ready && (
         <Alert color="gray" role="status">
-          Sandbox status: {sandboxSummary(sandbox).label}.{" "}
+          Environment status: {sandboxSummary(sandbox).label}.{" "}
           {canWakeForThread
-            ? "Creating a session will wake the Sandbox."
-            : "New sessions need a ready Sandbox or a suspended Sandbox with wake on send enabled."}
+            ? "Creating a session will wake the Environment."
+            : "New sessions need a ready Environment or a suspended Environment with wake on send enabled."}
         </Alert>
       )}
       {pendingCreate && (
@@ -563,12 +563,12 @@ export function SandboxPage({
               <EgressLog key={`${target.uid}/${identityUid}`} identity={{ name: identityName, uid: identityUid }} />
             ) : (
               <Text role="status" size="sm" c="dimmed">
-                The egress log requires a verified Sandbox Identity binding.
+                The egress log requires a verified Environment Identity binding.
               </Text>
             ))}
           {sandbox && !sandbox.identityName && (
             <Text role="status" size="sm" c="dimmed">
-              This Sandbox has no Identity, so there is no egress log to show.
+              This Environment has no Identity, so there is no egress log to show.
             </Text>
           )}
         </Tabs.Panel>
@@ -576,8 +576,8 @@ export function SandboxPage({
           <Stack gap="md">
             {identity && (
               <Text size="sm">
-                Policies apply to the Sandbox&apos;s Identity, <strong>{identityName}</strong>, and all workloads using
-                it.{" "}
+                Policies apply to the Environment&apos;s Identity, <strong>{identityName}</strong>, and all workloads
+                using it.{" "}
                 <Anchor component={Link} to={identityBindingsPath(identityName)}>
                   Manage Identity bindings
                 </Anchor>
@@ -599,7 +599,7 @@ export function SandboxPage({
               <Text role="status">Identity {identityName} is unavailable; policy bindings are not shown.</Text>
             )}
             {target && sandbox && !identityName && (
-              <Text role="status">This Sandbox has no Identity for policy bindings.</Text>
+              <Text role="status">This Environment has no Identity for policy bindings.</Text>
             )}
             {target && !policy.resources && policy.status && <BindingsPlaceholder status={policy.status} />}
             {tab === "identity" && target && verifiedUid && (

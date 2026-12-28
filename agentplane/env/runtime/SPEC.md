@@ -1,10 +1,10 @@
 # Environment Runtime
 
-Environment Runtime owns one Sandbox environment lifetime: identity, environment lock,
+Environment Runtime owns one Environment environment lifetime: identity, environment lock,
 incarnation seal, proxy-facing control, Session management, retained records, journals, native
 harness controllers, History delivery and Execution. Components have direct dependencies and
 independent COSI observations inside Runtime's single engine. The `EnvironmentRuntime` API carries
-Sandbox lifecycle and process diagnostics; `HarnessHost` carries Session creation, commands and status.
+Environment lifecycle and process diagnostics; `HarnessHost` carries Session creation, commands and status.
 
 ## Durable state and recovery
 
@@ -92,7 +92,7 @@ The live gate reopens only after a successor journal reopen and its acknowledgem
 publication succeed for the current Running incarnation; same-incarnation re-entry stays closed.
 
 External authentication and Sandbox/incarnation/boot authorization remain in `runtime/control`.
-The Sandbox Controller's authenticated `observe_only` state watch is the source of the Runtime's
+The Environment Controller's authenticated `observe_only` state watch is the source of the Runtime's
 workload incarnation UID. It must name the current Pod or virt-launcher Pod;
 the Runtime reserves that UID and completes its ordinary lifecycle adoption before sending the
 first facts snapshot. The Runtime listener serves before this observation, and each Runtime
@@ -106,13 +106,13 @@ identity; every control and Executor call requires the exact
 Proxy calls authorize against the Controller-bound incarnation and this Runtime boot,
 independently of proxy state-watch lifetime. Any authenticated Environments proxy replica may call;
 watch loss and same-incarnation observer replacement do not revoke that authority or cancel
-Runtime-owned admitted work. A changed Sandbox UID, incarnation UID, or boot ID invalidates it.
+Runtime-owned admitted work. A changed Environment UID, incarnation UID, or boot ID invalidates it.
 Proxy watches may observe only the already-bound incarnation and cannot establish or replace it.
 Direct Session admission uses that authority and Runtime's gate. `CreateSession` acknowledges a durable
 reservation, without promising process readiness. Model lookup occurs outside the gate; the
 reservation rechecks its authorization and accepted revision before its retained write.
 Claude model lookup uses the local gRPC `model_config_target` without a bearer; the egress
-sidecar authenticates the upstream connection with the Sandbox's SVID.
+sidecar authenticates the upstream connection with the Environment's SVID.
 Accepted setup may finish after new admission closes. Public Execution mutations are counted and admitted against the
 live Runtime-owned executor lifetime; backend loss closes admission without waiting for a COSI event.
 
@@ -182,7 +182,7 @@ resource writers. The [public control contract](docs/control.md) describes calle
 Abnormal Pod Runtime exit requires the outer container fence. VM native units bind to
 `agentplane-environment-runtime.service` and `/run/agentplane-environment-runtime-lifetime` with its
 exact invocation. Runtime's management scope identity remains separate from harness/Execution scope
-IDs. Every scope identity includes the state directory, Sandbox UID and explicit scope ID.
+IDs. Every scope identity includes the state directory, Environment UID and explicit scope ID.
 Runtime declares volatile COSI systemd scopes only after opening its lifecycle store. The scope
 controller prepares the invocation marker, applies the aggregate budget and inventories/fences stale
 units before publishing readiness. Each process waits for its own scope's ready status. Readiness is
@@ -229,7 +229,7 @@ or SQL arguments and do not alter failure, retry, admission or cleanup policy.
 ## HarnessHost
 
 The Runtime serves `agentplane.harness_host.HarnessHost` on its existing control listener with
-its existing peer, Sandbox incarnation and boot authorization. Session RPCs are served only by
+its existing peer, Environment incarnation and boot authorization. Session RPCs are served only by
 HarnessHost, sharing durable creation, command admission and lifecycle fences: quiesce drains
 admissions before stopping native work,
 and successful prepare-suspend excludes in-flight admissions and refuses new ones.

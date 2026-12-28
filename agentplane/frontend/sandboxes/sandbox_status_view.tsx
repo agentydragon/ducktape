@@ -187,7 +187,7 @@ function StatusItem({
 }
 
 /**
- * Controller conditions for the Sandbox, followed by its Kubernetes Pod conditions and
+ * Controller conditions for the Environment, followed by its Kubernetes Pod conditions and
  * containers. An item starts open when something in it is not as it should be.
  */
 function WorkloadStatus({ sandbox }: { sandbox: EnvironmentDescriptor }): JSX.Element {
@@ -210,12 +210,12 @@ function WorkloadStatus({ sandbox }: { sandbox: EnvironmentDescriptor }): JSX.El
   ];
   return (
     <Accordion multiple defaultValue={open}>
-      <StatusItem value="sandbox" title="Sandbox conditions" summary={conditionsSummary(sandboxConditions)}>
+      <StatusItem value="sandbox" title="Environment conditions" summary={conditionsSummary(sandboxConditions)}>
         {sandboxConditions.length > 0 ? (
           <ConditionsTable conditions={sandboxConditions} />
         ) : (
           <Text size="sm" c="dimmed">
-            No Sandbox conditions reported.
+            No Environment conditions reported.
           </Text>
         )}
       </StatusItem>
@@ -255,7 +255,7 @@ function Detail({ label, help, children }: { label: string; help?: string; child
   );
 }
 
-/** The Sandbox as a whole: where it stands and the settings an operator changes. */
+/** The Environment as a whole: where it stands and the settings an operator changes. */
 function SandboxDetails({
   sandbox,
   current,
@@ -547,7 +547,7 @@ function EnvironmentRuntimeDiagnostics({
       </Text>
       {suspended && (
         <Text size="sm" role="status" c="dimmed">
-          Sandbox suspended. Runtime diagnostics are unavailable until it is running.
+          Environment suspended. Runtime diagnostics are unavailable until it is running.
         </Text>
       )}
       {status && state === null && (
@@ -601,7 +601,7 @@ function EnvironmentRuntimeDiagnostics({
   );
 }
 
-/** The Sandbox's state and settings, what Kubernetes reports of it, and what its runner reports. Its settings wait for
+/** The Environment's state and settings, what Kubernetes reports of it, and what its runner reports. Its settings wait for
  * `current`: the descriptor shown may be one kept through a reconnect. */
 export function StatusView({
   sandbox,

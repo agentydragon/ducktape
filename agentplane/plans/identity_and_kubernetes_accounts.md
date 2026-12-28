@@ -53,7 +53,7 @@ workloads can use the credential without displaying its value.
 ## Operator UI
 
 Follow the [remaining app tasks](task_dag.md#app_identities_ui--identities-in-the-app).
-Keep [launch](../frontend/SPEC.md#thread-creation) and [cleanup](../frontend/SPEC.md#sandbox-deletion-and-identity-cleanup)
+Keep [launch](../frontend/SPEC.md#thread-creation) and [cleanup](../frontend/SPEC.md#environment-deletion-and-identity-cleanup)
 consistent across entry points.
 
 - Show origin (Git, app, Session), references including Connections, expiring bindings,
@@ -73,7 +73,7 @@ consistent across entry points.
    `howToUse` for every credential kind.
 3. **Stored principals.** Check whether recovering principal data for surviving Sandboxes
    covers the retained Sessions the operator needs. Without a trusted recorded principal,
-   [History](../history_service/README.md#session-writer-and-execution-sandbox) cannot authorize
+   [History](../history_service/README.md#session-writer-and-execution-environment) cannot authorize
    same-principal reads.
 4. **Profile ownership.** Should the app ever propose changes to GitOps account profiles,
    or only grant use of predefined accounts?

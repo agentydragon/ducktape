@@ -3,20 +3,20 @@
 ## Python processes
 
 [`run_environment_service`](environment_service_process.py) starts the [production listener](../internal/serving/)
-in a [child process](serving_fixture/) against a supplied Kubernetes API server. Tests drive Sandbox state in
+in a [child process](serving_fixture/) against a supplied Kubernetes API server. Tests drive Environment state in
 place of the reconcilers. Use the [k3s stack](../../../system_tests/deployment/README.md) for the
 Controller manager and deployment wiring.
 
 - Supply a [Policy Controller](../../../policy/testing/policy_controller_process.py) with an Environments
-  database. Replicas share its Sandbox and template records.
-- Set `caller_uri` for the primary client. The server presents the Sandbox Controller SVID.
+  database. Replicas share its Environment and template records.
+- Set `caller_uri` for the primary client. The server presents the Environment Controller SVID.
   [Reserve an endpoint](environment_service_endpoint.py) when the Policy Controller needs the peer address
   before startup. The endpoint supplies its own CA. `restart(while_stopped=…)` retains the listener and credentials.
-- The Runtime proxy defaults on and connects to Sandboxes with its own SVID. Grant Controller and Executor
+- The Runtime proxy defaults on and connects to Environments with its own SVID. Grant Controller and Executor
   operations separately. `wait_for_runner` probes `list_sessions` through this peer.
   [`run_dispatcher_with_environment`](../../session_dispatcher/testing/dispatcher_process.py) starts the Session
   Dispatcher on a separate listener alongside it.
-- The fixture's Sandbox Controller never asks a Runtime to quiesce, so a stop seals nothing and goes on at once.
+- The fixture's Environment Controller never asks a Runtime to quiesce, so a stop seals nothing and goes on at once.
   The exception is a connected Runtime the test is already quiescing: the stop waits until it reports `QUIESCED`.
   The controller then replaces that Runtime's Pod, but it records the seal only from a live connection. Stop the
   process after the successor Pod appears ([`replace_runner_pod`](environmentcluster/kubernetes.py)).
@@ -26,7 +26,7 @@ Controller manager and deployment wiring.
 ## Go clients
 
 Inside Environments, [`testscheme.New(t)`](testscheme/testscheme.go) registers Kubernetes built-ins, KubeVirt,
-Sandbox, policy and WorkloadCredential types. The [visibility rule](testscheme/BUILD.bazel) limits this helper
+Environment, policy and WorkloadCredential types. The [visibility rule](testscheme/BUILD.bazel) limits this helper
 to Environments tests. Registration lets a client handle Go objects even when the API server
 does not serve the corresponding resources.
 
@@ -35,9 +35,9 @@ does not serve the corresponding resources.
 Both clients resolve Identities through the supplied PolicyService.
 
 - [`Launcher`](servicetest/launcher.go) grants Actions inventory reads and launch. It also connects PolicyService
-  to the same inventory for Sandbox checks.
+  to the same inventory for Environment checks.
 - [`Sessions`](servicetest/sessions.go) grants the Dispatcher inventory reads and wake execution.
   `wakeServiceCallers` selects whose automatic wake requests Environments accepts.
 
-For stopped Sandboxes without a Kubernetes API server, [`inventory.Start`](inventory/) serves PostgreSQL-backed
+For stopped Environments without a Kubernetes API server, [`inventory.Start`](inventory/) serves PostgreSQL-backed
 inventory to Actions with an empty client for Pod and ServiceAccount lookups.

@@ -47,8 +47,11 @@ const IdentityPage = lazyScreen(
   "Identity page",
   async () => (await import("../identities/identity_page")).IdentityPage
 );
-const SandboxList = lazyScreen("Sandboxes page", async () => (await import("../sandboxes/list")).SandboxList);
-const SandboxRoute = lazyScreen("Sandbox page", async () => (await import("../sandboxes/sandbox_page")).SandboxRoute);
+const SandboxList = lazyScreen("Environments page", async () => (await import("../sandboxes/list")).SandboxList);
+const SandboxRoute = lazyScreen(
+  "Environment page",
+  async () => (await import("../sandboxes/sandbox_page")).SandboxRoute
+);
 // A dialog: until its chunk arrives, nothing opens.
 const Settings = lazyChunk(async () => (await import("../settings/dialog")).Settings);
 
@@ -141,7 +144,7 @@ function AppRoutes(): JSX.Element {
   const sessionRoute = useMatch("/sessions/:sessionId");
   const actionsRoute = useMatch("/actions/*");
   // Not legacy-path compatibility: the MCP-linkage OAuth callback (agentplane/app/internal/httpapi/operator/routes.go)
-  // redirects the browser here on completion, and it needs to land showing the result rather than the Sandboxes list.
+  // redirects the browser here on completion, and it needs to land showing the result rather than the Environments list.
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(() =>
     location.pathname === "/mcp-servers" ? "mcp-servers" : null
   );

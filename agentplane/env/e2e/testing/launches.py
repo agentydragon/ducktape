@@ -36,7 +36,7 @@ PLATFORM_INSTRUCTIONS = "Test platform guidance."
 
 
 def write_launch(path: Path, sandbox: EnvironmentIdentity) -> None:
-    """Write the Sandbox launch file the Sandbox controller would."""
+    """Write the Environment launch file the Environment controller would."""
     launch = config_pb2.Launch(
         sandbox=config_pb2.Sandbox(control_uri=sandbox.control_uri, name=sandbox.name, uid=sandbox.uid)
     )
@@ -126,7 +126,7 @@ def runner_command(
 ) -> list[str]:
     """The runner as its own process with a scripted control peer and real History ingress.
 
-    The Sandbox's launch and configuration files go beside `state_dir`.
+    The Environment's launch and configuration files go beside `state_dir`.
     """
     if harness not in (session_pb2.HARNESS_CLAUDE, session_pb2.HARNESS_CODEX):
         raise ValueError(f"unsupported {harness=}")

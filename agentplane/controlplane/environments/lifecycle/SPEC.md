@@ -12,31 +12,31 @@ reserves the shared PostgreSQL wake budget, then calls `WakeEnvironment`.
 Both RPCs use `lifecycle.Policy` for uncached authorization, read-only projections and the same
 guarded write loop. `ApplyReservedWake` fences every attempt on the executor's expected generation,
 so one reservation covers at most one advance. Budget keys and reservation execution belong to the
-Dispatcher; the shared package has no budget dependency. Neither reconciles Sandboxes or determines
-readiness; those stay with the Sandbox Controller.
+Dispatcher; the shared package has no budget dependency. Neither reconciles Environments or determines
+readiness; those stay with the Environment Controller.
 
-Environments reads the current Sandbox record by namespace and name, verifies its UID,
+Environments reads the current Environment record by namespace and name, verifies its UID,
 and verifies the current Identity binding when required. Explicit resume accepts
 either an Identity with a live `environment` grant for `resume`, or an exact service-SPIFFE
-operator. Automatic wake accepts a live Identity matching the Sandbox's current Identity binding or
-an exact service-SPIFFE broker. A ServiceAccount caller holds neither grant. A replacement Sandbox,
+operator. Automatic wake accepts a live Identity matching the Environment's current Identity binding or
+an exact service-SPIFFE broker. A ServiceAccount caller holds neither grant. A replacement Environment,
 ServiceAccount or Identity cannot inherit old authority.
 
 ## Authority
 
 - Ordinary ServiceAccount self-resume is retired. An Identity may explicitly resume a matching
-  Sandbox only through a current `environment` policy grant for `resume`. A grant may select a
+  Environment only through a current `environment` policy grant for `resume`. A grant may select a
   foreign target even when the caller cannot read it. Without a grant, the manager returns
-  `NotFound` unless the Sandbox is currently bound to that exact live Identity; read grants remain
+  `NotFound` unless the Environment is currently bound to that exact live Identity; read grants remain
   outside this slice.
 - Direct Identity and delegated Identity callers use the effective Identity as the grant subject.
   The delegated actor remains authentication provenance and never supplies resume authority.
 - An Identity grant never overrides a requested stop. Policy readiness is required for Identity
   eligibility and every retry; a missing or unavailable policy view fails closed.
 - Dispatcher automatic wake for rows attributed as an Identity workload or Identity delegation may
-  wake an idle-suspended Sandbox under the existing
-  `spec.resumePolicy.allowOwnServiceAccount` opt-in. The Sandbox's `spec.identity` must name that
-  Identity, and the live Identity UID must match. This existing opt-in now covers the Sandbox's own
+  wake an idle-suspended Environment under the existing
+  `spec.resumePolicy.allowOwnServiceAccount` opt-in. The Environment's `spec.identity` must name that
+  Identity, and the live Identity UID must match. This existing opt-in now covers the Environment's own
   effective Identity; it does not authorize a ServiceAccount with the same name. Broker and operator component grants do not supply Identity authority.
 - Explicit delegated resume retains the actor separately and uses the effective Identity from
   `auth.Admitted`; actor Pod proof and actor allowlist membership do not become the caller's grant.
@@ -51,7 +51,7 @@ ServiceAccount or Identity cannot inherit old authority.
 
 ## Concurrency and outcomes
 
-Discovery returns a deterministic [opaque token](types.go) bound to the Sandbox namespace, name,
+Discovery returns a deterministic [opaque token](types.go) bound to the Environment namespace, name,
 UID and observed wake generation.
 It is not a bearer capability. An ordinary `ResumeEnvironment` call, including an Identity grant,
 requires that token. A configured service operator may omit it to state a fresh intent; the
@@ -64,14 +64,14 @@ token returns `STATE_CHANGED` with current eligibility and generation rather tha
 later suspension. It bounds conflict retries. After a non-conflict write error, the manager
 returns a typed `OUTCOME_UNKNOWN` status and does not replay the write. Only the Dispatcher's
 automatic wake reserves the shared wake budget, before calling `WakeEnvironment`, keyed by caller
-principal (an Identity's namespace/name/UID or a service's exact SPIFFE ID), target Sandbox UID and
+principal (an Identity's namespace/name/UID or a service's exact SPIFFE ID), target Environment UID and
 next generation. Explicit `ResumeEnvironment`, for both service operators and Identity grants, does not reserve budget and is unaffected by budget exhaustion or unavailability.
 
 `REQUESTED` means the desired running state and next wake generation were accepted. It does not mean
 the environment is ready. `ALREADY_RUNNING` means no wake mutation was needed. A current-generation
 idle suspension is resumable only after `StopStageStopped`; while its stop stage is incomplete, the
 manager returns a typed `FailedPrecondition` quiescing assessment without reserving wake budget or
-changing the Sandbox. A stale idle marker from an earlier generation does not block a newer accepted
+changing the Environment. A stale idle marker from an earlier generation does not block a newer accepted
 wake. Quiescing and deleting targets are not resumed by the manager; the Controller owns the old
 incarnation's transition.
 

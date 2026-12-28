@@ -330,7 +330,7 @@ func TestSessionConnectPreservesConflictAndUncertainOutcomes(t *testing.T) {
 		{"uid", false, status.Error(codes.Unavailable, "private-upstream-diagnostic"), 503, codes.Unavailable, []string{"thread", "dispatch"}},
 		{"uid", false, status.Error(codes.Internal, "private-upstream-diagnostic"), 500, codes.Internal, []string{"thread", "dispatch"}},
 		{"uid", false, status.Error(codes.AlreadyExists, "conflict"), 409, codes.AlreadyExists, []string{"thread", "dispatch"}},
-		{"uid", false, status.Error(codes.FailedPrecondition, "the named Identity is not the Identity the Sandbox runs as"), 400, codes.FailedPrecondition, []string{"thread", "dispatch"}},
+		{"uid", false, status.Error(codes.FailedPrecondition, "the named Identity is not the Identity the Environment runs as"), 400, codes.FailedPrecondition, []string{"thread", "dispatch"}},
 	} {
 		peer := &sessionTestPeer{environment: sessionTestEnvironment(), failThread: test.failThread, failOpen: test.failOpen}
 		handler, fixture := sessionTestHandler(t, peer)

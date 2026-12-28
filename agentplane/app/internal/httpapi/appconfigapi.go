@@ -24,7 +24,7 @@ type RouteRegistrar interface {
 	RegisterRawRoute(pattern string, handler http.Handler, operatorOnly bool)
 }
 
-// PolicySetNameReader lists the policy sets visible to the app's Sandbox form.
+// PolicySetNameReader lists the policy sets visible to the app's Environment form.
 type PolicySetNameReader interface {
 	ListPolicySetNames(context.Context, *policypb.ListPolicySetNamesRequest, ...grpc.CallOption) (*policypb.ListPolicySetNamesResponse, error)
 }

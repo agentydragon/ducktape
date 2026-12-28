@@ -160,7 +160,7 @@ func Run(ctx context.Context, config settings.Config) error {
 	defer stopFacades()
 	consoleConnector, err := sandboxes.NewConsoleConnector(kubeConfig)
 	if err != nil {
-		return fmt.Errorf("configure Sandbox console client: %w", err)
+		return fmt.Errorf("configure Environment console client: %w", err)
 	}
 	serviceStatus, healthConnections, err := newSystemStatus(config, samplerHealth)
 	if err != nil {

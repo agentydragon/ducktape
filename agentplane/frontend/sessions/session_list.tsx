@@ -1,6 +1,6 @@
 /**
- * Sessions grouped by their Sandbox, including empty Sandboxes and retained Sessions whose
- * Sandbox no longer exists: the sidebar's navigation and the landing page's whole content.
+ * Sessions grouped by their Environment, including empty Environments and retained Sessions whose
+ * Environment no longer exists: the sidebar's navigation and the landing page's whole content.
  */
 import { SandboxStatusTrigger } from "../sandboxes/status_tooltip";
 import { ActionIcon, Button, Skeleton, Switch, Text, TextInput, Tooltip } from "@mantine/core";
@@ -64,7 +64,7 @@ function GroupStateIcon({
     return <Placeholder waitingFor={inventory.stream.name} since={inventory.stream.connection.since} shape="dot" />;
   if (sandbox === null) {
     return (
-      <Tooltip label="Sandbox deleted" withArrow>
+      <Tooltip label="Environment deleted" withArrow>
         <span className="agentplane-thread-list-state-icon" data-status="gone">
           <IconWithBadges>
             <MarkGlyph mark={SANDBOX_STATUS_MARKS.gone} size="small" />
@@ -126,7 +126,9 @@ function SessionRow({
       className={className}
       role="button"
       tabIndex={0}
-      title={historical ? "Historical transcript — read only" : readonly ? "Sandbox deleted — read only" : undefined}
+      title={
+        historical ? "Historical transcript — read only" : readonly ? "Environment deleted — read only" : undefined
+      }
       onClick={() => onOpen(thread)}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget) return;
@@ -229,7 +231,7 @@ function ThreadGroupSection({
             <Link
               className="agentplane-thread-list-group-link"
               aria-current={currentSandbox ? "page" : undefined}
-              // A suspended Sandbox's name is the gray of its icon rather than the link blue.
+              // A suspended Environment's name is the gray of its icon rather than the link blue.
               style={suspended ? { color: SANDBOX_STATUS_MARKS.suspended.color } : undefined}
               to={`/sandboxes/${encodeURIComponent(group.sandboxName)}`}
               onClick={onNavigate}

@@ -356,7 +356,7 @@ func TestFrontendConfig(t *testing.T) {
 			}},
 			"tempo_datasource_uid",
 		},
-		"one Sandbox Identity key": {
+		"one Environment Identity key": {
 			map[string]any{"langfuse_search": func() map[string]any {
 				l := langfuse()
 				l["sandbox_identity_metadata_key"] = "identity"
@@ -387,7 +387,7 @@ func TestFrontendConfig(t *testing.T) {
 	}
 	if got := c.Settings.GetFrontendConfig().GetLangfuseSearch(); got.GetSessionMetadataKey() != "attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id" ||
 		got.SandboxIdentityMetadataKey != nil {
-		t.Fatalf("Langfuse settings = %v, want the Session key default and no Sandbox Identity filter", got)
+		t.Fatalf("Langfuse settings = %v, want the Session key default and no Environment Identity filter", got)
 	}
 }
 

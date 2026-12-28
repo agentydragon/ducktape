@@ -51,7 +51,7 @@ export function ResourceWarningsProvider({
   const key = JSON.stringify(targets.map((t) => t.uid));
   const [warnings, setWarnings] = useState(new Map<string, WarningObservation[]>());
   const [connection, setConnection] = useState<StreamConnection | null>(null);
-  useOptionalStreamStatus("Sandbox resource summaries", targets.length ? connection : null);
+  useOptionalStreamStatus("Environment resource summaries", targets.length ? connection : null);
   useEffect(() => {
     const uids: string[] = JSON.parse(key);
     const current = new Set(uids);
@@ -224,7 +224,7 @@ function useSandboxResources(target: EnvironmentRef, active: boolean) {
     phase: "connecting",
     since: streamRegistry.now(),
   }));
-  const stream = useOptionalStreamStatus("Sandbox resources", active ? connection : null);
+  const stream = useOptionalStreamStatus("Environment resources", active ? connection : null);
   const [state, setState] = useState<{
     uid: string;
     resources: WatchEnvironmentResourcesResponse | null;
@@ -384,7 +384,7 @@ export function ResourcePreview({
 
 export function SandboxResources({ target, active }: { target: EnvironmentRef; active: boolean }): JSX.Element {
   const { observation, stream } = useSandboxResources(target, active);
-  // `null` until the first frame for this Sandbox.
+  // `null` until the first frame for this Environment.
   const resources = observation?.resources;
   return (
     <Paper withBorder p="md">

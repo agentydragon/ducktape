@@ -8,7 +8,7 @@ describe("browser tab titles", () => {
     ["/", false, "Agentplane"],
     ["/actions", false, "Actions — Agentplane"],
     ["/actions/request-1", false, "Actions — Agentplane"],
-    ["/sandboxes", false, "Sandboxes — Agentplane"],
+    ["/sandboxes", false, "Environments — Agentplane"],
     ["/system", false, "System — Agentplane"],
     ["/identities", false, "Identities — Agentplane"],
     ["/identities/fake-agent", false, "Identities — Agentplane"],

@@ -36,7 +36,7 @@ export async function listSandboxPresets(): Promise<ListSandboxPresetsResponse> 
   const response = await appServiceClient.listSandboxPresets({});
   for (const preset of response.presets) {
     const thread = response.threadPresets[preset.threadPreset];
-    if (thread === undefined) throw new Error(`Sandbox preset ${preset.name} names an unknown ThreadPreset.`);
+    if (thread === undefined) throw new Error(`Environment preset ${preset.name} names an unknown ThreadPreset.`);
     knownHarness(thread.harness);
   }
   return response;

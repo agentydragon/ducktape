@@ -140,7 +140,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   // Read once, when the page opens; null until that read ends.
   const [templates, setTemplates] = useState<string[] | null>(null);
   const [templatesSince] = useState(() => streamRegistry.now());
-  // The PolicySets a new Sandbox may name; a preset pre-fills the pick and the operator edits it.
+  // The PolicySets a new Environment may name; a preset pre-fills the pick and the operator edits it.
   const [policySets, setPolicySets] = useState<string[]>([]);
   // Keep the exact UID selected when opening the confirmation, even if its name is reused.
   const [confirmingDelete, setConfirmingDelete] = useState<{
@@ -155,7 +155,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedPreset = searchParams.get(PRESET_PARAM);
   const identityNames = (identities ?? []).flatMap((item) => (item.identity ? [item.identity.name] : []));
-  // The suggested name is also the new Identity's name. An Identity can outlive its Sandbox.
+  // The suggested name is also the new Identity's name. An Identity can outlive its Environment.
   const takenNames = new Set([...rows.map((row) => row.name), ...identityNames]);
   const placeholderName = placeholderSandboxName(selectedPreset ?? "sandbox", takenNames);
   const sandboxName = form.name || placeholderName;
@@ -179,7 +179,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
     setIdentityOverride({ name, uid });
   }
 
-  /** Fill the Sandbox creation fields from a preset; session defaults remain app configuration. */
+  /** Fill the Environment creation fields from a preset; session defaults remain app configuration. */
   const pickPreset = useCallback(
     (preset: SandboxPreset | null) => {
       setSelectedPreset(preset?.name ?? null);
@@ -229,7 +229,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
 
   const launch = useMutation({
     mutationKey: SANDBOX_CREATE,
-    meta: { label: "Create Sandbox" },
+    meta: { label: "Create Environment" },
     mutationFn: runLaunch,
     onSuccess: (data) => {
       setIdentityOverride(null);
@@ -284,7 +284,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
     <Stack>
       <TopbarTitle>
         <Title order={1} size="h4">
-          Sandboxes
+          Environments
         </Title>
       </TopbarTitle>
       {confirmingDelete !== null && (
@@ -356,7 +356,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
             }}
             maw={420}
           />
-          <Fieldset legend="Sandbox">
+          <Fieldset legend="Environment">
             <Stack>
               <Group align="flex-end">
                 <TextInput
@@ -369,7 +369,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
                 />
                 <Select
                   label="Runtime template"
-                  description="The Pod or VM shape this Sandbox runs on"
+                  description="The Pod or VM shape this Environment runs on"
                   searchable
                   clearable
                   data={templates ?? []}
@@ -387,7 +387,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
               {storage.fields}
               <TagsInput
                 label="Inbox tags"
-                description="Groups a send grant can name this sandbox by"
+                description="Groups a send grant can name this Environment by"
                 value={form.inbox_tags ?? []}
                 onChange={(tags) => setForm({ ...form, inbox_tags: tags })}
                 maxLength={63}
@@ -589,7 +589,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   );
 }
 
-/** A Sandbox row's cells, with skeletons of its controls in place of them. */
+/** An Environment row's cells, with skeletons of its controls in place of them. */
 function SandboxRowSkeleton({ width }: { width: string }): JSX.Element {
   const idle = (
     <SkeletonOf width="6rem">

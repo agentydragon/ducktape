@@ -77,24 +77,24 @@ export function waitingReasonLabel(reason: string | null | undefined): string | 
   const detailOf = (prefix: string): string | null =>
     reason?.startsWith(`${prefix}:`) ? reason.slice(prefix.length + 1).trim() : null;
   const deadline = detailOf("wake_deadline_expired");
-  if (deadline !== null) return `Sandbox did not become Ready within 10 minutes: ${deadline}`;
+  if (deadline !== null) return `Environment did not become Ready within 10 minutes: ${deadline}`;
   const wake = detailOf("sandbox_wake_failed");
-  if (wake !== null) return `Dispatcher could not wake the Sandbox and keeps retrying: ${wake}`;
+  if (wake !== null) return `Dispatcher could not wake the Environment and keeps retrying: ${wake}`;
   const runner = detailOf("runner_unreachable");
   if (runner !== null) return `Dispatcher could not reach the runner and keeps retrying: ${runner}`;
   switch (reason) {
     case "sandbox_wake_failed":
-      return "Dispatcher could not wake the Sandbox and keeps retrying";
+      return "Dispatcher could not wake the Environment and keeps retrying";
     case "sandbox_resuming":
-      return "Sandbox is waking; message is queued";
+      return "Environment is waking; message is queued";
     case "wake_on_send_disabled":
-      return "Message is queued; wake on message is off, so resume the Sandbox manually to send it";
+      return "Message is queued; wake on message is off, so resume the Environment manually to send it";
     case "sandbox_suspended":
-      return "Sandbox is suspended; message is queued until someone resumes it";
+      return "Environment is suspended; message is queued until someone resumes it";
     case "sandbox_not_ready":
-      return "Sandbox is not ready; message is queued";
+      return "Environment is not ready; message is queued";
     case "runner_refused_work":
-      return "Waiting for Sandbox to resume";
+      return "Waiting for Environment to resume";
     default:
       return reason;
   }

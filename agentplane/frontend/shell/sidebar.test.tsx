@@ -276,7 +276,7 @@ function location(): string | null | undefined {
   return container.querySelector('[data-testid="location"]')?.textContent;
 }
 
-it("applies pushed renames and Sandbox state without marking a suspended harness live", async () => {
+it("applies pushed renames and Environment state without marking a suspended harness live", async () => {
   const running = thread({
     metadata: {
       threadId: "t-1",
@@ -321,15 +321,15 @@ it("applies pushed renames and Sandbox state without marking a suspended harness
   expect(location()).toBe("/sessions/t-1");
 });
 
-it("labels the last complete Sandbox inventory through partial and rejected replays", async () => {
+it("labels the last complete Environment inventory through partial and rejected replays", async () => {
   vi.useFakeTimers();
   const { sandboxStream: served } = await render([], { original: sandbox("original") });
   const mark = () => container.querySelector("button.agentplane-thread-list-state-icon")?.getAttribute("aria-label");
   const first = served.at(-1)!;
   const label = mark();
-  expect(label).toMatch(/^Sandbox status: /);
+  expect(label).toMatch(/^Environment status: /);
   await act(async () => first.drop());
-  const stale = label?.replace("Sandbox status: ", "Sandbox status: Last seen: ");
+  const stale = label?.replace("Environment status: ", "Environment status: Last seen: ");
   expect(mark()).toBe(stale);
   await act(async () => {
     await vi.advanceTimersByTimeAsync(5000);
@@ -353,14 +353,14 @@ it("labels the last complete Sandbox inventory through partial and rejected repl
   expect(container.textContent).not.toContain("original");
 });
 
-it("marks a group whose Sandbox the inventory has not shown with a dot named for its watch, until it answers", async () => {
+it("marks a group whose Environment the inventory has not shown with a dot named for its watch, until it answers", async () => {
   vi.useFakeTimers();
   const { sandboxStream: served } = await render(
     [sandboxThread("t-1", "Test unlisted thread", "test-unlisted-sandbox")],
     {}
   );
   const group = () => container.querySelector(".agentplane-thread-list-group-label")!;
-  const waiting = () => group().querySelector('[role="status"][aria-label="Waiting for Sandboxes"]');
+  const waiting = () => group().querySelector('[role="status"][aria-label="Waiting for Environments"]');
   expect(group().querySelector('[data-status="gone"]')).not.toBeNull();
   expect(waiting()).toBeNull();
 
@@ -477,10 +477,10 @@ it("groups threads by sandbox, showing each group's state and name", async () =>
   expect(container.textContent).toContain("Investigate flaky CI");
   expect(
     row("Investigate flaky CI").querySelector(".agentplane-thread-status-indicator")?.getAttribute("aria-label")
-  ).toBe("Environment down · Sandbox suspended");
+  ).toBe("Environment suspended");
 });
 
-it("opens retained Session history even when its Sandbox is gone", async () => {
+it("opens retained Session history even when its Environment is gone", async () => {
   await render([sandboxThread("t-1", "Why did the migration hang", "old-debug-3f9c")], {});
 
   const label = [...container.querySelectorAll(".agentplane-thread-list-group-name")].find(
@@ -501,7 +501,7 @@ it("opens retained Session history even when its Sandbox is gone", async () => {
 it.each([
   ["a running Pod", {}, "ready"],
   [
-    "a suspended Sandbox",
+    "a suspended Environment",
     {
       observedState: { operatingMode: OperatingMode.SUSPENDED, phase: EnvironmentPhase.SUSPENDED },
       kubernetesDiagnostics: { pod: undefined },
@@ -509,18 +509,18 @@ it.each([
     "suspended",
   ],
   [
-    "a running Sandbox with no Pod yet",
+    "a running Environment with no Pod yet",
     { observedState: { phase: EnvironmentPhase.CREATING }, kubernetesDiagnostics: { pod: undefined } },
     "pending",
   ],
-  ["a Sandbox being deleted", { observedState: { phase: EnvironmentPhase.TEARING_DOWN } }, "gone"],
-] as const)("marks a group's Sandbox by its status: %s", async (_name, overrides, status) => {
+  ["an Environment being deleted", { observedState: { phase: EnvironmentPhase.TEARING_DOWN } }, "gone"],
+] as const)("marks a group's Environment by its status: %s", async (_name, overrides, status) => {
   const box = sandbox("test-marked", overrides);
   await render([], { [box.name]: box });
   expect(container.querySelector(`.agentplane-thread-list-state-icon[data-status='${status}']`)).not.toBeNull();
 });
 
-it("renders only a suspended Sandbox's name in its icon's gray, not the link blue", async () => {
+it("renders only a suspended Environment's name in its icon's gray, not the link blue", async () => {
   const running = sandbox("test-running");
   const suspended = sandbox("test-suspended", {
     observedState: { operatingMode: OperatingMode.SUSPENDED, phase: EnvironmentPhase.SUSPENDED },
@@ -529,7 +529,7 @@ it("renders only a suspended Sandbox's name in its icon's gray, not the link blu
   await render([], { [running.name]: running, [suspended.name]: suspended });
   const link = (name: string): HTMLElement => {
     const node = container.querySelector<HTMLElement>(`a[href="/sandboxes/${name}"]`);
-    if (!node) throw new Error(`missing Sandbox link ${name}`);
+    if (!node) throw new Error(`missing Environment link ${name}`);
     return node;
   };
   const icon = container.querySelector<HTMLElement>(
@@ -567,24 +567,24 @@ it("dims only the rows of threads whose harness is stopped", async () => {
   expect(row("Idle thread").className).not.toContain("stopped");
 });
 
-it("opens the details of a provisioning Sandbox with no Threads", async () => {
+it("opens the details of a provisioning Environment with no Threads", async () => {
   const pending = sandbox("test-provisioning", { kubernetesDiagnostics: { pod: undefined } });
   await render([], { [pending.name]: pending });
   expect(container.querySelector(".agentplane-thread-list-state-icon[data-status='pending']")).not.toBeNull();
   const link = container.querySelector('a[href="/sandboxes/test-provisioning"]');
-  if (!(link instanceof HTMLAnchorElement)) throw new Error("missing provisioning Sandbox link");
+  if (!(link instanceof HTMLAnchorElement)) throw new Error("missing provisioning Environment link");
   await act(async () => link.click());
   expect(location()).toBe("/sandboxes/test-provisioning");
 });
 
-it("links a Sandbox name to its details without changing Thread navigation", async () => {
+it("links an Environment name to its details without changing Thread navigation", async () => {
   await render(
     [sandboxThread("t-1", "First thread", "demo-a1b2")],
     { "demo-a1b2": sandbox("demo-a1b2") },
     { initialPath: "/sessions/t-1" }
   );
   const link = container.querySelector('a[href="/sandboxes/demo-a1b2"]');
-  if (!(link instanceof HTMLAnchorElement)) throw new Error("missing Sandbox details link");
+  if (!(link instanceof HTMLAnchorElement)) throw new Error("missing Environment details link");
   expect(link.querySelector(".agentplane-thread-list-group-name")?.textContent).toBe("demo-a1b2");
 
   await act(async () => link.click());
@@ -594,7 +594,7 @@ it("links a Sandbox name to its details without changing Thread navigation", asy
   expect(location()).toBe("/sessions/t-1");
 });
 
-it("highlights only the current Sandbox group on its details route", async () => {
+it("highlights only the current Environment group on its details route", async () => {
   const name = "demo a1b2";
   await render(
     [sandboxThread("t-1", "First thread", name)],
@@ -858,10 +858,10 @@ function footerButton(label: string): HTMLButtonElement {
   return found;
 }
 
-it("routes the footer icons to Sandboxes, All actions, and Settings", async () => {
+it("routes the footer icons to Environments, All actions, and Settings", async () => {
   const { onOpenSettings } = await render([], {});
 
-  await act(async () => footerButton("Sandboxes").click());
+  await act(async () => footerButton("Environments").click());
   expect(location()).toBe("/sandboxes");
 
   await act(async () => footerButton("All actions").click());
@@ -972,7 +972,7 @@ it("closes on its own close button regardless of width, but on Escape only at ph
   expect(phoneClose).toHaveBeenCalledOnce();
 });
 
-it("closes the phone-width overlay, but leaves the desktop column open, on opening a thread, the Sandboxes stub, or a footer icon", async () => {
+it("closes the phone-width overlay, but leaves the desktop column open, on opening a thread, the Environments stub, or a footer icon", async () => {
   for (const phone of [true, false]) {
     stubPhoneWidth(phone);
     const { onClose: closeOnOpenThread } = await render(
@@ -985,7 +985,7 @@ it("closes the phone-width overlay, but leaves the desktop column open, on openi
 
     await cleanupMounted();
     const { onClose: closeOnFooter } = await render([], {}, { open: true });
-    await act(async () => footerButton("Sandboxes").click());
+    await act(async () => footerButton("Environments").click());
     expect(closeOnFooter).toHaveBeenCalledTimes(phone ? 1 : 0);
 
     await cleanupMounted();

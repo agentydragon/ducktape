@@ -196,11 +196,11 @@ export const sandboxByUid = (uid: string): EnvironmentDescriptor | undefined =>
 
 export function requiredSandbox(name: string): EnvironmentDescriptor {
   const sandbox = sandboxNamed(name);
-  if (!sandbox) throw new Error(`Missing Sandbox fixture ${name}`);
+  if (!sandbox) throw new Error(`Missing Environment fixture ${name}`);
   return sandbox;
 }
 
-/** One Sandbox suspended because its runner was idle, and one because a requester suspended it. */
+/** One Environment suspended because its runner was idle, and one because a requester suspended it. */
 export function addSuspendedSandboxes(): void {
   SANDBOXES.push(
     visualSandbox({

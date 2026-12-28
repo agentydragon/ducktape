@@ -4,7 +4,7 @@ import { launcherVmi } from "./sandbox_status";
 
 export type HeadlampLink = { label: string; url: string };
 
-/** Headlamp pages for the Kubernetes objects behind a Sandbox's current incarnation; absent where none exists. */
+/** Headlamp pages for the Kubernetes objects behind an Environment's current incarnation; absent where none exists. */
 export type HeadlampUrls = {
   pod: string;
   node: string | null;
@@ -13,7 +13,7 @@ export type HeadlampUrls = {
 };
 
 /**
- * Where Headlamp shows the Sandbox's Pod (the KubeVirt launcher Pod for a VM), its Node, and for a VM the
+ * Where Headlamp shows the Environment's Pod (the KubeVirt launcher Pod for a VM), its Node, and for a VM the
  * VirtualMachine and its instance. Null while no Pod exists.
  */
 export function headlampUrls(settings: Headlamp, sandbox: EnvironmentDescriptor): HeadlampUrls | null {
@@ -27,7 +27,7 @@ export function headlampUrls(settings: Headlamp, sandbox: EnvironmentDescriptor)
   return {
     pod: cluster("pods", pod.namespace, pod.name),
     node: pod.nodeName ? cluster("nodes", pod.nodeName) : null,
-    // The Sandbox Controller names the VirtualMachine after the Sandbox; KubeVirt names its instance the same.
+    // The Environment Controller names the VirtualMachine after the Environment; KubeVirt names its instance the same.
     virtualMachine: vmi ? cluster("customresources", "virtualmachines.kubevirt.io", pod.namespace, sandbox.name) : null,
     virtualMachineInstance: vmi
       ? cluster("customresources", "virtualmachineinstances.kubevirt.io", pod.namespace, vmi.name)

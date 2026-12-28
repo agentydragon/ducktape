@@ -8,7 +8,7 @@ function metadataFilter(key: string, value: string): string {
   return `metadata;stringObject;${encodeURIComponent(key)};=;${encodeURIComponent(value)}`;
 }
 
-/** Build a Langfuse v4 trace-list URL filtered to the Sandbox's bound Identity incarnation. */
+/** Build a Langfuse v4 trace-list URL filtered to the Environment's bound Identity incarnation. */
 export function langfuseSandboxTraceUrl(settings: LangfuseSearch, identity: LangfuseSandboxIdentity): string | null {
   if (
     !settings.sandboxIdentityMetadataKey ||
