@@ -42,7 +42,7 @@ func TestHistoryReadsForwardTheCallerAndExactHistoryResultsWithoutDispatcher(t *
 			Counts: []*historypb.KindCount{{Kind: historypb.EventKind_EVENT_KIND_TURN_STARTED, Count: 1}},
 		}}},
 	}
-	executor := serviceexectest.NewDelegatedExecutor(t, backend, history.NewExecutor, true)
+	executor := serviceexectest.NewDelegatedExecutor(t, backend, "history")
 	// History reads have no dependency on the Session Dispatcher.
 	const maxCursor = "18446744073709551615"
 
@@ -140,7 +140,7 @@ func TestReadSessionEventsPassesSelectionsKindsAndViewToHistory(t *testing.T) {
 			backend := &serviceexectest.RecordingBackend{T: t, ReadEvents: func(*historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error) {
 				return &historypb.ReadSessionEventsResponse{}, nil
 			}}
-			executor := serviceexectest.NewDelegatedExecutor(t, backend, history.NewExecutor, true)
+			executor := serviceexectest.NewDelegatedExecutor(t, backend, "history")
 			test.arguments["session_id"] = serviceexectest.SessionID
 			test.arguments["limit"] = 5
 			request := requestFor("read_session_events", test.arguments)
@@ -171,7 +171,7 @@ func TestHistoryReadErrorsStaySafeAndNeverBecomeUnknownOutcomes(t *testing.T) {
 			backend := &serviceexectest.RecordingBackend{T: t, ReadEvents: func(*historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error) {
 				return nil, status.Error(test.code, "private History backend detail")
 			}}
-			executor := serviceexectest.NewDelegatedExecutor(t, backend, history.NewExecutor, true)
+			executor := serviceexectest.NewDelegatedExecutor(t, backend, "history")
 			request := requestFor("read_session_events", map[string]any{
 				"session_id": serviceexectest.SessionID, "after_cursor": "0", "limit": 1,
 			})
@@ -187,7 +187,7 @@ func TestHistoryReadErrorsStaySafeAndNeverBecomeUnknownOutcomes(t *testing.T) {
 
 func TestHistoryServiceProfileUsesItsIndependentServiceIdentityWithoutDispatcher(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t, Direct: true, Summary: &historypb.SessionSummary{SessionId: serviceexectest.SessionID, FoldedThrough: 3}}
-	executor := serviceexectest.NewServiceProfileExecutor(t, backend, history.NewExecutor, true)
+	executor := serviceexectest.NewServiceProfileExecutor(t, backend, "history")
 	request := requestFor("get_session_summary", map[string]any{"session_id": serviceexectest.SessionID})
 
 	request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}
@@ -217,12 +217,15 @@ func TestHistoryWaitStopsAtTheFirstCompletionAfterTheReadCursor(t *testing.T) {
 			}}}},
 		}}}})
 	}}
-	executor := serviceexectest.NewDelegatedExecutor(t, backend, history.NewExecutor, true)
+	executor := serviceexectest.NewDelegatedExecutor(t, backend, "history")
 	waitRequest := requestFor("wait_for_turn", map[string]any{"session_id": serviceexectest.SessionID, "after_cursor": "1000", "wait_seconds": 5})
 
 	outcome, err := executor.Attempt(t.Context(), waitRequest)
 	if err != nil || outcome.State != store.ExecutionSucceeded {
 		t.Fatalf("outcome=%+v error=%v", outcome, err)
+	}
+	if pin := executor.Actions()["wait_for_turn"].RPCMethod; pin != "" {
+		t.Fatalf("local wait pinned to %q", pin)
 	}
 	var result history.TurnWait
 	if err := json.Unmarshal(outcome.Result, &result); err != nil {
@@ -248,7 +251,7 @@ func TestHistoryWaitReportsAnElapsedWaitWithTheCursorReached(t *testing.T) {
 		<-stream.Context().Done()
 		return stream.Context().Err()
 	}}
-	executor := serviceexectest.NewDelegatedExecutor(t, backend, history.NewExecutor, true)
+	executor := serviceexectest.NewDelegatedExecutor(t, backend, "history")
 	// The executor shortens the requested wait to the budget this execution still has, so the caller
 	// receives coverage facts instead of a failed read.
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
@@ -276,7 +279,7 @@ func TestHistoryWaitRefusesBeforeReadingWhenTheBudgetIsAlreadySpent(t *testing.T
 		t.Error("a spent History budget must not start a follow")
 		return nil
 	}}
-	executor := serviceexectest.NewDelegatedExecutor(t, backend, history.NewExecutor, true)
+	executor := serviceexectest.NewDelegatedExecutor(t, backend, "history")
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
 	waitRequest := requestFor("wait_for_turn", map[string]any{"session_id": serviceexectest.SessionID, "wait_seconds": 5})
@@ -293,9 +296,7 @@ func requestFor(action string, args any) store.ExecutionRequest {
 }
 
 func TestHistoryExecutionProfiles(t *testing.T) {
-	executor, err := history.NewExecutor(serviceexectest.Peers{}, serviceexectest.Peers{
-		History: new(grpc.ClientConn),
-	}, time.Second)
+	executor, err := serviceexectest.Compile("history", nil, new(grpc.ClientConn))
 	if err != nil {
 		t.Fatal(err)
 	}

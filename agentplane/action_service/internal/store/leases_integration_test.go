@@ -40,12 +40,13 @@ func TestMarkRunningCrossesTheNoReplayBoundary(t *testing.T) {
 	f := newFixture(t)
 	body := input("started")
 	body.Arguments = json.RawMessage(`{"text": "hello", "api_key": "test-api-key"}`)
-	pending := f.submitInput(t, caller, body, Admission{RequestID: uuid.New()})
+	const method = "/test.Service/Run"
+	pending := f.submitInput(t, caller, body, Admission{RequestID: uuid.New(), RPCMethod: method})
 	allowed := f.decide(t, pending, VerdictAllow)
 	f.claim(t, allowed.ID)
 
 	payload := f.markRunning(t, allowed.ID)
-	if payload.RequestID != allowed.ID || payload.Action != body.Action || accountOf(payload.Caller) != caller.Account {
+	if payload.RPCMethod != method || payload.RequestID != allowed.ID || payload.Action != body.Action || accountOf(payload.Caller) != caller.Account {
 		t.Errorf("payload %+v", payload)
 	}
 	jsonassert.SameValue(t, payload.Arguments, body.Arguments)

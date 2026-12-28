@@ -70,18 +70,7 @@ func groupView(key string, group *catalog.Group, healthDetail bool) (*action_ser
 	case catalog.PodBinding:
 		view.ExecutorKind, view.ExecutorDescription = action_servicepb.ExecutorKind_EXECUTOR_KIND_POD, executor.Description
 	case catalog.ServiceBinding:
-		switch executor.Kind {
-		case catalog.Environments:
-			view.ExecutorKind = action_servicepb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS
-		case catalog.SessionDispatcher:
-			view.ExecutorKind = action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER
-		case catalog.Threads:
-			view.ExecutorKind = action_servicepb.ExecutorKind_EXECUTOR_KIND_THREADS
-		case catalog.History:
-			view.ExecutorKind = action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY
-		default:
-			return nil, fmt.Errorf("unknown service executor %q for group %q", executor.Kind, key)
-		}
+		view.ExecutorKind = executor.Kind
 		view.ExecutorDescription = executor.Description
 	}
 	if group.Health != nil {
@@ -131,6 +120,7 @@ func groupViews(ctx context.Context, groups *catalog.Catalog, healthDetail, refr
 		// update, alternating upstream versions could keep waking each other.
 		observed := *group
 		observed.Actions = group.ObservedActions
+		observed.ResolveDirectTools()
 		observed.Available = group.Available && observed.Actions != nil
 		item.group = &observed
 	}

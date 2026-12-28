@@ -88,10 +88,17 @@ func View(index *informer.Index, subject reader.Subject, viewer Reader, actions 
 			}
 		}
 	}
-	// Profile allowlists are static even for reflected Actions. Discovery needs
-	// no backend calls, and admission still checks the live Action and profile.
+	// Read the observed roster, without making network calls from policy reads.
 	if callerIdentity {
 		for group, definition := range actions.Groups() {
+			if definition.CallerProfileID != "" {
+				for name, action := range definition.ObservedActions {
+					if _, hidden := definition.HiddenActions[name]; !hidden && slices.Contains(action.AllowedProfiles, definition.CallerProfileID) {
+						candidates.Insert(candidate{group, name, definition.CallerProfileID})
+					}
+				}
+				continue
+			}
 			for name, ids := range definition.ActionProfileOverrides {
 				for _, id := range ids {
 					if profile, ok := actions.Profile(id); ok && profile.Mode == executionprofile.CallerIdentity {

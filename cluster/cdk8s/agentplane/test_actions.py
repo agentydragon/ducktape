@@ -260,41 +260,25 @@ def test_staging_session_delegation_tools_and_peer_credentials(
 ) -> None:
     namespace = staging.ENV.namespace
     groups = staging_settings["action_groups"]
-    threads = groups[actions.THREADS_GROUP]
-    expected = {"read_thread", "read_message", "post_message", "edit_message"}
-    assert set(threads["direct_tools"]) == expected
-    for name in expected:
-        assert threads["actions"][name]["allowed_profiles"] == ["caller_identity"]
-        assert threads["actions"][name]["direct_tool_profile_id"] == "caller_identity"
+    for key in ("threads", "sessions", "history", "environments"):
+        group = groups[key]
+        assert group["caller_profile_id"] == "caller_identity"
+        assert "direct_tools" not in group
+        if key != "environments":
+            assert "actions" not in group
+        if key == "threads":
+            assert "service_profile_id" not in group
+        else:
+            assert group["service_profile_id"] == "action_service"
     assert groups["environments"]["executor"]["executor_kind"] == "EXECUTOR_KIND_ENVIRONMENTS"
     environments = groups["environments"]
     pools = {"get_storage_pool", "list_storage_pools"}
-    assert set(environments["direct_tools"]) == {"get", "list", "resume"} | pools
     for name in pools:
         assert environments["actions"][name]["allowed_profiles"] == ["caller_identity"]
     for name in ("create", "delete", "create_volume", "get_volume", "list_volumes", "delete_volume"):
         assert environments["actions"][name] == {"allowed_profiles": ["action_service"]}
     assert groups["sessions"]["executor"]["executor_kind"] == "EXECUTOR_KIND_SESSION_DISPATCHER"
-    assert set(groups["sessions"]["direct_tools"]) == {
-        "change_model",
-        "change_reasoning_effort",
-        "cancel_dispatch",
-        "create",
-        "get_dispatch",
-        "get_session",
-        "interrupt_turn",
-        "list_sessions",
-        "submit_input",
-    }
-    # Retained turns and completion status belong to History, so Sessions has no read of them.
-    assert not {"get", "observe_input", "read_turns"} & set(groups["sessions"]["direct_tools"])
     assert groups[actions.HISTORY_GROUP]["executor"]["executor_kind"] == "EXECUTOR_KIND_HISTORY"
-    assert set(groups[actions.HISTORY_GROUP]["direct_tools"]) == {
-        "get_session_summary",
-        "list_session_turns",
-        "read_session_events",
-        "wait_for_turn",
-    }
     dispatcher = session_dispatcher.sessions_service(namespace)
     history = history_service.service(namespace)
     environments = session_dispatcher.sessions_service(namespace)

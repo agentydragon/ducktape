@@ -1,19 +1,6 @@
-load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+load("@io_bazel_rules_go//go:def.bzl", "go_test")
 
 package(default_visibility = ["//agentplane/action_service:__subpackages__"])
-
-go_library(
-    name = "session_dispatcher",
-    srcs = [
-        "executor.go",
-    ],
-    importpath = "github.com/agentydragon/ducktape/agentplane/action_service/session_dispatcher",
-    deps = [
-        "//agentplane/action_service/internal/serviceexec",
-        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
-        "@org_golang_google_grpc//:grpc",
-    ],
-)
 
 go_test(
     name = "dispatcher_integration_test",
@@ -22,11 +9,10 @@ go_test(
         "dispatcher_integration_test.go",
         "dispatcher_integration_testmain_test.go",
     ],
-    embed = [":session_dispatcher"],
     tags = ["requires_docker"],
     deps = [
-        "//agentplane/action_service/internal/serviceexec",
         "//agentplane/action_service/internal/store",
+        "//agentplane/action_service/testing/serviceexec",
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/environments/client/access",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
@@ -57,7 +43,6 @@ go_test(
 go_test(
     name = "executor_test",
     srcs = ["executor_test.go"],
-    embed = [":session_dispatcher"],
     deps = [
         "//agentplane/action_service/api:action_service_go_proto",
         "//agentplane/action_service/client/executionprofile",

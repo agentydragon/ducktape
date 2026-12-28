@@ -78,20 +78,14 @@ func TestReflectedActions(t *testing.T) {
 	v1.RegisterServerReflectionServer(server, reflection.NewServerV1(reflection.ServerOptions{Services: server, DescriptorResolver: peer}))
 	conn := grpcserver.ConnectInMemory(t, server)
 
-	discover := func() *serviceexec.Executor {
+	discover := func() *serviceexec.Group {
 		t.Helper()
 		remote, err := discovery.Service(t.Context(), conn, linked.FullName())
 		if err != nil {
 			t.Fatal(err)
 		}
-		bindings, err := serviceexec.Bindings(remote, "inventory")
-		if err != nil {
-			t.Fatal(err)
-		}
-		ex, err := serviceexec.NewBound(serviceexec.Peers{}, serviceexec.Peers{}, time.Second,
-			func(string) serviceexec.ServicePeerRequirements { return serviceexec.ServicePeerRequirements{} },
-			bindings, func(serviceexec.Peers) grpc.ClientConnInterface { return conn })
-		if err != nil {
+		ex := serviceexec.NewGroup(serviceexec.Connections{Delegated: conn})
+		if err := ex.AddUnaryMethods(remote, "inventory", time.Second); err != nil {
 			t.Fatal(err)
 		}
 		return ex
@@ -193,7 +187,8 @@ func TestMissingActionDescription(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := serviceexec.Bindings(fd.Services().ByName(linked.Name()), "inventory"); err == nil || !strings.Contains(err.Error(), "missing action.description") {
+	group := serviceexec.NewGroup(serviceexec.Connections{})
+	if err := group.AddUnaryMethods(fd.Services().ByName(linked.Name()), "inventory", time.Second); err == nil || !strings.Contains(err.Error(), "missing action.description") {
 		t.Fatalf("missing description: %v", err)
 	}
 }

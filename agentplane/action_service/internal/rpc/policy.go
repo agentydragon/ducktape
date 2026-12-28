@@ -2,6 +2,7 @@ package rpc
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
@@ -17,7 +18,7 @@ import (
 )
 
 func (s *Service) GetActionPolicy(ctx context.Context, request *action_servicepb.GetActionPolicyRequest) (*action_servicepb.GetActionPolicyResponse, error) {
-	policy, err := s.actionPolicy(ctx, request.GetSubject(), request.IdentityUid, request.ProtoReflect().GetUnknown())
+	policy, err := s.actionPolicy(ctx, request.GetSubject(), request.IdentityUid, request.ProtoReflect().GetUnknown(), true)
 	if err != nil {
 		return nil, err
 	}
@@ -26,7 +27,7 @@ func (s *Service) GetActionPolicy(ctx context.Context, request *action_servicepb
 
 // actionPolicy resolves GetActionPolicy's and WatchActionPolicy's shared selector. unknown is the request's unknown
 // fields.
-func (s *Service) actionPolicy(ctx context.Context, account *identitypb.ServiceAccount, identityUID *string, unknown []byte) (*action_servicepb.CallerActionPolicy, error) {
+func (s *Service) actionPolicy(ctx context.Context, account *identitypb.ServiceAccount, identityUID *string, unknown []byte, refresh bool) (*action_servicepb.CallerActionPolicy, error) {
 	var subject reader.Subject
 	viewer := policyview.Workload
 	switch principal := grpcgate.Admitted(ctx).Principal.(type) {
@@ -55,6 +56,17 @@ func (s *Service) actionPolicy(ctx context.Context, account *identitypb.ServiceA
 	case subject == nil:
 		return nil, invalidRequest("an operator must name a ServiceAccount or Identity")
 	}
+	// The policy read may land on a different replica than ListActionGroups.
+	// Warm missing rosters on opening, never in response to a watch wakeup.
+	if refresh {
+		var wg sync.WaitGroup
+		for _, group := range s.catalog.Groups() {
+			if group.CallerProfileID != "" && group.ObservedActions == nil {
+				wg.Go(func() { group.Current(ctx) })
+			}
+		}
+		wg.Wait()
+	}
 	return policyview.View(s.policy, subject, viewer, s.catalog), nil
 }
 
@@ -68,9 +80,10 @@ func (s *Service) WatchActionPolicy(request *action_servicepb.WatchActionPolicyR
 	defer recheck.Stop()
 	var previous *action_servicepb.CallerActionPolicy
 	for {
+		catalogChanged := s.catalog.Changed()
 		rulesChanged := s.policy.Rules.Changed()
 		healthChanged := s.policy.Health.Changed()
-		current, err := s.actionPolicy(ctx, request.GetSubject(), request.IdentityUid, request.ProtoReflect().GetUnknown())
+		current, err := s.actionPolicy(ctx, request.GetSubject(), request.IdentityUid, request.ProtoReflect().GetUnknown(), previous == nil)
 		if err != nil {
 			return err
 		}
@@ -81,6 +94,7 @@ func (s *Service) WatchActionPolicy(request *action_servicepb.WatchActionPolicyR
 			previous = current
 		}
 		select {
+		case <-catalogChanged:
 		case <-rulesChanged:
 		case <-healthChanged:
 		case <-recheck.C:

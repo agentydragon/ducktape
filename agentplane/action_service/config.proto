@@ -325,8 +325,13 @@ message ActionGroup {
     pattern: "^[a-z][a-z0-9_-]*$"
     max_len: 200
   }];
-  // The Actions external Connections also see as MCP tools of their own, named `<group>__<action>`. Only these: a new
-  // upstream tool is never exposed unreviewed.
+  // Reflected groups make delegated methods direct tools pinned to the caller.
+  // Per-method allowed_profiles replace these defaults (e.g. service-only methods).
+  string caller_profile_id = 8 [(buf.validate.field).string.min_len = 1];
+  string service_profile_id = 9 [(buf.validate.field).string.min_len = 1];
+
+  // Explicit direct MCP tools for groups without caller_profile_id. New upstream MCP
+  // tools are never exposed automatically.
   repeated string direct_tools = 6 [(buf.validate.field).repeated = {
     unique: true
     items: {

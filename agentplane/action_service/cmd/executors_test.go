@@ -8,6 +8,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/services"
+
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/testing/settingstest"
+	"github.com/agentydragon/ducktape/agentplane/proto/actionpb"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
@@ -158,11 +165,20 @@ func TestGitHubHintIsLossyAndPreservesExecution(t *testing.T) {
 }
 
 func TestReflectedActionRefresh(t *testing.T) {
-	groups := newCatalog(t, `{"threads":{"title":"t","description":"d","available":true,"executor":{"executor_kind":"EXECUTOR_KIND_THREADS","description":"rpc"}}}`)
+	settings, err := settingstest.ActionGroups(`{"threads":{"caller_profile_id":"self","title":"t","description":"d","available":true,"executor":{"executor_kind":"EXECUTOR_KIND_THREADS","description":"rpc"}}}`, map[string]*actionconfig.ExecutionProfile{
+		"self": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Delegate caller")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups, err := catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles(), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
 	cfg := config{actionGroups: groups}
 	group, _ := groups.Group("threads")
-	api, peer := cfg.reflectionPeer(catalog.Threads)
-	cache := newSchemaCache(cfg, "threads", group, group.Executor.(catalog.ServiceBinding), serviceexec.Peers{}, serviceexec.Peers{}, nil, api, peer)
+	service := services.ByGroup(cfg.settings)["threads"]
+	cache := newSchemaCache(cfg, "threads", group, service, serviceexec.Connections{}, nil)
 	group.Discover = cache.discover
 	// Simulate fresh replies, including the files imported by the service.
 	files := new(descriptorpb.FileDescriptorSet)
@@ -178,7 +194,7 @@ func TestReflectedActionRefresh(t *testing.T) {
 			add(file.Imports().Get(i).FileDescriptor)
 		}
 	}
-	desc := serviceexec.Local(api)
+	desc := serviceexec.Local(service.API)
 	add(desc.ParentFile())
 	var offline bool
 	cache.fetch = func(context.Context) (*descriptorpb.FileDescriptorSet, error) {
@@ -232,6 +248,41 @@ func TestReflectedActionRefresh(t *testing.T) {
 	if _, _, err := groups.Resolve(t.Context(), "threads", "read_thread"); !errors.Is(err, catalog.ErrUnknownAction) {
 		t.Fatalf("removed method: %v", err)
 	}
+	// A newly annotated method needs neither a direct_tools entry nor an Action override.
+	current := observed.Current(t.Context())
+	if pin := current.DirectTools["fetch_thread"]; pin == nil || *pin != "self" {
+		t.Fatalf("missing caller pin: %v", current.DirectTools)
+	}
+	// Restore only the public Action name. An old approval must not invoke FetchThread.
+	annotation := proto.GetExtension(method.Options, actionpb.E_Action).(*actionpb.Action)
+	annotation.Name = "read_thread"
+	snapshot, err := cache.current(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	self, _ := groups.Profile("self")
+	req := store.ExecutionRequest{Action: store.ActionIdentity{Group: "threads", Name: "read_thread"}, RPCMethod: before.RPCMethod, ExecutionProfile: &self}
+	if !supportsAuthority(groups, snapshot.actions["read_thread"], &self) {
+		t.Fatal("caller mode unexpectedly unavailable")
+	}
+	rejected := func() {
+		t.Helper()
+		outcome, err := snapshot.attempt(t.Context(), groups, req)
+		if err != nil || outcome.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED {
+			t.Fatalf("expected rejection before invocation: %+v %v", outcome, err)
+		}
+	}
+	rejected()
+	// Neither side of a local/unary substitution may inherit an approval.
+	req.RPCMethod = ""
+	rejected()
+	req.RPCMethod = snapshot.actions["read_thread"].RPCMethod
+	remote := snapshot
+	snapshot = &serviceSnapshot{actions: map[string]catalog.ActionDefinition{"read_thread": {AllowedProfiles: []string{"self"}}}}
+	rejected()
+	snapshot = remote
+	req.ExecutionProfile = nil
+	rejected()
 	method.InputType = proto.String(".missing.Type")
 	if group.Current(t.Context()).Available {
 		t.Fatal("invalid schema served stale catalog")
