@@ -260,6 +260,7 @@ class EnvironmentSandboxTemplate(Construct):
         llm_url = llm_ingress.proxied_url(self.env.namespace)
         config = config_pb2.Configuration(
             version=3,
+            deadlines=self.env.runtime_deadlines,
             session_reconcile_concurrency=self.session_reconcile_concurrency,
             codex_readiness=self.codex_readiness,
             state_dir=_STATE_DIR,

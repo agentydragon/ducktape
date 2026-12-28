@@ -197,6 +197,7 @@ func runtimeExecutionServiceConfig(config Config, incarnationUID string, process
 		StateDir:    filepath.Join(config.StateDir, "execution"),
 		ExecutorURL: config.ExecutionBackend.URL, LimitsJSON: config.ExecutionBackend.LimitsJSON, Environment: config.HarnessEnvironment,
 		Implementation: config.ExecutionBackend.Implementation, Readiness: config.ExecutionBackend.Readiness,
+		CommandTimeouts: config.ExecutionBackend.CommandTimeouts,
 	}
 	switch serviceConfig.Owner {
 	case backend.OwnerSystemd:

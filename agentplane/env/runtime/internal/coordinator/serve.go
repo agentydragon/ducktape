@@ -1,18 +1,17 @@
 package coordinator
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/env/configuration"
 	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/ingress"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	"google.golang.org/grpc"
 )
-
-const sessionStartupTimeout = 90 * time.Second
 
 // Run starts the Session components and Gateway-facing control server.
 // Runtime owns the environment lifecycle and management-process lifetime.
@@ -28,9 +27,7 @@ func (r *Runtime) Run(ctx context.Context) error {
 		}
 		return errors.Join(fmt.Errorf("start Sessions: %w", err), r.Close(context.Background()))
 	}
-	startupCtx, cancelStartup := context.WithTimeout(ctx, sessionStartupTimeout)
-	err := r.waitForInitialSessions(startupCtx)
-	cancelStartup()
+	err := r.waitForInitialSessions(ctx)
 	if err != nil {
 		return errors.Join(fmt.Errorf("wait for initial Sessions drain: %w", err), r.Close(context.Background()))
 	}
@@ -217,6 +214,8 @@ func (r *Runtime) closeSessions(ctx context.Context) error {
 }
 
 func (r *Runtime) waitForInitialSessions(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(r.config.SessionStartupTimeout, configuration.DefaultSessionStartupTimeout))
+	defer cancel()
 	startupDone := r.sessionWorkerDone
 	for {
 		r.mu.Lock()

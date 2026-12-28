@@ -118,6 +118,7 @@ func (s Shell) ValidateExecutable() error {
 
 // Config describes the executor's process owner separately from command placement.
 type Config struct {
+	CommandTimeouts                  supervision.CommandTimeouts
 	MaxOpenConnections               int
 	MaxOutstandingCallsPerConnection int
 
@@ -269,6 +270,9 @@ func StartOwned(config StartConfig) Start {
 		}
 		var commandListener *net.UnixListener
 		if config.Config.Placement == PlacementSystemd {
+			if err := config.Config.CommandTimeouts.Validate(); err != nil {
+				return nil, err
+			}
 			if config.CommandSupervisor == nil {
 				return nil, errors.New("systemd placement requires command supervisor")
 			}
@@ -280,6 +284,7 @@ func StartOwned(config StartConfig) Start {
 				return nil, err
 			}
 			command = append(command, "--command-socket", commandListener.Addr().String())
+			command = append(command, config.Config.CommandTimeouts.Args()...)
 		}
 		launched := false
 		defer func() {
@@ -320,7 +325,7 @@ func StartOwned(config StartConfig) Start {
 			bridgeCtx, stopCommands = context.WithCancel(context.Background())
 			commandsDone = make(chan struct{})
 			go func() {
-				commandsErr = supervision.ServeCommands(bridgeCtx, commandListener, config.CommandSupervisor, config.Binary, process.PID)
+				commandsErr = config.Config.CommandTimeouts.ServeCommands(bridgeCtx, commandListener, config.CommandSupervisor, config.Binary, process.PID)
 				close(commandsDone)
 				if bridgeCtx.Err() == nil {
 					select {

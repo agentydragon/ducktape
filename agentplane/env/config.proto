@@ -68,6 +68,40 @@ message Configuration {
   CodexReadiness codex_readiness = 15;
   Environment environment = 16 [(buf.validate.field).required = true];
   DebugCheckpoint debug_checkpoint = 17;
+  // Omit for templates shared with rollback images.
+  RuntimeDeadlines deadlines = 20;
+}
+
+// Required together when supplied. Bound conversions to Go time.Duration.
+message RuntimeDeadlines {
+  google.protobuf.Duration session_startup = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {}
+      lte: {seconds: 2147483647}
+    }
+  ];
+  google.protobuf.Duration command_startup = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {}
+      lte: {seconds: 2147483647}
+    }
+  ];
+  google.protobuf.Duration command_message = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {}
+      lte: {seconds: 2147483647}
+    }
+  ];
+  google.protobuf.Duration command_fence = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {}
+      lte: {seconds: 2147483647}
+    }
+  ];
 }
 
 // The Environment Runtime gRPC server the Gateway dials.

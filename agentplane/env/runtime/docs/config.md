@@ -200,6 +200,31 @@ applying ConfigMaps with the field. The images that require the field can roll o
 supply it. To roll back, restore the compatible reader images before removing `executor.shell`, then
 verify fresh Pod and guest executor sessions can open before rolling farther back.
 
+## Startup and command deadlines
+
+Set `Environment.runtime_deadlines` to a `RuntimeDeadlines` message to render the same policy
+in Pod and VM settings. Supply all four positive protobuf durations (up to 2147483647 seconds).
+Omitting the block keeps the following defaults:
+
+```json
+{
+  "deadlines": {
+    "session_startup": "90s",
+    "command_startup": "30s",
+    "command_message": "5s",
+    "command_fence": "90s"
+  }
+}
+```
+
+`session_startup` bounds initial Session recovery and drain before Runtime listens for Gateway
+control. The other deadlines apply to systemd command placement: the launch handshake (including
+the transient helper), individual protocol reply and control writes, and release or failed-start
+cleanup. They do not limit how long a running command can execute.
+
+Leave the block absent in staging until all Pod and VM images that can start from these settings,
+including rollback images, support it. Older readers may reject it or ignore the overrides.
+
 ## Shared layout
 
 The delivery mechanism differs: a Pod mounts ConfigMaps, while a VM mounts read-only ConfigMap disks.
