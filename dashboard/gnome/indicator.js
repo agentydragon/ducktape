@@ -1,6 +1,9 @@
 import GObject from "gi://GObject";
 
+import GLib from "gi://GLib";
+
 import { ViewDaemon } from "./dbus.js";
+import { dashboardStatusText } from "./status.js";
 import { DashboardViewLifecycle } from "./lifecycle.js";
 import * as PanelMenu from "resource:///org/gnome/shell/ui/panelMenu.js";
 
@@ -28,6 +31,7 @@ export const DashboardIndicator = GObject.registerClass(
       this._nextRetryAt = 0;
       this._menuOpenId = null;
       this._settingsChangedId = null;
+      this._tickId = 0;
       this._daemon = new ViewDaemon(daemon);
     }
 
@@ -94,8 +98,41 @@ export const DashboardIndicator = GObject.registerClass(
       this._render();
     }
 
+    _statusText(hasView, nowSeconds) {
+      return dashboardStatusText({
+        status: this._status,
+        hasView,
+        sourceHealth: this._sourceHealth,
+        sourceDetail: this._sourceDetail,
+        freshness: this._freshness,
+        observedAt: this._observedAt,
+        lastAttemptAt: this._lastAttemptAt,
+        nextRetryAt: this._nextRetryAt,
+        nowSeconds,
+      });
+    }
+
+    _startTick(callback) {
+      if (this._tickId) return;
+      this._tickId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
+        if (this._destroyed) {
+          this._tickId = 0;
+          return GLib.SOURCE_REMOVE;
+        }
+        callback();
+        return GLib.SOURCE_CONTINUE;
+      });
+    }
+
+    _stopTick() {
+      if (!this._tickId) return;
+      GLib.source_remove(this._tickId);
+      this._tickId = 0;
+    }
+
     destroy() {
       this._destroyed = true;
+      this._stopTick();
       this._daemon?.destroy();
       if (this._settingsChangedId) {
         try {
@@ -119,3 +156,7 @@ export const DashboardIndicator = GObject.registerClass(
     }
   }
 );
+
+export function decodeBytes(bytes) {
+  return new TextDecoder().decode(typeof bytes.get_data === "function" ? bytes.get_data() : bytes);
+}

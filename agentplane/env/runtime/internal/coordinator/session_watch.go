@@ -1,8 +1,10 @@
 package coordinator
 
 import (
+	"cmp"
 	"context"
-	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/env/configuration"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
@@ -11,9 +13,8 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const sessionWatchWriteTimeout = 10 * time.Second
-
 func (r *Runtime) watchSessions(ctx context.Context, includeContinuation bool, send func(*harnesshostpb.WatchSessionsResponse) error) error {
+	timeout := cmp.Or(r.config.SessionWatchWriteTimeout, configuration.DefaultSessionWatchWriteTimeout)
 	previous := map[string]*harnesshostpb.Session{}
 	initial := true
 	for {
@@ -30,7 +31,7 @@ func (r *Runtime) watchSessions(ctx context.Context, includeContinuation bool, s
 				continue
 			}
 			frame := &harnesshostpb.WatchSessionsResponse{Update: &harnesshostpb.WatchSessionsResponse_Upsert{Upsert: session}}
-			if err := streaming.SendWithin(ctx, sessionWatchWriteTimeout, send, frame); err != nil {
+			if err := streaming.SendWithin(ctx, timeout, send, frame); err != nil {
 				return err
 			}
 			previous[session.SessionId] = session
@@ -38,7 +39,7 @@ func (r *Runtime) watchSessions(ctx context.Context, includeContinuation bool, s
 		}
 		if updated {
 			frame := &harnesshostpb.WatchSessionsResponse{Update: &harnesshostpb.WatchSessionsResponse_CaughtUp{CaughtUp: &harnesshostpb.CaughtUp{}}}
-			if err := streaming.SendWithin(ctx, sessionWatchWriteTimeout, send, frame); err != nil {
+			if err := streaming.SendWithin(ctx, timeout, send, frame); err != nil {
 				return err
 			}
 		}

@@ -36,7 +36,7 @@ import (
 
 func TestSystemdExecutionRequiresReconciledRuntimeScope(t *testing.T) {
 	config := Config{
-		MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
+		Transport: backend.DefaultTransport(), MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
 		EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid",
 		IncarnationUID: "test-incarnation", StateDir: "/state/execution",
 		Binary: "/bin/codex", WorkingDirectory: "/state", ExecutorURL: "ws://127.0.0.1:4501", Owner: backend.OwnerSystemd, Placement: backend.PlacementDirect,
@@ -48,7 +48,7 @@ func TestSystemdExecutionRequiresReconciledRuntimeScope(t *testing.T) {
 
 func TestExecutionConfigResolvesCompatibleReadinessDefaultsAndRejectsInvalidWindows(t *testing.T) {
 	config := Config{
-		MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
+		Transport: backend.DefaultTransport(), MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
 		EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid",
 		IncarnationUID: "test-incarnation", StateDir: "/state/execution",
 		ContainerSocket: "/run/executor.sock", ExecutorURL: "ws://127.0.0.1:4501", Owner: backend.OwnerCompanion, Placement: backend.PlacementDirect,
@@ -95,7 +95,7 @@ func TestRunReturnsFencedBackendLossOnlyAfterCleanupFence(t *testing.T) {
 			endpoint := testExecutorEndpoint(t, readyShim(t))
 			stateDir := t.TempDir()
 			config := Config{
-				MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
+				Transport: backend.DefaultTransport(), MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
 				EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid",
 				IncarnationUID: "test-incarnation", StateDir: stateDir,
 				ContainerSocket: filepath.Join(t.TempDir(), "companion.sock"), ExecutorURL: endpoint, Owner: backend.OwnerCompanion, Placement: backend.PlacementDirect,
@@ -151,7 +151,7 @@ func TestRunReturnsFencedBackendLossOnlyAfterCleanupFence(t *testing.T) {
 func TestEmbeddedServicePublishesDirectAdapter(t *testing.T) {
 	endpoint := testExecutorEndpoint(t, readyShim(t))
 	config := Config{
-		MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
+		Transport: backend.DefaultTransport(), MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
 		EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid",
 		IncarnationUID: "test-incarnation", StateDir: t.TempDir(),
 		ExecutorURL: endpoint, Owner: backend.OwnerCompanion, Placement: backend.PlacementDirect, ContainerSocket: filepath.Join(t.TempDir(), "companion.sock"),
@@ -195,7 +195,7 @@ func TestEmbeddedBackendLossDuringReadinessKeepsFenceEvidence(t *testing.T) {
 	ready := make(chan struct{}, 1)
 	finished := make(chan error, 1)
 	go func() {
-		finished <- runWithReady(t.Context(), Config{MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64, Implementation: backend.ImplementationCodex, ExecutorURL: endpoint}, func(context.Context) (*supervision.Instance, error) {
+		finished <- runWithReady(t.Context(), Config{Transport: backend.DefaultTransport(), MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64, Implementation: backend.ImplementationCodex, ExecutorURL: endpoint}, func(context.Context) (*supervision.Instance, error) {
 			return &supervision.Instance{Done: backendDone, Stop: func(context.Context) error {
 				close(stopEntered)
 				<-releaseStop
@@ -255,7 +255,7 @@ func TestConfiguredReadinessControlsEmbeddedBackendProbes(t *testing.T) {
 		shim.ServeHTTP(writer, request)
 	}))
 	config := Config{
-		MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
+		Transport: backend.DefaultTransport(), MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
 		ExecutorURL: endpoint, Implementation: backend.ImplementationCodex,
 		Readiness: backend.Readiness{Timeout: 900 * time.Millisecond, ProbeTimeout: probeTimeout, ProbeInterval: probeInterval},
 	}
@@ -318,7 +318,7 @@ func TestConfiguredReadinessDeadlineAndCancellationFenceBackend(t *testing.T) {
 			writer.WriteHeader(http.StatusServiceUnavailable)
 		}))
 		config := Config{
-			MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
+			Transport: backend.DefaultTransport(), MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
 			ExecutorURL: endpoint, Implementation: backend.ImplementationCodex,
 			Readiness: backend.Readiness{Timeout: 150 * time.Millisecond, ProbeTimeout: 80 * time.Millisecond, ProbeInterval: 20 * time.Millisecond},
 		}
@@ -363,7 +363,7 @@ func TestConfiguredReadinessDeadlineAndCancellationFenceBackend(t *testing.T) {
 		stall, attempted := stalledProbe()
 		endpoint := testExecutorEndpoint(t, stall)
 		config := Config{
-			MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
+			Transport: backend.DefaultTransport(), MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
 			ExecutorURL: endpoint, Implementation: backend.ImplementationCodex,
 			Readiness: backend.Readiness{Timeout: 5 * time.Second, ProbeTimeout: 4 * time.Second, ProbeInterval: 1 * time.Second},
 		}
@@ -429,7 +429,7 @@ func TestNativeHealthChecksDoNotConsumeExecutionSessions(t *testing.T) {
 	ready := make(chan struct{}, 1)
 	finished := make(chan error, 1)
 	go func() {
-		finished <- runWithReady(ctx, Config{MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64, Implementation: backend.ImplementationNative, ExecutorURL: endpoint}, func(context.Context) (*supervision.Instance, error) {
+		finished <- runWithReady(ctx, Config{Transport: backend.DefaultTransport(), MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64, Implementation: backend.ImplementationNative, ExecutorURL: endpoint}, func(context.Context) (*supervision.Instance, error) {
 			return &supervision.Instance{Done: make(chan error), Stop: func(context.Context) error { return nil }}, nil
 		}, func(executorpb.ExecutorServer, context.Context) { ready <- struct{}{} })
 	}()
@@ -474,7 +474,7 @@ func TestTypedReadinessIsRequiredBeforePublishing(t *testing.T) {
 	if err := adapter.ProbeAt(endpoint)(ctx); err != nil {
 		t.Fatalf("WebSocket readiness: %v", err)
 	}
-	cfg := Config{MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64, ExecutorURL: endpoint, Readiness: backend.Readiness{Timeout: 200 * time.Millisecond, ProbeTimeout: 100 * time.Millisecond, ProbeInterval: 10 * time.Millisecond}}
+	cfg := Config{Transport: backend.DefaultTransport(), MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64, ExecutorURL: endpoint, Readiness: backend.Readiness{Timeout: 200 * time.Millisecond, ProbeTimeout: 100 * time.Millisecond, ProbeInterval: 10 * time.Millisecond}}
 	ready := false
 	err := runWithReady(t.Context(), cfg, func(context.Context) (*supervision.Instance, error) {
 		return &supervision.Instance{Done: make(chan error), Stop: func(context.Context) error { return nil }}, nil
@@ -547,13 +547,13 @@ func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
 	}
 	core := native.New()
 	t.Cleanup(func() { _ = core.Close() })
-	proxy, err := typedproxy.New(t.Context(), connect(typedbackend.New(core, nil)), typedproxy.Limits{MaxOpenConnections: 2, MaxOutstandingCallsPerConnection: 64}, config.admit)
+	proxy, err := typedproxy.New(t.Context(), connect(typedbackend.New(core, nil)), typedproxy.Limits{SendTimeout: 10 * time.Second, MaxOpenConnections: 2, MaxOutstandingCallsPerConnection: 64}, config.admit)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = proxy.Close() })
 	endpoint := webSocketEndpoint(t, readyShim(t))
-	ws, err := adapter.New(adapter.Config{MaxOpenConnections: 2, MaxOutstandingCallsPerConnection: 64, Context: t.Context(), Admit: config.admit, Acquire: func(context.Context) (string, error) { return endpoint, nil }})
+	ws, err := adapter.New(adapter.Config{SendTimeout: 10 * time.Second, DialTimeout: 20 * time.Second, NotificationQueueCapacity: 4, MaxOpenConnections: 2, MaxOutstandingCallsPerConnection: 64, Context: t.Context(), Admit: config.admit, Acquire: func(context.Context) (string, error) { return endpoint, nil }})
 	if err != nil {
 		t.Fatal(err)
 	}

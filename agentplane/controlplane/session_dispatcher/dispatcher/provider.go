@@ -177,7 +177,7 @@ func (s *Service) WatchProviderSubscriptions(req *dispatcherpb.WatchProviderSubs
 	lease, end := context.WithTimeout(ctx, s.WatchLease)
 	defer end()
 	send := func(frame *dispatcherpb.WatchProviderSubscriptionsResponse) error {
-		return streaming.SendWithin(lease, watchWriteTimeout, stream.Send, frame)
+		return streaming.SendWithin(lease, s.watchWriteTimeout(), stream.Send, frame)
 	}
 	var previous map[string]*dispatcherpb.ProviderSubscription
 	for {

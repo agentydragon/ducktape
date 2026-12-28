@@ -5,6 +5,7 @@ import (
 
 	pb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 func TestPreserveConstraintsAndPositions(t *testing.T) {
@@ -53,6 +54,65 @@ func TestRefuseLossyConversion(t *testing.T) {
 		}
 		if _, err := DigestInput(&pb.PolicySetSpec{Grants: []*pb.Grant{g}}); err == nil {
 			t.Errorf("accepted %v", g)
+		}
+	}
+}
+
+func TestCallerIdentityTakesNoConstraints(t *testing.T) {
+	declaration := &pb.ActionPolicy{Type: "caller_identity"}
+	typed, err := TypedAction(declaration)
+	if err != nil || typed.GetCallerIdentity() == nil || !proto.Equal(declaration, actionDeclaration(typed)) {
+		t.Fatalf("caller identity conversion: %v, %v", typed, err)
+	}
+	for _, policy := range []*pb.ActionPolicy{declaration, typed} {
+		withProfile := proto.CloneOf(policy)
+		withProfile.ExecutionProfileId = new("caller")
+		withActions := proto.CloneOf(policy)
+		withActions.Actions = map[string]*structpb.ListValue{"group": {Values: []*structpb.Value{structpb.NewStringValue("read")}}}
+		for _, bad := range []*pb.ActionPolicy{withProfile, withActions} {
+			if _, err := TypedAction(bad); err == nil {
+				t.Errorf("accepted %v", bad)
+			}
+		}
+	}
+}
+
+func TestActionEvaluatorCompatibility(t *testing.T) {
+	profile := "caller"
+	for _, old := range []*pb.ActionPolicy{
+		{Type: "exact_actions"},
+		{Type: "argument_schema", Schema: &structpb.Struct{}},
+		{Type: "github_repository", Owner: "org", Repository: "repo"},
+		{Type: "github_public_repository"},
+		{Type: "home_assistant_entity_control", Entities: map[string]*structpb.ListValue{"light.lamp": {Values: []*structpb.Value{structpb.NewStringValue("turn_on")}}}},
+	} {
+		old.Actions = map[string]*structpb.ListValue{"group": {Values: []*structpb.Value{structpb.NewStringValue("read")}}}
+		old.ExecutionProfileId = &profile
+		typed, err := TypedAction(old)
+		if err != nil {
+			t.Fatal(err)
+		}
+		again, err := TypedAction(typed)
+		if err != nil || typed.Type != "" || !proto.Equal(old, actionDeclaration(again)) {
+			t.Fatalf("lost constraints: %v: %v", old, err)
+		}
+		before := &pb.PolicySetDeclaration{Rules: []*pb.Rule{{Type: "action_auto_approve", Policy: old}}}
+		spec, err := Compile(before)
+		if err != nil {
+			t.Fatal(err)
+		}
+		digest, err := DigestInput(spec)
+		if err != nil || !proto.Equal(digest, before) || !proto.Equal(spec.Grants[0].GetAutoApprove(), typed) {
+			t.Fatalf("changed digest input: %v: %v", digest, err)
+		}
+		typed.Type = old.Type
+		if _, err := TypedAction(typed); err == nil {
+			t.Errorf("accepted mixed evaluator %v", typed)
+		}
+	}
+	for _, bad := range []*pb.ActionPolicy{{Type: "future"}, {Type: "exact_actions", Owner: "extra"}, {Type: "argument_schema"}, {Type: "github_repository", Owner: "org"}} {
+		if _, err := TypedAction(bad); err == nil {
+			t.Errorf("accepted %v", bad)
 		}
 	}
 }

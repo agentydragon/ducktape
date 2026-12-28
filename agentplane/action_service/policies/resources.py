@@ -1,6 +1,6 @@
 """Action Service constants and validation for auto-approval PolicySet rules.
 
-`parse_action_rule` validates one rule during cdk8s synthesis. The Go runtime reads the PolicySets and
+`parse_action_grant` validates one rule during cdk8s synthesis. The Go runtime reads the PolicySets and
 derives missing, refused and resolved-set diagnostics from the same index used for admission.
 """
 
@@ -29,3 +29,35 @@ def parse_action_rule(raw: Mapping[str, JsonValue]) -> Policy | None:
     if raw["type"] != ACTION_RULE_TYPE:
         return None
     return AutoApproveRule.model_validate(raw).policy
+
+
+def parse_action_grant(raw: Mapping[str, JsonValue]) -> Policy | None:
+    """Validate a typed approval using the existing strict evaluator models."""
+    if "autoApprove" not in raw:
+        return None
+    policy = raw["autoApprove"]
+    if len(raw) != 1 or not isinstance(policy, dict):
+        raise ValueError("expected a single autoApprove grant")
+    fields = dict(policy)
+    common = {k: fields.pop(k) for k in ("actions", "executionProfileId") if k in fields}
+    if len(fields) != 1:
+        raise ValueError("expected one evaluator")
+    [(name, inputs)] = fields.items()
+    if not isinstance(inputs, dict):
+        raise ValueError("expected evaluator parameters")
+    kind = {
+        "callerIdentity": "caller_identity",
+        "exactActions": "exact_actions",
+        "githubRepository": "github_repository",
+        "argumentSchema": "argument_schema",
+        "githubPublicRepository": "github_public_repository",
+        "homeAssistantEntityControl": "home_assistant_entity_control",
+    }.get(name)
+    if kind is None:
+        raise ValueError(f"unknown evaluator: {name}")
+    params = {"schema": inputs} if name == "argumentSchema" else inputs
+    if {"actions", "executionProfileId", "type"}.intersection(params):
+        raise ValueError("unexpected evaluator fields")
+    return AutoApproveRule.model_validate(
+        {"type": ACTION_RULE_TYPE, "policy": {"type": kind, **common, **params}}
+    ).policy

@@ -96,7 +96,7 @@ func (s *Service) WatchRuntimeDiagnostics(request *environmentpb.WatchRuntimeDia
 		if err != nil {
 			return err
 		}
-		if err := sendEnvironmentWatch(ctx, stream.Send, &environmentpb.WatchRuntimeDiagnosticsResponse{Diagnostics: diagnostics}); err != nil {
+		if err := sendEnvironmentWatch(ctx, s.watchWriteTimeout, stream.Send, &environmentpb.WatchRuntimeDiagnosticsResponse{Diagnostics: diagnostics}); err != nil {
 			return err
 		}
 		select {

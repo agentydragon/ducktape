@@ -133,8 +133,13 @@ approval and its eventual execution retain the selected context.
 `GetAction` lists the IDs accepted for that Action. In `caller_identity` mode the backend checks the
 authenticated caller. In `action_service` mode Actions uses its workload SVID.
 
-For either mode, the caller's bound auto-approval rule must match the **resolved profile ID**, the
-Action and its arguments. A null or omitted `policy.executionProfileId` matches only unprofiled requests.
+A bound `autoApprove: {callerIdentity: {}}` auto-approves any Action whose resolved execution **mode**
+is `caller_identity`, including writes and future Actions. It takes no Action list or profile ID.
+The backend still authorizes the caller. In staging the `auto-approve-caller-identity` PolicySet is
+bound to all live Identities. Service and unprofiled requests need separate rules.
+
+Rules listing Actions match the resolved profile ID, Action and arguments. For these rules a null
+or omitted `policy.executionProfileId` matches only unprofiled requests.
 A request without a matching rule waits for the operator, or is refused when submitted as
 `decided_only`. Use `agentplane rpc actions GetActionPolicy '{}'` or MCP `get_action_policy` to inspect the caller's
 effective rules.

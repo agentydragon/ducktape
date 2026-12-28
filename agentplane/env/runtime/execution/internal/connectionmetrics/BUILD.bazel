@@ -1,0 +1,15 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "connectionmetrics",
+    srcs = ["metrics.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/internal/connectionmetrics",
+    visibility = ["//agentplane/env/runtime/execution:__subpackages__"],
+    deps = [
+        "@io_opentelemetry_go_otel//:otel",
+        "@io_opentelemetry_go_otel//attribute",
+        "@io_opentelemetry_go_otel_metric//:metric",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+    ],
+)

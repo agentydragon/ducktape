@@ -71,7 +71,7 @@ import { NotificationStatus } from "../notifications/notification_status";
 import { DeliveryHistoryFallback } from "./command_delivery_history";
 import { TopbarActions } from "../shell/topbar";
 
-import { DraftOnlyComposer, ThreadComposer, type ThreadComposerProps } from "./composer";
+import { DraftOnlyComposer, ThreadComposer, type ThreadComposerProps } from "../composer/composer";
 import { VirtualizedHistory } from "./virtualized_history";
 
 /** The app's event-derived hint, not a measured provider send or cache hit. */

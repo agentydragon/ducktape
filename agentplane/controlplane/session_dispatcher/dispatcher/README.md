@@ -27,7 +27,7 @@ Pod replacement, and wake with deployed services.
   changes. A checkpoint advances even when a change is outside the filter. Tokens carry no caller
   identity, so every request is authorized normally. Reusing a token with a different filter returns
   `INVALID_ARGUMENT`; a token below the retained legacy cursor floor returns `OUT_OF_RANGE`. List and
-  watch select one Session ID or Sandbox UID. `DispatchFilter.command_ids` (at most 1000) narrows either
+  watch select one Session ID or Sandbox UID. `DispatchFilter.command_ids` (up to `dispatch_limits.filter_commands`, default 1000) narrows either
   scope to those commands. `GetDispatch`, `ListDispatches`, and `WatchDispatches` read current rows.
   The App persists a cursor with its applied local receipts; `session_client` carries one in the input
   observation token. A cursor below the legacy floor triggers a fresh snapshot and a coverage-loss warning.

@@ -332,12 +332,14 @@ func (w *blockedDecisionsWatch) Send(*egressadminpb.WatchDecisionsResponse) erro
 	return nil
 }
 
-func TestWatchDecisionsEndsBlockedWriteOnDrainOrCancellation(t *testing.T) {
+func TestWatchDecisionsEndsBlockedWrite(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		end  string
-		want codes.Code
+		name    string
+		end     string
+		timeout time.Duration
+		want    codes.Code
 	}{
+		{name: "write timeout", timeout: 25 * time.Millisecond, want: codes.DeadlineExceeded},
 		{name: "drain", end: "drain", want: codes.OK},
 		{name: "caller cancellation", end: "cancel", want: codes.Canceled},
 	} {
@@ -345,13 +347,18 @@ func TestWatchDecisionsEndsBlockedWriteOnDrainOrCancellation(t *testing.T) {
 			changes := fakeChanges(func(_ context.Context, _ decision.Subject, changed func(history.Change) error) error {
 				return changed(history.Initial{})
 			})
-			_, service := serveGRPC(t, ServiceOptions{Decisions: &changingDecisions{}, WindowSubscriberQueue: 16, Changes: changes})
+			_, service := serveGRPC(t, ServiceOptions{WatchWriteTimeout: tc.timeout, Decisions: &changingDecisions{}, WindowSubscriberQueue: 16, Changes: changes})
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			release := make(chan struct{})
+
 			stream := &blockedDecisionsWatch{
 				ctx: ctx, started: make(chan struct{}), finished: make(chan struct{}), release: release,
 			}
+			defer func() {
+				close(release)
+				channeltest.ClosedWithin(t, 5*time.Second, stream.finished, "blocked Send completion after release")
+			}()
 			done := make(chan error, 1)
 			go func() {
 				done <- service.watchDecisions(&egressadminpb.WatchDecisionsRequest{Filter: unauthenticated}, stream, func(context.Context) error { return nil })
@@ -369,12 +376,9 @@ func TestWatchDecisionsEndsBlockedWriteOnDrainOrCancellation(t *testing.T) {
 				if got := status.Code(err); got != tc.want {
 					t.Fatalf("WatchDecisions() error = %v, code %s; want %s", err, got, tc.want)
 				}
-			case <-time.After(5 * time.Second):
-				t.Fatal("drain or cancellation did not return the handler")
+			case <-time.After(2 * time.Second):
+				t.Fatal("blocked send did not return the handler")
 			}
-
-			close(release)
-			channeltest.ClosedWithin(t, 5*time.Second, stream.finished, "blocked Send completion after release")
 		})
 	}
 }

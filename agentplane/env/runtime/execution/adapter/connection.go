@@ -12,8 +12,6 @@ import (
 	"github.com/coder/websocket"
 )
 
-const maxQueuedNotifications = 4
-
 type nativeRequestLimitError struct{}
 
 func (e *nativeRequestLimitError) Error() string {

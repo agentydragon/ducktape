@@ -73,6 +73,28 @@ message CredentialRef {
 }
 
 message ActionPolicy {
+  // Only actions and execution_profile_id are shared. The other original
+  // fields are read during rollout and retained for historical request digests.
+  oneof evaluator {
+    ExactMatch exact_actions = 8;
+    google.protobuf.Struct argument_schema = 9;
+    GitHubRepository github_repository = 10;
+    GitHubPublicRepository github_public_repository = 11;
+    EntityControl home_assistant_entity_control = 12;
+    // Matches by resolved mode alone. Neither actions nor execution_profile_id is allowed.
+    CallerIdentityMode caller_identity = 13;
+  }
+  message CallerIdentityMode {}
+  message ExactMatch {}
+  message GitHubPublicRepository {}
+  message GitHubRepository {
+    string owner = 1;
+    string repository = 2;
+  }
+  message EntityControl {
+    map<string, google.protobuf.ListValue> entities = 1;
+  }
+
   string type = 1 [json_name = "type"];
   map<string, google.protobuf.ListValue> actions = 2 [json_name = "actions"];
   google.protobuf.Struct schema = 3 [json_name = "schema"];

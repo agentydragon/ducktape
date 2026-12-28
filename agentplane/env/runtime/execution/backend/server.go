@@ -116,8 +116,20 @@ func (s Shell) ValidateExecutable() error {
 	return nil
 }
 
+// Transport bounds Runtime forwarding on the held OpenSession streams.
+type Transport struct {
+	NativeSendTimeout, CodexSendTimeout, CodexDialTimeout time.Duration
+	CodexNotificationQueueCapacity                        int
+}
+
+// DefaultTransport preserves settings written before Executor.transport.
+func DefaultTransport() Transport {
+	return Transport{NativeSendTimeout: 10 * time.Second, CodexSendTimeout: 10 * time.Second, CodexDialTimeout: 20 * time.Second, CodexNotificationQueueCapacity: 4}
+}
+
 // Config describes the executor's process owner separately from command placement.
 type Config struct {
+	Transport                        Transport
 	CommandTimeouts                  supervision.CommandTimeouts
 	MaxOpenConnections               int
 	MaxOutstandingCallsPerConnection int

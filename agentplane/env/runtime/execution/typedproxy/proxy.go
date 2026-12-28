@@ -8,6 +8,7 @@ import (
 	"time"
 
 	pb "github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/internal/connectionmetrics"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedbackend"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
@@ -19,25 +20,28 @@ import (
 type (
 	Admit   func(context.Context, *pb.ExecutionScope) error
 	session struct {
-		scope      *pb.ExecutionScope
-		ctx        context.Context
-		cancel     context.CancelFunc
-		done       chan struct{}
-		calls      chan struct{}
-		pending    sync.WaitGroup
-		handles    map[string]uint64
-		nextHandle uint64
-		id         string
+		scope        *pb.ExecutionScope
+		ctx          context.Context
+		cancel       context.CancelFunc
+		done         chan struct{}
+		calls        chan struct{}
+		pending      sync.WaitGroup
+		replacements int // guarded by Proxy.mu until this session leaves the map
+		handles      map[string]uint64
+		nextHandle   uint64
+		id           string
 	}
 )
 
 type Limits struct {
+	SendTimeout                      time.Duration
 	MaxOpenConnections               int
 	MaxOutstandingCallsPerConnection int
 }
 
 type Proxy struct {
-	limits Limits
+	connections *connectionmetrics.Metrics
+	limits      Limits
 
 	pb.UnimplementedExecutorServer
 	client   pb.ExecutorClient
@@ -56,6 +60,9 @@ func New(ctx context.Context, client pb.ExecutorClient, limits Limits, admit Adm
 	if ctx == nil || client == nil || admit == nil {
 		return nil, errors.New("context, backend client and admission are required")
 	}
+	if limits.SendTimeout <= 0 {
+		return nil, errors.New("native stream send timeout must be positive")
+	}
 	if limits.MaxOpenConnections <= 0 {
 		return nil, errors.New("max open connections must be positive")
 	}
@@ -63,7 +70,27 @@ func New(ctx context.Context, client pb.ExecutorClient, limits Limits, admit Adm
 		return nil, errors.New("max outstanding calls per connection must be positive")
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	return &Proxy{limits: limits, client: client, admit: admit, ctx: ctx, cancel: cancel, sessions: map[string]*session{}, poisoned: map[string]error{}}, nil
+	p := &Proxy{limits: limits, client: client, admit: admit, ctx: ctx, cancel: cancel, sessions: map[string]*session{}, poisoned: map[string]error{}}
+	connections, err := connectionmetrics.Register("native", limits.MaxOpenConnections, p.activeSlots)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	p.connections = connections
+	return p, nil
+}
+
+func (p *Proxy) activeSlots() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	// A resume reserves its prior slot before waiting for handle cleanup.
+	count := p.opening
+	for _, s := range p.sessions {
+		if s.replacements == 0 {
+			count++
+		}
+	}
+	return count
 }
 
 func (p *Proxy) Close() error {
@@ -72,7 +99,7 @@ func (p *Proxy) Close() error {
 	p.cancel()
 	p.mu.Unlock()
 	p.workers.Wait()
-	return nil
+	return p.connections.Close()
 }
 
 func (p *Proxy) reserveOpen(r *pb.OpenSessionRequest) (*session, error) {
@@ -94,9 +121,12 @@ func (p *Proxy) reserveOpen(r *pb.OpenSessionRequest) (*session, error) {
 		count--
 	}
 	if count >= p.limits.MaxOpenConnections {
-		return nil, status.Error(codes.ResourceExhausted, "environment has too many open execution connections")
+		return nil, status.Errorf(codes.ResourceExhausted, "environment has too many open execution connections (max_open_connections=%d); close an execution connection and retry", p.limits.MaxOpenConnections)
 	}
 
+	if prior != nil {
+		prior.replacements++
+	}
 	p.opening++
 	p.workers.Add(1)
 	return prior, nil
@@ -104,18 +134,19 @@ func (p *Proxy) reserveOpen(r *pb.OpenSessionRequest) (*session, error) {
 
 func (p *Proxy) OpenSession(r *pb.OpenSessionRequest, stream pb.Executor_OpenSessionServer) error {
 	if r.GetRequestId() == "" || len(r.GetRequestId()) > 256 {
-		return status.Error(codes.InvalidArgument, "request ID is required and limited to 256 bytes")
+		return p.connections.Reject(stream.Context(), status.Error(codes.InvalidArgument, "request ID is required and limited to 256 bytes"), false)
 	}
 	if r.ResumeSessionId != nil && r.GetResumeSessionId() == "" {
-		return status.Error(codes.InvalidArgument, "resume session ID cannot be empty")
+		return p.connections.Reject(stream.Context(), status.Error(codes.InvalidArgument, "resume session ID cannot be empty"), false)
 	}
 	if err := p.admit(stream.Context(), r.Scope); err != nil {
-		return err
+		return p.connections.Reject(stream.Context(), err, false)
 	}
 	prior, err := p.reserveOpen(r)
 	if err != nil {
-		return err
+		return p.connections.Reject(stream.Context(), err, true)
 	}
+
 	defer p.workers.Done()
 	c, cancel := context.WithCancel(stream.Context())
 	stopRoot := context.AfterFunc(p.ctx, cancel)
@@ -127,6 +158,9 @@ func (p *Proxy) OpenSession(r *pb.OpenSessionRequest, stream pb.Executor_OpenSes
 		if !registered {
 			p.mu.Lock()
 			p.opening--
+			if prior != nil {
+				prior.replacements--
+			}
 			p.mu.Unlock()
 		}
 		if current != nil {
@@ -197,7 +231,7 @@ func (p *Proxy) OpenSession(r *pb.OpenSessionRequest, stream pb.Executor_OpenSes
 		registered = true
 		p.mu.Unlock()
 	}
-	if err := streaming.SendWithin(c, 10*time.Second, stream.Send, first); err != nil {
+	if err := streaming.SendWithin(c, p.limits.SendTimeout, stream.Send, first); err != nil {
 		return err
 	}
 	if current == nil {
@@ -211,7 +245,7 @@ func (p *Proxy) OpenSession(r *pb.OpenSessionRequest, stream pb.Executor_OpenSes
 			}
 			return err
 		}
-		if err = streaming.SendWithin(c, 10*time.Second, stream.Send, resp); err != nil {
+		if err = streaming.SendWithin(c, p.limits.SendTimeout, stream.Send, resp); err != nil {
 			return err
 		}
 	}

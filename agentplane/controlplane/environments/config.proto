@@ -213,6 +213,9 @@ message EnvironmentService {
   // Retired; a file still carrying it gets the unknown-key warning.
   reserved 15;
   reserved resolve_workloads_via_policy_service;
+
+  // Bounds each watch response write to a slow reader. Defaults to 5s.
+  google.protobuf.Duration watch_write_timeout = 23 [(buf.validate.field).duration.gt = {}];
 }
 
 // The optional Runtime proxy receiver.

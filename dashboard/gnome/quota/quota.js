@@ -6,9 +6,9 @@ import Clutter from "gi://Clutter";
 import Pango from "gi://Pango";
 import Atk from "gi://Atk";
 
-import { DashboardIndicator } from "./indicator.js";
+import { DashboardIndicator, decodeBytes } from "./indicator.js";
 import { exportQuotaShellTest } from "./quotaTest.js";
-import { addDashboardMenuActions, dashboardStatusText, hasCurrentData } from "./status.js";
+import { addDashboardMenuActions, hasCurrentData } from "./status.js";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 import {
   formatAge as sharedFormatAge,
@@ -57,10 +57,6 @@ function quotaRowText(row) {
   ]
     .filter(Boolean)
     .join("  ");
-}
-
-function decodeBytes(bytes) {
-  return new TextDecoder().decode(typeof bytes.get_data === "function" ? bytes.get_data() : bytes);
 }
 
 function errorMessage(error) {
@@ -259,7 +255,6 @@ export const QuotaIndicator = GObject.registerClass(
         if (key === "quota-panel-show-pace-unit") this._renderPanel();
         if (key === "quota-popup-use-exhaustion-icon" || key === "quota-popup-show-reset-in") this._renderPopup();
       });
-      this._displayTickId = null;
       this._testNow = null;
       this._statusRow = null;
       this._invalidViewDetail = "invalid quota view";
@@ -366,17 +361,10 @@ export const QuotaIndicator = GObject.registerClass(
       else this._statusRow._summaryLabel.remove_style_class_name("quota-stream-live");
       const now = this._testNow ?? nowMs() / 1000;
       this._statusRow._summaryLabel.set_text(
-        dashboardStatusText({
-          status: this._status,
-          hasView: this._providers.some(({ state }) => hasReadings(state)),
-          sourceHealth: this._sourceHealth,
-          sourceDetail: this._sourceDetail,
-          freshness: this._freshness,
-          observedAt: this._observedAt,
-          lastAttemptAt: this._lastAttemptAt,
-          nextRetryAt: this._nextRetryAt,
-          nowSeconds: now,
-        })
+        this._statusText(
+          this._providers.some(({ state }) => hasReadings(state)),
+          now
+        )
       );
       const authRequired = this._status === "authentication-required";
       this._actions.setLoginVisible(authRequired);
@@ -1134,27 +1122,14 @@ export const QuotaIndicator = GObject.registerClass(
     }
 
     _startDisplayTick() {
-      if (this._displayTickId) return;
-      this._displayTickId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
-        if (this._destroyed) {
-          this._displayTickId = null;
-          return GLib.SOURCE_REMOVE;
-        }
+      this._startTick(() => {
         this._renderPanel();
         if (this.menu.isOpen) this._renderPopup();
-        return GLib.SOURCE_CONTINUE;
       });
-    }
-
-    _stopDisplayTick() {
-      if (!this._displayTickId) return;
-      GLib.source_remove(this._displayTickId);
-      this._displayTickId = null;
     }
 
     destroy() {
       if (this._fixtureMode) fixtureNowMs = null;
-      this._stopDisplayTick();
       super.destroy();
     }
   }

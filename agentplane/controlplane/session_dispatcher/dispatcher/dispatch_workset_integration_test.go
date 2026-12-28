@@ -7,6 +7,7 @@ import (
 	"time"
 
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcherconfig"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
@@ -90,14 +91,14 @@ func TestDispatchWorksetTracksDeliveryAndCurrentCoverage(t *testing.T) {
 	if _, err := queueStore.DB.ExecContext(ctx, "UPDATE dispatch_watch_retention SET pruned_through=999999 WHERE singleton"); err != nil {
 		t.Fatal("advance legacy cursor floor:", err)
 	}
-	if _, _, err := queueStore.ReadDispatchWorkset(ctx, sessionID, testStoreCaller(), 0, true); status.Code(err) != codes.OutOfRange {
+	if _, _, err := queueStore.ReadDispatchWorkset(ctx, sessionID, testStoreCaller(), 0, true, 1, 1); status.Code(err) != codes.OutOfRange {
 		t.Fatalf("cursor below legacy floor: %v", err)
 	}
 	if err := service.WatchDispatches(&dispatcherpb.WatchDispatchesRequest{WorksetSessionId: "other-session", ResumeToken: settled.GetResumeToken()}, &collectedWatch{ctx: ctx}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("cross-Session token: %v", err)
 	}
 	stranger := store.IdentityCaller{Identity: &identitypb.Identity{Name: "unrelated", Uid: environmentUID}}
-	hidden, _, err := queueStore.ReadDispatchWorkset(ctx, sessionID, stranger, 0, false)
+	hidden, _, err := queueStore.ReadDispatchWorkset(ctx, sessionID, stranger, 0, false, 1, 1)
 	if err != nil || len(hidden.GetRecentAdmittedOrCancelled()) != 0 {
 		t.Fatalf("another Identity saw the workset: %v, %v", hidden, err)
 	}
@@ -151,6 +152,38 @@ func TestDispatchWorksetRPCReportsEachBound(t *testing.T) {
 		result.GetActive()[0].GetReasonTruncated() || strings.Contains(string(wire), "large payload omitted") {
 		t.Fatal("workset delivered unbounded reason or authored payload")
 	}
+	for _, tc := range []struct {
+		active, recent         int32
+		accept                 bool
+		wantActive, wantRecent int
+	}{
+		{3, 2, true, 3, 2},
+		{1025, 21, true, 1025, 21},
+		{1025, 21, false, 1024, 20},
+	} {
+		other := appDispatcherClient(t, &Service{
+			Store: queueStore, Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.AppURI),
+			DispatchLimits: &dispatcherconfig.DispatchLimits{Active: &tc.active, RecentPerCategory: &tc.recent},
+		})
+		reopened, err := other.WatchDispatches(ctx, &dispatcherpb.WatchDispatchesRequest{
+			WorksetSessionId: sessionID, ResumeToken: frame.GetResumeToken(), AcceptDispatchLimits: tc.accept,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		next, err := reopened.Recv()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := next.GetWorkset()
+		if len(got.GetActive()) != tc.wantActive || len(got.GetRecentIssues()) != tc.wantRecent ||
+			len(got.GetRecentAdmittedOrCancelled()) != tc.wantRecent ||
+			int(got.GetActiveLimit()) != tc.wantActive || int(got.GetRecentPerCategoryLimit()) != tc.wantRecent ||
+			got.GetMoreActiveAvailable() != (tc.wantActive < 1025) || got.GetMoreRecentIssuesAvailable() != (tc.wantRecent < 21) ||
+			got.GetMoreRecentAdmittedOrCancelledAvailable() != (tc.wantRecent < 21) {
+			t.Fatalf("replacement for %+v: active %d, recent %d/%d", tc, len(got.GetActive()), len(got.GetRecentIssues()), len(got.GetRecentAdmittedOrCancelled()))
+		}
+	}
 	for _, request := range []*dispatcherpb.WatchDispatchesRequest{
 		{},
 		{WorksetSessionId: sessionID, Filter: &dispatcherpb.DispatchFilter{Scope: &dispatcherpb.DispatchFilter_SessionId{SessionId: sessionID}}},
@@ -162,5 +195,44 @@ func TestDispatchWorksetRPCReportsEachBound(t *testing.T) {
 		if status.Code(err) != codes.InvalidArgument {
 			t.Fatalf("invalid filter %v: got %v, want InvalidArgument", request, err)
 		}
+	}
+}
+
+func TestDispatchFilterLimitOnReconnect(t *testing.T) {
+	queue, url := testStoreWithURL(t, 5)
+	hub := testwakeups.NewHub(t, url, store.NotifyChannel)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	client := func(limit int32) dispatcherpb.SessionDispatcherServiceClient {
+		return appDispatcherClient(t, &Service{
+			Store: queue, Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.AppURI),
+			DispatchLimits: &dispatcherconfig.DispatchLimits{FilterCommands: &limit},
+		})
+	}
+	filter := &dispatcherpb.DispatchFilter{Scope: &dispatcherpb.DispatchFilter_SessionId{SessionId: "test-session"}, CommandIds: []string{"a", "b"}}
+	request := &dispatcherpb.WatchDispatchesRequest{Filter: filter, AcceptDispatchLimits: true}
+	first := func(c dispatcherpb.SessionDispatcherServiceClient) (*dispatcherpb.WatchDispatchesResponse, error) {
+		stream, err := c.WatchDispatches(ctx, request)
+		if err != nil {
+			return nil, err
+		}
+		return stream.Recv()
+	}
+	opening, err := first(client(2))
+	if err != nil || opening.GetCaughtUp() == nil {
+		t.Fatalf("opening: %v %v", opening, err)
+	}
+	request.ResumeToken = opening.GetResumeToken()
+	smaller := client(1)
+	hint, err := first(smaller)
+	if err != nil || hint.GetFilterLimit() != 1 || hint.GetResumeToken() != "" {
+		t.Fatalf("hint: %v %v", hint, err)
+	}
+	request.AcceptDispatchLimits = false
+	if _, err := first(smaller); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("legacy watch: %v", err)
+	}
+	if _, err := smaller.ListDispatches(ctx, &dispatcherpb.ListDispatchesRequest{Filter: filter}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("list: %v", err)
 	}
 }

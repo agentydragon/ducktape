@@ -6,40 +6,28 @@ import "k8s.io/apimachinery/pkg/runtime"
 // validates them again; these markers make the API server reject a malformed declaration first.
 
 // PolicySetParameters contains the reusable policy rules.
+// +kubebuilder:validation:XValidation:rule="has(self.rules) != has(self.grants)",message="Specify exactly one of grants or legacy rules."
 type PolicySetParameters struct {
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:MaxItems=256
-	Rules []Rule `json:"rules"`
+	Grants []Grant `json:"grants,omitempty"`
+	// Deprecated: use grants.
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=256
+	Rules []Rule `json:"rules,omitempty"`
 }
 
-type RoleRef struct {
-	// +kubebuilder:validation:Enum=Role;ClusterRole
-	Kind string `json:"kind"`
-	// +kubebuilder:validation:MinLength=1
-	Name string `json:"name"`
-}
-
-// Rule is shared by policy consumers; each consumer handles its own Type.
+// Rule declares one permission for the provider to compile into a grant.
 // +kubebuilder:validation:XValidation:rule="!has(self.hosts) || !self.hosts.exists(h, h == '*') || (!has(self.credentialRef) && (!has(self.clusterInternal) || !self.clusterInternal))",message="A blanket host rule cannot set clusterInternal or credentialRef."
-// +kubebuilder:validation:XValidation:rule="self.type == 'kubernetes_role_binding' ? (has(self.role) && has(self.namespaces) && !has(self.clusterRole) && !has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.credentialRef) && !has(self.policy) && !has(self.targets) && !has(self.environments)) : self.type == 'kubernetes_cluster_role_binding' ? (has(self.clusterRole) && !has(self.role) && !has(self.namespaces) && !has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.credentialRef) && !has(self.policy) && !has(self.targets) && !has(self.environments)) : self.type in ['gitSmartHttp', 'githubApi', 'postgres'] ? (has(self.credentialRef) && !has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.role) && !has(self.clusterRole) && !has(self.namespaces) && !has(self.policy) && !has(self.targets) && !has(self.environments)) : self.type == 'egress' ? (has(self.hosts) && !has(self.role) && !has(self.namespaces) && !has(self.clusterRole) && !has(self.policy) && !has(self.targets) && !has(self.environments)) : (self.type in ['session_inbox_access', 'session_access', 'environment', 'storage_pool']) ? (!has(self.role) && !has(self.namespaces) && !has(self.clusterRole) && !has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.credentialRef) && !has(self.policy)) : has(self.policy) && !has(self.role) && !has(self.namespaces) && !has(self.clusterRole) && !has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.credentialRef) && !has(self.targets) && !has(self.environments)",message="Rule fields must match type."
+// +kubebuilder:validation:XValidation:rule="self.type in ['gitSmartHttp', 'githubApi', 'postgres'] ? (has(self.credentialRef) && !has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.policy) && !has(self.targets) && !has(self.environments)) : self.type == 'egress' ? (has(self.hosts) && !has(self.policy) && !has(self.targets) && !has(self.environments)) : (self.type in ['session_inbox_access', 'session_access', 'environment', 'storage_pool']) ? (!has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.credentialRef) && !has(self.policy)) : has(self.policy) && !has(self.hosts) && !has(self.methods) && !has(self.paths) && !has(self.clusterInternal) && !has(self.credentialRef) && !has(self.targets) && !has(self.environments)",message="Rule fields must match type."
 // +kubebuilder:validation:XValidation:rule="self.type == 'storage_pool' ? (has(self.operations) && self.operations == ['read'] && !has(self.targets) && !has(self.environments)) : self.type == 'session_access' ? (has(self.operations) && !has(self.targets) && !has(self.environments) && self.operations.all(o, o in ['read','control','create'])) : self.type == 'session_inbox_access' ? (has(self.operations) && has(self.targets) && !has(self.environments) && self.operations.all(o, o == 'send_message')) : self.type == 'environment' ? (has(self.operations) && has(self.environments) && !has(self.targets) && self.operations.all(o, o == 'read' || o == 'resume' || o == 'bind_session')) : (!has(self.operations) && !has(self.targets) && !has(self.environments))",message="Rule fields must match type."
 // +kubebuilder:validation:XValidation:rule="self.type != 'environment' || !self.operations.exists(o, o == 'bind_session') || self.environments.all(e, !has(e.sandbox) || has(e.boundIdentity))",message="bind_session on a named Sandbox must name its bound Identity."
 // +kubebuilder:validation:XValidation:rule="has(self.gitSmartHttp) == (self.type == 'gitSmartHttp') && has(self.githubApi) == (self.type == 'githubApi') && has(self.postgres) == (self.type == 'postgres')",message="Protocol settings must match rule type."
 // +kubebuilder:validation:XValidation:rule="has(self.targetIdentity) == (self.type == 'session_access')",message="Only session_access requires a target Identity."
 type Rule struct {
 	// Type selects the consumer that handles this rule.
-	// +kubebuilder:validation:Enum=kubernetes_role_binding;kubernetes_cluster_role_binding;egress;action_auto_approve;session_inbox_access;session_access;environment;storage_pool;gitSmartHttp;githubApi;postgres
+	// +kubebuilder:validation:Enum=egress;action_auto_approve;session_inbox_access;session_access;environment;storage_pool;gitSmartHttp;githubApi;postgres
 	Type string `json:"type"`
-	// Role names the Role or ClusterRole to bind; the named object must already exist.
-	Role *RoleRef `json:"role,omitempty"`
-	// Namespaces names the target namespaces explicitly, never by selection; labeling a namespace grants nothing.
-	// +listType=set
-	// +kubebuilder:validation:MinItems=1
-	// +kubebuilder:validation:items:MinLength=1
-	Namespaces []string `json:"namespaces,omitempty"`
-	// ClusterRole names the ClusterRole bound cluster-wide.
-	// +kubebuilder:validation:MinLength=1
-	ClusterRole string `json:"clusterRole,omitempty"`
 	// Hosts lists exact lowercase hostnames, `*.` subdomains, or `*` for any public destination. Blanket rules do
 	// not bypass authentication, bindings, method/path checks or address filtering.
 	// +kubebuilder:validation:MinItems=1
@@ -238,14 +226,15 @@ type CredentialRef struct {
 type ActionNames []string
 
 // ActionPolicy selects an Action evaluator and its inputs.
-// +kubebuilder:validation:XValidation:rule="self.type == 'exact_actions' ? (!has(self.schema) && !has(self.owner) && !has(self.repository) && !has(self.entities)) : self.type == 'argument_schema' ? (has(self.schema) && !has(self.owner) && !has(self.repository) && !has(self.entities)) : self.type == 'github_repository' ? (!has(self.schema) && has(self.owner) && has(self.repository) && !has(self.entities)) : self.type == 'github_public_repository' ? (!has(self.schema) && !has(self.owner) && !has(self.repository) && !has(self.entities)) : !has(self.schema) && !has(self.owner) && !has(self.repository) && has(self.entities)",message="Action policy fields must match type."
+// +kubebuilder:validation:XValidation:rule="self.type in ['exact_actions', 'caller_identity', 'github_public_repository'] ? (!has(self.schema) && !has(self.owner) && !has(self.repository) && !has(self.entities)) : self.type == 'argument_schema' ? (has(self.schema) && !has(self.owner) && !has(self.repository) && !has(self.entities)) : self.type == 'github_repository' ? (!has(self.schema) && has(self.owner) && has(self.repository) && !has(self.entities)) : !has(self.schema) && !has(self.owner) && !has(self.repository) && has(self.entities)",message="Action policy fields must match type."
+// +kubebuilder:validation:XValidation:rule="self.type == 'caller_identity' ? (!has(self.actions) && !has(self.executionProfileId)) : has(self.actions)",message="caller_identity takes no actions or profile ID; other evaluators require actions."
 type ActionPolicy struct {
 	// Type selects how the evaluator matches an Action request.
-	// +kubebuilder:validation:Enum=exact_actions;argument_schema;github_repository;github_public_repository;home_assistant_entity_control
+	// +kubebuilder:validation:Enum=caller_identity;exact_actions;argument_schema;github_repository;github_public_repository;home_assistant_entity_control
 	Type string `json:"type"`
 	// Actions lists Action names by ActionGroup key; the policy matches only these.
 	// +kubebuilder:validation:MinProperties=1
-	Actions map[string]ActionNames `json:"actions"`
+	Actions map[string]ActionNames `json:"actions,omitempty"`
 	// Schema is a plain JSON Schema over the arguments; properties alone never implies presence, so use required.
 	// +kubebuilder:validation:Schemaless
 	// +kubebuilder:pruning:PreserveUnknownFields
@@ -260,7 +249,7 @@ type ActionPolicy struct {
 	// Entities maps Home Assistant entity ids to the services allowed for each.
 	// +kubebuilder:validation:MinProperties=1
 	Entities map[string]ActionNames `json:"entities,omitempty"`
-	// ExecutionProfileID matches the resolved profile ID. Null or omission matches only unprofiled requests.
+	// ExecutionProfileID scopes listed Actions to the resolved profile ID. Null or omission matches only unprofiled requests.
 	// +nullable
 	// +kubebuilder:validation:MaxLength=200
 	// +kubebuilder:validation:Pattern=`^[a-z][a-z0-9_-]*$`

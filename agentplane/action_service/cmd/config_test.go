@@ -562,6 +562,7 @@ action_groups:
 		peers, missing string
 	}{
 		{"environments", "list", environment, "environment_service"},
+		{"environments", "get_storage_pool", environment, "environment_service"},
 		{"sessions", "create", dispatcher, "session_service_dispatcher"},
 		{"sessions", "cancel_dispatch", dispatcher, "session_service_dispatcher"},
 		{"sessions", "get_dispatch", dispatcher, "session_service_dispatcher"},

@@ -155,6 +155,20 @@ message Settings {
   reserved runner_token_file;
 
   agentplane.proto.DatabasePool database_pool = 37 [(buf.validate.field).required = true];
+
+  // Bounds each watch response write to a slow reader. Defaults to 5s.
+  google.protobuf.Duration watch_write_timeout = 39 [(buf.validate.field).duration.gt = {}];
+
+  // Older settings omit this block. Each limit defaults independently.
+  DispatchLimits dispatch_limits = 40;
+}
+
+message DispatchLimits {
+  // Workset queries read one extra row to detect overflow within an int32 LIMIT.
+  int32 active = 1 [default = 1024, (buf.validate.field).int32 = {gt: 0, lt: 2147483647}];
+  int32 recent_per_category = 2 [default = 20, (buf.validate.field).int32 = {gt: 0, lt: 2147483647}];
+  // Maximum command IDs in a ListDispatches or WatchDispatches filter.
+  int32 filter_commands = 3 [default = 1000, (buf.validate.field).int32.gt = 0];
 }
 
 message WakeBudget {

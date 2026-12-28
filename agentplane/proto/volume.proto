@@ -2,8 +2,6 @@ syntax = "proto3";
 
 package agentplane.proto;
 
-option go_package = "github.com/agentydragon/ducktape/agentplane/proto/volumepb";
-
 enum VolumeLayout {
   VOLUME_LAYOUT_UNSPECIFIED = 0;
   VOLUME_LAYOUT_DIRECTORY_TREE = 1;

@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/internal/connectionmetrics"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -15,6 +17,8 @@ import (
 const maxNativeBytes = 1 << 20
 
 type Config struct {
+	SendTimeout, DialTimeout         time.Duration
+	NotificationQueueCapacity        int
 	MaxOpenConnections               int
 	MaxOutstandingCallsPerConnection int
 
@@ -25,6 +29,7 @@ type Config struct {
 	Acquire func(context.Context) (string, error)
 }
 type Adapter struct {
+	connections *connectionmetrics.Metrics
 	executorpb.UnimplementedExecutorServer
 	config   Config
 	ctx      context.Context
@@ -40,6 +45,9 @@ func New(config Config) (*Adapter, error) {
 	if config.Context == nil || config.Admit == nil || config.Acquire == nil {
 		return nil, errors.New("execution context, admission and acquisition are required")
 	}
+	if config.SendTimeout <= 0 || config.DialTimeout <= 0 || config.NotificationQueueCapacity <= 0 {
+		return nil, errors.New("Codex send and dial timeouts and notification queue capacity must be positive")
+	}
 	if config.MaxOpenConnections <= 0 {
 		return nil, errors.New("max open connections must be positive")
 	}
@@ -47,7 +55,14 @@ func New(config Config) (*Adapter, error) {
 		return nil, errors.New("max outstanding calls per connection must be positive")
 	}
 	ctx, cancel := context.WithCancel(config.Context)
-	return &Adapter{config: config, ctx: ctx, cancel: cancel, sessions: map[string]*connection{}}, nil
+	a := &Adapter{config: config, ctx: ctx, cancel: cancel, sessions: map[string]*connection{}}
+	connections, err := connectionmetrics.Register("codex", config.MaxOpenConnections, a.activeSlots)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	a.connections = connections
+	return a, nil
 }
 
 func (a *Adapter) authorize(ctx context.Context, scope *executorpb.ExecutionScope) error {
@@ -55,6 +70,12 @@ func (a *Adapter) authorize(ctx context.Context, scope *executorpb.ExecutionScop
 		return status.Error(codes.InvalidArgument, "execution destination, incarnation and Session are required")
 	}
 	return a.config.Admit(ctx, scope)
+}
+
+func (a *Adapter) activeSlots() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.opening + len(a.sessions)
 }
 
 func (a *Adapter) Close() error {
@@ -65,7 +86,7 @@ func (a *Adapter) Close() error {
 	}
 	a.mu.Unlock()
 	a.workers.Wait()
-	return nil
+	return a.connections.Close()
 }
 
 func (a *Adapter) reserveCall(scope *executorpb.ExecutionScope, sid string) (*connection, error) {

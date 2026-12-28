@@ -5,9 +5,11 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/retained"
+	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/harness_host"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
@@ -68,6 +70,21 @@ func nextHarnessHostUpdate(t *testing.T, stream *harnessHostWatchStream) *harnes
 	case <-ctx.Done():
 		t.Fatalf("waiting for HarnessHost watch update: %v", ctx.Err())
 		return nil
+	}
+}
+
+func TestSessionWatchTimesOutBlockedCaughtUp(t *testing.T) {
+	config := lifecycleConfig(t, t.TempDir(), "/bin/false")
+	config.SessionWatchWriteTimeout = 25 * time.Millisecond
+	r := newSessionTestRuntime(t, config)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	ctx = sessionCallContext(r, ctx)
+	stream := newHarnessHostWatchStream(ctx)
+	stream.responses = make(chan *harnesshostpb.WatchSessionsResponse)
+	err := r.watchSessions(ctx, false, stream.Send)
+	if !errors.Is(err, streaming.ErrSendTimeout) || ctx.Err() != nil {
+		t.Fatalf("blocked session watch: %v, caller: %v", err, ctx.Err())
 	}
 }
 

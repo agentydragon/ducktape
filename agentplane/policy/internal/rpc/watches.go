@@ -1,6 +1,7 @@
 package rpc
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -47,7 +48,7 @@ func (s *Service) WatchPolicyBindings(request *policypb.WatchPolicyBindingsReque
 			return egressDiagnostics(sets, s.namespace)
 		}
 	}
-	return servePolicyWatch(stream, s.policies, s.namespace, identitystore.Binding, decorate,
+	return servePolicyWatch(stream, s.WatchWriteTimeout, s.policies, s.namespace, identitystore.Binding, decorate,
 		func(record identitystore.PolicyRecord, binding *policypb.PolicyBinding) bool {
 			return selected(record, binding.GetSpec().GetSubject())
 		}, PolicyBindingMessage, "invalid policy binding",
@@ -111,7 +112,7 @@ func (s *Service) WatchPolicySets(_ *policypb.WatchPolicySetsRequest, stream grp
 	if err := s.requireReader(stream.Context()); err != nil {
 		return err
 	}
-	return servePolicyWatch(stream, s.policies, s.namespace, identitystore.Set, nil, nil,
+	return servePolicyWatch(stream, s.WatchWriteTimeout, s.policies, s.namespace, identitystore.Set, nil, nil,
 		setMessage, "invalid policy set",
 		watchFrames[*policypb.PolicySet, policypb.WatchPolicySetsResponse]{
 			complete: func() *policypb.WatchPolicySetsResponse {
@@ -143,7 +144,7 @@ type policyResource interface {
 // as the catalog changes.
 // A nil keep streams every record. invalid names the Internal error for a record that does not convert.
 func servePolicyWatch[W policyResource, F any](
-	stream grpc.ServerStreamingServer[F], store *identitystore.Store, namespace string, kind identitystore.PolicyKind,
+	stream grpc.ServerStreamingServer[F], timeout time.Duration, store *identitystore.Store, namespace string, kind identitystore.PolicyKind,
 	decorate func([]identitystore.PolicyRecord) (func(W), error),
 	keep func(identitystore.PolicyRecord, W) bool, convert func(identitystore.PolicyRecord, string) (W, error),
 	invalid string, frames watchFrames[W, F],
@@ -199,7 +200,7 @@ func servePolicyWatch[W policyResource, F any](
 		revision, cached = current, out
 		return out, nil
 	}
-	return follow(ctx, wake, read, func(frame *F) error { return send(ctx, stream, frame) }, frames)
+	return follow(ctx, wake, read, func(frame *F) error { return send(ctx, timeout, stream, frame) }, frames)
 }
 
 // ListPolicySetNames returns one sorted snapshot of the PolicySets visible to the caller.
@@ -235,11 +236,11 @@ func unavailable(ctx context.Context, err error) error {
 	return status.Error(codes.Unavailable, "policy watch unavailable; reconnect for a snapshot")
 }
 
-func send[T any](ctx context.Context, stream grpc.ServerStreamingServer[T], frame *T) error {
+func send[T any](ctx context.Context, timeout time.Duration, stream grpc.ServerStreamingServer[T], frame *T) error {
 	if err := auth.RevalidateStream(ctx); err != nil {
 		return err
 	}
-	if err := streaming.SendWithin(ctx, writeTimeout, stream.Send, frame); err != nil {
+	if err := streaming.SendWithin(ctx, cmp.Or(timeout, 5*time.Second), stream.Send, frame); err != nil {
 		if errors.Is(err, streaming.ErrSendTimeout) {
 			return status.Error(codes.DeadlineExceeded, "policy watch write deadline exceeded")
 		}

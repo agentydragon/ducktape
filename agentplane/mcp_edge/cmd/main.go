@@ -116,7 +116,9 @@ func serve(ctx context.Context, c config, rpcTLSListener, httpListener net.Liste
 	}
 	tlsServer := newGRPCServer(gate, grpc.Creds(credentials))
 	healthpb.RegisterHealthServer(tlsServer, health)
-	connection_servicepb.RegisterConnectionServiceServer(tlsServer, connections.NewService(connectionStore, gate, hub))
+	connectionAPI := connections.NewService(connectionStore, gate, hub)
+	connectionAPI.WatchWriteTimeout = c.settings.GetWatchWriteTimeout().AsDuration()
+	connection_servicepb.RegisterConnectionServiceServer(tlsServer, connectionAPI)
 	routes := http.NewServeMux()
 	routes.Handle("GET /healthz", healthHTTPHandler(health, probes.LivenessService))
 	routes.Handle("GET /readyz", healthHTTPHandler(health, ""))

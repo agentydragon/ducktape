@@ -7,26 +7,26 @@ import "buf/validate/validate.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec/fixture/catalogpb";
 
-service Catalog {
+service CatalogService {
   option (agentplane.proto.action_group) = "inventory";
 
-  rpc ReadItem(Lookup) returns (Item) {
+  rpc ReadItem(ReadItemRequest) returns (ReadItemResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
       description: "Read one item."
     };
   }
-  rpc PutItem(Item) returns (Item) {
+  rpc PutItem(PutItemRequest) returns (PutItemResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
       name: "save"
       description: "Save an item."
     };
   }
-  rpc InternalLookup(Lookup) returns (Item);
+  rpc InternalLookup(InternalLookupRequest) returns (InternalLookupResponse);
 }
 
-message Lookup {
+message ReadItemRequest {
   oneof key {
     uint64 item_id = 1;
     string alias = 2;
@@ -34,10 +34,27 @@ message Lookup {
   bool include_private = 3 [(agentplane.proto.action_omit) = true];
 }
 
-message Item {
+message ReadItemResponse {
+  Item item = 1;
+}
+
+message PutItemRequest {
   string display_name = 1 [
     (agentplane.proto.agent_field_description) = "Label on the shelf.",
     (buf.validate.field).string = {min_len: 1, max_bytes: 8}
   ];
   uint32 quantity = 2 [(buf.validate.field).uint32 = {gte: 1, lte: 10}];
+}
+
+message PutItemResponse {
+  Item item = 1;
+}
+
+message InternalLookupRequest {}
+
+message InternalLookupResponse {}
+
+message Item {
+  string display_name = 1;
+  uint32 quantity = 2;
 }

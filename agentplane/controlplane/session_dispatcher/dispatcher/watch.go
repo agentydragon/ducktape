@@ -1,6 +1,7 @@
 package dispatcher
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"time"
@@ -17,15 +18,16 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// watchWriteTimeout bounds how long a slow reader can hold a Dispatcher watch.
-const watchWriteTimeout = 5 * time.Second
+func (s *Service) watchWriteTimeout() time.Duration {
+	return cmp.Or(s.WatchWriteTimeout, 5*time.Second)
+}
 
-func sendWatchDispatch(
+func (s *Service) sendWatchDispatch(
 	ctx context.Context,
 	stream grpc.ServerStreamingServer[dispatcherpb.WatchDispatchesResponse],
 	frame *dispatcherpb.WatchDispatchesResponse,
 ) error {
-	return streaming.SendWithinStatus(ctx, watchWriteTimeout, stream.Send, frame, "dispatcher watch write deadline expired")
+	return streaming.SendWithinStatus(ctx, s.watchWriteTimeout(), stream.Send, frame, "dispatcher watch write deadline expired")
 }
 
 // subscribeDispatches registers before the initial read. A reconnect wakes both
@@ -48,9 +50,12 @@ func (s *Service) subscribeDispatches(ctx context.Context, sessionID string) (<-
 	return changed, unsubscribe, nil
 }
 
-func dispatchFilter(filter *dispatcherpb.DispatchFilter) (*dispatcherpb.DispatchFilter, error) {
-	if filter == nil || len(filter.GetCommandIds()) > maxFilterCommands {
-		return nil, status.Error(codes.InvalidArgument, "dispatch filter is required and must name at most 1000 commands")
+func (s *Service) dispatchFilter(filter *dispatcherpb.DispatchFilter) (*dispatcherpb.DispatchFilter, error) {
+	if filter == nil {
+		return nil, status.Error(codes.InvalidArgument, "dispatch filter is required")
+	}
+	if limit := s.DispatchLimits.GetFilterCommands(); len(filter.GetCommandIds()) > int(limit) {
+		return nil, status.Errorf(codes.InvalidArgument, "dispatch filter must name at most %d commands", limit)
 	}
 	switch scope := filter.GetScope().(type) {
 	case *dispatcherpb.DispatchFilter_SessionId:
@@ -81,9 +86,14 @@ func (s *Service) WatchDispatches(request *dispatcherpb.WatchDispatchesRequest, 
 		if request.GetFilter() != nil {
 			return status.Error(codes.InvalidArgument, "dispatch workset cannot be combined with a filter")
 		}
-		return s.watchDispatchWorkset(ctx, caller, sessionID, request.GetResumeToken(), stream)
+		return s.watchDispatchWorkset(ctx, caller, sessionID, request.GetResumeToken(), request.GetAcceptDispatchLimits(), stream)
 	}
-	filter, err := dispatchFilter(request.GetFilter())
+	if limit := s.DispatchLimits.GetFilterCommands(); request.GetAcceptDispatchLimits() && len(request.GetFilter().GetCommandIds()) > int(limit) {
+		return s.sendWatchDispatch(ctx, stream, &dispatcherpb.WatchDispatchesResponse{
+			Frame: &dispatcherpb.WatchDispatchesResponse_FilterLimit{FilterLimit: limit},
+		})
+	}
+	filter, err := s.dispatchFilter(request.GetFilter())
 	if err != nil {
 		return err
 	}
@@ -116,7 +126,7 @@ func (s *Service) WatchDispatches(request *dispatcherpb.WatchDispatchesRequest, 
 			return watchEnd(ctx, leaseCtx, apiError(err))
 		}
 		for _, change := range batch.Changes {
-			if err := sendWatchDispatch(leaseCtx, stream, &dispatcherpb.WatchDispatchesResponse{
+			if err := s.sendWatchDispatch(leaseCtx, stream, &dispatcherpb.WatchDispatchesResponse{
 				Frame:       &dispatcherpb.WatchDispatchesResponse_Dispatch{Dispatch: change.Dispatch},
 				ResumeToken: resumetoken.Encode(change.Version, digest),
 			}); err != nil {
@@ -124,7 +134,7 @@ func (s *Service) WatchDispatches(request *dispatcherpb.WatchDispatchesRequest, 
 			}
 		}
 		if first || batch.Through > last {
-			if err := sendWatchDispatch(leaseCtx, stream, &dispatcherpb.WatchDispatchesResponse{
+			if err := s.sendWatchDispatch(leaseCtx, stream, &dispatcherpb.WatchDispatchesResponse{
 				Frame:       &dispatcherpb.WatchDispatchesResponse_CaughtUp{CaughtUp: &dispatcherpb.CaughtUp{}},
 				ResumeToken: resumetoken.Encode(batch.Through, digest),
 			}); err != nil {

@@ -299,6 +299,7 @@ class EnvironmentSandboxTemplate(Construct):
             environment=config_pb2.Environment(
                 supervision="pid1",
                 executor=config_pb2.Executor(
+                    transport=self.env.pod_executor_transport,
                     shell=config_pb2.ExecutorShell(name="bash", path="/bin/bash"),
                     url=_EXECUTOR_URL,
                     owner=config_pb2.ExecutorOwner(

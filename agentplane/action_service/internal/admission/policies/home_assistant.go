@@ -48,7 +48,7 @@ func (HomeAssistantEntityControl) Type() store.PolicyKind {
 	return store.PolicyHomeAssistantEntityControl
 }
 
-func parseHomeAssistantEntityControl(spec *resourcepb.ActionPolicy, actions map[string]sets.Set[string]) (HomeAssistantEntityControl, error) {
+func parseHomeAssistantEntityControl(spec *resourcepb.ActionPolicy_EntityControl, actions map[string]sets.Set[string]) (HomeAssistantEntityControl, error) {
 	for group, names := range actions {
 		if unreviewed := names.Difference(sets.New(serviceCallAction)); unreviewed.Len() > 0 {
 			return HomeAssistantEntityControl{}, fmt.Errorf(

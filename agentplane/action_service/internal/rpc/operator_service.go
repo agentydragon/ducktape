@@ -2,6 +2,7 @@ package rpc
 
 import (
 	"context"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/operator_action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/grpcgate"
@@ -12,6 +13,7 @@ import (
 
 // OperatorService is the OperatorActionService server.
 type OperatorService struct {
+	WatchWriteTimeout time.Duration
 	operator_action_servicepb.UnimplementedOperatorActionServiceServer
 	store *store.Store
 	// updates wakes a watch of the MCP servers on each commit to a linkage: it listens on linkage.UpdatesChannel.

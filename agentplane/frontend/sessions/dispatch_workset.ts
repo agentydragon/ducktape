@@ -80,21 +80,24 @@ export async function readSelectedDispatchReceipts(
 function checkWorkset(snapshot: DispatchWorkset, sessionId: string): void {
   if (snapshot.sessionId !== sessionId) throw new Error("Dispatcher returned another Session's workset");
   const ids = new Set<string>();
+  // Older Dispatchers omit both bounds. Re-evaluate on each replacement, including lease renewals.
+  const activeLimit = snapshot.activeLimit ?? 1024;
+  const recentLimit = snapshot.recentPerCategoryLimit ?? 20;
   const groups = [
     {
       rows: snapshot.active,
-      limit: 1024,
+      limit: activeLimit,
       states: [DeliveryState.QUEUED_IN_DISPATCHER, DeliveryState.DELIVERING_TO_RUNNER],
     },
-    { rows: snapshot.recentIssues, limit: 20, states: [DeliveryState.FAILED, DeliveryState.UNKNOWN] },
+    { rows: snapshot.recentIssues, limit: recentLimit, states: [DeliveryState.FAILED, DeliveryState.UNKNOWN] },
     {
       rows: snapshot.recentAdmittedOrCancelled,
-      limit: 20,
+      limit: recentLimit,
       states: [DeliveryState.RUNNER_ADMITTED, DeliveryState.CANCELLED_IN_DISPATCHER],
     },
   ];
   for (const { rows, limit, states } of groups) {
-    if (rows.length > limit) throw new Error("Dispatcher workset exceeded its limit");
+    if (limit <= 0 || rows.length > limit) throw new Error("Dispatcher workset exceeded its limit");
     for (const item of rows) {
       if (!item.commandId || ids.has(item.commandId) || !states.includes(item.state)) {
         throw new Error("Dispatcher returned an invalid workset item");
@@ -114,7 +117,11 @@ export function watchDispatchWorkset(sessionId: string, publish: (view: WorksetV
     publish(view);
   };
   const stop = followConnect(
-    (options) => sessionDispatcherClient.watchDispatches({ worksetSessionId: sessionId, resumeToken: token }, options),
+    (options) =>
+      sessionDispatcherClient.watchDispatches(
+        { worksetSessionId: sessionId, resumeToken: token, acceptDispatchLimits: true },
+        options
+      ),
     {
       initialFrameTimeoutMs: INITIAL_WORKSET_TIMEOUT_MS,
       onFrame: (frame) => {

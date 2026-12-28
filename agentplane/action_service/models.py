@@ -6,6 +6,7 @@ from enum import StrEnum
 class PolicyKind(StrEnum):
     """The wire `type` of one Action policy kind."""
 
+    CALLER_IDENTITY = "caller_identity"
     EXACT_ACTIONS = "exact_actions"
     ARGUMENT_SCHEMA = "argument_schema"
     GITHUB_REPOSITORY = "github_repository"

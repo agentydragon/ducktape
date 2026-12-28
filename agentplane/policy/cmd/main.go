@@ -123,6 +123,7 @@ func run(c config) error {
 	if err != nil {
 		return err
 	}
+	api.WatchWriteTimeout = s.GetWatchWriteTimeout().AsDuration()
 	if err := api.ConfigureWorkloadWriters(c.workloadWriterNamespaces()); err != nil {
 		return err
 	}

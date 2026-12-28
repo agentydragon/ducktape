@@ -145,6 +145,7 @@ class PolicyController(Construct):
             },
             database_max_connections=_DATABASE_CONNECTIONS,
             binding_sweep_interval=_BINDING_SWEEP_INTERVAL,
+            watch_write_timeout=duration_pb2.Duration(seconds=5),
         )
         self.crossplane_provider_agentplane = crossplane_provider_agentplane
         settings_file = SettingsFile(

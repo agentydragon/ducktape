@@ -13,8 +13,8 @@ from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySet,
     PolicySetSpec,
     PolicySetSpecForProvider,
-    PolicySetSpecForProviderRules,
-    PolicySetSpecForProviderRulesMethods,
+    PolicySetSpecForProviderGrants,
+    PolicySetSpecForProviderGrantsHttpMethods,
 )
 from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import Role, RoleBinding, RolePolicyRule, Secret, ServiceAccount
@@ -24,7 +24,7 @@ from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecTargetDeletionPolicy,
 )
 
-from agentplane.action_service.policies.resources import parse_action_rule
+from agentplane.action_service.policies.resources import parse_action_grant
 from agentplane.action_service.sandbox.contract.actions import Action
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import agent_access_profiles as access, external_creds
@@ -96,12 +96,12 @@ HAKU_AGENT = StandingCaller(ServiceAccountRef(namespace=_NAMESPACE, name="haku-a
 # Pure-egress rules for assignable Kubernetes role sets that also grant API access.
 ASSIGNABLE_EGRESS_RULES = {
     access.COINBASE_POLICY: [
-        Rule.egress(hosts=["api.coinbase.com"], methods=[PolicySetSpecForProviderRulesMethods.GET])
+        Rule.egress(hosts=["api.coinbase.com"], methods=[PolicySetSpecForProviderGrantsHttpMethods.GET])
     ],
     access.OVH_BILLING_POLICY: [
         Rule.egress(
             hosts=["api.us.ovhcloud.com"],
-            methods=[PolicySetSpecForProviderRulesMethods.GET],
+            methods=[PolicySetSpecForProviderGrantsHttpMethods.GET],
             paths=["/1.0/auth/time", "/1.0/me/bill", "/1.0/me/bill/**", "/1.0/service", "/1.0/service/**"],
         )
     ],
@@ -171,7 +171,7 @@ def _policy_set(
     name: str,
     *,
     description: str,
-    rules: Sequence[PolicySetSpecForProviderRules],
+    rules: Sequence[PolicySetSpecForProviderGrants],
     git_owned_credentials: Sequence[str] = (),
 ) -> None:
     # The Action Service parses a rule more strictly than the CRD schema (an unknown policy
@@ -182,12 +182,12 @@ def _policy_set(
         name,
         metadata=ApiObjectMetadata(name=name, namespace=_NAMESPACE, annotations={"description": description}),
         spec=PolicySetSpec(
-            for_provider=PolicySetSpecForProvider(rules=rules),
+            for_provider=PolicySetSpecForProvider(grants=rules),
             reference_policies=follow_git_credentials(*git_owned_credentials),
         ),
     )
-    for rule in policy_set_object.to_json()["spec"]["forProvider"]["rules"]:
-        parse_action_rule(rule)
+    for rule in policy_set_object.to_json()["spec"]["forProvider"]["grants"]:
+        parse_action_grant(rule)
 
 
 def _exact_actions_policy_set(
@@ -196,7 +196,7 @@ def _exact_actions_policy_set(
     *,
     description: str,
     actions: Mapping[str, Sequence[str]],
-    additional_rules: Sequence[PolicySetSpecForProviderRules] = (),
+    additional_rules: Sequence[PolicySetSpecForProviderGrants] = (),
     git_owned_credentials: Sequence[str] = (),
 ) -> None:
     """Create a named staging PolicySet for an exact Action allowlist."""
@@ -698,7 +698,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
         metadata=ApiObjectMetadata(name=_GITHUB_DOWNLOADS_POLICY, namespace=_NAMESPACE),
         spec=PolicySetSpec(
             for_provider=PolicySetSpecForProvider(
-                rules=[
+                grants=[
                     Rule.egress(
                         hosts=[
                             "github.com",
@@ -710,7 +710,10 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
                             # Raw file content off a ref, e.g. `raw.githubusercontent.com/<owner>/<repo>/<ref>/<path>`.
                             "raw.githubusercontent.com",
                         ],
-                        methods=[PolicySetSpecForProviderRulesMethods.GET, PolicySetSpecForProviderRulesMethods.HEAD],
+                        methods=[
+                            PolicySetSpecForProviderGrantsHttpMethods.GET,
+                            PolicySetSpecForProviderGrantsHttpMethods.HEAD,
+                        ],
                     )
                 ]
             )
@@ -726,10 +729,10 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
         metadata=ApiObjectMetadata(name=MIMIR_READS_POLICY, namespace=_NAMESPACE),
         spec=PolicySetSpec(
             for_provider=PolicySetSpecForProvider(
-                rules=[
+                grants=[
                     Rule.egress(
                         hosts=[mimir.GATEWAY.fqdn],
-                        methods=[PolicySetSpecForProviderRulesMethods.GET],
+                        methods=[PolicySetSpecForProviderGrantsHttpMethods.GET],
                         paths=["/prometheus/api/v1/**"],
                         cluster_internal=True,
                     )
@@ -789,7 +792,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
         scope,
         "egresspolicy-ankiweb-sync",
         metadata=ApiObjectMetadata(name=ANKIWEB_SYNC_POLICY, namespace=_NAMESPACE),
-        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=[Rule.egress(hosts=["*.ankiweb.net"])])),
+        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(grants=[Rule.egress(hosts=["*.ankiweb.net"])])),
     )
     # haku-jupyter, Haku's notebook server, runs as this account too. It showed no public traffic through
     # haku-egress-proxy (2026-11-08/09), so these hosts are a starting point the operator widens: the package
@@ -801,7 +804,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
         metadata=ApiObjectMetadata(name=HAKU_NOTEBOOK_FETCH_POLICY, namespace=_NAMESPACE),
         spec=PolicySetSpec(
             for_provider=PolicySetSpecForProvider(
-                rules=[
+                grants=[
                     Rule.egress(
                         hosts=[
                             # keep-sorted start
@@ -814,7 +817,10 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
                             "registry.npmjs.org",
                             # keep-sorted end
                         ],
-                        methods=[PolicySetSpecForProviderRulesMethods.GET, PolicySetSpecForProviderRulesMethods.HEAD],
+                        methods=[
+                            PolicySetSpecForProviderGrantsHttpMethods.GET,
+                            PolicySetSpecForProviderGrantsHttpMethods.HEAD,
+                        ],
                     )
                 ]
             )
@@ -846,7 +852,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
         metadata=ApiObjectMetadata(name=HAKU_GITLAB_CI_BUILD_FETCH_POLICY, namespace=_NAMESPACE),
         spec=PolicySetSpec(
             for_provider=PolicySetSpecForProvider(
-                rules=[
+                grants=[
                     Rule.egress(
                         hosts=[
                             # keep-sorted start
@@ -864,7 +870,10 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
                             "releases.bazel.build",
                             # keep-sorted end
                         ],
-                        methods=[PolicySetSpecForProviderRulesMethods.GET, PolicySetSpecForProviderRulesMethods.HEAD],
+                        methods=[
+                            PolicySetSpecForProviderGrantsHttpMethods.GET,
+                            PolicySetSpecForProviderGrantsHttpMethods.HEAD,
+                        ],
                     )
                 ]
             )

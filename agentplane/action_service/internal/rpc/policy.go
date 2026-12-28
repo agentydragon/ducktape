@@ -55,7 +55,7 @@ func (s *Service) actionPolicy(ctx context.Context, account *identitypb.ServiceA
 	case subject == nil:
 		return nil, invalidRequest("an operator must name a ServiceAccount or Identity")
 	}
-	return policyview.View(s.policy, subject, viewer), nil
+	return policyview.View(s.policy, subject, viewer, s.catalog), nil
 }
 
 // WatchActionPolicy follows the same view and authorization as GetActionPolicy. Subscribing before each read
@@ -75,7 +75,7 @@ func (s *Service) WatchActionPolicy(request *action_servicepb.WatchActionPolicyR
 			return err
 		}
 		if !proto.Equal(previous, current) {
-			if err := send(ctx, writeCtx, s.gate, stream, &action_servicepb.WatchActionPolicyResponse{ActionPolicy: current}); err != nil {
+			if err := send(ctx, writeCtx, s.gate, s.WatchWriteTimeout, stream, &action_servicepb.WatchActionPolicyResponse{ActionPolicy: current}); err != nil {
 				return err
 			}
 			previous = current
