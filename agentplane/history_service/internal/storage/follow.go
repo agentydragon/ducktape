@@ -21,6 +21,11 @@ const (
 	FollowBytesLimit       = 1 << 20
 )
 
+// FollowLimits bounds a Follow read. MaxBytes allows one oversized entry to advance the cursor.
+type FollowLimits struct {
+	Entries, Settlements, MaxBytes int
+}
+
 // ErrOutOfRange means a resume cursor is beyond the Session's committed prefix.
 var ErrOutOfRange = errors.New("cursor beyond committed history")
 
@@ -96,6 +101,7 @@ func (s *Store) ResolveFollowStart(ctx context.Context, sessionID uuid.UUID, req
 // committed tail; through cursors still cover them. Its budgets cut the page's bodies and leave out deltas past
 // them, so each page must continue from the last one's ThroughCursor. A nil view filters nothing.
 func (s *Store) ReadFollowEntries(ctx context.Context, sessionID uuid.UUID, after uint64, kinds []historypb.EventKind, includeSettlements bool, view *FollowView) (FollowPage, error) {
+	limits := s.options.FollowLimits
 	var page FollowPage
 	err := postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		var err error
@@ -110,14 +116,14 @@ func (s *Store) ReadFollowEntries(ctx context.Context, sessionID uuid.UUID, afte
 				return invalid("event kind")
 			}
 		}
-		references, err := eventReferences(ctx, tx, sessionID, after, page.LastCursor, kinds, FollowEntriesLimit+1, false)
+		references, err := eventReferences(ctx, tx, sessionID, after, page.LastCursor, kinds, limits.Entries+1, false)
 		if err != nil {
 			return err
 		}
 		count, size := 0, 32
 		for _, reference := range references {
 			indexedSize := reference.size
-			if count == FollowEntriesLimit || (count > 0 && size+indexedSize+6 > FollowBytesLimit) {
+			if count == limits.Entries || (count > 0 && size+indexedSize+6 > limits.MaxBytes) {
 				break
 			}
 			count++
@@ -143,7 +149,7 @@ func (s *Store) ReadFollowEntries(ctx context.Context, sessionID uuid.UUID, afte
 				SessionID:     sessionID,
 				AfterCursor:   int64(after),
 				ThroughCursor: int64(page.ThroughCursor),
-				PageSize:      int32(FollowSettlementsLimit + 1),
+				PageSize:      int32(limits.Settlements + 1),
 			})
 			if err != nil {
 				return err
@@ -151,7 +157,7 @@ func (s *Store) ReadFollowEntries(ctx context.Context, sessionID uuid.UUID, afte
 			var overflowCursor uint64
 			for _, followEntriesRow := range settlements {
 				completionCursor := uint64(followEntriesRow.CompletionCursor)
-				if len(page.Settlements) == FollowSettlementsLimit {
+				if len(page.Settlements) == limits.Settlements {
 					overflowCursor = completionCursor
 					break
 				}
@@ -194,14 +200,14 @@ func (s *Store) ReadFollowEntries(ctx context.Context, sessionID uuid.UUID, afte
 	return page, err
 }
 
-// ContextFrames splits context entries and their cuts into frames of at most FollowEntriesLimit entries or
-// FollowBytesLimit bytes, one oversized entry alone.
-func ContextFrames(entries []*eventlogpb.EventEntry, cuts []*historypb.BodyCut) []*historypb.WindowContext {
+// ContextFrames splits context entries and their cuts using the same limits as follow reads.
+func (s *Store) ContextFrames(entries []*eventlogpb.EventEntry, cuts []*historypb.BodyCut) []*historypb.WindowContext {
+	limits := s.options.FollowLimits
 	var frames []*historypb.WindowContext
 	size := 0
 	for _, entry := range entries {
 		entrySize := proto.Size(entry) + 6
-		if count := len(frames); count == 0 || len(frames[count-1].GetEntries()) == FollowEntriesLimit || size+entrySize > FollowBytesLimit {
+		if count := len(frames); count == 0 || len(frames[count-1].GetEntries()) == limits.Entries || size+entrySize > limits.MaxBytes {
 			frames, size = append(frames, &historypb.WindowContext{}), 32
 		}
 		frame := frames[len(frames)-1]
@@ -241,11 +247,12 @@ func NewFollowView(filter *historypb.ViewFilter, after uint64, windowHeld bool) 
 // reconciliations, and what these depend on, under the view's budgets. ThroughCursor is start once none remain. Pages
 // must share the view's start.
 func (s *Store) ReadFollowContext(ctx context.Context, sessionID uuid.UUID, kinds []historypb.EventKind, view *FollowView, after, start uint64) (FollowPage, error) {
+	limits := s.options.FollowLimits
 	page := FollowPage{ThroughCursor: start}
 	if after >= start || (len(view.followed()) == 0 && !view.sendsWindow()) {
 		return page, nil
 	}
-	request := pageRequest{limit: FollowEntriesLimit, kinds: kinds, view: view.filter}
+	request := pageRequest{limit: limits.Entries, kinds: kinds, view: view.filter}
 	err := postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		var err error
 		if page.LastCursor, err = s.visibleLastCursor(ctx, tx, sessionID); err != nil {
@@ -298,7 +305,7 @@ func (s *Store) ReadFollowContext(ctx context.Context, sessionID uuid.UUID, kind
 		more := false
 		if window.first <= window.last && len(window.kinds) > 0 {
 			budget.startRun(window.first)
-			if entries, more, err = windowEntries(ctx, tx, sessionID, window, request, FollowEntriesLimit, budget); err != nil {
+			if entries, more, err = windowEntries(ctx, tx, sessionID, window, request, limits.Entries, budget); err != nil {
 				return err
 			}
 		}
@@ -318,7 +325,7 @@ func (s *Store) ReadFollowContext(ctx context.Context, sessionID uuid.UUID, kind
 		slices.SortFunc(entries, func(a, b *eventlogpb.EventEntry) int { return compareCursors(a.GetCursor(), b.GetCursor()) })
 		size := 32
 		for count, entry := range entries {
-			if size += proto.Size(entry) + 6; count > 0 && size > FollowBytesLimit {
+			if size += proto.Size(entry) + 6; count > 0 && size > limits.MaxBytes {
 				entries, through = entries[:count], entries[count-1].GetCursor()
 				break
 			}

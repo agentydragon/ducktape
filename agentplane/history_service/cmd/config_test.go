@@ -127,6 +127,28 @@ func TestSettingsFileValuesIgnoreGenericEnvironmentOverrides(t *testing.T) {
 	}
 }
 
+func TestFollowLimits(t *testing.T) {
+	c, err := loadTestConfig(t, requiredFile+"follow_limits: {entries: 7, settlements: 2, max_bytes: 64}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if limits := c.settings.GetFollowLimits(); limits.GetEntries() != 7 || limits.GetSettlements() != 2 || limits.GetMaxBytes() != 64 {
+		t.Fatalf("follow limits: %v", limits)
+	}
+	for _, invalid := range []string{
+		"{entries: 1, settlements: 1}",
+		"{entries: 0, settlements: 1, max_bytes: 1}",
+		"{entries: 1, settlements: -1, max_bytes: 1}",
+		"{entries: 1, settlements: 1, max_bytes: 0}",
+		"{entries: 2147483647, settlements: 1, max_bytes: 1}",
+		"{entries: 1, settlements: 2147483647, max_bytes: 1}",
+	} {
+		if _, err := loadTestConfig(t, requiredFile+"follow_limits: "+invalid+"\n"); err == nil {
+			t.Errorf("accepted follow_limits: %s", invalid)
+		}
+	}
+}
+
 func TestNativeFrameReadBatchSizeLoadsFromFileAndIgnoresEnvironment(t *testing.T) {
 	fileSetting := requiredFile + "native_frame_read_batch_size: 17\n"
 	c, err := loadTestConfig(t, fileSetting)
