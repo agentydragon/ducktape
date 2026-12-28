@@ -122,7 +122,9 @@ export function BackToThread({ session, id }: { session: string; id: string }): 
       style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
     >
       <IconMessages aria-hidden="true" />
-      <span c="dimmed">{title}</span>
+      <Text component="span" c="dimmed">
+        {title}
+      </Text>
       <IconArrowLeft aria-hidden="true" />
     </Anchor>
   );
@@ -644,7 +646,9 @@ function InspectLink({
       style={{ display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}
     >
       <IconLogs aria-hidden="true" />
-      <span c="dimmed">{titleText ?? session}</span>
+      <Text component="span" c="dimmed">
+        {titleText ?? session}
+      </Text>
       <IconArrowRight aria-hidden="true" />
     </Anchor>
   );
