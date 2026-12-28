@@ -544,12 +544,12 @@ func stringLists(lists map[string]*structpb.ListValue) bool {
 
 func validateRules(rules []*resourcepb.Grant) error {
 	if len(rules) < 1 || len(rules) > 256 {
-		return status.Error(codes.InvalidArgument, "a PolicySet needs 1 to 256 rules")
+		return status.Error(codes.InvalidArgument, "a PolicySet needs 1 to 256 grants")
 	}
-	for _, rule := range rules {
+	for i, rule := range rules {
 		valid := false
 		if err := grants.Check(rule); err != nil {
-			return status.Error(codes.InvalidArgument, err.Error())
+			return status.Errorf(codes.InvalidArgument, "grants[%d]: %v", i, err)
 		}
 		switch p := rule.GetPermission().(type) {
 		case *resourcepb.Grant_Http:
@@ -560,8 +560,19 @@ func validateRules(rules []*resourcepb.Grant) error {
 			valid = err == nil
 		case *resourcepb.Grant_AutoApprove:
 			policy := p.AutoApprove
-			valid = grants.CheckAction(policy) == nil && resolution.ValidExecutionProfileID(policy) &&
-				stringLists(policy.Actions) && stringLists(policy.GetHomeAssistantEntityControl().GetEntities())
+			if err := grants.CheckAction(policy); err != nil {
+				return status.Errorf(codes.InvalidArgument, "grants[%d].autoApprove: %v", i, err)
+			}
+			if !resolution.ValidExecutionProfileID(policy) {
+				return status.Errorf(codes.InvalidArgument, "grants[%d].autoApprove.executionProfileId: invalid profile ID", i)
+			}
+			if !stringLists(policy.Actions) {
+				return status.Errorf(codes.InvalidArgument, "grants[%d].autoApprove.actions: expected lists of strings", i)
+			}
+			if !stringLists(policy.GetHomeAssistantEntityControl().GetEntities()) {
+				return status.Errorf(codes.InvalidArgument, "grants[%d].autoApprove.homeAssistantEntityControl.entities: expected lists of strings", i)
+			}
+			valid = true
 		case *resourcepb.Grant_Session:
 			_, err := sessionrule.ParseRule(rule)
 			valid = err == nil
@@ -598,7 +609,7 @@ func validateRules(rules []*resourcepb.Grant) error {
 			}
 		}
 		if !valid {
-			return status.Errorf(codes.InvalidArgument, "invalid policy grant %T", rule.GetPermission())
+			return status.Errorf(codes.InvalidArgument, "grants[%d]: invalid %T", i, rule.GetPermission())
 		}
 	}
 	return nil
