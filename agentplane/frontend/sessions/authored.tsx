@@ -339,7 +339,11 @@ function ThreadActions({
             </ActionIcon>
           </Menu.Target>
           <Menu.Dropdown>
-            <Menu.Item disabled={disabled} onClick={activate}>
+            <Menu.Item
+              disabled={disabled}
+              leftSection={closed ? <IconArchiveOff /> : <IconArchive />}
+              onClick={activate}
+            >
               {label}
             </Menu.Item>
           </Menu.Dropdown>
