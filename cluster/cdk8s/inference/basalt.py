@@ -48,7 +48,8 @@ def _router_config() -> str:
                     "vram-reserve-mib": 1792,
                     "max-context": BASALT_CONTEXT_TOKENS,
                     "kv": "int8",
-                    # RAM parked-conversation tier, sized 2026-12-28 from the 13 global layers' int8
+                    # RAM parked-conversation tier for Muse Glimmer 1.5 30B NVFP4 (basalt-muse,
+                    # muse-glimmer-1.5-30b-nvfp4-1m), sized 2026-12-28 from its 13 global layers' int8
                     # KV cost (~6.9 KiB/position, 13 x 2 x 288 B): a 455k-token conversation parks at
                     # ~3 GiB, the median cold prompt (183k) at ~1.2 GiB. 6144 MiB per replica holds two
                     # maximum-size conversations; 4 slots covers bursts beyond the 2 running slots.

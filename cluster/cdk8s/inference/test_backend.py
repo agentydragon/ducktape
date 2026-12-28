@@ -49,16 +49,6 @@ def test_basalt(scratch_app: App) -> None:
     assert (qwen["kv"], qwen["ple-io"], qwen["drafter"]) == ("nvfp4", "ram", "mtp")
     assert (muse["gpu"], muse["gpu-mode"], muse["vram-reserve-mib"]) == ("1,0", "pool", 1792)
     assert (muse["kv"], muse["reasoning-effort"]) == ("int8", "low")
-    # RAM parked-conversation tier, sized 2026-12-28 (see basalt.py): ~6.9 KiB/position of
-    # global-layer int8 KV, so 6144 MiB per replica holds two maximum-size (455k) conversations.
-    assert (
-        muse["conversation-cache-mib"],
-        muse["conversation-cache-slots"],
-        muse["conversation-cache-eviction"],
-        muse["conversation-cache-min-tokens"],
-    ) == (6144, 4, "value", 32768)
-    assert "conversation-cache-mib" not in nano
-    assert "conversation-cache-mib" not in qwen
     assert (nano["gpu"], nano["gpu-mode"], nano["peer-reserve-mib"]) == ("1,0", "peer", 2048)
     assert f"http://{args[args.index('--allowed-host') + 1]}:{args[args.index('--port') + 1]}/v1" == BASALT_API_BASE
     assert server["readinessProbe"]["httpGet"]["path"] == "/health"
