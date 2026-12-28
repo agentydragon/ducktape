@@ -5,6 +5,7 @@ from dataclasses import replace
 from cdk8s import ApiObjectMetadata, Size
 from cdk8s_plus_34 import ContainerResources, Cpu, CpuResources, MemoryResources
 from constructs import Construct
+from google.protobuf.duration_pb2 import Duration
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 
 from agentplane.controlplane.environments import config_pb2
@@ -78,6 +79,9 @@ class RuntimeGateway(Construct):
         settings = config_pb2.RuntimeGatewaySettings(
             rpc=certificate.spiffe_listener(gateway.pod_port),
             environments_target=environments.authority,
+            environments_min_connect_timeout=Duration(seconds=20),
+            http_read_header_timeout=Duration(seconds=10),
+            shutdown_timeout=Duration(seconds=5),
             environments_tls=certificate.client_tls(environment_service.server_uri(), client_uri=RUNTIME_PROXY_URI),
             runner_security=peertls_config_pb2.Security(
                 mtls=peertls_config_pb2.TLS(
