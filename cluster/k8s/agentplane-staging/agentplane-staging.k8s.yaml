@@ -17306,7 +17306,6 @@ data:
       - spiffe://agentplane/sessions
       - spiffe://agentplane/threads
     writer_services:
-      - spiffe://agentplane/actions
       - spiffe://agentplane/app
       - spiffe://agentplane/crossplane-provider-agentplane
     policy_manager_services:
