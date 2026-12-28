@@ -3,11 +3,10 @@ import GObject from "gi://GObject";
 import St from "gi://St";
 import Clutter from "gi://Clutter";
 
-import { DBusGetter, ViewDaemon } from "./dbus.js";
-import { DashboardViewLifecycle } from "./lifecycle.js";
+import { DBusGetter } from "./dbus.js";
+import { DashboardIndicator } from "./indicator.js";
 import { exportSpendShellTest } from "./spendTest.js";
 import { addDashboardMenuActions, dashboardStatusText, hasCurrentData, isConnecting } from "./status.js";
-import * as PanelMenu from "resource:///org/gnome/shell/ui/panelMenu.js";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 import { panelOrder } from "./panelOrder.js";
 
@@ -207,26 +206,9 @@ function formatSyncAge(timestamp) {
 }
 
 export const PlaidSpendIndicator = GObject.registerClass(
-  class PlaidSpendIndicator extends PanelMenu.Button {
+  class PlaidSpendIndicator extends DashboardIndicator {
     _init(settings, openPreferences, busAddress, session) {
-      super._init(0.0, "Plaid Spend", false);
-
-      this._settings = settings;
-      this._openPreferences = openPreferences;
-      this._session = session;
-      this._viewLifecycle = new DashboardViewLifecycle();
-      this._destroyed = false;
-      this._view = { cards: [], generated_at: null };
-      this._status = "starting";
-      this._error = "";
-      this._sourceHealth = "unknown";
-      this._sourceDetail = "";
-      this._observedAt = 0;
-      this._freshness = "unknown";
-      this._lastAttemptAt = 0;
-      this._nextRetryAt = 0;
-      this._hasView = false;
-      this._daemon = new ViewDaemon({
+      super._init("Plaid Spend", settings, openPreferences, session, {
         name: "works.allegedly.Dashboard",
         path: "/works/allegedly/Dashboard/Spend",
         interfaceFile: "spend.xml",
@@ -240,6 +222,10 @@ export const PlaidSpendIndicator = GObject.registerClass(
         onConnectError: this._daemonConnectFailed.bind(this),
         onReadError: this._daemonConnectFailed.bind(this),
       });
+      this._view = { cards: [], generated_at: null };
+      this._status = "starting";
+      this._error = "";
+      this._hasView = false;
       this._historyGetter = new DBusGetter("GetPaceHistory");
       this._history = null;
       this._historyError = false;
@@ -291,7 +277,7 @@ export const PlaidSpendIndicator = GObject.registerClass(
         return;
       }
 
-      this._daemon.connect();
+      this._connectDaemon();
       this._render();
     }
 
@@ -832,14 +818,8 @@ export const PlaidSpendIndicator = GObject.registerClass(
     }
 
     destroy() {
-      this._destroyed = true;
       this._stopTimingRefresh();
-      if (this._menuOpenId) this.menu.disconnect(this._menuOpenId);
       this._historyGetter.cancel();
-      this._daemon.destroy();
-      this._settings.disconnect(this._settingsChangedId);
-      this._unexportTestInterface?.();
-      this._unexportTestInterface = null;
       super.destroy();
     }
   }
