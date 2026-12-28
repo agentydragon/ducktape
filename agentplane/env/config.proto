@@ -345,6 +345,11 @@ message Executor {
     default = 32,
     (buf.validate.field).int32.gt = 0
   ];
+  // Admitted calls (including queued work) on each native or Codex connection.
+  int32 max_outstanding_calls_per_connection = 8 [
+    default = 64,
+    (buf.validate.field).int32.gt = 0
+  ];
 }
 
 // `companion` claims a separate container's executor through its ownership socket; `systemd` starts it in the guest.

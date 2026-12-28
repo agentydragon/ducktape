@@ -72,7 +72,7 @@ func executionRuntimeConfig(t *testing.T, url string, acquire func(context.Conte
 		if acquire != nil {
 			client = &delayedExecutorClient{ExecutorClient: client, acquire: acquire}
 		}
-		localAdapter, err := typedproxy.New(context.Background(), client, 32, func(ctx context.Context, _ *executorpb.ExecutionScope) error {
+		localAdapter, err := typedproxy.New(context.Background(), client, typedproxy.Limits{MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64}, func(ctx context.Context, _ *executorpb.ExecutionScope) error {
 			return nil
 		})
 		if err != nil {

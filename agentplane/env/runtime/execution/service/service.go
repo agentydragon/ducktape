@@ -184,11 +184,16 @@ func runWithReady(ctx context.Context, config Config, start backend.Start, ready
 	}
 	if config.Implementation == backend.ImplementationCodex {
 		executionAdapter, err = adapter.New(adapter.Config{
-			Context: lifetime, MaxOpenConnections: config.MaxOpenConnections, Admit: config.admit,
-			Acquire: func(context.Context) (string, error) { return config.ExecutorURL, nil },
+			Context: lifetime, Admit: config.admit,
+			MaxOpenConnections:               config.MaxOpenConnections,
+			MaxOutstandingCallsPerConnection: config.MaxOutstandingCallsPerConnection,
+			Acquire:                          func(context.Context) (string, error) { return config.ExecutorURL, nil },
 		})
 	} else {
-		executionAdapter, err = typedproxy.New(lifetime, executorpb.NewExecutorClient(backendConn), config.MaxOpenConnections, config.admit)
+		executionAdapter, err = typedproxy.New(lifetime, executorpb.NewExecutorClient(backendConn), typedproxy.Limits{
+			MaxOpenConnections:               config.MaxOpenConnections,
+			MaxOutstandingCallsPerConnection: config.MaxOutstandingCallsPerConnection,
+		}, config.admit)
 	}
 	if err != nil {
 		return err
