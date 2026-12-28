@@ -34,6 +34,11 @@ def _environment(created: EnvironmentTarget | BaseException) -> EnvironmentServi
 OWNED = EnvironmentTarget(name="owned-sandbox", uid="owned-uid")
 
 
+@pytest.fixture(autouse=True)
+def mock_launch_volumes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(central_sampler, "prepare_launch_volumes", AsyncMock())
+
+
 async def test_fresh_identity_can_reach_the_watch_after_initial_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
     environment = _environment(OWNED)
     create = cast(AsyncMock, environment.create_environment)

@@ -93,7 +93,7 @@ func New(
 		assignmentInterval: options.assignmentInterval,
 		watchWriteTimeout:  options.WatchWriteTimeout,
 		namespace:          namespace, objects: objects, identities: identities, claims: options.Claims, records: options.Records,
-		writes:       recordstore.Records{Store: options.Records, IndependentVolumeDefaults: options.IndependentVolumeDefaults},
+		writes:       recordstore.Records{Store: options.Records},
 		environments: environments, runtime: runtime,
 		lifecycle:              lifecycleManager,
 		runtimeDiagnostics:     options.RuntimeDiagnostics,
@@ -135,8 +135,8 @@ type Options struct {
 	DirectCreators    sets.Set[string]
 	ServiceLaunchers  sets.Set[string]
 	// WakeExecutors may call WakeEnvironment for the requester a waiting delivery names.
-	WakeExecutors             sets.Set[string]
-	IndependentVolumeDefaults bool
+	WakeExecutors sets.Set[string]
+
 	// TemplateWriters may read and write templates.
 	TemplateWriters    sets.Set[string]
 	StoragePoolWriters sets.Set[string]

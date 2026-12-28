@@ -350,8 +350,6 @@ def mount_settings(
             if env.resource_metrics_enabled
             else None
         ),
-        # Rendered only when set, like the other opt-in keys.
-        independent_volume_defaults=env.independent_volume_defaults or None,
         template_writers=sorted(template_writers),
         storage_pool_writers=sorted(env.storage_pool_writers),
     )

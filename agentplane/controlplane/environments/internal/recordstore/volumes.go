@@ -43,7 +43,7 @@ var ErrRetainedStore = errors.New("retained Session depends on this HarnessStore
 var ErrHarnessStoreIndexUnavailable = errors.New("Dispatcher continuation index requires verification")
 
 var (
-	ErrHarnessStoreRequired = errors.New("harness_store_uid is required for independent storage")
+	ErrHarnessStoreRequired = errors.New("harness_store_uid is required")
 	ErrWorkspaceRequired    = errors.New("workspace_volume_uid is required by this template")
 )
 
@@ -236,9 +236,9 @@ func (s *Store) VolumeIDs(ctx context.Context, after uuid.UUID, limit int) ([]uu
 
 // attachVolumes runs in the Sandbox insert transaction. Its row owns both
 // reservations until teardown removes it, including while suspended.
-func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *environmentapi.Environment, independent bool) error {
-	if !independent && sb.Spec.HarnessStoreUID == "" && sb.Spec.WorkspaceVolumeUID == "" {
-		return nil
+func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *environmentapi.Environment) error {
+	if sb.Spec.HarnessStoreUID == "" {
+		return ErrHarnessStoreRequired
 	}
 	tmpl, err := scanTemplate(q.VolumeTemplate(ctx, sb.Spec.Template))
 	if errors.Is(err, ErrTemplateNotFound) {
@@ -250,15 +250,8 @@ func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *environmentapi.En
 	if err := templatespec.ValidateTemplateSpec(&tmpl.Spec); err != nil {
 		return ErrVolumeConflict
 	}
-	// Validate the locked template only on new launches. Existing launch
-	// receipts may legitimately predate explicit Volume UIDs.
-	if independent {
-		if sb.Spec.HarnessStoreUID == "" {
-			return ErrHarnessStoreRequired
-		}
-		if tmpl.Spec.WorkspaceVolume != nil && sb.Spec.WorkspaceVolumeUID == "" {
-			return ErrWorkspaceRequired
-		}
+	if tmpl.Spec.WorkspaceVolume != nil && sb.Spec.WorkspaceVolumeUID == "" {
+		return ErrWorkspaceRequired
 	}
 	reserve := func(raw string, purpose volumepb.VolumePurpose, layout templatespec.VolumeLayout) (ClaimPin, error) {
 		id, err := uuid.Parse(raw)

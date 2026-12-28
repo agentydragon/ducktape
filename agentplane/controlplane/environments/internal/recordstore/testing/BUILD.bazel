@@ -10,9 +10,12 @@ go_library(
     deps = [
         "//agentplane/controlplane/environments/environmentapi",
         "//agentplane/controlplane/environments/internal/recordstore",
+        "//agentplane/controlplane/environments/templatespec",
+        "//agentplane/proto:volume_go_proto",
         "//agentplane/testing/postgres",
         "@com_github_google_uuid//:uuid",
         "@com_github_lib_pq//:pq",
+        "@io_k8s_api//core/v1:core",
         "@io_k8s_apimachinery//pkg/types",
     ],
 )

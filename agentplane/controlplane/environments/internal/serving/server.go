@@ -186,16 +186,16 @@ func New(
 	serviceOptions := environmentservice.Options{
 		WatchWriteTimeout: settings.GetWatchWriteTimeout().AsDuration(),
 		Claims:            claims, Records: records, WorkloadInspector: inspector, RegistrationWatch: policy,
-		ServiceReaders:            sets.New(settings.GetServiceReaders()...),
-		ServiceManagers:           sets.New(settings.GetServiceManagers()...),
-		VolumeManagers:            sets.New(settings.GetVolumeManagers()...),
-		DirectCreators:            sets.New(settings.GetDirectCreators()...),
-		ServiceLaunchers:          sets.New(settings.GetServiceLaunchers()...),
-		WakeExecutors:             sets.New(settings.GetWakeExecutors()...),
-		IndependentVolumeDefaults: settings.GetIndependentVolumeDefaults(),
-		TemplateWriters:           sets.New(settings.GetTemplateWriters()...),
-		StoragePoolWriters:        sets.New(settings.GetStoragePoolWriters()...),
-		MinimumIdleSuspendAfter:   settings.GetMinimumIdleSuspendAfter().AsDuration(),
+		ServiceReaders:   sets.New(settings.GetServiceReaders()...),
+		ServiceManagers:  sets.New(settings.GetServiceManagers()...),
+		VolumeManagers:   sets.New(settings.GetVolumeManagers()...),
+		DirectCreators:   sets.New(settings.GetDirectCreators()...),
+		ServiceLaunchers: sets.New(settings.GetServiceLaunchers()...),
+		WakeExecutors:    sets.New(settings.GetWakeExecutors()...),
+
+		TemplateWriters:         sets.New(settings.GetTemplateWriters()...),
+		StoragePoolWriters:      sets.New(settings.GetStoragePoolWriters()...),
+		MinimumIdleSuspendAfter: settings.GetMinimumIdleSuspendAfter().AsDuration(),
 	}
 	if proxy != nil {
 		serviceOptions.RuntimeDiagnostics = proxy.server

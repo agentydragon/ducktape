@@ -38,7 +38,7 @@ from agentplane.system_tests.driver.identity import (
     create_scenario_identity,
     delete_scenario_identity,
 )
-from agentplane.system_tests.driver.native_platform import native_environment_client
+from agentplane.system_tests.driver.native_platform import native_environment_client, prepare_launch_volumes
 from agentplane.system_tests.driver.runtime_kind import RunnerCredentialKind, runner_credential_kind
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.system_tests.vm import boot_rcu
@@ -126,6 +126,7 @@ async def environment_scope(
                 "system_test.sandbox.create", attributes={"sandbox.name": name, "sandbox.template": template}
             ):
                 request = environment_service_pb2.CreateEnvironmentRequest(name=name, template=template)
+                await prepare_launch_volumes(cluster, request)
                 if preset is not None:
                     request.preset = preset
                 if idle_suspend_after_seconds is not None:

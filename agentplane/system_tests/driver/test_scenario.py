@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Literal, cast
-from unittest.mock import create_autospec
+from unittest.mock import AsyncMock, create_autospec
 from uuid import uuid4
 
 import pytest
@@ -68,6 +68,7 @@ def lifecycle(monkeypatch: pytest.MonkeyPatch) -> list[LifecycleEvent]:
     async def delete_identity(_cluster: Cluster, _identity: dict[str, str]) -> None:
         return None
 
+    monkeypatch.setattr(app_environment, "prepare_launch_volumes", AsyncMock())
     monkeypatch.setattr(app_environment, "create_scenario_identity", create_identity)
     monkeypatch.setattr(app_environment, "delete_scenario_identity", delete_identity)
 

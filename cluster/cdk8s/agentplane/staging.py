@@ -844,7 +844,6 @@ def environment() -> Environment:
         ),
         runtime_catalog=_RUNTIME_CATALOG,
         resource_metrics_enabled=True,
-        independent_volume_defaults=True,
         storage_pool_writers=frozenset({CROSSPLANE_PROVIDER_AGENTPLANE_URI}),
         volume_managers=frozenset({ACTIONS_URI}),
         direct_creators=frozenset({ACTIONS_URI}),

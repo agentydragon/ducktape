@@ -42,8 +42,8 @@ func claimingAccess(t *testing.T, identityNames ...string) (*Access, environment
 	return access, rows, fake, identities
 }
 
-func createRequest(identity auth.Identity) *environmentpb.CreateEnvironmentRequest {
-	return &environmentpb.CreateEnvironmentRequest{Name: "claimed", Template: "pod", ActingIdentityUid: identity.UID}
+func createRequest(t *testing.T, rows environmentRows, identity auth.Identity) *environmentpb.CreateEnvironmentRequest {
+	return &environmentpb.CreateEnvironmentRequest{Name: "claimed", Template: "pod", ActingIdentityUid: identity.UID, HarnessStoreUid: recordstoretesting.LaunchStorage(t, rows.store, namespace, "pod")}
 }
 
 func TestConcurrentRebindDoesNotReleaseWinningClaim(t *testing.T) {
@@ -79,7 +79,7 @@ func TestConcurrentRebindDoesNotReleaseWinningClaim(t *testing.T) {
 
 func TestCreateClaimsTheIdentityUnderTheNewEnvironmentKey(t *testing.T) {
 	access, rows, fake, identities := claimingAccess(t, "agent")
-	target, err := access.Create(t.Context(), createRequest(identities["agent"]))
+	target, err := access.Create(t.Context(), createRequest(t, rows, identities["agent"]))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestSetIdentityRequiresAnExactSelectedUID(t *testing.T) {
 
 func TestCreateRefusesIfTheObservedIdentityWasReplaced(t *testing.T) {
 	access, rows, fake, identities := claimingAccess(t, "agent")
-	request := createRequest(identities["agent"])
+	request := createRequest(t, rows, identities["agent"])
 	request.ActingIdentityUid = environmentUID
 	var invalid *InvalidEnvironmentError
 	if _, err := access.Create(t.Context(), request); !errors.As(err, &invalid) {
@@ -139,8 +139,9 @@ func TestCreateRefusesIfTheObservedIdentityWasReplaced(t *testing.T) {
 
 func TestCreateFailsClosedAndDeletesTheEnvironmentWhenTheClaimIsRefused(t *testing.T) {
 	access, rows, fake, identities := claimingAccess(t, "agent")
+	request := createRequest(t, rows, identities["agent"])
 	fake.SetUnavailable(true)
-	if _, err := access.Create(t.Context(), createRequest(identities["agent"])); err == nil {
+	if _, err := access.Create(t.Context(), request); err == nil {
 		t.Fatal("a Sandbox was created while PolicyService was unavailable")
 	}
 	if rows.read(t, "claimed").DeletionTimestamp == nil {
@@ -153,7 +154,7 @@ func TestCreateFailsClosedAndDeletesTheEnvironmentWhenTheClaimIsRefused(t *testi
 	if err := fake.DeleteIdentity(identities["agent"]); err != nil {
 		t.Fatal(err)
 	}
-	_, err := access.Create(t.Context(), createRequest(identities["agent"]))
+	_, err := access.Create(t.Context(), request)
 	var invalid *InvalidEnvironmentError
 	if !errors.As(err, &invalid) {
 		t.Fatalf("create on a dead incarnation = %v, want InvalidSandboxError", err)

@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
+
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 
@@ -185,12 +187,15 @@ func TestServiceManagerCreateAdmission(t *testing.T) {
 		{name: "manager-direct", actor: peertls.AppURI},
 		{name: "manager-action-origin", actor: peertls.AppURI, origin: true, code: codes.PermissionDenied},
 		{name: "launcher-direct", actor: peertls.ActionsURI, code: codes.PermissionDenied},
-		{name: "launcher-action-origin", actor: peertls.ActionsURI, origin: true},
+		{name: "launcher-action-origin", actor: peertls.ActionsURI, origin: true, code: codes.InvalidArgument},
 		{name: "reader-direct", actor: peertls.GitHubObserverURI, code: codes.PermissionDenied},
 		{name: "ungranted-direct", actor: peertls.CentralSamplerURI, code: codes.PermissionDenied},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			request := &environmentpb.CreateEnvironmentRequest{Name: tc.name, Template: "test", ActingIdentityUid: identity.UID}
+			if tc.code == codes.OK {
+				request.HarnessStoreUid = recordstoretesting.LaunchStorage(t, objects.rows, discoveryNamespace, request.Template)
+			}
 			if tc.origin {
 				request.LaunchOrigin = &environmentpb.EnvironmentLaunchOrigin{CallerIdentity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}, ActionGroup: "test"}
 			}

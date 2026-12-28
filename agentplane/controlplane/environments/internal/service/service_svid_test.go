@@ -97,16 +97,9 @@ func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 			CallerIdentity: &identitypb.Identity{Name: agent.Name, Uid: agent.UID}, ActionGroup: "group-a",
 		},
 	}
-	created, err := launcher.CreateEnvironment(t.Context(), launchRequest)
-	createdEnvironment := objects.environment(t, "service-created")
-	if err != nil || created.GetUid() != string(createdEnvironment.UID) {
-		t.Fatalf("service launcher create = %v, %v", created, err)
-	}
-	// The old writer included the caller name. A UID-only retry recovers its receipt.
-	launchRequest.LaunchOrigin.CallerIdentity.Name = ""
-	retried, err := launcher.CreateEnvironment(t.Context(), launchRequest)
-	if err != nil || !proto.Equal(created, retried) {
-		t.Fatalf("service launcher retry = %v, %v; want exact original target %v", retried, err, created)
+	// Launcher requests cannot supply Volume UIDs.
+	if _, err := launcher.CreateEnvironment(t.Context(), launchRequest); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("launcher without storage: %v", err)
 	}
 	operator := dial(operatorID)
 	response, err := operator.ResumeEnvironment(t.Context(), &environmentpb.ResumeEnvironmentRequest{EnvironmentUid: target.GetUid()})

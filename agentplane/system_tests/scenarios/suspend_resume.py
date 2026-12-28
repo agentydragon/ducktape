@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import subprocess
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID, uuid4
@@ -17,7 +16,6 @@ from agentplane.controlplane.session_dispatcher.client import EnvironmentControl
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.harness_host import harness_host_pb2
 from agentplane.proto import event_log_pb2, identity_pb2, session_pb2
-from agentplane.sandbox_resource import SANDBOX_UID_LABEL
 from agentplane.system_tests.driver.agent import (
     TURN_SECONDS,
     Agent,
@@ -29,6 +27,7 @@ from agentplane.system_tests.driver.app_environment import wait_until_running
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment import Environments
 from agentplane.system_tests.driver.executor import Executor
+from agentplane.system_tests.driver.native_platform import harness_claim
 from agentplane.system_tests.driver.offered_models import models_offered_for
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.suspension import assert_history_prefix, wait_until_suspended_without_pod
@@ -53,16 +52,14 @@ STANDING_INSTRUCTIONS = "SESSION_STANDING_ORDER: consult Agentplane before decla
 PLATFORM_INSTRUCTIONS = "# Agentplane environment"
 
 
-def _storage_volumes(cluster: Cluster, sandbox_uid: str) -> dict[str, tuple[str, str]]:
-    result = subprocess.run(
-        cluster.command("get", "pvc", "-o", "json"), capture_output=True, text=True, check=True, timeout=20
-    )
-    claims = [
-        claim
-        for claim in json.loads(result.stdout)["items"]
-        if claim["metadata"].get("labels", {}).get(SANDBOX_UID_LABEL) == sandbox_uid
-    ]
-    assert claims, "expected Sandbox-owned storage PVCs"
+async def _storage_volumes(
+    cluster: Cluster, view: environment_service_pb2.EnvironmentDescriptor
+) -> dict[str, tuple[str, str]]:
+    state = await harness_claim(cluster, view)
+    binding = view.observed_state.workspace_binding
+    workspace = await cluster.get_object("pvc", binding.name)
+    assert workspace["metadata"]["uid"] == binding.uid
+    claims = [state, workspace]
     for claim in claims:
         assert claim["status"]["phase"] == "Bound"
     return {claim["metadata"]["name"]: (claim["metadata"]["uid"], claim["spec"]["volumeName"]) for claim in claims}
@@ -130,7 +127,7 @@ class _ResumeRun:
             template=template,
             original_incarnation=incarnation,
             original_credential=credential,
-            storage_volumes=_storage_volumes(cluster, view.uid),
+            storage_volumes=await _storage_volumes(cluster, view),
         )
         run.save()
         return run
@@ -192,7 +189,7 @@ class _ResumeRun:
             assert len({agent.thread_id for agent in self.agents.values()}) == len(self.agents)
             await self.client.suspend_sandbox(self.view)
             await wait_until_suspended_without_pod(self.client, self.view)
-            assert _storage_volumes(self.cluster, self.view.uid) == self.storage_volumes
+            assert await _storage_volumes(self.cluster, self.view) == self.storage_volumes
             for harness, agent in self.agents.items():
                 self.suspended_history[harness] = await _committed_history(self.client, agent.thread_id)
                 assert_history_prefix(self.seeded_history[harness], self.suspended_history[harness])
@@ -217,7 +214,7 @@ class _ResumeRun:
             assert resumed.uid == self.view.uid
             assert resumed.kubernetes_diagnostics.HasField("pod")
             assert resumed.kubernetes_diagnostics.pod.uid != self.original_incarnation
-            assert _storage_volumes(self.cluster, self.view.uid) == self.storage_volumes
+            assert await _storage_volumes(self.cluster, self.view) == self.storage_volumes
             self.view = resumed
             self.resumed_incarnation = resumed.kubernetes_diagnostics.pod.uid
             self.checks.append("same_sandbox_new_incarnation_same_volumes")

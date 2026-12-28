@@ -207,23 +207,17 @@ HarnessStore even after the Environment is deleted or the Session is archived.
 HarnessStore deletion returns `Unavailable` until the Dispatcher migration verifies
 the continuation index and enforces it on writes.
 
-Direct managers may set `workspace_volume_uid` and/or `harness_store_uid` on
-`CreateEnvironment`.
 Each supplied Volume must have a pinned claim in the managed namespace and match
 the purpose and layout of its template slot. Its own storage class and size apply.
-With `environment_service.independent_volume_defaults` enabled, new Environments
-require `harness_store_uid` and, for a template declaring a workspace,
+New Environments require `harness_store_uid` and, for a template declaring a workspace,
 `workspace_volume_uid`. Allocate each new Volume in a pool with `CreateVolume`
 or reuse a compatible retained Volume. The service checks the locked template
 before reserving either slot. It never allocates independent Volumes at launch.
 An exact retry of an older launch still returns its recorded result.
 
 The legacy `orchestration_v1/launch_sandbox` request omits both UIDs and
-cannot create a new Environment in this mode. Use the app or a reviewed
+cannot create a new Environment. Use the app or a reviewed
 `environments/create` with the explicit pair and an existing Identity.
-
-This option defaults off, leaving omitted slots on the template claim lifecycle. Changing it does not
-migrate existing Environments.
 
 The Environment insert reserves both requested Volumes atomically. Reservations are
 exclusive and immutable through suspension and teardown. Removing the Environment row

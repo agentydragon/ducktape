@@ -329,7 +329,7 @@ func TestDirectCreatorOwnsOnlyItsPairedCreates(t *testing.T) {
 	create(origin, codes.PermissionDenied)
 	origin.Name = "launched"
 	origin.WorkspaceVolumeUid, origin.HarnessStoreUid = "", ""
-	check(broker, create(origin, codes.OK), codes.PermissionDenied)
+	create(origin, codes.InvalidArgument)
 	for _, uid := range []string{"", uuid.Nil.String(), "{" + req.WorkspaceVolumeUid + "}", req.HarnessStoreUid} {
 		bad := proto.CloneOf(req)
 		bad.WorkspaceVolumeUid = uid

@@ -23,12 +23,7 @@ async def test_environment_identity_change_obeys_real_gateway_and_the_stopped_st
     assert identity.identity.uid
 
     initial = await gateway_access.policy_controller.create_identity("runner-identity", "Initial identity")
-    target = await sandbox.service.CreateEnvironment(
-        environment_service_pb2.CreateEnvironmentRequest(
-            name="runner", template=sandbox.template, acting_identity_uid=initial.identity.uid
-        ),
-        timeout=15,
-    )
+    target = await sandbox.create("runner", initial.identity.uid)
     await sandbox.run_pod(target)
     query = environment_service_pb2.GetEnvironmentRequest(environment_uid=target.uid)
     async with browser_app as (app, ingress):

@@ -41,7 +41,7 @@ from agentplane.system_tests.driver.environment_transport import EnvironmentServ
 from agentplane.system_tests.driver.fixture_database import psql_command
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, identity_ref, scenario_identity
 from agentplane.system_tests.driver.native_auth import NATIVE_CLIENT_NAME, NATIVE_CLIENT_SVID_SECRET
-from agentplane.system_tests.driver.native_platform import native_environment_client
+from agentplane.system_tests.driver.native_platform import native_environment_client, prepare_launch_volumes
 from agentplane.system_tests.driver.session_spec import environment_session_spec
 from agentplane.system_tests.driver.tls import service_credentials
 from agentplane.system_tests.driver.tracing import tracer
@@ -345,11 +345,11 @@ async def replica_dies_after_runtime_admission_and_peer_recovers_session(
         environment = await stack.enter_async_context(native_environment_client(cluster))
         identities = await stack.enter_async_context(AsyncExitStack())
         identity = await identities.enter_async_context(scenario_identity(cluster, sandbox, policies))
-        target_handle = await environment.create_environment(
-            environments_pb.CreateEnvironmentRequest(
-                name=sandbox, template=POD_TEMPLATE, acting_identity_uid=identity["uid"]
-            )
+        request = environments_pb.CreateEnvironmentRequest(
+            name=sandbox, template=POD_TEMPLATE, acting_identity_uid=identity["uid"]
         )
+        await prepare_launch_volumes(cluster, request)
+        target_handle = await environment.create_environment(request)
         uid = target_handle.uid
         evidence["sandbox_uid"] = uid
 
@@ -656,15 +656,15 @@ async def _wakes_only_opted_in_sandbox(
     # Closed in cleanup, after the Sandbox that acts as it.
     identities = AsyncExitStack()
     identity = await identities.enter_async_context(scenario_identity(cluster, sandbox, policies))
-    target_handle = await environment.create_environment(
-        environments_pb.CreateEnvironmentRequest(
-            name=sandbox,
-            template=POD_TEMPLATE,
-            acting_identity_uid=identity["uid"],
-            wake_on_send=True,
-            idle_suspend_after=Duration(seconds=20),
-        )
+    request = environments_pb.CreateEnvironmentRequest(
+        name=sandbox,
+        template=POD_TEMPLATE,
+        acting_identity_uid=identity["uid"],
+        wake_on_send=True,
+        idle_suspend_after=Duration(seconds=20),
     )
+    await prepare_launch_volumes(cluster, request)
+    target_handle = await environment.create_environment(request)
     uid = target_handle.uid
     evidence["sandbox_uid"] = uid
     cleaned = False
@@ -951,11 +951,11 @@ async def controller_succession(cluster: Cluster) -> None:
             scenario_identity(cluster, sandbox, list(LAUNCH_DEFAULT_POLICY_SETS))
         )
         async with native_environment_client(cluster) as environment:
-            target = await environment.create_environment(
-                environments_pb.CreateEnvironmentRequest(
-                    name=sandbox, template=POD_TEMPLATE, acting_identity_uid=identity["uid"]
-                )
+            request = environments_pb.CreateEnvironmentRequest(
+                name=sandbox, template=POD_TEMPLATE, acting_identity_uid=identity["uid"]
             )
+            await prepare_launch_volumes(cluster, request)
+            target = await environment.create_environment(request)
             initial = await environment.wait_for_environment(target, is_ready, timeout_s=BOUND_SECONDS)
             incarnation = initial.observed_state.runtime_incarnation_uid
             assert incarnation

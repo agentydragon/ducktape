@@ -188,7 +188,6 @@ py_library(
     srcs = ["suspend_resume.py"],
     deps = [
         ":runner_identity",
-        "//agentplane:sandbox_resource",
         "//agentplane/app/testing:client",
         "//agentplane/app/testing:history_reads",
         "//agentplane/controlplane/environments/api:environment_service_pb2",
@@ -203,6 +202,7 @@ py_library(
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/driver:environment",
         "//agentplane/system_tests/driver:executor",
+        "//agentplane/system_tests/driver:native_platform",
         "//agentplane/system_tests/driver:offered_models",
         "//agentplane/system_tests/driver:scripted_upstream",
         "//agentplane/system_tests/driver:suspension",
@@ -258,7 +258,6 @@ py_library(
     srcs = ["vm_sandbox_oom.py"],
     deps = [
         ":vm_sandbox",
-        "//agentplane:sandbox_resource",
         "//agentplane/app/testing:client",
         "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/controlplane/session_dispatcher:client",
@@ -272,6 +271,7 @@ py_library(
         "//agentplane/system_tests/driver:agent",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/driver:environment",
+        "//agentplane/system_tests/driver:native_platform",
         "//agentplane/system_tests/driver:scripted_upstream",
         "//agentplane/system_tests/driver:tracing",
         "//agentplane/system_tests/vm:configuration",

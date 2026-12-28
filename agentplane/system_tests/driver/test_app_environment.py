@@ -114,6 +114,7 @@ def identity_scope(monkeypatch: pytest.MonkeyPatch) -> None:
     async def fake_delete_identity(_cluster: Cluster, _identity: dict[str, str]) -> None:
         return None
 
+    monkeypatch.setattr(app_environment, "prepare_launch_volumes", AsyncMock())
     monkeypatch.setattr(app_environment, "create_scenario_identity", fake_create_identity)
     monkeypatch.setattr(app_environment, "delete_scenario_identity", fake_delete_identity)
 

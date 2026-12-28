@@ -510,10 +510,7 @@ async def seed_vmi(server: KubernetesApiServer, policy: PolicyController, identi
         }
     )
     await site.service.CreateEnvironmentTemplate(template, timeout=10)
-    sandbox = await site.service.CreateEnvironment(
-        env_pb.CreateEnvironmentRequest(name=ENVIRONMENT_A, template=template.name, acting_identity_uid=identity_uid),
-        timeout=10,
-    )
+    sandbox = await site.create(ENVIRONMENT_A, identity_uid, template=template.name)
     owner = policy_service_pb2.WorkloadRegistrationOwner(
         namespace=SANDBOX_NAMESPACE,
         name=ENVIRONMENT_A,

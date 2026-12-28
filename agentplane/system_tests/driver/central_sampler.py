@@ -35,7 +35,7 @@ from agentplane.system_tests.driver.identity import (
     identity_ref,
 )
 from agentplane.system_tests.driver.native_auth import RUNTIME_PROXY_TEST_READER_SECRET
-from agentplane.system_tests.driver.native_platform import native_environment_client
+from agentplane.system_tests.driver.native_platform import native_environment_client, prepare_launch_volumes
 from agentplane.system_tests.driver.tls import service_svid_credentials
 from agentplane.system_tests.driver.tracing import tracer
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -99,6 +99,7 @@ async def _owned_native_environment(
     async with AsyncExitStack() as cleanup:
         identity = await create_scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS))
         request = CreateEnvironmentRequest(name=name, template=template, acting_identity_uid=identity["uid"])
+        await prepare_launch_volumes(cluster, request)
         try:
             target = await environment.create_environment(request)
         except ServiceError as error:

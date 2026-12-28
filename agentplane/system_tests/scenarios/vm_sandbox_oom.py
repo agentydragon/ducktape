@@ -22,10 +22,10 @@ from agentplane.env.native.codex import wire
 from agentplane.env.native.codex.testing import frames, responses_sse
 from agentplane.harness_host import harness_host_pb2
 from agentplane.proto import identity_pb2, session_pb2
-from agentplane.sandbox_resource import SANDBOX_LABEL, SANDBOX_UID_LABEL
 from agentplane.system_tests.driver.agent import TURN_SECONDS, Agent, Turn
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment import VM_WORKING_DIRECTORY, Environments
+from agentplane.system_tests.driver.native_platform import harness_claim
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.system_tests.scenarios.vm_sandbox import _COMMAND_SLICE, _assert_native_service_cgroup
@@ -161,18 +161,15 @@ async def _command(
         return turn.result(), executed
 
 
-async def _capture_native_profile(cluster: Cluster, sandbox_name: str, sandbox_uid: str) -> Path:
+async def _capture_native_profile(cluster: Cluster, view: environment_service_pb2.EnvironmentDescriptor) -> Path:
     """Copy the selected guest's perf.data from its local-path state PVC before Sandbox teardown."""
-    claim = json.loads(await cluster.kubectl("get", "pvc", f"{sandbox_name}-state", "-o", "json"))
-    labels = claim["metadata"]["labels"]
-    assert labels[SANDBOX_LABEL] == sandbox_name
-    assert labels[SANDBOX_UID_LABEL] == sandbox_uid
+    claim = await harness_claim(cluster, view)
     volume = json.loads(await cluster.kubectl("get", "pv", claim["spec"]["volumeName"], "-o", "json"))
     assert volume["spec"]["claimRef"]["uid"] == claim["metadata"]["uid"]
     assert volume["spec"]["claimRef"]["namespace"] == cluster.namespace
     assert volume["spec"]["claimRef"]["name"] == claim["metadata"]["name"]
     source = Path((volume["spec"].get("hostPath") or volume["spec"]["local"])["path"])
-    output = undeclared_outputs_dir() / "vm-artifacts" / "profiles" / f"{sandbox_uid}.perf.data"
+    output = undeclared_outputs_dir() / "vm-artifacts" / "profiles" / f"{view.uid}.perf.data"
     output.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source / "testing" / "profiles" / "native-startup.perf.data", output)
     assert output.stat().st_size > 1024
@@ -306,7 +303,7 @@ async def codex_tool_oom(
         scenario_failed = sys.exc_info()[0] is not None
         try:
             if native_profile:
-                evidence["native_profile"] = str(await _capture_native_profile(cluster, view.name, str(view.uid)))
+                evidence["native_profile"] = str(await _capture_native_profile(cluster, view))
         except Exception as error:
             evidence["native_profile_error"] = repr(error)
             if not scenario_failed:

@@ -6,9 +6,11 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from typing import Any
 
 import grpc
 
+from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient, EnvironmentRunner
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.grpc.calls import ServiceError
@@ -139,6 +141,30 @@ async def template_writer_client(cluster: Cluster) -> AsyncIterator[EnvironmentS
     credentials = await service_svid_credentials(cluster, CROSSPLANE_PROVIDER_TEST_SVID_SECRET)
     async with native_environment_client(cluster, credentials) as environment:
         yield environment
+
+
+async def prepare_launch_volumes(cluster: Cluster, request: environment_service_pb2.CreateEnvironmentRequest) -> None:
+    """Resolve fixture storage with the template reader, then allocate as the lifecycle manager."""
+    async with template_writer_client(cluster) as templates:
+        template = await templates.get_template(request.template)
+    async with native_environment_client(cluster) as environment:
+        await environment.allocate_launch_volumes(request, template)
+
+
+async def harness_claim(cluster: Cluster, view: environment_service_pb2.EnvironmentDescriptor) -> dict[str, Any]:
+    """Resolve the retained store by UID and reject a same-name PVC replacement."""
+    uid = view.configuration.harness_store_uid
+    assert uid
+    async with native_environment_client(cluster) as environment:
+        response = await environment.unary(
+            environment.stub.GetVolume, environment_service_pb2.GetVolumeRequest(uid=uid)
+        )
+    store = response.volume
+    assert store.uid == uid
+    assert store.environment_uid == view.uid
+    claim = await cluster.get_object("pvc", store.kubernetes.claim_name)
+    assert claim["metadata"]["uid"] == store.kubernetes.claim_uid
+    return claim
 
 
 @asynccontextmanager

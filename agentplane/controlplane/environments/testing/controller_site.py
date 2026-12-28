@@ -14,6 +14,7 @@ from agentplane.net.peertls.config import SANDBOX_CONTROLLER_URI
 from agentplane.policy.api import policy_service_pb2
 from agentplane.policy.testing.policy_controller_process import PolicyController, PolicyControllers
 from agentplane.policy.testing.workload_registrations import issue_certificates
+from agentplane.proto import volume_pb2
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.tls import CertificateAuthority, make_ca
 
@@ -42,9 +43,35 @@ class ControllerSite(EnvironmentSite):
             return None
         return response.environment
 
-    async def create(self, name: str, identity_uid: str) -> pb.CreateEnvironmentResponse:
+    async def create(
+        self, name: str, identity_uid: str, *, template: str | None = None
+    ) -> pb.CreateEnvironmentResponse:
+        pool = await self.service.CreateStoragePool(
+            pb.CreateStoragePoolRequest(
+                name="controller-site",
+                idempotency_key="controller-site",
+                spec=pb.StoragePoolSpec(kubernetes=pb.KubernetesStoragePool(storage_class="test-storage")),
+            ),
+            timeout=10,
+        )
+        store = await self.service.CreateVolume(
+            pb.CreateVolumeRequest(
+                uid=str(uuid4()),
+                pool_uid=pool.pool.uid,
+                purpose=volume_pb2.VOLUME_PURPOSE_HARNESS_STORE,
+                layout=volume_pb2.VOLUME_LAYOUT_DIRECTORY_TREE,
+                capacity_bytes=1 << 30,
+            ),
+            timeout=10,
+        )
         return await self.service.CreateEnvironment(
-            pb.CreateEnvironmentRequest(name=name, template=self.template, acting_identity_uid=identity_uid), timeout=10
+            pb.CreateEnvironmentRequest(
+                name=name,
+                template=template or self.template,
+                acting_identity_uid=identity_uid,
+                harness_store_uid=store.volume.uid,
+            ),
+            timeout=10,
         )
 
     async def suspend(self, uid: str) -> None:

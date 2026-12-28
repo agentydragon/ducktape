@@ -153,7 +153,8 @@ func testEnvironment(name, uid string, mode environmentapi.OperatingMode) *envir
 
 func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 	access, rows := newAccess(t)
-	template, err := rows.store.CreateTemplate(t.Context(), "pod-template", &templatespec.EnvironmentTemplateSpec{Pod: &corev1.PodTemplateSpec{}}, nil)
+	uid := recordstoretesting.LaunchStorage(t, rows.store, namespace, "pod-template")
+	template, err := rows.store.Template(t.Context(), "pod-template")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,6 +164,7 @@ func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 		Preset: &preset, WakeOnSend: true,
 		IdleSuspendAfter: durationpb.New(time.Minute), InboxTags: []string{"team-b", "team-a", "team-b"},
 	}
+	request.HarnessStoreUid = uid
 	setCreateIdentityUID(t, access, request)
 	created, err := access.Create(context.Background(), request)
 	if err != nil {
@@ -209,6 +211,7 @@ func TestCreateRetryUsesItsPinnedReceiptAfterIdentityRemoval(t *testing.T) {
 	}
 	request := &environmentpb.CreateEnvironmentRequest{
 		Name: "created-sandbox", Template: "pod", ActingIdentityUid: identity.UID,
+		HarnessStoreUid: recordstoretesting.LaunchStorage(t, rows.store, namespace, "pod"),
 	}
 	created, err := access.Create(t.Context(), request)
 	if err != nil {
@@ -238,6 +241,7 @@ func TestLaunchCallerAttributionSurvivesIdentityReplacement(t *testing.T) {
 	}
 	request := &environmentpb.CreateEnvironmentRequest{
 		Name: "launched", Template: "pod", ActingIdentityUid: agent.UID,
+		HarnessStoreUid: recordstoretesting.LaunchStorage(t, rows.store, namespace, "pod"),
 		LaunchOrigin: &environmentpb.EnvironmentLaunchOrigin{
 			ActionGroup: "test", CallerIdentity: &identitypb.Identity{Uid: launcher.UID},
 			LauncherGrants: []string{"send_message"},
@@ -503,6 +507,7 @@ func isInvalid(err error) bool {
 func TestRetiredLaunchFieldOnlyRecoversAnExactReceipt(t *testing.T) {
 	access, rows := newAccess(t)
 	request := &environmentpb.CreateEnvironmentRequest{Name: "legacy", Template: "pod"}
+	request.HarnessStoreUid = recordstoretesting.LaunchStorage(t, rows.store, namespace, request.Template)
 	setCreateIdentityUID(t, access, request)
 	legacy := proto.CloneOf(request)
 	// Old CreateEnvironmentRequest field 7, a length-delimited script.
@@ -586,6 +591,7 @@ func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 	request := &environmentpb.CreateEnvironmentRequest{
 		Name: "unicode-sandbox", Template: "pod", InboxTags: []string{"<b>&amp;</b> snowman ☃ 😀"},
 	}
+	request.HarnessStoreUid = recordstoretesting.LaunchStorage(t, rows.store, namespace, request.Template)
 	setCreateIdentityUID(t, access, request)
 	created, err := access.Create(context.Background(), request)
 	if err != nil {
@@ -630,6 +636,7 @@ func TestCreateAdoptsItsOwnUncertainCreate(t *testing.T) {
 		Name: "uncertain", Template: "pod",
 		InboxTags: []string{"test\x00tag"},
 	}
+	request.HarnessStoreUid = recordstoretesting.LaunchStorage(t, rows.store, namespace, request.Template)
 	setCreateIdentityUID(t, access, request)
 	created, err := access.Create(t.Context(), request)
 	if err != nil {
@@ -667,6 +674,7 @@ func TestCreateReturnsPersistedIdentityAcrossUncertainWritesAndReplacement(t *te
 				return nil
 			}}, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 			request := &environmentpb.CreateEnvironmentRequest{Name: "created", Template: "pod"}
+			request.HarnessStoreUid = recordstoretesting.LaunchStorage(t, rows.store, namespace, request.Template)
 			setCreateIdentityUID(t, access, request)
 			target, err := access.Create(t.Context(), request)
 			if test.uncertain && test.replace {
@@ -692,6 +700,7 @@ func TestCreateDoesNotInferPersistenceFromAnUncertainWrite(t *testing.T) {
 		return context.DeadlineExceeded
 	}}, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 	request := &environmentpb.CreateEnvironmentRequest{Name: "created", Template: "pod"}
+	request.HarnessStoreUid = recordstoretesting.LaunchStorage(t, rows.store, namespace, request.Template)
 	setCreateIdentityUID(t, access, request)
 	target, err := access.Create(t.Context(), request)
 	if target != nil || !errors.Is(err, context.DeadlineExceeded) {

@@ -21,7 +21,7 @@ from agentplane.system_tests.driver.identity import (
     create_scenario_identity,
     delete_scenario_identity,
 )
-from agentplane.system_tests.driver.native_platform import NativeEnvironmentClients
+from agentplane.system_tests.driver.native_platform import NativeEnvironmentClients, prepare_launch_volumes
 from agentplane.system_tests.driver.tracing import tracer
 
 # gazelle:include_dep @pypi//protobuf
@@ -78,6 +78,7 @@ async def native_environment_scope(
             request = environment_service_pb2.CreateEnvironmentRequest(
                 name=name, template=template, acting_identity_uid=identity["uid"]
             )
+            await prepare_launch_volumes(cluster, request)
             target = await platform.environment.create_environment(request)
             # Record an acknowledged create before checking any further contract or waiting for Ready.
             remember_environment(owned, target)

@@ -11,13 +11,15 @@ from typing import Any, Self
 from uuid import uuid4
 
 import grpc
+from google.protobuf.json_format import MessageToDict
 from google.protobuf.message import Message
+from kubernetes.utils.quantity import parse_quantity
 
 from agentplane.controlplane.environments.api import environment_service_pb2, environment_service_pb2_grpc
 from agentplane.controlplane.environments.testing.environment_inventory import EnvironmentInventory
 from agentplane.controlplane.environments.testing.environment_ref import EnvironmentRef
 from agentplane.grpc.calls import call_unary, dial, raise_status
-from agentplane.proto import identity_pb2
+from agentplane.proto import identity_pb2, volume_pb2
 
 RECONNECT_PAUSE_SECONDS = 2.0
 REQUEST_TIMEOUT_SECONDS = 30.0
@@ -74,6 +76,44 @@ class EnvironmentServiceClient:
             ),
         )
         return response.pool.uid
+
+    async def allocate_launch_volumes(
+        self,
+        request: environment_service_pb2.CreateEnvironmentRequest,
+        template: environment_service_pb2.EnvironmentTemplate,
+    ) -> None:
+        """Fill missing slots once, before any launch retries. Reattachment keeps supplied UIDs."""
+        spec = MessageToDict(template.spec)
+        pools: dict[str, str] = {}
+
+        async def allocate(slot: str, purpose: volume_pb2.VolumePurpose) -> str:
+            declaration = spec[slot]
+            claim = declaration["claim"]
+            storage_class = claim["storageClassName"]
+            if storage_class not in pools:
+                pools[storage_class] = await self.create_storage_pool(storage_class)
+            layout = {
+                "DirectoryTree": volume_pb2.VOLUME_LAYOUT_DIRECTORY_TREE,
+                "BlockFilesystem": volume_pb2.VOLUME_LAYOUT_BLOCK_FILESYSTEM,
+                "RawDiskImage": volume_pb2.VOLUME_LAYOUT_RAW_DISK_IMAGE,
+            }[declaration["layout"]["type"]]
+            create = environment_service_pb2.CreateVolumeRequest(
+                uid=str(uuid4()),
+                purpose=purpose,
+                layout=layout,
+                pool_uid=pools[storage_class],
+                capacity_bytes=int(parse_quantity(claim["resources"]["requests"]["storage"])),
+            )
+            created = await self.unary(self.stub.CreateVolume, create)
+            volume = created.volume
+            if volume.uid != create.uid or volume.pool_uid != create.pool_uid or not volume.kubernetes.claim_uid:
+                raise RuntimeError(f"Missing or mismatched pinned {slot} for {request.name}")
+            return volume.uid
+
+        if not request.harness_store_uid:
+            request.harness_store_uid = await allocate("stateVolume", volume_pb2.VOLUME_PURPOSE_HARNESS_STORE)
+        if "workspaceVolume" in spec and not request.workspace_volume_uid:
+            request.workspace_volume_uid = await allocate("workspaceVolume", volume_pb2.VOLUME_PURPOSE_WORKSPACE)
 
     async def create_environment(
         self, request: environment_service_pb2.CreateEnvironmentRequest

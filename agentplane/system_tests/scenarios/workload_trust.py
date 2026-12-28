@@ -30,7 +30,11 @@ from agentplane.system_tests.driver.environment import ENVIRONMENT_RUNTIME_CONTA
 from agentplane.system_tests.driver.environment_cleanup import delete_environment
 from agentplane.system_tests.driver.environment_transport import is_ready
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, scenario_identity
-from agentplane.system_tests.driver.native_platform import native_environment_client, template_writer_client
+from agentplane.system_tests.driver.native_platform import (
+    native_environment_client,
+    prepare_launch_volumes,
+    template_writer_client,
+)
 from agentplane.system_tests.driver.tls import service_root_certificates
 from agentplane.system_tests.driver.workload_registrations import live_registration
 
@@ -291,11 +295,11 @@ async def a_cluster_ca_leaf_at_a_runner_address_is_refused_by_runtime_proxy(
         cleanup.push_async_callback(cluster.kubectl, "delete", "configmap", name, "--wait=false")
         template = await templates.create_template(name, spec)
         cleanup.push_async_callback(templates.delete_template, template)
-        target = await environment.create_environment(
-            environment_service_pb2.CreateEnvironmentRequest(
-                name=name, template=name, acting_identity_uid=identity["uid"]
-            )
+        request = environment_service_pb2.CreateEnvironmentRequest(
+            name=name, template=name, acting_identity_uid=identity["uid"]
         )
+        await prepare_launch_volumes(cluster, request)
+        target = await environment.create_environment(request)
         cleanup.push_async_callback(cluster.kubectl, "delete", "secret", name, "--wait=false")
         cleanup.push_async_callback(delete_environment, environment, target)
         # The Sandbox's registration, once issued, names the Runtime's URI and its own key pair's Secret.

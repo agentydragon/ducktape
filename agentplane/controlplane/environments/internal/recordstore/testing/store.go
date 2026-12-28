@@ -11,9 +11,12 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
+	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -212,4 +215,30 @@ func ChangeWithLostNotice(t *testing.T, db *sql.DB, environment *environmentapi.
 		WHERE datname = current_database() AND query ILIKE 'LISTEN %'`).Scan(&terminated); err != nil || terminated != 1 {
 		t.Fatalf("terminated %d listeners, %v; want the store's one", terminated, err)
 	}
+}
+
+// LaunchStorage installs a state-only Pod template and pins a fresh HarnessStore.
+func LaunchStorage(t *testing.T, store *recordstore.Store, namespace, template string) string {
+	t.Helper()
+	ctx := t.Context()
+	layout := templatespec.VolumeLayout{Type: templatespec.DirectoryTree}
+	spec := &templatespec.EnvironmentTemplateSpec{
+		Pod:         &corev1.PodTemplateSpec{},
+		StateVolume: templatespec.StateVolume{Name: "state", Layout: layout},
+	}
+	if _, err := store.CreateTemplate(ctx, template, spec, nil); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := store.CreateStoragePool(ctx, recordstore.StoragePool{Name: "launch", Kubernetes: recordstore.KubernetesPool{StorageClass: "fast"}}, "test", "launch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := store.CreatePoolVolume(ctx, recordstore.Volume{UID: uuid.New(), PoolUID: pool.UID, Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, Layout: layout, CapacityBytes: 1 << 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PinClaim(ctx, v.UID, recordstore.ClaimPin{Namespace: namespace, Name: "claim-" + v.UID.String(), UID: uuid.NewString()}); err != nil {
+		t.Fatal(err)
+	}
+	return v.UID.String()
 }

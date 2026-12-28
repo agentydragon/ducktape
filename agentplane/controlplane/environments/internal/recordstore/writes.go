@@ -40,10 +40,10 @@ var (
 // the creation time and no status, and sets sandbox to the record. It resolves the template name once in the insert
 // transaction; a name with no current template stays unresolved.
 func (s *Store) Create(ctx context.Context, environment *environmentapi.Environment) error {
-	return s.create(ctx, environment, false, nil)
+	return s.create(ctx, environment, nil)
 }
 
-func (s *Store) create(ctx context.Context, environment *environmentapi.Environment, independent bool, receipt *sqlcdb.ProjectCreateReceiptParams) error {
+func (s *Store) create(ctx context.Context, environment *environmentapi.Environment, receipt *sqlcdb.ProjectCreateReceiptParams) error {
 	if err := validateIdentityPin(environment); err != nil {
 		return err
 	}
@@ -76,8 +76,11 @@ func (s *Store) create(ctx context.Context, environment *environmentapi.Environm
 			return err
 		}
 		created.Spec.TemplateUID = templateUID
-		if err := attachVolumes(ctx, q, created, independent); err != nil {
-			return err
+		// Receiptless imports may represent historical template-owned PVCs.
+		if receipt != nil || created.Spec.HarnessStoreUID != "" || created.Spec.WorkspaceVolumeUID != "" {
+			if err := attachVolumes(ctx, q, created); err != nil {
+				return err
+			}
 		}
 		if err := projectCurrent(ctx, q, created); err != nil {
 			return err

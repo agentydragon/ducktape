@@ -3,7 +3,7 @@
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import cast
-from unittest.mock import create_autospec
+from unittest.mock import AsyncMock, create_autospec
 
 import pytest
 import pytest_bazel
@@ -15,6 +15,12 @@ from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient
 from agentplane.system_tests.driver.identity import ScenarioIdentity
 from agentplane.system_tests.driver.native_platform import NativeEnvironmentClients
+
+
+@pytest.fixture(autouse=True)
+def mock_launch_volumes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(native_environment, "prepare_launch_volumes", AsyncMock())
+
 
 # gazelle:include_dep @pypi//protobuf
 

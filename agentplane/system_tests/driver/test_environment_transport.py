@@ -12,7 +12,7 @@ from google.protobuf.empty_pb2 import Empty
 from google.protobuf.message import Message
 
 from agentplane.controlplane.environments.api import environment_service_pb2
-from agentplane.proto import identity_pb2
+from agentplane.proto import identity_pb2, volume_pb2
 from agentplane.system_tests.driver import environment_transport
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient
 
@@ -39,6 +39,47 @@ class _Stream:
 
     def cancel(self) -> None:
         self.cancelled = True
+
+
+async def test_allocate_launch_volumes_preserves_retained_store_and_pins_vm_workspace(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    template = environment_service_pb2.EnvironmentTemplate(name="vm")
+    template.spec.update(
+        {
+            "workspaceVolume": {
+                "claim": {"storageClassName": "loop", "resources": {"requests": {"storage": "512Mi"}}},
+                "layout": {"type": "BlockFilesystem", "filesystem": "ext4"},
+            }
+        }
+    )
+    request = environment_service_pb2.CreateEnvironmentRequest(name="next", template="vm", harness_store_uid="retained")
+
+    async def create(
+        spec: environment_service_pb2.CreateVolumeRequest, **_kwargs: object
+    ) -> environment_service_pb2.CreateVolumeResponse:
+        assert spec.pool_uid == "pool"
+        assert spec.layout == volume_pb2.VOLUME_LAYOUT_BLOCK_FILESYSTEM
+        assert spec.purpose == volume_pb2.VOLUME_PURPOSE_WORKSPACE
+        assert spec.capacity_bytes == 512 << 20
+        response = environment_service_pb2.CreateVolumeResponse()
+        response.volume.uid = spec.uid
+        response.volume.pool_uid = spec.pool_uid
+        response.volume.kubernetes.claim_uid = "pin"
+        return response
+
+    allocate = AsyncMock(side_effect=create)
+    stub = SimpleNamespace(CreateVolume=allocate)
+    monkeypatch.setattr(environment_transport.environment_service_pb2_grpc, "EnvironmentServiceStub", lambda _: stub)
+    client = EnvironmentServiceClient(cast(grpc.aio.Channel, object()))
+    pools = AsyncMock(return_value="pool")
+    monkeypatch.setattr(client, "create_storage_pool", pools)
+    await client.allocate_launch_volumes(request, template)
+    await client.allocate_launch_volumes(request, template)
+    assert request.harness_store_uid == "retained"
+    assert request.workspace_volume_uid
+    pools.assert_awaited_once_with("loop")
+    allocate.assert_awaited_once()
 
 
 async def test_environment_unary_and_watch_send_no_bearer(monkeypatch: pytest.MonkeyPatch) -> None:

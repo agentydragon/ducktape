@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/migrations"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
@@ -124,7 +125,7 @@ func TestVolumeReservationsFollowEnvironmentLifetime(t *testing.T) {
 		t.Fatalf("unsupported workspace: %v", err)
 	}
 	box.Spec.WorkspaceVolumeUID = ""
-	if err := s.create(ctx, box, true, nil); err != nil {
+	if err := s.Create(ctx, box); err != nil {
 		t.Fatal(err)
 	}
 	if !get(t, s, box).Spec.ScopeRuntimeState {
@@ -169,11 +170,11 @@ func TestIndependentVolumesRequireExplicitUIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 	box := testEnvironment("defaults", "", testTemplate, "")
-	if err := s.create(ctx, box, true, nil); !errors.Is(err, ErrHarnessStoreRequired) {
+	if err := (Records{Store: s}).CreateWithReceipt(ctx, box, "spiffe://agentplane/app", &environmentpb.CreateEnvironmentRequest{}); !errors.Is(err, ErrHarnessStoreRequired) {
 		t.Fatalf("missing HarnessStore: %v", err)
 	}
 	box.Spec.HarnessStoreUID = uuid.NewString()
-	if err := s.create(ctx, box, true, nil); !errors.Is(err, ErrWorkspaceRequired) {
+	if err := s.Create(ctx, box); !errors.Is(err, ErrWorkspaceRequired) {
 		t.Fatalf("missing workspace: %v", err)
 	}
 	if _, err := s.Get(ctx, box.Key()); !errors.Is(err, ErrNotFound) {

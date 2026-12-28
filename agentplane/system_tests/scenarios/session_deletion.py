@@ -36,7 +36,7 @@ from agentplane.system_tests.driver.environment_diagnostics import container_mou
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient, is_ready
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, identity_ref, scenario_identity
 from agentplane.system_tests.driver.native_auth import NATIVE_CLIENT_NAME, NATIVE_CLIENT_SVID_SECRET
-from agentplane.system_tests.driver.native_platform import native_environment_client
+from agentplane.system_tests.driver.native_platform import native_environment_client, prepare_launch_volumes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.session_spec import environment_session_spec
 from agentplane.testing.retry import assertion_attempts
@@ -73,20 +73,25 @@ async def _sandbox(
     # A replacement Sandbox of the same name gets its own Identity.
     async with (
         scenario_identity(cluster, f"{name}-{uuid4().hex[:6]}", policies) as identity,
-        _sandbox_as(environment, name, identity_ref(identity)) as target,
+        _sandbox_as(cluster, environment, name, identity_ref(identity)) as target,
     ):
         yield target, identity_ref(identity)
 
 
 @asynccontextmanager
 async def _sandbox_as(
-    environment: EnvironmentServiceClient, name: str, identity: identity_pb2.Identity, *, store_uid: str = ""
+    cluster: Cluster,
+    environment: EnvironmentServiceClient,
+    name: str,
+    identity: identity_pb2.Identity,
+    *,
+    store_uid: str = "",
 ) -> AsyncIterator[identity_pb2.EnvironmentTarget]:
-    target = await environment.create_environment(
-        environment_service_pb2.CreateEnvironmentRequest(
-            name=name, template=POD_TEMPLATE, acting_identity_uid=identity.uid, harness_store_uid=store_uid
-        )
+    request = environment_service_pb2.CreateEnvironmentRequest(
+        name=name, template=POD_TEMPLATE, acting_identity_uid=identity.uid, harness_store_uid=store_uid
     )
+    await prepare_launch_volumes(cluster, request)
+    target = await environment.create_environment(request)
     try:
         await environment.wait_for_environment(target, is_ready, timeout_s=ENVIRONMENT_READY_SECONDS)
         yield target
@@ -265,7 +270,9 @@ async def deployed_session_command_cannot_cross_deletion(
         identity = identity_ref(
             await stack.enter_async_context(scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS)))
         )
-        sandbox = await stack.enter_async_context(_sandbox_as(environment, name, identity, store_uid=store_uid))
+        sandbox = await stack.enter_async_context(
+            _sandbox_as(cluster, environment, name, identity, store_uid=store_uid)
+        )
         uid = sandbox.uid
         spec = environment_session_spec(
             name,
@@ -485,7 +492,9 @@ async def deployed_session_command_cannot_cross_deletion(
                 stack.enter_async_context(_sandbox(cluster, environment, name, list(LAUNCH_DEFAULT_POLICY_SETS)))
             )
             destination_ready = tasks.create_task(
-                stack.enter_async_context(_sandbox_as(environment, name + "-next", identity, store_uid=store_uid))
+                stack.enter_async_context(
+                    _sandbox_as(cluster, environment, name + "-next", identity, store_uid=store_uid)
+                )
             )
         replacement_target, replacement_identity = replacement_ready.result()
         destination = destination_ready.result()

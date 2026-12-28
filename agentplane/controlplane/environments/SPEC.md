@@ -109,7 +109,7 @@ execution requires the [identity_executor opt-in](runtimeproxy/SPEC.md#environme
   at creation. These keep their own names and UIDs, survive Environment deletion and never
   receive Environment ownership labels. The controller checks their recorded layout, claim
   UID and volume mode before startup. A pending PVC can wait for its first consumer.
-  With `environment_service.independent_volume_defaults`, supply a HarnessStore UID
+  Supply a HarnessStore UID
   and a workspace UID if the template declares a workspace. Allocate new
   Volumes in a pool before launching.
   The default creation and cleanup rules below apply to template-owned storage.
