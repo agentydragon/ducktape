@@ -14519,6 +14519,34 @@ spec:
       io.cilium.k8s.policy.serviceaccount: history-service
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
+  name: storage-pool-read
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    rules:
+      - operations:
+          - read
+        type: storage_pool
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicyBinding
+metadata:
+  name: storage-pool-read
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    policySets:
+      - storage-pool-read
+    subject:
+      allIdentities: true
+  referencePolicies:
+    policySets:
+      storage-pool-read:
+        resolve: Always
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: StoragePool
 metadata:
   name: hdd-local
