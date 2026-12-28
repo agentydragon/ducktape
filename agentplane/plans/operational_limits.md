@@ -1,9 +1,28 @@
 # Agentplane operational limits
 
-Use this checklist to review settings that require a rebuild to change. The values below are a
-snapshot of enforcement sites, including hard ceilings on otherwise configurable settings.
-When closing an item, link the deployed setting or record why the value should stay fixed.
-Check the [settings guidance](../AGENTS.md#settings) for validation and rollout requirements.
+## Burndown
+
+**17 of 17 capacity and timeout groups have settings on `devel`** (previously 7).
+Six API, storage and client groups still need review. Count each checklist row once,
+even if it covers multiple fields. A check means the settings merged. Track rollout
+and remaining fixed constraints separately.
+
+| Milestone                                                                      | Groups added | Capacity groups remaining |
+| ------------------------------------------------------------------------------ | -----------: | ------------------------: |
+| Executor connections, ingress, wake, calls, pools, workers and decision queues |            7 |                        10 |
+| Controller, upstream pools, credential refresh and Runtime startup             |            4 |                         6 |
+| Executor transport, egress database, gateway, sampler, MCP and watches         |            6 |                         0 |
+
+**Rollout check (2026-12-28):** Staging ConfigMaps contain all six service watch deadlines
+and the new egress, gateway, sampler, MCP and operator settings. At the initial check,
+all seven affected Deployments were Ready on images that predated those settings.
+Check the running image revision against each merge and verify the mounted settings
+before retiring compatibility defaults. For example, [#28640](https://github.com/agentydragon/ducktape/pull/28640) removed the earlier ingress,
+database pool, wake, worker and decision queue fallbacks after their rollout.
+
+Runtime is a separate rollout. The optional transport and deadline blocks stay absent
+until both current and rollback images can read them. Verify a fresh Pod and VM before
+enabling overrides. See the [settings guidance](../AGENTS.md#settings).
 
 ## Capacity and timeouts
 
@@ -17,16 +36,24 @@ return a 502 even when the model provider has spare capacity.
 - [x] [Database pools](https://github.com/agentydragon/ducktape/blob/4f8cd6feb8e6d6147563a459e28cf9abdc4889f3/agentplane/proto/database_pool.proto): [#28616](https://github.com/agentydragon/ducktape/pull/28616) added `max_open` and `max_idle` for nine serving pools, including separate read, fold and ingress pools in History.
 - [x] [Action worker](../action_service/config.proto): [#28627](https://github.com/agentydragon/ducktape/pull/28627) added `worker_timing` for the lease, sweep, heartbeat, health timeout, drain and stop windows.
 - [x] [Egress decisions](../egress/config.proto): [#28628](https://github.com/agentydragon/ducktape/pull/28628) added `decision_watch_queues` for the listener (2,048), subject subscriber (16) and watch subscriber (16).
-- [ ] [Native](../env/runtime/execution/typedproxy/proxy.go) and [Codex](../env/runtime/execution/adapter/sessions.go): Stream send timeout 10 s. Codex also has a 20 s dial, 4 queued notifications and 1 MiB frames.
-- [ ] [Egress database](../egress/internal/database/database.go): 2 s operation timeout. [Decision notifications](../egress/internal/history/changes.go) cap payloads at 7,000 bytes to stay below PostgreSQL’s limit.
-- [ ] [Egress upstreams](../egress/internal/proxy/upstreams.go): 256 cached upstream pools, 4 idle connections each, 90 s idle expiry, 10 s handshake. Evicts idle pools rather than rejecting the 257th upstream. [Cancel workers](../egress/internal/pgcancel/bus.go) capped at 32.
-- [ ] [Runtime startup](../env/runtime/internal/coordinator/serve.go) and [supervision](../env/runtime/supervision/command_socket.go): Session startup 90 s, command startup 30 s, command message 5 s, start message 1 MiB, command fencing 90 s.
-- [ ] [Environment controller](../controlplane/environments/internal/runtimecontrol/observer.go): Runtime watch heartbeat 30 s; [quiesce](../controlplane/environments/internal/runtimecontrol/quiescer.go) 30 s; [lifecycle patch](../controlplane/environments/lifecycle/policy.go) 5 attempts. Host resource batch 100, Prometheus reply 4 MiB.
-- [ ] [Action linkage](../action_service/internal/linkage/refresh.go): Refresh claim and sweep 30 s, exponential retry 30 s–15 min. Discovery 10 s / 1 MiB metadata, token request 15 s.
-- [ ] [Watch writes](../controlplane/session_dispatcher/dispatcher/watch.go): 5 s in dispatcher, environments, Actions, egress admin, MCP connections and policy; 10 s in Runtime session watch.
-- [ ] [Runtime gateway](../runtime_gateway/server.go): Probe/metrics header read 10 s, shutdown 5 s, gRPC minimum connect timeout 20 s.
-- [ ] [MCP client documents](../mcp_edge/internal/authserver/clients.go): 5 KiB and 10 s; upstream timeout 10 s. [Identity verifier](../identity/operator/verifier.go) key fetch 10 s.
-- [ ] [Sampler Code Mode](../sampler/internal/codemode/session.go): Frame 64 MiB, journal channel 256 events. [Content working set](../sampler/internal/sessionstore/internal/contentdb/working_set.go) 1 MiB / 1,024 entries, store batches 256.
+- [x] [Executor transport](../env/config.proto): [#28652](https://github.com/agentydragon/ducktape/pull/28652) added `environment.executor.transport`. Native and Codex sends default to 10 s, Codex dial to 20 s and its notification queue to 4.
+- [x] [Egress database](../egress/config.proto): [#28655](https://github.com/agentydragon/ducktape/pull/28655) added `database_operation_timeout` (2 s, including pool waits) and `pgcancel_worker_limit` (32, with 8 workers configured).
+- [x] [Egress upstreams](../egress/config.proto): [#28637](https://github.com/agentydragon/ducktape/pull/28637) added `upstream_pools` (256 pools, 4 idle connections each, 90 s idle expiry, 10 s handshake). Evicts idle pools rather than rejecting the 257th upstream.
+- [x] [Runtime startup and supervision](../env/config.proto): [#28639](https://github.com/agentydragon/ducktape/pull/28639) added `environment.deadlines`. Defaults: session startup 90 s, command startup 30 s, command message 5 s, fencing 90 s.
+- [x] [Environment controller](../controlplane/environments/config.proto): [#28636](https://github.com/agentydragon/ducktape/pull/28636) added `runtime_watch_heartbeat_timeout` and `quiesce_timeout` (30 s each).
+- [x] [Action linkage](../action_service/config.proto): [#28638](https://github.com/agentydragon/ducktape/pull/28638) added `linkage_timing` for the refresh claim and sweep (30 s), retry range (30 s–15 min), discovery (10 s) and token request (15 s).
+- [x] [Watch writes](../controlplane/session_dispatcher/config.proto): [#28661](https://github.com/agentydragon/ducktape/pull/28661) added `watch_write_timeout` (5 s) to dispatcher, environments, Actions, egress admin, MCP connections and policy. Runtime uses `deadlines.session_watch_write_timeout` (10 s).
+- [x] [Runtime gateway](../controlplane/environments/config.proto): [#28656](https://github.com/agentydragon/ducktape/pull/28656) added `http_read_header_timeout` (10 s), `shutdown_timeout` (5 s) and `environments_min_connect_timeout` (20 s).
+- [x] [MCP fetches](../mcp_edge/config.proto): [#28658](https://github.com/agentydragon/ducktape/pull/28658) added `client_metadata_timeout`, `upstream_timeout` and [operator](../identity/operator/config.proto) `jwks_timeout` (10 s each).
+- [x] [Sampler](../sampler/config.proto): [#28657](https://github.com/agentydragon/ducktape/pull/28657) added `buffer_limits` for the Code Mode journal queue (256 events) and content working set (1 MiB / 1,024 entries).
+
+### Remaining fixed constraints
+
+- [Runtime](../env/runtime/supervision/command_socket.go): 1 MiB each for Codex frames and command start messages.
+- [Egress notifications](../egress/internal/history/changes.go): 7,000 bytes to stay under PostgreSQL’s limit.
+- [Environment controller](../controlplane/environments/lifecycle/policy.go): 5 lifecycle patch attempts, host resource batches of 100 and 4 MiB Prometheus replies.
+- [Action discovery](../action_service/internal/linkage/refresh.go): 1 MiB metadata. [MCP client documents](../mcp_edge/internal/authserver/clients.go): 5 KiB.
+- [Sampler](../sampler/internal/codemode/session.go): 64 MiB Code Mode frames and store batches of 256.
 
 ## API, storage and client constraints
 
