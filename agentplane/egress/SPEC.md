@@ -115,7 +115,8 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
 - A credential is an `EgressCredential`: where its real value comes from, and every exact location
   it may be presented in. Its placeholder is `agentplane-credential-<name>`, derived from the
   object's own name and written nowhere, so one placeholder means one credential by construction.
-  A rule names a credential; the credential names the targets. Its source is exactly one of
+  A rule selects a credential by UID. The live definition supplies its name and targets.
+  Its source is exactly one of
   `secretRef`, preserving the central-held Secret behavior, or `kubernetesServiceAccount`, naming
   an account the proxy acts as on its own API server.
   Each credential reference carries an EgressCredential UID pin. The proxy substitutes only when
