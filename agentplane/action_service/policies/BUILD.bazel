@@ -58,7 +58,6 @@ py_library(
         "//cluster/cdk8s/public_coder:__pkg__",
     ],
     deps = [
-        ":kind",
         ":registry",
         "@pypi//pydantic",
     ],
@@ -69,6 +68,7 @@ py_test(
     srcs = ["test_resources.py"],
     deps = [
         ":exact_actions",
+        ":registry",
         ":resources",
         "//:conftest",
         "//agentplane/action_service:conftest",
