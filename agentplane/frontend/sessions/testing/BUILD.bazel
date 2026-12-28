@@ -79,8 +79,8 @@ agentplane_vitest_test(
 )
 
 ts_library(
-    name = "thread_list_watch_routes",
-    srcs = ["thread_list_watch_routes.ts"],
+    name = "session_list_watch_routes",
+    srcs = ["session_list_watch_routes.ts"],
     tsconfig = TSCONFIG,
     deps = [
         ":session_summary_mask",

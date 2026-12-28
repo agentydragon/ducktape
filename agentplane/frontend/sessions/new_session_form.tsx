@@ -70,7 +70,7 @@ export function NewSessionForm({
   const [setupScript, setSetupScript] = useState("");
   const [inheritsDefaults, setInheritsDefaults] = useState(false);
   const appliedPreset = useRef<string | null | undefined>(undefined);
-  // Create-form offerings; existing threads retain their harness and model.
+  // Create-form offerings; existing Sessions retain their harness and model.
   const [harness, setHarness] = useState<Harness>(Harness.CLAUDE);
   useEffect(() => {
     if (launch === "thread") setHarness(Harness.CENTRAL_SAMPLER);

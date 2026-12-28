@@ -389,7 +389,7 @@ async def test_switching_sessions_opens_at_tail_then_restores_reading_position(
     await expect(page.get_by_text("Thread 0 message 40", exact=True)).to_be_visible()
     for number in (1, 0):
         async with page.expect_request(partial(opens_window, thread=threads[number])):
-            await page.locator(".agentplane-thread-list-row-name", has_text=f"Test navigation thread {number}").click()
+            await page.locator(".agentplane-sidebar-list-row-name", has_text=f"Test navigation thread {number}").click()
         await expect(page.get_by_role("textbox", name="Session name", exact=True)).to_have_value(
             f"Test navigation thread {number}"
         )
@@ -407,7 +407,7 @@ async def test_returning_to_a_session_lays_its_rows_out_at_the_heights_they_had(
     await page.goto(f"{ingress.url}/#/sessions/{threads[0]}")
     await expect(page.get_by_text("Thread 0 message 129", exact=True)).to_be_visible(timeout=30_000)
     for number in (1, 0):
-        await page.locator(".agentplane-thread-list-row-name", has_text=f"Test navigation thread {number}").click()
+        await page.locator(".agentplane-sidebar-list-row-name", has_text=f"Test navigation thread {number}").click()
         await expect(page.get_by_text(f"Thread {number} message 129", exact=True)).to_be_visible(timeout=30_000)
     remembered = [entry.error for entry in await session_view_marks.estimate_errors(page) if entry.remembered]
     assert remembered, "no row on the return was laid out from what the first visit read"
@@ -422,15 +422,15 @@ async def install_cache_probe(page: Page) -> None:
     await page.add_init_script(path=cache_probe())
 
 
-async def wait_until_cached(page: Page, thread: str, through: int) -> None:
-    """Wait for the thread's saved Events to reach `through`."""
+async def wait_until_cached(page: Page, session_id: str, through: int) -> None:
+    """Wait for the Session's saved Events to reach `through`."""
     try:
         await wait_for_async_function(
-            page, "args => window.cacheProbe.populated(args)", {"thread": thread, "through": through}
+            page, "args => window.cacheProbe.populated(args)", {"sessionId": session_id, "through": through}
         )
     except TimeoutError:
-        saved = await page.evaluate("thread => window.cacheProbe.saved(thread)", thread)
-        raise AssertionError(f"The thread cache never reached the seeded tail: {saved=}")
+        saved = await page.evaluate("session_id => window.cacheProbe.saved(session_id)", session_id)
+        raise AssertionError(f"The Session cache never reached the seeded tail: {saved=}")
 
 
 type CachedThread = tuple[str, Ingress]
@@ -536,7 +536,7 @@ async def test_returning_to_a_session_reads_only_what_changed_while_the_reader_w
 
     async def open_thread(number: int) -> None:
         async with page.expect_request(partial(opens_window, thread=threads[number])):
-            await page.locator(".agentplane-thread-list-row-name", has_text=f"Test navigation thread {number}").click()
+            await page.locator(".agentplane-sidebar-list-row-name", has_text=f"Test navigation thread {number}").click()
 
     region = page.get_by_role("region", name="Session history", exact=True)
     await page.goto(f"{ingress.url}/#/sessions/{threads[0]}")
@@ -2102,7 +2102,7 @@ async def test_session_says_it_is_reconnecting_while_history_retries_a_dropped_c
     indicator = page.get_by_role("img", name=re.compile(r"\bSession: reconnecting since "))
     await expect(indicator).to_have_count(0)
 
-    marks = page.locator(".agentplane-thread-status-mark")
+    marks = page.locator(".agentplane-session-status-mark")
     await expect(marks).to_have_count(2)
     last = await marks.first.get_attribute("aria-label")
     assert last

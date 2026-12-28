@@ -63,10 +63,10 @@ async def test_identity_dense_grants(view: VisualPage, app: AgentplaneFixture) -
 @DESKTOP_AND_MOBILE
 async def test_sandbox_dense_grants(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.add_realistic_policy_grants()
-    await app.bind_sandbox_identity("ready-sandbox", "coder-identity")
-    await app.mount_app("/sandboxes/ready-sandbox?tab=identity")
+    await app.bind_environment_identity("ready-environment", "coder-identity")
+    await app.mount_app("/sandboxes/ready-environment?tab=identity")
     panel = view.page.get_by_role("tabpanel", name="Identity")
-    await expect(panel.get_by_text("ready-sandbox-coder-grant")).to_be_visible()
+    await expect(panel.get_by_text("ready-environment-coder-grant")).to_be_visible()
     for name in ["github-agent", "rerun-failed-jobs"]:
         await expect(panel.get_by_text(name).filter(visible=True).first).to_be_visible()
     await view.check(context="sandbox-origin grant loaded")
@@ -78,8 +78,8 @@ async def test_sandbox_dense_grants(view: VisualPage, app: AgentplaneFixture) ->
 @DESKTOP_AND_MOBILE
 async def test_thread_form_dense_identity_grants(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.add_realistic_policy_grants()
-    await app.bind_sandbox_identity("ready-sandbox", "coder-identity")
-    await app.mount_app("/sandboxes/ready-sandbox")
+    await app.bind_environment_identity("ready-environment", "coder-identity")
+    await app.mount_app("/sandboxes/ready-environment")
     await view.page.get_by_role("button", name="New session", exact=True).click()
     section = view.page.get_by_role("group", name="New session").get_by_role("region", name="Environment identity")
     await expect(section.get_by_role("list", name="Effective policy sets")).to_be_visible()

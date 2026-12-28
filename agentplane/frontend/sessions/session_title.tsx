@@ -19,17 +19,17 @@ function renameChange(sessionId: string, name: string | null): ReturnType<typeof
  * wherever the view puts `SessionRenameFailure`. */
 export function SessionTitle({
   sessionId,
-  thread,
+  sessionItem,
   className,
   onRenamed,
 }: {
   sessionId: string;
-  thread: SessionListItem | null;
+  sessionItem: SessionListItem | null;
   /** The root element's, for the caller to place the title. */
   className?: string;
   onRenamed: (metadata: SessionMetadata) => void;
 }): JSX.Element {
-  const change = renameChange(sessionId, thread?.metadata.name ?? null);
+  const change = renameChange(sessionId, sessionItem?.metadata.name ?? null);
   const { mutate: rename } = useMutation({
     ...change,
     mutationFn: (name: string | null) => renameSession(sessionId, name),
@@ -39,12 +39,12 @@ export function SessionTitle({
   return (
     <Group className={className} gap="xs" wrap="nowrap">
       <InlineName
-        className="agentplane-thread-title-name"
+        className="agentplane-conversation-title-name"
         label="Session name"
-        name={thread?.metadata.name ?? null}
+        name={sessionItem?.metadata.name ?? null}
         placeholder={sessionId}
         maxLength={200}
-        disabled={thread === null || thread.historical === true}
+        disabled={sessionItem === null || sessionItem.historical === true}
         mark={<PendingMark mutationKey={change.mutationKey} />}
         onCommit={rename}
       />

@@ -1,7 +1,7 @@
 import { HistoryCache } from "../../storage/history_cache";
 
 /**
- * The Events a reader holds of each thread, kept on disk so a thread opens at once on its next
+ * The Events a reader holds of each Session, kept on disk so a Session opens at once on its next
  * visit: binary `EventEntry` messages and the `BodyCut`s of their bodies, with the cursors they
  * cover. Folded rows live in memory only.
  */

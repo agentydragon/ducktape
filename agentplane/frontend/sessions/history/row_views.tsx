@@ -38,18 +38,18 @@ function CollapsibleRows({
 }
 
 function EntityCards({
-  threadId,
+  sessionId,
   entities,
   live,
 }: {
-  threadId: string;
+  sessionId: string;
   entities: ThreadEntity[];
   live: (entity: ThreadEntity) => boolean;
 }): JSX.Element {
   return (
     <>
       {entities.map((entity) => (
-        <EntityCard key={entity.entityId} threadId={threadId} entity={entity} live={live(entity)} />
+        <EntityCard key={entity.entityId} sessionId={sessionId} entity={entity} live={live(entity)} />
       ))}
     </>
   );
@@ -70,11 +70,11 @@ function ReasoningSummaryPart({
 }
 
 function ReasoningGroup({
-  threadId,
+  sessionId,
   entities,
   live,
 }: {
-  threadId: string;
+  sessionId: string;
   entities: [ThreadEntity, ...ThreadEntity[]];
   live: (entity: ThreadEntity) => boolean;
 }): JSX.Element {
@@ -118,7 +118,7 @@ function ReasoningGroup({
         onOpenChange={setOpen}
       >
         <Stack gap={0} className="transcript-steps">
-          <EntityCards threadId={threadId} entities={entities} live={live} />
+          <EntityCards sessionId={sessionId} entities={entities} live={live} />
         </Stack>
       </StepLine>
     </DisclosureCard>
@@ -127,27 +127,27 @@ function ReasoningGroup({
 
 function RunContentView({
   content,
-  threadId,
+  sessionId,
   live,
 }: {
   content: RunContent;
-  threadId: string;
+  sessionId: string;
   live: (entity: ThreadEntity) => boolean;
 }): JSX.Element {
   if (content.kind === "item")
-    return <EntityCard threadId={threadId} entity={content.entity} live={live(content.entity)} />;
+    return <EntityCard sessionId={sessionId} entity={content.entity} live={live(content.entity)} />;
   if (content.entities.length === 1)
-    return <EntityCard threadId={threadId} entity={content.entities[0]} live={live(content.entities[0])} />;
-  return <ReasoningGroup threadId={threadId} entities={content.entities} live={live} />;
+    return <EntityCard sessionId={sessionId} entity={content.entities[0]} live={live(content.entities[0])} />;
+  return <ReasoningGroup sessionId={sessionId} entities={content.entities} live={live} />;
 }
 
 function RunView({
-  threadId,
+  sessionId,
   entities,
   contents,
   live,
 }: {
-  threadId: string;
+  sessionId: string;
   entities: ThreadEntity[];
   contents: RunContent[];
   live: (entity: ThreadEntity) => boolean;
@@ -170,7 +170,7 @@ function RunView({
         <RunContentView
           key={content.kind === "item" ? content.entity.entityId : content.entities[0].entityId}
           content={content}
-          threadId={threadId}
+          sessionId={sessionId}
           live={live}
         />
       ))}
@@ -195,7 +195,7 @@ function SetupSummary({ entities }: { entities: ThreadEntity[] }): JSX.Element {
 }
 
 export interface HistoryRowViewProps {
-  threadId: string;
+  sessionId: string;
   row: HistoryRow;
   live: (entity: ThreadEntity) => boolean;
   inputEchoes?: ReadonlyMap<string, string>;
@@ -204,7 +204,7 @@ export interface HistoryRowViewProps {
 }
 
 export function HistoryRowView({
-  threadId,
+  sessionId,
   row,
   live,
   inputEchoes,
@@ -229,12 +229,12 @@ export function HistoryRowView({
         }
         steps={false}
       >
-        <EntityCards threadId={threadId} entities={row.entities} live={live} />
+        <EntityCards sessionId={sessionId} entities={row.entities} live={live} />
       </CollapsibleRows>
     );
   }
   if (row.kind === "run" && row.entities.length > 1) {
-    return <RunView threadId={threadId} entities={row.entities} contents={row.contents} live={live} />;
+    return <RunView sessionId={sessionId} entities={row.entities} contents={row.contents} live={live} />;
   }
 
   const echoCommandId = pendingSentMessage(first)
@@ -244,10 +244,10 @@ export function HistoryRowView({
       : undefined;
   const fallbackText = echoCommandId === undefined ? undefined : inputEchoes?.get(echoCommandId);
   return first.entity.case === "command" && !pendingSentMessage(first) ? (
-    <ProjectedControlCommand threadId={threadId} row={first} deliveryProgress={deliveryProgress} />
+    <ProjectedControlCommand sessionId={sessionId} row={first} deliveryProgress={deliveryProgress} />
   ) : (
     <EntityCard
-      threadId={threadId}
+      sessionId={sessionId}
       entity={first}
       live={live(first)}
       fallbackText={fallbackText}

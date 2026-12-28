@@ -1,5 +1,5 @@
 /**
- * Folds a Session's Events into the rows the thread view renders: items, confirmed inputs,
+ * Folds a Session's Events into the rows the Session view renders: items, confirmed inputs,
  * lifecycle segments, command summaries and the view state, with the bodies their payload
  * references name. It ports History's Go fold (`history_service/internal/sessionfold`) and gives
  * the same rows for the same entries, which that fold's golden scenarios check. The rows lack what

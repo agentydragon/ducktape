@@ -111,23 +111,23 @@ it("selects a message bubble when the adjacent command gutter is tapped", async 
   expect(find("input-bubble").hasAttribute("data-inspection-revealed")).toBe(false);
 });
 
-async function mountEvidence(threadId: string) {
+async function mountEvidence(sessionId: string) {
   const client = createAppQueryClient();
   clients.push(client);
   const entity = testItem(1, ItemKind.ASSISTANT_TEXT);
   const view = (id: string) => (
     <QueryClientProvider client={client}>
       <RetainedDisclosureProvider>
-        <ChronologicalDebugProvider threadId={id}>
+        <ChronologicalDebugProvider sessionId={id}>
           <ProjectionEpochContext.Provider value="test-summary-epoch">
             <EvidenceToggle entity={entity} />
-            <EvidencePanel threadId={id} entity={entity} />
+            <EvidencePanel sessionId={id} entity={entity} />
           </ProjectionEpochContext.Provider>
         </ChronologicalDebugProvider>
       </RetainedDisclosureProvider>
     </QueryClientProvider>
   );
-  const { container, rerender } = await mountWithMantine(view(threadId));
+  const { container, rerender } = await mountWithMantine(view(sessionId));
   return { container, render: (id: string) => rerender(view(id)) };
 }
 

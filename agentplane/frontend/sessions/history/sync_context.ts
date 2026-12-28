@@ -1,5 +1,5 @@
 /**
- * What the thread view reads of a thread, whatever keeps it in sync: the thread's rows, the rows of
+ * What the Session view reads of a Session, whatever keeps it in sync: the Session's rows, the rows of
  * commands this client sent, and bodies by reference, each kept current. The app root provides the
  * implementation through `SessionHistorySyncContext`.
  */
@@ -16,7 +16,7 @@ export function confirmedCommandIds(held: readonly ThreadEntity[]): ReadonlySet<
   );
 }
 
-/** The rows a reader holds of a thread: its tail, and as far back as it has loaded. */
+/** The rows a reader holds of a Session: its tail, and as far back as it has loaded. */
 export interface HistoryWindow {
   position?: ReadingPosition;
   leftAt?: bigint;
@@ -26,11 +26,11 @@ export interface HistoryWindow {
     loadNewer: () => void;
     newerSince: number | null;
   };
-  /** The thread's entities and pending commands, in no particular order. */
+  /** The Session's entities and pending commands, in no particular order. */
   rows: ThreadEntity[];
   /** Includes confirmations fetched by command ID before the first displayed row. */
   confirmedIds: ReadonlySet<string>;
-  /** Whether `rows` reach the thread as it was when the window opened, or when a reader came back to it. */
+  /** Whether `rows` reach the Session as it was when the window opened, or when a reader came back to it. */
   caughtUp: boolean;
   /** Whether rows exist before the oldest held; `loadOlder` loads the next page of them. */
   olderAvailable: boolean;
@@ -39,10 +39,10 @@ export interface HistoryWindow {
    * row. */
   loadingOlderSince: number | null;
   loadOlder: () => void;
-  /** `reconnecting` while a failed read of the thread is being retried, and until one succeeds
+  /** `reconnecting` while a failed read of the Session is being retried, and until one succeeds
    * `rows` may be out of date; `live` otherwise. */
   connection: StreamConnection;
-  /** Why the window stopped following the thread. It follows on again by itself from where it
+  /** Why the window stopped following the Session. It follows on again by itself from where it
    * stopped, after a pause that grows with each failure in a row, and shows the error until it is
    * current again; `retry` tries at once. */
   error: string | null;
@@ -50,9 +50,9 @@ export interface HistoryWindow {
 }
 
 export interface SessionHistoryState {
-  /** Null until the thread's first window opens; from then on there is always one. */
+  /** Null until the Session's first window opens; from then on there is always one. */
   window: HistoryWindow | null;
-  /** Why reaching the thread last failed. The implementation retries, keeping any window it has. */
+  /** Why reaching the Session last failed. The implementation retries, keeping any window it has. */
   error: string | null;
 }
 
@@ -67,7 +67,7 @@ export interface Payload {
   retry: () => void;
 }
 
-/** How much of a body a view shows: `preview`, what the thread sent with its row, which a budget can
+/** How much of a body a view shows: `preview`, what the Session sent with its row, which a budget can
  * cut short; `whole`, all of it, read on demand where it was cut. */
 export type PayloadExtent = "preview" | "whole";
 

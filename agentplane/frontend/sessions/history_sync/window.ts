@@ -1,6 +1,6 @@
 /**
- * What a reader holds of one thread: History's Events from where its window starts through the
- * tail, with the context those need, folded into the rows the thread view renders.
+ * What a reader holds of one Session: History's Events from where its window starts through the
+ * tail, with the context those need, folded into the rows the Session view renders.
  *
  * A window follows the Session's Events from its start and moves back a page at a time. Budgets
  * cut long bodies; a body a view shows is read whole when it is wanted: a completed one with
@@ -425,7 +425,7 @@ export class HistoryWindow extends Listeners {
     this.#queueBody(cut);
   }
 
-  /** Stops following the thread; what it holds stays, until `resume` or `close`. */
+  /** Stops following the Session; what it holds stays, until `resume` or `close`. */
   suspend(): void {
     if (this.#suspended || this.#closed) return;
     this.#checking = false;

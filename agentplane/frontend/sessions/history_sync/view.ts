@@ -1,4 +1,4 @@
-/** What a thread view asks History for: the kinds the fold reads, and the budgets for bodies. */
+/** What a Session view asks History for: the kinds the fold reads, and the budgets for bodies. */
 import { clone, create, type MessageInitShape } from "@bufbuild/protobuf";
 
 import {

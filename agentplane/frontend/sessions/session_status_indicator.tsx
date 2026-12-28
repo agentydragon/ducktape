@@ -1,4 +1,4 @@
-/** One accessible thread-status indicator shared by thread rows and the topbar. */
+/** One accessible status indicator shared by Session rows and the topbar. */
 import { Box, Tooltip } from "@mantine/core";
 import type { JSX } from "react";
 
@@ -7,7 +7,7 @@ import { IconPencil } from "../ui/icons";
 import { IconWithBadges } from "../ui/icon_with_badges";
 import { MarkGlyph } from "../ui/mark_glyph";
 import { THREAD_STATUS_MARKS, type ThreadStatusKind } from "../ui/status_mark";
-import { ThreadNoticeBadge } from "../notifications/thread_notices";
+import { SessionNoticeBadge } from "../notifications/session_notices";
 import type { MailboxStatus } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import "./session_status_indicator.css";
 
@@ -49,7 +49,7 @@ export function SessionStatusIndicator({
 }): JSX.Element {
   return (
     <span
-      className="agentplane-thread-status-indicator"
+      className="agentplane-session-status-indicator"
       data-status={kind}
       data-stale={stale || undefined}
       aria-label={label}
@@ -61,12 +61,12 @@ export function SessionStatusIndicator({
         }
         lowerStart={
           closed && (
-            <svg aria-hidden="true" className="agentplane-thread-closed-mark" viewBox="0 0 16 16">
+            <svg aria-hidden="true" className="agentplane-session-closed-mark" viewBox="0 0 16 16">
               <path d="M2 4 8 1l6 3v8l-6 3-6-3zM2 4l6 3 6-3M8 7v8" />
             </svg>
           )
         }
-        lowerEnd={<ThreadNoticeBadge status={status} live={live} />}
+        lowerEnd={<SessionNoticeBadge status={status} live={live} />}
       >
         <Tooltip label={label} events={{ hover: true, focus: true, touch: true }}>
           <Box
@@ -75,7 +75,7 @@ export function SessionStatusIndicator({
             aria-label={label}
             title={label}
             tabIndex={0}
-            className="agentplane-thread-status-mark"
+            className="agentplane-session-status-mark"
           >
             <MarkGlyph mark={THREAD_STATUS_MARKS[kind]} size="small" />
           </Box>

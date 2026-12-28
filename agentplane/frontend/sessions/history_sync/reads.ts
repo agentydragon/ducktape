@@ -1,4 +1,4 @@
-/** History's reads for a thread window, through the app's History facade. */
+/** History's reads for a Session window, through the app's History facade. */
 import { followConnect } from "../../transport/connect";
 import { historyServiceClient } from "../../transport/history_service_client";
 import { LISTED_TURNS, type HistoryReads } from "./window";

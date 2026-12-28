@@ -1,4 +1,4 @@
-import type { ThreadTabStatus } from "../shell/tab_metadata";
+import type { SessionTabStatus } from "../shell/tab_metadata";
 import { THREAD_STATUS_MARKS, type ThreadStatusMark } from "../ui/status_mark";
 
 const FAVICON_ID = "agentplane-favicon";
@@ -100,10 +100,10 @@ function faviconUrl(mark: ThreadStatusMark, closed: boolean): string {
 }
 
 /**
- * Set the thread's status in the favicon, drawn from the same mark as the in-page indicator. It stays
+ * Set the Session's status in the favicon, drawn from the same mark as the in-page indicator. It stays
  * still: a favicon is only seen in a background tab, where the browser throttles timers.
  */
-export function installThreadFavicon(kind: ThreadTabStatus["kind"], closed = false, stale = false): () => void {
+export function installThreadFavicon(kind: SessionTabStatus["kind"], closed = false, stale = false): () => void {
   const icon = document.getElementById(FAVICON_ID);
   if (!(icon instanceof HTMLLinkElement)) return () => {};
   icon.href = faviconUrl(

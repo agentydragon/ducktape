@@ -235,7 +235,7 @@ ts_library(
         "//:node_modules/react",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/frontend/notifications:dispatcher_subscriptions",
-        "//agentplane/frontend/notifications:thread_notices",
+        "//agentplane/frontend/notifications:session_notices",
         "//agentplane/frontend/sessions:live",
         "//agentplane/frontend/thread_sessions:attachments",
         "//agentplane/frontend/transport:stream_reader",
