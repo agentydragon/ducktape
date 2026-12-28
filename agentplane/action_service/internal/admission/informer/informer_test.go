@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
@@ -33,7 +34,29 @@ func otherReaders() *resourcepb.Grant {
 	return &resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"informer-test.invalid"}}}}
 }
 
-// refusedSchema is an argument_schema rule the CRD admits and this service refuses: its schema is no JSON Schema.
+// PolicyService now rejects this schema at write time. A reader must still
+// refuse the entire set if a record persisted before that change contains it.
+func TestReaderRefusesPreviouslyStoredInvalidSchema(t *testing.T) {
+	index := NewIndex(time.Second)
+	subject := reader.ServiceAccount{Namespace: "test", Name: "caller"}
+	const uid = "11111111-1111-4111-8111-111111111111"
+	index.Rules.PutPolicySet(&policypb.PolicySet{
+		Identity: &policypb.PolicyResourceIdentity{Name: "old", Uid: uid},
+		Spec:     &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{exactActions(), refusedSchema()}},
+	})
+	index.Rules.PutBinding(&policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Name: "binding"},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject:       &resourcepb.Subject{Namespace: subject.Namespace, Name: subject.Name},
+			PolicySetRefs: []*resourcepb.SetReference{{Uid: uid}},
+		},
+	})
+	got := index.Rules.Bindings(subject)
+	if len(got) != 1 || len(got[0].Refused) != 1 || len(got[0].Sets) != 0 {
+		t.Fatalf("expected only a refused set: %+v", got)
+	}
+}
+
 func refusedSchema() *resourcepb.Grant {
 	return &resourcepb.Grant{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
 		Actions:   map[string]*structpb.ListValue{testAction.Group: policyspec.ActionNames(testAction.Name)},
@@ -113,8 +136,7 @@ func TestBindingsResolveAsAdmissionDecidesFromThem(t *testing.T) {
 	subject := reader.ServiceAccount{Namespace: f.callers, Name: "test-workload"}
 	f.seed(f.policySet("test-auto", otherReaders(), exactActions()))
 	f.seed(f.policySet("test-other-reader", otherReaders()))
-	f.seed(f.policySet("test-refused", refusedSchema()))
-	f.seed(f.policyBinding(f.policy, "test-b", subject, "test-refused", "test-auto", "test-missing"))
+	f.seed(f.policyBinding(f.policy, "test-b", subject, "test-auto", "test-missing"))
 	f.seed(f.policyBinding(f.policy, "test-a", subject, "test-other-reader"))
 	f.seed(f.policyBinding(f.policy, "test-someone-else", reader.ServiceAccount{Namespace: f.callers, Name: "test-other"}, "test-auto"))
 	f.start()
@@ -127,7 +149,7 @@ func TestBindingsResolveAsAdmissionDecidesFromThem(t *testing.T) {
 		want = []string{
 			// A set of another reader's rules grants none of this one's, and still stands as named.
 			fmt.Sprintf("%s/test-a@%s: %s/test-other-reader@%d %v", f.policy, a.ResourceVersion, f.policy, other.Generation, []int(nil)),
-			// The refused and the missing set contribute nothing; the auto-approve rule keeps its number in its set.
+			// The missing set contributes nothing; the auto-approve rule keeps its number in its set.
 			fmt.Sprintf("%s/test-b@%s: %s/test-auto@%d %v", f.policy, b.ResourceVersion, f.policy, auto.Generation, []int{1}),
 		}
 		got = resolved(f.index.ResolveBindings(subject))

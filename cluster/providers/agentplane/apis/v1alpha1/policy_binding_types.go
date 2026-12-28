@@ -8,8 +8,7 @@ import (
 )
 
 type PolicyBindingParameters struct {
-	// The subject this binding grants to. Native bindings also carry a ServiceAccount subject's UID so
-	// that recreating a same-named account replaces the grant.
+	// The Identity or all Identities receiving the grant.
 	Subject Subject `json:"subject"`
 	// The Policy Controller deletes the binding at this instant. Do not set it on a GitOps-owned binding,
 	// which GitOps would recreate.

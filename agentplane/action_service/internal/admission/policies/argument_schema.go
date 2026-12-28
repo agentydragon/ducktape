@@ -1,15 +1,12 @@
 package policies
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
@@ -25,27 +22,6 @@ type ArgumentSchema struct {
 }
 
 func (ArgumentSchema) Type() store.PolicyKind { return store.PolicyArgumentSchema }
-
-// parseArgumentSchema compiles the schema as catalog.CompileSchema does.
-func parseArgumentSchema(schema *structpb.Struct, patternBudget time.Duration) (ArgumentSchema, error) {
-	if schema == nil {
-		return ArgumentSchema{}, errors.New("an argument_schema policy needs a schema")
-	}
-	written, err := protojson.Marshal(schema)
-	if err != nil {
-		return ArgumentSchema{}, err
-	}
-	// The engine reads numbers as json.Number from its own decoder, so the schema goes through JSON.
-	document, err := jsonschema.UnmarshalJSON(bytes.NewReader(written))
-	if err != nil {
-		return ArgumentSchema{}, err
-	}
-	compiled, err := catalog.CompileSchema(document, patternBudget)
-	if err != nil {
-		return ArgumentSchema{}, fmt.Errorf("schema is not a valid JSON Schema: %w", err)
-	}
-	return ArgumentSchema{Schema: schema, compiled: compiled}, nil
-}
 
 func (k ArgumentSchema) evaluate(ctx context.Context, action store.ActionIdentity, arguments map[string]any, _ Visibility) Outcome {
 	err := k.compiled.Validate(ctx, arguments)

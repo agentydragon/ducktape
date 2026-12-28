@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"time"
 	"unicode/utf8"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/approval"
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -545,7 +547,7 @@ func validateRules(rules []*resourcepb.Grant) error {
 			valid = true
 		case *resourcepb.Grant_AutoApprove:
 			policy := p.AutoApprove
-			if err := grants.CheckAction(policy); err != nil {
+			if _, err := approval.Compile(policy, time.Second); err != nil {
 				return status.Errorf(codes.InvalidArgument, "grants[%d].autoApprove: %v", i, err)
 			}
 			valid = true

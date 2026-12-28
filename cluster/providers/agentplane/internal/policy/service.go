@@ -11,8 +11,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/records"
+	"github.com/google/uuid"
 	"google.golang.org/grpc"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 )
 
@@ -169,40 +169,43 @@ func credentialReferences(spec *resourcepb.PolicySetSpec) ([]string, map[string]
 
 // Status can identify a pin but cannot supply one. Only restore names for
 // UIDs that are still present in the observed service record.
-func bindingSets(ctx context.Context, service PolicyService, desired v1alpha1.PolicyBindingParameters, previous *resourcepb.PolicyBindingSpec, policies map[string]v1alpha1.ReferencePolicy, hints map[string]string) ([]*resourcepb.SetReference, error) {
-	for _, ref := range desired.PolicySetRefs {
-		if ref.Name != "" {
-			continue
-		}
+func resolveBindingSets(ctx context.Context, service PolicyService, refs []*resourcepb.SetReference, previous *resourcepb.PolicyBindingSpec, policies map[string]v1alpha1.ReferencePolicy, hints map[string]string) error {
+	if len(refs) == 0 {
+		return fmt.Errorf("specify at least one policySetRef")
+	}
+	if refs[0].Name == "" {
 		if len(policies) != 0 {
-			return nil, fmt.Errorf("UID-only policySetRefs cannot be combined with named PolicySet settings")
+			return fmt.Errorf("UID-only policySetRefs cannot be combined with named PolicySet settings")
 		}
-		refs := make([]*resourcepb.SetReference, len(desired.PolicySetRefs))
-		for i, pin := range desired.PolicySetRefs {
-			if pin.Name != "" || pin.UID == "" || pin.UID == unresolvedUID {
-				return nil, fmt.Errorf("policySetRefs[%d] must specify only a nonzero UID", i)
+		for i, ref := range refs {
+			uid, err := uuid.Parse(ref.Uid)
+			if ref.Name != "" || err != nil || uid == uuid.Nil {
+				return fmt.Errorf("policySetRefs[%d] must specify only a nonzero UID", i)
 			}
-			refs[i] = &resourcepb.SetReference{Uid: pin.UID}
+			ref.Uid = uid.String()
 		}
-		return refs, nil
+		return nil
 	}
-	names := make([]string, 0, len(desired.PolicySetRefs))
-	explicit := make(map[string]string)
-	for _, ref := range desired.PolicySetRefs {
-		if uid, ok := explicit[ref.Name]; ok && uid != ref.UID {
-			return nil, fmt.Errorf("conflicting UIDs for set %q", ref.Name)
+	// Resolve once per distinct name without changing reference order or multiplicity.
+	pins := make(map[string]string)
+	for _, ref := range refs {
+		if ref.Name == "" {
+			return fmt.Errorf("cannot mix named and UID-only policySetRefs")
 		}
-		names = append(names, ref.Name)
-		explicit[ref.Name] = ref.UID
+		if pin, ok := pins[ref.Name]; ok && pin != ref.Uid {
+			return fmt.Errorf("conflicting UIDs for set %q", ref.Name)
+		}
+		pins[ref.Name] = ref.Uid
 	}
-	return verifiedSetReferences(ctx, names, explicit, previous != nil, previous.GetPolicySetRefs(), policies, hints, "policySets", policySetUID(service))
-}
-
-func verifiedSetReferences(ctx context.Context, names []string, explicit map[string]string, existing bool, previous []*resourcepb.SetReference, policies map[string]v1alpha1.ReferencePolicy, hints map[string]string, field string, lookup getReferenceUID) ([]*resourcepb.SetReference, error) {
-	var named []*resourcepb.SetReference
+	for name := range policies {
+		if _, ok := pins[name]; !ok {
+			return fmt.Errorf("referencePolicies.policySets[%q] does not name a referenced record", name)
+		}
+	}
+	prior := map[string]string{}
 	anonymous := map[string]bool{}
 	verified := map[string]string{}
-	for _, ref := range previous {
+	for _, ref := range previous.GetPolicySetRefs() {
 		name, uid := ref.GetName(), ref.GetUid()
 		if name == "" {
 			name = hints[uid]
@@ -212,48 +215,56 @@ func verifiedSetReferences(ctx context.Context, names []string, explicit map[str
 			}
 			verified[name] = uid
 		}
-		if policies[name].Resolve != v1alpha1.ReferenceResolveAlways {
-			named = append(named, &resourcepb.SetReference{Name: name, Uid: uid})
+		if policies[name].Resolve == v1alpha1.ReferenceResolveAlways {
+			continue
 		}
+		if old, ok := prior[name]; ok && old != uid {
+			return fmt.Errorf("stored set %q has conflicting UIDs", name)
+		}
+		prior[name] = uid
 	}
-	get := func(ctx context.Context, name string) (string, error) {
-		uid, err := lookup(ctx, name)
-		if err == nil && len(anonymous) > 0 && policies[name].Resolve != v1alpha1.ReferenceResolveAlways && !anonymous[uid] {
-			return "", fmt.Errorf("cannot associate %q with a stored UID; supply an explicit UID or use Always", name)
+	lookup := policySetUID(service)
+	for name, uid := range pins {
+		always, err := resolvesAlways(policies[name])
+		if err != nil {
+			return err
 		}
-		if err == nil {
-			verified[name] = uid
+		if uid != "" && always {
+			return fmt.Errorf("referencePolicies.policySets[%q] cannot use Always with an explicit UID", name)
 		}
-		return uid, err
-	}
-	refs, err := resolveSetReferences(ctx, names, explicit, existing && len(previous) == 0, named, policies, field, get)
-	if err != nil {
-		return nil, err
+		if uid == "" && !always {
+			old, known := prior[name]
+			if known && old == "" || previous != nil && len(previous.PolicySetRefs) == 0 {
+				return fmt.Errorf("missing stored pin for %q; supply an explicit UID or use Always", name)
+			}
+			uid = old
+		}
+		if uid == "" || verified[name] != uid {
+			live, err := lookup(ctx, name)
+			if err != nil {
+				return err
+			}
+			if uid == "" && !always && len(anonymous) > 0 && !anonymous[live] {
+				return fmt.Errorf("cannot associate %q with a stored UID; supply an explicit UID or use Always", name)
+			}
+			if uid != "" && live != uid {
+				return fmt.Errorf("policySets reference %q no longer matches its pin", name)
+			}
+			uid = live
+		}
+		if uid == "" || uid == unresolvedUID {
+			return fmt.Errorf("missing policySets UID for %q", name)
+		}
+		pins[name] = uid
 	}
 	for _, ref := range refs {
-		if ref.Uid == "" || ref.Uid == unresolvedUID {
-			return nil, fmt.Errorf("missing %s UID for %q", field, ref.Name)
-		}
-		if verified[ref.Name] != ref.Uid {
-			uid, err := lookup(ctx, ref.Name)
-			if err != nil {
-				return nil, err
-			}
-			if uid != ref.Uid {
-				return nil, fmt.Errorf("%s reference %q no longer matches its pin", field, ref.Name)
-			}
-			verified[ref.Name] = uid
-		}
+		ref.Uid = pins[ref.Name]
 	}
-	return refs, nil
+	return nil
 }
 
 func bindingDesired(ctx context.Context, service PolicyService, cr *v1alpha1.PolicyBinding, previous *resourcepb.PolicyBindingSpec) (*resourcepb.PolicyBindingSpec, error) {
-	desired := cr.Spec.ForProvider
-	spec, err := resourceproto.Encode(struct {
-		Subject   v1alpha1.Subject `json:"subject"`
-		ExpiresAt *metav1.Time     `json:"expiresAt,omitempty"`
-	}{Subject: desired.Subject, ExpiresAt: desired.ExpiresAt}, &resourcepb.PolicyBindingSpec{})
+	spec, err := resourceproto.Encode(cr.Spec.ForProvider, &resourcepb.PolicyBindingSpec{})
 	if err != nil {
 		return nil, err
 	}
@@ -266,7 +277,7 @@ func bindingDesired(ctx context.Context, service PolicyService, cr *v1alpha1.Pol
 			identityPolicy = *configured.Identity
 		}
 	}
-	spec.PolicySetRefs, err = bindingSets(ctx, service, desired, previous, setPolicies, cr.Status.PolicySetNames)
+	err = resolveBindingSets(ctx, service, spec.PolicySetRefs, previous, setPolicies, cr.Status.PolicySetNames)
 	if err != nil {
 		return nil, err
 	}
@@ -276,6 +287,9 @@ func bindingDesired(ctx context.Context, service PolicyService, cr *v1alpha1.Pol
 	}
 	identity := spec.GetSubject().GetIdentity()
 	if identity == nil {
+		if !spec.GetSubject().GetAllIdentities() {
+			return nil, fmt.Errorf("subject requires an Identity or allIdentities: true")
+		}
 		if configured != nil && configured.Identity != nil {
 			return nil, fmt.Errorf("referencePolicies.identity requires forProvider.subject.identity")
 		}
@@ -315,6 +329,13 @@ func bindingDesired(ctx context.Context, service PolicyService, cr *v1alpha1.Pol
 			}
 			uid = live
 		}
+	}
+	if name == "" {
+		pin, err := uuid.Parse(uid)
+		if err != nil || pin == uuid.Nil {
+			return nil, fmt.Errorf("subject.identity.uid must be a nonzero UUID")
+		}
+		uid = pin.String()
 	}
 	if uid == "" || uid == unresolvedUID {
 		return nil, fmt.Errorf("subject.identity requires a nonzero UID")
