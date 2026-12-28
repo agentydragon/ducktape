@@ -517,28 +517,17 @@ The answers inform the API, table layout and owning service.
 
 Prefer **Environment** in the design and phase out “Sandbox” as terminology permits.
 
-**Decided, 2026-12-14.** Persistent storage has its own lifetime. Operators can provision,
-keep and delete storage without attaching compute. Releasing a Pod or VM
-leaves the workspace and any persistent harness state intact.
-
-**Selected direction: Environment as a composition.** Keep the named Environment.
-It brings together an Identity, compute configuration and references to independently
-managed storage. Each **Volume** has a purpose, `Workspace` or
-`HarnessStore`. Purpose describes what the data is for; layout describes how a backend
-can mount it. Replacing the workspace changes one Volume reference. Hosted Sessions
-still need the original harness data to resume.
+**Decision, 2026-12-14.** Keep a named Environment that combines an acting Identity,
+compute configuration and references to [independent Volumes](../controlplane/environments/internal/service/SPEC.md#independent-volumes).
+Releasing compute preserves the workspace and HarnessStore. See the
+[operator rollout](unified_environment_api.md#finish-operator-storage-rollout) for
+explicit allocation, paired launch and the transition from template defaults.
 
 **TODO (`LINKED_DELETE_RULES`):** Should the App's Environment deletion dialog offer an
 unchecked "Also delete Volumes" checkbox? Show which workspace and harness store would
 be deleted and let the operator keep either one. Consider whether the App can request
 each selected Volume's deletion after the Environment releases it, and how to report
 any Volume that remains because another Environment attached it.
-
-**[Independent Volumes](../controlplane/environments/internal/service/SPEC.md#independent-volumes).**
-Environments checks the requested slot and layout, pins the PVC UID and uses
-that UID as a deletion precondition. New explicit allocations use a pool UID.
-See the [operator rollout](unified_environment_api.md#finish-operator-storage-rollout)
-for template defaults and existing unpooled Volumes.
 
 Show the last observation and its age separately from the operator's intent
 to keep or delete the Volume. Report unknown with the reason if Kubernetes is
@@ -564,22 +553,12 @@ should reach one replacement host. Could the store ID coordinate those requests 
 after a workspace change? A stale request naming the old workspace must not start a
 second host against the same store.
 
-**Decided, 2026-12-14.** Manage workspace and harness storage independently. An operator
-can delete a workspace and attach a fresh one while retaining the native Session stores.
-
-**Preferred grouping:** one harness storage object per Environment that hosts Sessions.
-One Codex app-server already serves multiple Sessions there. A single PVC could hold both
-its database and the Claude Code data for all hosted Sessions. Each harness keeps its own
-files, but the operator manages their storage together, separately from the workspace.
-Keeping either store alone should not [block Identity deletion](identity_ownership.md#3-deleting-an-identity).
-
-**Replace the workspace while keeping harness storage.** An operator wants to reclaim
-disk space by deleting a large shared workspace, then resume the same hosted Sessions
-with a fresh workspace. This gives the Codex and Claude Code stores a reason to outlive
-both compute and workspace files.
-How would each resumed Session learn that files it remembers may no longer exist?
-Attaching a different existing workspace would be a useful option later, but has no
-immediate use case. A fresh workspace requires neither moving nor forking an existing one.
+**Replace the workspace while keeping harness storage.** Keep the
+[hosted Session stores](../env/runtime/SPEC.md#durable-state-and-recovery) together
+in one HarnessStore per host, separate from working files. Retaining data alone
+should not [block Identity deletion](identity_ownership.md#3-deleting-an-identity).
+When the operator replaces a large workspace with a fresh one, how should resumed
+Sessions learn that files they remember may no longer exist?
 
 Defer tracking which Identity previously used a workspace. If operators need help avoiding
 accidental exposure of sensitive files, the app could show that information when attaching
@@ -775,9 +754,9 @@ execution target. An execution-only Environment needs no harness, Session journa
 History delivery or Session quiescence. It still has to
 [account for outstanding commands](#what-must-stop-before-an-environment-can-go-away).
 
-The [unified Environment API plan](unified_environment_api.md) walks through
-a build and a hosted Session, including explicit storage, backend options,
-service grants and the [rollout](unified_environment_api.md#implementation-sequence).
+The [builder workflow](unified_environment_api.md#enable-the-builder-workflow)
+tests this proposal with a retained checkout, no local harness store and two
+builders who must not gain access to each other's workspaces.
 
 #### Who can run commands in an Environment?
 
