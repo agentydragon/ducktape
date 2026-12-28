@@ -120,6 +120,7 @@ go_test(
         "//agentplane/net/peertls/testing",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",
+        "//agentplane/proto:volume_go_proto",
         "//agentplane/testing/channeltest",
         "//agentplane/testing/grpcserver",
         "@com_connectrpc_connect//:connect",
