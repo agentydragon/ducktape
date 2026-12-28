@@ -33,7 +33,7 @@ it("sends retained volume mutations once over binary Connect", async () => {
   const volume = create(CreateVolumeRequestSchema, {
     uid: "98f6fba0-f271-4533-a721-b15667023ab1",
     purpose: "Workspace",
-    storageClass: "ssd",
+    poolUid: "pool-a",
     layout: "DirectoryTree",
     capacityBytes: 9007199254740993n,
   });

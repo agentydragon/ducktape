@@ -29,7 +29,7 @@ import {
   Title,
 } from "@mantine/core";
 import { IconDotsVertical } from "../ui/icons";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, type JSX, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
@@ -54,6 +54,7 @@ import { useIdentities, usePolicyResources } from "../policy/watch";
 import {
   createEnvironment,
   createVolume,
+  listStoragePools,
   type EnvironmentRef,
   launchEnvironment,
   listEnvironmentTemplates,
@@ -613,11 +614,14 @@ function Storage({
   const { items, current, status, selectionError } = choices;
   const [purpose, setPurpose] = useState("Workspace");
   const [layout, setLayout] = useState("DirectoryTree");
-  const [storageClass, setStorageClass] = useState("");
+  const [expanded, setExpanded] = useState(false);
+  const [poolUid, setPoolUid] = useState<string | null>(null);
+  const pools = useQuery({ queryKey: ["storage-pools"], queryFn: listStoragePools, enabled: expanded });
   const [size, setSize] = useState("10");
   // Kept after a failure, so a retry creates the same volume rather than a second one.
   const [uid, setUid] = useState("");
-  const valid = /^[1-9][0-9]{0,9}$/.test(size) && BigInt(size) < 1n << 33n && storageClass.trim() !== "";
+  const valid =
+    /^[1-9][0-9]{0,9}$/.test(size) && BigInt(size) < 1n << 33n && pools.data?.some((pool) => pool.uid === poolUid);
   const allocate = useMutation({
     mutationKey: VOLUME_CREATE,
     meta: { label: "Create volume" },
@@ -633,7 +637,7 @@ function Storage({
         uid: id,
         purpose,
         layout,
-        storageClass: storageClass.trim(),
+        poolUid: poolUid ?? "",
         capacityBytes: BigInt(size) << 30n,
       })
     );
@@ -664,7 +668,7 @@ function Storage({
       <Link to="/volumes" target="_blank" rel="noopener">
         View all volumes in a new tab
       </Link>
-      <details>
+      <details onToggle={(event) => setExpanded(event.currentTarget.open)}>
         <summary>Create a retained volume</summary>
         <Stack gap="xs">
           <Group align="end">
@@ -686,10 +690,20 @@ function Storage({
                 if (v) setLayout(v);
               }}
             />
-            <TextInput
-              label="Storage class"
-              value={storageClass}
-              onChange={(e) => setStorageClass(e.currentTarget.value)}
+            <Select
+              label="Storage pool"
+              data={pools.data?.map((pool) => ({ value: pool.uid, label: pool.name })) ?? []}
+              value={poolUid}
+              onChange={setPoolUid}
+              disabled={!pools.data?.length}
+              placeholder={pools.isPending ? "Loading pools…" : "Choose a pool"}
+              error={
+                pools.error
+                  ? displayableError(pools.error)
+                  : pools.data?.length === 0
+                    ? "No storage pools configured"
+                    : undefined
+              }
             />
             <TextInput
               label="Capacity (GiB)"

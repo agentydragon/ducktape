@@ -9,8 +9,6 @@ import (
 
 type KubernetesStoragePool struct {
 	// +kubebuilder:validation:MinLength=1
-	Cluster string `json:"cluster"`
-	// +kubebuilder:validation:MinLength=1
 	StorageClass string `json:"storageClass"`
 }
 

@@ -24,8 +24,8 @@ func serveTemplates(t *testing.T) environmentpb.EnvironmentServiceClient {
 	objects := baseReader(t)
 	service := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{
 		Claims: environmentclaims.Disabled(), TemplateWriters: sets.New(templateWriter),
-		KubernetesStorageCluster: "test-cluster", StoragePoolWriters: sets.New(peertls.GitHubObserverURI),
-		ServiceManagers: sets.New(peertls.ActionsURI),
+		StoragePoolWriters: sets.New(peertls.GitHubObserverURI),
+		ServiceManagers:    sets.New(peertls.ActionsURI),
 	})
 	callers := fixtureCallers()
 	callers.TemplateWriters = []string{templateWriter}

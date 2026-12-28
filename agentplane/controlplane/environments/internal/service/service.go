@@ -43,11 +43,10 @@ const maxLimit = 100
 type Service struct {
 	environmentpb.UnimplementedEnvironmentServiceServer
 
-	kubernetesStorageCluster string
-	namespace                string
-	objects                  client.WithWatch
-	identities               auth.IdentityUIDReader
-	claims                   *environmentclaims.Owner
+	namespace  string
+	objects    client.WithWatch
+	identities auth.IdentityUIDReader
+	claims     *environmentclaims.Owner
 	// records holds the Sandbox records and the templates.
 	records            *recordstore.Store
 	assignmentInterval time.Duration
@@ -88,9 +87,8 @@ func New(
 		return nil, err
 	}
 	return &Service{
-		kubernetesStorageCluster: options.KubernetesStorageCluster,
-		assignmentInterval:       options.assignmentInterval,
-		namespace:                namespace, objects: objects, identities: identities, claims: options.Claims, records: options.Records,
+		assignmentInterval: options.assignmentInterval,
+		namespace:          namespace, objects: objects, identities: identities, claims: options.Claims, records: options.Records,
 		writes:       recordstore.Records{Store: options.Records, IndependentVolumeDefaults: options.IndependentVolumeDefaults},
 		environments: environments, runtime: runtime,
 		lifecycle:              lifecycleManager,
@@ -131,9 +129,8 @@ type Options struct {
 	WakeExecutors             sets.Set[string]
 	IndependentVolumeDefaults bool
 	// TemplateWriters may read and write templates.
-	TemplateWriters          sets.Set[string]
-	StoragePoolWriters       sets.Set[string]
-	KubernetesStorageCluster string
+	TemplateWriters    sets.Set[string]
+	StoragePoolWriters sets.Set[string]
 	// MinimumIdleSuspendAfter is the shortest idle suspend duration a caller may set; required.
 	MinimumIdleSuspendAfter time.Duration
 }

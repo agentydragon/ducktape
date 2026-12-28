@@ -518,6 +518,10 @@ retry over JSON. Both launch pickers share a watch. An unavailable selection sta
 and blocks launch until it becomes available again or the operator changes it. During reconnect,
 the last choices stay visible but cannot be selected. Template defaults need no inventory.
 
+The manual create form lists storage pools by name and submits the selected UID.
+It disables creation when no pools are configured. The inventory gets the
+StorageClass from the Kubernetes backing, including for unassigned Volumes.
+
 The Volumes page (/volumes) watches all retained volumes,
 including attached and deleting ones, with links to the attached Sandboxes. Only the inventory
 offers deletion. An unattached volume with a pinned pending, bound, lost or missing claim can be

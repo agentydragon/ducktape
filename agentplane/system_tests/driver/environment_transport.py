@@ -8,6 +8,7 @@ from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from contextlib import aclosing, asynccontextmanager
 from datetime import timedelta
 from typing import Any, Self
+from uuid import uuid4
 
 import grpc
 from google.protobuf.message import Message
@@ -58,6 +59,21 @@ class EnvironmentServiceClient:
         return await call_unary(
             functools.partial(call, wait_for_ready=True), request, timeout_s=REQUEST_TIMEOUT_SECONDS
         )
+
+    async def create_storage_pool(self, storage_class: str) -> str:
+        """Create a pool scoped to this test cluster, which is destroyed after the suite."""
+        name = f"pool-{uuid4()}"
+        response = await self.unary(
+            self.stub.CreateStoragePool,
+            environment_service_pb2.CreateStoragePoolRequest(
+                name=name,
+                idempotency_key=name,
+                spec=environment_service_pb2.StoragePoolSpec(
+                    kubernetes=environment_service_pb2.KubernetesStoragePool(storage_class=storage_class)
+                ),
+            ),
+        )
+        return response.pool.uid
 
     async def create_environment(
         self, request: environment_service_pb2.CreateEnvironmentRequest

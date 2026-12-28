@@ -26,7 +26,7 @@ func operations(service EnvironmentService) records.Operations[*v1alpha1.Storage
 		Desired: func(_ context.Context, cr *v1alpha1.StoragePool, _ *environmentpb.StoragePoolSpec) (*environmentpb.StoragePoolSpec, error) {
 			p := cr.Spec.ForProvider
 			return &environmentpb.StoragePoolSpec{
-				Backend:      &environmentpb.StoragePoolSpec_Kubernetes{Kubernetes: &environmentpb.KubernetesStoragePool{Cluster: p.Kubernetes.Cluster, StorageClass: p.Kubernetes.StorageClass}},
+				Backend:      &environmentpb.StoragePoolSpec_Kubernetes{Kubernetes: &environmentpb.KubernetesStoragePool{StorageClass: p.Kubernetes.StorageClass}},
 				CeilingBytes: p.CeilingBytes,
 			}, nil
 		},

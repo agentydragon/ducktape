@@ -6,7 +6,10 @@ import (
 	"time"
 
 	pb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/volumebacking"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"github.com/google/uuid"
@@ -28,6 +31,17 @@ func (c claimServer) Create(ctx context.Context, o client.Object, opts ...client
 	return c.WithWatch.Create(ctx, o, opts...)
 }
 
+func createVolumePool(t *testing.T, rpc pb.EnvironmentServiceClient, class string) string {
+	t.Helper()
+	req := testPool("pool-"+uuid.NewString(), nil)
+	req.Spec.GetKubernetes().StorageClass = class
+	p, err := rpc.CreateStoragePool(serviceContext(t, peertls.ActionsURI), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p.Pool.Uid
+}
+
 func TestIndependentVolumeClasses(t *testing.T) {
 	objects := baseReader(t)
 	rpc := serveDiscovery(t, objects.reading(claimServer{objects.objects}), runtimeconfig.Catalog{})
@@ -41,7 +55,7 @@ func TestIndependentVolumeClasses(t *testing.T) {
 		{"Workspace", "BlockFilesystem", "piraeus-hdd-local", corev1.PersistentVolumeBlock, 100 << 30},
 		{"HarnessStore", "RawDiskImage", "piraeus-ssd-local", corev1.PersistentVolumeFilesystem, 10 << 30},
 	} {
-		r := &pb.CreateVolumeRequest{Uid: uuid.NewString(), Purpose: tt.purpose, Layout: tt.layout, StorageClass: tt.class, CapacityBytes: tt.size}
+		r := &pb.CreateVolumeRequest{Uid: uuid.NewString(), Purpose: tt.purpose, Layout: tt.layout, PoolUid: createVolumePool(t, rpc, tt.class), CapacityBytes: tt.size}
 		if _, err := rpc.CreateVolume(launcher, r); status.Code(err) != codes.PermissionDenied {
 			t.Fatalf("launcher create: %v", err)
 		}
@@ -116,7 +130,7 @@ func TestDeleteVolumeWaitsForClaimProtection(t *testing.T) {
 	objects := baseReader(t)
 	rpc := serveDiscovery(t, objects.reading(protectedClaimServer{claimServer{objects.objects}}), runtimeconfig.Catalog{})
 	ctx := serviceContext(t, peertls.ActionsURI)
-	r := &pb.CreateVolumeRequest{Uid: uuid.NewString(), Purpose: "Workspace", Layout: "DirectoryTree", StorageClass: "ssd", CapacityBytes: 1 << 30}
+	r := &pb.CreateVolumeRequest{Uid: uuid.NewString(), Purpose: "Workspace", Layout: "DirectoryTree", PoolUid: createVolumePool(t, rpc, "ssd"), CapacityBytes: 1 << 30}
 	volumeResponse, err := rpc.CreateVolume(ctx, r)
 	volume := volumeResponse.GetVolume()
 	if err != nil {
@@ -152,7 +166,7 @@ func TestVolumeRecoveryRequiresOriginalAllocation(t *testing.T) {
 	rpc := serveDiscovery(t, objects.reading(lostReply{claimServer{objects.objects}}), runtimeconfig.Catalog{})
 	ctx := serviceContext(t, peertls.ActionsURI)
 	for _, foreign := range []bool{false, true} {
-		r := &pb.CreateVolumeRequest{Uid: uuid.NewString(), Purpose: "HarnessStore", Layout: "DirectoryTree", StorageClass: "ssd", CapacityBytes: 1 << 30}
+		r := &pb.CreateVolumeRequest{Uid: uuid.NewString(), Purpose: "HarnessStore", Layout: "DirectoryTree", PoolUid: createVolumePool(t, rpc, "ssd"), CapacityBytes: 1 << 30}
 		if _, err := rpc.CreateVolume(ctx, r); status.Code(err) != codes.Unavailable {
 			t.Fatalf("lost response: %v", err)
 		}
@@ -193,7 +207,7 @@ func TestWatchVolumes(t *testing.T) {
 	defer cancel()
 	create := func() *pb.Volume {
 		t.Helper()
-		volumeResponse, err := rpc.CreateVolume(ctx, &pb.CreateVolumeRequest{Uid: uuid.NewString(), Purpose: "Workspace", Layout: "DirectoryTree", StorageClass: "ssd", CapacityBytes: 1 << 30})
+		volumeResponse, err := rpc.CreateVolume(ctx, &pb.CreateVolumeRequest{Uid: uuid.NewString(), Purpose: "Workspace", Layout: "DirectoryTree", PoolUid: createVolumePool(t, rpc, "ssd"), CapacityBytes: 1 << 30})
 		volume := volumeResponse.GetVolume()
 		if err != nil {
 			t.Fatal(err)
@@ -247,7 +261,7 @@ func TestWatchVolumes(t *testing.T) {
 
 func testPool(name string, ceiling *int64) *pb.CreateStoragePoolRequest {
 	return &pb.CreateStoragePoolRequest{Name: name, IdempotencyKey: uuid.NewString(), Spec: &pb.StoragePoolSpec{
-		Backend:      &pb.StoragePoolSpec_Kubernetes{Kubernetes: &pb.KubernetesStoragePool{Cluster: "test-cluster", StorageClass: "ssd-retain"}},
+		Backend:      &pb.StoragePoolSpec_Kubernetes{Kubernetes: &pb.KubernetesStoragePool{StorageClass: "ssd-retain"}},
 		CeilingBytes: ceiling,
 	}}
 }
@@ -267,7 +281,7 @@ func TestStoragePoolLastAllocation(t *testing.T) {
 	}
 	uid := resp.Pool.Uid
 	request := func(n int64) *pb.CreateVolumeRequest {
-		return &pb.CreateVolumeRequest{Uid: uuid.NewString(), PoolUid: &uid, Purpose: "Workspace", Layout: "DirectoryTree", CapacityBytes: n}
+		return &pb.CreateVolumeRequest{Uid: uuid.NewString(), PoolUid: uid, Purpose: "Workspace", Layout: "DirectoryTree", CapacityBytes: n}
 	}
 	usage := func(want int64) {
 		t.Helper()
@@ -371,7 +385,7 @@ func TestStoragePoolPendingAndRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	uid := got.Pool.Uid
-	r := &pb.CreateVolumeRequest{Uid: uuid.NewString(), PoolUid: &uid, Purpose: "Workspace", Layout: "DirectoryTree", CapacityBytes: 20 << 30}
+	r := &pb.CreateVolumeRequest{Uid: uuid.NewString(), PoolUid: uid, Purpose: "Workspace", Layout: "DirectoryTree", CapacityBytes: 20 << 30}
 	if _, err := rpc.CreateVolume(ctx, r); status.Code(err) != codes.Unavailable {
 		t.Fatalf("lost reply: %v", err)
 	}
@@ -410,10 +424,6 @@ func TestStoragePoolIncarnation(t *testing.T) {
 	if _, err := rpc.UpdateStoragePool(ctx, update); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("mutable placement: %v", err)
 	}
-	spec.GetKubernetes().Cluster = "remote"
-	if _, err := rpc.CreateStoragePool(ctx, &pb.CreateStoragePoolRequest{Name: "remote", IdempotencyKey: "remote", Spec: spec}); status.Code(err) != codes.FailedPrecondition {
-		t.Fatalf("foreign cluster: %v", err)
-	}
 	del := &pb.DeleteStoragePoolRequest{Uid: a.Pool.Uid}
 	if _, err := rpc.DeleteStoragePool(ctx, del); err != nil {
 		t.Fatal(err)
@@ -440,8 +450,21 @@ func TestAssignLegacyVolumePool(t *testing.T) {
 	objects := baseReader(t)
 	rpc := serveDiscovery(t, objects.reading(claimServer{objects.objects}), runtimeconfig.Catalog{})
 	ctx := serviceContext(t, peertls.ActionsURI)
-	legacy := &pb.CreateVolumeRequest{Uid: uuid.NewString(), Purpose: "Workspace", Layout: "DirectoryTree", StorageClass: "ssd-retain", CapacityBytes: 20 << 30}
-	before, err := rpc.CreateVolume(ctx, legacy)
+	const class = "ssd-retain"
+	legacy := &pb.CreateVolumeRequest{Uid: uuid.NewString(), Purpose: "Workspace", Layout: "DirectoryTree", CapacityBytes: 20 << 30}
+	if _, err := rpc.CreateVolume(ctx, legacy); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("missing pool: %v", err)
+	}
+	// Simulate a Volume created before the pool API was available.
+	v, err := objects.rows.CreateVolume(ctx, recordstore.Volume{
+		UID: uuid.MustParse(legacy.Uid), Purpose: recordstore.Workspace,
+		Layout:     templatespec.VolumeLayout{Type: templatespec.DirectoryTree},
+		Kubernetes: recordstore.KubernetesVolume{StorageClass: class}, CapacityBytes: legacy.CapacityBytes,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin, err := volumebacking.Provision(ctx, objects.rows, objects.objects, claimServer{objects.objects}, discoveryNamespace, v)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -461,19 +484,19 @@ func TestAssignLegacyVolumePool(t *testing.T) {
 		if status.Code(err) != want {
 			t.Fatalf("assignment: got %v, want %v", err, want)
 		}
-		if err == nil && (response.Volume.ClaimUid != before.Volume.ClaimUid || response.Volume.GetPoolUid() != uid) {
+		if err == nil && (response.Volume.ClaimUid != pin.UID || response.Volume.GetPoolUid() != uid) {
 			t.Fatalf("unexpected migration: %v", response)
 		}
 	}
 	assign(makePool("wrong", "hdd", nil), codes.FailedPrecondition)
-	assign(makePool("full", legacy.StorageClass, new(int64(0))), codes.ResourceExhausted)
-	uid := makePool("operator", legacy.StorageClass, nil)
+	assign(makePool("full", class, new(int64(0))), codes.ResourceExhausted)
+	uid := makePool("operator", class, nil)
 	assign(uid, codes.OK)
 	assign(uid, codes.OK)
-	assign(makePool("same-class", legacy.StorageClass, nil), codes.FailedPrecondition)
-	retry, err := rpc.CreateVolume(ctx, legacy)
-	if err != nil || retry.Volume.GetPoolUid() != uid || retry.Volume.ClaimUid != before.Volume.ClaimUid || retry.Volume.Request.PoolUid != nil {
-		t.Fatalf("changed legacy retry: %v %v", retry, err)
+	assign(makePool("same-class", class, nil), codes.FailedPrecondition)
+	legacy.PoolUid = uid
+	if _, err := rpc.CreateVolume(ctx, legacy); status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("pool request adopted legacy UID: %v", err)
 	}
 	usage, err := rpc.GetStoragePool(ctx, &pb.GetStoragePoolRequest{Name: "operator"})
 	if err != nil || usage.Pool.RequestedBytes != legacy.CapacityBytes {

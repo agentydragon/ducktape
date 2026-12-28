@@ -35,10 +35,10 @@ func (f service) DeleteStoragePool(_ context.Context, in *environmentpb.DeleteSt
 func TestStoragePoolLifecycle(t *testing.T) {
 	const ceiling int64 = 20 << 30
 	message := func(limit *int64) *environmentpb.StoragePoolSpec {
-		return &environmentpb.StoragePoolSpec{Backend: &environmentpb.StoragePoolSpec_Kubernetes{Kubernetes: &environmentpb.KubernetesStoragePool{Cluster: "local", StorageClass: "ssd"}}, CeilingBytes: limit}
+		return &environmentpb.StoragePoolSpec{Backend: &environmentpb.StoragePoolSpec_Kubernetes{Kubernetes: &environmentpb.KubernetesStoragePool{StorageClass: "ssd"}}, CeilingBytes: limit}
 	}
 	recordstest.CheckLifecycle(t, func() *v1alpha1.StoragePool {
-		return &v1alpha1.StoragePool{Spec: v1alpha1.StoragePoolSpec{ForProvider: v1alpha1.StoragePoolParameters{Kubernetes: v1alpha1.KubernetesStoragePool{Cluster: "local", StorageClass: "ssd"}}}}
+		return &v1alpha1.StoragePool{Spec: v1alpha1.StoragePoolSpec{ForProvider: v1alpha1.StoragePoolParameters{Kubernetes: v1alpha1.KubernetesStoragePool{StorageClass: "ssd"}}}}
 	}, func(store *recordstest.Store[*environmentpb.StoragePoolSpec]) records.Operations[*v1alpha1.StoragePool, *environmentpb.StoragePoolSpec] {
 		return operations(service{store})
 	}, message(nil), message(new(ceiling)), func(cr *v1alpha1.StoragePool) {

@@ -13,7 +13,6 @@ CREATE TABLE storage_pool (
 
 CREATE TABLE storage_pool_kubernetes (
     pool_uid uuid PRIMARY KEY REFERENCES storage_pool(uid),
-    cluster_name text NOT NULL CHECK (cluster_name <> ''),
     storage_class text NOT NULL CHECK (storage_class <> '')
 );
 CREATE UNIQUE INDEX storage_pool_live_name ON storage_pool (name) WHERE NOT retired;

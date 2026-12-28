@@ -8,6 +8,7 @@ import { createIdentity, deleteIdentity, grantIdentityPolicyBinding } from "../i
 import type { Identity } from "../../proto/identity_pb";
 import {
   type Volume,
+  type StoragePool,
   type CreateVolumeRequest,
   type CreateEnvironmentRequest,
   type EnvironmentDescriptor,
@@ -102,6 +103,17 @@ function isDefiniteRefusal(error: unknown): error is ConnectError {
     Code.Unauthenticated,
     Code.Unimplemented,
   ].includes(error.code);
+}
+
+export async function listStoragePools(): Promise<StoragePool[]> {
+  const pools: StoragePool[] = [];
+  let afterUid = "";
+  do {
+    const page = await environments.listStoragePools({ afterUid });
+    pools.push(...page.pools);
+    afterUid = page.nextAfterUid;
+  } while (afterUid);
+  return pools;
 }
 
 export async function createVolume(request: CreateVolumeRequest): Promise<Volume> {

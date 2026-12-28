@@ -113,7 +113,9 @@ service EnvironmentService {
   // Pool configuration and inventory are direct service calls only.
   rpc CreateStoragePool(CreateStoragePoolRequest) returns (CreateStoragePoolResponse);
   rpc GetStoragePool(GetStoragePoolRequest) returns (GetStoragePoolResponse);
-  rpc ListStoragePools(ListStoragePoolsRequest) returns (ListStoragePoolsResponse);
+  rpc ListStoragePools(ListStoragePoolsRequest) returns (ListStoragePoolsResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
   rpc UpdateStoragePool(UpdateStoragePoolRequest) returns (UpdateStoragePoolResponse);
   rpc DeleteStoragePool(DeleteStoragePoolRequest) returns (DeleteStoragePoolResponse);
   // Manager-only migration. Never creates, replaces or deletes backing data.
@@ -725,8 +727,7 @@ message DeleteEnvironmentTemplateRequest {
 message DeleteEnvironmentTemplateResponse {}
 
 message KubernetesStoragePool {
-  string cluster = 1; // Must identify this service's configured Kubernetes cluster.
-  string storage_class = 2;
+  string storage_class = 1;
 }
 
 message StoragePoolSpec {
@@ -772,12 +773,10 @@ message CreateVolumeRequest {
   string uid = 1;
   string purpose = 2; // Workspace or HarnessStore
   string layout = 3; // DirectoryTree, RawDiskImage or BlockFilesystem
-  // Legacy Kubernetes creates only. Omit for a pool allocation. Inventory still
-  // projects the resolved class here for old readers. Retire field 4 after
-  // writers and retries use pool_uid and readers use Volume.kubernetes.storage_class.
-  string storage_class = 4;
+  reserved 4;
+  reserved "storage_class";
   int64 capacity_bytes = 5;
-  optional string pool_uid = 6;
+  string pool_uid = 6; // Required for creation. Absent in inventory for legacy creates.
 }
 
 message Volume {

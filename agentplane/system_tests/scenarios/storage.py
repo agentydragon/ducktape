@@ -646,7 +646,7 @@ async def retained_volumes_survive_environment_deletion(storage: StorageStack, t
                 uid=str(uuid4()),
                 purpose=purpose,
                 layout="DirectoryTree",
-                storage_class=storage_class,
+                pool_uid=await environment.create_storage_pool(storage_class),
                 capacity_bytes=10 << 30,
             )
             created: environment_service_pb2.CreateVolumeResponse = await environment.unary(
@@ -670,7 +670,7 @@ async def retained_volumes_survive_environment_deletion(storage: StorageStack, t
                 assert observed.claim_uid == volume.claim_uid
                 pvc = await cluster.get_object("pvc", volume.claim_name)
                 assert pvc["metadata"]["uid"] == volume.claim_uid
-                assert pvc["spec"]["storageClassName"] == volume.request.storage_class
+                assert pvc["spec"]["storageClassName"] == volume.kubernetes.storage_class
 
         first_uid = ""
         for suffix in ("original", "replacement"):

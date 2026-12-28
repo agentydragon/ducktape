@@ -225,6 +225,7 @@ func TestEnvironmentConnectRoutesRejectLegacyAndRestrictVolumeOperations(t *test
 		{http.MethodPost, "/upstream/environments/test.environment.Service/Unknown", http.StatusNotFound},
 		{http.MethodPost, "/upstream/environments" + environmentpb.EnvironmentService_WakeEnvironment_FullMethodName, http.StatusNotFound},
 		{http.MethodPost, "/upstream/environments" + environmentpb.EnvironmentService_ListVolumes_FullMethodName, http.StatusForbidden},
+		{http.MethodPost, "/upstream/environments" + environmentpb.EnvironmentService_ListStoragePools_FullMethodName, http.StatusForbidden},
 		{http.MethodPost, "/upstream/environments" + environmentpb.EnvironmentService_CreateVolume_FullMethodName, http.StatusForbidden},
 		{http.MethodPost, "/upstream/environments" + environmentpb.EnvironmentService_DeleteVolume_FullMethodName, http.StatusForbidden},
 		{http.MethodPost, "/upstream/environments" + environmentpb.EnvironmentService_WatchEnvironmentResources_FullMethodName, http.StatusForbidden},

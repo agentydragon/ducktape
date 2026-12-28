@@ -57,17 +57,17 @@ type ClaimPin struct {
 // CreateVolume accepts a stable caller-assigned UID so retries after a lost
 // response cannot allocate another Volume or change the original intent.
 func (s *Store) CreateVolume(ctx context.Context, v Volume) (Volume, error) {
-	return s.createVolume(ctx, v, "")
+	return s.createVolume(ctx, v)
 }
 
-func (s *Store) CreatePoolVolume(ctx context.Context, v Volume, cluster string) (Volume, error) {
-	if v.PoolUID == uuid.Nil || cluster == "" || v.Kubernetes.StorageClass != "" {
+func (s *Store) CreatePoolVolume(ctx context.Context, v Volume) (Volume, error) {
+	if v.PoolUID == uuid.Nil || v.Kubernetes.StorageClass != "" {
 		return Volume{}, ErrPoolPlacement
 	}
-	return s.createVolume(ctx, v, cluster)
+	return s.createVolume(ctx, v)
 }
 
-func (s *Store) createVolume(ctx context.Context, v Volume, cluster string) (Volume, error) {
+func (s *Store) createVolume(ctx context.Context, v Volume) (Volume, error) {
 	err := s.transaction(ctx, func(_ *sql.Tx, q *sqlcdb.Queries) error {
 		var pool StoragePool
 		var poolUID *uuid.UUID
@@ -76,9 +76,6 @@ func (s *Store) createVolume(ctx context.Context, v Volume, cluster string) (Vol
 			pool, err = lockPool(ctx, q, v.PoolUID)
 			if err != nil {
 				return err
-			}
-			if pool.Kubernetes.Cluster != cluster {
-				return ErrPoolPlacement
 			}
 			poolUID = &v.PoolUID
 			v.Kubernetes.StorageClass = pool.Kubernetes.StorageClass
@@ -103,11 +100,8 @@ func (s *Store) createVolume(ctx context.Context, v Volume, cluster string) (Vol
 		if err != nil {
 			return err
 		}
-		if existing.LegacyPoolAssignment {
-			// Only the original class-based request can replay a migrated create.
-			existing.PoolUID = uuid.Nil
-			existing.LegacyPoolAssignment = false
-		}
+		// A migrated Volume was never created through the pool API. Do not
+		// adopt its UID, even when the new request matches its current pool.
 		if existing != v {
 			return ErrVolumeConflict
 		}

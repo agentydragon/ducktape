@@ -12,7 +12,7 @@ import (
 
 var (
 	ErrPoolExists    = errors.New("storage pool name or create key already used")
-	ErrPoolPlacement = errors.New("storage pool cluster or storage class mismatch")
+	ErrPoolPlacement = errors.New("storage pool class mismatch")
 	ErrPoolFull      = errors.New("storage pool requested capacity exceeded")
 	ErrPoolInUse     = errors.New("storage pool still has active volumes")
 )
@@ -25,7 +25,7 @@ type StoragePool struct {
 	RequestedBytes int64
 }
 
-type KubernetesPool struct{ Cluster, StorageClass string }
+type KubernetesPool struct{ StorageClass string }
 
 func poolUsage(ctx context.Context, q *sqlcdb.Queries, row sqlcdb.StoragePool) (StoragePool, error) {
 	k, err := q.KubernetesPool(ctx, row.UID)
@@ -33,7 +33,7 @@ func poolUsage(ctx context.Context, q *sqlcdb.Queries, row sqlcdb.StoragePool) (
 		return StoragePool{}, err
 	}
 	used, err := q.StoragePoolUsage(ctx, &row.UID)
-	return StoragePool{UID: row.UID, Name: row.Name, Kubernetes: KubernetesPool{Cluster: k.ClusterName, StorageClass: k.StorageClass}, CeilingBytes: row.CeilingBytes, RequestedBytes: used}, err
+	return StoragePool{UID: row.UID, Name: row.Name, Kubernetes: KubernetesPool{StorageClass: k}, CeilingBytes: row.CeilingBytes, RequestedBytes: used}, err
 }
 
 func (s *Store) CreateStoragePool(ctx context.Context, p StoragePool, caller, key string) (StoragePool, error) {
@@ -45,7 +45,7 @@ func (s *Store) CreateStoragePool(ctx context.Context, p StoragePool, caller, ke
 		if err == nil {
 			created = p
 			created.UID = uid
-			return q.InsertKubernetesPool(ctx, uid, p.Kubernetes.Cluster, p.Kubernetes.StorageClass)
+			return q.InsertKubernetesPool(ctx, uid, p.Kubernetes.StorageClass)
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
@@ -96,7 +96,7 @@ func (s *Store) StoragePools(ctx context.Context, after uuid.UUID, limit int32) 
 	}
 	pools := make([]StoragePool, 0, len(rows))
 	for _, r := range rows {
-		pools = append(pools, StoragePool{UID: r.UID, Name: r.Name, Kubernetes: KubernetesPool{Cluster: r.ClusterName, StorageClass: r.StorageClass}, CeilingBytes: r.CeilingBytes, RequestedBytes: r.RequestedBytes})
+		pools = append(pools, StoragePool{UID: r.UID, Name: r.Name, Kubernetes: KubernetesPool{StorageClass: r.StorageClass}, CeilingBytes: r.CeilingBytes, RequestedBytes: r.RequestedBytes})
 	}
 	return pools, nil
 }
@@ -160,7 +160,7 @@ func (s *Store) DeleteStoragePool(ctx context.Context, uid uuid.UUID) error {
 // AssignVolumePool is a one-way migration. The Volume UID and its pin, class,
 // and request are immutable. Race deletion and other assignments on the Volume
 // row; race new reservations and pool edits on the pool row.
-func (s *Store) AssignVolumePool(ctx context.Context, uid, poolUID uuid.UUID, cluster string) error {
+func (s *Store) AssignVolumePool(ctx context.Context, uid, poolUID uuid.UUID) error {
 	return s.transaction(ctx, func(_ *sql.Tx, q *sqlcdb.Queries) error {
 		p, err := lockPool(ctx, q, poolUID)
 		if err != nil {
@@ -177,7 +177,7 @@ func (s *Store) AssignVolumePool(ctx context.Context, uid, poolUID uuid.UUID, cl
 		if err != nil {
 			return err
 		}
-		if pin == nil || p.Kubernetes.Cluster != cluster || p.Kubernetes.StorageClass != v.Kubernetes.StorageClass {
+		if pin == nil || p.Kubernetes.StorageClass != v.Kubernetes.StorageClass {
 			return ErrPoolPlacement
 		}
 		if v.PoolUID == poolUID {

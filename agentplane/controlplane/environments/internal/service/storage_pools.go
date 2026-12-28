@@ -35,20 +35,17 @@ func poolUID(raw string) (uuid.UUID, error) {
 	return uid, nil
 }
 
-func (s *Service) poolSpec(spec *pb.StoragePoolSpec) (recordstore.StoragePool, error) {
+func poolSpec(spec *pb.StoragePoolSpec) (recordstore.StoragePool, error) {
 	k := spec.GetKubernetes()
-	if k == nil || k.Cluster == "" || len(validation.IsDNS1123Subdomain(k.StorageClass)) != 0 || spec.GetCeilingBytes() < 0 {
-		return recordstore.StoragePool{}, status.Error(codes.InvalidArgument, "Kubernetes cluster, storage class and nonnegative optional ceiling required")
+	if k == nil || len(validation.IsDNS1123Subdomain(k.StorageClass)) != 0 || spec.GetCeilingBytes() < 0 {
+		return recordstore.StoragePool{}, status.Error(codes.InvalidArgument, "Kubernetes storage class and nonnegative optional ceiling required")
 	}
-	if k.Cluster != s.kubernetesStorageCluster {
-		return recordstore.StoragePool{}, status.Error(codes.FailedPrecondition, "cluster is not configured here")
-	}
-	return recordstore.StoragePool{Kubernetes: recordstore.KubernetesPool{Cluster: k.Cluster, StorageClass: k.StorageClass}, CeilingBytes: spec.CeilingBytes}, nil
+	return recordstore.StoragePool{Kubernetes: recordstore.KubernetesPool{StorageClass: k.StorageClass}, CeilingBytes: spec.CeilingBytes}, nil
 }
 
 func poolMessage(p recordstore.StoragePool) *pb.StoragePool {
 	return &pb.StoragePool{Uid: p.UID.String(), Name: p.Name, RequestedBytes: p.RequestedBytes, Spec: &pb.StoragePoolSpec{
-		Backend:      &pb.StoragePoolSpec_Kubernetes{Kubernetes: &pb.KubernetesStoragePool{Cluster: p.Kubernetes.Cluster, StorageClass: p.Kubernetes.StorageClass}},
+		Backend:      &pb.StoragePoolSpec_Kubernetes{Kubernetes: &pb.KubernetesStoragePool{StorageClass: p.Kubernetes.StorageClass}},
 		CeilingBytes: p.CeilingBytes,
 	}}
 }
@@ -76,7 +73,7 @@ func (s *Service) CreateStoragePool(ctx context.Context, r *pb.CreateStoragePool
 	if len(validation.IsDNS1123Subdomain(r.GetName())) != 0 || r.IdempotencyKey == "" || len(r.IdempotencyKey) > 800 {
 		return nil, status.Error(codes.InvalidArgument, "DNS pool name and 1-800 byte idempotency key required")
 	}
-	p, err := s.poolSpec(r.Spec)
+	p, err := poolSpec(r.Spec)
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +135,7 @@ func (s *Service) UpdateStoragePool(ctx context.Context, r *pb.UpdateStoragePool
 	if err != nil {
 		return nil, err
 	}
-	p, err := s.poolSpec(r.Spec)
+	p, err := poolSpec(r.Spec)
 	if err != nil {
 		return nil, err
 	}

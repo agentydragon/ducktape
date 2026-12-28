@@ -103,7 +103,7 @@ ends the stream; reconnecting opens a replacement inventory.
 Use an authorized manager SVID as described by `agentplane environments --help`.
 For example, `agentplane rpc environments ListVolumes '{}'` lists one page (continue with
 `afterUid`). Use `GetVolume` with `uid`, or `CreateVolume` with `uid`, `purpose`, `layout`,
-`storageClass` and `capacityBytes`. For `CreateEnvironment` supply `name`, `actingIdentityUid`,
+`poolUid` and `capacityBytes`. For `CreateEnvironment` supply `name`, `actingIdentityUid`,
 `template` and optional `workspaceVolumeUid` or `harnessStoreUid`.
 
 A HarnessStore supplies the state volume at `/state`. The controller passes its Volume UID
@@ -112,13 +112,11 @@ A replacement can attach the retained HarnessStore and continue its Sessions.
 
 ### Storage pools
 
-A manager can use `ListStoragePools` to find a UID and send `CreateVolume` with
-`poolUid` **instead of** `storageClass`. Send the same original request on retry.
-Inventory includes the current pool UID and typed Kubernetes backing; the legacy
-fields still show the resolved class and PVC so older readers can display them.
-A pool fixes its backend for life. In this release that is one Kubernetes cluster
-(the operator's stable `environment_service.kubernetes_storage.cluster` identifier for the
-configured client) and StorageClass. A different class requires another pool.
+A manager selects a UID from `ListStoragePools`. Every explicit `CreateVolume`
+requires `poolUid`. Retry with the original request. Read the current assignment
+from `volume.poolUid` and the resolved class from `volume.kubernetes.storageClass`.
+A pool fixes its StorageClass for life on the service's single Kubernetes client.
+A different class requires another pool.
 
 `CreateStoragePool` requires a name, caller-scoped idempotency key and spec.
 `GetStoragePool` by name accepts the create key for recovery. Updates and deletion
@@ -132,23 +130,16 @@ missing and deleting Volumes. Only retirement after confirmed PVC absence
 ends a charge. The service never waits for physical storage reclamation:
 a Retain PV may still hold data. A pool confers no authority to use a Volume.
 
-Roll out the additive schema and readers before setting `kubernetes_storage` or
-creating pools. Keep the identifier stable across replicas, restarts and restores.
-An older server rejects a pool request because it lacks a storage class. Never
-send both fields. Legacy explicit-class and template creates remain unassigned.
-For rollback stop new pool calls first; leave the schema, assignments and PVCs
-intact. Verify that old inventory shows the class and original claim UIDs.
-Recheck pool totals after restoring pool-aware readers.
+Deploy the app and service together. Explicit allocation can fail until both
+images reconcile and an operator creates pools. Older clients send a class in
+reserved field 4 and lack a pool UID; older servers require a class. For a
+pre-upgrade request with a lost reply, look up the original UID with `GetVolume`
+before deciding whether to allocate. Assignment never rewrites the original
+request to make a legacy UID replayable with a pool.
 
-**Retiring the legacy StorageClass field.** The app's manual create form still
-sends `storageClass` and its inventory reads `request.storageClass`. Move writers
-to pool UIDs after pools exist, and readers to `volume.kubernetes.storageClass`.
-Keep the original request for retries: an inventory response may carry both
-the pool UID and the compatibility projection of its class. A migrated legacy
-create still replays with the original class. Once those retries and rollback
-clients are retired, drop the projection and reserve field 4 and its name in
-`CreateVolumeRequest`. Template defaults also need an explicit pool before all
-allocations can be charged, but they bypass this RPC.
+Existing Volumes and template defaults can remain unassigned. Before requiring
+a pool in the database, configure pools, switch implicit allocation to pools,
+assign existing Volumes as below and verify no unassigned rows remain.
 
 The existing database still requires a resolved class on every Volume. Move
 it to Kubernetes-specific storage and retire that constraint before adding a
@@ -175,7 +166,7 @@ schema and investigate. There is no automatic unassign or PVC cleanup.
 
 ### Volume creation and recovery
 
-Each create supplies a stable UUID, purpose, layout, a pool or explicit Kubernetes storage class
+Each create supplies a stable UUID, purpose, layout, a pool UID
 and positive capacity in bytes. For example, a workspace can request HDD storage
 and a harness store SSD storage. Both request ReadWriteOnce. BlockFilesystem uses
 block mode; DirectoryTree and RawDiskImage use filesystem mode.
