@@ -6,6 +6,8 @@ import {
   IconFingerprint,
   IconHeartbeat,
   IconListCheck,
+  IconLogs,
+  IconMessages,
   IconPlus,
   IconSettings,
   IconX,
@@ -161,10 +163,12 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
             className="agentplane-navigation-tabs"
           >
             <Tabs.List grow aria-label="Conversations and execution">
-              <Tabs.Tab value="threads" title="Experimental">
+              <Tabs.Tab value="threads" title="Experimental" leftSection={<IconMessages aria-hidden="true" />}>
                 Threads
               </Tabs.Tab>
-              <Tabs.Tab value="sessions">Sessions{running === undefined ? "" : " · " + running + " running"}</Tabs.Tab>
+              <Tabs.Tab value="sessions" leftSection={<IconLogs aria-hidden="true" />}>
+                Sessions{running === undefined ? "" : " · " + running + " running"}
+              </Tabs.Tab>
             </Tabs.List>
             <Tabs.Panel value="threads">
               <ThreadIndex onNavigate={closeIfPhone} active={showThreads} />
