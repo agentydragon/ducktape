@@ -5,6 +5,17 @@
       <default>true</default>
       <summary>Show the indicator in the top bar</summary>
     </key>
+    <key name="panel-position" type="s">
+      <choices>
+        <choice value=""/>
+        <choice value="left"/>
+        <choice value="center"/>
+        <choice value="right"/>
+      </choices>
+      <default>''</default>
+      <summary>Panel box for the indicator</summary>
+      <description>Empty uses the GNOME Shell default (right). Otherwise the indicator is appended to the left, center, or right panel box. Takes effect when the extension is restarted.</description>
+    </key>
     <key name="panel-show-pace-unit" type="b">
       <default>true</default>
       <summary>Show the percentage-point unit in the panel</summary>

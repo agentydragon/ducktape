@@ -226,7 +226,12 @@ def test_fixture_preview_starts_without_daemon(
 
         set_value("panel-visible", json.dumps(["pace", "sparkline"]))
         wait_until(lambda: panel_state()["items"] == ["pace", "sparkline"], "fixture settings were not applied")
+        set_value("pace-format", json.dumps("percent"))
+        wait_until(lambda: string_reply(session.call("GetPanelLabel")) == "90%", "percent pace format was not applied")
         assert string_reply(session.call("GetPanelLabel")) == "90%"
+        set_value("pace-format", json.dumps("offset"))
+        wait_until(lambda: string_reply(session.call("GetPanelLabel")) == "-10", "offset pace format was not applied")
+        assert string_reply(session.call("GetPanelLabel")) == "-10"
         set_value("panel-visible", json.dumps(["pace"]))
         wait_until(lambda: panel_state()["items"] == ["pace"], "sparkline was not hidden")
         set_value("panel-visible", json.dumps(["pace", "sparkline"]))
@@ -581,7 +586,7 @@ def test_allowance_exhausted(
 def test_desktop_retry_timing_ticks_and_stays_separate_from_server_sync(
     session: GnomeSession, capture_menu: GnomeMenuCapture, panel_settings: PanelSettings
 ) -> None:
-    panel_settings({"panel-visible": ["balance", "pace-window", "pace", "sparkline"]})
+    panel_settings({"panel-visible": ["balance", "pace-window", "pace", "sparkline"], "pace-format": "percent"})
     with _menu(session, "retrying", "$12.3k 7d 110%") as geometry:
         state = json.loads(string_reply(session.call("GetPanelState")))
         assert state["level"] == "offline"
@@ -643,6 +648,7 @@ def test_custom_panel_items_and_pace_window(
             "panel-order": ["pace-window", "pace", "retired", "pace", "sparkline"],
             "panel-visible": ["status", "balance", "pace-window", "pace", "sparkline"],
             "pace-window": "7d",
+            "pace-format": "percent",
         }
     )
     with _menu(session, "panel_composition", "7d 110% $12.3k") as geometry:
@@ -686,6 +692,7 @@ def test_pace_panel_setting_is_preserved_across_restart(
 ) -> None:
     def set_panel_settings(session: GnomeSession) -> None:
         session.gsettings("set", _SETTINGS_SCHEMA, "panel-visible", json.dumps(["pace"]))
+        session.gsettings("set", _SETTINGS_SCHEMA, "pace-format", json.dumps("percent"))
         session.gsettings(
             "set",
             _SETTINGS_SCHEMA,
