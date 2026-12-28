@@ -90,6 +90,7 @@ GITLAB_IMAGES = (
     "props-registry-proxy",
     "roaming-node-controller",
     "rtl-tcp",
+    "skb-drop-exporter",
     "ssh-mcp",
     "stalwart",
     "study-casino",

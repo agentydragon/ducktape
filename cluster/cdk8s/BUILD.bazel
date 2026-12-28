@@ -1925,6 +1925,7 @@ py_library(
         "//cluster/cdk8s/monitoring:network_alerts",
         "//cluster/cdk8s/monitoring:ovh_dns_probes",
         "//cluster/cdk8s/monitoring:rules",
+        "//cluster/cdk8s/monitoring:skb_drop_exporter",
         "//cluster/cdk8s/monitoring:smokeping",
         "//cluster/cdk8s/monitoring:stack",
         "//cluster/cdk8s/monitoring:tempo",

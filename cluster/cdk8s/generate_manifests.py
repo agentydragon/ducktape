@@ -206,6 +206,7 @@ from cluster.cdk8s.monitoring import (
     network_alerts,
     ovh_dns_probes,
     rules as monitoring_rules,
+    skb_drop_exporter,
     smokeping,
     stack as monitoring_stack,
     tempo,
@@ -589,6 +590,22 @@ def generate_manifests(root: Path) -> None:
             # the PodMonitor and PrometheusRule CRDs
             flux.flux_kustomization_depends_on(monitoring_crds_kustomization)
         ],
+    )
+    monitoring_skb_drop_exporter_artifact = artifact(
+        "monitoring-skb-drop-exporter", skb_drop_exporter.OUTPUT_DIR, skb_drop_exporter.PINS_DIR
+    )
+    flux.flux_kustomization(
+        flux_chart,
+        f"{monitoring_namespace.NAMESPACE}-{skb_drop_exporter.NAME}",
+        write_directory(
+            root, monitoring_skb_drop_exporter_artifact, skb_drop_exporter.chart, include_copied_components=True
+        ),
+        timeout="5m",
+        depends_on=[
+            # the PodMonitor CRD
+            flux.flux_kustomization_depends_on(monitoring_crds_kustomization)
+        ],
+        description="Kernel packet drops by device and reason on the OVH nodes.",
     )
     monitoring_smokeping_artifact = artifact("monitoring-smokeping", smokeping.OUTPUT_DIR)
     flux.flux_kustomization(
@@ -2345,6 +2362,7 @@ def generate_manifests(root: Path) -> None:
             monitoring_loki_artifact,
             monitoring_mimir_artifact,
             monitoring_mktxp_artifact,
+            monitoring_skb_drop_exporter_artifact,
             monitoring_smokeping_artifact,
             monitoring_tempo_artifact,
             node_feature_discovery_artifact,

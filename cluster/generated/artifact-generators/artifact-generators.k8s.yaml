@@ -777,6 +777,13 @@ spec:
       name: monitoring-mktxp
       originRevision: "@repo"
     - copy:
+        - from: "@repo/cluster/generated/monitoring/skb-drop-exporter/**"
+          to: "@artifact/cluster/generated/monitoring/skb-drop-exporter/"
+        - from: "@repo/cluster/k8s/skb-drop-exporter-image-pins/**"
+          to: "@artifact/cluster/k8s/skb-drop-exporter-image-pins/"
+      name: monitoring-skb-drop-exporter
+      originRevision: "@repo"
+    - copy:
         - from: "@repo/cluster/generated/monitoring/smokeping/**"
           to: "@artifact/cluster/generated/monitoring/smokeping/"
       name: monitoring-smokeping
