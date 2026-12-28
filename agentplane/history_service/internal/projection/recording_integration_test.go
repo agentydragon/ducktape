@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/history_service/internal/threadfold"
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sessionfold"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -88,7 +88,7 @@ func checkpointOf(t *testing.T, db *sql.DB, threadID uuid.UUID) (sourceID *strin
 	return sourceID, through
 }
 
-func TestRecordThreadFoldStoresAStreamedReplyAcrossPages(t *testing.T) {
+func TestRecordSessionFoldStoresAStreamedReplyAcrossPages(t *testing.T) {
 	db := testDB(t)
 	threadID := uuid.New()
 	mustRecord(t, db, threadID, pageOf(turnStarted(1), replyStarted(2), replyDelta(3, "x"), replyDelta(4, "x"), replyDelta(5, "x")))
@@ -208,10 +208,10 @@ func TestBodiesKeepUnusualCharacters(t *testing.T) {
 
 func TestAnAppendOntoAnUnstoredBodyFails(t *testing.T) {
 	db := testDB(t)
-	missing := threadfold.PayloadRef{ProjectionEpoch: testEpoch, OwnerCursor: 2, OwnerID: "test-reply", Field: historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_TEXT, RevisionCursor: 3, Generation: 2}
+	missing := sessionfold.PayloadRef{ProjectionEpoch: testEpoch, OwnerCursor: 2, OwnerID: "test-reply", Field: historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_TEXT, RevisionCursor: 3, Generation: 2}
 	err := withTx(t, db, func(tx *sql.Tx) error {
-		return writePayloads(context.Background(), tx, uuid.New(), []threadfold.PayloadWrite{
-			threadfold.AppendPayload{Base: &missing, Reference: threadfold.PayloadRef{ProjectionEpoch: testEpoch, OwnerCursor: 2, OwnerID: "test-reply", Field: historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_TEXT, RevisionCursor: 4, Generation: 2}, Text: "x"},
+		return writePayloads(context.Background(), tx, uuid.New(), []sessionfold.PayloadWrite{
+			sessionfold.AppendPayload{Base: &missing, Reference: sessionfold.PayloadRef{ProjectionEpoch: testEpoch, OwnerCursor: 2, OwnerID: "test-reply", Field: historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_TEXT, RevisionCursor: 4, Generation: 2}, Text: "x"},
 		})
 	})
 	if !errors.Is(err, ErrInconsistentFold) {
@@ -227,7 +227,7 @@ func TestASourceOrEpochChangeIsRefusedAtItsCursor(t *testing.T) {
 	other := harnessStarted(2)
 	other.Origin.SourceId = "other-runner"
 	err := withTx(t, db, func(tx *sql.Tx) error {
-		return RecordThreadFold(context.Background(), tx, threadID, "other-runner", pageOf(other), testEpoch)
+		return RecordSessionFold(context.Background(), tx, threadID, "other-runner", pageOf(other), testEpoch)
 	})
 	var replication *ReplicationError
 	if !errors.As(err, &replication) || replication.Cursor == nil || *replication.Cursor != 2 {
@@ -235,7 +235,7 @@ func TestASourceOrEpochChangeIsRefusedAtItsCursor(t *testing.T) {
 	}
 
 	err = withTx(t, db, func(tx *sql.Tx) error {
-		return RecordThreadFold(context.Background(), tx, threadID, testSource, pageOf(harnessStarted(2)), "other-epoch")
+		return RecordSessionFold(context.Background(), tx, threadID, testSource, pageOf(harnessStarted(2)), "other-epoch")
 	})
 	if !errors.As(err, &replication) || replication.Cursor == nil || *replication.Cursor != 2 {
 		t.Fatalf("epoch change = %v, want a ReplicationError at cursor 2", err)
@@ -252,7 +252,7 @@ func TestAPageSkippingACursorIsRefused(t *testing.T) {
 	before := entities(t, db, threadID)
 
 	err := record(t, db, threadID, pageOf(turnStarted(3)))
-	var contract *threadfold.ContractError
+	var contract *sessionfold.ContractError
 	if !errors.As(err, &contract) {
 		t.Fatalf("a page skipping cursor 2 = %v, want a ContractError", err)
 	}
@@ -267,7 +267,7 @@ func TestAPageSkippingACursorIsRefused(t *testing.T) {
 func viewStateOf(t *testing.T, db *sql.DB, threadID uuid.UUID) (*historypb.ThreadViewState, storedEntity) {
 	t.Helper()
 	entity := entities(t, db, threadID)["view_state/current"]
-	view, err := threadfold.ReadViewState(entity.state)
+	view, err := sessionfold.ReadViewState(entity.state)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +280,7 @@ func TestAnEmptyFoldIsMaterializedOnceAndAdoptsTheFirstSource(t *testing.T) {
 	created := func() bool {
 		var created bool
 		if err := withTx(t, db, func(tx *sql.Tx) (err error) {
-			created, err = RecordEmptyThreadFold(context.Background(), tx, threadID, testEpoch)
+			created, err = RecordEmptySessionFold(context.Background(), tx, threadID, testEpoch)
 			return err
 		}); err != nil {
 			t.Fatal(err)

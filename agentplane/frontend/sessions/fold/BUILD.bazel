@@ -16,8 +16,8 @@ typed_lint_sources(
 TSCONFIG = "//agentplane/frontend:tsconfig"
 
 ts_library(
-    name = "thread_fold",
-    srcs = ["thread_fold.ts"],
+    name = "session_fold",
+    srcs = ["session_fold.ts"],
     tsconfig = TSCONFIG,
     deps = [
         "//:node_modules/@bufbuild/protobuf",
@@ -29,14 +29,14 @@ ts_library(
 )
 
 agentplane_vitest_test(
-    name = "thread_fold_test",
-    srcs = ["thread_fold.test.ts"],
+    name = "session_fold_test",
+    srcs = ["session_fold.test.ts"],
     deps = [
-        ":thread_fold",
+        ":session_fold",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/vitest",
         "//agentplane/history_service/api:history_service_pb",
-        "//agentplane/history_service/internal/threadfold:golden_js",
+        "//agentplane/history_service/internal/sessionfold:golden_js",
         "//agentplane/proto:command_pb",
         "//agentplane/proto:event_log_pb",
         "//agentplane/proto:event_pb",
@@ -47,11 +47,11 @@ agentplane_vitest_test(
     name = "golden_test",
     srcs = ["golden.test.ts"],
     deps = [
-        ":thread_fold",
+        ":session_fold",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/vitest",
         "//agentplane/history_service/api:history_service_pb",
-        "//agentplane/history_service/internal/threadfold:golden_js",
+        "//agentplane/history_service/internal/sessionfold:golden_js",
         "//agentplane/proto:event_log_pb",
     ],
 )

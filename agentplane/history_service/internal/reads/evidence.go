@@ -9,7 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/history_service/internal/threadfold"
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sessionfold"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
@@ -149,7 +149,7 @@ func (r *Reader) ReadNativeFrames(ctx context.Context, request *historypb.ReadNa
 
 // findEntity returns the entity's cursor and the Session's journal writer source, in the caller's still-current epoch.
 func findEntity(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, projectionEpoch string, key *historypb.EntityKey) (uint64, string, error) {
-	kind, err := threadfold.StoredEntityKind(key.GetEntityKind())
+	kind, err := sessionfold.StoredEntityKind(key.GetEntityKind())
 	if err != nil {
 		return 0, "", invalid("entity kind")
 	}

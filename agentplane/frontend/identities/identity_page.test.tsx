@@ -21,7 +21,7 @@ const mocks = vi.hoisted(() => ({
   revoke: vi.fn(),
   revokeSandbox: vi.fn(),
 }));
-vi.mock("../sandboxes/live", () => ({
+vi.mock("../environments/live", () => ({
   useRequiredSandboxesLive: () => ({ snapshot: [] }),
   sandboxInventoryFresh: () => true,
 }));

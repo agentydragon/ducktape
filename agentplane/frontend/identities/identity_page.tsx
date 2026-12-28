@@ -6,7 +6,7 @@ import { useSearchParams } from "react-router";
 
 import type { Identity, PolicyBinding, PolicySet } from "../../policy/api/policy_service_pb";
 import { HelpTooltip } from "../../../util/frontend/help_tooltip";
-import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../sandboxes/live";
+import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../environments/live";
 import { useCredentialMetadata } from "../egress/credential_watch";
 import { ActionPolicyWatch } from "../actions/policy";
 import { EffectivePolicySets } from "../policy/effective_sets";

@@ -105,7 +105,7 @@ CreateSession {sessionId: S, identity: {uid: I}, spec: {cwd: /state/workspaces/p
   for each Volume. For a builder's own workspace, match the stored creator,
   effective caller and proposed acting Identity by UID. Unknown provenance
   and operator-created Volumes fail that test. Check compatibility, including
-  [node affinity](../controlplane/environments/docs/sandbox_storage.md), and
+  [node affinity](../controlplane/environments/docs/environment_storage.md), and
   exclusive reservation before launch.
 - **Delete.** Allow cleanup of disposable workspaces only with a current rule
   matching pool, purpose and creator. Require an explicit creator selector:
