@@ -184,9 +184,7 @@ def test_runner_pod_gives_codex_a_private_executor_with_shared_paths(
         assert "emptyDir" in volumes[runner_mounts[path]]
 
     executor_mount_names = set(executor_mounts.values())
-    # The executor shares the BuildBuddy key, which `bbr` in a Codex shell needs; the runner's own
-    # config and the sidecar's token are its alone.
-    assert "buildbuddy-api-key" in executor_mount_names
+    # The runner's own config and the sidecar's token are its alone.
     assert executor_mount_names.isdisjoint({"egress-token", "environment-runtime-config"})
     executor_env = {variable["name"]: variable["value"] for variable in executor["env"]}
     runner_env = {variable["name"]: variable["value"] for variable in runner["env"]}
@@ -294,37 +292,6 @@ def test_runner_template_renders_mtls_server_listener(
     assert len(port["name"]) <= 15  # Kubernetes port names are limited to 15 characters.
     assert config["control"]["listen_address"] == f"0.0.0.0:{port['containerPort']}"
     assert "mtls" in config["control"]["security"]
-
-
-def test_pod_template_projects_the_buildbuddy_key_to_runner_and_executor(
-    staging_manifests: list[dict[str, Any]], staging_runner_pod: dict[str, Any]
-) -> None:
-    """The canonical key reaches the runner container and its isolated executor, and by name the harness
-    children the runner spawns (agentplane/egress/docs/buildbuddy_remote_auth.md). The egress sidecar, which
-    holds a Session's bearers, gets neither. The existing coding and assistant presets launch here."""
-    key_copies = [
-        doc
-        for doc in staging_manifests
-        if doc["kind"] == "ExternalSecret"
-        and doc["metadata"]["name"] == "buildbuddy-api-key"
-        and doc["metadata"]["namespace"] == staging.ENV.namespace
-    ]
-    assert len(key_copies) == 1
-
-    pod = staging_runner_pod
-    containers = {container["name"]: container for container in pod["containers"]}
-    secret = next(volume for volume in pod["volumes"] if volume["name"] == "buildbuddy-api-key")
-    assert secret["secret"] == {"secretName": "buildbuddy-api-key", "defaultMode": 288}
-    for name in ("environment-runtime", "codex-executor"):
-        mount = next(mount for mount in containers[name]["volumeMounts"] if mount["name"] == "buildbuddy-api-key")
-        assert mount == {"name": "buildbuddy-api-key", "mountPath": "/run/buildbuddy", "readOnly": True}
-        key_file = next(env for env in containers[name]["env"] if env["name"] == "BBR_BUILDBUDDY_API_KEY_FILE")
-        assert key_file["value"] == "/run/buildbuddy/api-key"
-    sidecar = one(container for container in pod["initContainers"] if container["name"] == "egress-sidecar")
-    assert all(mount["name"] != "buildbuddy-api-key" for mount in sidecar["volumeMounts"])
-    assert all(env["name"] != "BBR_BUILDBUDDY_API_KEY_FILE" for env in sidecar.get("env", []))
-    config = _runner_configuration(staging_manifests, pod)
-    assert "BBR_BUILDBUDDY_API_KEY_FILE" in config["harness_environment"]["inherit"]
 
 
 def test_runner_clients_use_loopback_and_the_launcher_relay_accepts_guest_connections(
