@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
@@ -47,6 +48,23 @@ func TestSettingsLoadWithTheirDefaults(t *testing.T) {
 	}
 	if c.databaseURL != "postgres://user:never-print-this@queue/dispatcher" {
 		t.Error("database URL was not read from its Secret variable")
+	}
+}
+
+func TestWakePolicy(t *testing.T) {
+	c, err := loadTestConfig(t, requiredFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := c.wakePolicy(); p.AttemptsPerCaller != 10 || p.Window != time.Minute || p.Deadline != 10*time.Minute {
+		t.Fatalf("pre-roll settings: %+v", p)
+	}
+	c, err = loadTestConfig(t, requiredFile+"wake_budget: {attempts_per_caller: 2, window: 90s, deadline: 45s}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := c.wakePolicy(); p.AttemptsPerCaller != 2 || p.Window != 90*time.Second || p.Deadline != 45*time.Second {
+		t.Fatalf("custom settings: %+v", p)
 	}
 }
 
@@ -95,6 +113,12 @@ func TestIdentityClaimsSettingsAreExplicitAndConsistent(t *testing.T) {
 
 func TestInvalidSettingsAreRefusedWithoutEchoingTheDatabaseURL(t *testing.T) {
 	for name, file := range map[string]string{
+		"missing attempts":             requiredFile + "wake_budget: {window: 60s, deadline: 600s}\n",
+		"missing window":               requiredFile + "wake_budget: {attempts_per_caller: 1, deadline: 600s}\n",
+		"missing deadline":             requiredFile + "wake_budget: {attempts_per_caller: 1, window: 60s}\n",
+		"zero attempts":                requiredFile + "wake_budget: {attempts_per_caller: 0, window: 60s, deadline: 600s}\n",
+		"negative window":              requiredFile + "wake_budget: {attempts_per_caller: 1, window: -1s, deadline: 600s}\n",
+		"zero deadline":                requiredFile + "wake_budget: {attempts_per_caller: 1, window: 60s, deadline: 0s}\n",
 		"no migration settings":        strings.Replace(requiredFile, "background_migrations:", "omitted:", 1),
 		"no queue":                     requiredFile + "max_queued_per_session: 0\n",
 		"no message body":              requiredFile + "mailbox_message_body_limit_bytes: 0\n",
