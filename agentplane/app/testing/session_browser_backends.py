@@ -23,14 +23,14 @@ from testing.postgres import DatabaseClones
 
 @pytest.fixture
 def review_view(page: Page, test_outputs: BoundTestOutputs) -> Iterator[VisualPage]:
-    with VisualPage(page, outputs=test_outputs, title="Agentplane Thread browser") as view:
+    with VisualPage(page, outputs=test_outputs, title="Agentplane Session browser") as view:
         yield view
 
 
 @pytest.fixture
-def service_history_db_url(thread_browser_postgres: BrowserPostgres, database_clones: DatabaseClones) -> str:
+def service_history_db_url(session_browser_postgres: BrowserPostgres, database_clones: DatabaseClones) -> str:
     """A clone of the shard's migrated History database."""
-    return database_clones.clone(thread_browser_postgres.template, drivername="postgresql+asyncpg")
+    return database_clones.clone(session_browser_postgres.template, drivername="postgresql+asyncpg")
 
 
 @pytest.fixture

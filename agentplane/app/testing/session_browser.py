@@ -1,4 +1,4 @@
-"""Fixtures and helpers shared by the real-browser thread tests in `agentplane/app/browser/`."""
+"""Fixtures and helpers shared by the real-browser Session tests in `agentplane/app/browser/`."""
 
 import asyncio
 import faulthandler
@@ -18,7 +18,7 @@ import httpx
 import pytest
 from playwright.async_api import Locator, Page, async_playwright
 
-from agentplane.app.testing import history_probe, thread_view_marks
+from agentplane.app.testing import history_probe, session_view_marks
 from agentplane.app.testing.browser_certificate import BrowserCertificate, browser_certificate
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.http2_proxy import Ingress, http2_proxy
@@ -30,7 +30,7 @@ from agentplane.app.testing.replication_source import (
     ReplicationSource,
     add_replication_source,
 )
-from agentplane.app.testing.thread_test_support import ThreadHTTP
+from agentplane.app.testing.session_test_support import SessionHTTP
 from agentplane.controlplane.environments.testing.controller_site import EnvironmentSite
 from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
@@ -215,7 +215,7 @@ async def page(
     ):
         await context.add_init_script(disable_animations_script())
         capture_geometry = history_probe.enabled()
-        await context.add_init_script(path=thread_view_marks.script_path())
+        await context.add_init_script(path=session_view_marks.script_path())
         if capture_geometry:
             await context.add_init_script(path=history_probe.script_path())
         await context.add_init_script(path=thread_page_script())
@@ -232,17 +232,17 @@ async def page(
                 await history_probe.write_results(
                     opened, undeclared_outputs_dir() / f"{request.node.name}-history-probe.json"
                 )
-            await thread_view_marks.write(
+            await session_view_marks.write(
                 opened, undeclared_outputs_dir() / f"{request.node.name}-thread-view-marks.jsonl"
             )
             await context.tracing.stop(path=undeclared_outputs_dir() / f"{request.node.name}-trace.zip")
 
 
 @dataclass
-class ThreadBrowser:
+class SessionBrowser:
     page: Page
     source: ReplicationSource
-    store: ThreadHTTP
+    store: SessionHTTP
     event_logs: SessionHistory
     content: SessionHistory
     history: History
@@ -351,17 +351,17 @@ async def create_browser_session(
 
 
 @asynccontextmanager
-async def _browser_store(app: AppProcess, ingress: Ingress) -> AsyncIterator[ThreadHTTP]:
+async def _browser_store(app: AppProcess, ingress: Ingress) -> AsyncIterator[SessionHTTP]:
     """Use the browser's app for test RPCs. Only cross-replica tests need a second app."""
     assert app.login_ca is not None
     async with httpx.AsyncClient(
         base_url=ingress.url, verify=app.login_ca, headers={"Origin": ingress.url}, timeout=60
     ) as client:
-        yield ThreadHTTP(client)
+        yield SessionHTTP(client)
 
 
 @pytest.fixture
-def thread_browser_session(
+def open_session_browser(
     request: pytest.FixtureRequest,
     browser_app: BrowserApp,
     event_logs: SessionHistory,
@@ -373,9 +373,9 @@ def thread_browser_session(
     sandbox_control: EnvironmentControlClient,
     session_dispatcher: SessionDispatcherClient,
     tmp_path: Path,
-) -> Callable[[Page], AbstractAsyncContextManager[ThreadBrowser]]:
+) -> Callable[[Page], AbstractAsyncContextManager[SessionBrowser]]:
     @asynccontextmanager
-    async def open_browser(page: Page) -> AsyncIterator[ThreadBrowser]:
+    async def open_browser(page: Page) -> AsyncIterator[SessionBrowser]:
         trace_path = undeclared_outputs_dir() / f"{request.node.name}-browser-open-{uuid4().hex}.jsonl"
 
         def record(phase: str, error: BaseException | None = None) -> None:
@@ -455,16 +455,16 @@ def thread_browser_session(
                             record("profile_detach_done")
                         except Exception as error:
                             _record_diagnostic_error(error_path, f"CDP detach: {type(error).__name__}: {error}")
-            yield ThreadBrowser(page, thread_source, store, event_logs, content, history, opened, app, ingress)
+            yield SessionBrowser(page, thread_source, store, event_logs, content, history, opened, app, ingress)
 
     return open_browser
 
 
 @pytest.fixture
-async def thread_browser(
-    page: Page, thread_browser_session: Callable[[Page], AbstractAsyncContextManager[ThreadBrowser]]
-) -> AsyncIterator[ThreadBrowser]:
-    async with thread_browser_session(page) as browser:
+async def session_browser(
+    page: Page, open_session_browser: Callable[[Page], AbstractAsyncContextManager[SessionBrowser]]
+) -> AsyncIterator[SessionBrowser]:
+    async with open_session_browser(page) as browser:
         yield browser
 
 
@@ -473,10 +473,10 @@ TURN_MESSAGES = 10
 
 
 def append_messages(
-    thread_browser: ThreadBrowser, prefix: str, numbers: range, text: Callable[[int], str]
+    session_browser: SessionBrowser, prefix: str, numbers: range, text: Callable[[int], str]
 ) -> event_log_pb2.EventEntry:
     """One finished assistant message per number, a turn to each ten; the entry of the last."""
-    source = thread_browser.source
+    source = session_browser.source
     latest = None
     for number in numbers:
         if number % TURN_MESSAGES == 0:
@@ -508,10 +508,10 @@ def append_messages(
     return latest
 
 
-def append_items(thread_browser: ThreadBrowser, prefix: str, numbers: range) -> event_log_pb2.EventEntry:
+def append_items(session_browser: SessionBrowser, prefix: str, numbers: range) -> event_log_pb2.EventEntry:
     """Messages of varying height, as `append_messages` appends them."""
     return append_messages(
-        thread_browser,
+        session_browser,
         prefix,
         numbers,
         lambda number: f"Window message {number:03d}: " + "measured variable-height text " * (number % 4 + 1),

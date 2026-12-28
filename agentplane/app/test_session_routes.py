@@ -1,4 +1,4 @@
-"""Focused contracts for Session creation and History-backed Thread routes."""
+"""Focused contracts for Session creation and History-backed Session routes."""
 
 from __future__ import annotations
 

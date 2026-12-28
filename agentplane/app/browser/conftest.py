@@ -28,17 +28,17 @@ from agentplane.app.testing.integration_fixtures import (
     session_dispatcher,
     store,
 )
-from agentplane.app.testing.thread_browser import (
+from agentplane.app.testing.session_browser import (
     browser_app,
     certificate,
+    open_session_browser,
     page,
     replay_after,
-    thread_browser,
-    thread_browser_session,
+    session_browser,
     thread_source,
     viewport,
 )
-from agentplane.app.testing.thread_browser_backends import (
+from agentplane.app.testing.session_browser_backends import (
     event_logs,
     history_writer_namespaces,
     review_view,
@@ -61,9 +61,9 @@ history_service = history_service_fixture(isolate_writer_namespace=True)
 
 
 @pytest.fixture(scope="session")
-def postgres_admin_url(thread_browser_postgres: BrowserPostgres) -> str:
+def postgres_admin_url(session_browser_postgres: BrowserPostgres) -> str:
     """Use the shard's PostgreSQL for the separate app and Dispatcher databases."""
-    return thread_browser_postgres.admin_url
+    return session_browser_postgres.admin_url
 
 
 @dataclass(frozen=True)
@@ -90,5 +90,5 @@ def kubeconfig(browser_services: BrowserServices) -> Path:
 
 
 @pytest.fixture(scope="session")
-def thread_browser_postgres(browser_services: BrowserServices) -> BrowserPostgres:
+def session_browser_postgres(browser_services: BrowserServices) -> BrowserPostgres:
     return browser_services.postgres

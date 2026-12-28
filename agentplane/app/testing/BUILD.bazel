@@ -29,8 +29,8 @@ py_library(
 )
 
 py_library(
-    name = "thread_test_support",
-    srcs = ["thread_test_support.py"],
+    name = "session_test_support",
+    srcs = ["session_test_support.py"],
     visibility = ["//agentplane/app:__subpackages__"],
     deps = [
         ":connect",
@@ -141,9 +141,9 @@ py_library(
 )
 
 py_library(
-    name = "thread_view_marks",
-    srcs = ["thread_view_marks.py"],
-    data = ["thread_view_marks.js"],
+    name = "session_view_marks",
+    srcs = ["session_view_marks.py"],
+    data = ["session_view_marks.js"],
     visibility = [
         "//agentplane/app:__pkg__",
         "//agentplane/app/browser:__pkg__",
@@ -158,8 +158,8 @@ py_library(
 )
 
 py_library(
-    name = "thread_browser",
-    srcs = ["thread_browser.py"],
+    name = "session_browser",
+    srcs = ["session_browser.py"],
     deps = [
         ":browser_certificate",
         ":history",
@@ -167,8 +167,8 @@ py_library(
         ":http2_proxy",
         ":replication_process",
         ":replication_source",
-        ":thread_test_support",
-        ":thread_view_marks",
+        ":session_test_support",
+        ":session_view_marks",
         "//agentplane/controlplane/environments/testing:controller_site",
         "//agentplane/controlplane/environments/testing/environmentcluster:kubernetes",
         "//agentplane/controlplane/session_dispatcher:client",
@@ -192,11 +192,11 @@ py_library(
 )
 
 py_test(
-    name = "test_thread_browser_diagnostics",
+    name = "test_session_browser_diagnostics",
     size = "small",
-    srcs = ["test_thread_browser_diagnostics.py"],
+    srcs = ["test_session_browser_diagnostics.py"],
     deps = [
-        ":thread_browser",
+        ":session_browser",
         "//:conftest",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -337,8 +337,8 @@ py_library(
 )
 
 py_library(
-    name = "thread_browser_backends",
-    srcs = ["thread_browser_backends.py"],
+    name = "session_browser_backends",
+    srcs = ["session_browser_backends.py"],
     deps = [
         ":history",
         ":replication_source",
@@ -363,7 +363,7 @@ py_library(
     deps = [
         ":history",
         ":replication_process",
-        ":thread_test_support",
+        ":session_test_support",
         "//agentplane:subjects",
         "//agentplane/controlplane/environments/testing:controller_site",
         "//agentplane/controlplane/environments/testing/environmentcluster:environment_namespace",

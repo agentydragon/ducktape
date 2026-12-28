@@ -1,4 +1,4 @@
-"""HTTP observations and mutations of real Go app Threads."""
+"""HTTP observations and mutations of Sessions through the Go App."""
 
 import asyncio
 from uuid import UUID
@@ -16,11 +16,11 @@ from agentplane.history_service.api import history_service_pb2
 from agentplane.testing.retry import assertion_attempts
 
 
-class ThreadHTTP:
+class SessionHTTP:
     def __init__(self, http: httpx.AsyncClient) -> None:
         self.http = http
 
-    async def wait_for_history(self, thread_id: UUID) -> None:
+    async def wait_for_history(self, session_id: UUID) -> None:
         """Wait until History has a summary for this Session, without assuming App metadata exists."""
         async for attempt in assertion_attempts(timeout=15, interval=0.05):
             with attempt:
@@ -28,26 +28,26 @@ class ThreadHTTP:
                     self.http,
                     "history",
                     "GetSessionSummary",
-                    history_service_pb2.GetSessionSummaryRequest(session_id=str(thread_id)),
+                    history_service_pb2.GetSessionSummaryRequest(session_id=str(session_id)),
                 )
                 assert summary.status_code == 200, summary.text
 
-    async def rename(self, thread_id: UUID, name: str) -> None:
-        request = app_service_pb2.RenameThreadRequest(thread_id=str(thread_id), name=name)
+    async def rename(self, session_id: UUID, name: str) -> None:
+        request = app_service_pb2.RenameThreadRequest(thread_id=str(session_id), name=name)
         response = await rpc(self.http, "app", "RenameThread", request)
         response.raise_for_status()
 
-    async def archive(self, thread_id: UUID) -> None:
+    async def archive(self, session_id: UUID) -> None:
         response = await rpc(
             self.http,
             "dispatcher",
             "ArchiveSession",
-            session_dispatcher_pb2.ArchiveSessionRequest(session_id=str(thread_id)),
+            session_dispatcher_pb2.ArchiveSessionRequest(session_id=str(session_id)),
         )
         response.raise_for_status()
 
     async def metadata(self) -> list[ThreadMetadata]:
-        """Every Thread's App metadata, newest first: the opening of a fresh metadata watch."""
+        """App metadata for each Session, newest first: the opening of a fresh metadata watch."""
         threads: list[ThreadMetadata] = []
         async with asyncio.timeout(15), rpc_stream(self.http, "app", "WatchThreadMetadata") as response:
             assert response.status_code == httpx.codes.OK, await response.aread()
@@ -57,7 +57,7 @@ class ThreadHTTP:
                 threads.append(ThreadMetadata.model_validate(frame["upsert"]))
         raise AssertionError("Thread metadata watch ended before caught_up")
 
-    async def list_threads(self, *, sandbox: str | None = None) -> list[ThreadMetadata]:
+    async def list_sessions(self, *, sandbox: str | None = None) -> list[ThreadMetadata]:
         threads: list[ThreadMetadata] = []
         for metadata in await self.metadata():
             summary = await rpc(

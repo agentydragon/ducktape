@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from playwright.async_api import Locator, Page, TimeoutError as PlaywrightTimeoutError, expect
 from python.runfiles import Runfiles
 
-from agentplane.app.testing import thread_view_marks
+from agentplane.app.testing import session_view_marks
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 
@@ -23,7 +23,7 @@ def thread_page_script() -> Path:
 async def install_history_recorders(page: Page) -> None:
     """Load `window.__threadPage` and the thread-view mark recorder into a page whose app is not
     mounted yet, as the integration browser tests install them before each page loads."""
-    await page.add_script_tag(path=thread_view_marks.script_path())
+    await page.add_script_tag(path=session_view_marks.script_path())
     await page.add_script_tag(path=thread_page_script())
 
 
@@ -104,7 +104,7 @@ async def holding_still(page: Page, line: Locator, *, rest_first: bool = True) -
             )
     except TimeoutError:
         raise AssertionError(
-            f"{line} never came to rest; the history's last events:\n{await thread_view_marks.recent(page, 40)}"
+            f"{line} never came to rest; the history's last events:\n{await session_view_marks.recent(page, 40)}"
         ) from None
     try:
         yield
@@ -115,11 +115,11 @@ async def holding_still(page: Page, line: Locator, *, rest_first: bool = True) -
     finally:
         await watch.dispose()
     assert not outcome["detached"], (
-        f"{line} left the page; the history's last events:\n{await thread_view_marks.recent(page, 60)}"
+        f"{line} left the page; the history's last events:\n{await session_view_marks.recent(page, 60)}"
     )
     assert outcome["drift"] <= 2, (
         f"{line} moved {outcome['drift']}px from where it was clicked; the history's last events:\n"
-        f"{await thread_view_marks.recent(page, 60)}"
+        f"{await session_view_marks.recent(page, 60)}"
     )
 
 
@@ -222,5 +222,5 @@ async def expect_history_bottom(page: Page) -> None:
         )
     except PlaywrightTimeoutError:
         raise AssertionError(
-            f"the history never reached its bottom; its last events:\n{await thread_view_marks.recent(page, 60)}"
+            f"the history never reached its bottom; its last events:\n{await session_view_marks.recent(page, 60)}"
         ) from None

@@ -9,7 +9,7 @@ from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.replication_process import AppProcess
 from agentplane.app.testing.replication_source import SANDBOX, SESSION, ReplicationSource
-from agentplane.app.testing.thread_test_support import ThreadHTTP
+from agentplane.app.testing.session_test_support import SessionHTTP
 from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.testing.history import History
 from agentplane.proto import command_pb2, event_pb2
@@ -23,7 +23,7 @@ pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
 
 async def test_lazy_scoped_evidence_and_native_expansion(
     app: AppProcess,
-    store: ThreadHTTP,
+    store: SessionHTTP,
     event_logs: SessionHistory,
     content: SessionHistory,
     history: History,
