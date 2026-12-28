@@ -41,7 +41,7 @@ async def test_runtime_transport_outage_retains_history_and_accepts_next_input(
     gateway_service: DispatcherProcess,
     dispatcher: SessionDispatcherClient,
     history_service: GoHistoryService,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     config: RunnerTestConfig,
     start_runtime: Callable[[], Awaitable[RunnerProcess]],
     started_session: tuple[RunnerProcess, str],
@@ -58,7 +58,7 @@ async def test_runtime_transport_outage_retains_history_and_accepts_next_input(
     # Remove the real Runtime listener. Retained History is independent of it.
     await process.stop()
     with pytest.raises(ServiceError) as unavailable:
-        await remote.list_sessions(sandbox.destination)
+        await remote.list_sessions(environment.destination)
     assert unavailable.value.code == grpc.StatusCode.UNAVAILABLE
     # Shutdown may append later harness events; the captured prefix must remain exact.
     retained = await history_service.reader.read_session_events(
@@ -69,7 +69,7 @@ async def test_runtime_transport_outage_retains_history_and_accepts_next_input(
     if os.environ.get("NATIVE_CONTRACT_DISCARD_RUNTIME_JOURNAL") == "1":
         shutil.rmtree(config.state_dir)
     await start_runtime()
-    assert session_id in {row.session_id for row in await remote.list_sessions(sandbox.destination)}
+    assert session_id in {row.session_id for row in await remote.list_sessions(environment.destination)}
     # This is Dispatcher receipt replay; the separate native admission case bypasses it.
     replay = await dispatcher.submit_input(session_id, first_id, "Reply FIRST")
     assert (await admitted(dispatcher, replay)).admission == first_receipt
@@ -86,10 +86,10 @@ async def test_runtime_transport_outage_retains_history_and_accepts_next_input(
     assert any(events.turn_completed(entry) for entry in after)
 
 
-async def runtime_ready(remote: EnvironmentControlClient, sandbox: EnvironmentCluster, session_id: str) -> None:
+async def runtime_ready(remote: EnvironmentControlClient, environment: EnvironmentCluster, session_id: str) -> None:
     async for attempt in assertion_attempts(timeout=20, interval=0.05, reraise=True):
         with attempt:
-            sessions = await remote.list_sessions(sandbox.destination)
+            sessions = await remote.list_sessions(environment.destination)
             session = next(row for row in sessions if row.session_id == session_id)
             assert session.WhichOneof("host") == "environment_hosted", session
             host = session.environment_hosted
@@ -101,7 +101,7 @@ async def test_runtime_admission_is_idempotent_after_restart_without_dispatcher_
     gateway_service: DispatcherProcess,
     dispatcher: SessionDispatcherClient,
     history_service: GoHistoryService,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     start_runtime: Callable[[], Awaitable[RunnerProcess]],
     started_session: tuple[RunnerProcess, str],
     model: ScriptedModel,
@@ -109,28 +109,28 @@ async def test_runtime_admission_is_idempotent_after_restart_without_dispatcher_
     process, session_id = started_session
     remote = gateway_service.environment_runtime_client("spiffe://agentplane/sessions")
     command_id = str(uuid4())
-    guard = harness_host_pb2.DeliveryGuard(environment_uid=sandbox.uid, placement_generation=1)
+    guard = harness_host_pb2.DeliveryGuard(environment_uid=environment.uid, placement_generation=1)
     request = harness_host_pb2.SubmitInputRequest(
         guard=guard, session_id=session_id, command_id=command_id, text="Reply ORIGINAL"
     )
     with pytest.raises(ServiceError) as unauthorized:
         await gateway_service.environment_runtime_client("spiffe://agentplane/app").harness_host_unary(
-            sandbox.destination, lambda host: host.SubmitInput, request
+            environment.destination, lambda host: host.SubmitInput, request
         )
     assert unauthorized.value.code == grpc.StatusCode.PERMISSION_DENIED
     # Both calls reach HarnessHost. No Dispatcher SubmitInput row can answer them.
-    first = await remote.harness_host_unary(sandbox.destination, lambda host: host.SubmitInput, request)
-    duplicate = await remote.harness_host_unary(sandbox.destination, lambda host: host.SubmitInput, request)
+    first = await remote.harness_host_unary(environment.destination, lambda host: host.SubmitInput, request)
+    duplicate = await remote.harness_host_unary(environment.destination, lambda host: host.SubmitInput, request)
     assert duplicate.admission == first.admission
     await model.reply(await model.request(), Text("ORIGINAL"))
     await recorded(history_service, session_id, first.admission.cursor - 1)
     await process.stop()
     await start_runtime()
-    replay = await remote.harness_host_unary(sandbox.destination, lambda host: host.SubmitInput, request)
+    replay = await remote.harness_host_unary(environment.destination, lambda host: host.SubmitInput, request)
     assert replay.admission == first.admission
     with pytest.raises(ServiceError) as payload_collision:
         await remote.harness_host_unary(
-            sandbox.destination,
+            environment.destination,
             lambda host: host.SubmitInput,
             harness_host_pb2.SubmitInputRequest(
                 guard=guard, session_id=session_id, command_id=command_id, text="DIFFERENT"
@@ -139,7 +139,7 @@ async def test_runtime_admission_is_idempotent_after_restart_without_dispatcher_
     assert payload_collision.value.code == grpc.StatusCode.ALREADY_EXISTS
     with pytest.raises(ServiceError) as operation_collision:
         await remote.harness_host_unary(
-            sandbox.destination,
+            environment.destination,
             lambda host: host.ChangeModel,
             harness_host_pb2.ChangeModelRequest(
                 guard=guard, session_id=session_id, command_id=command_id, model="DIFFERENT"
@@ -166,7 +166,7 @@ async def test_active_runtime_crash_preserves_history_and_does_not_resubmit_the_
     gateway_service: DispatcherProcess,
     dispatcher: SessionDispatcherClient,
     history_service: GoHistoryService,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     config: RunnerTestConfig,
     start_runtime: Callable[[], Awaitable[RunnerProcess]],
     started_session: tuple[RunnerProcess, str],
@@ -200,7 +200,7 @@ async def test_active_runtime_crash_preserves_history_and_does_not_resubmit_the_
     assert list(after_crash.entries) == retained
     await start_runtime()
     remote = gateway_service.environment_runtime_client()
-    await runtime_ready(remote, sandbox, session_id)
+    await runtime_ready(remote, environment, session_id)
     recovered = await recorded(
         history_service,
         session_id,
@@ -239,7 +239,7 @@ async def test_history_outage_replays_the_runtime_journal_and_resumes_the_reader
     gateway_service: DispatcherProcess,
     dispatcher: SessionDispatcherClient,
     history_service: GoHistoryService,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     started_session: tuple[RunnerProcess, str],
     model: ScriptedModel,
 ) -> None:
@@ -266,7 +266,7 @@ async def test_history_outage_replays_the_runtime_journal_and_resumes_the_reader
             # Observe completion at Runtime while History cannot serve or acknowledge it.
             async for attempt in assertion_attempts(timeout=20, interval=0.05, reraise=True):
                 with attempt:
-                    sessions = await remote.list_sessions(sandbox.destination)
+                    sessions = await remote.list_sessions(environment.destination)
                     session = next(row for row in sessions if row.session_id == session_id)
                     assert not session.active_turn_id
                     assert session.pending_commands == 0
@@ -312,7 +312,7 @@ async def test_history_outage_replays_the_runtime_journal_and_resumes_the_reader
 async def test_workload_reads_the_live_session_after_history_restarts(
     dispatcher: SessionDispatcherClient,
     history_service: GoHistoryService,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     control: config_pb2.EnvironmentRuntimeControl,
     start_runtime: Callable[[], Awaitable[RunnerProcess]],
     model: ScriptedModel,
@@ -326,7 +326,7 @@ async def test_workload_reads_the_live_session_after_history_restarts(
         certificate_chain=await asyncio.to_thread(Path(tls.cert_file).read_bytes),
     )
     await start_runtime()
-    session_id = await create_and_wait(dispatcher, spec, sandbox.execution_identity)
+    session_id = await create_and_wait(dispatcher, spec, environment.execution_identity)
     first_id, second_id = (str(uuid4()) for _ in range(2))
     initial = await dispatcher.submit_input(session_id, first_id, "Reply FIRST")
     first_receipt = (await admitted(dispatcher, initial)).admission

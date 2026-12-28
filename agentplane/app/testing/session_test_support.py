@@ -48,17 +48,17 @@ class SessionHTTP:
 
     async def metadata(self) -> list[SessionMetadata]:
         """App metadata for each Session, newest first: the opening of a fresh metadata watch."""
-        threads: list[SessionMetadata] = []
+        sessions: list[SessionMetadata] = []
         async with asyncio.timeout(15), rpc_stream(self.http, "app", "WatchSessionMetadata") as response:
             assert response.status_code == httpx.codes.OK, await response.aread()
             async for frame in results(response):
                 if "caughtUp" in frame:
-                    return threads
-                threads.append(SessionMetadata.model_validate(frame["upsert"]))
+                    return sessions
+                sessions.append(SessionMetadata.model_validate(frame["upsert"]))
         raise AssertionError("Session metadata watch ended before caught_up")
 
-    async def list_sessions(self, *, sandbox: str | None = None) -> list[SessionMetadata]:
-        threads: list[SessionMetadata] = []
+    async def list_sessions(self, *, environment: str | None = None) -> list[SessionMetadata]:
+        sessions: list[SessionMetadata] = []
         for metadata in await self.metadata():
             summary = await rpc(
                 self.http,
@@ -69,7 +69,7 @@ class SessionHTTP:
             if summary.status_code == httpx.codes.NOT_FOUND:
                 continue
             summary.raise_for_status()
-            history_sandbox = summary.json()["summary"].get("environmentName")
-            if sandbox is None or history_sandbox == sandbox:
-                threads.append(metadata)
-        return threads
+            history_environment = summary.json()["summary"].get("environmentName")
+            if environment is None or history_environment == environment:
+                sessions.append(metadata)
+        return sessions

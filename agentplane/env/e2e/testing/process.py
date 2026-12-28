@@ -122,10 +122,13 @@ class RunningRunner:
         self.process = RunnerProcess(container)
         connection = (
             bind_incarnation(
-                self.control_endpoint, self.config.launch.sandbox.uid, self.incarnation_uid, self.controller_credentials
+                self.control_endpoint,
+                self.config.launch.environment_identity.uid,
+                self.incarnation_uid,
+                self.controller_credentials,
             )
             if self.controller_credentials is not None
-            else self.gateway.control.connect(self.control_endpoint, self.config.launch.sandbox.uid)
+            else self.gateway.control.connect(self.control_endpoint, self.config.launch.environment_identity.uid)
         )
         connected = asyncio.create_task(connection)
         exited = asyncio.create_task(self.process.wait())

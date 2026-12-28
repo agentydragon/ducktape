@@ -24,7 +24,7 @@ from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.http2_proxy import Ingress, http2_proxy
 from agentplane.app.testing.replication_process import AppProcess, EnvironmentsAccess, GatewayAccess, app_process
 from agentplane.app.testing.replication_source import (
-    SANDBOX,
+    ENVIRONMENT,
     SESSION,
     Opened,
     ReplicationSource,
@@ -259,21 +259,21 @@ class SessionBrowser:
 @asynccontextmanager
 async def scripted_runner(
     source: ReplicationSource,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     gateway_service: DispatcherProcess,
-    sandbox_control: EnvironmentControlClient,
+    environment_control: EnvironmentControlClient,
     tmp_path: Path,
 ) -> AsyncIterator[None]:
-    """`source`'s scripted Runtime, observed by Environments as `sandbox`'s Runtime."""
+    """`source`'s scripted Runtime, observed by Environments as `environment`'s Runtime."""
     async with runner_server(
         "127.0.0.1:9090",
         gateway_service.environment_service.issue_workload_tls(
-            sandbox.environment_runtime_identity_uri, tmp_path / "environment-runtime-transport"
+            environment.environment_runtime_identity_uri, tmp_path / "environment-runtime-transport"
         ),
         partial(add_replication_source, source),
         boot_id=source.boot_id,
     ):
-        await gateway_service.environment_service.wait_for_runner(sandbox_control, sandbox)
+        await gateway_service.environment_service.wait_for_runner(environment_control, environment)
         yield
 
 
@@ -289,13 +289,13 @@ type BrowserApp = AbstractAsyncContextManager[tuple[AppProcess, Ingress]]
 def browser_app(
     db_url: str,
     history_service: GoHistoryService,
-    sandbox: EnvironmentSite,
+    environment: EnvironmentSite,
     gateway_access: GatewayAccess,
     gateway_service: DispatcherProcess,
     certificate: BrowserCertificate,
     replay_after: int | None,
 ) -> BrowserApp:
-    """Start the app and its HTTP/2 ingress when the test has prepared its sandbox and runner."""
+    """Start the app and its HTTP/2 ingress when the test has prepared its Environment and runner."""
 
     @asynccontextmanager
     async def start() -> AsyncIterator[tuple[AppProcess, Ingress]]:
@@ -303,7 +303,9 @@ def browser_app(
             app_process(
                 db_url,
                 history_service,
-                sandboxes=EnvironmentsAccess(kubeconfig=sandbox.server.kubeconfig, namespace=sandbox.namespace),
+                environments=EnvironmentsAccess(
+                    kubeconfig=environment.server.kubeconfig, namespace=environment.namespace
+                ),
                 gateway=gateway_access,
                 environment_service=gateway_service.environment_service,
                 browser_login=True,
@@ -318,8 +320,8 @@ def browser_app(
 
 
 @pytest.fixture
-def session_source(sandbox: EnvironmentCluster) -> ReplicationSource:
-    source = ReplicationSource(sandbox_uid=sandbox.uid)
+def session_source(environment: EnvironmentCluster) -> ReplicationSource:
+    source = ReplicationSource(environment_uid=environment.uid)
     source.attached.active_turn_id = "test-browser-turn"
     source.append(event_pb2.Event(harness_started=event_pb2.HarnessStarted(pid=123)))
     source.append(
@@ -339,13 +341,13 @@ def session_source(sandbox: EnvironmentCluster) -> ReplicationSource:
 
 
 async def create_browser_session(
-    dispatcher: SessionDispatcherClient, session_id: UUID, source: ReplicationSource, sandbox: EnvironmentCluster
+    dispatcher: SessionDispatcherClient, session_id: UUID, source: ReplicationSource, environment: EnvironmentCluster
 ) -> None:
     """Submit the scripted source's spec. Only tests with a running peer wait for acceptance."""
     await dispatcher.unary(
         dispatcher.stub.CreateSession,
         session_dispatcher_pb2.CreateSessionRequest(
-            session_id=str(session_id), spec=source.attached.spec, identity=sandbox.execution_identity
+            session_id=str(session_id), spec=source.attached.spec, identity=environment.execution_identity
         ),
     )
 
@@ -368,9 +370,9 @@ def open_session_browser(
     content: SessionHistory,
     session_source: ReplicationSource,
     history: History,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     gateway_service: DispatcherProcess,
-    sandbox_control: EnvironmentControlClient,
+    environment_control: EnvironmentControlClient,
     session_dispatcher: SessionDispatcherClient,
     tmp_path: Path,
 ) -> Callable[[Page], AbstractAsyncContextManager[SessionBrowser]]:
@@ -387,14 +389,14 @@ def open_session_browser(
                     + "\n"
                 )
 
-        session_id = await event_logs.seed(SANDBOX, SESSION)
+        session_id = await event_logs.seed(ENVIRONMENT, SESSION)
         async with (
-            scripted_runner(session_source, sandbox, gateway_service, sandbox_control, tmp_path),
+            scripted_runner(session_source, environment, gateway_service, environment_control, tmp_path),
             session_source.ingesting(history),
             browser_app as (app, ingress),
             _browser_store(app, ingress) as store,
         ):
-            await create_browser_session(session_dispatcher, session_id, session_source, sandbox)
+            await create_browser_session(session_dispatcher, session_id, session_source, environment)
             await accepted_session(session_dispatcher, session_id)
             # The operator session the app's relay of the Dispatcher's watch requires.
             record("login_start")

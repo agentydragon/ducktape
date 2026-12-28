@@ -6,7 +6,7 @@ import pytest
 from playwright.async_api import Page
 
 from agentplane.app.testing.history import SessionHistory
-from agentplane.app.testing.replication_source import SANDBOX
+from agentplane.app.testing.replication_source import ENVIRONMENT
 from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import (
     EnvironmentCluster,
     environment_cluster,
@@ -34,20 +34,20 @@ def service_history_db_url(session_browser_postgres: BrowserPostgres, database_c
 
 
 @pytest.fixture
-def history_writer_namespaces(sandbox: EnvironmentCluster) -> tuple[str, ...]:
+def history_writer_namespaces(environment: EnvironmentCluster) -> tuple[str, ...]:
     """Authorize the scripted Environment and the History fixture's own writer."""
-    return (sandbox.namespace, WRITER.namespace)
+    return (environment.namespace, WRITER.namespace)
 
 
 @pytest.fixture
-def event_logs(history: History, sandbox: EnvironmentCluster) -> SessionHistory:
-    return SessionHistory(history, sandbox_namespaces={sandbox.name: sandbox.namespace})
+def event_logs(history: History, environment: EnvironmentCluster) -> SessionHistory:
+    return SessionHistory(history, environment_namespaces={environment.name: environment.namespace})
 
 
 @pytest.fixture
-async def sandbox(
+async def environment(
     api_server: KubernetesApiServer, policy_controllers: PolicyControllers
 ) -> AsyncIterator[EnvironmentCluster]:
     """The `ReplicationSource`'s."""
-    async with environment_cluster(api_server, policy_controllers, name=SANDBOX) as started:
+    async with environment_cluster(api_server, policy_controllers, name=ENVIRONMENT) as started:
         yield started

@@ -159,17 +159,17 @@ async def test_pid1_container_fence_and_replacement(runfiles: Runfiles, tmp_path
 
 
 async def _start_setup(gateway: Gateway, mode: str) -> None:
-    sandbox = gateway.sandbox.identity
+    environment_identity = gateway.environment.identity
     stub = await gateway.control.host()
     await stub.CreateSession(
         harness_host_pb2.CreateSessionRequest(
-            guard=harness_host_pb2.DeliveryGuard(environment_uid=sandbox.uid, placement_generation=1),
+            guard=harness_host_pb2.DeliveryGuard(environment_uid=environment_identity.uid, placement_generation=1),
             session_id=str(uuid.uuid4()),
             execution_identity=gateway.execution_identity,
             spec=session_pb2.SessionSpec(
                 placement=session_pb2.SessionPlacement(
                     environment_hosted=session_pb2.EnvironmentHostedPlacement(
-                        environment_uid=sandbox.uid, harness=session_pb2.HARNESS_CODEX
+                        environment_uid=environment_identity.uid, harness=session_pb2.HARNESS_CODEX
                     )
                 ),
                 cwd="/proof/state/workspaces/project",
@@ -192,7 +192,7 @@ async def test_production_runner_selects_pid1(
         runfiles_root / "ducktape/agentplane/env/runtime/supervision/runner_pid1_fixture_/runner_pid1_fixture"
     ).resolve()
     host_control = _container_control(gateway, tmp_path)
-    sandbox = gateway.sandbox.identity
+    environment_identity = gateway.environment.identity
     config = config_pb2.Configuration(
         version=3,
         state_dir="/proof/state",
@@ -207,7 +207,7 @@ async def test_production_runner_selects_pid1(
         environment=config_pb2.Environment(supervision="pid1"),
     )
     launches.write_configuration(tmp_path / "environment-runtime.json", config)
-    launches.write_launch(tmp_path / "launch.pb", sandbox)
+    launches.write_launch(tmp_path / "launch.pb", environment_identity)
     container = (
         LoggedContainer(debian_image, test_name=f"production-runner-pid1-{abrupt}")
         .with_kwargs(network_mode="host", user=f"{os.getuid()}:{os.getgid()}", pids_limit=128, mem_limit="256m")
@@ -224,7 +224,7 @@ async def test_production_runner_selects_pid1(
     # The COSI database excludes a competing store while Runtime is alive.
     with container:
         wrapped = container.get_wrapped_container()
-        await gateway.control.connect(host_control, sandbox.uid)
+        await gateway.control.connect(host_control, environment_identity.uid)
         if abrupt:
             await _start_setup(gateway, "crash")
             await asyncio.to_thread(_wait_for_markers, tmp_path, "native.pid", "group.pid", "escaped.pid")
@@ -257,7 +257,7 @@ async def test_production_pid1_embedded_host_reaps_setup(
         runfiles_root / "ducktape/agentplane/env/runtime/supervision/runner_pid1_fixture_/runner_pid1_fixture"
     ).resolve()
     control = _container_control(gateway, tmp_path)
-    sandbox = gateway.sandbox.identity
+    environment_identity = gateway.environment.identity
     state = tmp_path / "state"
     state.mkdir()
     (state / "workspaces").mkdir()
@@ -275,7 +275,7 @@ async def test_production_pid1_embedded_host_reaps_setup(
         environment=config_pb2.Environment(supervision="pid1"),
     )
     launches.write_configuration(tmp_path / "environment-runtime.json", config)
-    launches.write_launch(tmp_path / "launch.pb", sandbox)
+    launches.write_launch(tmp_path / "launch.pb", environment_identity)
     container = (
         LoggedContainer(debian_image, test_name="production-pid1-embedded-host")
         .with_kwargs(network_mode="host", user=f"{os.getuid()}:{os.getgid()}", pids_limit=128, mem_limit="256m")
@@ -290,7 +290,7 @@ async def test_production_pid1_embedded_host_reaps_setup(
     with container:
         wrapped = container.get_wrapped_container()
         pid1_evidence.waiting("Runtime WatchState boot ID", "Runtime control listener", container_id=wrapped.id)
-        await gateway.control.connect(control, sandbox.uid)
+        await gateway.control.connect(control, environment_identity.uid)
         pid1_evidence.waiting("Gateway ready connection", "ControlListener.connect")
         pid1_evidence.waiting("CreateSession response", "HarnessHost session admission")
         await _start_setup(gateway, "host-setup")

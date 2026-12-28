@@ -28,7 +28,7 @@ PROMPT = "In one short sentence, say what a checksum is. Do not use any tool."
 
 @pytest.fixture
 async def config(
-    harness: session_pb2.Harness, sandbox: EnvironmentCluster, tmp_path: Path
+    harness: session_pb2.Harness, environment: EnvironmentCluster, tmp_path: Path
 ) -> AsyncIterator[RunnerTestConfig]:
     """Keep the live credential on the host. The Runtime gets its ordinary fixture token."""
 
@@ -58,7 +58,7 @@ async def config(
         yield launches.config(
             harness,
             str(server.make_url("/")).rstrip("/"),
-            sandbox=sandbox.identity,
+            environment_identity=environment.identity,
             state_dir=tmp_path / "state",
             home=tmp_path / "home",
         )

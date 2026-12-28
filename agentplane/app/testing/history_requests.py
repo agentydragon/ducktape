@@ -1,4 +1,4 @@
-"""The History reads a thread window sends through the app's facade, parsed from browser requests."""
+"""The History reads a Session window sends through the app's facade, parsed from browser requests."""
 
 from urllib.parse import urlsplit
 
@@ -23,7 +23,7 @@ _UNARY_READS: dict[str, type[WindowRead]] = {
 
 
 def window_read(request: Request) -> WindowRead | None:
-    """The History read a thread window sends in `request`; None for any other request."""
+    """The History read a Session window sends in `request`; None for any other request."""
     service, _, procedure = urlsplit(request.url).path.rpartition("/")
     if request.method != "POST" or not service.endswith("/agentplane.history_service.HistoryService"):
         return None
