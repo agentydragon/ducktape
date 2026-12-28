@@ -231,6 +231,46 @@ func TestBoundIdentityPinsSurviveReplacement(t *testing.T) {
 	check(changed.GetPolicySet(), next)
 }
 
+func TestAllIdentitiesBindingIsManagerOnly(t *testing.T) {
+	f := openPolicyFixture(t)
+	ctx := testContext(t)
+	set, err := f.provider.CreatePolicySet(ctx, &policypb.CreatePolicySetRequest{Name: "base", Spec: egressPolicySpec("example.org")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := &policypb.CreatePolicyBindingRequest{Name: "everyone", Spec: &resourcepb.PolicyBindingSpec{
+		Subject: &resourcepb.Subject{AllIdentities: true}, PolicySetRefs: []*resourcepb.SetReference{{Name: "base"}},
+	}}
+	_, err = f.actions.CreatePolicyBinding(ctx, request)
+	wantCode(t, "unauthorized actor", err, codes.PermissionDenied)
+	wantCode(t, "launcher subject", validateSubject(request.Spec.Subject), codes.InvalidArgument)
+	created, err := f.provider.CreatePolicyBinding(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := created.Binding
+	if !b.Spec.Subject.AllIdentities || b.SubjectIdentityUid != "" || b.Spec.PolicySetRefs[0].Uid != set.PolicySet.Identity.Uid {
+		t.Fatalf("unresolved all-Identities grant: %v", b)
+	}
+	update := &policypb.UpdatePolicyBindingRequest{Name: request.Name, RecordUid: b.Identity.Uid, Spec: b.Spec}
+	for _, subject := range []*resourcepb.Subject{
+		{},
+		{AllIdentities: true, Identity: &resourcepb.IdentityRef{Uid: uuid.NewString()}},
+		{AllIdentities: true, Name: "legacy"},
+		{AllIdentities: true, Namespace: "legacy"},
+	} {
+		update.Spec.Subject = subject
+		_, err = f.provider.UpdatePolicyBinding(ctx, update)
+		wantCode(t, "conflicting or missing subject", err, codes.InvalidArgument)
+	}
+	update.Spec.Subject = request.Spec.Subject
+	update.Spec.ExpiresAt = timestamppb.New(time.Now().Add(time.Hour))
+	updated, err := f.provider.UpdatePolicyBinding(ctx, update)
+	if err != nil || !proto.Equal(updated.Binding.Spec, update.Spec) {
+		t.Fatalf("update: %v, %v", updated, err)
+	}
+}
+
 func TestPolicyBindingRejectsServiceAccountWrites(t *testing.T) {
 	f := openPolicyFixture(t)
 	ctx := testContext(t)

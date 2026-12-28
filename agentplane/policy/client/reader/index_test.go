@@ -281,6 +281,58 @@ func TestLabelOwnedBindingDoesNotGrantToASameNamedSuccessor(t *testing.T) {
 	}
 }
 
+func TestAllIdentitiesBinding(t *testing.T) {
+	index := NewIndex(testRuleType, parseHosts)
+	set := testSet("shared", 1)
+	index.PutPolicySet(set)
+	binding := &policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Name: "all"},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject:       &resourcepb.Subject{AllIdentities: true},
+			PolicySetRefs: []*resourcepb.SetReference{{Uid: set.Identity.Uid}},
+		},
+	}
+	index.PutBinding(binding)
+	check := func(caller Subject, want int) {
+		t.Helper()
+		if len(index.Grants(caller)) != want || len(index.Bindings(caller)) != want {
+			t.Fatalf("caller %v: grants %v, bindings %v, want %d", caller, index.Grants(caller), index.Bindings(caller), want)
+		}
+	}
+	original := Identity{Name: "agent", UID: "old"}
+	check(original, 0)
+	index.PutIdentity(auth.Identity(original))
+	check(original, 1)
+	check(ServiceAccount{}, 0)
+	check(ServiceAccount{Namespace: "ns", Name: "agent"}, 0)
+	next := Identity{Name: "agent", UID: "replacement"}
+	index.PutIdentity(auth.Identity(next))
+	check(original, 0)
+	check(next, 1)
+	binding.Spec.Subject.Identity = &resourcepb.IdentityRef{Uid: next.UID}
+	index.PutBinding(binding)
+	check(next, 0)
+	binding.Spec.Subject.Identity = nil
+	binding.Labels = map[string]string{resolution.IdentityUIDLabel: next.UID}
+	index.PutBinding(binding)
+	check(next, 0)
+	binding.Labels = nil
+	binding.Spec.ExpiresAt = timestamppb.New(time.Unix(1, 0))
+	index.PutBinding(binding)
+	check(next, 0)
+	binding.Spec.ExpiresAt = nil
+	index.PutBinding(binding)
+	check(next, 1)
+	index.DeleteBinding("all")
+	check(next, 0)
+	index.PutBinding(binding)
+	set.Identity.Uid = "replacement-set"
+	index.PutPolicySet(set)
+	if len(index.Grants(next)) != 0 {
+		t.Fatal("binding followed a replacement PolicySet")
+	}
+}
+
 func TestUIDOnlyBindingDoesNotFollowReplacements(t *testing.T) {
 	index := NewIndex(testRuleType, parseHosts)
 	agent := Identity{Name: "agent", UID: "original"}

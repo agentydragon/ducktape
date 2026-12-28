@@ -543,8 +543,11 @@ func checkedPolicyBinding(name string, spec *resourcepb.PolicyBindingSpec) error
 }
 
 func validateBindingSpec(spec *resourcepb.PolicyBindingSpec) error {
-	if err := validateSubject(spec.GetSubject()); err != nil {
-		return err
+	// Only the policy-manager CRUD methods accept a grant to all Identities.
+	if !resolution.AllIdentities(spec.GetSubject()) {
+		if err := validateSubject(spec.GetSubject()); err != nil {
+			return err
+		}
 	}
 	if expires := spec.GetExpiresAt(); expires != nil && expires.CheckValid() != nil {
 		return status.Error(codes.InvalidArgument, "expires_at must be a valid timestamp")
@@ -558,7 +561,7 @@ func validateBindingSpec(spec *resourcepb.PolicyBindingSpec) error {
 
 func validateSubject(subject *resourcepb.Subject) error {
 	if identity := subject.GetIdentity(); identity != nil && (identity.GetName() != "" || identity.GetUid() != "") &&
-		subject.GetNamespace() == "" && subject.GetName() == "" {
+		!subject.GetAllIdentities() && subject.GetNamespace() == "" && subject.GetName() == "" {
 		return nil
 	}
 	return status.Error(codes.InvalidArgument, "PolicyBinding subject must name only an Identity")
