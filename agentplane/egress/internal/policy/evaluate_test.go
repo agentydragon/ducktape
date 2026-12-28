@@ -713,7 +713,7 @@ func TestCredentialReferenceNeedsResolvedUIDForEnforcementAndDiagnostics(t *test
 	} {
 		t.Run(name, func(t *testing.T) {
 			rule := githubRule
-			rule.GetHttp().CredentialRef = &resourcepb.CredentialRef{Name: githubCredential.Name, Uid: uid}
+			rule.GetHttp().CredentialRef = &resourcepb.CredentialRef{Uid: uid}
 			index := standardIndex([]*policypb.PolicySet{policySet("github", rule)}, binding("grant", "github"))
 			assertDecision(t, index.Evaluate(caller, outbound(header(authorization, "Bearer "+githubCredential.Placeholder()))), Denied{decision.CredentialUnavailable})
 

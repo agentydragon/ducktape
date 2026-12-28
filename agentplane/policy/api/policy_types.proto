@@ -42,7 +42,8 @@ message BoundIdentitySelector {
 }
 
 message CredentialRef {
-  string name = 1 [json_name = "name"];
+  reserved 1;
+  reserved "name";
   string uid = 2 [json_name = "uid"];
 }
 

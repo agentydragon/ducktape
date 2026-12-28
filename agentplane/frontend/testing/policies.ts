@@ -37,7 +37,7 @@ export const POLICY_SETS: PolicySet[] = [
             value: {
               hosts: ["api.github.com", "github.com"],
               methods: ["GET", "POST"],
-              credentialRef: { name: "harness-github-pat", uid: "credential-uid" },
+              credentialRef: { uid: "credential-uid" },
             },
           },
         },
@@ -55,7 +55,7 @@ export const POLICY_SETS: PolicySet[] = [
             value: {
               hosts: ["kubernetes.default.svc"],
               methods: ["GET"],
-              credentialRef: { name: "harness-kube-token", uid: "credential-kube-uid" },
+              credentialRef: { uid: "credential-kube-uid" },
             },
           },
         },

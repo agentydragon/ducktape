@@ -450,7 +450,7 @@ func TestRevokeRejectsStaleOrOwnedBindings(t *testing.T) {
 }
 
 func TestGrantDiagnosticsIdentifyInvalidPermissionWithoutValues(t *testing.T) {
-	credential := &resourcepb.CredentialRef{Name: "private-credential"}
+	credential := &resourcepb.CredentialRef{Uid: "00000000-0000-4000-8000-000000000001"}
 	git := &resourcepb.Grant{Permission: &resourcepb.Grant_Git{Git: &resourcepb.GitAccess{
 		CredentialRef: credential,
 		Repository:    &resourcepb.GitSmartHTTPRule{RepositoryUrl: "https://example.org/private"},

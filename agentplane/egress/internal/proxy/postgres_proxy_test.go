@@ -115,7 +115,7 @@ func TestPostgresCancellationWorksDuringPolicyWatchFailure(t *testing.T) {
 	}
 	l.index.PutCredential(credential)
 	l.index.PutSecret(resources.NewSecret("postgres", map[string]string{"password": postgresProxyTestPassword}))
-	l.allow(&resourcepb.Grant{Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{CredentialRef: &resourcepb.CredentialRef{Name: credential.Name, Uid: credential.UID}, Endpoint: &resourcepb.PostgresRule{
+	l.allow(&resourcepb.Grant{Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{CredentialRef: &resourcepb.CredentialRef{Uid: credential.UID}, Endpoint: &resourcepb.PostgresRule{
 		Host: postgresProxyTestHost, Port: portNumber, Username: postgresProxyTestUser,
 		Databases: []string{postgresProxyTestDatabase},
 	}}}})

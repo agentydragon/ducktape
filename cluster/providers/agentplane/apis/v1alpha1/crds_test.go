@@ -40,7 +40,21 @@ func (a admission) check(t *testing.T, name string, fields, policies object, val
 			t.Errorf("forProvider changed during admission: got %#v, want %#v", got, fields)
 		}
 		if a.kind == "PolicySet" {
-			typed, err := resourceproto.Encode(spec["forProvider"], &resourcepb.PolicySetSpec{})
+			// Admission retains authoring names. Model the provider's UID substitution
+			// on a copy before checking the service wire format.
+			params := resource.DeepCopy().Object["spec"].(object)["forProvider"].(object)
+			for _, raw := range params["grants"].([]any) {
+				for _, permission := range raw.(object) {
+					value, _ := permission.(object)
+					if ref, ok := value["credentialRef"].(object); ok {
+						delete(ref, "name")
+						if _, ok := ref["uid"]; !ok {
+							ref["uid"] = "3b1c0f1e-7a52-4f0c-9d52-2d7a54f0b2a1"
+						}
+					}
+				}
+			}
+			typed, err := resourceproto.Encode(params, &resourcepb.PolicySetSpec{})
 			if err != nil {
 				t.Fatal(err)
 			}

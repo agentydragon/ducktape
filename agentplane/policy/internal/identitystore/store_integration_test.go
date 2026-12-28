@@ -226,7 +226,8 @@ func TestGitSelectorMigration(t *testing.T) {
 		{Permission: &resourcepb.Grant_Github{Github: &resourcepb.GitHubAccess{Repository: repo}}},
 	}}}
 	set.Generation = 7
-	pin := &resourcepb.CredentialRef{Name: "github", Uid: secondUID}
+	pin := &resourcepb.CredentialRef{Uid: secondUID}
+	pin.ProtoReflect().SetUnknown([]byte("\x0a\x06github"))
 	set.Spec.Grants[1].GetGithub().CredentialRef = pin
 	store := openMigrated(t)
 	ctx := t.Context()
@@ -260,6 +261,9 @@ func TestGitSelectorMigration(t *testing.T) {
 		if err := migrateGitSelectors(ctx, tx); err != nil {
 			return err
 		}
+		if err := migrateCredentialUIDs(ctx, tx); err != nil {
+			return err
+		}
 		return tx.Commit()
 	}
 	insert(firstUID, set)
@@ -273,6 +277,7 @@ func TestGitSelectorMigration(t *testing.T) {
 		t.Fatal("failed migration changed another policy")
 	}
 	postgres.Exec(t, store.db, `DELETE FROM policy_object WHERE uid = $1`, secondUID)
+	pin.ProtoReflect().SetUnknown(nil)
 	push.ProtoReflect().SetUnknown(nil)
 	push.Operations = []resourcepb.GitPushRule_Operation{resourcepb.GitPushRule_OPERATION_CREATE, resourcepb.GitPushRule_OPERATION_FORCE_PUSH, resourcepb.GitPushRule_OPERATION_DELETE}
 	repo.PullRequests = &resourcepb.GitHubPullRequestRule{EditOwn: true}

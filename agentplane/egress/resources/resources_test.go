@@ -127,7 +127,7 @@ func TestKubernetesServiceAccountUsernameIsTheAPIServersServiceAccountForm(t *te
 func TestParseRuleRefusesABlanketThatSubstitutesOrReachesIn(t *testing.T) {
 	for _, hosts := range [][]string{{"*"}, {"api.github.com", "*"}} {
 		for _, rule := range []*resourcepb.Grant{
-			{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: hosts, CredentialRef: &resourcepb.CredentialRef{Name: "github-pat"}}}},
+			{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: hosts, CredentialRef: &resourcepb.CredentialRef{Uid: "github-pat"}}}},
 			{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: hosts, ClusterInternal: true}}},
 		} {
 			if _, err := ParseRule(rule); err == nil {
@@ -158,11 +158,11 @@ func TestParseRuleKeepsAbsentDistinctFromEmpty(t *testing.T) {
 }
 
 func TestParsePostgresRuleRequiresAnExactValidTarget(t *testing.T) {
-	valid := &resourcepb.Grant{Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{CredentialRef: &resourcepb.CredentialRef{Name: "db-password"}, Endpoint: &resourcepb.PostgresRule{
+	valid := &resourcepb.Grant{Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{CredentialRef: &resourcepb.CredentialRef{Uid: "db-password"}, Endpoint: &resourcepb.PostgresRule{
 		Host: "db.example.com", Port: 5432, Databases: []string{"application", "analytics"}, Username: "reader",
 	}}}}
 	parsed, err := ParseRule(valid)
-	if err != nil || parsed.Postgres == nil || parsed.CredentialRef == nil || parsed.CredentialRef.Name != "db-password" {
+	if err != nil || parsed.Postgres == nil || parsed.CredentialRef == nil || parsed.CredentialRef.Uid != "db-password" {
 		t.Fatalf("parsed %#v, error %v", parsed, err)
 	}
 
@@ -215,7 +215,7 @@ func TestSecretValueIsNotPrinted(t *testing.T) {
 
 func TestGitHubWriteConstraints(t *testing.T) {
 	repo := &resourcepb.GitHubAPIRule{Repository: "test/project", CredentialPrincipalId: "123", PullRequests: &resourcepb.GitHubPullRequestRule{CloseOwn: true}, Stacks: &resourcepb.GitHubStackRule{Append: true, MemberHeadRefs: []string{"refs/heads/test/*"}}}
-	g := &resourcepb.Grant{Permission: &resourcepb.Grant_Github{Github: &resourcepb.GitHubAccess{CredentialRef: &resourcepb.CredentialRef{Name: "github"}, Repository: repo}}}
+	g := &resourcepb.Grant{Permission: &resourcepb.Grant_Github{Github: &resourcepb.GitHubAccess{CredentialRef: &resourcepb.CredentialRef{Uid: "github"}, Repository: repo}}}
 	got, err := ParseRule(g)
 	if err != nil {
 		t.Fatal(err)

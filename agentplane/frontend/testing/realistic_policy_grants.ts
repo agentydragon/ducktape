@@ -58,7 +58,7 @@ const definitions: [string, JsonValue[]][] = [
       {
         http: {
           hosts: ["build.example.test", "remote-build.example.test"],
-          credentialRef: { name: "build-cache", uid: "credential-build-cache" },
+          credentialRef: { uid: "credential-build-cache" },
         },
       },
     ],
@@ -109,7 +109,7 @@ const definitions: [string, JsonValue[]][] = [
           hosts: ["api.example.test"],
           methods: ["GET"],
           paths: ["/repos/example-org/private/tarball/*"],
-          credentialRef: { name: "harness-github-pat", uid: "credential-uid" },
+          credentialRef: { uid: "credential-uid" },
         },
       },
       { http: { hosts: ["downloads.example.test"], methods: ["GET"], paths: ["/example-org/private/archive/*"] } },
@@ -123,7 +123,7 @@ const definitions: [string, JsonValue[]][] = [
         http: {
           hosts: ["api.example.test", "git.example.test", "downloads.example.test", "*.content.example.test"],
           methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
-          credentialRef: { name: "harness-github-pat", uid: "credential-uid" },
+          credentialRef: { uid: "credential-uid" },
         },
       },
     ],
@@ -180,7 +180,7 @@ const definitions: [string, JsonValue[]][] = [
       {
         http: {
           hosts: ["kubernetes.default.svc"],
-          credentialRef: { name: "harness-kube-token", uid: "credential-kube-uid" },
+          credentialRef: { uid: "credential-kube-uid" },
           clusterInternal: true,
         },
       },
@@ -193,7 +193,7 @@ const definitions: [string, JsonValue[]][] = [
         http: {
           hosts: ["kubernetes.default.svc"],
           methods: ["GET"],
-          credentialRef: { name: "harness-kube-token", uid: "credential-kube-uid" },
+          credentialRef: { uid: "credential-kube-uid" },
           clusterInternal: true,
         },
       },
