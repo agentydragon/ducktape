@@ -183,7 +183,11 @@ func identityViewOf(t *testing.T, policyNamespace string) *identitycache.Cache {
 // testConfig serves backendURL with the default attribution.
 func testConfig(backendURL string) config {
 	return config{
-		settings:   &llmingressconfig.Settings{LitellmUrl: proto.String(backendURL), Attribution: defaultAttribution()},
+		settings: &llmingressconfig.Settings{
+			LitellmUrl:  proto.String(backendURL),
+			Attribution: defaultAttribution(),
+			Forwarding:  legacyForwarding(),
+		},
 		liteLLMKey: testBackendKey,
 	}
 }

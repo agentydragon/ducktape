@@ -78,12 +78,20 @@ func TestWebSocketIsRelayedWithCallerAttribution(t *testing.T) {
 		claimField("x-test-identity", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_IDENTITY),
 		claimField("x-test-pod-name", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_POD_NAME),
 	}
+	configured, err := loadSettings(t, validSettings+forwardingSettings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.settings.Forwarding = configured.settings.GetForwarding()
 	c.settings.Websockets = &llmingressconfig.WebSockets{MaxConnections: proto.Int32(1)}
 	handler, err := newIngressHandler(c, callers, identities, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler.poolWaitTimeout = 50 * time.Millisecond
+	// A full HTTP pool must not prevent the first socket from opening.
+	for range cap(handler.pool) {
+		handler.pool <- struct{}{}
+	}
 	server := serveIngressTestHandler(t, handler)
 	sampler := server.client(t, peertls.CentralSamplerURI)
 	const sessionID = "00000000-0000-4000-8000-000000000301"
