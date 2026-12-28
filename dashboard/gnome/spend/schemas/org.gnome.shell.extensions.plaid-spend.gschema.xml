@@ -5,6 +5,26 @@
       <default>true</default>
       <summary>Show the indicator in the top bar</summary>
     </key>
+    <key name="panel-position" type="s">
+      <choices>
+        <choice value=""/>
+        <choice value="left"/>
+        <choice value="center"/>
+        <choice value="right"/>
+      </choices>
+      <default>''</default>
+      <summary>Panel box for the indicator</summary>
+      <description>Empty uses the GNOME Shell default (right). Otherwise the indicator is appended to the left, center, or right panel box. Takes effect when the extension is restarted.</description>
+    </key>
+    <key name="pace-format" type="s">
+      <choices>
+        <choice value="percent"/>
+        <choice value="offset"/>
+      </choices>
+      <default>'offset'</default>
+      <summary>Format for the pace relative to the leash</summary>
+      <description>“percent” shows the pace as a percentage of the leash (123%). “offset” shows the signed percentage-point offset from the leash (+23, -30).</description>
+    </key>
     <key name="panel-order" type="as">
       <default>['status', 'balance', 'pace-window', 'pace', 'sparkline']</default>
       <summary>Panel item order</summary>

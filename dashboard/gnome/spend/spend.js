@@ -160,8 +160,17 @@ function selectedPace(allowance, recent, window) {
 function formatPaceSummary(allowance, recent, window) {
   const amount = recentPeriod(recent, window)?.observed_daily_minor_units;
   const pace = selectedPace(allowance, recent, window);
-  const percent = pace ? ` (${Math.round(pace.ratio * 100)}%)` : "";
+  const percent = pace ? ` (${formatPace(pace.ratio, "percent")})` : "";
   return `${window} ${formatDaily(amount, recent.currency)}${percent}`;
+}
+
+function formatPace(ratio, format) {
+  const percent = Math.round(ratio * 100);
+  if (format === "offset") {
+    const delta = percent - 100;
+    return `${delta >= 0 ? "+" : ""}${delta}`;
+  }
+  return `${percent}%`;
 }
 
 function panelSignal(allowance, recent, window) {
@@ -589,7 +598,7 @@ export const PlaidSpendIndicator = GObject.registerClass(
       }
       this._label.set_text(fallback ?? formatCompactMoney(allowance?.available_minor_units, allowance?.currency));
       this._paceWindowLabel.set_text(window);
-      this._paceLabel.set_text(pace ? `${Math.round(pace.ratio * 100)}%` : "—");
+      this._paceLabel.set_text(pace ? formatPace(pace.ratio, this._settings.get_string("pace-format")) : "—");
       for (const child of this._box.get_children()) this._box.remove_child(child);
       if (fallback !== null) {
         if (visible.has("status") || partial) this._box.add_child(this._icon);

@@ -51,11 +51,11 @@ in
           "sparkline"
         ];
         panel-visible = [
-          "status"
           "pace"
           "sparkline"
         ];
         pace-window = "7d";
+        pace-format = "offset";
         sparkline-anchor-zero = true;
         sparkline-show-leash = true;
         sparkline-leash-color = "";

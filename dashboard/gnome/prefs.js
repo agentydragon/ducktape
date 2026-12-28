@@ -20,6 +20,23 @@ function visibilityGroup(settings) {
   const row = new Adw.SwitchRow({ title: "Show in top bar" });
   settings.bind("show-indicator", row, "active", Gio.SettingsBindFlags.DEFAULT);
   group.add(row);
+  const [, choices] = settings.settings_schema.get_key("panel-position").get_range().recursiveUnpack();
+  const labels = { "": "Default (right)", left: "Left", center: "Center", right: "Right" };
+  const positionRow = new Adw.ComboRow({
+    title: "Panel position",
+    subtitle: "Applies when the extension is restarted",
+    model: Gtk.StringList.new(choices.map((value) => labels[value] ?? value)),
+  });
+  const readPosition = () => {
+    positionRow.selected = choices.indexOf(settings.get_string("panel-position"));
+  };
+  settings.connect("changed::panel-position", readPosition);
+  readPosition();
+  positionRow.connect("notify::selected", () => {
+    if (choices[positionRow.selected] !== undefined)
+      settings.set_string("panel-position", choices[positionRow.selected]);
+  });
+  group.add(positionRow);
   return group;
 }
 
@@ -72,6 +89,22 @@ function addSpendPage(window, settings) {
   });
   const windowGroup = new Adw.PreferencesGroup({ title: "Pace window" });
   windowGroup.add(dayChoice("pace-window", { title: "Rolling average" }));
+  const [, paceFormats] = settings.settings_schema.get_key("pace-format").get_range().recursiveUnpack();
+  const paceFormatRow = new Adw.ComboRow({
+    title: "Pace format",
+    subtitle: "Percentage of the leash (123%) or signed offset from it (+23 / -30)",
+    model: Gtk.StringList.new(paceFormats.map((value) => (value === "offset" ? "Offset from leash" : "Percentage"))),
+  });
+  const readPaceFormat = () => {
+    paceFormatRow.selected = paceFormats.indexOf(settings.get_string("pace-format"));
+  };
+  handlers.push(settings.connect("changed::pace-format", readPaceFormat));
+  readPaceFormat();
+  paceFormatRow.connect("notify::selected", () => {
+    if (paceFormats[paceFormatRow.selected] !== undefined)
+      settings.set_string("pace-format", paceFormats[paceFormatRow.selected]);
+  });
+  windowGroup.add(paceFormatRow);
   const sparklineGroup = new Adw.PreferencesGroup({ title: "Sparkline" });
   sparklineGroup.add(
     dayChoice("sparkline-history-days", {

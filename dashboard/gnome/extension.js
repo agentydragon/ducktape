@@ -22,7 +22,10 @@ export default class DashboardExtension extends Extension {
       ["quota", this._quota, quotaSettings],
       ["spend", this._spend, spendSettings],
     ]) {
-      Main.panel.addToStatusArea(`${this.uuid}-${id}`, indicator);
+      // Empty panel-position uses the Shell default (right panel box).
+      // A named box appends the indicator to that box instead.
+      const box = settings.get_string("panel-position");
+      Main.panel.addToStatusArea(`${this.uuid}-${id}`, indicator, box ? -1 : undefined, box || undefined);
       settings.bind("show-indicator", indicator, "visible", Gio.SettingsBindFlags.GET);
     }
   }
