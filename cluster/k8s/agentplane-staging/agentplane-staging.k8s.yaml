@@ -7658,6 +7658,8 @@ data:
     database_pool:
       max_open: 16
       max_idle: 8
+    thread_page_size: 200
+    notice_page_size: 100
 immutable: false
 ---
 apiVersion: v1
