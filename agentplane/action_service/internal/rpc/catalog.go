@@ -73,18 +73,7 @@ func groupView(key string, group *catalog.Group, healthDetail bool) (*action_ser
 		view.ExecutorKind = action_servicepb.ExecutorKind_EXECUTOR_KIND_ORCHESTRATION_V1
 		view.ExecutorDescription = executor.Description
 	case catalog.ServiceBinding:
-		switch executor.Kind {
-		case catalog.Environments:
-			view.ExecutorKind = action_servicepb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS
-		case catalog.SessionDispatcher:
-			view.ExecutorKind = action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER
-		case catalog.Threads:
-			view.ExecutorKind = action_servicepb.ExecutorKind_EXECUTOR_KIND_THREADS
-		case catalog.History:
-			view.ExecutorKind = action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY
-		default:
-			return nil, fmt.Errorf("unknown service executor %q for group %q", executor.Kind, key)
-		}
+		view.ExecutorKind = executor.Kind
 		view.ExecutorDescription = executor.Description
 	}
 	if group.Health != nil {

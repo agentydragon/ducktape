@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/services"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/settingstest"
@@ -202,8 +204,8 @@ func TestReflectedActionRefresh(t *testing.T) {
 	}
 	cfg := config{actionGroups: groups}
 	group, _ := groups.Group("threads")
-	api, peer, _ := cfg.rpcService(catalog.Threads)
-	cache := newSchemaCache(cfg, "threads", group, group.Executor.(catalog.ServiceBinding), serviceexec.Connections{}, nil, api, peer)
+	service := services.ByGroup(cfg.settings)["threads"]
+	cache := newSchemaCache(cfg, "threads", group, service, serviceexec.Connections{}, nil)
 	group.Discover = cache.discover
 	// Simulate fresh replies, including the files imported by the service.
 	files := new(descriptorpb.FileDescriptorSet)
@@ -219,7 +221,7 @@ func TestReflectedActionRefresh(t *testing.T) {
 			add(file.Imports().Get(i).FileDescriptor)
 		}
 	}
-	desc := serviceexec.Local(api)
+	desc := serviceexec.Local(service.API)
 	add(desc.ParentFile())
 	var offline bool
 	cache.fetch = func(context.Context) (*descriptorpb.FileDescriptorSet, error) {

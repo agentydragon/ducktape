@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/push"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/services"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -151,10 +152,7 @@ func (c *config) validate() error {
 	if err := linkage.Validate(s.GetMcpServers(), s.GetMcpClientMetadata()); err != nil {
 		return err
 	}
-	if err := c.validateSessionDelegation(); err != nil {
-		return err
-	}
-	if err := c.validateExecutionProfilePeers(); err != nil {
+	if err := c.validateServicePeers(); err != nil {
 		return err
 	}
 	if oidc := s.GetOperatorOidc(); oidc != nil {
@@ -163,17 +161,16 @@ func (c *config) validate() error {
 	return nil
 }
 
-type peerRequirements struct {
-	Environment, Dispatcher, Threads, History bool
-}
-
-func (c *config) usesService(group *catalog.Group) bool {
-	if group.ServiceProfileID != "" {
+func (c *config) usesMode(group *catalog.Group, mode executionprofile.Mode) bool {
+	if mode == executionprofile.ActionService && group.ServiceProfileID != "" {
+		return true
+	}
+	if mode == executionprofile.CallerIdentity && group.CallerProfileID != "" {
 		return true
 	}
 	for _, ids := range group.ActionProfileOverrides {
 		for _, id := range ids {
-			if profile, ok := c.actionGroups.Profile(id); ok && profile.Mode == executionprofile.ActionService {
+			if profile, ok := c.actionGroups.Profile(id); ok && profile.Mode == mode {
 				return true
 			}
 		}
@@ -181,96 +178,50 @@ func (c *config) usesService(group *catalog.Group) bool {
 	return false
 }
 
-func (c *config) serviceProfileRequirements() (needs peerRequirements) {
-	for _, group := range c.actionGroups.Groups() {
-		binding, ok := group.Executor.(catalog.ServiceBinding)
-		if !ok || !c.usesService(group) {
-			continue
-		}
-		switch binding.Kind {
-		case catalog.Environments:
-			needs.Environment = true
-		case catalog.SessionDispatcher:
-			needs.Dispatcher = true
-		case catalog.History:
-			needs.History = true
-		}
-	}
-	return needs
-}
-
-// calledPeer is a peer and whether anything calls it.
-type calledPeer struct {
-	key      string
-	peer     *actionconfig.ServicePeer
-	required bool
-}
-
-// requirePeers configures each peer exactly when something calls it; callers names what would.
-func requirePeers(callers string, peers ...calledPeer) error {
-	for _, called := range peers {
-		switch {
-		case called.required && called.peer == nil:
-			return fmt.Errorf("%s is required by %s", called.key, callers)
-		case !called.required && called.peer != nil:
-			return fmt.Errorf("%s is set, but none of %s calls it", called.key, callers)
-		}
-	}
-	return nil
-}
-
-// validateExecutionProfilePeers requires each direct peer its profiled Actions call.
-func (c *config) validateExecutionProfilePeers() error {
-	needs := c.serviceProfileRequirements()
-	if needs.Environment && c.settings.GetEnvironmentService() == nil {
-		return errors.New("environment_service is required by action_service execution profiles that call Environments")
-	}
-	return requirePeers("the Actions with an action_service profile",
-		calledPeer{"session_service_dispatcher", c.settings.GetSessionServiceDispatcher(), needs.Dispatcher},
-		calledPeer{"session_service_history", c.settings.GetSessionServiceHistory(), needs.History},
-	)
-}
-
-// Caller delegation can reach Environment Service through the Dispatcher endpoint
-// when the deployment has no dedicated Environment endpoint.
-func (c *config) delegatedPeerRequirements() (needs peerRequirements) {
-	for _, group := range c.actionGroups.Groups() {
-		if binding, ok := group.Executor.(catalog.ServiceBinding); ok {
-			switch binding.Kind {
-			case catalog.Threads:
-				needs.Threads = true
-			case catalog.History:
-				needs.History = true
-			case catalog.SessionDispatcher:
-				needs.Dispatcher = true
-			case catalog.Environments:
-				needs.Environment = true
+// Validate the same peers startup will dial. More than one group can use a peer.
+func (c *config) validateServicePeers() error {
+	registry := services.ByGroup(c.settings)
+	required := map[string]bool{}
+	for key, group := range c.actionGroups.Groups() {
+		switch group.Executor.(type) {
+		case catalog.ServiceBinding:
+			service, ok := registry[key]
+			if !ok {
+				return fmt.Errorf("no service for ActionGroup %s", key)
 			}
-			continue
-		}
-		if _, ok := group.Executor.(catalog.OrchestrationBinding); !ok {
-			continue
-		}
-		for _, profileIDs := range group.ActionProfileOverrides {
-			for _, id := range profileIDs {
-				profile, found := c.actionGroups.Profile(id)
-				if found && profile.Mode == executionprofile.CallerIdentity {
-					needs.Dispatcher, needs.History, needs.Environment = true, true, true
+			required[service.Caller.Key] = true
+			if c.usesMode(group, executionprofile.ActionService) {
+				if service.Direct.Key == "" {
+					return fmt.Errorf("ActionGroup %s has no service authority", key)
+				}
+				required[service.Direct.Key] = true
+			}
+		case catalog.OrchestrationBinding:
+			if c.usesMode(group, executionprofile.CallerIdentity) {
+				for _, name := range []string{"sessions", "history", "environments"} {
+					required[registry[name].Caller.Key] = true
 				}
 			}
 		}
 	}
-	if needs.Environment && c.settings.GetEnvironmentService() == nil {
-		needs.Dispatcher = true
+	// Check missing peers first, in stable order. The Environment endpoint
+	// may also serve orchestration independently of these groups.
+	peers := map[string]*actionconfig.ServicePeer{}
+	for _, service := range registry {
+		peers[service.Caller.Key] = service.Caller.Config
+		if service.Direct.Key != "" {
+			peers[service.Direct.Key] = service.Direct.Config
+		}
 	}
-	return needs
-}
-
-func (c *config) validateSessionDelegation() error {
-	needs := c.delegatedPeerRequirements()
-	return requirePeers("the service Actions and orchestration caller_identity profiles",
-		calledPeer{"session_delegation_dispatcher", c.settings.GetSessionDelegationDispatcher(), needs.Dispatcher},
-		calledPeer{"thread_service", c.settings.GetThreadService(), needs.Threads},
-		calledPeer{"session_delegation_history", c.settings.GetSessionDelegationHistory(), needs.History},
-	)
+	for _, key := range slices.Sorted(maps.Keys(required)) {
+		if peers[key] == nil {
+			return fmt.Errorf("%s is required by the configured Actions", key)
+		}
+	}
+	for _, key := range slices.Sorted(maps.Keys(peers)) {
+		if key != "environment_service" && peers[key] != nil && !required[key] {
+			return fmt.Errorf("%s is set, but no Action calls it", key)
+		}
+	}
+	return nil
 }

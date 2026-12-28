@@ -26,7 +26,7 @@ import (
 
 func TestEnvironmentReadsForwardRecordedCallerAndExactTarget(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t}
-	executor := serviceexectest.NewDelegatedExecutor(t, backend, &environmentpb.EnvironmentService_ServiceDesc, "environments")
+	executor := serviceexectest.NewDelegatedExecutor(t, backend, "environments")
 	list := requestFor("list", map[string]any{"limit": 7, "page_token": "cursor-1"})
 	list.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.CallerIdentity}
 	listOutcome, err := executor.Attempt(t.Context(), list)
@@ -63,7 +63,7 @@ func TestResumeForwardsRecordedCallerExactTargetAndOpaquePrecondition(t *testing
 		EnvironmentUid: "sandbox-uid-1",
 		Outcome:        environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED,
 	}}
-	executor := serviceexectest.NewDelegatedExecutor(t, backend, &environmentpb.EnvironmentService_ServiceDesc, "environments")
+	executor := serviceexectest.NewDelegatedExecutor(t, backend, "environments")
 	outcome, err := executor.Attempt(t.Context(), requestFor("resume", map[string]any{
 		"environment_uid": "sandbox-uid-1",
 		"resume_token":    "opaque-generation-bound-token",
@@ -116,7 +116,7 @@ func TestResumePreservesRPCStatusAndLifecycleDetails(t *testing.T) {
 				t.Fatal(err)
 			}
 			backend := &serviceexectest.RecordingBackend{T: t, ResumeErr: resumeStatus.Err()}
-			executor := serviceexectest.NewDelegatedExecutor(t, backend, &environmentpb.EnvironmentService_ServiceDesc, "environments", grpc.ChainUnaryInterceptor(actionstatus.Mark))
+			executor := serviceexectest.NewDelegatedExecutor(t, backend, "environments", grpc.ChainUnaryInterceptor(actionstatus.Mark))
 			outcome, err := executor.Attempt(t.Context(), requestFor("resume", map[string]any{
 				"environment_uid": "sandbox-uid-1",
 				"resume_token":    "opaque-generation-bound-token",
@@ -138,7 +138,7 @@ func TestResumePreservesRPCStatusAndLifecycleDetails(t *testing.T) {
 
 func TestServiceProfileResumesTheEnvironmentWithTheAdmittedToken(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t}
-	executor := serviceexectest.NewServiceProfileExecutor(t, backend, &environmentpb.EnvironmentService_ServiceDesc, "environments")
+	executor := serviceexectest.NewServiceProfileExecutor(t, backend, "environments")
 	request := requestFor("resume", map[string]any{
 		"environment_uid": "sandbox-uid-1", "resume_token": "persisted-token",
 	})
@@ -158,7 +158,7 @@ func requestFor(action string, args any) store.ExecutionRequest {
 
 func TestServiceProfileCreatesAndDeletesWithoutLauncherAuthority(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t}
-	executor := serviceexectest.NewServiceProfileExecutor(t, backend, &environmentpb.EnvironmentService_ServiceDesc, "environments")
+	executor := serviceexectest.NewServiceProfileExecutor(t, backend, "environments")
 	args := map[string]any{
 		"name": "work", "template": "pod", "acting_identity_uid": serviceexectest.CallerUID,
 		"workspace_volume_uid": serviceexectest.SessionID, "harness_store_uid": serviceexectest.CommandID,
@@ -198,7 +198,7 @@ func volumeArguments() map[string]any {
 
 func TestServiceProfileForwardsPoolReadsAndExactVolumeRetries(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t}
-	executor := serviceexectest.NewServiceProfileExecutor(t, backend, &environmentpb.EnvironmentService_ServiceDesc, "environments")
+	executor := serviceexectest.NewServiceProfileExecutor(t, backend, "environments")
 	request := requestFor("create_volume", volumeArguments())
 	request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}
 	pool := requestFor("get_storage_pool", map[string]any{"name": "builds"})
@@ -242,7 +242,7 @@ func TestServiceProfileForwardsPoolReadsAndExactVolumeRetries(t *testing.T) {
 
 func TestUnprofiledStorageDelegatesToRecordedCaller(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t}
-	executor := serviceexectest.NewDelegatedExecutor(t, backend, &environmentpb.EnvironmentService_ServiceDesc, "environments")
+	executor := serviceexectest.NewDelegatedExecutor(t, backend, "environments")
 	request := requestFor("get_storage_pool", map[string]any{"name": "builds"})
 	create := requestFor("create_volume", volumeArguments())
 	outcome, err := executor.Attempt(t.Context(), request)
@@ -256,7 +256,7 @@ func TestUnprofiledStorageDelegatesToRecordedCaller(t *testing.T) {
 }
 
 func TestEnvironmentExecutionProfiles(t *testing.T) {
-	executor, err := serviceexectest.Compile(&environmentpb.EnvironmentService_ServiceDesc, "environments", nil, new(grpc.ClientConn))
+	executor, err := serviceexectest.Compile("environments", nil, new(grpc.ClientConn))
 	if err != nil {
 		t.Fatal(err)
 	}

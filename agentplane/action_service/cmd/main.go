@@ -18,9 +18,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/services"
+
 	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
-	threadspb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threadspb"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/descriptorpb"
@@ -34,7 +34,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/operator_action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/web_push_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
-	historyactions "github.com/agentydragon/ducktape/agentplane/action_service/history"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/grpcgate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/informer"
@@ -281,33 +280,13 @@ func orchestrationExecutors(
 	})
 }
 
-// Each service owns both its operations and the direct clients they require.
-func (c config) rpcService(kind string) (*grpc.ServiceDesc, *actionconfig.ServicePeer, *actionconfig.ServicePeer) {
-	switch kind {
-	case catalog.Environments:
-		peer := c.settings.GetEnvironmentService()
-		if peer == nil {
-			peer = c.settings.GetSessionDelegationDispatcher()
-		}
-		return &environmentpb.EnvironmentService_ServiceDesc, peer, c.settings.GetEnvironmentService()
-	case catalog.Threads:
-		return &threadspb.ThreadService_ServiceDesc, c.settings.GetThreadService(), nil
-	case catalog.History:
-		return &historypb.HistoryService_ServiceDesc, c.settings.GetSessionDelegationHistory(), c.settings.GetSessionServiceHistory()
-	case catalog.SessionDispatcher:
-		return &dispatcherpb.SessionDispatcherService_ServiceDesc, c.settings.GetSessionDelegationDispatcher(), c.settings.GetSessionServiceDispatcher()
-	default:
-		return nil, nil, nil
-	}
-}
-
-func newSchemaCache(c config, key string, group *catalog.Group, binding catalog.ServiceBinding, connections serviceexec.Connections, cc grpc.ClientConnInterface, api *grpc.ServiceDesc, peer *actionconfig.ServicePeer) *schemaCache {
-	name := protoreflect.FullName(api.ServiceName)
+func newSchemaCache(c config, key string, group *catalog.Group, service services.Service, connections serviceexec.Connections, cc grpc.ClientConnInterface) *schemaCache {
+	name := protoreflect.FullName(service.API.ServiceName)
 	return &schemaCache{
 		group:  key,
 		groups: c.actionGroups,
 		fetch: func(ctx context.Context) (*descriptorpb.FileDescriptorSet, error) {
-			ctx, cancel := context.WithTimeout(ctx, requestTimeout(peer))
+			ctx, cancel := context.WithTimeout(ctx, requestTimeout(service.Caller.Config))
 			defer cancel()
 			return discovery.Files(ctx, cc, name)
 		},
@@ -316,15 +295,9 @@ func newSchemaCache(c config, key string, group *catalog.Group, binding catalog.
 			if err != nil {
 				return nil, err
 			}
-			budget := c.argumentPatternBudget()
-			handlers := serviceexec.NewGroup(connections)
-			if err := handlers.AddUnaryMethods(svc, key, budget); err != nil {
+			handlers, err := service.Compile(key, svc, connections, c.argumentPatternBudget())
+			if err != nil {
 				return nil, err
-			}
-			if binding.Kind == catalog.History {
-				if err := historyactions.RegisterWait(handlers, budget); err != nil {
-					return nil, err
-				}
 			}
 			current := *group
 			if err := offer(key, &current, handlers, c.actionGroups); err != nil {
@@ -665,12 +638,13 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	}
 	// Use the service's SVID for reflection, independent of the authority
 	// selected for each invocation. Reuse the connection across reads.
+	registry := services.ByGroup(c.settings)
 	for key, group := range c.actionGroups.Groups() {
-		binding, ok := group.Executor.(catalog.ServiceBinding)
-		if !ok {
+		if _, ok := group.Executor.(catalog.ServiceBinding); !ok {
 			continue
 		}
-		api, peer, service := c.rpcService(binding.Kind)
+		service := registry[key]
+		peer := service.Caller.Config
 		if peer == nil {
 			return fmt.Errorf("ActionGroup %s: missing reflection peer", key)
 		}
@@ -685,18 +659,18 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		}
 		defer caller.Close()
 		connections := serviceexec.Connections{Delegated: caller}
-		if c.usesService(group) {
-			if service == nil {
+		if c.usesMode(group, executionprofile.ActionService) {
+			if service.Direct.Config == nil {
 				return fmt.Errorf("ActionGroup %s: missing service peer", key)
 			}
-			direct, err := dial(service)
+			direct, err := dial(service.Direct.Config)
 			if err != nil {
 				return fmt.Errorf("dial service %s: %w", key, err)
 			}
 			defer direct.Close()
 			connections.Service = direct
 		}
-		cache := newSchemaCache(c, key, group, binding, connections, conn, api, peer)
+		cache := newSchemaCache(c, key, group, service, connections, conn)
 		group.Discover = cache.discover
 		byGroup[key] = cache
 	}

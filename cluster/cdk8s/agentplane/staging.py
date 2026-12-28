@@ -5,6 +5,8 @@ Google Calendar MCP action groups.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from agentplane_m_policybinding_crds.works.allegedly.m.agentplane import (
     PolicyBinding,
     PolicyBindingSpecForProviderSubject,
@@ -181,6 +183,9 @@ _HOSTNAME = "agentplane-staging.allegedly.works"
 _ACTIONS_HOSTNAME = "agentplane-actions-staging.allegedly.works"
 _CALLER_IDENTITY_PROFILE = "caller_identity"
 _ACTION_SERVICE_PROFILE = "action_service"
+_DELEGATED_GROUP = ServiceActionGroupProps(
+    caller_profile_id=_CALLER_IDENTITY_PROFILE, service_profile_id=_ACTION_SERVICE_PROFILE
+)
 _ACTION_EXECUTION_PROFILES = {
     _CALLER_IDENTITY_PROFILE: action_config_pb2.ExecutionProfile(
         execution_mode=execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_CALLER_IDENTITY,
@@ -1052,22 +1057,18 @@ def environment() -> Environment:
                 ),
                 direct_tools=frozenset({"list_launch_presets"}),
             ),
-            environments=ServiceActionGroupProps(
-                caller_profile_id=_CALLER_IDENTITY_PROFILE,
-                service_profile_id=_ACTION_SERVICE_PROFILE,
+            environments=replace(
+                _DELEGATED_GROUP,
                 action_profiles={
                     **dict.fromkeys(POOL_READ_ACTIONS, frozenset({_CALLER_IDENTITY_PROFILE})),
-                    **dict.fromkeys(VOLUME_ACTIONS, frozenset({_ACTION_SERVICE_PROFILE})),
-                    **dict.fromkeys(DIRECT_ENVIRONMENT_ACTIONS, frozenset({_ACTION_SERVICE_PROFILE})),
+                    **dict.fromkeys(
+                        (*VOLUME_ACTIONS, *DIRECT_ENVIRONMENT_ACTIONS), frozenset({_ACTION_SERVICE_PROFILE})
+                    ),
                 },
             ),
-            sessions=ServiceActionGroupProps(
-                caller_profile_id=_CALLER_IDENTITY_PROFILE, service_profile_id=_ACTION_SERVICE_PROFILE
-            ),
+            sessions=_DELEGATED_GROUP,
             threads=ServiceActionGroupProps(caller_profile_id=_CALLER_IDENTITY_PROFILE),
-            history=ServiceActionGroupProps(
-                caller_profile_id=_CALLER_IDENTITY_PROFILE, service_profile_id=_ACTION_SERVICE_PROFILE
-            ),
+            history=_DELEGATED_GROUP,
         ),
         mcp_edge=McpEdgeProps(
             operator_oidc=_OPERATOR_OIDC,

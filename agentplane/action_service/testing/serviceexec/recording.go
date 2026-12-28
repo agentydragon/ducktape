@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/history"
 	serviceexec "github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/services"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
@@ -30,17 +30,9 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func Compile(api *grpc.ServiceDesc, group string, delegated, service grpc.ClientConnInterface) (*serviceexec.Group, error) {
-	handlers := serviceexec.NewGroup(serviceexec.Connections{Delegated: delegated, Service: service})
-	if err := handlers.AddUnaryMethods(serviceexec.Local(api), group, time.Second); err != nil {
-		return nil, err
-	}
-	if group == "history" {
-		if err := history.RegisterWait(handlers, time.Second); err != nil {
-			return nil, err
-		}
-	}
-	return handlers, nil
+func Compile(group string, delegated, service grpc.ClientConnInterface) (*serviceexec.Group, error) {
+	spec := services.ByGroup(nil)[group]
+	return spec.Compile(group, serviceexec.Local(spec.API), serviceexec.Connections{Delegated: delegated, Service: service}, time.Second)
 }
 
 const (
@@ -309,7 +301,7 @@ var (
 	executionID = uuid.MustParse("44444444-4444-4444-8444-444444444444")
 )
 
-func NewDelegatedExecutor(t *testing.T, backend *RecordingBackend, api *grpc.ServiceDesc, group string, opts ...grpc.ServerOption) *serviceexec.Group {
+func NewDelegatedExecutor(t *testing.T, backend *RecordingBackend, group string, opts ...grpc.ServerOption) *serviceexec.Group {
 	t.Helper()
 	if backend.T == nil {
 		backend.T = t
@@ -330,14 +322,14 @@ func NewDelegatedExecutor(t *testing.T, backend *RecordingBackend, api *grpc.Ser
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = connection.Close() })
-	executor, err := Compile(api, group, connection, nil)
+	executor, err := Compile(group, connection, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return executor
 }
 
-func NewServiceProfileExecutor(t *testing.T, backend *RecordingBackend, api *grpc.ServiceDesc, group string) *serviceexec.Group {
+func NewServiceProfileExecutor(t *testing.T, backend *RecordingBackend, group string) *serviceexec.Group {
 	t.Helper()
 	if backend.T == nil {
 		backend.T = t
@@ -348,7 +340,7 @@ func NewServiceProfileExecutor(t *testing.T, backend *RecordingBackend, api *grp
 	dispatcherpb.RegisterSessionDispatcherServiceServer(server, backend)
 	historypb.RegisterHistoryServiceServer(server, backend)
 	conn := grpcserver.ConnectInMemory(t, server)
-	executor, err := Compile(api, group, nil, conn)
+	executor, err := Compile(group, nil, conn)
 	if err != nil {
 		t.Fatal(err)
 	}

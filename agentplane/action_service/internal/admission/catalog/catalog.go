@@ -109,16 +109,9 @@ type OrchestrationBinding struct {
 
 // ServiceBinding selects the executor for one native service.
 type ServiceBinding struct {
-	Kind        string
+	Kind        action_servicepb.ExecutorKind
 	Description string
 }
-
-const (
-	Environments      = "environments"
-	SessionDispatcher = "session_dispatcher"
-	History           = "history"
-	Threads           = "threads"
-)
 
 func (MCPBinding) isBinding()           {}
 func (PodBinding) isBinding()           {}
@@ -334,7 +327,7 @@ func New(
 			if !ok || len(group.DirectTools) != 0 || c.profiles[group.CallerProfileID].Mode != executionprofile.CallerIdentity {
 				return nil, fmt.Errorf("group %s: automatic direct tools require a reflected group, caller profile and no explicit direct_tools", key)
 			}
-			if id := group.ServiceProfileID; id != "" && (service.Kind == Threads || c.profiles[id].Mode != executionprofile.ActionService) {
+			if id := group.ServiceProfileID; id != "" && (service.Kind == action_servicepb.ExecutorKind_EXECUTOR_KIND_THREADS || c.profiles[id].Mode != executionprofile.ActionService) {
 				return nil, fmt.Errorf("group %s: invalid service profile", key)
 			}
 			for name, ids := range group.ActionProfileOverrides {
@@ -435,14 +428,11 @@ func binding(key string, s *actionconfig.Executor) (Binding, error) {
 			return nil, fmt.Errorf("presets %w", err)
 		}
 		return OrchestrationBinding{Description: s.GetDescription(), Namespace: s.GetNamespace(), Presets: presets}, nil
-	case action_servicepb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS:
-		return ServiceBinding{Kind: Environments, Description: s.GetDescription()}, nil
-	case action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER:
-		return ServiceBinding{Kind: SessionDispatcher, Description: s.GetDescription()}, nil
-	case action_servicepb.ExecutorKind_EXECUTOR_KIND_THREADS:
-		return ServiceBinding{Kind: Threads, Description: s.GetDescription()}, nil
-	case action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY:
-		return ServiceBinding{Kind: History, Description: s.GetDescription()}, nil
+	case action_servicepb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS,
+		action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER,
+		action_servicepb.ExecutorKind_EXECUTOR_KIND_THREADS,
+		action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY:
+		return ServiceBinding{Kind: s.GetExecutorKind(), Description: s.GetDescription()}, nil
 	default:
 		return nil, errors.New("unsupported executor kind")
 	}
