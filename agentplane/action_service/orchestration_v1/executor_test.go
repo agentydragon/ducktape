@@ -104,7 +104,7 @@ func TestALaunchCreatesItsEnvironmentAndGrantsTheCallerWhatItNames(t *testing.T)
 	if environments := inbox.GetSandboxes(); len(environments) != 1 || environments[0].GetName() != "" || environments[0].GetUid() != string(uid) {
 		t.Errorf("the inbox rule is %v, want send_message to this Sandbox alone", inbox)
 	}
-	if actions.GetTargetIdentity().GetUid() != identity.UID || !slices.Equal(actions.GetOperations(), []resourcepb.SessionAccess_Operation{resourcepb.SessionAccess_READ}) {
+	if actions.GetTargetIdentity().GetUid() != identity.UID || !slices.Equal(actions.GetOperations(), []resourcepb.SessionAccess_Operation{resourcepb.SessionAccess_OPERATION_READ}) {
 		t.Fatalf("expected read access to the launched Identity, got %v", actions)
 	}
 }

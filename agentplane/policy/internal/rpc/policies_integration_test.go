@@ -147,7 +147,7 @@ func TestBoundIdentityPinsSurviveReplacement(t *testing.T) {
 	}
 	uid := create()
 	bound := &resourcepb.BoundIdentitySelector{Name: "worker"}
-	spec := &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Operations: []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_READ}, Environments: []*resourcepb.EnvironmentSelector{{BoundIdentity: bound}}}}}}}
+	spec := &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Operations: []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_READ}, Environments: []*resourcepb.EnvironmentSelector{{BoundIdentity: bound}}}}}}}
 	request := &policypb.CreatePolicySetRequest{Name: "worker-read", Spec: spec}
 	created, err := f.provider.CreatePolicySet(ctx, request)
 	if err != nil {
@@ -165,7 +165,7 @@ func TestBoundIdentityPinsSurviveReplacement(t *testing.T) {
 	}
 	replacement := create()
 	update := &policypb.UpdatePolicySetRequest{Name: request.Name, RecordUid: created.GetPolicySet().GetIdentity().GetUid(), Spec: spec}
-	spec.Grants[0].GetEnvironment().Operations = []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_RESUME}
+	spec.Grants[0].GetEnvironment().Operations = []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_RESUME}
 	_, err = f.provider.UpdatePolicySet(ctx, update)
 	wantCode(t, "name-only edit cannot adopt the replacement", err, codes.FailedPrecondition)
 	bound.Uid = uid

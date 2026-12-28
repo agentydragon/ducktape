@@ -224,7 +224,7 @@ def _fixture_grant(rule: dict[str, Any]) -> dict[str, Any]:
     if kind == "action_auto_approve" and fields.keys() == {"policy"}:
         return {"autoApprove": fields["policy"]}
     if kind in ("session_access", "environment"):
-        fields["operations"] = [op.upper() for op in fields["operations"]]
+        fields["operations"] = [f"OPERATION_{op.upper()}" for op in fields["operations"]]
         return {"session" if kind == "session_access" else "environment": fields}
     if (
         kind == "session_inbox_access"

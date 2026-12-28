@@ -57,13 +57,17 @@ export function displayRules(set: PolicySet): Rule[] {
         return create(RuleSchema, {
           type: "session_access",
           targetIdentity: p.value.targetIdentity,
-          operations: p.value.operations.map((op) => SessionAccess_Operation[op]?.toLowerCase() ?? String(op)),
+          operations: p.value.operations.map(
+            (op) => SessionAccess_Operation[op]?.replace(/^OPERATION_/, "").toLowerCase() ?? String(op)
+          ),
         });
       case "environment":
         return create(RuleSchema, {
           type: "environment",
           environments: p.value.environments,
-          operations: p.value.operations.map((op) => EnvironmentAccess_Operation[op]?.toLowerCase() ?? String(op)),
+          operations: p.value.operations.map(
+            (op) => EnvironmentAccess_Operation[op]?.replace(/^OPERATION_/, "").toLowerCase() ?? String(op)
+          ),
         });
       case "postgres":
         return create(RuleSchema, {

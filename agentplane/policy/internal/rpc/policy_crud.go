@@ -577,7 +577,7 @@ func validateRules(rules []*resourcepb.Grant) error {
 			rule := p.Environment
 			valid = len(rule.GetOperations()) > 0 && len(rule.GetEnvironments()) > 0 && len(rule.GetEnvironments()) <= 256
 			for i, operation := range rule.GetOperations() {
-				valid = valid && (operation == resourcepb.EnvironmentAccess_READ || operation == resourcepb.EnvironmentAccess_RESUME || operation == resourcepb.EnvironmentAccess_BIND_SESSION) && !slices.Contains(rule.Operations[:i], operation)
+				valid = valid && (operation == resourcepb.EnvironmentAccess_OPERATION_READ || operation == resourcepb.EnvironmentAccess_OPERATION_RESUME || operation == resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION) && !slices.Contains(rule.Operations[:i], operation)
 			}
 			for _, target := range rule.GetEnvironments() {
 				valid = valid && (target.Sandbox != nil || target.BoundIdentity != nil)
@@ -585,7 +585,7 @@ func validateRules(rules []*resourcepb.Grant) error {
 					valid = valid && ((bound.Name != "" || bound.Uid != "") != bound.Self)
 				}
 				if target.Sandbox != nil {
-					valid = valid && resolution.EnvironmentTargetPinned(target.Sandbox) && (!slices.Contains(rule.Operations, resourcepb.EnvironmentAccess_BIND_SESSION) || target.BoundIdentity != nil)
+					valid = valid && resolution.EnvironmentTargetPinned(target.Sandbox) && (!slices.Contains(rule.Operations, resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION) || target.BoundIdentity != nil)
 				}
 			}
 		}
