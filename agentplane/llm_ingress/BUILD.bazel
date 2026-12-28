@@ -72,6 +72,7 @@ proto_library(
         "//agentplane/identity/auth:listener_proto",
         "//agentplane/net/peertls:config_proto",
         "//agentplane/proto:log_level_proto",
+        "@protobuf//:duration_proto",
         "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
     ],
 )
