@@ -19,8 +19,6 @@ ts_config(
     src = "tsconfig.json",
 )
 
-exports_files(["declarations.d.ts"])
-
 ts_library(
     name = "status",
     srcs = [
@@ -77,7 +75,10 @@ ts_library(
 
 ts_library(
     name = "settings",
-    srcs = ["settings.ts"],
+    srcs = [
+        "declarations.d.ts",
+        "settings.ts",
+    ],
     isolated_typecheck = True,
     tsconfig = ":tsconfig",
     visibility = ["//dashboard/gnome:__subpackages__"],
@@ -102,7 +103,6 @@ ts_library(
 ts_library(
     name = "session",
     srcs = [
-        "declarations.d.ts",
         "session.ts",
     ],
     isolated_typecheck = True,

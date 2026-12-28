@@ -26,7 +26,6 @@ ts_library(
     name = "dbus_ts",
     srcs = [
         "dbus.ts",
-        "declarations.d.ts",
     ],
     isolated_typecheck = True,
     tsconfig = ":tsconfig",

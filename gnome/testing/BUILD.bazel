@@ -42,7 +42,6 @@ ts_config(
 ts_library(
     name = "hide_clock",
     srcs = [
-        "declarations.d.ts",
         "hide_clock/extension.ts",
     ],
     isolated_typecheck = True,
