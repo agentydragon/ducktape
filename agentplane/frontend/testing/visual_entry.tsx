@@ -32,7 +32,7 @@ import {
   setDispatcherActivity,
 } from "./dispatcher_inventory_fixtures";
 import { historyArchive } from "./history_archive";
-import { fixtureSessionHistorySync } from "./fixture_history_sync";
+import { fixtureSessionHistorySync, type FixtureSyncState } from "./fixture_history_sync";
 import { LiveThread } from "./live_thread";
 import { PAGED_TURN, pagedHistory } from "./paged_history";
 import { createSessionHistorySync } from "../sessions/history_sync/sync";
@@ -312,10 +312,6 @@ type Flag =
   | "threadDatabaseDisconnected"
   | "threadStreamDropped"
   | "inventoryStreamDropped"
-  | "sessionHistorySyncReconnecting"
-  | "threadCatchingUp"
-  | "threadSavedCatchingUp"
-  | "sessionHistorySyncUnavailable"
   | "commandAdmissionTimedOut"
   | "commandSubmissionRefused"
   | "dispatchWatchUnavailable"
@@ -384,8 +380,7 @@ function droppedBefore(flag: Flag, method: { name: string }, resource = ""): boo
   return false;
 }
 
-type HistoryState = "waiting" | "reconnecting" | "live";
-let historyState: HistoryState | undefined;
+let historyState: FixtureSyncState = "live";
 const sessionHistorySync = fixtureSessionHistorySync({
   rows: (threadId) => threadState.threadEntityRows(threadId),
   body: ({ ownerId, field, generation, chunkCount }) =>
@@ -393,17 +388,7 @@ const sessionHistorySync = fixtureSessionHistorySync({
       .get(payloadKey(ownerId, field, String(generation)))
       ?.chunks.slice(0, Number(chunkCount))
       .join("") ?? null,
-  state: () =>
-    historyState ??
-    (flags.has("sessionHistorySyncUnavailable")
-      ? "unavailable"
-      : flags.has("sessionHistorySyncReconnecting")
-        ? "reconnecting"
-        : flags.has("threadCatchingUp")
-          ? "catchingUp"
-          : flags.has("threadSavedCatchingUp")
-            ? "savedCatchingUp"
-            : "live"),
+  state: () => historyState,
 });
 let migrationWatchOpened = 0;
 
@@ -1428,7 +1413,6 @@ const visualHarness = {
   set(flag: Flag, on = true): void {
     if (on) flags.add(flag);
     else flags.delete(flag);
-    sessionHistorySync.changed();
   },
   setDispatcherActivity,
   publish(flag: keyof typeof publications): void {
@@ -1582,7 +1566,6 @@ const visualHarness = {
   rememberDispatch,
   rememberShortRefusedWake,
   rememberFailedAndUnknownDispatches,
-  dispatchWorkset,
   versionedDispatchWorkset(): void {
     dispatchWorkset(true);
   },
@@ -1598,13 +1581,16 @@ const visualHarness = {
   },
 };
 export interface HistoryControls {
-  mountRunningSession(): void;
-  setState(state: HistoryState): void;
+  mountSession(session: "idle" | "running"): void;
+  dispatchWorkset(): void;
+  setState(state: FixtureSyncState): void;
   ageOutage(milliseconds: number): void;
 }
 
 const historyControls: HistoryControls = {
-  mountRunningSession: () => visualHarness.mountApp(`/sessions/${RUNNING_THREAD}`),
+  mountSession: (session) =>
+    visualHarness.mountApp(`/sessions/${session === "running" ? RUNNING_THREAD : IDLE_THREAD}`),
+  dispatchWorkset: () => dispatchWorkset(),
   setState(state) {
     historyState = state;
     sessionHistorySync.changed();

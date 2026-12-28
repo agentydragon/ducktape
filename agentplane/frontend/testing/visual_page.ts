@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { chromium, type Page } from "playwright-core";
+import { chromium, type Locator, type Page } from "playwright-core";
 import { createHash } from "node:crypto";
 
 import { expect } from "vitest";
@@ -31,9 +31,9 @@ function env(key: string): string {
 }
 
 // Match the collector protocol in devinfra/pr_visuals/docs/test_output_protocol.md.
-function publish(caseId: string, role: "trace" | "screenshot", source: string) {
+function publish(caseId: string, role: "trace" | "screenshot", source: string, checkpoint: string | null = null) {
   const key = createHash("sha256")
-    .update(JSON.stringify([caseId, null, role]))
+    .update(JSON.stringify([caseId, checkpoint, role]))
     .digest("hex");
   const root = join(env("TEST_UNDECLARED_OUTPUTS_DIR"), "test-outputs");
   for (const dir of ["files", "records"]) mkdirSync(join(root, dir), { recursive: true });
@@ -41,10 +41,10 @@ function publish(caseId: string, role: "trace" | "screenshot", source: string) {
   const record = {
     schema: "ducktape.test-output.v1",
     case_id: caseId,
-    checkpoint: null,
+    checkpoint,
     role,
     path,
-    label: caseId,
+    label: checkpoint ?? caseId,
     title: "Agentplane: history",
   };
   copyFileSync(source, join(root, path), constants.COPYFILE_EXCL);
@@ -57,7 +57,7 @@ function publish(caseId: string, role: "trace" | "screenshot", source: string) {
 export async function run(
   caseId: string,
   { width, height, scale }: Viewport,
-  body: (page: Page, capture: () => Promise<void>) => Promise<void>
+  body: (page: Page, capture: (options?: { checkpoint?: string; target?: Locator }) => Promise<void>) => Promise<void>
 ): Promise<void> {
   const root = env("TEST_SRCDIR");
   const workspace = join(root, env("TEST_WORKSPACE"));
@@ -110,14 +110,41 @@ export async function run(
     if (trace) await context.tracing.start({ screenshots: true, snapshots: true, title: caseId });
     try {
       await page.goto(pathToFileURL(resolve("testing/visual/index.html")).href);
-      await body(page, async () => {
-        await page.evaluate(async () => {
-          await document.fonts.ready;
-        });
+      await body(page, async ({ checkpoint, target } = {}) => {
+        // Match testing/frontend_visual/page_capture.py: repaint after scrolling so
+        // composited layers aren't captured at their previous pixel alignment.
+        const session = await context.newCDPSession(page);
+        try {
+          await session.send("LayerTree.enable");
+          await page.evaluate(async () => {
+            await document.fonts.ready;
+            await Promise.all(
+              Array.from(document.images)
+                .filter((image) => !image.complete)
+                .map((image) => image.decode().catch(() => {}))
+            );
+            await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+          });
+          await session.send("LayerTree.disable");
+        } finally {
+          await session.detach();
+        }
         expect(errors).toEqual([]);
         const path = join(profile, "capture.png");
-        await page.screenshot({ path });
-        publish(caseId, "screenshot", path);
+        // Match the Python visual harness: clip in document coordinates and round both edges.
+        const clip = await target?.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          const x = Math.round(box.left + window.scrollX);
+          const y = Math.round(box.top + window.scrollY);
+          return {
+            x,
+            y,
+            width: Math.round(box.right + window.scrollX) - x,
+            height: Math.round(box.bottom + window.scrollY) - y,
+          };
+        });
+        await page.screenshot({ path, clip, fullPage: clip !== undefined });
+        publish(caseId, "screenshot", path, checkpoint);
       });
       expect(errors).toEqual([]);
     } finally {

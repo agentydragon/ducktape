@@ -1197,61 +1197,6 @@ async def test_session_command_outcomes_phone(view: VisualPage, app: AgentplaneF
     await view.capture()
 
 
-async def test_session_catching_up(view: VisualPage, app: AgentplaneFixture) -> None:
-    """A window catching up with nothing saved, past the topbar's grace: the Thread skeleton, named."""
-    await app.set_flag(Flag.THREAD_CATCHING_UP)
-    await app.age_outage(6000)
-    await app.mount_thread(IDLE_THREAD)
-    await view.page.wait_for_selector('[data-thread-catchup="true"]', state="attached")
-    await expect(
-        view.page.get_by_role("status", name="Waiting for Session", exact=True).filter(
-            has_text="Waiting for Session · 6 s"
-        )
-    ).to_be_visible()
-    await view.capture(target=view.page.locator("#app"))
-
-
-async def test_session_saved_rows_catching_up(view: VisualPage, app: AgentplaneFixture) -> None:
-    """Saved rows of a window still catching up, past the topbar's grace: dimmed and labelled last seen."""
-    await app.set_flag(Flag.THREAD_SAVED_CATCHING_UP)
-    await app.age_outage(6000)
-    await app.mount_thread(IDLE_THREAD)
-    await view.page.wait_for_selector('[data-thread-catchup="true"]', state="attached")
-    await view.page.wait_for_selector('[data-thread-anchor="34"]', state="attached")
-    await expect(
-        view.page.locator('.agentplane-last-seen[data-stale="true"] .agentplane-last-seen-label')
-    ).to_have_text("Last seen")
-    await view.capture(target=view.page.locator("#app"))
-
-
-async def test_session_sync_unavailable(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.set_flag(Flag.SESSION_HISTORY_SYNC_UNAVAILABLE)
-    await app.mount_thread(IDLE_THREAD)
-    await view.page.wait_for_selector('[role="alert"]', state="attached")
-    await view.capture(target=view.page.locator("#app"))
-
-
-async def test_session_sync_reconnecting(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.set_flag(Flag.SESSION_HISTORY_SYNC_RECONNECTING)
-    await app.age_outage(10000)
-    await app.mount_thread(IDLE_THREAD)
-    await view.page.wait_for_selector('[aria-label="Harness attached · ready for input"]', state="attached")
-    await view.page.wait_for_selector('[data-connection="degraded"]', state="attached")
-    await view.page.wait_for_selector('[data-thread-anchor="34"]', state="attached")
-    await view.capture()
-
-
-@MOBILE_ONLY
-async def test_session_sync_reconnecting_phone(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.set_flag(Flag.SESSION_HISTORY_SYNC_RECONNECTING)
-    await app.age_outage(90000)
-    await app.mount_thread(IDLE_THREAD)
-    await view.page.wait_for_selector('[aria-label="Harness attached · ready for input"]', state="attached")
-    await view.page.wait_for_selector('[data-connection="stale"]', state="attached")
-    await view.page.wait_for_selector('[data-thread-anchor="34"]', state="attached")
-    await view.capture()
-
-
 @MOBILE_ONLY
 async def test_session_states_phone(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_thread(RUNNING_THREAD)
