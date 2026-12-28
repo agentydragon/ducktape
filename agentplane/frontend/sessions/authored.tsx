@@ -50,6 +50,7 @@ import { Placeholder, SkeletonText } from "../ui/placeholder";
 import { Composer } from "./composer";
 import { useComposerDrafts, type ComposerDraftState } from "./composer_drafts";
 import { useThreadInventory } from "./thread_inventory";
+import { useCacheAccount } from "./draft_presence";
 import { useOperatorThreadStates } from "./operator_thread_states";
 import { useRequiredSessionsLive, useSessionInventory } from "./live";
 import { threadDisplayStatus, sessionActivityFresh, observedSession } from "./thread_status";
@@ -665,7 +666,16 @@ export function AuthoredRoute(): JSX.Element {
   const [params] = useSearchParams();
   const session = params.get("session") ?? sessionStorage.getItem("agentplane:authored:session:" + id) ?? "";
   const drafts = useComposerDrafts(id, "authored");
-  return <Messenger key={id + ":" + session} id={id} session={session} drafts={drafts} />;
+  const account = useCacheAccount();
+  return (
+    <Messenger
+      account={account}
+      key={JSON.stringify([id, session, account])}
+      id={id}
+      session={session}
+      drafts={drafts}
+    />
+  );
 }
 
 function useDelivery(id: string, session: string) {
@@ -807,7 +817,17 @@ function ThreadReadMarker({ id, change }: { id: string; change: bigint }): JSX.E
   return <div ref={target} aria-hidden="true" style={{ height: 1 }} />;
 }
 
-function Messenger({ id, session, drafts }: { id: string; session: string; drafts: ComposerDraftState }): JSX.Element {
+function Messenger({
+  id,
+  session,
+  drafts,
+  account,
+}: {
+  account: string | null | undefined;
+  id: string;
+  session: string;
+  drafts: ComposerDraftState;
+}): JSX.Element {
   const client = useQueryClient();
   const [ready, setReady] = useState(() => sessionStorage.getItem(pendingThread(session)) !== id);
   const { delivery, currentSession, observed, status: deliveryStatus, stale } = useDelivery(id, ready ? session : "");
@@ -837,17 +857,14 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
     return () => setOpenThread?.(undefined);
   }, [id, uid, setOpenThread]);
   const [messages, setMessages] = useState<Message[]>([]);
-  const [limit, setLimit] = useState(50);
-  // When the reader last asked for earlier messages. Asking reopens the watch for more of them: until it sends
-  // them, it is loading that page, not reconnecting.
+  const [cached, setCached] = useState(false);
+  const older = useRef<(() => Promise<void>) | undefined>(undefined);
   const [olderSince, setOlderSince] = useState<number | null>(null);
-  const loadingOlder =
-    olderSince !== null && messages.length > 0 && messages.length < limit && messages[0].position > 1n;
+  const loadingOlder = olderSince !== null;
   const [connection, setConnection] = useState<StreamConnection | null>(null);
   const messagesStatus = useOptionalStreamStatus("Thread messages", connection);
   // Sending and editing wait for a current read of the messages.
-  const unavailable =
-    connection?.phase === "reconnecting" || (!!thread && connection?.phase !== "live" && !loadingOlder);
+  const unavailable = connection?.phase === "reconnecting" || (!!thread && connection?.phase !== "live");
   const [editBody, setEditBody] = useState("");
   const [edit, setEdit] = useState<Message | null>(null);
   const [prior, setPrior] = useState<Message | null>(null);
@@ -863,7 +880,7 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
   const editKey = useRef("");
   const body = edit ? editBody : (drafts.editor?.text ?? "");
   useEffect(() => {
-    if (ready) return;
+    if (ready || account === undefined) return;
     let live = true;
     void setupThread(id, session).then(
       () => {
@@ -879,19 +896,27 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
     return () => {
       live = false;
     };
-  }, [id, session, ready, retry, client]);
+  }, [id, session, ready, retry, client, account]);
 
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || account === undefined) return;
     setConnection({ phase: "connecting", since: Date.now() });
-    return followMessages(id, limit, {
+    return followMessages(id, account, {
+      onReset: () => {
+        setThread(undefined);
+        setMessages([]);
+        setEdit(null);
+        setPrior(null);
+      },
       onConnection: setConnection,
-      onFrame: ({ thread, messages }) => {
+      onFrame: ({ thread, messages, cached = false, loadOlder }) => {
+        older.current = loadOlder;
+        setCached(cached);
         setThread(thread);
         setMessages(messages);
       },
     });
-  }, [id, limit, ready]);
+  }, [id, account, ready]);
 
   const threadStates = useOperatorThreadStates();
   const changeTitle = itemMutation("authored-thread", id, "rename", "Rename Thread");
@@ -899,7 +924,7 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
     ...changeTitle,
     mutationFn: (name: string | null) => appServiceClient.setThreadTitle({ threadId: id, title: name ?? "" }),
   });
-  const lastChange = thread?.lastChange;
+  const lastChange = unavailable ? undefined : thread?.lastChange;
 
   function updateEdit(text: string, target: Message | null) {
     editKey.current = "";
@@ -1014,7 +1039,7 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
               Only messages you and the agent post appear here. Inspect Session shows the agent’s work.
             </Text>
           )}
-          <LastSeen status={messagesStatus} fill>
+          <LastSeen status={messagesStatus} fill undated={cached}>
             <VirtualizedHistory
               scopeId={"authored:" + id}
               label="Thread messages"
@@ -1023,9 +1048,12 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
                 available: !unavailable && (messages[0]?.position ?? 1n) > 1n,
                 loading: loadingOlder,
                 load: () => {
-                  if (loadingOlder) return;
+                  if (loadingOlder || !older.current) return;
                   setOlderSince(streamRegistry.now());
-                  setLimit(messages.length + 50);
+                  void older
+                    .current()
+                    .catch((e) => setError(displayableError(e)))
+                    .finally(() => setOlderSince(null));
                 },
                 placeholder: (
                   <Placeholder
