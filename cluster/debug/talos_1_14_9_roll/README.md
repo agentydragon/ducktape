@@ -1,0 +1,83 @@
+# Talos v1.14.9 roll
+
+Working notes for the v1.14.0 → v1.14.9 roll, started 2026-12-28. Procedure:
+[upgrade runbook](../../docs/runbooks/talos_cluster_upgrades.md). Goal: patch upgrade, and Nebula
+1.12.0 with its larger `nebula1` queue ([#25665](https://github.com/agentydragon/ducktape/issues/25665)).
+Times are UTC.
+
+## Status
+
+| Node            | State   | Notes                                                                                |
+| --------------- | ------- | ------------------------------------------------------------------------------------ |
+| `ovh-ns103656`  | done    | Cordoned 16:06, upgraded 16:18–16:25, uncordoned 16:26                               |
+| `ovh-ns103711`  | done    | Cordoned 17:21, upgraded 17:22–17:32, uncordoned 17:34, backup service back by 17:56 |
+| `ovh-ns1001419` | next    | 3 CNPG primaries, BuildBuddy worker VM; NVMe                                         |
+| `ovh-ns104963`  | blocked | Repair out-of-sync volumes first; 6 primaries, BuildBuddy worker VM                  |
+| `ovh-ns104952`  | blocked | Same volumes; 10 primaries                                                           |
+| `ovh-ns102453`  | waiting | Agent sandboxes `public-coder-threads-{8,12}`; large volumes, see below              |
+| `optiplex`      | last    | Home Assistant database singleton, CPAP VM, unmanaged probe Pod                      |
+
+## Before the next nodes
+
+- [ ] Decide how to stop automatic DRBD copies during a roll. Needed before `ovh-ns102453`:
+      `oci-cache/zot-cache` (100 GiB) and `llm-archive/langfuse-archive` (400 GiB) both have a copy there.
+- [ ] Repair the volumes marked out of sync between `ovh-ns104952` and `ovh-ns104963` although
+      `UpToDate`: `grocy-{sf,vallejo}/grocy-config-piraeus-backup` and `haku-sandbox/wal-haku-ui-1`
+      (1.1–1.8 GB each). Establish which copy is good first.
+- [ ] After the last OVH node: resume SeaweedFS `replication-repair`.
+- [ ] After that: review the surplus SeaweedFS copies. At least three volumes gained slightly stale
+      copies on `ovh-ns103656` (337, 1275, 1702). Pruning must keep the complete copies.
+
+## Findings
+
+### SeaweedFS repair copied a whole node (`ovh-ns103656`)
+
+The hourly repair started at 16:17 while the node was down and listed all 830 of its volumes. It was
+aborted after 26. `ovh-ns102453` sent up to about 490 Mbit/s against a 500 Mbit/s allowance and lost
+UDP and DNS probes. The job is now suspended for the roll.
+
+### DRBD auto-diskful copied a 100 GiB volume (`ovh-ns103711`)
+
+`piraeus-hdd-2` sets `DrbdOptions/auto-diskful: "1"`. The drain moved `session-backup` to
+`ovh-ns103656`, which had no local copy. A full resync from `ovh-ns102453` started at 17:22:49 and used
+about 500 Mbit/s until 17:53.
+
+When `ovh-ns103711` returned, it and the new copy refused to connect (`Unrelated data, aborting!`,
+`StandAlone`). The HA controller on `ovh-ns103656` then treated the resource on `ovh-ns103711` as failed
+and evicted it about once a minute, so the Pod could not mount its volume.
+
+Deleting the incomplete copy fixed it:
+`linstor resource delete ovh-ns103656 pvc-3aadb5a6-4d11-4bf6-9459-b830cd6473a8`. LINSTOR kept the node as
+a diskless tiebreaker. The command exited 10 because one `drbdadm adjust` ran too early (`Can not drop
+the bitmap when both sides have a disk`). All links were connected seconds later. Evictions stopped, the
+Pod started, and probe loss from `ovh-ns102453` fell to zero.
+
+### Slow containerd start on HDD workers
+
+containerd took 3m11s on `ovh-ns103656` and about 5 minutes on `ovh-ns103711` to become healthy. On
+`ovh-ns103656`, 180 seconds passed after `waiting for response from boltdb open`. bbolt walks every
+reachable page of `meta.db` (117 MB there) with readahead disabled. Upstream:
+[containerd#14887](https://github.com/containerd/containerd/issues/14887). `ovh-ns102453` has a 168 MB
+file on HDD. The OVH control planes use NVMe.
+
+### containerd crash left the kubelet stopped (`ovh-ns103711`)
+
+At 17:29:36 containerd exited with status 2 and restarted. The kubelet was being created and went to
+`Failed` without retrying. `talosctl service kubelet start` recovered it at 17:32. The surviving trace
+shows thousands of goroutines in the CRI startup image check. The panic message had already rotated out
+of the log, so the cause is unknown.
+
+### CNPG maintenance mode was reverted
+
+Maintenance mode for `session-archive-db-hdd` was set at 17:20:55. At 17:21:37 Flux applied the Cluster
+and the PDB was recreated in the same second. The drain still succeeded.
+
+### GitLab and image pulls
+
+Draining the node with the only GitLab webservice Pod made new pulls from
+`registry-gitlab.allegedly.works` fail until it was ready elsewhere, about 8 minutes on the first roll.
+
+### Network results so far
+
+`nebula1` queue length is 5000 on both upgraded nodes, with no transmit drops in the first minutes after
+each return. Both carried light traffic then. Compare again after a day with normal load.

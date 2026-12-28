@@ -213,6 +213,10 @@ Stop for operator review on other singletons. Preserve the existing PVC.
   during any node roll. It is a disposable view derived from Restic, with no replica or
   database backup.
 
+**Deviation:** suspend the owning Flux Kustomization first, and resume it after
+`maintenance unset`. For `session-archive-db-hdd` that is `ducktape-flux/ai-session-archive`.
+Flux appears to remove the maintenance setting on its next apply, which brings back the PDB.
+
 ```bash
 kubectl cnpg -n "${ns:?set namespace}" maintenance set "${db:?set approved singleton}" --reusePVC -y
 ```
@@ -223,6 +227,20 @@ same from `maintenance unset`.
 
 Require `spec.nodeMaintenanceWindow.inProgress: true`, `reusePVC: true` and
 operator removal of the blocking PDB.
+
+### Replicated Piraeus volumes
+
+`piraeus-hdd-2` and `piraeus-ssd-2-autodiskful` start a full local copy once a Pod has
+used its volume for a minute on a node without one. On HDD volumes this can saturate the
+source node's network for a long time. Before draining, list the target's Pods that use
+these classes and where each volume's copies are. Stop if a large volume's Pod could move
+to a node without a copy.
+
+If a new copy ends up `StandAlone` with `Unrelated data` in the kernel log, the HA
+controller can keep evicting the volume from a healthy node. With operator approval, and
+only after confirming two other `UpToDate` copies connected to each other, delete the
+incomplete copy with `linstor resource delete`. See the
+[v1.14.9 roll notes](../../debug/talos_1_14_9_roll/README.md).
 
 ### Drain
 
@@ -246,6 +264,14 @@ talosctl --endpoints "${ip:?set target Nebula IP}" --nodes "$ip" \
 
 Never pass `--force`. If reboot interrupts the stream, inspect the node's Talos
 version, boot and machined health and Kubernetes state before considering a retry.
+
+**Gotchas:**
+
+- HDD workers can take about 5 minutes to start containerd after a reboot
+  ([containerd#14887](https://github.com/containerd/containerd/issues/14887)).
+- If containerd restarts during boot, the kubelet can stay `Failed` while `upgrade --wait`
+  keeps waiting. Check `talosctl services`. Once `cri` is healthy, run
+  `talosctl service kubelet start`.
 
 ## 5. Verify and return the node to service
 
