@@ -87,6 +87,17 @@ it("waits for the thread before taking typing, with the thread id as its placeho
   expect(container.textContent).not.toContain(THREAD.metadata.threadId);
 });
 
+it("focuses the field when its frame is pressed", async () => {
+  const { input } = await render(THREAD);
+
+  expect(document.activeElement).not.toBe(input);
+  await act(async () => {
+    input.parentElement?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+  });
+
+  expect(document.activeElement).toBe(input);
+});
+
 it("commits the trimmed name on Enter", async () => {
   const { input, onRenamed } = await render(THREAD);
   expect(container.textContent).not.toContain(THREAD.metadata.threadId);

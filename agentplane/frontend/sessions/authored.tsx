@@ -947,7 +947,9 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
             name={threadStates.rows?.get(id)?.title || null}
             placeholder={thread?.agent?.name || "Thread"}
             maxLength={200}
-            disabled={!thread || !threadStates.current}
+            // The rename is addressed by Thread ID and needs no current watch, so
+            // editing stays available through a reconnect instead of going dead.
+            disabled={!thread}
             mark={<PendingMark mutationKey={changeTitle.mutationKey} />}
             onCommit={(name) => rename.mutate(name)}
           />

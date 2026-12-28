@@ -19,3 +19,10 @@
 .agentplane-inline-name-input:not(:disabled) {
   cursor: text;
 }
+
+/* A disabled name (still loading, or a historical record) reads as unavailable
+   rather than as a field that ignores clicks. */
+.agentplane-inline-name-input:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
