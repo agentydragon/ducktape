@@ -18,6 +18,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -231,6 +232,32 @@ func TestBoundIdentityPinsSurviveReplacement(t *testing.T) {
 	check(changed.GetPolicySet(), next)
 }
 
+func TestSubjectEncoding(t *testing.T) {
+	for json, wire := range map[string]string{
+		`{"namespace":"n","name":"a"}`: "\x0a\x01n\x12\x01a",
+		`{"identity":{"uid":"u"}}`:     "\x1a\x03\x12\x01u",
+		`{"allIdentities":true}`:       "\x20\x01",
+		`{"allIdentities":false}`:      "\x20\x00",
+	} {
+		var fromWire, fromJSON resourcepb.Subject
+		if err := proto.Unmarshal([]byte(wire), &fromWire); err != nil {
+			t.Fatal(err)
+		}
+		if err := protojson.Unmarshal([]byte(json), &fromJSON); err != nil {
+			t.Fatal(err)
+		}
+		if !proto.Equal(&fromWire, &fromJSON) {
+			t.Errorf("wire decoded to %v, JSON decoded to %v", &fromWire, &fromJSON)
+		}
+		if got, err := proto.Marshal(&fromJSON); err != nil || string(got) != wire {
+			t.Errorf("%s encoded to %x, %v, want %x", json, got, err, wire)
+		}
+	}
+	if err := protojson.Unmarshal([]byte(`{"identity":{"uid":"u"},"allIdentities":true}`), &resourcepb.Subject{}); err == nil {
+		t.Fatal("accepted both subject selectors")
+	}
+}
+
 func TestAllIdentitiesBindingIsManagerOnly(t *testing.T) {
 	f := openPolicyFixture(t)
 	ctx := testContext(t)
@@ -239,7 +266,7 @@ func TestAllIdentitiesBindingIsManagerOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := &policypb.CreatePolicyBindingRequest{Name: "everyone", Spec: &resourcepb.PolicyBindingSpec{
-		Subject: &resourcepb.Subject{AllIdentities: true}, PolicySetRefs: []*resourcepb.SetReference{{Name: "base"}},
+		Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}}, PolicySetRefs: []*resourcepb.SetReference{{Name: "base"}},
 	}}
 	_, err = f.actions.CreatePolicyBinding(ctx, request)
 	wantCode(t, "unauthorized actor", err, codes.PermissionDenied)
@@ -249,15 +276,15 @@ func TestAllIdentitiesBindingIsManagerOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := created.Binding
-	if !b.Spec.Subject.AllIdentities || b.SubjectIdentityUid != "" || b.Spec.PolicySetRefs[0].Uid != set.PolicySet.Identity.Uid {
+	if !b.Spec.Subject.GetAllIdentities() || b.SubjectIdentityUid != "" || b.Spec.PolicySetRefs[0].Uid != set.PolicySet.Identity.Uid {
 		t.Fatalf("unresolved all-Identities grant: %v", b)
 	}
 	update := &policypb.UpdatePolicyBindingRequest{Name: request.Name, RecordUid: b.Identity.Uid, Spec: b.Spec}
 	for _, subject := range []*resourcepb.Subject{
 		{},
-		{AllIdentities: true, Identity: &resourcepb.IdentityRef{Uid: uuid.NewString()}},
-		{AllIdentities: true, Name: "legacy"},
-		{AllIdentities: true, Namespace: "legacy"},
+		{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: false}},
+		{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}, Name: "legacy"},
+		{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}, Namespace: "legacy"},
 	} {
 		update.Spec.Subject = subject
 		_, err = f.provider.UpdatePolicyBinding(ctx, update)
@@ -286,7 +313,7 @@ func TestPolicyBindingRejectsServiceAccountWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	legacy := request.Spec.Subject
-	request.Spec.Subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent"}}
+	request.Spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "agent"}}}
 	created, err := f.provider.CreatePolicyBinding(ctx, request)
 	if err != nil {
 		t.Fatal(err)
@@ -322,7 +349,7 @@ func TestPolicyBindingWatchesAndIdentityReference(t *testing.T) {
 	request := &policypb.CreatePolicyBindingRequest{
 		Name: "standing", IdempotencyKey: "standing",
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent"}}, PolicySetRefs: []*resourcepb.SetReference{{Name: "base"}},
+			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "agent"}}}, PolicySetRefs: []*resourcepb.SetReference{{Name: "base"}},
 		},
 	}
 	first, err := f.provider.CreatePolicyBinding(ctx, request)
@@ -431,18 +458,18 @@ func TestGrantAndIdentityDeletionFenceAcrossReplicas(t *testing.T) {
 
 func TestLauncherBindingReplayUsesPinnedReferences(t *testing.T) {
 	stored := &resourcepb.PolicyBindingSpec{
-		Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "launcher", Uid: uuid.NewString()}},
+		Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "launcher", Uid: uuid.NewString()}}},
 		PolicySetRefs: []*resourcepb.SetReference{{Name: "target.launcher", Uid: uuid.NewString()}},
 	}
 	previous := proto.CloneOf(stored)
 	if sameLauncherBinding(stored, previous) {
 		t.Fatal("accepted a stored binding with names")
 	}
-	stored.Subject.Identity.Name = "wrong"
+	stored.Subject.GetIdentity().Name = "wrong"
 	if sameLauncherBinding(stored, previous) {
 		t.Fatal("conflicting legacy name was accepted")
 	}
-	stored.Subject.Identity.Name = ""
+	stored.Subject.GetIdentity().Name = ""
 	stored.PolicySetRefs[0].Name = ""
 	if !sameLauncherBinding(stored, previous) {
 		t.Fatal("UID-only replay failed")
@@ -468,7 +495,7 @@ func TestLauncherGrantPinsTargetAndSubject(t *testing.T) {
 	ctx := testContext(t)
 	request := &policypb.PutSandboxLauncherGrantRequest{
 		EnvironmentUid: environment.uid,
-		Subject:        &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "launcher"}}, IdentityUid: f.launcherIdentity(t, "launcher"), Grants: []string{"run_arbitrary_action"},
+		Subject:        &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "launcher"}}}, IdentityUid: f.launcherIdentity(t, "launcher"), Grants: []string{"run_arbitrary_action"},
 	}
 	_, err := f.actions.PutSandboxLauncherGrant(ctx, request)
 	wantCode(t, "unsupported launcher grant", err, codes.InvalidArgument)
@@ -488,10 +515,10 @@ func TestLauncherGrantPinsTargetAndSubject(t *testing.T) {
 		t.Fatalf("UID-only grant: %v", err)
 	}
 	wrong := proto.CloneOf(request)
-	wrong.Subject.Identity.Name = "foreign"
+	wrong.Subject.GetIdentity().Name = "foreign"
 	_, err = f.actions.PutSandboxLauncherGrant(ctx, wrong)
 	wantCode(t, "mismatched launcher name", err, codes.NotFound)
-	wrong.Subject.Identity.Uid = uuid.NewString()
+	wrong.Subject.GetIdentity().Uid = uuid.NewString()
 	_, err = f.actions.PutSandboxLauncherGrant(ctx, wrong)
 	wantCode(t, "conflicting launcher UIDs", err, codes.InvalidArgument)
 	if _, err := f.actions.PutSandboxLauncherGrant(ctx, request); err != nil {
@@ -513,7 +540,7 @@ func TestLauncherGrantPinsTargetAndSubject(t *testing.T) {
 	}
 	// Neither a changed principal nor a subset of the original operations is a replay.
 	changed := proto.CloneOf(request)
-	changed.Subject.Identity.Name = "other"
+	changed.Subject.GetIdentity().Name = "other"
 	changed.IdentityUid = f.launcherIdentity(t, "other")
 	_, err = f.actions.PutSandboxLauncherGrant(ctx, changed)
 	wantCode(t, "different launcher", err, codes.AlreadyExists)
@@ -745,7 +772,7 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 	absent := createSet("absent", egressPolicySpec("original.example.org")).GetIdentity().GetUid()
 	created, err := f.provider.CreatePolicyBinding(ctx, &policypb.CreatePolicyBindingRequest{
 		Name: "mixed", Spec: &resourcepb.PolicyBindingSpec{
-			Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent"}}, PolicySetRefs: []*resourcepb.SetReference{{Name: "good"}, {Name: "postgres"}, {Name: "bad"}, {Name: "absent"}},
+			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "agent"}}}, PolicySetRefs: []*resourcepb.SetReference{{Name: "good"}, {Name: "postgres"}, {Name: "bad"}, {Name: "absent"}},
 		},
 	})
 	if err != nil {
@@ -817,7 +844,7 @@ func TestLauncherSessionGrantsVerifyExecutionIdentity(t *testing.T) {
 	environment := &environmentRecord{namespace: policyNS, name: "target", uid: uuid.NewString(), identity: "child"}
 	f := openPolicyFixture(t, environment)
 	ctx := testContext(t)
-	req := &policypb.PutSandboxLauncherGrantRequest{EnvironmentUid: environment.uid, Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "parent"}}, IdentityUid: f.launcherIdentity(t, "parent"), ExecutionIdentityUid: uuid.NewString(), Grants: []string{"session_control", "session_create"}}
+	req := &policypb.PutSandboxLauncherGrantRequest{EnvironmentUid: environment.uid, Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "parent"}}}, IdentityUid: f.launcherIdentity(t, "parent"), ExecutionIdentityUid: uuid.NewString(), Grants: []string{"session_control", "session_create"}}
 	child := f.launcherIdentity(t, "child")
 	_, err := f.actions.PutSandboxLauncherGrant(ctx, req)
 	wantCode(t, "wrong execution Identity", err, codes.NotFound)
@@ -868,7 +895,7 @@ func TestLauncherSessionGrantsVerifyExecutionIdentity(t *testing.T) {
 func TestEditCannotRepairMissingPinsByName(t *testing.T) {
 	f := openPolicyFixture(t)
 	err := f.store.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error {
-		binding := &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent"}}}
+		binding := &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "agent"}}}}
 		if err := pinBinding(tx, binding, true); status.Code(err) != codes.FailedPrecondition {
 			t.Fatalf("missing subject pin: %v", err)
 		}
@@ -904,7 +931,7 @@ func TestBindingPreservesPinsThroughRetryAndUpdate(t *testing.T) {
 	}
 	first := createSet("base")
 	uidOnly := &policypb.CreatePolicyBindingRequest{Name: "direct", Spec: &resourcepb.PolicyBindingSpec{
-		Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: subject.GetIdentity().GetIdentity().GetUid()}},
+		Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: subject.GetIdentity().GetIdentity().GetUid()}}},
 		PolicySetRefs: []*resourcepb.SetReference{{Uid: first}, {Uid: createSet("other")}},
 	}}
 	direct, err := f.provider.CreatePolicyBinding(ctx, uidOnly)
@@ -912,10 +939,10 @@ func TestBindingPreservesPinsThroughRetryAndUpdate(t *testing.T) {
 		t.Fatalf("UID-only binding: %v, %v", direct, err)
 	}
 	update := &policypb.UpdatePolicyBindingRequest{Name: uidOnly.Name, RecordUid: direct.GetBinding().GetIdentity().GetUid(), Spec: proto.CloneOf(uidOnly.Spec)}
-	update.Spec.Subject.Identity = &resourcepb.IdentityRef{Name: "agent"}
+	update.Spec.Subject.Selector = &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "agent"}}
 	_, err = f.provider.UpdatePolicyBinding(ctx, update)
 	wantCode(t, "cannot infer a UID-only subject by name", err, codes.FailedPrecondition)
-	update.Spec.Subject.Identity.Uid = subject.GetIdentity().GetIdentity().GetUid()
+	update.Spec.Subject.GetIdentity().Uid = subject.GetIdentity().GetIdentity().GetUid()
 	update.Spec.PolicySetRefs[1].Name = "other"
 	if _, err := f.provider.UpdatePolicyBinding(ctx, update); err != nil {
 		t.Fatalf("explicit pins: %v", err)
@@ -929,7 +956,7 @@ func TestBindingPreservesPinsThroughRetryAndUpdate(t *testing.T) {
 	_, err = f.provider.CreatePolicyBinding(ctx, uidOnly)
 	wantCode(t, "unknown PolicySet UID", err, codes.NotFound)
 	request := &policypb.CreatePolicyBindingRequest{Name: "binding", IdempotencyKey: "one", Spec: &resourcepb.PolicyBindingSpec{
-		Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent"}}, PolicySetRefs: []*resourcepb.SetReference{{Name: "base"}, {Name: "missing"}},
+		Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "agent"}}}, PolicySetRefs: []*resourcepb.SetReference{{Name: "base"}, {Name: "missing"}},
 	}}
 	_, err = f.provider.CreatePolicyBinding(ctx, request)
 	wantCode(t, "missing set has no UID", err, codes.NotFound)
@@ -974,7 +1001,7 @@ func TestBindingPreservesPinsThroughRetryAndUpdate(t *testing.T) {
 	edit.Spec.ExpiresAt = timestamppb.New(time.Now().Add(time.Hour))
 	_, err = f.provider.UpdatePolicyBinding(ctx, edit)
 	wantCode(t, "name-only edit after replacement", err, codes.FailedPrecondition)
-	edit.Spec.Subject.Identity.Uid = subject.GetIdentity().GetIdentity().GetUid()
+	edit.Spec.Subject.GetIdentity().Uid = subject.GetIdentity().GetIdentity().GetUid()
 	edit.Spec.PolicySetRefs = []*resourcepb.SetReference{{Name: "base", Uid: second}, {Uid: extra}}
 	edit.Spec.PolicySetRefs = append(edit.Spec.PolicySetRefs, &resourcepb.SetReference{Name: "base", Uid: first})
 	_, err = f.provider.UpdatePolicyBinding(ctx, edit)
@@ -1007,11 +1034,11 @@ func TestTypedOwnerPinsBindingSubject(t *testing.T) {
 	set := policySet("test-set")
 	seedPolicy(t, f.store, set)
 	record := binding("grant", "", "test-set")
-	storedBinding(record).Spec.Subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: f.launcherIdentity(t, "worker")}}
+	storedBinding(record).Spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: f.launcherIdentity(t, "worker")}}}
 	storedBinding(record).EnvironmentOwner = &policypb.PolicyEnvironmentOwner{Uid: uuid.NewString()}
 	seedPolicy(t, f.store, record)
 	changed := proto.CloneOf(storedBinding(record).Spec)
-	changed.Subject.Identity.Uid = f.launcherIdentity(t, "other")
+	changed.Subject.GetIdentity().Uid = f.launcherIdentity(t, "other")
 	_, err := f.provider.UpdatePolicyBinding(ctx, &policypb.UpdatePolicyBindingRequest{RecordUid: record.UID.String(), Spec: changed})
 	wantCode(t, "retarget owned grant", err, codes.FailedPrecondition)
 }

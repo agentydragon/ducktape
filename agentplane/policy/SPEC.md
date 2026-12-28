@@ -69,6 +69,9 @@ The usual subject pins one Identity by UID. Only policy managers can use
 This grants the referenced sets to every live Identity in the policy namespace,
 including future ones. It never matches ServiceAccounts or direct service peers.
 An all-Identities binding cannot have an owner or other subject fields.
+The `identity` and `allIdentities` fields are mutually exclusive. A legacy
+ServiceAccount uses only `namespace` and `name`. Explicit `allIdentities: false`
+is invalid, even with a ServiceAccount name and namespace.
 Launcher and operator grants still require one Identity.
 
 Roll out PolicyService and the relevant readers before writing these bindings.

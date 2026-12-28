@@ -73,7 +73,7 @@ func selectBindings(request *policypb.WatchPolicyBindingsRequest) (func(identity
 			return nil, status.Error(codes.InvalidArgument, "identity_uid must be a nonzero UUID")
 		}
 		return func(record identitystore.PolicyRecord, bound *resourcepb.Subject) bool {
-			return !bound.GetAllIdentities() && bound.GetIdentity() != nil && record.IdentityUID.Valid && record.IdentityUID.UUID == identityUID
+			return bound.GetIdentity() != nil && record.IdentityUID.Valid && record.IdentityUID.UUID == identityUID
 		}, nil
 	case *policypb.WatchPolicyBindingsRequest_EveryBinding:
 		if !selector.EveryBinding {
@@ -93,7 +93,7 @@ func selectBindings(request *policypb.WatchPolicyBindingsRequest) (func(identity
 			return nil, status.Error(codes.InvalidArgument, "subject namespace and name are required")
 		}
 		return func(_ identitystore.PolicyRecord, bound *resourcepb.Subject) bool {
-			return !bound.GetAllIdentities() && bound.GetIdentity() == nil && bound.GetNamespace() == subject.GetNamespace() && bound.GetName() == subject.GetName()
+			return bound.GetSelector() == nil && bound.GetNamespace() == subject.GetNamespace() && bound.GetName() == subject.GetName()
 		}, nil
 	default:
 		return nil, status.Error(codes.InvalidArgument, "unknown binding selector")

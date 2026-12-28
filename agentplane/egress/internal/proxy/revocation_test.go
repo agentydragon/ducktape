@@ -54,7 +54,7 @@ func TestLivePolicyRevocationClosesIdleKubernetesWatchesOnEachReplica(t *testing
 	l.policy.SeedDatabasePolicySet(t, "revocable", &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{revocableRule}})
 	l.policy.SeedDatabasePolicySet(t, "retained", &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{retainedRule}})
 	identity := l.workload.Subject.Identity
-	subject := &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: identity.UID}}
+	subject := &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: identity.UID}}}
 	retainedSet := l.policy.DatabasePolicySet(t, "retained")
 	l.policy.SeedDatabasePolicyBinding(t, "a-retained", &resourcepb.PolicyBindingSpec{
 		Subject: subject, PolicySetRefs: []*resourcepb.SetReference{{Uid: string(retainedSet.GetIdentity().GetUid())}},
@@ -309,7 +309,7 @@ func TestKnownExpiryClosesIdleConnectDuringWatchOutage(t *testing.T) {
 	l.index.Rules.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Name: "runner", Namespace: policyNamespace},
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: string(l.workload.Identity.UID)}},
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: string(l.workload.Identity.UID)}}},
 			PolicySetRefs: policytest.SetRefs("egress"),
 			ExpiresAt:     timestamppb.New(expires),
 		},

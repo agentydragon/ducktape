@@ -330,9 +330,10 @@ func (i *Index[R]) names(binding *policypb.PolicyBinding, subject Subject) bool 
 	}
 	switch subject := subject.(type) {
 	case ServiceAccount:
-		return subject.Namespace != "" && subject.Name != "" && bound.GetIdentity() == nil && bound.GetNamespace() == subject.Namespace && bound.GetName() == subject.Name
+		return subject.Namespace != "" && subject.Name != "" && bound.GetSelector() == nil && bound.GetNamespace() == subject.Namespace && bound.GetName() == subject.Name
 	case Identity:
-		if !i.knowsIdentity(subject) || bound.GetIdentity() == nil || bound.GetIdentity().GetName() != "" || !resolution.MatchesUID(bound.GetIdentity().GetUid(), subject.UID) {
+		if !i.knowsIdentity(subject) || bound.GetNamespace() != "" || bound.GetName() != "" ||
+			bound.GetIdentity() == nil || bound.GetIdentity().GetName() != "" || !resolution.MatchesUID(bound.GetIdentity().GetUid(), subject.UID) {
 			return false
 		}
 		// Reject legacy Identity owner references that disagree with the label or subject so a stale

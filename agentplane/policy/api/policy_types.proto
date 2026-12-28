@@ -118,12 +118,15 @@ message IdentityRef {
 }
 
 message Subject {
+  // Legacy ServiceAccount subjects use both fields and no selector.
   string namespace = 1 [json_name = "namespace"];
   string name = 2 [json_name = "name"];
-  IdentityRef identity = 3 [json_name = "identity"];
-  // Privileged PolicyBinding authors only. Matches every live Identity,
-  // including future ones. Exclusive with every other subject field.
-  bool all_identities = 4 [json_name = "allIdentities"];
+  oneof selector {
+    IdentityRef identity = 3 [json_name = "identity"];
+    // Privileged PolicyBinding authors only. Only true is valid.
+    // Matches every live Identity, including future ones.
+    bool all_identities = 4 [json_name = "allIdentities"];
+  }
 }
 
 message SetReference {

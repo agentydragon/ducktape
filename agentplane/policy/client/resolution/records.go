@@ -19,7 +19,7 @@ const StoragePoolRuleType = "storage_pool"
 // AllIdentities requires the explicit selector alone. An empty or mixed subject
 // must never become a grant to every Identity.
 func AllIdentities(subject *resourcepb.Subject) bool {
-	return proto.Equal(subject, &resourcepb.Subject{AllIdentities: true})
+	return proto.Equal(subject, &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}})
 }
 
 // StoragePoolRead recognizes only an unqualified grant to read the whole pool inventory.

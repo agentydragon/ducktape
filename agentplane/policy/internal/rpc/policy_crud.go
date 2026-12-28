@@ -561,7 +561,7 @@ func validateBindingSpec(spec *resourcepb.PolicyBindingSpec) error {
 
 func validateSubject(subject *resourcepb.Subject) error {
 	if identity := subject.GetIdentity(); identity != nil && (identity.GetName() != "" || identity.GetUid() != "") &&
-		!subject.GetAllIdentities() && subject.GetNamespace() == "" && subject.GetName() == "" {
+		subject.GetNamespace() == "" && subject.GetName() == "" {
 		return nil
 	}
 	return status.Error(codes.InvalidArgument, "PolicyBinding subject must name only an Identity")

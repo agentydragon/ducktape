@@ -190,7 +190,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		sessionRules.PutBinding(&policypb.PolicyBinding{
 			Identity: &policypb.PolicyResourceIdentity{Name: "sessions"},
 			Spec: &resourcepb.PolicyBindingSpec{
-				Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: otherIdentity.GetUid()}},
+				Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: otherIdentity.GetUid()}}},
 				PolicySetRefs: []*resourcepb.SetReference{{Uid: sessionPolicySetUID}},
 			},
 		})
@@ -252,7 +252,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	rules.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Name: "delegated-bind-session"},
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: otherIdentity.GetUid()}},
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: otherIdentity.GetUid()}}},
 			PolicySetRefs: []*resourcepb.SetReference{{Uid: bindSessionPolicySetUID}},
 		},
 	})

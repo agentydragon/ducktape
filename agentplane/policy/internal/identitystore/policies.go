@@ -284,7 +284,7 @@ func (p PolicyRecord) checkBinding() (*time.Time, error) {
 			subject.GetName() != "" || subject.GetNamespace() != "" {
 			return nil, fmt.Errorf("binding %q subject is not pinned to Identity %s", p.Name, p.IdentityUID.UUID)
 		}
-	} else if identity != nil || subject.GetName() == "" || subject.GetNamespace() == "" {
+	} else if subject.GetSelector() != nil || subject.GetName() == "" || subject.GetNamespace() == "" {
 		return nil, fmt.Errorf("binding %q needs an explicit subject", p.Name)
 	}
 	for _, condition := range binding.GetStatus().GetConditions() {

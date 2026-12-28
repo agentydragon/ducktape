@@ -83,7 +83,7 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 				rules.PutBinding(&policypb.PolicyBinding{
 					Identity: &policypb.PolicyResourceIdentity{Namespace: discoveryNamespace, Name: "test-binding"},
 					Spec: &resourcepb.PolicyBindingSpec{
-						Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: caller.UID}},
+						Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: caller.UID}}},
 						PolicySetRefs: []*resourcepb.SetReference{{Uid: policySetUID}},
 					},
 				})

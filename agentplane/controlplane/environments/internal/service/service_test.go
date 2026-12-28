@@ -562,9 +562,9 @@ func TestStoragePoolIdentityRead(t *testing.T) {
 			rules := access.NewIndex()
 			rules.PutIdentity(identity)
 			if mode != "none" {
-				subject := &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: identity.UID}}
+				subject := &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: identity.UID}}}
 				if mode == "all" {
-					subject = &resourcepb.Subject{AllIdentities: true}
+					subject = &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}}
 				}
 				const uid = "00000000-0000-4000-8000-00000000000e"
 				rules.PutPolicySet(&policypb.PolicySet{
