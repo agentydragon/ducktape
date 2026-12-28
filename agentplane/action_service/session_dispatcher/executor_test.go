@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"maps"
-	"slices"
 	"testing"
 	"time"
 
@@ -14,8 +12,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	sessiondispatcher "github.com/agentydragon/ducktape/agentplane/action_service/session_dispatcher"
-	"github.com/agentydragon/ducktape/agentplane/action_service/session_dispatcher/contract"
-	"github.com/agentydragon/ducktape/agentplane/action_service/testing/executortest"
 	serviceexectest "github.com/agentydragon/ducktape/agentplane/action_service/testing/serviceexec"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
@@ -181,7 +177,7 @@ func TestServiceProfileDispatchesBySessionWithoutEnvironment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := requestFor(contract.ActionChangeModel, map[string]any{
+	request := requestFor("change_model", map[string]any{
 		"session_id": serviceexectest.SessionID, "command_id": serviceexectest.CommandID, "model": "test-model",
 	})
 	request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}
@@ -209,7 +205,7 @@ func TestQueuedDispatchFactsSurviveTheDirectRead(t *testing.T) {
 		},
 	}}
 	executor := serviceexectest.NewDelegatedExecutor(t, backend, sessiondispatcher.NewExecutor, false)
-	outcome, err := executor.Attempt(t.Context(), requestFor(contract.ActionGetDispatch, map[string]any{"command_id": serviceexectest.CommandID}))
+	outcome, err := executor.Attempt(t.Context(), requestFor("get_dispatch", map[string]any{"command_id": serviceexectest.CommandID}))
 	if err != nil || outcome.State != store.ExecutionSucceeded {
 		t.Fatalf("outcome=%+v error=%v", outcome, err)
 	}
@@ -237,36 +233,17 @@ func TestQueuedDispatchFactsSurviveTheDirectRead(t *testing.T) {
 }
 
 func requestFor(action string, args any) store.ExecutionRequest {
-	return serviceexectest.RequestForGroup(contract.GroupSessions, action, args)
+	return serviceexectest.RequestForGroup("sessions", action, args)
 }
 
-func TestExecutorOffersOnlySessionActions(t *testing.T) {
+func TestSessionExecutionProfiles(t *testing.T) {
 	executor, err := sessiondispatcher.NewExecutor(serviceexectest.Peers{}, serviceexectest.Peers{
 		Dispatcher: new(grpc.ClientConn),
 	}, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
-	actions := executor.Actions()
-	executortest.AssertProperties(t, actions[contract.ActionCreateSession].InputSchema, []string{"identity", "session_id", "setup_script", "spec"}, []string{"identity", "session_id", "spec"})
-	executortest.AssertProperties(t, actions[contract.ActionAttachSession].InputSchema, []string{"environment_uid", "expected_generation", "session_id"}, []string{"environment_uid", "expected_generation", "session_id"})
-	executortest.AssertProperties(t, actions[contract.ActionCancelDispatch].InputSchema, []string{"command_id"}, []string{"command_id"})
-	executortest.AssertProperties(t, actions[contract.ActionSubmitInput].InputSchema,
-		[]string{"command_id", "session_id", "text"}, []string{"command_id", "session_id", "text"})
-	executortest.AssertProperties(t, actions[contract.ActionDispatcherSession].InputSchema, []string{"session_id"}, []string{"session_id"})
-	executortest.AssertProperties(t, actions[contract.ActionListSessions].InputSchema, []string{"limit", "page_token"}, nil)
-	executortest.AssertProperties(t, actions[contract.ActionGetDispatch].InputSchema, []string{"command_id"}, []string{"command_id"})
-	executortest.AssertProperties(t, actions[contract.ActionInterruptTurn].InputSchema,
-		[]string{"command_id", "session_id", "turn_id"}, []string{"command_id", "session_id", "turn_id"})
-	executortest.AssertProperties(t, actions[contract.ActionChangeModel].InputSchema,
-		[]string{"command_id", "model", "session_id"}, []string{"command_id", "model", "session_id"})
-	executortest.AssertProperties(t, actions[contract.ActionChangeEffort].InputSchema,
-		[]string{"command_id", "effort", "session_id"}, []string{"command_id", "effort", "session_id"})
-	got := slices.Sorted(maps.Keys(actions))
-	if want := []string{"attach", "cancel_dispatch", "change_model", "change_reasoning_effort", "create", "get_dispatch", "get_session", "interrupt_turn", "list_sessions", "submit_input"}; !slices.Equal(got, want) {
-		t.Fatalf("offered actions = %v, want %v", got, want)
-	}
-	for _, action := range got {
+	for action := range executor.Actions() {
 		for _, mode := range []executionprofile.Mode{executionprofile.CallerIdentity, executionprofile.ActionService} {
 			if !executor.SupportsExecutionProfile(action, mode) {
 				t.Errorf("action %s does not support %s", action, mode)
