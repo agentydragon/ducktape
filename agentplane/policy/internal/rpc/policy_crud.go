@@ -560,6 +560,9 @@ func validateRules(rules []*resourcepb.Grant) error {
 			valid = err == nil
 		case *resourcepb.Grant_AutoApprove:
 			policy, err := grants.TypedAction(p.AutoApprove)
+			if err == nil {
+				p.AutoApprove = policy
+			}
 			valid = err == nil && resolution.ValidExecutionProfileID(policy) && len(policy.Actions) != 0 &&
 				stringLists(policy.Actions) && stringLists(policy.GetHomeAssistantEntityControl().GetEntities())
 		case *resourcepb.Grant_Session:
