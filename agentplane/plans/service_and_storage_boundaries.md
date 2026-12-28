@@ -893,10 +893,12 @@ Docker as a possible second backend.
   Commands still target the Environment UID. A running container alone does
   not establish that its authenticated Runtime is ready to execute commands.
 
-Distinguish a charge against a budget from a guarantee about the filesystem.
-A driver might accept a named volume without enforcing a size limit. A build
-could then consume more than the 20 GiB charged against its pool.
-If policy requires a hard limit, reject that allocation on such a driver.
+**Pool budgets cover requested capacity.** Agentplane checks the sum of
+reservations when admitting an allocation. The storage backend decides whether
+and how to limit writes. Agentplane neither measures filesystem usage for this
+check nor requires proof of a driver limit, even for unattended allocations.
+For example, five active 20 GiB Volumes exhaust a 100 GiB pool whether they
+are empty or the driver lets them store more than 100 GiB in total.
 
 **Migration.** Today's [Volume API](../controlplane/environments/api/environment_service.proto)
 exposes the StorageClass and PVC fields directly. For pool allocations, derive
@@ -983,8 +985,8 @@ scope names. Neither path holds stored data.
 
 If each allocation needs operator approval, quotas could wait. Before allowing
 unattended creation, consider the aggregate: a 20 GiB per-request limit still lets
-an agent fill a disk with repeated requests. A per-Identity quota bounds one agent.
-A shared pool can bound a group even as workers acquire new Identities.
+one agent reserve 200 GiB across ten requests. A per-Identity quota bounds one
+agent. A shared pool can bound a group even as workers acquire new Identities.
 
 **Storage pool proposal.** Configure pools through Crossplane. Bind each pool to
 one backend instance. For Kubernetes, start with one cluster and one StorageClass
