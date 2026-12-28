@@ -832,6 +832,42 @@ func TestConfigurationLogLevel(t *testing.T) {
 	}
 }
 
+func TestExecutorTransport(t *testing.T) {
+	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
+	value, path, launch := configurationFixture(t)
+	executor := configurationPodExecutor()
+	value["environment"] = map[string]any{"supervision": "pid1", "executor": executor}
+	check := func(want backend.Transport) {
+		t.Helper()
+		writeJSONFixture(t, path, value)
+		config, _, _, err := load(path, launch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := config.ExecutionBackend.Transport; got != want {
+			t.Fatalf("transport %+v, want %+v", got, want)
+		}
+	}
+	check(backend.Transport{NativeSendTimeout: 10 * time.Second, CodexSendTimeout: 10 * time.Second, CodexDialTimeout: 20 * time.Second, CodexNotificationQueueCapacity: 4})
+	policy := map[string]any{"native_send_timeout": "100ms", "codex_send_timeout": "200ms", "codex_dial_timeout": "300ms", "codex_notification_queue_capacity": 7}
+	executor["transport"] = policy
+	check(backend.Transport{NativeSendTimeout: 100 * time.Millisecond, CodexSendTimeout: 200 * time.Millisecond, CodexDialTimeout: 300 * time.Millisecond, CodexNotificationQueueCapacity: 7})
+	for name, original := range policy {
+		invalid := []any{nil, "0s", "-1s", "2147483648s"}
+		if name == "codex_notification_queue_capacity" {
+			invalid = []any{nil, 0, -1, 65537}
+		}
+		for _, bad := range invalid {
+			policy[name] = bad
+			writeJSONFixture(t, path, value)
+			if _, _, _, err := load(path, launch); err == nil {
+				t.Errorf("accepted %s=%v", name, bad)
+			}
+		}
+		policy[name] = original
+	}
+}
+
 func TestExecutorConnectionLimit(t *testing.T) {
 	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
 	value, path, launch := configurationFixture(t)

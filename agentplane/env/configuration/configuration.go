@@ -117,8 +117,18 @@ func resolveExecutor(config *envconfig.Executor, vm *envconfig.Environment) (*ba
 	if config == nil {
 		return nil, nil
 	}
+	transport := backend.DefaultTransport()
+	if t := config.GetTransport(); t != nil {
+		transport = backend.Transport{
+			NativeSendTimeout:              t.GetNativeSendTimeout().AsDuration(),
+			CodexSendTimeout:               t.GetCodexSendTimeout().AsDuration(),
+			CodexDialTimeout:               t.GetCodexDialTimeout().AsDuration(),
+			CodexNotificationQueueCapacity: int(t.GetCodexNotificationQueueCapacity()),
+		}
+	}
 	owner, socket := executorOwner(config.GetOwner())
 	out := &backend.Config{
+		Transport:                        transport,
 		MaxOpenConnections:               int(config.GetMaxOpenConnections()),
 		MaxOutstandingCallsPerConnection: int(config.GetMaxOutstandingCallsPerConnection()),
 

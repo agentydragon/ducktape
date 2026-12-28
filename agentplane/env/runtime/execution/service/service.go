@@ -185,13 +185,17 @@ func runWithReady(ctx context.Context, config Config, start backend.Start, ready
 	}
 	if config.Implementation == backend.ImplementationCodex {
 		executionAdapter, err = adapter.New(adapter.Config{
-			Context: lifetime, Admit: config.admit,
+			SendTimeout:               config.Transport.CodexSendTimeout,
+			DialTimeout:               config.Transport.CodexDialTimeout,
+			NotificationQueueCapacity: config.Transport.CodexNotificationQueueCapacity,
+			Context:                   lifetime, Admit: config.admit,
 			MaxOpenConnections:               config.MaxOpenConnections,
 			MaxOutstandingCallsPerConnection: config.MaxOutstandingCallsPerConnection,
 			Acquire:                          func(context.Context) (string, error) { return config.ExecutorURL, nil },
 		})
 	} else {
 		executionAdapter, err = typedproxy.New(lifetime, executorpb.NewExecutorClient(backendConn), typedproxy.Limits{
+			SendTimeout:                      config.Transport.NativeSendTimeout,
 			MaxOpenConnections:               config.MaxOpenConnections,
 			MaxOutstandingCallsPerConnection: config.MaxOutstandingCallsPerConnection,
 		}, config.admit)

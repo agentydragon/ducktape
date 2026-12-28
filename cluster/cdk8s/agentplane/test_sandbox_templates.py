@@ -157,6 +157,7 @@ def test_runner_pod_gives_codex_a_private_executor_with_shared_paths(
     executor_mounts = {mount["mountPath"]: mount["name"] for mount in executor["volumeMounts"]}
     # Runtime and harness state (journals, CODEX_HOME, Claude config) stays out of reach of commands.
     assert runner_mounts["/state"] == "state"
+    assert "transport" not in config["environment"]["executor"]
     assert "deadlines" not in config
     assert config["runtime_dir"] == "/runtime"  # Older runners still validate the path on restart.
     assert "/runtime" not in runner_mounts
@@ -221,6 +222,12 @@ def test_environment_can_keep_codex_execution_inside_the_runner(scratch_chart: C
 
 
 def test_runtime_overrides_reach_the_runner_container(scratch_chart: Chart) -> None:
+    transport = config_pb2.ExecutorTransport(
+        native_send_timeout=duration_pb2.Duration(seconds=3),
+        codex_send_timeout=duration_pb2.Duration(seconds=6),
+        codex_dial_timeout=duration_pb2.Duration(seconds=9),
+        codex_notification_queue_capacity=7,
+    )
     deadlines = config_pb2.RuntimeDeadlines(
         session_startup=duration_pb2.Duration(seconds=110),
         command_startup=duration_pb2.Duration(seconds=40),
@@ -230,7 +237,7 @@ def test_runtime_overrides_reach_the_runner_container(scratch_chart: Chart) -> N
     template = EnvironmentSandboxTemplate(
         scratch_chart,
         "runner-template",
-        replace(staging.ENV, runtime_deadlines=deadlines),
+        replace(staging.ENV, runtime_deadlines=deadlines, pod_executor_transport=transport),
         name="test-runner",
         image="example.invalid/runner",
         session_reconcile_concurrency=2048,
@@ -248,6 +255,12 @@ def test_runtime_overrides_reach_the_runner_container(scratch_chart: Chart) -> N
     ).data
     config = json.loads(runtime_config["environment-runtime.json"])
 
+    assert config["environment"]["executor"]["transport"] == {
+        "native_send_timeout": "3s",
+        "codex_send_timeout": "6s",
+        "codex_dial_timeout": "9s",
+        "codex_notification_queue_capacity": 7,
+    }
     assert config["deadlines"] == {
         "session_startup": "110s",
         "command_startup": "40s",

@@ -155,6 +155,27 @@ running and queued calls on each connection (default 64). Both adapters reject e
 Leave the key absent in pod and VM settings until all Runtime versions that can read them
 support the field, including rollback images.
 
+`environment.executor.transport` sets Runtime's forwarding limits for held `OpenSession` streams.
+Omitting it preserves these defaults:
+
+```json
+{
+  "native_send_timeout": "10s",
+  "codex_send_timeout": "10s",
+  "codex_dial_timeout": "20s",
+  "codex_notification_queue_capacity": 4
+}
+```
+
+Supply all four values together. The positive send timeouts apply to each initial response and
+subsequent notification. The dial timeout covers the Codex WebSocket handshake. Each Codex
+connection buffers 1–65536 notifications before backpressuring its reader. Larger queues can
+retain more frame data per connection.
+
+Set `Environment.pod_executor_transport` for Pods or `Environment.vm_executor.transport` for
+VMs once all Runtime images, including rollback images, support the block. Until then leave it
+absent so old readers can restart with the same settings.
+
 Both supervision modes support an optional `executor` with required loopback `url`, `owner` and
 `placement`. The `owner` starts and fences the executor service process. `placement` controls
 where that executor runs native commands. The native implementation also requires `shell` with

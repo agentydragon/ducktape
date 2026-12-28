@@ -384,6 +384,40 @@ message Executor {
     default = 64,
     (buf.validate.field).int32.gt = 0
   ];
+  // Omit while templates must also work with older Runtime images.
+  ExecutorTransport transport = 9;
+}
+
+// Runtime-side OpenSession policy. Queue capacity is per Codex connection.
+message ExecutorTransport {
+  google.protobuf.Duration native_send_timeout = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {}
+      lte: {seconds: 2147483647}
+    }
+  ];
+  google.protobuf.Duration codex_send_timeout = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {}
+      lte: {seconds: 2147483647}
+    }
+  ];
+  google.protobuf.Duration codex_dial_timeout = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {}
+      lte: {seconds: 2147483647}
+    }
+  ];
+  int32 codex_notification_queue_capacity = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gt: 0
+      lte: 65536
+    }
+  ];
 }
 
 // `companion` claims a separate container's executor through its ownership socket; `systemd` starts it in the guest.
