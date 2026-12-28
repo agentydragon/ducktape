@@ -25,12 +25,12 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/linkage_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth/session"
+	"github.com/agentydragon/ducktape/agentplane/app/internal/environments"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/federation"
 	apphttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi"
 	sessionhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/sessions"
 	streamhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/streams"
 	threadhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/threads"
-	"github.com/agentydragon/ducktape/agentplane/app/internal/sandboxes"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/sessionclient"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/status"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/threads"
@@ -104,7 +104,7 @@ func Run(ctx context.Context, config settings.Config) error {
 		return fmt.Errorf("configure Environment Service client: %w", err)
 	}
 	defer environmentConn.Close()
-	environments := environmentpb.NewEnvironmentServiceClient(environmentConn)
+	environmentClient := environmentpb.NewEnvironmentServiceClient(environmentConn)
 	policyConnection, err := svidclient.Dial(
 		s.GetPolicyServiceTarget(), 10*time.Second, peertls.ClientTLSFromConfig(s.GetPolicyServiceTls()),
 	)
@@ -158,7 +158,7 @@ func Run(ctx context.Context, config settings.Config) error {
 	}
 	facadeContext, stopFacades := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopFacades()
-	consoleConnector, err := sandboxes.NewConsoleConnector(kubeConfig)
+	consoleConnector, err := environments.NewConsoleConnector(kubeConfig)
 	if err != nil {
 		return fmt.Errorf("configure Environment console client: %w", err)
 	}
@@ -175,7 +175,7 @@ func Run(ctx context.Context, config settings.Config) error {
 	server := newHTTPServer(appAuth)
 	sessionHandlers := sessionhttp.NewHandler(sessionhttp.Dependencies{
 		EnvironmentPresets: environmentPresetsByName,
-		ThreadPresets:      s.GetThreadPresets(), Environments: environments, Identities: policySetNames, Dispatcher: dispatcher,
+		ThreadPresets:      s.GetThreadPresets(), Environments: environmentClient, Identities: policySetNames, Dispatcher: dispatcher,
 		ThreadOpener: threadStore,
 	})
 	threadMetadata := threadhttp.NewHandler(threadhttp.Dependencies{
@@ -186,7 +186,7 @@ func Run(ctx context.Context, config settings.Config) error {
 	appConfigHandler := apphttp.NewAppConfigHandler(config, policySetNames)
 	statusHandler := apphttp.NewSystemStatusHandler(serviceStatus, journalcache.Start(facadeContext, samplerStats, historyStats), server.DrainDone())
 	streams := streamhttp.Dependencies{
-		Auth: appAuth, EnvironmentNamespace: s.GetSandboxNamespace(), Environments: environments,
+		Auth: appAuth, EnvironmentNamespace: s.GetSandboxNamespace(), Environments: environmentClient,
 		Federator: federator, Console: consoleConnector, Logger: logger,
 	}
 	if err := configureFacades(facadeContext, config, &streams); err != nil {

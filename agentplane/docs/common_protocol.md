@@ -6,7 +6,7 @@ The runner and app reuse them for command delivery and retained Event replay.
 The runner is the shared seam over Claude Code and Codex. Exact wire fields, replay,
 and journal recovery are in the [Runtime session protocol](../env/runtime/docs/session_protocol.md). The
 cross-layer identity, command, projection, and UI contract is
-[Sessions, authored Threads and execution](thread_layering.md). That document is the
+[Sessions, authored Threads and execution](session_layering.md). That document is the
 authoritative design for Session identity, Dispatcher-owned sender queueing, durability boundaries,
 replica ownership, and Raw-mode ordering. Sender acceptance, runner admission and harness effect are
 separate facts; the app does not own a server-side command queue.

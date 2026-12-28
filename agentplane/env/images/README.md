@@ -48,7 +48,7 @@ readiness after reconciliation.
 The guest declares `/state/workspaces` in NixOS `fileSystems` as ext4 with `autoFormat`:
 `systemd-makefs` creates the filesystem when `blkid` finds no signature and skips any disk that
 has one, so a disk holding data but no recognized signature is formatted too
-([why that is accepted](../../controlplane/environments/docs/vm_sandboxes.md#guest-and-storage)).
+([why that is accepted](../../controlplane/environments/docs/vm_environments.md#guest-and-storage)).
 
 `systemd.tmpfiles` owns the mounted workspace directory's `agent:agent` ownership, setgid mode and
 default ACL. Before Environment Runtime starts, a separate service runs as `agent` and moves an

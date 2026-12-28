@@ -6,7 +6,7 @@ import {
   type EnvironmentDescriptor,
 } from "../../controlplane/environments/api/environment_service_pb";
 
-import { testSandbox } from "../testing/sandbox";
+import { testSandbox } from "../testing/environment";
 import { groupThreads } from "./session_groups";
 import { threadView } from "./testing/state";
 

@@ -126,7 +126,7 @@ when assigning H to E2. Defer automatic scheduling and live migration.
 
 Use the [existing index](../controlplane/session_dispatcher/migrations/migrations.go)
 on `session.harness_store_uid` to enumerate every Session that needs H.
-Show [volume dependencies](../frontend/sandboxes/volumes.tsx) alongside
+Show [volume dependencies](../frontend/environments/volumes.tsx) alongside
 each recovery result. Keep input eligibility separate.
 
 - [Environments reserves H](../controlplane/environments/internal/recordstore/volumes.go)

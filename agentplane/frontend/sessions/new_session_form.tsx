@@ -24,7 +24,7 @@ import { displayableError } from "../transport/client";
 import type { StreamStatus } from "../transport/stream_status";
 import { Disclosure, DisclosureBody } from "../../../util/frontend/disclosure";
 import { Harness, SessionSpecSchema, type SessionSpec } from "../../proto/session_pb";
-import type { EnvironmentRef } from "../sandboxes/client";
+import type { EnvironmentRef } from "../environments/client";
 import { EnvironmentIdentity } from "./environment_identity";
 
 /**

@@ -263,7 +263,7 @@ embeds files through an embedding endpoint and owns its own PostgreSQL database
 ([indexing README](../x/indexing/README.md)).
 
 - **Session activity** enters History through runner export. The browser renders the
-  [Session view](thread_view_sync.md) from History events. [Authored Threads](#authored-threads)
+  [Session view](session_view_sync.md) from History events. [Authored Threads](#authored-threads)
   store explicit posts and revisions independently of Sessions.
 - **Runner control uses native gRPC.** Every Environments proxy replica independently dials each current
   Runtime's private server using mTLS and opens a state watch. Its calls carry the live

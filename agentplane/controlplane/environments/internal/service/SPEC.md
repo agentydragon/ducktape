@@ -78,7 +78,7 @@ binding, not proof that a current or prior runtime used that Identity.
   and UID in the Environment spec. A same-name replacement has a different UID.
 - Workspace and state volumes carry over a rebind: the next Identity reads whatever the previous one
   left, including privileged files. Accepted risk (operator, 2026-11-10); the app warns when an
-  identity change is requested (`frontend/sandboxes/identity.tsx`).
+  identity change is requested (`frontend/environments/identity.tsx`).
 - `GetEnvironment` and `WatchEnvironment` take the Environment UID. Identity
   callers get `NOT_FOUND` for missing, replaced, deleting or unreadable targets.
   Broad service readers may see targets during creation and deletion.

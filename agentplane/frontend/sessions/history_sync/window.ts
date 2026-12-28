@@ -28,7 +28,7 @@ import {
   type ThreadPayloadReference,
 } from "../../../history_service/api/history_service_pb";
 import { EventEntrySchema, type EventEntry } from "../../../proto/event_log_pb";
-import { ThreadFold } from "../fold/thread_fold";
+import { SessionFold } from "../fold/session_fold";
 import type { SavedEvents, SavedRange, SessionCache } from "./cache";
 import { bodyText, isDelta, itemOf, utf8Bytes, viewFilter, VIEW_KINDS, withBodyText } from "./view";
 
@@ -142,11 +142,11 @@ export class HistoryWindow extends Listeners {
   readonly #sessionId: string;
   readonly #reads: HistoryReads;
   readonly #cache: SessionCache | null;
-  #fold: ThreadFold;
+  #fold: SessionFold;
   readonly position: ReadingPosition = {};
   #earlier: SavedRange[] = [];
   #checking = false;
-  #preview: ThreadFold | null = null;
+  #preview: SessionFold | null = null;
   #previewThrough = 0n;
   #newerSince: number | null = null;
   #newerError: string | null = null;
@@ -169,7 +169,7 @@ export class HistoryWindow extends Listeners {
     void this.#readNewer(preview, this.#aborts.signal);
   };
 
-  async #readNewer(preview: ThreadFold, signal: AbortSignal): Promise<void> {
+  async #readNewer(preview: SessionFold, signal: AbortSignal): Promise<void> {
     try {
       const after = this.#previewThrough;
       const limit = Math.min(PAGE, Number(this.#start - after - 1n));
@@ -229,13 +229,13 @@ export class HistoryWindow extends Listeners {
       this.#preview = null;
     } else {
       this.#leftAt = this.#previewThrough = BigInt(saved.through);
-      this.#preview = new ThreadFold(this.#sessionId);
+      this.#preview = new SessionFold(this.#sessionId);
       this.#restore(this.#preview, saved);
     }
     this.#publish();
   };
 
-  #restore(fold: ThreadFold, saved: SavedRange): void {
+  #restore(fold: SessionFold, saved: SavedRange): void {
     fold.add(
       saved.entries.map((b) => fromBinary(EventEntrySchema, b)),
       saved.cuts.map((b) => fromBinary(BodyCutSchema, b))
@@ -283,7 +283,7 @@ export class HistoryWindow extends Listeners {
     this.#sessionId = sessionId;
     this.#reads = reads;
     this.#cache = cache;
-    this.#fold = new ThreadFold(sessionId);
+    this.#fold = new SessionFold(sessionId);
     switch (start.case) {
       case "follow":
         this.#start = start.afterCursor + 1n;
@@ -382,7 +382,7 @@ export class HistoryWindow extends Listeners {
     });
   }
 
-  #bodyRange(cursor: bigint): ThreadFold {
+  #bodyRange(cursor: bigint): SessionFold {
     return this.#preview && cursor < this.#start ? this.#preview : this.#fold;
   }
 
@@ -480,7 +480,7 @@ export class HistoryWindow extends Listeners {
       if (!first || first.cursor <= this.#through + 1n || page.entries.length < PAGE) return;
       this.#preview = null;
       this.#earlier = [this.#range(), ...this.#earlier].slice(0, 7);
-      this.#fold = new ThreadFold(this.#sessionId);
+      this.#fold = new SessionFold(this.#sessionId);
       this.#holdsWindow = false;
       this.#start = first.cursor;
       this.#through = through;

@@ -16,10 +16,10 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/history_service/internal/projection",
     deps = [
         "//agentplane/history_service/api:history_service_go_proto",
+        "//agentplane/history_service/internal/sessionfold",
         "//agentplane/history_service/internal/settledcursors",
         "//agentplane/history_service/internal/sqlcdb",
         "//agentplane/history_service/internal/storage",
-        "//agentplane/history_service/internal/threadfold",
         "//agentplane/postgres",
         "//agentplane/postgres/lease",
         "//agentplane/proto:event_go_proto",
@@ -50,8 +50,8 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/history_service/api:history_service_go_proto",
+        "//agentplane/history_service/internal/sessionfold",
         "//agentplane/history_service/internal/storage",
-        "//agentplane/history_service/internal/threadfold",
         "//agentplane/history_service/testing:integration_migrations",
         "//agentplane/history_service/testing/spans",
         "//agentplane/journal/eventblock",

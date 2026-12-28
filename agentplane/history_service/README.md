@@ -158,8 +158,8 @@ journal deletion is enabled by this RPC.
 
 `FollowSession` reads raw runner entries in cursor order and can keep sending them as they commit.
 Go callers use the generated `historypb.HistoryServiceClient`, as for the other History RPCs.
-Browser callers follow through the App's Connect facade as a server stream, which the thread view
-folds ([thread view synchronization](../docs/thread_view_sync.md)). Unary reads used by the browser also
+Browser callers follow through the App's Connect facade as a server stream, which the Session view
+folds ([Session view synchronization](../docs/session_view_sync.md)). Unary reads used by the browser also
 have generated ProtoJSON HTTP bindings (`/v1/sessions/...`); the integration app forwards those
 same-origin requests to History over gRPC using its App service SVID. The App SVID has an exact
 service-reader grant; browser-session authorization remains at the App boundary.
@@ -461,12 +461,12 @@ A retained authenticated runner attachment can establish a view at cursor zero b
 Event. The empty view has no Event source or applied controls; the first real Event binds its
 source, and subsequent Events must match. A writer binding or catalog entry without an attachment
 does not establish a view. This lets the composer submit the first input without starting a
-harness merely to render the Thread. Existing/nonempty projections still require their verified
+harness merely to render the Session view. Existing/nonempty projections still require their verified
 Event prefix.
 
-Every replica folds every retained Session into the thread projection
-(`internal/threadfold/` computes it, `internal/projection/` runs it; `thread_*` tables, since a Thread is the projection of a
-Session: [layering](../docs/thread_layering.md#authorities-and-representations)), in epoch
+Every replica folds each retained Session into a [Session view](../docs/session_layering.md#authorities-and-representations).
+`internal/sessionfold/` computes the view and `internal/projection/` runs the fold. The legacy
+`thread_*` tables hold these projections keyed by Session ID. The fold starts in epoch
 `history-v1`, from cursor 0. A `session_history` trigger queues a Session in `session_fold_pending`
 when it is created or its committed prefix or feed state changes, so writers of any release mark it;
 each cycle claims the queued Sessions no other replica leases (`FOR UPDATE SKIP LOCKED`, then the
