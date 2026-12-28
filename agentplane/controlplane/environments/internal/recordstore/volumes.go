@@ -4,22 +4,40 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sqlcdb"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
+	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
 	"github.com/google/uuid"
 	corev1 "k8s.io/api/core/v1"
 )
 
-type VolumePurpose string
+// TODO: Store VolumePurpose in the database and retire this string mapping.
+func storedPurpose(purpose volumepb.VolumePurpose) (string, error) {
+	switch purpose {
+	case volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE:
+		return "Workspace", nil
+	case volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE:
+		return "HarnessStore", nil
+	default:
+		return "", fmt.Errorf("invalid volume purpose %d", purpose)
+	}
+}
 
-const (
-	Workspace    VolumePurpose = "Workspace"
-	HarnessStore VolumePurpose = "HarnessStore"
-)
+func parsePurpose(value string) (volumepb.VolumePurpose, error) {
+	switch value {
+	case "Workspace":
+		return volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, nil
+	case "HarnessStore":
+		return volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, nil
+	default:
+		return volumepb.VolumePurpose_VOLUME_PURPOSE_UNSPECIFIED, fmt.Errorf("unknown stored volume purpose %q", value)
+	}
+}
 
 var ErrRetainedStore = errors.New("retained Session depends on this HarnessStore")
 
@@ -36,7 +54,7 @@ const volumeAllocationLease = time.Minute
 type Volume struct {
 	UID           uuid.UUID
 	PoolUID       uuid.UUID
-	Purpose       VolumePurpose
+	Purpose       volumepb.VolumePurpose
 	Layout        templatespec.VolumeLayout
 	Kubernetes    KubernetesVolume
 	CapacityBytes int64
@@ -67,7 +85,11 @@ func (s *Store) CreatePoolVolume(ctx context.Context, v Volume) (Volume, error) 
 }
 
 func (s *Store) createVolume(ctx context.Context, v Volume) (Volume, error) {
-	err := s.transaction(ctx, func(_ *sql.Tx, q *sqlcdb.Queries) error {
+	purpose, err := storedPurpose(v.Purpose)
+	if err != nil {
+		return Volume{}, err
+	}
+	err = s.transaction(ctx, func(_ *sql.Tx, q *sqlcdb.Queries) error {
 		var pool StoragePool
 		var poolUID *uuid.UUID
 		if v.PoolUID != uuid.Nil {
@@ -80,7 +102,7 @@ func (s *Store) createVolume(ctx context.Context, v Volume) (Volume, error) {
 			v.Kubernetes.StorageClass = pool.Kubernetes.StorageClass
 		}
 		inserted, err := q.InsertVolume(ctx, sqlcdb.InsertVolumeParams{
-			UID: v.UID, Purpose: string(v.Purpose), Layout: string(v.Layout.Type), Filesystem: v.Layout.Filesystem, StorageClass: v.Kubernetes.StorageClass, CapacityBytes: v.CapacityBytes, PoolUID: poolUID,
+			UID: v.UID, Purpose: purpose, Layout: string(v.Layout.Type), Filesystem: v.Layout.Filesystem, StorageClass: v.Kubernetes.StorageClass, CapacityBytes: v.CapacityBytes, PoolUID: poolUID,
 		})
 		if err != nil {
 			return err
@@ -144,7 +166,11 @@ func volume(ctx context.Context, q *sqlcdb.Queries, uid uuid.UUID) (Volume, *Cla
 	if err != nil {
 		return Volume{}, nil, err
 	}
-	v := Volume{UID: uid, Purpose: VolumePurpose(row.Purpose), Kubernetes: KubernetesVolume{StorageClass: row.StorageClass}, CapacityBytes: row.CapacityBytes}
+	purpose, err := parsePurpose(row.Purpose)
+	if err != nil {
+		return Volume{}, nil, err
+	}
+	v := Volume{UID: uid, Purpose: purpose, Kubernetes: KubernetesVolume{StorageClass: row.StorageClass}, CapacityBytes: row.CapacityBytes}
 	if row.PoolUID != nil {
 		v.PoolUID = *row.PoolUID
 	}
@@ -169,7 +195,11 @@ func (s *Store) BeginVolumeDeletion(ctx context.Context, uid uuid.UUID) error {
 		if row.AllocationStartedAt.Valid || row.AllocationUncertain {
 			return ErrVolumeAllocationInProgress
 		}
-		if VolumePurpose(row.Purpose) == HarnessStore && !row.Deleting {
+		purpose, err := parsePurpose(row.Purpose)
+		if err != nil {
+			return err
+		}
+		if purpose == volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE && !row.Deleting {
 			shared, err := q.SharedVolumeSchema(ctx)
 			if err != nil {
 				return err
@@ -216,17 +246,21 @@ func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *environmentapi.En
 	if err := templatespec.ValidateTemplateSpec(&tmpl.Spec); err != nil {
 		return ErrVolumeConflict
 	}
-	reserve := func(raw string, purpose VolumePurpose, layout templatespec.VolumeLayout) (ClaimPin, error) {
+	reserve := func(raw string, purpose volumepb.VolumePurpose, layout templatespec.VolumeLayout) (ClaimPin, error) {
 		id, err := uuid.Parse(raw)
 		if err != nil {
 			return ClaimPin{}, ErrVolumeConflict
+		}
+		value, err := storedPurpose(purpose)
+		if err != nil {
+			return ClaimPin{}, err
 		}
 		var p ClaimPin
 		bindVolumeRow, err := q.BindVolume(ctx, sqlcdb.BindVolumeParams{
 			SandboxUID: new(string(sb.UID)),
 			UID:        id,
 			Namespace:  sb.Namespace,
-			Purpose:    string(purpose),
+			Purpose:    value,
 			Layout:     string(layout.Type),
 			Filesystem: layout.Filesystem,
 		})
@@ -238,7 +272,7 @@ func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *environmentapi.En
 	}
 	// Snapshot the two independent requests now, before a template edit or
 	// a controller restart. Only plain dynamically provisioned RWO is supported.
-	allocate := func(target *string, purpose VolumePurpose, layout templatespec.VolumeLayout, claim corev1.PersistentVolumeClaimSpec) error {
+	allocate := func(target *string, purpose volumepb.VolumePurpose, layout templatespec.VolumeLayout, claim corev1.PersistentVolumeClaimSpec) error {
 		size, ok := claim.Resources.Requests.Storage().AsInt64()
 		if !ok || size <= 0 || claim.StorageClassName == nil || *claim.StorageClassName == "" ||
 			len(claim.AccessModes) != 1 || claim.AccessModes[0] != corev1.ReadWriteOnce ||
@@ -247,10 +281,14 @@ func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *environmentapi.En
 			return ErrVolumeConflict
 		}
 		id := uuid.New()
-		err := q.AllocateVolume(ctx, sqlcdb.AllocateVolumeParams{
+		value, err := storedPurpose(purpose)
+		if err != nil {
+			return err
+		}
+		err = q.AllocateVolume(ctx, sqlcdb.AllocateVolumeParams{
 			UID:           id,
 			SandboxUID:    new(string(sb.UID)),
-			Purpose:       string(purpose),
+			Purpose:       value,
 			Layout:        string(layout.Type),
 			Filesystem:    layout.Filesystem,
 			StorageClass:  *claim.StorageClassName,
@@ -262,14 +300,14 @@ func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *environmentapi.En
 	bindings := &environmentapi.EnvironmentVolumes{}
 	if raw := sb.Spec.HarnessStoreUID; raw != "" {
 		layout := tmpl.Spec.StateVolume.Layout
-		pin, err := reserve(raw, HarnessStore, layout)
+		pin, err := reserve(raw, volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, layout)
 		if err != nil {
 			return err
 		}
 		bindings.State = &environmentapi.StateBinding{Name: pin.Name, UID: pin.UID, Layout: layout}
 	} else if defaults {
 		state := tmpl.Spec.StateVolume
-		if err := allocate(&sb.Spec.HarnessStoreUID, HarnessStore, state.Layout, state.Claim); err != nil {
+		if err := allocate(&sb.Spec.HarnessStoreUID, volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, state.Layout, state.Claim); err != nil {
 			return err
 		}
 	}
@@ -278,13 +316,13 @@ func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *environmentapi.En
 		if w == nil {
 			return ErrVolumeConflict
 		}
-		pin, err := reserve(raw, Workspace, w.Layout)
+		pin, err := reserve(raw, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, w.Layout)
 		if err != nil {
 			return err
 		}
 		bindings.Workspace = &environmentapi.WorkspaceBinding{Name: pin.Name, UID: pin.UID, Layout: w.Layout}
 	} else if w := tmpl.Spec.WorkspaceVolume; defaults && w != nil {
-		if err := allocate(&sb.Spec.WorkspaceVolumeUID, Workspace, w.Layout, w.Claim); err != nil {
+		if err := allocate(&sb.Spec.WorkspaceVolumeUID, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, w.Layout, w.Claim); err != nil {
 			return err
 		}
 	}

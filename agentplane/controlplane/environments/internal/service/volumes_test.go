@@ -574,7 +574,7 @@ func TestUnpooledVolumeKeepsItsUID(t *testing.T) {
 	}
 	// Simulate a Volume created before the pool API was available.
 	v, err := objects.rows.CreateVolume(ctx, recordstore.Volume{
-		UID: uuid.MustParse(legacy.Uid), Purpose: recordstore.Workspace,
+		UID: uuid.MustParse(legacy.Uid), Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
 		Layout:     templatespec.VolumeLayout{Type: templatespec.DirectoryTree},
 		Kubernetes: recordstore.KubernetesVolume{StorageClass: class}, CapacityBytes: legacy.CapacityBytes,
 	})

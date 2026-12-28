@@ -71,15 +71,10 @@ func (s *Service) CreateVolume(ctx context.Context, r *pb.CreateVolumeRequest) (
 	if err != nil {
 		return nil, err
 	}
-	v := recordstore.Volume{UID: id, CapacityBytes: r.CapacityBytes}
-	switch r.Purpose {
-	case volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE:
-		v.Purpose = recordstore.Workspace
-	case volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE:
-		v.Purpose = recordstore.HarnessStore
-	default:
+	if r.Purpose != volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE && r.Purpose != volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE {
 		return nil, status.Error(codes.InvalidArgument, "expected Workspace or HarnessStore")
 	}
+	v := recordstore.Volume{UID: id, Purpose: r.Purpose, CapacityBytes: r.CapacityBytes}
 	if v.CapacityBytes <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "positive capacity required")
 	}
@@ -145,16 +140,8 @@ func (s *Service) readVolume(ctx context.Context, id uuid.UUID) (*pb.Volume, err
 		State: pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_PROVISIONING,
 	}
 	out := &pb.Volume{
-		Uid: id.String(), CapacityBytes: v.CapacityBytes,
+		Uid: id.String(), Purpose: v.Purpose, CapacityBytes: v.CapacityBytes,
 		Backing: &pb.Volume_Kubernetes{Kubernetes: backing},
-	}
-	switch v.Purpose {
-	case recordstore.Workspace:
-		out.Purpose = volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE
-	case recordstore.HarnessStore:
-		out.Purpose = volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE
-	default:
-		return nil, status.Error(codes.Internal, "unknown stored volume purpose")
 	}
 	switch v.Layout.Type {
 	case templatespec.DirectoryTree:
@@ -179,34 +166,12 @@ func (s *Service) readVolume(ctx context.Context, id uuid.UUID) (*pb.Volume, err
 		}
 		backing.ClaimName = pin.Name
 		backing.ClaimUid = pin.UID
-		state, _ := volumebacking.CheckClaim(ctx, s.objects, *pin)
-		backing.State = kubernetesVolumeState(state)
+		backing.State, _ = volumebacking.CheckClaim(ctx, s.objects, *pin)
 	}
 	if v.PoolUID != uuid.Nil {
 		out.PoolUid = new(v.PoolUID.String())
 	}
 	return out, nil
-}
-
-func kubernetesVolumeState(state volumebacking.State) pb.KubernetesVolumeState {
-	switch state {
-	case volumebacking.Provisioning:
-		return pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_PROVISIONING
-	case volumebacking.Missing:
-		return pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_MISSING
-	case volumebacking.Replaced:
-		return pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_REPLACED
-	case volumebacking.Terminating:
-		return pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_TERMINATING
-	case volumebacking.Pending:
-		return pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_PENDING
-	case volumebacking.Bound:
-		return pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_BOUND
-	case volumebacking.Lost:
-		return pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_LOST
-	default:
-		return pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_UNKNOWN
-	}
 }
 
 func (s *Service) ListVolumes(ctx context.Context, r *pb.ListVolumesRequest) (*pb.ListVolumesResponse, error) {
@@ -298,9 +263,9 @@ func (s *Service) DeleteVolume(ctx context.Context, r *pb.DeleteVolumeRequest) (
 		return nil, rpcerror.Fail(ctx, codes.Unavailable, "PVC state unconfirmed", err)
 	}
 	switch state {
-	case volumebacking.Replaced:
+	case pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_REPLACED:
 		return nil, status.Error(codes.FailedPrecondition, "PVC was replaced; original pin retained")
-	case volumebacking.Terminating, volumebacking.Missing:
+	case pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_TERMINATING, pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_MISSING:
 	default:
 		uid := types.UID(pin.UID)
 		pvc := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: pin.Name, Namespace: pin.Namespace}}
@@ -308,20 +273,20 @@ func (s *Service) DeleteVolume(ctx context.Context, r *pb.DeleteVolumeRequest) (
 			return nil, status.Error(codes.Unavailable, "PVC deletion unconfirmed")
 		}
 	}
-	if state != volumebacking.Missing {
+	if state != pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_MISSING {
 		// PVC protection can keep a detached claim visible briefly after DELETE.
 		// Retry only the uncached read, never the destructive request.
 		err := wait.ExponentialBackoffWithContext(ctx, retry.DefaultBackoff, func(ctx context.Context) (bool, error) {
 			var readErr error
 			state, readErr = volumebacking.CheckClaim(ctx, s.objects, *pin)
-			return state == volumebacking.Missing || state == volumebacking.Replaced, readErr
+			return state == pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_MISSING || state == pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_REPLACED, readErr
 		})
-		if err != nil || state == volumebacking.Replaced {
+		if err != nil || state == pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_REPLACED {
 			slog.WarnContext(ctx, "Volume claim removal unconfirmed", "volume_uid", id, "claim_uid", pin.UID, "state", state, "error", err)
 			switch state {
-			case volumebacking.Replaced:
+			case pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_REPLACED:
 				return nil, status.Error(codes.FailedPrecondition, "PVC was replaced; original pin retained")
-			case volumebacking.Terminating:
+			case pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_TERMINATING:
 				return nil, status.Error(codes.Unavailable, "PVC still terminating; retry deletion")
 			default:
 				return nil, status.Error(codes.Unavailable, "PVC removal unconfirmed; retry deletion")

@@ -7,6 +7,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/migrations"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
+	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
@@ -14,10 +15,31 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 )
 
+func TestVolumePurposeStorageCompatibility(t *testing.T) {
+	s := openMigrated(t)
+	ctx := t.Context()
+	for purpose, spelling := range map[volumepb.VolumePurpose]string{
+		volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE:     "Workspace",
+		volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE: "HarnessStore",
+	} {
+		v := Volume{
+			UID: uuid.New(), Purpose: purpose, Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree},
+			Kubernetes: KubernetesVolume{StorageClass: "fast"}, CapacityBytes: 1 << 30,
+		}
+		if _, err := s.CreateVolume(ctx, v); err != nil {
+			t.Fatal(err)
+		}
+		row, err := s.queries.Volume(ctx, v.UID)
+		if err != nil || row.Purpose != spelling {
+			t.Fatalf("stored %v as %q, want %q: %v", purpose, row.Purpose, spelling, err)
+		}
+	}
+}
+
 func TestVolumeRetryCannotRebindRecreatedClaim(t *testing.T) {
 	s := openMigrated(t)
 	ctx := t.Context()
-	v := Volume{UID: uuid.New(), Kubernetes: KubernetesVolume{StorageClass: "piraeus-ssd-local"}, CapacityBytes: 10 << 30, Purpose: HarnessStore, Layout: templatespec.VolumeLayout{Type: templatespec.RawDiskImage, Filesystem: "ext4"}}
+	v := Volume{UID: uuid.New(), Kubernetes: KubernetesVolume{StorageClass: "piraeus-ssd-local"}, CapacityBytes: 10 << 30, Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, Layout: templatespec.VolumeLayout{Type: templatespec.RawDiskImage, Filesystem: "ext4"}}
 	if _, err := s.CreateVolume(ctx, v); err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +57,7 @@ func TestVolumeRetryCannotRebindRecreatedClaim(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := v
-	other.Purpose = Workspace
+	other.Purpose = volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE
 	if _, err := s.CreateVolume(ctx, other); !errors.Is(err, ErrVolumeConflict) {
 		t.Fatalf("changed purpose: %v", err)
 	}
@@ -50,7 +72,7 @@ func TestVolumeRetryCannotRebindRecreatedClaim(t *testing.T) {
 		t.Fatalf("changed class: %v", err)
 	}
 	other.UID = uuid.New()
-	other.Purpose = Workspace
+	other.Purpose = volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE
 	other.CapacityBytes = 100 << 30
 	if _, err := s.CreateVolume(ctx, other); err != nil {
 		t.Fatal(err)
@@ -72,7 +94,7 @@ func TestVolumeRetryCannotRebindRecreatedClaim(t *testing.T) {
 func TestVolumeRejectsInconsistentLayout(t *testing.T) {
 	s := openMigrated(t)
 	for _, layout := range []templatespec.VolumeLayout{{Type: templatespec.DirectoryTree, Filesystem: "ext4"}, {Type: templatespec.BlockFilesystem}} {
-		if _, err := s.CreateVolume(t.Context(), Volume{UID: uuid.New(), Kubernetes: KubernetesVolume{StorageClass: "piraeus-ssd-local"}, CapacityBytes: 10 << 30, Purpose: Workspace, Layout: layout}); err == nil {
+		if _, err := s.CreateVolume(t.Context(), Volume{UID: uuid.New(), Kubernetes: KubernetesVolume{StorageClass: "piraeus-ssd-local"}, CapacityBytes: 10 << 30, Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, Layout: layout}); err == nil {
 			t.Fatalf("accepted %+v", layout)
 		}
 	}
@@ -86,7 +108,7 @@ func TestVolumeReservationsFollowEnvironmentLifetime(t *testing.T) {
 	if _, err := s.CreateTemplate(ctx, testTemplate, spec, nil); err != nil {
 		t.Fatal(err)
 	}
-	volume := Volume{UID: uuid.New(), Purpose: HarnessStore, Layout: spec.StateVolume.Layout, Kubernetes: KubernetesVolume{StorageClass: "fast"}, CapacityBytes: 1 << 30}
+	volume := Volume{UID: uuid.New(), Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, Layout: spec.StateVolume.Layout, Kubernetes: KubernetesVolume{StorageClass: "fast"}, CapacityBytes: 1 << 30}
 	if _, err := s.CreateVolume(ctx, volume); err != nil {
 		t.Fatal(err)
 	}
@@ -152,8 +174,8 @@ func TestDefaultVolumesReservedWithEnvironment(t *testing.T) {
 	}
 	got := get(t, s, box)
 	for _, want := range []Volume{
-		{UID: uuid.MustParse(got.Spec.HarnessStoreUID), Purpose: HarnessStore, Layout: spec.StateVolume.Layout, Kubernetes: KubernetesVolume{StorageClass: "ssd"}, CapacityBytes: 10 << 30},
-		{UID: uuid.MustParse(got.Spec.WorkspaceVolumeUID), Purpose: Workspace, Layout: spec.StateVolume.Layout, Kubernetes: KubernetesVolume{StorageClass: "hdd"}, CapacityBytes: 100 << 30},
+		{UID: uuid.MustParse(got.Spec.HarnessStoreUID), Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, Layout: spec.StateVolume.Layout, Kubernetes: KubernetesVolume{StorageClass: "ssd"}, CapacityBytes: 10 << 30},
+		{UID: uuid.MustParse(got.Spec.WorkspaceVolumeUID), Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, Layout: spec.StateVolume.Layout, Kubernetes: KubernetesVolume{StorageClass: "hdd"}, CapacityBytes: 100 << 30},
 	} {
 		if v, pin, err := s.Volume(ctx, want.UID); err != nil || pin != nil || v != want {
 			t.Fatalf("default: %+v %v %v", v, pin, err)
@@ -167,7 +189,7 @@ func TestDefaultVolumesReservedWithEnvironment(t *testing.T) {
 func TestEnsureClaimRunsOutsideTransactionAndRecoversLostCreateReplyBeforeDeletion(t *testing.T) {
 	s := openMigrated(t)
 	ctx := t.Context()
-	v := Volume{UID: uuid.New(), Purpose: Workspace, Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}, Kubernetes: KubernetesVolume{StorageClass: "fast"}, CapacityBytes: 1 << 30}
+	v := Volume{UID: uuid.New(), Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}, Kubernetes: KubernetesVolume{StorageClass: "fast"}, CapacityBytes: 1 << 30}
 	if _, err := s.CreateVolume(ctx, v); err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +259,7 @@ func TestHarnessStoreKeptAfterHostRelease(t *testing.T) {
 	newVolume := func() uuid.UUID {
 		t.Helper()
 		uid := uuid.New()
-		if _, err := s.CreateVolume(ctx, Volume{UID: uid, Purpose: HarnessStore, Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}, Kubernetes: KubernetesVolume{StorageClass: "fast"}, CapacityBytes: 1 << 30}); err != nil {
+		if _, err := s.CreateVolume(ctx, Volume{UID: uid, Purpose: volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}, Kubernetes: KubernetesVolume{StorageClass: "fast"}, CapacityBytes: 1 << 30}); err != nil {
 			t.Fatal(err)
 		}
 		return uid
