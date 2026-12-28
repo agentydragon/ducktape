@@ -773,22 +773,88 @@ receive input independently. Harness placement and process diagnostics remain op
 
 #### Could an Action box be an execution-only Environment?
 
-**Operator direction, 2026-12-26.** Unify Action boxes with the machinery that makes
-Environments, "or at least from similar legos", so that Environments and Action-Service-launched
-boxes "have a single interface for both of them eventually". A box-style Environment can still
-run a Runtime: "we would just do execution via its exec server, the one sampler uses to run work
-in the same place." A box command then runs through the Environment's
-[Executor](../env/api/executor.proto), as a central Session's commands do, rather
-than through Kubernetes `pods/exec`. Quiesce would not make sense for a box-style Environment.
-Running one without a harness data volume would.
+Yes. An external MCP agent can use the Agentplane CLI, egress proxy and gRPC services
+inside an Environment without starting a Session there. Use the same acting Identity
+binding, inventory and Runtime [Executor](../env/api/executor.proto) as a Session's
+execution target. An execution-only Environment needs no harness, Session journal,
+History delivery or Session quiescence. It still has to
+[account for outstanding commands](#what-must-stop-before-an-environment-can-go-away).
 
-**Operator direction on the tool surface, 2026-12-26** (current thinking, not a build go): "I
-think we would replace sandbox__\* tools with actions that would basically expose the set of tools
-that would basically reflect the grpc surface of an executor", "And a workflow for creating
-environments", "And disposing and such". The motivating use case, in the operator's words: "for
-use by external MCP clients I want them to have ability to make and dispose environments that they
-use to "wiggle their way" into an agentplane environment where they have our egress proxy,
-agentplane CLI, grpc to agentplane components etc". Today's pieces:
+##### Unified Environment API for callers
+
+**Design direction, 2026-12-28.** The integration app and agents compose the same RPCs.
+An agent can call gRPC directly or use one thin Action per RPC. Actions owns approval,
+delegation and the Action result. The receiving service checks the effective caller's
+authority. The app can present several calls behind one button. Examples below are
+pseudocode, not deployed methods or a rollout decision.
+
+**Specify the behavior the caller depends on.** Give `CreateEnvironment` a typed
+compute spec with backend-specific settings. The app can prefill it from a preset;
+an agent can copy a working combination from its prompt or an Agentplane guide.
+Allow an explicit spec without a template. For example:
+
+```yaml
+pod:
+  root: writableContainerLayer
+  tmp: { lifetime: pod, medium: disk, limit: 20GiB }
+```
+
+An agent's policy might allow only this combination. An admin could request a
+read-only root and a memory-backed `/tmp` through the same RPC. Show the settings,
+resources, acting Identity and requested grants for approval. A preset edit while
+approval is pending must not change the request.
+At execution, validate backend support and current permissions. Reject missing required,
+incompatible or unauthorized settings; report the accepted spec in `GetEnvironment`.
+Start with documented recipes and actionable errors (e.g. the VM requires a
+`BlockFilesystem` workspace but the supplied Volume is a `DirectoryTree`). No
+requirements discovery RPC is needed initially.
+
+The backend chooses implementation details such as the storage driver. A writable root
+can come with compute. It grants neither root privileges nor a retained workspace:
+
+- A [Pod](../../cluster/cdk8s/agentplane/environment_sandbox.py) loses its container
+  layer on container replacement. The isolated executor's home and `/tmp` use
+  `emptyDir` mounts that last for the Pod.
+- The [VM](../env/images/vm.nix) discards root writes at stop. The
+  [workspace and harness home](../controlplane/environments/docs/vm_sandboxes.md#guest-and-storage)
+  live on separate retained mounts.
+
+**Allocate retained storage explicitly.** Only `CreateVolume` allocates it.
+`CreateEnvironment` accepts existing Volume UIDs. An omitted optional slot stays empty;
+a missing required UID fails validation. Neither omission nor a template allocates
+storage. Defer a portable scratch Volume with automatic deletion. `DeleteEnvironment`
+releases attachments after teardown; it never deletes Volumes. Leave deletion of
+retained data to the operator.
+
+**Agent building a checkout.** Given caller Identity `I`, a build spec and permission
+to create, attach, execute and dispose:
+
+```text
+W = CreateVolume(workspaceRequest, layout, storageClass, purpose=Workspace, capacity=20GiB)
+E = CreateEnvironment(launchRequest, actingIdentity=I, compute=buildSpec, workspace=W)
+GetEnvironment(E) until ready for execution or blocked
+P = StartProcess(E, argv)
+ReadProcess(P, cursor) until exit
+DeleteEnvironment(E)
+```
+
+Reuse an existing compatible `W` by skipping the first call. If launch fails, the
+caller still has `W` for retry or inspection. Recover a lost create reply with the
+same request key and arguments. Keep time and output bounds on
+[one-shot commands](../action_service/sandbox/README.md#tool-surface). Never
+replay a command with an unknown outcome.
+A shell that needs only the CLI could omit both Volumes if the Runtime supports it;
+[volume-free startup remains open](#implementation-and-open-questions).
+
+**App launching a native agent.** Select or create Identity `I`, workspace `W` and a
+separate `HarnessStore` Volume `H`. Supply both UIDs to `CreateEnvironment`, then call
+Dispatcher's `CreateSession` with Session ID `S`, Identity `I` and host `E`. Send turns
+to `S`. Suspend and resume `E` to release compute between uses. Moving the conversation
+requires [reattaching with `H`](session_environment_model.md#two-relationships-one-session);
+mounting `W` alone restores only files. A central Session using `E` solely for commands
+needs no local harness store.
+
+##### Implementation and open questions
 
 | Need                 | Today                                                                                                                 | Would become                                                                                                                                                                                                  |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -797,29 +863,13 @@ agentplane CLI, grpc to agentplane components etc". Today's pieces:
 | Inspect              | `sandbox/{list,get,get_template}`; `environments/{list,get}`                                                          | `ListEnvironments`, `GetEnvironment`, `ListEnvironmentTemplates`, `GetEnvironmentTemplate`                                                                                                                    |
 | Dispose and the rest | `sandbox/dispose`; `environments/resume`                                                                              | `DeleteEnvironment`, plus `Suspend`/`Resume`/`WakeEnvironment` and `SetEnvironmentIdentity` where they apply                                                                                                  |
 
-**Guiding principle (operator, 2026-12-26):** "if we design the API right, the agent can basically
-talk to agentplane services over grpc or their thin wrapper actions basically the same way eg the
-frontend and bff would operate agentplane for operations like sending messages to threads or
-inboxes, executing commands, making environments and volumes etc - it would just need from us a
-permission language jointly developed with the API and the shapes of the workflow so that they
-nicely fit". Today EnvironmentService admits the App as its only configured manager (create,
-delete, suspend, Volumes) by service SVID, with no Identity check. Actions is a launcher, and
-Identity callers have rules only for `read`, `resume` and `bind_session`. Commands share no
-surface: agents use box `pods/exec`, the central sampler uses the Executor.
-
-**Volumes and templates, 2026-12-26** (current thinking): with Volumes as objects, creation should
-"probably be a workflow that also explicitly creates the underlying volumes. (Or uses a template.
-But really we should probably not require following a template)". Today managers call
-`CreateVolume`, `GetVolume`, `ListVolumes`, `WatchVolumes` and `DeleteVolume` for Workspace and
-HarnessStore Volumes ([independent Volumes](../controlplane/environments/internal/service/SPEC.md#independent-volumes)).
-`CreateEnvironment` requires a template and may attach a `workspace_volume_uid` and
-`harness_store_uid`, each matching its template slot; staging allocates a new retained Volume for
-each omitted slot. A template-free create would need the request to carry the Pod or VM
-workload and each slot's layout. Volumes outlive their Environment. The operator, 2026-12-26:
-"I think I might want at this point to not have agents deleting volumes they create or own
-automatically since there might be, say, info I might care about in there". So disposing of a
-box-style Environment leaves its Volumes, and they accumulate until an operator deletes them. A box
-that needs no retained data can avoid this by creating no Volumes.
+**Today.** EnvironmentService admits the app as manager by service SVID.
+Actions is a [launcher](../action_service/orchestration_v1/README.md#the-contract).
+Identity grants cover `read`, `resume` and `bind_session`.
+[Volume RPCs](../controlplane/environments/internal/service/SPEC.md#independent-volumes)
+are manager-only. `CreateEnvironment` requires a template. Staging allocates a
+retained Volume for each omitted template slot. Migrating callers must replace that
+implicit allocation with explicit requests.
 
 The operator decided the split on 2026-12-26: "let's split it. we can do it incompatibly ... cause
 we wanted the harness stuff to be movable between environments". Each staging template has two
@@ -836,13 +886,6 @@ retained volumes ([template schema](../controlplane/environments/templatespec/ty
 
 Runtime hashes the paths `execution/` and `commands/` under the state directory into systemd
 scope names. Neither path holds stored data.
-
-**Operator direction, clarified 2026-12-14.** Action boxes and Session hosts should use
-the same type of compute resource and the same mechanism for binding that resource to
-an acting Identity. A disposable Action box needs neither persistent store. It can run a
-command and be disposed of without acquiring a harness, a Session journal or a dependency
-on History. Keep approval and the Action outcome with Actions. The API, storage layout and
-migration are still open.
 
 **Open questions (not decided):**
 
@@ -862,6 +905,8 @@ migration are still open.
   volume, and the Runtime opens its Session store there before it starts supervision. Could a box
   run without persistent storage?
 - **Suspend and resume.** Do they apply to a box?
+- **Volume authorization.** Which grants allow an agent to create a Volume and
+  attach it to an Environment acting as a particular Identity?
 - **Lifecycle authorization.** The operator: "We would just need to think a bit about how the rbac
   for them would work - how would we know whether a identity is allowed to delete an environment".
   Today Environment rules grant Identity callers only `read`, `resume` and `bind_session`; deletion
@@ -870,7 +915,7 @@ migration are still open.
   decided: the creation workflow writes a launcher grant with `delete` on exactly the Environment it
   created, pinned to the creator's Identity UID and approved with the create decision, as
   `launch_sandbox` does for its grants today. Other Identities need an explicit per-UID grant;
-  managers keep deletion. Volume RPCs stay manager-only (direction above).
+  managers keep deletion.
   The operator's alternative: "a grant like "you may only delete environments bound to your own
   identity"". The existing `boundIdentity: {self: true}` selector expresses it once `delete` is an
   operation, but it replaces the exact-UID rule. Retained Volumes now hold the workspace and
@@ -896,16 +941,6 @@ and the caller's Identity UID. A hosted Environment has a separate inventory and
 Its Executor proxy admits configured service peers. The runtime-model plan already proposes shared
 provisioning where the contracts match, and the freezer records eventual convergence.
 [Action box contract](../action_service/sandbox/README.md) · [Executor proxy authorization](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization) · [Convergence proposal](task_freezer.md#sandbox_box_convergence--sandboxes-and-action-boxes-as-one-object-type)
-
-Consider an MCP agent asking for a disposable build Environment. The user approves a create
-Action showing the template, resources, acting Identity and any grants being requested. Actions
-owns the decision and outcome. Environments could fulfill the approved request once, return the
-Environment UID, and report when it can execute. The agent could then run a bounded build there
-through the Environment's Executor, without creating a hosted Session or a second compute
-inventory. The existing `orchestration_v1/launch_sandbox` already calls EnvironmentService after
-a launch decision. Box commands keep their bounded results, output limits, disposal and uncertain
-outcomes.
-[Launch Action](../action_service/orchestration_v1/README.md#the-contract) · [Box tool surface](../action_service/sandbox/README.md#tool-surface)
 
 #### Who can run commands in an Environment?
 
