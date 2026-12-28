@@ -969,6 +969,18 @@ for the same agent.
   Volumes. Even within one cluster, [node affinity](../controlplane/environments/docs/sandbox_storage.md)
   can pin a workspace to a node the compute pool excludes.
 
+**Independent storage rollout.** Start with manager calls on one cluster. Test
+two concurrent 20 GiB allocations with only 20 GiB left: exactly one succeeds,
+retrying the winner after a lost reply costs nothing extra, and retiring its
+claim restores 20 GiB. This needs neither compute pools nor agent permissions.
+
+Aim for one pool per active managed Volume. Require a pool UID for agent creates
+from the start. Migrate the app and launchers before requiring it on all creates.
+For legacy claims without a known assignment, use operator-only pools matching
+the existing cluster and StorageClass. Preserve the backing data and permissions.
+Multiple pools can share a class, so the class alone cannot identify an agent's
+pool. An operator pool may have no capacity ceiling.
+
 **Possible later extension: compute pools.** Give each pool one CPU and memory
 budget. An idle machine still counts, and a single machine can run multiple builds.
 The backend computes each Environment's charge from its resource limits.
