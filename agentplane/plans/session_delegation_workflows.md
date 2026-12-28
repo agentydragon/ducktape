@@ -90,6 +90,11 @@ Today Pod/VM workload templates are `EnvironmentTemplate` rows in the Environmen
 through Crossplane from Git-managed cdk8s configuration; launch defaults also live in app/deployment presets. `EnvironmentService`
 already has `ListEnvironmentTemplates` (runtime template names) and typed `CreateEnvironment`.
 
+The [`environments/create` and `environments/delete` Actions](../action_service/SPEC.md#session-delegation-actions)
+exist without an `orchestration_v1` dependency. Create takes a template name, an acting Identity UID and
+Volume UIDs. Remaining: a template catalogue read and CLI with revisions, revision pinning, matching the
+acting Identity to the caller, and lookup of a creation after a lost reply.
+
 ### Accepted choices, 2026-10-31
 
 - **Full template catalogue.** Provide a paginated backend read and CLI without the app. Show
@@ -99,11 +104,10 @@ already has `ListEnvironmentTemplates` (runtime template names) and typed `Creat
   add bindings or grant extra access. Pin the caller UID. Refuse stale incarnations.
 - **Template lifetime:** pin the approved configuration across restarts. Require an explicit
   update to change it.
-- **Approval:** creation is a dedicated `environments/create` Action with human approval initially,
-  with no `orchestration_v1` dependency. Its request shows the concrete template/backend, resources,
+- **Approval:** creation takes human approval initially. Its request shows the concrete template/backend, resources,
   execution Identity and workload mounts and security settings. Approval covers those parameters
   alone. Keep Session control separate. No blanket auto-approval rule for
-  environment management. Other lifecycle Actions (stop, delete, resize, edit) need their own
+  environment management. Other lifecycle Actions (stop, resize, edit) need their own
   reviewed scope and must account for every Session sharing the environment.
 
 The existing [`orchestration_v1` broker](../action_service/orchestration_v1/README.md) provisions an

@@ -10,7 +10,8 @@ needs its original HarnessStore to resume, even if its workspace changes.
 ### First milestone: run a command from MCP in agentplane-staging
 
 Keep `orchestration_v1/launch_sandbox` until the following works through the
-staging MCP endpoint. An operator configures the role once. Caller A starts
+staging MCP endpoint. It omits Volume UIDs, so it [cannot create new Environments](../controlplane/environments/internal/service/SPEC.md#volume-creation-and-recovery)
+while staging sets `independent_volume_defaults`. An operator configures the role once. Caller A starts
 an approved Pod as A, runs a command and removes the Environment without
 any request waiting for user approval. No new Identity or native Session is
 needed. A's code in the Pod has A's authority.
@@ -51,14 +52,14 @@ needed. A's code in the Pod has A's authority.
    lost reply and check that the form retries with the original UIDs and
    incurs no second charge. The [service smoke check](../../cluster/providers/agentplane/README.md#staging-rollout-and-operator-smoke-check)
    exercises storage and reattachment but does not cover the form.
-2. **Require a pool for every new Volume.** Cover omitted slots, including
-   [orchestration launches](../action_service/orchestration_v1/README.md#the-contract).
-   Verify that a missing pool or insufficient capacity leaves no reservation.
-   Preserve retries, reattachment and cleanup of existing unpooled Volumes.
-3. **Retire implicit allocation** once remaining callers can supply explicit
-   UIDs. Require UIDs for required slots and leave omitted optional slots empty.
-   Follow the [inventory and retirement procedure](../controlplane/environments/internal/service/SPEC.md#roll-out-storage-pools)
-   before requiring pools on historical records that are still active.
+2. **Retire unpooled Volumes.** New ones already require a pool. Follow the
+   [inventory and retirement procedure](../controlplane/environments/internal/service/SPEC.md#roll-out-storage-pools)
+   before requiring pools on historical records that are still active. Preserve
+   their retries, reattachment and cleanup until then.
+3. **Retire implicit allocation.** Staging already refuses a launch that omits a
+   required slot. Move or retire [orchestration launches](../action_service/orchestration_v1/README.md#the-contract),
+   then remove the template claim lifecycle that applies with
+   `independent_volume_defaults` off. Leave omitted optional slots empty.
 
 ### Enable the builder workflow
 

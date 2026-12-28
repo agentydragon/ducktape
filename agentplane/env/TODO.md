@@ -283,8 +283,7 @@ recurs.
 ## Define overlapping Codex turn boundaries
 
 A Codex `turn/start` reply can name a new turn while an earlier turn is still active, and the earlier turn's boundary
-stays open. `agentplane sessions read-turns` then returns a `DataLoss` error ("retained History contains an
-incomplete turn projection"); Session `551f2a33-886b-4fd8-bdf1-9857058435c7` in Sandbox `codex-cleanup-tls` showed
+stays open. Session `551f2a33-886b-4fd8-bdf1-9857058435c7` in Sandbox `codex-cleanup-tls` showed
 this on 2026-11-15. Define how accepted future work is told apart from the executing turn and when the earlier turn
 completes; suppressing duplicate starts alone does not supply the missing completions. Repairing an affected
 Session's retained History needs an explicit operator decision: keep it as evidence, or rebuild it from retained

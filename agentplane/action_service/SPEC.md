@@ -53,7 +53,7 @@ the environment's rolling deployment profile, and a startup probe waits for migr
 initialization before normal health checks begin. Goose serializes concurrent starts with its
 PostgreSQL session lock. Schema changes must remain compatible with old and new replicas during a
 roll. Empty databases start at the version 23 baseline and run the remaining migrations.
-Populated databases must complete the [result migration](../plans/migration_census.md#actions-actions)
+Populated databases must complete the [result migration](README.md#upgrading-past-the-binary-results)
 before the cleanup release. After Goose 36, roll back only to a JSON-only reader (Goose 34
 or later). Older readers query columns that no longer exist.
 

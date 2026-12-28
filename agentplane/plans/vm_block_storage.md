@@ -7,7 +7,7 @@ state layout change gates those trials.
 
 ## Pod placement
 
-For [the local HDD and SSD templates](../../cluster/cdk8s/agentplane/test_sandbox_templates.py)
+For [the local HDD and SSD templates](../../cluster/cdk8s/agentplane/test_environment_templates.py)
 compare strict-local placement with replicated auto-diskful storage within the OVH zone.
 Check placement for both [state and workspace claims](../../cluster/cdk8s/agentplane/environment_pod.py).
 Measure placement flexibility under memory pressure against replica capacity and I/O.

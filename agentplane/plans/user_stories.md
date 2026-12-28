@@ -68,7 +68,7 @@ guarantee that nothing sensitive crosses. This is outside v1.
 
 Standing under it:
 
-- One Sandbox per agent, each running as a ServiceAccount of its own, which is what the central
+- One Sandbox per agent, each acting as an Identity of its own, which is what the central
   proxy keys credentials and rules on.
 - Threads outlive sandboxes (`T1`): every event on both sides of a delegation is stored under
   a thread, so the audit of what crossed the channel is the same store the UI reads.
@@ -79,7 +79,7 @@ Standing under it:
   of its own account, submits input and reads compact retained turns and the final assistant text
   ([`session_delegation`](../action_service/session_delegation/README.md)), so an orchestrator need
   not follow every native frame.
-- Messaging in any topology: a `session_inbox_access` rule grants one direction of sends to tagged
+- Messaging in any topology: a `send_message` grant allows one direction of sends to tagged
   or named Sandboxes, independently of transcript reads
   ([API](../controlplane/session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes)).
 
@@ -102,15 +102,14 @@ Missing:
   [open](multiagent_communication.md#information-transfer-and-v1-scope), and do not replace messaging
   permissions.
 - **The orchestrator's identity on the API.** Haku creates and suspends sandboxes under
-  its own Kubernetes identity, presenting an audience-scoped token the way the Ducktape agent does
-  on staging today. What it may create is a permission on that identity, held wherever the app
-  keeps policy; a SandboxTemplate is a Pod shape and carries no permission, because editing a
+  its own Identity. What it may create is a permission on that identity, held wherever the app
+  keeps policy; an EnvironmentTemplate is a Pod or VM shape and carries no permission, because editing a
   template never changes a running Pod, while a permission on the identity can (Rai).
 - **Delivery and safeguards for cross-tier messaging** remain open in the
   [communication design space](multiagent_communication.md).
-- **Subscriptions to lifecycle events.** An agent that spawned another subscribes to what happens
-  to it, "this sandbox died" first of all, and gets that as an input; the same delivery path as
-  an approval decision, with the sandbox inventory as the source.
+- **Environment lifecycle events.** An agent can already [follow a Session's status](../controlplane/session_dispatcher/README.md#session-status-subscriptions),
+  including its Environment's deletion. Still missing: the Environment inventory as a source for
+  the rest of what happens to a spawned agent's Sandbox.
 
 ## 3. An orchestrator with specialists
 
@@ -125,13 +124,13 @@ Missing:
 
 - **A fleet view.** Threads grouped by the orchestrator that owns them, with the delegation edges
   visible, in the same app that shows a single session today.
-- **Wake-ups.** A specialist's `TurnCompleted` reaching an idle orchestrator as an input, when it
-  asked to be woken, is the same delivery path as an approval decision; the batcher makes a burst
-  of results one input.
+- **Per-turn wake-ups.** Status snapshots can coalesce whole turns. A specialist's `TurnCompleted`
+  reaching an idle orchestrator as an input, when it asked to be woken, is not a source.
 - **Every agent-addressed event in the inbox.** The
   [Dispatcher mailbox](../controlplane/session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes) is the queue an agent reads
   and explicitly acknowledges, with a notice telling it the inbox is non-empty; it receives Action
-  and GitHub events and peer messages. A sandbox dying and a turn completing are not sources yet.
+  and GitHub events, peer messages and coalesced [Session status](../controlplane/session_dispatcher/README.md#session-status-subscriptions).
+  The Environment inventory and conversation content are not sources.
 - **Cross-transcript reads for the orchestrator**, tier-scoped, so Haku can read what a specialist
   did without the specialist being able to read Haku.
 
