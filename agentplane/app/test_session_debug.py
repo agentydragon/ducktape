@@ -63,7 +63,7 @@ async def test_lazy_scoped_evidence_and_native_expansion(
     assert scope.HasField("projection_epoch")
     await store.wait_for_history(thread)
 
-    def entity_key(kind: history_service_pb2.ThreadEntityKind, entity_id: str) -> history_service_pb2.EntityKey:
+    def entity_key(kind: history_service_pb2.SessionViewEntityKind, entity_id: str) -> history_service_pb2.EntityKey:
         return history_service_pb2.EntityKey(entity_kind=kind, entity_id=entity_id)
 
     def evidence_request(
@@ -72,7 +72,7 @@ async def test_lazy_scoped_evidence_and_native_expansion(
         return history_service_pb2.ReadEntityEvidenceRequest(
             session_id=str(thread),
             projection_epoch=epoch or scope.projection_epoch,
-            entity=entity or entity_key(history_service_pb2.THREAD_ENTITY_KIND_ITEM, "first"),
+            entity=entity or entity_key(history_service_pb2.SESSION_VIEW_ENTITY_KIND_ITEM, "first"),
             after_cursor=after_cursor,
             limit=limit,
         )
@@ -87,7 +87,7 @@ async def test_lazy_scoped_evidence_and_native_expansion(
         return history_service_pb2.ReadNativeFramesRequest(
             session_id=str(thread),
             projection_epoch=scope.projection_epoch,
-            entity=entity or entity_key(history_service_pb2.THREAD_ENTITY_KIND_ITEM, "first"),
+            entity=entity or entity_key(history_service_pb2.SESSION_VIEW_ENTITY_KIND_ITEM, "first"),
             observation_cursor=observation_cursor,
             after_sequence=after_sequence,
             limit=limit,
@@ -143,7 +143,7 @@ async def test_lazy_scoped_evidence_and_native_expansion(
             "history",
             "ReadNativeFrames",
             frames_request(
-                entity=entity_key(history_service_pb2.THREAD_ENTITY_KIND_ITEM, "second"), observation_cursor=8
+                entity=entity_key(history_service_pb2.SESSION_VIEW_ENTITY_KIND_ITEM, "second"), observation_cursor=8
             ),
             headers=operator_auth,
         )
@@ -156,7 +156,7 @@ async def test_lazy_scoped_evidence_and_native_expansion(
             client,
             "history",
             "ReadEntityEvidence",
-            evidence_request(entity=entity_key(history_service_pb2.THREAD_ENTITY_KIND_LIFECYCLE, "2")),
+            evidence_request(entity=entity_key(history_service_pb2.SESSION_VIEW_ENTITY_KIND_LIFECYCLE, "2")),
             headers=operator_auth,
         )
         assert lifecycle.json() == {"observations": [{"observationCursor": "2"}]}
@@ -283,7 +283,7 @@ async def test_lazy_scoped_evidence_and_native_expansion(
         )
         await history.record(thread, source.entries[-4:])
         for command_id, admission_cursor, outcome_cursor in (("failed-debug", "13", "15"), ("noop-debug", "14", "16")):
-            command_entity = entity_key(history_service_pb2.THREAD_ENTITY_KIND_COMMAND, command_id)
+            command_entity = entity_key(history_service_pb2.SESSION_VIEW_ENTITY_KIND_COMMAND, command_id)
             command_evidence = await rpc(
                 client, "history", "ReadEntityEvidence", evidence_request(entity=command_entity), headers=operator_auth
             )

@@ -70,7 +70,7 @@ func ReadMethods() []string {
 		historypb.HistoryService_ReadSessionObservations_FullMethodName,
 		historypb.HistoryService_GetSessionSummary_FullMethodName,
 		historypb.HistoryService_BatchGetSessionSummaries_FullMethodName,
-		historypb.HistoryService_ReadThreadEntities_FullMethodName,
+		historypb.HistoryService_ReadSessionViewEntities_FullMethodName,
 		historypb.HistoryService_ReadEntityEvidence_FullMethodName,
 		historypb.HistoryService_ReadNativeFrames_FullMethodName,
 		historypb.HistoryService_FindSessions_FullMethodName,
@@ -180,8 +180,8 @@ func (s *Service) FindSessions(ctx context.Context, request *historypb.FindSessi
 	return serve(ctx, s, request, (*reads.Reader).FindSessions)
 }
 
-func (s *Service) ReadThreadEntities(ctx context.Context, request *historypb.ReadThreadEntitiesRequest) (*historypb.ReadThreadEntitiesResponse, error) {
-	return serve(ctx, s, request, (*reads.Reader).ReadThreadEntities)
+func (s *Service) ReadSessionViewEntities(ctx context.Context, request *historypb.ReadSessionViewEntitiesRequest) (*historypb.ReadSessionViewEntitiesResponse, error) {
+	return serve(ctx, s, request, (*reads.Reader).ReadSessionViewEntities)
 }
 
 func (s *Service) ReadEntityEvidence(ctx context.Context, request *historypb.ReadEntityEvidenceRequest) (*historypb.ReadEntityEvidenceResponse, error) {

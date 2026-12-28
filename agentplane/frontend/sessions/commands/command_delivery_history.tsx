@@ -4,8 +4,8 @@ import { create } from "@bufbuild/protobuf";
 import type { CommandNoticeAcknowledgement, CommandNoticeRevision } from "../../../app/api/app_service_pb";
 import {
   ReadSessionEventsRequestSchema,
-  ThreadCommandOutcome,
-  type ThreadEntity,
+  SessionViewCommandOutcome,
+  type SessionViewEntity,
 } from "../../../history_service/api/history_service_pb";
 import type { Dispatch, DispatchWorksetItem } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { displayableError } from "../../transport/client";
@@ -14,7 +14,7 @@ import { TopbarActions } from "../../shell/topbar";
 import { Placeholder } from "../../ui/placeholder";
 import { TimeAgo } from "../../ui/time_ago";
 import { listSessionDispatches } from "../dispatcher_client";
-import { readThreadCommands, sessionObservationEntry } from "../history_client";
+import { readSessionViewCommands, sessionObservationEntry } from "../history_client";
 import { isDeliveryIssue, noticeKey } from "./command_notice_attention";
 import { listCommandNoticeAcknowledgements } from "./command_notice_client";
 import { storedCommandLabel, deliveryStateLabel, deliveryOperationLabel } from "./delivery_labels";
@@ -334,7 +334,7 @@ function AcknowledgedIssues({ delivery }: { delivery: SessionDeliveryState }) {
 interface ArchivedExecutionNotice {
   notice: CommandNoticeRevision;
   acknowledgedAt: CommandNoticeAcknowledgement["acknowledgedAt"];
-  command?: ThreadEntity;
+  command?: SessionViewEntity;
 }
 
 async function dismissedExecutions(
@@ -348,7 +348,7 @@ async function dismissedExecutions(
     signal,
     true
   );
-  const commands = await readThreadCommands(
+  const commands = await readSessionViewCommands(
     sessionId,
     [...new Set(acknowledgements.flatMap(({ notice }) => (notice ? [notice.commandId] : [])))],
     signal
@@ -432,9 +432,9 @@ function DismissedExecutions({ sessionId }: { sessionId: string }): JSX.Element 
             const result = command?.entity.case === "command" ? command.entity.value : undefined;
             const exact = result && result.outcomeCursor === notice.outcomeCursor ? result : undefined;
             const label =
-              exact?.outcome === ThreadCommandOutcome.NOOP
+              exact?.outcome === SessionViewCommandOutcome.NOOP
                 ? "No-op"
-                : exact?.outcome === ThreadCommandOutcome.FAILED
+                : exact?.outcome === SessionViewCommandOutcome.FAILED
                   ? "Execution failed"
                   : "Dismissed outcome";
             const stamp = timestampLabel(acknowledgedAt);

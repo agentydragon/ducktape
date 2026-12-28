@@ -496,7 +496,7 @@ with `FollowSession`. Its [fold](../frontend/sessions/fold/session_fold.ts) turn
 into rows. The UI groups related activity and loads larger bodies on demand. Dispatcher
 receipts and live Environment status remain separate from this history.
 
-The browser’s `SessionFold` and History’s legacy `ReadThreadEntities` RPC both refer
+The browser’s `SessionFold` and History’s legacy `ReadSessionViewEntities` RPC both refer
 to Session projections keyed by Session ID. They do not read authored messages. See
 [Session view synchronization](session_view_sync.md) for the window and cache protocol.
 

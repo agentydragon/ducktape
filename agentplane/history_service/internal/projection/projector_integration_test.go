@@ -293,7 +293,7 @@ func TestProjectBatchRecoversBlockedFailureAfterConfirmedInputFromFailedCheckpoi
 		t.Fatalf("evidence at the failed checkpoint = %v, want admission and confirmation %v", got, want)
 	}
 	failedView, _ := viewStateOf(t, f.db, sessionID)
-	if failedView.Operational.Status != historypb.ThreadFeedStatus_THREAD_FEED_STATUS_FAILED || failedView.GetControls().GetActiveTurnId() != commandID {
+	if failedView.Operational.Status != historypb.SessionViewFeedStatus_SESSION_VIEW_FEED_STATUS_FAILED || failedView.GetControls().GetActiveTurnId() != commandID {
 		t.Fatalf("view at the failed checkpoint = %+v, want FAILED with active turn %q", failedView, commandID)
 	}
 
@@ -304,15 +304,15 @@ func TestProjectBatchRecoversBlockedFailureAfterConfirmedInputFromFailedCheckpoi
 		t.Fatalf("recovered checkpoint = %d, want 7", through)
 	}
 	commandEntity := entities(t, f.db, sessionID)["command/"+commandID]
-	command := &historypb.ThreadCommand{}
+	command := &historypb.SessionViewCommand{}
 	if err := proto.Unmarshal(commandEntity.state, command); err != nil {
 		t.Fatal(err)
 	}
-	if command.GetOutcome() != historypb.ThreadCommandOutcome_THREAD_COMMAND_OUTCOME_EFFECTED || command.GetOutcomeCursor() != 3 || command.OutcomeReason != nil {
+	if command.GetOutcome() != historypb.SessionViewCommandOutcome_SESSION_VIEW_COMMAND_OUTCOME_EFFECTED || command.GetOutcomeCursor() != 3 || command.OutcomeReason != nil {
 		t.Fatalf("recovered command = %+v, want the original effect at cursor 3", command)
 	}
 	turnEntity := entities(t, f.db, sessionID)["lifecycle/6"]
-	turn := &historypb.ThreadLifecycle{}
+	turn := &historypb.SessionViewLifecycle{}
 	if err := proto.Unmarshal(turnEntity.state, turn); err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +326,7 @@ func TestProjectBatchRecoversBlockedFailureAfterConfirmedInputFromFailedCheckpoi
 		t.Fatalf("failed turn evidence = %v, want cursor 6", got)
 	}
 	view, _ := viewStateOf(t, f.db, sessionID)
-	if view.Operational.Status != historypb.ThreadFeedStatus_THREAD_FEED_STATUS_ACTIVE || view.Operational.FeedError != nil ||
+	if view.Operational.Status != historypb.SessionViewFeedStatus_SESSION_VIEW_FEED_STATUS_ACTIVE || view.Operational.FeedError != nil ||
 		view.GetControls().GetActiveTurnId() != "" || view.Operational.GetLastVerifiedCursor() != 7 {
 		t.Fatalf("operational state after catch-up = %+v, want ACTIVE through 7 with no active turn", view)
 	}
@@ -459,7 +459,7 @@ func TestAnAdmittedSessionWithoutEventsGetsAnEmptyViewFromItsAttachment(t *testi
 	if _, through := checkpointOf(t, f.db, sessionID); through != 0 {
 		t.Fatalf("empty view through %d, want 0", through)
 	}
-	if view, _ := viewStateOf(t, f.db, sessionID); view.Operational.Status != historypb.ThreadFeedStatus_THREAD_FEED_STATUS_ACTIVE {
+	if view, _ := viewStateOf(t, f.db, sessionID); view.Operational.Status != historypb.SessionViewFeedStatus_SESSION_VIEW_FEED_STATUS_ACTIVE {
 		t.Fatalf("operational = %+v", view.Operational)
 	}
 
@@ -534,7 +534,7 @@ func foldedRows(t *testing.T, db *sql.DB, sessionID uuid.UUID) []string {
 		}
 		body := ""
 		if kind == "item" {
-			item := &historypb.ThreadItem{}
+			item := &historypb.SessionViewItem{}
 			if err := proto.Unmarshal([]byte(state), item); err != nil {
 				t.Fatal(err)
 			}
@@ -651,7 +651,7 @@ func TestHistoryTheFoldCannotApplyIsRetainedAsAFailureAtItsCursor(t *testing.T) 
 		t.Fatalf("a source change = %v, want a ReplicationError", err)
 	}
 	view, _ := viewStateOf(t, f.db, sessionID)
-	if view.Operational.Status != historypb.ThreadFeedStatus_THREAD_FEED_STATUS_FAILED || view.Operational.FeedError == nil ||
+	if view.Operational.Status != historypb.SessionViewFeedStatus_SESSION_VIEW_FEED_STATUS_FAILED || view.Operational.FeedError == nil ||
 		view.Operational.FeedError.Message != stalledMessage ||
 		view.Operational.FeedError.Cursor == nil || *view.Operational.FeedError.Cursor != 3 {
 		t.Fatalf("operational = %+v %+v, want the stall at cursor 3", view.Operational, view.Operational.FeedError)
@@ -676,7 +676,7 @@ func TestAnObservationTheFoldDoesNotModelStallsWithoutACursor(t *testing.T) {
 		t.Fatalf("an item of no known kind = %v, want ObservationNotUnderstoodError", err)
 	}
 	view, _ := viewStateOf(t, f.db, sessionID)
-	if view.Operational.Status != historypb.ThreadFeedStatus_THREAD_FEED_STATUS_FAILED || view.Operational.FeedError == nil || view.Operational.FeedError.Cursor != nil {
+	if view.Operational.Status != historypb.SessionViewFeedStatus_SESSION_VIEW_FEED_STATUS_FAILED || view.Operational.FeedError == nil || view.Operational.FeedError.Cursor != nil {
 		t.Fatalf("operational = %+v %+v, want a stall naming no cursor", view.Operational, view.Operational.FeedError)
 	}
 }

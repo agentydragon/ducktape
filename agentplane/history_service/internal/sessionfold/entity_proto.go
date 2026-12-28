@@ -8,34 +8,34 @@ import (
 )
 
 // StoredEntityKind maps the public key kind to the indexed database value.
-func StoredEntityKind(kind historypb.ThreadEntityKind) (EntityKind, error) {
+func StoredEntityKind(kind historypb.SessionViewEntityKind) (EntityKind, error) {
 	switch kind {
-	case historypb.ThreadEntityKind_THREAD_ENTITY_KIND_VIEW_STATE:
+	case historypb.SessionViewEntityKind_SESSION_VIEW_ENTITY_KIND_VIEW_STATE:
 		return KindViewState, nil
-	case historypb.ThreadEntityKind_THREAD_ENTITY_KIND_ITEM:
+	case historypb.SessionViewEntityKind_SESSION_VIEW_ENTITY_KIND_ITEM:
 		return KindItem, nil
-	case historypb.ThreadEntityKind_THREAD_ENTITY_KIND_CONFIRMED_INPUT:
+	case historypb.SessionViewEntityKind_SESSION_VIEW_ENTITY_KIND_CONFIRMED_INPUT:
 		return KindConfirmedInput, nil
-	case historypb.ThreadEntityKind_THREAD_ENTITY_KIND_LIFECYCLE:
+	case historypb.SessionViewEntityKind_SESSION_VIEW_ENTITY_KIND_LIFECYCLE:
 		return KindLifecycle, nil
-	case historypb.ThreadEntityKind_THREAD_ENTITY_KIND_COMMAND:
+	case historypb.SessionViewEntityKind_SESSION_VIEW_ENTITY_KIND_COMMAND:
 		return KindCommand, nil
 	default:
 		return "", fmt.Errorf("unknown entity kind %d", kind)
 	}
 }
 
-func EntityKindOf(e *historypb.ThreadEntity) (EntityKind, error) {
+func EntityKindOf(e *historypb.SessionViewEntity) (EntityKind, error) {
 	switch e.Entity.(type) {
-	case *historypb.ThreadEntity_ViewState:
+	case *historypb.SessionViewEntity_ViewState:
 		return KindViewState, nil
-	case *historypb.ThreadEntity_Item:
+	case *historypb.SessionViewEntity_Item:
 		return KindItem, nil
-	case *historypb.ThreadEntity_ConfirmedInput:
+	case *historypb.SessionViewEntity_ConfirmedInput:
 		return KindConfirmedInput, nil
-	case *historypb.ThreadEntity_Lifecycle:
+	case *historypb.SessionViewEntity_Lifecycle:
 		return KindLifecycle, nil
-	case *historypb.ThreadEntity_Command:
+	case *historypb.SessionViewEntity_Command:
 		return KindCommand, nil
 	default:
 		return "", fmt.Errorf("missing entity variant")
@@ -43,17 +43,17 @@ func EntityKindOf(e *historypb.ThreadEntity) (EntityKind, error) {
 }
 
 // EntityState returns the canonical variant message stored as binary protobuf.
-func EntityState(e *historypb.ThreadEntity) (proto.Message, error) {
+func EntityState(e *historypb.SessionViewEntity) (proto.Message, error) {
 	switch v := e.Entity.(type) {
-	case *historypb.ThreadEntity_ViewState:
+	case *historypb.SessionViewEntity_ViewState:
 		return v.ViewState, nil
-	case *historypb.ThreadEntity_Item:
+	case *historypb.SessionViewEntity_Item:
 		return v.Item, nil
-	case *historypb.ThreadEntity_ConfirmedInput:
+	case *historypb.SessionViewEntity_ConfirmedInput:
 		return v.ConfirmedInput, nil
-	case *historypb.ThreadEntity_Lifecycle:
+	case *historypb.SessionViewEntity_Lifecycle:
 		return v.Lifecycle, nil
-	case *historypb.ThreadEntity_Command:
+	case *historypb.SessionViewEntity_Command:
 		return v.Command, nil
 	default:
 		return nil, fmt.Errorf("missing entity variant")
@@ -61,24 +61,24 @@ func EntityState(e *historypb.ThreadEntity) (proto.Message, error) {
 }
 
 // ParseEntity reads indexed columns and their canonical variant binary protobuf.
-func ParseEntity(e *historypb.ThreadEntity, kind EntityKind, pending bool, state []byte) error {
+func ParseEntity(e *historypb.SessionViewEntity, kind EntityKind, pending bool, state []byte) error {
 	var value proto.Message
 	switch kind {
 	case KindViewState:
-		value = &historypb.ThreadViewState{}
-		e.Entity = &historypb.ThreadEntity_ViewState{ViewState: value.(*historypb.ThreadViewState)}
+		value = &historypb.SessionViewState{}
+		e.Entity = &historypb.SessionViewEntity_ViewState{ViewState: value.(*historypb.SessionViewState)}
 	case KindItem:
-		value = &historypb.ThreadItem{}
-		e.Entity = &historypb.ThreadEntity_Item{Item: value.(*historypb.ThreadItem)}
+		value = &historypb.SessionViewItem{}
+		e.Entity = &historypb.SessionViewEntity_Item{Item: value.(*historypb.SessionViewItem)}
 	case KindConfirmedInput:
-		value = &historypb.ThreadConfirmedInput{}
-		e.Entity = &historypb.ThreadEntity_ConfirmedInput{ConfirmedInput: value.(*historypb.ThreadConfirmedInput)}
+		value = &historypb.SessionViewConfirmedInput{}
+		e.Entity = &historypb.SessionViewEntity_ConfirmedInput{ConfirmedInput: value.(*historypb.SessionViewConfirmedInput)}
 	case KindLifecycle:
-		value = &historypb.ThreadLifecycle{}
-		e.Entity = &historypb.ThreadEntity_Lifecycle{Lifecycle: value.(*historypb.ThreadLifecycle)}
+		value = &historypb.SessionViewLifecycle{}
+		e.Entity = &historypb.SessionViewEntity_Lifecycle{Lifecycle: value.(*historypb.SessionViewLifecycle)}
 	case KindCommand:
-		value = &historypb.ThreadCommand{}
-		e.Entity = &historypb.ThreadEntity_Command{Command: value.(*historypb.ThreadCommand)}
+		value = &historypb.SessionViewCommand{}
+		e.Entity = &historypb.SessionViewEntity_Command{Command: value.(*historypb.SessionViewCommand)}
 	default:
 		return fmt.Errorf("unknown entity kind %q", kind)
 	}
@@ -88,14 +88,14 @@ func ParseEntity(e *historypb.ThreadEntity, kind EntityKind, pending bool, state
 	return ValidateEntity(e, pending)
 }
 
-func validatePayloadField(field historypb.ThreadPayloadField) error {
-	if _, ok := historypb.ThreadPayloadField_name[int32(field)]; !ok || field == historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_UNSPECIFIED {
+func validatePayloadField(field historypb.SessionViewPayloadField) error {
+	if _, ok := historypb.SessionViewPayloadField_name[int32(field)]; !ok || field == historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_UNSPECIFIED {
 		return fmt.Errorf("unknown payload field %d", field)
 	}
 	return nil
 }
 
-func payloadRef(r *historypb.ThreadPayloadReference) (*PayloadRef, error) {
+func payloadRef(r *historypb.SessionViewPayloadReference) (*PayloadRef, error) {
 	if r == nil {
 		return nil, nil
 	}
@@ -105,9 +105,9 @@ func payloadRef(r *historypb.ThreadPayloadReference) (*PayloadRef, error) {
 	return &PayloadRef{r.ProjectionEpoch, r.OwnerCursor, r.OwnerId, r.Field, r.RevisionCursor, r.Generation}, nil
 }
 
-func validateOutcome(outcome historypb.ThreadCommandOutcome) error {
+func validateOutcome(outcome historypb.SessionViewCommandOutcome) error {
 	switch outcome {
-	case historypb.ThreadCommandOutcome_THREAD_COMMAND_OUTCOME_PENDING, historypb.ThreadCommandOutcome_THREAD_COMMAND_OUTCOME_EFFECTED, historypb.ThreadCommandOutcome_THREAD_COMMAND_OUTCOME_FAILED, historypb.ThreadCommandOutcome_THREAD_COMMAND_OUTCOME_NOOP:
+	case historypb.SessionViewCommandOutcome_SESSION_VIEW_COMMAND_OUTCOME_PENDING, historypb.SessionViewCommandOutcome_SESSION_VIEW_COMMAND_OUTCOME_EFFECTED, historypb.SessionViewCommandOutcome_SESSION_VIEW_COMMAND_OUTCOME_FAILED, historypb.SessionViewCommandOutcome_SESSION_VIEW_COMMAND_OUTCOME_NOOP:
 		return nil
 	default:
 		return fmt.Errorf("unknown command outcome %d", outcome)
@@ -115,20 +115,20 @@ func validateOutcome(outcome historypb.ThreadCommandOutcome) error {
 }
 
 // ValidateOperational checks the generated feed state before it is stored or used.
-func ValidateOperational(o *historypb.ThreadOperational) error {
+func ValidateOperational(o *historypb.SessionViewOperational) error {
 	if o == nil {
 		return fmt.Errorf("missing operational state")
 	}
 	switch o.Status {
-	case historypb.ThreadFeedStatus_THREAD_FEED_STATUS_ACTIVE, historypb.ThreadFeedStatus_THREAD_FEED_STATUS_ENDED, historypb.ThreadFeedStatus_THREAD_FEED_STATUS_FAILED:
+	case historypb.SessionViewFeedStatus_SESSION_VIEW_FEED_STATUS_ACTIVE, historypb.SessionViewFeedStatus_SESSION_VIEW_FEED_STATUS_ENDED, historypb.SessionViewFeedStatus_SESSION_VIEW_FEED_STATUS_FAILED:
 		return nil
 	default:
 		return fmt.Errorf("unknown feed status %d", o.Status)
 	}
 }
 
-func ReadViewState(data []byte) (*historypb.ThreadViewState, error) {
-	v := &historypb.ThreadViewState{}
+func ReadViewState(data []byte) (*historypb.SessionViewState, error) {
+	v := &historypb.SessionViewState{}
 	if err := proto.Unmarshal(data, v); err != nil {
 		return nil, err
 	}
@@ -141,7 +141,7 @@ func ReadViewState(data []byte) (*historypb.ThreadViewState, error) {
 	return v, nil
 }
 
-func ItemFromEntity(e *historypb.ThreadEntity) (Item, error) {
+func ItemFromEntity(e *historypb.SessionViewEntity) (Item, error) {
 	v := e.GetItem()
 	if v == nil {
 		return Item{}, fmt.Errorf("not an item")
@@ -158,9 +158,9 @@ func ItemFromEntity(e *historypb.ThreadEntity) (Item, error) {
 		return Item{}, err
 	}
 	switch c := v.Completion.(type) {
-	case *historypb.ThreadItem_Text:
+	case *historypb.SessionViewItem_Text:
 		item.Completion = TextCompletion{}
-	case *historypb.ThreadItem_Tool:
+	case *historypb.SessionViewItem_Tool:
 		if c.Tool == nil {
 			return Item{}, fmt.Errorf("missing tool completion")
 		}
@@ -169,7 +169,7 @@ func ItemFromEntity(e *historypb.ThreadEntity) (Item, error) {
 	return item, nil
 }
 
-func CommandFromEntity(e *historypb.ThreadEntity) (CommandSummary, error) {
+func CommandFromEntity(e *historypb.SessionViewEntity) (CommandSummary, error) {
 	v := e.GetCommand()
 	if v == nil {
 		return CommandSummary{}, fmt.Errorf("not a command")
@@ -185,7 +185,7 @@ func CommandFromEntity(e *historypb.ThreadEntity) (CommandSummary, error) {
 }
 
 // ValidateEntity checks the index and reference invariants shared by storage readers.
-func ValidateEntity(e *historypb.ThreadEntity, pending bool) error {
+func ValidateEntity(e *historypb.SessionViewEntity, pending bool) error {
 	kind, err := EntityKindOf(e)
 	if err != nil {
 		return err
@@ -194,8 +194,8 @@ func ValidateEntity(e *historypb.ThreadEntity, pending bool) error {
 		return fmt.Errorf("%s row %s cannot be pending", kind, e.EntityId)
 	}
 	var refs []struct {
-		r     *historypb.ThreadPayloadReference
-		field historypb.ThreadPayloadField
+		r     *historypb.SessionViewPayloadReference
+		field historypb.SessionViewPayloadField
 		owner string
 	}
 	switch kind {
@@ -213,18 +213,18 @@ func ValidateEntity(e *historypb.ThreadEntity, pending bool) error {
 			return fmt.Errorf("missing item")
 		}
 		refs = append(refs, struct {
-			r     *historypb.ThreadPayloadReference
-			field historypb.ThreadPayloadField
+			r     *historypb.SessionViewPayloadReference
+			field historypb.SessionViewPayloadField
 			owner string
-		}{v.TextRef, historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_TEXT, e.EntityId}, struct {
-			r     *historypb.ThreadPayloadReference
-			field historypb.ThreadPayloadField
+		}{v.TextRef, historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_TEXT, e.EntityId}, struct {
+			r     *historypb.SessionViewPayloadReference
+			field historypb.SessionViewPayloadField
 			owner string
-		}{v.ArgumentsRef, historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_ARGUMENTS, e.EntityId}, struct {
-			r     *historypb.ThreadPayloadReference
-			field historypb.ThreadPayloadField
+		}{v.ArgumentsRef, historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_ARGUMENTS, e.EntityId}, struct {
+			r     *historypb.SessionViewPayloadReference
+			field historypb.SessionViewPayloadField
 			owner string
-		}{v.OutputRef, historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_OUTPUT, e.EntityId})
+		}{v.OutputRef, historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_OUTPUT, e.EntityId})
 	case KindConfirmedInput:
 		v := e.GetConfirmedInput()
 		if v == nil {
@@ -235,10 +235,10 @@ func ValidateEntity(e *historypb.ThreadEntity, pending bool) error {
 			owner = fmt.Sprintf("confirmed:%d", e.Cursor)
 		}
 		refs = append(refs, struct {
-			r     *historypb.ThreadPayloadReference
-			field historypb.ThreadPayloadField
+			r     *historypb.SessionViewPayloadReference
+			field historypb.SessionViewPayloadField
 			owner string
-		}{v.InputRef, historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_CONFIRMED_INPUT, owner})
+		}{v.InputRef, historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_CONFIRMED_INPUT, owner})
 	case KindLifecycle:
 		v := e.GetLifecycle()
 		if v == nil || v.Event == nil || v.Event.ProtoReflect().WhichOneof(v.Event.ProtoReflect().Descriptor().Oneofs().ByName("observation")) == nil {
@@ -252,14 +252,14 @@ func ValidateEntity(e *historypb.ThreadEntity, pending bool) error {
 		if err := validateOutcome(v.Outcome); err != nil {
 			return err
 		}
-		if pending != (v.Outcome == historypb.ThreadCommandOutcome_THREAD_COMMAND_OUTCOME_PENDING) {
+		if pending != (v.Outcome == historypb.SessionViewCommandOutcome_SESSION_VIEW_COMMAND_OUTCOME_PENDING) {
 			return fmt.Errorf("command pending column disagrees with outcome")
 		}
 		refs = append(refs, struct {
-			r     *historypb.ThreadPayloadReference
-			field historypb.ThreadPayloadField
+			r     *historypb.SessionViewPayloadReference
+			field historypb.SessionViewPayloadField
 			owner string
-		}{v.InputRef, historypb.ThreadPayloadField_THREAD_PAYLOAD_FIELD_COMMAND_INPUT, e.EntityId})
+		}{v.InputRef, historypb.SessionViewPayloadField_SESSION_VIEW_PAYLOAD_FIELD_COMMAND_INPUT, e.EntityId})
 	}
 	for _, held := range refs {
 		r := held.r

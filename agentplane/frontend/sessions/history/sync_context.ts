@@ -7,10 +7,10 @@ import type { ReadingPosition } from "../../../../util/frontend/transcript/histo
 import { createContext, useContext, type Context, type JSX, type ReactNode } from "react";
 
 import type { StreamConnection } from "../../transport/stream_reader";
-import type { ThreadEntity, ThreadPayloadReference } from "../../../history_service/api/history_service_pb";
+import type { SessionViewEntity, SessionViewPayloadReference } from "../../../history_service/api/history_service_pb";
 
 /** Match confirmations across all retained history, even outside the displayed window. */
-export function confirmedCommandIds(held: readonly ThreadEntity[]): ReadonlySet<string> {
+export function confirmedCommandIds(held: readonly SessionViewEntity[]): ReadonlySet<string> {
   return new Set(
     held.flatMap((row) => (row.entity.case === "confirmedInput" ? row.entity.value.originCommandIds : []))
   );
@@ -21,13 +21,13 @@ export interface HistoryWindow {
   position?: ReadingPosition;
   leftAt?: bigint;
   previous?: {
-    rows: readonly ThreadEntity[] | null;
+    rows: readonly SessionViewEntity[] | null;
     toggle: () => void;
     loadNewer: () => void;
     newerSince: number | null;
   };
   /** The Session's entities and pending commands, in no particular order. */
-  rows: ThreadEntity[];
+  rows: SessionViewEntity[];
   /** Includes confirmations fetched by command ID before the first displayed row. */
   confirmedIds: ReadonlySet<string>;
   /** Whether `rows` reach the Session as it was when the window opened, or when a reader came back to it. */
@@ -76,8 +76,8 @@ export interface SessionHistorySync {
   HistoryProvider: (props: { sessionId: string; children: ReactNode }) => JSX.Element;
   useHistory: () => SessionHistoryState;
   /** The command rows among `commandIds`, pending or settled, however old. */
-  useCommandRows: (commandIds: readonly string[]) => ThreadEntity[];
-  usePayload: (reference: ThreadPayloadReference, extent: PayloadExtent) => Payload;
+  useCommandRows: (commandIds: readonly string[]) => SessionViewEntity[];
+  usePayload: (reference: SessionViewPayloadReference, extent: PayloadExtent) => Payload;
 }
 
 export const SessionHistorySyncContext: Context<SessionHistorySync | null> = createContext<SessionHistorySync | null>(

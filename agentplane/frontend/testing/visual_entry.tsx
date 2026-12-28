@@ -125,10 +125,10 @@ import { MigrationService } from "../../postgres/migrationstatus/migrations_pb";
 import { Harness, HarnessState, ProcessState, SetupState } from "../../proto/session_pb";
 import {
   HistoryService,
-  ReadThreadEntitiesResponseSchema,
-  ThreadEntityKind,
+  ReadSessionViewEntitiesResponseSchema,
+  SessionViewEntityKind,
   SessionSummarySchema,
-  type ThreadEntity,
+  type SessionViewEntity,
   WatchSessionSummariesResponseSchema,
 } from "../../history_service/api/history_service_pb";
 import { actionIntegrationSummaryRoutes, actionPreview } from "../actions/testing/visual_fixtures";
@@ -235,7 +235,10 @@ const sessionFixtures: EnvironmentSessionFixtureState = {
     sessionId === SESSIONS[2].metadata.sessionId ? statesRows(sessionId) : standardRows(sessionId),
 };
 
-function realisticRolloutRows(sessionId: string, entries: typeof rollout | typeof reportedRollout): ThreadEntity[] {
+function realisticRolloutRows(
+  sessionId: string,
+  entries: typeof rollout | typeof reportedRollout
+): SessionViewEntity[] {
   const rows = entries.map((entry, index) => {
     const cursor = index + 1;
     const id = `rollout-${cursor}`;
@@ -865,15 +868,15 @@ const archive = historyArchive();
 registerRoutes(
   ...commandRoutes(flags),
   // The delivery history reads old commands' rows from History's own fold.
-  rpcRoute(HistoryService.method.readThreadEntities, ({ sessionId, window }) => {
+  rpcRoute(HistoryService.method.readSessionViewEntities, ({ sessionId, window }) => {
     if (window.case !== "keys") throw new Error("the app reads History's fold only by command key");
     const ids = new Set(
       window.value.keys
-        .filter(({ entityKind }) => entityKind === ThreadEntityKind.COMMAND)
+        .filter(({ entityKind }) => entityKind === SessionViewEntityKind.COMMAND)
         .map(({ entityId }) => entityId)
     );
     const rows = sessionFixtures.sessionViewRows(sessionId);
-    return create(ReadThreadEntitiesResponseSchema, {
+    return create(ReadSessionViewEntitiesResponseSchema, {
       projectionEpoch: CONVERSATION_EPOCH,
       throughCursor: rows.find((row) => row.entity.case === "viewState")?.revisionCursor ?? 0n,
       entities: rows

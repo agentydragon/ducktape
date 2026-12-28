@@ -23,7 +23,7 @@ import { Listeners } from "../../transport/listeners";
 import { RETRY_BACKOFF } from "../../transport/stream_reader";
 import { followSessionSummaries } from "../../transport/history_service_client";
 import { historyReads } from "./reads";
-import type { ThreadEntity, ThreadPayloadReference } from "../../../history_service/api/history_service_pb";
+import type { SessionViewEntity, SessionViewPayloadReference } from "../../../history_service/api/history_service_pb";
 import { openSessionCache } from "./cache";
 import {
   confirmedCommandIds,
@@ -246,7 +246,7 @@ function useHistory(): SessionHistoryState {
                   newerSince: shown.newerSince,
                 }
               : undefined,
-            rows: state.rows as ThreadEntity[],
+            rows: state.rows as SessionViewEntity[],
             confirmedIds,
             caughtUp: state.caughtUp,
             olderAvailable: state.olderAvailable,
@@ -260,7 +260,7 @@ function useHistory(): SessionHistoryState {
   };
 }
 
-function useCommandRows(commandIds: readonly string[]): ThreadEntity[] {
+function useCommandRows(commandIds: readonly string[]): SessionViewEntity[] {
   const shown = useWindow();
   const { held } = useSyncExternalStore(shown.subscribe, shown.getState);
   const key = [...new Set(commandIds)].sort().join("\u0000");
@@ -271,7 +271,7 @@ function useCommandRows(commandIds: readonly string[]): ThreadEntity[] {
   return held.filter((row) => row.entity.case === "command" && selected.has(row.entityId));
 }
 
-function usePayload(reference: ThreadPayloadReference, extent: PayloadExtent): Payload {
+function usePayload(reference: SessionViewPayloadReference, extent: PayloadExtent): Payload {
   const shown = useWindow();
   useSyncExternalStore(shown.subscribe, shown.getState);
   useEffect(() => {

@@ -13,33 +13,33 @@ from sqlalchemy import select
 from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.fold.models import (
     FOLD_EPOCH,
-    ThreadCheckpoint,
-    ThreadEntity,
-    ThreadEvidence,
-    ThreadNativeLink,
-    ThreadPayloadChunk,
-    ThreadPayloadManifest,
+    SessionViewCheckpoint,
+    SessionViewEntity,
+    SessionViewEvidence,
+    SessionViewNativeLink,
+    SessionViewPayloadChunk,
+    SessionViewPayloadManifest,
 )
 from agentplane.history_service.testing.history import History
-from agentplane.history_service.testing.protojson import thread_entity_from_record
+from agentplane.history_service.testing.protojson import session_view_entity_from_record
 from agentplane.proto import command_pb2, event_log_pb2, event_pb2, session_pb2
 
 # The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.
 # gazelle:include_dep @pypi//protobuf
 
 
-async def view_state(history: History, thread: UUID) -> tuple[ThreadCheckpoint, ThreadEntity]:
+async def view_state(history: History, thread: UUID) -> tuple[SessionViewCheckpoint, SessionViewEntity]:
     """The thread's checkpoint and its current `view_state` row."""
     async with history.sessions() as session:
-        checkpoint = await session.get(ThreadCheckpoint, thread)
+        checkpoint = await session.get(SessionViewCheckpoint, thread)
         assert checkpoint is not None
-        view = await session.get(ThreadEntity, (thread, checkpoint.projection_epoch, "view_state", "current"))
+        view = await session.get(SessionViewEntity, (thread, checkpoint.projection_epoch, "view_state", "current"))
         assert view is not None
     return checkpoint, view
 
 
-def operational_state(view: ThreadEntity) -> history_service_pb2.ThreadOperational:
-    return thread_entity_from_record(view).view_state.operational
+def operational_state(view: SessionViewEntity) -> history_service_pb2.SessionViewOperational:
+    return session_view_entity_from_record(view).view_state.operational
 
 
 def event_entry(cursor: int, **observation: object) -> event_log_pb2.EventEntry:
@@ -70,7 +70,7 @@ async def test_feed_failure_is_a_synced_operational_state_without_advancing_the_
     assert checkpoint_after.through_cursor == checkpoint_before.through_cursor == 1
     assert (view_after.cursor, view_after.revision_cursor) == semantic_revision == (1, 1)
     failed = operational_state(view_after)
-    assert failed.status == history_service_pb2.THREAD_FEED_STATUS_FAILED
+    assert failed.status == history_service_pb2.SESSION_VIEW_FEED_STATUS_FAILED
     assert failed.last_verified_cursor == 1
     assert failed.HasField("feed_error")
     assert failed.feed_error.HasField("cursor")
@@ -83,14 +83,14 @@ async def test_feed_failure_is_a_synced_operational_state_without_advancing_the_
     _, view_reset = await view_state(history, thread)
     assert (view_reset.cursor, view_reset.revision_cursor) == semantic_revision
     reset = operational_state(view_reset)
-    assert reset.status == history_service_pb2.THREAD_FEED_STATUS_ACTIVE
+    assert reset.status == history_service_pb2.SESSION_VIEW_FEED_STATUS_ACTIVE
     assert reset.last_verified_cursor == 1
     assert not reset.HasField("feed_error")
 
     await history.fail_feed(thread, error="projection invariant failed")
     _, unknown_failure = await view_state(history, thread)
     unknown = operational_state(unknown_failure)
-    assert unknown.status == history_service_pb2.THREAD_FEED_STATUS_FAILED
+    assert unknown.status == history_service_pb2.SESSION_VIEW_FEED_STATUS_FAILED
     assert unknown.last_verified_cursor == 1
     assert unknown.HasField("feed_error")
     assert not unknown.feed_error.HasField("cursor")
@@ -118,10 +118,10 @@ async def test_raw_native_event_and_nul_tool_output_reach_the_persisted_thread_p
     async with history.sessions() as session:
         chunks = (
             await session.scalars(
-                select(ThreadPayloadChunk).where(
-                    ThreadPayloadChunk.thread_id == thread,
-                    ThreadPayloadChunk.owner_id == "tool",
-                    ThreadPayloadChunk.field == "output",
+                select(SessionViewPayloadChunk).where(
+                    SessionViewPayloadChunk.thread_id == thread,
+                    SessionViewPayloadChunk.owner_id == "tool",
+                    SessionViewPayloadChunk.field == "output",
                 )
             )
         ).all()
@@ -136,34 +136,38 @@ async def test_record_materializes_exact_payload_revisions(history: History) -> 
     await history.record(thread, [event_entry(3, text_delta=event_pb2.TextDelta(item_id="old", text="!"))])
     async with history.sessions() as session:
         item = await session.scalar(
-            select(ThreadEntity).where(
-                ThreadEntity.thread_id == thread, ThreadEntity.entity_kind == "item", ThreadEntity.entity_id == "old"
+            select(SessionViewEntity).where(
+                SessionViewEntity.thread_id == thread,
+                SessionViewEntity.entity_kind == "item",
+                SessionViewEntity.entity_id == "old",
             )
         )
         manifests = (
             await session.scalars(
-                select(ThreadPayloadManifest)
-                .where(ThreadPayloadManifest.thread_id == thread)
-                .order_by(ThreadPayloadManifest.revision_cursor)
+                select(SessionViewPayloadManifest)
+                .where(SessionViewPayloadManifest.thread_id == thread)
+                .order_by(SessionViewPayloadManifest.revision_cursor)
             )
         ).all()
         chunks = (
             await session.scalars(
-                select(ThreadPayloadChunk)
-                .where(ThreadPayloadChunk.thread_id == thread)
-                .order_by(ThreadPayloadChunk.chunk_index)
+                select(SessionViewPayloadChunk)
+                .where(SessionViewPayloadChunk.thread_id == thread)
+                .order_by(SessionViewPayloadChunk.chunk_index)
             )
         ).all()
-        evidence = (await session.scalars(select(ThreadEvidence).where(ThreadEvidence.thread_id == thread))).all()
+        evidence = (
+            await session.scalars(select(SessionViewEvidence).where(SessionViewEvidence.thread_id == thread))
+        ).all()
         native_links = (
-            await session.scalars(select(ThreadNativeLink).where(ThreadNativeLink.thread_id == thread))
+            await session.scalars(select(SessionViewNativeLink).where(SessionViewNativeLink.thread_id == thread))
         ).all()
     assert item is not None
-    text_ref = thread_entity_from_record(item).item.text_ref
+    text_ref = session_view_entity_from_record(item).item.text_ref
     assert text_ref.projection_epoch == FOLD_EPOCH
     assert text_ref.owner_cursor == 1
     assert text_ref.owner_id == "old"
-    assert text_ref.field == history_service_pb2.THREAD_PAYLOAD_FIELD_TEXT
+    assert text_ref.field == history_service_pb2.SESSION_VIEW_PAYLOAD_FIELD_TEXT
     assert text_ref.revision_cursor == 3
     assert text_ref.generation == 1
     # The revision spans both chunks its generation has so far: what a reader may render.
@@ -179,19 +183,21 @@ async def test_record_materializes_exact_payload_revisions(history: History) -> 
     await history.record(thread, [event_entry(4, item_completed=event_pb2.ItemCompleted(item_id="old", text=""))])
     async with history.sessions() as session:
         replacement = await session.scalar(
-            select(ThreadPayloadManifest).where(
-                ThreadPayloadManifest.thread_id == thread, ThreadPayloadManifest.revision_cursor == 4
+            select(SessionViewPayloadManifest).where(
+                SessionViewPayloadManifest.thread_id == thread, SessionViewPayloadManifest.revision_cursor == 4
             )
         )
         item = await session.scalar(
-            select(ThreadEntity).where(
-                ThreadEntity.thread_id == thread, ThreadEntity.entity_kind == "item", ThreadEntity.entity_id == "old"
+            select(SessionViewEntity).where(
+                SessionViewEntity.thread_id == thread,
+                SessionViewEntity.entity_kind == "item",
+                SessionViewEntity.entity_id == "old",
             )
         )
     assert replacement is not None
     assert replacement.chunk_count == replacement.content_bytes == 0
     assert item is not None
-    text_ref = thread_entity_from_record(item).item.text_ref
+    text_ref = session_view_entity_from_record(item).item.text_ref
     assert text_ref.generation == text_ref.revision_cursor == 4
     assert text_ref.chunk_count == 0
 
@@ -224,18 +230,20 @@ async def test_a_completion_that_is_the_streamed_text_keeps_the_body_and_stores_
         items = {
             row.entity_id: row
             for row in await session.scalars(
-                select(ThreadEntity).where(ThreadEntity.thread_id == thread, ThreadEntity.entity_kind == "item")
+                select(SessionViewEntity).where(
+                    SessionViewEntity.thread_id == thread, SessionViewEntity.entity_kind == "item"
+                )
             )
         }
         chunks = (
             await session.scalars(
-                select(ThreadPayloadChunk)
-                .where(ThreadPayloadChunk.thread_id == thread)
-                .order_by(ThreadPayloadChunk.owner_id, ThreadPayloadChunk.chunk_index)
+                select(SessionViewPayloadChunk)
+                .where(SessionViewPayloadChunk.thread_id == thread)
+                .order_by(SessionViewPayloadChunk.owner_id, SessionViewPayloadChunk.chunk_index)
             )
         ).all()
-    answer = thread_entity_from_record(items["answer"]).item.text_ref
-    tool = thread_entity_from_record(items["tool"]).item.output_ref
+    answer = session_view_entity_from_record(items["answer"]).item.text_ref
+    tool = session_view_entity_from_record(items["tool"]).item.output_ref
     assert (answer.generation, answer.revision_cursor, answer.chunk_count) == (1, 4, 2)
     assert (tool.generation, tool.revision_cursor, tool.chunk_count) == (2, 5, 1)
     assert [(chunk.owner_id, chunk.generation, chunk.text) for chunk in chunks] == [
@@ -290,28 +298,30 @@ async def test_record_projects_confirmed_input_and_parallel_tool_revisions(histo
     async with history.sessions() as session:
         entities = {
             (row.entity_kind, row.entity_id): row
-            for row in (await session.scalars(select(ThreadEntity).where(ThreadEntity.thread_id == thread))).all()
+            for row in (
+                await session.scalars(select(SessionViewEntity).where(SessionViewEntity.thread_id == thread))
+            ).all()
         }
         manifests = (
             await session.scalars(
-                select(ThreadPayloadManifest)
-                .where(ThreadPayloadManifest.thread_id == thread)
-                .order_by(ThreadPayloadManifest.owner_id, ThreadPayloadManifest.revision_cursor)
+                select(SessionViewPayloadManifest)
+                .where(SessionViewPayloadManifest.thread_id == thread)
+                .order_by(SessionViewPayloadManifest.owner_id, SessionViewPayloadManifest.revision_cursor)
             )
         ).all()
     first_row, second_row = entities[("item", "tool-a")], entities[("item", "tool-b")]
-    first = thread_entity_from_record(first_row).item
-    second = thread_entity_from_record(second_row).item
+    first = session_view_entity_from_record(first_row).item
+    second = session_view_entity_from_record(second_row).item
     assert (first_row.cursor, first_row.revision_cursor, second_row.cursor, second_row.revision_cursor) == (3, 7, 4, 5)
     assert first.arguments_ref.revision_cursor == 6
     assert first.output_ref.revision_cursor == 7
     assert first.output_ref.generation == 7
     assert second.output_ref.revision_cursor == 5
-    confirmed_entity = thread_entity_from_record(entities[("confirmed_input", "2")])
+    confirmed_entity = session_view_entity_from_record(entities[("confirmed_input", "2")])
     assert confirmed_entity.confirmed_input.input_ref.owner_id == "message"
     assert entities[("command", "input")].pending is False
-    command_entity = thread_entity_from_record(entities[("command", "input")]).command
-    assert command_entity.outcome == history_service_pb2.THREAD_COMMAND_OUTCOME_EFFECTED
+    command_entity = session_view_entity_from_record(entities[("command", "input")]).command
+    assert command_entity.outcome == history_service_pb2.SESSION_VIEW_COMMAND_OUTCOME_EFFECTED
     assert [(manifest.owner_id, manifest.revision_cursor, manifest.chunk_count) for manifest in manifests] == [
         ("input", 1, 1),
         ("message", 2, 1),
@@ -345,9 +355,11 @@ async def test_a_later_batch_touching_a_completed_item_keeps_its_completion(hist
     )
     async with history.sessions() as session:
         rows = await session.scalars(
-            select(ThreadEntity).where(ThreadEntity.thread_id == thread, ThreadEntity.entity_kind == "item")
+            select(SessionViewEntity).where(
+                SessionViewEntity.thread_id == thread, SessionViewEntity.entity_kind == "item"
+            )
         )
-        completions = {row.entity_id: (row.revision_cursor, thread_entity_from_record(row).item) for row in rows}
+        completions = {row.entity_id: (row.revision_cursor, session_view_entity_from_record(row).item) for row in rows}
     assert completions["answer"][0] == 3
     assert completions["answer"][1].WhichOneof("completion") == "text"
     assert completions["tool"][0] == 4
@@ -371,7 +383,9 @@ async def test_every_row_is_numbered_densely_in_thread_order_and_never_renumbere
         async with history.sessions() as session:
             rows = (
                 await session.scalars(
-                    select(ThreadEntity).where(ThreadEntity.thread_id == thread).order_by(ThreadEntity.entity_index)
+                    select(SessionViewEntity)
+                    .where(SessionViewEntity.thread_id == thread)
+                    .order_by(SessionViewEntity.entity_index)
                 )
             ).all()
             return [(row.entity_kind, row.entity_id, row.entity_index) for row in rows]

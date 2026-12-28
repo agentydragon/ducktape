@@ -6,9 +6,9 @@ from google.protobuf.json_format import MessageToDict, ParseDict
 
 from agentplane.history_service.api import history_service_pb2
 from agentplane.history_service.testing.protojson import (
-    thread_entity_from_record,
-    thread_entity_state_bytes,
-    thread_entity_variant,
+    session_view_entity_from_record,
+    session_view_entity_state_bytes,
+    session_view_entity_variant,
 )
 
 _UINT64_MAX = (1 << 64) - 1
@@ -16,7 +16,7 @@ _REFERENCE = {
     "projectionEpoch": "epoch",
     "ownerCursor": str(_UINT64_MAX - 1),
     "ownerId": "owner",
-    "field": "THREAD_PAYLOAD_FIELD_TEXT",
+    "field": "SESSION_VIEW_PAYLOAD_FIELD_TEXT",
     "revisionCursor": str(_UINT64_MAX - 2),
     "generation": str(_UINT64_MAX - 3),
     "chunkCount": "1",
@@ -39,14 +39,14 @@ _REFERENCE = {
             "command",
             {
                 "operation": "OPERATION_SUBMIT_INPUT",
-                "outcome": "THREAD_COMMAND_OUTCOME_EFFECTED",
+                "outcome": "SESSION_VIEW_COMMAND_OUTCOME_EFFECTED",
                 "outcomeCursor": str(_UINT64_MAX - 4),
                 "inputRef": _REFERENCE,
             },
         ),
     ],
 )
-def test_thread_entity_from_record_parses_each_flattened_variant(
+def test_session_view_entity_from_record_parses_each_flattened_variant(
     kind: str, variant: str, state: dict[str, object]
 ) -> None:
     record = {
@@ -57,18 +57,18 @@ def test_thread_entity_from_record_parses_each_flattened_variant(
         "entity_index": str(_UINT64_MAX),
         "cursor": str(_UINT64_MAX - 1),
         "revision_cursor": str(_UINT64_MAX - 2),
-        "state": ParseDict(state, getattr(history_service_pb2.ThreadEntity(), variant)).SerializeToString(),
+        "state": ParseDict(state, getattr(history_service_pb2.SessionViewEntity(), variant)).SerializeToString(),
     }
 
-    entity = thread_entity_from_record(record)
+    entity = session_view_entity_from_record(record)
 
     assert entity.WhichOneof("entity") == variant
     assert (entity.session_id, entity.projection_epoch, entity.entity_id) == ("session", "epoch", "entity")
     assert entity.entity_index == _UINT64_MAX
     assert entity.cursor == _UINT64_MAX - 1
     assert entity.revision_cursor == _UINT64_MAX - 2
-    assert MessageToDict(thread_entity_variant(entity)) == state
-    assert thread_entity_state_bytes(entity) == record["state"]
+    assert MessageToDict(session_view_entity_variant(entity)) == state
+    assert session_view_entity_state_bytes(entity) == record["state"]
 
 
 if __name__ == "__main__":

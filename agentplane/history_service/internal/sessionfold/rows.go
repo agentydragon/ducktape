@@ -32,9 +32,9 @@ func PayloadReferences(result ProjectionBatch) []PayloadRef {
 }
 
 // OrderedEntityRows constructs protobuf entities in the order the recorder assigns indices.
-func OrderedEntityRows(id uuid.UUID, result ProjectionBatch, extents map[PayloadRef]uint64, operational *historypb.ThreadOperational) ([]*historypb.ThreadEntity, error) {
+func OrderedEntityRows(id uuid.UUID, result ProjectionBatch, extents map[PayloadRef]uint64, operational *historypb.SessionViewOperational) ([]*historypb.SessionViewEntity, error) {
 	var buildErr error
-	ref := func(r *PayloadRef) *historypb.ThreadPayloadReference {
+	ref := func(r *PayloadRef) *historypb.SessionViewPayloadReference {
 		if r == nil {
 			return nil
 		}
@@ -43,40 +43,40 @@ func OrderedEntityRows(id uuid.UUID, result ProjectionBatch, extents map[Payload
 			buildErr = errors.Join(buildErr, fmt.Errorf("no chunk count for payload %s of %s at revision %d", r.Field, r.OwnerID, r.RevisionCursor))
 		}
 		buildErr = errors.Join(buildErr, validatePayloadField(r.Field))
-		return &historypb.ThreadPayloadReference{ProjectionEpoch: r.ProjectionEpoch, OwnerCursor: r.OwnerCursor, OwnerId: r.OwnerID, Field: r.Field, RevisionCursor: r.RevisionCursor, Generation: r.Generation, ChunkCount: chunks}
+		return &historypb.SessionViewPayloadReference{ProjectionEpoch: r.ProjectionEpoch, OwnerCursor: r.OwnerCursor, OwnerId: r.OwnerID, Field: r.Field, RevisionCursor: r.RevisionCursor, Generation: r.Generation, ChunkCount: chunks}
 	}
-	entity := func(epoch, eid string, cursor, revision uint64) *historypb.ThreadEntity {
-		return &historypb.ThreadEntity{SessionId: id.String(), ProjectionEpoch: epoch, EntityId: eid, Cursor: cursor, RevisionCursor: revision}
+	entity := func(epoch, eid string, cursor, revision uint64) *historypb.SessionViewEntity {
+		return &historypb.SessionViewEntity{SessionId: id.String(), ProjectionEpoch: epoch, EntityId: eid, Cursor: cursor, RevisionCursor: revision}
 	}
 	through := result.State.Position.ThroughCursor
 	if operational == nil {
-		operational = &historypb.ThreadOperational{Status: historypb.ThreadFeedStatus_THREAD_FEED_STATUS_ACTIVE, LastVerifiedCursor: through}
+		operational = &historypb.SessionViewOperational{Status: historypb.SessionViewFeedStatus_SESSION_VIEW_FEED_STATUS_ACTIVE, LastVerifiedCursor: through}
 	}
 	buildErr = errors.Join(buildErr, ValidateOperational(operational))
 	control := result.State.Controls
 	view := entity(result.State.Position.ProjectionEpoch, "current", through, through)
-	view.Entity = &historypb.ThreadEntity_ViewState{ViewState: &historypb.ThreadViewState{Controls: &historypb.ThreadControls{AppliedModel: control.AppliedModel, AppliedReasoningEffort: control.AppliedReasoningEffort, ActiveTurnId: control.ActiveTurnID, HarnessState: control.HarnessState}, Operational: operational}}
-	rows := []*historypb.ThreadEntity{view}
+	view.Entity = &historypb.SessionViewEntity_ViewState{ViewState: &historypb.SessionViewState{Controls: &historypb.SessionViewControls{AppliedModel: control.AppliedModel, AppliedReasoningEffort: control.AppliedReasoningEffort, ActiveTurnId: control.ActiveTurnID, HarnessState: control.HarnessState}, Operational: operational}}
+	rows := []*historypb.SessionViewEntity{view}
 	for _, item := range result.ItemUpserts {
 		e := entity(item.ProjectionEpoch, item.ItemID, item.Cursor, item.RevisionCursor)
-		v := &historypb.ThreadItem{Kind: item.Kind, ToolName: item.ToolName, Recovery: item.Recovery, RecoveryReason: item.RecoveryReason, TurnId: item.TurnID, TextRef: ref(item.Text), ArgumentsRef: ref(item.Arguments), OutputRef: ref(item.Output)}
+		v := &historypb.SessionViewItem{Kind: item.Kind, ToolName: item.ToolName, Recovery: item.Recovery, RecoveryReason: item.RecoveryReason, TurnId: item.TurnID, TextRef: ref(item.Text), ArgumentsRef: ref(item.Arguments), OutputRef: ref(item.Output)}
 		switch c := item.Completion.(type) {
 		case TextCompletion:
-			v.Completion = &historypb.ThreadItem_Text{Text: &historypb.ThreadItemTextCompletion{}}
+			v.Completion = &historypb.SessionViewItem_Text{Text: &historypb.SessionViewItemTextCompletion{}}
 		case ToolCompletion:
-			v.Completion = &historypb.ThreadItem_Tool{Tool: &historypb.ThreadItemToolCompletion{Succeeded: c.Succeeded}}
+			v.Completion = &historypb.SessionViewItem_Tool{Tool: &historypb.SessionViewItemToolCompletion{Succeeded: c.Succeeded}}
 		}
-		e.Entity = &historypb.ThreadEntity_Item{Item: v}
+		e.Entity = &historypb.SessionViewEntity_Item{Item: v}
 		rows = append(rows, e)
 	}
 	for _, input := range result.ConfirmedInputUpserts {
 		e := entity(input.ProjectionEpoch, fmt.Sprint(input.Cursor), input.Cursor, input.RevisionCursor)
-		e.Entity = &historypb.ThreadEntity_ConfirmedInput{ConfirmedInput: &historypb.ThreadConfirmedInput{HarnessMessageId: input.HarnessMessageID, OriginCommandIds: slices.Clone(input.OriginCommandIDs), TurnId: input.TurnID, InputRef: ref(&input.Text)}}
+		e.Entity = &historypb.SessionViewEntity_ConfirmedInput{ConfirmedInput: &historypb.SessionViewConfirmedInput{HarnessMessageId: input.HarnessMessageID, OriginCommandIds: slices.Clone(input.OriginCommandIDs), TurnId: input.TurnID, InputRef: ref(&input.Text)}}
 		rows = append(rows, e)
 	}
 	for _, segment := range result.LifecycleUpserts {
 		e := entity(segment.ProjectionEpoch, fmt.Sprint(segment.Cursor), segment.Cursor, segment.RevisionCursor)
-		e.Entity = &historypb.ThreadEntity_Lifecycle{Lifecycle: &historypb.ThreadLifecycle{Event: segment.Event}}
+		e.Entity = &historypb.SessionViewEntity_Lifecycle{Lifecycle: &historypb.SessionViewLifecycle{Event: segment.Event}}
 		rows = append(rows, e)
 	}
 	for _, command := range result.CommandUpserts {
@@ -86,13 +86,13 @@ func OrderedEntityRows(id uuid.UUID, result ProjectionBatch, extents map[Payload
 		}
 		buildErr = errors.Join(buildErr, validateOutcome(command.Outcome))
 		e := entity(command.ProjectionEpoch, command.CommandID, command.AdmissionCursor, revision)
-		e.Entity = &historypb.ThreadEntity_Command{Command: &historypb.ThreadCommand{Operation: command.Operation, Outcome: command.Outcome, OutcomeCursor: command.OutcomeCursor, OutcomeReason: command.OutcomeReason, RequestedValue: command.RequestedValue, InputRef: ref(command.Input)}}
+		e.Entity = &historypb.SessionViewEntity_Command{Command: &historypb.SessionViewCommand{Operation: command.Operation, Outcome: command.Outcome, OutcomeCursor: command.OutcomeCursor, OutcomeReason: command.OutcomeReason, RequestedValue: command.RequestedValue, InputRef: ref(command.Input)}}
 		rows = append(rows, e)
 	}
 	if buildErr != nil {
 		return nil, buildErr
 	}
-	slices.SortFunc(rows, func(a, b *historypb.ThreadEntity) int {
+	slices.SortFunc(rows, func(a, b *historypb.SessionViewEntity) int {
 		ka, _ := EntityKindOf(a)
 		kb, _ := EntityKindOf(b)
 		return cmp.Or(cmp.Compare(a.Cursor, b.Cursor), cmp.Compare(ka, kb), cmp.Compare(a.EntityId, b.EntityId))

@@ -1,4 +1,4 @@
-"""Read and write canonical ThreadEntity binary protobuf from the indexed storage columns."""
+"""Read and write canonical SessionViewEntity binary protobuf from the indexed storage columns."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from google.protobuf.message import Message
 from agentplane.history_service.api import history_service_pb2
 
 
-def thread_entity_from_record(record: Mapping[str, Any] | object) -> history_service_pb2.ThreadEntity:
+def session_view_entity_from_record(record: Mapping[str, Any] | object) -> history_service_pb2.SessionViewEntity:
     """Parse one stored row into its generated, typed entity message."""
 
     def get(name: str) -> Any:
@@ -18,11 +18,11 @@ def thread_entity_from_record(record: Mapping[str, Any] | object) -> history_ser
 
     entity_kind = str(get("entity_kind"))
     if entity_kind not in ("item", "command", "lifecycle", "confirmed_input", "view_state"):
-        raise ValueError(f"unknown stored ThreadEntity kind {entity_kind!r}")
+        raise ValueError(f"unknown stored SessionViewEntity kind {entity_kind!r}")
     state = get("state")
     if not isinstance(state, bytes):
         raise ValueError("expected binary entity state")
-    entity = history_service_pb2.ThreadEntity(
+    entity = history_service_pb2.SessionViewEntity(
         session_id=str(get("thread_id")),
         projection_epoch=str(get("projection_epoch")),
         entity_id=str(get("entity_id")),
@@ -34,16 +34,16 @@ def thread_entity_from_record(record: Mapping[str, Any] | object) -> history_ser
     return entity
 
 
-def thread_entity_variant(entity: history_service_pb2.ThreadEntity) -> Message:
+def session_view_entity_variant(entity: history_service_pb2.SessionViewEntity) -> Message:
     """Return the oneof submessage stored in the row's binary protobuf ``state`` column."""
     variant = entity.WhichOneof("entity")
     if variant is None:
-        raise ValueError("ThreadEntity has no entity variant")
+        raise ValueError("SessionViewEntity has no entity variant")
     value = getattr(entity, variant)
     if not isinstance(value, Message):
-        raise TypeError(f"ThreadEntity variant {variant!r} is not a message")
+        raise TypeError(f"SessionViewEntity variant {variant!r} is not a message")
     return value
 
 
-def thread_entity_state_bytes(entity: history_service_pb2.ThreadEntity) -> bytes:
-    return thread_entity_variant(entity).SerializeToString()
+def session_view_entity_state_bytes(entity: history_service_pb2.SessionViewEntity) -> bytes:
+    return session_view_entity_variant(entity).SerializeToString()

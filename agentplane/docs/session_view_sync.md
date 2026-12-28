@@ -49,7 +49,7 @@ flowchart LR
 
 - **History** commits each pushed batch of Events, then serves it. Its Go fold
   (`history_service/internal/sessionfold/`) still writes fold rows: Session summaries come from
-  `thread_history_summary` and `thread_checkpoint`, and `ReadThreadEntities` and
+  `thread_history_summary` and `thread_checkpoint`, and `ReadSessionViewEntities` and
   `ReadEntityEvidence` read the rows. They go with the History representation change
   ([`JOURNAL_REPRESENTATION_DESIGN`](../plans/task_dag.md#journal_representation_design--history-as-stored-journals)).
 - **The App** serves History's reads to the browser over binary Connect under `/upstream/history/`,
@@ -57,7 +57,7 @@ flowchart LR
   App. The App sets its `Agentplane-Cache-Account` header on `ListSessionTurns`, the browser's first
   read of a Session.
 - **The browser's window** (`frontend/sessions/history_sync/window.ts`) holds Events and folds
-  them with `sessions/fold/session_fold.ts` into the same `ThreadEntity` rows History's fold writes,
+  them with `sessions/fold/session_fold.ts` into the same `SessionViewEntity` rows History's fold writes,
   so the row views render either. Both folds are held to `sessionfold/golden.json`.
 
 A fold change ships with the frontend: the cache holds Events, and the new fold reads them. No

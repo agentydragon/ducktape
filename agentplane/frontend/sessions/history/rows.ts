@@ -7,21 +7,22 @@
  * its own line) stands alone and ends whichever it interrupts.
  */
 import { ItemKind, TurnStatus, type Event } from "../../../proto/event_pb";
-import type { ThreadEntity } from "../../../history_service/api/history_service_pb";
+import type { SessionViewEntity } from "../../../history_service/api/history_service_pb";
 
 /** A row is identified by its first entity: its key and reading anchor stay put while later steps
  * stream into a run or group. */
 export type HistoryRow =
-  | { kind: "entity"; entities: [ThreadEntity] }
-  | { kind: "run"; entities: [ThreadEntity, ...ThreadEntity[]]; contents: RunContent[] }
-  | { kind: "setup"; entities: [ThreadEntity, ...ThreadEntity[]] }
-  | { kind: "lifecycle_group"; entities: [ThreadEntity, ...ThreadEntity[]] };
+  | { kind: "entity"; entities: [SessionViewEntity] }
+  | { kind: "run"; entities: [SessionViewEntity, ...SessionViewEntity[]]; contents: RunContent[] }
+  | { kind: "setup"; entities: [SessionViewEntity, ...SessionViewEntity[]] }
+  | { kind: "lifecycle_group"; entities: [SessionViewEntity, ...SessionViewEntity[]] };
 
 /** Ordered content of a run: ordinary tool items and consecutive reasoning items kept together. */
 export type RunContent =
-  { kind: "item"; entity: ThreadEntity } | { kind: "reasoning_group"; entities: [ThreadEntity, ...ThreadEntity[]] };
+  | { kind: "item"; entity: SessionViewEntity }
+  | { kind: "reasoning_group"; entities: [SessionViewEntity, ...SessionViewEntity[]] };
 
-function setupObservation(entity: ThreadEntity) {
+function setupObservation(entity: SessionViewEntity) {
   if (entity.entity.case !== "lifecycle") return undefined;
   const observation = entity.entity.value.event?.observation;
   switch (observation?.case) {
@@ -36,7 +37,7 @@ function setupObservation(entity: ThreadEntity) {
 }
 
 /** Summarize setup while decoding its recent lines. Expansion retains the original events. */
-export function setupPreview(entities: readonly ThreadEntity[]): { summary: string; lines: string[] } {
+export function setupPreview(entities: readonly SessionViewEntity[]): { summary: string; lines: string[] } {
   const recent: { text: string; order: number }[] = [];
   const streams = {
     stdout: { decoder: new TextDecoder(), line: "", pendingReturn: false, order: 0 },
@@ -99,16 +100,16 @@ export function setupPreview(entities: readonly ThreadEntity[]): { summary: stri
   return { summary: outcome ?? "Thread setup running", lines };
 }
 
-function itemKind(entity: ThreadEntity): ItemKind | null {
+function itemKind(entity: SessionViewEntity): ItemKind | null {
   return entity.entity.case === "item" ? entity.entity.value.kind : null;
 }
 
-function runStep(entity: ThreadEntity): boolean {
+function runStep(entity: SessionViewEntity): boolean {
   const kind = itemKind(entity);
   return kind === ItemKind.TOOL_CALL || kind === ItemKind.REASONING;
 }
 
-function appendRunContent(contents: RunContent[], entity: ThreadEntity): void {
+function appendRunContent(contents: RunContent[], entity: SessionViewEntity): void {
   if (itemKind(entity) !== ItemKind.REASONING) {
     contents.push({ kind: "item", entity });
     return;
@@ -200,14 +201,14 @@ export function lifecyclePresentation(event: Event): LifecyclePresentation {
 
 /** A lifecycle entity plain enough to fold into a group: no alert to show and nothing beyond its
  * one-line label. */
-function groupableLifecycle(entity: ThreadEntity): boolean {
+function groupableLifecycle(entity: SessionViewEntity): boolean {
   if (entity.entity.case !== "lifecycle" || !entity.entity.value.event) return false;
   const { prominent, diagnostic } = lifecyclePresentation(entity.entity.value.event);
   return !prominent && diagnostic === null;
 }
 
 /** `segments` in cursor order. */
-export function historyRows(segments: readonly ThreadEntity[]): HistoryRow[] {
+export function historyRows(segments: readonly SessionViewEntity[]): HistoryRow[] {
   const rows: HistoryRow[] = [];
   for (const entity of segments) {
     const last = rows.at(-1);
@@ -234,7 +235,7 @@ export function historyRows(segments: readonly ThreadEntity[]): HistoryRow[] {
 }
 
 /** The key of the row an entity starts. */
-export function entityRowKey(entity: ThreadEntity): string {
+export function entityRowKey(entity: SessionViewEntity): string {
   return `${entity.entity.case}:${entity.entityId}`;
 }
 
@@ -244,7 +245,7 @@ export function rowKey(row: HistoryRow): string {
 
 /** "12 tool calls, 3 reasoning steps": each kind counted separately, so a mixed run reads at a
  * glance without claiming a false total. */
-export function summarizeRun(entities: readonly ThreadEntity[]): string {
+export function summarizeRun(entities: readonly SessionViewEntity[]): string {
   const toolCalls = entities.filter((entity) => itemKind(entity) === ItemKind.TOOL_CALL).length;
   const reasoning = entities.filter((entity) => itemKind(entity) === ItemKind.REASONING).length;
   const parts: string[] = [];
@@ -255,7 +256,7 @@ export function summarizeRun(entities: readonly ThreadEntity[]): string {
 
 /** "Turn started, Harness started, Turn completed": each grouped entity's own label, comma-joined
  * in the order they happened. */
-export function summarizeLifecycleGroup(entities: readonly ThreadEntity[]): string {
+export function summarizeLifecycleGroup(entities: readonly SessionViewEntity[]): string {
   return entities
     .map((entity) =>
       entity.entity.case === "lifecycle" && entity.entity.value.event

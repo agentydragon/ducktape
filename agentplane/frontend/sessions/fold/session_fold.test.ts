@@ -5,12 +5,12 @@ import {
   BodyCutSchema,
   BodyField,
   CursorRangeSchema,
-  ThreadCommandOutcome,
-  ThreadFeedStatus,
-  type ThreadEntity,
-  ThreadEntitySchema,
-  type ThreadItem,
-  type ThreadPayloadReference,
+  SessionViewCommandOutcome,
+  SessionViewFeedStatus,
+  type SessionViewEntity,
+  SessionViewEntitySchema,
+  type SessionViewItem,
+  type SessionViewPayloadReference,
 } from "../../../history_service/api/history_service_pb";
 import golden from "../../../history_service/internal/sessionfold/golden.json";
 import { Operation } from "../../../proto/command_pb";
@@ -33,19 +33,23 @@ function folded(...entries: EventEntry[]): SessionFold {
   return fold;
 }
 
-function row(fold: SessionFold, kind: NonNullable<ThreadEntity["entity"]["case"]>, entityId: string): ThreadEntity {
+function row(
+  fold: SessionFold,
+  kind: NonNullable<SessionViewEntity["entity"]["case"]>,
+  entityId: string
+): SessionViewEntity {
   const found = fold.rows.find((candidate) => candidate.entity.case === kind && candidate.entityId === entityId);
   if (found === undefined) throw new Error(`no ${kind} row ${entityId}`);
   return found;
 }
 
-function item(fold: SessionFold, itemId: string): ThreadItem {
+function item(fold: SessionFold, itemId: string): SessionViewItem {
   const found = row(fold, "item", itemId).entity;
   if (found.case !== "item") throw new Error(`${itemId} is not an item`);
   return found.value;
 }
 
-function references(entity: ThreadEntity): (ThreadPayloadReference | undefined)[] {
+function references(entity: SessionViewEntity): (SessionViewPayloadReference | undefined)[] {
   switch (entity.entity.case) {
     case "item":
       return [entity.entity.value.textRef, entity.entity.value.argumentsRef, entity.entity.value.outputRef];
@@ -65,7 +69,7 @@ function seen(fold: SessionFold): Map<string, JsonValue> {
       return [
         `${entity.entity.case}/${entity.entityId}`,
         {
-          row: toJson(ThreadEntitySchema, entity),
+          row: toJson(SessionViewEntitySchema, entity),
           bodies: bodies.map((body) => body ?? null),
           evidence: fold.evidence(entity).map(String),
         },
@@ -126,7 +130,7 @@ describe("a failing entry", () => {
     const view = row(fold, "viewState", "current");
     expect(view.cursor).toBe(1n);
     expect(view.entity.case === "viewState" && view.entity.value.operational).toMatchObject({
-      status: ThreadFeedStatus.FAILED,
+      status: SessionViewFeedStatus.FAILED,
       lastVerifiedCursor: 1n,
       feedError: { cursor: 2n },
     });
@@ -144,7 +148,7 @@ describe("a failing entry", () => {
     expect(fold.failure).toBeNull();
     const command = row(fold, "command", "test-ghost").entity;
     expect(command.case === "command" && command.value).toMatchObject({
-      outcome: ThreadCommandOutcome.NOOP,
+      outcome: SessionViewCommandOutcome.NOOP,
       outcomeCursor: 2n,
       outcomeReason: "test-reason",
     });
@@ -193,7 +197,7 @@ it("keeps an input's confirmed effect when a blocked queue later fails it", () =
   const command = row(fold, "command", "test-input");
   expect(command.entity.case === "command" && command.entity.value).toMatchObject({
     operation: Operation.SUBMIT_INPUT,
-    outcome: ThreadCommandOutcome.EFFECTED,
+    outcome: SessionViewCommandOutcome.EFFECTED,
     outcomeCursor: 2n,
   });
   expect(command.entity.case === "command" && command.entity.value.outcomeReason).toBeUndefined();

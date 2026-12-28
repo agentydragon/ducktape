@@ -39,10 +39,10 @@ from agentplane.env.e2e.testing.process import RunningRunner, kill_harness
 from agentplane.grpc.calls import ServiceError
 from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.api import history_service_pb2
-from agentplane.history_service.fold.models import ThreadCheckpoint, ThreadEntity, ThreadPayloadChunk
+from agentplane.history_service.fold.models import SessionViewCheckpoint, SessionViewEntity, SessionViewPayloadChunk
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
-from agentplane.history_service.testing.protojson import thread_entity_from_record
+from agentplane.history_service.testing.protojson import session_view_entity_from_record
 from agentplane.proto import command_pb2, event_log_pb2, event_pb2, session_pb2
 from agentplane.testing.retry import assertion_attempts
 from agentplane.testing.scripted_model import ScriptedModel, ShellCall, Text
@@ -176,30 +176,36 @@ def _turn_completed_for_command(
 
 async def _folded_items(
     history: History, thread_id: str
-) -> tuple[dict[str, history_service_pb2.ThreadEntity], list[ThreadPayloadChunk]]:
+) -> tuple[dict[str, history_service_pb2.SessionViewEntity], list[SessionViewPayloadChunk]]:
     """The current item rows and payload chunks from the History Service's thread fold."""
     async with history.sessions() as session:
-        checkpoint = await session.get(ThreadCheckpoint, UUID(thread_id))
+        checkpoint = await session.get(SessionViewCheckpoint, UUID(thread_id))
         if checkpoint is None:
             return {}, []
         rows = await session.scalars(
-            select(ThreadEntity).where(
-                ThreadEntity.thread_id == UUID(thread_id),
-                ThreadEntity.projection_epoch == checkpoint.projection_epoch,
-                ThreadEntity.entity_kind == "item",
+            select(SessionViewEntity).where(
+                SessionViewEntity.thread_id == UUID(thread_id),
+                SessionViewEntity.projection_epoch == checkpoint.projection_epoch,
+                SessionViewEntity.entity_kind == "item",
             )
         )
         chunks = await session.scalars(
-            select(ThreadPayloadChunk).where(
-                ThreadPayloadChunk.thread_id == UUID(thread_id),
-                ThreadPayloadChunk.projection_epoch == checkpoint.projection_epoch,
+            select(SessionViewPayloadChunk).where(
+                SessionViewPayloadChunk.thread_id == UUID(thread_id),
+                SessionViewPayloadChunk.projection_epoch == checkpoint.projection_epoch,
             )
         )
-        return {row.entity_id: thread_entity_from_record(row) for row in rows}, list(chunks)
+        return {row.entity_id: session_view_entity_from_record(row) for row in rows}, list(chunks)
 
 
-def _folded_body(chunks: list[ThreadPayloadChunk], reference: history_service_pb2.ThreadPayloadReference) -> str:
-    field = history_service_pb2.ThreadPayloadField.Name(reference.field).removeprefix("THREAD_PAYLOAD_FIELD_").lower()
+def _folded_body(
+    chunks: list[SessionViewPayloadChunk], reference: history_service_pb2.SessionViewPayloadReference
+) -> str:
+    field = (
+        history_service_pb2.SessionViewPayloadField.Name(reference.field)
+        .removeprefix("SESSION_VIEW_PAYLOAD_FIELD_")
+        .lower()
+    )
     indexed = {
         chunk.chunk_index: chunk.text
         for chunk in chunks
@@ -215,8 +221,8 @@ def _folded_body(chunks: list[ThreadPayloadChunk], reference: history_service_pb
 async def _wait_for_folded_items(
     history: History,
     thread_id: str,
-    matches: Callable[[dict[str, history_service_pb2.ThreadEntity], list[ThreadPayloadChunk]], bool],
-) -> tuple[dict[str, history_service_pb2.ThreadEntity], list[ThreadPayloadChunk]]:
+    matches: Callable[[dict[str, history_service_pb2.SessionViewEntity], list[SessionViewPayloadChunk]], bool],
+) -> tuple[dict[str, history_service_pb2.SessionViewEntity], list[SessionViewPayloadChunk]]:
     async for attempt in assertion_attempts(timeout=10, interval=0.2):
         with attempt:
             items, chunks = await _folded_items(history, thread_id)

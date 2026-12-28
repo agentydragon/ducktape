@@ -34,7 +34,7 @@ import {
   SessionActivitySchema,
   type SessionActivity,
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
-import { FeedStatus, type ThreadEntity } from "../../history_service/api/history_service_pb";
+import { FeedStatus, type SessionViewEntity } from "../../history_service/api/history_service_pb";
 import { type SessionListItem } from "../sessions/inventory";
 import { identities } from "./identities";
 import { interleavedRows } from "./session_rows";
@@ -53,7 +53,7 @@ export const RETAINED_IDENTITY_RECORDS: Map<string, string> = new Map([
 ]);
 
 export type EnvironmentSessionFixtureState = {
-  sessionViewRows: (sessionId: string) => ThreadEntity[];
+  sessionViewRows: (sessionId: string) => SessionViewEntity[];
   mapSession: (session: SessionListItem) => SessionListItem;
 };
 

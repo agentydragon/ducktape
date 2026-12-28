@@ -14,9 +14,9 @@ import { RetainedDisclosure, useRetainedDisclosure } from "../../../../util/fron
 import {
   ReadEntityEvidenceRequestSchema,
   ReadNativeFramesRequestSchema,
-  type ThreadEntity,
+  type SessionViewEntity,
 } from "../../../history_service/api/history_service_pb";
-import { threadEntityKey, threadEntityKind } from "./entity";
+import { threadEntityKey, sessionViewEntityKind } from "./entity";
 import "./evidence.css";
 
 /** The epoch of History's own fold, which evidence reads name: the Session summary's. The rows the
@@ -39,7 +39,7 @@ function EvidenceFramesPage({
   observationCursor,
 }: {
   sessionId: string;
-  entity: ThreadEntity;
+  entity: SessionViewEntity;
   observationCursor: string;
 }): JSX.Element {
   const client = useQueryClient();
@@ -49,7 +49,7 @@ function EvidenceFramesPage({
       "thread-native-frames",
       sessionId,
       projectionEpoch,
-      threadEntityKind(entity),
+      sessionViewEntityKind(entity),
       entity.entityId,
       observationCursor,
     ],
@@ -113,9 +113,13 @@ function EvidenceFramesPage({
   );
 }
 
-function EvidenceFrames(props: { sessionId: string; entity: ThreadEntity; observationCursor: string }): JSX.Element {
+function EvidenceFrames(props: {
+  sessionId: string;
+  entity: SessionViewEntity;
+  observationCursor: string;
+}): JSX.Element {
   const { entity } = props;
-  const id = `${entity.projectionEpoch}:${threadEntityKind(entity)}:${entity.entityId}:frames:${props.observationCursor}`;
+  const id = `${entity.projectionEpoch}:${sessionViewEntityKind(entity)}:${entity.entityId}:frames:${props.observationCursor}`;
   return (
     <RetainedDisclosure
       id={id}
@@ -131,11 +135,11 @@ function EvidenceFrames(props: { sessionId: string; entity: ThreadEntity; observ
   );
 }
 
-function EvidencePageView({ sessionId, entity }: { sessionId: string; entity: ThreadEntity }): JSX.Element {
+function EvidencePageView({ sessionId, entity }: { sessionId: string; entity: SessionViewEntity }): JSX.Element {
   const client = useQueryClient();
   const projectionEpoch = useProjectionEpoch();
   const options = infiniteQueryOptions({
-    queryKey: ["thread-evidence", sessionId, projectionEpoch, threadEntityKind(entity), entity.entityId],
+    queryKey: ["thread-evidence", sessionId, projectionEpoch, sessionViewEntityKind(entity), entity.entityId],
     initialPageParam: "0",
     gcTime: 0,
     staleTime: 0,
@@ -215,8 +219,8 @@ function EvidencePageView({ sessionId, entity }: { sessionId: string; entity: Th
   );
 }
 
-function evidenceDisclosure(entity: ThreadEntity): string {
-  return `${entity.projectionEpoch}:${threadEntityKind(entity)}:${entity.entityId}:evidence`;
+function evidenceDisclosure(entity: SessionViewEntity): string {
+  return `${entity.projectionEpoch}:${sessionViewEntityKind(entity)}:${entity.entityId}:evidence`;
 }
 
 /** An icon, not a disclosure row, so it adds no height to its card: it sits in the card's header
@@ -230,7 +234,7 @@ export function EvidenceToggle({
   placement = "overlay",
   style,
 }: {
-  entity: ThreadEntity;
+  entity: SessionViewEntity;
   placement?: "overlay" | "inline" | "bubble";
   style?: CSSProperties;
 }): JSX.Element {
@@ -261,7 +265,7 @@ export function revealEvidenceOnTap(event: MouseEvent<HTMLElement>): void {
   owner?.setAttribute(INSPECTION_REVEALED, "");
 }
 
-export function EvidencePanel({ sessionId, entity }: { sessionId: string; entity: ThreadEntity }): JSX.Element {
+export function EvidencePanel({ sessionId, entity }: { sessionId: string; entity: SessionViewEntity }): JSX.Element {
   const id = evidenceDisclosure(entity);
   const [open] = useRetainedDisclosure(id);
   return open ? (

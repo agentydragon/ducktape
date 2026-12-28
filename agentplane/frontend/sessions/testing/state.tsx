@@ -3,12 +3,12 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { act } from "react";
 
 import {
-  ThreadEntitySchema,
-  ThreadFeedStatus,
-  ThreadPayloadField,
-  ThreadPayloadReferenceSchema,
-  type ThreadEntity,
-  type ThreadPayloadReference,
+  SessionViewEntitySchema,
+  SessionViewFeedStatus,
+  SessionViewPayloadField,
+  SessionViewPayloadReferenceSchema,
+  type SessionViewEntity,
+  type SessionViewPayloadReference,
   FeedStatus,
   type SessionSummary,
   SessionSummarySchema,
@@ -246,16 +246,16 @@ export const THREAD: SessionListItem = sessionListFixture({
 
 export function viewState({
   harness = "running",
-  status = ThreadFeedStatus.ACTIVE,
+  status = SessionViewFeedStatus.ACTIVE,
   model = "test-model",
   activeTurn = null,
 }: {
   harness?: string | null;
-  status?: ThreadFeedStatus;
+  status?: SessionViewFeedStatus;
   model?: string | null;
   activeTurn?: string | null;
-} = {}): ThreadEntity {
-  return create(ThreadEntitySchema, {
+} = {}): SessionViewEntity {
+  return create(SessionViewEntitySchema, {
     sessionId: THREAD.metadata.sessionId,
     projectionEpoch: "test-epoch",
     entityId: "current",
@@ -287,8 +287,8 @@ export function sessionPageState({
   windowError = null,
   error = null,
 }: {
-  rows?: ThreadEntity[];
-  held?: ThreadEntity[];
+  rows?: SessionViewEntity[];
+  held?: SessionViewEntity[];
   caughtUp?: boolean;
   /** How long a window that has not caught up has been catching up, when its reads are not failing. */
   catchingUpFor?: number;
@@ -318,8 +318,8 @@ export function sessionPageState({
   };
 }
 
-export function reference(ownerId: string, field: ThreadPayloadField): ThreadPayloadReference {
-  return create(ThreadPayloadReferenceSchema, {
+export function reference(ownerId: string, field: SessionViewPayloadField): SessionViewPayloadReference {
+  return create(SessionViewPayloadReferenceSchema, {
     projectionEpoch: "test-epoch",
     ownerCursor: 1n,
     ownerId,
@@ -330,8 +330,8 @@ export function reference(ownerId: string, field: ThreadPayloadField): ThreadPay
   });
 }
 
-export function entity(value: MessageInitShape<typeof ThreadEntitySchema>["entity"]): ThreadEntity {
-  return create(ThreadEntitySchema, {
+export function entity(value: MessageInitShape<typeof SessionViewEntitySchema>["entity"]): SessionViewEntity {
+  return create(SessionViewEntitySchema, {
     sessionId: "test-thread",
     projectionEpoch: "test-epoch",
     entityId: "test-entity",
@@ -355,7 +355,7 @@ export function serving(
     useHistory: () => empty,
     useCommandRows: () => [],
     usePayload: ({ ownerId, field }) => {
-      const storedField = ThreadPayloadField[field].toLowerCase();
+      const storedField = SessionViewPayloadField[field].toLowerCase();
       const key = `${ownerId}:${storedField}`;
       const retry = stopped.get(key);
       if (retry) return { body: null, error: "test read failure", retry };

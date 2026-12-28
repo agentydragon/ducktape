@@ -16,8 +16,8 @@ import {
   type ReadEventBodiesResponse,
   type ReadSessionEventsRequestSchema,
   type ReadSessionEventsResponse,
-  type ThreadEntity,
-  type ThreadPayloadReference,
+  type SessionViewEntity,
+  type SessionViewPayloadReference,
 } from "../../../history_service/api/history_service_pb";
 import { type EventSchema, ItemKind } from "../../../proto/event_pb";
 import { type EventEntry, EventEntrySchema } from "../../../proto/event_log_pb";
@@ -121,7 +121,7 @@ function shown(view: HistoryWindow): string[] {
   return view.getState().rows.map((row) => `${row.entity.case}/${row.entityId}`);
 }
 
-function textOf(view: HistoryWindow, itemId: string): ThreadPayloadReference {
+function textOf(view: HistoryWindow, itemId: string): SessionViewPayloadReference {
   const row = view.getState().held.find((entity) => entity.entity.case === "item" && entity.entityId === itemId);
   const reference = row?.entity.case === "item" ? row.entity.value.textRef : undefined;
   if (reference === undefined) throw new Error(`no text of ${itemId}`);
@@ -328,7 +328,7 @@ it("reads the commands it does not hold, however old", async () => {
   });
   view.selectCommands(["test-command"]);
   await vi.waitFor(() =>
-    expect(view.getState().held.map((row: ThreadEntity) => `${row.entity.case}/${row.entityId}`)).toContain(
+    expect(view.getState().held.map((row: SessionViewEntity) => `${row.entity.case}/${row.entityId}`)).toContain(
       "command/test-command"
     )
   );

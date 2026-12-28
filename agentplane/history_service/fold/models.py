@@ -1,4 +1,4 @@
-"""Readers' mirror of the thread fold's projection tables, keyed by public Session ID.
+"""Readers' mirror of the Session fold's projection tables, keyed by public Session ID.
 
 The History Service's Go fold writes the tables and `history_service/migrations` (Goose) owns their schema;
 app tests read and seed rows through these classes. The tables carry no foreign key.
@@ -20,11 +20,11 @@ class Base(DeclarativeBase):
     pass
 
 
-class ThreadCheckpoint(Base):
-    """One source/epoch-owned materialized prefix for a Thread.
+class SessionViewCheckpoint(Base):
+    """One source/epoch-owned materialized prefix for a Session.
 
-    `thread_id` alone keys this row, and `ThreadStore.record` refuses an entry whose
-    `origin.source_id` disagrees with the prefix, so this is the one place a Thread's runner
+    `thread_id` alone keys this row, and `History.record` refuses an entry whose
+    `origin.source_id` disagrees with the prefix, so this is the one place a Session's runner
     source is stored: every other fold table is scoped by `(thread_id, projection_epoch)` and
     reads its source from here.
     """
@@ -41,8 +41,8 @@ class ThreadCheckpoint(Base):
     through_cursor: Mapped[int] = mapped_column(BigInteger)
 
 
-class ThreadEntity(Base):
-    """The mutable current row consumed by the thread view shape."""
+class SessionViewEntity(Base):
+    """The mutable current row consumed by the Session view shape."""
 
     __tablename__ = "thread_entity"
     __table_args__ = (
@@ -74,16 +74,16 @@ class ThreadEntity(Base):
     cursor: Mapped[int] = mapped_column(BigInteger)
     revision_cursor: Mapped[int] = mapped_column(BigInteger)
     pending: Mapped[bool] = mapped_column(Boolean)
-    # Binary protobuf for the matching ThreadEntity oneof submessage.
+    # Binary protobuf for the matching SessionViewEntity oneof submessage.
     state: Mapped[bytes]
-    # A dense position in the thread, assigned once and never revised, over every kind rather than
-    # only the rendered ones -- so a range of it is every row in that stretch of the thread,
+    # A dense position in the Session view, assigned once and never revised, over every kind rather than
+    # only the rendered ones -- so a range of it is every row in that stretch of the Session view,
     # whatever it is. A cursor cannot stand in: how many rows a cursor range covers
     # depends on how densely a turn packs them, so only an index gives fixed-size pages.
     entity_index: Mapped[int] = mapped_column(BigInteger)
 
 
-class ThreadPayloadManifest(Base):
+class SessionViewPayloadManifest(Base):
     """An immutable exact field revision; chunks are owned by its generation."""
 
     __tablename__ = "thread_payload_manifest"
@@ -99,7 +99,7 @@ class ThreadPayloadManifest(Base):
     content_bytes: Mapped[int] = mapped_column(BigInteger)
 
 
-class ThreadPayloadChunk(Base):
+class SessionViewPayloadChunk(Base):
     """A UTF-8 fragment, immutable within a payload generation."""
 
     __tablename__ = "thread_payload_chunk"
@@ -115,7 +115,7 @@ class ThreadPayloadChunk(Base):
     text: Mapped[str] = mapped_column(JSON)
 
 
-class ThreadEvidence(Base):
+class SessionViewEvidence(Base):
     __tablename__ = "thread_evidence"
 
     thread_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
@@ -124,7 +124,7 @@ class ThreadEvidence(Base):
     observation_cursor: Mapped[int] = mapped_column(BigInteger, primary_key=True)
 
 
-class ThreadNativeLink(Base):
+class SessionViewNativeLink(Base):
     __tablename__ = "thread_native_link"
 
     thread_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)

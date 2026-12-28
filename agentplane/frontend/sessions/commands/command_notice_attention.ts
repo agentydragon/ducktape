@@ -10,7 +10,7 @@ import { Operation } from "../../../proto/command_pb";
 import { displayableError } from "../../transport/client";
 import { acknowledgeCommandNotice, getCommandNoticeAcknowledgements } from "./command_notice_client";
 import type { LocalCommand } from "./local_commands";
-import { ThreadCommandOutcome, type ThreadEntity } from "../../../history_service/api/history_service_pb";
+import { SessionViewCommandOutcome, type SessionViewEntity } from "../../../history_service/api/history_service_pb";
 
 /** Read immediately and on return to the tab. Superseded reads must ignore late results. */
 export function refreshNoticeReads(read: (signal: AbortSignal) => void): () => void {
@@ -37,12 +37,12 @@ export function noticeKey(notice: Revision): string {
     : JSON.stringify([notice.commandId, notice.receiptVersion?.toString()]);
 }
 
-export function executionNotice(row: ThreadEntity): CommandNoticeRevision | undefined {
+export function executionNotice(row: SessionViewEntity): CommandNoticeRevision | undefined {
   if (row.entity.case !== "command") return;
   const { operation, outcome } = row.entity.value;
   if (
-    outcome !== ThreadCommandOutcome.FAILED &&
-    !(operation === Operation.SUBMIT_INPUT && outcome === ThreadCommandOutcome.NOOP)
+    outcome !== SessionViewCommandOutcome.FAILED &&
+    !(operation === Operation.SUBMIT_INPUT && outcome === SessionViewCommandOutcome.NOOP)
   )
     return;
   const cursor = row.entity.value.outcomeCursor;
