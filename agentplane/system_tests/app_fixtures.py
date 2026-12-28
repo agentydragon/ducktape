@@ -62,11 +62,11 @@ async def client(
         finally:
             report = request.node.stash.get(_CALL_REPORT, None)
             if request.node.get_closest_marker("vm_sandboxes") is not None or (report is not None and report.failed):
-                for uid in opened.opened_sandbox_uids:
+                for uid in opened.opened_environment_uids:
                     with phase_tracer.start_as_current_span(
                         "system_test.diagnostics", attributes={"sandbox.uid": str(uid)}
                     ):
-                        await native_artifacts.capture(opened, sandbox_uid=uid)
+                        await native_artifacts.capture(opened, environment_uid=uid)
 
 
 @pytest.fixture

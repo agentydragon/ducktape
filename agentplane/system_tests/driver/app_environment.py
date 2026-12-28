@@ -135,7 +135,7 @@ async def environment_scope(
                 identity = await create_scenario_identity(cluster, name, sets)
                 request.acting_identity_uid = identity["uid"]
                 try:
-                    created = await client.create_sandbox(request)
+                    created = await client.create_environment(request)
                 except httpx.HTTPStatusError as error:
                     # A definite refusal means no Sandbox references this Identity. Timeouts and
                     # throttling may hide an accepted create, so leave the Identity for recovery.
@@ -240,7 +240,7 @@ async def wait_until_running(client: Client, target: EnvironmentRef) -> environm
         last_status: dict[str, object] | None = None
         last_view: environment_service_pb2.EnvironmentDescriptor | None = None
         try:
-            async with deadline, aclosing(client.sandbox_snapshots()) as snapshots:
+            async with deadline, aclosing(client.environment_snapshots()) as snapshots:
                 async for snapshot in snapshots:
                     candidates = [row for row in snapshot if row.name == name]
                     observed = next((row for row in candidates if row.uid == expected_uid), None)
@@ -286,13 +286,16 @@ async def suspend_and_delete(cluster: Cluster, client: Client, name: str, uid: s
             reraise=True,
         ):
             with attempt:
-                await client.suspend_sandbox(target)
+                await client.suspend_environment(target)
         cleanup.add_event("suspend.accepted")
         # Deletion admission reads effective mode, which the controller publishes after the spec write.
         delete_requested = False
         last_snapshot = None
         try:
-            async with asyncio.timeout(ENVIRONMENT_READY_SECONDS), aclosing(client.sandbox_snapshots()) as snapshots:
+            async with (
+                asyncio.timeout(ENVIRONMENT_READY_SECONDS),
+                aclosing(client.environment_snapshots()) as snapshots,
+            ):
                 async for snapshot in snapshots:
                     last_snapshot = snapshot
                     view = next((view for view in snapshot if view.name == name), None)
@@ -314,7 +317,7 @@ async def suspend_and_delete(cluster: Cluster, client: Client, name: str, uid: s
                         and view.observed_state.stop_stage != "Quiescing"
                     ):
                         cleanup.add_event("suspended")
-                        await client.delete_sandbox(target)
+                        await client.delete_environment(target)
                         cleanup.add_event("delete.accepted")
                         # The delete response only accepts the request. Keep controllers and kubelet alive
                         # until the finalizer has removed the VM/Pod and released its volumes.

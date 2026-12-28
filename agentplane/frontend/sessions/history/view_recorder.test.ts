@@ -5,7 +5,7 @@ import { sessionViewRecorder } from "./view_recorder";
 
 describe("Agentplane Session view User Timing", () => {
   afterEach(() => {
-    delete window.__agentplaneThreadViewMarksEnabled;
+    delete window.__agentplaneSessionViewMarksEnabled;
     vi.unstubAllGlobals();
   });
 
@@ -15,9 +15,9 @@ describe("Agentplane Session view User Timing", () => {
     sessionViewRecorder.mark({ kind: "load-older" });
     expect(mark).not.toHaveBeenCalled();
 
-    window.__agentplaneThreadViewMarksEnabled = true;
+    window.__agentplaneSessionViewMarksEnabled = true;
     sessionViewRecorder.mark({ kind: "follow", following: false, reason: "wheel-up" });
-    expect(mark).toHaveBeenCalledWith("agentplane:thread-view:follow", {
+    expect(mark).toHaveBeenCalledWith("agentplane:session-view:follow", {
       detail: { kind: "follow", following: false, reason: "wheel-up" },
     });
   });

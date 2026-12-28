@@ -67,3 +67,25 @@ func TestPatternTimeoutStopsLaterAutoApproval(t *testing.T) {
 		t.Fatalf("normal mismatch did not allow later rule: %T", got)
 	}
 }
+
+func TestProviderMatchesPolicyAcrossActionAliases(t *testing.T) {
+	for _, tc := range []struct {
+		name, requestName, listedName string
+	}{
+		{"legacy request and exact RPC policy", "read_mailbox", "ReadMailbox"},
+		{"exact RPC request and legacy policy", "ReadMailbox", "read_mailbox"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			action := store.ActionIdentity{Group: "sessions", Name: tc.requestName}
+			policy := Policy{
+				Actions: map[string]sets.Set[string]{action.Group: sets.New(tc.listedName)},
+				Kind:    ExactActions{},
+			}
+			bindings := []Binding{{PolicySets: []PolicySet{{Policies: []reader.NumberedRule[Policy]{{Number: 0, Rule: policy}}}}}}
+			decision := NewProvider(nil).Decide(t.Context(), bindings, action, nil, nil, "read_mailbox", "ReadMailbox")
+			if _, ok := decision.(Allow); !ok {
+				t.Fatalf("policy for alias %q did not allow request %q: %#v", tc.listedName, tc.requestName, decision)
+			}
+		})
+	}
+}

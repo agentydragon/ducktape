@@ -40,14 +40,14 @@
   - [Runtime and app consumers](plans/environment_uid_consumers.md): `sandbox_uid` in
     `env/api/executor.proto` (`SandboxIncarnationChanged`); `sandbox_identity{,_uid}_metadata_key` in `app/public_config.proto`.
   - RPCs and messages named for Sandbox: `RevokeSandboxPolicyBinding`
-    (`policy/api/policy_service.proto`); `ListSandboxPresets`,
-    `GetSandboxForm`, `SandboxPreset` and `NewSandboxDefaults` (`app/`); `SandboxDestination`
+    (`policy/api/policy_service.proto`); `ListEnvironmentPresets`,
+    `GetEnvironmentForm`, `EnvironmentPreset` and `NewEnvironmentDefaults` (`app/`); `SandboxDestination`
     (`proto/identity.proto`).
   - Dispatcher columns: `mailbox_entry.sender_sandbox{,_uid}` and the `environment_name`/`sandbox_uid`
     columns ([baseline](controlplane/session_dispatcher/migrations/00056_baseline.sql)). Rename them in new
     migrations that old and new replicas can both run against.
   - Decide one noun, Session or Thread, for the same object across the APIs.
-  - Settings fields (`sandbox_namespace`, `NewSandboxDefaults`, `env/config.proto`'s `Sandbox`). Settings
+  - Settings fields (`sandbox_namespace`, `NewEnvironmentDefaults`, `env/config.proto`'s `Sandbox`). Settings
     files are keyed by field name.
 
 - [ ] Recheck staging query plans after applying the candidate indexes. Before the first GitHub

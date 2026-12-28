@@ -35,8 +35,8 @@ import { Fragment, type JSX, useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import { displayableError } from "../transport/client";
-import { getSandboxForm, listSandboxPresets } from "../app_config/client";
-import { type NewSandboxDefaults, type SandboxPreset } from "../../app/public_config_pb";
+import { getEnvironmentForm, listEnvironmentPresets } from "../app_config/client";
+import { type NewEnvironmentDefaults, type EnvironmentPreset } from "../../app/public_config_pb";
 import { IdleSuspendField, IdleSuspendInput } from "./idle_suspend";
 import { ConfirmDelete, deletable, deleting, lifecycleKey, SuspendResume } from "./lifecycle";
 import { environmentInventoryFresh, useRequiredEnvironmentsLive } from "./live";
@@ -112,11 +112,11 @@ const EMPTY_FORM: NewEnvironmentForm = {
 };
 /** The form fields the app's starting wake and idle suspension values fill; a preset leaves them alone. */
 type DefaultFields = Pick<NewEnvironmentForm, "wake_on_send" | "idle_suspend_after_seconds">;
-function defaultFields(defaults: NewSandboxDefaults): DefaultFields {
+function defaultFields(defaults: NewEnvironmentDefaults): DefaultFields {
   return { wake_on_send: defaults.wakeOnSend, idle_suspend_after_seconds: idleSuspendAfterSeconds(defaults) };
 }
 /** The app's starting idle suspension, in whole seconds; null starts it at never. */
-function idleSuspendAfterSeconds(defaults: NewSandboxDefaults): number | null {
+function idleSuspendAfterSeconds(defaults: NewEnvironmentDefaults): number | null {
   return defaults.idleSuspendAfter ? Number(defaults.idleSuspendAfter.seconds) : null;
 }
 // The picked preset, in the URL like the environment page's tab, so a launch form can be linked to.
@@ -133,7 +133,7 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
     wake_on_send: false,
     idle_suspend_after_seconds: null,
   });
-  const [presets, setPresets] = useState<SandboxPreset[]>([]);
+  const [presets, setPresets] = useState<EnvironmentPreset[]>([]);
   const [selectedPreset, setSelectedPreset] = useState<string | null>(null);
   const storage = useLaunchStorage();
   const { reset: resetStorage } = storage;
@@ -181,7 +181,7 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
 
   /** Fill the Environment creation fields from a preset; session defaults remain app configuration. */
   const pickPreset = useCallback(
-    (preset: SandboxPreset | null) => {
+    (preset: EnvironmentPreset | null) => {
       setSelectedPreset(preset?.name ?? null);
       resetStorage(preset?.workspace, preset?.harnessStore);
       setForm((current) => ({
@@ -204,8 +204,8 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
   useEffect(() => {
     void (async () => {
       try {
-        const environmentForm = await getSandboxForm();
-        const fields = defaultFields(environmentForm.newSandboxDefaults);
+        const environmentForm = await getEnvironmentForm();
+        const fields = defaultFields(environmentForm.newEnvironmentDefaults);
         setPolicySets(environmentForm.policySets);
         setDefaults(fields);
         setForm((current) => ({ ...current, ...fields }));
@@ -213,7 +213,7 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
         setError(displayableError(failure));
       }
       try {
-        setPresets((await listSandboxPresets()).presets);
+        setPresets((await listEnvironmentPresets()).presets);
       } catch (failure) {
         setError(displayableError(failure));
       }

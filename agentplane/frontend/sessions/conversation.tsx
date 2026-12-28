@@ -585,7 +585,7 @@ function ConversationBody({
       <Stack
         style={{ flex: 1, minHeight: 0 }}
         data-projection-cursor={view?.revisionCursor.toString()}
-        data-thread-catchup={history.caughtUp || history.error ? undefined : "true"}
+        data-session-catchup={history.caughtUp || history.error ? undefined : "true"}
       >
         {previous && (
           <Group justify="center" gap="xs">

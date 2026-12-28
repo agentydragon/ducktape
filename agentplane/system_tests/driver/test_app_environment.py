@@ -80,7 +80,7 @@ def _target(name: str, uid: str) -> identity_pb2.EnvironmentTarget:
 
 def _create_targets(client: Client, *names: str) -> list[identity_pb2.EnvironmentTarget]:
     created = [_target(name, str(uuid4())) for name in names]
-    cast(AsyncMock, client.create_sandbox).side_effect = created
+    cast(AsyncMock, client.create_environment).side_effect = created
     return created
 
 
@@ -130,11 +130,11 @@ async def test_readiness_accepts_an_already_ready_sandbox_from_initial_inventory
         finally:
             closed = True
 
-    client.sandbox_snapshots.return_value = snapshots()
+    client.environment_snapshots.return_value = snapshots()
 
     assert await app_environment.wait_until_running(client, view) is view
 
-    client.sandbox_snapshots.assert_called_once_with()
+    client.environment_snapshots.assert_called_once_with()
     assert closed
 
 
@@ -147,7 +147,7 @@ async def test_readiness_waits_for_a_later_ready_snapshot() -> None:
         "readiness-test", uid, ready=True, operating_mode="OPERATING_MODE_SUSPENDED"
     )
 
-    client.sandbox_snapshots.return_value = _inventory([suspended_ready_condition], [not_ready], [ready])
+    client.environment_snapshots.return_value = _inventory([suspended_ready_condition], [not_ready], [ready])
 
     assert await app_environment.wait_until_running(client, ready) is ready
 
@@ -159,7 +159,7 @@ async def test_readiness_propagates_a_lost_inventory_source() -> None:
         yield []
         raise RuntimeError("environment watch source failed")
 
-    client.sandbox_snapshots.return_value = snapshots()
+    client.environment_snapshots.return_value = snapshots()
     with pytest.raises(RuntimeError, match="source failed"):
         await app_environment.wait_until_running(client, _target("readiness-test", str(uuid4())))
 
@@ -170,7 +170,7 @@ async def test_readiness_rejects_a_replaced_sandbox_incarnation() -> None:
     replacement = _environment("readiness-test", str(uuid4()), ready=True)
     expected = identity_pb2.EnvironmentTarget(name="readiness-test", uid=expected_uid)
 
-    client.sandbox_snapshots.return_value = _inventory([replacement])
+    client.environment_snapshots.return_value = _inventory([replacement])
 
     with pytest.raises(EnvironmentNotReadyError, match="has been replaced"):
         await app_environment.wait_until_running(client, expected)
@@ -190,7 +190,7 @@ async def test_readiness_timeout_closes_the_watch(monkeypatch: pytest.MonkeyPatc
         finally:
             closed = True
 
-    client.sandbox_snapshots.return_value = snapshots()
+    client.environment_snapshots.return_value = snapshots()
 
     with pytest.raises(EnvironmentNotReadyError) as raised:
         await app_environment.wait_until_running(client, view)
@@ -203,7 +203,7 @@ async def test_readiness_timeout_closes_the_watch(monkeypatch: pytest.MonkeyPatc
 async def test_readiness_reports_last_view_when_inventory_ends_before_ready() -> None:
     client = create_autospec(Client, instance=True)
     view = _environment("readiness-test", str(uuid4()), ready=False)
-    client.sandbox_snapshots.return_value = _inventory([], [view])
+    client.environment_snapshots.return_value = _inventory([], [view])
 
     with pytest.raises(EnvironmentNotReadyError, match="inventory stream ended") as raised:
         await app_environment.wait_until_running(client, view)
@@ -240,11 +240,11 @@ async def test_cleanup_waits_for_effective_suspension_and_actual_deletion(
                 ("OPERATING_MODE_SUSPENDED", "Quiescing"),
                 ("OPERATING_MODE_SUSPENDED", "Stopped"),
             ]:
-                client.delete_sandbox.assert_not_awaited()
+                client.delete_environment.assert_not_awaited()
                 view = _environment("owned-test-sandbox", uid, ready=False, operating_mode=mode)
                 view.observed_state.stop_stage = stage
                 yield [view]
-            client.delete_sandbox.assert_awaited_once_with(
+            client.delete_environment.assert_awaited_once_with(
                 identity_pb2.EnvironmentTarget(name="owned-test-sandbox", uid=uid)
             )
             deletion_observed = True
@@ -252,7 +252,7 @@ async def test_cleanup_waits_for_effective_suspension_and_actual_deletion(
         finally:
             closed = True
 
-    client.sandbox_snapshots.return_value = snapshots()
+    client.environment_snapshots.return_value = snapshots()
     # The caller-scoped Environment watch can remove an item before the controller removes its record.
     find_environment.side_effect = [_environment("owned-test-sandbox", uid, ready=False), None]
 
@@ -260,9 +260,9 @@ async def test_cleanup_waits_for_effective_suspension_and_actual_deletion(
     assert find_environment.await_args_list == [call("owned-test-sandbox")] * 2
 
     assert client.mock_calls == [
-        call.suspend_sandbox(identity_pb2.EnvironmentTarget(name="owned-test-sandbox", uid=uid)),
-        call.sandbox_snapshots(),
-        call.delete_sandbox(identity_pb2.EnvironmentTarget(name="owned-test-sandbox", uid=uid)),
+        call.suspend_environment(identity_pb2.EnvironmentTarget(name="owned-test-sandbox", uid=uid)),
+        call.environment_snapshots(),
+        call.delete_environment(identity_pb2.EnvironmentTarget(name="owned-test-sandbox", uid=uid)),
     ]
     assert closed
     assert deletion_observed
@@ -275,29 +275,29 @@ async def test_cleanup_repeats_uid_scoped_suspend_after_unavailable(
     target = _target("owned-test-sandbox", str(uuid4()))
     request = httpx.Request("POST", "https://app.test.invalid/SuspendEnvironment")
     unavailable = httpx.HTTPStatusError("unavailable", request=request, response=httpx.Response(503, request=request))
-    client.suspend_sandbox.side_effect = [unavailable, None]
-    client.sandbox_snapshots.return_value = _inventory(
+    client.suspend_environment.side_effect = [unavailable, None]
+    client.environment_snapshots.return_value = _inventory(
         [_environment(target.name, target.uid, ready=False, operating_mode="OPERATING_MODE_SUSPENDED")], []
     )
 
     await suspend_and_delete(cluster, client, target.name, target.uid)
-    assert client.suspend_sandbox.await_args_list == [call(target), call(target)]
-    client.delete_sandbox.assert_awaited_once_with(target)
+    assert client.suspend_environment.await_args_list == [call(target), call(target)]
+    client.delete_environment.assert_awaited_once_with(target)
 
 
 async def test_cleanup_propagates_suspend_refusal(cluster: Cluster) -> None:
     client = create_autospec(Client, instance=True)
     target = _target("owned-test-sandbox", str(uuid4()))
     request = httpx.Request("POST", "https://app.test.invalid/SuspendEnvironment")
-    client.suspend_sandbox.side_effect = httpx.HTTPStatusError(
+    client.suspend_environment.side_effect = httpx.HTTPStatusError(
         "forbidden", request=request, response=httpx.Response(403, request=request)
     )
 
     with pytest.raises(httpx.HTTPStatusError, match="forbidden"):
         await suspend_and_delete(cluster, client, target.name, target.uid)
-    client.suspend_sandbox.assert_awaited_once_with(target)
-    client.sandbox_snapshots.assert_not_called()
-    client.delete_sandbox.assert_not_awaited()
+    client.suspend_environment.assert_awaited_once_with(target)
+    client.environment_snapshots.assert_not_called()
+    client.delete_environment.assert_not_awaited()
 
 
 async def test_cleanup_fences_replacement_after_inventory_removal(
@@ -306,24 +306,24 @@ async def test_cleanup_fences_replacement_after_inventory_removal(
     client = create_autospec(Client, instance=True)
     uid = str(uuid4())
 
-    client.sandbox_snapshots.return_value = _inventory(
+    client.environment_snapshots.return_value = _inventory(
         [_environment("owned-test-sandbox", uid, ready=False, operating_mode="OPERATING_MODE_SUSPENDED")], []
     )
     find_environment.return_value = _environment("owned-test-sandbox", str(uuid4()), ready=False)
     with pytest.raises(EnvironmentNotReadyError, match="has been replaced"):
         await suspend_and_delete(cluster, client, "owned-test-sandbox", uid)
-    client.delete_sandbox.assert_awaited_once_with(_target("owned-test-sandbox", uid))
+    client.delete_environment.assert_awaited_once_with(_target("owned-test-sandbox", uid))
 
 
 async def test_cleanup_does_not_delete_a_replacement_sandbox(cluster: Cluster) -> None:
     client = create_autospec(Client, instance=True)
 
-    client.sandbox_snapshots.return_value = _inventory(
+    client.environment_snapshots.return_value = _inventory(
         [_environment("owned-test-sandbox", str(uuid4()), ready=False, operating_mode="OPERATING_MODE_SUSPENDED")]
     )
     with pytest.raises(EnvironmentNotReadyError, match="has been replaced"):
         await suspend_and_delete(cluster, client, "owned-test-sandbox", str(uuid4()))
-    client.delete_sandbox.assert_not_awaited()
+    client.delete_environment.assert_not_awaited()
 
 
 async def test_cleanup_bounds_a_watch_that_stops_making_progress(
@@ -341,10 +341,10 @@ async def test_cleanup_bounds_a_watch_that_stops_making_progress(
         finally:
             closed = True
 
-    client.sandbox_snapshots.return_value = snapshots()
+    client.environment_snapshots.return_value = snapshots()
     with pytest.raises(TimeoutError):
         await suspend_and_delete(cluster, client, "owned-test-sandbox", str(uuid4()))
-    client.delete_sandbox.assert_not_awaited()
+    client.delete_environment.assert_not_awaited()
     assert closed
 
 
@@ -357,13 +357,13 @@ async def test_cleanup_does_not_retry_an_authorization_refusal_or_delete(cluster
         raise refused
         yield  # pragma: no cover
 
-    client.sandbox_snapshots.return_value = snapshots()
+    client.environment_snapshots.return_value = snapshots()
 
     with pytest.raises(httpx.HTTPStatusError):
         await suspend_and_delete(cluster, client, "owned-test-sandbox", str(uuid4()))
 
-    client.sandbox_snapshots.assert_called_once()
-    client.delete_sandbox.assert_not_awaited()
+    client.environment_snapshots.assert_called_once()
+    client.delete_environment.assert_not_awaited()
 
 
 _OWNER_NAMES = ("owned-0", "owned-1")

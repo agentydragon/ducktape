@@ -40,23 +40,23 @@ def lifecycle(monkeypatch: pytest.MonkeyPatch) -> list[LifecycleEvent]:
         del base_url, token
         assert isinstance(dispatcher, SessionDispatcherClient)
         client = create_autospec(Client, instance=True)
-        client.opened_sandbox_uids = set()
+        client.opened_environment_uids = set()
 
         async def create(spec: environment_service_pb2.CreateEnvironmentRequest) -> identity_pb2.EnvironmentTarget:
             assert spec.acting_identity_uid == f"identity-{spec.name}"
             view = views[spec.name] = environment_service_pb2.EnvironmentDescriptor(name=spec.name, uid=str(uuid4()))
             view.observed_state.runner_credential_kind = "Pod"
-            client.opened_sandbox_uids.add(view.uid)
+            client.opened_environment_uids.add(view.uid)
             return identity_pb2.EnvironmentTarget(name=view.name, uid=view.uid)
 
         async def close(opened: Client) -> None:
             events.extend(
                 LifecycleEvent("client-close", view.name)
                 for view in views.values()
-                if view.uid in opened.opened_sandbox_uids
+                if view.uid in opened.opened_environment_uids
             )
 
-        client.create_sandbox.side_effect = create
+        client.create_environment.side_effect = create
         try:
             yield cast(Client, client)
         finally:
@@ -77,8 +77,8 @@ def lifecycle(monkeypatch: pytest.MonkeyPatch) -> list[LifecycleEvent]:
         assert target.uid == views[target.name].uid
         return views[target.name]
 
-    async def capture(client: Client, *, sandbox_uid: str) -> None:
-        (view,) = [view for view in views.values() if view.uid == sandbox_uid]
+    async def capture(client: Client, *, environment_uid: str) -> None:
+        (view,) = [view for view in views.values() if view.uid == environment_uid]
         events.append(LifecycleEvent("diagnostics", view.name))
 
     async def delete(cluster: Cluster, client: Client, name: str, uid: str) -> None:
@@ -148,7 +148,7 @@ async def test_failure_still_releases_every_created_guest_and_closes_client(
         monkeypatch.setattr(app_environment, "wait_until_running", ready)
     elif failure == "diagnostics":
 
-        async def capture(client: Client, *, sandbox_uid: str) -> None:
+        async def capture(client: Client, *, environment_uid: str) -> None:
             raise RuntimeError("diagnostics")
 
         monkeypatch.setattr(native_artifacts, "capture", capture)

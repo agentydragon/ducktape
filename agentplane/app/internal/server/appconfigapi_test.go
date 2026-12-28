@@ -52,24 +52,24 @@ func TestAppConfigConnectRoutesUseProtoJSONAndCallerAuthentication(t *testing.T)
 				},
 				LangfuseSearch: &publicconfig.LangfuseSearch{
 					BaseUrl: proto.String("https://langfuse.example.test/"), ProjectId: proto.String("fixture-project"),
-					SessionMetadataKey: proto.String("session"), SandboxIdentityMetadataKey: proto.String("identity"),
-					SandboxIdentityUidMetadataKey: proto.String("identity_uid"),
+					SessionMetadataKey: proto.String("session"), EnvironmentIdentityMetadataKey: proto.String("identity"),
+					EnvironmentIdentityUidMetadataKey: proto.String("identity_uid"),
 				},
 				Headlamp: &publicconfig.Headlamp{BaseUrl: proto.String("https://headlamp.example.test/"), ClusterName: proto.String("fixture")},
 			},
-			ThreadPresets: map[string]*publicconfig.ThreadPreset{
+			SessionPresets: map[string]*publicconfig.SessionPreset{
 				"default": {
 					Harness: sessionpb.Harness_HARNESS_CODEX.Enum(), Model: proto.String("model-a"), Cwd: proto.String("/workspace"),
 					Instructions: proto.String(""), SetupScript: proto.String(""),
 				},
 			},
-			SandboxPresetList: []*publicconfig.SandboxPreset{
+			EnvironmentPresetList: []*publicconfig.EnvironmentPreset{
 				{
 					Name: proto.String("work"), Title: proto.String("Work"), Template: proto.String("linux"), InboxTags: []string{"team"},
-					ThreadPreset: proto.String("default"),
+					SessionPreset: proto.String("default"),
 				},
 			},
-			NewSandboxDefaults: &publicconfig.NewSandboxDefaults{WakeOnSend: proto.Bool(true), IdleSuspendAfter: durationpb.New(15 * time.Minute)},
+			NewEnvironmentDefaults: &publicconfig.NewEnvironmentDefaults{WakeOnSend: proto.Bool(true), IdleSuspendAfter: durationpb.New(15 * time.Minute)},
 		},
 	}
 	server := newHTTPServer(authentication)
@@ -79,9 +79,9 @@ func TestAppConfigConnectRoutesUseProtoJSONAndCallerAuthentication(t *testing.T)
 
 	for _, procedure := range []string{
 		appb.AppService_ListModels_FullMethodName,
-		appb.AppService_ListSandboxPresets_FullMethodName,
+		appb.AppService_ListEnvironmentPresets_FullMethodName,
 		appb.AppService_GetFrontendConfig_FullMethodName,
-		appb.AppService_GetSandboxForm_FullMethodName,
+		appb.AppService_GetEnvironmentForm_FullMethodName,
 	} {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, appConnectRequest("/upstream/app"+procedure))
@@ -99,16 +99,16 @@ func TestAppConfigConnectRoutesUseProtoJSONAndCallerAuthentication(t *testing.T)
 			want:      `{"grouping":{"groups":[{"id":"local","displayName":"Local","models":["model-a"]}]},"models":[{"model":"model-a","displayName":"Model A","reasoningEfforts":["low","high"],"defaultReasoningEffort":"high"}],"harnesses":[{"harness":"HARNESS_CLAUDE"},{"harness":"HARNESS_CODEX","models":["model-a"]}]}`,
 		},
 		{
-			procedure: appb.AppService_ListSandboxPresets_FullMethodName,
-			want:      `{"presets":[{"name":"work","title":"Work","template":"linux","inboxTags":["team"],"threadPreset":"default"}],"threadPresets":{"default":{"harness":"HARNESS_CODEX","model":"model-a","cwd":"/workspace","instructions":"","setupScript":""}}}`,
+			procedure: appb.AppService_ListEnvironmentPresets_FullMethodName,
+			want:      `{"presets":[{"name":"work","title":"Work","template":"linux","inboxTags":["team"],"sessionPreset":"default"}],"sessionPresets":{"default":{"harness":"HARNESS_CODEX","model":"model-a","cwd":"/workspace","instructions":"","setupScript":""}}}`,
 		},
 		{
 			procedure: appb.AppService_GetFrontendConfig_FullMethodName,
-			want:      `{"frontendConfig":{"authoredThreads":true,"traceSearch":{"grafanaBaseUrl":"https://grafana.example.test/","tempoDatasourceUid":"fixture-tempo","deploymentEnvironment":"fixture"},"langfuseSearch":{"baseUrl":"https://langfuse.example.test/","projectId":"fixture-project","sessionMetadataKey":"session","sandboxIdentityMetadataKey":"identity","sandboxIdentityUidMetadataKey":"identity_uid"},"headlamp":{"baseUrl":"https://headlamp.example.test/","clusterName":"fixture"}}}`,
+			want:      `{"frontendConfig":{"authoredThreads":true,"traceSearch":{"grafanaBaseUrl":"https://grafana.example.test/","tempoDatasourceUid":"fixture-tempo","deploymentEnvironment":"fixture"},"langfuseSearch":{"baseUrl":"https://langfuse.example.test/","projectId":"fixture-project","sessionMetadataKey":"session","environmentIdentityMetadataKey":"identity","environmentIdentityUidMetadataKey":"identity_uid"},"headlamp":{"baseUrl":"https://headlamp.example.test/","clusterName":"fixture"}}}`,
 		},
 		{
-			procedure: appb.AppService_GetSandboxForm_FullMethodName,
-			want:      `{"policySets":["alpha","zeta"],"newSandboxDefaults":{"wakeOnSend":true,"idleSuspendAfter":"900s"}}`,
+			procedure: appb.AppService_GetEnvironmentForm_FullMethodName,
+			want:      `{"policySets":["alpha","zeta"],"newEnvironmentDefaults":{"wakeOnSend":true,"idleSuspendAfter":"900s"}}`,
 		},
 	} {
 		request := appConnectRequest("/upstream/app" + test.procedure)
@@ -162,11 +162,11 @@ func TestEnvironmentFormReturnsUnavailableWhenPolicyServiceFails(t *testing.T) {
 	server := newHTTPServer(authentication)
 	policySets := &appConfigPolicySetNames{err: errors.New("policy backend unavailable")}
 	apphttp.NewAppConfigHandler(settings.Config{}, policySets).RegisterRoutes(server)
-	request := appConnectRequest("/upstream/app" + appb.AppService_GetSandboxForm_FullMethodName)
+	request := appConnectRequest("/upstream/app" + appb.AppService_GetEnvironmentForm_FullMethodName)
 	fixture.Authorize(request)
 	response := httptest.NewRecorder()
 	server.Handler(authentication).ServeHTTP(response, request)
 	if response.Code != http.StatusServiceUnavailable {
-		t.Fatalf("GetSandboxForm status = %d, want 503; body: %s", response.Code, response.Body.String())
+		t.Fatalf("GetEnvironmentForm status = %d, want 503; body: %s", response.Code, response.Body.String())
 	}
 }

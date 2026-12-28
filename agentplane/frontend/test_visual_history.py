@@ -104,8 +104,8 @@ async def test_switching_to_short_thread_keeps_history_compact(view: VisualPage,
 async def test_single_tool_expansion_reserves_height(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_session(RUNNING_SESSION)
     page = view.page
-    row = page.locator('[data-thread-anchor="7"]')
-    following = page.locator('[data-thread-anchor="10"]')
+    row = page.locator('[data-session-anchor="7"]')
+    following = page.locator('[data-session-anchor="10"]')
     await expect(row.locator(".ui-disclosure-summary")).to_have_count(1)
     control = row.locator(
         ".transcript-step-details > .ui-disclosure-item > .ui-disclosure-heading > .ui-disclosure-summary"
@@ -362,8 +362,10 @@ async def test_realistic_rollout_call(completed_rollout: VisualPage, expanded_ou
         await expect(output).to_have_attribute("data-expanded", "true")
         history = page.get_by_role("region", name="Session history")
         run_steps = page.locator(".transcript-steps").first
-        run_anchor = await run_steps.evaluate("element => element.closest('[data-thread-anchor]').dataset.threadAnchor")
-        run_card = history.locator(f'[data-thread-anchor="{run_anchor}"] > .ui-collapsible-card')
+        run_anchor = await run_steps.evaluate(
+            "element => element.closest('[data-session-anchor]').dataset.sessionAnchor"
+        )
+        run_card = history.locator(f'[data-session-anchor="{run_anchor}"] > .ui-collapsible-card')
         run_heading = run_card.locator(":scope > .ui-disclosure > .ui-disclosure-item > .ui-disclosure-heading")
         call_heading = call.locator(":scope > .ui-disclosure-item > .ui-disclosure-heading")
         output_heading = call.locator(".agentplane-output-disclosure > .ui-disclosure-item > .ui-disclosure-heading")
@@ -522,7 +524,7 @@ async def test_lifecycle_group_expands_in_order(view: VisualPage, app: Agentplan
     group = page.locator(".ui-disclosure-summary").filter(has_text="Turn started, Harness started, Turn completed")
     await group.click()
     await expect(group).to_have_attribute("aria-expanded", "true")
-    labels = page.locator('[data-thread-anchor="10"] .transcript-inspection-owner').get_by_text(
+    labels = page.locator('[data-session-anchor="10"] .transcript-inspection-owner').get_by_text(
         re.compile(r"^(Turn started|Harness started|Turn completed)$")
     )
     await expect(labels).to_have_text(["Turn started", "Harness started", "Turn completed"])

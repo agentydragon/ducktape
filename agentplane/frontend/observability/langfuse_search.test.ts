@@ -30,7 +30,7 @@ it("escapes configured filter keys and metadata values before the outer URL enco
   const adversarial: LangfuseSearch = {
     ...settings,
     projectId: "project;one,west",
-    sandboxIdentityMetadataKey: "metadata.agentplane;untrusted,identity",
+    environmentIdentityMetadataKey: "metadata.agentplane;untrusted,identity",
   };
   const url = new URL(
     langfuseEnvironmentTraceUrl(adversarial, {
@@ -62,7 +62,7 @@ it("uses the Langfuse origin when the configured base URL has no path", () => {
 it("does not build an Environment filter when Identity metadata keys are absent", () => {
   expect(
     langfuseEnvironmentTraceUrl(
-      { ...settings, sandboxIdentityMetadataKey: "", sandboxIdentityUidMetadataKey: "" },
+      { ...settings, environmentIdentityMetadataKey: "", environmentIdentityUidMetadataKey: "" },
       { name: "ready-environment-identity", uid: "00000000-0000-4000-8000-000000000001" }
     )
   ).toBeNull();
@@ -71,7 +71,7 @@ it("does not build an Environment filter when Identity metadata keys are absent"
 it("does not build an Environment filter with only one Identity metadata key", () => {
   expect(
     langfuseEnvironmentTraceUrl(
-      { ...settings, sandboxIdentityUidMetadataKey: "" },
+      { ...settings, environmentIdentityUidMetadataKey: "" },
       { name: "ready-environment-identity", uid: "00000000-0000-4000-8000-000000000001" }
     )
   ).toBeNull();

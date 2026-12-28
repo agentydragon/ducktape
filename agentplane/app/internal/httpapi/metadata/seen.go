@@ -1,4 +1,4 @@
-package threads
+package metadata
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 
 	apppb "github.com/agentydragon/ducktape/agentplane/app/api/appservicepb"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/httpapi"
-	threadstore "github.com/agentydragon/ducktape/agentplane/app/internal/threads"
+	metadatastore "github.com/agentydragon/ducktape/agentplane/app/internal/metadata"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -25,7 +25,7 @@ func (h *Handler) MarkThreadSeen(ctx context.Context, r *apppb.MarkThreadSeenReq
 	if r.SeenChange <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "Expected a positive change number")
 	}
-	scope := threadstore.OperatorScope{Operator: operator, ThreadID: id}
+	scope := metadatastore.OperatorScope{Operator: operator, ThreadID: id}
 	if err := h.store.AdvanceThreadSeen(ctx, scope, r.SeenChange); err != nil {
 		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Could not save read position", err)
 	}
@@ -45,7 +45,7 @@ func (h *Handler) SetThreadTitle(ctx context.Context, r *apppb.SetThreadTitleReq
 	if utf8.RuneCountInString(title) > 200 || strings.ContainsRune(title, 0) {
 		return nil, status.Error(codes.InvalidArgument, "Invalid Thread title")
 	}
-	scope := threadstore.OperatorScope{Operator: operator, ThreadID: id}
+	scope := metadatastore.OperatorScope{Operator: operator, ThreadID: id}
 	if err := h.store.SetThreadTitle(ctx, scope, title); err != nil {
 		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Could not save Thread title", err)
 	}

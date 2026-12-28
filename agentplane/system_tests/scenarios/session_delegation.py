@@ -100,7 +100,7 @@ async def an_identity_drives_a_session_it_was_granted(
     )
     assert opened.state == action_service_pb2.ACTION_STATE_SUCCEEDED, opened
     await _verify_action_replay(delegator, str(opened.id))
-    await client.wait_for_thread_projection(UUID(session_id), timeout_s=RUNNER_ANSWERS_SECONDS)
+    await client.wait_for_session_view(UUID(session_id), timeout_s=RUNNER_ANSWERS_SECONDS)
     command_id = str(uuid4())
     sent = await delegator.submit(
         "sessions",
@@ -121,7 +121,7 @@ async def an_identity_drives_a_session_it_was_granted(
     assert own.state == action_service_pb2.ACTION_STATE_SUCCEEDED, own
     async for attempt in exception_attempts(timeout=TURN_SECONDS, interval=1):
         with attempt:
-            thread = await client.wait_for_thread_projection(UUID(session_id), timeout_s=RUNNER_ANSWERS_SECONDS)
+            thread = await client.wait_for_session_view(UUID(session_id), timeout_s=RUNNER_ANSWERS_SECONDS)
             assert thread.last_turn_status == "TURN_STATUS_COMPLETED", thread
 
     waited = await delegator.submit(
@@ -160,7 +160,7 @@ async def an_identity_drives_a_session_it_was_granted(
 async def _verify_action_replay(agent: ScriptedAgent, request_id: str) -> None:
     """Subscribe after completion. Keep the turn open until the replay is acknowledged, so the notice
     wakes no new turn."""
-    session = str(agent.agent.thread_id)
+    session = str(agent.agent.session_id)
     body = json.dumps(
         {
             "sessionId": session,

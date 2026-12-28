@@ -29,11 +29,11 @@ from cluster.cdk8s.agentplane.actions_staging_policies import (
 )
 from cluster.cdk8s.agentplane.app_settings import (
     DUCKTAPE_PR_INSTRUCTIONS,
+    environment_preset,
+    environment_preset_named,
     langfuse_search,
-    sandbox_preset,
-    sandbox_preset_named,
+    session_preset,
     settings,
-    thread_preset,
 )
 from cluster.cdk8s.agentplane.egress import (
     BUILDBUDDY_POLICY,
@@ -55,8 +55,8 @@ from cluster.cdk8s.monitoring.grafana_instance import GRAFANA_BASE_URL, TEMPO_DA
 from model_catalog.catalog import BASALT_MUSE, GPT6_LUNA_RESPONSES
 from util.urls import HttpEndpointUrl
 
-_THREAD_PRESET_FINANCE_AGENT_CODEX = "finance-agent-codex"
-_THREAD_PRESET_HAKU_CODEX = "haku-codex"
+_SESSION_PRESET_FINANCE_AGENT_CODEX = "finance-agent-codex"
+_SESSION_PRESET_HAKU_CODEX = "haku-codex"
 _HAKU_THREAD_SETUP = Path(__file__).with_name("haku_thread_setup.sh").read_text(encoding="utf-8")
 _DUCKTAPE_THREAD_SETUP = Path(__file__).with_name("ducktape_thread_setup.sh").read_text(encoding="utf-8")
 _FINANCE_AGENT_INSTRUCTIONS = "\n\n".join(
@@ -105,7 +105,7 @@ def config(
         namespace=namespace,
         sandbox_template=sandbox_template,
         runtime_catalog=runtime,
-        thread_preset_codex_model=GPT6_LUNA_RESPONSES,
+        session_preset_codex_model=GPT6_LUNA_RESPONSES,
         action_federation=action_federation,
         connection_service_url=connection_service_url,
         app_origin=app_origin,
@@ -147,8 +147,8 @@ def config(
     # TODO(#9121): consider switching Haku back to a Claude default after validating the
     # Antigravity routes and their quotas in Agentplane. Existing Haku Threads retain
     # their existing harness; this preset affects new sessions only.
-    cfg.thread_presets[_THREAD_PRESET_HAKU_CODEX].CopyFrom(
-        thread_preset(
+    cfg.session_presets[_SESSION_PRESET_HAKU_CODEX].CopyFrom(
+        session_preset(
             title="Haku",
             harness=session_pb2.HARNESS_CENTRAL_SAMPLER,
             model=BASALT_MUSE.id,
@@ -180,8 +180,8 @@ def config(
             setup_script=_HAKU_THREAD_SETUP,
         )
     )
-    cfg.sandbox_preset_list.append(
-        sandbox_preset(
+    cfg.environment_preset_list.append(
+        environment_preset(
             name="haku",
             title="Haku",
             template=sandbox_template,
@@ -196,12 +196,12 @@ def config(
                 DUCKTAPE_PR_FAILED_JOBS_SET,
                 *_launch_sets("haku", namespace=namespace),
             ],
-            thread_preset=_THREAD_PRESET_HAKU_CODEX,
+            session_preset=_SESSION_PRESET_HAKU_CODEX,
             # Each new Thread gets its own haku-state and ducktape checkout.
         )
     )
-    cfg.thread_presets[_THREAD_PRESET_FINANCE_AGENT_CODEX].CopyFrom(
-        thread_preset(
+    cfg.session_presets[_SESSION_PRESET_FINANCE_AGENT_CODEX].CopyFrom(
+        session_preset(
             title="Finance agent / Codex",
             harness=session_pb2.HARNESS_CODEX,
             model=GPT6_LUNA_RESPONSES.id,
@@ -212,8 +212,8 @@ def config(
             setup_script=_FINANCE_AGENT_THREAD_SETUP,
         )
     )
-    cfg.sandbox_preset_list.append(
-        sandbox_preset(
+    cfg.environment_preset_list.append(
+        environment_preset(
             name="finance-agent",
             title="Finance agent",
             template=sandbox_template,
@@ -236,49 +236,49 @@ def config(
                 GAFFER_PRIVATE_BRANCH_AND_PR_CREATION_SET,
                 *_launch_sets("finance-agent", namespace=namespace),
             ],
-            thread_preset=_THREAD_PRESET_FINANCE_AGENT_CODEX,
+            session_preset=_SESSION_PRESET_FINANCE_AGENT_CODEX,
         )
     )
     for preset in ("public-coder", "finance-agent"):
-        sandbox_preset_named(cfg, preset).policy_sets.append(DUCKTAPE_PR_FAILED_JOBS_SET)
-    public_coder = sandbox_preset_named(cfg, "public-coder")
-    thread = cfg.thread_presets["public-coder-ducktape-codex"]
-    thread.CopyFrom(cfg.thread_presets[public_coder.thread_preset])
+        environment_preset_named(cfg, preset).policy_sets.append(DUCKTAPE_PR_FAILED_JOBS_SET)
+    public_coder = environment_preset_named(cfg, "public-coder")
+    thread = cfg.session_presets["public-coder-ducktape-codex"]
+    thread.CopyFrom(cfg.session_presets[public_coder.session_preset])
     thread.title = "Public coder / ducktape / Codex"
     thread.setup_script = _DUCKTAPE_THREAD_SETUP
     thread.instructions += "\n\n" + Path(__file__).with_name("ducktape_container_instructions.md").read_text().strip()
-    sandbox = cfg.sandbox_preset_list.add()
+    sandbox = cfg.environment_preset_list.add()
     sandbox.CopyFrom(public_coder)
     sandbox.name = "public-coder-ducktape"
     sandbox.title = "Public coder / ducktape"
-    sandbox.thread_preset = "public-coder-ducktape-codex"
-    ssd_sandbox = cfg.sandbox_preset_list.add()
+    sandbox.session_preset = "public-coder-ducktape-codex"
+    ssd_sandbox = cfg.environment_preset_list.add()
     ssd_sandbox.CopyFrom(sandbox)
     ssd_sandbox.name = "public-coder-ducktape-ssd"
     ssd_sandbox.title = "Public coder / ducktape / SSD"
     ssd_sandbox.template = ssd_sandbox_template
-    threads = cfg.sandbox_preset_list.add()
+    threads = cfg.environment_preset_list.add()
     threads.CopyFrom(sandbox)
     threads.name = "public-coder-threads"
     threads.title = "Public coder / Threads"
-    threads.thread_preset = "public-coder-threads"
-    messenger = cfg.thread_presets[threads.thread_preset]
+    threads.session_preset = "public-coder-threads"
+    messenger = cfg.session_presets[threads.session_preset]
     messenger.CopyFrom(thread)
     messenger.title = "Public coder / Threads / Central sampler"
     messenger.harness = session_pb2.HARNESS_CENTRAL_SAMPLER
     messenger.instructions += "\n\n" + Path(__file__).with_name("threads_instructions.md").read_text().strip()
     for group, presets in INBOX_GROUPS.items():
         for name in presets:
-            inbox_preset = sandbox_preset_named(cfg, name)
+            inbox_preset = environment_preset_named(cfg, name)
             inbox_preset.inbox_tags[:] = [group]
             inbox_preset.policy_sets.append(send_to(group))
     # Every preset grants the defaults itself, so a preset shows all a launch of it grants: the
     # baseline sets and the shared diagnostics account (operator, 2026-11-12).
     defaults = [*DEFAULT_POLICIES, kubernetes_account_ref.shared_diagnostics(namespace).credential_name]
-    for launch in cfg.sandbox_preset_list:
+    for launch in cfg.environment_preset_list:
         launch.policy_sets[:] = list(dict.fromkeys([*defaults, *launch.policy_sets]))
     # A new staging Sandbox suspends after 15 idle minutes and wakes for a message (operator, 2026-10-24).
-    cfg.new_sandbox_defaults.CopyFrom(
-        public_config_pb2.NewSandboxDefaults(wake_on_send=True, idle_suspend_after=Duration(seconds=15 * 60))
+    cfg.new_environment_defaults.CopyFrom(
+        public_config_pb2.NewEnvironmentDefaults(wake_on_send=True, idle_suspend_after=Duration(seconds=15 * 60))
     )
     return cfg

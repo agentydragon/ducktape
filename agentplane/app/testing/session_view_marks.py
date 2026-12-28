@@ -1,5 +1,5 @@
 """The history's User Timing marks (`HistoryEvent` in util/frontend/transcript/history_diagnostics.ts),
-collected from the `agentplane:thread-view:` namespace by the Playwright init script
+collected from the `agentplane:session-view:` namespace by the Playwright init script
 (session_view_marks.js) and read back as typed events.
 
 `HistoryEvent` there and the `SessionViewEvent` models here are one contract: an event kind or field
@@ -171,14 +171,14 @@ async def events(page: Page, since: float = 0.0) -> list[TimedSessionViewEvent]:
     """The history's recorded decisions at or after `since`, a `performance.now()` reading."""
     return _EVENTS.validate_python(
         await page.evaluate(
-            "since => (window.__threadViewTiming?.events() ?? []).filter(entry => entry.at >= since)", since
+            "since => (window.__sessionViewTiming?.events() ?? []).filter(entry => entry.at >= since)", since
         )
     )
 
 
 async def estimate_errors(page: Page) -> list[EstimateError]:
     return _ESTIMATE_ERRORS.validate_python(
-        await page.evaluate("() => window.__threadViewTiming?.estimateErrors() ?? []")
+        await page.evaluate("() => window.__sessionViewTiming?.estimateErrors() ?? []")
     )
 
 

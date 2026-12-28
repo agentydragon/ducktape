@@ -174,7 +174,7 @@ async def test_thread_follows_bottom_until_reader_scrolls_up(
     # The app adopts the reader's position at the gesture's scrollend. Rows entering the window can
     # still load and be re-measured after it, and the scroll correction for a re-measure lands a
     # frame after its commit; capture_reading_anchor samples once two consecutive frames agree.
-    gesture = await history.evaluate_handle("area => window.__threadPage.scrollEnded(area)")
+    gesture = await history.evaluate_handle("area => window.__sessionPage.scrollEnded(area)")
     await page.mouse.wheel(0, -600)
     async with asyncio.timeout(30):
         await gesture.evaluate("gesture => gesture.ended")
@@ -236,7 +236,7 @@ async def test_a_row_resizing_above_an_upward_scroll_keeps_the_readers_place(
     state = await history.evaluate_handle(
         """(area, distance) => {
             const top = area.getBoundingClientRect().top;
-            const rows = [...area.querySelectorAll('[data-thread-anchor]')];
+            const rows = [...area.querySelectorAll('[data-session-anchor]')];
             // Keep the row above the viewport for the entire upward gesture. A nearby row
             // can enter the viewport before its ResizeObserver measurement is delivered.
             const growing = rows.filter(row => row.getBoundingClientRect().bottom <= top - distance - 2).at(-1);
@@ -442,7 +442,7 @@ async def test_small_upward_scroll_stays_detached_when_tail_streams(view: Visual
 async def test_opening_a_call_while_output_streams_in_keeps_it_collapsible(view: VisualPage, live: LiveSession) -> None:
     page = view.page
     await append_run_among_rows(page, live, below=40)
-    run = history_of(page).locator("[data-thread-anchor]").filter(has_text="3 tool calls")
+    run = history_of(page).locator("[data-session-anchor]").filter(has_text="3 tool calls")
     await read_at(page, run, 0.1)
 
     call, card = tool_call_in(run, "a")
@@ -479,7 +479,7 @@ async def test_a_reader_away_from_the_end_of_a_live_thread_can_jump_back_to_it(
 
     if leaving == "opening a row":
         await (
-            history.locator("[data-thread-anchor]")
+            history.locator("[data-session-anchor]")
             .filter(has_text="3 tool calls")
             .locator(".ui-disclosure-summary")
             .first.click()
@@ -580,7 +580,7 @@ async def test_return_across_history_gap(view: VisualPage, app: AgentplaneFixtur
 async def expect_earlier_rows_committed(page: Page, since: float) -> None:
     await page.wait_for_function(
         """since => {
-            const states = window.__threadViewTiming.events().filter(({ event }) => event.kind === 'older-state');
+            const states = window.__sessionViewTiming.events().filter(({ event }) => event.kind === 'older-state');
             const before = states.findLast(({ at }) => at < since);
             return before && states.some(({ at, event }) =>
                 at >= since && !event.loading && event.rowCount > before.event.rowCount
@@ -612,7 +612,7 @@ async def test_an_older_page_landing_mid_gesture_does_not_move_the_reader(
     x = bounds["x"] + bounds["width"] / 2
     y = bounds["y"] + bounds["height"] / 4
     cdp = await page.context.new_cdp_session(page)
-    gesture = await history.evaluate_handle("area => window.__threadPage.scrollEnded(area)")
+    gesture = await history.evaluate_handle("area => window.__sessionPage.scrollEnded(area)")
     began = await page.evaluate("performance.now()")
     try:
         # Scroll to the top and hold the finger still. Releasing the response does not depend on

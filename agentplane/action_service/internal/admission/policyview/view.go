@@ -82,6 +82,15 @@ func View(index *informer.Index, subject reader.Subject, viewer Reader, actions 
 				}
 				for group, names := range numbered.Rule.Actions {
 					for name := range names {
+						if configured, ok := actions.Group(group); ok {
+							roster := configured.Actions
+							if configured.ObservedActions != nil {
+								roster = configured.ObservedActions
+							}
+							if canonical, _, found := catalog.FindAction(roster, name); found {
+								name = canonical
+							}
+						}
 						candidates.Insert(candidate{group, name, profileID})
 					}
 				}
@@ -91,15 +100,31 @@ func View(index *informer.Index, subject reader.Subject, viewer Reader, actions 
 	// Read the observed roster, without making network calls from policy reads.
 	if callerIdentity {
 		for group, definition := range actions.Groups() {
+			observed := *definition
+			observed.Actions = definition.Actions
+			if definition.ObservedActions != nil {
+				observed.Actions = definition.ObservedActions
+			}
+			if len(observed.Actions) > 0 {
+				var err error
+				observed.Actions, err = catalog.NormalizeActionNames(&observed, observed.Actions)
+				if err != nil {
+					continue
+				}
+				observed.ResolveDirectTools()
+			}
 			if definition.CallerProfileID != "" {
-				for name, action := range definition.ObservedActions {
-					if _, hidden := definition.HiddenActions[name]; !hidden && slices.Contains(action.AllowedProfiles, definition.CallerProfileID) {
+				if len(observed.Actions) == 0 {
+					continue
+				}
+				for name, action := range observed.Actions {
+					if _, hidden := observed.HiddenActions[name]; !hidden && slices.Contains(action.AllowedProfiles, definition.CallerProfileID) {
 						candidates.Insert(candidate{group, name, definition.CallerProfileID})
 					}
 				}
 				continue
 			}
-			for name, ids := range definition.ActionProfileOverrides {
+			for name, ids := range observed.ActionProfileOverrides {
 				for _, id := range ids {
 					if profile, ok := actions.Profile(id); ok && profile.Mode == executionprofile.CallerIdentity {
 						candidates.Insert(candidate{group, name, id})

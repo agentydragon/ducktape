@@ -226,7 +226,7 @@ PUBLIC_LITELLM_ROUTES = HarnessRoutes(claude=(HAIKU_5_5_API,), codex=(GPT6_LUNA_
 _ONE_REPLICA = ReplicaProfile(count=1, strategy=DeploymentStrategy.recreate(), min_ready=None, pdb_min_available=None)
 _EGRESS_CA = "systest-egress-ca"
 _LITELLM_KEY_SECRET = "litellm-key-cheap-experiments"
-_THREAD_PRESETS = {launch_preset.THREAD_PRESET: launch_preset.thread_preset(model=GPT6_LUNA_RESPONSES.id)}
+_SESSION_PRESETS = {launch_preset.SESSION_PRESET: launch_preset.session_preset(model=GPT6_LUNA_RESPONSES.id)}
 _ENVIRONMENT_PRESETS = [launch_preset.environment_preset(template=POD_TEMPLATE, policy_sets=[egress.PACKAGES_POLICY])]
 
 
@@ -283,9 +283,9 @@ def app_props(
         database_pool=DatabasePool(max_open=16, max_idle=8),
         models=catalog.config(),
         connection_service_url=str(AnyHttpUrl(f"https://{MCP_EDGE_SERVICE.authority}")),
-        thread_presets=_THREAD_PRESETS,
-        sandbox_preset_list=_ENVIRONMENT_PRESETS,
-        new_sandbox_defaults=public_config_pb2.NewSandboxDefaults(wake_on_send=False),
+        session_presets=_SESSION_PRESETS,
+        environment_preset_list=_ENVIRONMENT_PRESETS,
+        new_environment_defaults=public_config_pb2.NewEnvironmentDefaults(wake_on_send=False),
         egress_admin_url=str(AnyHttpUrl(egress.admin(NAMESPACE).url)),
         egress_admin_tls=workload_tls.service_client_tls(EGRESS_PROXY_URI, client_uri=APP_URI),
         sandbox_namespace=NAMESPACE,

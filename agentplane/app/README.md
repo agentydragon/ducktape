@@ -127,7 +127,7 @@ keep working. Browser History watches reconnect and refresh summaries when the s
 - `internal/server/`: route registration, the HTTP server and service composition.
 - `cmd/`: process signal handling, CLI selection and the `agentplane-app` executable.
 - `internal/drafts/` and `internal/httpapi/drafts/`: shared storage and App routes for Session and authored Thread drafts.
-- `internal/threads/`: operator-owned Session metadata. Generated Dispatcher HTTP routes own command submissions.
+- `internal/metadata/`: operator-owned Session metadata. Generated Dispatcher HTTP routes own command submissions.
   History owns event storage, folding and evidence.
 - `internal/upstream/`: streaming HTTP and in-process facade forwarding to backend services.
   App forwards Connect RPCs over native gRPC with request-bound credentials.
@@ -388,11 +388,16 @@ Migration 14 removes the packed UUIDv4 replay groups, lookup and guard. Deploy i
 only after all App replicas and rollback images use the migration 13 queries.
 
 [Migration 15](migrations/00015_compact_all_draft_retirements.sql) extends
-compaction to all retired revisions in `thread_draft_replay`, including
+compaction to all retired revisions in `draft_replay`, including
 rows retired after migration 11 that still have a null body. The 12-byte writer key
 and 4-byte ordinal preserve the entire ID even for an older random revision.
 Visible drafts keep their IDs for pending edits and submission receipts. Once
 retired, they follow the same compaction path as new drafts.
+
+[Migration 18](migrations/00018_draft_targets.sql) renames the shared tables to
+`draft_revision` and `draft_replay`. Their `target_id` identifies a Session or
+authored Thread in the operator namespace. Older replicas can still insert,
+retire and replay revisions through updatable views over the same rows.
 
 ### Inventory snapshots
 
@@ -700,7 +705,7 @@ constructing OIDC callback URLs, so there is no released-port allocation window.
 ## Launch presets
 
 The browser reads configured models, Environment presets and browser-safe search settings through the
-generated `AppService` methods `ListModels`, `ListSandboxPresets` and `GetFrontendConfig`.
+generated `AppService` methods `ListModels`, `ListEnvironmentPresets` and `GetFrontendConfig`.
 These in-process handlers share the app's caller authentication boundary.
 `EnvironmentService.CreateEnvironment` stores the selected preset
 label alongside the concrete Environment choices; it does not
@@ -716,8 +721,8 @@ Each group lists its member route IDs. Harness offers control eligibility and de
 
 An Environment takes `policy_sets` alone. The shared inventory validates the app's configured default sets
 with the submitted policy sets; Action policy sets and Kubernetes grants are not create inputs.
-`AppService.GetSandboxForm` returns a sorted snapshot of the PolicySet names visible to the app and
-the app-level `new_sandbox_defaults`; it does not expose policy rules. A preset names `PolicySet`s
+`AppService.GetEnvironmentForm` returns a sorted snapshot of the PolicySet names visible to the app and
+the app-level `new_environment_defaults`; it does not expose policy rules. A preset names `PolicySet`s
 only. The wake-on-message and idle-suspend values are the form's initial values regardless of the
 preset; the EnvironmentService create request stores only what the caller sends, so an API caller
 that omits them gets neither. A preset's `inbox_tags` likewise prefill the form, and the create request writes the submitted

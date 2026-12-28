@@ -73,7 +73,7 @@ class ReplicationSource:
     def confirm_input(
         self, command: command_pb2.Command, message_id: str, *, turn_id: str = "test-browser-turn"
     ) -> None:
-        """Confirm the text of a submitted input; `turn_id` defaults to the turn `thread_source` starts."""
+        """Confirm the text of a submitted input; `turn_id` defaults to the turn `session_source` starts."""
         self.append(
             event_pb2.Event(
                 harness_user_message_confirmed=event_pb2.HarnessUserMessageConfirmed(

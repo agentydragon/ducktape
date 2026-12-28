@@ -19,7 +19,7 @@ go_test(
     embed = [":migrations"],
     tags = ["requires_docker"],
     deps = [
-        "//agentplane/app/internal/threads",
+        "//agentplane/app/internal/metadata",
         "//agentplane/postgres/migrate/migratetest",
         "//agentplane/testing/postgres",
         "@com_github_google_uuid//:uuid",
@@ -29,6 +29,6 @@ go_test(
 sqlc_migrations(
     name = "sql",
     srcs = glob(["*.sql"]),
-    probe_table = "thread_draft_replay",
+    probe_table = "draft_replay",
     visibility = ["//agentplane/app/internal/sqlcdb:__pkg__"],
 )

@@ -15,9 +15,9 @@ import (
 	"connectrpc.com/connect"
 	apppb "github.com/agentydragon/ducktape/agentplane/app/api/appservicepb"
 	drafthttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/drafts"
-	threadhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/threads"
+	metadatahttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/metadata"
+	"github.com/agentydragon/ducktape/agentplane/app/internal/metadata"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/server/testauth"
-	"github.com/agentydragon/ducktape/agentplane/app/internal/threads"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/google/uuid"
@@ -26,16 +26,16 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-type threadReadStoreFake struct {
-	threadhttp.NoticeStore
-	threadhttp.OperatorThreadStateStore
+type metadataStoreFake struct {
+	metadatahttp.NoticeStore
+	metadatahttp.OperatorThreadStateStore
 	mu sync.Mutex
 	// rows are in listing order, newest first.
-	rows   []threads.SessionMetadata
+	rows   []metadata.SessionMetadata
 	limits []int
 }
 
-func (f *threadReadStoreFake) GetSessionMetadata(_ context.Context, id uuid.UUID) (*threads.SessionMetadata, error) {
+func (f *metadataStoreFake) GetSessionMetadata(_ context.Context, id uuid.UUID) (*metadata.SessionMetadata, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, row := range f.rows {
@@ -47,24 +47,24 @@ func (f *threadReadStoreFake) GetSessionMetadata(_ context.Context, id uuid.UUID
 	return nil, nil
 }
 
-func (f *threadReadStoreFake) ListPage(_ context.Context, limit int, after *threads.PageCursor) (threads.Page, error) {
+func (f *metadataStoreFake) ListPage(_ context.Context, limit int, after *metadata.PageCursor) (metadata.Page, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.limits = append(f.limits, limit)
 	start := 0
 	if after != nil {
-		start = slices.IndexFunc(f.rows, func(row threads.SessionMetadata) bool { return row.ID == after.ID }) + 1
+		start = slices.IndexFunc(f.rows, func(row metadata.SessionMetadata) bool { return row.ID == after.ID }) + 1
 	}
 	end := min(start+limit, len(f.rows))
-	page := threads.Page{Sessions: slices.Clone(f.rows[start:end])}
+	page := metadata.Page{Sessions: slices.Clone(f.rows[start:end])}
 	if end < len(f.rows) {
 		last := f.rows[end-1]
-		page.Next = &threads.PageCursor{CreatedAt: last.CreatedAt, ID: last.ID}
+		page.Next = &metadata.PageCursor{CreatedAt: last.CreatedAt, ID: last.ID}
 	}
 	return page, nil
 }
 
-func (f *threadReadStoreFake) Rename(_ context.Context, id uuid.UUID, name *string) (threads.SessionMetadata, error) {
+func (f *metadataStoreFake) Rename(_ context.Context, id uuid.UUID, name *string) (metadata.SessionMetadata, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for index, row := range f.rows {
@@ -73,25 +73,25 @@ func (f *threadReadStoreFake) Rename(_ context.Context, id uuid.UUID, name *stri
 			return f.rows[index], nil
 		}
 	}
-	row := threads.SessionMetadata{ID: id, CreatedAt: time.Now(), Name: name}
-	f.rows = append([]threads.SessionMetadata{row}, f.rows...)
+	row := metadata.SessionMetadata{ID: id, CreatedAt: time.Now(), Name: name}
+	f.rows = append([]metadata.SessionMetadata{row}, f.rows...)
 	return row, nil
 }
 
-type threadReadDispatcherFake struct {
+type metadataDispatcherFake struct {
 	session *dispatcherpb.Session
 	err     error
 	wantID  string
 }
 
-func (f *threadReadDispatcherFake) GetSession(_ context.Context, request *dispatcherpb.GetSessionRequest) (*dispatcherpb.GetSessionResponse, error) {
+func (f *metadataDispatcherFake) GetSession(_ context.Context, request *dispatcherpb.GetSessionRequest) (*dispatcherpb.GetSessionResponse, error) {
 	if request.GetSessionId() != f.wantID {
 		return nil, status.Errorf(codes.Internal, "requested Session %q, want %q", request.GetSessionId(), f.wantID)
 	}
 	return &dispatcherpb.GetSessionResponse{Session: f.session}, f.err
 }
 
-func threadReadSession(id uuid.UUID) *dispatcherpb.Session {
+func metadataSession(id uuid.UUID) *dispatcherpb.Session {
 	return &dispatcherpb.Session{SessionId: id.String()}
 }
 
@@ -117,12 +117,12 @@ func TestSessionMetadataConnect(t *testing.T) {
 			changes := &sessionMetadataChangesFake{updates: make(chan struct{}, 1), unsubscribed: make(chan struct{})}
 			changes.connected.Store(true)
 			// Equal timestamps exercise the ID tiebreaker across three short pages.
-			store := &threadReadStoreFake{}
+			store := &metadataStoreFake{}
 			for range 5 {
-				store.rows = append(store.rows, threads.SessionMetadata{ID: uuid.New(), CreatedAt: time.Unix(1, 0).UTC()})
+				store.rows = append(store.rows, metadata.SessionMetadata{ID: uuid.New(), CreatedAt: time.Unix(1, 0).UTC()})
 			}
 			server := newHTTPServer(fixture.Auth)
-			handler := threadhttp.NewHandler(threadhttp.Dependencies{ThreadPageSize: 2, Store: store, Updates: changes, DrainDone: server.DrainDone()})
+			handler := metadatahttp.NewHandler(metadatahttp.Dependencies{SessionPageSize: 2, Store: store, Updates: changes, DrainDone: server.DrainDone()})
 			handler.RegisterRoutes(server)
 			httpServer := httptest.NewServer(server.Handler(fixture.Auth))
 			t.Cleanup(httpServer.Close)
@@ -217,8 +217,8 @@ func TestSessionMetadataConnect(t *testing.T) {
 
 func TestSessionRenameWithoutHistorySession(t *testing.T) {
 	id := uuid.New()
-	store := &threadReadStoreFake{}
-	handler := threadhttp.NewHandler(threadhttp.Dependencies{Store: store})
+	store := &metadataStoreFake{}
+	handler := metadatahttp.NewHandler(metadatahttp.Dependencies{Store: store})
 	if _, err := handler.RenameSession(t.Context(), &apppb.RenameSessionRequest{SessionId: id.String(), Name: proto.String("test-renamed")}); err != nil {
 		t.Fatal(err)
 	}
@@ -230,11 +230,11 @@ func TestSessionRenameWithoutHistorySession(t *testing.T) {
 
 func TestSessionMutationConnect(t *testing.T) {
 	id := uuid.New()
-	store := &threadReadStoreFake{rows: []threads.SessionMetadata{{ID: id, CreatedAt: time.Now()}}}
+	store := &metadataStoreFake{rows: []metadata.SessionMetadata{{ID: id, CreatedAt: time.Now()}}}
 	fixture := testauth.New(t)
 	authentication := fixture.Auth
 	server := newHTTPServer(authentication)
-	sessionMetadata := threadhttp.NewHandler(threadhttp.Dependencies{Store: store})
+	sessionMetadata := metadatahttp.NewHandler(metadatahttp.Dependencies{Store: store})
 	sessionMetadata.RegisterRoutes(server)
 	handler := server.Handler(authentication)
 	call := func(name *string, authorized bool) *httptest.ResponseRecorder {
@@ -288,12 +288,12 @@ func TestDraftAndNoticeScope(t *testing.T) {
 		{"missing Session", nil, status.Error(codes.NotFound, "Session missing"), codes.NotFound},
 		{"forbidden", nil, status.Error(codes.PermissionDenied, "Session forbidden"), codes.PermissionDenied},
 		{"missing reply", nil, nil, codes.Unavailable},
-		{"no operator", threadReadSession(id), nil, codes.Unauthenticated},
-		{"different Session", threadReadSession(uuid.New()), nil, codes.Unavailable},
+		{"no operator", metadataSession(id), nil, codes.Unauthenticated},
+		{"different Session", metadataSession(uuid.New()), nil, codes.Unavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dispatcher := &threadReadDispatcherFake{wantID: id.String(), session: tc.session, err: tc.err}
-			h := threadhttp.NewHandler(threadhttp.Dependencies{Dispatcher: dispatcher})
+			dispatcher := &metadataDispatcherFake{wantID: id.String(), session: tc.session, err: tc.err}
+			h := metadatahttp.NewHandler(metadatahttp.Dependencies{Dispatcher: dispatcher})
 			draft := &drafthttp.Handler{Dispatcher: dispatcher}
 			_, err := h.AcknowledgeCommandNotice(t.Context(), &apppb.AcknowledgeCommandNoticeRequest{SessionId: id.String(), Notice: notice})
 			if status.Code(err) != tc.code {
@@ -323,7 +323,7 @@ func TestDraftAndNoticeScope(t *testing.T) {
 func TestOperatorPreferencesRequireBrowserLogin(t *testing.T) {
 	fixture := testauth.New(t)
 	server := newHTTPServer(fixture.Auth)
-	h := threadhttp.NewHandler(threadhttp.Dependencies{})
+	h := metadatahttp.NewHandler(metadatahttp.Dependencies{})
 	h.RegisterRoutes(server)
 	(&drafthttp.Handler{}).RegisterRoutes(server)
 	handler := server.Handler(fixture.Auth)

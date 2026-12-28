@@ -113,7 +113,7 @@ func (s *Store) writeDraft(ctx context.Context, scope Scope, base, first, revisi
 	defer tx.Rollback()
 	if text == "" {
 		count, err := sqlcdb.New(tx).RetireDraft(ctx, sqlcdb.RetireDraftParams{
-			ThreadID: scope.TargetID, OperatorIssuer: op.Issuer, OperatorSubject: op.Subject, RevisionID: base,
+			TargetID: scope.TargetID, OperatorIssuer: op.Issuer, OperatorSubject: op.Subject, RevisionID: base,
 		})
 		if err != nil || count == 0 {
 			return false, err
@@ -121,7 +121,7 @@ func (s *Store) writeDraft(ctx context.Context, scope Scope, base, first, revisi
 		return false, commitDraft(ctx, tx, scope)
 	}
 	count, err := sqlcdb.New(tx).InsertDraft(ctx, sqlcdb.InsertDraftParams{
-		ThreadID:        scope.TargetID,
+		TargetID:        scope.TargetID,
 		OperatorIssuer:  op.Issuer,
 		OperatorSubject: op.Subject,
 		RevisionID:      revision,
@@ -139,7 +139,7 @@ func (s *Store) writeDraft(ctx context.Context, scope Scope, base, first, revisi
 		}
 		var overlap bool
 		overlap, err = sqlcdb.New(tx).DraftRangeUsed(ctx, sqlcdb.DraftRangeUsedParams{
-			ThreadID:        scope.TargetID,
+			TargetID:        scope.TargetID,
 			OperatorIssuer:  op.Issuer,
 			OperatorSubject: op.Subject,
 			FirstRevision:   first,
@@ -155,7 +155,7 @@ func (s *Store) writeDraft(ctx context.Context, scope Scope, base, first, revisi
 	var separated bool
 	if count == 0 {
 		return sqlcdb.New(tx).DraftSeparated(ctx, sqlcdb.DraftSeparatedParams{
-			ThreadID:        scope.TargetID,
+			TargetID:        scope.TargetID,
 			OperatorIssuer:  op.Issuer,
 			OperatorSubject: op.Subject,
 			RevisionID:      revision,
@@ -163,7 +163,7 @@ func (s *Store) writeDraft(ctx context.Context, scope Scope, base, first, revisi
 	}
 	if base != uuid.Nil {
 		count, err := sqlcdb.New(tx).RetireDraft(ctx, sqlcdb.RetireDraftParams{
-			ThreadID:        scope.TargetID,
+			TargetID:        scope.TargetID,
 			OperatorIssuer:  op.Issuer,
 			OperatorSubject: op.Subject,
 			RevisionID:      base,
@@ -178,7 +178,7 @@ func (s *Store) writeDraft(ctx context.Context, scope Scope, base, first, revisi
 			// of its parent and leave both visible. The client retries in parent-first order.
 
 			_, err := sqlcdb.New(tx).SeparateDraft(ctx, sqlcdb.SeparateDraftParams{
-				ThreadID:        scope.TargetID,
+				TargetID:        scope.TargetID,
 				OperatorIssuer:  op.Issuer,
 				OperatorSubject: op.Subject,
 				RevisionID:      revision,
@@ -195,7 +195,7 @@ func (s *Store) writeDraft(ctx context.Context, scope Scope, base, first, revisi
 	}
 	if first != uuid.Nil {
 		err = sqlcdb.New(tx).SaveReplay(ctx, sqlcdb.SaveReplayParams{
-			ThreadID:        scope.TargetID,
+			TargetID:        scope.TargetID,
 			OperatorIssuer:  op.Issuer,
 			OperatorSubject: op.Subject,
 			FirstRevision:   first,

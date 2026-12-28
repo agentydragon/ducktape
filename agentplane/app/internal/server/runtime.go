@@ -19,14 +19,14 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/internal/federation"
 	apphttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi"
 	drafthttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/drafts"
+	metadatahttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/metadata"
 	sessionhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/sessions"
 	streamhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/streams"
-	threadhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/threads"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/journalcache"
+	"github.com/agentydragon/ducktape/agentplane/app/internal/metadata"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/sessionclient"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/status"
-	"github.com/agentydragon/ducktape/agentplane/app/internal/threads"
 	"github.com/agentydragon/ducktape/agentplane/app/migrations"
 	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
@@ -67,7 +67,7 @@ func Run(ctx context.Context, config settings.Config) error {
 	defer db.Close()
 	db.SetConnMaxLifetime(30 * time.Minute)
 
-	wakeupHub, err := wakeups.Listen(ctx, config.DatabaseURL, threads.UpdatesChannel, drafts.DraftChannel, threads.OperatorThreadStateChannel, session.SessionUpdatesChannel)
+	wakeupHub, err := wakeups.Listen(ctx, config.DatabaseURL, metadata.LegacyMetadataChannel, drafts.DraftChannel, metadata.OperatorThreadStateChannel, session.SessionUpdatesChannel)
 	if err != nil {
 		return fmt.Errorf("start PostgreSQL update listener: %w", err)
 	}
@@ -87,7 +87,7 @@ func Run(ctx context.Context, config settings.Config) error {
 	}
 	defer historyConn.Close()
 	historyStats := statspb.NewJournalStatsServiceClient(historyConn)
-	threadStore := threads.NewStore(db)
+	metadataStore := metadata.NewStore(db)
 	dispatcher, err := sessionclient.NewSessionDispatcherClient(sessionclient.SessionDispatcherConfig{
 		TLS: peertls.ClientTLSFromConfig(s.GetSessionDispatcherTls()), Target: s.GetSessionDispatcherTarget(),
 		Timeout: config.SessionDispatcherRequestTimeout(),
@@ -166,20 +166,20 @@ func Run(ctx context.Context, config settings.Config) error {
 	}
 	defer closeConnections(healthConnections)
 
-	environmentPresetsByName := map[string]*publicconfig.SandboxPreset{}
-	for _, preset := range s.GetSandboxPresetList() {
+	environmentPresetsByName := map[string]*publicconfig.EnvironmentPreset{}
+	for _, preset := range s.GetEnvironmentPresetList() {
 		environmentPresetsByName[preset.GetName()] = preset
 	}
 	server := newHTTPServer(appAuth)
 	sessionHandlers := sessionhttp.NewHandler(sessionhttp.Dependencies{
 		EnvironmentPresets: environmentPresetsByName,
-		ThreadPresets:      s.GetThreadPresets(), Environments: environmentClient, Identities: policySetNames, Dispatcher: dispatcher,
-		SessionMetadataOpener: threadStore,
+		SessionPresets:     s.GetSessionPresets(), Environments: environmentClient, Identities: policySetNames, Dispatcher: dispatcher,
+		SessionMetadataOpener: metadataStore,
 	})
 	draftHandler := &drafthttp.Handler{Store: drafts.NewStore(db), Dispatcher: dispatcher, Updates: wakeupHub, DrainDone: server.DrainDone()}
-	sessionMetadata := threadhttp.NewHandler(threadhttp.Dependencies{
-		ThreadPageSize: int(s.GetThreadPageSize()), NoticePageSize: s.GetNoticePageSize(),
-		Store: threadStore, Dispatcher: dispatcher,
+	sessionMetadata := metadatahttp.NewHandler(metadatahttp.Dependencies{
+		SessionPageSize: int(s.GetSessionPageSize()), NoticePageSize: s.GetNoticePageSize(),
+		Store: metadataStore, Dispatcher: dispatcher,
 		Updates: wakeupHub, DrainDone: server.DrainDone(),
 	})
 	appConfigHandler := apphttp.NewAppConfigHandler(config, policySetNames)
@@ -192,7 +192,7 @@ func Run(ctx context.Context, config settings.Config) error {
 		return err
 	}
 	registerRoutes(server, routeOwners{
-		appConfig: appConfigHandler, sessions: sessionHandlers, threads: sessionMetadata, drafts: draftHandler,
+		appConfig: appConfigHandler, sessions: sessionHandlers, metadata: sessionMetadata, drafts: draftHandler,
 		operatorLinkage: linkageClient, systemStatus: statusHandler,
 		traceRelay: traceRelayHandler(), streams: streams,
 	})

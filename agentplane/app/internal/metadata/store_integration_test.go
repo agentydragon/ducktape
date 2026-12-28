@@ -1,4 +1,4 @@
-package threads
+package metadata
 
 import (
 	"database/sql"
@@ -34,7 +34,7 @@ func openStore(t *testing.T) (*Store, *sql.DB, string) {
 
 func TestOpenRenameAndNotifications(t *testing.T) {
 	store, db, url := openStore(t)
-	observe := wakeups.Observe(t, db, url, UpdatesChannel)
+	observe := wakeups.Observe(t, db, url, SessionMetadataChannel, LegacyMetadataChannel)
 
 	createdAt := time.Date(2026, 10, 23, 18, 0, 0, 0, time.UTC)
 	store.now = func() time.Time { return createdAt }
@@ -44,22 +44,22 @@ func TestOpenRenameAndNotifications(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if !observe(open)[UpdatesChannel] {
-		t.Fatal("opening a new thread did not notify subscribers")
+	if changes := observe(open); !changes[SessionMetadataChannel] || !changes[LegacyMetadataChannel] {
+		t.Fatal("opening new Session metadata did not notify subscribers")
 	}
-	if observe(open)[UpdatesChannel] {
-		t.Fatal("reopening the thread notified subscribers")
+	if changes := observe(open); changes[SessionMetadataChannel] || changes[LegacyMetadataChannel] {
+		t.Fatal("reopening Session metadata notified subscribers")
 	}
 
-	thread, err := store.GetSessionMetadata(t.Context(), id)
+	row, err := store.GetSessionMetadata(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if thread == nil {
-		t.Fatal("opened thread is missing")
+	if row == nil {
+		t.Fatal("opened Session metadata is missing")
 	}
-	if thread.ID != id || !thread.CreatedAt.Equal(createdAt) || thread.Name != nil {
-		t.Fatalf("unexpected opened metadata: %+v", *thread)
+	if row.ID != id || !row.CreatedAt.Equal(createdAt) || row.Name != nil {
+		t.Fatalf("unexpected opened metadata: %+v", *row)
 	}
 
 	name := "preferences.Operator title"
@@ -73,8 +73,8 @@ func TestOpenRenameAndNotifications(t *testing.T) {
 			t.Fatalf("unexpected renamed metadata: %+v", renamed)
 		}
 	})
-	if !changes[UpdatesChannel] {
-		t.Fatal("renaming the thread did not notify subscribers")
+	if !changes[SessionMetadataChannel] || !changes[LegacyMetadataChannel] {
+		t.Fatal("renaming the Session did not notify subscribers")
 	}
 }
 

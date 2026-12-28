@@ -107,7 +107,7 @@ visual("test_command_progress_semantics", "touch", async (page, capture, viewpor
     expect(await row.evaluate((node) => !!node.closest('[aria-label="Session history"]'))).toBe(true);
   }
   const anchor = (row: Locator) =>
-    row.evaluate((node) => Number(node.closest("[data-thread-anchor]")?.getAttribute("data-thread-anchor")));
+    row.evaluate((node) => Number(node.closest("[data-session-anchor]")?.getAttribute("data-session-anchor")));
   expect(await anchor(modelRow)).toBeLessThan(await anchor(effected));
   await modelRow.scrollIntoViewIfNeeded();
   await capture({ target: history, checkpoint: "controls" });
@@ -461,7 +461,7 @@ visual("test_debug_history_latest_session_pending_raw", desktop, async (page, ca
     h.pendingCommands();
     return h.rememberPendingInput();
   });
-  await expect(page.locator('[data-thread-anchor="16"]')).toBeVisible();
+  await expect(page.locator('[data-session-anchor="16"]')).toBeVisible();
   const pending = page.locator('.transcript-user-bubble[data-message-phase="local"]');
   await expect(pending).toContainText("Continue when ready.");
   await page.getByRole("button", { name: "More", exact: true }).click();

@@ -1,4 +1,4 @@
-package threads
+package metadata
 
 import (
 	"context"

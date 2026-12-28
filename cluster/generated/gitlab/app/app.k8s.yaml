@@ -142,6 +142,10 @@ spec:
             secret:
               secretName: gitlab-bootstrap-token
       webservice:
+        affinity:
+          podAntiAffinity:
+            topologyKey: kubernetes.io/hostname
+        antiAffinity: hard
         deployment:
           startupProbe:
             failureThreshold: 180
@@ -155,8 +159,12 @@ spec:
               maxSurge: 1
               maxUnavailable: 0
             type: RollingUpdate
-        maxReplicas: 1
-        minReplicas: 1
+        maxReplicas: 2
+        minReplicas: 2
+        tolerations:
+          - effect: NoSchedule
+            key: node-role.kubernetes.io/control-plane
+            operator: Exists
         workerProcesses: 1
     gitlab-runner:
       install: false
@@ -261,6 +269,10 @@ spec:
     prometheus:
       install: false
     registry:
+      affinity:
+        podAntiAffinity:
+          topologyKey: kubernetes.io/hostname
+      antiAffinity: hard
       database:
         enabled: true
         host: gitlab-db-rw.gitlab.svc
@@ -281,22 +293,15 @@ spec:
             maxUnavailable: 0
           type: RollingUpdate
       hpa:
-        maxReplicas: 1
-        minReplicas: 1
+        maxReplicas: 2
+        minReplicas: 2
       storage:
         key: config
         secret: gitlab-registry-connection
-      topologySpreadConstraints:
-        - labelSelector:
-            matchLabels:
-              app: registry
-              release: gitlab
-          matchLabelKeys:
-            - pod-template-hash
-          maxSkew: 1
-          nodeTaintsPolicy: Honor
-          topologyKey: kubernetes.io/hostname
-          whenUnsatisfiable: DoNotSchedule
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
   valuesFrom:
     - kind: Secret
       name: gitlab-registry-notifications

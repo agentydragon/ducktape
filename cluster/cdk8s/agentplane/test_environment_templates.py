@@ -92,7 +92,7 @@ def test_staging_catalog_and_presets_use_rendered_templates(staging_manifests: l
     assert env.runtime_catalog is not None
     assert set(env.runtime_catalog.templates) == rendered
     assert env.app is not None
-    assert {preset.template for preset in env.app.config.sandbox_preset_list} <= rendered
+    assert {preset.template for preset in env.app.config.environment_preset_list} <= rendered
 
 
 def test_operator_pools_use_uncapped_local_retain_classes(staging_manifests: list[dict[str, Any]]) -> None:

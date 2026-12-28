@@ -1,13 +1,13 @@
-// Browser-test-only collector for thread-view User Timing marks. Unlike the full
+// Browser-test-only collector for session-view User Timing marks. Unlike the full
 // history probe, this does not read layout or run work on every animation frame.
 (() => {
   // Installed before the app starts. Production does not set this flag.
-  window.__agentplaneThreadViewMarksEnabled = true;
+  window.__agentplaneSessionViewMarksEnabled = true;
   const historyEvents = [];
   const historyErrors = [];
   const onHistoryMarks = (entries) => {
     for (const entry of entries) {
-      if (!entry.name.startsWith("agentplane:thread-view:")) continue;
+      if (!entry.name.startsWith("agentplane:session-view:")) continue;
       const event = entry.detail;
       historyEvents.push({ at: entry.startTime, event });
       if (historyEvents.length > 2000) historyEvents.shift();
@@ -22,7 +22,7 @@
   const historyObserver = new PerformanceObserver((list) => onHistoryMarks(list.getEntries()));
   historyObserver.observe({ type: "mark", buffered: true });
   const flushHistory = () => onHistoryMarks(historyObserver.takeRecords());
-  window.__threadViewTiming = {
+  window.__sessionViewTiming = {
     events: () => {
       flushHistory();
       return historyEvents;

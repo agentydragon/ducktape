@@ -485,7 +485,7 @@ spec:
               GRANT USAGE ON SCHEMA public TO agentplane_reader;
               DO $grants$
               DECLARE
-                  allowed constant name[] := ARRAY['agentplane_app_goose_version', 'session_command_notice_acknowledgement', 'session_execution_failure_acknowledgement', 'session_metadata', 'thread_draft_replay', 'thread_draft_revision']::name[];
+                  allowed constant name[] := ARRAY['agentplane_app_goose_version', 'draft_replay', 'draft_revision', 'session_command_notice_acknowledgement', 'session_execution_failure_acknowledgement', 'session_metadata']::name[];
                   relation_name name;
               BEGIN
                   FOREACH relation_name IN ARRAY allowed LOOP
@@ -6861,7 +6861,7 @@ data:
             - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
             - basalt/oai-chat/mistral-5-nano-mxfp4-1m
             - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
-    thread_presets:
+    session_presets:
       finance-agent-codex:
         title: Finance agent / Codex
         harness: HARNESS_CODEX
@@ -7397,7 +7397,7 @@ data:
 
           # Uses the repository's default_install_hook_types (pre-commit and prepare-commit-msg).
           pre-commit install
-    new_sandbox_defaults:
+    new_environment_defaults:
       wake_on_send: true
       idle_suspend_after: 900s
     egress_admin_url: http://egress-admin.agentplane-staging.svc:8081/
@@ -7429,8 +7429,8 @@ data:
         base_url: https://langfuse.allegedly.works/
         project_id: langfuse-litellm-project
         session_metadata_key: attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id
-        sandbox_identity_metadata_key: attributes.litellm.metadata.spend_logs_metadata.agentplane.identity
-        sandbox_identity_uid_metadata_key: attributes.litellm.metadata.spend_logs_metadata.agentplane.identity_uid
+        environment_identity_metadata_key: attributes.litellm.metadata.spend_logs_metadata.agentplane.identity
+        environment_identity_uid_metadata_key: attributes.litellm.metadata.spend_logs_metadata.agentplane.identity_uid
       headlamp:
         base_url: https://headlamp.allegedly.works/
         cluster_name: main
@@ -7494,7 +7494,7 @@ data:
       session_idle: 86400s
       session_activity_step: 300s
       token_renew_before: 30s
-    sandbox_preset_list:
+    environment_preset_list:
       - name: public-coder
         title: Public coder
         template: environment-tools
@@ -7520,7 +7520,7 @@ data:
           - send-to-public-coder
         inbox_tags:
           - public-coder
-        thread_preset: public-coder-codex
+        session_preset: public-coder-codex
         workspace:
           pool_name: hdd-local
           layout: VOLUME_LAYOUT_DIRECTORY_TREE
@@ -7566,7 +7566,7 @@ data:
           - send-to-haku
         inbox_tags:
           - haku
-        thread_preset: haku-codex
+        session_preset: haku-codex
         workspace:
           pool_name: hdd-local
           layout: VOLUME_LAYOUT_DIRECTORY_TREE
@@ -7603,7 +7603,7 @@ data:
           - send-to-finance-agent
         inbox_tags:
           - finance-agent
-        thread_preset: finance-agent-codex
+        session_preset: finance-agent-codex
         workspace:
           pool_name: hdd-local
           layout: VOLUME_LAYOUT_DIRECTORY_TREE
@@ -7637,7 +7637,7 @@ data:
           - send-to-public-coder
         inbox_tags:
           - public-coder
-        thread_preset: public-coder-ducktape-codex
+        session_preset: public-coder-ducktape-codex
         workspace:
           pool_name: hdd-local
           layout: VOLUME_LAYOUT_DIRECTORY_TREE
@@ -7671,7 +7671,7 @@ data:
           - send-to-public-coder
         inbox_tags:
           - public-coder
-        thread_preset: public-coder-ducktape-codex
+        session_preset: public-coder-ducktape-codex
         workspace:
           pool_name: ssd-local
           layout: VOLUME_LAYOUT_DIRECTORY_TREE
@@ -7705,7 +7705,7 @@ data:
           - send-to-public-coder
         inbox_tags:
           - public-coder
-        thread_preset: public-coder-threads
+        session_preset: public-coder-threads
         workspace:
           pool_name: hdd-local
           layout: VOLUME_LAYOUT_DIRECTORY_TREE
@@ -7729,7 +7729,7 @@ data:
     database_pool:
       max_open: 16
       max_idle: 8
-    thread_page_size: 200
+    session_page_size: 200
     notice_page_size: 100
 immutable: false
 ---
@@ -18229,7 +18229,7 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   annotations:
-    description: "The principal for the 'haku' sandbox preset: agents that clone haku-state and work from it, the way Haku itself does."
+    description: "The principal for the 'haku' environment preset: agents that clone haku-state and work from it, the way Haku itself does."
   name: haku-agent
   namespace: agentplane-staging
 automountServiceAccountToken: false

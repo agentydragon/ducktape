@@ -33,7 +33,7 @@ async def test_opening_wrapped_output_never_lays_out_an_oversized_preview(
     await app.build(Scene.WRAPPED_OUTPUT_HISTORY)
     await app.mount_session(IDLE_SESSION)
     history = page.get_by_role("region", name="Session history")
-    row = history.locator('[data-thread-anchor="2"]')
+    row = history.locator('[data-session-anchor="2"]')
     control = row.get_by_role("button", name="Read report")
     await expect(control).to_be_visible()
     # Observe the same row boxes the history consumes, including intermediate layouts
@@ -128,7 +128,7 @@ async def test_expanded_command_stays_collapsible(
         raise AssertionError("the review scene never reached the start of the history")
     await wheel(page, 10_000)
     await expect(history).to_have_attribute("data-layout-settled", "true", timeout=30_000)
-    run = history.locator("[data-thread-anchor]").filter(has_text="3 tool calls")
+    run = history.locator("[data-session-anchor]").filter(has_text="3 tool calls")
     run_card = run.locator(":scope > .ui-collapsible-card")
     await read_at(page, run, 0.1)
     await run.locator(".ui-disclosure-summary").first.click()
@@ -296,7 +296,7 @@ async def test_opening_a_call_and_its_output_keeps_it_collapsible_while_reading(
         "data-layout-settled", "true"
     )
     history = page.get_by_role("region", name="Session history", exact=True)
-    run = history.locator("[data-thread-anchor]").filter(has_text="3 tool calls")
+    run = history.locator("[data-session-anchor]").filter(has_text="3 tool calls")
     if following:
         await expect(history).to_have_attribute("data-scroll-mode", "following")
         await page.wait_for_function(

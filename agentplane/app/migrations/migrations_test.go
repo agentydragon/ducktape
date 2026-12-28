@@ -106,12 +106,12 @@ func assertGooseVersion(t *testing.T, db *sql.DB) {
 	t.Helper()
 	var applied int
 	if err := db.QueryRowContext(t.Context(), `
-		SELECT count(*) FROM agentplane_app_goose_version WHERE version_id = 17 AND is_applied
+		SELECT count(*) FROM agentplane_app_goose_version WHERE version_id = 18 AND is_applied
 	`).Scan(&applied); err != nil {
 		t.Fatal(err)
 	}
 	if applied != 1 {
-		t.Fatalf("expected Goose version 17 applied once, got %d rows", applied)
+		t.Fatalf("expected Goose version 18 applied once, got %d rows", applied)
 	}
 }
 
@@ -248,5 +248,33 @@ func TestSessionMetadataRollingUpgrade(t *testing.T) {
 	if postgres.Count(t, db, "SELECT count(*) FROM session_command_notice_acknowledgement") != 1 ||
 		postgres.Count(t, db, "SELECT count(*) FROM execution_failure_acknowledgement") != 1 {
 		t.Fatal("lost or duplicated acknowledgements")
+	}
+}
+
+func TestDraftTargetsRollingUpgrade(t *testing.T) {
+	db := openDatabase(t)
+	migratetest.UpTo(t, db, schema, 17)
+	const target = "00000000-0000-4000-8000-000000000001"
+	const revision = "00000000-0000-8000-8000-000000000001"
+	const legacyInsert = `INSERT INTO thread_draft_revision
+ (thread_id, operator_issuer, operator_subject, revision_id, body, separated)
+ VALUES ($1,'issuer','subject',$2,'unsent',true) ON CONFLICT DO NOTHING`
+	postgres.Exec(t, db, legacyInsert, target, revision)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, db, legacyInsert, target, revision)
+	if postgres.Count(t, db, "SELECT count(*) FROM draft_revision WHERE body='unsent' AND separated") != 1 {
+		t.Fatal("upgrade or legacy retry changed the draft")
+	}
+	postgres.Exec(t, db, "UPDATE draft_revision SET body=NULL WHERE target_id=$1", target)
+	postgres.Exec(t, db, `INSERT INTO thread_draft_replay AS r
+ (thread_id,operator_issuer,operator_subject,writer,retired,separated)
+ VALUES ($1,'issuer','subject',substring(uuid_send($2::uuid) FOR 12),'{[2,3)}','{}')
+ ON CONFLICT (thread_id,operator_issuer,operator_subject,writer) DO UPDATE
+ SET retired=r.retired + excluded.retired, separated=r.separated + excluded.separated`, target, revision)
+	if postgres.Count(t, db, `SELECT count(*) FROM draft_replay WHERE retired @> 2::bigint
+ AND draft_replay(target_id,operator_issuer,operator_subject,'00000000-0000-8000-8000-000000000001')`) != 1 {
+		t.Fatal("legacy replay update lost the compacted separation decision or the new retirement")
 	}
 }

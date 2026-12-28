@@ -217,7 +217,7 @@ which forward to the native gRPC backends. [Service boundaries](service_boundari
 state the policy.
 
 - **App-owned calls.** Register typed Connect-Go handlers in process, as in the
-  [Thread routes](../app/internal/httpapi/threads/routes.go). Authenticate and enforce cookie
+  [Metadata routes](../app/internal/httpapi/metadata/routes.go). Authenticate and enforce cookie
   CSRF in HTTP middleware. Preserve request cancellation for both unary and streaming calls.
 - **Exposure.** Full-duplex `SessionJournalIngress.Push` and private `EnvironmentRuntime` use
   native gRPC. Separate operator and workload audiences into distinct services, as in

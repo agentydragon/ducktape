@@ -30,20 +30,43 @@ type Group struct {
 	connections Connections
 	actions     map[string]catalog.ActionDefinition
 	handlers    map[string]Handler
+	definitions map[string]catalog.ActionDefinition
 }
 
 type Handler func(context.Context, grpc.ClientConnInterface, json.RawMessage) (any, error)
 
 func NewGroup(connections Connections) *Group {
-	return &Group{connections: connections, actions: map[string]catalog.ActionDefinition{}, handlers: map[string]Handler{}}
+	return &Group{
+		connections: connections, actions: map[string]catalog.ActionDefinition{}, handlers: map[string]Handler{},
+		definitions: map[string]catalog.ActionDefinition{},
+	}
 }
 
 func (g *Group) Register(name string, def catalog.ActionDefinition, run Handler) error {
-	if _, exists := g.actions[name]; exists {
+	if _, exists := g.handlers[name]; exists {
 		return fmt.Errorf("duplicate action %s", name)
 	}
 	g.actions[name] = def
 	g.handlers[name] = run
+	g.definitions[name] = def
+	return nil
+}
+
+// RegisterAlias adds an execution name for an existing Action without publishing another discovery entry.
+func (g *Group) RegisterAlias(alias, canonical string) error {
+	if alias == canonical {
+		return nil
+	}
+	if _, exists := g.handlers[alias]; exists {
+		return fmt.Errorf("duplicate action alias %s", alias)
+	}
+	definition, exists := g.actions[canonical]
+	if !exists {
+		return fmt.Errorf("cannot alias unknown action %s", canonical)
+	}
+	run := g.handlers[canonical]
+	g.handlers[alias] = run
+	g.definitions[alias] = definition
 	return nil
 }
 
@@ -56,7 +79,7 @@ func (g *Group) dispatch(ctx context.Context, r store.ExecutionRequest, c grpc.C
 	if c == nil {
 		return nil, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE, "service unavailable")
 	}
-	if err := catalog.DecodeArguments(ctx, g.actions[name].Arguments, r.Arguments, nil); err != nil {
+	if err := catalog.DecodeArguments(ctx, g.definitions[name].Arguments, r.Arguments, nil); err != nil {
 		return nil, err
 	}
 	return run(ctx, c, r.Arguments)

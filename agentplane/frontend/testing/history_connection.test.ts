@@ -49,7 +49,7 @@ visual("test_history_sync_unavailable", "both", async (page, capture) => {
 
 visual("test_session_catching_up", desktop, async (page, capture) => {
   await mountHistory(page, "idle", "catchingUp", 6000);
-  await page.locator('[data-thread-catchup="true"]').waitFor({ state: "attached" });
+  await page.locator('[data-session-catchup="true"]').waitFor({ state: "attached" });
   const status = page.getByRole("status", { name: "Waiting for Session", exact: true });
   await expect(status.filter({ hasText: "Waiting for Session · 6 s" })).toBeVisible();
   await capture({ target: page.locator("#app") });
@@ -57,8 +57,8 @@ visual("test_session_catching_up", desktop, async (page, capture) => {
 
 visual("test_session_saved_rows_catching_up", desktop, async (page, capture) => {
   await mountHistory(page, "idle", "savedCatchingUp", 6000);
-  await page.locator('[data-thread-catchup="true"]').waitFor({ state: "attached" });
-  await page.locator('[data-thread-anchor="34"]').waitFor({ state: "attached" });
+  await page.locator('[data-session-catchup="true"]').waitFor({ state: "attached" });
+  await page.locator('[data-session-anchor="34"]').waitFor({ state: "attached" });
   const label = page.locator('.agentplane-last-seen[data-stale="true"] .agentplane-last-seen-label');
   await expect(label).toHaveText("Last seen");
   await capture({ target: page.locator("#app") });
@@ -80,7 +80,7 @@ for (const { id, viewport, age, standing } of [
       .locator(".agentplane-shell-main")
       .getByRole("img", { name: "Harness attached · ready for input", exact: true })
       .waitFor({ state: "attached" });
-    await page.locator('[data-thread-anchor="34"]').waitFor({ state: "attached" });
+    await page.locator('[data-session-anchor="34"]').waitFor({ state: "attached" });
     await expect(page.locator(`[data-connection="${standing}"]`)).toHaveCount(1);
     await capture();
   });
