@@ -36,6 +36,7 @@ go_library(
         "@io_k8s_sigs_controller_runtime//pkg/metrics/server",
         "@io_kubevirt_api//core/v1:core",
         "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//types/known/durationpb",
     ],
 )
 
@@ -57,6 +58,7 @@ go_test(
         "//agentplane/protosettings/settingstest",
         "//agentplane/testing/configtest",
         "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//types/known/durationpb",
     ],
 )
 

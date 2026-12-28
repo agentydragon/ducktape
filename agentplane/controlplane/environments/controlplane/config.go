@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentsconfig"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
@@ -14,11 +15,12 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identityclaims"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 const configFileEnv = "AGENTPLANE_ENVIRONMENTS_CONFIG_FILE"
 
-// Config is the settings file (config.proto) with its bind-address defaults applied, plus the URL of the Sessions
+// Config is the settings file (config.proto) with its defaults applied, plus the URL of the Sessions
 // database, which holds the Environment records.
 type Config struct {
 	settings    *environmentsconfig.Settings
@@ -57,6 +59,13 @@ func LoadControlPlaneConfig(sessions string) (Config, error) {
 	}
 	if settings.HealthProbeBindAddress == nil {
 		settings.HealthProbeBindAddress = proto.String(":8081")
+	}
+	// Older settings files omit these deadlines during a rolling update.
+	if settings.RuntimeWatchHeartbeatTimeout == nil {
+		settings.RuntimeWatchHeartbeatTimeout = durationpb.New(30 * time.Second)
+	}
+	if settings.QuiesceTimeout == nil {
+		settings.QuiesceTimeout = durationpb.New(30 * time.Second)
 	}
 	c := Config{settings: settings, databaseURL: sessions}
 	if err := validateConfig(c); err != nil {

@@ -15,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 // Harness lists are ListValues, which protovalidate-py cannot inspect, so Go checks them.
@@ -49,13 +50,15 @@ func TestLoadConfigReadsYAMLAndIgnoresPerSettingEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := &environmentsconfig.Settings{
-		PolicyService:          c.settings.GetPolicyService(),
-		IdentityClaims:         &environmentsconfig.IdentityClaims{State: &environmentsconfig.IdentityClaims_Disabled_{Disabled: &environmentsconfig.IdentityClaims_Disabled{}}},
-		Namespace:              proto.String("agentplane"),
-		MetricsBindAddress:     proto.String(":9090"),
-		HealthProbeBindAddress: proto.String(":9091"),
-		LifecycleGatewayTarget: proto.String("runtime-gateway:8443"),
-		EnvironmentService:     c.settings.GetEnvironmentService(),
+		PolicyService:                c.settings.GetPolicyService(),
+		IdentityClaims:               &environmentsconfig.IdentityClaims{State: &environmentsconfig.IdentityClaims_Disabled_{Disabled: &environmentsconfig.IdentityClaims_Disabled{}}},
+		Namespace:                    proto.String("agentplane"),
+		MetricsBindAddress:           proto.String(":9090"),
+		HealthProbeBindAddress:       proto.String(":9091"),
+		LifecycleGatewayTarget:       proto.String("runtime-gateway:8443"),
+		EnvironmentService:           c.settings.GetEnvironmentService(),
+		RuntimeWatchHeartbeatTimeout: durationpb.New(30 * time.Second),
+		QuiesceTimeout:               durationpb.New(30 * time.Second),
 		RunnerGatewayTls: &peertlsconfig.ClientTLS{
 			CaFile:    proto.String("/run/agentplane/workload-trust/ca.crt"),
 			ServerUri: proto.String(peertls.SessionDispatcherURI),
@@ -72,6 +75,27 @@ func TestLoadConfigReadsYAMLAndIgnoresPerSettingEnvironment(t *testing.T) {
 	}
 	if !proto.Equal(c.settings, want) || c.databaseURL != testDatabaseURL {
 		t.Fatalf("unexpected settings: %v", c.settings)
+	}
+}
+
+func TestControllerDeadlinesOverrideIndependently(t *testing.T) {
+	for _, tc := range []struct {
+		line           string
+		watch, quiesce time.Duration
+	}{
+		{"runtime_watch_heartbeat_timeout: 1.5s", 1500 * time.Millisecond, 30 * time.Second},
+		{"quiesce_timeout: 7s", 30 * time.Second, 7 * time.Second},
+	} {
+		t.Setenv(configFileEnv, settingsFile(t, validSettings+"\n"+tc.line+"\n"))
+		c, err := LoadControlPlaneConfig(testDatabaseURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		watch := c.settings.GetRuntimeWatchHeartbeatTimeout().AsDuration()
+		quiesce := c.settings.GetQuiesceTimeout().AsDuration()
+		if watch != tc.watch || quiesce != tc.quiesce {
+			t.Errorf("%s: got watch %v, quiesce %v; want %v, %v", tc.line, watch, quiesce, tc.watch, tc.quiesce)
+		}
 	}
 }
 
@@ -126,6 +150,12 @@ func TestLoadConfigRejectsInvalidSettingsFiles(t *testing.T) {
 		"incomplete runner security TLS": strings.Replace(
 			validSettings, "    key_file: /run/agentplane/sandbox-controller-client-tls/tls.key\n", "", 1,
 		),
+	}
+	for _, field := range []string{"runtime_watch_heartbeat_timeout", "quiesce_timeout"} {
+		for _, value := range []string{"0s", "-1s", "invalid"} {
+			line := field + ": " + value
+			cases[line] = validSettings + "\n" + line + "\n"
+		}
 	}
 	for name, line := range missing {
 		content := strings.Replace(validSettings, line, "", 1)
