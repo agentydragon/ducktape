@@ -816,6 +816,7 @@ flowchart LR
     NOTIFICATION_PRESENTATION[Blocked: compact notification rendering, section 2]
     ACTION_SURFACES_DESIGN -. related .-> NOTIFICATION_PRESENTATION
     BUILD_BOX_BAZEL[Unscheduled: build Sandboxes can run Bazel]
+    BUILDBUDDY_KEY_FROM_SECRET[To do: give agents the BuildBuddy key through Kubernetes]
     PLATFORM_SERVICE_NAMES_DESIGN[Decision, unscheduled: reserved sidecar names for platform services]
     PLATFORM_SERVICE_ROUTING_DESIGN[Decision, unscheduled: direct platform access vs central egress]
     PLATFORM_SERVICE_NAMES_DESIGN -. related naming and transport choices .-> PLATFORM_SERVICE_ROUTING_DESIGN
@@ -1473,6 +1474,25 @@ whose gRPC dial ignores the box's HTTP proxy and times out, and it needs credent
 or a BuildBuddy route through the box's egress (the Go egress for boxes exists). The key can stay in the
 egress proxy as a header substitution, as the staging `claude-ai` Sandboxes' `BUILDBUDDY_POLICY` already does for
 `bazel --config=rbe`; whether boxes get that binding is the operator's call.
+
+### `BUILDBUDDY_KEY_FROM_SECRET` — give agents the BuildBuddy key through Kubernetes
+
+**To do (operator, 2026-12-28).** Environment templates stop mounting the key, so `bbr` can't
+authenticate in Environments started after that. Likely route: agents read it from a Kubernetes Secret
+with a placeholder token that the egress proxy swaps for a
+[Kubernetes account](../../cluster/cdk8s/agentplane/kubernetes_accounts.py).
+
+- Grant an account `get` on the one Secret that holds the key, and bind it to the Identities that run
+  builds.
+- Tell those agents how to fetch it and set `BUILDBUDDY_API_KEY` for `bbr`. The
+  [public-coder instructions](../../cluster/cdk8s/agentplane/public_coder_instructions.md) now say never
+  to read the real key; change that too.
+- The agent still sees the real key. Hosted runs need it, because `bb remote` puts it in the
+  [remote command](../egress/docs/buildbuddy_remote_auth.md#two-products-called-remote). Consider a key
+  limited to builds.
+
+**Exit.** An agent in a new Environment completes a `bbr` build. An Identity without the grant can't read
+the Secret.
 
 ### `ACTION_BUILD_BOX_LIFECYCLE` — recover and clean up command boxes
 

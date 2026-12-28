@@ -265,9 +265,8 @@ and retained workspace. Scratch storage and Pods without a HarnessStore come lat
      it: Reloader would restart `sessions` on every new image and reset idle timers.
    - **Updates:** a running Environment keeps its images until it stops. Check that a new image arrives
      on suspend and resume. Later, the app could show that a restart would apply newer ones.
-   - **BuildBuddy API key:** templates mount it where commands run. Leave it out of the setup. Make it
-     an explicit choice that needs a grant, off by default for agent launches. The app's presets that
-     have it today keep it.
+   - **BuildBuddy API key:** templates and the setup no longer mount it (operator, 2026-12-28).
+     [Agents get it another way](task_dag.md#buildbuddy_key_from_secret--give-agents-the-buildbuddy-key-through-kubernetes).
    - **Check:** launch through the manually approved `environments/create` Action. The Pod must match a
      template launch except for the choices made.
 2. **Switch the app's Pod launches.** Presets hold specs and the form sends one. Replace the
