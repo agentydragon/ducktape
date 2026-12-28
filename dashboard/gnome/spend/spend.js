@@ -213,19 +213,24 @@ export const PlaidSpendIndicator = GObject.registerClass(
         path: "/works/allegedly/Dashboard/Spend",
         interfaceFile: "spend.xml",
         busAddress,
-        onView: this._acceptView.bind(this),
+        onView: (rawView) =>
+          this._acceptView(
+            rawView,
+            (view) => {
+              if (!view?.spending || !Array.isArray(view.cards)) throw new Error("invalid Plaid Spend view");
+            },
+            (view) => !view.generated_at
+          ),
         onProperties: this._readProperties.bind(this),
         onOwnerChanged: () => {
           this._viewLifecycle.ownerChanged();
           this._historyGetter.cancel();
         },
-        onConnectError: this._daemonConnectFailed.bind(this),
-        onReadError: this._daemonConnectFailed.bind(this),
+        onConnectError: (error) => this._setStreamState("offline", error),
+        onReadError: (error) => this._setStreamState("offline", error),
       });
       this._view = { cards: [], generated_at: null };
-      this._status = "starting";
-      this._error = "";
-      this._hasView = false;
+      this._invalidViewDetail = "invalid spending view";
       this._historyGetter = new DBusGetter("GetPaceHistory");
       this._history = null;
       this._historyError = false;
@@ -278,37 +283,6 @@ export const PlaidSpendIndicator = GObject.registerClass(
       }
 
       this._connectDaemon();
-      this._render();
-    }
-
-    _daemonConnectFailed(error) {
-      if (this._destroyed) return;
-      const state = this._viewLifecycle.transportFailure(error, this._hasView);
-      this._error = state.lastError;
-      this._status = state.status;
-      this._sourceHealth = state.sourceHealth;
-      this._sourceDetail = state.sourceDetail;
-      this._freshness = state.freshness;
-      this._render();
-    }
-
-    _readProperties(proxy, lastAttemptAt, nextRetryAt) {
-      const properties = this._viewLifecycle.readProperties(proxy, lastAttemptAt, nextRetryAt, {
-        hasView: this._hasView,
-        previousObservedAt: this._observedAt,
-      });
-      this._lastAttemptAt = properties.lastAttemptAt;
-      this._nextRetryAt = properties.nextRetryAt;
-      const couldRefreshHistory = this._canRefreshHistory();
-      this._status = properties.status;
-      this._sourceHealth = properties.sourceHealth;
-      this._sourceDetail = properties.sourceDetail;
-      this._observedAt = properties.observedAt;
-      this._freshness = properties.freshness;
-      this._error = properties.lastError;
-      // A view can arrive before source recovery. The daemon can only return
-      // cached history until then, even if the stream stays connected.
-      if (!couldRefreshHistory && this._canRefreshHistory()) this._fetchHistory();
       this._render();
     }
 
@@ -392,6 +366,21 @@ export const PlaidSpendIndicator = GObject.registerClass(
       return Array.isArray(window?.points)
         ? window.points.slice(-Number(this._settings.get_string("spend-sparkline-history-days")))
         : [];
+    }
+
+    _onPropertiesRead(couldRefreshHistory) {
+      // A view can arrive before source recovery. The daemon can only return
+      // cached history until then, even if the stream stays connected.
+      if (!couldRefreshHistory && this._canRefreshHistory()) this._fetchHistory();
+    }
+
+    _onAcceptedView(accepted) {
+      this._view = accepted.view;
+      if (accepted.view.spending.status === "unconfigured") {
+        this._history = null;
+        this._historyError = false;
+      }
+      this._fetchHistory();
     }
 
     _drawSparkline(area) {
@@ -482,35 +471,6 @@ export const PlaidSpendIndicator = GObject.registerClass(
         });
       } finally {
         cr.$dispose();
-      }
-    }
-
-    _acceptView(rawView) {
-      this._daemon.viewGetter.cancel();
-      const accepted = this._viewLifecycle.accept(
-        rawView,
-        (view) => {
-          if (!view?.spending || !Array.isArray(view.cards)) throw new Error("invalid Plaid Spend view");
-        },
-        (view) => !view.generated_at
-      );
-      if (accepted.kind === "accepted") {
-        const view = accepted.view;
-        if (accepted.status) this._status = accepted.status;
-        this._view = view;
-        this._hasView = true;
-        if (view.spending.status === "unconfigured") {
-          this._history = null;
-          this._historyError = false;
-        }
-        this._fetchHistory();
-        this._render();
-      } else if (accepted.kind === "invalid") {
-        this._error = accepted.error.message;
-        this._sourceHealth = "unavailable";
-        this._sourceDetail = "invalid spending view";
-        this._freshness = this._hasView ? "cached" : "unknown";
-        this._render();
       }
     }
 
