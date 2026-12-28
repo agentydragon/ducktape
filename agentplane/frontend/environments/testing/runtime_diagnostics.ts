@@ -4,7 +4,7 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import {
   type RuntimeDiagnostics,
   RuntimeDiagnosticsSchema,
-} from "../../controlplane/environments/api/environment_service_pb";
+} from "../../../controlplane/environments/api/environment_service_pb";
 
 import {
   EnvironmentRuntimeLifecycleBlockerKind,
@@ -12,7 +12,7 @@ import {
   EnvironmentRuntimeLifecycleStage,
   type EnvironmentRuntimeLifecycleStatusSchema,
   GetStatusResponseSchema,
-} from "../../proto/session_pb";
+} from "../../../proto/session_pb";
 
 type AcknowledgedQuiescingLifecycle = {
   generation: bigint;

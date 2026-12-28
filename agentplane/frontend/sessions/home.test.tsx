@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { rpcFetch } from "../testing/connect_fetch";
 import { EnvironmentService } from "../../controlplane/environments/api/environment_service_pb";
-import { readySandbox } from "../testing/environment";
+import { readySandbox } from "../environments/testing/environment";
 import { act } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
@@ -9,7 +9,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanupMounted, renderWithMantine } from "../../../util/frontend/testing/react";
 import { createAppQueryClient } from "../transport/query";
-import { threadMetadataRoute } from "../testing/thread_metadata";
+import { threadMetadataRoute } from "./testing/thread_metadata";
 import { SessionDispatcherService } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { Home } from "./home";
 import { RoutedSessionsLiveProvider } from "./live";

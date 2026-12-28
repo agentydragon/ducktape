@@ -148,7 +148,7 @@ py_library(
         "//agentplane/app:__pkg__",
         "//agentplane/app/browser:__pkg__",
         "//agentplane/frontend:__pkg__",
-        "//agentplane/frontend/testing:__pkg__",
+        "//agentplane/frontend/sessions/testing:__pkg__",
     ],
     deps = [
         "@pypi//playwright",
@@ -176,7 +176,7 @@ py_library(
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/controlplane/session_dispatcher/testing:dispatcher_process",
         "//agentplane/controlplane/session_dispatcher/testing:runner_server",
-        "//agentplane/frontend/testing:history_interactions",
+        "//agentplane/frontend/sessions/testing:history_interactions",
         "//agentplane/history_service/testing:go_service",
         "//agentplane/history_service/testing:history",
         "//agentplane/proto:event_log_pb2",

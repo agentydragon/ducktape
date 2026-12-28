@@ -11,7 +11,7 @@ import {
   type EnvironmentDescriptor,
 } from "../../controlplane/environments/api/environment_service_pb";
 
-import { changedSandbox, readySandbox, type SandboxChanges } from "../testing/environment";
+import { changedSandbox, readySandbox, type SandboxChanges } from "../environments/testing/environment";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { type JSX, act } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";

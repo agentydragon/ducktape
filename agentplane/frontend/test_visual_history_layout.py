@@ -11,8 +11,7 @@ import pytest
 import pytest_bazel
 from playwright.async_api import Locator, Page, expect
 
-from agentplane.frontend.testing.app import IDLE_THREAD, AgentplaneFixture, Scene
-from agentplane.frontend.testing.history_interactions import (
+from agentplane.frontend.sessions.testing.history_interactions import (
     frames,
     holding_still,
     read_at,
@@ -20,6 +19,7 @@ from agentplane.frontend.testing.history_interactions import (
     tool_call_in,
     wheel,
 )
+from agentplane.frontend.testing.app import IDLE_THREAD, AgentplaneFixture, Scene
 from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.viewports import DESKTOP, MOBILE, Viewport
 

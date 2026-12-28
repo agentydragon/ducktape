@@ -41,7 +41,7 @@ from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import
 )
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.controlplane.session_dispatcher.testing.runner_server import runner_server
-from agentplane.frontend.testing.history_interactions import expect_projected_cursor, thread_page_script
+from agentplane.frontend.sessions.testing.history_interactions import expect_projected_cursor, thread_page_script
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
 from agentplane.proto import event_log_pb2, event_pb2

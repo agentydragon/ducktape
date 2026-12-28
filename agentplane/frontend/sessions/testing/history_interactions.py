@@ -17,7 +17,7 @@ from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 def thread_page_script() -> Path:
     """`window.__threadPage`, the page-side half of the reading-anchor and gesture helpers."""
-    return Runfiles.CreateOrRaise().root() / "ducktape/agentplane/frontend/testing/thread_page.js"
+    return Runfiles.CreateOrRaise().root() / "ducktape/agentplane/frontend/sessions/testing/thread_page.js"
 
 
 async def install_history_recorders(page: Page) -> None:

@@ -34,7 +34,7 @@ import {
   type PolicySet,
 } from "../../policy/api/policy_service_pb";
 
-import { readySandbox as makeReadySandbox } from "../testing/environment";
+import { readySandbox as makeReadySandbox } from "./testing/environment";
 import { type SessionListItem } from "../sessions/inventory";
 import { TEST_REASONING_EFFORTS, testModelCatalog } from "../sessions/testing/model_catalog";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -59,7 +59,7 @@ import { createAppQueryClient } from "../transport/query";
 
 import * as sandboxClient from "./client";
 import { LANGFUSE_SEARCH_SETTINGS } from "../observability/langfuse_search_fixture";
-import { acknowledgedQuiescingLifecycleFixture, runtimeDiagnosticsFixture } from "../testing/runtime_diagnostics";
+import { acknowledgedQuiescingLifecycleFixture, runtimeDiagnosticsFixture } from "./testing/runtime_diagnostics";
 import type { Live } from "../transport/live";
 import { SandboxPage, SandboxRoute } from "./environment_page";
 import type * as SandboxLiveModule from "./live";
