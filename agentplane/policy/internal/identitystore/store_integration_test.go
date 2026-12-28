@@ -225,19 +225,64 @@ func TestGitSelectorMigration(t *testing.T) {
 		{Permission: &resourcepb.Grant_Git{Git: &resourcepb.GitAccess{Repository: &resourcepb.GitSmartHTTPRule{Push: []*resourcepb.GitPushRule{push}}}}},
 		{Permission: &resourcepb.Grant_Github{Github: &resourcepb.GitHubAccess{Repository: repo}}},
 	}}}
-	if changed, err := convertGitSelectors(set); !changed || err != nil {
-		t.Fatalf("migration: %v, %v", changed, err)
+	set.Generation = 7
+	pin := &resourcepb.CredentialRef{Name: "github", Uid: secondUID}
+	set.Spec.Grants[1].GetGithub().CredentialRef = pin
+	store := openMigrated(t)
+	ctx := t.Context()
+	insert := func(uid string, record *recordspb.PolicySet) {
+		t.Helper()
+		wire, err := proto.Marshal(record)
+		if err != nil {
+			t.Fatal(err)
+		}
+		postgres.Exec(t, store.db, `INSERT INTO policy_object (kind, name, uid, revision, record)
+			VALUES ('PolicySet', $1, $2, 11, $3)`, uid, uid, wire)
 	}
-	want := &resourcepb.GitPushRule{Refs: "refs/heads/test/*", Operations: []resourcepb.GitPushRule_Operation{resourcepb.GitPushRule_OPERATION_CREATE, resourcepb.GitPushRule_OPERATION_FORCE_PUSH, resourcepb.GitPushRule_OPERATION_DELETE}}
-	if !proto.Equal(push, want) || !repo.PullRequests.EditOwn || repo.PullRequests.CloseOwn || len(repo.Stacks.MemberHeadRefs) != 1 || repo.Stacks.MemberHeadRefs[0] != "refs/heads/test/*" {
-		t.Fatalf("lost restrictions: %v", set)
+	read := func() *recordspb.PolicySet {
+		t.Helper()
+		var wire []byte
+		if err := store.db.QueryRowContext(ctx, `SELECT record FROM policy_object WHERE uid = $1 AND revision = 11`, firstUID).Scan(&wire); err != nil {
+			t.Fatal(err)
+		}
+		got := &recordspb.PolicySet{}
+		if err := proto.Unmarshal(wire, got); err != nil {
+			t.Fatal(err)
+		}
+		return got
 	}
-	if changed, err := convertGitSelectors(set); changed || err != nil {
-		t.Fatalf("replay: %v, %v", changed, err)
+	migrate := func() error {
+		tx, err := store.db.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		if err := migrateGitSelectors(ctx, tx); err != nil {
+			return err
+		}
+		return tx.Commit()
 	}
-	push.Operations = nil
-	push.ProtoReflect().SetUnknown([]byte("\x12\x03new"))
-	if _, err := convertGitSelectors(set); err == nil {
+	insert(firstUID, set)
+	invalid := proto.CloneOf(set)
+	invalid.Spec.Grants[0].GetGit().Repository.Push[0].ProtoReflect().SetUnknown([]byte("\x12\x03new"))
+	insert(secondUID, invalid)
+	if err := migrate(); err == nil {
 		t.Fatal("accepted unknown operation")
+	}
+	if !proto.Equal(read(), set) {
+		t.Fatal("failed migration changed another policy")
+	}
+	postgres.Exec(t, store.db, `DELETE FROM policy_object WHERE uid = $1`, secondUID)
+	push.ProtoReflect().SetUnknown(nil)
+	push.Operations = []resourcepb.GitPushRule_Operation{resourcepb.GitPushRule_OPERATION_CREATE, resourcepb.GitPushRule_OPERATION_FORCE_PUSH, resourcepb.GitPushRule_OPERATION_DELETE}
+	repo.PullRequests = &resourcepb.GitHubPullRequestRule{EditOwn: true}
+	repo.Stacks = &resourcepb.GitHubStackRule{MemberHeadRefs: []string{"refs/heads/test/*"}}
+	for range 2 {
+		if err := migrate(); err != nil {
+			t.Fatal(err)
+		}
+		if got := read(); !proto.Equal(got, set) {
+			t.Fatalf("migrated policy = %v, want %v", got, set)
+		}
 	}
 }
