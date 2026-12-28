@@ -50,7 +50,7 @@ def test_session_view_entity_from_record_parses_each_flattened_variant(
     kind: str, variant: str, state: dict[str, object]
 ) -> None:
     record = {
-        "thread_id": "session",
+        "session_id": "session",
         "projection_epoch": "epoch",
         "entity_kind": kind,
         "entity_id": "entity",

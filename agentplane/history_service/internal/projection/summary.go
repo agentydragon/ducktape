@@ -70,7 +70,7 @@ func (s *summary) store(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) er
 		}
 	}
 	return sqlcdb.New(tx).StoreSummary(ctx, sqlcdb.StoreSummaryParams{
-		ThreadID: sessionID, FirstEventAt: s.FirstEventAt, LastEventAt: s.LastEventAt, LastTurnStatus: s.LastTurnStatus,
+		SessionID: sessionID, FirstEventAt: s.FirstEventAt, LastEventAt: s.LastEventAt, LastTurnStatus: s.LastTurnStatus,
 		Attached: attached, EndState: s.End, IdleSince: s.IdleSince,
 	})
 }

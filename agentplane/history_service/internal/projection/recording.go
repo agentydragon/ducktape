@@ -72,7 +72,7 @@ func insertEntity(ctx context.Context, tx *sql.Tx, entity *historypb.SessionView
 		return 0, err
 	}
 	insertEntityRow, err := sqlcdb.New(tx).InsertEntity(ctx, sqlcdb.InsertEntityParams{
-		ThreadID:        uuid.MustParse(entity.SessionId),
+		SessionID:       uuid.MustParse(entity.SessionId),
 		ProjectionEpoch: entity.ProjectionEpoch,
 		EntityKind:      string(kind),
 		EntityID:        entity.EntityId,
@@ -180,7 +180,7 @@ func RecordSessionFold(
 	}
 	for _, evidence := range result.EvidenceUpserts {
 		if err := sqlcdb.New(tx).InsertEvidence(ctx, sqlcdb.InsertEvidenceParams{
-			ThreadID:          sessionID,
+			SessionID:         sessionID,
 			ProjectionEpoch:   evidence.ProjectionEpoch,
 			EntityCursor:      int64(evidence.EntityCursor),
 			ObservationCursor: int64(evidence.ObservationCursor),
@@ -189,7 +189,7 @@ func RecordSessionFold(
 		}
 		for _, sequence := range evidence.SourceSequences {
 			if err := sqlcdb.New(tx).InsertNativeLink(ctx, sqlcdb.InsertNativeLinkParams{
-				ThreadID:          sessionID,
+				SessionID:         sessionID,
 				ProjectionEpoch:   evidence.ProjectionEpoch,
 				EntityCursor:      int64(evidence.EntityCursor),
 				ObservationCursor: int64(evidence.ObservationCursor),
@@ -204,7 +204,7 @@ func RecordSessionFold(
 	}
 	position := result.State.Position
 	return sqlcdb.New(tx).UpsertCheckpoint(ctx, sqlcdb.UpsertCheckpointParams{
-		ThreadID:        sessionID,
+		SessionID:       sessionID,
 		SourceID:        &position.SourceID,
 		ProjectionEpoch: position.ProjectionEpoch,
 		ThroughCursor:   int64(position.ThroughCursor),
@@ -227,7 +227,7 @@ func SkipRemovedSuffix(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, thr
 		return err
 	}
 	return q.MoveEntityCursor(ctx, sqlcdb.MoveEntityCursorParams{
-		ThreadID:        sessionID,
+		SessionID:       sessionID,
 		ProjectionEpoch: stored.projectionEpoch,
 		Cursor:          int64(throughCursor),
 		EntityKind:      string(sessionfold.KindViewState),
@@ -240,7 +240,7 @@ func ForgetSettled(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, project
 	q := sqlcdb.New(tx)
 	for _, settlement := range settlements {
 		entityCursor, err := q.FindEntity(ctx, sqlcdb.FindEntityParams{
-			ThreadID:        sessionID,
+			SessionID:       sessionID,
 			ProjectionEpoch: projectionEpoch,
 			EntityKind:      string(sessionfold.KindItem),
 			EntityID:        settlement.GetItemId(),
@@ -251,7 +251,7 @@ func ForgetSettled(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, project
 		if err != nil {
 			return err
 		}
-		params := sqlcdb.DeleteSettledLinksParams{ThreadID: sessionID, ProjectionEpoch: projectionEpoch, EntityCursor: entityCursor}
+		params := sqlcdb.DeleteSettledLinksParams{SessionID: sessionID, ProjectionEpoch: projectionEpoch, EntityCursor: entityCursor}
 		for _, span := range settlement.GetRanges() {
 			params.Firsts = append(params.Firsts, int64(span.GetFirst()))
 			params.Lasts = append(params.Lasts, int64(span.GetLast()))
@@ -326,7 +326,7 @@ func SetOperational(
 		return false, err
 	}
 	result, err := q.SetOperational(ctx, sqlcdb.SetOperationalParams{
-		ThreadID:        sessionID,
+		SessionID:       sessionID,
 		ProjectionEpoch: checkpoint.ProjectionEpoch,
 		EntityKind:      string(sessionfold.KindViewState),
 		State:           state,
@@ -355,7 +355,7 @@ func priorEntities(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, stored 
 		return prior, nil
 	}
 	rows, err := sqlcdb.New(tx).PriorEntities(ctx, sqlcdb.PriorEntitiesParams{
-		ThreadID:        sessionID,
+		SessionID:       sessionID,
 		ProjectionEpoch: stored.projectionEpoch,
 		ItemKind:        string(sessionfold.KindItem),
 		CommandKind:     string(sessionfold.KindCommand),
@@ -427,7 +427,7 @@ func payloadBodies(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, referen
 			return nil, err
 		}
 		rows, err := q.PayloadBodies(ctx, sqlcdb.PayloadBodiesParams{
-			ThreadID:        sessionID,
+			SessionID:       sessionID,
 			ProjectionEpoch: reference.ProjectionEpoch,
 			OwnerCursor:     int64(reference.OwnerCursor),
 			OwnerID:         reference.OwnerID,
@@ -458,7 +458,7 @@ func payloadExtents(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, refere
 	if len(references) == 0 {
 		return extents, nil
 	}
-	params := sqlcdb.PayloadExtentsParams{ThreadID: sessionID}
+	params := sqlcdb.PayloadExtentsParams{SessionID: sessionID}
 	for _, reference := range references {
 		field, err := payloadFieldSQLName(reference.Field)
 		if err != nil {

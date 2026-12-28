@@ -19,7 +19,7 @@ import (
 
 // The fold's rows that grow with a Session's history. An update to an old item must reach them through their
 // indexes only.
-var historyTables = []string{"thread_entity", "thread_payload_manifest", "thread_payload_chunk", "thread_evidence"}
+var historyTables = []string{"session_view_entity", "session_view_payload_manifest", "session_view_payload_chunk", "session_view_evidence"}
 
 const foldPageEntries = 1_000
 
@@ -136,7 +136,7 @@ func TestAnUpdateToAnOldItemReadsTheSameRowsHoweverLongTheHistory(t *testing.T) 
 			if _, err := db.Exec("ANALYZE " + strings.Join(historyTables, ", ")); err != nil {
 				t.Fatal(err)
 			}
-			if got := postgres.Count(t, db, "SELECT count(*) FROM thread_entity WHERE thread_id = $1 AND entity_kind = 'item'", sessionID); got != materialized+1 {
+			if got := postgres.Count(t, db, "SELECT count(*) FROM session_view_entity WHERE session_id = $1 AND entity_kind = 'item'", sessionID); got != materialized+1 {
 				t.Fatalf("%d items folded, want %d", got, materialized+1)
 			}
 
@@ -150,8 +150,8 @@ func TestAnUpdateToAnOldItemReadsTheSameRowsHoweverLongTheHistory(t *testing.T) 
 					}
 					tuples[size][table] = read.tuples
 				}
-				if tuples[size]["thread_entity"] == 0 {
-					t.Errorf("%s read no thread_entity rows: the counters did not report it", what)
+				if tuples[size]["session_view_entity"] == 0 {
+					t.Errorf("%s read no session_view_entity rows: the counters did not report it", what)
 				}
 			}
 

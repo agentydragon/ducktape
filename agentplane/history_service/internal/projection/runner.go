@@ -57,7 +57,7 @@ type claim struct {
 	version int64
 }
 
-// FoldRunner folds the pending Sessions in FoldEpoch, resuming each from its `thread_checkpoint` row (cursor 0
+// FoldRunner folds the pending Sessions in FoldEpoch, resuming each from its `session_view_checkpoint` row (cursor 0
 // before its first fold). A `session_history` trigger marks a Session pending in `session_fold_pending` when
 // it is created or its committed prefix or feed state changes. Each cycle advances every pending Session it
 // can lease by at most one page, at most `concurrency` at a time, so replicas share the work and live

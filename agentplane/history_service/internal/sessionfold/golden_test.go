@@ -29,7 +29,7 @@ import (
 var goldenJSON []byte
 
 type golden struct {
-	ThreadID        uuid.UUID        `json:"thread_id"`
+	SessionID       uuid.UUID        `json:"session_id"`
 	SourceID        string           `json:"source_id"`
 	ProjectionEpoch string           `json:"projection_epoch"`
 	Scenarios       []goldenScenario `json:"scenarios"`
@@ -285,7 +285,7 @@ func TestGoldenVectors(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				rows, err := OrderedEntityRows(vectors.ThreadID, result, extents, operational)
+				rows, err := OrderedEntityRows(vectors.SessionID, result, extents, operational)
 				if err != nil {
 					t.Fatalf("batch %d: %v", number, err)
 				}

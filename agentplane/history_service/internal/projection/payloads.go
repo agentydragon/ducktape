@@ -119,7 +119,7 @@ func manifestExtent(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, refere
 		return 0, 0, err
 	}
 	payloadExtentRow, err := sqlcdb.New(tx).PayloadExtent(ctx, sqlcdb.PayloadExtentParams{
-		ThreadID:        sessionID,
+		SessionID:       sessionID,
 		ProjectionEpoch: reference.ProjectionEpoch,
 		OwnerCursor:     int64(reference.OwnerCursor),
 		OwnerID:         reference.OwnerID,
@@ -151,7 +151,7 @@ func storePayload(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, plan *pa
 		return err
 	}
 	if err := sqlcdb.New(tx).InsertManifest(ctx, sqlcdb.InsertManifestParams{
-		ThreadID:        sessionID,
+		SessionID:       sessionID,
 		ProjectionEpoch: reference.ProjectionEpoch,
 		OwnerCursor:     int64(reference.OwnerCursor),
 		OwnerID:         reference.OwnerID,
@@ -171,7 +171,7 @@ func storePayload(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, plan *pa
 		return err
 	}
 	return sqlcdb.New(tx).InsertChunk(ctx, sqlcdb.InsertChunkParams{
-		ThreadID:        sessionID,
+		SessionID:       sessionID,
 		ProjectionEpoch: reference.ProjectionEpoch,
 		OwnerCursor:     int64(reference.OwnerCursor),
 		OwnerID:         reference.OwnerID,

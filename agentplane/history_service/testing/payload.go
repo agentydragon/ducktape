@@ -13,7 +13,7 @@ import (
 // PayloadText reads precisely the ordered chunks covered by this stored reference.
 func PayloadText(t testing.TB, db *sql.DB, threadID uuid.UUID, reference *historypb.SessionViewPayloadReference, field string) string {
 	t.Helper()
-	rows, err := db.QueryContext(t.Context(), `SELECT text FROM thread_payload_chunk WHERE thread_id = $1 AND projection_epoch = $2
+	rows, err := db.QueryContext(t.Context(), `SELECT text FROM session_view_payload_chunk WHERE session_id = $1 AND projection_epoch = $2
 		AND owner_cursor = $3 AND owner_id = $4 AND field = $5 AND generation = $6 AND chunk_index < $7
 		ORDER BY chunk_index`, threadID, reference.ProjectionEpoch, reference.OwnerCursor, reference.OwnerId,
 		field, reference.Generation, reference.ChunkCount)

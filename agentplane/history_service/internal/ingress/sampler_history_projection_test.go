@@ -72,8 +72,8 @@ func TestChatCompletionsReasoningProjectsToHistory(t *testing.T) {
 		}
 		ref := item.GetTextRef()
 		var encoded []byte
-		if err := fixture.historyDB.QueryRowContext(t.Context(), `SELECT text FROM thread_payload_chunk
-			WHERE thread_id = $1 AND projection_epoch = $2 AND owner_cursor = $3 AND owner_id = $4
+		if err := fixture.historyDB.QueryRowContext(t.Context(), `SELECT text FROM session_view_payload_chunk
+			WHERE session_id = $1 AND projection_epoch = $2 AND owner_cursor = $3 AND owner_id = $4
 			AND field = 'text' AND generation = $5 AND chunk_index = 0`,
 			uuid.MustParse(session), ref.GetProjectionEpoch(), ref.GetOwnerCursor(), ref.GetOwnerId(), ref.GetGeneration()).Scan(&encoded); err != nil {
 			t.Fatal(err)
@@ -380,7 +380,7 @@ func projectSamplerHistory(t *testing.T, fixture samplerExportFixture, sessionID
 	}
 	var through uint64
 	if err := fixture.historyDB.QueryRowContext(t.Context(),
-		"SELECT through_cursor FROM thread_checkpoint WHERE thread_id = $1", sessionUUID).Scan(&through); err != nil {
+		"SELECT through_cursor FROM session_view_checkpoint WHERE session_id = $1", sessionUUID).Scan(&through); err != nil {
 		t.Fatal(err)
 	}
 	if through != page.GetLastCursor() {
@@ -395,8 +395,8 @@ func projectSamplerHistory(t *testing.T, fixture samplerExportFixture, sessionID
 		t.Fatalf("History kept sampler session pending after projection: %+v", backlog)
 	}
 
-	rows, err := fixture.historyDB.QueryContext(t.Context(), `SELECT entity_kind, entity_id, state FROM thread_entity
-		WHERE thread_id = $1 AND projection_epoch = $2`, sessionUUID, projection.FoldEpoch)
+	rows, err := fixture.historyDB.QueryContext(t.Context(), `SELECT entity_kind, entity_id, state FROM session_view_entity
+		WHERE session_id = $1 AND projection_epoch = $2`, sessionUUID, projection.FoldEpoch)
 	if err != nil {
 		t.Fatal(err)
 	}

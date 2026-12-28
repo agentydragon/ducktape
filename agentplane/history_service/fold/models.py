@@ -23,18 +23,18 @@ class Base(DeclarativeBase):
 class SessionViewCheckpoint(Base):
     """One source/epoch-owned materialized prefix for a Session.
 
-    `thread_id` alone keys this row, and `History.record` refuses an entry whose
+    `session_id` alone keys this row, and `History.record` refuses an entry whose
     `origin.source_id` disagrees with the prefix, so this is the one place a Session's runner
-    source is stored: every other fold table is scoped by `(thread_id, projection_epoch)` and
+    source is stored: every other fold table is scoped by `(session_id, projection_epoch)` and
     reads its source from here.
     """
 
-    __tablename__ = "thread_checkpoint"
+    __tablename__ = "session_view_checkpoint"
     __table_args__ = (
-        CheckConstraint("source_id IS NOT NULL OR through_cursor = 0", name="thread_checkpoint_source_prefix"),
+        CheckConstraint("source_id IS NOT NULL OR through_cursor = 0", name="session_view_checkpoint_source_prefix"),
     )
 
-    thread_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    session_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
     # An admitted empty Session has no Event origin until its first real Event.
     source_id: Mapped[str | None] = mapped_column(Text)
     projection_epoch: Mapped[str] = mapped_column(Text)
@@ -44,13 +44,20 @@ class SessionViewCheckpoint(Base):
 class SessionViewEntity(Base):
     """The mutable current row consumed by the Session view shape."""
 
-    __tablename__ = "thread_entity"
+    __tablename__ = "session_view_entity"
     __table_args__ = (
-        Index("ix_thread_entity_scope_revision", "thread_id", "projection_epoch", "revision_cursor"),
-        Index("ix_thread_entity_scope_cursor", "thread_id", "projection_epoch", "cursor", "entity_kind", "entity_id"),
+        Index("ix_session_view_entity_scope_revision", "session_id", "projection_epoch", "revision_cursor"),
         Index(
-            "ix_thread_entity_scope_pending_cursor",
-            "thread_id",
+            "ix_session_view_entity_scope_cursor",
+            "session_id",
+            "projection_epoch",
+            "cursor",
+            "entity_kind",
+            "entity_id",
+        ),
+        Index(
+            "ix_session_view_entity_scope_pending_cursor",
+            "session_id",
             "projection_epoch",
             "cursor",
             "entity_kind",
@@ -58,16 +65,18 @@ class SessionViewEntity(Base):
             postgresql_where=text("pending"),
         ),
         Index(
-            "ix_thread_entity_scope_segment_cursor",
-            "thread_id",
+            "ix_session_view_entity_scope_segment_cursor",
+            "session_id",
             "projection_epoch",
             "cursor",
             postgresql_where=text("entity_kind IN ('item', 'confirmed_input', 'lifecycle')"),
         ),
-        Index("ix_thread_entity_scope_entity_index", "thread_id", "projection_epoch", "entity_index", unique=True),
+        Index(
+            "ix_session_view_entity_scope_entity_index", "session_id", "projection_epoch", "entity_index", unique=True
+        ),
     )
 
-    thread_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    session_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
     projection_epoch: Mapped[str] = mapped_column(Text, primary_key=True)
     entity_kind: Mapped[str] = mapped_column(Text, primary_key=True)
     entity_id: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -86,9 +95,9 @@ class SessionViewEntity(Base):
 class SessionViewPayloadManifest(Base):
     """An immutable exact field revision; chunks are owned by its generation."""
 
-    __tablename__ = "thread_payload_manifest"
+    __tablename__ = "session_view_payload_manifest"
 
-    thread_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    session_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
     projection_epoch: Mapped[str] = mapped_column(Text, primary_key=True)
     owner_cursor: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     owner_id: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -102,9 +111,9 @@ class SessionViewPayloadManifest(Base):
 class SessionViewPayloadChunk(Base):
     """A UTF-8 fragment, immutable within a payload generation."""
 
-    __tablename__ = "thread_payload_chunk"
+    __tablename__ = "session_view_payload_chunk"
 
-    thread_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    session_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
     projection_epoch: Mapped[str] = mapped_column(Text, primary_key=True)
     owner_cursor: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     owner_id: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -116,18 +125,18 @@ class SessionViewPayloadChunk(Base):
 
 
 class SessionViewEvidence(Base):
-    __tablename__ = "thread_evidence"
+    __tablename__ = "session_view_evidence"
 
-    thread_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    session_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
     projection_epoch: Mapped[str] = mapped_column(Text, primary_key=True)
     entity_cursor: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     observation_cursor: Mapped[int] = mapped_column(BigInteger, primary_key=True)
 
 
 class SessionViewNativeLink(Base):
-    __tablename__ = "thread_native_link"
+    __tablename__ = "session_view_native_link"
 
-    thread_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    session_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
     projection_epoch: Mapped[str] = mapped_column(Text, primary_key=True)
     entity_cursor: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     observation_cursor: Mapped[int] = mapped_column(BigInteger, primary_key=True)

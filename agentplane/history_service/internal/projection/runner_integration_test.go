@@ -25,8 +25,8 @@ import (
 // emptyDatabase removes every Session and fold row, so a cycle sees only the Sessions its test retained.
 func emptyDatabase(t *testing.T, db *sql.DB) {
 	t.Helper()
-	if _, err := db.Exec(`TRUNCATE session_history, thread_checkpoint, thread_entity, thread_payload_manifest,
-		thread_payload_chunk, thread_evidence, thread_native_link, thread_history_summary, session_projection_lease CASCADE`); err != nil {
+	if _, err := db.Exec(`TRUNCATE session_history, session_view_checkpoint, session_view_entity, session_view_payload_manifest,
+		session_view_payload_chunk, session_view_evidence, session_view_native_link, session_history_summary, session_projection_lease CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -35,7 +35,7 @@ func emptyDatabase(t *testing.T, db *sql.DB) {
 func (f projectorFixture) discoverable(t *testing.T, history *storage.Store, entries ...*eventlogpb.EventEntry) uuid.UUID {
 	t.Helper()
 	sessionID := f.retained(t, history, entries...)
-	if _, err := f.db.Exec("DELETE FROM thread_history_summary WHERE thread_id = $1", sessionID); err != nil {
+	if _, err := f.db.Exec("DELETE FROM session_history_summary WHERE session_id = $1", sessionID); err != nil {
 		t.Fatal(err)
 	}
 	return sessionID
@@ -73,10 +73,10 @@ func TestCycleFoldsRetainedSessionsAPageAtATimeUntilCaughtUp(t *testing.T) {
 	if sourceID, through := checkpointOf(t, f.db, folded); through != total || sourceID == nil {
 		t.Fatalf("checkpoint through %d, want %d", through, total)
 	}
-	if postgres.Count(t, f.db, "SELECT count(*) FROM thread_checkpoint WHERE thread_id = $1", empty) != 0 {
+	if postgres.Count(t, f.db, "SELECT count(*) FROM session_view_checkpoint WHERE session_id = $1", empty) != 0 {
 		t.Fatal("a Session with no Events got a checkpoint")
 	}
-	if postgres.Count(t, f.db, "SELECT count(*) FROM thread_history_summary WHERE thread_id = $1", empty) != 1 {
+	if postgres.Count(t, f.db, "SELECT count(*) FROM session_history_summary WHERE session_id = $1", empty) != 1 {
 		t.Fatal("discovery gave the empty Session no summary row")
 	}
 }
@@ -188,7 +188,7 @@ func TestConcurrentReplicasFoldEachChangedSessionOnce(t *testing.T) {
 	if got := claimed.Load(); got != sessions {
 		t.Fatalf("replicas folded %d Sessions, want each of %d once", got, sessions)
 	}
-	if got := postgres.Count(t, f.db, "SELECT count(*) FROM thread_checkpoint WHERE through_cursor = 1"); got != sessions {
+	if got := postgres.Count(t, f.db, "SELECT count(*) FROM session_view_checkpoint WHERE through_cursor = 1"); got != sessions {
 		t.Fatalf("%d Sessions folded through their history, want %d", got, sessions)
 	}
 }
@@ -225,7 +225,7 @@ func foldedThrough(t *testing.T, db *sql.DB, sessionID uuid.UUID, cursor uint64)
 	defer cancel()
 	for {
 		var through uint64
-		err := db.QueryRow("SELECT through_cursor FROM thread_checkpoint WHERE thread_id = $1", sessionID).Scan(&through)
+		err := db.QueryRow("SELECT through_cursor FROM session_view_checkpoint WHERE session_id = $1", sessionID).Scan(&through)
 		if err == nil && through == cursor {
 			return
 		}
@@ -303,7 +303,7 @@ func TestPermanentAttachmentFailureParksOnlyItsPendingVersion(t *testing.T) {
 	failed := f.discoverable(t, f.history, harnessStarted(1))
 	runner := NewFoldRunner(f.db, f.history, 2, testPageSize)
 	f.cycle(t, runner)
-	if _, err := f.db.Exec(`UPDATE thread_history_summary SET attached = decode('ff','hex') WHERE thread_id=$1`, failed); err != nil {
+	if _, err := f.db.Exec(`UPDATE session_history_summary SET attached = decode('ff','hex') WHERE session_id=$1`, failed); err != nil {
 		t.Fatal(err)
 	}
 	f.appendTo(t, f.history, failed, harnessStarted(2))
@@ -314,12 +314,12 @@ func TestPermanentAttachmentFailureParksOnlyItsPendingVersion(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(previous) })
 	// A database failure while retaining the diagnostic must remain retryable, even
 	// though the original decode failure is permanent.
-	if _, err := f.db.Exec(`ALTER TABLE thread_entity ADD CONSTRAINT test_reject_failure
-		CHECK (entity_kind <> 'view_state' OR thread_id <> '` + failed.String() + `') NOT VALID`); err != nil {
+	if _, err := f.db.Exec(`ALTER TABLE session_view_entity ADD CONSTRAINT test_reject_failure
+		CHECK (entity_kind <> 'view_state' OR session_id <> '` + failed.String() + `') NOT VALID`); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if _, err := f.db.Exec(`ALTER TABLE thread_entity DROP CONSTRAINT IF EXISTS test_reject_failure`); err != nil {
+		if _, err := f.db.Exec(`ALTER TABLE session_view_entity DROP CONSTRAINT IF EXISTS test_reject_failure`); err != nil {
 			t.Error(err)
 		}
 	})
@@ -327,7 +327,7 @@ func TestPermanentAttachmentFailureParksOnlyItsPendingVersion(t *testing.T) {
 	if view, _ := viewStateOf(t, f.db, failed); view.Operational.Status != historypb.SessionViewFeedStatus_SESSION_VIEW_FEED_STATUS_ACTIVE {
 		t.Fatalf("failed diagnostic transaction changed operational state: %+v", view.Operational)
 	}
-	if _, err := f.db.Exec(`ALTER TABLE thread_entity DROP CONSTRAINT test_reject_failure`); err != nil {
+	if _, err := f.db.Exec(`ALTER TABLE session_view_entity DROP CONSTRAINT test_reject_failure`); err != nil {
 		t.Fatal(err)
 	}
 	logs.Reset()
