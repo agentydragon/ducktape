@@ -9,6 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -85,8 +86,25 @@ func (s *Service) CreateStoragePool(ctx context.Context, r *pb.CreateStoragePool
 	return &pb.CreateStoragePoolResponse{Pool: poolMessage(p)}, nil
 }
 
+func (s *Service) poolReader(ctx context.Context, list bool, createKey string) (string, error) {
+	caller, err := environmentSubject(ctx)
+	if err != nil {
+		return "", err
+	}
+	if caller.service != nil {
+		if list {
+			return "", s.volumeManager(ctx)
+		}
+		return s.poolManager(ctx)
+	}
+	if createKey != "" {
+		return "", status.Error(codes.PermissionDenied, "storage pool manager required for keyed recovery")
+	}
+	return "", s.lifecycle.CheckStoragePoolRead(ctx, &identitypb.Identity{Name: caller.identity.Name, Uid: caller.identity.UID})
+}
+
 func (s *Service) GetStoragePool(ctx context.Context, r *pb.GetStoragePoolRequest) (*pb.GetStoragePoolResponse, error) {
-	caller, err := s.poolManager(ctx)
+	caller, err := s.poolReader(ctx, false, r.GetCreateIdempotencyKey())
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +119,7 @@ func (s *Service) GetStoragePool(ctx context.Context, r *pb.GetStoragePoolReques
 }
 
 func (s *Service) ListStoragePools(ctx context.Context, r *pb.ListStoragePoolsRequest) (*pb.ListStoragePoolsResponse, error) {
-	if err := s.volumeManager(ctx); err != nil {
+	if _, err := s.poolReader(ctx, true, ""); err != nil {
 		return nil, err
 	}
 	var after uuid.UUID

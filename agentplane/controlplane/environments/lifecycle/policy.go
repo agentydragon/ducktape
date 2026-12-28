@@ -46,12 +46,13 @@ type Options struct {
 	// Objects reads the ServiceAccounts of callers.
 	Objects client.Client
 	// Records reads and writes the Sandboxes.
-	Records                Records
-	Identities             auth.IdentityUIDReader
-	WakeServiceCallers     []string
-	OperatorServiceCallers []string
-	EnvironmentRules       *reader.Index[access.Rule]
-	PolicyReady            func() error
+	Records                       Records
+	Identities                    auth.IdentityUIDReader
+	WakeServiceCallers            []string
+	OperatorServiceCallers        []string
+	EnvironmentRules              *reader.Index[access.Rule]
+	AllIdentitiesReadStoragePools bool
+	PolicyReady                   func() error
 }
 
 // Records reads and writes the Sandboxes, as the Environments record store's Records does.
@@ -68,15 +69,16 @@ type Records interface {
 // current target, caller and execution-principal facts. Identity grants use the policy reader
 // observation and readiness contract.
 type Policy struct {
-	namespace        string
-	objects          client.Client
-	identities       auth.IdentityUIDReader
-	environments     *environmentreader.Reader
-	wakeServices     sets.Set[string]
-	operatorServices sets.Set[string]
-	environmentRules *reader.Index[access.Rule]
-	policyReady      func() error
-	records          Records
+	namespace                     string
+	objects                       client.Client
+	identities                    auth.IdentityUIDReader
+	environments                  *environmentreader.Reader
+	wakeServices                  sets.Set[string]
+	operatorServices              sets.Set[string]
+	environmentRules              *reader.Index[access.Rule]
+	allIdentitiesReadStoragePools bool
+	policyReady                   func() error
+	records                       Records
 }
 
 // WithWakeRecords binds a request-local writer to the same Sandbox store.
@@ -100,7 +102,8 @@ func NewPolicy(options Options) (*Policy, error) {
 	return &Policy{
 		namespace: options.Namespace, objects: options.Objects, identities: options.Identities, environments: environments,
 		environmentRules: options.EnvironmentRules, policyReady: options.PolicyReady, records: options.Records,
-		wakeServices: sets.New(options.WakeServiceCallers...), operatorServices: sets.New(options.OperatorServiceCallers...),
+		allIdentitiesReadStoragePools: options.AllIdentitiesReadStoragePools,
+		wakeServices:                  sets.New(options.WakeServiceCallers...), operatorServices: sets.New(options.OperatorServiceCallers...),
 	}, nil
 }
 
@@ -442,6 +445,32 @@ func (s *Policy) identityCanReadTarget(ctx context.Context, target *Target, call
 		return false, nil
 	}
 	return s.IdentityCanReadTarget(ctx, target, caller, bound)
+}
+
+// CheckStoragePoolRead applies the same freshness gate to inline and bound grants.
+func (s *Policy) CheckStoragePoolRead(ctx context.Context, caller *identitypb.Identity) error {
+	if s.environmentRules == nil || s.policyReady == nil || s.policyReady() != nil {
+		return status.Error(codes.Unavailable, "storage pool policy unavailable")
+	}
+	live, err := s.callerIdentityCurrent(ctx, caller)
+	if err != nil {
+		return status.Error(codes.Unavailable, "storage pool caller unavailable")
+	}
+	if live {
+		if s.allIdentitiesReadStoragePools {
+			return nil
+		}
+		for _, grant := range s.environmentRules.Grants(reader.Identity{Name: caller.Name, UID: caller.Uid}) {
+			for _, set := range grant.Sets {
+				for _, rule := range set.Rules {
+					if rule.Rule.StoragePoolRead {
+						return nil
+					}
+				}
+			}
+		}
+	}
+	return status.Error(codes.PermissionDenied, "storage pool read access required")
 }
 
 // IdentityCanReadTarget checks discovery against the live binding of this exact target.

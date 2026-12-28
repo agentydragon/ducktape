@@ -16,6 +16,7 @@ enum RuleKind {
   RULE_KIND_GIT_SMART_HTTP = 6;
   RULE_KIND_GITHUB_API = 7;
   RULE_KIND_POSTGRES = 8;
+  RULE_KIND_STORAGE_POOL = 9;
 }
 
 // Kubernetes condition status, including the generation this reader observed.

@@ -161,8 +161,12 @@ func New(
 		shared = &PolicyView{Identities: identities, Rules: rules, Health: health}
 	}
 	policyHealth, rules := shared.Health, shared.Rules
+	if err := access.ValidateAllIdentitiesPolicy(settings.GetAllIdentitiesPolicy()); err != nil {
+		return nil, err
+	}
 	manager, err := resume.NewManager(lifecycle.Options{
-		Namespace: namespace, Objects: objects, Identities: identities, EnvironmentRules: rules,
+		AllIdentitiesReadStoragePools: settings.GetAllIdentitiesPolicy() != nil,
+		Namespace:                     namespace, Objects: objects, Identities: identities, EnvironmentRules: rules,
 		PolicyReady: func() error {
 			if !policyHealth.Available() {
 				return errors.New("environment policy state is unavailable")

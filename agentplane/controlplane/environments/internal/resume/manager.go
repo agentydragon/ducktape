@@ -32,6 +32,10 @@ func NewManager(options lifecycle.Options) (*Manager, error) {
 	return &Manager{policy: policy}, nil
 }
 
+func (s *Manager) CheckStoragePoolRead(ctx context.Context, caller *identitypb.Identity) error {
+	return s.policy.CheckStoragePoolRead(ctx, caller)
+}
+
 func (s *Manager) CanRead(ctx context.Context, target *lifecycle.Target, caller, bound *identitypb.Identity) (bool, error) {
 	return s.policy.IdentityCanReadTarget(ctx, target, caller, bound)
 }

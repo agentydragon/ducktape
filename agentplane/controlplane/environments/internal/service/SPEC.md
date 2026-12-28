@@ -112,6 +112,23 @@ A replacement can attach the retained HarnessStore and continue its Sessions.
 
 ### Storage pools
 
+An Identity with a PolicySet rule `{type: storage_pool, operations: [read]}`
+can read every pool, including its StorageClass, ceiling and aggregate usage:
+
+```sh
+agentplane rpc environments ListStoragePools '{}'
+agentplane rpc environments GetStoragePool '{"name":"builds"}'
+```
+
+Pass `nextAfterUid` as `afterUid` for another page. The rule grants no Volume
+access, mutation or keyed create recovery. A delegated call needs a separate
+actor grant for that RPC and checks the effective Identity's read permission.
+
+To grant the same read to every live Identity, configure
+`environment_service.all_identities_policy` with exactly that one rule in
+`rules`. Omit it to require individual bindings. Both paths require a
+healthy policy view. Deploy readers before configuring the grant.
+
 A manager selects a UID from `ListStoragePools`. Every explicit `CreateVolume`
 requires `poolUid`. Retry with the original request. Read the original pool UID
 from `volume.poolUid` and the resolved class from `volume.kubernetes.storageClass`.
