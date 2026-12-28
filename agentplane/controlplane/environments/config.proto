@@ -117,8 +117,8 @@ message EnvironmentService {
   };
 
   // The Sessions listener serves EnvironmentService.
-  reserved 1, 16;
-  reserved rpc, shared_listener_only;
+  reserved 1, 5, 16;
+  reserved rpc, service_launchers, shared_listener_only;
   string policy_namespace = 2 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
@@ -130,14 +130,6 @@ message EnvironmentService {
     }
   }];
   repeated string service_managers = 4 [(buf.validate.field).repeated = {
-    unique: true
-    items: {
-      string: {[agentplane.net.peertls.service_spiffe_id]: true}
-    }
-  }];
-  // CLEANUP(added 2026-12-28): no caller is configured; remove with launch_origin once every running Action Service image
-  //   (`kubectl -n agentplane-staging get pods -l app.kubernetes.io/name=actions -o yaml`) has no orchestration_v1.
-  repeated string service_launchers = 5 [(buf.validate.field).repeated = {
     unique: true
     items: {
       string: {[agentplane.net.peertls.service_spiffe_id]: true}

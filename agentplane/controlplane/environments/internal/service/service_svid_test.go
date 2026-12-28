@@ -49,23 +49,23 @@ func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 	}
 	service, err := New(discoveryNamespace, objects.objects, identities, runtimeconfig.Catalog{}, lifecycleManager, objects.options(Options{
 		Claims:         environmentclaims.Disabled(),
-		ServiceReaders: sets.New(readerID), ServiceManagers: sets.New(managerID), ServiceLaunchers: sets.New(launcherID),
+		ServiceReaders: sets.New(readerID), ServiceManagers: sets.New(managerID), DirectCreators: sets.New(creatorID),
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	methods, err := Callers{
-		Readers:   []string{readerID},
-		Managers:  []string{managerID},
-		Launchers: []string{launcherID},
-		Operators: []string{operatorID},
+		Readers:        []string{readerID},
+		Managers:       []string{managerID},
+		DirectCreators: []string{creatorID},
+		Operators:      []string{operatorID},
 	}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	connection := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.SessionDispatcherURI, methods, func(server *grpc.Server) {
 		environmentpb.RegisterEnvironmentServiceServer(server, service)
-	}, readerID, managerID, operatorID, launcherID)
+	}, readerID, managerID, operatorID, creatorID)
 
 	dial := func(serviceID string) environmentpb.EnvironmentServiceClient {
 		t.Helper()
@@ -87,26 +87,21 @@ func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 	if _, err := manager.SetEnvironmentWakeOnSend(t.Context(), &environmentpb.SetEnvironmentWakeOnSendRequest{EnvironmentUid: target.GetUid(), WakeOnSend: true}); err != nil {
 		t.Fatalf("service manager could not change wake policy: %v", err)
 	}
-	launcher := dial(launcherID)
-	if _, err := launcher.SetEnvironmentWakeOnSend(t.Context(), &environmentpb.SetEnvironmentWakeOnSendRequest{EnvironmentUid: target.GetUid(), WakeOnSend: true}); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("service launcher acquired manager authority: %v", err)
+	creator := dial(creatorID)
+	if _, err := creator.SetEnvironmentWakeOnSend(t.Context(), &environmentpb.SetEnvironmentWakeOnSendRequest{EnvironmentUid: target.GetUid(), WakeOnSend: true}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("direct creator acquired manager authority: %v", err)
 	}
-	launchRequest := &environmentpb.CreateEnvironmentRequest{
+	createRequest := &environmentpb.CreateEnvironmentRequest{
 		Name: "service-created", Template: "runner-vm", ActingIdentityUid: agent.UID,
-		LaunchOrigin: &environmentpb.EnvironmentLaunchOrigin{
-			CallerIdentity: &identitypb.Identity{Name: agent.Name, Uid: agent.UID}, ActionGroup: "group-a",
-		},
 	}
-	created, err := launcher.CreateEnvironment(t.Context(), launchRequest)
+	created, err := creator.CreateEnvironment(t.Context(), createRequest)
 	createdEnvironment := objects.environment(t, "service-created")
 	if err != nil || created.GetUid() != string(createdEnvironment.UID) {
-		t.Fatalf("service launcher create = %v, %v", created, err)
+		t.Fatalf("direct creator create = %v, %v", created, err)
 	}
-	// The old writer included the caller name. A UID-only retry recovers its receipt.
-	launchRequest.LaunchOrigin.CallerIdentity.Name = ""
-	retried, err := launcher.CreateEnvironment(t.Context(), launchRequest)
+	retried, err := creator.CreateEnvironment(t.Context(), createRequest)
 	if err != nil || !proto.Equal(created, retried) {
-		t.Fatalf("service launcher retry = %v, %v; want exact original target %v", retried, err, created)
+		t.Fatalf("direct creator retry = %v, %v; want exact original target %v", retried, err, created)
 	}
 	operator := dial(operatorID)
 	response, err := operator.ResumeEnvironment(t.Context(), &environmentpb.ResumeEnvironmentRequest{EnvironmentUid: target.GetUid()})
@@ -120,8 +115,8 @@ func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 }
 
 const (
-	launcherID = peertls.RuntimeProxyURI
-	actionsID  = peertls.ActionsURI
+	creatorID = peertls.RuntimeProxyURI
+	actionsID = peertls.ActionsURI
 )
 
 func TestEnvironmentServiceActionDelegationKeepsIdentityScopeAndNoLifecycleAuthority(t *testing.T) {

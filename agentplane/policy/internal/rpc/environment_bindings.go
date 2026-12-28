@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
@@ -153,13 +152,6 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 		return nil, err
 	}
 	return &policypb.RevokeSandboxPolicyBindingResponse{}, nil
-}
-
-func validEnvironmentName(name string) error {
-	if !reference.IsValidEnvironmentName(name) {
-		return status.Error(codes.InvalidArgument, "invalid Sandbox name")
-	}
-	return nil
 }
 
 // environmentIdentity is the live Identity the exact Sandbox incarnation acts as: the one its

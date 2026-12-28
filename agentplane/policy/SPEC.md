@@ -86,7 +86,7 @@ An all-Identities binding cannot have an owner or other subject fields.
 The `identity` and `allIdentities` fields are mutually exclusive. A legacy
 ServiceAccount uses only `namespace` and `name`. Explicit `allIdentities: false`
 is invalid, even with a ServiceAccount name and namespace.
-Launcher and operator grants still require one Identity.
+Operator grants still require one Identity.
 
 The `auto_approve` evaluator `caller_identity` selects by resolved execution mode alone.
 It accepts no Action list or profile ID. Other evaluators require a nonempty Action list.
@@ -131,12 +131,8 @@ Cleanup removes Environment-owned bindings and sets only after EnvironmentServic
 the exact UID absent and the transaction confirms the same record UID and revision.
 An unavailable service or a deletion in progress leaves the grant in place.
 
-`PutSandboxLauncherGrant` writes the Environment UID in `environment_owner` on each new
-launcher PolicySet and PolicyBinding. It leaves `controller_managed` false and preserves
-the binding's separate launcher Identity pin and ownership label. A matching retry leaves
-each existing record and revision untouched. If only the binding was revoked, reissuing
-the grant pins the new binding to the original set UID. A same-named Environment with a
-different UID must wait for cleanup before creating its own records.
+No RPC writes `environment_owner` anymore. A record that carries it keeps this ownership,
+revocation and cleanup.
 
 **Deployment and rollback.** The operator's retirement census found zero PolicySets and
 zero PolicyBindings with legacy Sandbox owners. Before deploying strict readers to another
@@ -144,12 +140,8 @@ catalog or restoring a backup, confirm both counts are zero. An unsupported reco
 block a catalog read or cleanup sweep. Resolve any remaining grants with dual readers
 before proceeding. This change performs no data conversion.
 
-The rollback floor is #28380 (`b987d0f250`), which writes typed owners. Keep every launcher
-writer at or above that floor while strict readers are active. The dual readers introduced
-in #28369 (`f3f4736197`) understand typed grants, but that release still writes legacy owners.
-Restoring such a writer would require pausing grant issuance and restoring dual readers
-across PolicyService, cleanup, watch consumers and UI before resuming writes. Repeat the
-census before returning to strict readers.
+The rollback floor is #28380 (`b987d0f250`). Earlier PolicyService releases can write legacy
+owners through the launcher grant RPC, which strict readers reject.
 
 Workload credential verification already requests exact typed proof and keeps the legacy
 reply for older verifiers. Pod, VMI, Certificate and Secret coordinates retain their

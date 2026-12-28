@@ -29,7 +29,7 @@ binding, not proof that a current or prior runtime used that Identity.
 ## Caller and object authorization
 
 - List, get, both watches and explicit resume admit workload SVIDs naming the exact live Identity.
-  Exact service SVID grants independently admit readers, managers, launchers and operators.
+  Exact service SVID grants independently admit readers, managers, direct creators and operators.
   Kubernetes bearer credentials are rejected, including mixed SVID/bearer requests. The receiver
   performs no TokenReview. Typed Actions service delegation is opted into by exact full method name;
   its effective Identity never inherits the actor's direct roles.
@@ -48,18 +48,14 @@ binding, not proof that a current or prior runtime used that Identity.
   as `NOT_FOUND` when the Identity cannot read the target, otherwise `PERMISSION_DENIED`. A matching
   grant can authorize a resume without granting inventory access.
 - General management requires an exact service SVID explicitly listed as a manager.
-  The Action Service may be listed separately as a launcher, which permits only Create with a
-  complete Action caller and group origin. For an Identity caller, the UID is required. New launches
-  resolve its name from the current Identity view. Retries use the name saved in the receipt, even
-  after Identity deletion. Any supplied name must match. Roll out every Environment reader before
-  the Action Service omits caller names. Delegation, a read grant, and a launcher grant never
-  confer general management. The service records both the authenticated broker and launch origin
-  in create intent, so an identical retry can recover the same Environment while a different caller or
+  Delegation and a read grant never confer general management. The service records the
+  authenticated caller and the request in create intent, so an identical retry can recover
+  the same Environment while a different caller or
   request cannot adopt its name. Create returns the persisted object's exact target handle. A
   successful write retains the UID assigned by the record store even if the name is later replaced;
   an uncertain write succeeds only after the same create intent is found in the live record.
-- Services in `direct_creators` and managers may create without a launch origin under
-  the same storage requirements. The service must authorize the exact acting Identity,
+- Services in `direct_creators` and managers may create under the same
+  storage requirements. The service must authorize the exact acting Identity,
   template and any supplied Volumes before creation. Identity claims prevent deletion;
   they neither confer authority nor exclude another Environment from using the Identity.
   Creation grants no deletion authority.
@@ -384,8 +380,7 @@ Environment Controller remains responsible for startup and readiness.
 
 Direct service SVIDs have independent, exact-SPIFFE-ID grants through
 `service_readers`, `service_managers`, `direct_creators`,
-`service_launchers`, and `service_operators`. Managers may create directly;
-launchers may create only with an Action launch origin. Neither role implies the other. Service operators may
+and `service_operators`. Managers and direct creators may create. Service operators may
 explicitly resume, including a requested stop; delegated callers never inherit those roles.
 `service_delegation` admits a service actor only for configured read methods and
 `ResumeEnvironment`, using the live effective Identity and its explicit resume grants. Delegation

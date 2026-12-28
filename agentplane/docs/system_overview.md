@@ -162,7 +162,7 @@ flowchart LR
     gw -->|workload resolution, policy watches, mailbox and environment readiness: Sessions SVID mTLS| policy
     sandboxctl -->|policy watches, EnvironmentReady and workload resolution: Environment Controller SVID mTLS| policy
     policy -->|workload Certificates, native account resources and RBAC reconciliation| k8s
-    policy -->|EnvironmentService GetEnvironment for launcher grants, Environment grants and registrations: Policy Controller SVID mTLS via sessions:8080| sandboxctl
+    policy -->|EnvironmentService GetEnvironment for Environment grants and registrations: Policy Controller SVID mTLS via sessions:8080| sandboxctl
     policy -->|policy, Identities, claims and workload registrations| policydb
     k8s -->|declared Identities, policy records and EnvironmentTemplates| xprovider
     xprovider -->|PolicyService declarations: provider SVID mTLS| policy
@@ -401,7 +401,7 @@ uses no History bearer credential or projected audience token and adds no `reade
 Sessions admits exact service SVIDs for Dispatcher component calls. Runtime Gateway grants native
 HarnessHost to Sessions and Executor to Central Sampler.
 Dispatcher also admits live workload Identity SVIDs and configured service delegation.
-EnvironmentService has its own receiver and separate reader, manager, launcher and operator grants.
+EnvironmentService has its own receiver and separate reader, manager, creator and operator grants.
 App and GitHub Observer have exact service-SVID automatic wake-broker grants, separately from
 explicit operator resume. Actions is also a service wake broker for rows carrying its Action proof.
 Environments holds these grants in `wake_service_callers` and admits Sessions to `WakeEnvironment`

@@ -179,7 +179,7 @@ func serveDiscoveryWithDelegation(
 }
 
 func fixtureCallers() Callers {
-	return Callers{Readers: []string{peertls.ActionsURI, peertls.GitHubObserverURI}, Managers: []string{peertls.ActionsURI}, Launchers: []string{peertls.RuntimeProxyURI}}
+	return Callers{Readers: []string{peertls.ActionsURI, peertls.GitHubObserverURI}, Managers: []string{peertls.ActionsURI}}
 }
 
 func fixtureMethods(t *testing.T) auth.Methods {
@@ -205,7 +205,7 @@ func serveDiscoveryWithOptions(t *testing.T, policy *policyservicetesting.Fixtur
 	identities := policy.View()
 	service, err := New(discoveryNamespace, objects.objects, identities, catalog, discoveryLifecycle(t, policy, objects, wakeServiceCallers), objects.options(Options{
 		Claims:          environmentclaims.Disabled(),
-		ServiceManagers: sets.New(peertls.ActionsURI), ServiceLaunchers: sets.New(peertls.RuntimeProxyURI),
+		ServiceManagers: sets.New(peertls.ActionsURI),
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -231,7 +231,7 @@ func serveDiscoveryWithPolicy(t *testing.T, policy *policyservicetesting.Fixture
 	t.Helper()
 	service, err := New(discoveryNamespace, objects.objects, policy.View(), catalog, discoveryLifecycle(t, policy, objects, wakeServiceCallers), objects.options(Options{
 		Claims:         environmentclaims.Disabled(),
-		ServiceReaders: sets.New(peertls.ActionsURI), ServiceManagers: sets.New(peertls.ActionsURI), ServiceLaunchers: sets.New(peertls.RuntimeProxyURI),
+		ServiceReaders: sets.New(peertls.ActionsURI), ServiceManagers: sets.New(peertls.ActionsURI),
 		WorkloadInspector: policy.WorkloadLifecycle(t), RegistrationWatch: policy.Policy(),
 	}))
 	if err != nil {
@@ -311,7 +311,6 @@ func TestEnvironmentCreationPermissionsAndStorage(t *testing.T) {
 		t.Helper()
 		service := newService(t, policy, objects, runtimeconfig.Catalog{}, Options{
 			Claims: environmentclaims.Disabled(), ServiceManagers: sets.New(peertls.ActionsURI),
-			ServiceLaunchers:          sets.New(broker),
 			DirectCreators:            sets.New(broker, other),
 			IndependentVolumeDefaults: independent,
 		})
@@ -364,12 +363,6 @@ func TestEnvironmentCreationPermissionsAndStorage(t *testing.T) {
 		}
 		return resp.GetUid()
 	}
-	origin := proto.CloneOf(req)
-	origin.LaunchOrigin = &environmentpb.EnvironmentLaunchOrigin{CallerIdentity: &identitypb.Identity{Uid: actor.UID}, ActionGroup: "test"}
-	create(origin, codes.PermissionDenied)
-	origin.Name = "launched"
-	origin.WorkspaceVolumeUid, origin.HarnessStoreUid = "", ""
-	check(broker, create(origin, codes.OK), codes.PermissionDenied)
 	for _, uid := range []string{uuid.Nil.String(), "{" + req.WorkspaceVolumeUid + "}", req.HarnessStoreUid} {
 		bad := proto.CloneOf(req)
 		bad.WorkspaceVolumeUid = uid
@@ -901,40 +894,6 @@ func TestManagementRequiresDirectGrantedServiceAndFencesTarget(t *testing.T) {
 	}
 }
 
-func TestActionLauncherGrantDoesNotConferGeneralManagement(t *testing.T) {
-	rpc := serveDiscovery(t, baseReader(t), runtimeconfig.Catalog{})
-	origin := &environmentpb.EnvironmentLaunchOrigin{Caller: &identitypb.ServiceAccount{Namespace: discoveryNamespace, Name: environmentName}, ActionGroup: "orchestration_v1"}
-	request := &environmentpb.CreateEnvironmentRequest{Name: "created", Template: "test", LaunchOrigin: origin}
-	if _, err := rpc.CreateEnvironment(serviceContext(t, peertls.ActionsURI), request); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("manager supplied broker origin: %v", err)
-	}
-	if _, err := rpc.CreateEnvironment(serviceContext(t, peertls.RuntimeProxyURI), &environmentpb.CreateEnvironmentRequest{Name: "created", Template: "test"}); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("launcher omitted broker origin: %v", err)
-	}
-	if _, err := rpc.SuspendEnvironment(serviceContext(t, peertls.RuntimeProxyURI), &environmentpb.SuspendEnvironmentRequest{EnvironmentUid: environmentUID}); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("launcher suspended environment: %v", err)
-	}
-}
-
-func TestActionLauncherOriginRequiresExactlyOneCompleteCaller(t *testing.T) {
-	objects := readerWithEnvironments(t)
-	policy := newPolicy(t)
-	policy.CreateIdentityAndWait(t, "test-agent")
-	rpc, _ := serveDiscoveryWithOptions(t, policy, objects, runtimeconfig.Catalog{}, nil, nil)
-	for name, origin := range map[string]*environmentpb.EnvironmentLaunchOrigin{
-		"both":           {Caller: &identitypb.ServiceAccount{Namespace: discoveryNamespace, Name: "test-launcher"}, CallerIdentity: &identitypb.Identity{Name: "test-launcher", Uid: "test-launcher-uid"}, ActionGroup: "orchestration_v1"},
-		"missing UID":    {CallerIdentity: &identitypb.Identity{Name: "test-launcher"}, ActionGroup: "orchestration_v1"},
-		"missing caller": {ActionGroup: "orchestration_v1"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			_, err := rpc.CreateEnvironment(serviceContext(t, peertls.RuntimeProxyURI), &environmentpb.CreateEnvironmentRequest{Name: "identity-launched", Template: "test", LaunchOrigin: origin})
-			if status.Code(err) != codes.InvalidArgument {
-				t.Fatalf("invalid launch origin result = %v", err)
-			}
-		})
-	}
-}
-
 func TestManagementRejectsUnrepresentableDuration(t *testing.T) {
 	rpc := serveDiscovery(t, baseReader(t), runtimeconfig.Catalog{})
 	target := &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: environmentName, Uid: environmentUID}
@@ -949,7 +908,7 @@ func TestManagementRejectsUnrepresentableDuration(t *testing.T) {
 	}
 }
 
-func TestManagementTemplatesNeedManagerOrLauncherGrant(t *testing.T) {
+func TestManagementTemplatesNeedManagerGrant(t *testing.T) {
 	rpc := serveDiscovery(t, baseReader(t), runtimeconfig.Catalog{})
 	if _, err := rpc.ListEnvironmentTemplates(serviceContext(t, peertls.GitHubObserverURI), &environmentpb.ListEnvironmentTemplatesRequest{}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("ungranted service listed templates: %v", err)

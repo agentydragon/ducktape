@@ -133,9 +133,9 @@ class PolicyController(Construct):
                     SANDBOX_CONTROLLER_URI,
                 }
             ),
-            # Actions and the app use the ordinary grant and Identity RPCs. PolicyService
+            # The app uses the ordinary grant and Identity RPCs. PolicyService
             # authorizes policy declarations separately for the Crossplane provider's SVID.
-            writer_services=sorted({ACTIONS_URI, APP_URI, *provider}),
+            writer_services=sorted({APP_URI, *provider}),
             policy_manager_services=sorted(policy_manager_services),
             # Each owner claims the Identities its objects name; the Dispatcher uses the gateway Sessions SVID.
             claim_owner_kinds={

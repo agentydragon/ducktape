@@ -156,7 +156,7 @@ func requestFor(action string, args any) store.ExecutionRequest {
 	return serviceexectest.RequestForGroup("environments", action, args)
 }
 
-func TestServiceProfileCreatesAndDeletesWithoutLauncherAuthority(t *testing.T) {
+func TestServiceProfileCreatesAndDeletes(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t}
 	executor := serviceexectest.NewServiceProfileExecutor(t, backend, "environments")
 	args := map[string]any{
@@ -165,20 +165,20 @@ func TestServiceProfileCreatesAndDeletesWithoutLauncherAuthority(t *testing.T) {
 		"idle_suspend_after": "1800s",
 	}
 	profile := &executionprofile.Profile{Mode: executionprofile.ActionService}
-	args["launch_origin"] = map[string]any{"action_group": "forged"}
+	args["preset"] = "forged"
 	spoof := requestFor("create", args)
 	spoof.ExecutionProfile = profile
 	if out, err := executor.Attempt(t.Context(), spoof); backend.GotCreate != nil || err == nil && out.State == store.ExecutionSucceeded {
-		t.Fatalf("forwarded forged origin: %+v, %v", out, err)
+		t.Fatalf("forwarded an argument the Action omits: %+v, %v", out, err)
 	}
-	delete(args, "launch_origin")
+	delete(args, "preset")
 	create := requestFor("create", args)
 	create.ExecutionProfile = profile
 	out, err := executor.Attempt(t.Context(), create)
 	got := backend.GotCreate
 	if err != nil || out.State != store.ExecutionSucceeded || got == nil || got.Name != "work" || got.Template != "pod" ||
 		got.ActingIdentityUid != serviceexectest.CallerUID || got.WorkspaceVolumeUid != serviceexectest.SessionID ||
-		got.HarnessStoreUid != serviceexectest.CommandID || got.IdleSuspendAfter.AsDuration() != 30*time.Minute || got.LaunchOrigin != nil {
+		got.HarnessStoreUid != serviceexectest.CommandID || got.IdleSuspendAfter.AsDuration() != 30*time.Minute || got.Preset != nil {
 		t.Fatalf("create: %+v, %v, request %v", out, err, got)
 	}
 	remove := requestFor("delete", map[string]any{"environment_uid": serviceexectest.CommandID})

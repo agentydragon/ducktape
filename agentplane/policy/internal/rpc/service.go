@@ -249,20 +249,13 @@ func (s *Service) Methods() (auth.Methods, error) {
 	for _, method := range claimServiceMethods {
 		methods[method] = claimants
 	}
-	var launchers, reporters []string
-	if slices.Contains(s.writerServices, peertls.ActionsURI) {
-		launchers = append(launchers, peertls.ActionsURI)
-	}
+	var reporters []string
 	for _, id := range s.readerServiceIDs {
 		if len(conditionTypes[id]) != 0 {
 			reporters = append(reporters, id)
 		}
 	}
 	manager, err := auth.Services(s.policyManagerServices)
-	if err != nil {
-		return nil, err
-	}
-	launcher, err := auth.Services(launchers)
 	if err != nil {
 		return nil, err
 	}
@@ -283,7 +276,6 @@ func (s *Service) Methods() (auth.Methods, error) {
 	}
 	methods[policypb.PolicyService_WatchEgressCredentials_FullMethodName] = credentialReader
 	methods[policypb.PolicyService_GetEgressCredential_FullMethodName] = manager
-	methods[policypb.PolicyService_PutSandboxLauncherGrant_FullMethodName] = launcher
 	methods[policypb.PolicyService_ReportPolicyBindingCondition_FullMethodName] = reporter
 	return methods, nil
 }

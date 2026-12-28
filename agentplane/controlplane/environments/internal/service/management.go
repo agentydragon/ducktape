@@ -32,31 +32,14 @@ func (s *Service) managementAccess(caller string) (*management.Access, error) {
 	return management.New(s.namespace, s.writes, s.identities, s.claims, management.Actor{ServiceSPIFFEID: caller}, s.minimumIdleSuspend)
 }
 
-func (s *Service) authorizeCreate(caller string, request *environmentpb.CreateEnvironmentRequest) error {
-	workspace, harness := request.GetWorkspaceVolumeUid(), request.GetHarnessStoreUid()
-	if origin := request.GetLaunchOrigin(); origin != nil {
-		if !s.serviceLaunchers.Has(caller) || workspace != "" || harness != "" {
-			return status.Error(codes.PermissionDenied, "launch origin requires a launcher and template storage")
-		}
-		return validateLaunchOrigin(origin)
-	}
+func (s *Service) authorizeCreate(caller string) error {
 	if !s.serviceManagers.Has(caller) && !s.directCreators.Has(caller) {
 		return status.Error(codes.PermissionDenied, "service caller cannot create environments directly")
 	}
 	return nil
 }
 
-func validateLaunchOrigin(origin *environmentpb.EnvironmentLaunchOrigin) error {
-	account, identity := origin.GetCaller(), origin.GetCallerIdentity()
-	validAccount := account != nil && account.GetNamespace() != "" && account.GetName() != ""
-	validIdentity := identity.GetUid() != ""
-	if origin.GetActionGroup() == "" || !(validAccount && identity == nil || validIdentity && account == nil) {
-		return status.Error(codes.InvalidArgument, "launch origin requires exactly one complete caller and Action group")
-	}
-	return nil
-}
-
-// templateLister admits the services that launch or manage Environments to list the templates they can name.
+// templateLister admits the services that manage Environments to list the templates they can name.
 func (s *Service) templateLister(ctx context.Context) error {
 	admission, err := auth.Admitted(ctx)
 	if err != nil {
@@ -64,7 +47,7 @@ func (s *Service) templateLister(ctx context.Context) error {
 	}
 	switch admitted := admission.(type) {
 	case auth.ServiceAdmission:
-		if !s.serviceLaunchers.Has(admitted.Caller.SPIFFEID) && !s.serviceManagers.Has(admitted.Caller.SPIFFEID) {
+		if !s.serviceManagers.Has(admitted.Caller.SPIFFEID) {
 			return status.Error(codes.PermissionDenied, "service caller cannot list environment templates")
 		}
 		return nil
@@ -89,7 +72,7 @@ func (s *Service) CreateEnvironment(ctx context.Context, request *environmentpb.
 	if err != nil {
 		return nil, err
 	}
-	if err := s.authorizeCreate(caller, request); err != nil {
+	if err := s.authorizeCreate(caller); err != nil {
 		return nil, err
 	}
 	access, err := s.managementAccess(caller)

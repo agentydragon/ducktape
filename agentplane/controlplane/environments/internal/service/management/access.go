@@ -119,23 +119,6 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 	if expected := request.GetActingIdentityUid(); expected != identity.UID {
 		return nil, &InvalidEnvironmentError{Reason: fmt.Sprintf("Identity %s no longer has the requested UID", identity.Name)}
 	}
-	// Store a complete attribution even for UID-only launches. The authenticated
-	// service remains the actor. A retry above needs neither Identity to be live.
-	if caller := request.GetLaunchOrigin().GetCallerIdentity(); caller != nil {
-		name, err := a.WaitForIdentityName(ctx, caller.GetUid())
-		if err != nil {
-			return nil, err
-		}
-		launcher, err := a.requireIdentity(ctx, name)
-		if err != nil {
-			return nil, err
-		}
-		if launcher.UID != caller.GetUid() || (caller.GetName() != "" && caller.GetName() != launcher.Name) {
-			return nil, &InvalidEnvironmentError{Reason: "launch caller does not match the requested Identity"}
-		}
-		request = proto.CloneOf(request)
-		request.LaunchOrigin.CallerIdentity.Name = launcher.Name
-	}
 	resource := environmentForCreate(request, a.namespace, identity)
 	if err := a.records.CreateWithReceipt(ctx, resource, a.actor.ServiceSPIFFEID, request); err != nil {
 		existing, retryErr := a.retry(ctx, request)

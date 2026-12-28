@@ -105,7 +105,7 @@ def environment_service_authority(
                 delegated_methods.append(f"{_ENVIRONMENT_SERVICE}{method}")
     return EnvironmentServiceAuthority(
         # The Session Dispatcher reads its Sandbox inventory, bindings and inbox tags here; the Policy Controller reads
-        # the Environments its launcher grants, Sandbox grants and registrations name.
+        # the Environments its Sandbox grants and registrations name.
         service_readers=frozenset({APP_URI, SESSIONS_URI, POLICY_CONTROLLER_URI})
         | (frozenset({ACTIONS_URI}) if needs_reader else frozenset()),
         service_managers=frozenset({APP_URI}),
