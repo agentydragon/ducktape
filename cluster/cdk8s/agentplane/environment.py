@@ -293,6 +293,8 @@ class Environment:
     workspace_claim_size: str
     # Deploy compatible readers before enabling providers, then switch clients.
     history_event_block_writes: bool = False
+    # Leave absent until all Pod and guest images (including rollback) support deadlines.
+    runtime_deadlines: env_config.RuntimeDeadlines | None = None
     # Deployment-published runtime facts shared with the co-hosted discovery service.
     runtime_catalog: catalog_pb2.Catalog | None = None
     # Query the cluster Mimir gateway for Sandbox resource readings.
