@@ -68,7 +68,7 @@ def render(
     )
     if not include_history:
         # The Pod platform suite uses real sandbox Actions and Dispatcher reads without launching a Session.
-        action_props = replace(action_props, sessions=None, history=None)
+        action_props = replace(action_props, sessions=None, history=None, history_wait=None)
     env = fixture_chart.environment(
         runtime=runtime,
         routes=routes,

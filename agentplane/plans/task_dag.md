@@ -975,18 +975,18 @@ Proposed order:
    reflects that service and offers its annotated unary methods. This one executor kind replaces the
    per-service kinds, peer fields, CEL pins, registration and packages (operator, 2026-12-29: "we'll
    get rid of the per-service executors replaced by the grpc generic executor"); `history_wait` names
-   its endpoint too. Order: the image accepts both shapes
-   ([#29067](https://github.com/agentydragon/ducktape/pull/29067)), staging switches its settings,
-   then the per-service kinds and peers go. The App's renderers and read decisions find a group by
-   the service's `action_group` key; to show a second mount's Actions, the Action request must carry
-   its RPC so they can key by method.
+   its endpoint too. The image accepts both shapes
+   ([#29067](https://github.com/agentydragon/ducktape/pull/29067)) and staging and the k3s fixture use
+   the new one; the per-service kinds, peers and per-Action profile settings go next. The App's
+   renderers and read decisions find a group by the service's `action_group` key; to show a second
+   mount's Actions, the Action request must carry its RPC so they can key by method.
 2. **Both authorities everywhere.** Every published RPC offers the caller's Identity and the Action
    Service's (operator, 2026-12-29: "allow both own identity and action service identity in all
    agentplane services"). No per-endpoint authority flag, per-method authority annotation or
    per-Action profile override. The receiving service still authorizes each call, so each service
-   accepts both for every published RPC. Today Threads has no service authority, and staging offers
-   Environments' volume, create and delete RPCs only with the Action Service's authority and its
-   storage pool reads only as the caller. [`SERVICE_CALLER_METHOD_MAP`](#service_caller_method_map--one-map-of-callers-to-rpcs)
+   accepts both for every published RPC. Staging offers both on every Action, and the services refuse
+   three kinds of call: Threads as the Action Service, Environment create, delete and Volume RPCs as
+   the caller, and storage pool reads as the Action Service. [`SERVICE_CALLER_METHOD_MAP`](#service_caller_method_map--one-map-of-callers-to-rpcs)
    is where each service would grant them.
 3. **Discovery cost.** Check the tool count agents see through the MCP edge and the
    [sampler catalog](../sampler/SPEC.md#action-tools) as more RPCs become Actions.

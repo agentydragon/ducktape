@@ -265,9 +265,10 @@ def _egress_credentials(scope: Construct, *, namespace: str) -> None:
         )
 
 
-def unprofiled_session_rule() -> PolicySetSpecForProviderGrants:
-    """Auto-approve these unprofiled Actions at the caller's verified Identity."""
+def caller_session_rule(caller_profile_id: str) -> PolicySetSpecForProviderGrants:
+    """Auto-approve these Actions under the profile that delegates the caller's verified Identity."""
     return AutoApproveIf.exact_actions(
+        execution_profile_id=caller_profile_id,
         actions={
             "environments": ["GetEnvironment", "ListEnvironments", "ResumeEnvironment"],
             "history": ["GetSessionSummary", "ListSessionTurns", "ReadSessionEvents"],
@@ -281,7 +282,7 @@ def unprofiled_session_rule() -> PolicySetSpecForProviderGrants:
                 "ListSessions",
                 "SubmitInput",
             ],
-        }
+        },
     )
 
 

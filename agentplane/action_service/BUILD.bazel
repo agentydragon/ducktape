@@ -16,6 +16,10 @@ py_library(
     ],
     deps = [
         "//agentplane/action_service/api:executor_kind_pb2",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
+        "//agentplane/history_service/api:history_service_pb2",
+        "//agentplane/thread_service/api:threads_pb2",
         "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@pypi//pydantic",
     ],

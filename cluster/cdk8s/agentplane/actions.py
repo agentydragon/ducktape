@@ -27,8 +27,8 @@ from google.protobuf import duration_pb2
 from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 
 from agentplane.action_service import config_pb2
-from agentplane.action_service.api import execution_profile_mode_pb2
-from agentplane.action_service.catalog import EXECUTOR_KIND_BY_GROUP
+from agentplane.action_service.api import executor_kind_pb2
+from agentplane.action_service.catalog import SERVICE_BY_GROUP
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
@@ -77,7 +77,12 @@ HISTORY_WAIT_GROUP = "history_wait"
 THREADS_GROUP = "threads"
 SANDBOX_GROUP = "sandbox"
 _PEER_TIMEOUT_SECONDS = 15
-_DELEGATED_PEER_TIMEOUT_SECONDS = 40
+# grpc_endpoints keys: the Deployments that serve the service groups.
+_SESSIONS_ENDPOINT = "sessions"
+_HISTORY_ENDPOINT = "history"
+_THREADS_ENDPOINT = "threads"
+# Bounds each call as the caller or as the Action Service, including a 30-second History wait.
+_ENDPOINT_TIMEOUT_SECONDS = 40
 CONFIG_FILE_ENV = "AGENTPLANE_ACTIONS_CONFIG_FILE"
 DATABASE_URL_ENV = "AGENTPLANE_ACTIONS_DATABASE_URL"
 WEB_PUSH_PRIVATE_KEY_ENV = "AGENTPLANE_ACTIONS_WEB_PUSH__PRIVATE_KEY_PEM"
@@ -134,15 +139,6 @@ def environment_service_delegation_enabled(env: Environment) -> bool:
     return env.actions.environments is not None or env.actions.sessions is not None
 
 
-def environment_service_required(env: Environment) -> bool:
-    """Whether groups or an action-service profile use the Environment Service."""
-    return (
-        env.actions.environments is not None
-        or env.actions.sessions is not None
-        or "environment_service" in service_profile_peers(env)
-    )
-
-
 def history_service_callers(env: Environment) -> dict[ServiceAccountRef, Pods]:
     """Action Service network identity when it forwards caller Identity to History APIs."""
     if not history_service_delegation_enabled(env):
@@ -150,98 +146,60 @@ def history_service_callers(env: Environment) -> dict[ServiceAccountRef, Pods]:
     return {ServiceAccountRef(namespace=env.namespace, name=NAME): service(env.namespace).pods}
 
 
-def service_enabled(env: Environment, group: str, name: str | None = None, *, exclude: tuple[str, ...] = ()) -> bool:
-    """Does the group (or a specific Action) use a service connection?"""
-    props = configured_service_action_groups(env).get(group)
-    if props is None:
-        return False
-    if props.service_profile_id and (name is None or name not in props.action_profiles):
-        return True
-    return any(
-        env.actions.execution_profiles[profile].execution_mode
-        == execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_ACTION_SERVICE
-        for action, profiles in props.action_profiles.items()
-        if action not in exclude and (name is None or name == action)
-        for profile in profiles
-    )
+# Title, description and endpoint of each service-backed group.
+_SERVICE_GROUPS = {
+    ENVIRONMENTS_GROUP: (
+        "Environments",
+        "Find, refresh, and resume existing environments using each Action's selected authority.",
+        _SESSIONS_ENDPOINT,
+    ),
+    SESSIONS_GROUP: (
+        "Sessions",
+        "Create and control Sessions using each Action's selected authority. Submit input after creation.",
+        _SESSIONS_ENDPOINT,
+    ),
+    THREADS_GROUP: ("Threads", "Read, post and edit authored messages as the caller Identity.", _THREADS_ENDPOINT),
+    HISTORY_GROUP: (
+        "History",
+        "Read retained Session turns, summaries, and event pages using each Action's selected authority.",
+        _HISTORY_ENDPOINT,
+    ),
+    HISTORY_WAIT_GROUP: (
+        "History waits",
+        "Wait for a turn to complete in a Session's retained History using each Action's selected authority.",
+        _HISTORY_ENDPOINT,
+    ),
+}
 
 
-def service_profile_peers(env: Environment) -> set[str]:
-    peers = set()
-    if service_enabled(env, ENVIRONMENTS_GROUP) or service_enabled(env, SESSIONS_GROUP, "CreateSession"):
-        peers.add("environment_service")
-    if service_enabled(env, SESSIONS_GROUP):
-        peers.add("session_service_dispatcher")
-    if service_enabled(env, HISTORY_GROUP) or service_enabled(env, HISTORY_WAIT_GROUP):
-        peers.add("session_service_history")
-    return peers
-
-
-def _profile_definitions(
-    allowed_by_action: Mapping[str, frozenset[str]], direct_by_action: Mapping[str, str]
-) -> dict[str, config_pb2.Action]:
-    if missing := direct_by_action.keys() - allowed_by_action.keys():
-        raise ValueError(f"direct tool profiles need an Action profile allowlist for {sorted(missing)}")
-    return {
-        action: config_pb2.Action(allowed_profiles=sorted(allowed), direct_tool_profile_id=direct_by_action.get(action))
-        for action, allowed in allowed_by_action.items()
-    }
-
-
-def _service_action_groups(
-    groups: Mapping[str, ServiceActionGroupProps], *, service_profile: bool
-) -> dict[str, config_pb2.ActionGroup]:
-    """Build the independently configured Environments, Sessions, Threads, History and History wait groups."""
-    description = (
-        "Uses the authority selected for the Action. See its allowed execution profiles."
-        if service_profile
-        else "Forwards the authenticated caller's Identity to the owning Session APIs."
-    )
-    group_definitions = {
-        ENVIRONMENTS_GROUP: (
-            "Environments",
-            "Find, refresh, and resume existing environments using each Action's selected authority.",
-        ),
-        SESSIONS_GROUP: (
-            "Sessions",
-            "Create and control Sessions using each Action's selected authority. Submit input after creation.",
-        ),
-        THREADS_GROUP: ("Threads", "Read, post and edit authored messages as the caller Identity."),
-        HISTORY_GROUP: (
-            "History",
-            "Read retained Session turns, summaries, and event pages using each Action's selected authority.",
-        ),
-        HISTORY_WAIT_GROUP: (
-            "History waits",
-            "Wait for a turn to complete in a Session's retained History using each Action's selected authority.",
-        ),
-    }
+def _service_action_groups(groups: Mapping[str, ServiceActionGroupProps]) -> dict[str, config_pb2.ActionGroup]:
+    """Each group offers every Action under both of its profiles."""
+    description = "Uses the authority selected for the Action. See its allowed execution profiles."
     result = {}
     for group_key, group_props in groups.items():
-        _validate_action_profiles(group_key, group_props)
-        title, group_description = group_definitions[group_key]
+        title, group_description, endpoint = _SERVICE_GROUPS[group_key]
         result[group_key] = config_pb2.ActionGroup(
             title=title,
             description=group_description,
-            executor=config_pb2.Executor(executor_kind=EXECUTOR_KIND_BY_GROUP[group_key], description=description),
+            executor=(
+                config_pb2.Executor(
+                    executor_kind=executor_kind_pb2.EXECUTOR_KIND_HISTORY_WAIT,
+                    description=description,
+                    endpoint=endpoint,
+                )
+                if group_key == HISTORY_WAIT_GROUP
+                else config_pb2.Executor(
+                    executor_kind=executor_kind_pb2.EXECUTOR_KIND_GRPC,
+                    description=description,
+                    endpoint=endpoint,
+                    service=SERVICE_BY_GROUP[group_key],
+                )
+            ),
             available=True,
             caller_profile_id=group_props.caller_profile_id,
             service_profile_id=group_props.service_profile_id,
-            direct_tools=sorted(group_props.direct_tools or ()),
-            actions=_profile_definitions(group_props.action_profiles, group_props.direct_tool_profiles),
         )
     return result
-
-
-def _validate_action_profiles(group_key: str, props: ServiceActionGroupProps) -> None:
-    if group_key not in EXECUTOR_KIND_BY_GROUP:
-        raise ValueError(f"unknown service Action group: {group_key}")
-    if props.caller_profile_id and props.direct_tools:
-        raise ValueError("reflected caller tools cannot use a static direct tool list")
-    if missing_tools := set(props.direct_tool_profiles) - set(props.direct_tools or ()):
-        raise ValueError(
-            f"service Action direct tool profiles name non-direct {group_key} Actions: {sorted(missing_tools)}"
-        )
 
 
 def mcp_oauth_secret(namespace: str) -> SecretRef:
@@ -265,7 +223,6 @@ class Actions(Construct):
         database_url: EnvValue,
         history: ServiceRef,
         dispatcher: ServiceRef,
-        environment_service_endpoint: ServiceRef | None = None,
         connect_github_observer: bool = True,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         registry_secret_name: str | None = image_automation.GITLAB_PULL_SECRET,
@@ -273,8 +230,8 @@ class Actions(Construct):
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
         memory_limit: Size | None = _DEFAULT_MEMORY_LIMIT,
     ) -> None:
-        """`dispatcher` receives subscribed Action events. `history` and `dispatcher` also serve configured
-        service groups with forwarded caller Identity, when those groups are enabled."""
+        """`dispatcher` receives subscribed Action events. `history` and `dispatcher` also serve the configured
+        service groups; `dispatcher` serves the Environment Service too."""
         super().__init__(scope, id)
         self.env = env
         self.database_url = database_url
@@ -290,10 +247,12 @@ class Actions(Construct):
         self.mcp_oauth = mcp_oauth_secret(env.namespace)
 
         props = env.actions
-        service_groups = configured_service_action_groups(env)
-        if not environment_service_required(env):
-            environment_service_endpoint = None
-        self.environment_service_endpoint = environment_service_endpoint
+        service_groups = _service_action_groups(configured_service_action_groups(env))
+        endpoints = {
+            _SESSIONS_ENDPOINT: (dispatcher, SESSION_DISPATCHER_URI),
+            _HISTORY_ENDPOINT: (history, HISTORY_SERVICE_URI),
+            _THREADS_ENDPOINT: (threads.service(env.namespace), THREADS_URI),
+        }
         web_push = (
             config_pb2.WebPush(
                 subject=props.web_push.subject,
@@ -303,21 +262,6 @@ class Actions(Construct):
             if props.web_push is not None
             else None
         )
-        delegated_dispatcher_peer = None
-        delegated_history_peer = None
-        groups = dict(props.action_groups)
-        if service_groups:
-            groups.update(_service_action_groups(service_groups, service_profile=bool(service_profile_peers(env))))
-        dispatcher_delegation = session_dispatcher_delegation_enabled(env) or (
-            props.environments is not None and environment_service_endpoint is None
-        )
-        history_delegation = history_service_delegation_enabled(env)
-        if dispatcher_delegation or history_delegation:
-            delegated_dispatcher_peer, delegated_history_peer = self._session_peers(_DELEGATED_PEER_TIMEOUT_SECONDS)
-            if not dispatcher_delegation:
-                delegated_dispatcher_peer = None
-            if not history_delegation:
-                delegated_history_peer = None
         workload = self._add_workload()
         serving_tls = workload_tls.service_certificate(
             self, env, container=workload.container, name=NAME, uri=ACTIONS_URI
@@ -356,7 +300,7 @@ class Actions(Construct):
                     policy_recovery_wait=duration_pb2.Duration(seconds=5),
                     watch_write_timeout=duration_pb2.Duration(seconds=5),
                     operator_oidc=props.operator_oidc,
-                    action_groups=groups,
+                    action_groups={**props.action_groups, **service_groups},
                     execution_profiles=props.execution_profiles,
                     mcp_servers=props.mcp_servers,
                     mcp_client_metadata=props.mcp_client_metadata,
@@ -375,46 +319,16 @@ class Actions(Construct):
                         else None
                     ),
                     subscription_dispatcher=_peer(self.dispatcher, SESSION_DISPATCHER_URI, _PEER_TIMEOUT_SECONDS),
-                    thread_service=(
-                        _peer(threads.service(env.namespace), THREADS_URI, _DELEGATED_PEER_TIMEOUT_SECONDS)
-                        if props.threads is not None
-                        else None
-                    ),
-                    session_delegation_dispatcher=delegated_dispatcher_peer,
-                    session_service_dispatcher=(
-                        _peer(self.dispatcher, SESSION_DISPATCHER_URI, _PEER_TIMEOUT_SECONDS)
-                        if "session_service_dispatcher" in service_profile_peers(env)
-                        else None
-                    ),
-                    session_service_history=(
-                        _peer(self.history, HISTORY_SERVICE_URI, _PEER_TIMEOUT_SECONDS)
-                        if "session_service_history" in service_profile_peers(env)
-                        else None
-                    ),
-                    environment_service=(
-                        _peer(
-                            environment_service_endpoint,
-                            SESSION_DISPATCHER_URI,
-                            _DELEGATED_PEER_TIMEOUT_SECONDS
-                            if environment_service_delegation_enabled(env)
-                            else _PEER_TIMEOUT_SECONDS,
-                        )
-                        if environment_service_endpoint is not None
-                        else None
-                    ),
-                    session_delegation_history=delegated_history_peer,
+                    grpc_endpoints={
+                        endpoint: _peer(*endpoints[endpoint], _ENDPOINT_TIMEOUT_SECONDS)
+                        for endpoint in sorted({group.executor.endpoint for group in service_groups.values()})
+                    },
                 )
             ),
             path="/etc/agentplane-actions/settings.yaml",
         )
         settings.mount_into(workload.container, env=CONFIG_FILE_ENV)
         self._add_rbac(workload.account)
-
-    def _session_peers(self, timeout_seconds: int) -> tuple[config_pb2.ServicePeer, config_pb2.ServicePeer]:
-        return (
-            _peer(self.dispatcher, SESSION_DISPATCHER_URI, timeout_seconds),
-            _peer(self.history, HISTORY_SERVICE_URI, timeout_seconds),
-        )
 
     def add_platform_resources(self) -> None:
         """Add the Cilium policy and Action Service availability alert."""
@@ -588,8 +502,6 @@ class Actions(Construct):
 
     def _add_network_policy(self) -> None:
         namespace = self.env.namespace
-        profile_peers = service_profile_peers(self.env)
-        history_egress = history_service_delegation_enabled(self.env) or "session_service_history" in profile_peers
         NetworkPolicy(
             self,
             "networkpolicy",
@@ -618,12 +530,7 @@ class Actions(Construct):
                 *([github_observer.service(namespace).egress()] if self.connect_github_observer else []),
                 policy_controller.tls_service(namespace).egress(),
                 self.dispatcher.egress(),
-                *([self.history.egress()] if history_egress else []),
-                *(
-                    [self.environment_service_endpoint.egress()]
-                    if self.environment_service_endpoint is not None
-                    else []
-                ),
+                *([self.history.egress()] if history_service_delegation_enabled(self.env) else []),
                 *self.env.actions.extra_egress,
             ],
         )

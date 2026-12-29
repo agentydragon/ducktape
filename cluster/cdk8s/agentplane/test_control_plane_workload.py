@@ -31,7 +31,6 @@ from cluster.cdk8s.agentplane import (
     session_dispatcher,
     staging,
 )
-from cluster.cdk8s.agentplane.environment import ServiceActionGroupProps
 from cluster.cdk8s.testing.manifests import find_resource, mounted_config_yaml
 
 
@@ -217,12 +216,9 @@ def test_dispatcher_subscription_limits(scratch_app: App) -> None:
     assert settings["subscription_limits"] == {"active_per_session": 64, "sessions_per_identity": 64}
 
 
-def test_dispatcher_admits_action_events_without_an_action_service_profile(scratch_app: App) -> None:
+def test_dispatcher_admits_action_events_without_a_sessions_group(scratch_app: App) -> None:
     env = replace(
-        staging.ENV,
-        actions=replace(
-            staging.ENV.actions, environments=None, sessions=ServiceActionGroupProps(), history=None, threads=None
-        ),
+        staging.ENV, actions=replace(staging.ENV.actions, environments=None, sessions=None, history=None, threads=None)
     )
     chart = control_plane_workload.serving_chart(scratch_app, env=env)
     config = one(
@@ -232,7 +228,7 @@ def test_dispatcher_admits_action_events_without_an_action_service_profile(scrat
     )
     settings = yaml.safe_load(config.data["settings.yaml"])
     assert set(settings["dispatcher_service_callers"]) == {APP_URI, GITHUB_OBSERVER_URI, ACTIONS_URI}
-    assert settings["dispatcher_service_delegation"]["actors"] == [{"spiffe_id": ACTIONS_URI}]
+    assert "dispatcher_service_delegation" not in settings
 
 
 def test_runner_mtls_is_direct_and_outside_platform_routes(staging_manifests: list[dict[str, Any]]) -> None:

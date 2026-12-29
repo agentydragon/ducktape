@@ -12,8 +12,6 @@ from constructs import Construct
 from google.protobuf.duration_pb2 import Duration
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 
-from agentplane.action_service.api import execution_profile_mode_pb2
-from agentplane.action_service.catalog import DIRECT_ENVIRONMENT_ACTIONS, POOL_READ_ACTIONS, VOLUME_ACTIONS
 from agentplane.controlplane.environments import config_pb2
 from agentplane.identity.auth import delegation_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
@@ -61,6 +59,8 @@ _ENVIRONMENT_SERVICE_DELEGATED_METHODS = (
     f"{_ENVIRONMENT_SERVICE}WatchEnvironment",
     f"{_ENVIRONMENT_SERVICE}ResumeEnvironment",
 )
+# Storage pool reads, which Environments Actions also make as the caller.
+_ENVIRONMENT_SERVICE_POOL_READS = (f"{_ENVIRONMENT_SERVICE}GetStoragePool", f"{_ENVIRONMENT_SERVICE}ListStoragePools")
 OPERATOR_SERVICE_CALLERS = frozenset({APP_URI})
 # Service requesters whose sends may wake an Environment: the App, Action-attributed sends (the Actions
 # broker grant), and the Session Dispatcher's own mailbox notices.
@@ -89,35 +89,23 @@ def environment_service_authority(
     wake_service_callers: frozenset[str],
     delegate_to_actions: bool,
 ) -> EnvironmentServiceAuthority:
-    """Compose only the EnvironmentService slice of the Gateway's existing grants."""
-    # Storage and direct creation/cleanup use the endpoint without reading Environment inventory.
-    needs_reader = actions.service_enabled(
-        env, actions.ENVIRONMENTS_GROUP, exclude=(*VOLUME_ACTIONS, *POOL_READ_ACTIONS, *DIRECT_ENVIRONMENT_ACTIONS)
-    ) or actions.service_enabled(env, actions.SESSIONS_GROUP, "CreateSession")
+    """Compose only the EnvironmentService slice of the Gateway's existing grants. Environments and Sessions groups
+    offer each Action as the caller and as the Action Service; this grants neither Environment creation, deletion nor
+    Volume calls as the caller, so the Environment Service refuses those."""
+    environments = env.actions.environments is not None
     delegated_methods = list(_ENVIRONMENT_SERVICE_DELEGATED_METHODS)
-    if env.actions.environments is not None:
-        for action, method in (("GetStoragePool", "GetStoragePool"), ("ListStoragePools", "ListStoragePools")):
-            if any(
-                env.actions.execution_profiles[profile].execution_mode
-                == execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_CALLER_IDENTITY
-                for profile in env.actions.environments.action_profiles.get(action, ())
-            ):
-                delegated_methods.append(f"{_ENVIRONMENT_SERVICE}{method}")
+    if environments:
+        delegated_methods.extend(_ENVIRONMENT_SERVICE_POOL_READS)
     return EnvironmentServiceAuthority(
         # The Session Dispatcher reads its Environment inventory, bindings and inbox tags here; the Policy Controller reads
         # the Environments its Environment grants and registrations name.
         service_readers=frozenset({APP_URI, SESSIONS_URI, POLICY_CONTROLLER_URI})
-        | (frozenset({ACTIONS_URI}) if needs_reader else frozenset()),
+        | (frozenset({ACTIONS_URI}) if environments or env.actions.sessions is not None else frozenset()),
         service_managers=frozenset({APP_URI}),
         volume_managers=env.volume_managers,
         direct_creators=env.direct_creators,
         service_deleters=env.service_deleters,
-        service_operators=operator_service_callers
-        | (
-            frozenset({ACTIONS_URI})
-            if actions.service_enabled(env, actions.ENVIRONMENTS_GROUP, "ResumeEnvironment")
-            else frozenset()
-        ),
+        service_operators=operator_service_callers | (frozenset({ACTIONS_URI}) if environments else frozenset()),
         wake_service_callers=wake_service_callers,
         # The Session Dispatcher reserves its wake budget, then asks WakeEnvironment to wake.
         wake_executors=frozenset({SESSIONS_URI}),

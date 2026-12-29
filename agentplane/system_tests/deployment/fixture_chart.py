@@ -63,7 +63,7 @@ from trust_manager_crds.io.cert_manager.trust import (
 
 # Aliased: several packages name their schema module `config_pb2`.
 from agentplane.action_service import config_pb2 as action_config
-from agentplane.action_service.api import executor_kind_pb2
+from agentplane.action_service.api import execution_profile_mode_pb2, executor_kind_pb2
 from agentplane.app import config_pb2 as app_config, public_config_pb2
 from agentplane.controlplane.environments.runtimeconfig import catalog_pb2
 from agentplane.env import config_pb2 as env_config
@@ -103,6 +103,7 @@ from agentplane.system_tests.deployment.rendered_fixture import (
     OperatorTokenIssuer,
     PublicLiteLLM,
 )
+from agentplane.system_tests.driver.action_cli import CALLER_PROFILE
 from agentplane.system_tests.driver.native_auth import (
     NATIVE_CLIENT_NAME,
     RUNTIME_PROXY_TEST_READER_CERTIFICATE,
@@ -124,7 +125,6 @@ from cluster.cdk8s.agentplane import (
     environment_controller,
     environment_guest,
     environment_pod,
-    environment_service,
     environment_vm,
     github_observer,
     history_service,
@@ -365,6 +365,10 @@ def central_sampler_props(models: Sequence[Route]) -> CentralSamplerProps:
     )
 
 
+_SERVICE_PROFILE = "fixture-service"
+_SERVICE_GROUP = ServiceActionGroupProps(caller_profile_id=CALLER_PROFILE, service_profile_id=_SERVICE_PROFILE)
+
+
 def actions_props(
     *,
     operator_oidc: operator_config_pb2.OperatorOidc | None,
@@ -394,11 +398,21 @@ def actions_props(
                 available=True,
             )
         },
+        execution_profiles={
+            CALLER_PROFILE: action_config.ExecutionProfile(
+                execution_mode=execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_CALLER_IDENTITY,
+                description="Fixture caller profile: the submitting Identity.",
+            ),
+            _SERVICE_PROFILE: action_config.ExecutionProfile(
+                execution_mode=execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_ACTION_SERVICE,
+                description="Fixture service profile: the Action Service workload.",
+            ),
+        },
         oauth_secret_items=oauth_secret_items,
         # One Identity drives a Session of another through these groups.
-        sessions=ServiceActionGroupProps(),
-        history=ServiceActionGroupProps(),
-        history_wait=ServiceActionGroupProps(),
+        sessions=_SERVICE_GROUP,
+        history=_SERVICE_GROUP,
+        history_wait=_SERVICE_GROUP,
     )
 
 
@@ -451,7 +465,7 @@ def environment(
             route_grant_mode=llm_ingress_config.ROUTE_GRANT_MODE_OBSERVE,
         ),
         egress=EgressProps(
-            basic_grants=(egress.unprofiled_session_rule(),),
+            basic_grants=(egress.caller_session_rule(CALLER_PROFILE),),
             ca_secret_name=_EGRESS_CA,
             credentials_namespace=CREDENTIALS_NAMESPACE,
             replicas=_ONE_REPLICA,
@@ -747,9 +761,6 @@ def add_backend_services(
         history=history_service.service(NAMESPACE),
         dispatcher=session_dispatcher.sessions_service(NAMESPACE),
         connect_github_observer=include_observer,
-        environment_service_endpoint=(
-            environment_service.peer(NAMESPACE) if actions.environment_service_required(env) else None
-        ),
         placement=None,
         registry_secret_name=None,
         image_pull_policy=ImagePullPolicy.IF_NOT_PRESENT,

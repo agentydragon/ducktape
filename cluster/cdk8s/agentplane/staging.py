@@ -5,8 +5,6 @@ Google Calendar MCP action groups.
 
 from __future__ import annotations
 
-from dataclasses import replace
-
 from agentplane_m_policybinding_crds.works.allegedly.m.agentplane import (
     PolicyBinding,
     PolicyBindingSpecForProviderSubject,
@@ -42,7 +40,6 @@ from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpe
 # Aliased: the LLM ingress's config_pb2 is also imported.
 from agentplane.action_service import config_pb2 as action_config_pb2
 from agentplane.action_service.api import execution_profile_mode_pb2, executor_kind_pb2
-from agentplane.action_service.catalog import DIRECT_ENVIRONMENT_ACTIONS, POOL_READ_ACTIONS, VOLUME_ACTIONS
 from agentplane.action_service.sandbox.contract.actions import Action
 
 # Aliased: several packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
@@ -177,7 +174,7 @@ _HOSTNAME = "agentplane-staging.allegedly.works"
 _ACTIONS_HOSTNAME = "agentplane-actions-staging.allegedly.works"
 _CALLER_IDENTITY_PROFILE = "caller_identity"
 _ACTION_SERVICE_PROFILE = "action_service"
-_DELEGATED_GROUP = ServiceActionGroupProps(
+_SERVICE_GROUP = ServiceActionGroupProps(
     caller_profile_id=_CALLER_IDENTITY_PROFILE, service_profile_id=_ACTION_SERVICE_PROFILE
 )
 _ACTION_EXECUTION_PROFILES = {
@@ -1054,19 +1051,11 @@ def environment() -> Environment:
                 cilium.egress_via_gateway("grocy-mcp-sf.allegedly.works"),
                 EgressRule.to_endpoints(cilium.AUTHENTIK_SERVER_LABELS, 9000, server_names=["auth.allegedly.works"]),
             ],
-            environments=replace(
-                _DELEGATED_GROUP,
-                action_profiles={
-                    **dict.fromkeys(POOL_READ_ACTIONS, frozenset({_CALLER_IDENTITY_PROFILE})),
-                    **dict.fromkeys(
-                        (*VOLUME_ACTIONS, *DIRECT_ENVIRONMENT_ACTIONS), frozenset({_ACTION_SERVICE_PROFILE})
-                    ),
-                },
-            ),
-            sessions=_DELEGATED_GROUP,
-            threads=ServiceActionGroupProps(caller_profile_id=_CALLER_IDENTITY_PROFILE),
-            history=_DELEGATED_GROUP,
-            history_wait=_DELEGATED_GROUP,
+            environments=_SERVICE_GROUP,
+            sessions=_SERVICE_GROUP,
+            threads=_SERVICE_GROUP,
+            history=_SERVICE_GROUP,
+            history_wait=_SERVICE_GROUP,
         ),
         mcp_edge=McpEdgeProps(
             operator_oidc=_OPERATOR_OIDC,
