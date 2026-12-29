@@ -8,6 +8,7 @@ import (
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -121,16 +122,39 @@ func TestIdempotencyKeyIsUniqueAndNeedsDigest(t *testing.T) {
 		VALUES ($1, 'three', 'test', 'other', 1, now())`, secondUID), "23514")
 }
 
+func TestEnvironmentClaimKeyUpgrade(t *testing.T) {
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	migratetest.UpTo(t, db, schema, 46)
+	if err := insertIdentity(t, db, firstUID, "agent", nil); err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, db, `INSERT INTO identity_claim (identity_uid, owner_kind, claim_key, registered_at)
+		VALUES ($1, 'sandbox', 'key', to_timestamp(123))`, firstUID)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"sandbox", "environment"} {
+		var owner string
+		err := db.QueryRowContext(t.Context(), `SELECT owner_kind FROM identity_claim
+			WHERE identity_uid = $1 AND owner_kind = stored_claim_kind($2)
+			AND claim_key = 'key' AND registered_at = to_timestamp(123)`, firstUID, kind).Scan(&owner)
+		if err != nil || owner != "environment" {
+			t.Fatalf("lookup with %q after upgrade: owner %q, error %v", kind, owner, err)
+		}
+	}
+}
+
 func TestClaimsNeedAnIdentityAndAKnownOwnerKind(t *testing.T) {
 	db := openMigrated(t).db
 	claim := `INSERT INTO identity_claim (identity_uid, owner_kind, claim_key, registered_at) VALUES ($1, $2, 'k', now())`
-	constraintViolation(t, exec(t, db, claim, firstUID, "sandbox"), "23503")
+	constraintViolation(t, exec(t, db, claim, firstUID, "environment"), "23503")
 	if err := insertIdentity(t, db, firstUID, "agent", nil); err != nil {
 		t.Fatal(err)
 	}
 	constraintViolation(t, exec(t, db, claim, firstUID, "other"), "23514")
-	postgres.Exec(t, db, claim, firstUID, "sandbox")
-	constraintViolation(t, exec(t, db, claim, firstUID, "sandbox"), "23505")
+	constraintViolation(t, exec(t, db, claim, firstUID, "sandbox"), "23514")
+	postgres.Exec(t, db, claim, firstUID, "environment")
+	constraintViolation(t, exec(t, db, claim, firstUID, "environment"), "23505")
 }
 
 func TestBindingWritesProjectExpiry(t *testing.T) {
