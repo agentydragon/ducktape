@@ -13,7 +13,7 @@ import (
 func mailboxFixture(t *testing.T, sessionID string) *Store {
 	t.Helper()
 	store := testStore(t, 3)
-	if _, err := createSession(store, t.Context(), sessionID, "sandbox-m", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(store, t.Context(), sessionID, "environment-m", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	return store
@@ -24,7 +24,7 @@ var testMailboxLimits = MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMess
 func testMailboxMessage(key, body string) MailboxMessage {
 	return MailboxMessage{
 		SenderIdentityName: "sender", SenderIdentityUID: "00000000-0000-4000-8000-00000000b001",
-		SenderEnvironmentName: "sender-sandbox", IdempotencyKey: key, Body: body,
+		SenderEnvironmentName: "sender-environment", IdempotencyKey: key, Body: body,
 	}
 }
 
@@ -63,7 +63,7 @@ func TestMailboxAppendsShareOneGaplessCursorAndRetriesReturnTheEntry(t *testing.
 		t.Fatalf("stored subscriptions: %+v %v", entries, err)
 	}
 	event.SubscriptionIDs = []string{"b", "a"}
-	// A retry from another Sandbox of the same Identity retains the first attribution.
+	// A retry from another Environment of the same Identity retains the first attribution.
 	retry := original
 	retry.SenderEnvironmentUID = "replacement-uid"
 	if again, err := store.AppendMailboxMessage(ctx, "session-mailbox", retry, testMailboxLimits, service); err != nil ||

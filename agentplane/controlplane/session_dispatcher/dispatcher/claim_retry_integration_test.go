@@ -18,7 +18,7 @@ func TestFailedClaimAloneSchedulesDelivery(t *testing.T) {
 			defer cancel()
 			queueStore := testStore(t, 3)
 			const id = "test-claim-retry-session"
-			environment := EnvironmentSnapshot{Name: "test-claim-retry-sandbox", UID: environmentUID}
+			environment := EnvironmentSnapshot{Name: "test-claim-retry-environment", UID: environmentUID}
 			var command *store.Dispatch
 			var err error
 			if opening {

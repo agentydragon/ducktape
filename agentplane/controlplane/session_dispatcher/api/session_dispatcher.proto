@@ -20,7 +20,7 @@ import "google/protobuf/empty.proto";
 option go_package = "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb";
 
 // One RPC per command, mirroring the runner's. Each stores the command durably and answers with its
-// `Dispatch` in `DELIVERY_STATE_QUEUED_IN_DISPATCHER`, or fail `NOT_FOUND` for a Sandbox that does not exist;
+// `Dispatch` in `DELIVERY_STATE_QUEUED_IN_DISPATCHER`, or fail `NOT_FOUND` for an Environment that does not exist;
 // none waits for delivery. `command_id` is the
 // idempotency key across all of them: a retry of the same operation and payload answers with the same
 // `Dispatch`, and the same ID under another operation or payload fails `ALREADY_EXISTS`.
@@ -109,7 +109,7 @@ service SessionDispatcherService {
   rpc UnarchiveSession(UnarchiveSessionRequest) returns (UnarchiveSessionResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // Reserve the Session before owner admission. Native delivery waits for the Sandbox
+  // Reserve the Session before owner admission. Native delivery waits for the Environment
   // to be Ready. Central V1 still requires an exact executor but can open while suspended.
   // A missing target fails NOT_FOUND and a different current UID fails FAILED_PRECONDITION
   // before recording. An authorized retry with the same session_id and immutable request
@@ -178,7 +178,7 @@ service SessionDispatcherService {
   rpc BatchGetDispatches(BatchGetDispatchesRequest) returns (BatchGetDispatchesResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // Current Dispatch rows of a Session or Sandbox, followed by versioned row updates.
+  // Current Dispatch rows of a Session or Environment, followed by versioned row updates.
   // CaughtUp checkpoints may repeat; every frame carries a resumable position. No token requests
   // a fresh snapshot. Cursors below the retained legacy floor return OUT_OF_RANGE; surface the loss and resync.
   rpc WatchDispatches(WatchDispatchesRequest) returns (stream WatchDispatchesResponse) {
@@ -258,10 +258,10 @@ service SessionDispatcherService {
   // body answers with the existing entry; other content fails `ALREADY_EXISTS`. A sender with too
   // many unacknowledged messages fails `RESOURCE_EXHAUSTED`.
   //
-  // An Identity workload sends as itself: its credential names the sender and its Sandbox, and the
+  // An Identity workload sends as itself: its credential names the sender and its Environment, and the
   // request names neither (`INVALID_ARGUMENT` if it does). A Session takes messages from its own
   // Identity without a grant; any other Identity needs a `session_inbox_access` rule allowing
-  // `send_message` to the Session's Sandbox, else `PERMISSION_DENIED`. A Dispatcher service caller
+  // `send_message` to the Session's Environment, else `PERMISSION_DENIED`. A Dispatcher service caller
   // supplies an already verified sender UID. Names, when supplied with UIDs,
   // are checked labels. A retry retains the first message's attribution.
   rpc AppendMailboxMessage(AppendMailboxMessageRequest) returns (AppendMailboxMessageResponse) {}

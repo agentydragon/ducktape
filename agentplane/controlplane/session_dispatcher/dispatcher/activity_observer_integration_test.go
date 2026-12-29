@@ -177,7 +177,7 @@ func TestHostActivityObserverCatchupReconnectAndLifecycle(t *testing.T) {
 	}
 	select {
 	case <-client.calls:
-		t.Fatal("two replicas watch one live Sandbox")
+		t.Fatal("two replicas watch one live Environment")
 	default:
 	}
 	close(first.disconnect)
