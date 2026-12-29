@@ -379,7 +379,7 @@ async def test_process_output_resume_files_and_incarnation_fence(
             await channel.channel_ready()
         control_status = await (await runner.control()).GetStatus(session_pb2.GetStatusRequest())
         metadata = (
-            ("agentplane-sandbox-uid", scope.destination.target.uid),
+            ("agentplane-environment-uid", scope.destination.target.uid),
             ("agentplane-incarnation-uid", scope.expected_incarnation_uid),
             ("agentplane-environment-runtime-boot-id", control_status.environment_runtime_boot_id),
         )

@@ -300,6 +300,25 @@ func TestCallsRemainBoundToIncarnationAcrossIndependentGatewayWatches(t *testing
 		if err := server.Validate(admission); err != nil {
 			t.Fatalf("Gateway watch change ended admission: %v", err)
 		}
+		for _, tc := range []struct {
+			headers []string
+			want    codes.Code
+		}{
+			{[]string{legacyEnvironmentMetadata, "environment"}, codes.OK},
+			{[]string{EnvironmentMetadata, "environment", legacyEnvironmentMetadata, "environment"}, codes.OK},
+			{[]string{EnvironmentMetadata, "environment", legacyEnvironmentMetadata, "other"}, codes.Unauthenticated},
+			{[]string{EnvironmentMetadata, "", legacyEnvironmentMetadata, "environment"}, codes.Unauthenticated},
+			{[]string{EnvironmentMetadata, "environment", legacyEnvironmentMetadata, ""}, codes.Unauthenticated},
+			{[]string{legacyEnvironmentMetadata, "environment", legacyEnvironmentMetadata, "environment"}, codes.Unauthenticated},
+			{[]string{legacyEnvironmentMetadata, "other"}, codes.PermissionDenied},
+		} {
+			md := metadata.Pairs(tc.headers...)
+			md.Set(IncarnationMetadata, "pod")
+			md.Set(BootMetadata, "boot")
+			if _, err := server.Authorize(metadata.NewIncomingContext(t.Context(), md)); status.Code(err) != tc.want {
+				t.Fatalf("Environment headers %v: got %v, want %v", tc.headers, err, tc.want)
+			}
+		}
 		for _, key := range []string{EnvironmentMetadata, IncarnationMetadata, BootMetadata} {
 			for _, values := range [][]string{nil, {""}, {"value", "value"}} {
 				md := metadata.Pairs(EnvironmentMetadata, "environment", IncarnationMetadata, "pod", BootMetadata, "boot")

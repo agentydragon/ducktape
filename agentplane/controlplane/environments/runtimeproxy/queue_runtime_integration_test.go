@@ -205,6 +205,7 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 			t.Fatalf("materialized Session lost its execution Identity: %v", created.request)
 		}
 		for key, value := range map[string]string{
+			"agentplane-environment-uid":             environmentUID,
 			"agentplane-sandbox-uid":                 environmentUID,
 			"agentplane-incarnation-uid":             string(f.pod.UID),
 			"agentplane-environment-runtime-boot-id": runtime.bootID,
@@ -223,7 +224,7 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 		if request.GetCommandId() != commandID || request.GetSessionId() != sessionID || request.GetText() != "persisted input" {
 			t.Fatalf("queued request changed before Runtime admission: %v", request)
 		}
-		if got := received.metadata.Get("agentplane-sandbox-uid"); len(got) != 1 || got[0] != environmentUID {
+		if got := received.metadata.Get("agentplane-environment-uid"); len(got) != 1 || got[0] != environmentUID {
 			t.Fatalf("Server omitted the Environment UID fence: %v", received.metadata)
 		}
 		if got := received.metadata.Get("agentplane-incarnation-uid"); len(got) != 1 || got[0] != string(f.pod.UID) {

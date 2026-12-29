@@ -149,7 +149,7 @@ class ControlListener:
                 continue
 
             metadata = (
-                ("agentplane-sandbox-uid", environment_uid),
+                ("agentplane-environment-uid", environment_uid),
                 ("agentplane-incarnation-uid", self.incarnation_uid),
                 ("agentplane-environment-runtime-boot-id", first.environment_runtime_boot_id),
             )

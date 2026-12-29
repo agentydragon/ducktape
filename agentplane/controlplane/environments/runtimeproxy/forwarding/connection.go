@@ -155,7 +155,8 @@ func authenticatedConnection(conn *grpc.ClientConn, destination Destination, boo
 		BootID:      boot, Ended: make(chan struct{}), closeDirect: cancel,
 	}
 	connection.direct = &fencedRuntimeConn{conn: conn, connection: connection, headers: metadata.Pairs(
-		"agentplane-sandbox-uid", destination.Identity.Uid,
+		"agentplane-environment-uid", destination.Identity.Uid,
+		"agentplane-sandbox-uid", destination.Identity.Uid, // Until older Runtimes drain.
 		"agentplane-incarnation-uid", destination.PodUID,
 		"agentplane-environment-runtime-boot-id", boot,
 	)}

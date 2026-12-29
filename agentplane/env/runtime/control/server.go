@@ -30,9 +30,10 @@ import (
 )
 
 const (
-	EnvironmentMetadata = "agentplane-sandbox-uid"
-	IncarnationMetadata = "agentplane-incarnation-uid"
-	BootMetadata        = "agentplane-environment-runtime-boot-id"
+	EnvironmentMetadata       = "agentplane-environment-uid"
+	legacyEnvironmentMetadata = "agentplane-sandbox-uid"
+	IncarnationMetadata       = "agentplane-incarnation-uid"
+	BootMetadata              = "agentplane-environment-runtime-boot-id"
 
 	forwardHeartbeatInterval = 10 * time.Second
 	forwardWriteTimeout      = 10 * time.Second
@@ -164,7 +165,7 @@ func (s *Server) Authorize(ctx context.Context) (*Authorization, error) {
 	value := func(name string) (string, bool) {
 		return oneMetadataValue(values.Get(name))
 	}
-	environmentUID, environmentOK := value(EnvironmentMetadata)
+	environmentUID, environmentOK := environmentMetadataValue(values)
 	incarnationUID, incarnationOK := value(IncarnationMetadata)
 	bootID, bootOK := value(BootMetadata)
 	if !environmentOK || !incarnationOK || !bootOK {
@@ -222,6 +223,22 @@ func (s *Server) authorizeProxyPeer(ctx context.Context) error {
 		return status.Error(codes.Unauthenticated, "Runtime control peer is not an admitted Runtime proxy")
 	}
 	return nil
+}
+
+// Older proxies send only the legacy header. During rollout a proxy can send
+// both, but neither header can mask an invalid or conflicting value.
+func environmentMetadataValue(md metadata.MD) (string, bool) {
+	current, present := md[EnvironmentMetadata]
+	legacy, old := md[legacyEnvironmentMetadata]
+	if !present {
+		return oneMetadataValue(legacy)
+	}
+	uid, ok := oneMetadataValue(current)
+	if !old {
+		return uid, ok
+	}
+	previous, valid := oneMetadataValue(legacy)
+	return uid, ok && valid && uid == previous
 }
 
 func oneMetadataValue(values []string) (string, bool) {
