@@ -203,39 +203,6 @@ func TestSetIdentityRegistersBeforeTheWriteAndReleasesTheFormerClaimAfterIt(t *t
 	}
 }
 
-func TestRebindingANameOnlyRecordDoesNotRecoverItsFormerClaim(t *testing.T) {
-	access, rows, fake, identities := claimingAccess(t, "former", "next")
-	resource := rebindable(t, rows, identities["former"])
-	resource.Spec.Identity.UID = ""
-	rows.record(t, resource)
-	key := environmentclaims.Key(resource)
-	if err := fake.Register(t.Context(), identities["former"], key); err != nil {
-		t.Fatal(err)
-	}
-
-	next := identities["next"]
-	if err := access.SetIdentity(t.Context(), resource.Name, string(resource.UID), &identitypb.Identity{Name: next.Name, Uid: next.UID}); err != nil {
-		t.Fatal(err)
-	}
-	if got := fake.Claims(); len(got) != 2 {
-		t.Fatalf("claims immediately after explicit rebind = %+v, want former claim left for sync and new claim registered", got)
-	}
-
-	if err := access.claims.Sync(t.Context(), func(ctx context.Context) ([]environmentclaims.Binding, error) {
-		current := rows.read(t, resource.Name)
-		return []environmentclaims.Binding{{
-			Environment: types.NamespacedName{Namespace: namespace, Name: current.Name},
-			Key:         environmentclaims.Key(current),
-			Identity:    next,
-		}}, nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if got := fake.Claims(); len(got) != 1 || got[0].Identity != next || got[0].Key != environmentclaims.Key(rows.read(t, resource.Name)) {
-		t.Fatalf("claims after exact-pin sync = %+v, want only the new Identity", got)
-	}
-}
-
 func TestSetIdentityRefusesWhenUnavailable(t *testing.T) {
 	access, rows, fake, identities := claimingAccess(t, "former", "next")
 	resource := rebindable(t, rows, identities["former"])

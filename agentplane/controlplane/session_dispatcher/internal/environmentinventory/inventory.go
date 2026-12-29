@@ -346,9 +346,6 @@ func (i *Inventory) GetExecutionIdentity(ctx context.Context, snapshot dispatche
 	if environment.IdentityName == nil {
 		return nil, true, nil
 	}
-	if environment.GetIdentityUid() == "" {
-		return nil, false, nil
-	}
 	// Resolve by UID and fence a same-name replacement: the name only confirms
 	// the incarnation the UID names.
 	name, found, err := i.identities.GetIdentityName(ctx, environment.GetIdentityUid())

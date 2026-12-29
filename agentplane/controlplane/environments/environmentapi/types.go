@@ -56,7 +56,7 @@ type KubernetesPod struct {
 }
 
 // IdentityRef identifies the Environment's exact acting Identity. The record store persists the UID
-// in a typed column. An empty UID denotes a legacy binding that needs to be verified.
+// in a typed column.
 type IdentityRef struct {
 	Name string `json:"name"`
 	UID  string `json:"-"`

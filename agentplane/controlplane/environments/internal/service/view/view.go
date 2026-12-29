@@ -38,10 +38,7 @@ func environmentView(resource *environmentapi.Environment, pod *corev1.Pod) (*en
 		Configuration: configuration, ObservedState: observedState, KubernetesDiagnostics: diagnostics,
 	}
 	if ref := resource.Spec.Identity; ref != nil {
-		view.IdentityName = &ref.Name
-		if ref.UID != "" {
-			view.IdentityUid = &ref.UID
-		}
+		view.IdentityName, view.IdentityUid = &ref.Name, &ref.UID
 	}
 	observedState.Readiness = &environmentpb.Readiness{State: environmentpb.ReadinessState_READINESS_STATE_NOT_READY}
 	if condition := meta.FindStatusCondition(resource.Status.Conditions, environmentapi.ConditionReady); condition != nil {

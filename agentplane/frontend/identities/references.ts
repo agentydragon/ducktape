@@ -37,11 +37,11 @@ export function remainingIdentityReferences(
     (binding) => `PolicyBinding ${binding.identity?.name ?? "(unnamed)"}`
   );
   for (const environment of environments) {
-    if (environment.identityUid ? environment.identityUid !== uid : environment.identityName !== name) continue;
+    if (environment.identityUid !== uid) continue;
     if (!environment.name || !environment.uid) {
       references.push("An Environment with an incomplete identity");
     } else if (!deleting || environment.uid !== deleting.uid) {
-      references.push(`Environment ${environment.name}${environment.identityUid ? "" : " (unknown Identity UID)"}`);
+      references.push(`Environment ${environment.name}`);
     }
   }
   // Dispatcher retains Sessions independently of Environment deletion. Even a Session placed on the

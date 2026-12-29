@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -126,10 +127,10 @@ func TestEnvironmentServiceActionDelegationKeepsIdentityScopeAndNoLifecycleAutho
 		otherName    = "other-agent"
 	)
 	current := environmentObject(environmentUID)
-	current.Spec.Identity = &environmentapi.IdentityRef{Name: identityName}
+	current.Spec.Identity = &environmentapi.IdentityRef{Name: identityName, UID: uuid.NewString()}
 	other := environmentObject(otherEnvironmentUID)
 	other.Name = "other-workspace"
-	other.Spec.Identity = &environmentapi.IdentityRef{Name: otherName}
+	other.Spec.Identity = &environmentapi.IdentityRef{Name: otherName, UID: uuid.NewString()}
 	objects := readerWithEnvironments(t, current, other)
 	policy := newPolicy(t)
 	identity := policy.CreateIdentityAndWait(t, identityName)

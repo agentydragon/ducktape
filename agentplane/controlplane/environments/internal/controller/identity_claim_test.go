@@ -156,58 +156,13 @@ func TestSyncDropsAClaimWhoseEnvironmentWasNeverCommittedAndRestoresALostOne(t *
 	}
 }
 
-func TestNameOnlyEnvironmentDoesNotRecoverItsExistingClaim(t *testing.T) {
-	t.Parallel()
-	r, c, claims, identity := newClaimingReconciler(t, false)
-	recordLegacySpec(t, r, func(spec *environmentapi.EnvironmentSpec) {
-		spec.Running = false
-		spec.Identity.UID = ""
-	})
-	if err := claims.Register(t.Context(), identity, claimedEnvironmentKey); err != nil {
-		t.Fatal(err)
-	}
-	reconcileOnce(t, r)
-	if ref := getEnvironment(t, r).Spec.Identity; ref == nil || ref.UID != "" {
-		t.Fatalf("controller recovered a name-only binding: %+v", ref)
-	}
-	if getPod(t, c) != nil || runningReason(t, r) != "Stopped" {
-		t.Fatalf("stopped Environment: Pod=%v reason=%s", getPod(t, c), runningReason(t, r))
-	}
-	// Model a start already requested by an old writer while the original claim still exists.
-	recordLegacySpec(t, r, func(spec *environmentapi.EnvironmentSpec) { spec.Running = true })
-	reconcileOnce(t, r)
-	if getPod(t, c) != nil || runningReason(t, r) != "IdentityMissing" {
-		t.Fatalf("name-only Environment: Pod=%v reason=%s", getPod(t, c), runningReason(t, r))
-	}
-	// Claim sync considers only exact stored pins and releases the unresolvable old claim.
-	if err := r.Claims.Sync(t.Context(), r.listBindings); err != nil {
-		t.Fatal(err)
-	}
-	if got := claims.Claims(); len(got) != 0 {
-		t.Fatalf("name-only Environment kept claims: %v", got)
-	}
-}
-
-func TestNameOnlyEnvironmentWithoutAClaimDoesNotAcquireTheLiveName(t *testing.T) {
-	t.Parallel()
-	r, c, claims, _ := newClaimingReconciler(t, false)
-	recordLegacySpec(t, r, func(spec *environmentapi.EnvironmentSpec) { spec.Identity.UID = "" })
-	if err := r.Claims.Sync(t.Context(), r.listBindings); err != nil {
-		t.Fatal(err)
-	}
-	reconcileOnce(t, r)
-	if getPod(t, c) != nil || len(claims.Claims()) != 0 || getEnvironment(t, r).Spec.Identity.UID != "" {
-		t.Fatal("the name-only binding acquired an Identity without evidence")
-	}
-}
-
 func TestSyncClaimsOnlyTheEnvironmentsInTheControllersNamespace(t *testing.T) {
 	t.Parallel()
 	// The controller's Role is namespaced: an Environment elsewhere is not its own, even if it names the same Identity.
 	r, _, fake, _ := newClaimingReconciler(t, false)
 	recordLegacyEnvironment(t, r, &environmentapi.Environment{
 		Namespace: "test-other-environments", Name: environmentName,
-		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: defaultTestIdentity}},
+		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: defaultTestIdentity, UID: defaultIdentityOf(t, r).UID}},
 	})
 	if err := r.Claims.Sync(context.Background(), r.listBindings); err != nil {
 		t.Fatal(err)

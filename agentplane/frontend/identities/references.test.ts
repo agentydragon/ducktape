@@ -51,7 +51,7 @@ it("does not match bindings without a resolved subject UID to an incomplete Iden
 
 it("blocks cleanup for other Environments, retained Sessions and unowned bindings", () => {
   const deleting = { uid: "one-uid" };
-  const environment = (name: string, uid: string, identityName: string, identityUid?: string) =>
+  const environment = (name: string, uid: string, identityName: string, identityUid: string) =>
     create(EnvironmentDescriptorSchema, {
       name,
       uid,
@@ -72,7 +72,6 @@ it("blocks cleanup for other Environments, retained Sessions and unowned binding
         environment("one", "one-uid", "fake-agent", "current"),
         environment("two", "two-uid", "fake-agent", "current"),
         environment("earlier-environment", "earlier-environment-uid", "fake-agent", "previous"),
-        environment("unverified-environment", "unverified-environment-uid", "fake-agent"),
       ],
       sessions,
       deleting
@@ -80,13 +79,9 @@ it("blocks cleanup for other Environments, retained Sessions and unowned binding
   ).toEqual([
     "PolicyBinding external",
     "Environment two",
-    "Environment unverified-environment (unknown Identity UID)",
     "Session same-environment-session",
     "Session unverified-incarnation (unknown Identity UID)",
   ]);
-  expect(
-    remainingIdentityReferences(identity, [], [environment("one", "one-uid", "fake-agent")], [], deleting)
-  ).toEqual([]);
 });
 
 it("blocks cleanup when the Identity to delete has no UID", () => {

@@ -20,9 +20,6 @@ import { displayableError } from "../transport/client";
 import { useIdentities } from "../policy/watch";
 import { type EnvironmentRef, setEnvironmentIdentity } from "./client";
 
-// Allows clearing a legacy binding even when there is no UID to select for it.
-const UNVERIFIED_BINDING = "unverified";
-
 function apiMessage(reason: unknown): string {
   if (reason instanceof ConnectError && reason.rawMessage) return reason.rawMessage;
   return displayableError(reason);
@@ -43,7 +40,7 @@ export function EnvironmentIdentity({
     () => (environmentName && uid ? { name: environmentName, uid } : undefined),
     [environmentName, uid]
   );
-  const boundUid = environment.identityName ? environment.identityUid || UNVERIFIED_BINDING : null;
+  const boundUid = environment.identityUid ?? null;
   const [selection, setSelection] = useState<string | null>(boundUid);
   const [saveError, setSaveError] = useState<string | null>(null);
   const change = itemMutation("environment", uid, "identity", `Change identity of ${environmentName}`);

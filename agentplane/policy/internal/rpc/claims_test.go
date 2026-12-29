@@ -117,27 +117,6 @@ func TestRegisterRefusesStaleIncarnationsAndRepeatsAreIdempotent(t *testing.T) {
 	f.release(t, ClaimOwnerEnvironment, identity, "k")
 }
 
-func TestGetClaimedIdentityRequiresTheMatchingOwnerAndLiveIncarnation(t *testing.T) {
-	f := newDatabaseFixture(t)
-	identity := f.create(t, "agent")
-	const key = "ns/box/uid"
-	f.claim(t, ClaimOwnerEnvironment, identity, key)
-	request := &policypb.GetClaimedIdentityRequest{IdentityName: "agent", ClaimKey: key}
-	gotResponse, err := f.owners[ClaimOwnerEnvironment].GetClaimedIdentity(testContext(t), request)
-	got := gotResponse.GetIdentity()
-	if err != nil || got.GetUid() != identity.GetIdentity().GetUid() {
-		t.Fatalf("claimed Identity = %v, %v", got, err)
-	}
-	_, err = f.owners[ClaimOwnerSession].GetClaimedIdentity(testContext(t), request)
-	wantCode(t, "claim of a different kind", err, codes.NotFound)
-	f.release(t, ClaimOwnerEnvironment, identity, key)
-	f.deleteIdentity(t, identity)
-	successor := f.create(t, "agent")
-	f.claim(t, ClaimOwnerEnvironment, successor, "ns/replacement/uid")
-	_, err = f.owners[ClaimOwnerEnvironment].GetClaimedIdentity(testContext(t), request)
-	wantCode(t, "same-name successor claimed by another Environment", err, codes.NotFound)
-}
-
 func TestOwnersTouchOnlyTheirOwnKindOfClaims(t *testing.T) {
 	f := newDatabaseFixture(t)
 	identity := f.create(t, "shared")

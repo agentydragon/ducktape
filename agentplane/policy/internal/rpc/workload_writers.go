@@ -197,7 +197,7 @@ func (s *Service) EnsureWorkloadRegistration(ctx context.Context, request *polic
 		}
 		// A deleting Environment is still served: its Environment Runtime runs once more to seal its
 		// Sessions, with the credential registered here. Its controller revokes after teardown.
-		if !environment.matchesIdentity(subject.Name, string(subject.UID)) {
+		if !environment.actsAs(string(subject.UID)) {
 			return nil, status.Error(codes.FailedPrecondition, "Environment does not name that Identity")
 		}
 	}

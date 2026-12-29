@@ -12,6 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
+	"github.com/google/uuid"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -59,8 +60,9 @@ func newIdentityReconciler(t *testing.T, identity string, objects ...client.Obje
 	t.Helper()
 	r, c := newReconciler(t, true, podSetupConfigMap("test-image:v1"), objects...)
 	if identity != "" && identity != defaultTestIdentity {
+		// No Identity has this UID.
 		recordLegacySpec(t, r, func(spec *environmentapi.EnvironmentSpec) {
-			spec.Identity = &environmentapi.IdentityRef{Name: identity}
+			spec.Identity = &environmentapi.IdentityRef{Name: identity, UID: uuid.NewString()}
 		})
 	} else {
 		changeSpec(t, r, func(spec *environmentapi.EnvironmentSpec) {
@@ -207,7 +209,7 @@ func TestRunningEnvironmentReplacesACredentialOfAnotherIdentityWithoutRetargetin
 	}
 }
 
-func TestARunningPodWithAnUnpinnedIdentityIsNotRetargetedAndCannotRestart(t *testing.T) {
+func TestARunningPodWhoseIdentityIsReplacedIsNotRetargetedAndCannotRestart(t *testing.T) {
 	t.Parallel()
 	r, c := newIdentityReconciler(t, "test-agent")
 	identity := defaultIdentityOf(t, r)
@@ -216,16 +218,6 @@ func TestARunningPodWithAnUnpinnedIdentityIsNotRetargetedAndCannotRestart(t *tes
 	if pod == nil {
 		t.Fatalf("no Pod: %s", runningReason(t, r))
 	}
-	// A missing pin does not recover identity from the current name or this Environment's registration.
-	recordLegacySpec(t, r, func(spec *environmentapi.EnvironmentSpec) { spec.Identity.UID = "" })
-	reconcileOnce(t, r)
-	if ref := getEnvironment(t, r).Spec.Identity; ref == nil || ref.UID != "" {
-		t.Fatalf("the controller recovered a missing binding: %+v", ref)
-	}
-	if current := getPod(t, c); current == nil || current.UID != pod.UID {
-		t.Fatal("a missing pin replaced a running Pod")
-	}
-
 	deleteIdentity(t, r, identity)
 	policyOf(t, r).CreateIdentityAndWait(t, identity.Name)
 	reconcileOnce(t, r)

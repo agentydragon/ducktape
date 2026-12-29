@@ -159,8 +159,8 @@ func TestEnvironmentClaimRejectsRetiredOwner(t *testing.T) {
 	if err := store.ReleaseClaim(t.Context(), "sandbox", record.UID, "key"); err != nil {
 		t.Fatal(err)
 	}
-	uid, err := store.GetClaimedIdentityUID(t.Context(), "environment", record.Name, "key")
-	if err != nil || uid != record.UID.String() {
-		t.Fatalf("retired owner released the Environment claim: %q, %v", uid, err)
+	_, err := store.Delete(t.Context(), record.Name, record.UID, true)
+	if got := claimed(t, err); !slices.Equal(got, []Claim{{"environment", "key"}}) {
+		t.Fatalf("retired owner released the Environment claim: %v", got)
 	}
 }

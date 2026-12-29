@@ -159,17 +159,13 @@ func TestExecutionIdentityReadsTheNamedIdentityOfTheExactLiveEnvironment(t *test
 		Namespace: f.namespace, Name: "names-identity",
 		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: "present-identity"}},
 	}
-	nameOnly := &environmentapi.Environment{
-		Namespace: f.namespace, Name: "name-only-identity",
-		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: "present-identity"}},
-	}
 	dangling := &environmentapi.Environment{
 		Namespace: f.namespace, Name: "names-missing-identity",
-		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: "missing-identity"}},
+		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: "missing-identity", UID: "00000000-0000-4000-8000-000000000404"}},
 	}
 	identity := f.policy.CreateIdentityAndWait(f.t, "present-identity")
 	named.Spec.Identity.UID = identity.UID
-	for _, environment := range []*environmentapi.Environment{named, nameOnly, dangling} {
+	for _, environment := range []*environmentapi.Environment{named, dangling} {
 		recordstoretesting.Record(f.t, f.db, environment)
 	}
 	unnamed := f.environment("names-no-identity")
@@ -181,7 +177,6 @@ func TestExecutionIdentityReadsTheNamedIdentityOfTheExactLiveEnvironment(t *test
 		found       bool
 	}{
 		{"named Identity", f.target("names-identity", named.UID), &identitypb.Identity{Name: "present-identity", Uid: identity.UID}, true},
-		{"name only is not resolved", f.target("name-only-identity", nameOnly.UID), nil, false},
 		{"names none", f.target("names-no-identity", unnamed.UID), nil, true},
 		{"named Identity absent", f.target("names-missing-identity", dangling.UID), nil, false},
 		{"replaced Environment", f.target("names-identity", "uid-replaced"), nil, false},
