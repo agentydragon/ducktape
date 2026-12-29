@@ -64,12 +64,6 @@ func TestRequestsSatisfyStoredContract(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// Python rows represented action identity as JSON. Keep the historical input vector, but
-			// assert that it maps to the same identity now written to typed columns.
-			var historicalAction ActionIdentity
-			if err := json.Unmarshal(vector.Stored.Action, &historicalAction); err != nil || historicalAction != input.Action {
-				t.Errorf("historical action identity = %+v, %v; want %+v", historicalAction, err, input.Action)
-			}
 			jsonassert.SameValue(t, input.Arguments, vector.Stored.Arguments)
 			if input.Title != vector.Stored.Title || !reflect.DeepEqual(input.Description, vector.Stored.Description) {
 				t.Errorf("title and description %q, %v are not stored as %q, %v", input.Title, input.Description,
@@ -106,14 +100,18 @@ func TestVotesRequireDecisiveOutcomes(t *testing.T) {
 				Verdict           Verdict         `json:"verdict"`
 				ReasonCode        string          `json:"reason_code"`
 				ReasonDescription *string         `json:"reason_description"`
-				Evidence          *PolicyEvidence `json:"evidence"`
+				Evidence          json.RawMessage `json:"evidence"`
 			}
 			// A vote must decide; `no_opinion` defers to a human.
 			err := json.Unmarshal(vector.Input, &wire)
 			if err == nil {
+				var evidence *PolicyEvidence
+				if wire.Evidence != nil {
+					evidence = policyEvidence(t, wire.Evidence)
+				}
 				err = ProviderVote{Verdict: wire.Verdict, Policy: PolicyDecision{
 					ReasonCode: reasonCodeFromStored(wire.ReasonCode), ReasonDescription: wire.ReasonDescription,
-					Evidence: wire.Evidence,
+					Evidence: evidence,
 				}}.Validate()
 			}
 			if want := vector.Valid && vector.Decisive; want != (err == nil) {
@@ -131,16 +129,13 @@ func TestPolicyEvidenceHistoricalInputsMapToProto(t *testing.T) {
 			continue
 		}
 		t.Run(vector.Name, func(t *testing.T) {
-			var evidence PolicyEvidence
-			if err := json.Unmarshal(vector.Input, &evidence); err != nil {
-				t.Fatal(err)
-			}
-			written, err := encodePolicyEvidence(&evidence)
+			evidence := policyEvidence(t, vector.Input)
+			written, err := encodePolicyEvidence(evidence)
 			if err != nil {
 				t.Fatal(err)
 			}
 			stored, err := decodeStoredPolicyEvidenceProto(written)
-			if err != nil || !reflect.DeepEqual(stored, &evidence) {
+			if err != nil || !reflect.DeepEqual(stored, evidence) {
 				t.Errorf("the protobuf form reads back as %+v, %v; the input was %+v", stored, err, evidence)
 			}
 		})

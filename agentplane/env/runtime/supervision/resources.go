@@ -17,13 +17,13 @@ const (
 // ResourceLimits is one cgroup-v2 resource budget. CPU quota is expressed in
 // microseconds per the fixed CPUPeriodMicros period.
 type ResourceLimits struct {
-	CPUQuotaMicros int64  `json:"cpu_quota_micros"`
-	MemoryMaxBytes int64  `json:"memory_max_bytes"`
-	PidsMax        int64  `json:"pids_max"`
-	ReadBPS        uint64 `json:"read_bps"`
-	WriteBPS       uint64 `json:"write_bps"`
-	ReadIOPS       uint64 `json:"read_iops"`
-	WriteIOPS      uint64 `json:"write_iops"`
+	CPUQuotaMicros int64
+	MemoryMaxBytes int64
+	PidsMax        int64
+	ReadBPS        uint64
+	WriteBPS       uint64
+	ReadIOPS       uint64
+	WriteIOPS      uint64
 }
 
 // Validate checks values before they are passed to the cgroup-v2 controller.

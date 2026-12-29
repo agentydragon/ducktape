@@ -259,8 +259,8 @@ func (kind *PendingIntentKind) UnmarshalJSON(data []byte) error {
 }
 
 type PendingIntent struct {
-	ID   string            `json:"id"`
-	Kind PendingIntentKind `json:"kind"`
+	ID   string
+	Kind PendingIntentKind
 }
 
 func (pending PendingIntent) Validate() error {

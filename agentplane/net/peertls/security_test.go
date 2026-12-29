@@ -2,7 +2,6 @@ package peertls_test
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -10,16 +9,12 @@ import (
 	"google.golang.org/grpc/peer"
 )
 
-func TestSecurityValidateRequiresKnownSerializedMode(t *testing.T) {
-	for name, input := range map[string]string{
-		"missing": `{}`,
-		"unknown": `{"mode":"plaintext"}`,
+func TestSecurityValidateRequiresKnownMode(t *testing.T) {
+	for name, security := range map[string]peertls.Security{
+		"missing": {},
+		"unknown": {Mode: "plaintext"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			var security peertls.Security
-			if err := json.Unmarshal([]byte(input), &security); err != nil {
-				t.Fatal(err)
-			}
 			if err := security.Validate(); err == nil {
 				t.Fatalf("Validate accepted %s security mode", name)
 			}

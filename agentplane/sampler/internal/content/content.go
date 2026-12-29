@@ -24,9 +24,9 @@ const ContentText ContentKind = "text"
 func (kind ContentKind) Valid() bool { return kind != "" }
 
 type StoredContent struct {
-	ID      ContentID       `json:"id"`
-	Kind    ContentKind     `json:"kind"`
-	Payload json.RawMessage `json:"payload"`
+	ID      ContentID
+	Kind    ContentKind
+	Payload json.RawMessage
 }
 
 type ContentWriter interface {

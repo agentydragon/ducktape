@@ -15,10 +15,10 @@ import (
 
 type ComponentStatus struct {
 	JournalStore apppb.JournalStore
-	Name         string    `json:"name"`
-	State        string    `json:"state"`
-	Detail       *string   `json:"detail"`
-	CheckedAt    time.Time `json:"checked_at"`
+	Name         string
+	State        string
+	Detail       *string
+	CheckedAt    time.Time
 }
 
 type Probe struct {

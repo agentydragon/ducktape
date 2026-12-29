@@ -42,14 +42,14 @@ func (l Limits) valid() bool {
 	return l.MaxBytes >= 4 && l.MaxBytes <= MaxBytes && l.MaxEntries >= 1 && l.MaxEntries <= MaxEntries
 }
 
-// Profile configures APB encoding in both History YAML and Sampler JSON.
+// Profile configures APB encoding. History and the Sampler build it from their proto settings.
 type Profile struct {
 	ReadLimits    Limits
 	WriteLimits   Limits
-	TargetBytes   int    `json:"target_bytes,omitempty"`
-	TargetEntries int    `json:"target_entries,omitempty"`
-	Codec         string `json:"codec,omitempty"`
-	Level         int    `json:"level,omitempty"`
+	TargetBytes   int
+	TargetEntries int
+	Codec         string
+	Level         int
 }
 
 func DefaultProfile(entries int) Profile {
