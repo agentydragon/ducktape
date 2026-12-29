@@ -1,4 +1,4 @@
-// Package policy decides what a sandbox workload may reach: the bindings that name it, the egress
+// Package policy decides what an Environment workload may reach: the bindings that name it, the egress
 // rules of the sets they grant, and the credential a request presents. Its only I/O is reading the
 // proxy's own API server token for a request a kubernetesServiceAccount credential decides; the
 // informer keeps the Index equal to the API server's.

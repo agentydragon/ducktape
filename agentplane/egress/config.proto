@@ -35,7 +35,7 @@ message Settings {
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
-  // Every namespace whose ServiceAccounts may authenticate here, the sandbox namespace included. An agent this cluster
+  // Every namespace whose ServiceAccounts may authenticate here, the Environment namespace included. An agent this cluster
   // does not host runs where it runs, so naming its namespace is what lets it present a token at all; it grants nothing
   // on its own, since a subject no binding names still reaches no rule.
   repeated string allowed_service_account_namespaces = 3 [(buf.validate.field).repeated = {
