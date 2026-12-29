@@ -17,7 +17,7 @@ func TestParseWorkloadURIAcceptsOnlyTheCanonicalForm(t *testing.T) {
 	for _, invalid := range []string{
 		"spiffe://agentplane/agent-ns/test-agent",
 		"spiffe://agentplane/agent-ns/test-agent/0123456789abcdef0123456789abcdef/extra",
-		"spiffe://agentplane/environment-runtime/agent-ns/sandbox-uid/0123456789abcdef0123456789abcdef",
+		"spiffe://agentplane/environment-runtime/agent-ns/environment-uid/0123456789abcdef0123456789abcdef",
 		"spiffe://agentplane/Agent-ns/test-agent/0123456789abcdef0123456789abcdef",
 		"spiffe://agentplane/agent-ns/Test-agent/0123456789abcdef0123456789abcdef",
 		"spiffe://agentplane/agent-ns/test-agent/0123456789ABCDEF0123456789abcdef",
