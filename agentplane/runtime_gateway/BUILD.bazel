@@ -37,7 +37,7 @@ go_library(
     deps = [
         "//agentplane/controlplane/environments:config_go_proto",
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
-        "//agentplane/controlplane/environments/runtimeproxy",
+        "//agentplane/controlplane/environments/runtimeproxy/forwarding",
         "//agentplane/env/api:environment_runtime_go_proto",
         "//agentplane/grpc/graceful",
         "//agentplane/grpc/streaming",

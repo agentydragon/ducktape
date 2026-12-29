@@ -47,7 +47,7 @@ Forwarded calls retain the caller's deadline.
 
 Admission uses mTLS. Bearer metadata is refused even alongside an admitted certificate.
 
-- The [gateway method grants](server.go) admit Sessions for HarnessHost (including
+- The [gateway method grants](forwarding/gateway.go) admit Sessions for HarnessHost (including
   inspection and restore during handoff) and Central Sampler for Executor.
 - On Environments, `environment_service.runtime_proxy.readers` grants EnvironmentRuntime
   `GetStatus`. The `controller_callers` list grants `Quiesce`. `WatchState` remains private to Runtime observation.

@@ -1,4 +1,4 @@
-package runtimeproxy
+package forwarding
 
 import (
 	"context"
@@ -13,12 +13,12 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentreader"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -48,7 +48,7 @@ type AssignmentObserver struct {
 	mu          sync.Mutex
 	changed     chan struct{}
 	assignments map[string]*environmentpb.RuntimeAssignment
-	live        map[string]*runtimeConnection
+	live        map[string]*Connection
 	workers     map[string]assignmentWorker
 	expires     time.Time
 	workerToken uint64
@@ -76,7 +76,7 @@ func NewAssignmentObserver(config AssignmentObserverConfig) (*AssignmentObserver
 		return nil, fmt.Errorf("Runtime liveness timeout and reconnect delay must be positive")
 	}
 	return &AssignmentObserver{
-		config: config, live: make(map[string]*runtimeConnection), assignments: make(map[string]*environmentpb.RuntimeAssignment),
+		config: config, live: make(map[string]*Connection), assignments: make(map[string]*environmentpb.RuntimeAssignment),
 		workers: make(map[string]assignmentWorker),
 	}, nil
 }
@@ -197,7 +197,7 @@ func (o *AssignmentObserver) replaceSnapshot(ctx context.Context, assignments ma
 		next := assignments[uid]
 		// Accepting the observed boot must not tear down the controller's
 		// evidence stream or readiness will flap on every assignment refresh.
-		if live := o.live[uid]; live != nil && matchesEndpoint(next, live.destination) && next.AcceptedBootId == live.bootID {
+		if live := o.live[uid]; live != nil && matchesEndpoint(next, live.Destination) && next.AcceptedBootId == live.BootID {
 			worker.assignment = next
 			o.workers[uid] = worker
 			continue
@@ -288,48 +288,32 @@ func (o *AssignmentObserver) observe(ctx context.Context, assignment *environmen
 		return false, err
 	}
 	defer conn.Close()
-	watch, err := environmentruntimepb.NewEnvironmentRuntimeClient(conn).WatchState(ctx, &environmentruntimepb.WatchStateRequest{
-		EnvironmentUid: assignment.GetEnvironmentUid(), IncarnationUid: assignment.GetIncarnationUid(),
-	})
-	if err != nil {
-		return false, err
-	}
-	var live *runtimeConnection
+	var live *Connection
 	defer func() {
 		if live != nil {
 			o.mu.Lock()
 			delete(o.live, assignment.EnvironmentUid)
 			o.mu.Unlock()
-			live.end(status.Error(codes.Unavailable, "Runtime observation ended"))
+			live.End(status.Error(codes.Unavailable, "Runtime observation ended"))
 		}
 	}()
-	var observedBootID string
-	err = streaming.ReceiveWithHeartbeat(ctx, o.config.LivenessTimeout,
-		status.Error(codes.Unavailable, "Environment Runtime state timed out"), watch.Recv, nil,
-		func(response *environmentruntimepb.WatchStateResponse) error {
-			if err := o.config.RunnerSecurity.AuthorizePeer(watch.Context(), assignment.GetExpectedPeerUri()); err != nil {
-				return status.Error(codes.Unauthenticated, "Environment Runtime certificate is no longer valid")
-			}
-			if response.GetEnvironmentRuntimeBootId() == "" || response.GetEnvironmentUid() != assignment.GetEnvironmentUid() || response.GetIncarnationUid() != assignment.GetIncarnationUid() {
-				return status.Error(codes.InvalidArgument, "Environment Runtime state has invalid identity")
-			}
-			if observedBootID != "" && observedBootID != response.GetEnvironmentRuntimeBootId() {
-				return status.Error(codes.Aborted, "Environment Runtime boot changed")
-			}
-			observedBootID = response.GetEnvironmentRuntimeBootId()
-			o.mu.Lock()
-			defer o.mu.Unlock()
-			uid := assignment.EnvironmentUid
-			if o.workers[uid].token != token {
-				return status.Error(codes.Aborted, "Runtime assignment changed")
-			}
-			if live == nil {
-				dest := runtimeDestination{identity: &environmentreader.Identity{Uid: uid, Name: assignment.EnvironmentName}, podUID: assignment.IncarnationUid, peerURI: assignment.ExpectedPeerUri, target: target}
-				live = authenticatedConnection(conn, dest, observedBootID, nil)
-				o.live[uid] = live
-			}
-			return nil
-		})
+	uid := assignment.EnvironmentUid
+	dest := Destination{
+		Identity: &identitypb.EnvironmentTarget{Uid: uid, Name: assignment.EnvironmentName}, PodUID: assignment.IncarnationUid,
+		PeerURI: assignment.ExpectedPeerUri, Target: target,
+	}
+	err = dest.Watch(ctx, conn, o.config.RunnerSecurity, o.config.LivenessTimeout, false, func(_ context.Context, c *Connection) error {
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		if o.workers[uid].token != token {
+			return status.Error(codes.Aborted, "Runtime assignment changed")
+		}
+		if live == nil {
+			live = c
+			o.live[uid] = c
+		}
+		return nil
+	})
 	return live != nil, err
 }
 
@@ -338,13 +322,13 @@ func sameRuntime(a, b *environmentpb.RuntimeAssignment) bool {
 }
 
 // Admission and snapshot replacement share one lock. A disconnect never extends freshness.
-func (o *AssignmentObserver) admit(uid, expected string, held bool) (*runtimeConnection, error) {
+func (o *AssignmentObserver) admit(uid, expected string, held bool) (*Connection, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return o.admitLocked(uid, expected, held)
 }
 
-func (o *AssignmentObserver) admitLifecycle(req *environmentruntimepb.LifecycleFence) (*runtimeConnection, error) {
+func (o *AssignmentObserver) admitLifecycle(req *environmentruntimepb.LifecycleFence) (*Connection, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	c, err := o.admitLocked(req.EnvironmentUid, req.IncarnationUid, true)
@@ -359,7 +343,7 @@ func (o *AssignmentObserver) admitLifecycle(req *environmentruntimepb.LifecycleF
 	return c, nil
 }
 
-func (o *AssignmentObserver) admitLocked(uid, expected string, held bool) (*runtimeConnection, error) {
+func (o *AssignmentObserver) admitLocked(uid, expected string, held bool) (*Connection, error) {
 	a := o.assignments[uid]
 	c := o.live[uid]
 	reason := ""
@@ -372,9 +356,9 @@ func (o *AssignmentObserver) admitLocked(uid, expected string, held bool) (*runt
 		reason = "admission"
 	case c == nil:
 		reason = "disconnected"
-	case !matchesEndpoint(a, c.destination) || a.AcceptedBootId != c.bootID:
+	case !matchesEndpoint(a, c.Destination) || a.AcceptedBootId != c.BootID:
 		reason = "identity"
-	case expected != "" && expected != c.podUID:
+	case expected != "" && expected != c.PodUID:
 		reason = "incarnation"
 	}
 	if reason != "" {
@@ -385,7 +369,7 @@ func (o *AssignmentObserver) admitLocked(uid, expected string, held bool) (*runt
 		if reason == "incarnation" {
 			return nil, status.Error(codes.Aborted, "Runtime incarnation changed")
 		}
-		return nil, environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE)
+		return nil, EnvironmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE)
 	}
 	return c, nil
 }
@@ -410,10 +394,10 @@ func receiveAssignmentFrame(timeout time.Duration, recv func() (*environmentpb.W
 	}
 }
 
-func matchesEndpoint(a *environmentpb.RuntimeAssignment, d runtimeDestination) bool {
-	return a != nil && a.EnvironmentUid == d.identity.Uid && a.EnvironmentName == d.identity.Name &&
-		a.IncarnationUid != "" && a.IncarnationUid == d.podUID && a.ExpectedPeerUri != "" && a.ExpectedPeerUri == d.peerURI &&
-		net.JoinHostPort(a.Host, strconv.Itoa(int(a.Port))) == d.target
+func matchesEndpoint(a *environmentpb.RuntimeAssignment, d Destination) bool {
+	return a != nil && a.EnvironmentUid == d.Identity.Uid && a.EnvironmentName == d.Identity.Name &&
+		a.IncarnationUid != "" && a.IncarnationUid == d.PodUID && a.ExpectedPeerUri != "" && a.ExpectedPeerUri == d.PeerURI &&
+		net.JoinHostPort(a.Host, strconv.Itoa(int(a.Port))) == d.Target
 }
 
 // Stats returns a consistent view for the gateway metrics endpoint.
@@ -451,14 +435,14 @@ func (o *AssignmentObserver) waitForDrain(ctx context.Context, uid string, gener
 
 // A controller can observe before admission. Its own authenticated binding
 // supplies the boot; the gateway cannot choose another endpoint or boot.
-func (o *AssignmentObserver) boundRuntime(req *environmentruntimepb.GatewayLifecycleServiceObserveRequest) (*runtimeConnection, error) {
+func (o *AssignmentObserver) boundRuntime(req *environmentruntimepb.GatewayLifecycleServiceObserveRequest) (*Connection, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	a := o.assignments[req.EnvironmentUid]
 	c := o.live[req.EnvironmentUid]
-	if !time.Now().Before(o.expires) || c == nil || !matchesEndpoint(a, c.destination) ||
+	if !time.Now().Before(o.expires) || c == nil || !matchesEndpoint(a, c.Destination) ||
 		a.Host != req.Host || a.ExpectedPeerUri != req.ExpectedPeerUri || a.IncarnationUid != req.IncarnationUid ||
-		a.EnvironmentUid != req.EnvironmentUid || req.BootId == "" || c.bootID != req.BootId {
+		a.EnvironmentUid != req.EnvironmentUid || req.BootId == "" || c.BootID != req.BootId {
 		return nil, status.Error(codes.Unavailable, "bound Runtime is not currently observed")
 	}
 	return c, nil
@@ -472,7 +456,7 @@ func (p *gatewayLifecycle) Observe(req *environmentruntimepb.GatewayLifecycleSer
 	}
 	ctx, cancel := context.WithCancel(stream.Context())
 	defer cancel()
-	watch, err := c.runtime.WatchState(ctx, &environmentruntimepb.WatchStateRequest{
+	watch, err := c.Runtime.WatchState(ctx, &environmentruntimepb.WatchStateRequest{
 		EnvironmentUid: req.EnvironmentUid, IncarnationUid: req.IncarnationUid,
 	})
 	if err != nil {

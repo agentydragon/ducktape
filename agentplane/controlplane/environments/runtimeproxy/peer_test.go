@@ -5,11 +5,12 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentreader"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeproxy/forwarding"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/testscheme"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	kubevirtv1 "kubevirt.io/api/core/v1"
@@ -88,9 +89,9 @@ func testVMRuntimeOwnership(t *testing.T, mode peertls.SecurityMode) {
 			if mode == peertls.Insecure {
 				uri = ""
 			}
-			err = g.validateRuntimeDestination(t.Context(), runtimeDestination{
-				identity: &environmentreader.Identity{Namespace: environment.Namespace, Name: environment.Name, Uid: string(environment.UID)},
-				podUID:   "launcher-uid", peerURI: uri,
+			err = g.validateRuntimeDestination(t.Context(), forwarding.Destination{
+				Identity: &identitypb.EnvironmentTarget{Namespace: environment.Namespace, Name: environment.Name, Uid: string(environment.UID)},
+				PodUID:   "launcher-uid", PeerURI: uri,
 			})
 			if name != "current" && !(mode == peertls.Insecure && (name == "stale credential" || name == "missing credential")) {
 				if err == nil {

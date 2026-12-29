@@ -3,6 +3,7 @@ package runtimeproxy
 import (
 	"context"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeproxy/forwarding"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -19,7 +20,7 @@ func (g *Server) RuntimeStatus(ctx context.Context, target *identitypb.Environme
 	}
 	view, err := g.environments.destination(ctx, target.Uid, false, false)
 	if err != nil {
-		return nil, unavailable(err)
+		return nil, forwarding.Unavailable(err)
 	}
 	if view.incarnation.UID != incarnationUID {
 		return nil, status.Error(codes.Aborted, "environment incarnation changed")
@@ -28,17 +29,17 @@ func (g *Server) RuntimeStatus(ctx context.Context, target *identitypb.Environme
 	if err != nil {
 		return nil, err
 	}
-	if !connection.matches(target, incarnationUID) {
+	if !connection.Matches(target, incarnationUID) {
 		return nil, status.Error(codes.Unavailable, "Runtime connection belongs to another incarnation")
 	}
-	snapshot, err := connection.runtime.GetStatus(ctx, &sessionpb.GetStatusRequest{})
+	snapshot, err := connection.Runtime.GetStatus(ctx, &sessionpb.GetStatusRequest{})
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, status.FromContextError(ctx.Err()).Err()
 		}
 		return nil, status.Error(codes.Unavailable, "Runtime diagnostics read failed")
 	}
-	if snapshot.GetEnvironmentRuntimeBootId() != connection.bootID || connection.bootID == "" {
+	if snapshot.GetEnvironmentRuntimeBootId() != connection.BootID || connection.BootID == "" {
 		return nil, status.Error(codes.Unavailable, "Runtime diagnostics boot changed")
 	}
 	current, err := g.connections.holder(target.Uid)
@@ -64,8 +65,8 @@ func runtimeDiagnostics(snapshot *sessionpb.GetStatusResponse) *sessionpb.GetSta
 // ResourceSample returns the most recent authenticated observation on this replica.
 func (g *Server) ResourceSample(target *identitypb.EnvironmentTarget, incarnationUID string) (*environmentruntimepb.RuntimeResources, string) {
 	connection, err := g.connections.holder(target.GetUid())
-	if err != nil || !connection.matches(target, incarnationUID) {
+	if err != nil || !connection.Matches(target, incarnationUID) {
 		return nil, ""
 	}
-	return connection.resources.Load(), connection.bootID
+	return connection.Resources.Load(), connection.BootID
 }
