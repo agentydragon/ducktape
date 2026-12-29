@@ -15,12 +15,17 @@ import {
 } from "../../../../action_service/api/action_service_pb";
 import { ExecutionProfileMode } from "../../../../action_service/api/execution_profile_mode_pb";
 import { OperatorActionService } from "../../../../action_service/api/operator_action_service_pb";
+import { AppService } from "../../../../app/api/app_service_pb";
 import { rpcFetch, rpcRoute } from "../../../testing/connect_fetch";
 import { actionRequest } from "../../testing/proto_fixtures";
 import { rpcInvocation } from "../../testing/rpc_fixtures";
-import { EnvironmentService } from "../../../../controlplane/environments/api/environment_service_pb";
+import {
+  EnvironmentService,
+  type VolumeSchema,
+} from "../../../../controlplane/environments/api/environment_service_pb";
 import { SessionDispatcherService } from "../../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { HistoryService } from "../../../../history_service/api/history_service_pb";
+import { VolumePurpose } from "../../../../proto/volume_pb";
 
 const environments = EnvironmentService.method;
 const sessions = SessionDispatcherService.method;
@@ -76,6 +81,12 @@ function loadWorker(
     previews?: boolean;
     gmail?: () => Promise<GmailReply>;
     tana?: () => Promise<TanaReply>;
+    // Current records by ID, for naming the target of a notification.
+    records?: {
+      environments?: Record<string, string>;
+      volumes?: Record<string, MessageInitShape<typeof VolumeSchema>>;
+      sessions?: Record<string, string>;
+    };
   } = {}
 ): TestWorker {
   const listeners: TestWorker["listeners"] = new Map();
@@ -143,6 +154,21 @@ function loadWorker(
         if (!options.gmail) throw new ConnectError("Preview unavailable", Code.Unavailable);
         return options.gmail();
       }),
+      rpcRoute(EnvironmentService.method.getEnvironment, ({ environmentUid }) => {
+        const name = options.records?.environments?.[environmentUid];
+        if (name === undefined) throw new ConnectError("Environment not found", Code.NotFound);
+        return { environment: { uid: environmentUid, name } };
+      }),
+      rpcRoute(EnvironmentService.method.getVolume, ({ uid }) => {
+        const volume = options.records?.volumes?.[uid];
+        if (volume === undefined) throw new ConnectError("Volume not found", Code.NotFound);
+        return { volume: { uid, ...volume } };
+      }),
+      rpcRoute(AppService.method.getSessionMetadata, ({ sessionId }) => {
+        const name = options.records?.sessions?.[sessionId];
+        if (name === undefined) throw new ConnectError("Session not found", Code.NotFound);
+        return { metadata: { sessionId, name } };
+      }),
       rpcRoute(OperatorActionService.method.getTanaNodeSummaries, async (request) => {
         requests.push({ url: GET_TANA_NODE_SUMMARIES, request });
         if (!options.tana) throw new ConnectError("Preview unavailable", Code.Unavailable);
@@ -150,6 +176,7 @@ function loadWorker(
       }),
     ]),
     crypto: { randomUUID: () => "test-intent" },
+    console,
   });
 
   return { listeners, requests, windows, notices, closed, setPending: (actions) => (pending = actions) };
@@ -257,6 +284,33 @@ describe("service worker notifications", () => {
 
     const unavailable = loadWorker({ pending: [pending], previews: true });
     expect((await show(unavailable)).body).toBe("Move the draft into the project.");
+  });
+
+  it.each([
+    [rpcInvocation(environments.resumeEnvironment, { environmentUid: "uid-1" }), "Resume environment box"],
+    [rpcInvocation(environments.deleteVolume, { uid: "unattached" }), "Delete the unattached 1.0 GiB workspace volume"],
+    [rpcInvocation(environments.getVolume, { uid: "attached" }), "Inspect the harness store volume of environment box"],
+    [
+      rpcInvocation(sessions.readMailbox, { sessionId: "session-1" }),
+      "Read the inbox of Session “Fix the export button”",
+    ],
+  ])("names the records %o touches by their current names", async ({ group, name, args }, title) => {
+    const records = {
+      environments: { "uid-1": "box" },
+      volumes: {
+        unattached: { purpose: VolumePurpose.WORKSPACE, capacityBytes: 1024n ** 3n },
+        attached: { purpose: VolumePurpose.HARNESS_STORE, environmentUid: "uid-1" },
+      },
+      sessions: { "session-1": "Fix the export button" },
+    };
+    const pending = actionRequest({ action: { group, name }, title: "", arguments: args });
+    expect((await show(loadWorker({ pending: [pending], records }))).title).toBe(title);
+  });
+
+  it("names a record by the start of its UID when it is gone", async () => {
+    const { group, name, args } = rpcInvocation(environments.deleteVolume, { uid: "deleted-volume" });
+    const pending = actionRequest({ action: { group, name }, title: "", arguments: args });
+    expect((await show(loadWorker({ pending: [pending] }))).title).toBe("Delete volume deleted-");
   });
 
   it("discards a preview whose notification was superseded during the lookup", async () => {

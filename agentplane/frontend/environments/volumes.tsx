@@ -29,6 +29,7 @@ import { displayableError } from "../transport/client";
 import { streamRegistry, type StreamStatus } from "../transport/stream_status";
 import { EnvironmentLink, SessionLink } from "../references/links";
 import { formatBytes } from "../ui/format_bytes";
+import { purposeName } from "./volume_purpose";
 import { IconAlertTriangle, IconChevronDown, IconChevronRight, IconX } from "../ui/icons";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
@@ -42,17 +43,6 @@ export const LAYOUTS: readonly { layout: VolumeLayout; name: string }[] = [
 
 function layoutName(layout: VolumeLayout): string {
   return LAYOUTS.find((item) => item.layout === layout)?.name ?? "Unknown";
-}
-
-export function purposeName(purpose: VolumePurpose): string {
-  switch (purpose) {
-    case VolumePurpose.WORKSPACE:
-      return "Workspace";
-    case VolumePurpose.HARNESS_STORE:
-      return "Harness store";
-    default:
-      return "Unknown";
-  }
 }
 
 const stateNames: Record<State, string> = {

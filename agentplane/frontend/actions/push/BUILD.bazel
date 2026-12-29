@@ -20,6 +20,18 @@ ts_library(
 )
 
 ts_library(
+    name = "record_names",
+    srcs = ["record_names.ts"],
+    tsconfig = "//agentplane/frontend:tsconfig",
+    deps = [
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/frontend/actions:notifications",
+        "//agentplane/frontend/transport:connect",
+    ],
+)
+
+ts_library(
     name = "push",
     srcs = ["settings.tsx"],
     tsconfig = "//agentplane/frontend:tsconfig",

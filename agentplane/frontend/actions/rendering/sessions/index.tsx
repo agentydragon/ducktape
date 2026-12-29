@@ -3,13 +3,25 @@ import type { ReactNode } from "react";
 
 import {
   type Dispatch,
+  type Mailbox,
+  type MailboxEntry,
+  type MailboxSubscription,
   type Session,
   SessionDispatcherService,
 } from "../../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { rpcCall, rpcPresentationGroup, rpcRead } from "../session_action_presentation";
 import { DispatchDetails, SessionRecord, SessionSetup } from "../session_widgets";
 import type { ActionPresentation } from "../presentation";
-import { getDispatchRead, getSessionRead, listSessionsRead } from "../../schemas/session_reads";
+import {
+  getDispatchRead,
+  getMailboxMessageRead,
+  getMailboxStatusRead,
+  getSessionRead,
+  getSubscriptionRead,
+  listSessionsRead,
+  listSubscriptionsRead,
+  readMailboxRead,
+} from "../../schemas/session_reads";
 import { EnvironmentLink, IdentityLink, SessionLink } from "../../../references/links";
 import { TextBlock } from "../../../ui/text_block";
 
@@ -19,6 +31,68 @@ function DispatchResult({ dispatch }: { dispatch: Dispatch | undefined }): React
 
 function SessionResult({ session, label }: { session: Session | undefined; label: string }): ReactNode {
   return session ? <SessionRecord session={session} label={label} /> : <Text size="sm">No Session returned.</Text>;
+}
+
+function MailboxCursors({ mailbox }: { mailbox: Mailbox | undefined }): ReactNode {
+  if (!mailbox) return <Text size="sm">No inbox returned.</Text>;
+  return (
+    <Text size="sm">
+      Acknowledged through entry {mailbox.acknowledged.toString()}; the newest is entry {mailbox.lastCursor.toString()}.
+    </Text>
+  );
+}
+
+function entryCount(count: bigint): string {
+  return count === 1n ? "1 entry" : `${count} entries`;
+}
+
+// The providers that write mailbox events.
+const eventNames: ReadonlyMap<string, string> = new Map([
+  ["actions", "an Actions event"],
+  ["dispatcher", "a Dispatcher notice"],
+  ["github", "a GitHub event"],
+  ["sessions", "a Session event"],
+  ["threads", "a Threads event"],
+]);
+
+function MailboxEntryLine({ entry }: { entry: MailboxEntry }): ReactNode {
+  const content = entry.content;
+  const what =
+    content.case === "event"
+      ? (eventNames.get(content.value.provider) ?? `an event from ${content.value.provider}`)
+      : content.case === "message"
+        ? `a message from ${content.value.sender?.name || content.value.senderEnvironmentName || "an unknown sender"}`
+        : "an entry this page cannot show";
+  return (
+    <Text size="sm">
+      Entry {entry.cursor.toString()} is {what}.
+    </Text>
+  );
+}
+
+type SubscriptionSource = NonNullable<NonNullable<MailboxSubscription["source"]>["provider"]["case"]>;
+
+const sourceNames: Record<SubscriptionSource, string> = {
+  actions: "Actions",
+  github: "GitHub",
+  threads: "Threads",
+  session: "Session",
+};
+
+function SubscriptionLine({ subscription }: { subscription: MailboxSubscription }): ReactNode {
+  const source = subscription.source?.provider.case;
+  const state = subscription.cancelled
+    ? "was cancelled"
+    : subscription.accepted === false
+      ? "was refused"
+      : subscription.accepted
+        ? "is active"
+        : "waits for its provider to accept it";
+  return (
+    <Text size="sm">
+      {source ? `${sourceNames[source]} subscription` : "Subscription"} {subscription.subscriptionId} {state}.
+    </Text>
+  );
 }
 
 const methods = SessionDispatcherService.method;
@@ -80,6 +154,100 @@ export const sessionsPresentationGroup: readonly [string, ReadonlyMap<string, Ac
         <Stack gap={4}>
           {result.dispatch && <Text size="sm">Command {result.dispatch.commandId.slice(0, 8)}</Text>}
           <DispatchResult dispatch={result.dispatch} />
+        </Stack>
+      ),
+    }),
+    rpcRead(readMailboxRead, {
+      label: "Read Session inbox",
+      args: ({ args }) => (
+        <Text size="sm">
+          Entries in the inbox of <SessionLink id={args.sessionId} />, without acknowledging them.
+        </Text>
+      ),
+      result: ({ result }) => (
+        <Stack gap={4}>
+          <MailboxCursors mailbox={result.mailbox} />
+          {result.entries.length ? (
+            result.entries.map((entry) => <MailboxEntryLine key={entry.cursor.toString()} entry={entry} />)
+          ) : (
+            <Text size="sm">No entries.</Text>
+          )}
+        </Stack>
+      ),
+    }),
+    rpcRead(getMailboxStatusRead, {
+      label: "Check Session inbox",
+      args: ({ args }) => (
+        <Text size="sm">
+          The inbox status of <SessionLink id={args.sessionId} />.
+        </Text>
+      ),
+      result: ({ result }) => (
+        <Stack gap={4}>
+          <MailboxCursors mailbox={result.status?.mailbox} />
+          {result.status && (
+            <Text size="sm">
+              {entryCount(result.status.unacknowledgedCount)} awaiting acknowledgement,{" "}
+              {entryCount(result.status.unannouncedCount)} not yet announced.
+            </Text>
+          )}
+        </Stack>
+      ),
+    }),
+    rpcRead(getMailboxMessageRead, {
+      label: "Check sent message",
+      args: ({ args }) => <Text size="sm">Whether sent message {args.messageId} was acknowledged.</Text>,
+      result: ({ result }) =>
+        result.message ? (
+          <Text size="sm">
+            <SessionLink id={result.message.sessionId} />{" "}
+            {result.message.acknowledged
+              ? "has acknowledged it."
+              : result.message.covered
+                ? "was told about it and has not acknowledged it yet."
+                : "has not been told about it yet."}
+          </Text>
+        ) : (
+          <Text size="sm">No message returned.</Text>
+        ),
+    }),
+    rpcCall(methods.acknowledgeMailbox, {
+      label: "Acknowledge Session inbox",
+      args: ({ args }) => (
+        <Text size="sm">
+          Acknowledges the inbox of <SessionLink id={args.sessionId} /> through entry {args.throughCursor.toString()}.
+        </Text>
+      ),
+      result: ({ result }) => <MailboxCursors mailbox={result.mailbox} />,
+    }),
+    rpcRead(getSubscriptionRead, {
+      label: "Inspect Session subscription",
+      args: ({ args }) => (
+        <Text size="sm">
+          Subscription {args.subscriptionId} of <SessionLink id={args.sessionId} />.
+        </Text>
+      ),
+      result: ({ result }) =>
+        result.subscription ? (
+          <SubscriptionLine subscription={result.subscription} />
+        ) : (
+          <Text size="sm">No subscription returned.</Text>
+        ),
+    }),
+    rpcRead(listSubscriptionsRead, {
+      label: "List Session subscriptions",
+      args: ({ args }) => (
+        <Text size="sm">
+          The subscriptions of <SessionLink id={args.sessionId} />.
+        </Text>
+      ),
+      result: ({ result }) => (
+        <Stack gap={4}>
+          {result.subscriptions.length ? (
+            result.subscriptions.map((item) => <SubscriptionLine key={item.subscriptionId} subscription={item} />)
+          ) : (
+            <Text size="sm">No subscriptions.</Text>
+          )}
         </Stack>
       ),
     }),

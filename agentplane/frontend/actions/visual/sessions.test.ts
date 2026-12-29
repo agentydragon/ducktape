@@ -13,6 +13,20 @@ const EXAMPLE_COMMAND = "81000000-0000-4000-8000-000000000002";
 const EXAMPLE_SESSION_LABEL = "81000000";
 const methods = SessionDispatcherService.method;
 const dispatch = (state: DeliveryState) => ({ dispatch: { sessionId: EXAMPLE_SESSION, state } });
+const inbox = (cursors: { acknowledged: bigint; covered?: bigint }) => ({
+  sessionId: EXAMPLE_SESSION,
+  mailboxId: "test-mailbox",
+  lastCursor: 6n,
+  covered: 6n,
+  ...cursors,
+});
+const acceptedSubscription = {
+  subscriptionId: "accepted-subscription",
+  sessionId: EXAMPLE_SESSION,
+  source: { provider: { case: "github", value: { repository: "example/repository" } } },
+  version: 3n,
+  accepted: true,
+} as const;
 const changeSettings = {
   async checkPending(pending, example) {
     if (example.name === "ChangeModel") {
@@ -108,5 +122,88 @@ presentations("sessions", [
     arguments: { sessionId: EXAMPLE_SESSION, commandId: EXAMPLE_COMMAND, effort: "high" },
     result: dispatch(DeliveryState.QUEUED_IN_DISPATCHER),
     resultText: "Queued for delivery",
+  }),
+  rpcExample(methods.readMailbox, {
+    scopedRead: true,
+    compact: ["Entries in the inbox of", "without acknowledging them."],
+    arguments: { sessionId: EXAMPLE_SESSION, afterCursor: 4n, limit: 20 },
+    result: {
+      mailbox: inbox({ acknowledged: 4n }),
+      entries: [
+        {
+          cursor: 5n,
+          content: {
+            case: "message",
+            value: { messageId: "unacknowledged-message", sender: { name: "test-sender", uid: "test-sender-uid" } },
+          },
+        },
+        {
+          cursor: 6n,
+          content: {
+            case: "event",
+            value: { provider: "github", sourceEventKey: "test-event", subscriptionIds: ["accepted-subscription"] },
+          },
+        },
+      ],
+    },
+    resultText: "Entry 5 is a message from test-sender.",
+    compactCardExpands: false,
+  }),
+  rpcExample(methods.getMailboxStatus, {
+    scopedRead: true,
+    arguments: { sessionId: EXAMPLE_SESSION },
+    result: {
+      status: { mailbox: inbox({ acknowledged: 4n, covered: 5n }), unannouncedCount: 1n, unacknowledgedCount: 2n },
+    },
+    resultText: "2 entries awaiting acknowledgement, 1 entry not yet announced.",
+    compactCardExpands: false,
+  }),
+  rpcExample(methods.getMailboxMessage, {
+    scopedRead: true,
+    compact: ["Whether sent message announced-message was acknowledged."],
+    arguments: { messageId: "announced-message" },
+    result: {
+      message: {
+        messageId: "announced-message",
+        sessionId: EXAMPLE_SESSION,
+        idempotencyKey: "test-key",
+        covered: true,
+      },
+    },
+    resultText: "was told about it and has not acknowledged it yet.",
+    compactCardExpands: false,
+  }),
+  rpcExample(methods.acknowledgeMailbox, {
+    arguments: { sessionId: EXAMPLE_SESSION, throughCursor: 6n },
+    pendingText: ["Acknowledges the inbox of", "through entry 6."],
+    result: { mailbox: inbox({ acknowledged: 6n }) },
+    resultText: "Acknowledged through entry 6; the newest is entry 6.",
+  }),
+  rpcExample(methods.getSubscription, {
+    scopedRead: true,
+    compact: ["Subscription accepted-subscription of"],
+    arguments: { sessionId: EXAMPLE_SESSION, subscriptionId: "accepted-subscription" },
+    result: { subscription: acceptedSubscription },
+    resultText: "GitHub subscription accepted-subscription is active.",
+    compactCardExpands: false,
+  }),
+  rpcExample(methods.listSubscriptions, {
+    scopedRead: true,
+    compact: ["The subscriptions of"],
+    arguments: { sessionId: EXAMPLE_SESSION, afterVersion: 2n },
+    result: {
+      subscriptions: [
+        acceptedSubscription,
+        {
+          subscriptionId: "cancelled-subscription",
+          sessionId: EXAMPLE_SESSION,
+          source: { provider: { case: "threads", value: { threadId: "test-thread" } } },
+          version: 4n,
+          cancelled: true,
+        },
+      ],
+    },
+    resultText: "Threads subscription cancelled-subscription was cancelled.",
+    compactCardExpands: false,
   }),
 ]);

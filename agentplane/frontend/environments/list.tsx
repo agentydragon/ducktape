@@ -1,6 +1,7 @@
 import { type BackendDraft, backendDraft, BackendFields, specBackend, workspaceLayout } from "./backend";
 import { useLaunchStorage } from "./launch_storage";
-import { purposeName, storageClass } from "./volumes";
+import { storageClass } from "./volumes";
+import { purposeName } from "./volume_purpose";
 import { ResourceWarningBadge, useResourceWarnings } from "./resources";
 import { EnvironmentStatusTrigger } from "./status_tooltip";
 import {

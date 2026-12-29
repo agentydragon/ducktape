@@ -1,7 +1,16 @@
 import { SessionDispatcherService } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
-import { getDispatchRead, getSessionRead, listSessionsRead } from "../schemas/session_reads";
+import {
+  getDispatchRead,
+  getMailboxMessageRead,
+  getMailboxStatusRead,
+  getSessionRead,
+  getSubscriptionRead,
+  listSessionsRead,
+  listSubscriptionsRead,
+  readMailboxRead,
+} from "../schemas/session_reads";
 import { actionGroup } from "../rpc";
-import { fixedActionNotification, readDecision } from "./common";
+import { readDecision, rpcNotification, sessionReference } from "./common";
 import type { ActionNotificationFormatter, ActionReadDecision } from "./types";
 
 const methods = SessionDispatcherService.method;
@@ -11,18 +20,65 @@ export const sessionActionGroup: string = actionGroup(SessionDispatcherService);
 const writesRequiringFullReview = new Set([methods.changeModel.name, methods.changeReasoningEffort.name]);
 
 export const sessionNotificationFormatters: ReadonlyMap<string, ActionNotificationFormatter> = new Map([
-  [methods.createSession.name, fixedActionNotification("Create Session")],
-  [methods.submitInput.name, fixedActionNotification("Submit Session input")],
-  [methods.cancelDispatch.name, fixedActionNotification("Cancel Session command")],
-  [methods.getSession.name, fixedActionNotification("Read Dispatcher Session")],
-  [methods.listSessions.name, fixedActionNotification("List Sessions")],
-  [methods.getDispatch.name, fixedActionNotification("Read command delivery")],
-  [methods.interruptTurn.name, fixedActionNotification("Interrupt Session turn")],
-  [methods.changeModel.name, fixedActionNotification("Change Session model")],
-  [methods.changeReasoningEffort.name, fixedActionNotification("Change Session reasoning effort")],
+  rpcNotification(methods.createSession, () => "Create Session"),
+  rpcNotification(
+    methods.submitInput,
+    async ({ sessionId }, records) => `Send input to ${await sessionReference(sessionId, records)}`
+  ),
+  rpcNotification(methods.cancelDispatch, () => "Cancel Session command"),
+  rpcNotification(
+    methods.getSession,
+    async ({ sessionId }, records) => `Read ${await sessionReference(sessionId, records)}`
+  ),
+  rpcNotification(methods.listSessions, () => "List Sessions"),
+  rpcNotification(methods.getDispatch, () => "Read command delivery"),
+  rpcNotification(
+    methods.interruptTurn,
+    async ({ sessionId }, records) => `Interrupt a turn of ${await sessionReference(sessionId, records)}`
+  ),
+  rpcNotification(
+    methods.changeModel,
+    async ({ sessionId, model }, records) => `Switch ${await sessionReference(sessionId, records)} to ${model}`
+  ),
+  rpcNotification(
+    methods.changeReasoningEffort,
+    async ({ sessionId, effort }, records) =>
+      `Set the reasoning effort of ${await sessionReference(sessionId, records)} to ${effort}`
+  ),
+  rpcNotification(
+    methods.readMailbox,
+    async ({ sessionId }, records) => `Read the inbox of ${await sessionReference(sessionId, records)}`
+  ),
+  rpcNotification(
+    methods.getMailboxStatus,
+    async ({ sessionId }, records) => `Check the inbox of ${await sessionReference(sessionId, records)}`
+  ),
+  rpcNotification(methods.getMailboxMessage, () => "Check the status of a sent message"),
+  rpcNotification(
+    methods.acknowledgeMailbox,
+    async ({ sessionId, throughCursor }, records) =>
+      `Acknowledge the inbox of ${await sessionReference(sessionId, records)} through entry ${throughCursor}`
+  ),
+  rpcNotification(
+    methods.getSubscription,
+    async ({ sessionId }, records) => `Inspect a subscription of ${await sessionReference(sessionId, records)}`
+  ),
+  rpcNotification(
+    methods.listSubscriptions,
+    async ({ sessionId }, records) => `List the subscriptions of ${await sessionReference(sessionId, records)}`
+  ),
 ]);
 
-const reads = [getSessionRead, getDispatchRead, listSessionsRead];
+const reads = [
+  getSessionRead,
+  getDispatchRead,
+  listSessionsRead,
+  readMailboxRead,
+  getMailboxStatusRead,
+  getMailboxMessageRead,
+  getSubscriptionRead,
+  listSubscriptionsRead,
+];
 
 export function sessionReadDecision(name: string, input: unknown): ActionReadDecision {
   if (writesRequiringFullReview.has(name)) return { kind: "invalid" };

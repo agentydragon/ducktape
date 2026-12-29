@@ -1,19 +1,41 @@
+import type { ActionRequest } from "../../../action_service/api/action_service_pb";
 import { actionArguments } from "../presentation";
-import type { NativeRead, UnaryMethod } from "../rpc";
-import type { ActionNotificationFormatter, ActionReadDecision } from "./types";
+import { type MethodInput, messageDecoder, type NativeRead, type UnaryMethod } from "../rpc";
+import type { ActionNotificationFormatter, ActionNotificationParts, ActionReadDecision, RecordNames } from "./types";
 
-export function fixedActionNotification(actionTitle: string): ActionNotificationFormatter {
-  return (request) => ({
-    actionTitle,
-    text: request.description ?? "Action requires approval",
-  });
+/** A notification with the caller's description as its text. */
+export function describedNotification(request: ActionRequest, actionTitle: string): ActionNotificationParts {
+  return { actionTitle, text: request.description ?? "Action requires approval" };
 }
 
-export function environmentTargetNotification(actionTitle: string): ActionNotificationFormatter {
-  return (request) => {
-    const uid = actionArguments(request).environment_uid;
-    return fixedActionNotification(typeof uid === "string" && uid ? actionTitle + " " + uid : actionTitle)(request);
-  };
+export function fixedActionNotification(actionTitle: string): ActionNotificationFormatter {
+  return (request) => describedNotification(request, actionTitle);
+}
+
+/** An RPC's notification, titled from its decoded request. A request this build cannot decode gets the fallback
+ * notification. */
+export function rpcNotification<M extends UnaryMethod>(
+  method: M,
+  title: (args: MethodInput<M>, records: RecordNames) => string | Promise<string>
+): readonly [string, ActionNotificationFormatter] {
+  const decoder = messageDecoder<M["input"]>(method.input);
+  return [
+    method.name,
+    async (request, _previews, records) => {
+      const parsed = decoder.safeParse(actionArguments(request));
+      return parsed.success ? describedNotification(request, await title(parsed.data, records)) : null;
+    },
+  ];
+}
+
+// Without its record, an Environment or Session goes by the start of its ID, as its link does.
+export async function environmentReference(uid: string, records: RecordNames): Promise<string> {
+  return `environment ${(await records.environmentName(uid)) ?? uid.slice(0, 8)}`;
+}
+
+export async function sessionReference(id: string, records: RecordNames): Promise<string> {
+  const title = await records.sessionTitle(id);
+  return title ? `Session “${title}”` : `Session ${id.slice(0, 8)}`;
 }
 
 export function readDecision(

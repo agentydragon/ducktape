@@ -3,6 +3,7 @@ import { decideActionById, getAction, getIntegrationPreviewNames, listActionRequ
 import { notificationDecision } from "../../notifications/decision";
 import { formatActionNotification, notificationPreviewKind } from "../../notifications";
 import { notificationPreviewsEnabled } from "../preview_preference";
+import { recordNames } from "../record_names";
 
 // A push only invalidates the pending list. Clicks use the version shown by this worker.
 interface PushMessage {
@@ -34,6 +35,8 @@ declare global {
 // rebuilt from the Actions currently waiting, rather than one per Action plus a notice per outcome.
 const PENDING_TAG = "agentplane-pending";
 const LISTED_TITLES = 3;
+// Names of the operator's own Environments and Sessions are not previews of private content, so they need no opt-in.
+const RECORD_LOOKUP_TIMEOUT_MS = 3000;
 let pendingRevision = 0;
 
 function detailsUrl(requestId: string): string {
@@ -82,13 +85,13 @@ async function showPending(message: PushMessage): Promise<void> {
   if (pending.length === 1) {
     const [request] = pending;
     const kind = notificationPreviewKind(request);
-    const names =
-      kind && (await notificationPreviewsEnabled())
-        ? await getIntegrationPreviewNames(kind, request.id).catch(() => undefined)
-        : undefined;
-    const includeNames = names && (await notificationPreviewsEnabled());
+    const previews = kind ? await integrationPreviewNames(kind, request) : undefined;
+    const content = await formatActionNotification(
+      request,
+      previews,
+      recordNames(AbortSignal.timeout(RECORD_LOOKUP_TIMEOUT_MS))
+    );
     if (revision !== pendingRevision) return;
-    const content = formatActionNotification(request, includeNames ? names : undefined);
     const decision = notificationDecision(request);
     if (!decision) {
       await self.registration.showNotification(content.title, {
@@ -110,15 +113,27 @@ async function showPending(message: PushMessage): Promise<void> {
       data: { kind: "show", action_id: request.id, version: request.version.toString() } satisfies NoticeData,
     });
   } else {
+    const records = recordNames(AbortSignal.timeout(RECORD_LOOKUP_TIMEOUT_MS));
+    const listed = await Promise.all(
+      pending.slice(0, LISTED_TITLES).map((request) => formatActionNotification(request, undefined, records))
+    );
+    if (revision !== pendingRevision) return;
     await self.registration.showNotification(`${pending.length} Actions waiting`, {
       ...options,
-      body: pending
-        .slice(0, LISTED_TITLES)
-        .map((request) => formatActionNotification(request).title)
-        .join("\n"),
+      body: listed.map(({ title }) => title).join("\n"),
       data: { kind: "summary" } satisfies NoticeData,
     });
   }
+}
+
+async function integrationPreviewNames(
+  kind: "gmail" | "tana",
+  request: ActionRequest
+): Promise<ReadonlyMap<string, string> | undefined> {
+  if (!(await notificationPreviewsEnabled())) return undefined;
+  const names = await getIntegrationPreviewNames(kind, request.id).catch(() => undefined);
+  // The browser can opt out while the lookup runs.
+  return names && (await notificationPreviewsEnabled()) ? names : undefined;
 }
 
 self.addEventListener("push", (event) => {

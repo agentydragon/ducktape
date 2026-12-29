@@ -22,6 +22,37 @@ export const listSessionsRead: NativeRead<typeof SessionDispatcherService.method
   ({ limit, pageToken }) => `Sessions · up to ${limit || 50}${pageToken ? " · next page" : ""}`
 );
 
+export const readMailboxRead: NativeRead<typeof SessionDispatcherService.method.readMailbox> = nativeRead(
+  SessionDispatcherService.method.readMailbox,
+  { sessionId: true, afterCursor: true, limit: true },
+  ({ sessionId }) => `Entries in the inbox of Session ${sessionId}, without acknowledging them`
+);
+
+export const getMailboxStatusRead: NativeRead<typeof SessionDispatcherService.method.getMailboxStatus> = nativeRead(
+  SessionDispatcherService.method.getMailboxStatus,
+  { sessionId: true },
+  ({ sessionId }) => `The inbox status of Session ${sessionId}`
+);
+
+export const getMailboxMessageRead: NativeRead<typeof SessionDispatcherService.method.getMailboxMessage> = nativeRead(
+  SessionDispatcherService.method.getMailboxMessage,
+  { messageId: true },
+  ({ messageId }) => `Whether sent message ${messageId} was acknowledged`
+);
+
+export const getSubscriptionRead: NativeRead<typeof SessionDispatcherService.method.getSubscription> = nativeRead(
+  SessionDispatcherService.method.getSubscription,
+  { sessionId: true, subscriptionId: true },
+  ({ sessionId, subscriptionId }) => `Subscription ${subscriptionId} of Session ${sessionId}`
+);
+
+// The Action does not expose include_provider_status; a request that sets it goes to full review.
+export const listSubscriptionsRead: NativeRead<typeof SessionDispatcherService.method.listSubscriptions> = nativeRead(
+  SessionDispatcherService.method.listSubscriptions,
+  { sessionId: true, afterVersion: true, includeProviderStatus: false },
+  ({ sessionId }) => `The subscriptions of Session ${sessionId}`
+);
+
 export const getSessionSummaryRead: NativeRead<typeof HistoryService.method.getSessionSummary> = nativeRead(
   HistoryService.method.getSessionSummary,
   { sessionId: true },

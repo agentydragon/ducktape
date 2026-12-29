@@ -167,6 +167,7 @@ ts_library(
         ":live",
         ":resources",
         ":runtime_assignments",
+        ":volume_purpose",
         ":wake_on_send",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@mantine/core",
@@ -198,6 +199,13 @@ ts_library(
         "//agentplane/frontend/ui:status_mark",
         "//agentplane/proto:volume_pb",
     ],
+)
+
+ts_library(
+    name = "volume_purpose",
+    srcs = ["volume_purpose.ts"],
+    tsconfig = TSCONFIG,
+    deps = ["//agentplane/proto:volume_pb"],
 )
 
 ts_library(

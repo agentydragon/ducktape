@@ -496,7 +496,9 @@ ts_library(
         "//agentplane/action_service/api:action_service_pb",
         "//agentplane/controlplane/environments/api:environment_service_pb",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/environments:volume_purpose",
         "//agentplane/frontend/ui:argv_text",
+        "//agentplane/frontend/ui:format_bytes",
         "//agentplane/history_service/api:history_service_pb",
     ],
 )
@@ -513,6 +515,7 @@ agentplane_vitest_test(
         "//agentplane/frontend/actions/testing:proto_fixtures",
         "//agentplane/frontend/actions/testing:rpc_fixtures",
         "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:volume_pb",
     ],
 )
 

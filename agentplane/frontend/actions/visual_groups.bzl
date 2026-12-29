@@ -66,7 +66,7 @@ def gallery_test(suite, bundle, deps, shards = 1, tags = []):
 
 # Spec dependencies beyond the shared gallery runner: native groups build their examples from these messages.
 _SPEC_DEPS = {
-    "environments": ["//agentplane/controlplane/environments/api:environment_service_pb"],
+    "environments": ["//agentplane/controlplane/environments/api:environment_service_pb", "//agentplane/proto:volume_pb"],
     "history": ["//agentplane/history_service/api:history_service_pb", "//agentplane/proto:event_pb"],
     "home_assistant": [":manage_updates"],
     "sessions": ["//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb", "//agentplane/proto:session_pb"],
