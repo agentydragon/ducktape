@@ -1,7 +1,8 @@
-load("//agentplane/frontend:visual_tests.bzl", "agentplane_visual_bundle")
+load("//agentplane/frontend:visual_tests.bzl", "agentplane_ts_visual_test", "agentplane_visual_bundle")
 load("//agentplane/frontend/actions:visual_groups.bzl", "visual_group_bundles")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs")
 load("//devinfra/python:defs.bzl", "py_library")
 
 package(
@@ -184,3 +185,51 @@ agentplane_visual_bundle(
     output_dir = "card",
     deps = [":card_harness"],
 )
+
+agentplane_ts_visual_test(
+    srcs = [
+        "action_presentation_controls.ts",
+        "action_presentation_entry.ts",
+    ],
+    suite = "action_presentation",
+    title = "action presentation",
+    deps = ["//agentplane/frontend/testing:visual_app"],
+)
+
+agentplane_ts_visual_test(
+    srcs = [
+        "action_approvals_controls.ts",
+        "action_approvals_entry.ts",
+    ],
+    suite = "action_approvals",
+    title = "action approvals",
+    deps = [
+        "//agentplane/frontend/actions/testing:action_fixtures",
+        "//agentplane/frontend/testing:visual_app",
+    ],
+)
+
+agentplane_ts_visual_test(
+    srcs = [
+        "action_audit_controls.ts",
+        "action_audit_entry.ts",
+    ],
+    suite = "action_audit",
+    title = "action audit",
+    deps = [
+        "//agentplane/frontend/actions/testing:action_fixtures",
+        "//agentplane/frontend/testing:visual_app",
+    ],
+)
+
+agentplane_ts_visual_test(
+    srcs = [
+        "mcp_servers_controls.ts",
+        "mcp_servers_entry.ts",
+    ],
+    suite = "mcp_servers",
+    title = "mcp servers",
+    deps = ["//agentplane/frontend/testing:visual_app"],
+)
+
+check_vitest_specs()

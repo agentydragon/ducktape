@@ -15,13 +15,13 @@ import {
 } from "./visual_app";
 import { registerRoutes } from "./fetch_mock";
 import { addProvisioningEnvironment, visualNativeSpec } from "../environments/testing/environment_inventory";
-import { IDLE_SESSION, RUNNING_SESSION } from "./session_ids";
+import { IDLE_SESSION, RUNNING_SESSION } from "../sessions/testing/session_ids";
 import { observedActivity, sessionActivityOverrides } from "./dispatcher_inventory_fixtures";
-import { failedTurn } from "./failed_turn";
+import { failedTurn } from "../sessions/testing/failed_turn";
 import { LiveSession } from "./live_session";
 import { PAGED_TURN, pagedHistory } from "./paged_history";
 import { createSessionHistorySync } from "../sessions/history_sync/sync";
-import { requiredSession } from "./session_fixtures";
+import { requiredSession } from "../sessions/testing/session_fixtures";
 import {
   collapsibleCommandRows,
   confirmedInput,
@@ -39,7 +39,7 @@ import {
   unfinishedReasoningRows,
   inSession,
   viewState,
-} from "./session_rows";
+} from "../sessions/testing/session_rows";
 import { publishStreams } from "./network";
 import { HarnessAttachment_State } from "../../harness_host/harness_host_pb";
 import { type SessionListItem } from "../sessions/inventory";

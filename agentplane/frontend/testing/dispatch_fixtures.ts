@@ -11,8 +11,8 @@ import {
   ListSessionDispatchesResponse_Coverage,
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { CommandSchema, Operation } from "../../proto/command_pb";
-import { RUNNING_SESSION } from "./session_ids";
-import { SESSIONS } from "./session_fixtures";
+import { RUNNING_SESSION } from "../sessions/testing/session_ids";
+import { SESSIONS } from "../sessions/testing/session_fixtures";
 import { AppService, type CommandNoticeRevision } from "../../app/api/app_service_pb";
 import { rpcRoute, UNANSWERED } from "./fetch_mock";
 import { rpcWatch } from "./network";

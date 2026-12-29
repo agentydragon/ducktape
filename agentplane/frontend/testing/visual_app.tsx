@@ -5,17 +5,17 @@ import { ThreadService } from "../../thread_service/api/threads_pb";
 import { WebPushService } from "../../action_service/api/web_push_service_pb";
 import { timestampAgo } from "./clock";
 import { ENVIRONMENTS, requiredEnvironment, environmentByUid } from "../environments/testing/environment_inventory";
-import { BINDINGS, POLICY_SETS, TEST_CODER_POLICY_SETS } from "./policies";
-import { deleteIdentity, identities, identityBindings } from "./identities";
+import { BINDINGS, POLICY_SETS, TEST_CODER_POLICY_SETS } from "../policy/testing/policies";
+import { deleteIdentity, identities, identityBindings } from "../identities/testing/identities";
 import { DECISIONS, actionPolicy } from "./egress";
-import { IDLE_SESSION, RUNNING_SESSION, SUSPENDED_SESSION } from "./session_ids";
-import { CONVERSATION_EPOCH } from "./session_fixture";
+import { IDLE_SESSION, RUNNING_SESSION, SUSPENDED_SESSION } from "../sessions/testing/session_ids";
+import { CONVERSATION_EPOCH } from "../sessions/testing/session_fixture";
 import { dispatcherInventoryRoutes } from "./dispatcher_inventory_fixtures";
-import { historyArchive } from "./history_archive";
+import { historyArchive } from "../sessions/testing/history_archive";
 import { fixtureSessionHistorySync, type FixtureSyncState } from "./fixture_history_sync";
 import type { createSessionHistorySync } from "../sessions/history_sync/sync";
-import { sessionById, SESSIONS, SESSIONS_WITH_ENVIRONMENTS } from "./session_fixtures";
-import { standardRows, statesRows, inSession, payloadBodies, payloadKey } from "./session_rows";
+import { sessionById, SESSIONS, SESSIONS_WITH_ENVIRONMENTS } from "../sessions/testing/session_fixtures";
+import { standardRows, statesRows, inSession, payloadBodies, payloadKey } from "../sessions/testing/session_rows";
 import { SessionDispatcherService } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { eventStream, liveRpcWatch, rpcWatch, publishStreams } from "./network";
 import {
@@ -46,7 +46,7 @@ import {
   WatchEnvironmentResourceSummariesResponseSchema,
 } from "../../controlplane/environments/api/environment_service_pb";
 import { TEST_REASONING_EFFORTS } from "../sessions/testing/model_catalog";
-import { statusRoutes, visualResources } from "./environment_status_fixtures";
+import { statusRoutes, visualResources } from "../environments/testing/environment_status_fixtures";
 import { clone, create, type JsonValue } from "@bufbuild/protobuf";
 import "@mantine/core/styles.css";
 import App from "../shell/app";

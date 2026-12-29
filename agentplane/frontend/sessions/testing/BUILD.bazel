@@ -1,3 +1,4 @@
+load("//agentplane/frontend:visual_tests.bzl", "agentplane_ts_visual_test")
 load("//agentplane/frontend:vitest.bzl", "agentplane_vitest_test")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
@@ -138,6 +139,312 @@ vite_script(
 typed_lint_sources(
     name = "typed_lint_srcs",
     visibility = ["//agentplane/frontend:__pkg__"],
+)
+
+ts_library(
+    name = "shell_call_data",
+    srcs = ["shell_call_data.ts"],
+    tsconfig = TSCONFIG,
+)
+
+ts_library(
+    name = "history_archive",
+    srcs = ["history_archive.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":session_rows",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/frontend/testing:connect_fetch",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:event_log_pb",
+        "//agentplane/proto:event_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "history_archive_test",
+    srcs = ["history_archive.test.ts"],
+    deps = [
+        ":history_archive",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/@connectrpc/connect-web",
+        "//:node_modules/vitest",
+        "//agentplane/frontend/testing:connect_fetch",
+        "//agentplane/history_service/api:history_service_pb",
+    ],
+)
+
+ts_library(
+    name = "disclosure_visual",
+    srcs = ["disclosure_visual.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":session_ids",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/sessions:chronological_debug",
+        "//agentplane/frontend/sessions:history_evidence",
+        "//agentplane/frontend/sessions:history_row_views",
+        "//agentplane/frontend/sessions:history_rows",
+        "//agentplane/frontend/sessions:history_sync_context",
+        "//agentplane/frontend/sessions/testing:entity",
+        "//agentplane/frontend/sessions/testing:state",
+        "//agentplane/frontend/transport:query",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:event_pb",
+        "//util/frontend/transcript:retained_disclosures",
+    ],
+)
+
+agentplane_ts_visual_test(
+    srcs = ["messages_entry.tsx"],
+    suite = "messages",
+    title = "message rows",
+    deps = [
+        ":disclosure_visual",
+        ":history_archive",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/sessions/testing:entity",
+        "//agentplane/frontend/sessions/testing:state",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:mount",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:event_pb",
+    ],
+)
+
+agentplane_ts_visual_test(
+    srcs = ["reasoning_entry.tsx"],
+    suite = "reasoning",
+    title = "reasoning rows",
+    deps = [
+        ":disclosure_visual",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/testing:mount",
+    ],
+)
+
+agentplane_ts_visual_test(
+    srcs = ["shell_calls_entry.tsx"],
+    suite = "shell_calls",
+    title = "shell calls",
+    deps = [
+        ":disclosure_visual",
+        ":shell_call_data",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/testing:mount",
+    ],
+)
+
+agentplane_ts_visual_test(
+    srcs = ["tool_run_entry.tsx"],
+    suite = "tool_run",
+    title = "tool run",
+    deps = [
+        ":disclosure_visual",
+        ":history_archive",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:mount",
+    ],
+)
+
+agentplane_ts_visual_test(
+    srcs = ["debug_history_entry.tsx"],
+    suite = "debug_history",
+    title = "debug history",
+    deps = [
+        ":history_archive",
+        ":session_ids",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/sessions:chronological_debug",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:mount",
+        "//agentplane/history_service/api:history_service_pb",
+    ],
+)
+
+ts_library(
+    name = "failed_turn",
+    srcs = ["failed_turn.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":session_ids",
+        ":session_rows",
+        "//agentplane/frontend/sessions:inventory",
+        "//agentplane/frontend/testing:visual_app",
+        "//agentplane/proto:event_pb",
+    ],
+)
+
+ts_library(
+    name = "dispatch_workset",
+    srcs = ["dispatch_workset.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":session_ids",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/testing:clock",
+        "//agentplane/frontend/testing:visual_app",
+        "//agentplane/proto:command_pb",
+    ],
+)
+
+agentplane_ts_visual_test(
+    srcs = [
+        "command_delivery_controls.ts",
+        "command_delivery_entry.ts",
+    ],
+    suite = "command_delivery",
+    title = "history",
+    deps = [
+        ":dispatch_workset",
+        ":session_ids",
+        ":session_rows",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/testing:clock",
+        "//agentplane/frontend/testing:visual_app",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:command_pb",
+        "//agentplane/proto:event_pb",
+    ],
+)
+
+agentplane_ts_visual_test(
+    srcs = [
+        "history_connection_controls.ts",
+        "history_connection_entry.ts",
+    ],
+    suite = "history_connection",
+    title = "history",
+    deps = [
+        ":dispatch_workset",
+        "//agentplane/frontend/testing:visual_app",
+    ],
+)
+
+agentplane_ts_visual_test(
+    srcs = ["disclosures_entry.tsx"],
+    suite = "disclosures",
+    title = "disclosure layout",
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/frontend/testing:mount",
+        "//util/frontend:clamped_block",
+        "//util/frontend:disclosure",
+    ],
+)
+
+ts_library(
+    name = "session_ids",
+    srcs = ["session_ids.ts"],
+    tsconfig = TSCONFIG,
+    deps = [],
+)
+
+ts_library(
+    name = "session_fixture",
+    srcs = ["session_fixture.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/frontend/environments/testing:environment_inventory",
+        "//agentplane/frontend/sessions:inventory",
+        "//agentplane/frontend/testing:clock",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:session_pb",
+    ],
+)
+
+ts_library(
+    name = "session_fixtures",
+    srcs = ["session_fixtures.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":session_fixture",
+        ":session_ids",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/frontend/environments/testing:environment_inventory",
+        "//agentplane/frontend/sessions:inventory",
+        "//agentplane/frontend/testing:clock",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:session_pb",
+    ],
+)
+
+ts_library(
+    name = "session_rows",
+    srcs = ["session_rows.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":session_fixture",
+        ":session_fixtures",
+        ":session_ids",
+        ":shell_call_data",
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:command_pb",
+        "//agentplane/proto:event_pb",
+    ],
+)
+
+agentplane_ts_visual_test(
+    srcs = [
+        "session_archive_controls.ts",
+        "session_archive_entry.ts",
+    ],
+    suite = "session_archive",
+    title = "session archive",
+    deps = [
+        ":session_ids",
+        "//agentplane/frontend/testing:visual_app",
+    ],
+)
+
+agentplane_ts_visual_test(
+    srcs = [
+        "session_inventory_controls.ts",
+        "session_inventory_entry.ts",
+    ],
+    suite = "session_inventory",
+    title = "session inventory",
+    deps = [
+        ":failed_turn",
+        ":session_ids",
+        "//agentplane/frontend/environments/testing:environment_inventory",
+        "//agentplane/frontend/testing:visual_app",
+    ],
+)
+
+agentplane_ts_visual_test(
+    srcs = [
+        "session_dispatcher_controls.ts",
+        "session_dispatcher_entry.ts",
+    ],
+    suite = "session_dispatcher",
+    title = "session dispatcher",
+    deps = [
+        ":session_fixtures",
+        ":session_ids",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/frontend/testing:network",
+        "//agentplane/frontend/testing:visual_app",
+    ],
 )
 
 check_vitest_specs()

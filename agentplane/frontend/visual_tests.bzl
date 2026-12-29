@@ -41,7 +41,7 @@ def agentplane_ts_visual_test(suite, title, srcs, deps):
     )
     copy_file(
         name = suite + "_index",
-        src = ":visual_index_html",
+        src = "//agentplane/frontend/testing:visual_index_html",
         out = suite + "/index.html",
     )
     ts_visual_test(

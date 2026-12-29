@@ -1,0 +1,47 @@
+load("//agentplane/frontend:visual_tests.bzl", "agentplane_ts_visual_test")
+load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs")
+
+package(
+    default_testonly = True,
+    default_visibility = [
+        "//agentplane/app:__subpackages__",
+        "//agentplane/frontend:__subpackages__",
+    ],
+)
+
+TSCONFIG = "//agentplane/frontend:tsconfig"
+
+typed_lint_sources(
+    name = "typed_lint_srcs",
+    visibility = ["//agentplane/frontend:__pkg__"],
+)
+
+ts_library(
+    name = "identities",
+    srcs = ["identities.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//agentplane/frontend/connections/testing:fixture",
+        "//agentplane/frontend/policy:metadata",
+        "//agentplane/frontend/policy/testing:policies",
+        "//agentplane/frontend/testing:clock",
+        "//agentplane/policy/api:policy_service_pb",
+        "//google/rpc:error_details_pb",
+    ],
+)
+
+agentplane_ts_visual_test(
+    srcs = [
+        "identity_cleanup_controls.ts",
+        "identity_cleanup_entry.ts",
+    ],
+    suite = "identity_cleanup",
+    title = "identity cleanup",
+    deps = ["//agentplane/frontend/testing:visual_app"],
+)
+
+check_vitest_specs()

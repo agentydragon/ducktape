@@ -9,8 +9,8 @@ import {
   type SessionViewEntity,
   type SessionViewItem,
 } from "../../history_service/api/history_service_pb";
-import { CONVERSATION_EPOCH } from "./session_fixture";
-import { entity, inSession, payloadKey, payloadBodies, viewState } from "./session_rows";
+import { CONVERSATION_EPOCH } from "../sessions/testing/session_fixture";
+import { entity, inSession, payloadKey, payloadBodies, viewState } from "../sessions/testing/session_rows";
 
 interface LiveItem {
   cursor: number;

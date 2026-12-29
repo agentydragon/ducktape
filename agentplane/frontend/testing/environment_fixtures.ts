@@ -1,4 +1,4 @@
-import { VM_SIDECARS } from "./environment_status_fixtures";
+import { VM_SIDECARS } from "../environments/testing/environment_status_fixtures";
 import { clone, create } from "@bufbuild/protobuf";
 import { DurationSchema } from "@bufbuild/protobuf/wkt";
 import { ago, timestampAgo } from "./clock";
@@ -30,10 +30,10 @@ import {
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { FeedStatus, type SessionViewEntity } from "../../history_service/api/history_service_pb";
 import { type SessionListItem } from "../sessions/inventory";
-import { identities } from "./identities";
-import { interleavedRows } from "./session_rows";
-import { IDLE_SESSION, RUNNING_SESSION, UNNAMED_STOPPED_SESSION } from "./session_ids";
-import { requiredSession } from "./session_fixtures";
+import { identities } from "../identities/testing/identities";
+import { interleavedRows } from "../sessions/testing/session_rows";
+import { IDLE_SESSION, RUNNING_SESSION, UNNAMED_STOPPED_SESSION } from "../sessions/testing/session_ids";
+import { requiredSession } from "../sessions/testing/session_fixtures";
 
 const VM_APP_CONTAINERS: string[] = ["compute", EGRESS_SIDECAR];
 
