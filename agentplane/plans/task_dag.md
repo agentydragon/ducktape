@@ -830,6 +830,7 @@ flowchart LR
     ACTION_GRPC_BRIDGE_THIN[Candidate: derive gRPC Actions from their RPCs]
     ACTION_PRESENTATION_ANNOTATIONS[Unscheduled: proto annotations for common Action presentations]
     ACTION_GRPC_BRIDGE_THIN -. related method annotations .-> ACTION_PRESENTATION_ANNOTATIONS
+    SERVICE_CALLER_METHOD_MAP -. related service grants for both authorities .-> ACTION_GRPC_BRIDGE_THIN
     AGENT_RPC_WATCH_HEALTH[Candidate: inspect provider health for one watch]
     VM_STARTUP_LATENCY[Later: measure production VM startup]
     ACTION_SURFACES_DESIGN[Decision: where and in what states Actions render]
@@ -948,33 +949,54 @@ callers, unknown methods and direct use of a delegated-only method are tested.
 
 ### `ACTION_GRPC_BRIDGE_THIN` — derive gRPC Actions from their RPCs
 
-**Candidate; operator, 2026-12-28.** Publishing an RPC as an Action should need only its annotation.
-Existing delegated groups now [derive direct tools](../action_service/README.md#direct-tools).
-Adding a service still needs an [executor kind](../action_service/api/executor_kind.proto),
-[registration](../action_service/internal/services/services.go) and
-[deployment settings](../../cluster/cdk8s/agentplane/staging.py).
+**Candidate; operator, 2026-12-28; shape agreed 2026-12-29.** Publishing an RPC as an Action should
+need only its annotation. The Action Service already reads each service's descriptors by reflection
+and builds schemas, ProtoJSON conversion, error classification, both authorities and
+[direct tools](../action_service/README.md#direct-tools) from the `action` method option
+([`serviceexec`](../action_service/internal/serviceexec/)). The browser keys renderers by method
+descriptor and shows any other method as JSON. Still per service: an
+[executor kind](../action_service/api/executor_kind.proto) pinned to its group key,
+[registration](../action_service/internal/services/services.go) naming its settings peers, peer fields
+and SPIFFE pins in [settings](../action_service/config.proto), group props, titles and profile
+overrides in [deployment settings](../../cluster/cdk8s/agentplane/actions.py), and the MCP edge's
+[CreateSession schema rewrite](../mcp_edge/internal/mcpserver/tools.go).
 
 Proposed order:
 
-1. **One gRPC executor.** Settings list each service and its address. The service's descriptor supplies
-   its Actions. Remove the per-service packages, kinds and rosters. `history/wait_for_turn` stays
-   handwritten until notifications replace it.
-2. **Caller authority by default.** Every published RPC runs as the caller, as an Action without a
-   profile already does. Annotate only the RPCs that may also run with the Action Service's authority.
-   A deployment must still allow that authority, and the receiving service still authorizes the call.
-3. **Discovery cost.** Check the tool count agents see through the MCP edge and the
+1. **`wait_for_turn` in its own group.** Move `history/wait_for_turn` into a handwritten group so
+   reflected groups hold only generated Actions (operator: "To avoid having to combine automatic
+   backend generated tools with manually written ones"). Rename its policy rules and frontend
+   renderer key. Whether it should exist in this form is open: it could become a bounded History RPC,
+   or give way to [Session subscriptions](../subscriptions/api/notifications.proto), which already
+   post the watched Session's status to the subscriber's mailbox but reach no external MCP client.
+2. **Endpoints, not services.** Settings list gRPC endpoints: target, TLS and request timeout. The
+   Action Service calls reflection `ListServices` on each and publishes every service carrying
+   `action_group`. One executor kind and one peer per endpoint replace the per-service kinds, peer
+   fields, CEL pins, registration and packages. The group title and description become service
+   options.
+3. **Both authorities everywhere.** Every published RPC offers the caller's Identity and the Action
+   Service's (operator, 2026-12-29: "allow both own identity and action service identity in all
+   agentplane services"). No per-endpoint authority flag, per-method authority annotation or
+   per-Action profile override. The receiving service still authorizes each call, so each service
+   accepts both for every published RPC. Today Threads has no service authority, and staging offers
+   Environments' volume, create and delete RPCs only with the Action Service's authority and its
+   storage pool reads only as the caller. [`SERVICE_CALLER_METHOD_MAP`](#service_caller_method_map--one-map-of-callers-to-rpcs)
+   is where each service would grant them.
+4. **Discovery cost.** Check the tool count agents see through the MCP edge and the
    [sampler catalog](../sampler/SPEC.md#action-tools) as more RPCs become Actions.
-4. **Names from the RPC.** The [cutover PR](https://github.com/agentydragon/ducktape/pull/28843)
-   (open 2026-12-29 UTC) keeps the group prefix, e.g. `sessions__ReadMailbox`. Check MCP clients'
+5. **Names from the RPC.** The [cutover PR](https://github.com/agentydragon/ducktape/pull/28843)
+   (merged 2026-12-29 UTC) keeps the group prefix, e.g. `sessions__ReadMailbox`. Check MCP clients'
    name length limits. Hold [alias removal](https://github.com/agentydragon/ducktape/pull/28886)
    until policies, clients and guides have moved, cached tool lists have refreshed and queued or
    approved requests using old names have drained. Stored requests must remain readable.
 
-Keep in deployment settings: service addresses, whether a service is offered, and use of the Action
-Service's authority. Keep approval in policy: an annotation must not grant access.
+Keep in deployment settings: endpoints, their trust and timeouts, whether an endpoint is offered, and
+the execution profiles. Keep approval in policy: an annotation must not grant access. Staging's caller Identity
+auto-approval already covers a newly annotated RPC, leaving the receiving service's own checks as its
+only gate.
 
-**Exit:** annotating one more RPC on a published service makes it an Action with no other source or
-settings change.
+**Exit:** annotating one more RPC on a listed endpoint makes it an Action with both authorities and no
+other source or settings change.
 
 ### `ACTION_PRESENTATION_ANNOTATIONS` — proto annotations for common Action presentations
 
