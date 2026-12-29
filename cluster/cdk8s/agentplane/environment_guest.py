@@ -65,7 +65,6 @@ def guest_config_data(
         codex_readiness=codex_readiness,
         state_dir=state["mount"],
         workspace_root=disks["workspace"]["mount"],
-        initialization_cwd=disks["workspace"]["mount"],
         control=config_pb2.EnvironmentRuntimeControl(
             listen_address=f"0.0.0.0:{_ENVIRONMENT_RUNTIME_PORT}",
             security=peertls_config.Security(

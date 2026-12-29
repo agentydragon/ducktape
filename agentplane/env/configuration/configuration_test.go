@@ -50,6 +50,7 @@ func configurationFixture(t *testing.T) (map[string]any, string, string) {
 		"environment_runtime_environment": map[string]any{"values": map[string]string{"TOOL_ROUTE": "http://tools.test"}},
 		"harness_environment":             map[string]any{"inherit": []string{"PATH", "TOOL_ROUTE"}, "values": map[string]string{"HOME": directory}},
 		"codex":                           map[string]any{"binary": "/opt/tools/codex", "base_url": "http://models.test/v1", "token_env": "RUNNER_TEST_PROVIDER_TOKEN"},
+		"deadlines":                       map[string]any{"session_startup": "90s", "command_startup": "30s", "command_message": "5s", "command_fence": "90s"},
 	}
 	return value, configPath, launchPath
 }
@@ -110,16 +111,22 @@ func TestConfigurationRejectsSVIDProxyPortOutsideRange(t *testing.T) {
 func configurationPodExecutor() map[string]any {
 	return map[string]any{
 		"url": "ws://127.0.0.1:4501", "placement": backend.PlacementDirect, "implementation": backend.ImplementationNative,
-		"owner": map[string]any{"companion": map[string]any{"socket": "/run/test/executor.sock"}},
-		"shell": map[string]string{"name": "bash", "path": "/bin/bash"},
+		"owner":     map[string]any{"companion": map[string]any{"socket": "/run/test/executor.sock"}},
+		"shell":     map[string]string{"name": "bash", "path": "/bin/bash"},
+		"transport": configurationExecutorTransport(),
 	}
+}
+
+func configurationExecutorTransport() map[string]any {
+	return map[string]any{"native_send_timeout": "10s", "codex_send_timeout": "10s", "codex_dial_timeout": "20s", "codex_notification_queue_capacity": 4}
 }
 
 func configurationVMExecutor(environment map[string]any) {
 	environment["executor"] = map[string]any{
 		"url": "ws://127.0.0.1:4501", "placement": backend.PlacementDirect, "implementation": backend.ImplementationNative,
-		"owner": map[string]any{"systemd": map[string]any{}},
-		"shell": map[string]string{"name": "bash", "path": "/run/current-system/sw/bin/bash"},
+		"owner":     map[string]any{"systemd": map[string]any{}},
+		"shell":     map[string]string{"name": "bash", "path": "/run/current-system/sw/bin/bash"},
+		"transport": configurationExecutorTransport(),
 	}
 	resources := environment["resources"].(map[string]any)
 	resources["executor"] = map[string]any{"cpu_quota_micros": 100000, "memory_max_bytes": 67108864, "pids_max": 128, "read_bps": 52428800, "write_bps": 20971520, "read_iops": 1000, "write_iops": 500}
@@ -581,6 +588,11 @@ func TestRuntimeDeadlines(t *testing.T) {
 		}
 	}
 	check(90*time.Second, 10*time.Second, supervision.CommandTimeouts{Startup: 30 * time.Second, Message: 5 * time.Second, Fence: 90 * time.Second})
+	delete(value, "deadlines")
+	writeJSONFixture(t, path, value)
+	if _, _, _, err := load(path, launch); err == nil {
+		t.Error("accepted a configuration without deadlines")
+	}
 	deadlines := map[string]any{"session_startup": "110s", "command_startup": "40s", "command_message": "250ms", "command_fence": "150s"}
 	value["deadlines"] = deadlines
 	check(110*time.Second, 10*time.Second, supervision.CommandTimeouts{Startup: 40 * time.Second, Message: 250 * time.Millisecond, Fence: 150 * time.Second})
@@ -769,7 +781,6 @@ func TestConfigurationRequiresEnvironmentUID(t *testing.T) {
 func TestConfigurationDiscardsRetiredLaunchScript(t *testing.T) {
 	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
 	value, path, launchPath := configurationFixture(t)
-	value["initialization_cwd"] = "/old"
 	writeJSONFixture(t, path, value)
 	var launch envconfig.Launch
 	if err := loadLaunch(launchPath, &launch); err != nil {
@@ -792,8 +803,6 @@ func TestConfigurationToleratesUnknownFields(t *testing.T) {
 	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
 	value, path, launchPath := configurationFixture(t)
 	value["unexpected"] = true
-	// A replacement Runtime may still receive the previous template's settings.
-	value["runtime_dir"] = "/runtime"
 	writeJSONFixture(t, path, value)
 	config, _, _, err := load(path, launchPath)
 	if err != nil {
@@ -857,6 +866,11 @@ func TestExecutorTransport(t *testing.T) {
 		}
 	}
 	check(backend.Transport{NativeSendTimeout: 10 * time.Second, CodexSendTimeout: 10 * time.Second, CodexDialTimeout: 20 * time.Second, CodexNotificationQueueCapacity: 4})
+	delete(executor, "transport")
+	writeJSONFixture(t, path, value)
+	if _, _, _, err := load(path, launch); err == nil {
+		t.Error("accepted an executor without transport")
+	}
 	policy := map[string]any{"native_send_timeout": "100ms", "codex_send_timeout": "200ms", "codex_dial_timeout": "300ms", "codex_notification_queue_capacity": 7}
 	executor["transport"] = policy
 	check(backend.Transport{NativeSendTimeout: 100 * time.Millisecond, CodexSendTimeout: 200 * time.Millisecond, CodexDialTimeout: 300 * time.Millisecond, CodexNotificationQueueCapacity: 7})

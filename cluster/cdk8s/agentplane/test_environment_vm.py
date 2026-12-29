@@ -65,8 +65,6 @@ def test_default_runtime_settings(runtime: dict[str, Any]) -> None:
     config = json_format.ParseDict(runtime, config_pb2.Configuration())
     assert config.harness_environment.values["HOME"] == "/state/home"
     assert not config.HasField("session_reconcile_concurrency")
-    assert not config.environment.executor.HasField("transport")
-    assert not config.HasField("deadlines")
     assert not config.HasField("codex_readiness")
     assert config.environment.supervision == "systemd"
     assert config.environment.HasField("console_autologin")
@@ -166,7 +164,6 @@ def test_vm_setup_matches_the_guest_disk_and_runtime_file_contract(
     )
 
     assert runtime["state_dir"] == contract["state"]["mount"]
-    assert "runtime_dir" not in runtime
     assert runtime["workspace_root"] == WORKSPACE_ROOT
     assert contract["disks"]["workspace"]["mount"] == WORKSPACE_ROOT
     assert runtime["control"]["security"]["mtls"]["cert_file"] == (

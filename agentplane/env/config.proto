@@ -37,8 +37,8 @@ message Configuration {
     defined_only: true
     not_in: [0]
   }];
-  reserved 2;
-  reserved log_level;
+  reserved 2, 6, 19;
+  reserved log_level, initialization_cwd, runtime_dir;
   // Maximum concurrent Session COSI reconciliations; does not limit Session admission.
   int32 session_reconcile_concurrency = 3 [(buf.validate.field).int32.gt = 0];
   // The state volume's mount: Session journals, harness homes and the records a successor needs to continue them.
@@ -46,13 +46,7 @@ message Configuration {
     (buf.validate.field).required = true,
     (buf.validate.field).string.prefix = "/"
   ];
-  // Accepted during rollout while old renderers still set this field.
-  // New Runtimes keep no data at this path.
-  string runtime_dir = 19;
   string workspace_root = 5 [(buf.validate.field).string.prefix = "/"];
-  // CLEANUP(added 2026-12-26): Stop rendering this field once no Pod or VM
-  // can restart a Runtime that requires it. New Runtimes ignore it.
-  string initialization_cwd = 6 [(buf.validate.field).string.prefix = "/"];
   EnvironmentRuntimeControl control = 7 [(buf.validate.field).required = true];
   Endpoint ingress = 8 [(buf.validate.field).required = true];
   // Local sidecar gRPC target (host:port) for Claude model configuration.
@@ -68,11 +62,10 @@ message Configuration {
   CodexReadiness codex_readiness = 15;
   Environment environment = 16 [(buf.validate.field).required = true];
   DebugCheckpoint debug_checkpoint = 17;
-  // Omit for templates shared with rollback images.
-  RuntimeDeadlines deadlines = 20;
+  RuntimeDeadlines deadlines = 20 [(buf.validate.field).required = true];
 }
 
-// Required together when supplied. Bound conversions to Go time.Duration.
+// Bound conversions to Go time.Duration.
 message RuntimeDeadlines {
   google.protobuf.Duration session_startup = 1 [
     (buf.validate.field).required = true,
@@ -389,8 +382,7 @@ message Executor {
     default = 64,
     (buf.validate.field).int32.gt = 0
   ];
-  // Omit while templates must also work with older Runtime images.
-  ExecutorTransport transport = 9;
+  ExecutorTransport transport = 9 [(buf.validate.field).required = true];
 }
 
 // Runtime-side OpenSession policy. Queue capacity is per Codex connection.

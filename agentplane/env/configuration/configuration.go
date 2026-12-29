@@ -120,18 +120,15 @@ func resolveExecutor(config *envconfig.Executor, vm *envconfig.Environment) (*ba
 	if config == nil {
 		return nil, nil
 	}
-	transport := backend.DefaultTransport()
-	if t := config.GetTransport(); t != nil {
-		transport = backend.Transport{
+	t := config.GetTransport()
+	owner, socket := executorOwner(config.GetOwner())
+	out := &backend.Config{
+		Transport: backend.Transport{
 			NativeSendTimeout:              t.GetNativeSendTimeout().AsDuration(),
 			CodexSendTimeout:               t.GetCodexSendTimeout().AsDuration(),
 			CodexDialTimeout:               t.GetCodexDialTimeout().AsDuration(),
 			CodexNotificationQueueCapacity: int(t.GetCodexNotificationQueueCapacity()),
-		}
-	}
-	owner, socket := executorOwner(config.GetOwner())
-	out := &backend.Config{
-		Transport:                        transport,
+		},
 		MaxOpenConnections:               int(config.GetMaxOpenConnections()),
 		MaxOutstandingCallsPerConnection: int(config.GetMaxOutstandingCallsPerConnection()),
 
@@ -257,12 +254,8 @@ func validHostPort(address string) bool {
 }
 
 func compose(f *envconfig.Configuration, launchPath string) (Resolved, map[string]string, error) {
-	sessionStartup := DefaultSessionStartupTimeout
-	commands := supervision.DefaultCommandTimeouts()
-	if d := f.GetDeadlines(); d != nil {
-		sessionStartup = d.GetSessionStartup().AsDuration()
-		commands = supervision.CommandTimeouts{Startup: d.GetCommandStartup().AsDuration(), Message: d.GetCommandMessage().AsDuration(), Fence: d.GetCommandFence().AsDuration()}
-	}
+	d := f.GetDeadlines()
+	commands := supervision.CommandTimeouts{Startup: d.GetCommandStartup().AsDuration(), Message: d.GetCommandMessage().AsDuration(), Fence: d.GetCommandFence().AsDuration()}
 	sessionReconcileConcurrency := DefaultSessionReconcileConcurrency
 	if f.SessionReconcileConcurrency != nil {
 		sessionReconcileConcurrency = int(f.GetSessionReconcileConcurrency())
@@ -348,7 +341,7 @@ func compose(f *envconfig.Configuration, launchPath string) (Resolved, map[strin
 		LogLevel:                    runtimeLogLevel(f),
 		Control:                     f.GetControl(),
 		StateDir:                    f.GetStateDir(),
-		SessionStartupTimeout:       sessionStartup,
+		SessionStartupTimeout:       d.GetSessionStartup().AsDuration(),
 		SessionWatchWriteTimeout:    protosettings.DurationOr(f.GetDeadlines().GetSessionWatchWriteTimeout(), DefaultSessionWatchWriteTimeout),
 		SessionReconcileConcurrency: sessionReconcileConcurrency,
 		WorkspaceRoot:               f.GetWorkspaceRoot(),

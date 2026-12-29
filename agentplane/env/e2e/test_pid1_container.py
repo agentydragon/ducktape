@@ -195,6 +195,7 @@ async def test_production_runner_selects_pid1(
     environment_identity = gateway.environment.identity
     config = config_pb2.Configuration(
         version=3,
+        deadlines=launches.RUNTIME_DEADLINES,
         state_dir="/proof/state",
         workspace_root="/proof/state/workspaces",
         control=host_control,
@@ -263,6 +264,7 @@ async def test_production_pid1_embedded_host_reaps_setup(
     (state / "workspaces").mkdir()
     config = config_pb2.Configuration(
         version=3,
+        deadlines=launches.RUNTIME_DEADLINES,
         state_dir="/proof/state",
         workspace_root="/proof/state/workspaces",
         control=control,

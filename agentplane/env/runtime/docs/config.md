@@ -51,7 +51,6 @@ Environment Runtime environment changes or state ownership begins.
 | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `session_reconcile_concurrency`   | Optional positive count of concurrent Session COSI reconciliations; defaults to `16` and does not limit Session admission.                                                                                                                     |
 | `state_dir`                       | Required absolute path of the state volume: Session journals, harness homes and Session records; deployed as `/state`.                                                                                                                         |
-| `initialization_cwd`              | Ignored. Templates still supply the absolute path for older Runtimes that require it on restart.                                                                                                                                               |
 | `workspace_root`                  | Optional absolute directory constraining Session working directories. Omission permits requested absolute paths directly.                                                                                                                      |
 | `control`                         | Required Environment Runtime listener with `listen_address` (`host:port`) and explicit `security` (`mtls` or `insecure`).                                                                                                                      |
 | `ingress`                         | Required History ingress endpoint: `target` (`host:port`) plus exactly one credential, `bearer` or `svid` (`server_uri` and sidecar `proxy_address`). Deployed Environments use `svid`; it remains independent of Environment Runtime control. |
@@ -62,6 +61,7 @@ Environment Runtime environment changes or state ownership begins.
 | `claude`, `codex`                 | Optional provider objects: absolute `binary`, HTTP(S) `base_url`, and `token_env`. An omitted provider is disabled.                                                                                                                            |
 | `environment`                     | Required tagged Pod or VM policy, including the optional executor.                                                                                                                                                                             |
 | `codex_readiness`                 | Optional independent Codex executor and app-server readiness windows in positive integer milliseconds.                                                                                                                                         |
+| `deadlines`                       | Required Session startup and command deadlines; see [Startup and command deadlines](#startup-and-command-deadlines).                                                                                                                           |
 | `debug_checkpoint`                | Optional test-only object containing nonempty `name` and `command_id`.                                                                                                                                                                         |
 
 `codex.turn_diff_notifications` is an optional boolean, disabled when omitted or `false`.
@@ -155,8 +155,8 @@ running and queued calls on each connection (default 64). Both adapters reject e
 Leave the key absent in pod and VM settings until all Runtime versions that can read them
 support the field, including rollback images.
 
-`environment.executor.transport` sets Runtime's forwarding limits for held `OpenSession` streams.
-Omitting it preserves these defaults:
+The required `environment.executor.transport` sets Runtime's forwarding limits for held `OpenSession`
+streams. Staging renders:
 
 ```json
 {
@@ -167,14 +167,12 @@ Omitting it preserves these defaults:
 }
 ```
 
-Supply all four values together. The positive send timeouts apply to each initial response and
+All four values are required. The positive send timeouts apply to each initial response and
 subsequent notification. The dial timeout covers the Codex WebSocket handshake. Each Codex
 connection buffers 1–65536 notifications before backpressuring its reader. Larger queues can
 retain more frame data per connection.
 
-Set `Environment.pod_executor_transport` for Pods or `Environment.vm_executor.transport` for
-VMs once all Runtime images, including rollback images, support the block. Until then leave it
-absent so old readers can restart with the same settings.
+Set `Environment.pod_executor_transport` for Pods and `Environment.vm_executor.transport` for VMs.
 
 Both supervision modes support an optional `executor` with required loopback `url`, `owner` and
 `placement`. The `owner` starts and fences the executor service process. `placement` controls
@@ -223,10 +221,10 @@ verify fresh Pod and guest executor sessions can open before rolling farther bac
 
 ## Startup and command deadlines
 
-Set `Environment.runtime_deadlines` to a `RuntimeDeadlines` message to render the same policy
-in Pod and VM settings. Supply the four startup and command durations. The session watch write
-timeout is optional. Each duration must be positive and at most 2147483647 seconds.
-Omitting the block keeps the following defaults:
+`Environment.runtime_deadlines` renders the required `RuntimeDeadlines` message into Pod and VM
+settings. The four startup and command durations are required. The session watch write timeout is
+optional and defaults to 10s. Each duration must be positive and at most 2147483647 seconds.
+Staging renders:
 
 ```json
 {
@@ -234,20 +232,16 @@ Omitting the block keeps the following defaults:
     "session_startup": "90s",
     "command_startup": "30s",
     "command_message": "5s",
-    "command_fence": "90s",
-    "session_watch_write_timeout": "10s"
+    "command_fence": "90s"
   }
 }
 ```
 
 `session_startup` bounds initial Session recovery and drain before Runtime listens for Gateway
 control. `session_watch_write_timeout` bounds each Session upsert and caught-up write to a slow
-reader, defaulting to 10s even in older deadline blocks. The command deadlines apply to systemd command placement: the launch handshake (including
+reader. The command deadlines apply to systemd command placement: the launch handshake (including
 the transient helper), individual protocol reply and control writes, and release or failed-start
 cleanup. They do not limit how long a running command can execute.
-
-Leave the block absent in staging until all Pod and VM images that can start from these settings,
-including rollback images, support it. Older readers may reject it or ignore the overrides.
 
 ## Shared layout
 
