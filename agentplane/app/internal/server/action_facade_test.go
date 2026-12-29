@@ -55,7 +55,7 @@ func (s *generatedEnvironmentService) CreateEnvironment(ctx context.Context, req
 	md, _ := metadata.FromIncomingContext(ctx)
 	s.authorization = append(s.authorization, md.Get("authorization")...)
 	s.created = request
-	return &environmentpb.CreateEnvironmentResponse{Name: request.GetName(), Uid: "sandbox-uid"}, nil
+	return &environmentpb.CreateEnvironmentResponse{Name: request.GetName(), Uid: "environment-uid"}, nil
 }
 
 func (s *generatedEnvironmentService) DeleteEnvironment(ctx context.Context, request *environmentpb.DeleteEnvironmentRequest) (*environmentpb.DeleteEnvironmentResponse, error) {
@@ -115,13 +115,13 @@ func TestGeneratedEnvironmentFacadeRoutesManagementWithAppSVID(t *testing.T) {
 	upstream := appFacadesForTest(t, address, &appconfig.Settings{EnvironmentService: &appconfig.EnvironmentServicePeer{Target: proto.String(address), RequestTimeout: durationpb.New(10 * time.Second), Tls: tls}}).EnvironmentHTTP
 	const prefix = "/upstream/environments"
 	forwardConnect(t, upstream, prefix, environmentpb.EnvironmentService_CreateEnvironment_FullMethodName, &environmentpb.CreateEnvironmentRequest{Name: "created", Template: "pod"})
-	forwardConnect(t, upstream, prefix, environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName, &environmentpb.DeleteEnvironmentRequest{EnvironmentUid: "sandbox-uid"})
-	forwardConnect(t, upstream, prefix, environmentpb.EnvironmentService_GetEnvironmentIdentityRecord_FullMethodName, &environmentpb.GetEnvironmentIdentityRecordRequest{EnvironmentUid: "sandbox-uid"})
-	forwardConnect(t, upstream, prefix, environmentpb.EnvironmentService_SetEnvironmentIdentity_FullMethodName, &environmentpb.SetEnvironmentIdentityRequest{EnvironmentUid: "sandbox-uid", ActingIdentityUid: proto.String("actor-uid")})
+	forwardConnect(t, upstream, prefix, environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName, &environmentpb.DeleteEnvironmentRequest{EnvironmentUid: "environment-uid"})
+	forwardConnect(t, upstream, prefix, environmentpb.EnvironmentService_GetEnvironmentIdentityRecord_FullMethodName, &environmentpb.GetEnvironmentIdentityRecordRequest{EnvironmentUid: "environment-uid"})
+	forwardConnect(t, upstream, prefix, environmentpb.EnvironmentService_SetEnvironmentIdentity_FullMethodName, &environmentpb.SetEnvironmentIdentityRequest{EnvironmentUid: "environment-uid", ActingIdentityUid: proto.String("actor-uid")})
 	if service.created.GetName() != "created" || service.created.GetTemplate() != "pod" ||
-		service.deleted != "sandbox-uid" ||
-		service.recordTarget != "sandbox-uid" ||
-		service.identityChange.GetEnvironmentUid() != "sandbox-uid" || service.identityChange.GetActingIdentityUid() != "actor-uid" {
+		service.deleted != "environment-uid" ||
+		service.recordTarget != "environment-uid" ||
+		service.identityChange.GetEnvironmentUid() != "environment-uid" || service.identityChange.GetActingIdentityUid() != "actor-uid" {
 		t.Fatalf("generated facade requests: create=%+v delete=%+v record=%+v change=%+v", service.created, service.deleted, service.recordTarget, service.identityChange)
 	}
 	if len(service.authorization) != 0 {
@@ -131,7 +131,7 @@ func TestGeneratedEnvironmentFacadeRoutesManagementWithAppSVID(t *testing.T) {
 
 func TestGeneratedEnvironmentFacadeReturnsRuntimeDiagnosticsEnvelopeAndErrors(t *testing.T) {
 	observedAt := time.Date(2026, time.November, 16, 12, 34, 56, 0, time.UTC)
-	const environmentUID = "sandbox-uid"
+	const environmentUID = "environment-uid"
 	service := &generatedEnvironmentService{diagnosticsResponse: &environmentpb.GetRuntimeDiagnosticsResponse{Diagnostics: &environmentpb.RuntimeDiagnostics{
 		EnvironmentUid: environmentUID, IncarnationUid: "pod-uid", ObservedAt: timestamppb.New(observedAt),
 		Status: &sessionpb.GetStatusResponse{

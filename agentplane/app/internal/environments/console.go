@@ -24,7 +24,7 @@ type ConsoleUnavailableError struct {
 }
 
 func (e *ConsoleUnavailableError) Error() string {
-	return fmt.Sprintf("sandbox %s has no attachable VM console: Kubernetes answered %d", e.Name, e.Status)
+	return fmt.Sprintf("Environment %s has no attachable VM console: Kubernetes answered %d", e.Name, e.Status)
 }
 
 // ConsoleConnector connects through KubeVirt's supported typed client. The typed client applies

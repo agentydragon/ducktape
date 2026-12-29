@@ -20,7 +20,7 @@ import (
 )
 
 func target() *identitypb.EnvironmentTarget {
-	return &identitypb.EnvironmentTarget{Namespace: "sandbox-ns", Name: "sandbox-vmi", Uid: "sandbox-uid"}
+	return &identitypb.EnvironmentTarget{Namespace: "environment-ns", Name: "environment-vmi", Uid: "environment-uid"}
 }
 
 func consoleConnector(t *testing.T, handler http.HandlerFunc) *ConsoleConnector {
@@ -36,7 +36,7 @@ func withInstance(t *testing.T, attach http.HandlerFunc, metadata func(int32) (s
 		}
 		uid, owner := metadata(reads.Add(1))
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"apiVersion":"kubevirt.io/v1","kind":"VirtualMachineInstance","metadata":{"name":"sandbox-vmi","namespace":"sandbox-ns","uid":%q,"labels":{"agentplane.allegedly.works/sandbox-uid":%q}}}`, uid, owner)
+		fmt.Fprintf(w, `{"apiVersion":"kubevirt.io/v1","kind":"VirtualMachineInstance","metadata":{"name":"environment-vmi","namespace":"environment-ns","uid":%q,"labels":{"agentplane.allegedly.works/sandbox-uid":%q}}}`, uid, owner)
 	})
 	t.Helper()
 	server := httptest.NewServer(handler)
@@ -52,7 +52,7 @@ func TestConsoleConnectorReadsBinaryFramesAndCancelsIdleAttach(t *testing.T) {
 	output := []byte("console output\x00\xff")
 	disconnected := make(chan struct{})
 	connector := consoleConnector(t, func(w http.ResponseWriter, request *http.Request) {
-		if !strings.HasSuffix(request.URL.Path, "/namespaces/sandbox-ns/virtualmachineinstances/sandbox-vmi/console") || request.Header.Get("Authorization") != "Bearer test-token" {
+		if !strings.HasSuffix(request.URL.Path, "/namespaces/environment-ns/virtualmachineinstances/environment-vmi/console") || request.Header.Get("Authorization") != "Bearer test-token" {
 			t.Errorf("unexpected console attach %s or missing client credentials", request.URL.Path)
 			http.Error(w, "refused", http.StatusForbidden)
 			return
@@ -108,7 +108,7 @@ func TestConsoleConnectorReportsKubeVirtRefusalAsUnavailable(t *testing.T) {
 	_, err := connector.Open(t.Context(), target())
 	var unavailable *ConsoleUnavailableError
 	if !errors.As(err, &unavailable) || unavailable.Status != 409 ||
-		unavailable.Error() != "sandbox sandbox-vmi has no attachable VM console: Kubernetes answered 409" {
+		unavailable.Error() != "Environment environment-vmi has no attachable VM console: Kubernetes answered 409" {
 		t.Fatalf("console refusal = %v", err)
 	}
 }
