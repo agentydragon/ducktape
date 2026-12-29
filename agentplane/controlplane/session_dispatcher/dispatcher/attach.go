@@ -10,7 +10,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
-	ingress "github.com/agentydragon/ducktape/agentplane/history_service/api/session_ingresspb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -40,8 +39,6 @@ func (a JournalAuthorization) CheckJournalExporter(ctx context.Context, req *jou
 	}
 	return &journalpb.CheckJournalExporterResponse{}, nil
 }
-
-type NativeHistory = ingress.NativeJournalPlacementServiceClient
 
 func (s *Service) attachTarget(ctx context.Context, caller store.Caller, row *store.Session, handoff *store.Handoff) (harnessHostTarget, error) {
 	var zero harnessHostTarget
@@ -123,11 +120,7 @@ func (s *Service) AttachSession(ctx context.Context, req *dispatcherpb.AttachSes
 		}
 		if fresh {
 			err = target.withClient(ctx, func(ctx context.Context, client harnesshostpb.HarnessHostClient) error {
-				result, err := client.InspectHandoff(ctx, inspect)
-				h.Seal = result.GetSeal()
-				if err == nil && (result.GetLocalClosure() != (h.Seal == nil) || (h.Seal != nil && h.Seal.GetIncarnationUid() == "")) {
-					return conflict
-				}
+				_, err := client.InspectHandoff(ctx, inspect)
 				return err
 			})
 			if err != nil {
@@ -136,28 +129,13 @@ func (s *Service) AttachSession(ctx context.Context, req *dispatcherpb.AttachSes
 			if err := s.Store.BeginHandoff(ctx, h, caller); err != nil {
 				return nil, apiError(err)
 			}
-		}
-		if h.Seal != nil && !h.HistoryTransferred {
-			if s.History == nil {
-				return nil, status.Error(codes.FailedPrecondition, "legacy handoff requires History")
-			}
-			_, err = s.History.TransferSealed(ctx, &ingress.TransferSealedRequest{
-				SessionId: id, ExecutionIdentity: row.ExecutionIdentity, Seal: h.Seal,
-				PreviousEnvironmentUid: h.PreviousUID, DestinationEnvironmentUid: uid,
-			})
+			target, err = s.attachTarget(ctx, caller, row, h)
 			if err != nil {
 				return nil, err
 			}
-			if err := s.Store.RecordHistoryTransfer(ctx, h); err != nil {
-				return nil, apiError(err)
-			}
-		}
-		target, err = s.attachTarget(ctx, caller, row, h)
-		if err != nil {
-			return nil, err
 		}
 		err = target.withClient(ctx, func(ctx context.Context, client harnesshostpb.HarnessHostClient) error {
-			result, err := client.RestoreHandoff(ctx, &harnesshostpb.RestoreHandoffRequest{Handoff: inspect, Seal: h.Seal, LocalClosure: h.Seal == nil})
+			result, err := client.RestoreHandoff(ctx, &harnesshostpb.RestoreHandoffRequest{Handoff: inspect})
 			if err != nil {
 				return err
 			}

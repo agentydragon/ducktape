@@ -91,7 +91,6 @@ type Service struct {
 	dispatcherpb.UnimplementedSessionDispatcherServiceServer
 	Store              *store.Store
 	Host               *HarnessHostClient
-	History            NativeHistory
 	DispatcherServices sets.Set[string]
 	Environments       EnvironmentSnapshotReader
 	EnvironmentRules   *reader.Index[access.Rule]

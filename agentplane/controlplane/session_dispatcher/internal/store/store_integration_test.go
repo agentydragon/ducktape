@@ -746,11 +746,6 @@ func TestRejectsRetiredPlacementReceipts(t *testing.T) {
 }
 
 func TestDetachedHandoffRetainsTerminalReceiptsAndMovesOnlyPendingWork(t *testing.T) {
-	t.Run("sealed", func(t *testing.T) { testDetachedHandoff(t, true) })
-	t.Run("local", func(t *testing.T) { testDetachedHandoff(t, false) })
-}
-
-func testDetachedHandoff(t *testing.T, sealed bool) {
 	ctx := t.Context()
 	store := testStore(t, 3)
 	id := uuid.NewString()
@@ -781,10 +776,7 @@ func testDetachedHandoff(t *testing.T, sealed bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &Handoff{SessionID: id, Generation: 1, PreviousUID: environmentUID, DestinationName: "replacement", DestinationUID: uuid.NewString(), Seal: &sessionpb.Sealed{Cursor: 17, IncarnationUid: proto.String(uuid.NewString())}}
-	if !sealed {
-		h.Seal = nil
-	}
+	h := &Handoff{SessionID: id, Generation: 1, PreviousUID: environmentUID, DestinationName: "replacement", DestinationUID: uuid.NewString()}
 	if err := store.BeginHandoff(ctx, h, caller); err != nil {
 		t.Fatal(err)
 	}
@@ -797,16 +789,8 @@ func testDetachedHandoff(t *testing.T, sealed bool) {
 		t.Fatalf("close during restore: %v", err)
 	}
 	retried, err := store.ReadHandoff(ctx, id, 1)
-	if err != nil || !proto.Equal(retried.Seal, h.Seal) {
+	if err != nil || *retried != *h {
 		t.Fatalf("reserved handoff: %+v %v", retried, err)
-	}
-	if sealed {
-		if err := store.CompleteHandoff(ctx, h, caller); !errors.Is(err, ErrHandoff) {
-			t.Fatalf("premature completion: %v", err)
-		}
-		if err := store.RecordHistoryTransfer(ctx, h); err != nil {
-			t.Fatal(err)
-		}
 	}
 	if err := store.CompleteHandoff(ctx, h, caller); err != nil {
 		t.Fatal(err)
@@ -859,7 +843,7 @@ func TestSharedAdmissionRejectsTeardownBeforeDispatcherCleanup(t *testing.T) {
 		if _, err := createSession(s, ctx, uuid.NewString(), "host", uid, &sessionpb.SessionSpec{}, nil); !errors.Is(err, ErrEnvironmentDeleted) {
 			t.Fatalf("create on unavailable UID %s: %v", uid, err)
 		}
-		h := &Handoff{SessionID: uuid.NewString(), Generation: 1, PreviousUID: uuid.NewString(), DestinationName: "host", DestinationUID: uid, Seal: &sessionpb.Sealed{Cursor: 17, IncarnationUid: proto.String(uuid.NewString())}}
+		h := &Handoff{SessionID: uuid.NewString(), Generation: 1, PreviousUID: uuid.NewString(), DestinationName: "host", DestinationUID: uid}
 		if err := s.BeginHandoff(ctx, h, testStoreCaller()); !errors.Is(err, ErrEnvironmentDeleted) {
 			t.Fatalf("begin on unavailable UID: %v", err)
 		}

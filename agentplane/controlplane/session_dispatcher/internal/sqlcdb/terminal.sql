@@ -58,16 +58,13 @@ UNION SELECT s.environment_uid::text FROM session_record s WHERE s.environment_d
 
 -- name: ReadHandoff :one
 SELECT previous_uid::text AS previous_uid, destination_name, destination_uid::text AS destination_uid,
-    seal, history_transferred, (completed_at IS NOT NULL)::bool AS completed
+    (completed_at IS NOT NULL)::bool AS completed
 FROM session_handoff WHERE session_id = $1 AND generation = $2;
 
 -- name: InsertHandoff :execrows
-INSERT INTO session_handoff (session_id, generation, previous_uid, destination_name, destination_uid, seal)
-VALUES (sqlc.arg(session_id), sqlc.arg(generation), sqlc.arg(previous_uid), sqlc.arg(destination_name), sqlc.arg(destination_uid), sqlc.narg(seal))
+INSERT INTO session_handoff (session_id, generation, previous_uid, destination_name, destination_uid)
+VALUES (sqlc.arg(session_id), sqlc.arg(generation), sqlc.arg(previous_uid), sqlc.arg(destination_name), sqlc.arg(destination_uid))
 ON CONFLICT DO NOTHING;
-
--- name: RecordHistoryTransfer :execrows
-UPDATE session_handoff SET history_transferred = true WHERE session_id = $1 AND generation = $2 AND destination_uid = $3;
 
 -- name: DeleteSessionLease :exec
 DELETE FROM session_delivery_lease WHERE session_id = $1;
@@ -76,7 +73,7 @@ DELETE FROM session_delivery_lease WHERE session_id = $1;
 UPDATE session_handoff SET completed_at = now()
 WHERE session_id = sqlc.arg(session_id) AND generation = sqlc.arg(generation) AND previous_uid = sqlc.arg(previous_uid)
     AND destination_name = sqlc.arg(destination_name) AND destination_uid = sqlc.arg(destination_uid)
-    AND (seal IS NULL OR history_transferred) AND completed_at IS NULL;
+    AND completed_at IS NULL;
 
 -- name: MoveSessionPlacement :exec
 UPDATE session_placement SET generation = generation + 1, environment_name = sqlc.arg(environment_name)::text, environment_uid = sqlc.arg(environment_uid)::uuid

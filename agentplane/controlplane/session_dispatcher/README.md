@@ -237,22 +237,17 @@ store. Missing proof or a missing native conversation ID prevents restore.
 For a new Session on a scoped HarnessStore, the Dispatcher reserves one destination,
 restores the conversation and commits placement together with queue release.
 History checks that placement when the successor exports the retained journal.
-Legacy records still require a sealed History acknowledgement and transfer before restore. After a timeout, retry the **same four arguments**. A pending
+After a timeout, retry the **same four arguments**. A pending
 reservation blocks closing and archiving so the Identity cannot be released during
 restore. If that destination is lost, retain the store and reservation for
 reconciliation; there is no automatic redirection to another host.
 
 ### Rollout
 
-Apply the additive schema first. Roll out detached admission and claim readers
-before enabling retention. Deploy the History writer fence and placement service,
-compatible Runtimes, and all Dispatcher replicas with handoff support before
-configuring `handoff_history`. It requires the History ingress target, trusted
-server URI and Sessions client SVID, plus network access between those services.
-Omitting it disables legacy transfers. For placement-aware Runtime uploads configure
-`journal_placement` in History and allow its SVID to reach Dispatcher. Deploy these
-services before starting new Runtimes. Finish outstanding transfers before disabling the legacy route.
-Do not roll back to binaries that ignore pending transfers or detached claims.
+For placement-aware Runtime uploads, configure `journal_placement` in History and
+allow its SVID to reach the Dispatcher. Deploy History and every Dispatcher replica
+before starting Runtimes that upload under a placement. Do not roll back to binaries
+that ignore pending handoffs or detached claims.
 
 ## Optional central sampler
 

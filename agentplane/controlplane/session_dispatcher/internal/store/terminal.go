@@ -7,7 +7,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
-	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"google.golang.org/protobuf/proto"
 
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
@@ -88,14 +87,12 @@ var ErrHandoff = errors.New("Session placement or handoff changed")
 
 // Handoff is an immutable reservation of one destination per source generation.
 type Handoff struct {
-	SessionID          string
-	Generation         int64
-	PreviousUID        string
-	DestinationName    string
-	DestinationUID     string
-	Seal               *sessionpb.Sealed
-	HistoryTransferred bool
-	Completed          bool
+	SessionID       string
+	Generation      int64
+	PreviousUID     string
+	DestinationName string
+	DestinationUID  string
+	Completed       bool
 }
 
 func (s *Store) ReadHandoff(ctx context.Context, id string, generation int64) (*Handoff, error) {
@@ -108,14 +105,7 @@ func (s *Store) ReadHandoff(ctx context.Context, id string, generation int64) (*
 	}
 	h := &Handoff{
 		SessionID: id, Generation: generation, PreviousUID: row.PreviousUID,
-		DestinationName: row.DestinationName, DestinationUID: row.DestinationUID,
-		HistoryTransferred: row.HistoryTransferred, Completed: row.Completed,
-	}
-	if row.Seal != nil {
-		h.Seal = &sessionpb.Sealed{}
-		if err := proto.Unmarshal(row.Seal, h.Seal); err != nil {
-			return nil, err
-		}
+		DestinationName: row.DestinationName, DestinationUID: row.DestinationUID, Completed: row.Completed,
 	}
 	return h, nil
 }
@@ -123,14 +113,6 @@ func (s *Store) ReadHandoff(ctx context.Context, id string, generation int64) (*
 // BeginHandoff commits the chosen target before either remote side effect.
 // Conflicting retries must never redirect a possibly committed transfer.
 func (s *Store) BeginHandoff(ctx context.Context, h *Handoff, caller Caller) error {
-	var data []byte
-	if h.Seal != nil {
-		var err error
-		data, err = Wire(h.Seal)
-		if err != nil {
-			return err
-		}
-	}
 	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
 		if err := s.lockLiveEnvironment(ctx, q, h.DestinationUID); err != nil {
 			return err
@@ -144,12 +126,12 @@ func (s *Store) BeginHandoff(ctx context.Context, h *Handoff, caller Caller) err
 		}
 		if row.ClosedAt != nil || !row.RetainDetachedInput || row.EnvironmentUID != h.PreviousUID ||
 			row.PlacementGeneration != h.Generation || row.Continuation.GetNativeSessionId() == "" ||
-			row.Continuation.GetHarnessStoreUid() == "" || (h.Seal != nil && h.Seal.GetIncarnationUid() == "") {
+			row.Continuation.GetHarnessStoreUid() == "" {
 			return ErrHandoff
 		}
 		count, err := q.InsertHandoff(ctx, sqlcdb.InsertHandoffParams{
 			SessionID: h.SessionID, Generation: h.Generation, PreviousUID: h.PreviousUID,
-			DestinationName: h.DestinationName, DestinationUID: h.DestinationUID, Seal: data,
+			DestinationName: h.DestinationName, DestinationUID: h.DestinationUID,
 		})
 		if err != nil {
 			return err
@@ -159,17 +141,6 @@ func (s *Store) BeginHandoff(ctx context.Context, h *Handoff, caller Caller) err
 		}
 		return nil
 	})
-}
-
-func (s *Store) RecordHistoryTransfer(ctx context.Context, h *Handoff) error {
-	count, err := s.q.RecordHistoryTransfer(ctx, h.SessionID, h.Generation, h.DestinationUID)
-	if err != nil {
-		return err
-	}
-	if count != 1 {
-		return ErrHandoff
-	}
-	return nil
 }
 
 // CompleteHandoff publishes the restored host and releases its queue together.

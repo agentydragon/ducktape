@@ -140,8 +140,8 @@ message Settings {
   SubscriptionLimits subscription_limits = 22;
   // Omitted, central Session admission is disabled.
   CentralSampler central_sampler = 23;
-  // Enable only after all Session replicas honor pending handoffs.
-  HandoffHistory handoff_history = 24;
+  reserved 24;
+  reserved handoff_history;
   agentplane.postgres.background.Runner background_migrations = 36 [(buf.validate.field).required = true];
 
   WakeBudget wake_budget = 38 [(buf.validate.field).required = true];
@@ -190,11 +190,6 @@ message WakeBudget {
       lte: {seconds: 86400}
     }
   ];
-}
-
-message HandoffHistory {
-  string target = 1 [(buf.validate.field).string.min_len = 1];
-  agentplane.net.peertls.ClientTLS tls = 2 [(buf.validate.field).required = true];
 }
 
 message SubscriptionLimits {
