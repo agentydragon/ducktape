@@ -2,6 +2,29 @@
 
 See the [December 20–23 staging investigation](thread_orchestration_audit.md) for the first case review.
 
+## 2026-12-28 · Open: a worker requested operator approval to read its own inbox
+
+**Observed.** Between 19:38 and 20:18 PST, the operator approved 14 `ReadMailbox` requests
+from [worker Session `3ef5062b-7902-453b-a5e9-9a8127fd91f4`](https://agentplane-staging.allegedly.works/#/sessions/3ef5062b-7902-453b-a5e9-9a8127fd91f4).
+All 14 used the “Action Service” (`action_service`) execution profile. In each request the
+Session ID in the provenance matched the target `session_id`. The first four reads all
+specified `after_cursor: "146"`. The first and last Action request IDs in this sample were
+`e85613e3-a240-4a09-9133-20d17705a3d9` and `1e68ef46-c932-438a-93ed-aa199047ef82`.
+
+**Expected.** Agents should use their own authority (`caller_identity`) to read their inbox.
+The operator considers service authority an escalation that usually interrupts them for
+approval. Agents should avoid it when their own authority suffices.
+
+**Open questions.** Did the usual mailbox guidance reach the worker? The operator suspects
+it may have been lost when composing the delegated Session's instructions. Compare the
+[launching Session](https://agentplane-staging.allegedly.works/#/sessions/33b9521a-2906-47ce-8dcf-8b701ab95dfb)
+with [what the worker received at launch](#2026-12-23--open-review-what-workers-receive-at-launch).
+
+The Code Mode tool lists `action_service` first and describes the
+service's credentials and grants. It doesn't say when to escalate or that doing so can
+prompt the operator. Would a label like “admin-level escalation” or “sudo” make the
+tradeoff clearer? We don't know why the worker chose the service profile.
+
 ## 2026-12-23 · Open: review what workers receive at launch
 
 **Reported.** A launching agent put a task constraint in a developer message. When the
