@@ -38,8 +38,8 @@ func testVMRuntimeOwnership(t *testing.T, mode peertls.SecurityMode) {
 		"replaced VM": func(_ *environmentapi.Environment, _ *corev1.Pod, _ *kubevirtv1.VirtualMachineInstance, vm *kubevirtv1.VirtualMachine) {
 			vm.UID = "replacement-vm-uid"
 		},
-		"foreign Sandbox": func(_ *environmentapi.Environment, _ *corev1.Pod, _ *kubevirtv1.VirtualMachineInstance, vm *kubevirtv1.VirtualMachine) {
-			vm.Labels[reference.EnvironmentUIDLabel] = "other-sandbox-uid"
+		"foreign Environment": func(_ *environmentapi.Environment, _ *corev1.Pod, _ *kubevirtv1.VirtualMachineInstance, vm *kubevirtv1.VirtualMachine) {
+			vm.Labels[reference.EnvironmentUIDLabel] = "other-environment-uid"
 		},
 		"foreign VM group": func(_ *environmentapi.Environment, _ *corev1.Pod, vmi *kubevirtv1.VirtualMachineInstance, _ *kubevirtv1.VirtualMachine) {
 			vmi.OwnerReferences[0].APIVersion = "other.example/v1"

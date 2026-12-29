@@ -415,7 +415,7 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 	}
 	c.bootID = "boot"
 	if _, err := checkedExecutor(&executorpb.ExecutionScope{
-		Destination:            &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: "another-sandbox"}},
+		Destination:            &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: "another-environment"}},
 		ExpectedIncarnationUid: "previous-incarnation",
 	}, c); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("wrong assignment UID = %v, want InvalidArgument before incarnation details", err)
@@ -451,7 +451,7 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 		}
 	}
 	if changed == nil || changed.GetSandboxUid() != string(f.environment.UID) || changed.GetIncarnationUid() != string(f.pod.UID) {
-		t.Fatalf("stale execution details = %v, want verified Sandbox %q and incarnation %q", status.Convert(err).Details(), f.environment.UID, f.pod.UID)
+		t.Fatalf("stale execution details = %v, want verified Environment %q and incarnation %q", status.Convert(err).Details(), f.environment.UID, f.pod.UID)
 	}
 
 	for _, test := range []struct {
@@ -473,9 +473,9 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 			},
 			ExpectedIncarnationUid: scope.ExpectedIncarnationUid, Attribution: scope.Attribution,
 		}, noRoute: true, code: codes.InvalidArgument},
-		{name: "foreign Sandbox", scope: &executorpb.ExecutionScope{
+		{name: "foreign Environment", scope: &executorpb.ExecutionScope{
 			Destination: &identitypb.SandboxDestination{
-				Target: &identitypb.EnvironmentTarget{Uid: "another-sandbox"},
+				Target: &identitypb.EnvironmentTarget{Uid: "another-environment"},
 			},
 			ExpectedIncarnationUid: scope.ExpectedIncarnationUid, Attribution: scope.Attribution,
 		}, code: codes.Unavailable},
@@ -508,7 +508,7 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 }
 
 func TestRemovingOldConnectionKeepsItsSuccessor(t *testing.T) {
-	identity := &environmentreader.Identity{Namespace: "test", Name: "box", Uid: "sandbox-uid"}
+	identity := &environmentreader.Identity{Namespace: "test", Name: "box", Uid: "environment-uid"}
 	connections := newConnections()
 	old := &runtimeConnection{identity: identity, ended: make(chan struct{})}
 	successor := &runtimeConnection{identity: identity, ended: make(chan struct{})}
@@ -621,7 +621,7 @@ func (r *reconnectingRuntime) WatchState(request *environmentruntimepb.WatchStat
 func (r *reconnectingRuntime) GetStatus(ctx context.Context, _ *sessionpb.GetStatusRequest) (*sessionpb.GetStatusResponse, error) {
 	md, _ := metadata.FromIncomingContext(ctx)
 	if got := md.Get("agentplane-sandbox-uid"); len(got) != 1 || got[0] != r.environmentUID {
-		return nil, status.Error(codes.FailedPrecondition, "stale Runtime Sandbox")
+		return nil, status.Error(codes.FailedPrecondition, "stale Runtime Environment")
 	}
 	if got := md.Get("agentplane-incarnation-uid"); len(got) != 1 || got[0] != r.incarnationUID {
 		return nil, status.Error(codes.FailedPrecondition, "stale Runtime incarnation")
@@ -776,7 +776,7 @@ func TestRuntimeDiscoveryEnqueuesTheEnvironmentAnEventConcerns(t *testing.T) {
 		g.observerQueue.Done(name)
 	}
 	if !maps.Equal(queued, map[string]struct{}{"test-pod-box": {}, "test-deleted-box": {}}) {
-		t.Fatalf("queued Sandboxes = %v", queued)
+		t.Fatalf("queued Environments = %v", queued)
 	}
 }
 
@@ -816,7 +816,7 @@ func (t countingTransport) RoundTrip(request *http.Request) (*http.Response, err
 	return t.next.RoundTrip(request)
 }
 
-// Heartbeats read Pods from the inventory cache and the Sandbox from its row, never from the API server.
+// Heartbeats read Pods from the inventory cache and the Environment from its row, never from the API server.
 func TestRuntimeHeartbeatsMakeNoAPIServerRequests(t *testing.T) {
 	f := newEnvironmentFixture(t)
 	pod := f.pod.DeepCopy()
@@ -910,7 +910,7 @@ func TestCallOnEndedConnectionReportsTheEnd(t *testing.T) {
 	}
 }
 
-// incarnationRuntime is one Sandbox's Runtime at every incarnation, reporting a boot named after the incarnation.
+// incarnationRuntime is one Environment's Runtime at every incarnation, reporting a boot named after the incarnation.
 type incarnationRuntime struct {
 	environmentruntimepb.UnimplementedEnvironmentRuntimeServer
 	environmentUID string
@@ -930,7 +930,7 @@ func (r *incarnationRuntime) WatchState(request *environmentruntimepb.WatchState
 	return stream.Context().Err()
 }
 
-// TestRuntimeObserversFollowEnvironmentRows runs no Sandbox informer: the recorded row starts the observer, and a new
+// TestRuntimeObserversFollowEnvironmentRows runs no Environment informer: the recorded row starts the observer, and a new
 // incarnation whose notice was lost replaces it once the listener reconnects. The Runtime answers once per
 // observation, so no heartbeat can start the second observer.
 func TestRuntimeObserversFollowEnvironmentRows(t *testing.T) {

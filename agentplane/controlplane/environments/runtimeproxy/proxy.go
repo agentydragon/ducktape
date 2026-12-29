@@ -120,7 +120,7 @@ func (g *Server) connection(ctx context.Context, allowSuspending bool) (*runtime
 	}
 	if expected != "" && expected != view.incarnation.UID {
 		trace.SpanFromContext(ctx).SetAttributes(attribute.String("runtime.proxy.route", "expected_incarnation_mismatch"))
-		return nil, status.Error(codes.Aborted, "Sandbox Environment Runtime incarnation changed")
+		return nil, status.Error(codes.Aborted, "Environment Runtime incarnation changed")
 	}
 	connection, err := g.connections.holder(view.identity.Uid)
 	if err != nil {

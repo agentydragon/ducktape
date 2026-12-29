@@ -136,7 +136,7 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 	f := newEnvironmentFixture(t)
 	environmentUID := string(f.environment.UID)
 	catalog := queueCatalog{dispatcher.EnvironmentSnapshot{
-		Name: testSandbox, UID: environmentUID, Incarnation: string(f.pod.UID),
+		Name: testEnvironment, UID: environmentUID, Incarnation: string(f.pod.UID),
 	}}
 	service := dispatcher.NewIsolatedServiceForTest(db, 4)
 	service.Environments = catalog
@@ -224,7 +224,7 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 			t.Fatalf("queued request changed before Runtime admission: %v", request)
 		}
 		if got := received.metadata.Get("agentplane-sandbox-uid"); len(got) != 1 || got[0] != environmentUID {
-			t.Fatalf("Server omitted the Sandbox UID fence: %v", received.metadata)
+			t.Fatalf("Server omitted the Environment UID fence: %v", received.metadata)
 		}
 		if got := received.metadata.Get("agentplane-incarnation-uid"); len(got) != 1 || got[0] != string(f.pod.UID) {
 			t.Fatalf("Server omitted the incarnation fence: %v", received.metadata)

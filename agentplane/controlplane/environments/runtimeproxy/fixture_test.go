@@ -35,20 +35,20 @@ import (
 )
 
 const (
-	testAudience = "test-gateway"
-	testSandbox  = "test-sandbox-a"
-	testPod      = "test-runner-pod-a"
+	testAudience    = "test-gateway"
+	testEnvironment = "test-environment-a"
+	testPod         = "test-runner-pod-a"
 )
 
 var (
-	// api is the API server the binary's tests share; each test's Sandbox is in a namespace of its own.
+	// api is the API server the binary's tests share; each test's Environment is in a namespace of its own.
 	api        *kubeapiserver.Server
 	namespaces atomic.Int32
 
 	dispatcherAccount = auth.Account{Namespace: "test-dispatchers", Name: "test-dispatcher"}
 	appAccount        = auth.Account{Namespace: "test-apps", Name: "test-app"}
 	executorAccount   = auth.Account{Namespace: "test-samplers", Name: "test-sampler"}
-	controllerAccount = auth.Account{Namespace: "test-system", Name: "test-sandbox-controller"}
+	controllerAccount = auth.Account{Namespace: "test-system", Name: "test-environment-controller"}
 )
 
 func serverMethods(t *testing.T, g *Server) auth.Methods {
@@ -72,8 +72,8 @@ func useAPIServer(server *kubeapiserver.Server) error {
 	return nil
 }
 
-// environmentFixture is a Running Sandbox whose runtime Pod is Ready, in a namespace of the test's own, with
-// valid legacy tokens used to verify that bearer callers are rejected. The Sandbox is a row of rows, which db holds.
+// environmentFixture is a Running Environment whose runtime Pod is Ready, in a namespace of the test's own, with
+// valid legacy tokens used to verify that bearer callers are rejected. The Environment is a row of rows, which db holds.
 type environmentFixture struct {
 	namespace                                              string
 	environment                                            *environmentapi.Environment
@@ -90,7 +90,7 @@ type environmentFixture struct {
 func newEnvironmentFixture(t *testing.T) *environmentFixture {
 	t.Helper()
 	ctx := t.Context()
-	f := &environmentFixture{namespace: fmt.Sprintf("test-sandboxes-%d", namespaces.Add(1))}
+	f := &environmentFixture{namespace: fmt.Sprintf("test-environments-%d", namespaces.Add(1))}
 	var err error
 	if f.objects, err = client.NewWithWatch(api.Config, client.Options{Scheme: testscheme.New(t)}); err != nil {
 		t.Fatal(err)
@@ -100,7 +100,7 @@ func newEnvironmentFixture(t *testing.T) *environmentFixture {
 	}
 	f.rows, f.db = recordstoretesting.Listening(t)
 	f.environment = &environmentapi.Environment{
-		Name: testSandbox, Namespace: f.namespace,
+		Name: testEnvironment, Namespace: f.namespace,
 		Spec: environmentapi.EnvironmentSpec{Template: "test-template"},
 	}
 	if err := f.rows.Create(ctx, f.environment); err != nil {
@@ -156,7 +156,7 @@ func (f *environmentFixture) createReadyPod(t *testing.T, name string) {
 			Name: name, Namespace: f.namespace,
 			Labels: map[string]string{
 				environmentapi.EnvironmentRuntimeCredentialMetadataKey: "test-environment-runtime-credential",
-				reference.EnvironmentLabel:                             testSandbox, reference.EnvironmentUIDLabel: string(f.environment.UID),
+				reference.EnvironmentLabel:                             testEnvironment, reference.EnvironmentUIDLabel: string(f.environment.UID),
 			},
 		},
 		Spec: corev1.PodSpec{
@@ -176,7 +176,7 @@ func (f *environmentFixture) createReadyPod(t *testing.T, name string) {
 	}
 }
 
-// newServer is a Server replica serving the fixture's namespace. It reads the Sandbox's row and the API server
+// newServer is a Server replica serving the fixture's namespace. It reads the Environment's row and the API server
 // directly.
 func (f *environmentFixture) newServer(t *testing.T) *Server {
 	t.Helper()
