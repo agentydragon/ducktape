@@ -153,6 +153,6 @@ requirement.
 ## Session launch defaults
 
 Session launch defaults live in the app's configured preset catalog and are selected by the preset
-label on a Environment. The shared Environment creation request has no per-Environment Session defaults. The
+label on an Environment. The shared Environment creation request has no per-Environment Session defaults. The
 shared Environment read model carries the preset label. The app
 resolves a complete Session spec from the preset before creating the Session through the Dispatcher.
