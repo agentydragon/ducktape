@@ -98,7 +98,9 @@ async def test_workload_session_binding(
                     {
                         "environment": {
                             "operations": ["OPERATION_BIND_SESSION"],
-                            "environments": [{"sandbox": {"uid": environment.uid}, "boundIdentity": {"self": True}}],
+                            "environments": [
+                                {"environment": {"uid": environment.uid}, "boundIdentity": {"self": True}}
+                            ],
                         }
                     },
                 ]

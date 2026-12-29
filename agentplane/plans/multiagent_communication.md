@@ -36,7 +36,7 @@ before extending Environment scope. Inbox and proposed History tags are revisabl
 Test attachment changes, independent Sessions and deletion with real workflows. Retain enforcement
 until a reviewed replacement works.
 
-The Environment proposal uses direct targets, tags and namespace-wide `allSandboxes`, including
+The Environment proposal uses direct targets, tags and namespace-wide `allEnvironments`, including
 later untagged Environments. Keep direct targets in the same namespace. Session IDs address
 operations. Tags select targets, never recipients or callers. See [tag lifecycle](environment_tags.md)
 for preset defaults, changes and retained reads.

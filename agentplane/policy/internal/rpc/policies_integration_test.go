@@ -240,12 +240,12 @@ func TestBoundIdentityPinsSurviveReplacement(t *testing.T) {
 	check(changed.GetPolicySet(), next)
 }
 
-// Existing grant documents and the Crossplane provider use these JSON keys.
+// Grant JSON uses the same selector keys as the Crossplane PolicySet schema.
 func TestEnvironmentTargetJSON(t *testing.T) {
 	for key, message := range map[string]proto.Message{
-		"sandbox":      &resourcepb.EnvironmentSelector{Environment: &resourcepb.EnvironmentTarget{Uid: "target"}},
-		"sandboxes":    &resourcepb.EnvironmentTargets{Environments: []*resourcepb.EnvironmentTarget{{Uid: "target"}}},
-		"allSandboxes": &resourcepb.EnvironmentTargets{AllEnvironments: true},
+		"environment":     &resourcepb.EnvironmentSelector{Environment: &resourcepb.EnvironmentTarget{Uid: "target"}},
+		"environments":    &resourcepb.EnvironmentTargets{Environments: []*resourcepb.EnvironmentTarget{{Uid: "target"}}},
+		"allEnvironments": &resourcepb.EnvironmentTargets{AllEnvironments: true},
 	} {
 		data, err := protojson.Marshal(message)
 		if err != nil {

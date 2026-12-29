@@ -20,8 +20,8 @@ message IdentitySpec {
 }
 
 message EnvironmentTargets {
-  repeated EnvironmentTarget environments = 1 [json_name = "sandboxes"];
-  bool all_environments = 2 [json_name = "allSandboxes"];
+  repeated EnvironmentTarget environments = 1 [json_name = "environments"];
+  bool all_environments = 2 [json_name = "allEnvironments"];
   repeated string inbox_tags = 3 [json_name = "inboxTags"];
 }
 
@@ -31,7 +31,7 @@ message EnvironmentTarget {
 }
 
 message EnvironmentSelector {
-  EnvironmentTarget environment = 1 [json_name = "sandbox"];
+  EnvironmentTarget environment = 1 [json_name = "environment"];
   BoundIdentitySelector bound_identity = 2 [json_name = "boundIdentity"];
 }
 

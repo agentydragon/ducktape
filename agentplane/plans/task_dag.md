@@ -450,7 +450,7 @@ remains open for communication. Transport, app auth replacement and content clas
 **Held since 2026-10-17 UTC. Wait for the operator to reopen it.**
 Revisit the [ServiceAccount proposal](scoped_session_reads.md) with `SESSION_ACCESS_GROUPING_DESIGN`.
 Decide caller replacement, listing-only access, grant scope and membership after deletion.
-Should `allSandboxes` reach histories with a namespace but no recorded Environment UID?
+Should `allEnvironments` reach histories with a namespace but no recorded Environment UID?
 Preserve [Identity reads](../policy/client/sessionaccess/README.md) independently of Environment and send access.
 
 ### `THREAD_READ_POLICY` — authorized retained-history access

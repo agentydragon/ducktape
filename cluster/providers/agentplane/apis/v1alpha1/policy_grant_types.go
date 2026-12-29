@@ -67,7 +67,7 @@ type SessionAccess struct {
 	TargetIdentity SessionIdentity `json:"targetIdentity"`
 }
 
-// +kubebuilder:validation:XValidation:rule="!self.operations.exists(o, o == 'OPERATION_BIND_SESSION') || self.environments.all(e, !has(e.sandbox) || has(e.boundIdentity))",message="Binding a named Environment requires its bound Identity."
+// +kubebuilder:validation:XValidation:rule="!self.operations.exists(o, o == 'OPERATION_BIND_SESSION') || self.environments.all(e, !has(e.environment) || has(e.boundIdentity))",message="Binding a named Environment requires its bound Identity."
 type EnvironmentAccess struct {
 	// +listType=set
 	// +kubebuilder:validation:MinItems=1

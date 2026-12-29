@@ -113,7 +113,7 @@ Session's execution Identity, generation and exact destination.
    conjunction preserves the old contract.
 3. Add `send_message` as an independent Session operation. Continue evaluating existing
    `send_message` grants with Environment targets against live placement. Require explicit approval for
-   Identity-wide grants. A tag or `allSandboxes` grant has no automatic translation.
+   Identity-wide grants. A tag or `allEnvironments` grant has no automatic translation.
    Review who can change group membership before replacing tag-based workflows.
 4. Retire each old rule form only after its last consumer, writer and rollback
    dependency is gone. Before rolling back readers, stop new writers and withdraw

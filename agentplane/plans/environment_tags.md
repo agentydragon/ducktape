@@ -29,7 +29,7 @@ EnvironmentService records:
 
 ## Grants
 
-Match direct targets, history tags and namespace-wide `allSandboxes` on History's record.
+Match direct targets, history tags and namespace-wide `allEnvironments` on History's record.
 Evaluate at read time. Retagging changes access without rewriting Session rows. Decide the rule
 shape with [scoped reads](scoped_session_reads.md#scope-identity-and-enforcement).
 

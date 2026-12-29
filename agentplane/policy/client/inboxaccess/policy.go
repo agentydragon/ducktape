@@ -20,7 +20,7 @@ type Rule struct {
 func ParseRule(g *resourcepb.Grant) (Rule, error) {
 	targets := g.GetSendMessage()
 	if targets == nil || (len(targets.Environments) == 0 && len(targets.InboxTags) == 0 && !targets.AllEnvironments) {
-		return Rule{}, errors.New("targets must name an Environment or an inbox tag, or set allSandboxes")
+		return Rule{}, errors.New("targets must name an Environment or an inbox tag, or set allEnvironments")
 	}
 	for _, target := range targets.Environments {
 		if !resolution.EnvironmentTargetPinned(target) {
