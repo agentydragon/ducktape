@@ -1,6 +1,20 @@
-import { ActionIcon, Anchor, Button, Modal, Table, TextInput, Group, Stack, Text, Title } from "@mantine/core";
+import {
+  ActionIcon,
+  Anchor,
+  Button,
+  Group,
+  Modal,
+  SimpleGrid,
+  Stack,
+  Table,
+  Text,
+  TextInput,
+  Title,
+  Tooltip,
+  UnstyledButton,
+} from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
-import { type JSX, useMemo, useState } from "react";
+import { Fragment, type JSX, type ReactNode, useMemo, useState } from "react";
 import { Link } from "react-router";
 import {
   KubernetesVolumeState as State,
@@ -13,7 +27,7 @@ import { environmentInventoryFresh, useRequiredEnvironmentsLive, useVolumeInvent
 import { TopbarTitle } from "../shell/topbar";
 import { displayableError } from "../transport/client";
 import { streamRegistry, type StreamStatus } from "../transport/stream_status";
-import { IconLogs, IconX } from "../ui/icons";
+import { IconAlertTriangle, IconChevronDown, IconChevronRight, IconLogs, IconX } from "../ui/icons";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { deleteVolume, listStoragePools } from "./client";
@@ -60,20 +74,60 @@ function backingState(volume: Volume): string {
   return stateNames[kubernetes(volume)?.state ?? State.UNSPECIFIED] ?? "Unknown";
 }
 
-function volumeAvailable(v: Volume): boolean {
+const nowrap = { whiteSpace: "nowrap" } as const;
+
+/** Why a launch cannot mount this volume's claim, or null when it can. */
+function reuseRefusal(v: Volume): string | null {
   const claim = kubernetes(v);
-  return !v.environmentUid && !v.deleting && !!claim?.claimUid && [State.PENDING, State.BOUND].includes(claim.state);
+  if (!claim?.claimUid) return "A new Environment cannot use it: its Kubernetes claim is not confirmed.";
+  if (![State.PENDING, State.BOUND].includes(claim.state))
+    return `A new Environment cannot use it: its Kubernetes claim is ${backingState(v)}.`;
+  return null;
+}
+
+function volumeAvailable(v: Volume): boolean {
+  return !v.environmentUid && !v.deleting && reuseRefusal(v) === null;
 }
 
 // A lost or absent claim can still be retired. A replacement belongs to someone else.
 // DeleteVolume may need an explicit retry after Kubernetes starts removing the claim.
-function canDeleteVolume(v: Volume): boolean {
+function claimRefusal(v: Volume): string | null {
   const claim = kubernetes(v);
-  if (!v.uid || v.environmentUid || !claim?.claimUid) return false;
-  return (
-    [State.PENDING, State.BOUND, State.LOST, State.MISSING].includes(claim.state) ||
-    (v.deleting && claim.state === State.TERMINATING)
-  );
+  if (!claim?.claimUid) return "Its Kubernetes claim is not confirmed yet.";
+  switch (claim.state) {
+    case State.PENDING:
+    case State.BOUND:
+    case State.LOST:
+    case State.MISSING:
+      return null;
+    case State.TERMINATING:
+      return v.deleting ? null : "Kubernetes is already deleting its claim. Delete it here once the claim is gone.";
+    case State.REPLACED:
+      return "Its Kubernetes claim was replaced, so this volume no longer owns it.";
+    case State.PROVISIONING:
+      return "Its Kubernetes claim is still provisioning.";
+    default:
+      return "Its Kubernetes claim state is unknown.";
+  }
+}
+
+type References = ReadonlyMap<string, string[]> | null;
+
+/** Why the inventory does not delete this volume, shown on its disabled delete button; null when it may. */
+function deletionRefusal(v: Volume, references: References, environmentName: string | undefined): string | null {
+  if (!v.uid) return "This volume has no ID.";
+  if (v.environmentUid) return `Attached to Environment ${environmentName ?? v.environmentUid}.`;
+  const claim = claimRefusal(v);
+  if (claim) return claim;
+  if (v.purpose !== VolumePurpose.HARNESS_STORE) return null;
+  if (references === null) return "Waiting for Sessions, to check that none uses this harness store.";
+  const sessions = references.get(v.uid)?.length ?? 0;
+  if (sessions === 0) return null;
+  return `${sessions === 1 ? "A Session uses" : `${sessions} Sessions use`} this harness store. Sessions keep their store, archived ones included, so they can resume.`;
+}
+
+function deletable(v: Volume, references: References): boolean {
+  return deletionRefusal(v, references, undefined) === null;
 }
 
 export function storageClass(volume: Volume): string {
@@ -111,26 +165,69 @@ export function useVolumeChoices(
   return { items: available, current, status, selectionError };
 }
 
-function Attachment({ volume: v, name }: { volume: Volume; name: string | undefined }): JSX.Element {
-  if (v.deleting)
-    return (
-      <Text size="sm" c="red">
-        Deleting
-      </Text>
-    );
-  if (!v.environmentUid) return <>{volumeAvailable(v) ? "Available" : "Unattached"}</>;
-  return name ? (
-    <Anchor size="sm" component={Link} to={"/environments/" + encodeURIComponent(name)}>
-      {name}
-    </Anchor>
-  ) : (
-    <>{v.environmentUid}</>
+/** Hover, focus and tap show `label`, also over a disabled control, which receives no pointer events itself. A tap
+ * pins it open until focus leaves, since a touch has no hover to keep it. */
+function Explained({ label, children }: { label: string; children: ReactNode }): JSX.Element {
+  const [pinned, setPinned] = useState(false);
+  return (
+    <Tooltip
+      label={label}
+      opened={pinned || undefined}
+      multiline
+      maw={280}
+      withArrow
+      events={{ hover: true, focus: true, touch: true }}
+    >
+      <span
+        style={{ display: "inline-flex" }}
+        tabIndex={0}
+        onClick={() => setPinned((value) => !value)}
+        onBlur={() => setPinned(false)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") setPinned(false);
+        }}
+      >
+        {children}
+      </span>
+    </Tooltip>
   );
 }
 
-type References = ReadonlyMap<string, string[]> | null;
+/** Where the volume is mounted. An unmounted one that a launch cannot use is marked with why. */
+function Attachment({ volume: v, name }: { volume: Volume; name: string | undefined }): JSX.Element {
+  if (v.deleting)
+    return (
+      <Text span size="sm" c="red">
+        Deleting
+      </Text>
+    );
+  if (v.environmentUid)
+    return name ? (
+      <Anchor size="sm" component={Link} to={"/environments/" + encodeURIComponent(name)} style={nowrap}>
+        {name}
+      </Anchor>
+    ) : (
+      <Text span size="sm" ff="monospace">
+        {v.environmentUid}
+      </Text>
+    );
+  const refusal = reuseRefusal(v);
+  return (
+    <Group component="span" gap={4} wrap="nowrap" display="inline-flex">
+      <Text span size="sm" style={nowrap}>
+        Not attached
+      </Text>
+      {refusal && (
+        <Explained label={refusal}>
+          <IconAlertTriangle role="img" aria-label={refusal} color="var(--mantine-color-yellow-filled)" />
+        </Explained>
+      )}
+    </Group>
+  );
+}
 
 function PoolTable({ pools }: { pools: StoragePool[] }): JSX.Element {
+  const [expanded, toggle] = useExpanded();
   if (!pools.length) return <Text size="sm">No storage pools configured.</Text>;
   return (
     <Table aria-label="Storage pools">
@@ -145,26 +242,45 @@ function PoolTable({ pools }: { pools: StoragePool[] }): JSX.Element {
         {pools.map(({ uid, name, spec, requestedBytes }) => {
           const backend = spec?.backend;
           const ceiling = spec?.ceilingBytes;
+          const open = expanded.has(uid);
           return (
-            <Table.Tr key={uid}>
-              <Table.Td style={{ overflowWrap: "anywhere" }}>
-                <details>
-                  <summary style={{ cursor: "pointer" }}>{name}</summary>
-                  <Text size="xs" ff="monospace">
-                    Pool UID: {uid}
+            <Fragment key={uid}>
+              <ExpandingRow open={open} onToggle={() => toggle(uid)}>
+                <Table.Td>
+                  <RowToggle open={open} onToggle={() => toggle(uid)}>
+                    {name}
+                  </RowToggle>
+                  <Text size="xs" c="dimmed">
+                    {backend?.case === "kubernetes" ? "Kubernetes · " + backend.value.storageClass : "Unknown backend"}
                   </Text>
-                  <Text size="xs">Requested: {requestedBytes.toString()} bytes</Text>
-                  {ceiling !== undefined && <Text size="xs">Ceiling: {ceiling.toString()} bytes</Text>}
-                </details>
-                <Text size="xs" c="dimmed">
-                  {backend?.case === "kubernetes" ? "Kubernetes · " + backend.value.storageClass : "Unknown backend"}
-                </Text>
-              </Table.Td>
-              <Table.Td ta="right">{formatBytes(requestedBytes)}</Table.Td>
-              <Table.Td ta="right">
-                {!spec ? "Unknown" : ceiling === undefined ? "Unlimited" : formatBytes(ceiling)}
-              </Table.Td>
-            </Table.Tr>
+                </Table.Td>
+                <Table.Td ta="right" style={nowrap}>
+                  {formatBytes(requestedBytes)}
+                </Table.Td>
+                <Table.Td ta="right" style={nowrap}>
+                  {!spec ? (
+                    "Unknown"
+                  ) : ceiling === undefined ? (
+                    <Explained label="Unlimited">
+                      <span role="img" aria-label="Unlimited">
+                        ∞
+                      </span>
+                    </Explained>
+                  ) : (
+                    formatBytes(ceiling)
+                  )}
+                </Table.Td>
+              </ExpandingRow>
+              {open && (
+                <DetailsRow columns={3}>
+                  <Field label="Pool UID" mono>
+                    {uid}
+                  </Field>
+                  <Field label="Requested">{requestedBytes.toString()} bytes</Field>
+                  {ceiling !== undefined && <Field label="Ceiling">{ceiling.toString()} bytes</Field>}
+                </DetailsRow>
+              )}
+            </Fragment>
           );
         })}
       </Table.Tbody>
@@ -172,28 +288,210 @@ function PoolTable({ pools }: { pools: StoragePool[] }): JSX.Element {
   );
 }
 
-function deletable(v: Volume, references: References): boolean {
+/** The rows whose details are open, by key; they stay open while the watch updates their rows. */
+function useExpanded(): [ReadonlySet<string>, (key: string) => void] {
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (key: string) =>
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  return [expanded, toggle];
+}
+
+/** A row that opens its details when tapped anywhere outside its own links and controls. */
+function ExpandingRow({
+  open,
+  onToggle,
+  children,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}): JSX.Element {
   return (
-    canDeleteVolume(v) && (v.purpose !== VolumePurpose.HARNESS_STORE || (references !== null && !references.has(v.uid)))
+    <Table.Tr
+      // Its details row continues it, so no border between them.
+      style={{ cursor: "pointer", borderBottom: open ? "none" : undefined }}
+      onClick={(event) => {
+        if (!(event.target as Element).closest("a, button, input, [tabindex]")) onToggle();
+      }}
+    >
+      {children}
+    </Table.Tr>
   );
 }
 
+/** The first cell's disclosure: a chevron and the row's name. */
+function RowToggle({
+  open,
+  onToggle,
+  children,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}): JSX.Element {
+  return (
+    <UnstyledButton
+      aria-expanded={open}
+      onClick={onToggle}
+      fz="sm"
+      style={{ display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}
+    >
+      {open ? <IconChevronDown aria-hidden="true" /> : <IconChevronRight aria-hidden="true" />}
+      {children}
+    </UnstyledButton>
+  );
+}
+
+/** A row's details, across the whole table under it. */
+function DetailsRow({ columns, children }: { columns: number; children: ReactNode }): JSX.Element {
+  return (
+    <Table.Tr>
+      <Table.Td colSpan={columns} pt={0}>
+        <Stack gap={2} pl="lg">
+          {children}
+        </Stack>
+      </Table.Td>
+    </Table.Tr>
+  );
+}
+
+function Field({ label, mono = false, children }: { label: string; mono?: boolean; children: ReactNode }): JSX.Element {
+  return (
+    <Group gap="xs" wrap="nowrap" align="baseline">
+      <Text size="xs" c="dimmed" w="7rem" style={{ flex: "none" }}>
+        {label}
+      </Text>
+      <Text size="xs" ff={mono ? "monospace" : undefined} style={{ overflowWrap: "anywhere", minWidth: 0 }}>
+        {children}
+      </Text>
+    </Group>
+  );
+}
+
+/** The volume's identifiers, Agentplane's apart from its Kubernetes backing. */
+function VolumeDetails({ volume: v }: { volume: Volume }): JSX.Element {
+  const claim = kubernetes(v);
+  return (
+    <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="lg" verticalSpacing="xs">
+      <Stack gap={2}>
+        <Text size="xs" fw={600}>
+          Agentplane
+        </Text>
+        <Field label="Volume UID" mono>
+          {v.uid}
+        </Field>
+        {v.poolUid && (
+          <Field label="Pool UID" mono>
+            {v.poolUid}
+          </Field>
+        )}
+        {v.environmentUid && (
+          <Field label="Environment UID" mono>
+            {v.environmentUid}
+          </Field>
+        )}
+      </Stack>
+      <Stack gap={2}>
+        <Text size="xs" fw={600}>
+          Kubernetes
+        </Text>
+        {claim?.claimName && (
+          <Field label="Claim" mono>
+            {claim.namespace}/{claim.claimName}
+          </Field>
+        )}
+        {claim?.claimUid && (
+          <Field label="Claim UID" mono>
+            {claim.claimUid}
+          </Field>
+        )}
+        <Field label="Claim state">{backingState(v)}</Field>
+        <Field label="Storage class">{storageClass(v)}</Field>
+      </Stack>
+    </SimpleGrid>
+  );
+}
+
+function KubernetesSummary({ volume }: { volume: Volume }): JSX.Element {
+  return (
+    <>
+      {backingState(volume)}
+      <Text span inherit c="dimmed">
+        {" · " + storageClass(volume)}
+      </Text>
+    </>
+  );
+}
+
+/** Agentplane's own columns first, then the Kubernetes backing. On a phone every column but the first and the
+ * delete button folds under the volume's ID. */
 function VolumeTableHead({ picking }: { picking: boolean }): JSX.Element {
   return (
     <Table.Thead>
       <Table.Tr>
-        {picking ? <Table.Th>Choose</Table.Th> : <Table.Th>Purpose</Table.Th>}
-        <Table.Th>Volume ID</Table.Th>
-        {!picking && <Table.Th>Pool</Table.Th>}
-        {!picking && <Table.Th>Actions</Table.Th>}
-        <Table.Th ta="right">Capacity</Table.Th>
-        {!picking && <Table.Th>Attachment</Table.Th>}
-        <Table.Th>Storage class</Table.Th>
-        <Table.Th>Layout</Table.Th>
-        <Table.Th>Claim state</Table.Th>
+        {picking && <Table.Th>Choose</Table.Th>}
+        <Table.Th>Volume</Table.Th>
+        {!picking && <Table.Th visibleFrom="sm">Purpose</Table.Th>}
+        <Table.Th visibleFrom="sm" ta="right">
+          Capacity
+        </Table.Th>
+        {!picking && <Table.Th visibleFrom="sm">Attachment</Table.Th>}
+        {!picking && <Table.Th visibleFrom="sm">Sessions</Table.Th>}
+        {!picking && <Table.Th visibleFrom="sm">Pool</Table.Th>}
+        <Table.Th visibleFrom="sm">Layout</Table.Th>
+        <Table.Th visibleFrom="sm">Kubernetes</Table.Th>
+        {!picking && <Table.Th aria-label="Delete" />}
       </Table.Tr>
     </Table.Thead>
   );
+}
+
+/** Deletes one volume, or says why it cannot. */
+function DeleteButton({
+  volume: v,
+  refusal,
+  onDelete,
+}: {
+  volume: Volume;
+  refusal: string | null;
+  onDelete: () => void;
+}): JSX.Element {
+  const label = `${v.deleting ? "Retry deleting" : "Delete"} volume ${v.uid}`;
+  if (refusal === null)
+    return (
+      <Tooltip label={v.deleting ? "Retry deletion" : "Delete volume"} withArrow>
+        <ActionIcon variant="subtle" color="red" aria-label={label} onClick={onDelete}>
+          <IconX aria-hidden="true" />
+        </ActionIcon>
+      </Tooltip>
+    );
+  return (
+    <Explained label={refusal}>
+      {/* Subtle rather than Mantine's filled gray, and leaving hover and taps to the explanation around it. */}
+      <ActionIcon
+        variant="subtle"
+        color="red"
+        disabled
+        aria-label={label}
+        bg="transparent"
+        style={{ pointerEvents: "none" }}
+      >
+        <IconX aria-hidden="true" />
+      </ActionIcon>
+    </Explained>
+  );
+}
+
+const PICKER_COLUMNS = 5;
+const INVENTORY_COLUMNS = 9;
+
+function poolLabel(v: Volume, poolNames: ReadonlyMap<string, string> | undefined): string {
+  if (!v.poolUid) return "Unpooled";
+  return poolNames?.get(v.poolUid) ?? (poolNames ? "Unknown pool · " : "Pool UID · ") + v.poolUid;
 }
 
 function VolumeTable({
@@ -216,6 +514,7 @@ function VolumeTable({
     }
 )): JSX.Element {
   const [query, setQuery] = useState("");
+  const [expanded, toggle] = useExpanded();
   const environments = useRequiredEnvironmentsLive();
   const environmentNames = new Map(
     (environmentInventoryFresh(environments) ? (environments.snapshot ?? []) : []).map(({ uid, name }) => [uid, name])
@@ -272,102 +571,128 @@ function VolumeTable({
       {visible.length === 0 ? (
         <Text size="sm">No matching volumes.</Text>
       ) : (
-        <Table.ScrollContainer minWidth={onPick ? 580 : 780}>
+        <Table.ScrollContainer>
           <Table highlightOnHover aria-label={onPick ? "Available volumes" : "Retained volumes"}>
             <VolumeTableHead picking={onPick !== undefined} />
             <Table.Tbody>
               {visible.map((v) => {
-                const claim = kubernetes(v);
                 const linked = references?.get(v.uid) ?? [];
-                const needsSessions = v.purpose === VolumePurpose.HARNESS_STORE;
+                const environmentName = environmentNames.get(v.environmentUid);
+                const sessions =
+                  v.purpose !== VolumePurpose.HARNESS_STORE ? null : !references && referencesStatus ? (
+                    <Placeholder
+                      waitingFor={referencesStatus.name}
+                      since={referencesStatus.connection.since}
+                      shape="dot"
+                    />
+                  ) : (
+                    linked.map((id) => (
+                      <Anchor
+                        key={id}
+                        size="sm"
+                        component={Link}
+                        to={"/sessions/" + encodeURIComponent(id)}
+                        style={{ display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}
+                      >
+                        <IconLogs aria-hidden="true" />
+                        {sessionNames.get(id) ?? id.slice(0, 8)}
+                      </Anchor>
+                    ))
+                  );
+                const refusal = onDelete ? deletionRefusal(v, references, environmentName) : null;
+                const open = expanded.has(v.uid);
                 return (
-                  <Table.Tr key={v.uid}>
-                    <Table.Td>
-                      {onPick ? (
-                        <Button
-                          size="compact-xs"
-                          variant="light"
-                          aria-label={"Select " + v.uid}
-                          disabled={stale}
-                          onClick={() => onPick(v.uid)}
-                        >
-                          Select
-                        </Button>
-                      ) : (
-                        purposeName(v.purpose)
+                  <Fragment key={v.uid}>
+                    <ExpandingRow open={open} onToggle={() => toggle(v.uid)}>
+                      {onPick && (
+                        <Table.Td>
+                          <Button
+                            size="compact-xs"
+                            variant="light"
+                            aria-label={"Select " + v.uid}
+                            disabled={stale}
+                            onClick={() => onPick(v.uid)}
+                          >
+                            Select
+                          </Button>
+                        </Table.Td>
                       )}
-                    </Table.Td>
-                    <Table.Td>
-                      <details>
-                        <summary style={{ cursor: "pointer", fontFamily: "monospace" }}>{v.uid.slice(0, 8)}</summary>
-                        <Stack gap={2} w="12rem" style={{ overflowWrap: "anywhere" }}>
-                          <Text size="xs">{v.uid}</Text>
-                          {v.poolUid && <Text size="xs">Pool UID: {v.poolUid}</Text>}
-                          {claim?.claimName && (
-                            <Text size="xs">
-                              Claim: {claim.namespace}/{claim.claimName}
+                      <Table.Td>
+                        <RowToggle open={open} onToggle={() => toggle(v.uid)}>
+                          <Text span inherit ff="monospace">
+                            {v.uid.slice(0, 8)}
+                          </Text>
+                        </RowToggle>
+                        <Stack gap={2} hiddenFrom="sm" mt={2}>
+                          <Text size="sm">
+                            {[
+                              ...(onPick ? [] : [purposeName(v.purpose)]),
+                              formatBytes(v.capacityBytes),
+                              ...(onPick ? [] : [poolLabel(v, poolNames)]),
+                              layoutName(v.layout),
+                            ].join(" · ")}
+                          </Text>
+                          {!onPick && (
+                            <Text size="sm" component="div">
+                              {v.environmentUid && !v.deleting && "Attached to "}
+                              <Attachment volume={v} name={environmentName} />
                             </Text>
                           )}
-                          {claim?.claimUid && <Text size="xs">Claim UID: {claim.claimUid}</Text>}
-                          {v.environmentUid && <Text size="xs">Environment UID: {v.environmentUid}</Text>}
+                          {sessions && (!Array.isArray(sessions) || sessions.length > 0) && (
+                            <Group gap="xs">{sessions}</Group>
+                          )}
+                          <Text size="xs" c="dimmed">
+                            Kubernetes · <KubernetesSummary volume={v} />
+                          </Text>
                         </Stack>
-                      </details>
-                    </Table.Td>
-                    {onDelete && (
-                      <Table.Td style={{ overflowWrap: "anywhere" }}>
-                        {!v.poolUid
-                          ? "Unpooled"
-                          : (poolNames?.get(v.poolUid) ?? (poolNames ? "Unknown pool · " : "Pool UID · ") + v.poolUid)}
                       </Table.Td>
-                    )}
-                    {onDelete && (
-                      <Table.Td>
-                        {needsSessions && !references && referencesStatus && (
-                          <Placeholder
-                            waitingFor={referencesStatus.name}
-                            since={referencesStatus.connection.since}
-                            shape="dot"
+                      {!onPick && (
+                        <Table.Td visibleFrom="sm" style={nowrap}>
+                          {purposeName(v.purpose)}
+                        </Table.Td>
+                      )}
+                      <Table.Td visibleFrom="sm" ta="right" style={nowrap}>
+                        {formatBytes(v.capacityBytes)}
+                      </Table.Td>
+                      {!onPick && (
+                        <Table.Td visibleFrom="sm">
+                          <Attachment volume={v} name={environmentName} />
+                        </Table.Td>
+                      )}
+                      {!onPick && (
+                        <Table.Td visibleFrom="sm">
+                          <Stack gap={2} align="flex-start">
+                            {sessions}
+                          </Stack>
+                        </Table.Td>
+                      )}
+                      {!onPick && (
+                        <Table.Td visibleFrom="sm" style={nowrap}>
+                          {poolLabel(v, poolNames)}
+                        </Table.Td>
+                      )}
+                      <Table.Td visibleFrom="sm" style={nowrap}>
+                        {layoutName(v.layout)}
+                      </Table.Td>
+                      <Table.Td visibleFrom="sm" style={nowrap}>
+                        <KubernetesSummary volume={v} />
+                      </Table.Td>
+                      {onDelete && (
+                        <Table.Td w={1}>
+                          <DeleteButton
+                            volume={v}
+                            refusal={refusal ?? (stale ? "Deletion waits for a current volume list." : null)}
+                            onDelete={() => onDelete([v])}
                           />
-                        )}
-                        {linked.map((id) => (
-                          <Anchor
-                            key={id}
-                            display="block"
-                            size="xs"
-                            component={Link}
-                            to={"/sessions/" + encodeURIComponent(id)}
-                            style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
-                          >
-                            <IconLogs aria-hidden="true" />
-                            {sessionNames.get(id) ?? id.slice(0, 8)}
-                          </Anchor>
-                        ))}
-                        {deletable(v, references) && (
-                          <ActionIcon
-                            variant="subtle"
-                            color="red"
-                            disabled={stale}
-                            title={v.deleting ? "Retry deletion" : "Delete volume"}
-                            aria-label={`${v.deleting ? "Retry deleting" : "Delete"} volume ${v.uid}`}
-                            onClick={() => onDelete([v])}
-                          >
-                            <IconX aria-hidden="true" />
-                          </ActionIcon>
-                        )}
-                      </Table.Td>
+                        </Table.Td>
+                      )}
+                    </ExpandingRow>
+                    {open && (
+                      <DetailsRow columns={onPick ? PICKER_COLUMNS : INVENTORY_COLUMNS}>
+                        <VolumeDetails volume={v} />
+                      </DetailsRow>
                     )}
-                    <Table.Td ta="right" style={{ whiteSpace: "nowrap" }}>
-                      {formatBytes(v.capacityBytes)}
-                    </Table.Td>
-                    {!onPick && (
-                      <Table.Td>
-                        <Attachment volume={v} name={environmentNames.get(v.environmentUid)} />
-                      </Table.Td>
-                    )}
-                    <Table.Td>{storageClass(v)}</Table.Td>
-                    <Table.Td>{layoutName(v.layout)}</Table.Td>
-                    <Table.Td>{backingState(v)}</Table.Td>
-                  </Table.Tr>
+                  </Fragment>
                 );
               })}
             </Table.Tbody>
@@ -537,33 +862,35 @@ export function VolumesPage(): JSX.Element {
         <Stack gap="xs">
           {/* Where the list's search goes, so the table does not move when the list arrives. */}
           <TextInput type="search" aria-label="Search volumes" placeholder="Search volumes" disabled />
-          <Table.ScrollContainer minWidth={780}>
+          <Table.ScrollContainer>
             <Table aria-label="Retained volumes">
               <VolumeTableHead picking={false} />
               <Placeholder
                 waitingFor={status.name}
                 since={status.connection.since}
                 shape="table"
-                columns={8}
+                columns={INVENTORY_COLUMNS}
                 count={3}
                 row={(width) => (
                   <>
                     <Table.Td>
-                      <SkeletonText width="80%" />
-                    </Table.Td>
-                    <Table.Td>
                       <SkeletonText width="5rem" />
+                      <Stack gap={2} hiddenFrom="sm" mt={2}>
+                        <SkeletonText width={width} />
+                        <SkeletonText width="40%" />
+                        <SkeletonText size="xs" width="60%" />
+                      </Stack>
                     </Table.Td>
-                    <Table.Td>
+                    {Array.from({ length: INVENTORY_COLUMNS - 2 }, (_, index) => (
+                      <Table.Td key={index} visibleFrom="sm">
+                        <SkeletonText width={width} />
+                      </Table.Td>
+                    ))}
+                    <Table.Td w={1}>
                       <SkeletonOf>
                         <ActionIcon variant="subtle" />
                       </SkeletonOf>
                     </Table.Td>
-                    {Array.from({ length: 5 }, (_, index) => (
-                      <Table.Td key={index}>
-                        <SkeletonText width={width} />
-                      </Table.Td>
-                    ))}
                   </>
                 )}
               />

@@ -544,7 +544,7 @@ It disables creation when no pools are configured. The inventory gets the
 StorageClass from the Kubernetes backing, including for unassigned Volumes.
 
 The Volumes page (/volumes) lists storage pools with their backend, storage
-class, requested capacity and ceiling. A missing ceiling means unlimited;
+class, requested capacity and ceiling. A missing ceiling means unlimited, shown as ∞;
 zero blocks allocations. Expand a pool for its UID and exact byte counts.
 The snapshot refreshes when watched pool membership changes or the operator
 clicks **Refresh pools**. A failed read removes the totals. Volume rows match
@@ -553,9 +553,17 @@ distinguish unpooled volumes from unknown pool UIDs. Search includes pool
 names and UIDs. Volume management works independently of the pool read.
 
 The page watches all retained volumes,
-including attached and deleting ones, with links to the attached Environments. Only the inventory
-offers deletion. An unattached volume with a pinned pending, bound, lost or missing claim can be
-deleted after confirming its full ID and storage details. The service rechecks attachment and claim
+including attached and deleting ones, with links to the attached Environments and to the Sessions
+that keep each harness store. Agentplane's columns (purpose, capacity, attachment, Sessions, pool,
+layout) come before the Kubernetes claim state and storage class. On a phone they fold under the
+volume's ID. Tapping or clicking a row anywhere outside its links and controls expands it: its
+Agentplane IDs, then its Kubernetes claim. An unattached volume whose claim a launch cannot mount
+reads **Not attached** with a warning mark that says why on hover, focus or tap.
+
+Only the inventory offers deletion. Every row has a delete button. An unattached volume with a
+pinned pending, bound, lost or missing claim can be deleted after confirming its full ID and storage
+details, unless it is a harness store that a retained Session keeps. Otherwise the button is
+disabled, and hovering, focusing or tapping it says why. The service rechecks attachment and claim
 ownership. The watch updates and removes individual rows, preserving search and expanded details.
 While reconnecting, the last complete inventory remains visible and deletion is disabled until
 the replacement snapshot is complete. The page offers an explicit retry for unfinished deletions,
