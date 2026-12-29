@@ -51,6 +51,7 @@ async def pod_cases(
 
 
 @pytest.mark.parametrize("case", SCENARIOS, ids=lambda case: "test_" + case.__name__)
+@pytest.mark.case_timeout(600)
 async def test_pod_scenarios(case: Scenario, pod_cases: CaseBatch, request: pytest.FixtureRequest) -> None:
     await pod_cases.report(request)
 
