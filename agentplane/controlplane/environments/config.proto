@@ -55,10 +55,15 @@ message Settings {
   ];
 
   // Bounds the initial Runtime binding and silence between gateway observations.
-  // Omitted in pre-rollout settings files: 30s.
-  google.protobuf.Duration runtime_watch_heartbeat_timeout = 13 [(buf.validate.field).duration.gt = {}];
-  // Bounds each gateway Quiesce call. Omitted in pre-rollout settings files: 30s.
-  google.protobuf.Duration quiesce_timeout = 14 [(buf.validate.field).duration.gt = {}];
+  google.protobuf.Duration runtime_watch_heartbeat_timeout = 13 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  // Bounds each gateway Quiesce call.
+  google.protobuf.Duration quiesce_timeout = 14 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
 
   // ConfigMap in `namespace` with Agentplane's part of an Environment Pod, read at each start (internal/kubernetessetup).
   // Do not mount it: Reloader would restart this Deployment, and reset idle timers, on every new image.
@@ -183,7 +188,7 @@ message EnvironmentService {
   RuntimeProxy runtime_proxy = 10;
   // Absent reports no resource measurements.
   ResourceMetrics resource_metrics = 11;
-  agentplane.sandboxes.runtimeconfig.Catalog runtime_catalog = 12;
+  agentplane.environments.runtimeconfig.Catalog runtime_catalog = 12;
   // Exact service SPIFFE IDs allowed to create, get, list and delete Volumes.
   // No watch, pool or Environment authority. Managers already have this access.
   repeated string volume_managers = 22 [(buf.validate.field).repeated = {

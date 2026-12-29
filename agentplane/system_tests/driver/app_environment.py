@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator, Callable, Coroutine
 from contextlib import AsyncExitStack, aclosing, asynccontextmanager
 from datetime import datetime
 from types import TracebackType
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 # gazelle:include_dep @pypi//protobuf
 import httpx
@@ -41,14 +41,22 @@ from agentplane.system_tests.driver.identity import (
 from agentplane.system_tests.driver.native_platform import create_spec, native_environment_client
 from agentplane.system_tests.driver.runtime_kind import RunnerCredentialKind, runner_credential_kind
 from agentplane.system_tests.driver.tracing import tracer
-from agentplane.system_tests.vm import boot_rcu
-from agentplane.system_tests.vm.launcher_topology import assert_admitted_launcher_topology
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
+
+
+class VMReadiness(Protocol):
+    """Only VM-capable suites need access to the host and KubeVirt launcher."""
+
+    async def check_launcher(self, cluster: Cluster, view: environment_service_pb2.EnvironmentDescriptor) -> None: ...
+
+    def capture_failure(
+        self, cluster: Cluster, view: environment_service_pb2.EnvironmentDescriptor, error: EnvironmentNotReadyError
+    ) -> None: ...
 
 
 @asynccontextmanager
 async def environment_scope(
-    cluster: Cluster, client: Client, phase_tracer: trace.Tracer
+    cluster: Cluster, client: Client, phase_tracer: trace.Tracer, *, vm: VMReadiness | None = None
 ) -> AsyncIterator[Environments]:
     """Own every Environment created in this scope, including one that never becomes ready."""
     async with AsyncExitStack() as cleanup:
@@ -65,15 +73,8 @@ async def environment_scope(
 
             async def release_one(target: identity_pb2.EnvironmentTarget) -> None:
                 failed_readiness = failed_vm_readiness.get(target.uid)
-                if failed_readiness is not None:
-                    view, readiness_error = failed_readiness
-                    try:
-                        path = boot_rcu.capture_readiness_failure(
-                            view, undeclared_outputs_dir() / "vm-artifacts", namespace=cluster.namespace
-                        )
-                        readiness_error.add_note(f"Passive host QEMU readiness snapshot: {path}")
-                    except Exception as diagnostic_error:
-                        readiness_error.add_note(f"Passive host QEMU readiness snapshot failed: {diagnostic_error!r}")
+                if failed_readiness is not None and vm is not None:
+                    vm.capture_failure(cluster, *failed_readiness)
                 await suspend_and_delete(cluster, client, target.name, target.uid)
 
             if isinstance(exc, asyncio.CancelledError):
@@ -183,7 +184,11 @@ async def environment_scope(
                         f"VM Environment {view.name} ({view.uid}) reached Ready without a launcher Pod identity",
                         last_view=view,
                     )
-                await assert_admitted_launcher_topology(cluster, view.name, view.uid, view.kubernetes_diagnostics.pod)
+                if vm is None:
+                    raise EnvironmentNotReadyError(
+                        f"Pod-only scope received a VM binding for {view.name} ({view.uid})", last_view=view
+                    )
+                await vm.check_launcher(cluster, view)
             return view
 
         yield create

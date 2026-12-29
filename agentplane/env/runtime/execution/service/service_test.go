@@ -531,7 +531,7 @@ func stalledProbe() (http.Handler, <-chan struct{}) {
 func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
 	config := Config{EnvironmentUID: "test-sandbox-uid", IncarnationUID: "test-incarnation"}
 	scope := &executorpb.ExecutionScope{
-		Destination: &identitypb.SandboxDestination{
+		Destination: &identitypb.EnvironmentDestination{
 			Target: &identitypb.EnvironmentTarget{Uid: config.EnvironmentUID},
 		}, ExpectedIncarnationUid: config.IncarnationUID, Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "test-session"},
 	}
@@ -627,7 +627,7 @@ func TestExactExecutionDestination(t *testing.T) {
 	config := Config{EnvironmentUID: "uid", IncarnationUID: "pod"}
 	scope := &executorpb.ExecutionScope{
 		Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "session"}, ExpectedIncarnationUid: "pod",
-		Destination: &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: "uid"}},
+		Destination: &identitypb.EnvironmentDestination{Target: &identitypb.EnvironmentTarget{Uid: "uid"}},
 	}
 	if err := config.admit(t.Context(), scope); err != nil {
 		t.Fatal(err)

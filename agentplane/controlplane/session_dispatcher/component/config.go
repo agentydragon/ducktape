@@ -36,7 +36,6 @@ func (c Config) DatabasePoolLimits() (maxOpen, maxIdle int) {
 }
 
 func (c Config) DatabaseURL() string   { return c.databaseURL }
-func (c Config) Namespace() string     { return c.settings.GetSandboxNamespace() }
 func (c Config) ListenAddress() string { return c.settings.GetRpc().GetListenAddress() }
 
 func LoadConfig() (Config, error) {

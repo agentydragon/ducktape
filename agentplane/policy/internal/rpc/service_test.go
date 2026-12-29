@@ -381,14 +381,14 @@ func TestPolicyWritesAreDeniedToCallersOutsideTheWriterAllowlist(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			api, _ := fixtureWithWriters(
 				t, tc.writers,
-				testEnvironment("worker", "sandbox-uid"), testIdentity("agent-worker"), policySet("base"),
+				testEnvironment("worker", "environment-uid"), testIdentity("agent-worker"), policySet("base"),
 			)
 			grant := &policypb.GrantIdentityPolicyBindingRequest{IdentityName: "agent-worker", IdentityUid: "uid-agent-worker", PolicySets: []string{"base"}}
 			if _, err := api[tc.caller].GrantIdentityPolicyBinding(testContext(t), grant); status.Code(err) != codes.PermissionDenied {
 				t.Fatalf("grant: %v", err)
 			}
-			revoke := &policypb.RevokeSandboxPolicyBindingRequest{EnvironmentUid: "sandbox-uid", BindingName: "grant", BindingUid: "binding-uid"}
-			if _, err := api[tc.caller].RevokeSandboxPolicyBinding(testContext(t), revoke); status.Code(err) != codes.PermissionDenied {
+			revoke := &policypb.RevokeEnvironmentPolicyBindingRequest{EnvironmentUid: "environment-uid", BindingName: "grant", BindingUid: "binding-uid"}
+			if _, err := api[tc.caller].RevokeEnvironmentPolicyBinding(testContext(t), revoke); status.Code(err) != codes.PermissionDenied {
 				t.Fatalf("revoke: %v", err)
 			}
 		})
@@ -446,7 +446,7 @@ func TestRevokeRejectsStaleOrOwnedBindings(t *testing.T) {
 			if bindingUID == "" {
 				bindingUID = seed.UID.String()
 			}
-			_, err := api["app"].RevokeSandboxPolicyBinding(testContext(t), &policypb.RevokeSandboxPolicyBindingRequest{
+			_, err := api["app"].RevokeEnvironmentPolicyBinding(testContext(t), &policypb.RevokeEnvironmentPolicyBindingRequest{
 				EnvironmentUid: uid, BindingName: "operator-grant", BindingUid: bindingUID,
 			})
 			if status.Code(err) != codes.Aborted {
@@ -1419,9 +1419,13 @@ func TestWatchEnvironmentCredentialReadiness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	watch := func(ownerUID string) grpc.ServerStreamingClient[policypb.WatchSandboxWorkloadIdentityResponse] {
+	watch := func(ownerUID string, legacy bool) grpc.ServerStreamingClient[policypb.WatchEnvironmentWorkloadIdentityResponse] {
 		t.Helper()
-		stream, err := client.WatchSandboxWorkloadIdentity(ctx, &policypb.WatchSandboxWorkloadIdentityRequest{
+		open := client.WatchEnvironmentWorkloadIdentity
+		if legacy {
+			open = client.WatchSandboxWorkloadIdentity
+		}
+		stream, err := open(ctx, &policypb.WatchEnvironmentWorkloadIdentityRequest{
 			Owner: &policypb.WorkloadRegistrationOwner{Namespace: record.Namespace, Name: record.Name, EnvironmentUid: ownerUID},
 		})
 		if err != nil {
@@ -1429,14 +1433,14 @@ func TestWatchEnvironmentCredentialReadiness(t *testing.T) {
 		}
 		return stream
 	}
-	check := func(stream grpc.ServerStreamingClient[policypb.WatchSandboxWorkloadIdentityResponse], wantSubject string, ready bool) {
+	check := func(stream grpc.ServerStreamingClient[policypb.WatchEnvironmentWorkloadIdentityResponse], wantSubject string, ready bool) {
 		t.Helper()
 		frame, err := stream.Recv()
 		if err != nil || frame.GetSubject().GetUid() != wantSubject || frame.GetCredentialReady() != ready {
 			t.Fatalf("watch = %v, %v, want subject %q and ready %t", frame, err, wantSubject, ready)
 		}
 	}
-	stream := watch(uid)
+	stream := watch(uid, false)
 	check(stream, subject.UID, false)
 	if err := state.policies.ReportWorkloadRegistration(ctx, record, registration.Status{
 		ObservedGeneration: record.Generation, CredentialID: "0123456789abcdef0123456789abcdef", SecretName: "svid-sandbox",
@@ -1445,8 +1449,8 @@ func TestWatchEnvironmentCredentialReadiness(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(stream, subject.UID, true)
-	check(watch(uid), subject.UID, true)
-	check(watch("00000000-0000-0000-0000-000000000014"), "", false)
+	check(watch(uid, true), subject.UID, true)
+	check(watch("00000000-0000-0000-0000-000000000014", false), "", false)
 	// Rebinding leaves the previous generation's status in place.
 	bound, err := state.policies.WorkloadRegistration(ctx, record.Namespace, record.Name)
 	if err != nil {
@@ -1469,22 +1473,22 @@ func TestRevokeEnvironmentGrantByUID(t *testing.T) {
 	stored.Labels = map[string]string{resolution.IdentityUIDLabel: identity.UID}
 	seedPolicy(t, state.policies, seed)
 	client := api["app"]
-	req := &policypb.RevokeSandboxPolicyBindingRequest{EnvironmentUid: env.uid, BindingUid: seed.UID.String()}
+	req := &policypb.RevokeEnvironmentPolicyBindingRequest{EnvironmentUid: env.uid, BindingUid: seed.UID.String()}
 	_, err := client.RevokeIdentityPolicyBinding(ctx, &policypb.RevokeIdentityPolicyBindingRequest{IdentityUid: identity.UID, BindingUid: req.BindingUid})
 	wantCode(t, "Identity cannot revoke an Environment grant", err, codes.Aborted)
 	env.identityUID = uuid.NewString()
 	state.environments.record(env)
-	_, err = client.RevokeSandboxPolicyBinding(ctx, req)
+	_, err = client.RevokeEnvironmentPolicyBinding(ctx, req)
 	wantCode(t, "stale Identity UID despite matching name", err, codes.NotFound)
 	env.identity, env.identityUID = "", identity.UID
 	state.environments.record(env)
 	req.EnvironmentUid = uuid.NewString()
-	_, err = client.RevokeSandboxPolicyBinding(ctx, req)
+	_, err = client.RevokeEnvironmentPolicyBinding(ctx, req)
 	wantCode(t, "another Environment", err, codes.Aborted)
 	req.EnvironmentUid = env.uid
-	if _, err = client.RevokeSandboxPolicyBinding(ctx, req); err != nil {
+	if _, err = client.RevokeEnvironmentPolicyBinding(ctx, req); err != nil {
 		t.Fatal(err)
 	}
-	_, err = client.RevokeSandboxPolicyBinding(ctx, req)
+	_, err = client.RevokeEnvironmentPolicyBinding(ctx, req)
 	wantCode(t, "already revoked", err, codes.NotFound)
 }

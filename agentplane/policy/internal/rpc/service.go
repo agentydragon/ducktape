@@ -159,7 +159,7 @@ var (
 		policypb.PolicyService_GetIdentity_FullMethodName,
 	}
 	writerServiceMethods = []string{
-		policypb.PolicyService_RevokeSandboxPolicyBinding_FullMethodName,
+		policypb.PolicyService_RevokeEnvironmentPolicyBinding_FullMethodName,
 		policypb.PolicyService_DeleteIdentity_FullMethodName,
 		policypb.PolicyService_CreateIdentity_FullMethodName,
 		policypb.PolicyService_GrantIdentityPolicyBinding_FullMethodName,
@@ -236,6 +236,7 @@ func (s *Service) Methods() (auth.Methods, error) {
 		policypb.PolicyService_EnsureStandingWorkloadRegistration_FullMethodName:  standingWriter,
 		policypb.PolicyService_RevokeStandingWorkloadRegistration_FullMethodName:  standingWriter,
 		policypb.PolicyService_InspectWorkloadRegistration_FullMethodName:         workloadWriter,
+		policypb.PolicyService_WatchEnvironmentWorkloadIdentity_FullMethodName:    environmentWorkloadWriter,
 		policypb.PolicyService_WatchSandboxWorkloadIdentity_FullMethodName:        environmentWorkloadWriter,
 		policypb.PolicyService_EnsureWorkloadRegistration_FullMethodName:          workloadWriter,
 		policypb.PolicyService_RevokeWorkloadRegistration_FullMethodName:          environmentWorkloadWriter,

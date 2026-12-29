@@ -678,7 +678,7 @@ func TestExecCommandExpectedIncarnationDoesNotRevealUIDOnAuthorizationFailure(t 
 func resumedExecutorStore(t *testing.T, api protocol.APIStyle) (*sessionstore.Store, sessionstore.Owner, *sessionconfig.Configuration) {
 	t.Helper()
 	store := storetest.New(t, integrationDatabase)
-	request := &sessionconfig.Configuration{SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"}, Executor: &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: "environment-uid"}}, ExpectedIncarnationUid: "original"}
+	request := &sessionconfig.Configuration{SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"}, Executor: &identitypb.EnvironmentDestination{Target: &identitypb.EnvironmentTarget{Uid: "environment-uid"}}, ExpectedIncarnationUid: "original"}
 	session, err := storetest.CreateSession(t, store, request, peertls.SessionsURI, api)
 	if err != nil {
 		t.Fatal(err)
@@ -703,7 +703,7 @@ func resumedStoreWithRetainedSession(t *testing.T) (*sessionstore.Store, session
 
 func changedIncarnationStatus(t *testing.T, environmentUID, incarnationUID string) *status.Status {
 	t.Helper()
-	st, err := status.New(codes.FailedPrecondition, "Environment incarnation changed").WithDetails(&executorpb.SandboxIncarnationChanged{SandboxUid: environmentUID, IncarnationUid: incarnationUID})
+	st, err := status.New(codes.FailedPrecondition, "Environment incarnation changed").WithDetails(&executorpb.EnvironmentIncarnationChanged{EnvironmentUid: environmentUID, IncarnationUid: incarnationUID})
 	if err != nil {
 		t.Fatal(err)
 	}

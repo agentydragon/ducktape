@@ -88,7 +88,7 @@ func newSVIDFixture(t *testing.T) (workloadauthtesting.Workload, auth.Methods, *
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = policyConnection.Close() })
-	svids, err := policyservice.SVIDResolver(policypb.NewPolicyServiceClient(policyConnection), namespaces, policy.View())
+	svids, err := policyservice.PolicyScopedSVIDResolver(policypb.NewPolicyServiceClient(policyConnection), policy.View())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,18 +213,22 @@ func TestSVIDListenerNeverAcceptsBearerOrDelegationWithoutItsOwnGrant(t *testing
 	if _, err := client.ListSessions(delegationContext, &dispatcherpb.ListSessionsRequest{}); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("certificate and delegation call = %v, want Unauthenticated", err)
 	}
-	invalidRuntimeURI := "spiffe://agentplane/" + workloadTestNamespace + "/missing-environment/credential"
-	invalidClient := ca.Issue(t, invalidRuntimeURI)
-	invalidClientTLS, err := invalidClient.ClientTLSConfig(peertls.SessionDispatcherURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	invalidClientConn := grpcserver.NewClient(t, serverAddr, grpc.WithTransportCredentials(credentials.NewTLS(invalidClientTLS)), grpc.WithNoProxy())
-	if _, err := dispatcherpb.NewSessionDispatcherServiceClient(invalidClientConn).ListSessions(ctx, &dispatcherpb.ListSessionsRequest{}); status.Code(err) != codes.Unauthenticated {
-		t.Fatalf("invalid SVID without bearer = %v, want Unauthenticated", err)
-	}
-	if _, err := dispatcherpb.NewSessionDispatcherServiceClient(invalidClientConn).ListSessions(bearerContext, &dispatcherpb.ListSessionsRequest{}); status.Code(err) != codes.Unauthenticated {
-		t.Fatalf("invalid SVID with retired bearer = %v, want Unauthenticated", err)
+	for _, invalidRuntimeURI := range []string{
+		"spiffe://agentplane/" + workloadTestNamespace + "/missing-environment/credential",
+		"spiffe://agentplane/unserved/test-runner/00000000000000000000000000000001",
+	} {
+		invalidClient := ca.Issue(t, invalidRuntimeURI)
+		invalidClientTLS, err := invalidClient.ClientTLSConfig(peertls.SessionDispatcherURI)
+		if err != nil {
+			t.Fatal(err)
+		}
+		invalidClientConn := grpcserver.NewClient(t, serverAddr, grpc.WithTransportCredentials(credentials.NewTLS(invalidClientTLS)), grpc.WithNoProxy())
+		if _, err := dispatcherpb.NewSessionDispatcherServiceClient(invalidClientConn).ListSessions(ctx, &dispatcherpb.ListSessionsRequest{}); status.Code(err) != codes.Unauthenticated {
+			t.Fatalf("invalid SVID without bearer = %v, want Unauthenticated", err)
+		}
+		if _, err := dispatcherpb.NewSessionDispatcherServiceClient(invalidClientConn).ListSessions(bearerContext, &dispatcherpb.ListSessionsRequest{}); status.Code(err) != codes.Unauthenticated {
+			t.Fatalf("invalid SVID with retired bearer = %v, want Unauthenticated", err)
+		}
 	}
 	if probe.calls != 1 {
 		t.Fatalf("handler calls = %d, want only the valid SVID call", probe.calls)

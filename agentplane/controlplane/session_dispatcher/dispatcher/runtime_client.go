@@ -20,21 +20,10 @@ import (
 
 // HarnessHostClient reaches Environment-hosted harnesses through the Runtime gateway.
 type HarnessHostClient struct {
-	Namespace string
-	Timeout   time.Duration
+	Timeout time.Duration
 	// GatewayTLS pins the Runtime Gateway server SVID and presents the Sessions role SVID.
-	GatewayTLS *peertls.ClientTLS
-	// A template of `{namespace}`, defaulting to the Runtime gateway when empty. It can also
-	// be a fixed target for host-process integration tests.
-	TargetTemplate string
-}
-
-func (r *HarnessHostClient) target() string {
-	template := r.TargetTemplate
-	if template == "" {
-		template = "runtime-gateway.{namespace}.svc:8082"
-	}
-	return environmentruntimeclient.ExpandTarget(template, r.Namespace)
+	GatewayTLS    *peertls.ClientTLS
+	GatewayTarget string
 }
 
 // A resolved host owns the transport for both commands and activity watches.
@@ -54,7 +43,7 @@ func (r *HarnessHostClient) proxyTarget(environment EnvironmentSnapshot) (harnes
 		return harnessHostTarget{}, errors.New("HarnessHost requires Runtime Gateway credentials")
 	}
 	return harnessHostTarget{
-		address: r.target(), tls: r.GatewayTLS,
+		address: r.GatewayTarget, tls: r.GatewayTLS,
 		metadata: metadata.Pairs(environmentruntimeclient.EnvironmentUIDMetadataKey, environment.UID), timeout: r.Timeout,
 	}, nil
 }

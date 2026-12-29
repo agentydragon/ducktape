@@ -60,12 +60,21 @@ func SVIDResolver(policy Lookup, namespaces []string, labels auth.IdentityUIDRea
 	return auth.NewSVIDResolverWithRecords(records)
 }
 
+// PolicyScopedSVIDResolver accepts the service's full workload reader grant.
+// PolicyService checks the authenticated caller's scope before resolving the credential.
+func PolicyScopedSVIDResolver(policy Lookup, labels auth.IdentityUIDReader) (*auth.SVIDResolver, error) {
+	if policy == nil || labels == nil {
+		return nil, errors.New("workload resolution needs PolicyService and an Identity directory")
+	}
+	return auth.NewSVIDResolverWithRecords(&client{policy: policy, labels: labels})
+}
+
 func (c *client) Resolve(ctx context.Context, leaf *x509.Certificate) (resolver.Peer, error) {
 	id, err := resolver.WorkloadIDFromCertificate(leaf)
 	if err != nil {
 		return resolver.Peer{}, err
 	}
-	if !slices.Contains(c.namespaces, id.Namespace) {
+	if c.namespaces != nil && !slices.Contains(c.namespaces, id.Namespace) {
 		return resolver.Peer{}, fmt.Errorf("%w: namespace %q is not served", resolver.ErrRefused, id.Namespace)
 	}
 	uri, _ := id.URI() // WorkloadIDFromCertificate accepted the canonical URI.

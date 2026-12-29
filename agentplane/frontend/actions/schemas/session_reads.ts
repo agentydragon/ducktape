@@ -6,13 +6,13 @@ const session = z.strictObject({ session_id: id });
 type Session = { session_id: string };
 
 export const sessionReads: {
-  get_session: z.ZodType<Session>;
-  get_dispatch: z.ZodType<{ command_id: string }>;
-  list_sessions: z.ZodType<{ limit?: number | undefined; page_token?: string | undefined }>;
+  GetSession: z.ZodType<Session>;
+  GetDispatch: z.ZodType<{ command_id: string }>;
+  ListSessions: z.ZodType<{ limit?: number | undefined; page_token?: string | undefined }>;
 } = {
-  get_session: session,
-  get_dispatch: z.strictObject({ command_id: id }),
-  list_sessions: z.strictObject({
+  GetSession: session,
+  GetDispatch: z.strictObject({ command_id: id }),
+  ListSessions: z.strictObject({
     limit: z.int().min(0).max(100).optional(),
     page_token: z.string().optional(),
   }),
@@ -44,13 +44,13 @@ export type EventsRead = Page & {
 };
 
 export const historyReads: {
-  get_session_summary: z.ZodType<Session>;
-  read_session_events: z.ZodType<EventsRead>;
-  list_session_turns: z.ZodType<Session & { limit: number; before_turn_id?: string | undefined }>;
+  GetSessionSummary: z.ZodType<Session>;
+  ReadSessionEvents: z.ZodType<EventsRead>;
+  ListSessionTurns: z.ZodType<Session & { limit: number; before_turn_id?: string | undefined }>;
   wait_for_turn: z.ZodType<Page & { wait_seconds: number }>;
 } = {
-  get_session_summary: session,
-  read_session_events: session.extend({
+  GetSessionSummary: session,
+  ReadSessionEvents: session.extend({
     after_cursor,
     before_cursor: cursor.optional(),
     turns: z.strictObject({ turn_ids: z.array(id).min(1).max(20) }).optional(),
@@ -80,7 +80,7 @@ export const historyReads: {
       })
       .optional(),
   }),
-  list_session_turns: session.extend({ limit: z.int().min(1).max(100), before_turn_id: id.optional() }),
+  ListSessionTurns: session.extend({ limit: z.int().min(1).max(100), before_turn_id: id.optional() }),
   wait_for_turn: session.extend({ after_cursor, wait_seconds: z.number().positive().max(30) }),
 };
 

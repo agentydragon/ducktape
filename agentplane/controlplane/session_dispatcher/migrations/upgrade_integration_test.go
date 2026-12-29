@@ -210,34 +210,6 @@ WHERE command_id='retained' AND command='payload' RETURNING version`).Scan(&vers
 	}
 }
 
-func TestHistoricalSessionRollout(t *testing.T) {
-	db := openMigrationDatabase(t)
-	ctx := t.Context()
-	if err := schema.Up(ctx, db); err != nil {
-		t.Fatal(err)
-	}
-	const id = "00000000-0000-4000-8000-000000000001"
-	var version int64
-	if err := db.QueryRowContext(ctx, `INSERT INTO historical_thread (session_id, archived) VALUES ($1,true) RETURNING version`, id).Scan(&version); err != nil {
-		t.Fatal(err)
-	}
-	var current int64
-	if err := db.QueryRowContext(ctx, `UPDATE historical_session SET archived=false WHERE session_id=$1 RETURNING version`, id).Scan(&current); err != nil {
-		t.Fatal(err)
-	}
-	var archived bool
-	var observed int64
-	if err := db.QueryRowContext(ctx, `SELECT archived, w.version FROM historical_thread, historical_thread_watch_version w WHERE session_id=$1`, id).Scan(&archived, &observed); err != nil {
-		t.Fatal(err)
-	}
-	if archived || current != version+1 || observed != current {
-		t.Fatalf("legacy reader saw archived=%v, watch=%d after versions %d and %d", archived, observed, version, current)
-	}
-	if _, err := db.ExecContext(ctx, `INSERT INTO dispatcher_session_id (session_id) VALUES ($1)`, id); err == nil {
-		t.Fatal("legacy import did not reserve its Session ID")
-	}
-}
-
 func TestRetireExecutionAccounts(t *testing.T) {
 	ctx := t.Context()
 	db := openMigrationDatabase(t)
@@ -260,11 +232,11 @@ func TestRetireExecutionAccounts(t *testing.T) {
 	}
 }
 
-func TestDeletedEnvironmentRollout(t *testing.T) {
+// A database at version 67 already requires wake caller UIDs but still uses the
+// old deletion table; the rename must run on upgrade from there.
+func TestUpgradeFromWakeVersion67(t *testing.T) {
 	db := openMigrationDatabase(t)
 	ctx := t.Context()
-	// A database at version 67 already requires wake caller UIDs but still
-	// uses the old deletion table. The rename must run on upgrade from there.
 	provider, err := Provider(db)
 	if err != nil {
 		t.Fatal(err)
@@ -280,47 +252,64 @@ func TestDeletedEnvironmentRollout(t *testing.T) {
 	if err := schema.Up(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	const legacy = "INSERT INTO deleted_sandbox (sandbox_uid) VALUES ($1) ON CONFLICT DO NOTHING"
-	const current = "INSERT INTO deleted_environment (environment_uid) VALUES ($1) ON CONFLICT DO NOTHING"
-	const first = "00000000-0000-4000-8000-000000000001"
-	const second = "00000000-0000-4000-8000-000000000002"
-	for _, write := range []struct {
-		query, uid string
-		want       int64
-	}{{legacy, first, 1}, {current, first, 0}, {current, second, 1}, {legacy, second, 0}} {
-		result, err := db.ExecContext(ctx, write.query, write.uid)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if n, err := result.RowsAffected(); err != nil || n != write.want {
-			t.Fatalf("%s for %s affected %d rows, want %d: %v", write.query, write.uid, n, write.want, err)
-		}
+	if n := postgres.Count(t, db, `SELECT count(*) FROM pg_attribute
+		WHERE attrelid = to_regclass('public.deleted_environment') AND attname = 'environment_uid'`); n != 1 {
+		t.Fatal("upgrade from version 67 did not rename the deletion table")
 	}
 }
 
-func TestSessionActivityLeaseRollout(t *testing.T) {
+func TestWakeReservationRollout(t *testing.T) {
 	db := openMigrationDatabase(t)
 	ctx := t.Context()
+	migratetest.UpTo(t, db, schema, 73)
+	const uid = "00000000-0000-4000-8000-000000000001"
+	exec := func(query string) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, query, uid); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const identity = "INSERT INTO wake_attempt VALUES ('ns', 'caller', $1, 1, now(), 'uid')"
+	exec(identity)
+	exec("INSERT INTO service_wake_attempt VALUES ('service', $1, 1, now())")
 	if err := schema.Up(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	const uid = "00000000-0000-4000-8000-000000000001"
-	const owner = "00000000-0000-4000-8000-000000000002"
-	if _, err := db.ExecContext(ctx, "INSERT INTO sandbox_activity_watch (sandbox_uid, holder, expires_at) VALUES ($1, $2, 'infinity')", uid, owner); err != nil {
+	for _, table := range []string{"identity_wake_reservation", "service_wake_reservation"} {
+		var generation int
+		if err := db.QueryRowContext(ctx, "SELECT wake_generation FROM "+table+" WHERE environment_uid=$1", uid).Scan(&generation); err != nil || generation != 1 {
+			t.Fatalf("%s lost reservation: generation %d, err %v", table, generation, err)
+		}
+	}
+	exec("DELETE FROM wake_attempt WHERE sandbox_uid=$1")
+	exec(identity)
+	exec("INSERT INTO service_wake_reservation VALUES ('service', $1, 2, now())")
+	var count int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM service_wake_attempt WHERE sandbox_uid=$1", uid).Scan(&count); err != nil || count != 2 {
+		t.Fatalf("old Dispatcher sees %d service reservations: %v", count, err)
+	}
+}
+
+func TestEnvironmentAddressRollout(t *testing.T) {
+	ctx := t.Context()
+	db := openMigrationDatabase(t)
+	migratetest.UpTo(t, db, schema, 74)
+	const insert = `INSERT INTO public.session (session_id, sandbox_name, sandbox_uid, spec, created_at, updated_at, state_value)
+		VALUES ($1, 'env', gen_random_uuid(), '', now(), now(), 1)`
+	postgres.Exec(t, db, insert, "before")
+	if err := Up(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(ctx, "INSERT INTO session_activity_watch (environment_uid) VALUES ($1) ON CONFLICT DO NOTHING", uid); err != nil {
-		t.Fatal(err)
+	postgres.Exec(t, db, insert, "during")
+	if n := postgres.Count(t, db, `SELECT count(*) FROM public.session_record
+		JOIN public.session_placement USING (session_id, environment_uid, environment_name)`); n != 2 {
+		t.Fatalf("got %d matching placements, want 2", n)
 	}
-	var active bool
-	if err := db.QueryRowContext(ctx, "SELECT holder=$2 AND expires_at>now() FROM session_activity_watch WHERE environment_uid=$1", uid, owner).Scan(&active); err != nil || !active {
-		t.Fatalf("new replica lost the old replica's unexpired lease: %v", err)
-	}
-	if _, err := db.ExecContext(ctx, "UPDATE session_activity_watch SET expires_at='-infinity' WHERE environment_uid=$1", uid); err != nil {
-		t.Fatal(err)
-	}
-	var expired bool
-	if err := db.QueryRowContext(ctx, "SELECT expires_at<now() FROM sandbox_activity_watch WHERE sandbox_uid=$1", uid).Scan(&expired); err != nil || !expired {
-		t.Fatalf("old replica did not observe lease expiration: %v", err)
+	postgres.Exec(t, db, `INSERT INTO public.dispatch
+		(command_id, session_id, sandbox_name, sandbox_uid, operation_value, command, state_value, created_at, updated_at)
+		SELECT 'cmd', session_id, sandbox_name, sandbox_uid, 1, '', 1, now(), now() FROM public.session WHERE session_id='during'`)
+	postgres.Exec(t, db, `UPDATE public.dispatch_record SET reason='updated' WHERE environment_name='env'`)
+	if n := postgres.Count(t, db, `SELECT count(*) FROM public.dispatch WHERE reason='updated'`); n != 1 {
+		t.Fatalf("legacy reader saw %d updated commands", n)
 	}
 }

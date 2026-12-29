@@ -12,7 +12,7 @@ import {
   RUNNING_SESSION,
   THREE_UNPROCESSED_SESSION,
   UNNAMED_STOPPED_SESSION,
-} from "../../testing/session_ids";
+} from "../../sessions/testing/session_ids";
 import {
   DeliveryState,
   DeliveryStateSchema,

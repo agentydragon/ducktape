@@ -91,7 +91,7 @@ authorizes each call separately. `rpc threads` uses `AGENTPLANE_THREADS_URL` and
 
 Dispatcher mutations require caller-supplied IDs; the CLI does not mint or replace them and gRPC retries
 are disabled. `SESSION_ID` is the idempotency key for `create`; `COMMAND_ID` is the caller's key for
-`rpc sessions SubmitInput` and `rpc sessions InterruptTurn`. After an unknown create outcome, use the `sessions/get_session` Action
+`rpc sessions SubmitInput` and `rpc sessions InterruptTurn`. After an unknown create outcome, use the `sessions/GetSession` Action
 with the same ID. After an unknown input outcome, use `rpc sessions GetDispatch` with the same
 command ID.
 
@@ -111,9 +111,9 @@ discovery by name could select a replacement Environment.
 Send model input separately. For Session reads and turn waits, use
 `agentplane guide /actions/session_delegation.md`.
 
-`sessions__get_dispatch` reads the current receipt for one command ID. A missing receipt does not prove
-the command was never accepted or delivered. Retained conversation answers separately through `history__list_session_turns` and
-`history__read_session_events`.
+`sessions__GetDispatch` reads the current receipt for one command ID. A missing receipt does not prove
+the command was never accepted or delivered. Retained conversation answers separately through `history__ListSessionTurns` and
+`history__ReadSessionEvents`.
 
 The `history` commands expose the backend's typed summary and retained event page directly. Managed
 workloads call the local gRPC route, which authenticates with the workload SPIFFE certificate; History

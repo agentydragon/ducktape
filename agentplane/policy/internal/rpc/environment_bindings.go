@@ -111,7 +111,10 @@ func (s *Service) removeBinding(ctx context.Context, read identitystore.PolicyRe
 // fluxKustomizationNameLabel marks a binding that Flux applied from Git.
 const fluxKustomizationNameLabel = "kustomize.toolkit.fluxcd.io/name"
 
-func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *policypb.RevokeSandboxPolicyBindingRequest) (*policypb.RevokeSandboxPolicyBindingResponse, error) {
+// TODO: Remove RevokeEnvironmentPolicyBinding and support for Environment-owned grants
+// once clients stop calling the revocation RPCs and no PolicyBindings or PolicySets
+// with environment_owner remain.
+func (s *Service) RevokeEnvironmentPolicyBinding(ctx context.Context, request *policypb.RevokeEnvironmentPolicyBindingRequest) (*policypb.RevokeEnvironmentPolicyBindingResponse, error) {
 	if request.GetEnvironmentUid() == "" {
 		return nil, status.Error(codes.InvalidArgument, "Environment UID is required")
 	}
@@ -151,7 +154,7 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 	if err := s.removeBinding(ctx, record); err != nil {
 		return nil, err
 	}
-	return &policypb.RevokeSandboxPolicyBindingResponse{}, nil
+	return &policypb.RevokeEnvironmentPolicyBindingResponse{}, nil
 }
 
 // environmentIdentity is the live Identity the exact Environment incarnation acts as: the one its

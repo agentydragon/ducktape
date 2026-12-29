@@ -1,0 +1,81 @@
+load("//agentplane/frontend:visual_tests.bzl", "agentplane_ts_visual_test")
+load("//devinfra/js:typed_eslint.bzl", "typed_lint_sources")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs")
+
+package(default_testonly = True)
+
+typed_lint_sources(
+    name = "typed_lint_srcs",
+    visibility = ["//agentplane/frontend:__pkg__"],
+)
+
+agentplane_ts_visual_test(
+    suite = "environment_display",
+    title = "environment display",
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//agentplane/app:public_config_pb",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/frontend/environments:environment_status",
+        "//agentplane/frontend/environments:environment_status_view",
+        "//agentplane/frontend/environments/testing:environment_inventory",
+        "//agentplane/frontend/environments/testing:environment_status_fixtures",
+        "//agentplane/frontend/identities/testing:identities",
+        "//agentplane/frontend/sessions:environment_identity",
+        "//agentplane/frontend/testing:fetch_mock",
+        "//agentplane/frontend/testing:mount",
+        "//agentplane/frontend/testing:network",
+        "//agentplane/frontend/testing:stream_status",
+        "//agentplane/frontend/transport:query",
+        "//agentplane/frontend/transport:stream_status",
+        "//agentplane/policy/api:policy_service_pb",
+    ],
+)
+
+agentplane_ts_visual_test(
+    suite = "environment_identity",
+    title = "environment identity",
+    deps = [
+        "//agentplane/frontend/environments:client",
+        "//agentplane/frontend/testing:visual_app",
+    ],
+)
+
+agentplane_ts_visual_test(
+    suite = "volumes",
+    title = "volumes",
+    deps = ["//agentplane/frontend/testing:visual_app"],
+)
+
+agentplane_ts_visual_test(
+    suite = "environment_resources",
+    title = "environment resources",
+    deps = ["//agentplane/frontend/testing:visual_app"],
+)
+
+agentplane_ts_visual_test(
+    suite = "environment_inventory",
+    title = "environment inventory",
+    deps = [
+        "//agentplane/frontend/environments/testing:environment_inventory",
+        "//agentplane/frontend/testing:visual_app",
+    ],
+)
+
+agentplane_ts_visual_test(
+    suite = "environment_launch",
+    title = "environment launch",
+    deps = [
+        "//agentplane/frontend/environments/testing:environment_inventory",
+        "//agentplane/frontend/sessions/testing:session_ids",
+        "//agentplane/frontend/testing:visual_app",
+    ],
+)
+
+check_vitest_specs()

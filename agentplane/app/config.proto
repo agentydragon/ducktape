@@ -84,7 +84,7 @@ message Settings {
   };
 
   // Deployment-authored model choices and the harnesses that accept each model.
-  agentplane.sandboxes.runtimeconfig.ModelCatalog models = 1 [(buf.validate.field).required = true];
+  agentplane.environments.runtimeconfig.ModelCatalog models = 1 [(buf.validate.field).required = true];
   // App-owned SessionPreset definitions keyed by stable name.
   map<string, SessionPreset> session_presets = 2;
   // App-owned Environment launch-form presets, in the order the form lists them.
@@ -108,9 +108,9 @@ message Settings {
   agentplane.net.peertls.ClientTLS actions_tls = 15;
   // Verify the Policy Controller server SVID for PolicyService gRPC calls.
   agentplane.net.peertls.ClientTLS policy_service_tls = 16 [(buf.validate.field).required = true];
-  // Namespace whose Sandbox inventory the app observes. Separate from the app's own namespace.
-  string sandbox_namespace = 17 [
-    (buf.validate.field).required = true,
+  // Namespace of KubeVirt VM instances. Omit to disable direct console access.
+  string kubevirt_console_namespace = 17 [
+    json_name = "sandbox_namespace",
     (buf.validate.field).string.pattern = "\\S"
   ];
   // Session Dispatcher gRPC host:port for commands and app-brokered resume requests.
@@ -118,7 +118,7 @@ message Settings {
     (buf.validate.field).required = true,
     (buf.validate.field).string.pattern = "\\S"
   ];
-  // Environment Controller EnvironmentService endpoint for Sandbox lifecycle, identity and diagnostics.
+  // Environment Controller EnvironmentService endpoint for Environment lifecycle, identity and diagnostics.
   ThreadServicePeer thread_service = 49;
   EnvironmentServicePeer environment_service = 19 [(buf.validate.field).required = true];
   string policy_service_target = 20 [

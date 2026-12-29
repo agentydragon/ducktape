@@ -307,10 +307,10 @@ def test_staging_session_delegation_tools_and_peer_credentials(
             assert group["service_profile_id"] == "action_service"
     assert groups["environments"]["executor"]["executor_kind"] == "EXECUTOR_KIND_ENVIRONMENTS"
     environments = groups["environments"]
-    pools = {"get_storage_pool", "list_storage_pools"}
+    pools = {"GetStoragePool", "ListStoragePools"}
     for name in pools:
         assert environments["actions"][name]["allowed_profiles"] == ["caller_identity"]
-    for name in ("create", "delete", "create_volume", "get_volume", "list_volumes", "delete_volume"):
+    for name in ("CreateEnvironment", "DeleteEnvironment", "CreateVolume", "GetVolume", "ListVolumes", "DeleteVolume"):
         assert environments["actions"][name] == {"allowed_profiles": ["action_service"]}
     assert groups["sessions"]["executor"]["executor_kind"] == "EXECUTOR_KIND_SESSION_DISPATCHER"
     assert groups[actions.HISTORY_GROUP]["executor"]["executor_kind"] == "EXECUTOR_KIND_HISTORY"
@@ -382,9 +382,9 @@ def test_service_action_groups_scope_peers_and_egress(
     scratch_app: App, group_key: str, expected_group_services: set[str], expected_peers: set[str]
 ) -> None:
     group_action = {
-        actions.ENVIRONMENTS_GROUP: "get",
-        actions.SESSIONS_GROUP: "get_session",
-        actions.HISTORY_GROUP: "get_session_summary",
+        actions.ENVIRONMENTS_GROUP: "GetEnvironment",
+        actions.SESSIONS_GROUP: "GetSession",
+        actions.HISTORY_GROUP: "GetSessionSummary",
     }[group_key]
     group = ServiceActionGroupProps(direct_tools=frozenset({group_action}))
     env = replace(
@@ -439,8 +439,8 @@ def test_history_group_is_configured_only_by_its_profiles_or_direct_tools(scratc
         ),
     }
     history_actions = {
-        "get_session_summary": frozenset({"caller", "service"}),
-        "read_session_events": frozenset({"caller", "service"}),
+        "GetSessionSummary": frozenset({"caller", "service"}),
+        "ReadSessionEvents": frozenset({"caller", "service"}),
     }
     history_group = ServiceActionGroupProps(
         direct_tools=frozenset(history_actions),
@@ -459,9 +459,9 @@ def test_history_group_is_configured_only_by_its_profiles_or_direct_tools(scratc
     assert "environment_service" not in settings
     assert group["executor"]["executor_kind"] == "EXECUTOR_KIND_HISTORY"
     assert set(group["actions"]) == set(history_actions)
-    assert group["actions"]["read_session_events"]["allowed_profiles"] == ["caller", "service"]
+    assert group["actions"]["ReadSessionEvents"]["allowed_profiles"] == ["caller", "service"]
     assert set(group["direct_tools"]) == set(history_actions)
-    assert group["actions"]["read_session_events"]["direct_tool_profile_id"] == "caller"
+    assert group["actions"]["ReadSessionEvents"]["direct_tool_profile_id"] == "caller"
     assert "session_service_history" in settings
     assert "session_service_dispatcher" not in settings
     assert "session_delegation_history" in settings

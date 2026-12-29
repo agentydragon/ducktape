@@ -1,5 +1,8 @@
 """Pytest support and the shared Bazel test platform."""
 
+load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("//devinfra/js:ts_library.bzl", "ts_library")
+
 # gazelle:resolve py _pytest.fixtures @pypi//pytest
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
@@ -22,6 +25,21 @@ py_library(
     srcs = ["output_records.py"],
     visibility = ["//visibility:public"],
     deps = ["@pypi//pydantic"],
+)
+
+ts_library(
+    name = "output_writer_ts",
+    srcs = ["output_writer.ts"],
+    tsconfig = "//util/frontend:tsconfig",
+    visibility = ["//visibility:public"],
+    deps = ["//:node_modules/@types/node"],
+)
+
+js_test(
+    name = "output_writer_ts_test",
+    size = "small",
+    data = [":output_writer_ts"],
+    entry_point = "output_writer_test.mjs",
 )
 
 py_library(

@@ -18,6 +18,7 @@ from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.dispatcher_transport import native_client
 from agentplane.system_tests.driver.environment import Environments
 from agentplane.system_tests.driver.offered_models import models_offered_for
+from agentplane.system_tests.vm import app_readiness
 
 # Generated Session annotations import protobuf during mypy's dependency traversal.
 # gazelle:include_dep @pypi//protobuf
@@ -84,7 +85,7 @@ def scenario_resources(
     cluster: Cluster, base_url: str, token: str, phase_tracer: trace.Tracer
 ) -> scenario.ScenarioResources:
     """Each use owns its client and guests; the deployment and scripted server stay shared."""
-    return partial(scenario.open_resources, cluster, base_url, token, phase_tracer)
+    return partial(scenario.open_resources, cluster, base_url, token, phase_tracer, vm=app_readiness)
 
 
 @pytest.fixture
@@ -95,5 +96,5 @@ async def environments(cluster: Cluster, client: Client, phase_tracer: trace.Tra
     fails the teardown rather than being swallowed: a leaked one holds a PVC and a node slot. A run
     killed outright still leaks — see the sweeper entry in this package's README.
     """
-    async with environment_scope(cluster, client, phase_tracer) as create:
+    async with environment_scope(cluster, client, phase_tracer, vm=app_readiness) as create:
         yield create

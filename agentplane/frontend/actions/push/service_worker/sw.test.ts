@@ -380,7 +380,7 @@ describe("service worker notifications", () => {
   }>([
     {
       group: "environments",
-      name: "get",
+      name: "GetEnvironment",
       profile: "inventory",
       input: { environment_uid: target.uid },
       change: { target },
@@ -388,7 +388,7 @@ describe("service worker notifications", () => {
     },
     {
       group: "environments",
-      name: "list",
+      name: "ListEnvironments",
       profile: "inventory",
       input: { limit: 25, page_token: pageToken },
       change: { limit: 101 },
@@ -396,7 +396,7 @@ describe("service worker notifications", () => {
     },
     {
       group: "history",
-      name: "read_session_events",
+      name: "ReadSessionEvents",
       profile: "action_service",
       input: { session_id: "session-1", limit: 30, after_cursor: "9007199254740993" },
       change: { all_sessions: true },
@@ -404,11 +404,11 @@ describe("service worker notifications", () => {
     },
     {
       group: "sessions",
-      name: "list_sessions",
+      name: "ListSessions",
       profile: "action_service",
       input: { limit: 0, page_token: pageToken },
       change: { all_sessions: true },
-      scope: "sessions/list_sessions · Sessions · up to 50 · next page",
+      scope: "sessions/ListSessions · Sessions · up to 50 · next page",
     },
   ])("rechecks the full scope of $group/$name on approval", async ({ group, name, profile, input, change, scope }) => {
     const pending = actionRequest({ action: { group, name }, title: "Check progress", arguments: input });
@@ -437,7 +437,7 @@ describe("service worker notifications", () => {
 
   it("requires full review for a resume even without a profile", async () => {
     const pending = actionRequest({
-      action: { group: "environments", name: "resume" },
+      action: { group: "environments", name: "ResumeEnvironment" },
       title: "Resume",
       description: "Wake the environment",
       arguments: { environment_uid: target.uid, resume_token: "wake" },
@@ -448,7 +448,7 @@ describe("service worker notifications", () => {
 
   function profiledModelChange(): ActionRequest {
     const pending = actionRequest({
-      action: { group: "sessions", name: "change_model" },
+      action: { group: "sessions", name: "ChangeModel" },
       title: "Use the operator model",
       description: "Set the Session model for the next turns.",
       arguments: { session_id: "session-1", model: "model-1" },
@@ -476,8 +476,8 @@ describe("service worker notifications", () => {
   });
 
   it.each([
-    ["change_model", { model: "model-1" }],
-    ["change_reasoning_effort", { effort: "high" }],
+    ["ChangeModel", { model: "model-1" }],
+    ["ChangeReasoningEffort", { effort: "high" }],
   ])("keeps unprofiled sessions/%s writes on the full review path", async (name, change) => {
     const pending = actionRequest({
       action: { group: "sessions", name },

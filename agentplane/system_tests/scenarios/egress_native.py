@@ -26,7 +26,7 @@ from agentplane.system_tests.scenarios.egress_platform import (
 )
 from cluster.cdk8s.agentplane.namespaces import kubernetes_accounts_namespace
 
-# The runner container calls the Action Service as the Sandbox; the box alone mounts its SVID.
+# The runner container calls the Action Service as the Environment; the box alone mounts its SVID.
 _SANDBOX_GROUP = "sandbox"
 _BOX_CONTAINER = "sandbox"
 _RUNNER_CONTAINER = "environment-runtime"
@@ -36,7 +36,7 @@ _BOX_SVID_DIR = "/run/agentplane/workload-svid"
 async def a_command_box_presents_its_own_svid(
     cluster: Cluster, view: environment_service_pb2.EnvironmentDescriptor, policy_objects: PolicyObjects
 ) -> None:
-    """A box the sandbox Actions create for a Sandbox presents its own WorkloadCredential's SVID,
+    """A box the sandbox Actions create for an Environment presents its own WorkloadCredential's SVID,
     subject the caller: rules, Kubernetes substitution and refusals as the caller, no credential in
     the workload container, and nothing once its record is revoked."""
     async with create_kubernetes_probe(cluster, view) as (configmap, namespace, expected, account, policy_set):

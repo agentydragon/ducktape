@@ -28,7 +28,7 @@ func placementConfiguration(id string) *sessionconfig.Configuration {
 	p.GetCentralSamplerV1().ProtoReflect().SetUnknown(nestedExecutor("worker", executorUID, nil))
 	return &sessionconfig.Configuration{
 		SessionId: id, Spec: &sessionpb.SessionSpec{Placement: p, Cwd: "/workspace", Instructions: "retain exactly\n"},
-		Executor:               &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Name: "worker", Uid: executorUID}},
+		Executor:               &identitypb.EnvironmentDestination{Target: &identitypb.EnvironmentTarget{Name: "worker", Uid: executorUID}},
 		ExecutionIdentity:      &identitypb.Identity{Name: "agent", Uid: "identity-uid"},
 		ExpectedIncarnationUid: "first", SetupScript: proto.String(""),
 	}
@@ -182,7 +182,7 @@ func TestExecutorUIDsRevisitBusySessionsAndPins(t *testing.T) {
 		if id == "b" {
 			c = b
 		}
-		c.Executor = &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: executorUID}}
+		c.Executor = &identitypb.EnvironmentDestination{Target: &identitypb.EnvironmentTarget{Uid: executorUID}}
 		if postgres.Count(t, db, "SELECT count(*) FROM sampler_session WHERE id=$1 AND configuration=$2", id, placementWire(t, c)) != 1 {
 			t.Fatalf("unexpected configuration after migration for %s", id)
 		}
@@ -204,7 +204,7 @@ func TestExecutorUIDsBusyCurrentRowsDoNotForceAnotherPass(t *testing.T) {
 		insertSession(t, db, id)
 		c := oldExecutor(id)
 		if id != "d" {
-			c.Executor = &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: executorUID}}
+			c.Executor = &identitypb.EnvironmentDestination{Target: &identitypb.EnvironmentTarget{Uid: executorUID}}
 		}
 		postgres.Exec(t, db, "UPDATE sampler_session SET configuration=$2 WHERE id=$1", id, placementWire(t, c))
 		selectExecutor(t, db, oldExecutor(id))
@@ -261,7 +261,7 @@ func TestExecutorUIDsRecheckCandidatesAfterScan(t *testing.T) {
 		insertExecutorPin(t, db, "a", executorPin(t, c))
 		return migrateExecutorCandidates(ctx, tx, step, ids)
 	})
-	c.Executor = &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: executorUID}}
+	c.Executor = &identitypb.EnvironmentDestination{Target: &identitypb.EnvironmentTarget{Uid: executorUID}}
 	if step.Rows != 1 || step.Skipped != 0 || postgres.Count(t, db, `SELECT count(*)
 		FROM sampler_session s JOIN sampler_journal_protection p ON p.session_id=s.id
 		WHERE s.id='a' AND s.configuration=$1 AND p.binding=$2`, placementWire(t, c), executorPin(t, c)) != 1 {

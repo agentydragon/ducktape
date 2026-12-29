@@ -25,6 +25,7 @@ func TestAppendMetricsTrackActualSizesAndPackingWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := NewStore(testDB(t), Options{
+		FollowLimits:  testFollowLimits,
 		AppendMetrics: appendMetrics,
 		EventPackers:  map[historypb.EventKind]*eventblock.Packer{historypb.EventKind_EVENT_KIND_NATIVE: packer},
 	})

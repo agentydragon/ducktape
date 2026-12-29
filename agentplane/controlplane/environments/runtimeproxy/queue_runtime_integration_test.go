@@ -64,7 +64,7 @@ func (queueCatalog) WaitSynced(context.Context) bool { return true }
 
 type queueWake struct{}
 
-func (queueWake) RequestWake(context.Context, *environmentpb.WakeEnvironmentRequest, string) (*environmentlifecyclepb.WakeAssessment, error) {
+func (queueWake) RequestWake(context.Context, *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
 	return &environmentlifecyclepb.WakeAssessment{State: environmentlifecyclepb.WakeState_WAKE_STATE_NOT_NEEDED}, nil
 }
 
@@ -188,7 +188,7 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 	worker.Catalog = catalog
 	worker.Wake = queueWake{}
 	worker.Delivery = &dispatcher.HarnessHostClient{
-		Namespace: f.namespace, Timeout: 5 * time.Second, TargetTemplate: proxy.Address,
+		Timeout: 5 * time.Second, GatewayTarget: proxy.Address,
 		GatewayTLS: proxy.CA.IssueClientTLS(t, peertls.SessionsURI, peertls.RuntimeProxyURI),
 	}
 	workerDone := make(chan error, 1)

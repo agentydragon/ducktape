@@ -1,23 +1,9 @@
-# gazelle:exclude test_visual_notifications.py
-# gazelle:exclude test_visual_disclosures.py
-# gazelle:exclude test_visual_historical_sessions.py
-# gazelle:exclude test_visual_history.py
-# gazelle:exclude test_visual_identities.py
-# gazelle:exclude test_visual_environment_identity.py
-# gazelle:exclude test_visual_history_layout.py
-# gazelle:exclude test_visual_live_history.py
-# gazelle:exclude test_visual_policies.py
-# gazelle:exclude test_visual_policy_inventory.py
-# gazelle:exclude test_visual_navigation.py
-# gazelle:exclude test_visual_scenes.py
-
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test", "typed_lint_sources")
 load("//devinfra/js:vite_bundle.bzl", "vite_bundle")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs", "vitest_config")
 load("//devinfra/python:defs.bzl", "py_test")
-load(":visual_tests.bzl", "agentplane_visual_test")
 
 package(default_visibility = [
     "//agentplane/app:__subpackages__",
@@ -36,26 +22,38 @@ typed_lint_sources(
         "//agentplane/frontend/actions/push/service_worker:typed_lint_srcs",
         "//agentplane/frontend/actions/rendering:typed_lint_srcs",
         "//agentplane/frontend/actions/testing:typed_lint_srcs",
+        "//agentplane/frontend/actions/visual:typed_lint_srcs",
         "//agentplane/frontend/app_config:typed_lint_srcs",
         "//agentplane/frontend/connections:typed_lint_srcs",
         "//agentplane/frontend/connections/testing:typed_lint_srcs",
+        "//agentplane/frontend/connections/visual:typed_lint_srcs",
         "//agentplane/frontend/egress:typed_lint_srcs",
         "//agentplane/frontend/identities:typed_lint_srcs",
+        "//agentplane/frontend/identities/testing:typed_lint_srcs",
+        "//agentplane/frontend/identities/visual:typed_lint_srcs",
         "//agentplane/frontend/notifications:typed_lint_srcs",
         "//agentplane/frontend/notifications/testing:typed_lint_srcs",
+        "//agentplane/frontend/notifications/visual:typed_lint_srcs",
         "//agentplane/frontend/observability:typed_lint_srcs",
         "//agentplane/frontend/policy:typed_lint_srcs",
+        "//agentplane/frontend/policy/testing:typed_lint_srcs",
+        "//agentplane/frontend/policy/visual:typed_lint_srcs",
         "//agentplane/frontend/environments:typed_lint_srcs",
         "//agentplane/frontend/environments/testing:typed_lint_srcs",
+        "//agentplane/frontend/environments/visual:typed_lint_srcs",
         "//agentplane/frontend/sessions:typed_lint_srcs",
         "//agentplane/frontend/threads:typed_lint_srcs",
+        "//agentplane/frontend/threads/visual:typed_lint_srcs",
         "//agentplane/frontend/thread_sessions:typed_lint_srcs",
         "//agentplane/frontend/storage:typed_lint_srcs",
         "//agentplane/frontend/composer:typed_lint_srcs",
+        "//agentplane/frontend/composer/visual:typed_lint_srcs",
         "//agentplane/frontend/sessions/fold:typed_lint_srcs",
         "//agentplane/frontend/sessions/history_sync:typed_lint_srcs",
         "//agentplane/frontend/sessions/testing:typed_lint_srcs",
+        "//agentplane/frontend/sessions/visual:typed_lint_srcs",
         "//agentplane/frontend/shell:typed_lint_srcs",
+        "//agentplane/frontend/shell/visual:typed_lint_srcs",
         "//agentplane/frontend/system:typed_lint_srcs",
         "//agentplane/frontend/testing:typed_lint_srcs",
         "//agentplane/frontend/transport:typed_lint_srcs",
@@ -110,11 +108,13 @@ typed_eslint_test(
     extra_data = [
         "//agentplane/frontend/shell:app",
         ":typed_lint_program_data",
+        "//:node_modules/playwright",
         "//agentplane/frontend/actions/push/service_worker:typed_lint_tsconfigs",
         "//util/frontend:typed_lint_program_data",
     ],
     source_data = [
         "//agentplane/frontend/ui:brand_icon_data.ts",
+        "//testing/frontend_visual:typed_lint_srcs",
         "//util/frontend:typed_lint_srcs",
     ],
     tsconfig = "tsconfig.json",
@@ -180,92 +180,6 @@ vitest_config(
     ],
     environment = "node",
     setup_files = ["//util/frontend:test_setup.js"],
-)
-
-agentplane_visual_test(
-    name = "visual_scenes",
-    src = "test_visual_scenes.py",
-    shard_count = 4,
-    title = "Agentplane: mounted views",
-)
-
-agentplane_visual_test(
-    name = "visual_disclosures",
-    src = "test_visual_disclosures.py",
-    title = "Agentplane: disclosures",
-)
-
-agentplane_visual_test(
-    name = "visual_notifications",
-    src = "test_visual_notifications.py",
-    title = "Agentplane: notification diagnostics",
-)
-
-agentplane_visual_test(
-    name = "visual_history",
-    src = "test_visual_history.py",
-    shard_count = 4,
-    title = "Agentplane: history",
-)
-
-agentplane_visual_test(
-    name = "visual_historical_sessions",
-    src = "test_visual_historical_sessions.py",
-    title = "Agentplane: historical Sessions",
-)
-
-agentplane_visual_test(
-    name = "visual_history_layout",
-    src = "test_visual_history_layout.py",
-    shard_count = 2,
-    test_deps = ["//agentplane/frontend/sessions/testing:history_interactions"],
-    title = "Agentplane: history layout",
-)
-
-agentplane_visual_test(
-    name = "visual_live_history",
-    src = "test_visual_live_history.py",
-    shard_count = 2,
-    test_deps = [
-        "//agentplane/app/testing:session_view_marks",
-        "//agentplane/frontend/sessions/testing:history_interactions",
-        "//agentplane/proto:event_pb2",
-        "@pypi//protobuf",
-    ],
-    title = "Agentplane: live history",
-)
-
-agentplane_visual_test(
-    name = "visual_identities",
-    src = "test_visual_identities.py",
-    title = "Agentplane: identities",
-)
-
-agentplane_visual_test(
-    name = "visual_environment_identity",
-    src = "test_visual_environment_identity.py",
-    title = "Agentplane: environment identity",
-)
-
-agentplane_visual_test(
-    name = "visual_policy_inventory",
-    src = "test_visual_policy_inventory.py",
-    shard_count = 2,
-    title = "Agentplane: realistic policy grants",
-)
-
-agentplane_visual_test(
-    name = "visual_navigation",
-    src = "test_visual_navigation.py",
-    shard_count = 2,
-    title = "Agentplane: navigation",
-)
-
-agentplane_visual_test(
-    name = "visual_policies",
-    src = "test_visual_policies.py",
-    shard_count = 8,
-    title = "Agentplane: policies",
 )
 
 check_vitest_specs()

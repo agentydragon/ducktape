@@ -382,8 +382,9 @@ function RuleGallery(): JSX.Element {
   );
 }
 
-Object.assign(window, {
-  agentplaneVisual: {
-    mountPolicyRuleGallery: () => mount(<RuleGallery />),
-  },
-});
+declare global {
+  interface Window {
+    mountPolicyRuleGallery(): void;
+  }
+}
+window.mountPolicyRuleGallery = () => mount(<RuleGallery />);

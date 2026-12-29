@@ -306,7 +306,7 @@ async def app_process(
             settings: dict[str, object] = {
                 "database_url": database_url,
                 "kubeconfig": str(environments.kubeconfig),
-                "sandbox_namespace": environments.namespace,
+                "kubevirt_console_namespace": environments.namespace,
                 "history_service_target": history.read_target,
                 "history_service_tls": message_dict(history.reader_tls),
             }

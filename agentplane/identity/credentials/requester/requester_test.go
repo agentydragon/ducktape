@@ -19,7 +19,7 @@ const testNamespace = "test-requests"
 // stored holds every test's records; each test names its own.
 var stored = memoryrecords.New()
 
-// The owner is data to the requester: no Sandbox exists here.
+// The owner is data to the requester: no Environment exists here.
 func owner(name string, uid types.UID) Owner { return ForEnvironment(testNamespace, name, uid) }
 
 func newRequester() Requester { return ForRecords(stored) }
@@ -189,7 +189,7 @@ func TestAnotherHoldersRecordIsNeverAdopted(t *testing.T) {
 	successor := Request{Owner: declared("test-successor-declaration"), Subject: registration.Identity{Name: "test-agent", UID: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}}
 	box := Request{Owner: Owner{Namespace: testNamespace, Name: name, Holder: registration.ActionBox{Caller: testSubject}}, Subject: testSubject}
 	controlled := Request{Owner: owner(name, "cccccccc-cccc-4ccc-8ccc-cccccccccccc"), Subject: testSubject}
-	for kind, other := range map[string]Request{"another declaration": successor, "an Action box": box, "a Sandbox": controlled} {
+	for kind, other := range map[string]Request{"another declaration": successor, "an Action box": box, "an Environment": controlled} {
 		if credential, ok := ensure(t, requester, other).(Pending); !ok || credential.Reason != "RecordConflict" {
 			t.Errorf("%s: %+v, want RecordConflict", kind, credential)
 		}

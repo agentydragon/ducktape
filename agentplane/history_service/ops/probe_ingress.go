@@ -81,7 +81,7 @@ func run() error {
 				ExecutorEnvironmentUid: id.String(),
 			}}}, Model: "maintenance-no-provider", Cwd: "/",
 		}},
-		Executor: &identitypb.SandboxDestination{
+		Executor: &identitypb.EnvironmentDestination{
 			Target: &identitypb.EnvironmentTarget{Name: executor, Uid: id.String()},
 		},
 	}

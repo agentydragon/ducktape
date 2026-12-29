@@ -166,7 +166,7 @@ func exportFixtureSession(t *testing.T, store *Store) *Session {
 	t.Helper()
 	session, err := openStoreSession(t, store, &sessionconfig.Configuration{
 		SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Cwd: "/fixture", Model: "test-model"},
-		Executor: &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: uuid.NewString()}}, ExpectedIncarnationUid: uuid.NewString(),
+		Executor: &identitypb.EnvironmentDestination{Target: &identitypb.EnvironmentTarget{Uid: uuid.NewString()}}, ExpectedIncarnationUid: uuid.NewString(),
 	}, peertls.SessionsURI, protocol.APIStyleResponses)
 	if err != nil {
 		t.Fatal(err)

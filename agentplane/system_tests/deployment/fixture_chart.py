@@ -133,9 +133,9 @@ from cluster.cdk8s.agentplane import (
     policy_controller,
     policy_controller_rbac,
     runtime_gateway,
-    sandbox_pod,
     session_dispatcher,
     workload_certificate_admission,
+    workload_pod,
     workload_tls,
 )
 from cluster.cdk8s.agentplane.chart import RUNNER_TRUST_BUNDLE, RUNNER_TRUST_BUNDLE_KEY, Namespace
@@ -281,7 +281,7 @@ def app_props(
         new_environment_defaults=public_config_pb2.NewEnvironmentDefaults(wake_on_send=False),
         egress_admin_url=str(AnyHttpUrl(egress.admin(NAMESPACE).url)),
         egress_admin_tls=workload_tls.service_client_tls(EGRESS_PROXY_URI, client_uri=APP_URI),
-        sandbox_namespace=NAMESPACE,
+        kubevirt_console_namespace=NAMESPACE,
         session_dispatcher_target=session_dispatcher.sessions_service(NAMESPACE).authority,
         session_dispatcher_tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=APP_URI),
         environment_service=app_config.EnvironmentServicePeer(
@@ -827,7 +827,7 @@ _CODEX_CONFIG = {
 
 
 def add_pod_setup(chart: Chart, env: Environment) -> environment_pod.PodSetup:
-    sandbox_pod.add_tool_config(chart, env)
+    workload_pod.add_tool_config(chart, env)
     environment_sidecar_resources = k8s.ResourceRequirements(
         requests={
             "cpu": k8s.Quantity.from_string(Cpu.millis(10).amount),
@@ -851,7 +851,7 @@ def add_pod_setup(chart: Chart, env: Environment) -> environment_pod.PodSetup:
         ),
         sidecar_resources=environment_sidecar_resources,
         image_pull_secret_names=(),
-        trust_mounts=sandbox_pod.egress_proxy_mounts(),
+        trust_mounts=workload_pod.egress_proxy_mounts(),
         codex_config_values=_CODEX_CONFIG,
     )
 
@@ -914,7 +914,7 @@ def add_command_templates(chart: Chart, env: Environment) -> command_sandbox.Com
         env,
         runner_zone=None,
         image_pull_secret_names=(),
-        trust_mounts=sandbox_pod.egress_proxy_mounts(),
+        trust_mounts=workload_pod.egress_proxy_mounts(),
     )
 
 
@@ -988,7 +988,7 @@ def add_svid_box_template(boxes: command_sandbox.CommandSandbox, env: Environmen
             command_sandbox.COMMAND_RESOURCES,
             env,
             k8s.VolumeMount(name=environment.name, mount_path="/run/agentplane/environment", read_only=True),
-            trust_mounts=sandbox_pod.egress_proxy_mounts(),
+            trust_mounts=workload_pod.egress_proxy_mounts(),
             image_pull_policy="IfNotPresent",
         ),
         volumes=[environment],

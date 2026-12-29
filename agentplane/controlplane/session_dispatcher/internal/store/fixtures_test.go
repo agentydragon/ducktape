@@ -81,10 +81,8 @@ func enqueueWithSession(t *testing.T, store *Store, ctx context.Context, session
 	return store.Enqueue(ctx, sessionID, environmentName, environmentUID, command, testStoreCaller())
 }
 
-// identityWakeKey is the budget key the lifecycle manager derives for an Identity caller of
-// Environments in namespace.
-func identityWakeKey(namespace, name, uid string) wake.WakeBudgetKey {
-	return wake.WakeBudgetKey{Namespace: namespace, Name: name, UID: uid}
+func identityWakeKey(uid string) wake.WakeBudgetKey {
+	return wake.WakeBudgetKey{UID: uid}
 }
 
 func storeDispatchFilter(session string, ids ...string) *dispatcherpb.DispatchFilter {

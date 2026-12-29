@@ -83,6 +83,10 @@ LOCK TABLE public.session IN ACCESS SHARE MODE;
 
 -- name: ContinuationIndexVerified :one
 SELECT EXISTS (
-    SELECT 1 FROM pg_catalog.pg_constraint WHERE conrelid='public.session'::regclass
+    SELECT 1 FROM pg_catalog.pg_constraint
+    -- LOCK TABLE on the compatibility view also locks its underlying Session table.
+    WHERE conrelid = CASE WHEN EXISTS (
+        SELECT 1 FROM pg_catalog.pg_class WHERE oid='public.session'::regclass AND relkind='v'
+    ) THEN pg_catalog.to_regclass('public.session_record') ELSE 'public.session'::regclass END
     AND conname='session_continuation_is_indexed' AND contype='c' AND convalidated
 );
