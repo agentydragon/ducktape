@@ -168,6 +168,9 @@ it("renders every supported rule family with its configured scope and restrictio
     }),
     create(GrantSchema, { permission: { case: "readStoragePoolInventory", value: {} } }),
     create(GrantSchema, {
+      permission: { case: "llmRoute", value: { names: ["test-provider/test-shape/test-route"] } },
+    }),
+    create(GrantSchema, {
       permission: {
         case: "git",
         value: {
@@ -217,6 +220,7 @@ it("renders every supported rule family with its configured scope and restrictio
       "test-session-owner",
       "target Identity the binding subject's own Identity",
       "Storage pool inventory",
+      "test-provider/test-shape/test-route",
       "refs/heads/test-*",
       "https://api.github.com",
       "credential principal",
@@ -226,7 +230,7 @@ it("renders every supported rule family with its configured scope and restrictio
       expect(container.textContent).toContain(label);
     }
     expect(container.querySelectorAll('[data-policy-rule="autoApprove"]')).toHaveLength(6);
-    expect(container.querySelectorAll("button")).toHaveLength(13);
+    expect(container.querySelectorAll("button")).toHaveLength(14);
   } finally {
     await unmount(container, root);
   }

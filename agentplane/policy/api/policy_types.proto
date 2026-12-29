@@ -214,10 +214,18 @@ message Grant {
     GitAccess git = 7;
     GitHubAccess github = 8;
     PostgresAccess postgres = 9;
+    LlmRouteAccess llm_route = 10;
   }
 }
 
 message ReadStoragePoolInventory {}
+
+// LlmRouteAccess lets its holder call these LLM routes through LLM ingress.
+message LlmRouteAccess {
+  // Exact route IDs, as LiteLLM names them, such as basalt/oai-chat/<model>. Two providers serving one
+  // language model are two routes.
+  repeated string names = 1;
+}
 
 message HttpAccess {
   repeated string hosts = 1;

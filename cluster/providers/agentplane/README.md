@@ -54,6 +54,7 @@ names for creation and discovery and sends the observed record UID for mutations
   binding. PolicySet grants with `credentialRef.name` are resolved to EgressCredential UIDs in the same way.
 - Session and environment targets require explicit UIDs unless selecting self. Identity names, when given,
   must match the pin. Sandbox names are descriptive only. The provider compares UID-only selectors.
+- `llmRoute: {names: [...]}` lists exact LLM route IDs (LiteLLM's model names) the subject may call through LLM ingress. Two providers serving one language model are two routes.
 - `readStoragePoolInventory: {}` grant takes no selectors. It covers lookup and listing
   across all pools. To grant a set to every live Identity, including future ones, use
   `subject: {allIdentities: true}` alone and omit `spec.referencePolicies.identity`. This subject applies

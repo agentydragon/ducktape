@@ -3,7 +3,7 @@ package v1alpha1
 import "k8s.io/apimachinery/pkg/runtime"
 
 // Grant mirrors the permission oneof. Each item keeps its original position.
-// +kubebuilder:validation:XValidation:rule="[has(self.http), has(self.git), has(self.github), has(self.postgres), has(self.session), has(self.environment), has(self.autoApprove), has(self.sendMessage), has(self.readStoragePoolInventory)].filter(p, p).size() == 1",message="Select exactly one variant."
+// +kubebuilder:validation:XValidation:rule="[has(self.http), has(self.git), has(self.github), has(self.postgres), has(self.session), has(self.environment), has(self.autoApprove), has(self.sendMessage), has(self.readStoragePoolInventory), has(self.llmRoute)].filter(p, p).size() == 1",message="Select exactly one variant."
 type Grant struct {
 	HTTP                     *HTTPAccess         `json:"http,omitempty"`
 	Git                      *GitAccess          `json:"git,omitempty"`
@@ -14,6 +14,19 @@ type Grant struct {
 	AutoApprove              *ActionApproval     `json:"autoApprove,omitempty"`
 	SendMessage              *EnvironmentTargets `json:"sendMessage,omitempty"`
 	ReadStoragePoolInventory *Marker             `json:"readStoragePoolInventory,omitempty"`
+	LLMRoute                 *LLMRouteAccess     `json:"llmRoute,omitempty"`
+}
+
+// LLMRouteAccess lets its holder call these LLM routes through LLM ingress.
+type LLMRouteAccess struct {
+	// Names lists exact route IDs, as LiteLLM names them, such as `basalt/oai-chat/<model>`.
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=256
+	// +listType=set
+	// +kubebuilder:validation:items:MinLength=1
+	// +kubebuilder:validation:items:MaxLength=256
+	// +kubebuilder:validation:items:Pattern=`^[^\s]+$`
+	Names []string `json:"names"`
 }
 
 // Marker selects a permission or evaluator with no additional parameters.

@@ -35,6 +35,7 @@ _DEPS = [
     "//agentplane/net/peertls",
     "//agentplane/policy/api:policy_types_go_proto",
     "//agentplane/policy/client/resolution",
+    "//agentplane/policy/client/routeaccess/routerule",
     "//agentplane/policy/client/sessionaccess/sessionrule",
     "//agentplane/action_service/approval",
     "//agentplane/policy/grants",

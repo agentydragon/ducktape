@@ -339,6 +339,14 @@ function summarizeRule(rule: Grant): { type: string; scope: string; truncated: b
       return { type: "Session access", scope: sessionScope(p.value), truncated: false };
     case "readStoragePoolInventory":
       return { type: "Storage pool inventory", scope: "Read inventory", truncated: false };
+    case "llmRoute": {
+      const routes = limitList(p.value.names);
+      return {
+        type: "LLM routes",
+        scope: `Call ${routes.value} through LLM ingress`,
+        truncated: routes.truncated,
+      };
+    }
     case "git": {
       if (!p.value.repository)
         return {
@@ -670,6 +678,8 @@ function renderRuleDetails({
       return <Detail label="Session access">{sessionScope(p.value)}</Detail>;
     case "readStoragePoolInventory":
       return <Detail label="Storage pool inventory">Read inventory</Detail>;
+    case "llmRoute":
+      return <Detail label="LLM routes">{valueList(p.value.names, "none configured")}</Detail>;
     case "git":
       return p.value.repository ? (
         <Stack gap="xs">

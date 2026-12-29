@@ -101,6 +101,20 @@ func TestStoragePoolReadPolicy(t *testing.T) {
 	wantCode(t, "unknown pool selector", err, codes.InvalidArgument)
 }
 
+func TestLlmRoutePolicy(t *testing.T) {
+	f := openPolicyFixture(t)
+	routes := &resourcepb.LlmRouteAccess{Names: []string{"test-provider/test-shape/test-route"}}
+	request := &policypb.CreatePolicySetRequest{Name: "test-routes", IdempotencyKey: "routes", Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_LlmRoute{LlmRoute: routes}}}}}
+	result, err := f.provider.CreatePolicySet(t.Context(), request)
+	if err != nil || !proto.Equal(result.GetPolicySet().GetSpec().GetGrants()[0].GetLlmRoute(), routes) {
+		t.Fatalf("route set: %v, %v", result, err)
+	}
+	request.Name, request.IdempotencyKey = "test-repeated-routes", "repeated"
+	routes.Names = append(routes.Names, routes.Names[0])
+	_, err = f.provider.CreatePolicySet(t.Context(), request)
+	wantCode(t, "repeated route", err, codes.InvalidArgument)
+}
+
 func TestPolicyCatalogUsesFencedCRUDAndWatches(t *testing.T) {
 	f := openPolicyFixture(t)
 	ctx := testContext(t)

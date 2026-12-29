@@ -192,6 +192,7 @@ func checkGrants(t *testing.T, a admission) {
 		object{"autoApprove": object{"callerIdentity": object{}}},
 		object{"session": session},
 		object{"readStoragePoolInventory": object{}},
+		object{"llmRoute": object{"names": []any{"test-provider/test-shape/test-route"}}},
 		object{"autoApprove": object{"actions": typed, "argumentSchema": object{"type": "object"}}},
 	}}, nil, true)
 	a.check(t, "empty", object{"grants": []any{}}, nil, false)
@@ -207,6 +208,9 @@ func checkGrants(t *testing.T, a admission) {
 		"caller-profile":      {"autoApprove": object{"executionProfileId": "caller", "callerIdentity": object{}}},
 		"missing-actions":     {"autoApprove": object{"exactActions": object{}}},
 		"missing-evaluator":   {"autoApprove": object{"actions": typed}},
+		"no-routes":           {"llmRoute": object{"names": []any{}}},
+		"repeated-route":      {"llmRoute": object{"names": []any{"test-route", "test-route"}}},
+		"route-whitespace":    {"llmRoute": object{"names": []any{"test route"}}},
 	} {
 		a.check(t, name, object{"grants": []any{grant}}, nil, false)
 	}

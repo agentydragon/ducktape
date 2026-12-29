@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/routeaccess/routerule"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/sessionaccess/sessionrule"
 	"github.com/agentydragon/ducktape/agentplane/policy/grants"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
@@ -602,6 +603,11 @@ func validateRules(rules []*resourcepb.Grant) error {
 			}
 		case *resourcepb.Grant_ReadStoragePoolInventory:
 			valid = p.ReadStoragePoolInventory != nil
+		case *resourcepb.Grant_LlmRoute:
+			if _, err := routerule.ParseRule(rule); err != nil {
+				return status.Errorf(codes.InvalidArgument, "grants[%d].llm_route: %v", i, err)
+			}
+			valid = true
 		case *resourcepb.Grant_Environment:
 			if err := resolution.CheckEnvironment(p.Environment, true); err != nil {
 				return status.Errorf(codes.InvalidArgument, "grants[%d].environment: %v", i, err)
