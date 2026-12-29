@@ -208,16 +208,13 @@ message EnvironmentService {
     }
   }];
 
-  // Read the previous YAML keys during the settings rollout.
   // How long an Environment claim lasts. A pass renews it when it starts, so it must outlast that pass and the next renewal.
   google.protobuf.Duration environment_ownership_duration = 17 [
-    json_name = "sandbox_ownership_duration",
     (buf.validate.field).required = true,
     (buf.validate.field).duration.gt = {}
   ];
   // Bounds one controller pass over an Environment, its lifecycle calls included. Shutdown waits this long plus 5 s.
   google.protobuf.Duration environment_writer_timeout = 18 [
-    json_name = "sandbox_writer_timeout",
     (buf.validate.field).required = true,
     (buf.validate.field).duration.gt = {}
   ];

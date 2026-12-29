@@ -120,19 +120,6 @@ func TestLoadReadsTheFileTheSecretAndDefaults(t *testing.T) {
 	}
 }
 
-func TestLegacyConsoleNamespace(t *testing.T) {
-	settings := requiredSettings()
-	settings["sandbox_namespace"] = "legacy"
-	writeSettings(t, settings)
-	c, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := c.Settings.GetKubevirtConsoleNamespace(); got != "legacy" {
-		t.Fatalf("console namespace = %q, want legacy", got)
-	}
-}
-
 func TestLoadRequiresTheFileAndTheDatabaseSecret(t *testing.T) {
 	t.Setenv(configFileEnv, "")
 	if _, err := Load(); err == nil || !strings.Contains(err.Error(), configFileEnv) {

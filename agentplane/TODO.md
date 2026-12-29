@@ -43,7 +43,6 @@
     columns ([baseline](controlplane/session_dispatcher/migrations/00056_baseline.sql)). Rename them in new
     migrations that old and new replicas can both run against.
   - Use Session for the agent trace, Session view for its projection, and Thread for editable messages.
-  - Stage the `sandbox_namespace` rename across App and Dispatcher settings readers and deployment files.
 
 - [ ] Recheck staging query plans after applying the candidate indexes. Before the first GitHub
       fanout index, `EXPLAIN ANALYZE` used `github_delivery_position_repository`, filtered 271,937
