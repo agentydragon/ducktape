@@ -11,6 +11,7 @@ load(
     "K3S_PERSISTENCE_PROPERTIES",
     "K3S_TAGS",
     "MCP_EDGE_IMAGES",
+    "OBSERVER_IMAGE",
     "PKI_IMAGES",
     "POD_EXEC_PROPERTIES",
     "RUNNER_DISK_IMAGE",
@@ -20,6 +21,7 @@ load(
     "VM_GUEST_ROOT_PROFILE_IMAGE",
     "VM_IMAGES",
     "VM_RUNNER_DISK_IMAGE",
+    "fixture_runfiles",
     "image_manifest",
     "k3s_fixture",
     "k3s_recycling_key",
@@ -40,7 +42,7 @@ exports_files([
 image_manifest(
     name = "probe_image_manifest",
     testonly = True,
-    fixture = BACKEND_SERVICE_IMAGES | APP_IMAGES | MCP_EDGE_IMAGES | HARNESSES_IMAGES | RUNNER_DISK_IMAGE,
+    fixture = BACKEND_SERVICE_IMAGES | OBSERVER_IMAGE | APP_IMAGES | MCP_EDGE_IMAGES | HARNESSES_IMAGES | RUNNER_DISK_IMAGE,
     pki = PKI_IMAGES,
 )
 
@@ -105,7 +107,7 @@ image_manifest(
 image_manifest(
     name = "real_model_image_manifest",
     testonly = True,
-    fixture = BACKEND_SERVICE_IMAGES | APP_IMAGES | MCP_EDGE_IMAGES | HARNESSES_IMAGES | RUNNER_DISK_IMAGE,
+    fixture = BACKEND_SERVICE_IMAGES | OBSERVER_IMAGE | APP_IMAGES | MCP_EDGE_IMAGES | HARNESSES_IMAGES | RUNNER_DISK_IMAGE,
     pki = PKI_IMAGES,
 )
 
@@ -127,6 +129,11 @@ POD_NATIVE_FIXTURE = k3s_fixture(
 DISPATCHER_FIXTURE = k3s_fixture(
     images = ":dispatcher_image_manifest",
     manifests = ":dispatcher_manifests.json",
+)
+
+DISPATCHER_CRASH_FIXTURE = k3s_fixture(
+    images = ":dispatcher_crash_image_manifest",
+    manifests = ":dispatcher_crash_manifests.json",
 )
 
 VM_FIXTURE = k3s_fixture(
@@ -273,8 +280,8 @@ py_test(
     name = "test_dispatcher_crash",
     size = "enormous",
     srcs = ["test_dispatcher_crash.py"],
-    data = DISPATCHER_FIXTURE.data,
-    env = DISPATCHER_FIXTURE.env,
+    data = DISPATCHER_CRASH_FIXTURE.data,
+    env = DISPATCHER_CRASH_FIXTURE.env,
     exec_properties = POD_EXEC_PROPERTIES,
     tags = K3S_TAGS,
     deps = [
@@ -509,6 +516,7 @@ py_binary(
 genrule(
     name = "suite_manifests",
     outs = [
+        "dispatcher_crash_manifests.json",
         "dispatcher_manifests.json",
         "history_manifests.json",
         "pod_native_manifests.json",
@@ -524,6 +532,39 @@ genrule(
     tools = [
         ":suite_recipe_bin",
         "@nodejs_linux_amd64//:bin/node",
+    ],
+)
+
+OBSERVER_IMAGE_INVENTORY = fixture_runfiles({
+    "K3S_DISPATCHER_FIXTURE_RLOCATION": ":dispatcher_manifests.json",
+    "K3S_DISPATCHER_IMAGE_MANIFEST_RLOCATION": ":dispatcher_image_manifest.json",
+    "K3S_DISPATCHER_CRASH_FIXTURE_RLOCATION": ":dispatcher_crash_manifests.json",
+    "K3S_DISPATCHER_CRASH_IMAGE_MANIFEST_RLOCATION": ":dispatcher_crash_image_manifest.json",
+    "K3S_POD_FIXTURE_RLOCATION": ":pod_manifests.json",
+    "K3S_POD_IMAGE_MANIFEST_RLOCATION": ":pod_image_manifest.json",
+    "K3S_POD_NATIVE_FIXTURE_RLOCATION": ":pod_native_manifests.json",
+    "K3S_DELETION_IMAGE_MANIFEST_RLOCATION": ":deletion_image_manifest.json",
+    "K3S_VM_FIXTURE_RLOCATION": ":vm_manifests.json",
+    "K3S_VM_IMAGE_MANIFEST_RLOCATION": ":vm_image_manifest.json",
+    "K3S_VM_NATIVE_FIXTURE_RLOCATION": ":vm_native_manifests.json",
+    "K3S_VM_NATIVE_IMAGE_MANIFEST_RLOCATION": ":vm_native_image_manifest.json",
+    "K3S_VM_HOST_ROOT_FIXTURE_RLOCATION": ":vm_native_host_root_manifests.json",
+    "K3S_VM_HOST_ROOT_IMAGE_MANIFEST_RLOCATION": ":vm_native_host_root_image_manifest.json",
+    "K3S_CENTRAL_FIXTURE_RLOCATION": ":recovery_manifests.json",
+    "K3S_CENTRAL_IMAGE_MANIFEST_RLOCATION": "//agentplane/system_tests/suites/mcp:central_native_image_manifest",
+})
+
+py_test(
+    name = "test_suite_image_inventory",
+    srcs = ["test_suite_image_inventory.py"],
+    data = OBSERVER_IMAGE_INVENTORY.data,
+    env = OBSERVER_IMAGE_INVENTORY.env,
+    deps = [
+        "//:conftest",
+        "//agentplane/system_tests:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
     ],
 )
 
@@ -616,6 +657,20 @@ image_manifest(
 
 image_manifest(
     name = "pod_native_image_manifest",
+    testonly = True,
+    fixture = BACKEND_SERVICE_IMAGES | HARNESSES_IMAGES | RUNNER_DISK_IMAGE,
+    pki = PKI_IMAGES,
+)
+
+image_manifest(
+    name = "dispatcher_image_manifest",
+    testonly = True,
+    fixture = BACKEND_SERVICE_IMAGES | OBSERVER_IMAGE | HARNESSES_IMAGES | RUNNER_DISK_IMAGE,
+    pki = PKI_IMAGES,
+)
+
+image_manifest(
+    name = "dispatcher_crash_image_manifest",
     testonly = True,
     fixture = BACKEND_SERVICE_IMAGES | HARNESSES_IMAGES | RUNNER_DISK_IMAGE,
     pki = PKI_IMAGES,

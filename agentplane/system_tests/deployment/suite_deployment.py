@@ -33,9 +33,12 @@ def render(
     include_mcp_edge: bool = False,
     include_central_sampler: bool = False,
     include_history: bool = True,
+    include_observer: bool | None = None,
     guest_root_host_disk: bool = False,
     short_sandbox_claims: bool = False,
 ) -> RenderedFixture:
+    if include_observer is None:
+        include_observer = include_history
     if not include_history and (include_app or include_mcp_edge or include_central_sampler):
         raise ValueError("App, MCP Edge and central sampler fixtures require History")
     models = MODEL_PLACEHOLDERS[backend]
@@ -83,6 +86,7 @@ def render(
     databases = list(fixture_chart.BACKEND_DATABASES)
     if not include_history:
         databases.remove(Database.HISTORY)
+    if not include_observer:
         databases.remove(Database.GITHUB_OBSERVER)
     if include_app:
         databases.append(Database.APP)
@@ -99,6 +103,7 @@ def render(
         env,
         models=models,
         include_history=include_history,
+        include_observer=include_observer,
         platform_callers=fixture_chart.APP_CALLERS if include_app else fixture_chart.NATIVE_CALLERS,
     )
     sampler = fixture_chart.add_central_sampler(chart, env) if include_central_sampler else None
@@ -112,7 +117,7 @@ def render(
     boxes = fixture_chart.add_command_templates(chart, env)
     fixture_chart.add_svid_box_template(boxes, env)
     fixture_chart.add_model_credentials(chart, env, models=models)
-    fixture_chart.add_policy_controller(chart, env)
+    fixture_chart.add_policy_controller(chart, env, include_observer=include_observer)
     selected_model_ids = SelectedModelIds(
         claude=routes.claude[0].id,
         codex=routes.codex[0].id,

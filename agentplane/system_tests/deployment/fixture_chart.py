@@ -634,6 +634,7 @@ def add_backend_services(
     models: Models,
     platform_callers: dict[ServiceAccountRef, Pods],
     include_history: bool,
+    include_observer: bool,
 ) -> Construct:
     # Control-plane `memory_request`s below are the measured peak working set (`memory/peaks.json`
     # in a suite's undeclared outputs) plus about half again, so the node keeps room for Sandboxes.
@@ -682,7 +683,7 @@ def add_backend_services(
     )
     observer_caller = (
         {ServiceAccountRef(namespace=NAMESPACE, name=github_observer.NAME): github_observer.service(NAMESPACE).pods}
-        if include_history
+        if include_observer
         else {}
     )
     actions_actor = ServiceAccountRef(namespace=env.namespace, name=actions.NAME)
@@ -731,7 +732,7 @@ def add_backend_services(
         database_url=Database.ACTIONS.url(chart, namespace=env.namespace),
         history=history_service.service(NAMESPACE),
         dispatcher=session_dispatcher.sessions_service(NAMESPACE),
-        connect_github_observer=include_history,
+        connect_github_observer=include_observer,
         environment_service_endpoint=(
             environment_service.peer(NAMESPACE) if actions.environment_service_required(env) else None
         ),
@@ -741,7 +742,7 @@ def add_backend_services(
         memory_request=Size.mebibytes(32),
         memory_limit=None,
     )
-    if include_history:
+    if include_observer:
         github_observer.GitHubObserver(
             chart,
             "github-observer",
@@ -998,7 +999,7 @@ def add_command_templates(chart: Chart, env: Environment) -> command_sandbox.Com
     )
 
 
-def add_policy_controller(chart: Chart, env: Environment) -> None:
+def add_policy_controller(chart: Chart, env: Environment, *, include_observer: bool) -> None:
     workload_tls.certificate(
         chart,
         "policy-manager-test-client",
@@ -1007,6 +1008,16 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
         secret_name="policy-manager-test-workload-tls",
         uri=CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     )
+    workload_reader_namespaces = {
+        ACTIONS_URI: {NAMESPACE},
+        EGRESS_PROXY_URI: {NAMESPACE},
+        SESSIONS_URI: {NAMESPACE},
+        HISTORY_SERVICE_URI: {NAMESPACE},
+        LLM_INGRESS_URI: {NAMESPACE},
+        SANDBOX_CONTROLLER_URI: {NAMESPACE},
+    }
+    if include_observer:
+        workload_reader_namespaces[GITHUB_OBSERVER_URI] = {NAMESPACE}
     controller = policy_controller.PolicyController(
         chart,
         "policy-controller",
@@ -1017,15 +1028,7 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
             sandbox_controller=[NAMESPACE], actions=[NAMESPACE], standing=[NAMESPACE]
         ),
         # The standalone ingress resolves workload credentials through this scoped PolicyService reader.
-        workload_reader_namespaces={
-            ACTIONS_URI: {NAMESPACE},
-            EGRESS_PROXY_URI: {NAMESPACE},
-            SESSIONS_URI: {NAMESPACE},
-            HISTORY_SERVICE_URI: {NAMESPACE},
-            LLM_INGRESS_URI: {NAMESPACE},
-            GITHUB_OBSERVER_URI: {NAMESPACE},
-            SANDBOX_CONTROLLER_URI: {NAMESPACE},
-        },
+        workload_reader_namespaces=workload_reader_namespaces,
         database_url=Database.POLICY.url(chart, namespace=env.namespace),
         policy_manager_services={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
         crossplane_provider_agentplane=None,
