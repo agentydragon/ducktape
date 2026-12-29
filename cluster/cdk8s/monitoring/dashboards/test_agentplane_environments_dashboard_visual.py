@@ -33,7 +33,7 @@ def _samples() -> str:
 
     for name, amount in [("fixture-environment-alpha", 2.0), ("fixture-environment-beta", 1.0)]:
         pod = f'{_NS},pod="{name}"'
-        # The controller labels the Pod with its Sandbox name; kube-state-metrics
+        # The controller labels the Pod with its Environment name; kube-state-metrics
         # exports the allowlisted label with value one.
         series("kube_pod_labels", f'{pod},{_ENVIRONMENT_LABEL}="{name}"', 1)
         for container in ("environment-runtime", "codex-executor"):
@@ -44,7 +44,7 @@ def _samples() -> str:
                 counter=True,
             )
             series("container_memory_working_set_bytes", f'{pod},container="{container}"', amount * 2**28)
-    # A service Pod without the Sandbox label must be excluded by the join.
+    # A service Pod without the Environment label must be excluded by the join.
     service = f'{_NS},pod="central-sampler-fixture"'
     series("kube_pod_labels", service, 1)
     series("container_cpu_usage_seconds_total", f'{service},container="central-sampler",cpu="total"', 5, counter=True)

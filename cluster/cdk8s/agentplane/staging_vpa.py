@@ -1,6 +1,6 @@
 """Resource request sizing for static Agentplane staging services and the Haku relay.
 
-Agentplane staging opts out of Goldilocks because it also contains dynamic Sandboxes.
+Agentplane staging opts out of Goldilocks because it also contains dynamic Environments.
 Haku CI opts out because it runs dynamically created Jobs.
 """
 

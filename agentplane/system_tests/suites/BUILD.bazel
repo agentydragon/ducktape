@@ -338,7 +338,7 @@ MANUAL_VM_EXEC_PROPERTIES = K3S_EXEC_PROPERTIES | {"EstimatedComputeUnits": "8"}
 
 MANUAL_VM_ENV = VM_DIAGNOSTICS_OFF | {"AGENTPLANE_K3S_REQUIRE_KVM": "0"}
 
-# One real guest exercises ordinary Sandbox deletion and ACPI shutdown.
+# One real guest exercises ordinary Environment deletion and ACPI shutdown.
 py_test(
     name = "test_vm_shutdown_diagnostic",
     size = "enormous",

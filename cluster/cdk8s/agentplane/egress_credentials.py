@@ -72,7 +72,7 @@ def credential_external_secret(
 
 
 def inference_credentials(scope: Construct, *, reader: ServiceAccount, credentials_namespace: str) -> None:
-    """Copy existing inference keys for proxy substitution, never into a sandbox."""
+    """Copy existing inference keys for proxy substitution, never into an Environment."""
     for source in (CHEAP_EXPERIMENTS_KEY, AGENTPLANE_AGENTS_ALL_MODELS_KEY):
         credential_external_secret(
             scope,

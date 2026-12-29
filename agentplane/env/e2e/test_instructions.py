@@ -43,7 +43,7 @@ async def test_a_session_without_instructions_sends_only_the_platform_ones(
     await session.until(events.turn_completed)
 
 
-async def test_instructions_name_the_platform_the_sandbox_and_the_session_ahead_of_the_task(
+async def test_instructions_name_the_platform_the_environment_and_the_session_ahead_of_the_task(
     driver: RunnerDriver, spec: session_pb2.SessionSpec
 ) -> None:
     session = await driver.attach("destination-1", spec=with_instructions(spec, INSTRUCTIONS))

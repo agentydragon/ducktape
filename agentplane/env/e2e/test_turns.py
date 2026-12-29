@@ -418,7 +418,7 @@ async def test_a_seal_interrupts_the_active_turn_and_records_that_teardown_ended
     assert events.of_kind(session.seen, "harness_exited")[-1].cursor > done.cursor
 
 
-async def test_the_sandbox_is_busy_while_a_turn_runs_and_idle_after_it_ends(
+async def test_the_environment_is_busy_while_a_turn_runs_and_idle_after_it_ends(
     driver: RunnerDriver, model: ScriptedModel, spec: session_pb2.SessionSpec
 ) -> None:
     control = driver.gateway.control

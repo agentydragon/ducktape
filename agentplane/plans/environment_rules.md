@@ -21,7 +21,7 @@ replacement supplies no evidence of that intent.
   Pin each UID and review its storage retention policy before approval.
 
 Extend `EnvironmentAccess.Operation` in [`policy_types.proto`](../policy/api/policy_types.proto).
-In the schema, require a pinned `sandbox` in every selector of a grant that includes `delete`.
+In the schema, require a pinned `environment` in every selector of a grant that includes `delete`.
 
 Leave Environment creation to `AGENT_LAUNCH_POLICY_DESIGN`. Action boxes stay
 under Action Service's `sandbox` group.

@@ -101,7 +101,7 @@ class Rule:
 
     @staticmethod
     def send_message(*, inbox_tags: Sequence[str]) -> PolicySetSpecForProviderGrants:
-        """Lets the subject message the Sessions of every Sandbox holding one of `inbox_tags`."""
+        """Lets the subject message the Sessions of every Environment holding one of `inbox_tags`."""
         return PolicySetSpecForProviderGrants(
             send_message=PolicySetSpecForProviderGrantsSendMessage(inbox_tags=list(inbox_tags))
         )
