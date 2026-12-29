@@ -15731,7 +15731,7 @@ data:
     binding_sweep_interval: 60s
     claim_owner_kinds:
       spiffe://agentplane/mcp-edge: CLAIM_OWNER_KIND_CONNECTION
-      spiffe://agentplane/sandbox-controller: CLAIM_OWNER_KIND_SANDBOX
+      spiffe://agentplane/sandbox-controller: CLAIM_OWNER_KIND_ENVIRONMENT
       spiffe://agentplane/sessions: CLAIM_OWNER_KIND_SESSION
     workload_reader_scopes:
       spiffe://agentplane/actions:
