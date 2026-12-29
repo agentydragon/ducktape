@@ -174,7 +174,7 @@ async def external_mcp(
         async with policy.client(POLICY_MANAGER_URI) as manager:
             policy_set = await manager.create_policy_set(
                 "unrelated-action",
-                {"grants": [{"autoApprove": {"exactActions": {}, "actions": {"unrelated": ["echo"]}}}]},
+                {"grants": [{"autoApprove": {"exactActions": {}, "actionsV2": {"unrelated": {"names": ["echo"]}}}}]},
             )
         async with policy.client() as writer:
             await writer.grant_identity_policy_binding(identity, [policy_set.identity.name])
