@@ -29,16 +29,22 @@ message Settings {
   }];
   // Independent exact service actors allowed to read History as a live effective Identity.
   agentplane.identity.auth.delegation.ServiceDelegation service_delegation = 2;
-  // Bounds a call's backend work and each write to a watch stream. Defaults to 15s.
-  google.protobuf.Duration request_timeout = 17 [(buf.validate.field).duration = {
-    gt: {}
-    lte: {seconds: 60}
-  }];
-  // Defaults to 600s.
-  google.protobuf.Duration migration_timeout = 18 [(buf.validate.field).duration = {
-    gte: {nanos: 1000000}
-    lte: {seconds: 86400}
-  }];
+  // Bounds a call's backend work and each write to a watch stream.
+  google.protobuf.Duration request_timeout = 17 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {}
+      lte: {seconds: 60}
+    }
+  ];
+  // Bounds startup migrations, including the wait for the migration advisory lock.
+  google.protobuf.Duration migration_timeout = 18 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gte: {nanos: 1000000}
+      lte: {seconds: 86400}
+    }
+  ];
   // Serves the read API and the journal ingress.
   agentplane.identity.auth.listener.Listener rpc = 5 [(buf.validate.field).required = true];
   // Namespace of Session grants. Empty restricts Identity reads to own Sessions.
@@ -67,18 +73,25 @@ message Settings {
       lte: 1000
     }
   ];
-  // At most the longest time.Duration, in whole seconds. Defaults to 2s.
-  google.protobuf.Duration fold_interval = 19 [(buf.validate.field).duration = {
-    gte: {nanos: 1}
-    lte: {seconds: 9223372036}
-  }];
+  // Longest a caught-up fold waits when no history-change signal arrives. At most the longest time.Duration, in whole
+  // seconds.
+  google.protobuf.Duration fold_interval = 19 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gte: {nanos: 1}
+      lte: {seconds: 9223372036}
+    }
+  ];
   // Maximum linked sequences per raw-history query, independent of API pagination.
   int32 native_frame_read_batch_size = 12 [
     default = 200,
     (buf.validate.field).int32.gte = 1
   ];
-  // How long a watch or follow stream lasts before planned renewal. Defaults to 300s.
-  google.protobuf.Duration watch_lease = 20 [(buf.validate.field).duration.gt = {}];
+  // How long a watch or follow stream lasts before planned renewal.
+  google.protobuf.Duration watch_lease = 20 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
   // Drives this database's background migrations (migrations.Background) on every replica.
   agentplane.postgres.background.Runner background_migrations = 22 [(buf.validate.field).required = true];
 

@@ -55,7 +55,8 @@ func svidConfig(t *testing.T, ca *peertlstesting.CA) config {
 				CommitEntryLimit: proto.Int32(128), CommitByteLimit: proto.Int32(1 << 20), FrameQueueLimit: proto.Int32(16),
 				WriterNamespaces: []string{"test-environment-namespace"},
 			},
-			FoldInterval: durationpb.New(time.Hour),
+			RequestTimeout: durationpb.New(15 * time.Second), MigrationTimeout: durationpb.New(time.Minute),
+			FoldInterval: durationpb.New(time.Hour), WatchLease: durationpb.New(5 * time.Minute),
 			BackgroundMigrations: &backgroundconfig.Runner{
 				Lease: durationpb.New(time.Minute), LockTimeout: durationpb.New(time.Second),
 				BatchDelay: durationpb.New(0), PassDelay: durationpb.New(0), Poll: durationpb.New(time.Second),
