@@ -13,7 +13,7 @@ import (
 
 // Settings returns a fresh configuration with one Responses model and a local executor.
 func Settings() *samplerconfig.Settings {
-	return &samplerconfig.Settings{
+	return WithTimeouts(&samplerconfig.Settings{
 		DatabasePool: &databasepool.DatabasePool{MaxOpen: proto.Int32(28), MaxIdle: proto.Int32(16)},
 		Models:       map[string]*samplerconfig.Model{"test-model": ResponsesModel()},
 		Connections: map[string]*samplerconfig.Connection{
@@ -41,7 +41,26 @@ func Settings() *samplerconfig.Settings {
 			PassDelay: durationpb.New(0), Poll: durationpb.New(time.Second), MaxRetainedWalBytes: proto.Int64(1 << 30),
 			StatusInterval: durationpb.New(time.Second),
 		},
+	})
+}
+
+// WithTimeouts sets each required timeout config leaves unset, so a test that builds Settings by
+// hand states only the timings it is about. database_operation_timeout takes config's rpc_timeout.
+func WithTimeouts(config *samplerconfig.Settings) *samplerconfig.Settings {
+	for timeout, value := range map[**durationpb.Duration]time.Duration{
+		&config.SetupScriptTimeout: time.Hour, &config.EffectJournalTimeout: 5 * time.Second,
+		&config.ExecutorCleanupTimeout: 5 * time.Second, &config.InterruptCleanupTimeout: 15 * time.Second,
+		&config.HistoryExportTimeout: 30 * time.Second, &config.CodeModeMaxYieldTime: 5 * time.Minute,
+		&config.ExecutorInitializeTimeout: 30 * time.Second, &config.ExecutorReconnectTimeout: 2 * time.Minute,
+		&config.ProviderResponseHeaderTimeout: 2 * time.Minute, &config.ProviderIdleTimeout: 10 * time.Minute,
+		&config.ShutdownDrainTimeout: 40 * time.Second, &config.ShutdownBudget: 55 * time.Second,
+		&config.DatabaseOperationTimeout: config.GetRpcTimeout().AsDuration(),
+	} {
+		if *timeout == nil {
+			*timeout = durationpb.New(value)
+		}
 	}
+	return config
 }
 
 func rpcListener() *listenerconfig.Listener {

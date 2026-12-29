@@ -32,7 +32,7 @@ import (
 )
 
 func providerSamplingSettings(baseURL string, maxLiveSessions int) samplersettings.Settings {
-	return samplersettings.Settings{Settings: &samplerconfig.Settings{
+	return samplersettings.Settings{Settings: testsupport.WithTimeouts(&samplerconfig.Settings{
 		MaxLiveSessions: proto.Int32(int32(maxLiveSessions)), RpcTimeout: durationpb.New(5 * time.Second), Lease: durationpb.New(60 * time.Second),
 		Connections: map[string]*samplerconfig.Connection{
 			"provider": {BaseUrl: proto.String(baseURL), Auth: testsupport.BearerAuth("fixture-credential")},
@@ -43,7 +43,7 @@ func providerSamplingSettings(baseURL string, maxLiveSessions int) samplersettin
 				Responses: &samplerconfig.Responses{ApiDialect: samplerconfig.ResponsesDialect_RESPONSES_DIALECT_LITE.Enum()}, ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_FREEFORM.Enum(),
 			},
 		},
-	}}
+	})}
 }
 
 func setProviderRetryDueNow(t *testing.T, store *sessionstore.Store, intentID string) {
@@ -640,7 +640,7 @@ func TestRuntimeDrainDeadlineDuringProviderAttemptDoesNotSpendBudget(t *testing.
 	settings := providerSamplingSettings(provider.URL, 1)
 	settings.ProviderAttemptBudget = proto.Int32(1)
 	drainSeconds := 1
-	settings.ShutdownDrain = durationpb.New(time.Duration(drainSeconds) * time.Second)
+	settings.Settings.ShutdownDrainTimeout = durationpb.New(time.Duration(drainSeconds) * time.Second)
 
 	draining, stopDraining := startProviderSamplingRuntime(t, store, settings)
 	draining.Wake(session.ID)

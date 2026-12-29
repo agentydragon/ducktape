@@ -107,7 +107,7 @@ func TestSettingsAcceptSupportedConfigurations(t *testing.T) {
 		"bounds": func(c *samplerconfig.Settings) {
 			c.ProviderBatchEvents, c.ProviderReadBufferBytes = proto.Int32(4096), proto.Int32(1048576)
 			c.ProviderAttemptBudget = proto.Int32(16)
-			c.ShutdownDrain = durationpb.New(40 * time.Second)
+			c.ShutdownDrainTimeout = durationpb.New(40 * time.Second)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -211,7 +211,7 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 			c.RpcTimeout, c.Lease = durationpb.New(10*time.Second), durationpb.New(15*time.Second)
 		}, "", "settings.lease_renewal"},
 		{"drain leaves no cleanup", func(c *samplerconfig.Settings) {
-			c.ShutdownDrain = durationpb.New(40500 * time.Millisecond)
+			c.ShutdownDrainTimeout = durationpb.New(40500 * time.Millisecond)
 		}, "", "settings.shutdown_cleanup"},
 
 		{"TLS on plain HTTP", func(c *samplerconfig.Settings) {
@@ -358,33 +358,31 @@ func TestValidationErrorDoesNotNameValues(t *testing.T) {
 func TestDurationDefaultsAndOverrides(t *testing.T) {
 	accessors := func(s Settings) []time.Duration {
 		return []time.Duration{
-			s.RPCTimeout(), s.Lease(), s.SetupTimeout(), s.EffectJournalTimeout(), s.DatabaseOperationTimeout(),
-			s.ExecutorCleanupTimeout(), s.InterruptCleanupTimeout(), s.HistoryExportTimeout(), s.CodeModeObservationTimeout(),
+			s.RPCTimeout(), s.Lease(), s.SetupScriptTimeout(), s.EffectJournalTimeout(), s.DatabaseOperationTimeout(),
+			s.ExecutorCleanupTimeout(), s.InterruptCleanupTimeout(), s.HistoryExportTimeout(), s.CodeModeMaxYieldTime(),
 			s.ExecutorInitializeTimeout(), s.ExecutorReconnectTimeout(), s.ProviderResponseHeaderTimeout(nil), s.ProviderIdleTimeout(),
 			s.ProviderProgressLeaseCoalescing(), s.ProviderRetry().Initial, s.ProviderRetry().Max,
 			s.ShutdownDrainTimeout(), s.ShutdownBudgetTimeout(), s.ExportCoalesceWindow(),
 		}
 	}
-	defaults := []time.Duration{
-		10 * time.Second, time.Minute, time.Hour, 5 * time.Second, 10 * time.Second,
-		5 * time.Second, 15 * time.Second, 30 * time.Second, 300 * time.Second,
-		30 * time.Second, 120 * time.Second, 120 * time.Second, 600 * time.Second,
-		30 * time.Second, time.Second, 30 * time.Second,
-		40 * time.Second, 55 * time.Second, 0,
+	defaulted := fixtureSettings()
+	defaulted.Settings.ProviderProgressLeaseCoalescing, defaulted.Settings.ProviderRetry, defaulted.Settings.HistoryExportCoalesceWindow = nil, nil, nil
+	if got, want := accessors(defaulted)[13:16], []time.Duration{30 * time.Second, time.Second, 30 * time.Second}; !slices.Equal(got, want) {
+		t.Fatalf("provider progress and retry defaults %v, want %v", got, want)
 	}
-	if got := accessors(fixtureSettings()); !slices.Equal(got, defaults) {
-		t.Fatalf("defaults %v, want %v", got, defaults)
+	if got := defaulted.ExportCoalesceWindow(); got != 0 {
+		t.Fatalf("unset export coalesce window %v, want 0", got)
 	}
 	configured := fixtureSettings()
 	c := configured.Settings
 	seconds := func(n time.Duration) *durationpb.Duration { return durationpb.New(n * time.Second) }
-	c.RpcTimeout, c.Lease, c.SetupTimeout, c.EffectJournalTimeout = seconds(11), seconds(61), seconds(12), seconds(13)
+	c.RpcTimeout, c.Lease, c.SetupScriptTimeout, c.EffectJournalTimeout = seconds(11), seconds(61), seconds(12), seconds(13)
 	c.DatabaseOperationTimeout, c.ExecutorCleanupTimeout, c.InterruptCleanupTimeout = seconds(14), seconds(15), seconds(16)
-	c.HistoryExportTimeout, c.CodeModeObservationTimeout, c.ExecutorInitializeTimeout = seconds(17), seconds(18), seconds(19)
+	c.HistoryExportTimeout, c.CodeModeMaxYieldTime, c.ExecutorInitializeTimeout = seconds(17), seconds(18), seconds(19)
 	c.ExecutorReconnectTimeout, c.ProviderResponseHeaderTimeout, c.ProviderIdleTimeout = seconds(20), seconds(21), seconds(22)
 	c.ProviderProgressLeaseCoalescing = seconds(23)
 	c.ProviderRetry = &backoffpb.ExponentialBackoff{Initial: seconds(2), Max: seconds(24)}
-	c.ShutdownDrain, c.ShutdownBudget, c.HistoryExportCoalesceWindow = seconds(25), seconds(40), durationpb.New(50*time.Millisecond)
+	c.ShutdownDrainTimeout, c.ShutdownBudget, c.HistoryExportCoalesceWindow = seconds(25), seconds(40), durationpb.New(50*time.Millisecond)
 	want := []time.Duration{
 		11 * time.Second, 61 * time.Second, 12 * time.Second, 13 * time.Second, 14 * time.Second,
 		15 * time.Second, 16 * time.Second, 17 * time.Second, 18 * time.Second,
@@ -774,9 +772,23 @@ func TestDatabaseURLComesOnlyFromTheEnvironment(t *testing.T) {
 }
 
 func TestRequiredDurations(t *testing.T) {
-	_, err := newSettings(func(c *samplerconfig.Settings) { c.RpcTimeout, c.Lease = nil, nil })
-	if fields, _ := validationError(t, err); !slices.Equal(fields, []string{"rpc_timeout", "lease"}) {
-		t.Errorf("settings without an RPC timeout or lease violated %v", fields)
+	_, err := newSettings(func(c *samplerconfig.Settings) {
+		c.RpcTimeout, c.Lease, c.SetupScriptTimeout, c.EffectJournalTimeout, c.DatabaseOperationTimeout = nil, nil, nil, nil, nil
+		c.ExecutorCleanupTimeout, c.InterruptCleanupTimeout, c.HistoryExportTimeout, c.CodeModeMaxYieldTime = nil, nil, nil, nil
+		c.ExecutorInitializeTimeout, c.ExecutorReconnectTimeout, c.ProviderResponseHeaderTimeout = nil, nil, nil
+		c.ProviderIdleTimeout, c.ShutdownDrainTimeout, c.ShutdownBudget = nil, nil, nil
+	})
+	fields, _ := validationError(t, err)
+	want := []string{
+		"rpc_timeout", "lease", "setup_script_timeout", "effect_journal_timeout", "database_operation_timeout",
+		"executor_cleanup_timeout", "interrupt_cleanup_timeout", "history_export_timeout", "code_mode_max_yield_time",
+		"executor_initialize_timeout", "executor_reconnect_timeout", "provider_response_header_timeout",
+		"provider_idle_timeout", "shutdown_drain_timeout", "shutdown_budget",
+	}
+	slices.Sort(fields)
+	slices.Sort(want)
+	if !slices.Equal(fields, want) {
+		t.Errorf("settings without their timeouts violated %v, want %v", fields, want)
 	}
 }
 

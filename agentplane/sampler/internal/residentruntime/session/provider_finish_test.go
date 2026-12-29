@@ -45,7 +45,7 @@ func TestFinishProviderResolvesAmbiguousPersistenceWithoutResampling(t *testing.
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			writes := 0
-			runtime := &Driver{store: store, settings: samplersettings.Settings{Settings: &samplerconfig.Settings{RpcTimeout: durationpb.New(5 * time.Second)}}}
+			runtime := &Driver{store: store, settings: samplersettings.Settings{Settings: testsupport.WithTimeouts(&samplerconfig.Settings{RpcTimeout: durationpb.New(5 * time.Second)})}}
 			err = runtime.finishProvider(ctx, owner, intentID, func(writeCtx context.Context) error {
 				writes++
 				if writes == 1 {
@@ -154,7 +154,7 @@ func TestRemovedRouteFailsWithoutBlockingSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runtime := &Driver{store: store, settings: samplersettings.Settings{Settings: &samplerconfig.Settings{RpcTimeout: durationpb.New(5 * time.Second)}}}
+	runtime := &Driver{store: store, settings: samplersettings.Settings{Settings: testsupport.WithTimeouts(&samplerconfig.Settings{RpcTimeout: durationpb.New(5 * time.Second)})}}
 	_, err = advanceFixture(t, runtime, owner, nil, current)
 	var known *protocol.KnownFailureError
 	if !errors.As(err, &known) {

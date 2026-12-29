@@ -83,6 +83,7 @@ class CentralSamplerProps:
     max_live_sessions: int
     tool_budgets: sampler_config.ToolBudgets
     rpc_timeout: duration_pb2.Duration
+    database_operation_timeout: duration_pb2.Duration
     lease: duration_pb2.Duration
     journal_code_mode_frames: bool
     context_compatibility_route_groups: Mapping[str, list[str]] = field(default_factory=dict)
@@ -90,18 +91,22 @@ class CentralSamplerProps:
     # The settings carry each credential file path; this map names only the Secret key
     # projected there, keyed by connection name.
     connection_credentials: Mapping[str, SecretKey] = field(default_factory=dict)
+    setup_script_timeout: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=3600))
+    code_mode_max_yield_time: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=300))
     executor_initialize_timeout: duration_pb2.Duration = field(
         default_factory=lambda: duration_pb2.Duration(seconds=30)
     )
-    # None keeps the sampler's own reconnect budget default.
-    executor_reconnect_timeout: duration_pb2.Duration | None = None
-    database_operation_timeout: duration_pb2.Duration | None = None
-    executor_cleanup_timeout: duration_pb2.Duration | None = None
-    interrupt_cleanup_timeout: duration_pb2.Duration | None = None
-    history_export_timeout: duration_pb2.Duration | None = None
-    effect_journal_timeout: duration_pb2.Duration | None = None
-    provider_response_header_timeout: duration_pb2.Duration | None = None
-    provider_idle_timeout: duration_pb2.Duration | None = None
+    executor_reconnect_timeout: duration_pb2.Duration = field(
+        default_factory=lambda: duration_pb2.Duration(seconds=120)
+    )
+    executor_cleanup_timeout: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=5))
+    interrupt_cleanup_timeout: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=15))
+    history_export_timeout: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=30))
+    effect_journal_timeout: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=5))
+    provider_response_header_timeout: duration_pb2.Duration = field(
+        default_factory=lambda: duration_pb2.Duration(seconds=120)
+    )
+    provider_idle_timeout: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=600))
     provider_batch_events: int | None = None
     provider_read_buffer_bytes: int | None = None
     provider_retry_window: duration_pb2.Duration | None = None

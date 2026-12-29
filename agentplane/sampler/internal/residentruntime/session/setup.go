@@ -34,7 +34,7 @@ func (r *Driver) setup(ctx context.Context, sessionID string, owner sessionstore
 	if err := proto.Unmarshal(session.Configuration, configuration); err != nil {
 		return false, err
 	}
-	setupCtx, cancel := context.WithTimeout(ctx, r.settings.SetupTimeout())
+	setupCtx, cancel := context.WithTimeout(ctx, r.settings.SetupScriptTimeout())
 	defer cancel()
 	executor, closeTransport, err := r.newExecutor(setupCtx, r.store, owner, session, r.settings)
 	if err != nil {

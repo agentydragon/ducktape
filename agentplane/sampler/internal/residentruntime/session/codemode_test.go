@@ -230,9 +230,9 @@ func newFakeCodeModeManager(t *testing.T, acknowledge ...string) (*CodeModeHost,
 	return manager, peers
 }
 
-func newFakeCodeModeManagerWithBudgets(t *testing.T, rpcTimeout, observationTimeout time.Duration, acknowledge ...string) (*CodeModeHost, func() []*runtimetesting.CodeModePeer) {
+func newFakeCodeModeManagerWithBudgets(t *testing.T, rpcTimeout, maxYieldTime time.Duration, acknowledge ...string) (*CodeModeHost, func() []*runtimetesting.CodeModePeer) {
 	t.Helper()
-	manager, peers, _ := newFakeCodeModeManagerWithLogDirectory(t, rpcTimeout, observationTimeout, acknowledge...)
+	manager, peers, _ := newFakeCodeModeManagerWithLogDirectory(t, rpcTimeout, maxYieldTime, acknowledge...)
 	return manager, peers
 }
 
@@ -820,7 +820,7 @@ func newCodeModeAdvanceFixture(t *testing.T, call protocol.ToolInvocation) (*ses
 	if call.Name == "wait" {
 		execEncoding = protocol.ExecEncodingFreeform
 	}
-	settings := samplersettings.Settings{Settings: &samplerconfig.Settings{
+	settings := samplersettings.Settings{Settings: testsupport.WithTimeouts(&samplerconfig.Settings{
 		Connections: map[string]*samplerconfig.Connection{
 			"provider": {BaseUrl: proto.String("https://provider.invalid"), Auth: testsupport.BearerAuth("fixture-credential")},
 		},
@@ -831,7 +831,7 @@ func newCodeModeAdvanceFixture(t *testing.T, call protocol.ToolInvocation) (*ses
 			},
 		},
 		RpcTimeout: durationpb.New(2 * time.Second),
-	}}
+	})}
 	runtime := &Driver{store: store, settings: settings, providerClients: samplersettings.NewProviderClients(settings.Connections), codeHost: manager, slot: testSlot{}}
 	return store, owner, runtime, &liveHost{code: code, executor: &executor.Executor{}}, code, peers()[0]
 }
@@ -1093,9 +1093,9 @@ func TestCodeModeObservationBudgetsBoundWedgedHostWithoutExpiringCaller(t *testi
 	}
 }
 
-func newFakeCodeModeManagerWithLogDirectory(t *testing.T, rpcTimeout, observationTimeout time.Duration, acknowledge ...string) (*CodeModeHost, func() []*runtimetesting.CodeModePeer, string) {
+func newFakeCodeModeManagerWithLogDirectory(t *testing.T, rpcTimeout, maxYieldTime time.Duration, acknowledge ...string) (*CodeModeHost, func() []*runtimetesting.CodeModePeer, string) {
 	t.Helper()
-	manager, peers, directory := runtimetesting.NewCodeModeManager(t, rpcTimeout, observationTimeout, acknowledge...)
+	manager, peers, directory := runtimetesting.NewCodeModeManager(t, rpcTimeout, maxYieldTime, acknowledge...)
 	return NewCodeModeHost(manager, nil, nil, true, samplersettings.DefaultToolBudgets()), peers, directory
 }
 

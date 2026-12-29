@@ -107,10 +107,10 @@ func TestCompactionRecoveryRejectsChangedPolicy(t *testing.T) {
 			case "replacement_template":
 				config.ChatCompaction.Replacement.Template = proto.String("<checkpoint>{{.Summary}}</checkpoint>")
 			}
-			runtime := &Driver{store: store, settings: samplersettings.Settings{Settings: &samplerconfig.Settings{
+			runtime := &Driver{store: store, settings: samplersettings.Settings{Settings: testsupport.WithTimeouts(&samplerconfig.Settings{
 				Models:      map[string]*samplerconfig.Model{session.Model: config},
 				Connections: map[string]*samplerconfig.Connection{config.GetConnection(): connection},
-			}}}
+			})}}
 			state, err := store.ProviderAdvanceState(t.Context(), owner, session.ID)
 			if err != nil {
 				t.Fatal(err)

@@ -140,8 +140,7 @@ The executor Environment UID is fixed for the Session (V1 requires an exact exec
 execution-session initialization, including after suspend and resume.
 
 The executor `OpenSession` initialization handshake has its own positive
-`executor_initialize_timeout` setting, defaulting to 30 seconds independently of
-`rpc_timeout`. The Code Mode host binding does not depend on executor reachability:
+`executor_initialize_timeout` setting, independent of `rpc_timeout`. The Code Mode host binding does not depend on executor reachability:
 attaching the JavaScript host does not open an executor stream. The sampler lazily acquires or
 resumes that stream when a command, patch, configured setup script, or other executor RPC needs it.
 Workspace creation is likewise deferred until `exec_command`, `apply_patch`, or configured setup
@@ -154,7 +153,7 @@ processes load the new roots. Rollout uses the normal bounded drain and ownershi
 reconciliation described below; an in-flight provider request may be interrupted.
 
 Provider requests have independent `provider_response_header_timeout` and
-`provider_idle_timeout` budgets, defaulting to 120 and 600 seconds. The header budget
+`provider_idle_timeout` budgets. The header budget
 covers request transmission through response headers; each model route may override this budget with
 `response_header_timeout`. The selected budget also extends that attempt's initial lease. The
 header budget preserves the connection's configured
@@ -162,7 +161,7 @@ transport and TLS behavior. The semantic-idle budget bounds provider silence: ti
 waits on the stream for the next semantic event. It starts after the response head is durably
 recorded and stops while any provider evidence is being written, so a slow store never counts as a
 silent provider, cancels a healthy stream or aborts its own write; each write is bounded by the
-store's operation timeout (`database_operation_timeout`, falling back to `rpc_timeout`) instead. Recording a validated semantic event
+store's operation timeout (`database_operation_timeout`) instead. Recording a validated semantic event
 starts a fresh window: nonempty content,
 function-argument, and custom-tool-input deltas; first valid item-added/item-done transitions for a
 real item identity; and valid message start or finish transitions. SSE comments, keep-alives, ping
@@ -337,8 +336,8 @@ pre-dispatch environment failure. That structured error includes `environment_st
 `fragment_index` reassembly contract.
 
 Code-mode request sends and execution-start acknowledgements use `rpc_timeout`.
-`code_mode_observation_timeout` caps each requested JavaScript yield wait (default 300
-seconds); an observation reply has that capped wait plus the RPC budget. The cap applies to both
+`code_mode_max_yield_time` caps each requested JavaScript yield time; an observation reply has
+that capped wait plus the RPC budget. The cap applies to both
 execute and wait hints, before duration conversion. A timeout sends a best-effort cancellation
 signal, but proves neither that the cell stopped nor that an external effect was absent. Recovery
 retains the existing uncertainty and no-replay rules.
@@ -685,8 +684,8 @@ provider response persisted during cancellation can finish its exact active inpu
 settled transcript, under the same ownership fence. Otherwise expiry settles provider-only failure and
 preserves uncertain executor effects for reconciliation. Provider phase budgets, durable attempt budgets,
 database operation limits and native observation limits still bound each step. Shutdown and explicit
-interruption also cancel active work. Setup scripts have a separate `setup_timeout` limit
-(3600 seconds when omitted); setup policy and Session ownership leases do not set the turn limit.
+interruption also cancel active work. Setup has a separate `setup_script_timeout` limit, covering
+the executor open and the setup script; setup policy and Session ownership leases do not set the turn limit.
 
 Database-clock leases and generations fence stale sampler writes. They cannot atomically fence an
 external shell effect: a dispatched operation with no observed result is uncertain. The persisted
@@ -704,9 +703,8 @@ handle still live. Active owners
 keep renewing their leases during drain. The runtime joins resident drivers and completes
 ownership release before shutting down the shared host;
 the next replica can then claim the released Session and resume its committed command.
-`shutdown_drain` defaults to 40s and `shutdown_budget` to 55s;
-the latter must fit within the Pod's 60-second termination grace and leave at least 15 seconds
-after the drain deadline for cancellation and cleanup. At the drain deadline, the runtime cancels active work
+`shutdown_budget` must fit within the Pod's termination grace and leave at least 15 seconds
+after the `shutdown_drain_timeout` deadline for cancellation and cleanup. At the drain deadline, the runtime cancels active work
 and retains any unresolved intent and partial evidence. A provider attempt cut off there is abandoned as
 `draining` and grants its step one more attempt, so a rollout does not spend the attempt budget; if that
 write fails, the attempt settles as ordinary host loss. The next owner reconciles provider attempts
@@ -875,9 +873,8 @@ incarnation fence and reuses the read intent, process ID and cursor. The read do
 output; only its durable result advances the sampler's cursor. An expired session, changed session
 ID, failed reconnect or second transport failure settles the affected intent and process as unknown.
 For a retained session, a reconnect retries `OpenSession` on `Unavailable` or an attempt deadline
-until the separate `executor_reconnect_timeout` budget (120 seconds by default) or the
-caller's earlier deadline. The first-open `executor_initialize_timeout` remains 30 seconds
-by default. Each attempt
+until the separate `executor_reconnect_timeout` budget or the
+caller's earlier deadline. The first open uses `executor_initialize_timeout`. Each attempt
 has a five-second handshake limit and a separate durable initialization intent. The old stream ends
 before another attempt starts. A temporary Gateway outage therefore leaves the native session ID,
 process handles and read cursor intact while reconnection is in progress, including during idle
@@ -1016,15 +1013,15 @@ permanently, without resampling. [HTTP diagnostics](README.md#provider-http-diag
 exclude raw response bodies, including error bodies and incomplete SSE tails. The parser can
 preserve the JSON of a complete provider event without recording its HTTP or SSE framing.
 
-Database operations are bounded by `database_operation_timeout` (or `rpc_timeout` when omitted) and the caller's earlier cancellation or
+Database operations are bounded by `database_operation_timeout` and the caller's earlier cancellation or
 deadline. Expiry does not establish the outcome of a dispatched effect.
 `executor_cleanup_timeout` bounds individual executor process and cell termination requests
-and transport close waits (default 5 seconds); `interrupt_cleanup_timeout` bounds the
-interrupt cleanup context (default 15 seconds). Termination requests honor the interrupt deadline;
+and transport close waits; `interrupt_cleanup_timeout` bounds the
+interrupt cleanup context. Termination requests honor the interrupt deadline;
 transport close uses its own timeout and its in-process mutex is not deadline-aware.
-`history_export_timeout` bounds History connection and push attempts (default 30 seconds).
+`history_export_timeout` bounds History connection and push attempts.
 A received executor response gets a bounded evidence and outcome journal window independent of the
-RPC deadline, configured by `effect_journal_timeout` (default 5 seconds). Each write is also
+RPC deadline, configured by `effect_journal_timeout`. Each write is also
 bounded by the store's database operation timeout and checks the owner lease. A DB write failure prevents further effect
 dispatch or leaves an already-dispatched intent unknown. History is a separate retained evidence/read model. A transactional event outbox emits
 raw `BoundaryRecord` observations plus source-linked normalized reasoning, text, tool and turn

@@ -5,7 +5,6 @@ import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field
-from datetime import timedelta
 from itertools import count
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -37,8 +36,6 @@ from util.net import listen_tcp
 
 # The Session `create_request` creates.
 SESSION_ID = "079bd706-77b3-4b71-8c7e-605a7e19324c"
-# config.proto's shutdown_budget default.
-_DEFAULT_SHUTDOWN_BUDGET = timedelta(seconds=55)
 
 
 @dataclass
@@ -146,6 +143,19 @@ def settings(
         ),
         rpc_timeout=duration_pb2.Duration(seconds=10),
         lease=duration_pb2.Duration(seconds=60),
+        setup_script_timeout=duration_pb2.Duration(seconds=3600),
+        effect_journal_timeout=duration_pb2.Duration(seconds=5),
+        database_operation_timeout=duration_pb2.Duration(seconds=10),
+        executor_cleanup_timeout=duration_pb2.Duration(seconds=5),
+        interrupt_cleanup_timeout=duration_pb2.Duration(seconds=15),
+        history_export_timeout=duration_pb2.Duration(seconds=30),
+        code_mode_max_yield_time=duration_pb2.Duration(seconds=300),
+        executor_initialize_timeout=duration_pb2.Duration(seconds=30),
+        executor_reconnect_timeout=duration_pb2.Duration(seconds=120),
+        provider_response_header_timeout=duration_pb2.Duration(seconds=120),
+        provider_idle_timeout=duration_pb2.Duration(seconds=600),
+        shutdown_drain_timeout=duration_pb2.Duration(seconds=40),
+        shutdown_budget=duration_pb2.Duration(seconds=55),
     )
 
 
@@ -255,11 +265,7 @@ async def go_sampler(
                         readiness=GrpcHealth(port=health_port),
                         # After TERM the sampler lets a turn still waiting on its provider drain, then cleans up,
                         # within shutdown_budget; a shorter grace reports that drain as a hang.
-                        grace_s=(
-                            config.shutdown_budget.ToTimedelta()
-                            if config.HasField("shutdown_budget")
-                            else _DEFAULT_SHUTDOWN_BUDGET
-                        ).total_seconds(),
+                        grace_s=config.shutdown_budget.ToTimedelta().total_seconds(),
                         pass_fds=(fd, health_fd),
                     )
                 )

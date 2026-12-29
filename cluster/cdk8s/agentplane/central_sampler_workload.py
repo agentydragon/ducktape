@@ -49,7 +49,7 @@ from cluster.cdk8s.settings_file import SettingsFile
 _IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-central-sampler:unset"
 _LOGS_PATH = "/var/log/central-sampler"
 # The shutdown budget must fit inside the Pod's 60-second termination grace.
-_SHUTDOWN_DRAIN = duration_pb2.Duration(seconds=40)
+_SHUTDOWN_DRAIN_TIMEOUT = duration_pb2.Duration(seconds=40)
 _SHUTDOWN_BUDGET = duration_pb2.Duration(seconds=55)
 
 
@@ -113,6 +113,8 @@ class CentralSampler(Construct):
             event_block_profile=props.event_block_profile,
             rpc_timeout=props.rpc_timeout,
             database_operation_timeout=props.database_operation_timeout,
+            setup_script_timeout=props.setup_script_timeout,
+            code_mode_max_yield_time=props.code_mode_max_yield_time,
             executor_cleanup_timeout=props.executor_cleanup_timeout,
             interrupt_cleanup_timeout=props.interrupt_cleanup_timeout,
             history_export_timeout=props.history_export_timeout,
@@ -127,7 +129,7 @@ class CentralSampler(Construct):
             provider_attempt_budget=props.provider_attempt_budget,
             lease=props.lease,
             turn_timeout=props.turn_timeout,
-            shutdown_drain=_SHUTDOWN_DRAIN,
+            shutdown_drain_timeout=_SHUTDOWN_DRAIN_TIMEOUT,
             shutdown_budget=_SHUTDOWN_BUDGET,
         )
         for group, routes in props.context_compatibility_route_groups.items():
