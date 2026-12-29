@@ -2,7 +2,7 @@
 -- name: MailboxesWithUnannouncedEntries :many
 SELECT m.session_id, min(e.created_at)::timestamptz AS oldest, max(e.created_at)::timestamptz AS newest
 FROM session_mailbox m
-JOIN mailbox_entry e ON e.session_id = m.session_id AND e.cursor > greatest(m.covered, m.acknowledged)
+JOIN mailbox_item e ON e.session_id = m.session_id AND e.cursor > greatest(m.covered, m.acknowledged)
 JOIN session s ON s.session_id = m.session_id AND s.closed_at IS NULL AND s.environment_deleted_at IS NULL
 GROUP BY m.session_id ORDER BY min(e.created_at) LIMIT 1000;
 
@@ -26,5 +26,5 @@ WHERE m.session_id = $1 AND m.notice_command_id IS NOT NULL;
 
 -- Callers read this only when entries exist beyond after.
 -- name: UnannouncedEntryTimes :one
-SELECT min(created_at)::timestamptz AS oldest, max(created_at)::timestamptz AS newest FROM mailbox_entry
+SELECT min(created_at)::timestamptz AS oldest, max(created_at)::timestamptz AS newest FROM mailbox_item
 WHERE session_id = $1 AND cursor > $2;
