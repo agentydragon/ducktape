@@ -427,6 +427,7 @@ ts_library(
         "//:node_modules/zod",
         "//agentplane/frontend/actions:kubernetes_action_schemas",
         "//agentplane/frontend/ui:argv_text",
+        "//agentplane/frontend/ui:format_bytes",
         "//agentplane/frontend/ui:shell_command_view",
         "//agentplane/frontend/ui:text_block",
         "//util/frontend:disclosure",

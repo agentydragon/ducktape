@@ -8,6 +8,7 @@ import { PushSettings } from "../actions/push/settings";
 
 import { readHistoryCacheUsage, type HistoryCacheUsage } from "../storage/history_cache";
 import { streamRegistry } from "../transport/stream_status";
+import { formatBytes } from "../ui/format_bytes";
 import { Placeholder } from "../ui/placeholder";
 
 export type SettingsTab = "oauth-clients" | "mcp-servers" | "notifications" | "storage";
@@ -16,16 +17,6 @@ const TABS: SettingsTab[] = ["oauth-clients", "mcp-servers", "notifications", "s
 
 export function isSettingsTab(value: string | null): value is SettingsTab {
   return TABS.includes(value as SettingsTab);
-}
-
-function bytes(value: number): string {
-  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
-  let index = 0;
-  while (value >= 1024 && index < units.length - 1) {
-    value /= 1024;
-    index++;
-  }
-  return `${value.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${units[index]}`;
 }
 
 type StorageUsage = { cache: HistoryCacheUsage | null | "error"; site?: StorageEstimate };
@@ -61,7 +52,7 @@ function StorageSettings(): JSX.Element {
             <Text>This browser keeps Session history in memory only.</Text>
           ) : (
             <div>
-              <Text fw={600}>{bytes(snapshot.cache.bytes)} of saved history</Text>
+              <Text fw={600}>{formatBytes(snapshot.cache.bytes)} of saved history</Text>
               <Text size="sm">
                 {snapshot.cache.sessions.toLocaleString()} {snapshot.cache.sessions === 1 ? "session" : "sessions"}
               </Text>
@@ -74,7 +65,7 @@ function StorageSettings(): JSX.Element {
             <Text fw={600}>Site storage</Text>
             <Text size="sm">
               {snapshot.site?.usage !== undefined && snapshot.site.quota !== undefined
-                ? `${bytes(snapshot.site.usage)} of ${bytes(snapshot.site.quota)} used (estimated)`
+                ? `${formatBytes(snapshot.site.usage)} of ${formatBytes(snapshot.site.quota)} used (estimated)`
                 : "Estimate unavailable."}
             </Text>
           </div>

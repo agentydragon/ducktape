@@ -15,6 +15,7 @@ import { followConnect } from "../transport/connect";
 import { environments } from "../transport/environments_client";
 import { streamRegistry, useOptionalStreamStatus } from "../transport/stream_status";
 import type { StreamConnection } from "../transport/stream_reader";
+import { formatBytes } from "../ui/format_bytes";
 import { IconAlertTriangle, IconHardDrive, IconMemory } from "../ui/icons";
 import { Placeholder } from "../ui/placeholder";
 import { TimeAgo } from "../ui/time_ago";
@@ -130,13 +131,6 @@ export function ResourceWarningBadge({
       {scoped ? ` · ${warning.label}` : ""}
     </Badge>
   );
-}
-
-export function formatBytes(bytes: bigint): string {
-  const mib = Number(bytes) / (1024 * 1024);
-  if (mib === 0) return "0 B";
-  if (mib < 1) return "<1 MiB";
-  return mib < 1024 ? `${mib.toFixed(0)} MiB` : `${(mib / 1024).toFixed(1)} GiB`;
 }
 
 function usedFraction(used: bigint | undefined, total: bigint | undefined): number | null {

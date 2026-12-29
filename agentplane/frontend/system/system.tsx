@@ -12,6 +12,7 @@ import type {
   BackgroundPause,
   WatchMigrationsResponse,
 } from "../../postgres/migrationstatus/migrations_pb";
+import { formatBytes } from "../ui/format_bytes";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { TimeAgo } from "../ui/time_ago";
@@ -173,20 +174,6 @@ function ServiceDetails({
   );
 }
 
-// Keep byte totals exact, including beyond Number.MAX_SAFE_INTEGER.
-function bytes(n: bigint): string {
-  const units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"];
-  let scale = 1n;
-  let unit = 0;
-  while (unit + 1 < units.length && n >= scale * 1024n) {
-    scale *= 1024n;
-    unit++;
-  }
-  if (unit === 0) return `${n} B`;
-  const tenths = (10n * n + scale / 2n) / scale;
-  return `${tenths / 10n}.${tenths % 10n} ${units[unit]}`;
-}
-
 type JournalRead = { stats: WatchJournalStatsResponse | null; status: StreamStatus };
 function useJournalStats(): JournalRead {
   const { value: stats, connection } = useWatchValue(followJournal);
@@ -219,8 +206,8 @@ function JournalStorage({
             <Stack gap="xs">
               <Text size="sm">
                 {m.sessions.toLocaleString()} sessions · about {m.estimatedBlocks.toLocaleString()} blocks ·{" "}
-                <span title={m.diskBytes.toLocaleString() + " bytes"}>{bytes(m.diskBytes)}</span> on disk · Measured{" "}
-                <TimeAgo value={at} />
+                <span title={m.diskBytes.toLocaleString() + " bytes"}>{formatBytes(m.diskBytes)}</span> on disk ·
+                Measured <TimeAgo value={at} />
                 {Date.now() - at.getTime() > 10 * 60_000 && " (stale)"}
               </Text>
               <Text size="xs" c="dimmed">
@@ -349,7 +336,7 @@ function pauseText({ reason }: BackgroundPause): string {
       return `Paused: replication slot${names.length === 1 ? "" : "s"} ${names.join(", ")} ${names.length === 1 ? "is" : "are"} losing WAL`;
     }
     case "retainedWal":
-      return `Paused: a replication slot retains ${bytes(reason.value.retainedBytes)} of WAL, over the ${bytes(reason.value.limitBytes)} limit`;
+      return `Paused: a replication slot retains ${formatBytes(reason.value.retainedBytes)} of WAL, over the ${formatBytes(reason.value.limitBytes)} limit`;
     case undefined:
       return "Paused for a reason this app does not know";
   }

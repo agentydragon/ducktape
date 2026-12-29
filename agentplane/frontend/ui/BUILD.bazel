@@ -369,6 +369,12 @@ ts_library(
 )
 
 ts_library(
+    name = "format_bytes",
+    srcs = ["format_bytes.ts"],
+    tsconfig = "//agentplane/frontend:tsconfig",
+)
+
+ts_library(
     name = "format_time",
     srcs = ["format_time.ts"],
     tsconfig = "//agentplane/frontend:tsconfig",

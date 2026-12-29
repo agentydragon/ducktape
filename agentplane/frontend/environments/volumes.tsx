@@ -29,11 +29,11 @@ import { environmentInventoryFresh, useRequiredEnvironmentsLive, useVolumeInvent
 import { TopbarTitle } from "../shell/topbar";
 import { displayableError } from "../transport/client";
 import { streamRegistry, type StreamStatus } from "../transport/stream_status";
+import { formatBytes } from "../ui/format_bytes";
 import { IconAlertTriangle, IconChevronDown, IconChevronRight, IconLogs, IconX } from "../ui/icons";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { deleteVolume, listStoragePools } from "./client";
-import { formatBytes } from "./resources";
 
 export const LAYOUTS: readonly { layout: VolumeLayout; name: string }[] = [
   { layout: VolumeLayout.DIRECTORY_TREE, name: "DirectoryTree" },
