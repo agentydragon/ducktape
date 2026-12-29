@@ -113,8 +113,7 @@ from cluster.cdk8s.agentplane.app_settings import runtime_catalog
 from cluster.cdk8s.agentplane.chart import environment_chart
 from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
 from cluster.cdk8s.agentplane.codex_models import OPENAI_API_AUTO_COMPACT_TOKENS, codex_auto_compact_tokens
-from cluster.cdk8s.agentplane.database import DbProps, postgres
-from cluster.cdk8s.agentplane.database_reader import grant_job
+from cluster.cdk8s.agentplane.database import DbProps
 from cluster.cdk8s.agentplane.egress_credentials import (
     STAGING_CREDENTIALS_NAMESPACE,
     EgressCredentials,
@@ -141,7 +140,6 @@ from cluster.cdk8s.agentplane.kubernetes_account_ref import shared_diagnostics
 from cluster.cdk8s.agentplane.kubernetes_accounts import KubernetesAccount, KubernetesAccounts
 from cluster.cdk8s.agentplane.model_selections import CHATGPT_SUB_ROUTES, STAGING_APP_MODELS
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE, kubernetes_accounts_namespace
-from cluster.cdk8s.agentplane.reader_tables import READER_TABLES
 from cluster.cdk8s.agentplane.sandbox_pod import (
     PULL_SECRETS as SANDBOX_PULL_SECRETS,
     TOOL_CONFIG_GRANT,
@@ -1164,7 +1162,6 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             resize_in_use_volumes=True,
             log_min_duration_statement="1s",
             http_body_monitor=True,
-            database_reader=READER_TABLES,
             # Trial LZ4 WAL compression for staging's raw WAL; keep checkpoint settings unchanged.
             wal_compression="lz4",
         ),
@@ -1494,15 +1491,7 @@ def _add_standing_identity_access(chart: Chart, env: Environment) -> None:
 
 
 def delivery_chart(app: App, env: Environment = ENV) -> Chart:
-    chart = control_plane_workload.serving_chart(app, env=env)
-    grant_job(
-        chart,
-        cluster=postgres(env),
-        database=Database.SESSION_DISPATCHER,
-        tables=READER_TABLES.public[Database.SESSION_DISPATCHER],
-        records=READER_TABLES.environment_records,
-    )
-    return chart
+    return control_plane_workload.serving_chart(app, env=env)
 
 
 def _add_session_secret(scope: Chart) -> None:

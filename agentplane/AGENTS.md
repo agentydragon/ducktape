@@ -77,7 +77,7 @@ Services deploy independently and in any order, and one can stay blocked while t
 
 - Work that needs a migrated schema, such as table grants, runs in the service that owns the
   migration, not in a separate Job. CNPG creates database roles; the owning service grants access to
-  its tables. The existing `database-reader-grants-*` Jobs predate this rule; don't add more.
+  its tables.
 - Nothing in a Flux Kustomization may wait for something that only a Kustomization depending on it
   creates. `agentplane-staging-delivery` deploys `sessions` and waits for `agentplane-staging` to be
   healthy, so a Job in `agentplane-staging` that waits for a new `sessions` table deadlocks both.
