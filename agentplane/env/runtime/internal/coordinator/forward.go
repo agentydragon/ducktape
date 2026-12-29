@@ -96,8 +96,8 @@ func validateExecutionScope(scope *executorpb.ExecutionScope, environment *envco
 	if status.Code(err) != codes.FailedPrecondition || incarnationUID == "" {
 		return err
 	}
-	changed, err := status.Convert(err).WithDetails(&executorpb.SandboxIncarnationChanged{
-		SandboxUid: environmentUID, IncarnationUid: incarnationUID,
+	changed, err := status.Convert(err).WithDetails(&executorpb.EnvironmentIncarnationChanged{
+		EnvironmentUid: environmentUID, IncarnationUid: incarnationUID,
 	})
 	if err != nil {
 		return err

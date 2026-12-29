@@ -5,15 +5,14 @@ and tags. Inventory both `sandbox_uid` and `sandboxUid` in retained JSON and
 external clients before changing a spelling. A binary-compatible rename still
 changes generated accessors.
 
-## Remaining protobuf field
+## Runtime status detail
 
-- **[SandboxIncarnationChanged](../env/api/executor.proto), tag 1.**
+- **[EnvironmentIncarnationChanged](../env/api/executor.proto), tag 1.**
   [Runtime](../env/runtime/internal/coordinator/forward.go) and
   [Runtime Gateway](../controlplane/environments/runtimeproxy/forwarding/executor.go) attach this status
   detail. The [sampler](../sampler/internal/executor/transport/incarnation_fence.go)
-  checks the destination UID before rebinding and accepts both this type URL and
-  `EnvironmentIncarnationChanged`. Deploy that reader before switching either writer.
-  Retain the old type until no running Runtime sends it.
+  checks the destination UID before rebinding. Retain its reader for the old
+  `SandboxIncarnationChanged` type URL until no running Runtime sends it.
 
 ## Check independently before changing names
 

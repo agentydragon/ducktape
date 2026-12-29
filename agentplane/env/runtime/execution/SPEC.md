@@ -16,7 +16,7 @@ incarnation is rejected before native dispatch. The service cannot adopt another
 advance a Runner watch epoch. Callers supply the same scope with each request;
 Environment Runtime owns service health and lifecycle fencing. Gateway
 retains remote authorization and routing. When the expected incarnation is stale, Gateway or
-Environment Runtime may attach the typed `SandboxIncarnationChanged` status detail only after
+Environment Runtime may attach the typed `EnvironmentIncarnationChanged` status detail only after
 verifying the same destination Environment UID and observing a nonempty current incarnation. Invalid or
 foreign destinations and unavailable incarnations carry no rebind detail.
 

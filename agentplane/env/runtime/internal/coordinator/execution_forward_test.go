@@ -385,13 +385,13 @@ func TestStaleExecutionIncarnationReportsVerifiedIdentity(t *testing.T) {
 	if status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("stale OpenSession = %v, want FailedPrecondition", err)
 	}
-	var changed *executorpb.SandboxIncarnationChanged
+	var changed *executorpb.EnvironmentIncarnationChanged
 	for _, detail := range status.Convert(err).Details() {
-		if candidate, ok := detail.(*executorpb.SandboxIncarnationChanged); ok {
+		if candidate, ok := detail.(*executorpb.EnvironmentIncarnationChanged); ok {
 			changed = candidate
 		}
 	}
-	if changed == nil || changed.GetSandboxUid() != client.identity.GetUid() || changed.GetIncarnationUid() != "current-incarnation" {
+	if changed == nil || changed.GetEnvironmentUid() != client.identity.GetUid() || changed.GetIncarnationUid() != "current-incarnation" {
 		t.Fatalf("stale OpenSession details = %v, want verified Environment %q and incarnation %q", status.Convert(err).Details(), client.identity.GetUid(), "current-incarnation")
 	}
 
@@ -416,7 +416,7 @@ func TestStaleExecutionIncarnationReportsVerifiedIdentity(t *testing.T) {
 				t.Fatalf("OpenSession = %v, want %s", err, test.code)
 			}
 			for _, detail := range status.Convert(err).Details() {
-				if _, ok := detail.(*executorpb.SandboxIncarnationChanged); ok {
+				if _, ok := detail.(*executorpb.EnvironmentIncarnationChanged); ok {
 					t.Fatalf("rejected request carried a rebind detail: %v", detail)
 				}
 			}

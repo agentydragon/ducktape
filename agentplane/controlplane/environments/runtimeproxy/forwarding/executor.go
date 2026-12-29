@@ -72,7 +72,7 @@ func executionEnvironmentStatus(err error) error {
 
 func incarnationChanged(environmentUID, incarnationUID string) error {
 	changed, err := status.New(codes.FailedPrecondition, "Environment incarnation changed").WithDetails(
-		&executorpb.SandboxIncarnationChanged{SandboxUid: environmentUID, IncarnationUid: incarnationUID},
+		&executorpb.EnvironmentIncarnationChanged{EnvironmentUid: environmentUID, IncarnationUid: incarnationUID},
 	)
 	if err != nil {
 		return err
