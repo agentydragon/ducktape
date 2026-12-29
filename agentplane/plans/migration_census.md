@@ -61,9 +61,9 @@ ROLLBACK;
 
 ## Retained executor addresses and Session placements
 
-Live executor calls and new History announcements accept UID-only addresses. Before retiring the
-Session store's [namespace and owner reader](../proto/sessionplacement/target.go) (`ValidExecutorLegacy`)
-or rolling out direct-only placement validation, run the
+Sampler admission, journal protection, History ingress and live executor calls
+[require UID-only addresses](../proto/sessionplacement/target.go). Before upgrading
+or restoring a database, run the
 [census](../sampler/cmd/retained_census/main.go) once per database. Build locally
 without credentials. Run the binary in an authorized environment with `DATABASE_URL`
 set privately to the corresponding read-only database URL for each invocation.
@@ -90,7 +90,7 @@ expected inventory below. Missing buckets count as zero only for a complete scan
 | `sandbox_service`    | Every `session_history.feed_state` and every `session_history_summary.attached`, including nulls and sealed journals | Check both copies. The summary can lag. `feed/all/uid_gap` also counts rows with a null, empty or noncanonical Environment UID, even without a snapshot. Do not add it to `rows`. |
 
 For PostgreSQL records, only the census decodes nested placement targets. Block the corresponding rollout
-while any `namespace_owner` or `nested` bucket remains,
+while any `namespace_owner`, `named_executor` or `nested` bucket remains,
 including on closed or stopped records. Investigate decode errors, invalid or mixed
 targets, mismatches, missing conversations and UID gaps before drawing conclusions.
 Distinguish absent History snapshots and pre-placement attachments (`no_placement`)

@@ -14,7 +14,6 @@ go_library(
         "//agentplane/net/peertls",
         "//agentplane/proto:command_go_proto",
         "//agentplane/proto:event_log_go_proto",
-        "//agentplane/proto:identity_go_proto",
         "//agentplane/sampler:config_go_proto",
         "//agentplane/sampler/api:sampler_go_proto",
         "//agentplane/sampler/historyexport",

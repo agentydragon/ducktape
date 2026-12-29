@@ -15,7 +15,6 @@ import (
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/agentydragon/ducktape/agentplane/sampler/cmd/retained_census/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"google.golang.org/protobuf/encoding/protowire"
@@ -128,13 +127,18 @@ func classify(source, expected string, data []byte) string {
 		}
 		p = c.GetSpec().GetPlacement()
 		dest := c.GetExecutor()
-		expected = dest.GetTarget().GetUid()
+		target, owner := dest.GetTarget(), dest.GetOwner()
+		expected = target.GetUid()
+		// Only the census distinguishes historical addresses for operators.
 		switch {
-		case !sessionplacement.ValidExecutorLegacy(dest) || !canonicaluuid.Valid(expected):
+		case !canonicaluuid.Valid(expected):
 			executor = "invalid_executor/"
-		case dest.GetOwner() != nil:
+		case target.GetNamespace() != "" && target.GetName() != "" &&
+			owner.GetNamespace() == target.GetNamespace() && owner.GetName() == target.GetName():
 			executor = "namespace_owner/"
-		case dest.GetTarget().GetName() != "":
+		case owner != nil || target.GetNamespace() != "":
+			executor = "invalid_executor/"
+		case target.GetName() != "":
 			executor = "named_executor/"
 		default:
 			executor = "uid_executor/"

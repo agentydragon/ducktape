@@ -184,7 +184,7 @@ func readJournalProtectionState(ctx context.Context, db sqlcdb.DBTX, sessionID, 
 		return state, err
 	}
 	executor := config.GetExecutor().GetTarget()
-	if session.SourceID == "" || !sessionplacement.ValidExecutorLegacy(config.GetExecutor()) {
+	if session.SourceID == "" || !sessionplacement.ValidExecutor(config.GetExecutor()) {
 		return state, errors.New("incomplete Sampler journal binding")
 	}
 	state.binding = &ingresspb.SamplerJournalBinding{
