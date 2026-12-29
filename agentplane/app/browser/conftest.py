@@ -8,19 +8,16 @@ from pathlib import Path
 
 import pytest
 
+from agentplane.app.testing.app_fixtures import app_database_template, db_url, engine, http
 from agentplane.app.testing.integration_fixtures import (
     app,
     app_config,
-    app_database_template,
     content,
     controller_enabled,
-    db_url,
-    engine,
     environment_control,
     gateway_access,
     gateway_service,
     history,
-    http,
     kubernetes_auth,
     namespace,
     operator_auth,
