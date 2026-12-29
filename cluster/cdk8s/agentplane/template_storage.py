@@ -13,6 +13,7 @@ from agentplane_m_environmenttemplate_crds.works.allegedly.m.agentplane import (
 )
 from cdk8s_plus_34 import k8s
 
+# STATE and WORKSPACE are also named in agentplane/controlplane/environments/internal/controller/kubernetes_pod.go.
 STATE = "state"
 STATE_SIZE_GIB = 5
 WORKSPACE = "workspace"

@@ -23,6 +23,12 @@ func environmentView(resource *environmentapi.Environment, pod *corev1.Pod) (*en
 		Template: resource.Spec.Template, WakeOnSend: resource.Spec.WakeOnSend, InboxTags: resource.Spec.InboxTags,
 		Running: resource.Spec.Running, HarnessStoreUid: resource.Spec.HarnessStoreUID,
 	}
+	if backend := resource.Spec.Backend; backend != nil {
+		spec := backend.Message()
+		spec.Workspace = &environmentpb.WorkspaceSource{Source: &environmentpb.WorkspaceSource_VolumeUid{VolumeUid: resource.Spec.WorkspaceVolumeUID}}
+		spec.HarnessStoreUid = resource.Spec.HarnessStoreUID
+		configuration.Spec = spec
+	}
 	observedState := &environmentpb.EnvironmentObservedState{
 		Phase: environmentPhase(resource), StopStage: string(resource.Status.StopStage),
 		AutosuspendBlockers: make([]*environmentlifecyclepb.AutosuspendBlocker, 0, len(resource.Status.IdleSuspendBlockers)),

@@ -686,16 +686,28 @@ async def retained_volumes_survive_environment_deletion(storage: StorageStack, t
                 assert pvc["spec"]["storageClassName"] == volume.kubernetes.storage_class
 
         first_uid = ""
-        for suffix in ("original", "replacement"):
-            target = await environment.create_environment(
-                environment_service_pb2.CreateEnvironmentRequest(
-                    name=f"{name}-{suffix}",
-                    template=name,
-                    acting_identity_uid=identity["uid"],
+        launches = {
+            "original": environment_service_pb2.CreateEnvironmentRequest(
+                template=name, harness_store_uid=state.uid, workspace_volume_uid=workspace.uid
+            ),
+            # The Volumes outlive the template: an Environment that names none takes them over.
+            "replacement": environment_service_pb2.CreateEnvironmentRequest(
+                spec=environment_service_pb2.EnvironmentSpec(
+                    workspace=environment_service_pb2.WorkspaceSource(volume_uid=workspace.uid),
                     harness_store_uid=state.uid,
-                    workspace_volume_uid=workspace.uid,
+                    kubernetes_pod=environment_service_pb2.KubernetesPod(
+                        resources=environment_service_pb2.KubernetesResourceRequirements(
+                            requests=environment_service_pb2.KubernetesResources(cpu="250m", memory="128Mi"),
+                            limits=environment_service_pb2.KubernetesResources(cpu="2", memory="1Gi"),
+                        )
+                    ),
                 )
-            )
+            ),
+        }
+        for suffix, request in launches.items():
+            request.name = f"{name}-{suffix}"
+            request.acting_identity_uid = identity["uid"]
+            target = await environment.create_environment(request)
             try:
                 assert target.uid != first_uid
                 first_uid = target.uid

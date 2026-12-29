@@ -7341,7 +7341,7 @@ data:
       token_renew_before: 30s
     environment_preset_list:
       - name: public-coder
-        title: Public coder
+        title: public-coder
         template: environment-tools
         policy_sets:
           - basic
@@ -7374,8 +7374,17 @@ data:
           pool_name: hdd-local
           layout: VOLUME_LAYOUT_DIRECTORY_TREE
           capacity_bytes: "5368709120"
+        kubernetes_pod:
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+              ephemeral_storage: 2Gi
+            limits:
+              cpu: "2"
+              memory: 8Gi
       - name: haku
-        title: Haku
+        title: haku
         template: environment-tools
         policy_sets:
           - basic
@@ -7420,8 +7429,17 @@ data:
           pool_name: hdd-local
           layout: VOLUME_LAYOUT_DIRECTORY_TREE
           capacity_bytes: "5368709120"
+        kubernetes_pod:
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+              ephemeral_storage: 2Gi
+            limits:
+              cpu: "2"
+              memory: 8Gi
       - name: finance-agent
-        title: Finance agent
+        title: finance-agent
         template: environment-tools
         policy_sets:
           - basic
@@ -7457,8 +7475,17 @@ data:
           pool_name: hdd-local
           layout: VOLUME_LAYOUT_DIRECTORY_TREE
           capacity_bytes: "5368709120"
+        kubernetes_pod:
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+              ephemeral_storage: 2Gi
+            limits:
+              cpu: "2"
+              memory: 8Gi
       - name: public-coder-ducktape
-        title: Public coder / ducktape
+        title: public-coder-ducktape
         template: environment-tools
         policy_sets:
           - basic
@@ -7491,8 +7518,17 @@ data:
           pool_name: hdd-local
           layout: VOLUME_LAYOUT_DIRECTORY_TREE
           capacity_bytes: "5368709120"
+        kubernetes_pod:
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+              ephemeral_storage: 2Gi
+            limits:
+              cpu: "2"
+              memory: 8Gi
       - name: public-coder-ducktape-ssd
-        title: Public coder / ducktape / SSD
+        title: public-coder-ducktape-ssd
         template: environment-tools-ssd
         policy_sets:
           - basic
@@ -7525,8 +7561,17 @@ data:
           pool_name: ssd-local
           layout: VOLUME_LAYOUT_DIRECTORY_TREE
           capacity_bytes: "5368709120"
+        kubernetes_pod:
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+              ephemeral_storage: 2Gi
+            limits:
+              cpu: "2"
+              memory: 8Gi
       - name: public-coder-threads
-        title: Public coder / Threads
+        title: public-coder-threads
         template: environment-tools
         policy_sets:
           - basic
@@ -7559,6 +7604,15 @@ data:
           pool_name: hdd-local
           layout: VOLUME_LAYOUT_DIRECTORY_TREE
           capacity_bytes: "5368709120"
+        kubernetes_pod:
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+              ephemeral_storage: 2Gi
+            limits:
+              cpu: "2"
+              memory: 8Gi
     session_dispatcher_request_timeout: 20s
     history_service_request_timeout: 20s
     egress_admin_request_timeout: 5s
@@ -8725,9 +8779,13 @@ data:
 
     - `acting_identity_uid`: an Identity that already exists. Creating a new Identity through Actions is
       not available yet; ask the operator for one.
-    - `template`: ask the operator for the name, or for an example Environment.
-    - `harness_store_uid`, and `workspace_volume_uid` if the template declares a workspace: Volumes from
-      `environments/create_volume`. Choose the pool with `environments__list_storage_pools`.
+    - `spec`: `workspace.volume_uid` and `harness_store_uid`, plus `kubernetes_pod.resources` with
+      `requests` and `limits` such as `{"cpu": "2", "memory": "8Gi"}`. Create both Volumes with
+      `environments/create_volume` and layout `VOLUME_LAYOUT_DIRECTORY_TREE`. Choose the pool with
+      `environments__list_storage_pools`.
+
+    For a VM, use `"kubernetes_vm": {}` instead of `kubernetes_pod`, and create the workspace Volume with layout
+    `VOLUME_LAYOUT_BLOCK_FILESYSTEM`. A VM's size is fixed.
 
     Creation grants nothing. To open a Session there, use `sessions/create` with that Identity UID. As
     yourself, you need `create` on the Identity and `bind_session` on the Environment. Without those
@@ -10365,6 +10423,507 @@ template:
           name: environment-tools-egress-sidecar-postgres
         name: egress-sidecar-settings
 ---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: environment-pod-setup
+  namespace: agentplane-staging
+data:
+  egress_sidecar: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-egress-sidecar:unset
+  pod.json: |
+    {
+      "metadata": {
+        "labels": {
+          "app.kubernetes.io/name": "agentplane-environment-runtime",
+          "agentplane.io/otel-emitter": "true",
+          "agentplane.io/otel-class": "environment-runtime"
+        }
+      },
+      "spec": {
+        "automountServiceAccountToken": false,
+        "containers": [
+          {
+            "args": [
+              "--config",
+              "/run/agentplane/config/environment-runtime.json",
+              "--launch-file",
+              "/run/agentplane/sandbox/launch.pb"
+            ],
+            "command": [
+              "/run/agentplane/environment/bin/agentplane-environment-runtime"
+            ],
+            "env": [
+              {
+                "name": "OTEL_SERVICE_NAME",
+                "value": "agentplane-environment-runtime"
+              },
+              {
+                "name": "OTEL_RESOURCE_ATTRIBUTES",
+                "value": "service.namespace=agentplane,deployment.environment.name=agentplane-staging"
+              },
+              {
+                "name": "OTEL_TRACES_EXPORTER",
+                "value": "otlp"
+              },
+              {
+                "name": "OTEL_EXPORTER_OTLP_PROTOCOL",
+                "value": "grpc"
+              },
+              {
+                "name": "OTEL_EXPORTER_OTLP_ENDPOINT",
+                "value": "http://127.0.0.1:3130"
+              },
+              {
+                "name": "OTEL_TRACES_SAMPLER",
+                "value": "parentbased_always_on"
+              },
+              {
+                "name": "HTTP_PROXY",
+                "value": "http://127.0.0.1:3128"
+              },
+              {
+                "name": "HTTPS_PROXY",
+                "value": "http://127.0.0.1:3128"
+              },
+              {
+                "name": "http_proxy",
+                "value": "http://127.0.0.1:3128"
+              },
+              {
+                "name": "https_proxy",
+                "value": "http://127.0.0.1:3128"
+              },
+              {
+                "name": "NO_PROXY",
+                "value": "127.0.0.1,localhost"
+              },
+              {
+                "name": "no_proxy",
+                "value": "127.0.0.1,localhost"
+              },
+              {
+                "name": "SSL_CERT_FILE",
+                "value": "/run/agentplane/trust/ca-certificates.crt"
+              },
+              {
+                "name": "NODE_EXTRA_CA_CERTS",
+                "value": "/run/agentplane/trust/ca-certificates.crt"
+              },
+              {
+                "name": "CURL_CA_BUNDLE",
+                "value": "/run/agentplane/trust/ca-certificates.crt"
+              },
+              {
+                "name": "GIT_SSL_CAINFO",
+                "value": "/run/agentplane/trust/ca-certificates.crt"
+              },
+              {
+                "name": "REQUESTS_CA_BUNDLE",
+                "value": "/run/agentplane/trust/ca-certificates.crt"
+              },
+              {
+                "name": "AGENTPLANE_DOCS_URL",
+                "value": "http://docs.agentplane-staging.svc.cluster.local:8443"
+              },
+              {
+                "name": "AGENTPLANE_ACTIONS_URL",
+                "value": "http://actions.agentplane-staging.svc.cluster.local:8080"
+              },
+              {
+                "name": "AGENTPLANE_SESSIONS_URL",
+                "value": "http://sessions.agentplane-staging.svc.cluster.local:8080"
+              },
+              {
+                "name": "AGENTPLANE_ENVIRONMENTS_URL",
+                "value": "http://127.0.0.1:3130"
+              },
+              {
+                "name": "AGENTPLANE_HISTORY_URL",
+                "value": "http://127.0.0.1:3130"
+              },
+              {
+                "name": "AGENTPLANE_EGRESS_GRPC_URL",
+                "value": "http://127.0.0.1:3130"
+              },
+              {
+                "name": "ANTHROPIC_AUTH_TOKEN",
+                "value": "unused"
+              },
+              {
+                "name": "OPENAI_API_KEY",
+                "value": "unused"
+              },
+              {
+                "name": "TZ",
+                "value": "America/Los_Angeles"
+              }
+            ],
+            "image": "pod_tools",
+            "name": "environment-runtime",
+            "ports": [
+              {
+                "containerPort": 9090,
+                "name": "env-runtime"
+              }
+            ],
+            "resources": {
+              "limits": {
+                "memory": "2Gi",
+                "cpu": "1"
+              },
+              "requests": {
+                "cpu": "50m",
+                "memory": "256Mi"
+              }
+            },
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              }
+            },
+            "volumeMounts": [
+              {
+                "mountPath": "/state",
+                "name": "state"
+              },
+              {
+                "mountPath": "/state/workspaces",
+                "name": "workspace"
+              },
+              {
+                "mountPath": "/run/agentplane/environment",
+                "name": "environment",
+                "readOnly": true
+              },
+              {
+                "mountPath": "/run/agentplane/trust/ca-certificates.crt",
+                "name": "egress-ca",
+                "readOnly": true,
+                "subPath": "ca-certificates.crt"
+              },
+              {
+                "mountPath": "/etc/ssl/certs/ca-certificates.crt",
+                "name": "egress-ca",
+                "readOnly": true,
+                "subPath": "ca-certificates.crt"
+              },
+              {
+                "mountPath": "/run/agentplane/trust/ca-certificates.p12",
+                "name": "egress-ca",
+                "readOnly": true,
+                "subPath": "ca-certificates.p12"
+              },
+              {
+                "mountPath": "/run/agentplane/config/environment-runtime.json",
+                "name": "environment-runtime-config",
+                "readOnly": true,
+                "subPath": "environment-runtime.json"
+              },
+              {
+                "mountPath": "/home/runner",
+                "name": "home"
+              },
+              {
+                "mountPath": "/tmp",
+                "name": "tmp"
+              },
+              {
+                "mountPath": "/run/agentplane/executor",
+                "name": "codex-executor"
+              }
+            ],
+            "workingDir": "/state"
+          },
+          {
+            "args": [
+              "companion",
+              "--socket",
+              "/run/agentplane/executor/control.sock",
+              "--listen",
+              "ws://127.0.0.1:4501",
+              "--health-listen",
+              ":4502",
+              "--binary",
+              "/run/agentplane/environment/bin/agentplane-execution-service"
+            ],
+            "command": [
+              "/run/agentplane/environment/bin/agentplane-execution-service"
+            ],
+            "env": [
+              {
+                "name": "HTTP_PROXY",
+                "value": "http://127.0.0.1:3128"
+              },
+              {
+                "name": "HTTPS_PROXY",
+                "value": "http://127.0.0.1:3128"
+              },
+              {
+                "name": "http_proxy",
+                "value": "http://127.0.0.1:3128"
+              },
+              {
+                "name": "https_proxy",
+                "value": "http://127.0.0.1:3128"
+              },
+              {
+                "name": "NO_PROXY",
+                "value": "127.0.0.1,localhost"
+              },
+              {
+                "name": "no_proxy",
+                "value": "127.0.0.1,localhost"
+              },
+              {
+                "name": "SSL_CERT_FILE",
+                "value": "/run/agentplane/trust/ca-certificates.crt"
+              },
+              {
+                "name": "NODE_EXTRA_CA_CERTS",
+                "value": "/run/agentplane/trust/ca-certificates.crt"
+              },
+              {
+                "name": "CURL_CA_BUNDLE",
+                "value": "/run/agentplane/trust/ca-certificates.crt"
+              },
+              {
+                "name": "GIT_SSL_CAINFO",
+                "value": "/run/agentplane/trust/ca-certificates.crt"
+              },
+              {
+                "name": "REQUESTS_CA_BUNDLE",
+                "value": "/run/agentplane/trust/ca-certificates.crt"
+              },
+              {
+                "name": "TZ",
+                "value": "America/Los_Angeles"
+              }
+            ],
+            "image": "pod_tools",
+            "livenessProbe": {
+              "failureThreshold": 3,
+              "httpGet": {
+                "path": "/healthz",
+                "port": 4502
+              },
+              "initialDelaySeconds": 5,
+              "periodSeconds": 5,
+              "timeoutSeconds": 2
+            },
+            "name": "codex-executor",
+            "readinessProbe": {
+              "failureThreshold": 1,
+              "httpGet": {
+                "path": "/healthz",
+                "port": 4502
+              },
+              "periodSeconds": 2,
+              "timeoutSeconds": 2
+            },
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              }
+            },
+            "volumeMounts": [
+              {
+                "mountPath": "/state/workspaces",
+                "name": "workspace"
+              },
+              {
+                "mountPath": "/run/agentplane/environment",
+                "name": "environment",
+                "readOnly": true
+              },
+              {
+                "mountPath": "/run/agentplane/trust/ca-certificates.crt",
+                "name": "egress-ca",
+                "readOnly": true,
+                "subPath": "ca-certificates.crt"
+              },
+              {
+                "mountPath": "/etc/ssl/certs/ca-certificates.crt",
+                "name": "egress-ca",
+                "readOnly": true,
+                "subPath": "ca-certificates.crt"
+              },
+              {
+                "mountPath": "/run/agentplane/trust/ca-certificates.p12",
+                "name": "egress-ca",
+                "readOnly": true,
+                "subPath": "ca-certificates.p12"
+              },
+              {
+                "mountPath": "/home/runner",
+                "name": "home"
+              },
+              {
+                "mountPath": "/tmp",
+                "name": "tmp"
+              },
+              {
+                "mountPath": "/run/agentplane/executor",
+                "name": "codex-executor"
+              }
+            ],
+            "workingDir": "/state/workspaces"
+          }
+        ],
+        "imagePullSecrets": [
+          {
+            "name": "ducktape-images-gitlab"
+          }
+        ],
+        "initContainers": [
+          {
+            "env": [
+              {
+                "name": "AGENTPLANE_EGRESS_SIDECAR_CONFIG_FILE",
+                "value": "/etc/agentplane-egress-sidecar/settings.yaml"
+              },
+              {
+                "name": "OTEL_SERVICE_NAME",
+                "value": "agentplane-egress-sidecar"
+              },
+              {
+                "name": "OTEL_RESOURCE_ATTRIBUTES",
+                "value": "service.namespace=agentplane,deployment.environment.name=agentplane-staging"
+              },
+              {
+                "name": "OTEL_TRACES_EXPORTER",
+                "value": "otlp"
+              },
+              {
+                "name": "OTEL_EXPORTER_OTLP_PROTOCOL",
+                "value": "grpc"
+              },
+              {
+                "name": "OTEL_EXPORTER_OTLP_ENDPOINT",
+                "value": "http://alloy.monitoring.svc.cluster.local:4317"
+              },
+              {
+                "name": "OTEL_TRACES_SAMPLER",
+                "value": "parentbased_always_on"
+              }
+            ],
+            "image": "egress_sidecar",
+            "name": "egress-sidecar",
+            "readinessProbe": {
+              "failureThreshold": 1,
+              "httpGet": {
+                "path": "/readyz",
+                "port": 3129
+              },
+              "periodSeconds": 2,
+              "timeoutSeconds": 1
+            },
+            "resources": {
+              "limits": {
+                "memory": "128Mi",
+                "cpu": "100m"
+              },
+              "requests": {
+                "cpu": "10m",
+                "memory": "32Mi"
+              }
+            },
+            "restartPolicy": "Always",
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              },
+              "runAsGroup": 1000,
+              "runAsNonRoot": true,
+              "runAsUser": 1000
+            },
+            "volumeMounts": [
+              {
+                "mountPath": "/etc/agentplane-egress-sidecar",
+                "name": "egress-sidecar-settings",
+                "readOnly": true
+              }
+            ]
+          }
+        ],
+        "restartPolicy": "Always",
+        "securityContext": {
+          "fsGroup": 1000,
+          "fsGroupChangePolicy": "OnRootMismatch",
+          "runAsGroup": 1000,
+          "runAsNonRoot": true,
+          "runAsUser": 1000,
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          }
+        },
+        "shareProcessNamespace": false,
+        "terminationGracePeriodSeconds": 60,
+        "volumes": [
+          {
+            "configMap": {
+              "name": "agentplane-egress-ca"
+            },
+            "name": "egress-ca"
+          },
+          {
+            "configMap": {
+              "name": "sandbox-tool-config"
+            },
+            "name": "tool-config"
+          },
+          {
+            "configMap": {
+              "name": "environment-tools-egress-sidecar-postgres"
+            },
+            "name": "egress-sidecar-settings"
+          },
+          {
+            "image": {
+              "pullPolicy": "IfNotPresent",
+              "reference": "runner_disk"
+            },
+            "name": "environment"
+          },
+          {
+            "configMap": {
+              "name": "environment-tools-config"
+            },
+            "name": "environment-runtime-config"
+          },
+          {
+            "emptyDir": {
+              "sizeLimit": "5Gi"
+            },
+            "name": "home"
+          },
+          {
+            "emptyDir": {
+              "sizeLimit": "20Gi"
+            },
+            "name": "tmp"
+          },
+          {
+            "emptyDir": {
+              "sizeLimit": "1Gi"
+            },
+            "name": "codex-executor"
+          }
+        ]
+      }
+    }
+  pod_tools: registry-gitlab.allegedly.works/agentydragon/ducktape/environment-tools:unset
+  runner_disk: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runner-disk:unset
+immutable: false
+---
 apiVersion: policies.kyverno.io/v1
 kind: ValidatingPolicy
 metadata:
@@ -10651,6 +11210,135 @@ spec:
         filesystem: ext4
         type: BlockFilesystem
       name: workspace
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: environment-vm-setup
+  namespace: agentplane-staging
+data:
+  runner_disk: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runner-disk:unset
+  vm.json: |
+    {
+      "template": {
+        "metadata": {
+          "labels": {
+            "app.kubernetes.io/name": "agentplane-environment-runtime",
+            "agentplane.io/otel-emitter": "true",
+            "agentplane.io/otel-class": "environment-runtime"
+          }
+        },
+        "spec": {
+          "domain": {
+            "cpu": {
+              "cores": 1
+            },
+            "devices": {
+              "autoattachGraphicsDevice": false,
+              "disks": [
+                {
+                  "bootOrder": 1,
+                  "disk": {
+                    "bus": "virtio"
+                  },
+                  "name": "rootdisk"
+                },
+                {
+                  "disk": {
+                    "bus": "virtio"
+                  },
+                  "name": "config",
+                  "serial": "agentplane-config"
+                },
+                {
+                  "disk": {
+                    "bus": "virtio"
+                  },
+                  "name": "trust",
+                  "serial": "agentplane-trust"
+                },
+                {
+                  "disk": {
+                    "bus": "virtio"
+                  },
+                  "name": "runner",
+                  "serial": "agentplane-runner"
+                },
+                {
+                  "disk": {
+                    "bus": "virtio"
+                  },
+                  "name": "workspace",
+                  "serial": "workspace"
+                }
+              ],
+              "interfaces": [
+                {
+                  "masquerade": {},
+                  "name": "default",
+                  "ports": [
+                    {
+                      "port": 22
+                    },
+                    {
+                      "port": 9090
+                    }
+                  ]
+                }
+              ]
+            },
+            "firmware": {
+              "bootloader": {
+                "efi": {
+                  "secureBoot": false
+                }
+              }
+            },
+            "resources": {
+              "requests": {
+                "memory": "8192Mi"
+              }
+            }
+          },
+          "networks": [
+            {
+              "name": "default",
+              "pod": {}
+            }
+          ],
+          "volumes": [
+            {
+              "containerDisk": {
+                "image": "vm_root",
+                "imagePullPolicy": "IfNotPresent"
+              },
+              "name": "rootdisk"
+            },
+            {
+              "configMap": {
+                "name": "environment-vm-config"
+              },
+              "name": "config"
+            },
+            {
+              "configMap": {
+                "name": "agentplane-egress-ca"
+              },
+              "name": "trust"
+            },
+            {
+              "containerDisk": {
+                "image": "runner_disk",
+                "imagePullPolicy": "IfNotPresent"
+              },
+              "name": "runner"
+            }
+          ]
+        }
+      }
+    }
+  vm_root: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environment-vm:unset
+immutable: false
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy

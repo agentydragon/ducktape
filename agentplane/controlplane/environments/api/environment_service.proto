@@ -28,7 +28,7 @@ service EnvironmentService {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
       name: "create"
-      description: "Create an Environment with an existing acting Identity. Independent storage requires a harness store UID and, if the template declares a workspace, a workspace volume UID. No policies or grants are created. Retry with the same name and identical arguments after an uncertain result."
+      description: "Create an Environment with an existing acting Identity. Supply either spec or template. A spec names its Volumes itself. With a template, independent storage requires a harness store UID and, if the template declares a workspace, a workspace volume UID. No policies or grants are created. Retry with the same name and identical arguments after an uncertain result."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
@@ -183,7 +183,9 @@ service EnvironmentService {
 // The app resolves presets before sending this complete Environment request. The preset name records the launch choice.
 message CreateEnvironmentRequest {
   string name = 1 [(buf.validate.field).string.min_len = 1];
-  string template = 2 [(buf.validate.field).string.min_len = 1];
+  // Exactly one of template and spec.
+  string template = 2 [(agentplane.proto.agent_field_description) = "Name of a template. Omit when supplying spec."];
+  EnvironmentSpec spec = 20 [(agentplane.proto.agent_field_description) = "What to run and which Volumes to attach. Omit template, workspace_volume_uid and harness_store_uid when supplying this."];
   reserved 7, 13;
   reserved "bootstrap", "launch_origin";
   string acting_identity_uid = 17 [(buf.validate.field).string.min_len = 1];
@@ -195,10 +197,54 @@ message CreateEnvironmentRequest {
   google.protobuf.Duration idle_suspend_after = 11 [(agentplane.proto.agent_field_description) = "Idle time before suspension, in seconds such as 1800s. Omit to disable automatic suspension."];
   // The Environment's initial `spec.inboxTags`.
   repeated string inbox_tags = 12;
-  // With independent storage, supply a HarnessStore UID and a workspace
+  // For a template with independent storage, supply a HarnessStore UID and a workspace
   // UID if the template declares a workspace. Allocate new Volumes before launch.
   string workspace_volume_uid = 18;
   string harness_store_uid = 19;
+}
+
+// What an Environment runs on. Workspace and harness store are Agentplane Volumes, whatever backend mounts them.
+message EnvironmentSpec {
+  WorkspaceSource workspace = 1 [(buf.validate.field).required = true];
+  // Holds Session journals and harness state.
+  string harness_store_uid = 2 [(buf.validate.field).string.uuid = true];
+  oneof backend {
+    option (buf.validate.oneof).required = true;
+    KubernetesPod kubernetes_pod = 3;
+    KubernetesVm kubernetes_vm = 4;
+  }
+}
+
+message WorkspaceSource {
+  oneof source {
+    option (buf.validate.oneof).required = true;
+    string volume_uid = 1 [(buf.validate.field).string.uuid = true];
+  }
+}
+
+// A Pod in Agentplane's own namespace. Agentplane supplies its images, sidecar, certificates and security settings.
+message KubernetesPod {
+  KubernetesResourceRequirements resources = 1 [
+    (buf.validate.field).required = true,
+    (agentplane.proto.agent_field_description) = "Resources of the container where commands run."
+  ];
+}
+
+// A KubeVirt VM in Agentplane's own namespace. Agentplane supplies its images, configuration and certificates.
+// TODO: Let callers choose CPU and memory once Agentplane derives the guest's own limits (agentplane/env/config.proto
+//   GuestResources) from the VM's size. Until then every VM has the size those limits were written for.
+message KubernetesVm {}
+
+message KubernetesResourceRequirements {
+  KubernetesResources requests = 1 [(buf.validate.field).required = true];
+  KubernetesResources limits = 2 [(buf.validate.field).required = true];
+}
+
+// Kubernetes quantities.
+message KubernetesResources {
+  string cpu = 1 [(buf.validate.field).string.min_len = 1, (agentplane.proto.agent_field_description) = "Such as 250m or 2."];
+  string memory = 2 [(buf.validate.field).string.min_len = 1, (agentplane.proto.agent_field_description) = "Such as 8Gi."];
+  string ephemeral_storage = 3 [(agentplane.proto.agent_field_description) = "Such as 2Gi. Omit to leave unset."];
 }
 
 // Tags match EnvironmentTarget, which CreateEnvironment returned before: replicas of either form interoperate.
@@ -559,6 +605,8 @@ message EnvironmentConfiguration {
   bool running = 11;
   // Independently managed state Volume, when configured.
   string harness_store_uid = 12;
+  // Set when the Environment was created from a spec; template is then empty.
+  EnvironmentSpec spec = 13;
 }
 
 message EnvironmentObservedState {

@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
+	"google.golang.org/protobuf/proto"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -77,6 +78,13 @@ func Record(t *testing.T, db *sql.DB, environment *environmentapi.Environment) {
 	if ref := environment.Spec.Identity; ref != nil && ref.UID != "" {
 		identityName, identityUID = ref.Name, ref.UID
 	}
+	var backendProto []byte
+	if backend := environment.Spec.Backend; backend != nil {
+		var err error
+		if backendProto, err = proto.Marshal(backend.Message()); err != nil {
+			t.Fatal(err)
+		}
+	}
 	tx, err := db.BeginTx(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -92,15 +100,16 @@ func Record(t *testing.T, db *sql.DB, environment *environmentapi.Environment) {
 		t.Fatal(err)
 	}
 	if err := tx.QueryRowContext(t.Context(), `INSERT INTO sandbox_record
-		(uid, namespace, name, resource_version, template_uid, acting_identity_name, acting_identity_uid)
+		(uid, namespace, name, resource_version, template_uid, acting_identity_name, acting_identity_uid, backend_proto)
 		VALUES ($1, $2, $3, COALESCE(NULLIF($4, '')::bigint, nextval('sandbox_record_version')),
-			NULLIF($5, '')::uuid, NULLIF($6, ''), NULLIF($7, '')::uuid)
+			NULLIF($5, '')::uuid, NULLIF($6, ''), NULLIF($7, '')::uuid, $8)
 		ON CONFLICT (namespace, name)
 		DO UPDATE SET resource_version = EXCLUDED.resource_version,
-			acting_identity_name = EXCLUDED.acting_identity_name, acting_identity_uid = EXCLUDED.acting_identity_uid
+			acting_identity_name = EXCLUDED.acting_identity_name, acting_identity_uid = EXCLUDED.acting_identity_uid,
+			backend_proto = EXCLUDED.backend_proto
 		WHERE sandbox_record.uid = EXCLUDED.uid
 		RETURNING resource_version::text`,
-		environment.UID, environment.Namespace, environment.Name, environment.Revision, environment.Spec.TemplateUID, identityName, identityUID).Scan(&environment.Revision); err != nil {
+		environment.UID, environment.Namespace, environment.Name, environment.Revision, environment.Spec.TemplateUID, identityName, identityUID, backendProto).Scan(&environment.Revision); err != nil {
 		t.Fatal(err)
 	}
 	if err := recordstore.ReplaceFields(t.Context(), tx, environment); err != nil {

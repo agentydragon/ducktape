@@ -30,7 +30,7 @@ from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.settings_file import PodWiring, SettingsFile
 
 _PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
-_EGRESS_SIDECAR_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-egress-sidecar"
+EGRESS_SIDECAR_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-egress-sidecar:{_PLACEHOLDER_TAG}"
 PULL_SECRETS = (image_automation.GITLAB_PULL_SECRET,)
 SIDECAR_LISTEN_PORT = 3128
 # The sidecar's settings file: a ConfigMap per Pod template, mounted on the sidecar alone.
@@ -212,7 +212,7 @@ def _egress_sidecar(
     return k8s.Container(
         name=sidecar_config.CONTAINER_NAME,
         restart_policy=restart_policy,
-        image=f"{_EGRESS_SIDECAR_IMAGE}:{_PLACEHOLDER_TAG}",
+        image=EGRESS_SIDECAR_IMAGE,
         env=[settings.path_env, *telemetry_env],
         security_context=k8s.SecurityContext(
             allow_privilege_escalation=False,

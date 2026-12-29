@@ -17,7 +17,7 @@ from agentplane.controlplane.environments.api import environment_service_pb2, en
 from agentplane.controlplane.environments.testing.environment_inventory import EnvironmentInventory
 from agentplane.controlplane.environments.testing.environment_ref import EnvironmentRef
 from agentplane.grpc.calls import call_unary, dial, raise_status
-from agentplane.proto import identity_pb2
+from agentplane.proto import identity_pb2, volume_pb2
 
 RECONNECT_PAUSE_SECONDS = 2.0
 REQUEST_TIMEOUT_SECONDS = 30.0
@@ -74,6 +74,43 @@ class EnvironmentServiceClient:
             ),
         )
         return response.pool.uid
+
+    async def create_spec(
+        self, backend: environment_service_pb2.EnvironmentSpec, *, workspace_storage_class: str, workspace_bytes: int
+    ) -> environment_service_pb2.EnvironmentSpec:
+        """`backend` with new Volumes, which stay until the cluster is destroyed."""
+        spec = environment_service_pb2.EnvironmentSpec()
+        spec.CopyFrom(backend)
+        spec.workspace.volume_uid, spec.harness_store_uid = str(uuid4()), str(uuid4())
+        for uid, purpose, layout, storage_class, capacity in (
+            (
+                spec.workspace.volume_uid,
+                volume_pb2.VOLUME_PURPOSE_WORKSPACE,
+                volume_pb2.VOLUME_LAYOUT_BLOCK_FILESYSTEM
+                if spec.HasField("kubernetes_vm")
+                else volume_pb2.VOLUME_LAYOUT_DIRECTORY_TREE,
+                workspace_storage_class,
+                workspace_bytes,
+            ),
+            (
+                spec.harness_store_uid,
+                volume_pb2.VOLUME_PURPOSE_HARNESS_STORE,
+                volume_pb2.VOLUME_LAYOUT_DIRECTORY_TREE,
+                "local-path",
+                1 << 30,
+            ),
+        ):
+            await self.unary(
+                self.stub.CreateVolume,
+                environment_service_pb2.CreateVolumeRequest(
+                    uid=uid,
+                    purpose=purpose,
+                    layout=layout,
+                    pool_uid=await self.create_storage_pool(storage_class),
+                    capacity_bytes=capacity,
+                ),
+            )
+        return spec
 
     async def create_environment(
         self, request: environment_service_pb2.CreateEnvironmentRequest

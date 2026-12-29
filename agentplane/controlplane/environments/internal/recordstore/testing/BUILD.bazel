@@ -14,5 +14,6 @@ go_library(
         "@com_github_google_uuid//:uuid",
         "@com_github_lib_pq//:pq",
         "@io_k8s_apimachinery//pkg/types",
+        "@org_golang_google_protobuf//proto",
     ],
 )

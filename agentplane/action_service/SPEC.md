@@ -496,10 +496,11 @@ the first task separately. `spec.instructions` supplies an additive standing bri
 Actions operate on existing Environments under existing grants.
 
 `environments/create` and `environments/delete` forward one Environment Service RPC each.
-Create names an existing acting Identity and the Volumes required by the template
-and storage mode. It does not create an Identity, assign policies or grant the caller
+Create names an existing acting Identity and either a
+[typed spec](../controlplane/environments/internal/service/SPEC.md#typed-specs) or a template with
+the Volumes it and the storage mode require. It does not create an Identity, assign policies or grant the caller
 access. The app's preset label is not an Action argument.
-Review the exact Identity, template and Volume UIDs before authorizing a service profile.
+Review the exact Identity, spec or template, and Volume UIDs before authorizing a service profile.
 Delete requires the exact Environment UID and requests teardown after suspension.
 With the Environment Service's `service_deleters` grant, an approved request can target
 an Environment created by any service.

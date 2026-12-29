@@ -238,6 +238,10 @@ class SecretResource(K8sResource):
     sops: SopsMetadata | None = None
 
 
+class ConfigMapResource(K8sResource):
+    data: dict[str, str] = Field(default_factory=dict)
+
+
 class FluxControllerResource(K8sResource):
     """A HelmRelease or Terraform object whose readiness gates its Flux owner."""
 
@@ -265,6 +269,7 @@ _KIND_MODELS: dict[str, type[K8sResource]] = {
     "ClusterRole": RoleResource,
     "RoleBinding": RoleBindingResource,
     "ClusterRoleBinding": RoleBindingResource,
+    "ConfigMap": ConfigMapResource,
     "Secret": SecretResource,
     "SecretStore": SecretStoreResource,
     "ClusterSecretStore": SecretStoreResource,
