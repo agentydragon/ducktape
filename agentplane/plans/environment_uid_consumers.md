@@ -28,10 +28,10 @@ changes generated accessors.
   uses `environment_uid`. [MCP](../mcp_edge/internal/mcpserver/direct.go) advertises
   Action schemas. Before changing target
   shapes, check retained arguments and replay old requests against new readers.
-- **Persistence.** The sampler records `execution_scope.sandbox_uid` in
+- **Persistence.** The sampler records `execution_scope.environment_uid` in
   [executor intent](../sampler/internal/executor/transport/session.go) and
-  `sandbox_uid` in [recovery evidence](../sampler/internal/sessionstore/recovery.go).
-  A generated accessor rename leaves these literal keys intact.
+  `environment_uid` in [recovery evidence](../sampler/internal/sessionstore/recovery.go).
+  Older evidence can still contain `sandbox_uid`. Check both spellings when inspecting retained rows.
 - **Workload labels.** The [controller label](../controlplane/environments/client/reference/environment.go)
   `agentplane.allegedly.works/sandbox-uid` is read by the
   [launcher relay](../../cluster/cdk8s/agentplane/launcher_relay.py) and
@@ -49,5 +49,6 @@ changes generated accessors.
   views under the previous table names.
   Environment migration 43 uses `environment_uid` on [environment_child_create](../controlplane/environments/internal/sqlcdb/children.sql).
   Migration 44 exposes `environment_uid` through the writable [environment_volume_attachment](../controlplane/environments/internal/sqlcdb/volumes.sql) view.
+  Migration 45 renames the record table to `environment_record`. Keep the old view until Dispatcher inventory reads the new table.
   Use new migrations that allow mixed replicas. Preserve wake uniqueness and
   teardown checks throughout the transition.
