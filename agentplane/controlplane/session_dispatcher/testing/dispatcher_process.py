@@ -40,7 +40,7 @@ from util.net import listen_tcp
 
 
 _DISPATCHER_FIXTURE = (
-    "ducktape/agentplane/controlplane/environments/testing/serving_fixture/serving_fixture_/serving_fixture"
+    "ducktape/agentplane/controlplane/session_dispatcher/testing/serving_fixture/dispatcher_fixture_/dispatcher_fixture"
 )
 _SESSION_DISPATCHER_URI = "spiffe://agentplane/session-dispatcher"
 
