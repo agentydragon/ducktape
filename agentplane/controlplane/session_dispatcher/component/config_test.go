@@ -42,7 +42,7 @@ const sessionsSVID = "cert_file: /tmp/sessions-cert, key_file: /tmp/sessions-key
 var loadTestConfig = configtest.FileLoader(settingPrefix, LoadConfig, databaseURLEnv)
 
 func TestSettingsLoadWithTheirDefaults(t *testing.T) {
-	c, err := loadTestConfig(t, requiredFile)
+	c, err := loadTestConfig(t, strings.Replace(requiredFile, "sandbox_namespace:", "environment_namespace:", 1))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -86,13 +86,16 @@ func section(settings map[string]any, name string) map[string]any {
 }
 
 func TestLoadReadsTheFileTheSecretAndDefaults(t *testing.T) {
-	writeSettings(t, requiredSettings())
+	settings := requiredSettings()
+	delete(settings, "sandbox_namespace")
+	settings["environment_namespace"] = "environments"
+	writeSettings(t, settings)
 	c, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := c.Settings
-	if c.DatabaseURL != "postgresql://test-user@db.test.invalid/agentplane" || s.GetSandboxNamespace() != "sandboxes" ||
+	if c.DatabaseURL != "postgresql://test-user@db.test.invalid/agentplane" || s.GetSandboxNamespace() != "environments" ||
 		c.EnvironmentServiceRequestTimeout() != 12*time.Second || s.GetHistoryServiceTarget() != "history.test.invalid:9090" {
 		t.Fatalf("settings were not read: %v", s)
 	}

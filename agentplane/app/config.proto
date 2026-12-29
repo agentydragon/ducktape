@@ -108,8 +108,9 @@ message Settings {
   agentplane.net.peertls.ClientTLS actions_tls = 15;
   // Verify the Policy Controller server SVID for PolicyService gRPC calls.
   agentplane.net.peertls.ClientTLS policy_service_tls = 16 [(buf.validate.field).required = true];
-  // Namespace whose Sandbox inventory the app observes. Separate from the app's own namespace.
+  // Namespace whose Environment inventory the app observes. Separate from the app's own namespace.
   string sandbox_namespace = 17 [
+    json_name = "environment_namespace",
     (buf.validate.field).required = true,
     (buf.validate.field).string.pattern = "\\S"
   ];
@@ -118,7 +119,7 @@ message Settings {
     (buf.validate.field).required = true,
     (buf.validate.field).string.pattern = "\\S"
   ];
-  // Environment Controller EnvironmentService endpoint for Sandbox lifecycle, identity and diagnostics.
+  // Environment Controller EnvironmentService endpoint for Environment lifecycle, identity and diagnostics.
   ThreadServicePeer thread_service = 49;
   EnvironmentServicePeer environment_service = 19 [(buf.validate.field).required = true];
   string policy_service_target = 20 [
