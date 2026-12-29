@@ -19,6 +19,7 @@ go_library(
         "//agentplane/policy/api:policy_types_go_proto",
         "//agentplane/policy/client/identitycache",
         "//agentplane/policy/client/resolution",
+        "//agentplane/policy/grants",
         "//agentplane/watchhealth",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
         "@io_k8s_apimachinery//pkg/runtime",

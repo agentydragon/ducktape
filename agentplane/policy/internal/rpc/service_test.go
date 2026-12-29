@@ -523,6 +523,23 @@ func TestGrantDiagnosticsIdentifyInvalidPermissionWithoutValues(t *testing.T) {
 	}
 }
 
+func TestBindingRejectsUnknownConstraints(t *testing.T) {
+	spec := &resourcepb.PolicyBindingSpec{
+		Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "agent"}}},
+		PolicySetRefs: []*resourcepb.SetReference{{Name: "base"}},
+	}
+	if err := validateBindingSpec(spec); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []proto.Message{spec, spec.Subject, spec.Subject.GetIdentity(), spec.PolicySetRefs[0]} {
+		field.ProtoReflect().SetUnknown([]byte{0x78, 1})
+		if err := validateBindingSpec(spec); status.Code(err) != codes.InvalidArgument {
+			t.Errorf("unknown field in %T: %v", field, err)
+		}
+		field.ProtoReflect().SetUnknown(nil)
+	}
+}
+
 func TestAutoApprovalProfileSelectorSurvivesCRUDValidation(t *testing.T) {
 	for _, check := range []struct {
 		id   *string

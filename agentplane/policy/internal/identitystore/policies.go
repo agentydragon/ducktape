@@ -128,6 +128,11 @@ func policyRecord[T sqlcdb.PolicyByNameRow | sqlcdb.PolicyByUIDRow | sqlcdb.Poli
 	if err := proto.Unmarshal(row.Record, p.Proto); err != nil {
 		return PolicyRecord{}, fmt.Errorf("read %s %q: %w", p.Kind, p.Name, err)
 	}
+	if binding, ok := p.Proto.(*recordspb.PolicyBinding); ok {
+		if err := grants.CheckBinding(binding.GetSpec()); err != nil {
+			return PolicyRecord{}, fmt.Errorf("read PolicyBinding %q: %w", p.Name, err)
+		}
+	}
 	if err := p.checkBindingIdentityUID(); err != nil {
 		return PolicyRecord{}, err
 	}
@@ -321,6 +326,9 @@ func (p PolicyRecord) checkBinding() (*time.Time, error) {
 		return nil, nil
 	}
 	spec := binding.GetSpec()
+	if err := grants.CheckBinding(spec); err != nil {
+		return nil, fmt.Errorf("binding %q: %w", p.Name, err)
+	}
 	if len(spec.GetPolicySetRefs()) == 0 {
 		return nil, fmt.Errorf("binding %q pins no policy set", p.Name)
 	}

@@ -548,6 +548,9 @@ func checkedPolicyBinding(name string, spec *resourcepb.PolicyBindingSpec) error
 }
 
 func validateBindingSpec(spec *resourcepb.PolicyBindingSpec) error {
+	if err := grants.CheckBinding(spec); err != nil {
+		return status.Error(codes.InvalidArgument, err.Error())
+	}
 	// Only the policy-manager CRUD methods accept a grant to all Identities.
 	if !resolution.AllIdentities(spec.GetSubject()) {
 		if err := validateSubject(spec.GetSubject()); err != nil {
