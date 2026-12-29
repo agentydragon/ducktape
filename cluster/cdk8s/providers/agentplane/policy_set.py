@@ -10,9 +10,16 @@ from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySetSpecForProviderGrantsAutoApprove,
     PolicySetSpecForProviderGrantsAutoApproveActions,
     PolicySetSpecForProviderGrantsAutoApproveGithubRepository,
+    PolicySetSpecForProviderGrantsEnvironment,
+    PolicySetSpecForProviderGrantsEnvironmentEnvironments,
+    PolicySetSpecForProviderGrantsEnvironmentEnvironmentsBoundIdentity,
+    PolicySetSpecForProviderGrantsEnvironmentOperations,
     PolicySetSpecForProviderGrantsHttp,
     PolicySetSpecForProviderGrantsHttpCredentialRef,
     PolicySetSpecForProviderGrantsSendMessage,
+    PolicySetSpecForProviderGrantsSession,
+    PolicySetSpecForProviderGrantsSessionOperations,
+    PolicySetSpecForProviderGrantsSessionTargetIdentity,
     PolicySetSpecReferencePolicies,
     PolicySetSpecReferencePoliciesCredentials,
     PolicySetSpecReferencePoliciesCredentialsResolve,
@@ -65,6 +72,32 @@ class Rule:
     def storage_pool_read() -> PolicySetSpecForProviderGrants:
         """Lets the subject look up and list storage pools."""
         return PolicySetSpecForProviderGrants(read_storage_pool_inventory={})
+
+    @staticmethod
+    def create_sessions_as_self() -> PolicySetSpecForProviderGrants:
+        """Lets the subject open Sessions that run as its own Identity."""
+        return PolicySetSpecForProviderGrants(
+            session=PolicySetSpecForProviderGrantsSession(
+                operations=[PolicySetSpecForProviderGrantsSessionOperations.OPERATION_UNDERSCORE_CREATE],
+                target_identity=PolicySetSpecForProviderGrantsSessionTargetIdentity(self=True),
+            )
+        )
+
+    @staticmethod
+    def bind_sessions_in_own_environments() -> PolicySetSpecForProviderGrants:
+        """Lets the subject place Sessions in Environments bound to its own Identity."""
+        return PolicySetSpecForProviderGrants(
+            environment=PolicySetSpecForProviderGrantsEnvironment(
+                operations=[
+                    PolicySetSpecForProviderGrantsEnvironmentOperations.OPERATION_UNDERSCORE_BIND_UNDERSCORE_SESSION
+                ],
+                environments=[
+                    PolicySetSpecForProviderGrantsEnvironmentEnvironments(
+                        bound_identity=PolicySetSpecForProviderGrantsEnvironmentEnvironmentsBoundIdentity(self=True)
+                    )
+                ],
+            )
+        )
 
     @staticmethod
     def send_message(*, inbox_tags: Sequence[str]) -> PolicySetSpecForProviderGrants:
