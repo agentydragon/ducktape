@@ -87,8 +87,8 @@ const (
 
 // Shell identifies the command interpreter advertised to executor clients.
 type Shell struct {
-	Name string `json:"name"`
-	Path string `json:"path"`
+	Name string
+	Path string
 }
 
 func (s Shell) validate() error {

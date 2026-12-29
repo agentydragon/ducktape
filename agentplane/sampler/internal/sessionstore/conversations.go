@@ -42,26 +42,6 @@ func (s *Store) Create(ctx context.Context, api protocol.APIStyle, prompt string
 	return id, err
 }
 
-func (s *Store) Status(ctx context.Context, conversationID string) (map[string]any, error) {
-	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
-	defer cancel()
-	conversation, err := conversationResult(sqlcdb.New(s.db).GetConversation(ctx, conversationID))
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, protocol.ErrMissing
-	}
-	if err != nil {
-		return nil, err
-	}
-	interrupts, err := s.interrupts(ctx, conversationID)
-	if err != nil {
-		return nil, err
-	}
-	return map[string]any{
-		"generation": conversation.Generation, "owner": conversation.Owner,
-		"pending": conversation.Pending, "stopped": conversation.Stopped, "interrupts": interrupts,
-	}, nil
-}
-
 func (s *Store) ProviderMetadata(ctx context.Context, owner Owner) (protocol.SessionAttribution, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()

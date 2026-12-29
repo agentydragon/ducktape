@@ -24,9 +24,9 @@ type storedVector struct {
 	Stored json.RawMessage `json:"stored"`
 }
 
-// storedRequest is the columns of an `action_request` row that its submission fills.
+// storedRequest is the columns of an `action_request` row that its submission fills, apart from the typed Action
+// identity.
 type storedRequest struct {
-	Action      json.RawMessage `json:"action"`
 	Arguments   json.RawMessage `json:"arguments"`
 	Title       string          `json:"title"`
 	Description *string         `json:"description"`
@@ -93,6 +93,61 @@ func requestInput(t *testing.T, document json.RawMessage) ActionRequestInput {
 		Title:          wire.Title,
 		Description:    wire.Description,
 	}
+}
+
+// evidenceVector is a vector's policy evidence document.
+type evidenceVector struct {
+	Bindings []struct {
+		Namespace       string `json:"namespace"`
+		Name            string `json:"name"`
+		ResourceVersion string `json:"resource_version"`
+	} `json:"bindings"`
+	PolicySets []struct {
+		Namespace  string `json:"namespace"`
+		Name       string `json:"name"`
+		Generation int64  `json:"generation"`
+	} `json:"policy_sets"`
+	Matched struct {
+		Namespace  string     `json:"namespace"`
+		PolicySet  string     `json:"policy_set"`
+		Source     string     `json:"source"`
+		Index      int64      `json:"index"`
+		Type       PolicyKind `json:"type"`
+		Repository *struct {
+			Owner           string `json:"owner"`
+			Repository      string `json:"repository"`
+			ConfirmedPublic bool   `json:"confirmed_public"`
+		} `json:"repository"`
+	} `json:"matched"`
+}
+
+// policyEvidence decodes a vector's evidence document; null decodes to nil.
+func policyEvidence(t *testing.T, document json.RawMessage) *PolicyEvidence {
+	t.Helper()
+	var wire *evidenceVector
+	if err := json.Unmarshal(document, &wire); err != nil {
+		t.Fatal(err)
+	}
+	if wire == nil {
+		return nil
+	}
+	evidence := &PolicyEvidence{Matched: MatchedPolicy{
+		Namespace: wire.Matched.Namespace, PolicySet: wire.Matched.PolicySet, Source: wire.Matched.Source,
+		Index: wire.Matched.Index, Type: wire.Matched.Type, Repository: (*MatchedRepository)(wire.Matched.Repository),
+	}}
+	if wire.Bindings != nil {
+		evidence.Bindings = []BindingEvidence{}
+	}
+	for _, binding := range wire.Bindings {
+		evidence.Bindings = append(evidence.Bindings, BindingEvidence(binding))
+	}
+	if wire.PolicySets != nil {
+		evidence.PolicySets = []PolicySetEvidence{}
+	}
+	for _, set := range wire.PolicySets {
+		evidence.PolicySets = append(evidence.PolicySets, PolicySetEvidence(set))
+	}
+	return evidence
 }
 
 func loadGolden(t *testing.T) golden {

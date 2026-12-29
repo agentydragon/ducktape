@@ -3,7 +3,6 @@ package sessionstore
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -572,18 +571,4 @@ func hasLiveCell(ctx context.Context, tx *sql.Tx, conversationID string) (bool, 
 
 func hasLiveProcess(ctx context.Context, tx *sql.Tx, conversationID string) (bool, error) {
 	return sqlcdb.New(tx).HasLiveProcess(ctx, conversationID)
-}
-
-func (s *Store) interrupts(ctx context.Context, conversationID string) ([]map[string]any, error) {
-	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
-	defer cancel()
-	rows, err := sqlcdb.New(s.db).ConversationInterrupts(ctx, conversationID)
-	if err != nil {
-		return nil, err
-	}
-	var result []map[string]any
-	for _, row := range rows {
-		result = append(result, map[string]any{"id": row.ID, "generation": int(row.Generation), "result": json.RawMessage(row.ResultJson)})
-	}
-	return result, nil
 }

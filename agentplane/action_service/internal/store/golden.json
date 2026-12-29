@@ -1389,10 +1389,6 @@
    },
    "name": "minimal",
    "stored": {
-    "action": {
-     "group": "test-group",
-     "name": "test-action"
-    },
     "arguments": {},
     "description": null,
     "title": "test title"
@@ -1412,10 +1408,6 @@
    },
    "name": "description",
    "stored": {
-    "action": {
-     "group": "test-group",
-     "name": "test-action"
-    },
     "arguments": {},
     "description": "why the request is made",
     "title": "test title"
@@ -1435,10 +1427,6 @@
    },
    "name": "empty description",
    "stored": {
-    "action": {
-     "group": "test-group",
-     "name": "test-action"
-    },
     "arguments": {},
     "description": "",
     "title": "test title"
@@ -1495,10 +1483,6 @@
    },
    "name": "every JSON kind in the arguments",
    "stored": {
-    "action": {
-     "group": "test-group",
-     "name": "test-action"
-    },
     "arguments": {
      "": "empty key",
      "access_token": "secret-looking keys are stored as they are",
@@ -1555,10 +1539,6 @@
    },
    "name": "longest values",
    "stored": {
-    "action": {
-     "group": "test-group",
-     "name": "test-action"
-    },
     "arguments": {},
     "description": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
     "title": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
@@ -1580,10 +1560,6 @@
    },
    "name": "multibyte values at the limits",
    "stored": {
-    "action": {
-     "group": "test-group",
-     "name": "test-action"
-    },
     "arguments": {
      "\u540d": "\ud83d\ude80"
     },
@@ -1605,10 +1581,6 @@
    },
    "name": "group and name with every allowed character",
    "stored": {
-    "action": {
-     "group": "a-b_c9",
-     "name": "z_9-y"
-    },
     "arguments": {},
     "description": null,
     "title": "test title"
@@ -1628,10 +1600,6 @@
    },
    "name": "longest action",
    "stored": {
-    "action": {
-     "group": "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg",
-     "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
-    },
     "arguments": {},
     "description": null,
     "title": "test title"
@@ -1764,10 +1732,6 @@
    "name": "mixed-case name",
    "valid": true,
    "stored": {
-    "action": {
-     "group": "test-group",
-     "name": "tesT"
-    },
     "arguments": {},
     "description": null,
     "title": "test title"

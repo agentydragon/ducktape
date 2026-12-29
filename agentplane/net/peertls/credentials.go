@@ -107,11 +107,11 @@ var trustDomain = spiffeid.RequireTrustDomainFromString("agentplane")
 // set, replaces it for peers this side serves: a server then verifies client
 // certificates against ClientCAFile alone and keeps CAFile for the servers it dials.
 type Config struct {
-	CertFile          string `json:"cert_file,omitempty" yaml:"cert_file,omitempty"`
-	KeyFile           string `json:"key_file,omitempty" yaml:"key_file,omitempty"`
-	CAFile            string `json:"ca_file,omitempty" yaml:"ca_file,omitempty"`
-	ClientCAFile      string `json:"client_ca_file,omitempty" yaml:"client_ca_file,omitempty"`
-	WorkloadAPISocket string `json:"workload_api_socket,omitempty" yaml:"workload_api_socket,omitempty"`
+	CertFile          string
+	KeyFile           string
+	CAFile            string
+	ClientCAFile      string
+	WorkloadAPISocket string
 }
 
 // Validate requires either a complete file-backed source or one Workload API

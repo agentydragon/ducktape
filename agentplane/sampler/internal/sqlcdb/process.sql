@@ -69,9 +69,6 @@ SELECT EXISTS (
     WHERE conversation_id = sqlc.arg(conversation_id) AND generation = sqlc.arg(generation) AND result_json IS NULL
 );
 
--- name: ConversationInterrupts :many
-SELECT id, generation, result_json FROM sampler_interrupt WHERE conversation_id = sqlc.arg(conversation_id) ORDER BY generation, id;
-
 -- A user interrupt ends the current command's retry chain. Keep its attempt ancestry and failure evidence,
 -- but never leave transient retry work runnable.
 -- name: SuppressCommandRetries :exec

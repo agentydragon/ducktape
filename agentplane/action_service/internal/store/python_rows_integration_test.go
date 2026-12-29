@@ -19,12 +19,8 @@ import (
 // native JSON behavior as the former service.
 
 // insertRequest writes a pending request and the Event Python's insert listener records for it.
-func (f fixture) insertRequest(t *testing.T, id uuid.UUID, owner ServiceAccount, key string, stored storedRequest) {
+func (f fixture) insertRequest(t *testing.T, id uuid.UUID, owner ServiceAccount, key string, action ActionIdentity, stored storedRequest) {
 	t.Helper()
-	var action ActionIdentity
-	if err := json.Unmarshal(stored.Action, &action); err != nil {
-		t.Fatal(err)
-	}
 	postgres.Exec(t, f.db, `
 		INSERT INTO action_request (id, idempotency_key, action_group, action_name, arguments, title, description,
 			caller_namespace, caller_name, state, version, created_at, updated_at)
@@ -34,16 +30,12 @@ func (f fixture) insertRequest(t *testing.T, id uuid.UUID, owner ServiceAccount,
 	postgres.Exec(t, f.db, `INSERT INTO action_event (request_id, sequence, state, at) VALUES ($1, 1, 'decision_pending', now())`, id)
 }
 
-var minimalRequest = storedRequest{
-	Action:    json.RawMessage(`{"group": "test-group", "name": "test-action"}`),
-	Arguments: json.RawMessage(`{}`),
-	Title:     "test title",
-}
+var minimalRequest = storedRequest{Arguments: json.RawMessage(`{}`), Title: "test title"}
 
 func (f fixture) insertMinimalRequest(t *testing.T, owner ServiceAccount, key string) uuid.UUID {
 	t.Helper()
 	id := uuid.New()
-	f.insertRequest(t, id, owner, key, minimalRequest)
+	f.insertRequest(t, id, owner, key, ActionIdentity{Group: "test-group", Name: "test-action"}, minimalRequest)
 	return id
 }
 
@@ -66,14 +58,12 @@ func TestRequestsPythonStoredAreReadAndWrittenBack(t *testing.T) {
 			f := newFixture(t)
 			sent := requestInput(t, vector.Input)
 			id := uuid.New()
-			f.insertRequest(t, id, otherCaller.Account, sent.IdempotencyKey, vector.Stored)
+			f.insertRequest(t, id, otherCaller.Account, sent.IdempotencyKey, sent.Action, vector.Stored)
 
 			read := f.get(t, id)
-			stored, err := json.Marshal(read.Action)
-			if err != nil {
-				t.Fatal(err)
+			if read.Action != sent.Action {
+				t.Errorf("read action identity %+v, want %+v", read.Action, sent.Action)
 			}
-			jsonassert.SameValue(t, stored, vector.Stored.Action)
 			jsonassert.SameValue(t, read.Arguments, vector.Stored.Arguments)
 			if read.Title != vector.Stored.Title || !reflect.DeepEqual(read.Description, vector.Stored.Description) {
 				t.Errorf("read title and description %q, %v; Python stored %q, %v", read.Title, read.Description,
@@ -102,11 +92,7 @@ func TestRequestsPythonStoredAreReadAndWrittenBack(t *testing.T) {
 // evidence and a reason code this release does not name.
 func (f fixture) decideAsPython(t *testing.T, id uuid.UUID, evidence json.RawMessage) {
 	t.Helper()
-	var decoded *PolicyEvidence
-	if err := json.Unmarshal(evidence, &decoded); err != nil {
-		t.Fatal(err)
-	}
-	encoded, err := encodePolicyEvidence(decoded)
+	encoded, err := encodePolicyEvidence(policyEvidence(t, evidence))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,23 +111,20 @@ func TestPolicyEvidencePythonStoredIsReadAndWrittenBack(t *testing.T) {
 		}
 		t.Run(vector.Name, func(t *testing.T) {
 			f := newFixture(t)
-			var evidence PolicyEvidence
-			if err := json.Unmarshal(vector.Input, &evidence); err != nil {
-				t.Fatal(err)
-			}
+			evidence := policyEvidence(t, vector.Input)
 			id := f.insertMinimalRequest(t, otherCaller.Account, "python-decided")
 			f.decideAsPython(t, id, vector.Stored)
-			want := PolicyDecision{ReasonCode: action_servicepb.PolicyDecision_REASON_CODE_UNKNOWN, Evidence: &evidence}
+			want := PolicyDecision{ReasonCode: action_servicepb.PolicyDecision_REASON_CODE_UNKNOWN, Evidence: evidence}
 			if read := f.get(t, id).Decision; read == nil || !reflect.DeepEqual(read.Decider, want) {
 				t.Errorf("read decision %+v, want %+v", read, want)
 			}
 
 			written := f.submitInput(t, caller, input("go-decided"), Admission{RequestID: uuid.New(), Vote: &ProviderVote{
-				Verdict: VerdictDeny, Policy: PolicyDecision{ReasonCode: action_servicepb.PolicyDecision_REASON_CODE_AUTO_APPROVE, Evidence: &evidence},
+				Verdict: VerdictDeny, Policy: PolicyDecision{ReasonCode: action_servicepb.PolicyDecision_REASON_CODE_AUTO_APPROVE, Evidence: evidence},
 			}})
 			encoded := f.document(t, `SELECT policy_evidence_proto FROM action_decision WHERE request_id = $1`, written.ID)
 			got, err := decodeStoredPolicyEvidenceProto(encoded)
-			if err != nil || !reflect.DeepEqual(got, &evidence) {
+			if err != nil || !reflect.DeepEqual(got, evidence) {
 				t.Errorf("typed policy evidence = %+v, %v; want %+v", got, err, evidence)
 			}
 		})

@@ -15,15 +15,15 @@ import (
 
 // ServiceAccount is comparable so ownership checks use namespace/name values, not protobuf pointer identity.
 type ServiceAccount struct {
-	Namespace string `json:"namespace"`
-	Name      string `json:"name"`
+	Namespace string
+	Name      string
 }
 
 // ActionIdentity names an Action by its group and name. It is stored in the typed
 // `action_request.action_group` and `action_request.action_name` columns.
 type ActionIdentity struct {
-	Group string `json:"group"`
-	Name  string `json:"name"`
+	Group string
+	Name  string
 }
 
 // ReadPrincipal is who reads requests: an Owner reads its own, an OperatorPrincipal and a ServiceReaderPrincipal
@@ -44,28 +44,28 @@ type Owner interface {
 
 // Identity is one incarnation of an Identity in the policy namespace.
 type Identity struct {
-	Name string `json:"name"`
-	UID  string `json:"uid"`
+	Name string
+	UID  string
 }
 
 // IdentityPrincipal is a workload whose SVID named an Identity incarnation. It owns the requests it submits by the
 // incarnation, not the name: a later Identity of the same name owns none of them, as it is granted none of the
 // earlier one's bindings.
 type IdentityPrincipal struct {
-	Identity Identity `json:"identity"`
+	Identity Identity
 }
 
 // CallerPrincipal is a workload that proved one ServiceAccount. The UID is authenticated provenance; Account remains
 // the name-scoped handle used by existing policy and request ownership semantics.
 type CallerPrincipal struct {
-	Account           ServiceAccount `json:"account"`
-	ServiceAccountUID string         `json:"service_account_uid"`
+	Account           ServiceAccount
+	ServiceAccountUID string
 }
 
 // OperatorPrincipal is the human behind the operator surface, as its issuer verified them.
 type OperatorPrincipal struct {
-	Issuer  string `json:"issuer"`
-	Subject string `json:"subject"`
+	Issuer  string
+	Subject string
 }
 
 // ServiceReaderPrincipal is an allowlisted workload that reads every owner's requests and changes none.
@@ -160,39 +160,39 @@ const PolicySourceRules = "rules"
 // PolicyEvidence is what a policy-set Decision evaluated, as the objects stood at admission. It is stored as a
 // protobuf in `action_decision.policy_evidence_proto`.
 type PolicyEvidence struct {
-	Bindings   []BindingEvidence   `json:"bindings"`
-	PolicySets []PolicySetEvidence `json:"policy_sets"`
-	Matched    MatchedPolicy       `json:"matched"`
+	Bindings   []BindingEvidence
+	PolicySets []PolicySetEvidence
+	Matched    MatchedPolicy
 }
 
 type BindingEvidence struct {
-	Namespace       string `json:"namespace"`
-	Name            string `json:"name"`
-	ResourceVersion string `json:"resource_version"`
+	Namespace       string
+	Name            string
+	ResourceVersion string
 }
 
 type PolicySetEvidence struct {
-	Namespace  string `json:"namespace"`
-	Name       string `json:"name"`
-	Generation int64  `json:"generation"`
+	Namespace  string
+	Name       string
+	Generation int64
 }
 
 // MatchedPolicy is the leaf policy that produced the Decision.
 type MatchedPolicy struct {
-	Namespace string     `json:"namespace"`
-	PolicySet string     `json:"policy_set"`
-	Source    string     `json:"source"`
-	Index     int64      `json:"index"`
-	Type      PolicyKind `json:"type"`
+	Namespace string
+	PolicySet string
+	Source    string
+	Index     int64
+	Type      PolicyKind
 	// Repository is set by the GitHub policy kinds.
-	Repository *MatchedRepository `json:"repository"`
+	Repository *MatchedRepository
 }
 
 type MatchedRepository struct {
-	Owner      string `json:"owner"`
-	Repository string `json:"repository"`
+	Owner      string
+	Repository string
 	// ConfirmedPublic is whether an unauthenticated GitHub lookup confirmed the repository public at admission.
-	ConfirmedPublic bool `json:"confirmed_public"`
+	ConfirmedPublic bool
 }
 
 // ActionRequestInput is the envelope a caller submits.
