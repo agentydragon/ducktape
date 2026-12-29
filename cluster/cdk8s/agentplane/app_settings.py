@@ -233,7 +233,7 @@ def settings(
         notice_page_size=100,
         models=runtime_catalog.models,
         # App-owned launch-form presets. The browser expands one into editable concrete
-        # backend, policy, and SessionSpec fields; neither a Sandbox CR nor a
+        # backend, policy, and SessionSpec fields; neither an Environment record nor a
         # runner receives a preset name.
         session_presets={
             _SESSION_PRESET_PUBLIC_CODER_CODEX: session_preset(
@@ -261,7 +261,7 @@ def settings(
             )
         ],
         new_environment_defaults=public_config_pb2.NewEnvironmentDefaults(wake_on_send=False),
-        # Asked for each sandbox's recent decisions; the page shows the rules alone when it does not answer.
+        # Asked for each Environment's recent decisions; the page shows the rules alone when it does not answer.
         egress_admin_url=str(AnyHttpUrl(egress.admin(namespace).url)),
         connection_service_url=str(connection_service_url),
         action_federation=action_federation,

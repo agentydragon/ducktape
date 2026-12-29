@@ -4,9 +4,9 @@ Environment Controller reads at each start.
 
 The guest gets what a runner Pod's container gets, as the disks vm.nix reads by serial: the public
 launch config (platform instructions included), the egress trust bundle, the runner
-and `agentplane` command on their own read-only disk, and the Sandbox-owned workspace disk, which
+and `agentplane` command on their own read-only disk, and the Environment-owned workspace disk, which
 survives VM replacements. The controller attaches its PVC and
-adds the state PVC as a virtiofs filesystem named after its volume, along with the Sandbox's
+adds the state PVC as a virtiofs filesystem named after its volume, along with the Environment's
 own launch file as one more disk. The egress relay the guest dials at the masquerade gateway is the launcher policy's
 (launcher_relay.py); the VM carries the runner Pods' labels, so the runner fence applies to its
 launcher.
@@ -69,7 +69,7 @@ class VmSetup(ConfigMap):
     ) -> None:
         resources = env.vm_resources
         if resources is None:
-            raise ValueError("VM Sandboxes require vm_resources")
+            raise ValueError("VM Environments require vm_resources")
         guest_disks = KUBEVIRT["disks"]
         config_disk = guest_disks["config"]
         trust_disk = guest_disks["egress_trust"]

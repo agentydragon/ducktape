@@ -303,7 +303,7 @@ def test_app_service_calls_use_its_mounted_svid(staging_manifests: list[Body]) -
 
 
 def _template_pods(documents: list[Body]) -> Iterator[tuple[str, Body]]:
-    """Every Sandbox Pod shape: the Environment Pod setup, and the command boxes' PodTemplates."""
+    """Every workload Pod shape: the Environment Pod setup, and the command boxes' PodTemplates."""
     for doc in documents:
         if doc["kind"] == "ConfigMap" and "pod.json" in doc.get("data", {}):
             yield doc["metadata"]["name"], json.loads(doc["data"]["pod.json"])["spec"]

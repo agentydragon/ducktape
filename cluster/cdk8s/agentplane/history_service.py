@@ -97,7 +97,7 @@ class HistoryService(Construct):
             # Absent and false are the same setting.
             event_block_writes=env.history_event_block_writes or None,
             event_block_profile=env.history_event_block_profile,
-            # Sandboxes run in the environment's own namespace.
+            # Only accept writers from this deployment's namespace.
             writer_namespaces=[env.namespace],
             sampler_service_actor=CENTRAL_SAMPLER_URI,
             settle_deltas=env.settle_deltas,

@@ -129,7 +129,7 @@ async def run_dispatcher_with_environment(
 ) -> AsyncIterator[DispatcherProcess]:
     """Run the control plane alongside an independent Runtime Gateway and its inventory peer.
 
-    Both read Identities through `policy_controller`, whose namespace is the Sandbox namespace.
+    Both read Identities through `policy_controller`, whose namespace is the Environment namespace.
     """
     async with (
         run_environment_service(

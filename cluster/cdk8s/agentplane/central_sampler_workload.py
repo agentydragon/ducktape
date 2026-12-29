@@ -88,7 +88,7 @@ class CentralSampler(Construct):
             service_callers=[SESSIONS_URI],
             admin_service_callers=props.admin_service_callers,
             code_mode_host="/usr/local/bin/codex-code-mode-host",
-            # The sandbox exec-server resolves this binary through its normal PATH.
+            # The Environment exec-server resolves this binary through its normal PATH.
             executor_codex="codex",
             logs=_LOGS_PATH,
             history_target=self.history_ingress.authority,

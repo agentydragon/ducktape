@@ -1,6 +1,6 @@
 """Staging-only Action Service policy objects: standing caller Identities, reviewed PolicySets,
 and their bindings; also what their boxes may reach (egress) and read (the Coinbase key). See
-cluster/k8s/agentplane-staging/README.md § Action policies -- Sandbox-subject bindings are written
+cluster/k8s/agentplane-staging/README.md § Action policies -- Environment-subject bindings are written
 by the integration app at runtime and are never checked in here.
 """
 
@@ -70,7 +70,7 @@ TANA_READS_SET = "tana-reads"
 GROCY_SF_READS_SET = "grocy-sf-reads"
 KUBERNETES_INSPECTION_READS_SET = "kubernetes-inspection-reads"
 # The `cluster-sops-read` Coinbase CDP key, which can only view (no trade, no transfer): the one
-# Haku's sandbox reads too. cluster/cdk8s/external_creds.py approves this namespace's copy.
+# Haku's Environment reads too. cluster/cdk8s/external_creds.py approves this namespace's copy.
 _COINBASE_SECRET = "coinbase-api-credentials"
 _OVH_BILLING_SECRET = "ovh-billing-credentials"
 _GITHUB_DOWNLOADS_POLICY = "github-downloads"
@@ -428,7 +428,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
     # Haku's own credentials (haku-gitlab, haku-mailbox) are bound to claude-ai today only
     # because claude-ai happens to be "the connection Haku runs through" (see the
     # egress PolicyBinding comment below) -- a historical accident, not a reason to keep growing
-    # that account's authority. haku-agent is a static caller identity, not the per-Sandbox
+    # that account's authority. haku-agent is a static caller identity, not the per-Environment
     # ServiceAccount on managed runner Pods; Coinbase key delivery to those runners is tracked
     # in #8596.
     ServiceAccount(
@@ -563,7 +563,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
 
     # Coinbase authenticates each request with a fresh JWT signed over its method, host and path,
     # which the egress proxy's placeholder substitution cannot produce. The `coinbase` PolicySet
-    # grants selected sandboxes read access to this Secret and GET egress to api.coinbase.com, so
+    # grants selected Environments read access to this Secret and GET egress to api.coinbase.com, so
     # they sign requests locally. What makes handing out the key acceptable is that it can only view.
     ExternalSecret(
         scope,
@@ -606,7 +606,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
             for index, subject in enumerate(access.profile_subjects("coinbase-credentials"))
         ),
     )
-    # OVH signatures include the request URL, timestamp and secret, so the sandbox must
+    # OVH signatures include the request URL, timestamp and secret, so the Environment must
     # sign in memory. The key itself is limited by OVH to read-only billing/service paths.
     ExternalSecret(
         scope,
@@ -650,7 +650,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
         "role-claude-ai-sandbox-reader",
         metadata=ApiObjectMetadata(name="claude-ai-sandbox-reader", namespace=_NAMESPACE),
         rules=[
-            # A `kind: vm` Sandbox's guest: state, and `virtctl console` for a runner that never connected.
+            # A `kind: vm` Environment's guest: state, and `virtctl console` for a runner that never connected.
             RolePolicyRule(
                 resources=[
                     custom_resource("kubevirt.io", "virtualmachines"),
@@ -738,8 +738,8 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
     )
 
     # Mimir's Prometheus-compatible read API over the cluster Service, with no credential: the
-    # gateway admits any in-cluster caller, and this rule is the whole fence. GET only, so a
-    # sandbox can query metrics but not push samples or reach the ruler and admin routes.
+    # gateway admits any in-cluster caller, and this rule is the whole fence. GET only, so an
+    # Environment can query metrics but not push samples or reach the ruler and admin routes.
     PolicySet(
         scope,
         f"egresspolicy-{MIMIR_READS_POLICY}",
@@ -761,19 +761,19 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
     # What a box of this Identity may reach. Egress and Action grants bind to the Identity;
     # Kubernetes API rights stay behind its named account use set and static RBAC.
     #
-    # `haku-gitlab` substitutes the account-wide token of Haku's GitLab account, so a sandbox of
+    # `haku-gitlab` substitutes the account-wide token of Haku's GitLab account, so an Environment of
     # this caller's acts as haku-agent across every project that account belongs to. It is here
     # because the operator asked for it; it is not a default any caller should inherit. `packages`
     # is the opposite end: public mirrors, no credential, GET and HEAD.
     # `github-clone` is a strict subset of `github-agentydragon-agent`; kept bound so clone still
     # works if that credential is ever unbound again. `github-agentydragon-agent` (egress.py)
-    # substitutes a write-capable PAT with no path limit, so a sandbox of this caller's can act as
+    # substitutes a write-capable PAT with no path limit, so an Environment of this caller's can act as
     # that bot across the whole GitHub REST API and git protocol -- not just clone/push, and not
     # just create: it can edit and close what it opened -- by the operator's explicit choice, the
     # same shape of tradeoff `haku-gitlab` above already accepts for GitLab.
     #
     # TODO: `haku-gitlab` and `haku-mailbox` stay bound here for now even though haku-agent
-    # (below) exists specifically to run in-cluster Haku-like sandboxes: claude-ai is still the
+    # (below) exists specifically to run in-cluster Haku-like Environments: claude-ai is still the
     # identity the same *logical* Haku agent runs as from Claude.ai/Claude Code's own
     # out-of-cluster infrastructure, so it still needs Haku's credentials (haku/TODO.md). Revisit
     # whether claude-ai should keep carrying them once haku-agent has been in use for a while.
@@ -901,7 +901,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
         ),
     )
 
-    # Haku-like sandboxes get Coinbase only through this explicit combined PolicySet selection.
+    # Haku-like Environments get Coinbase only through this explicit combined PolicySet selection.
     # haku-agent acts as the `haku` preset's Kubernetes account: one kubectl identity for Haku. It
     # takes the egress halves of that account's cluster-diagnostics and OVH billing role sets too.
     _account_binding(

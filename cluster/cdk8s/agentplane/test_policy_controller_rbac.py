@@ -165,7 +165,7 @@ def test_actions_uses_the_scoped_policy_service_reader(
             assert _allowed(permissions, "", resource, verb) == {STAGING_NAMESPACE}
     for verb in ("get", "list", "watch"):
         assert _allowed(permissions, "", "serviceaccounts", verb) == caller_namespaces
-    # The environments group reads Sandboxes through EnvironmentService.
+    # The environments group reads Environments through EnvironmentService.
     assert not _allowed(permissions, GROUP, "sandboxes", "get")
 
 

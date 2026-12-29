@@ -132,7 +132,7 @@ class App(Construct):
             self,
             "role",
             metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
-            # The console checks the VMI UID and Sandbox label on both sides of the name-based attach.
+            # The console checks the VMI UID and Environment label on both sides of the name-based attach.
             rules=[
                 RolePolicyRule(
                     resources=[custom_resource("subresources.kubevirt.io", "virtualmachineinstances/console")],

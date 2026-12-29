@@ -193,7 +193,7 @@ def test_vm_setup_matches_the_guest_disk_and_runtime_file_contract(
     launch_mount = contract["disks"]["launch"]["mount"]
     runtime_mount = contract["disks"]["runtime"]["mount"]
     assert runtime_service_unit["EnvironmentFile"] == f"{config_mount}/{contract['files']['runtime_environment']}"
-    # The guest reads the binary Sandbox launch file directly.
+    # The guest reads the binary Environment launch file directly.
     assert contract["files"]["launch"] == "launch.pb"
     assert runtime_service_unit["ExecStart"] == (
         f"{runtime_mount}/bin/agentplane-environment-runtime"

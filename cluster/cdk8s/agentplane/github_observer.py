@@ -59,7 +59,7 @@ class GitHubObserver(Construct):
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
         memory_limit: Size | None = _DEFAULT_MEMORY_LIMIT,
     ) -> None:
-        """Service SVIDs and Sandbox workload SVIDs share one TLS gRPC listener."""
+        """Service SVIDs and Environment workload SVIDs share one TLS gRPC listener."""
         super().__init__(scope, id)
         self.env = env
         self.dispatcher = dispatcher

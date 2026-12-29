@@ -46,7 +46,7 @@ _TLS_PORT = 8083
 # Per replica, and the service holds no other database connections.
 _DATABASE_CONNECTIONS = 8
 _BINDING_SWEEP_INTERVAL = duration_pb2.Duration(seconds=60)
-# Bounds each Sandbox check, which answers a grant, revocation or registration request.
+# Bounds each Environment check, which answers a grant, revocation or registration request.
 _ENVIRONMENT_SERVICE_TIMEOUT = duration_pb2.Duration(seconds=15)
 _BINDING_EXPIRY_METRIC = "agentplane_policy_binding_expiry_overdue_seconds"
 _OVERDUE_SECONDS = 300
