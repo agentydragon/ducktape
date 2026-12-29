@@ -33,7 +33,7 @@ func TestCustomWakeBudgetAcrossReplicas(t *testing.T) {
 		t.Fatal("first reservation was delayed")
 	}
 	// The same Identity retains its attempts even when the legacy routing fields change.
-	if _, err := first.DB.ExecContext(ctx, "UPDATE wake_attempt SET caller_namespace='old', caller_name='name' WHERE sandbox_uid=$1", target); err != nil {
+	if _, err := first.DB.ExecContext(ctx, "UPDATE identity_wake_reservation SET caller_namespace='old', caller_name='name' WHERE environment_uid=$1", target); err != nil {
 		t.Fatal(err)
 	}
 	if reserve(second, 2) != 0 || reserve(second, 1) != 0 {

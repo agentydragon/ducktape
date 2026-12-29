@@ -272,9 +272,7 @@ func TestWakeReservationRollout(t *testing.T) {
 	const identity = "INSERT INTO wake_attempt VALUES ('ns', 'caller', $1, 1, now(), 'uid')"
 	exec(identity)
 	exec("INSERT INTO service_wake_attempt VALUES ('service', $1, 1, now())")
-	if err := schema.Up(ctx, db); err != nil {
-		t.Fatal(err)
-	}
+	migratetest.UpTo(t, db, schema, 74)
 	for _, table := range []string{"identity_wake_reservation", "service_wake_reservation"} {
 		var generation int
 		if err := db.QueryRowContext(ctx, "SELECT wake_generation FROM "+table+" WHERE environment_uid=$1", uid).Scan(&generation); err != nil || generation != 1 {
@@ -287,6 +285,13 @@ func TestWakeReservationRollout(t *testing.T) {
 	var count int
 	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM service_wake_attempt WHERE sandbox_uid=$1", uid).Scan(&count); err != nil || count != 2 {
 		t.Fatalf("old Dispatcher sees %d service reservations: %v", count, err)
+	}
+	if err := schema.Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if postgres.Count(t, db, "SELECT count(*) FROM identity_wake_reservation") != 1 ||
+		postgres.Count(t, db, "SELECT count(*) FROM service_wake_reservation") != 2 {
+		t.Fatal("retiring compatibility views changed wake budgets")
 	}
 }
 
