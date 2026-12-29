@@ -6,7 +6,7 @@ had no ACPI listener. KubeVirt waited for its grace period, destroyed the domain
 launcher. The observed cleanup tail was mostly this shutdown path; changing Sandbox finalizer or
 live-update sequencing would not have removed it. The baseline probe establishes the failure, not an
 end-to-end savings measurement. The guest now loads both modules and runs `acpid` under systemd as
-PID1 ([shutdown path](../../deployment/README.md#vm-sandboxes)).
+PID1 ([shutdown path](../../deployment/README.md#vm-environments)).
 
 The `test_vm_sandbox_vm` command below is the historical target name used for this measurement;
 the current VM suite target is `//agentplane/system_tests/suites:test_vm`.
@@ -71,7 +71,7 @@ which is why the additional probe was necessary.
 Adding ACPI handling alone exposed a second shutdown dependency. With the correct action installed
 at `/etc/acpi/poweroff`, PID1 received the event and SIGTERM reached the runner, but its journal
 close blocked until the external grace period expired. The scenario assertions still passed; the
-[teardown check for the guest's shutdown-complete marker](../../deployment/README.md#vm-sandboxes)
+[teardown check for the guest's shutdown-complete marker](../../deployment/README.md#vm-environments)
 correctly rejected this forced cleanup.
 
 A temporary Go `runtime/pprof` goroutine dump in
