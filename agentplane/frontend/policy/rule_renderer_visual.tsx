@@ -1,5 +1,4 @@
 import { create } from "@bufbuild/protobuf";
-import { ListValueSchema, ValueSchema, type ListValue } from "@bufbuild/protobuf/wkt";
 import { Box, Stack, Text, Title } from "@mantine/core";
 import type { JSX, ReactNode } from "react";
 
@@ -14,17 +13,6 @@ import {
 import { mount } from "../testing/mount";
 import { PolicyRulePreview, PolicyRuleRenderer } from "./rule_renderer";
 import "@mantine/core/styles.css";
-
-function actionNameLists(values: Record<string, string[]>): Record<string, ListValue> {
-  return Object.fromEntries(
-    Object.entries(values).map(([key, names]) => [
-      key,
-      create(ListValueSchema, {
-        values: names.map((value) => create(ValueSchema, { kind: { case: "stringValue", value } })),
-      }),
-    ])
-  );
-}
 
 const credentials: ReadonlyMap<string, Credential> = new Map([
   [
@@ -96,7 +84,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
             case: "autoApprove",
             value: {
               evaluator: { case: "exactActions", value: {} },
-              actions: actionNameLists({ test_calendar: ["list_events", "get_event"] }),
+              actionsV2: { test_calendar: { names: ["list_events", "get_event"] } },
             },
           },
         }),
@@ -109,7 +97,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
             value: {
               evaluator: { case: "exactActions", value: {} },
               executionProfileId: "action_service",
-              actions: actionNameLists({ test_calendar: ["create_event"] }),
+              actionsV2: { test_calendar: { names: ["create_event"] } },
             },
           },
         }),
@@ -128,7 +116,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
                   properties: { key: { pattern: "^test-[a-z]+$" }, value: { type: "string", maxLength: 40 } },
                 },
               },
-              actions: actionNameLists({ test_storage: ["write_value"] }),
+              actionsV2: { test_storage: { names: ["write_value"] } },
             },
           },
         }),
@@ -140,7 +128,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
             case: "autoApprove",
             value: {
               evaluator: { case: "githubRepository", value: { owner: "test-owner", repository: "test-repo" } },
-              actions: actionNameLists({ test_github: ["search_code"] }),
+              actionsV2: { test_github: { names: ["search_code"] } },
             },
           },
         }),
@@ -152,7 +140,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
             case: "autoApprove",
             value: {
               evaluator: { case: "githubPublicRepository", value: {} },
-              actions: actionNameLists({ test_github: ["search_repositories"] }),
+              actionsV2: { test_github: { names: ["search_repositories"] } },
             },
           },
         }),
@@ -166,13 +154,13 @@ const groups: { name: string; rules: RuleExample[] }[] = [
               evaluator: {
                 case: "homeAssistantEntityControl",
                 value: {
-                  entities: actionNameLists({
-                    "light.test_room": ["turn_on", "turn_off"],
-                    "switch.test_lamp": ["toggle"],
-                  }),
+                  entitiesV2: {
+                    "light.test_room": { services: ["turn_on", "turn_off"] },
+                    "switch.test_lamp": { services: ["toggle"] },
+                  },
                 },
               },
-              actions: actionNameLists({ test_home_assistant: ["call_service"] }),
+              actionsV2: { test_home_assistant: { names: ["call_service"] } },
             },
           },
         }),
