@@ -41,13 +41,14 @@ def test_fresh_database_and_repeat_are_idempotent(empty_postgres_url: str, empty
     _run(empty_postgres_url)
     _run(empty_postgres_url)
     with empty_postgres_engine.connect() as conn:
-        assert conn.scalar(text("SELECT to_regclass('dispatch') IS NOT NULL"))
+        assert conn.scalar(text("SELECT to_regclass('dispatch_record') IS NOT NULL"))
+        assert conn.scalar(text("SELECT to_regclass('session_record') IS NOT NULL"))
         assert not conn.scalar(
             text(
                 "SELECT EXISTS ("
                 "SELECT 1 FROM information_schema.columns "
                 "WHERE table_schema = current_schema() "
-                "AND table_name = 'session' AND column_name = 'creator_delegator_account_uid'"
+                "AND table_name = 'session_record' AND column_name = 'creator_delegator_account_uid'"
                 ")"
             )
         )

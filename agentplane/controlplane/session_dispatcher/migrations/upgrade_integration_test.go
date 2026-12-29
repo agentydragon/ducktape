@@ -137,17 +137,17 @@ func TestRequireIndexedContinuations(t *testing.T) {
 	if err := beforeRetirement.Up(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	if n := postgres.Count(t, db, `SELECT count(*) FROM public.session WHERE (session_id='legacy' AND native_continuation=$1 AND harness_store_uid=$2)
+	if n := postgres.Count(t, db, `SELECT count(*) FROM public.session_record WHERE (session_id='legacy' AND native_continuation=$1 AND harness_store_uid=$2)
  OR (session_id='unpinned' AND native_continuation IS NULL AND harness_store_uid IS NULL)`, raw, uid); n != 2 {
 		t.Fatal("migration failed to index the legacy pin or changed the unpinned Session")
 	}
-	if _, err := db.ExecContext(ctx, `UPDATE public.session SET native_continuation=$1 WHERE session_id='unpinned'`, raw); err == nil || !strings.Contains(err.Error(), "session_continuation_is_indexed") {
+	if _, err := db.ExecContext(ctx, `UPDATE public.session_record SET native_continuation=$1 WHERE session_id='unpinned'`, raw); err == nil || !strings.Contains(err.Error(), "session_continuation_is_indexed") {
 		t.Fatalf("legacy write error = %v", err)
 	}
 	if err := previous.Up(ctx, db); err != nil {
 		t.Fatalf("Dispatcher 57 Goose startup after applying 58: %v", err)
 	}
-	if _, err := db.ExecContext(ctx, `UPDATE public.session SET native_continuation=$1, harness_store_uid=$2 WHERE session_id='unpinned'`, raw, uid); err != nil {
+	if _, err := db.ExecContext(ctx, `UPDATE public.session_record SET native_continuation=$1, harness_store_uid=$2 WHERE session_id='unpinned'`, raw, uid); err != nil {
 		t.Fatalf("indexed write with the previous writer shape: %v", err)
 	}
 }
@@ -204,7 +204,7 @@ AND to_regprocedure('public.keep_session_command_on_environment_deletion()') IS 
 		t.Fatal("retirement lost the cursor floor or left deletion machinery installed")
 	}
 	var version int64
-	if err := db.QueryRowContext(ctx, `UPDATE public.dispatch SET reason='settled'
+	if err := db.QueryRowContext(ctx, `UPDATE public.dispatch_record SET reason='settled'
 WHERE command_id='retained' AND command='payload' RETURNING version`).Scan(&version); err != nil || version <= floor {
 		t.Fatalf("retained command version %d after floor %d: %v", version, floor, err)
 	}
@@ -227,7 +227,7 @@ func TestRetireExecutionAccounts(t *testing.T) {
 	if err := Up(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	if n := postgres.Count(t, db, "SELECT count(*) FROM public.session WHERE session_id='s'"); n != 1 {
+	if n := postgres.Count(t, db, "SELECT count(*) FROM public.session_record WHERE session_id='s'"); n != 1 {
 		t.Fatal("lost the Session")
 	}
 }
@@ -302,9 +302,7 @@ func TestEnvironmentAddressRollout(t *testing.T) {
 	const insert = `INSERT INTO public.session (session_id, sandbox_name, sandbox_uid, spec, created_at, updated_at, state_value)
 		VALUES ($1, 'env', gen_random_uuid(), '', now(), now(), 1)`
 	postgres.Exec(t, db, insert, "before")
-	if err := Up(ctx, db); err != nil {
-		t.Fatal(err)
-	}
+	migratetest.UpTo(t, db, schema, 76)
 	postgres.Exec(t, db, insert, "during")
 	if n := postgres.Count(t, db, `SELECT count(*) FROM public.session_record
 		JOIN public.session_placement USING (session_id, environment_uid, environment_name)`); n != 2 {
@@ -316,5 +314,14 @@ func TestEnvironmentAddressRollout(t *testing.T) {
 	postgres.Exec(t, db, `UPDATE public.dispatch_record SET reason='updated' WHERE environment_name='env'`)
 	if n := postgres.Count(t, db, `SELECT count(*) FROM public.dispatch WHERE reason='updated'`); n != 1 {
 		t.Fatalf("legacy reader saw %d updated commands", n)
+	}
+	if err := Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if n := postgres.Count(t, db, `SELECT count(*) FROM public.session_record
+		JOIN public.dispatch_record USING (session_id, environment_name, environment_uid)
+		WHERE command_id='cmd' AND dispatch_record.reason='updated'
+		  AND to_regclass('public.session') IS NULL AND to_regclass('public.dispatch') IS NULL`); n != 1 {
+		t.Fatal("expected retired views and a preserved Session and dispatch address")
 	}
 }

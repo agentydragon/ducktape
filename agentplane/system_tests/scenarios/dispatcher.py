@@ -169,7 +169,7 @@ SELECT json_build_object('state', d.state_value, 'attempted', d.delivery_attempt
     'session_holder', l.holder,
     'settlement_blocked', EXISTS (SELECT 1 FROM pg_locks
         WHERE locktype='advisory' AND classid=16422 AND objid=1 AND NOT granted))
-FROM dispatch d JOIN session_delivery_lease l USING (session_id)
+FROM dispatch_record d JOIN session_delivery_lease l USING (session_id)
 WHERE d.command_id='{command}'
 """
             result = await cluster.kubectl(*psql_command(DATABASE, query))
@@ -452,7 +452,7 @@ async def replica_dies_after_runtime_admission_and_peer_recovers_session(
                 f"""
 UPDATE session_delivery_lease SET expires_at=clock_timestamp() WHERE session_id='{UUID(session)!s}';
 UPDATE session_activity_watch SET expires_at=clock_timestamp() WHERE environment_uid='{UUID(uid)!s}';
-UPDATE session SET updated_at=updated_at WHERE session_id='{UUID(session)!s}';
+UPDATE session_record SET updated_at=updated_at WHERE session_id='{UUID(session)!s}';
 SELECT pg_notify('agentplane_dispatcher_dispatch', '{UUID(session)!s}');
 WITH released AS (
     UPDATE environment_records.environment_record SET controller_until=clock_timestamp()
@@ -504,7 +504,7 @@ SELECT pg_notify('environment_record_changes', namespace || '/' || name) FROM re
         # Runtime dedupe returns the original admission after the pre-crash reply was lost.
         query = f"""
 SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
-    'reason',reason) FROM dispatch WHERE command_id='{UUID(command)!s}'
+    'reason',reason) FROM dispatch_record WHERE command_id='{UUID(command)!s}'
 """
         receipt = json.loads(await cluster.kubectl(*psql_command(DATABASE, query)))
         assert receipt["attempted"] is True
