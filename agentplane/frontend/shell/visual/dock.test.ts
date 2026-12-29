@@ -27,8 +27,10 @@ visual("test_dock_restores_saved_workspace", desktop, async (page, capture) => {
   await expect(page.locator(".dv-tab", { hasText: "Idle session" })).toBeVisible();
   await openSession(page, "Running session");
   await expect(page.locator(".dv-tab", { hasText: "Running session" })).toBeVisible();
-  await page.reload();
-  await mount(page, "/dock");
+  // The fixture bundle clears localStorage when it loads, so leave the dock and come back instead of reloading.
+  await page.evaluate(() => (window.location.hash = "/environments"));
+  await expect(page.locator(".dv-tab")).toHaveCount(0);
+  await page.evaluate(() => (window.location.hash = "/dock"));
   await expect(page.locator(".dv-tab", { hasText: "Idle session" })).toBeVisible();
   await expect(page.locator(".dv-tab", { hasText: "Running session" })).toBeVisible();
   await capture({ target: page.locator("#app") });
