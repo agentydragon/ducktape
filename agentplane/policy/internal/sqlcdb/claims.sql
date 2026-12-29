@@ -13,11 +13,6 @@ VALUES ($1, $2::text, $3, clock_timestamp()) ON CONFLICT DO NOTHING;
 -- name: IdentityRevision :one
 SELECT revision FROM identity_revision;
 
--- name: ClaimOwner :one
-SELECT i.uid::text FROM identity AS i
-JOIN identity_claim AS c ON c.identity_uid = i.uid
-WHERE i.name = $1 AND i.deleted_at IS NULL AND c.owner_kind = $2::text AND c.claim_key = $3;
-
 -- name: DeleteClaim :exec
 DELETE FROM identity_claim WHERE identity_uid = $1 AND owner_kind = $2::text AND claim_key = $3;
 

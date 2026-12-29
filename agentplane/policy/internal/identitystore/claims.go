@@ -101,15 +101,6 @@ func (s *Store) RegisterClaim(ctx context.Context, ownerKind, name string, uid u
 	return revision, err
 }
 
-// GetClaimedIdentityUID returns the live incarnation held by exactly this owner kind and key.
-func (s *Store) GetClaimedIdentityUID(ctx context.Context, ownerKind, name, key string) (string, error) {
-	uid, err := sqlcdb.New(s.db).ClaimOwner(ctx, name, string(ownerKind), key)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", ErrNotFound
-	}
-	return uid, err
-}
-
 // ReleaseClaim removes ownerKind's claim key on the Identity incarnation uid. An unknown claim is released.
 func (s *Store) ReleaseClaim(ctx context.Context, ownerKind string, uid uuid.UUID, key string) error {
 	if err := sqlcdb.New(s.db).DeleteClaim(ctx, uid, string(ownerKind), key); err != nil {

@@ -9,7 +9,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/google/uuid"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
@@ -65,22 +64,6 @@ func (s *Service) RegisterIdentityClaim(ctx context.Context, request *policypb.R
 	return s.registerClaim(ctx, kind, request)
 }
 
-func (s *Service) GetClaimedIdentity(ctx context.Context, request *policypb.GetClaimedIdentityRequest) (*policypb.GetClaimedIdentityResponse, error) {
-	kind, err := s.callerClaimKind(ctx)
-	if err != nil {
-		return nil, err
-	}
-	name, key := request.GetIdentityName(), request.GetClaimKey()
-	if name == "" || key == "" {
-		return nil, status.Error(codes.InvalidArgument, "identity_name and claim_key are required")
-	}
-	uid, err := s.getClaimedIdentityUID(ctx, kind, name, key)
-	if err != nil {
-		return nil, err
-	}
-	return &policypb.GetClaimedIdentityResponse{Identity: &identitypb.Identity{Name: name, Uid: uid}}, nil
-}
-
 func (s *Service) ReleaseIdentityClaim(ctx context.Context, request *policypb.ReleaseIdentityClaimRequest) (*policypb.ReleaseIdentityClaimResponse, error) {
 	kind, err := s.callerClaimKind(ctx)
 	if err != nil {
@@ -113,17 +96,6 @@ func (s *Service) registerClaim(ctx context.Context, owner ClaimOwnerKind, reque
 		return nil, unavailableIdentity(ctx, "claimed", err)
 	}
 	return &policypb.RegisterIdentityClaimResponse{Revision: revision}, nil
-}
-
-func (s *Service) getClaimedIdentityUID(ctx context.Context, owner ClaimOwnerKind, name, key string) (string, error) {
-	uid, err := s.policies.GetClaimedIdentityUID(ctx, string(owner), name, key)
-	switch {
-	case errors.Is(err, identitystore.ErrNotFound):
-		return "", status.Error(codes.NotFound, "no live Identity matches this claim")
-	case err != nil:
-		return "", unavailableIdentity(ctx, "read claim", err)
-	}
-	return uid, nil
 }
 
 func (s *Service) releaseClaim(ctx context.Context, owner ClaimOwnerKind, request *policypb.ReleaseIdentityClaimRequest) error {

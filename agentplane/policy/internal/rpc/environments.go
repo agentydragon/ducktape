@@ -19,16 +19,13 @@ type EnvironmentReader interface {
 // liveEnvironment is what the Environment checks need of one Environment incarnation.
 type liveEnvironment struct {
 	name string
-	// identity is the Identity the Environment acts as; empty when it names none.
-	identity    string
+	// identityUID is the Identity incarnation the Environment acts as; empty when it names none.
 	identityUID string
 	deleting    bool
 }
 
-// Older descriptors may only carry a name. Honor every supplied pin.
-func (e liveEnvironment) matchesIdentity(name, uid string) bool {
-	return (e.identity != "" || e.identityUID != "") && (e.identity == "" || e.identity == name) &&
-		(e.identityUID == "" || e.identityUID == uid)
+func (e liveEnvironment) actsAs(identityUID string) bool {
+	return e.identityUID != "" && e.identityUID == identityUID
 }
 
 var errEnvironmentNotFound = status.Error(codes.NotFound, "Environment not found")
@@ -58,7 +55,6 @@ func (s *Service) environment(ctx context.Context, uid string) (liveEnvironment,
 	}
 	return liveEnvironment{
 		name:        descriptor.GetName(),
-		identity:    descriptor.GetIdentityName(),
 		identityUID: descriptor.GetIdentityUid(),
 		deleting:    descriptor.GetObservedState().GetDeletionRequestedAt() != nil,
 	}, nil
