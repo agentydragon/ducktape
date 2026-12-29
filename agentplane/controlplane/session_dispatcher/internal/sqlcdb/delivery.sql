@@ -43,8 +43,8 @@ UPDATE session SET state_value = sqlc.arg(to_state), reason = sqlc.narg(reason),
 WHERE session.session_id = sqlc.arg(target_id) AND session.session_id = sqlc.arg(session_id) AND session.state_value = ANY(sqlc.arg(from_states)::integer[])
     AND (session.state_value <> sqlc.arg(waiting_state)::integer OR session.closed_at IS NULL)
 RETURNING sqlc.embed(session),
-    COALESCE((session.sandbox_uid, session.activity_epoch) IN (SELECT w.sandbox_uid, w.stream_epoch FROM sandbox_activity_watch w WHERE w.holder IS NOT NULL AND w.expires_at > clock_timestamp())
-        OR session.activity_epoch IN (SELECT w.stream_epoch FROM sandbox_activity_watch w WHERE w.central_sampler AND w.holder IS NOT NULL AND w.expires_at > clock_timestamp()), false)::bool AS activity_live,
+    COALESCE((session.sandbox_uid, session.activity_epoch) IN (SELECT w.environment_uid, w.stream_epoch FROM session_activity_watch w WHERE w.holder IS NOT NULL AND w.expires_at > clock_timestamp())
+        OR session.activity_epoch IN (SELECT w.stream_epoch FROM session_activity_watch w WHERE w.central_sampler AND w.holder IS NOT NULL AND w.expires_at > clock_timestamp()), false)::bool AS activity_live,
     (SELECT p.generation FROM session_placement p WHERE p.session_id = session.session_id
         AND p.environment_uid = session.sandbox_uid) AS placement_generation;
 

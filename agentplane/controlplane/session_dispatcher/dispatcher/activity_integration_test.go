@@ -23,7 +23,7 @@ func hostSession(id string, attached bool) *harnesshostpb.Session {
 }
 
 func TestActivityDeltaSkipsUnrelatedSession(t *testing.T) {
-	for _, host := range []string{"sampler", "sandbox"} {
+	for _, host := range []string{"sampler", "environment"} {
 		t.Run(host, func(t *testing.T) {
 			db := testStore(t, 5)
 			ctx := admitted(t)
@@ -151,7 +151,7 @@ func TestActivityLeaseAndStreamEpochFence(t *testing.T) {
 	if err := store.LoseActivityStream(ctx, first); !errors.Is(err, lease.ErrLost) {
 		t.Fatalf("old stream invalidated new stream: %v", err)
 	}
-	if _, err := store.DB.ExecContext(ctx, `UPDATE sandbox_activity_watch SET expires_at=clock_timestamp()-interval '1 second' WHERE sandbox_uid=$1`, uid); err != nil {
+	if _, err := store.DB.ExecContext(ctx, `UPDATE session_activity_watch SET expires_at=clock_timestamp()-interval '1 second' WHERE environment_uid=$1`, uid); err != nil {
 		t.Fatal(err)
 	}
 	if read(attached).GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_REASON_STREAM_LOST {
@@ -173,13 +173,13 @@ func TestActivityLeaseAndStreamEpochFence(t *testing.T) {
 			t.Fatal(err)
 		}
 		if cause == dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_SUSPENDED {
-			if _, err := store.DB.ExecContext(ctx, `UPDATE sandbox_activity_watch SET expires_at=clock_timestamp()-interval '1 second' WHERE sandbox_uid=$1`, uid); err != nil {
+			if _, err := store.DB.ExecContext(ctx, `UPDATE session_activity_watch SET expires_at=clock_timestamp()-interval '1 second' WHERE environment_uid=$1`, uid); err != nil {
 				t.Fatal(err)
 			}
 			if read(attached).GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_REASON_STREAM_LOST {
 				t.Fatal("expired suspended observation did not fail closed")
 			}
-			if _, err := store.DB.ExecContext(ctx, `UPDATE sandbox_activity_watch SET expires_at=clock_timestamp()+interval '30 seconds' WHERE sandbox_uid=$1`, uid); err != nil {
+			if _, err := store.DB.ExecContext(ctx, `UPDATE session_activity_watch SET expires_at=clock_timestamp()+interval '30 seconds' WHERE environment_uid=$1`, uid); err != nil {
 				t.Fatal(err)
 			}
 		}

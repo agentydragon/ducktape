@@ -97,7 +97,7 @@ func TestCentralActivityLeaseProjectionAndFencing(t *testing.T) {
 	if err := store.LoseActivityStream(ctx, first); !errors.Is(err, lease.ErrLost) {
 		t.Fatalf("old stream invalidation: %v", err)
 	}
-	if _, err := store.DB.ExecContext(ctx, `UPDATE sandbox_activity_watch SET expires_at=clock_timestamp()-interval '1 second' WHERE central_sampler`); err != nil {
+	if _, err := store.DB.ExecContext(ctx, `UPDATE session_activity_watch SET expires_at=clock_timestamp()-interval '1 second' WHERE central_sampler`); err != nil {
 		t.Fatal(err)
 	}
 	if read(id).GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_REASON_STREAM_LOST {

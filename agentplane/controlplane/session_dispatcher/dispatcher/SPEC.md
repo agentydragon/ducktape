@@ -687,7 +687,7 @@ Activity updates use the same transactional Session versions and authorized publ
 
 Each Dispatcher replica runs a HostActivityObserver independently of delivery workers. Environment
 inventory events and committed Session versions identify exact Environment UIDs with hosted Sessions.
-Listener reconnect rescans committed rows. A PostgreSQL `sandbox_activity_watch` lease grants one
+Listener reconnect rescans committed rows. A PostgreSQL `session_activity_watch` lease grants one
 replica authoritative observation per Environment; contenders retry at its database-reported expiry.
 Replica loss permits takeover after expiry. Lease renewal failure cancels the stream.
 
@@ -717,7 +717,7 @@ CAUSE_DELETED is permanent for the exact UID and survives observer loss.
 
 Central observation reuses the same stream processing, wire-version guard, lease renewal and epoch
 fencing. The existing `central_sampler` target supplies its connection and Sessions SVID. Its
-singleton `central_sampler=true` row in `sandbox_activity_watch` leases one sampler watch across all
+singleton `central_sampler=true` row in `session_activity_watch` leases one sampler watch across all
 Dispatcher replicas, independently of every executor Environment. Hosted rows
 retain their unique Environment UID; exactly one key kind is present per row. A lost replica is replaced
 after lease expiry, with a new epoch and full snapshot. The sampler admits the Sessions SVID and
