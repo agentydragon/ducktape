@@ -14,22 +14,10 @@ import {
   publishFlag,
 } from "./visual_app";
 import { registerRoutes } from "./fetch_mock";
-import {
-  addProvisioningEnvironment,
-  addSuspendedEnvironments,
-  visualNativeSpec,
-} from "../environments/testing/environment_inventory";
+import { addProvisioningEnvironment, visualNativeSpec } from "../environments/testing/environment_inventory";
 import { IDLE_SESSION, RUNNING_SESSION } from "./session_ids";
-import {
-  addDispatcherActivityHost,
-  addDispatcherSession,
-  observedActivity,
-  projectQueuedSession,
-  queueCreateResponse,
-  sessionActivityOverrides,
-  setHistoricalSession,
-  setDispatcherActivity,
-} from "./dispatcher_inventory_fixtures";
+import { observedActivity, sessionActivityOverrides } from "./dispatcher_inventory_fixtures";
+import { failedTurn } from "./failed_turn";
 import { LiveSession } from "./live_session";
 import { PAGED_TURN, pagedHistory } from "./paged_history";
 import { createSessionHistorySync } from "../sessions/history_sync/sync";
@@ -37,7 +25,6 @@ import { requiredSession } from "./session_fixtures";
 import {
   collapsibleCommandRows,
   confirmedInput,
-  failedRows,
   interleavedRows,
   item,
   lifecycleGroupRows,
@@ -70,12 +57,10 @@ import {
   rememberSettledCommands,
 } from "./dispatch_fixtures";
 import {
-  asVmEnvironment,
   autosuspendBusy,
   autosuspendCountdown,
   autosuspendStarting,
   centralSamplerOnEnvironment,
-  setRunningEnvironmentConditions,
 } from "./environment_fixtures";
 
 function withDormantSession(session: SessionListItem): SessionListItem {
@@ -87,17 +72,6 @@ function withDormantSession(session: SessionListItem): SessionListItem {
           ...session.summary,
           attached: { ...session.summary.attached!, harnessState: HarnessState.STOPPED, activeTurnId: "" },
         },
-      }
-    : session;
-}
-
-/** The `failedTurn` scenarios: the idle session's history ends in a failed turn, which is also its last completed one. */
-function withFailedTurn(session: SessionListItem): SessionListItem {
-  return session.metadata.sessionId === IDLE_SESSION
-    ? {
-        ...session,
-        metadata: { ...session.metadata, name: "Failed-turn session" },
-        summary: { ...session.summary, lastTurnStatus: TurnStatus.FAILED },
       }
     : session;
 }
@@ -166,8 +140,6 @@ function serveRollout(name: string, entries: typeof rollout | typeof reportedRol
 
 /** Callable fixture builders, not a name-to-recipe dispatcher. Python owns their composition. */
 const visualHarness = {
-  dispatcherActivityHost: addDispatcherActivityHost,
-  addSession: addDispatcherSession,
   postKeys,
   otherThreadReply,
   holdPosts,
@@ -195,9 +167,6 @@ const visualHarness = {
         ),
     ]);
   },
-  asVmEnvironment,
-  setRunningEnvironmentConditions,
-  setHistoricalSession,
   nameSession(sessionId: string, name: string): void {
     const session = requiredSession(sessionId);
     session.metadata.name = name;
@@ -218,21 +187,13 @@ const visualHarness = {
     return autosuspendStarting(sessionFixtures, rememberDispatch);
   },
   addProvisioningEnvironment,
-  addSuspendedEnvironments,
-  queueCreateResponse,
-  projectQueuedSession,
   set: setFlag,
-  setDispatcherActivity,
   publish: publishFlag,
   ageOutage,
   recovery(kind: "messages" | "tools" | "quiet"): void {
     sessionFixtures.sessionViewRows = (id) => recoveryRows(id, kind);
   },
-  failedTurn(afterContent: boolean): void {
-    sessionFixtures.mapSession = withFailedTurn;
-    sessionFixtures.sessionViewRows = (id) => failedRows(id, afterContent);
-    archive.failedTurn(afterContent);
-  },
+  failedTurn,
   dormantSession(): void {
     sessionFixtures.mapSession = withDormantSession;
     sessionActivityOverrides.set(RUNNING_SESSION, observedActivity(RUNNING_SESSION, { attached: false }));

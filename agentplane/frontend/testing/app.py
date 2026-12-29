@@ -18,9 +18,6 @@ RUNNING_SESSION = "5f1c4a2e-0000-4000-8000-000000000002"
 UNNAMED_SESSION = "5f1c4a2e-0000-4000-8000-000000000000"
 SUSPENDED_SESSION = "5f1c4a2e-0000-4000-8000-000000000004"
 DELETED_ENVIRONMENT_SESSION = "5f1c4a2e-0000-4000-8000-000000000005"
-CODEX_ACTIVITY_HISTORY_IDLE_SESSION = "5f1c4a2e-0000-4000-8000-000000000010"
-CODEX_ACTIVITY_HISTORY_RUNNING_SESSION = "5f1c4a2e-0000-4000-8000-000000000011"
-CODEX_ACTIVITY_RESTARTING_SESSION = "5f1c4a2e-0000-4000-8000-000000000012"
 
 
 class Flag(StrEnum):
@@ -37,17 +34,13 @@ class Flag(StrEnum):
     WATCH_STALE = "watchStale"
     SESSION_DATABASE_DISCONNECTED = "sessionDatabaseDisconnected"
     SESSION_STREAM_DROPPED = "sessionStreamDropped"
-    INVENTORY_STREAM_DROPPED = "inventoryStreamDropped"
     COMMAND_ADMISSION_TIMED_OUT = "commandAdmissionTimedOut"
     COMMAND_SUBMISSION_REFUSED = "commandSubmissionRefused"
     NOTIFICATION_STREAM_DROPPED = "notificationStreamDropped"
     NOTIFICATION_EXTRA_ENTRY = "notificationExtraEntry"
-    # The volume watch sends its opening, then drops; every reconnect fails.
-    VOLUME_STREAM_DROPPED = "volumeStreamDropped"
     # The health checks watch opens and sends nothing.
     HEALTH_CHECKS_WAITING = "healthChecksWaiting"
     # The Session metadata watch opens and sends nothing.
-    SESSIONS_WAITING = "sessionsWaiting"
     # The Environments inventory watch opens and sends nothing.
     INVENTORY_WAITING = "inventoryWaiting"
     # The pending Action watch opens and sends nothing.
@@ -57,9 +50,7 @@ class Scene(StrEnum):
     """A fixture builder taking no arguments; the value is its name on `window.agentplaneVisual`."""
 
     ADD_PROVISIONING_ENVIRONMENT = "addProvisioningEnvironment"
-    ADD_SUSPENDED_ENVIRONMENTES = "addSuspendedEnvironments"
     DORMANT_SESSION = "dormantSession"
-    DISPATCHER_ACTIVITY_HOST = "dispatcherActivityHost"
     INTERLEAVED_EVENTS = "interleavedEvents"
     SHORT_SESSION_SWITCH_HISTORY = "shortSessionSwitchHistory"
     LIFECYCLE_GROUP = "lifecycleGroup"
@@ -144,15 +135,6 @@ class AgentplaneFixture:
     async def hold_earlier_history(self, held: bool) -> None:
         await self.page.evaluate("held => window.agentplaneVisual.holdEarlierHistory(held)", held)
 
-    async def add_session(self, session: dict[str, object]) -> None:
-        await self.page.evaluate("session => window.agentplaneVisual.addSession(session)", session)
-
-    async def set_dispatcher_activity(self, session_id: str, activity: dict[str, object]) -> None:
-        await self.page.evaluate(
-            "([sessionId, activity]) => window.agentplaneVisual.setDispatcherActivity(sessionId, activity)",
-            [session_id, activity],
-        )
-
     async def other_thread_reply(self, body: str) -> None:
         await self.page.evaluate("body => window.agentplaneVisual.otherThreadReply(body)", body)
 
@@ -171,18 +153,6 @@ class AgentplaneFixture:
 
     async def serve_new_build(self) -> None:
         await self.page.evaluate("() => window.agentplaneVisual.serveNewBuild()")
-
-    async def as_vm_environment(self, name: str) -> None:
-        await self.page.evaluate("name => window.agentplaneVisual.asVmEnvironment(name)", name)
-
-    async def set_running_environment_conditions(self, name: str) -> None:
-        await self.page.evaluate("name => window.agentplaneVisual.setRunningEnvironmentConditions(name)", name)
-
-    async def set_historical_session(self, session_id: str, archived: bool) -> None:
-        await self.page.evaluate(
-            "([sessionId, archived]) => window.agentplaneVisual.setHistoricalSession(sessionId, archived)",
-            [session_id, archived],
-        )
 
     async def name_session(self, session_id: str, name: str) -> None:
         await self.page.evaluate("([id, name]) => window.agentplaneVisual.nameSession(id, name)", [session_id, name])
@@ -244,12 +214,6 @@ class AgentplaneFixture:
     async def publish(self, flag: Flag) -> None:
         """Enable a fixture change and notify the watches that expose it."""
         await self.page.evaluate("flag => window.agentplaneVisual.publish(flag)", flag)
-
-    async def queue_create_response(self) -> None:
-        await self.page.evaluate("() => window.agentplaneVisual.queueCreateResponse()")
-
-    async def project_queued_session(self) -> None:
-        await self.page.evaluate("() => window.agentplaneVisual.projectQueuedSession()")
 
     async def build(self, scene: Scene) -> None:
         await self.page.evaluate("scene => window.agentplaneVisual[scene]()", scene)

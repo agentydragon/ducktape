@@ -369,6 +369,19 @@ agentplane_ts_visual_test(
 )
 
 ts_library(
+    name = "failed_turn",
+    srcs = ["failed_turn.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":session_ids",
+        ":session_rows",
+        ":visual_app",
+        "//agentplane/frontend/sessions:inventory",
+        "//agentplane/proto:event_pb",
+    ],
+)
+
+ts_library(
     name = "python_entry",
     srcs = [
         "live_session.ts",
@@ -377,6 +390,7 @@ ts_library(
     ],
     tsconfig = TSCONFIG,
     deps = [
+        ":failed_turn",
         ":fetch_mock",
         ":network",
         ":session_fixture",
@@ -790,6 +804,97 @@ agentplane_ts_visual_test(
         ":policies",
         ":realistic_policy_grants",
         ":visual_app",
+    ],
+)
+
+agentplane_ts_visual_test(
+    srcs = [
+        "volumes_controls.ts",
+        "volumes_entry.ts",
+    ],
+    suite = "volumes",
+    title = "volumes",
+    deps = [":visual_app"],
+)
+
+agentplane_ts_visual_test(
+    srcs = [
+        "environment_resources_controls.ts",
+        "environment_resources_entry.ts",
+    ],
+    suite = "environment_resources",
+    title = "environment resources",
+    deps = [":visual_app"],
+)
+
+agentplane_ts_visual_test(
+    srcs = [
+        "environment_inventory_controls.ts",
+        "environment_inventory_entry.ts",
+    ],
+    suite = "environment_inventory",
+    title = "environment inventory",
+    deps = [
+        ":visual_app",
+        "//agentplane/frontend/environments/testing:environment_inventory",
+    ],
+)
+
+agentplane_ts_visual_test(
+    srcs = [
+        "session_archive_controls.ts",
+        "session_archive_entry.ts",
+    ],
+    suite = "session_archive",
+    title = "session archive",
+    deps = [
+        ":session_ids",
+        ":visual_app",
+    ],
+)
+
+agentplane_ts_visual_test(
+    srcs = [
+        "session_inventory_controls.ts",
+        "session_inventory_entry.ts",
+    ],
+    suite = "session_inventory",
+    title = "session inventory",
+    deps = [
+        ":failed_turn",
+        ":session_ids",
+        ":visual_app",
+        "//agentplane/frontend/environments/testing:environment_inventory",
+    ],
+)
+
+agentplane_ts_visual_test(
+    srcs = [
+        "environment_launch_controls.ts",
+        "environment_launch_entry.ts",
+    ],
+    suite = "environment_launch",
+    title = "environment launch",
+    deps = [
+        ":session_ids",
+        ":visual_app",
+        "//agentplane/frontend/environments/testing:environment_inventory",
+    ],
+)
+
+agentplane_ts_visual_test(
+    srcs = [
+        "session_dispatcher_controls.ts",
+        "session_dispatcher_entry.ts",
+    ],
+    suite = "session_dispatcher",
+    title = "session dispatcher",
+    deps = [
+        ":network",
+        ":session_fixtures",
+        ":session_ids",
+        ":visual_app",
+        "//agentplane/app/api:app_service_pb",
     ],
 )
 

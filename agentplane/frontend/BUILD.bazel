@@ -1,8 +1,6 @@
-# gazelle:exclude test_visual_historical_sessions.py
 # gazelle:exclude test_visual_history.py
 # gazelle:exclude test_visual_history_layout.py
 # gazelle:exclude test_visual_live_history.py
-# gazelle:exclude test_visual_policies.py
 # gazelle:exclude test_visual_navigation.py
 # gazelle:exclude test_visual_scenes.py
 
@@ -194,12 +192,6 @@ agentplane_visual_test(
 )
 
 agentplane_visual_test(
-    name = "visual_historical_sessions",
-    src = "test_visual_historical_sessions.py",
-    title = "Agentplane: historical Sessions",
-)
-
-agentplane_visual_test(
     name = "visual_history_layout",
     src = "test_visual_history_layout.py",
     shard_count = 2,
@@ -225,13 +217,6 @@ agentplane_visual_test(
     src = "test_visual_navigation.py",
     shard_count = 2,
     title = "Agentplane: navigation",
-)
-
-agentplane_visual_test(
-    name = "visual_policies",
-    src = "test_visual_policies.py",
-    shard_count = 2,
-    title = "Agentplane: policies",
 )
 
 check_vitest_specs()
