@@ -37,6 +37,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/otelsetup"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	dbmigrate "github.com/agentydragon/ducktape/agentplane/postgres/migrate"
@@ -49,7 +50,7 @@ import (
 // repository's generated Kubernetes, gRPC, and protobuf APIs; the process adds only composition.
 func Run(ctx context.Context, config settings.Config) error {
 	logger := slog.Default()
-	shutdownTracing, err := observability.Init(ctx, "agentplane-app")
+	shutdownTracing, err := otelsetup.Init(ctx, "agentplane-app")
 	if err != nil {
 		return fmt.Errorf("configure OpenTelemetry tracing: %w", err)
 	}

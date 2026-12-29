@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/otelsetup"
 	"github.com/agentydragon/ducktape/agentplane/runtime_gateway"
 )
 
@@ -16,7 +16,7 @@ func main() {
 	c, err := loadConfig()
 	if err == nil {
 		var shutdown func()
-		shutdown, err = observability.Init(context.Background(), "runtime-gateway")
+		shutdown, err = otelsetup.Init(context.Background(), "runtime-gateway")
 		if err == nil {
 			err = run(c)
 			shutdown()

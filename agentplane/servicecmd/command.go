@@ -10,7 +10,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/otelsetup"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 )
 
@@ -48,7 +48,7 @@ func (cmd Command[C]) Execute(ctx context.Context, args []string) int {
 		slog.Error("invalid "+cmd.Name+" configuration", "error", err)
 		return 2
 	}
-	shutdown, err := observability.Init(ctx, cmd.TelemetryName)
+	shutdown, err := otelsetup.Init(ctx, cmd.TelemetryName)
 	if err != nil {
 		slog.Error(cmd.Name+" tracing setup failed", "error", err)
 		return 1

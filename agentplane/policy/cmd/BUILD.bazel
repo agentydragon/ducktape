@@ -19,6 +19,7 @@ go_library(
         "//agentplane/net/listener",
         "//agentplane/net/peertls",
         "//agentplane/observability",
+        "//agentplane/observability/otelsetup",
         "//agentplane/policy:config_go_proto",
         "//agentplane/policy/api:policy_service_go_proto",
         "//agentplane/policy/internal/controller",

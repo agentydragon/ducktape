@@ -36,6 +36,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/otelsetup"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	policycontroller "github.com/agentydragon/ducktape/agentplane/policy/internal/controller"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
@@ -60,7 +61,7 @@ func main() {
 	c, err := loadConfig()
 	if err == nil {
 		var shutdown func()
-		shutdown, err = observability.Init(context.Background(), "policy-controller")
+		shutdown, err = otelsetup.Init(context.Background(), "policy-controller")
 		if err == nil {
 			err = run(c)
 			shutdown()
