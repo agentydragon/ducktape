@@ -111,7 +111,7 @@ py_library(
     srcs = ["database.py"],
     data = [
         "sampler_wal_metrics.yaml",
-        "wal_family.sql",
+        "wal_by_table.sql",
     ],
     deps = [
         ":environment",
@@ -144,9 +144,9 @@ py_library(
 )
 
 py_test(
-    name = "test_wal_family",
+    name = "test_wal_by_table",
     size = "medium",
-    srcs = ["test_wal_family.py"],
+    srcs = ["test_wal_by_table.py"],
     data = ["@nodejs_linux_amd64//:bin/node"],
     env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
     requires_docker = True,
