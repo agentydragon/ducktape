@@ -17,7 +17,7 @@ import { VolumeLayout } from "../../../../proto/volume_pb";
 import { rpcCall, rpcPresentationGroup, rpcRead } from "../session_action_presentation";
 import { getEnvironmentRead, getVolumeRead, listEnvironmentsRead, listVolumesRead } from "../../reads/environments";
 import { enumLabel } from "../session_widgets";
-import { EnvironmentLink, IdentityLink } from "../../../references/links";
+import { EnvironmentLink, IdentityLink, VolumeLabel } from "../../../references/links";
 import { purposeName, volumeNoun } from "../../../environments/volume_purpose";
 import { formatBytes } from "../../../ui/format_bytes";
 import { durationLabel } from "../../../ui/format_time";
@@ -123,8 +123,16 @@ function NewEnvironment({ args }: { args: CreateEnvironmentRequest }): ReactNode
         )}
         .
       </Text>
-      {workspace?.case === "volumeUid" && <Text size="sm">Its workspace is volume {workspace.value}.</Text>}
-      {harnessStore && <Text size="sm">Its harness store is volume {harnessStore}.</Text>}
+      {workspace?.case === "volumeUid" && (
+        <Text size="sm">
+          Its workspace is <VolumeLabel uid={workspace.value} />.
+        </Text>
+      )}
+      {harnessStore && (
+        <Text size="sm">
+          Its harness store is <VolumeLabel uid={harnessStore} />.
+        </Text>
+      )}
       <Text size="sm">
         {idle && args.wakeOnSend && `It suspends after ${idle} idle, and a new message resumes it.`}
         {idle && !args.wakeOnSend && `It suspends after ${idle} idle and stays suspended until resumed.`}
@@ -198,6 +206,11 @@ export const environmentsPresentationGroup: readonly [string, ReadonlyMap<string
     }),
     rpcRead(getVolumeRead, {
       label: "Inspect volume",
+      args: ({ args }) => (
+        <Text size="sm">
+          Details of <VolumeLabel uid={args.uid} />.
+        </Text>
+      ),
       result: ({ result }) => <VolumeResult volume={result.volume} />,
     }),
     rpcCall(methods.createVolume, {
@@ -215,7 +228,11 @@ export const environmentsPresentationGroup: readonly [string, ReadonlyMap<string
     }),
     rpcCall(methods.deleteVolume, {
       label: "Delete volume",
-      args: ({ args }) => <Text size="sm">Permanently deletes volume {args.uid} and its data.</Text>,
+      args: ({ args }) => (
+        <Text size="sm">
+          Permanently deletes <VolumeLabel uid={args.uid} /> and its data.
+        </Text>
+      ),
       result: () => <Text size="sm">Volume deleted.</Text>,
     }),
     rpcCall(methods.createEnvironment, {

@@ -1,11 +1,12 @@
 /**
- * The one place the app looks up an Environment, Identity or Session it refers to by UID, for `links.tsx`. Each kind
- * comes from one shared watch: the Environment inventory, the Sessions provider's metadata, and an Identities watch
- * opened here while any Identity reference is on screen.
+ * The one place the app looks up an Environment, Identity, Session or volume it refers to by UID, for `links.tsx`. Each
+ * kind comes from one shared watch: the Environment inventory, the Sessions provider's metadata, and Identities and
+ * Volumes watches opened here while a reference of their kind is on screen.
  */
 import { createContext, type JSX, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
-import { useOptionalEnvironmentsLive } from "../environments/live";
+import type { Volume } from "../../controlplane/environments/api/environment_service_pb";
+import { useOptionalEnvironmentsLive, useVolumeInventoryWhile } from "../environments/live";
 import { useIdentitiesWhile } from "../policy/watch";
 import { useSessionInventory } from "../sessions/live";
 import type { StreamStatus } from "../transport/stream_status";
@@ -22,17 +23,34 @@ export type Resolution =
   /** The watch's complete set does not hold it. */
   | { kind: "gone" };
 
-interface Names {
-  byUid: ReadonlyMap<string, string | undefined> | null;
+/** A volume has no name, so it resolves to the record its label describes. */
+export type VolumeResolution = Exclude<Resolution, { kind: "found" }> | { kind: "found"; volume: Volume };
+
+interface Names<T = string | undefined> {
+  byUid: ReadonlyMap<string, T> | null;
   stream: StreamStatus | null;
 }
+
+/** Keeps a watch open until the returned release. */
+type Read = () => () => void;
 
 interface Directory {
   environments: Names | null;
   identities: Names;
   sessions: Names | null;
-  /** Keeps the Identities watch open until the returned release. */
-  readIdentities: () => () => void;
+  volumes: Names<Volume>;
+  readIdentities: Read;
+  readVolumes: Read;
+}
+
+/** Whether any reader holds the watch open, and how a reader holds it. */
+function useReaders(): [boolean, Read] {
+  const [readers, setReaders] = useState(0);
+  const read = useCallback(() => {
+    setReaders((count) => count + 1);
+    return () => setReaders((count) => count - 1);
+  }, []);
+  return [readers > 0, read];
 }
 
 const DirectoryContext = createContext<Directory | null>(null);
@@ -40,13 +58,11 @@ const DirectoryContext = createContext<Directory | null>(null);
 /** Mounted once inside the Environment and Sessions providers, so every reference shares their watches. */
 export function ReferenceDirectoryProvider({ children }: { children: ReactNode }): JSX.Element {
   const environments = useOptionalEnvironmentsLive();
-  const [identityReaders, setIdentityReaders] = useState(0);
-  const identities = useIdentitiesWhile(identityReaders > 0);
+  const [identitiesRead, readIdentities] = useReaders();
+  const identities = useIdentitiesWhile(identitiesRead);
+  const [volumesRead, readVolumes] = useReaders();
+  const volumes = useVolumeInventoryWhile(volumesRead);
   const sessions = useSessionInventory();
-  const readIdentities = useCallback(() => {
-    setIdentityReaders((count) => count + 1);
-    return () => setIdentityReaders((count) => count - 1);
-  }, []);
   const environmentSnapshot = environments?.snapshot;
   const environmentNames = useMemo(
     () => environmentSnapshot && new Map(environmentSnapshot.map(({ uid, name }) => [uid, name])),
@@ -64,11 +80,18 @@ export function ReferenceDirectoryProvider({ children }: { children: ReactNode }
     () => sessionMetadata && new Map([...sessionMetadata].map(([id, metadata]) => [id, metadata.name])),
     [sessionMetadata]
   );
+  const volumeList = volumes.volumes;
+  const volumesByUid = useMemo(
+    () => volumeList && new Map(volumeList.map((volume) => [volume.uid, volume])),
+    [volumeList]
+  );
   const directory: Directory = {
     environments: environments && { byUid: environmentNames ?? null, stream: environments.stream },
     identities: { byUid: identityNames, stream: identities.status },
     sessions: sessions && { byUid: sessionNames ?? null, stream: sessions.stream },
+    volumes: { byUid: volumesByUid, stream: volumes.status },
     readIdentities,
+    readVolumes,
   };
   return <DirectoryContext.Provider value={directory}>{children}</DirectoryContext.Provider>;
 }
@@ -79,15 +102,29 @@ function resolve(names: Names | null | undefined, uid: string, gone: Resolution)
   return names.byUid.has(uid) ? { kind: "found", name: names.byUid.get(uid) } : gone;
 }
 
+/** Holds the watch behind `read` open while the calling component is mounted. */
+function useRead(read: Read | undefined): void {
+  useEffect(() => read?.(), [read]);
+}
+
 export function useEnvironmentResolution(uid: string): Resolution {
   return resolve(useContext(DirectoryContext)?.environments, uid, { kind: "gone" });
 }
 
 export function useIdentityResolution(uid: string): Resolution {
   const directory = useContext(DirectoryContext);
-  const read = directory?.readIdentities;
-  useEffect(() => read?.(), [read]);
+  useRead(directory?.readIdentities);
   return resolve(directory?.identities, uid, { kind: "gone" });
+}
+
+export function useVolumeResolution(uid: string): VolumeResolution {
+  const directory = useContext(DirectoryContext);
+  useRead(directory?.readVolumes);
+  if (!directory) return { kind: "unresolved" };
+  const { byUid, stream } = directory.volumes;
+  if (!byUid) return { kind: "waiting", stream };
+  const volume = byUid.get(uid);
+  return volume ? { kind: "found", volume } : { kind: "gone" };
 }
 
 /** A Session the metadata watch does not list has no App metadata, so no name; it is not gone, since the Dispatcher

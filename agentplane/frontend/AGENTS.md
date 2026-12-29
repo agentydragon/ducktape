@@ -126,4 +126,5 @@ Keep the observed value separate from whether its source is current. In every li
 Name one with `EnvironmentLink`, `IdentityLink` or `SessionLink` (`references/links.tsx`), given its UID, never its
 name; the link resolves the name through `ReferenceDirectoryProvider`. A caller decides only that there is no object
 to name. Size it with its `size` prop, never a wrapping `Text`; inside a line of text, give none and it takes that
-text's size. Build a route from a name with `references/paths.ts`.
+text's size. Build a route from a name with `references/paths.ts`. Name a volume by UID with `VolumeLabel`, sized the
+same way.
