@@ -14,7 +14,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -145,8 +144,6 @@ func (r *Reader) summaries(ctx context.Context, sessionIDs []uuid.UUID) ([]*hist
 			if err := proto.Unmarshal(attached, summary.Attached); err != nil {
 				return nil, fmt.Errorf("attachment of Session %s: %w", sessionID, err)
 			}
-			placement := summary.Attached.GetSpec().GetPlacement()
-			sessionplacement.SetTargetUID(placement, sessionplacement.TargetUID(placement))
 			if summary.FeedStatus, summary.FeedError, err = feedStatus(end); err != nil {
 				return nil, fmt.Errorf("end of Session %s: %w", sessionID, err)
 			}

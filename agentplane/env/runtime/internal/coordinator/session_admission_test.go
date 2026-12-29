@@ -89,20 +89,19 @@ func TestNativeSuccessorRequiresSealedOriginalConversation(t *testing.T) {
 	if _, _, err := prepareSuccessor(record, seal, nil, owner, guard, next); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("missing journal acknowledgement: %v", err)
 	}
-	legacy := proto.CloneOf(record)
-	legacy.Placement.EnvironmentUid = ""
-	// Legacy host, followed by unrelated field 100.
-	legacy.Placement.ProtoReflect().SetUnknown([]byte("\x0a\x0b\x0a\x04host\x12\x03old\xa0\x06\x07"))
-	if got := retained.ReservationSpec(legacy).GetPlacement().GetEnvironmentHosted().GetEnvironmentUid(); got != old {
-		t.Fatalf("historical reservation UID = %q", got)
+	extra := proto.CloneOf(record)
+	extra.Placement.ProtoReflect().SetUnknown([]byte("\xa0\x06\x07"))
+	moved, _, err := prepareSuccessor(extra, seal, ack, owner, guard, next)
+	if err != nil || moved.GetPlacement().GetEnvironmentUid() != next || string(moved.GetPlacement().ProtoReflect().GetUnknown()) != "\xa0\x06\x07" {
+		t.Fatalf("handoff with unrelated unknown field = %v, %v", moved, err)
 	}
-	migrated, _, err := prepareSuccessor(legacy, seal, ack, owner, guard, next)
-	if err != nil || migrated.GetPlacement().GetEnvironmentUid() != next || string(migrated.GetPlacement().ProtoReflect().GetUnknown()) != "\xa0\x06\x07" {
-		t.Fatalf("historical handoff = %v, %v", migrated, err)
-	}
-	legacy.Placement.EnvironmentUid = old
-	if err := matchPlacement(guard, legacy); status.Code(err) != codes.FailedPrecondition {
-		t.Fatalf("ambiguous historical placement = %v", err)
+	for _, uid := range []string{"", old} {
+		legacy := proto.CloneOf(record)
+		legacy.Placement.EnvironmentUid = uid
+		legacy.Placement.ProtoReflect().SetUnknown([]byte("\x0a\x0b\x0a\x04host\x12\x03old"))
+		if _, _, err := prepareSuccessor(legacy, seal, ack, owner, guard, next); status.Code(err) != codes.FailedPrecondition {
+			t.Fatalf("retired placement with direct UID %q: %v", uid, err)
+		}
 	}
 	placed := proto.CloneOf(record)
 	placed.PlacementExport = true

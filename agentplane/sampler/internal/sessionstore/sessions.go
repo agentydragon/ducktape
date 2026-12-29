@@ -76,8 +76,7 @@ func sameAdmission(previous, admission *sessionconfig.Configuration) bool {
 	}
 	for _, config := range []*sessionconfig.Configuration{previous, admission} {
 		p := config.GetSpec().GetPlacement()
-		if p.GetCentralSamplerV1() == nil || sessionplacement.TargetUID(p) != config.GetExecutor().GetTarget().GetUid() ||
-			!sessionplacement.SetTargetUID(p, config.GetExecutor().GetTarget().GetUid()) {
+		if p.GetCentralSamplerV1() == nil || sessionplacement.TargetUID(p) != config.GetExecutor().GetTarget().GetUid() {
 			return false
 		}
 	}
@@ -90,7 +89,7 @@ func NewConfiguration(request *harnesshostpb.CreateSessionRequest) (*sessionconf
 	spec := proto.CloneOf(request.GetSpec())
 	p := spec.GetPlacement()
 	uid := sessionplacement.TargetUID(p)
-	if p.GetCentralSamplerV1() == nil || !sessionplacement.SetTargetUID(p, uid) {
+	if p.GetCentralSamplerV1() == nil || uid == "" {
 		return nil, protocol.ErrInvalid
 	}
 	return &sessionconfig.Configuration{
@@ -287,10 +286,6 @@ func Describe(session *Session) (*sampleradminpb.SessionDescription, error) {
 	if spec == nil {
 		return nil, protocol.ErrInvalid
 	}
-	// Describe decodes its own copy. Expose the current wire shape without
-	// changing the immutable admission or its retained executor binding.
-	placement := spec.GetPlacement()
-	sessionplacement.SetTargetUID(placement, sessionplacement.TargetUID(placement))
 	spec.Model, spec.ReasoningEffort = session.Model, session.Effort
 	state := sessionpb.HarnessState_HARNESS_STATE_RUNNING
 	if session.Blocked || session.SetupState == sessionpb.SetupState_SETUP_STATE_RUNNING {

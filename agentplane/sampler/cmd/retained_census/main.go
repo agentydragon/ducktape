@@ -18,6 +18,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/agentydragon/ducktape/agentplane/sampler/cmd/retained_census/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -160,21 +161,52 @@ func classify(source, expected string, data []byte) string {
 	if p == nil {
 		return executor + "no_placement"
 	}
-	// TargetUID decodes reserved field 1 and rejects mixed or malformed targets.
-	uid := sessionplacement.TargetUID(p)
-	if !canonicaluuid.Valid(uid) {
-		return executor + "invalid_placement"
-	}
-	kind, field := "central/", p.GetCentralSamplerV1().GetExecutorEnvironmentUid()
+	// Only this offline inventory decodes the retired nested target.
+	central := p.GetCentralSamplerV1()
+	kind, uid, wire := "central/", central.GetExecutorEnvironmentUid(), central.ProtoReflect().GetUnknown()
 	if host := p.GetEnvironmentHosted(); host != nil {
-		kind, field = "hosted/", host.GetEnvironmentUid()
+		kind, uid, wire = "hosted/", host.GetEnvironmentUid(), host.ProtoReflect().GetUnknown()
 	}
 	shape := "uid"
-	if field == "" {
-		shape = "nested"
+	nested, ok := uniqueBytes(wire, 1)
+	if !ok || (nested != nil && uid != "") {
+		return executor + "invalid_placement"
+	}
+	if nested != nil {
+		value, ok := uniqueBytes(nested, 2)
+		if !ok {
+			return executor + "invalid_placement"
+		}
+		uid, shape = string(value), "nested"
+	}
+	if !canonicaluuid.Valid(uid) {
+		return executor + "invalid_placement"
 	}
 	if (expected != "" && uid != expected) || (source == "configuration" && p.GetCentralSamplerV1() == nil) {
 		shape += "/mismatch"
 	}
 	return executor + kind + shape
+}
+
+func uniqueBytes(wire []byte, field protowire.Number) ([]byte, bool) {
+	var found []byte
+	for len(wire) > 0 {
+		num, typ, n := protowire.ConsumeField(wire)
+		if n < 0 {
+			return nil, false
+		}
+		if num == field {
+			if typ != protowire.BytesType || found != nil {
+				return nil, false
+			}
+			_, _, tag := protowire.ConsumeTag(wire)
+			value, size := protowire.ConsumeBytes(wire[tag:n])
+			if size <= 0 || len(value) == 0 {
+				return nil, false
+			}
+			found = value
+		}
+		wire = wire[n:]
+	}
+	return found, true
 }

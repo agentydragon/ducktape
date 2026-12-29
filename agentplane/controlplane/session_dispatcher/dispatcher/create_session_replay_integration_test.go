@@ -35,8 +35,7 @@ func nestedCreateRequest(req *dispatcherpb.CreateSessionRequest, name, uid strin
 	return old
 }
 
-// Read before GetSession can normalize a nested placement. Only the immutable
-// receipt must keep its exact original bytes, including unknown fields.
+// Check the exact creation bytes, including unknown fields, after a handoff.
 func checkStoredPlacement(t *testing.T, queue *store.Store, id, uid string, want *sessionpb.SessionSpec, receipt []byte) int64 {
 	t.Helper()
 	var data, original []byte
@@ -76,7 +75,10 @@ func TestCreateSessionWritesUIDOnlyPlacements(t *testing.T) {
 			t.Run(kind+"/"+encoding, func(t *testing.T) {
 				req := &dispatcherpb.CreateSessionRequest{SessionId: uuid.NewString(), Identity: identity, Spec: proto.CloneOf(want)}
 				if encoding == "nested" {
-					req = nestedCreateRequest(req, environment.Name, environment.UID)
+					if _, err := service.CreateSession(ctx, nestedCreateRequest(req, environment.Name, environment.UID)); status.Code(err) != codes.InvalidArgument {
+						t.Fatalf("retired placement: %v", err)
+					}
+					return
 				}
 				opened, err := service.CreateSession(ctx, req)
 				if err != nil || opened.GetSession().GetPlacementGeneration() != 1 || !proto.Equal(opened.GetSession().GetPlacement(), placement) {
@@ -88,18 +90,17 @@ func TestCreateSessionWritesUIDOnlyPlacements(t *testing.T) {
 	}
 }
 
-func TestCreateSessionReplaysNestedReceiptAfterHandoff(t *testing.T) {
+func TestCreateSessionReplaysReceiptAfterHandoff(t *testing.T) {
 	ctx := admitted(t)
 	queue := testStore(t, 3)
 	inventory := &authorityInventory{snapshot: EnvironmentSnapshot{Name: "host", UID: environmentUID}, identity: testExecutionIdentity()}
 	service := &Service{Store: queue, DispatcherServices: sets.New(peertls.AppURI), Environments: inventory}
 	id := uuid.NewString()
-	uidOnly := nativeCreateRequest(id, environmentUID, testExecutionIdentity())
-	uidOnly.SetupScript = proto.String("echo original\n")
-	uidOnly.Spec.Instructions = "original"
+	original := nativeCreateRequest(id, environmentUID, testExecutionIdentity())
+	original.SetupScript = proto.String("echo original\n")
+	original.Spec.Instructions = "original"
 	// Unrecognized, non-reserved SessionSpec fields participate in retry identity.
-	uidOnly.Spec.ProtoReflect().SetUnknown(protowire.AppendVarint(protowire.AppendTag(nil, 100, protowire.VarintType), 7))
-	original := nestedCreateRequest(uidOnly, "host", environmentUID)
+	original.Spec.ProtoReflect().SetUnknown(protowire.AppendVarint(protowire.AppendTag(nil, 100, protowire.VarintType), 7))
 	receipt, err := store.Wire(original.Spec)
 	if err != nil {
 		t.Fatal(err)
@@ -107,34 +108,28 @@ func TestCreateSessionReplaysNestedReceiptAfterHandoff(t *testing.T) {
 	if _, err := service.CreateSession(ctx, proto.CloneOf(original)); err != nil {
 		t.Fatal(err)
 	}
-	// Simulate the old writer. Let the real handoff copy spec to creation_spec.
-	if _, err := queue.DB.ExecContext(ctx, "UPDATE session SET spec=$1 WHERE session_id=$2", receipt, id); err != nil {
-		t.Fatal(err)
-	}
 	attached := attachWithRestoreRetry(t, ctx, queue, id)
 	destination := attached.GetPlacement().GetEnvironmentHosted().GetEnvironmentUid()
-	moved := proto.CloneOf(uidOnly)
+	moved := proto.CloneOf(original)
 	moved.Spec.Placement.GetEnvironmentHosted().EnvironmentUid = destination
 	version := checkStoredPlacement(t, queue, id, destination, moved.Spec, receipt)
 
 	// The original host is gone. Recovery uses the receipt and returns the
 	// current generation even if the inventory cannot answer a fresh admission.
 	inventory.failEnvironmentRead(errors.New("inventory unavailable"))
-	for _, retry := range []*dispatcherpb.CreateSessionRequest{original, uidOnly} {
-		got, err := service.CreateSession(ctx, retry)
-		if err != nil || !proto.Equal(got.GetSession(), attached) {
-			t.Fatalf("original create retry = %v, %v, want %v", got, err, attached)
-		}
+	got, err := service.CreateSession(ctx, original)
+	if err != nil || !proto.Equal(got.GetSession(), attached) {
+		t.Fatalf("original create retry = %v, %v, want %v", got, err, attached)
 	}
 	changedSetup := proto.CloneOf(original)
 	changedSetup.SetupScript = proto.String("echo changed\n")
 	changedSpec := proto.CloneOf(original)
 	changedSpec.Spec.ProtoReflect().SetUnknown(nil)
 	for name, retry := range map[string]*dispatcherpb.CreateSessionRequest{
-		"current destination":            moved,
-		"same name with replacement UID": nestedCreateRequest(uidOnly, "host", destination),
-		"changed setup":                  changedSetup,
-		"missing unknown field":          changedSpec,
+		"current destination":   moved,
+		"retired target":        nestedCreateRequest(original, "host", environmentUID),
+		"changed setup":         changedSetup,
+		"missing unknown field": changedSpec,
 	} {
 		if _, err := service.CreateSession(ctx, retry); status.Code(err) != codes.AlreadyExists {
 			t.Errorf("%s: got %v, want AlreadyExists", name, err)

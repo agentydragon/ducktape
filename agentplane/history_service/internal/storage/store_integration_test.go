@@ -877,22 +877,12 @@ func TestTransferRequiresExactSealAndRetainsHistory(t *testing.T) {
 	target := protowire.AppendString(protowire.AppendTag(nil, 1, protowire.BytesType), old.Name)
 	target = protowire.AppendString(protowire.AppendTag(target, 2, protowire.BytesType), old.UID)
 	host.ProtoReflect().SetUnknown(protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), target))
-	if err := mergeFeedState(&historypb.SessionFeedState{Attached: attached}, &historypb.SessionFeedState{Attached: legacy}); err != nil {
-		t.Fatalf("same-cursor upgrade: %v", err)
-	}
+	assertError(t, store.RecordFeedState(ctx, id, &historypb.SessionFeedState{Attached: legacy, Sealed: seal}), ErrConflict)
 	different := proto.CloneOf(attached)
 	different.Spec.Placement.GetEnvironmentHosted().EnvironmentUid = next.UID
-	assertError(t, mergeFeedState(&historypb.SessionFeedState{Attached: different}, &historypb.SessionFeedState{Attached: legacy}), ErrConflict)
-	if err := store.RecordFeedState(ctx, id, &historypb.SessionFeedState{Attached: legacy, Sealed: seal}); err != nil {
+	assertError(t, mergeFeedState(&historypb.SessionFeedState{Attached: different}, &historypb.SessionFeedState{Attached: attached}), ErrConflict)
+	if err := store.RecordFeedState(ctx, id, &historypb.SessionFeedState{Attached: attached, Sealed: seal}); err != nil {
 		t.Fatal(err)
-	}
-	var raw []byte
-	if err := store.db.QueryRowContext(ctx, "SELECT feed_state FROM session_history WHERE id=$1", id).Scan(&raw); err != nil {
-		t.Fatal(err)
-	}
-	var persisted historypb.SessionFeedState
-	if err := proto.Unmarshal(raw, &persisted); err != nil || !proto.Equal(persisted.GetAttached().GetSpec(), attached.GetSpec()) {
-		t.Fatalf("legacy export was not stored with a UID-only placement: %v, %v", &persisted, err)
 	}
 	page := readPage(t, store, id, 0, 1)
 	if got := page.GetFeedState().GetAttached().GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironmentUid(); got != old.UID {

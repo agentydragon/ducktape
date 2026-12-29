@@ -61,8 +61,7 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 	spec.Instructions = sessioninstructions.Compose(r.config.PlatformInstructions, request.SessionId, spec.Instructions)
 	placement := spec.GetPlacement().GetEnvironmentHosted()
 	if placement == nil || (placement.GetHarness() != sessionpb.Harness_HARNESS_CLAUDE && placement.GetHarness() != sessionpb.Harness_HARNESS_CODEX) ||
-		sessionplacement.TargetUID(spec.GetPlacement()) != r.config.Launch.GetEnvironment().GetUid() ||
-		!sessionplacement.SetTargetUID(spec.GetPlacement(), r.config.Launch.GetEnvironment().GetUid()) {
+		r.config.Launch.GetEnvironment().GetUid() == "" || sessionplacement.TargetUID(spec.GetPlacement()) != r.config.Launch.GetEnvironment().GetUid() {
 		return nil, status.Error(codes.InvalidArgument, "spec.environment_hosted must select this exact environment and a native harness")
 	}
 	if !filepath.IsAbs(spec.Cwd) || spec.Model == "" {
@@ -400,9 +399,7 @@ func prepareSuccessor(record *retained.Record, envSeal cosistate.EnvironmentSeal
 		return nil, nil, err
 	}
 	next := proto.CloneOf(record)
-	if !sessionplacement.SetTargetUID(retained.Placement(next), destination) {
-		return nil, nil, status.Error(codes.FailedPrecondition, "invalid native placement")
-	}
+	next.Placement.EnvironmentUid = destination
 	next.PlacementGeneration = previous.PlacementGeneration + 1
 	if next.PlacementGeneration <= 1 {
 		return nil, nil, status.Error(codes.FailedPrecondition, "placement generation exhausted")

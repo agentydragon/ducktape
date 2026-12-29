@@ -63,7 +63,7 @@ ROLLBACK;
 
 Live executor calls and new History announcements accept UID-only addresses. Before retiring the
 Session store's [namespace and owner reader](../proto/sessionplacement/target.go) (`ValidExecutorLegacy`)
-or the nested placement reader in the same file, run the
+or rolling out direct-only placement validation, run the
 [census](../sampler/cmd/retained_census/main.go) once per database. Build locally
 without credentials. Run the binary in an authorized environment with `DATABASE_URL`
 set privately to the corresponding read-only database URL for each invocation.
@@ -89,7 +89,8 @@ expected inventory below. Missing buckets count as zero only for a complete scan
 | `central_sampler`    | Every `sampler_session.configuration`, including stopped conversations and missing conversation rows                 | `namespace_owner` requires the matching legacy pair. `named_executor` and `uid_executor` omit both. The placement must be central and match the executor UID.                     |
 | `sandbox_service`    | Every `session_history.feed_state` and every `session_history_summary.attached`, including nulls and sealed journals | Check both copies. The summary can lag. `feed/all/uid_gap` also counts rows with a null, empty or noncanonical Environment UID, even without a snapshot. Do not add it to `rows`. |
 
-Keep the corresponding reader while any `namespace_owner` or `nested` bucket remains,
+Only the census decodes nested placement targets. Block the corresponding rollout
+while any `namespace_owner` or `nested` bucket remains,
 including on closed or stopped records. Investigate decode errors, invalid or mixed
 targets, mismatches, missing conversations and UID gaps before drawing conclusions.
 Distinguish absent History snapshots and pre-placement attachments (`no_placement`)

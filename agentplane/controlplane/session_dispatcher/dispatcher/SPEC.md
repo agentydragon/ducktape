@@ -210,8 +210,8 @@ providers retry their appends. Reads stay available.
   Identity creator can recover its receipt only when the retained creator Identity name and UID match. An
   unauthorized caller gets `NOT_FOUND` without conflict details. The comparison is shared with
   transactional creation and includes the original Environment UID, named Identity, deterministic spec
-  bytes and optional setup bytes. Dispatcher normalizes historical nested placement targets in memory
-  and rejects ambiguous old and new target fields. A handoff retains the original creation bytes.
+  bytes and optional setup bytes. Dispatcher requires direct placement UIDs and rejects the retired nested
+  target even when a matching UID is present. A handoff retains the original creation bytes.
   Matching retries do not consult live environment inventory or change materialization,
   attribution or wake state. Delegated calls still pass middleware's current
   effective-identity validation and never inherit their actor's privilege. An absent row still requires

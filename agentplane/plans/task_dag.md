@@ -2730,7 +2730,7 @@ display and Git. Choose pinning or following replacement per declaration.
   `CredentialRef` still [looks up by name](../policy/SPEC.md#where-names-still-matter).
 - Decide what replaces History's [name-only Session search](../history_service/api/history_service.proto)
   and how to treat rows that carry only a name.
-- Retire the [nested placement and legacy executor readers](../proto/sessionplacement/target.go)
+- Retire the [legacy executor reader](../proto/sessionplacement/target.go)
   after the [retained-row census](migration_census.md#retained-executor-addresses-and-session-placements).
 - Decide how missing UIDs affect [cleanup previews](identity_ownership.md#follow-ups).
   Require the PolicyService dry run before optional Identity deletion in the Environment dialog.

@@ -198,7 +198,7 @@ func openSessionForStore(t *testing.T, store *Store, setup string) *Session {
 	return session
 }
 
-// Build the same admission on opposite sides of the executor and placement cutovers.
+// Build the same admission on opposite sides of the executor cutover.
 func samplerAdmissions(t *testing.T) (historical, current *sessionconfig.Configuration) {
 	t.Helper()
 	original := testsupport.SessionConfig("")
@@ -216,11 +216,6 @@ func samplerAdmissions(t *testing.T) (historical, current *sessionconfig.Configu
 	if !proto.Equal(current.Executor, &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: target.Uid}}) {
 		t.Fatalf("fresh executor = %v, want UID only", current.Executor)
 	}
-	central := original.Spec.Placement.GetCentralSamplerV1()
-	central.ExecutorEnvironmentUid = ""
-	legacy := protowire.AppendString(protowire.AppendTag(nil, 1, protowire.BytesType), target.Name)
-	legacy = protowire.AppendString(protowire.AppendTag(legacy, 2, protowire.BytesType), target.Uid)
-	central.ProtoReflect().SetUnknown(protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), legacy))
 	return original, current
 }
 

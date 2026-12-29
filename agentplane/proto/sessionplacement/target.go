@@ -22,75 +22,27 @@ func ForHarness(harness sessionpb.Harness, uid string) *sessionpb.SessionPlaceme
 	}}
 }
 
-// TargetUID also reads retained binary placements. Reject ambiguous encodings:
-// field 1 used to contain a message with name (1) and UID (2).
-func TargetUID(placement *sessionpb.SessionPlacement) string {
-	if hosted := placement.GetEnvironmentHosted(); hosted != nil {
-		uid, _ := retainedTarget(hosted.GetEnvironmentUid(), hosted.ProtoReflect().GetUnknown())
-		return uid
+// TargetUID requires a direct UID. Reserved field 1 held a nested target.
+// Reject it even alongside a matching UID, and preserve all other unknowns.
+func TargetUID(p *sessionpb.SessionPlacement) string {
+	if host := p.GetEnvironmentHosted(); host != nil {
+		return directUID(host.GetEnvironmentUid(), host.ProtoReflect().GetUnknown())
 	}
-	central := placement.GetCentralSamplerV1()
-	if central == nil {
-		return ""
+	if central := p.GetCentralSamplerV1(); central != nil {
+		return directUID(central.GetExecutorEnvironmentUid(), central.ProtoReflect().GetUnknown())
 	}
-	uid, _ := retainedTarget(central.GetExecutorEnvironmentUid(), central.ProtoReflect().GetUnknown())
-	return uid
+	return ""
 }
 
-// MatchesHost checks a hosted announcement against its authenticated Environment.
-// A legacy name, when present, is an additional pin and never substitutes for the UID.
-func MatchesHost(host *sessionpb.EnvironmentHostedPlacement, uid, name string) bool {
-	if host == nil || uid == "" {
-		return false
-	}
-	got, legacy := retainedTarget(host.GetEnvironmentUid(), host.ProtoReflect().GetUnknown())
-	if got != uid {
-		return false
-	}
-	pin, ok := uniqueBytes(legacy, 1)
-	return ok && (pin == nil || string(pin) == name)
-}
-
-// Keep the original nested target available to readers that can verify its name.
-func retainedTarget(uid string, unknown []byte) (string, []byte) {
-	legacy, ok := uniqueBytes(unknown, 1)
-	if !ok {
-		return "", nil
-	}
-	if legacy == nil {
-		return uid, nil
-	}
-	if uid != "" {
-		return "", nil
-	}
-	value, ok := uniqueBytes(legacy, 2)
-	if !ok {
-		return "", nil
-	}
-	return string(value), legacy
-}
-
-func uniqueBytes(wire []byte, field protowire.Number) ([]byte, bool) {
-	var found []byte
+func directUID(uid string, wire []byte) string {
 	for len(wire) > 0 {
-		num, typ, n := protowire.ConsumeField(wire)
-		if n < 0 {
-			return nil, false
-		}
-		if num == field {
-			if typ != protowire.BytesType || found != nil {
-				return nil, false
-			}
-			_, _, tag := protowire.ConsumeTag(wire)
-			value, size := protowire.ConsumeBytes(wire[tag:n])
-			if size <= 0 || len(value) == 0 {
-				return nil, false
-			}
-			found = value
+		num, _, n := protowire.ConsumeField(wire)
+		if n < 0 || num == 1 {
+			return ""
 		}
 		wire = wire[n:]
 	}
-	return found, true
+	return uid
 }
 
 // ValidExecutor accepts an exact Environment by UID alone. Legacy senders
@@ -115,36 +67,4 @@ func ValidExecutorLegacy(destination *identitypb.SandboxDestination) bool {
 		return owner == nil
 	}
 	return target.GetName() != "" && owner.GetNamespace() == target.GetNamespace() && owner.GetName() == target.GetName()
-}
-
-// SetTargetUID rewrites a valid placement in place, retaining unrelated fields.
-func SetTargetUID(p *sessionpb.SessionPlacement, uid string) bool {
-	if TargetUID(p) == "" || uid == "" {
-		return false
-	}
-	hosted := p.GetEnvironmentHosted()
-	central := p.GetCentralSamplerV1()
-	msg := central.ProtoReflect()
-	if hosted != nil {
-		msg = hosted.ProtoReflect()
-	}
-	wire := msg.GetUnknown()
-	var retained []byte
-	for len(wire) > 0 {
-		num, _, n := protowire.ConsumeField(wire)
-		if n < 0 {
-			return false
-		}
-		if num != 1 {
-			retained = append(retained, wire[:n]...)
-		}
-		wire = wire[n:]
-	}
-	msg.SetUnknown(retained)
-	if hosted != nil {
-		hosted.EnvironmentUid = uid
-	} else {
-		central.ExecutorEnvironmentUid = uid
-	}
-	return true
 }
