@@ -416,6 +416,9 @@ flowchart TD
     AGENT_ENVIRONMENT_LAUNCH[Blocked: enforce agent Environment-launch policy]
     MULTIAGENT_MODEL --> AGENT_LAUNCH_POLICY_DESIGN
     THREAD_READ_POLICY_DESIGN --> THREAD_READ_POLICY
+    SESSION_READ_SCOPES[Unscheduled: read grants on one Session, one Thread or all Sessions]
+    THREAD_READ_POLICY_DESIGN -. shared grant scope .-> SESSION_READ_SCOPES
+    SESSION_OPEN_LIMITS[Unscheduled: open-Session limit per Identity]
     SESSION_ACCESS_GROUPING_DESIGN --> HISTORY_ENVIRONMENT_RECORD
     SESSION_ACCESS_GROUPING_DESIGN --> THREAD_READ_POLICY
     ENVIRONMENT_SHARED_IDENTITY --> ENVIRONMENT_MANAGEMENT
@@ -456,6 +459,27 @@ Preserve [Identity reads](../policy/client/sessionaccess/README.md) independentl
 and feeds. Require `HISTORY_ENVIRONMENT_RECORD` only if selected. Keep app folds separate.
 Run the [service cases](scoped_session_reads.md#implementation-readiness-and-acceptance),
 including reconnect, revocation and stale-policy cutoff, plus a bounded deployed authorization check.
+
+### `SESSION_READ_SCOPES` — Identity read grants on one Session, one Thread or all Sessions
+
+**Unscheduled.** Operator, 2026-12-29: wanted for debugging, "not needed anytime very soon".
+`session_access` read targets one execution Identity ([Session access](../policy/client/sessionaccess/README.md)).
+Add read targets for one Session by UID, one Thread, and every Session of any Identity. Read only:
+no control, create or send. Enforce where Identity reads are enforced (Dispatcher records, History
+lists, reads and streams), apply scope before filtering or paging, recheck on streams. Grant scope
+overlaps `THREAD_READ_POLICY_DESIGN`'s ServiceAccount proposal; settle one scope model for both.
+**Exit:** a one-Session grant reads that Session and nothing else of its Identity; revocation ends
+open streams; an all-Sessions grant lists Sessions of every Identity.
+
+### `SESSION_OPEN_LIMITS` — open-Session limit per Identity
+
+**Unscheduled.** Operator, 2026-12-29: "let not do session limits at this point, just leave it as a
+to-do for possibly later". A limit record per Identity, or an all-Identities default that a
+per-Identity record replaces, caps its Sessions that are not closed, whoever created them. The
+Dispatcher counts; `CreateSession` and reopen past the cap fail `RESOURCE_EXHAUSTED` naming the
+record. Raising it patches only the cap. Sessions record only their execution Identity, so this
+counts per Identity, not per creating grant.
+**Exit:** create and reopen past the cap fail; closing a Session frees a slot.
 
 ### `HISTORY_ENVIRONMENT_RECORD` — History's Environment record and history tags
 
