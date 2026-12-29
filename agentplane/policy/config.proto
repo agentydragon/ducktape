@@ -23,7 +23,7 @@ message Settings {
   option (buf.validate.message).cel = {
     id: "settings.workload_writer_scope"
     message: "workload writer scopes require issuer namespaces"
-    expression: "!has(this.workload_writer_namespaces) || (this.workload_writer_namespaces.sandbox_controller + this.workload_writer_namespaces.actions + this.workload_writer_namespaces.standing).all(ns, ns in this.kubernetes.workload_issuance.namespaces)"
+    expression: "!has(this.workload_writer_namespaces) || (this.workload_writer_namespaces.environment_controller + this.workload_writer_namespaces.actions + this.workload_writer_namespaces.standing).all(ns, ns in this.kubernetes.workload_issuance.namespaces)"
   };
   option (buf.validate.message).cel = {
     id: "settings.workload_reader_scope"
@@ -152,9 +152,8 @@ message WorkloadIssuance {
 
 message WorkloadWriterNamespaces {
   // Namespaces the Environment Controller may manage workload registrations in.
-  // The chart emits the proto field name until all readers accept environment_controller.
-  repeated string sandbox_controller = 1 [
-    json_name = "environment_controller",
+  repeated string environment_controller = 1 [
+    json_name = "sandbox_controller",
     (buf.validate.field).repeated = {
       min_items: 1
       unique: true

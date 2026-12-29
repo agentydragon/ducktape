@@ -15721,7 +15721,7 @@ data:
     policy_manager_services:
       - spiffe://agentplane/crossplane-provider-agentplane
     workload_writer_namespaces:
-      sandbox_controller:
+      environment_controller:
         - agentplane-staging
       actions:
         - agentplane-staging

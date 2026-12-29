@@ -944,7 +944,7 @@ def add_policy_controller(chart: Chart, env: Environment, *, include_observer: b
         workload_namespaces={NAMESPACE},
         # The standing scope is the policy-manager test client's, standing in for the Crossplane provider.
         workload_writer_namespaces=config_pb2.WorkloadWriterNamespaces(
-            sandbox_controller=[NAMESPACE], actions=[NAMESPACE], standing=[NAMESPACE]
+            environment_controller=[NAMESPACE], actions=[NAMESPACE], standing=[NAMESPACE]
         ),
         # The standalone ingress resolves workload credentials through this scoped PolicyService reader.
         workload_reader_namespaces=workload_reader_namespaces,
