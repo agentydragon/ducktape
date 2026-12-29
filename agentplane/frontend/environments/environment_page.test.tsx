@@ -1603,7 +1603,7 @@ it("links the Environment and its Sessions to their scoped Grafana trace searche
   const environmentLink = menuItem("Environment traces Grafana");
   expect(environmentLink).toBeInstanceOf(HTMLAnchorElement);
   expect(new URL((environmentLink as HTMLAnchorElement).href).searchParams.get("panes")).toContain(
-    "span.environment.name"
+    String.raw`.environment.uid = \"00000000-0000-4000-8000-000000000001\"`
   );
   const langfuseLink = menuItem("Identity LLM traces Langfuse");
   expect(langfuseLink).toBeInstanceOf(HTMLAnchorElement);
