@@ -55,6 +55,11 @@ class Cluster:
             raise RuntimeError(f"kubectl {' '.join(args)}: {stderr.decode()}")
         return stdout.decode().strip()
 
+    async def service_target(self, service: str, port: int) -> str:
+        """Use the stable Service IP through replica crashes and rollouts."""
+        cluster_ip = await self.kubectl("get", "service", service, "-o", "jsonpath={.spec.clusterIP}")
+        return f"{cluster_ip}:{port}"
+
     async def get_object(self, kind: str, name: str) -> dict:
         decoded = json.loads(await self.kubectl("get", kind, name, "-o", "json"))
         assert isinstance(decoded, dict)
