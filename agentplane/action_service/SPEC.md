@@ -52,10 +52,8 @@ The service applies Goose migrations before opening listeners or starting worker
 the environment's rolling deployment profile, and a startup probe waits for migration and service
 initialization before normal health checks begin. Goose serializes concurrent starts with its
 PostgreSQL session lock. Schema changes must remain compatible with old and new replicas during a
-roll. Empty databases start at the version 23 baseline and run the remaining migrations.
-Populated databases must complete the [result migration](README.md#upgrading-past-the-binary-results)
-before the cleanup release. After Goose 36, roll back only to a JSON-only reader (Goose 34
-or later). Older readers query columns that no longer exist.
+roll. Empty databases start at [baseline 39](migrations/00039_baseline.sql). For older backups,
+follow the [restore procedure](../postgres/migrate/README.md#postgresql-baselines).
 
 Nullable delegated actor snapshots and typed Session or Connection/grant UUID columns record
 attribution. Absence denotes a direct call or an admitting writer that predates attribution

@@ -5,30 +5,6 @@ the time and active staging images with the results. Treat a timeout or a
 missing result as unknown. Recheck after a rollback or a change of writer. See
 [cutover tasks](task_dag.md#stored-data-cutovers).
 
-## Retired Environment bootstrap
-
-Before [Goose 37](../controlplane/environments/README.md#upgrading-environments-with-legacy-launch-scripts),
-check the `session_dispatcher` database at version 36. The three inventory counts should
-match and all three legacy counts should be zero. A byte match is a candidate for
-inspection with the record decoder. Never rewrite a protobuf by substring.
-
-```sql
-BEGIN READ ONLY;
-SET LOCAL statement_timeout = '8s';
-SET LOCAL search_path = environment_records, pg_catalog;
-SELECT (SELECT max(version_id) FROM environments_goose_version WHERE is_applied) AS version,
-       (SELECT count(*) FROM environment_record) AS records,
-       (SELECT count(*) FROM environment_spec) AS specs,
-       (SELECT count(*) FROM environment_record_details) AS details,
-       (SELECT count(*) FROM environment_spec WHERE octet_length(bootstrap_utf8) > 0) AS nonempty_scripts,
-       (SELECT count(*) FROM environment_idle_blocker WHERE reason = 'Bootstrap') AS blockers,
-       (SELECT count(*) FROM environment_record_details
-        WHERE position(convert_to('Bootstrapped', 'UTF8') in details_proto) > 0) AS condition_candidates;
-ROLLBACK;
-```
-
-Check live writer and runner versions at cutover, including VM and restart paths.
-
 ## Environments and Dispatcher (session_dispatcher)
 
 Check schema versions first. Expect [typed records](../controlplane/environments/README.md#typed-environment-fields)

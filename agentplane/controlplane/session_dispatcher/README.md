@@ -97,8 +97,6 @@ idempotent application and concurrent migrations.
 
 ### Session placement
 
-Goose 65 retires the Session placement backfill. For an upgrade from before the
-cutover, follow the [background migration upgrade instructions](../../postgres/background/README.md#squashes).
 The runner and the App-only `MigrationService.WatchMigrations` share a separate pool of
 up to two connections per replica.
 
@@ -109,34 +107,13 @@ can name the original target even after a handoff. Never infer a UID from a name
 
 ### Dispatch retention
 
-[Migration 61](https://github.com/agentydragon/ducktape/blob/fbc1585eddd42eaf2d14a9fdd8cd5b6fa6818a09/agentplane/controlplane/session_dispatcher/migrations/00061_retire_dispatch_tombstones.sql) requires
-every Sessions replica to have stopped reading and pruning deletion receipts and
-deleting standalone commands. Check the deployed images and confirm
-`SELECT count(*) FROM public.dispatch_tombstone` returns zero before rollout.
-If receipts reappear, investigate the writer. The migration refuses to drop a
-nonempty table and rolls back the trigger changes with it.
+Environment deletion retains the original commands. Watch and page cursors below
+`dispatch_watch_retention.pruned_through` require a fresh snapshot.
 
-Environment deletion retains the original commands. The migration leaves
-`dispatch_watch_retention.pruned_through` intact so existing watch and page
-cursors below that floor still require a fresh snapshot. Verify Session and command
-reads and advancing watch versions after rollout. Roll back only to a reader that
-runs without the tombstone table. The [upgrade test](migrations/upgrade_integration_test.go)
-covers the preceding Goose provider starting on the contracted schema.
-
-### Service attribution rollout
-
-The [Dispatcher baseline](migrations/00077_baseline.sql) includes the
-typed service proofs from migrations 43–45. Sessions and dispatches store
-`service_spiffe_id` and, for delegated calls, the Identity and Action references.
-The workload Identity and Pod columns stay empty for services. The Session execution
-Identity remains independent. The old JSON proof columns and conversion functions
-are gone.
-
-### Enum storage rollout
-
-The same baseline includes the numeric protobuf enum columns and indexes from
-migrations 31–35. Use binaries that understand the numeric columns and typed proofs.
-Never restore a pre-cutover backup over later writes to support an older reader.
+The [Dispatcher schema](migrations/00077_baseline.sql) stores numeric protobuf enums
+and typed service proofs. Sessions and dispatches record `service_spiffe_id` and, for
+delegated calls, the Identity and Action references. Service requests leave workload
+Identity and Pod columns empty. The Session execution Identity remains independent.
 
 ## Subscription management
 
@@ -185,7 +162,7 @@ attachment, command counts, setup, harness failure cursor and `activity.observed
 can wake the recipient. Session timestamps and placement metadata alone cannot. The payload retains
 the original timestamps and uses the existing Session protobuf JSON projection.
 
-Migration 62 stores the last compared binary status and Session version for each subscription.
+Each subscription stores the last compared binary status and Session version for each subscription.
 The provider reads current rows after acquiring the receiving mailbox lock and commits progress
 with the snapshot. Concurrent replicas, restarts and listener reconnects can retry without another
 wake for the same state. Intermediate states can coalesce, including entire turns. This source
@@ -196,7 +173,7 @@ does not read History or deliver conversation content.
 The Dispatcher reads and writes entries through the `mailbox_item` view. Its sender columns are
 `sender_environment_name` and `sender_environment_uid`.
 
-Migration 46 splits each entry into immutable bytes or text in `mailbox_content` and a
+The mailbox splits each entry into immutable bytes or text in `mailbox_content` and a
 `mailbox_delivery` with its Session, cursor, timestamp, subscription matches or sender metadata.
 The view supports reads, appends and the subscription merge.
 The migration copies the table under an exclusive lock and swaps in the view in one transaction.
@@ -204,7 +181,7 @@ Allow space for both copies and their indexes. Reads and appends wait during the
 Acknowledgement advances a mailbox cursor. Session retention deletes the deliveries by cascade
 and reclaims their content.
 
-Migration 47 shares event bytes across Sessions when the provider, source event key and exact
+The mailbox shares event bytes across Sessions when the provider, source event key and exact
 payload all match. It locks the view and its underlying tables during backfill. A digest indexes
 the tuple and a byte comparison guards against substituting different content. An event key
 can still have different payloads in different mailboxes. Within one mailbox the original
