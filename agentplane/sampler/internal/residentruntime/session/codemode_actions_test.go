@@ -162,6 +162,20 @@ func (s *codeModeActionService) SubmitActionRequest(ctx context.Context, request
 	return &pb.SubmitActionRequestResponse{ActionRequest: receipt}, nil
 }
 
+func (s *codeModeActionService) GetActionRequest(ctx context.Context, request *pb.GetActionRequestRequest) (*pb.GetActionRequestResponse, error) {
+	if err := s.recordPeer(ctx); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, receipt := range s.requests {
+		if receipt.GetId() == request.GetRequestId() {
+			return &pb.GetActionRequestResponse{ActionRequest: proto.CloneOf(receipt)}, nil
+		}
+	}
+	return nil, status.Error(codes.NotFound, "unknown request")
+}
+
 func (s *codeModeActionService) ListActionRequests(ctx context.Context, request *pb.ListActionRequestsRequest) (*pb.ListActionRequestsResponse, error) {
 	if err := s.recordPeer(ctx); err != nil {
 		return nil, err
@@ -488,6 +502,46 @@ func TestCodeModeUnconfirmedActionRejectsOnlyTheToolCall(t *testing.T) {
 		if !strings.Contains(reply.Message, want) {
 			t.Fatalf("delegate error %q lacks %q", reply.Message, want)
 		}
+	}
+	// The Service is reachable again, but the original decision is still pending.
+	service.mu.Lock()
+	service.recoveryErr = nil
+	service.mu.Unlock()
+	for i, input := range []map[string]string{
+		{"idempotency_key": key},
+		{"request_id": actionFixtureRequestID},
+		{},
+		{"idempotency_key": key, "request_id": actionFixtureRequestID},
+		{"idempotency_key": "missing"},
+	} {
+		id := int64(21 + i)
+		args, err := json.Marshal(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		frame := actionDelegateFrameWithInput(id, turn.code.ID(), args)
+		frame.Request.Invocation.ToolName = codemode.ToolName{Name: receiptTool}
+		frame.Request.Invocation.RuntimeToolCallID = fmt.Sprintf("lookup-%d", id)
+		if err := turn.peer.Send(frame); err != nil {
+			t.Fatal(err)
+		}
+		if i >= 2 {
+			runtimetesting.ReceiveDelegateResponse(t, turn.peer, id, "error")
+			continue
+		}
+		reply := runtimetesting.ReceiveDelegateResponse(t, turn.peer, id, "ok")
+		receipt := new(pb.ActionRequest)
+		if err := protojson.Unmarshal(reply.Value.Result, receipt); err != nil || receipt.GetId() != actionFixtureRequestID ||
+			receipt.GetIdempotencyKey() != key || receipt.GetState() != pb.ActionState_ACTION_STATE_DECISION_PENDING {
+			t.Fatalf("recovered receipt: %v %v", receipt, err)
+		}
+	}
+	assertActionAttribution(t, service, turn.session)
+	service.mu.Lock()
+	count := len(service.submissions)
+	service.mu.Unlock()
+	if count != 1 {
+		t.Fatalf("got %d submissions after receipt lookups", count)
 	}
 	storetest.AssertNoUnresolvedNestedIntents(t, turn.store, turn.owner)
 }

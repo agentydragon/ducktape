@@ -12,6 +12,7 @@ from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.proto.identity_pb2 import EnvironmentTarget
 from agentplane.system_tests.driver import native_environment
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment import POD
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient
 from agentplane.system_tests.driver.identity import ScenarioIdentity
 from agentplane.system_tests.driver.native_platform import NativeEnvironmentClients
@@ -26,6 +27,7 @@ async def test_native_scope_releases_acknowledged_incarnation_but_retains_uncert
     cluster = Cluster(Path("/unused/kubeconfig"), "test", ("kubectl",))
     platform = create_autospec(NativeEnvironmentClients, instance=True)
     platform.environment = create_autospec(EnvironmentServiceClient, instance=True)
+    platform.environment.create_spec.return_value = POD.spec
     target = EnvironmentTarget(name="owned-native", uid="acknowledged-uid")
     original = RuntimeError("readiness failed" if acknowledged else "create outcome unknown")
     released: list[tuple[str, str]] = []
@@ -80,6 +82,7 @@ async def test_native_scope_retains_identity_when_environment_cleanup_is_unconfi
     cluster = Cluster(Path("/unused/kubeconfig"), "test", ("kubectl",))
     platform = create_autospec(NativeEnvironmentClients, instance=True)
     platform.environment = create_autospec(EnvironmentServiceClient, instance=True)
+    platform.environment.create_spec.return_value = POD.spec
     target = EnvironmentTarget(name="owned-native", uid="acknowledged-uid")
     identity: ScenarioIdentity = {"namespace": "test", "name": "owned-native", "uid": "identity-uid"}
     identity_deletions: list[str] = []
@@ -128,6 +131,7 @@ async def test_wrong_name_acknowledgement_is_owned_before_contract_failure(monke
     cluster = Cluster(Path("/unused/kubeconfig"), "test", ("kubectl",))
     platform = create_autospec(NativeEnvironmentClients, instance=True)
     platform.environment = create_autospec(EnvironmentServiceClient, instance=True)
+    platform.environment.create_spec.return_value = POD.spec
     target = EnvironmentTarget(name="unexpected", uid="acknowledged-uid")
     events: list[str] = []
 

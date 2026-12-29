@@ -20,16 +20,16 @@ from agentplane.controlplane.session_dispatcher.client import EnvironmentControl
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.env.native.codex import wire
 from agentplane.env.native.codex.testing import frames, responses_sse
-from agentplane.environment_labels import ENVIRONMENT_LABEL, ENVIRONMENT_UID_LABEL
 from agentplane.harness_host import harness_host_pb2
 from agentplane.proto import identity_pb2, session_pb2
 from agentplane.system_tests.driver.agent import TURN_SECONDS, Agent, Turn
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment import VM_WORKING_DIRECTORY, Environments
+from agentplane.system_tests.driver.native_platform import native_environment_client
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.system_tests.scenarios.vm_environment import _COMMAND_SLICE, _assert_native_service_cgroup
-from agentplane.system_tests.vm.configuration import OOM_TEMPLATE
+from agentplane.system_tests.vm.configuration import VM
 from agentplane.testing.codex_model import CodexModel
 from agentplane.testing.scripted_model import Text
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -161,18 +161,18 @@ async def _command(
         return turn.result(), executed
 
 
-async def _capture_native_profile(cluster: Cluster, sandbox_name: str, sandbox_uid: str) -> Path:
-    """Copy the selected guest's perf.data from its local-path state PVC before Sandbox teardown."""
-    claim = json.loads(await cluster.kubectl("get", "pvc", f"{sandbox_name}-state", "-o", "json"))
-    labels = claim["metadata"]["labels"]
-    assert labels[ENVIRONMENT_LABEL] == sandbox_name
-    assert labels[ENVIRONMENT_UID_LABEL] == sandbox_uid
+async def _capture_native_profile(cluster: Cluster, sandbox: environment_service_pb2.EnvironmentDescriptor) -> Path:
+    """Copy the selected guest's perf.data from its local-path HarnessStore before Sandbox teardown."""
+    async with native_environment_client(cluster) as environment:
+        store = (await environment.attached_volumes(sandbox)).harness_store
+    claim = await cluster.get_object("pvc", store.kubernetes.claim_name)
+    assert claim["metadata"]["uid"] == store.kubernetes.claim_uid
     volume = json.loads(await cluster.kubectl("get", "pv", claim["spec"]["volumeName"], "-o", "json"))
     assert volume["spec"]["claimRef"]["uid"] == claim["metadata"]["uid"]
     assert volume["spec"]["claimRef"]["namespace"] == cluster.namespace
     assert volume["spec"]["claimRef"]["name"] == claim["metadata"]["name"]
     source = Path((volume["spec"].get("hostPath") or volume["spec"]["local"])["path"])
-    output = undeclared_outputs_dir() / "vm-artifacts" / "profiles" / f"{sandbox_uid}.perf.data"
+    output = undeclared_outputs_dir() / "vm-artifacts" / "profiles" / f"{sandbox.uid}.perf.data"
     output.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source / "testing" / "profiles" / "native-startup.perf.data", output)
     assert output.stat().st_size > 1024
@@ -192,7 +192,7 @@ async def codex_tool_oom(
     *,
     native_profile: bool,
 ) -> None:
-    view = await environments("systest-vm-codex-oom", template=OOM_TEMPLATE)
+    view = await environments("systest-vm-codex-oom", backend=VM)
     assert view.kubernetes_diagnostics.HasField("pod")
     model = scripted.model(view.uid, session_pb2.HARNESS_CODEX)
     assert isinstance(model, CodexModel)
@@ -306,7 +306,7 @@ async def codex_tool_oom(
         scenario_failed = sys.exc_info()[0] is not None
         try:
             if native_profile:
-                evidence["native_profile"] = str(await _capture_native_profile(cluster, view.name, str(view.uid)))
+                evidence["native_profile"] = str(await _capture_native_profile(cluster, view))
         except Exception as error:
             evidence["native_profile_error"] = repr(error)
             if not scenario_failed:

@@ -31,7 +31,7 @@ Decided 2026-11-26 to 2026-11-30.
   would co-locate Session claims, but every service's authentication would then depend on it.
   Inbox, History and Connection copies stay in their own databases as UID pins and learn "Identity
   gone" from the watch.
-- **A claims table enforces the delete rule.** An owner (Sandbox Controller, Dispatcher, MCP edge)
+- **A claims table enforces the delete rule.** An owner (Environment Controller, Dispatcher, MCP edge)
   registers a claim on an Identity incarnation before it commits the row that names it, and releases
   it when the row goes. `DeleteIdentity` fails in one transaction while claims exist; a reconciler
   repairs a claim an owner left behind or missed. It is a stopgap for references held outside this
@@ -50,16 +50,16 @@ Decided 2026-11-26 to 2026-11-30.
   answer lookups locally, refusing when the stream is not current. Rejected: a PolicyService RPC per
   authenticated request, which makes the Policy Controller a hard dependency of all authentication.
   A miss in a current view reads through with `GetIdentity`, so a create in one service is visible to
-  another at once. Every verifier stays fail-closed once its view is stale past the grace; the Sandbox
+  another at once. Every verifier stays fail-closed once its view is stale past the grace; the Environment
   Controller gates only starts (#20889).
 
 ## Lifetime
 
-No Sandbox or other environment owns an Identity (2026-11-05): a central Session attaches and
-detaches environments, and a standing agent moves between Sandboxes. The creator decides the
+No Environment owns an Identity (2026-11-05): a central Session attaches and
+detaches environments, and a standing agent moves between Environments. The creator decides the
 lifetime: Flux for a standing agent, the app at launch until the operator finishes the agent.
-Deleting an environment never deletes its Identity. Deleting an Identity is refused while a
-Sandbox, open Session or Connection names it (2026-11-30;
+Deleting an environment never deletes its Identity. Deleting an Identity is refused while an
+Environment, open Session or Connection names it (2026-11-30;
 [Policy Controller SPEC](../policy/SPEC.md)).
 
 ## Isolation
@@ -82,6 +82,6 @@ Settled 2026-11-11. No environment operation creates or deletes an Identity:
 The app's launch form may run the three as one action for the caller; they stay separate operations
 underneath. A launch that fails after step 1 leaves the Identity and its grants, which the app's unreferenced filter shows. On environment delete, the app offers to delete
 the Identity too when nothing else names it; PolicyService's claims make the refusal authoritative.
-A Sandbox's workload registrations are labelled with it and revoked at its teardown, so they never
+An Environment's workload registrations are labelled with it and revoked at its teardown, so they never
 outlive it; standing registrations count on their own. Central Sessions name their Identity at
 `CreateSession`.

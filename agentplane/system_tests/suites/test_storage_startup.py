@@ -10,7 +10,7 @@ import pytest
 import pytest_bazel
 
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.environment import POD_TEMPLATE
+from agentplane.system_tests.driver.environment import POD
 from agentplane.system_tests.driver.executor import Executor
 from agentplane.system_tests.scenarios import storage
 
@@ -62,7 +62,7 @@ async def test_storage_keeps_all_probes_after_controller_recovery(
     async def run_storage() -> None:
         stack = await storage.prepare_storage(cluster)
         await storage.fresh_workspace_storage_survives_replacement(
-            stack, Executor(template=POD_TEMPLATE, cwd="/state/workspaces/work")
+            stack, Executor(backend=POD, cwd="/state/workspaces/work")
         )
 
     async with _stopped_controller(cluster), asyncio.TaskGroup() as tasks:

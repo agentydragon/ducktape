@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 import grpc
 
+from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient, EnvironmentRunner
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.grpc.calls import ServiceError
@@ -16,12 +17,9 @@ from agentplane.history_service.client import HistoryServiceClient
 from agentplane.proto import identity_pb2
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.dispatcher_transport import dispatcher_peer, forward, native_client
+from agentplane.system_tests.driver.environment import Backend
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient
-from agentplane.system_tests.driver.native_auth import (
-    CROSSPLANE_PROVIDER_TEST_SVID_SECRET,
-    NATIVE_CLIENT_SVID_SECRET,
-    RUNTIME_PROXY_TEST_READER_SECRET,
-)
+from agentplane.system_tests.driver.native_auth import NATIVE_CLIENT_SVID_SECRET, RUNTIME_PROXY_TEST_READER_SECRET
 from agentplane.system_tests.driver.tls import service_svid_credentials
 
 # The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.
@@ -104,12 +102,10 @@ async def native_environment_client(
         yield environment
 
 
-@asynccontextmanager
-async def template_writer_client(cluster: Cluster) -> AsyncIterator[EnvironmentServiceClient]:
-    """EnvironmentService as the fixture's template writer, which writes the templates Environments name."""
-    credentials = await service_svid_credentials(cluster, CROSSPLANE_PROVIDER_TEST_SVID_SECRET)
-    async with native_environment_client(cluster, credentials) as environment:
-        yield environment
+async def create_spec(cluster: Cluster, backend: Backend) -> environment_service_pb2.EnvironmentSpec:
+    """`EnvironmentServiceClient.create_spec`, for a caller without that client."""
+    async with native_environment_client(cluster) as environment:
+        return await environment.create_spec(backend)
 
 
 @asynccontextmanager

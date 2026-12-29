@@ -131,7 +131,7 @@ func (r *CodeMode) delegate(ctx context.Context, session *codemode.Session, requ
 	if err != nil {
 		return empty, empty, err
 	}
-	if invocation.ToolName.Namespace != nil {
+	if invocation.ToolName.Namespace != nil || invocation.ToolName.Name == receiptTool {
 		return r.invokeAction(ctx, intent, invocation)
 	}
 	if r.invokeTool == nil {

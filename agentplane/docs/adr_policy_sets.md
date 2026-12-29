@@ -16,7 +16,7 @@
   [app](../frontend/identities/client.ts) requests Identity grants. Each service evaluates its own rules.
   Treat writer access as grant authority.
 - **Separate ownership from access.** Identity-owned grants end with that
-  Identity. Existing Sandbox-owned grants have their own cleanup and revocation
+  Identity. Existing Environment-owned grants have their own cleanup and revocation
   path. Readers filter expiry even during controller outages.
   [Revocation timing](../policy/SPEC.md#revocation-timing)
 - **Static Kubernetes RBAC.** GitOps binds roles to
@@ -29,11 +29,11 @@
 
 ## Rejected alternatives
 
-- **Snapshot at launch.** Copying each grant left existing Sandboxes behind
+- **Snapshot at launch.** Copying each grant left existing Environments behind
   when a preset or namespace changed.
 - **Generate RBAC per binding.** Dynamic membership requires reliable pruning,
   including after outages. A finalizer can block deletion while its controller
-  is down. Putting `bind` in a caller-facing Sandbox service would expand its
+  is down. Putting `bind` in a caller-facing Environment service would expand its
   authority. [Kyverno handoff](../../cluster/docs/lessons_learned/2026_10_02_kyverno_agent_reader_handoff.md)
 - **Third-party operators for that model.** [RBAC Manager](https://github.com/FairwindsOps/rbac-manager)
   could also take ownership of externally managed accounts.

@@ -16,25 +16,9 @@ func RequestedSets(names ...string) []*resourcepb.SetReference {
 	return refs
 }
 
-// ActionNames is a list of Action names as an ActionPolicy's actions or entities hold it.
-func ActionNames(names ...string) *structpb.ListValue {
-	list := &structpb.ListValue{Values: make([]*structpb.Value, len(names))}
-	for i, name := range names {
-		list.Values[i] = structpb.NewStringValue(name)
-	}
-	return list
-}
-
-// TypedActionNames builds the additive typed representation for reader-compatibility tests. Production and fixture
-// writers continue to use ActionNames until the reader rollout is complete.
-func TypedActionNames(names ...string) *resourcepb.ActionNames {
-	return &resourcepb.ActionNames{Names: names}
-}
-
-// TypedEntityServices builds the additive typed representation for reader-compatibility tests. Production and
-// fixture writers continue to use ListValue until the reader rollout is complete.
-func TypedEntityServices(services ...string) *resourcepb.EntityServices {
-	return &resourcepb.EntityServices{Services: services}
+// Actions selects the listed names from one ActionGroup.
+func Actions(group string, names ...string) map[string]*resourcepb.ActionNames {
+	return map[string]*resourcepb.ActionNames{group: {Names: names}}
 }
 
 // Object is a JSON object document, such as an argument_schema policy's schema. It panics on a document that is not

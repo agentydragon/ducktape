@@ -23,6 +23,7 @@ import (
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/otelsetup"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/background"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
@@ -326,7 +327,7 @@ func main() {
 	}
 	if err == nil {
 		var shutdownTracing func()
-		shutdownTracing, err = observability.Init(ctx, "central-sampler")
+		shutdownTracing, err = otelsetup.Init(ctx, "central-sampler")
 		if err == nil {
 			err = run(ctx, settings, databaseURL)
 			shutdownTracing()

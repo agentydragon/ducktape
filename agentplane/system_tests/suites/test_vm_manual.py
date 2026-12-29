@@ -8,13 +8,14 @@ import pytest_bazel
 from agentplane.app.testing.client import Client
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.environment import Environments
+from agentplane.system_tests.driver.environment import VM_WORKING_DIRECTORY, Environments
 from agentplane.system_tests.driver.executor import Executor
 from agentplane.system_tests.driver.native_platform import environment_harness_host
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.scenarios import storage, suspend_resume
 from agentplane.system_tests.vm import guest_logs
 from agentplane.system_tests.vm.block_storage import STORAGE_CLASS
+from agentplane.system_tests.vm.configuration import VM
 
 # gazelle:include_dep //agentplane/system_tests/vm:pytest_plugin
 # gazelle:include_dep //agentplane/system_tests:app_fixtures
@@ -37,7 +38,7 @@ async def test_fresh_workspace_storage_survives_replacement(cluster: Cluster, ex
 
 @pytest.fixture
 def executor() -> Executor:
-    return Executor(template="environment-vm", cwd="/state/workspaces/accept")
+    return Executor(backend=VM, cwd=VM_WORKING_DIRECTORY)
 
 
 @pytest.mark.scripted_model

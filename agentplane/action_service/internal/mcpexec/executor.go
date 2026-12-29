@@ -17,6 +17,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/argumentschema"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -56,7 +57,7 @@ type Executor struct {
 	server   server
 	linkages Linkages
 	timing   Timing
-	// patternBudget bounds each mirrored tool schema's regex matches, as catalog.CompileSchema takes it.
+	// patternBudget bounds each mirrored tool schema's regex matches, as argumentschema.Compile takes it.
 	patternBudget time.Duration
 	client        *mcp.Client
 	// wakeups asks the supervisor to try again now: the tools or the linkage changed, or a session failed under an
@@ -570,7 +571,7 @@ func (e *Executor) call(ctx context.Context, request store.ExecutionRequest, lea
 		if ctx.Err() != nil {
 			return store.ExecutionOutcome{}, ctx.Err()
 		}
-		if errors.Is(err, catalog.ErrPatternEvaluation) {
+		if errors.Is(err, argumentschema.ErrPatternEvaluation) {
 			slog.WarnContext(ctx, "MCP action schema pattern could not be evaluated", "group", e.key, "tool", name)
 			return worker.Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INTERNAL, "action schema could not be evaluated"), nil
 		}

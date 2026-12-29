@@ -28,6 +28,8 @@ from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 BOOT_RCU_OBSERVER_ENV = "AGENTPLANE_VM_BOOT_RCU_OBSERVER"
 SHUTDOWN_SYSRQ_ENV = "AGENTPLANE_VM_SHUTDOWN_SYSRQ"
+SUPERVISION_CHECKS_ENV = "AGENTPLANE_VM_SUPERVISION_CHECKS"
+CGROUP_OBSERVER_ENV = "AGENTPLANE_VM_CGROUP_OBSERVER"
 
 
 class VmRuntime:
@@ -48,7 +50,12 @@ class VmRuntime:
             )
         if shutdown_sysrq:
             vm_environments.add_kernel_args(objects, vm_environments.SHUTDOWN_SYSRQ_ARG)
-        vm_environments.select_boot_evidence(objects, enabled=boot_evidence)
+        if boot_evidence:
+            vm_environments.add_kernel_args(objects, vm_environments.BOOT_EVIDENCE_ARG)
+        if strict_env_flag(SUPERVISION_CHECKS_ENV):
+            vm_environments.add_kernel_args(objects, vm_environments.SUPERVISION_CHECKS_ARG)
+        if strict_env_flag(CGROUP_OBSERVER_ENV):
+            vm_environments.add_kernel_args(objects, vm_environments.CGROUP_OBSERVER_ARG)
         vm_environments.select_libvirt_monitor_debug(
             objects, enabled=os.environ.get("AGENTPLANE_VM_LIBVIRT_MONITOR_DEBUG") == "1"
         )

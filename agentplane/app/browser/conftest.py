@@ -10,6 +10,11 @@ import pytest
 
 from agentplane.app.testing.app_fixtures import app_database_template, db_url, engine, http
 from agentplane.app.testing.browser_frontend_fixtures import browser_frontend
+from agentplane.app.testing.environment_history_fixtures import (
+    event_logs,
+    history_writer_namespaces,
+    policy_controllers,
+)
 from agentplane.app.testing.integration_fixtures import (
     app,
     app_config,
@@ -37,28 +42,17 @@ from agentplane.app.testing.session_browser import (
     session_source,
     viewport,
 )
-from agentplane.app.testing.session_browser_backends import (
-    environment,
-    event_logs,
-    history_writer_namespaces,
-    review_view,
-    service_history_db_url,
-)
+from agentplane.app.testing.session_browser_backends import environment, review_view, service_history_db_url
 from agentplane.history_service.testing.browser_postgres import BrowserPostgres, browser_postgres_server
 from agentplane.history_service.testing.fixtures import (
     history_certificate_crd,
     history_on,
     history_service,
     service_database_template,
-    workload_policy_controllers,
 )
-from agentplane.net.peertls.config import HISTORY_SERVICE_URI
 from agentplane.testing.kubernetes_apiserver import control_plane
 from agentplane.testing.kubernetes_apiserver_fixtures import api_server
 from testing.postgres_fixtures import database_clones, database_names
-
-# Authorize History when the Environment starts its controller, before History connects.
-policy_controllers = workload_policy_controllers(HISTORY_SERVICE_URI)
 
 
 @pytest.fixture(scope="session")

@@ -327,6 +327,7 @@ runtime_integration_test(
         "//:conftest",
         "//agentplane/app/testing:client",
         "//agentplane/app/testing:connect",
+        "//agentplane/app/testing:environment_history_fixtures",
         "//agentplane/app/testing:go_app",
         "//agentplane/app/testing:history",
         "//agentplane/app/testing:history_reads",

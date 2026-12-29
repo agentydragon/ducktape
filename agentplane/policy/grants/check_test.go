@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	pb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -34,7 +33,7 @@ func TestCallerIdentityTakesNoConstraints(t *testing.T) {
 	withActions := proto.CloneOf(policy)
 	withActions.Actions = map[string]*structpb.ListValue{"group": {Values: []*structpb.Value{structpb.NewStringValue("read")}}}
 	withActionsV2 := proto.CloneOf(policy)
-	withActionsV2.ActionsV2 = map[string]*pb.ActionNames{"group": policyspec.TypedActionNames("read")}
+	withActionsV2.ActionsV2 = map[string]*pb.ActionNames{"group": {Names: []string{"read"}}}
 	withUnknown := proto.CloneOf(policy)
 	withUnknown.ProtoReflect().SetUnknown([]byte{0x0a, 0x01, 0x78})
 	for _, bad := range []*pb.ActionPolicy{withProfile, withActions, withActionsV2, withUnknown, {}} {
@@ -51,7 +50,7 @@ func TestActionPolicyListReadersAcceptLegacyOrTypedAndRejectDivergence(t *testin
 	}
 	typed := &pb.ActionPolicy{
 		Evaluator: &pb.ActionPolicy_ExactActions{ExactActions: &pb.ActionPolicy_ExactMatch{}},
-		ActionsV2: map[string]*pb.ActionNames{"group": policyspec.TypedActionNames("read")},
+		ActionsV2: map[string]*pb.ActionNames{"group": {Names: []string{"read"}}},
 	}
 	matching := proto.CloneOf(legacy)
 	matching.ActionsV2 = typed.ActionsV2
@@ -79,7 +78,7 @@ func TestActionPolicyListReadersAcceptLegacyOrTypedAndRejectDivergence(t *testin
 	}
 	typedEntity := proto.CloneOf(legacyEntity)
 	typedEntity.GetHomeAssistantEntityControl().Entities = nil
-	typedEntity.GetHomeAssistantEntityControl().EntitiesV2 = map[string]*pb.EntityServices{"light.office": policyspec.TypedEntityServices("turn_on")}
+	typedEntity.GetHomeAssistantEntityControl().EntitiesV2 = map[string]*pb.EntityServices{"light.office": {Services: []string{"turn_on"}}}
 	if err := CheckAction(typedEntity); err != nil {
 		t.Fatalf("typed entity services: %v", err)
 	}
@@ -94,7 +93,7 @@ func TestActionPolicyListReadersAcceptLegacyOrTypedAndRejectDivergence(t *testin
 			t.Fatalf("completed entity services = %v, %v", got, err)
 		}
 	}
-	dualEntity.GetHomeAssistantEntityControl().EntitiesV2["light.office"] = policyspec.TypedEntityServices("turn_on", "unlock")
+	dualEntity.GetHomeAssistantEntityControl().EntitiesV2["light.office"] = &pb.EntityServices{Services: []string{"turn_on", "unlock"}}
 	if err := CheckAction(dualEntity); err == nil {
 		t.Fatal("accepted divergent legacy and typed entity services")
 	}

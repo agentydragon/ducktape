@@ -9,7 +9,7 @@ go_library(
         "//agentplane/policy/internal/rpc:__pkg__",
     ],
     deps = [
-        "//agentplane/action_service/internal/admission/catalog",
+        "//agentplane/action_service/internal/argumentschema",
         "//agentplane/policy/api:policy_types_go_proto",
         "//agentplane/policy/grants",
         "@com_github_santhosh_tekuri_jsonschema_v6//:jsonschema",
