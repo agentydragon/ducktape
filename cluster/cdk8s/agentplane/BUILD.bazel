@@ -519,6 +519,15 @@ py_library(
 )
 
 py_library(
+    name = "llm_route_sets",
+    srcs = ["llm_route_sets.py"],
+    deps = [
+        "//model_catalog:catalog",
+        "//model_catalog:policies",
+    ],
+)
+
+py_library(
     name = "command_sandbox",
     srcs = ["command_sandbox.py"],
     deps = [
@@ -864,6 +873,7 @@ py_library(
         ":egress_staging_credentials",
         ":gaffer_archive",
         ":kubernetes_account_ref",
+        ":llm_route_sets",
         "//agentplane/app:config_pb2",
         "//agentplane/app:public_config_pb2",
         "//agentplane/controlplane/environments/runtimeconfig:catalog_pb2",
@@ -1025,6 +1035,7 @@ py_library(
         ":kubernetes_accounts",
         ":kubernetes_grants",
         ":llm_ingress",
+        ":llm_route_sets",
         ":mcp_edge",
         ":namespaces",
         ":policy_controller",

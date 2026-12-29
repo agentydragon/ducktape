@@ -6155,6 +6155,10 @@ data:
           - ssh-reads
           - gaffer-private-archive
           - sandbox-self
+          - llm-routes-local
+          - llm-routes-anthropic
+          - llm-routes-openai
+          - llm-routes-google
           - cluster-diagnostics
           - k8s-account-public-coder
           - ducktape-pr-failed-jobs
@@ -6278,6 +6282,10 @@ data:
           - ssh-reads
           - gaffer-private-archive
           - sandbox-self
+          - llm-routes-local
+          - llm-routes-anthropic
+          - llm-routes-openai
+          - llm-routes-google
           - cluster-diagnostics
           - k8s-account-public-coder
           - ducktape-pr-failed-jobs
@@ -6314,6 +6322,10 @@ data:
           - ssh-reads
           - gaffer-private-archive
           - sandbox-self
+          - llm-routes-local
+          - llm-routes-anthropic
+          - llm-routes-openai
+          - llm-routes-google
           - cluster-diagnostics
           - k8s-account-public-coder
           - ducktape-pr-failed-jobs
@@ -6350,6 +6362,10 @@ data:
           - ssh-reads
           - gaffer-private-archive
           - sandbox-self
+          - llm-routes-local
+          - llm-routes-anthropic
+          - llm-routes-openai
+          - llm-routes-google
           - cluster-diagnostics
           - k8s-account-public-coder
           - ducktape-pr-failed-jobs
@@ -12555,6 +12571,74 @@ spec:
       agentplane.allegedly.works/http-body-monitor: "true"
       app.kubernetes.io/name: history-service
       io.cilium.k8s.policy.serviceaccount: history-service
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
+  name: llm-routes-local
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    grants:
+      - llmRoute:
+          names:
+            - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
+            - basalt/oai-chat/mistral-5-nano-mxfp4-1m
+            - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
+  name: llm-routes-anthropic
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    grants:
+      - llmRoute:
+          names:
+            - anthropic-max20/ant-messages/claude-opus-5-5
+            - anthropic-max20/ant-messages/claude-sonnet-5-5
+            - anthropic-max20/ant-messages/claude-fable-5-2
+            - anthropic-max20/ant-messages/claude-haiku-5-5
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
+  name: llm-routes-openai
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    grants:
+      - llmRoute:
+          names:
+            - chatgpt-sub/oai-responses/gpt-6.2-astra
+            - chatgpt-sub/oai-responses/gpt-6-luna
+            - chatgpt-sub/oai-responses/gpt-6.2-sol
+            - chatgpt-sub/oai-responses/gpt-6.1-terra
+            - chatgpt-sub/oai-responses/gpt-6.3-astra
+            - openai/oai-responses/gpt-6.2-astra
+            - openai/oai-responses/gpt-6.2-sol
+            - openai/oai-responses/gpt-6.1-terra
+            - openai/oai-responses/gpt-6-luna
+            - gpt-6.2-astra
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
+  name: llm-routes-google
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    grants:
+      - llmRoute:
+          names:
+            - antigravity/ant-messages/claude-opus-4-6-thinking
+            - antigravity/ant-messages/claude-sonnet-4-6
+            - antigravity/ant-messages/gemini-3-flash
+            - antigravity/ant-messages/gemini-3.5-flash-lite
+            - antigravity/ant-messages/gemini-3.8-flash-high
+            - antigravity/ant-messages/gemini-3.1-flash-image
+            - antigravity/ant-messages/gpt-oss-120b-medium
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet

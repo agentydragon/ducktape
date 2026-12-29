@@ -16,6 +16,7 @@ from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySetSpecForProviderGrantsEnvironmentOperations,
     PolicySetSpecForProviderGrantsHttp,
     PolicySetSpecForProviderGrantsHttpCredentialRef,
+    PolicySetSpecForProviderGrantsLlmRoute,
     PolicySetSpecForProviderGrantsSession,
     PolicySetSpecForProviderGrantsSessionOperations,
     PolicySetSpecForProviderGrantsSessionTargetIdentity,
@@ -61,6 +62,11 @@ class Rule:
                 credential_ref=credential_ref,
             )
         )
+
+    @staticmethod
+    def llm_routes(*, names: Sequence[str]) -> PolicySetSpecForProviderGrants:
+        """Lets the subject call the LiteLLM routes `names` through LLM ingress."""
+        return PolicySetSpecForProviderGrants(llm_route=PolicySetSpecForProviderGrantsLlmRoute(names=list(names)))
 
     @staticmethod
     def action_auto_approve(*, policy: PolicySetSpecForProviderGrantsAutoApprove) -> PolicySetSpecForProviderGrants:
