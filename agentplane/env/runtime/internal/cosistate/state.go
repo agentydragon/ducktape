@@ -24,9 +24,6 @@ import (
 type Registration struct {
 	Type     resource.Type
 	Validate func(resource.Resource) error
-	// Upgrade rewrites a persisted resource before the direct-format validator
-	// sees it. It must return a deep copy when changed.
-	Upgrade func(resource.Resource) (resource.Resource, bool, error)
 }
 
 // Store is one bbolt file and the durable types kept in it. Each type has exactly one store.
@@ -44,15 +41,8 @@ type selectiveBacking struct {
 	registrations map[resource.Type]Registration
 }
 
-type pendingUpgrade struct {
-	namespace resource.Namespace
-	typ       resource.Type
-	value     resource.Resource
-}
-
 func (s selectiveBacking) Load(ctx context.Context, handler inmem.LoadHandler) error {
-	var pending []pendingUpgrade
-	if err := s.store.Load(ctx, func(ns resource.Namespace, typ resource.Type, value resource.Resource) error {
+	return s.store.Load(ctx, func(ns resource.Namespace, typ resource.Type, value resource.Resource) error {
 		if ns != s.namespace {
 			return nil
 		}
@@ -60,38 +50,11 @@ func (s selectiveBacking) Load(ctx context.Context, handler inmem.LoadHandler) e
 		if !ok || value.Metadata().Type() != typ {
 			return fmt.Errorf("unexpected persisted resource %s/%s", typ, value.Metadata().ID())
 		}
-		upgraded := value
-		changed := false
-		if registration.Upgrade != nil {
-			var err error
-			upgraded, changed, err = registration.Upgrade(value)
-			if err != nil {
-				return fmt.Errorf("upgrade persisted %s/%s: %w", typ, value.Metadata().ID(), err)
-			}
+		if err := registration.Validate(value); err != nil {
+			return fmt.Errorf("invalid persisted %s/%s: %w", typ, value.Metadata().ID(), err)
 		}
-		if upgraded == nil || upgraded.Metadata().Namespace() != ns || upgraded.Metadata().Type() != typ || upgraded.Metadata().ID() != value.Metadata().ID() {
-			return fmt.Errorf("upgrade changed persisted resource identity %s/%s", typ, value.Metadata().ID())
-		}
-		if err := registration.Validate(upgraded); err != nil {
-			return fmt.Errorf("invalid persisted %s/%s: %w", typ, upgraded.Metadata().ID(), err)
-		}
-		if changed {
-			// The in-memory load handler retains the resource pointer. Keep the
-			// durable write independent of anything that handler does afterward.
-			pending = append(pending, pendingUpgrade{namespace: ns, typ: typ, value: upgraded.DeepCopy()})
-		}
-		return handler(ns, typ, upgraded)
-	}); err != nil {
-		return err
-	}
-	// bolt.Load has released its read transaction. Persist only after every
-	// resource and load handler succeeded, so malformed state is left untouched.
-	for _, upgrade := range pending {
-		if err := s.store.Put(ctx, upgrade.namespace, upgrade.typ, upgrade.value); err != nil {
-			return fmt.Errorf("write upgraded %s/%s: %w", upgrade.typ, upgrade.value.Metadata().ID(), err)
-		}
-	}
-	return nil
+		return handler(ns, typ, value)
+	})
 }
 
 func (s selectiveBacking) Put(ctx context.Context, ns resource.Namespace, typ resource.Type, value resource.Resource) error {

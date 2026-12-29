@@ -25,7 +25,7 @@ message SessionRecordSpec {
   .agentplane.proto.Identity execution_identity = 12;
   // Absent for pre-pin Sessions and unmanaged state directories.
   string harness_store_uid = 13;
-  // Records predating placement have implicit generation one.
+  // Starts at one; each handoff increments it.
   int64 placement_generation = 14;
   bool admission_fenced = 15;
   // Immutable retry receipt, retained after the local journal reopens.

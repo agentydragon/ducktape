@@ -28,7 +28,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -136,7 +135,6 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 		return nil, rpcError(err)
 	}
 	record.ExecutionIdentity = proto.CloneOf(request.GetExecutionIdentity())
-	record.PlacementGeneration = 1
 	record.PlacementExport = r.config.Launch.GetScopeRuntimeState() && r.config.HarnessStoreUID != ""
 	admitted := false
 	s, err := r.sessions.ReserveFresh(r.lifecycleContext, request.SessionId, func() error {
@@ -238,7 +236,7 @@ func (h *harnessHost) RestoreHandoff(ctx context.Context, req *harnesshostpb.Res
 		if err != nil {
 			return nil, rpcError(err)
 		}
-		if record.AdmissionFenced || !sameHandoff(handoff, record.GetHandoff(), r.config.Launch.GetEnvironment().GetName(), r.config.Launch.GetEnvironment().GetUid()) || !proto.Equal(req.Seal, record.GetHandoffSeal()) {
+		if record.AdmissionFenced || !sameHandoff(handoff, record.GetHandoff(), r.config.Launch.GetEnvironment().GetUid()) || !proto.Equal(req.Seal, record.GetHandoffSeal()) {
 			return nil, status.Error(codes.AlreadyExists, "Session already has a different reservation")
 		}
 		if _, err := r.sessions.Wait(ctx, id); err != nil {
@@ -292,23 +290,9 @@ func (h *harnessHost) RestoreHandoff(ctx context.Context, req *harnesshostpb.Res
 	return &harnesshostpb.RestoreHandoffResponse{PlacementGeneration: next.PlacementGeneration}, nil
 }
 
-// Historical handoff receipts stored the destination name and UID in field
-// 4. Compare the entire receipt using the authenticated launch name. Neither
-// the retained record nor the caller's request is rewritten.
-func sameHandoff(request, receipt *harnesshostpb.InspectHandoffRequest, name, uid string) bool {
-	if uid == "" || request.GetDestinationEnvironmentUid() != uid || receipt == nil {
-		return false
-	}
-	if receipt.GetDestinationEnvironmentUid() != "" {
-		return proto.Equal(request, receipt)
-	}
-	legacy := proto.CloneOf(request)
-	legacy.DestinationEnvironmentUid = ""
-	target := protowire.AppendString(protowire.AppendTag(nil, 1, protowire.BytesType), name)
-	target = protowire.AppendString(protowire.AppendTag(target, 2, protowire.BytesType), uid)
-	msg := legacy.ProtoReflect()
-	msg.SetUnknown(protowire.AppendBytes(protowire.AppendTag(msg.GetUnknown(), 4, protowire.BytesType), target))
-	return proto.Equal(legacy, receipt)
+// sameHandoff reports whether a retry repeats the receipt the Session was restored from.
+func sameHandoff(request, receipt *harnesshostpb.InspectHandoffRequest, uid string) bool {
+	return uid != "" && request.GetDestinationEnvironmentUid() == uid && proto.Equal(request, receipt)
 }
 
 func (r *Runtime) inspectHandoff(ctx context.Context, req *harnesshostpb.InspectHandoffRequest) (*retained.Record, *sessionpb.Sealed, *retained.Acknowledgement, error) {
@@ -419,11 +403,7 @@ func checkDelivery(guard *harnesshostpb.DeliveryGuard, record *retained.Record) 
 }
 
 func matchPlacement(guard *harnesshostpb.DeliveryGuard, record *retained.Record) error {
-	generation := record.PlacementGeneration
-	if generation == 0 {
-		generation = 1
-	}
-	if guard.GetPlacementGeneration() != generation ||
+	if guard.GetPlacementGeneration() != record.PlacementGeneration ||
 		guard.GetEnvironmentUid() == "" || guard.GetEnvironmentUid() != sessionplacement.TargetUID(retained.Placement(record)) {
 		return status.Error(codes.FailedPrecondition, "Session placement changed")
 	}
