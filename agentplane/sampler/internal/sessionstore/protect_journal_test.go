@@ -70,26 +70,22 @@ var protectionOptions = JournalProtectionOptions{
 
 func TestStoppedSamplerReopensWithOriginalHistoryBinding(t *testing.T) {
 	historical, current := samplerAdmissions(t)
-	migrated := proto.CloneOf(historical)
-	migrated.Spec.Placement = current.Spec.Placement
 	for _, tc := range []struct {
-		name      string
-		admission *sessionconfig.Configuration
-		migrate   bool
+		name    string
+		migrate bool
 	}{
-		{"namespace_owner", historical, false},
-		{"migrated_executor", migrated, true},
-		{"uid_only", current, false},
+		{"migrated_executor", true},
+		{"uid_only", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
 			store, dsn := newTestStoreWithDSN(t)
-			session, err := openStoreSession(t, store, tc.admission, peertls.SessionsURI, protocol.APIStyleResponses)
+			session, err := openStoreSession(t, store, current, peertls.SessionsURI, protocol.APIStyleResponses)
 			if err != nil {
 				t.Fatal(err)
 			}
 			owner := claim(t, store, session)
-			executor := tc.admission.Executor
+			executor := current.Executor
 			if err := store.BindInitialExecutorSession(ctx, owner, executor.Target.Uid, "incarnation", "native-session", nil); err != nil {
 				t.Fatal(err)
 			}
@@ -105,7 +101,7 @@ func TestStoppedSamplerReopensWithOriginalHistoryBinding(t *testing.T) {
 
 			want := &ingresspb.SamplerJournalBinding{
 				SessionId: session.ID, SourceId: session.SourceID,
-				ExecutionIdentity: tc.admission.ExecutionIdentity, Executor: executor.Target,
+				ExecutionIdentity: current.ExecutionIdentity, Executor: executor.Target,
 			}
 			history := &reclaimHistory{storeID: uuid.New(), wantBinding: want}
 			protect := func() []byte {
@@ -143,21 +139,22 @@ func TestStoppedSamplerReopensWithOriginalHistoryBinding(t *testing.T) {
 			}
 			before := protect()
 			if tc.migrate {
-				options := background.Options{Lease: time.Minute, LockTimeout: time.Second, Poll: time.Second, MaxRetainedWAL: 1 << 30}
-				if target := tc.admission.Executor.Target; target.Name != "" {
-					identity := tc.admission.ExecutionIdentity
-					postgres.Exec(t, store.DB(), `INSERT INTO sampler_executor_selection VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-						session.ID, session.SourceID, identity.Name, identity.Uid, target.Uid, target.Name, target.Namespace)
-				}
-				if err := migrations.Background.RequireFinished("session_executor_uids", options)(ctx, store.DB()); err != nil {
-					t.Fatal(err)
-				}
-				executor = current.Executor
-				want.Executor = executor.Target
-				before, err = proto.MarshalOptions{Deterministic: true}.Marshal(want)
+				// Seed the historical pair after the stop, including the original
+				// incarnation fence and the corresponding History protection pin.
+				config := proto.CloneOf(historical)
+				config.ExpectedIncarnationUid = "incarnation"
+				seedHistoricalExecutor(t, store, config)
+				pin := proto.CloneOf(want)
+				pin.Executor = config.Executor.Target
+				wire, err := proto.MarshalOptions{Deterministic: true}.Marshal(pin)
 				if err != nil {
 					t.Fatal(err)
 				}
+				postgres.Exec(t, store.DB(), "UPDATE sampler_journal_protection SET binding=$2 WHERE session_id=$1", session.ID, wire)
+				if _, err := readJournalProtectionState(ctx, store.DB(), session.ID, "history"); err == nil {
+					t.Fatal("accepted a legacy protection binding before migration")
+				}
+				migrateExecutor(t, store, session, config)
 			}
 
 			store = reopenProviderAttemptStore(t, store, dsn)
@@ -166,16 +163,11 @@ func TestStoppedSamplerReopensWithOriginalHistoryBinding(t *testing.T) {
 				t.Fatalf("UID-only retry did not reopen the original conversation and source: %v", err)
 			}
 			if tc.migrate {
-				want := proto.CloneOf(tc.admission)
-				want.Spec.Placement = current.Spec.Placement
-				want.Executor = executor
+				want := proto.CloneOf(current)
 				want.ExpectedIncarnationUid = "incarnation"
 				var stored sessionconfig.Configuration
 				if err := proto.Unmarshal(reopened.Configuration, &stored); err != nil || !proto.Equal(&stored, want) {
 					t.Fatalf("unexpected stored configuration after migration: %v, %v", &stored, err)
-				}
-				if _, err := openStoreSession(t, store, tc.admission, session.OwnerKey, protocol.APIStyleResponses); err != nil {
-					t.Fatalf("original admission no longer retries: %v", err)
 				}
 				changed := proto.CloneOf(current)
 				changed.Executor.Target.Uid = uuid.NewString()
@@ -202,16 +194,34 @@ func TestStoppedSamplerReopensWithOriginalHistoryBinding(t *testing.T) {
 	}
 }
 
+func seedHistoricalExecutor(t *testing.T, store *Store, config *sessionconfig.Configuration) {
+	t.Helper()
+	wire, err := proto.MarshalOptions{Deterministic: true}.Marshal(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, store.DB(), "UPDATE sampler_session SET configuration=$2 WHERE id=$1", config.SessionId, wire)
+}
+
+func migrateExecutor(t *testing.T, store *Store, session *Session, config *sessionconfig.Configuration) {
+	t.Helper()
+	target, identity := config.Executor.Target, config.ExecutionIdentity
+	postgres.Exec(t, store.DB(), `INSERT INTO sampler_executor_selection VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+		session.ID, session.SourceID, identity.Name, identity.Uid, target.Uid, target.Name, target.Namespace)
+	options := background.Options{Lease: time.Minute, LockTimeout: time.Second, Poll: time.Second, MaxRetainedWAL: 1 << 30}
+	if err := migrations.Background.RequireFinished("session_executor_uids", options)(t.Context(), store.DB()); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestExecutorMigrationFencesInFlightJournalProof(t *testing.T) {
 	ctx := t.Context()
 	store := newTestStore(t)
 	original, current := samplerAdmissions(t)
-	original.Spec.Placement = current.Spec.Placement
-	session, err := openStoreSession(t, store, original, peertls.SessionsURI, protocol.APIStyleResponses)
+	session, err := openStoreSession(t, store, current, peertls.SessionsURI, protocol.APIStyleResponses)
 	if err != nil {
 		t.Fatal(err)
 	}
-	options := background.Options{Lease: time.Minute, LockTimeout: time.Second, Poll: time.Second, MaxRetainedWAL: 1 << 30}
 	snapshot, err := store.ExportSnapshot(ctx, session.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -219,22 +229,23 @@ func TestExecutorMigrationFencesInFlightJournalProof(t *testing.T) {
 	if err := store.CommitCheckpoint(ctx, session.ID, "history", snapshot.Cursor); err != nil {
 		t.Fatal(err)
 	}
+	// Simulate an older worker that already read its proof request before
+	// the UID migration. Fresh reads reject the historical executor.
+	state, err := readJournalProtectionState(ctx, store.DB(), session.ID, "history")
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.binding.Executor = original.Executor.Target
+	seedHistoricalExecutor(t, store, original)
 	history := &reclaimHistory{
 		storeID: uuid.New(), lastCursor: snapshot.Cursor,
 		wantBinding: &ingresspb.SamplerJournalBinding{
 			SessionId: session.ID, SourceId: session.SourceID,
 			ExecutionIdentity: original.ExecutionIdentity, Executor: original.Executor.Target,
 		},
-		beforeReply: func() {
-			target, identity := original.Executor.Target, original.ExecutionIdentity
-			postgres.Exec(t, store.DB(), `INSERT INTO sampler_executor_selection VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-				session.ID, session.SourceID, identity.Name, identity.Uid, target.Uid, target.Name, target.Namespace)
-			if err := migrations.Background.RequireFinished("session_executor_uids", options)(ctx, store.DB()); err != nil {
-				t.Fatal(err)
-			}
-		},
+		beforeReply: func() { migrateExecutor(t, store, session, original) },
 	}
-	result, err := store.ProtectJournalPrefix(ctx, history, session.ID, "history", protectionOptions)
+	result, err := store.protectJournalPage(ctx, history, state, "history", protectionOptions)
 	if !errors.Is(err, ErrJournalBatchChanged) || result.VerifiedThrough != 0 || history.protected == 0 {
 		t.Fatalf("expected stale proof to be fenced: %+v, %v", result, err)
 	}
