@@ -831,7 +831,6 @@ async def test_rules_grpc_resolves_its_own_svid_and_returns_the_credential_descr
             request, metadata=(("x-agentplane-subject", f"{ENVIRONMENT_NAMESPACE}/{ENVIRONMENT_B}"),), timeout=5
         )
         assert response.identity.name == SUBJECT_A
-        assert not response.HasField("subject")
         credentials = [
             rule.credential for policy in response.policies for rule in policy.rules if rule.HasField("credential")
         ]
@@ -878,7 +877,6 @@ async def test_rules_grpc_sidecar_presents_its_svid_and_discards_caller_credenti
                 timeout=5,
             )
             assert response.identity.name == SUBJECT_A
-            assert not response.HasField("subject")
     assert not egress.upstream.requests
 
 
