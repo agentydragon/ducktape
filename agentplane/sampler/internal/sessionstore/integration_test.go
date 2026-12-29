@@ -91,7 +91,7 @@ func TestStoreOperationsExpireBeforeTheirCallerWhenBlockedOnDatabaseLocks(t *tes
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			err = scenario.call(ctx, New(store.DB(), 100*time.Millisecond, nil), session)
+			err = scenario.call(ctx, New(store.DB(), 100*time.Millisecond, testSettings()), session)
 			var cancelled *pq.Error
 			if !errors.Is(err, context.DeadlineExceeded) && !(errors.As(err, &cancelled) && cancelled.Code == "57014") {
 				t.Fatalf("database operation error=%v, want deadline cancellation", err)
@@ -125,7 +125,7 @@ func TestFinishNestedDeadlineNamesTransactionAndAttemptedLock(t *testing.T) {
 	if _, err := tx.ExecContext(t.Context(), "SELECT id FROM sampler_conversation WHERE id=$1 FOR UPDATE", session.ConversationID); err != nil {
 		t.Fatal(err)
 	}
-	err = New(store.DB(), 100*time.Millisecond, nil).FinishNested(t.Context(), owner, intent, map[string]any{"outcome": "completed"})
+	err = New(store.DB(), 100*time.Millisecond, testSettings()).FinishNested(t.Context(), owner, intent, map[string]any{"outcome": "completed"})
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("FinishNested error = %v, want deadline exceeded", err)
 	}
@@ -161,7 +161,7 @@ func TestRecoveryOperationTimeoutsAreCountedWithoutBlockingSession(t *testing.T)
 		return counts
 	}
 	before := readFailures()
-	timed := New(store.DB(), 100*time.Millisecond, nil)
+	timed := New(store.DB(), 100*time.Millisecond, testSettings())
 	if err := timed.FailExecution(ctx, owner, session.ID, nil, errors.New("fixture execution failure")); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("FailExecution error = %v, want deadline exceeded", err)
 	}

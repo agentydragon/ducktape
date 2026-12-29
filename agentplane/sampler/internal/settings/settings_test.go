@@ -355,7 +355,7 @@ func TestValidationErrorDoesNotNameValues(t *testing.T) {
 	}
 }
 
-func TestDurationDefaultsAndOverrides(t *testing.T) {
+func TestDurationOverrides(t *testing.T) {
 	accessors := func(s Settings) []time.Duration {
 		return []time.Duration{
 			s.RPCTimeout(), s.Lease(), s.SetupScriptTimeout(), s.EffectJournalTimeout(), s.DatabaseOperationTimeout(),
@@ -365,12 +365,9 @@ func TestDurationDefaultsAndOverrides(t *testing.T) {
 			s.ShutdownDrainTimeout(), s.ShutdownBudgetTimeout(), s.ExportCoalesceWindow(),
 		}
 	}
-	defaulted := fixtureSettings()
-	defaulted.Settings.ProviderProgressLeaseCoalescing, defaulted.Settings.ProviderRetry, defaulted.Settings.HistoryExportCoalesceWindow = nil, nil, nil
-	if got, want := accessors(defaulted)[13:16], []time.Duration{30 * time.Second, time.Second, 30 * time.Second}; !slices.Equal(got, want) {
-		t.Fatalf("provider progress and retry defaults %v, want %v", got, want)
-	}
-	if got := defaulted.ExportCoalesceWindow(); got != 0 {
+	unset := fixtureSettings()
+	unset.Settings.HistoryExportCoalesceWindow = nil
+	if got := unset.ExportCoalesceWindow(); got != 0 {
 		t.Fatalf("unset export coalesce window %v, want 0", got)
 	}
 	configured := fixtureSettings()
@@ -411,23 +408,6 @@ func TestProviderLeasesCoverPhasesAndTheLongerDatabaseSlack(t *testing.T) {
 	}
 	if got, want := s.ProviderAttemptLease(testsupport.ResponsesModel()), 840*time.Second; got != want {
 		t.Fatalf("other route attempt lease %s, want %s", got, want)
-	}
-}
-
-func TestProviderRetryWindow(t *testing.T) {
-	for _, tc := range []struct {
-		window *durationpb.Duration
-		want   time.Duration
-	}{
-		{nil, 10 * time.Minute},
-		{durationpb.New(75 * time.Second), 75 * time.Second},
-		{durationpb.New(0), 0},
-	} {
-		s := fixtureSettings()
-		s.Settings.ProviderRetryWindow = tc.window
-		if got := s.ProviderRetryWindow(); got != tc.want {
-			t.Errorf("window=%v: %s, want %s", tc.window, got, tc.want)
-		}
 	}
 }
 
@@ -777,6 +757,7 @@ func TestRequiredDurations(t *testing.T) {
 		c.ExecutorCleanupTimeout, c.InterruptCleanupTimeout, c.HistoryExportTimeout, c.CodeModeMaxYieldTime = nil, nil, nil, nil
 		c.ExecutorInitializeTimeout, c.ExecutorReconnectTimeout, c.ProviderResponseHeaderTimeout = nil, nil, nil
 		c.ProviderIdleTimeout, c.ShutdownDrainTimeout, c.ShutdownBudget = nil, nil, nil
+		c.ProviderProgressLeaseCoalescing, c.ProviderRetry, c.ProviderRetryWindow = nil, nil, nil
 	})
 	fields, _ := validationError(t, err)
 	want := []string{
@@ -784,6 +765,7 @@ func TestRequiredDurations(t *testing.T) {
 		"executor_cleanup_timeout", "interrupt_cleanup_timeout", "history_export_timeout", "code_mode_max_yield_time",
 		"executor_initialize_timeout", "executor_reconnect_timeout", "provider_response_header_timeout",
 		"provider_idle_timeout", "shutdown_drain_timeout", "shutdown_budget",
+		"provider_progress_lease_coalescing", "provider_retry", "provider_retry_window",
 	}
 	slices.Sort(fields)
 	slices.Sort(want)

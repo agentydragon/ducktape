@@ -22,7 +22,7 @@ from agentplane.identity.auth import listener_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, SESSIONS_URI
 from agentplane.postgres.background import runner_pb2
-from agentplane.proto import event_pb2, identity_pb2, session_pb2
+from agentplane.proto import backoff_pb2, event_pb2, identity_pb2, session_pb2
 from agentplane.proto.database_pool_pb2 import DatabasePool
 from agentplane.sampler import config_pb2
 from agentplane.sampler.api import sampler_admin_pb2_grpc, sampler_pb2
@@ -154,6 +154,11 @@ def settings(
         executor_reconnect_timeout=duration_pb2.Duration(seconds=120),
         provider_response_header_timeout=duration_pb2.Duration(seconds=120),
         provider_idle_timeout=duration_pb2.Duration(seconds=600),
+        provider_progress_lease_coalescing=duration_pb2.Duration(seconds=30),
+        provider_retry=backoff_pb2.ExponentialBackoff(
+            initial=duration_pb2.Duration(seconds=1), max=duration_pb2.Duration(seconds=30), multiplier=2
+        ),
+        provider_retry_window=duration_pb2.Duration(seconds=600),
         shutdown_drain_timeout=duration_pb2.Duration(seconds=40),
         shutdown_budget=duration_pb2.Duration(seconds=55),
     )

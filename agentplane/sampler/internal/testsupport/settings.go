@@ -5,6 +5,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/postgres/background/backgroundconfig"
+	backoffpb "github.com/agentydragon/ducktape/agentplane/proto/backoff"
 	"github.com/agentydragon/ducktape/agentplane/proto/databasepool"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/proto"
@@ -44,8 +45,8 @@ func Settings() *samplerconfig.Settings {
 	})
 }
 
-// WithTimeouts sets each required timeout config leaves unset, so a test that builds Settings by
-// hand states only the timings it is about. database_operation_timeout takes config's rpc_timeout.
+// WithTimeouts sets each required timeout and retry setting config leaves unset, so a test that builds
+// Settings by hand states only the timings it is about. database_operation_timeout takes config's rpc_timeout.
 func WithTimeouts(config *samplerconfig.Settings) *samplerconfig.Settings {
 	for timeout, value := range map[**durationpb.Duration]time.Duration{
 		&config.SetupScriptTimeout: time.Hour, &config.EffectJournalTimeout: 5 * time.Second,
@@ -54,10 +55,16 @@ func WithTimeouts(config *samplerconfig.Settings) *samplerconfig.Settings {
 		&config.ExecutorInitializeTimeout: 30 * time.Second, &config.ExecutorReconnectTimeout: 2 * time.Minute,
 		&config.ProviderResponseHeaderTimeout: 2 * time.Minute, &config.ProviderIdleTimeout: 10 * time.Minute,
 		&config.ShutdownDrainTimeout: 40 * time.Second, &config.ShutdownBudget: 55 * time.Second,
+		&config.ProviderProgressLeaseCoalescing: 30 * time.Second, &config.ProviderRetryWindow: 10 * time.Minute,
 		&config.DatabaseOperationTimeout: config.GetRpcTimeout().AsDuration(),
 	} {
 		if *timeout == nil {
 			*timeout = durationpb.New(value)
+		}
+	}
+	if config.ProviderRetry == nil {
+		config.ProviderRetry = &backoffpb.ExponentialBackoff{
+			Initial: durationpb.New(time.Second), Max: durationpb.New(30 * time.Second), Multiplier: proto.Float32(2),
 		}
 	}
 	return config

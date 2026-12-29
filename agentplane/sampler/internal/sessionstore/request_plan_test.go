@@ -263,7 +263,7 @@ func TestChatCompactionPreservesExecutionSnapshotObjectsAcrossRoots(t *testing.T
 		return origin.ObjectID, snapshot
 	}
 
-	store = New(postgres.Open(t, dsn), store.operationTimeout, nil)
+	store = New(postgres.Open(t, dsn), store.operationTimeout, testSettings())
 	store.contextSourceWrites = true
 	store.now = clock
 	compacted := snapshotFixtureRead(t, store, owner)
@@ -356,7 +356,7 @@ func TestRecordOriginsDistinguishIdenticalRecordsAndPreserveUnknownKinds(t *test
 	}); err != nil {
 		t.Fatal(err)
 	}
-	store = New(postgres.Open(t, dsn), store.operationTimeout, nil)
+	store = New(postgres.Open(t, dsn), store.operationTimeout, testSettings())
 	reopened := snapshotFixtureRead(t, store, owner)
 	after := reopened.Context()
 	origin := before.Context().OriginAt(snapshotIndex)

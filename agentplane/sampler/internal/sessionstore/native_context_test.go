@@ -430,7 +430,7 @@ func TestCompactionNotificationsRetainAnsweredCallProvenanceAfterReload(t *testi
 			if err := store.QueueNotification(ctx, owner, "async-call", "live-cell", "while summary ran"); err != nil {
 				t.Fatal(err)
 			}
-			store = New(postgres.Open(t, dsn), store.operationTimeout, nil)
+			store = New(postgres.Open(t, dsn), store.operationTimeout, testSettings())
 			replacement := compactedSummary(t, api)
 			if err := store.FinishCompaction(ctx, owner, compaction, map[string]any{}, conversation.Context(), replacement, nil); err != nil {
 				t.Fatal(err)

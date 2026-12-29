@@ -4895,6 +4895,7 @@ data:
       "provider_attempt_budget": 10,
       "provider_response_header_timeout": "120s",
       "provider_idle_timeout": "600s",
+      "provider_progress_lease_coalescing": "30s",
       "provider_retry_window": "600s",
       "setup_script_timeout": "3600s",
       "rpc_timeout": "30s",
@@ -4951,6 +4952,11 @@ data:
         "spiffe": {
           "ca_file": "/run/agentplane/workload-trust/ca-certificates.crt"
         }
+      },
+      "provider_retry": {
+        "initial": "1s",
+        "max": "30s",
+        "multiplier": 2.0
       },
       "journal_code_mode_frames": false,
       "background_migrations": {

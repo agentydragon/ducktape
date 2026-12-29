@@ -229,7 +229,7 @@ func TestCompactionRefreshesEnvironmentInNativeOrder(t *testing.T) {
 			if err := store.FinishCompaction(ctx, owner, intent, audit, original.Context(), replacement, nil); err != nil {
 				t.Fatal(err)
 			}
-			store = New(postgres.Open(t, dsn), store.operationTimeout, nil)
+			store = New(postgres.Open(t, dsn), store.operationTimeout, testSettings())
 			store.contextSourceWrites = true
 			store.now = func() time.Time { return today }
 			// Read the persisted roots and check that an unchanged next step adds no

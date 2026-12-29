@@ -20,7 +20,7 @@ func runVerifyJournal(ctx context.Context, args []string) error {
 	}
 	defer db.Close()
 
-	result, err := sessionstore.New(db, 30*time.Second, nil).VerifyJournalInventory(ctx)
+	result, err := sessionstore.NewReader(db, 30*time.Second).VerifyJournalInventory(ctx)
 	if err != nil {
 		return fmt.Errorf("scan sampler journal inventory: %w", err)
 	}

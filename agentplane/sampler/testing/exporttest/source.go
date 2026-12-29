@@ -18,6 +18,7 @@ import (
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
 )
@@ -28,7 +29,7 @@ type Source struct {
 }
 
 func New(db *sql.DB, operationTimeout time.Duration) *Source {
-	return &Source{store: sessionstore.New(db, operationTimeout, nil)}
+	return &Source{store: sessionstore.New(db, operationTimeout, storetest.Settings())}
 }
 
 func (s *Source) Outbox() historyexport.Outbox { return s.store }

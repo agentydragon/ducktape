@@ -475,7 +475,7 @@ func TestJournalPackingBoundaries(t *testing.T) {
 }
 
 func TestLiveJournalPackerReuse(t *testing.T) {
-	store := New(nil, 0, nil)
+	store := New(nil, 0, testSettings())
 	store.eventBlockProfile = eventblock.DefaultProfile(2)
 	pack := func(value byte, hold func()) error {
 		entries := []packingEntry{

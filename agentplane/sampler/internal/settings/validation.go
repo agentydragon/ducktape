@@ -11,7 +11,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/protosettings/backoff"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/chatcompletions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
@@ -210,21 +209,12 @@ func (s Settings) ProviderProgressLease() time.Duration {
 }
 
 func (s Settings) ProviderProgressLeaseCoalescing() time.Duration {
-	return protosettings.DurationOr(s.GetProviderProgressLeaseCoalescing(), 30*time.Second)
+	return s.GetProviderProgressLeaseCoalescing().AsDuration()
 }
 
-func (s Settings) ProviderRetry() backoff.Backoff {
-	return backoff.Or(s.GetProviderRetry(), backoff.Backoff{
-		Initial: time.Second, Max: 30 * time.Second, Multiplier: 2, MaxAttempts: math.MaxInt,
-	})
-}
+func (s Settings) ProviderRetry() backoff.Backoff { return backoff.From(s.GetProviderRetry()) }
 
-func (s Settings) ProviderRetryWindow() time.Duration {
-	if window := s.GetProviderRetryWindow(); window != nil {
-		return window.AsDuration()
-	}
-	return 10 * time.Minute
-}
+func (s Settings) ProviderRetryWindow() time.Duration { return s.GetProviderRetryWindow().AsDuration() }
 
 // TurnTimeout is the optional elapsed turn limit; ok is false when there is no maximum.
 func (s Settings) TurnTimeout() (time.Duration, bool) {

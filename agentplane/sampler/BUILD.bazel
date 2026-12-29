@@ -71,6 +71,7 @@ py_library(
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
         "//agentplane/postgres/background:runner_pb2",
+        "//agentplane/proto:backoff_pb2",
         "//agentplane/proto:database_pool_pb2",
         "//agentplane/proto:event_pb2",
         "//agentplane/proto:identity_pb2",

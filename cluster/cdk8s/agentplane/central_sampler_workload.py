@@ -123,6 +123,8 @@ class CentralSampler(Construct):
             executor_reconnect_timeout=props.executor_reconnect_timeout,
             provider_response_header_timeout=props.provider_response_header_timeout,
             provider_idle_timeout=props.provider_idle_timeout,
+            provider_progress_lease_coalescing=props.provider_progress_lease_coalescing,
+            provider_retry=props.provider_retry,
             provider_batch_events=props.provider_batch_events,
             provider_read_buffer_bytes=props.provider_read_buffer_bytes,
             provider_retry_window=props.provider_retry_window,

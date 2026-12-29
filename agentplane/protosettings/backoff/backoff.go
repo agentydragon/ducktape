@@ -27,6 +27,11 @@ func Or(setting *backoffpb.ExponentialBackoff, fallback Backoff) Backoff {
 	if setting == nil {
 		return fallback
 	}
+	return From(setting)
+}
+
+// From reads a required setting.
+func From(setting *backoffpb.ExponentialBackoff) Backoff {
 	attempts := math.MaxInt
 	if setting.MaxAttempts != nil {
 		attempts = int(setting.GetMaxAttempts())
