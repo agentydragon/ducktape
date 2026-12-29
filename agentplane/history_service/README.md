@@ -196,7 +196,7 @@ by reading them, until they pass `prefix_bytes`; a follow stream keeps its count
 `view.follow_items` names up to 32 items whose bodies and deltas come whole whatever their budget.
 On `FollowSession`, a followed item's `held_through_cursor` names its last entry the reader holds
 whole: before its first `entries` frame, the stream sends the item's later entries through its start,
-whole, in `context` frames of at most 128 entries or 1 MiB. Their `through_cursor` stays at the start.
+whole, in `context` frames within `follow_limits`. Their `through_cursor` stays at the start.
 With `view.window_context`, the same frames first send what a view needs from at or before the start,
 under the kinds and budgets: the latest `ModelChanged`, `ReasoningEffortChanged` and harness lifecycle
 entry; the latest `TurnStarted` and the latest one naming a model, each with what ended it (its
@@ -244,9 +244,10 @@ cleanup removes an already passed entry. Corrections are idempotent, and readers
 when `through_cursor` does not advance. Raw cursors survive a projection epoch rebuild; the stream
 neither resets nor follows the fold's epoch.
 
-Each entries frame holds at most 128 entries or 1 MiB of encoded response, with an oversized entry
-sent alone. Indexed cursor/kind/size metadata selects entries and applies byte bounds before their
-payloads are loaded; packed blocks are decompressed only for selected entries.
+Each entries frame holds at most `follow_limits.entries` entries or `follow_limits.max_bytes` of encoded
+response (staging: 128 entries, 1 MiB), with an oversized entry sent alone. Indexed cursor/kind/size
+metadata selects entries and applies byte bounds before their payloads are loaded; packed blocks are
+decompressed only for selected entries.
 The server reads a bounded entries/settlements page, waits for its frames to finish sending, then
 reads the next; it holds no database transaction while sending. Each removal has a per-Session
 position, drawn under the Session's history row lock so positions commit in order. A catch-up reads

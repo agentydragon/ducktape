@@ -23,7 +23,7 @@ func readCommands(t *testing.T, store *Store, sessionID uuid.UUID, limit int, af
 func TestCommandReadsTakeEachCommandsAdmissionAndSettlingEntries(t *testing.T) {
 	failedKind := []historypb.EventKind{historypb.EventKind_EVENT_KIND_COMMAND_FAILED}
 	nativeKind := []historypb.EventKind{historypb.EventKind_EVENT_KIND_NATIVE}
-	for name, options := range map[string]Options{"singleton rows": {}, "packed blocks": {EventPackers: historytesting.EventPackers(t, 2)}} {
+	for name, options := range map[string]Options{"singleton rows": {FollowLimits: testFollowLimits}, "packed blocks": {FollowLimits: testFollowLimits, EventPackers: historytesting.EventPackers(t, 2)}} {
 		t.Run(name, func(t *testing.T) {
 			store := NewStore(testDB(t), options)
 			sessionID := opened(t, store)
