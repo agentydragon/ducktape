@@ -1,4 +1,4 @@
-package modelaccess
+package routeaccess
 
 import (
 	"testing"
@@ -8,7 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
 )
 
-const testModel = "test-provider/test-shape/test-model"
+const testRoute = "test-provider/test-shape/test-route"
 
 func TestGrantedOnlyThroughALiveBinding(t *testing.T) {
 	caller := reader.Identity{UID: "00000000-0000-4000-8000-000000000001"}
@@ -16,29 +16,29 @@ func TestGrantedOnlyThroughALiveBinding(t *testing.T) {
 	index := NewIndex()
 	index.PutIdentity(caller.UID)
 	index.PutIdentity(other.UID)
-	if Granted(index, caller, testModel) || Granted(nil, caller, testModel) {
-		t.Fatal("a model is granted with no binding")
+	if Granted(index, caller, testRoute) || Granted(nil, caller, testRoute) {
+		t.Fatal("a route is granted with no binding")
 	}
-	set := &policypb.PolicyResourceIdentity{Name: "test-models", Namespace: "test", Uid: "uid-test-models"}
+	set := &policypb.PolicyResourceIdentity{Name: "test-routes", Namespace: "test", Uid: "uid-test-routes"}
 	index.PutPolicySet(&policypb.PolicySet{Identity: set, Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{
 		{Permission: &resourcepb.Grant_ReadStoragePoolInventory{ReadStoragePoolInventory: &resourcepb.ReadStoragePoolInventory{}}},
-		{Permission: &resourcepb.Grant_Model{Model: &resourcepb.ModelAccess{Names: []string{testModel}}}},
+		{Permission: &resourcepb.Grant_LlmRoute{LlmRoute: &resourcepb.LlmRouteAccess{Names: []string{testRoute}}}},
 	}}})
 	index.PutBinding(&policypb.PolicyBinding{
-		Identity: &policypb.PolicyResourceIdentity{Name: "test-caller-models", Namespace: "test"},
+		Identity: &policypb.PolicyResourceIdentity{Name: "test-caller-routes", Namespace: "test"},
 		Spec: &resourcepb.PolicyBindingSpec{
 			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: caller.UID}}},
 			PolicySetRefs: []*resourcepb.SetReference{{Uid: set.Uid}},
 		},
 	})
-	if !Granted(index, caller, testModel) {
-		t.Fatal("the bound model is not granted")
+	if !Granted(index, caller, testRoute) {
+		t.Fatal("the bound route is not granted")
 	}
-	if Granted(index, caller, testModel+"-other") || Granted(index, other, testModel) {
-		t.Fatal("a grant reached another model or Identity")
+	if Granted(index, caller, testRoute+"-other") || Granted(index, other, testRoute) {
+		t.Fatal("a grant reached another route or Identity")
 	}
-	index.DeleteBinding("test-caller-models")
-	if Granted(index, caller, testModel) {
-		t.Fatal("a model stays granted after its binding is deleted")
+	index.DeleteBinding("test-caller-routes")
+	if Granted(index, caller, testRoute) {
+		t.Fatal("a route stays granted after its binding is deleted")
 	}
 }

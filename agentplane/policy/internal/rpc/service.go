@@ -186,7 +186,7 @@ var policyMutationMethods = []string{
 }
 
 // Reading the complete enforcement view does not confer permission to report a condition. LLM ingress
-// reads it to check model grants.
+// reads it to check LLM route grants.
 var allBindingReaders = sets.New(peertls.ActionsURI, peertls.EgressProxyURI, peertls.HistoryIngressURI, peertls.EnvironmentControllerURI, peertls.ControlPlaneObserverURI, peertls.SessionsURI, peertls.LLMIngressURI)
 
 var conditionTypes = map[string][]string{

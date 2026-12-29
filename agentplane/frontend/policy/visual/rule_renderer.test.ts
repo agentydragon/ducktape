@@ -18,7 +18,7 @@ for (const [name, screen] of [
       ["Compact rule previews", 21, "policy_rule_compact_previews"],
       ["Egress and Action rules", 9, "policy_rule_egress_actions"],
       ["Session inbox and environment rules", 4, "policy_rule_sessions_environments"],
-      ["Session, storage and model access", 4, "policy_rule_session_storage"],
+      ["Session, storage and LLM route access", 4, "policy_rule_session_storage"],
       ["Git rules", 3, "policy_rule_git"],
       ["PostgreSQL rules", 1, "policy_rule_postgres"],
     ] as const;

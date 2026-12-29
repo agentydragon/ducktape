@@ -216,7 +216,7 @@ const groups: { name: string; rules: RuleExample[] }[] = [
     ],
   },
   {
-    name: "Session, storage and model access",
+    name: "Session, storage and LLM route access",
     rules: [
       {
         title: "Session read",
@@ -244,11 +244,11 @@ const groups: { name: string; rules: RuleExample[] }[] = [
         rule: create(GrantSchema, { permission: { case: "readStoragePoolInventory", value: {} } }),
       },
       {
-        title: "Inference models",
+        title: "LLM routes",
         rule: create(GrantSchema, {
           permission: {
-            case: "model",
-            value: { names: ["test-provider/test-shape/test-model-a", "test-provider/test-shape/test-model-b"] },
+            case: "llmRoute",
+            value: { names: ["test-provider/test-shape/test-route-a", "test-provider/test-shape/test-route-b"] },
           },
         }),
       },

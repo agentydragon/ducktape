@@ -1,4 +1,4 @@
-package modelrule
+package routerule
 
 import (
 	"fmt"
@@ -9,12 +9,12 @@ import (
 )
 
 func grant(names ...string) *resourcepb.Grant {
-	return &resourcepb.Grant{Permission: &resourcepb.Grant_Model{Model: &resourcepb.ModelAccess{Names: names}}}
+	return &resourcepb.Grant{Permission: &resourcepb.Grant_LlmRoute{LlmRoute: &resourcepb.LlmRouteAccess{Names: names}}}
 }
 
 func TestParseRuleReadsExactNames(t *testing.T) {
-	rule, err := ParseRule(grant("test-provider/test-shape/test-model-a", "test-provider/test-shape/test-model-b"))
-	if err != nil || !rule.Names.Has("test-provider/test-shape/test-model-b") || rule.Names.Has("test-provider/test-shape/test-model") {
+	rule, err := ParseRule(grant("test-provider/test-shape/test-route-a", "test-provider/test-shape/test-route-b"))
+	if err != nil || !rule.Names.Has("test-provider/test-shape/test-route-b") || rule.Names.Has("test-provider/test-shape/test-route") {
 		t.Fatalf("ParseRule = %v, %v", rule.Names, err)
 	}
 }
@@ -22,15 +22,15 @@ func TestParseRuleReadsExactNames(t *testing.T) {
 func TestParseRuleRefusesMalformedGrants(t *testing.T) {
 	many := make([]string, maxNames+1)
 	for i := range many {
-		many[i] = fmt.Sprintf("test-model-%d", i)
+		many[i] = fmt.Sprintf("test-route-%d", i)
 	}
 	for name, g := range map[string]*resourcepb.Grant{
 		"no names":   grant(),
 		"empty name": grant(""),
-		"whitespace": grant("test-model a"),
-		"control":    grant("test-model\x00"),
+		"whitespace": grant("test-route a"),
+		"control":    grant("test-route\x00"),
 		"too long":   grant(strings.Repeat("m", maxNameBytes+1)),
-		"duplicate":  grant("test-model", "test-model"),
+		"duplicate":  grant("test-route", "test-route"),
 		"too many":   grant(many...),
 	} {
 		if _, err := ParseRule(g); err == nil {
