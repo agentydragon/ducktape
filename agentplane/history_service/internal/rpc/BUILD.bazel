@@ -23,6 +23,7 @@ go_library(
         "//agentplane/policy/client/sessionaccess",
         "//agentplane/postgres/wakeups",
         "@com_github_google_uuid//:uuid",
+        "@com_github_lib_pq//:pq",
         "@com_github_mennanov_fmutils//:fmutils",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",
