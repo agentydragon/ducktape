@@ -243,9 +243,14 @@ func (s *Service) DeleteVolume(ctx context.Context, r *pb.DeleteVolumeRequest) (
 	if pin.Namespace != s.namespace {
 		return nil, status.Error(codes.FailedPrecondition, "no confirmed PVC in managed namespace")
 	}
-	if err := s.records.BeginVolumeDeletion(ctx, id); err != nil {
+	// A claim with the pinned UID never comes back, so a missing one stays missing.
+	state, err := volumebacking.CheckClaim(ctx, s.objects, *pin)
+	if err != nil {
+		return nil, rpcerror.Fail(ctx, codes.Unavailable, "PVC state unconfirmed", err)
+	}
+	if err := s.records.BeginVolumeDeletion(ctx, id, state == pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_MISSING); err != nil {
 		if errors.Is(err, recordstore.ErrRetainedStore) {
-			return nil, status.Error(codes.FailedPrecondition, "a retained Session requires this HarnessStore")
+			return nil, status.Error(codes.FailedPrecondition, "an open Session requires this HarnessStore; close or archive it first")
 		}
 		if errors.Is(err, recordstore.ErrHarnessStoreIndexUnavailable) {
 			return nil, status.Error(codes.Unavailable, "retry HarnessStore deletion after Dispatcher migrations finish")
@@ -257,10 +262,6 @@ func (s *Service) DeleteVolume(ctx context.Context, r *pb.DeleteVolumeRequest) (
 			return nil, status.Error(codes.Unavailable, "PVC allocation is still in progress; retry deletion")
 		}
 		return nil, status.Error(codes.Internal, "reserving volume deletion failed")
-	}
-	state, err := volumebacking.CheckClaim(ctx, s.objects, *pin)
-	if err != nil {
-		return nil, rpcerror.Fail(ctx, codes.Unavailable, "PVC state unconfirmed", err)
 	}
 	switch state {
 	case pb.KubernetesVolumeState_KUBERNETES_VOLUME_STATE_REPLACED:

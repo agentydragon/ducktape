@@ -693,7 +693,7 @@ async def retained_volumes_survive_environment_deletion(storage: StorageStack) -
                 await _cleanup(cluster, environment, target, [], case="retained")
             await check_reservation("")
 
-        # The probes created durable Sessions. Even detached Sessions must keep their HarnessStore.
-        with pytest.raises(RefusedError, match="a retained Session requires this HarnessStore"):
+        # The probes created durable Sessions. Even detached Sessions keep their HarnessStore while open.
+        with pytest.raises(RefusedError, match="an open Session requires this HarnessStore"):
             await _delete_volume(environment, state.uid)
         await check_reservation("")

@@ -8,7 +8,10 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanupMounted, renderWithMantine } from "../../../util/frontend/testing/react";
 import { createAppQueryClient } from "../transport/query";
 import * as sessionsLive from "../sessions/live";
-import { SessionSchema } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import {
+  SessionSchema,
+  SessionStatus_Admission,
+} from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import * as environmentClient from "./client";
 import * as appConfigClient from "../app_config/client";
 import { GetEnvironmentFormResponseSchema, ListEnvironmentPresetsResponseSchema } from "../../app/api/app_service_pb";
@@ -907,7 +910,34 @@ it("links a detached Session and says why its retained store cannot be deleted",
   expect(remove.disabled).toBe(true);
   // A tap lands on the explanation around the disabled button.
   await act(async () => remove.parentElement!.click());
-  expect(document.querySelector('[role="tooltip"]')?.textContent).toContain("A Session uses this harness store");
+  expect(document.querySelector('[role="tooltip"]')?.textContent).toContain("An open Session uses this harness store");
+});
+
+it("frees a harness store once every Session keeping it is closed, or once its claim is missing", async () => {
+  const { OPEN, CLOSED } = SessionStatus_Admission;
+  const keeps: [string, string, SessionStatus_Admission][] = [
+    ["closed", "closed-store", CLOSED],
+    ["open", "open-store", OPEN],
+    ["open-on-missing", "missing-store", OPEN],
+  ];
+  vi.spyOn(sessionsLive, "useSessionInventory").mockReturnValue({
+    sessions: keeps.map(([sessionId, harnessStoreUid, admission]) =>
+      create(SessionSchema, { sessionId, status: { detached: true, harnessStoreUid, admission } })
+    ),
+    stream: liveStream("Sessions"),
+  });
+  const store = (uid: string, state = State.BOUND) =>
+    create(VolumeSchema, { uid, purpose: VolumePurpose.HARNESS_STORE, backing: backing(uid, state) });
+  const { container } = await renderVolumes([
+    store("closed-store"),
+    store("open-store"),
+    store("missing-store", State.MISSING),
+  ]);
+  expect(volumeButton(container, "Delete volume closed-store").disabled).toBe(false);
+  expect(volumeButton(container, "Delete volume missing-store").disabled).toBe(false);
+  expect(volumeButton(container, "Delete volume open-store").disabled).toBe(true);
+  // Deleting a Session's store takes a deliberate delete of that row.
+  expect([...container.querySelectorAll("button")].some((b) => b.textContent === "Delete unused (0)")).toBe(true);
 });
 
 it("offers deletion only for unattached volumes with confirmed claim ownership", async () => {

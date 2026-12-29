@@ -59,8 +59,9 @@ visual("test_volumes_inventory", "both", async (page, capture) => {
   const uid = "98f6fba0-f271-4533-a721-b15667023ab1";
   const deleteVolume = table.getByRole("button", { name: `Delete volume ${uid}`, exact: true });
   await expect(deleteVolume).toBeVisible();
-  // Every row has a delete button; those it refuses are disabled and say why.
-  await expect(table.locator('button[aria-label^="Delete volume"]:enabled')).toHaveCount(3);
+  // Every row has a delete button; those it refuses are disabled and say why. The archived Session's store can go,
+  // but only by its own button: Delete unused never takes a Session's store.
+  await expect(table.locator('button[aria-label^="Delete volume"]:enabled')).toHaveCount(4);
   await capture({ target: page.locator("#app") });
   await page.getByRole("button", { name: "Delete unused (3)" }).click();
   const bulk = page.getByRole("dialog", { name: "Delete 3 unused volumes?" });
@@ -96,11 +97,11 @@ visual("test_volumes_inventory", "both", async (page, capture) => {
 visual("test_volumes_delete_refusal", "both", async (page, capture) => {
   await mount(page, "/volumes");
   const table = page.getByRole("table", { name: "Retained volumes" });
-  const store = table.getByRole("button", { name: "Delete volume 7b1d9e42-6c3a-4f15-9e8d-2a4b6c8d0e13", exact: true });
+  const store = table.getByRole("button", { name: "Delete volume de124a9d-f271-4533-a721-b15667023ab2", exact: true });
   await expect(store).toBeDisabled();
   // A tap or click lands on the explanation around the disabled button and pins it open.
   await store.locator("xpath=..").click();
-  await expect(page.getByRole("tooltip")).toContainText("A Session uses this harness store");
+  await expect(page.getByRole("tooltip")).toContainText("Attached to Environment ready-environment");
   await capture();
 });
 

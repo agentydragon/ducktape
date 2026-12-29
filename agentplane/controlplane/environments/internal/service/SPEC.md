@@ -223,8 +223,11 @@ identity so a replacement claim cannot inherit the previous claim's usage.
 Deletion uses the pinned UID as a precondition. Retry while the PVC is terminating.
 Once the PVC is confirmed absent the service retires the UUID, so a delayed create
 cannot recreate the storage. Existing Environment-owned claims are outside this API.
-In the shared Sessions database, a retained continuation prevents deletion of its
-HarnessStore even after the Environment is deleted or the Session is archived.
+In the shared Sessions database, an open Session's continuation prevents deletion of its
+HarnessStore, even after the Environment is deleted (`FailedPrecondition`). Closed and
+archived Sessions do not: they cannot attach, and the Dispatcher refuses to reopen a
+Session whose HarnessStore is deleting or retired. A HarnessStore whose pinned claim is
+missing holds no data to resume from, so no Session blocks its deletion.
 HarnessStore deletion returns `Unavailable` until the Dispatcher migration verifies
 the continuation index and enforces it on writes.
 

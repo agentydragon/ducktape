@@ -173,7 +173,7 @@ const retainedVolumes = [
     capacityBytes: 10737418240n,
     layout: VolumeLayout.RAW_DISK_IMAGE,
   },
-  // Kept for the archived Session in dispatcher_inventory_fixtures.ts, so its delete is refused.
+  // Kept for the archived Session in dispatcher_inventory_fixtures.ts, so Delete unused skips it.
   {
     backing: { case: "kubernetes" as const, value: { storageClass: "hdd", claimUid: "claim-4", state: State.BOUND } },
     uid: "7b1d9e42-6c3a-4f15-9e8d-2a4b6c8d0e13",

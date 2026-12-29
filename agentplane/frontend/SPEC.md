@@ -562,8 +562,9 @@ reads **Not attached** with a warning mark that says why on hover, focus or tap.
 
 Only the inventory offers deletion. Every row has a delete button. An unattached volume with a
 pinned pending, bound, lost or missing claim can be deleted after confirming its full ID and storage
-details, unless it is a harness store that a retained Session keeps. Otherwise the button is
-disabled, and hovering, focusing or tapping it says why. The service rechecks attachment and claim
+details, unless it is a harness store that an open Session keeps and whose claim is not missing.
+Closed and archived Sessions do not hold their store: deleting it means they can never reopen.
+Otherwise the button is disabled, and hovering, focusing or tapping it says why. The service rechecks attachment and claim
 ownership. The watch updates and removes individual rows, preserving search and expanded details.
 While reconnecting, the last complete inventory remains visible and deletion is disabled until
 the replacement snapshot is complete. The page offers an explicit retry for unfinished deletions,
@@ -571,8 +572,8 @@ including claims still terminating. It never retries a deletion automatically.
 
 **Delete unused** includes eligible volumes matching the current search, across the whole
 inventory when the search is empty. It skips attached volumes, deletions already in progress,
-claims with uncertain ownership and harness stores referenced by retained Sessions or whose
-Session inventory watch is not current. The confirmation lists the exact volumes and total
+claims with uncertain ownership and harness stores that any Session keeps, closed ones included, or
+whose Session inventory watch is not current. The confirmation lists the exact volumes and total
 capacity. A volume that becomes ineligible disables an open confirmation.
 Each deletion is checked independently. Failures identify the affected volumes.
 
