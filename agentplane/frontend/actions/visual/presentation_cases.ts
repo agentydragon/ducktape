@@ -2,7 +2,9 @@ import type {} from "./visual_harness";
 import { expect } from "playwright/test";
 import type { Page, Locator } from "playwright";
 import { vi } from "vitest";
-import type { JsonObject, JsonValue } from "@bufbuild/protobuf";
+import type { JsonObject, JsonValue, MessageInitShape } from "@bufbuild/protobuf";
+import type { UnaryMethod } from "../rpc";
+import { protoJson } from "../testing/rpc_fixtures";
 import { visual, mobile, waitForStable } from "../../../../testing/frontend_visual/visual_page";
 
 export interface Example {
@@ -81,6 +83,22 @@ export async function mountExample(
     controls.mountActionPresentations(sidebar, detail, mcp);
   }, JSON.stringify(input));
   await expect(page.locator("[data-action-visual=sidebar]")).toBeAttached();
+}
+
+/** An example of a native RPC Action, with its arguments and result built from the RPC's messages. */
+export function rpcExample<M extends UnaryMethod>(
+  method: M,
+  example: Omit<Example, "name" | "arguments" | "result"> & {
+    arguments: MessageInitShape<M["input"]>;
+    result: MessageInitShape<M["output"]>;
+  }
+): Example {
+  return {
+    ...example,
+    name: method.name,
+    arguments: protoJson<M["input"]>(method.input, example.arguments),
+    result: protoJson<M["output"]>(method.output, example.result),
+  };
 }
 
 export function presentations(group: string, examples: Example[]): void {

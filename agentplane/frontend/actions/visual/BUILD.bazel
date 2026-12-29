@@ -138,6 +138,8 @@ ts_library(
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/playwright",
         "//:node_modules/vitest",
+        "//agentplane/frontend/actions:rpc",
+        "//agentplane/frontend/actions/testing:rpc_fixtures",
         "//testing/frontend_visual:visual_page",
     ],
 )

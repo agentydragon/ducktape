@@ -14,6 +14,10 @@ import { mount } from "../testing/registry_harness";
 import { ACTION_NOTIFICATION_FORMATTERS } from "../notifications";
 import { actionPresentation, executionResult, type PresentedAction } from "../presentation";
 import { ACTION_RENDERERS, appActionRendering } from "./index";
+import { EnvironmentService } from "../../../controlplane/environments/api/environment_service_pb";
+import { SessionDispatcherService } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import { BodyField, EventKind, HistoryService } from "../../../history_service/api/history_service_pb";
+import { rpcAction, rpcArguments, rpcInvocation, rpcResult } from "../testing/rpc_fixtures";
 
 function identity(group: string, name: string): PresentedAction {
   const action = create(ActionIdentitySchema, { group, name });
@@ -83,13 +87,17 @@ describe("Action presentation slots", () => {
   });
 
   it("shows the Environment page token without exposing its opaque cursor", async () => {
-    const action = identity("environments", "ListEnvironments");
-    const preview = await mount(appActionRendering.renderPaneCollapsed(action, { limit: 10, page_token: "cursor-1" }));
+    const method = EnvironmentService.method.listEnvironments;
+    const { group, name } = rpcAction(method);
+    const action = identity(group, name);
+    const preview = await mount(
+      appActionRendering.renderPaneCollapsed(action, rpcArguments(method, { limit: 10, pageToken: "cursor-1" }))
+    );
     expect(preview.textContent).toContain("next page");
     expect(preview.textContent).not.toContain("cursor");
 
     const renderedResult = await mount(
-      appActionRendering.renderNativeDetailsResult(action, { items: [], next_page_token: "cursor-2" })
+      appActionRendering.renderNativeDetailsResult(action, rpcResult(method, { items: [], nextPageToken: "cursor-2" }))
     );
     expect(renderedResult.textContent).toContain("No eligible environments.");
     expect(renderedResult.textContent).toContain("More environments available.");
@@ -1774,30 +1782,36 @@ describe("card decision buttons capability", () => {
   });
 
   it.each([
-    ["environments", "ListEnvironments", { limit: 10 }],
-    ["environments", "GetEnvironment", { environment_uid: "uid-1" }],
-    ["sessions", "GetSession", { session_id: "session-1" }],
-    ["sessions", "ListSessions", { limit: 0 }],
-    ["history", "ReadSessionEvents", { session_id: "session-1", after_cursor: "9007199254740993", limit: 50 }],
-    [
-      "history",
-      "ReadSessionEvents",
-      {
-        session_id: "session-1",
-        items: { item_ids: ["item-1"], after_cursor: "4" },
-        limit: 50,
-        kinds: ["EVENT_KIND_ITEM_COMPLETED"],
-        view: {
-          bodies: [{ field: "BODY_FIELD_TOOL_OUTPUT", max_bytes: 4096, prefix_bytes: 512 }],
-          window_context: true,
-        },
-      },
-    ],
-    ["history", "ListSessionTurns", { session_id: "session-1", limit: 20, before_turn_id: "turn-9" }],
-    ["sessions", "GetDispatch", { command_id: "command-1" }],
-    ["history", "wait_for_turn", { session_id: "session-1", after_cursor: "12", wait_seconds: 15 }],
-    ["history", "GetSessionSummary", { session_id: "session-1" }],
-  ] as const)("allows a scoped %s/%s and rejects unknown options", (group, name, args) => {
+    rpcInvocation(EnvironmentService.method.listEnvironments, { limit: 10 }),
+    rpcInvocation(EnvironmentService.method.getEnvironment, { environmentUid: "uid-1" }),
+    rpcInvocation(SessionDispatcherService.method.getSession, { sessionId: "session-1" }),
+    rpcInvocation(SessionDispatcherService.method.listSessions, { limit: 0 }),
+    rpcInvocation(HistoryService.method.readSessionEvents, {
+      sessionId: "session-1",
+      select: { case: "afterCursor", value: 9007199254740993n },
+      limit: 50,
+    }),
+    rpcInvocation(HistoryService.method.readSessionEvents, {
+      sessionId: "session-1",
+      select: { case: "items", value: { itemIds: ["item-1"], afterCursor: 4n } },
+      limit: 50,
+      kinds: [EventKind.ITEM_COMPLETED],
+      view: { bodies: [{ field: BodyField.TOOL_OUTPUT, maxBytes: 4096, prefixBytes: 512 }], windowContext: true },
+    }),
+    rpcInvocation(HistoryService.method.listSessionTurns, {
+      sessionId: "session-1",
+      limit: 20,
+      beforeTurnId: "turn-9",
+    }),
+    rpcInvocation(SessionDispatcherService.method.getDispatch, { commandId: "command-1" }),
+    // A handwritten Action with no proto messages.
+    {
+      group: "history",
+      name: "wait_for_turn",
+      args: { session_id: "session-1", after_cursor: "12", wait_seconds: 15 },
+    },
+    rpcInvocation(HistoryService.method.getSessionSummary, { sessionId: "session-1" }),
+  ])("allows a scoped $group/$name and rejects unknown options", ({ group, name, args }) => {
     const action = identity(group, name);
     expect(appActionRendering.actionOffersCardDecisionButtons(action, args)).toBe(true);
     expect(appActionRendering.actionCompactCardExpands(action, args)).toBe(false);

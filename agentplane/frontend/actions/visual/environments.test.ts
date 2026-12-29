@@ -1,44 +1,39 @@
-import { presentations } from "./presentation_cases";
+import {
+  EnvironmentService,
+  OperatingMode,
+  ReadinessState,
+  ResumeOutcome,
+} from "../../../controlplane/environments/api/environment_service_pb";
+import { presentations, rpcExample } from "./presentation_cases";
+
+const methods = EnvironmentService.method;
+const readyPod = {
+  name: "review-box",
+  uid: "environment-1",
+  configuration: { spec: { backend: { case: "kubernetesPod", value: {} } } },
+  observedState: { operatingMode: OperatingMode.RUNNING, readiness: { state: ReadinessState.READY } },
+} as const;
 
 presentations("environments", [
-  {
-    name: "ListEnvironments",
+  rpcExample(methods.listEnvironments, {
     scopedRead: true,
     compact: ["Up to 12 environments"],
     arguments: { limit: 12 },
-    result: {
-      items: [
-        {
-          name: "review-box",
-          uid: "environment-1",
-          configuration: { spec: { kubernetes_pod: {} } },
-          observed_state: { operating_mode: "OPERATING_MODE_RUNNING", readiness: { state: "READINESS_STATE_READY" } },
-        },
-      ],
-    },
+    result: { items: [readyPod] },
     resultText: "Pod",
     compactCardExpands: false,
-  },
-  {
-    name: "GetEnvironment",
+  }),
+  rpcExample(methods.getEnvironment, {
     scopedRead: true,
     compact: ["UID environment-1"],
-    arguments: { environment_uid: "environment-1" },
-    result: {
-      environment: {
-        name: "review-box",
-        uid: "environment-1",
-        configuration: { spec: { kubernetes_pod: {} } },
-        observed_state: { operating_mode: "OPERATING_MODE_RUNNING", readiness: { state: "READINESS_STATE_READY" } },
-      },
-    },
+    arguments: { environmentUid: "environment-1" },
+    result: { environment: readyPod },
     resultText: "Pod",
     compactCardExpands: false,
-  },
-  {
-    name: "ResumeEnvironment",
-    arguments: { environment_uid: "environment-1", resume_token: "recorded-token" },
-    result: { environment_uid: "environment-1", outcome: "RESUME_OUTCOME_REQUESTED" },
+  }),
+  rpcExample(methods.resumeEnvironment, {
+    arguments: { environmentUid: "environment-1", resumeToken: "recorded-token" },
+    result: { environmentUid: "environment-1", outcome: ResumeOutcome.REQUESTED },
     resultText: "Resume requested",
-  },
+  }),
 ]);
