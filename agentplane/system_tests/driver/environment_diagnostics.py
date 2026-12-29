@@ -173,7 +173,7 @@ async def capture_cleanup_diagnostics(
             ),
             "environment_controller_log": (
                 "logs",
-                "deployment/sessions",
+                "deployment/controlplane",
                 "--all-containers",
                 "--since=10m",
                 "--timestamps",

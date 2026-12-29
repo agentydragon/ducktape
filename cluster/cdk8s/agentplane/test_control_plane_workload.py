@@ -140,7 +140,7 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
     pod = find_resource(docs, "Deployment", session_dispatcher.NAME)["spec"]["template"]["spec"]
     assert pod["automountServiceAccountToken"] is True
     assert "embed_environments" not in settings
-    rules = find_resource(docs, "Role", "sessions-controller")["rules"]
+    rules = find_resource(docs, "Role", "controlplane-controller")["rules"]
     verbs = {v for rule in rules if "pods" in rule["resources"] for v in rule["verbs"]}
     assert {"get", "create", "update"} <= verbs
     assert not any(
@@ -150,9 +150,11 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
 
 
 def test_embedded_management_readiness(staging_manifests: list[dict[str, Any]]) -> None:
-    embedded = mounted_config_yaml(staging_manifests, "sessions", "sessions", environment_controller.CONFIG_FILE_ENV)
+    embedded = mounted_config_yaml(
+        staging_manifests, "controlplane", "controlplane", environment_controller.CONFIG_FILE_ENV
+    )
     assert embedded["metrics_bind_address"] == ":8084"
-    pod = find_resource(staging_manifests, "Deployment", "sessions")["spec"]["template"]["spec"]
+    pod = find_resource(staging_manifests, "Deployment", "controlplane")["spec"]["template"]["spec"]
     container = one(pod["containers"])
     probe = container["readinessProbe"]["exec"]["command"]
     assert "--second-target" not in probe

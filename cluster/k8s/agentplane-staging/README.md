@@ -71,9 +71,9 @@ pins together. Verify fresh Environments after Flux applies either rollback.
 
 ## Sessions and Environments rollout checks
 
-Check the staging root and delivery Kustomization revisions and ready `sessions` EndpointSlices. Both APIs share `sessions:8080`. Verify [per-Environment ownership](../../../agentplane/controlplane/environments/README.md#reconciliation-and-handoff) and [active Session continuity](../../../agentplane/controlplane/README.md#rollout-with-active-sessions).
+Check the staging root and delivery Kustomization revisions and ready `controlplane` EndpointSlices. Both APIs share `controlplane:8080`. During the rename, check the `sessions` compatibility Service resolves to the same ready Pods. Verify [per-Environment ownership](../../../agentplane/controlplane/environments/README.md#reconciliation-and-handoff) and [active Session continuity](../../../agentplane/controlplane/README.md#rollout-with-active-sessions).
 
-For Environment resource metrics changes, reconcile the ConfigMap and network policy, then verify the `sessions` rollout. Settings load at startup. Check the `environments-metrics` Service targets, fresh Resources panel readings and Sessions logs for `Kubernetes host resource query failed`. To disable, remove the staging opt-in and verify the rollout again.
+For Environment resource metrics changes, reconcile the ConfigMap and network policy, then verify the `controlplane` rollout. Settings load at startup. Check the `environments-metrics` Service targets, fresh Resources panel readings and controlplane logs for `Kubernetes host resource query failed`. To disable, remove the staging opt-in and verify the rollout again.
 
 From `environment-runtime` in a fresh disposable Pod Environment, run both read-only RPCs through
 the Environment relay.

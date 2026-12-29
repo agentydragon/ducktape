@@ -398,8 +398,8 @@ async def _write_environment_diagnostics(
     resource, pods, controller_logs, gateway_logs = await asyncio.gather(
         current_environment(),
         kubectl("get", "pods", "-l", f"{ENVIRONMENT_UID_LABEL}={uid}", "-o", "json"),
-        kubectl("logs", "deployment/sessions", "--all-pods=true", "--tail=100", "--since=10m"),
-        kubectl("logs", "deployment/sessions", "--all-pods=true", "--tail=100", "--since=10m"),
+        kubectl("logs", "deployment/controlplane", "--all-pods=true", "--tail=100", "--since=10m"),
+        kubectl("logs", "deployment/controlplane", "--all-pods=true", "--tail=100", "--since=10m"),
     )
     diagnostic["environment_service"] = resource
     diagnostic["environment_pods"] = pods

@@ -818,7 +818,7 @@ def environment() -> Environment:
                 "mcp-edge",
                 "github-observer",
                 "policy-controller",
-                "sessions",
+                "controlplane",
             }
         ),
         central_sampler=CentralSamplerProps(

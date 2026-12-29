@@ -8,13 +8,13 @@ runner-initiated platform routes. Per-path diagrams (session delivery, runner co
 history and browser sync, notifications, actions and egress) and direct API definition links:
 [focused diagrams below](#focused-diagrams).
 
-Sessions serves Dispatcher and gRPC health at `sessions:8080`. The App, Actions and GitHub Observer
+Sessions serves Dispatcher and gRPC health at `controlplane:8080`. The App, Actions and GitHub Observer
 use service SVIDs. The App reads Session activity through `WatchSessions`; Dispatcher atomically
 closes admission when it archives a Session. Sessions uses
 PostgreSQL leases for delivery and `spiffe://agentplane/sessions` for outbound HarnessHost calls.
 
 Environments serves EnvironmentService and the [lifecycle proxy](#environment-control-and-native-sessions)
-at `sessions:8080`. Each Environment Controller replica watches Runtime lifecycle facts for the Environments it owns.
+at `controlplane:8080`. Each Environment Controller replica watches Runtime lifecycle facts for the Environments it owns.
 PostgreSQL records the controller and expiry on each Environment. EnvironmentService answers Get, List and Watch from the `environment_records`
 schema's Environment rows, woken by PostgreSQL notifications. Its mutations and the ownership checks
 behind them use uncached Kubernetes reads. The Runtime proxy routes from the same rows, with Pods and
@@ -30,8 +30,8 @@ assignments from Environments and authenticates the assigned Runtime boots local
 
 Managed Environment CLIs use `AGENTPLANE_ENVIRONMENTS_URL` on the local platform listener. Its
 EnvironmentService route presents the Environment SVID through central CONNECT to
-`sessions:8080`. Managed Session calls use the separately configured
-`AGENTPLANE_SESSIONS_URL` through central CONNECT to `sessions:8080`.
+`controlplane:8080`. Managed Session calls use the separately configured
+`AGENTPLANE_SESSIONS_URL` through central CONNECT to `controlplane:8080`.
 
 Clients verify `spiffe://agentplane/session-dispatcher` for both services. OpenTelemetry retains the service names
 `runner-gateway` and `sandbox-controller`; the standalone gateway uses `runtime-gateway`. The controller's metrics scrape targets the
@@ -121,8 +121,8 @@ flowchart LR
     httpsGateway -->|HTML, assets and service worker| frontend
     httpsGateway -->|API, auth and streams| app
     app -->|App SVID mTLS: health and aggregate journal storage measurement| sampler
-    app -->|App SVID mTLS via sessions:8080: Dispatcher commands, WatchSessions and archive mutations| gw
-    app -->|App SVID mTLS via sessions:8080: EnvironmentService, diagnostics and health| environmentService
+    app -->|App SVID mTLS via controlplane:8080: Dispatcher commands, WatchSessions and archive mutations| gw
+    app -->|App SVID mTLS via controlplane:8080: EnvironmentService, diagnostics and health| environmentService
     app -->|App SVID: operator posts and reads| threads
     actions -->|Actions SVID: delegated Identity| threads
     app -->|service SVID mTLS: History reads| hs
@@ -134,8 +134,8 @@ flowchart LR
     edge -->|public MCP client metadata: gRPC| actions
     notif -->|GitHub watches and events: mTLS| gw
     actions -->|Repository visibility and refresh hints: mTLS| notif
-    actions -->|sessions:8080; Actions SVID mTLS: Session commands; typed envelope for delegation| gw
-    actions -->|sessions:8080; EnvironmentService: Actions SVID mTLS for service-profile Actions; typed delegation for list/get/resume| environmentService
+    actions -->|controlplane:8080; Actions SVID mTLS: Session commands; typed envelope for delegation| gw
+    actions -->|controlplane:8080; EnvironmentService: Actions SVID mTLS for service-profile Actions; typed delegation for list/get/resume| environmentService
     actions -->|Actions SVID mTLS: Session reads; typed envelope for delegation| hs
     app -->|service SVID mTLS: admin reads| egress
     app --> k8s
@@ -162,11 +162,11 @@ flowchart LR
     gw -->|workload resolution, policy watches, mailbox and environment readiness: Sessions SVID mTLS| policy
     environmentService -->|policy watches, EnvironmentReady and workload resolution: Environment Controller SVID mTLS| policy
     policy -->|workload Certificates, native account resources and RBAC reconciliation| k8s
-    policy -->|EnvironmentService GetEnvironment for Environment grants and registrations: Policy Controller SVID mTLS via sessions:8080| environmentService
+    policy -->|EnvironmentService GetEnvironment for Environment grants and registrations: Policy Controller SVID mTLS via controlplane:8080| environmentService
     policy -->|policy, Identities, claims and workload registrations| policydb
     k8s -->|declared Identities, policy records and StoragePools| xprovider
     xprovider -->|PolicyService declarations: provider SVID mTLS| policy
-    xprovider -->|EnvironmentService storage pool RPCs: provider SVID mTLS via sessions:8080| environmentService
+    xprovider -->|EnvironmentService storage pool RPCs: provider SVID mTLS via controlplane:8080| environmentService
     environmentService -->|optional Prometheus instant queries for Environment resources| resource_metrics[Prometheus-compatible metrics endpoint]
     environmentService --> k8s
     environmentService -->|Environment records: EnvironmentService writes them, the controller writes status, all read them, woken by NOTIFY| environmentsdb
@@ -202,7 +202,7 @@ flowchart LR
     guest_agent -.->|guide HTTP via relay| relay
     egress -.->|opaque guide TLS| docsserver
     egress -.->|opaque Action gRPC TLS, verified by the service| actions
-    egress -.->|opaque Environment SVID TLS: EnvironmentService via sessions:8080| environmentService
+    egress -.->|opaque Environment SVID TLS: EnvironmentService via controlplane:8080| environmentService
     runner -.->|OTLP/gRPC telemetry route| sidecar
     sidecar -->|OTLP/gRPC| alloy
     guest -.->|OTLP/gRPC telemetry route| relay
@@ -218,7 +218,7 @@ flowchart LR
     guest_agent -.->|managed CLI History gRPC :3130| relay
     relay -.->|Environment SVID TLS through CONNECT; verifies History SVID| egress
     guest_agent -.->|Session gRPC through HTTPS_PROXY/CONNECT; EnvironmentService gRPC :3130| relay
-    egress -.->|opaque Environment SVID TLS via sessions:8080| gw
+    egress -.->|opaque Environment SVID TLS via controlplane:8080| gw
 
     egress -.->|opaque TLS; Rules verifies SVID :8081| egressRules
     runner -.->|local model configuration gRPC :3130| sidecar
@@ -330,8 +330,8 @@ flowchart LR
     app -->|Session creation + commands| dispatcher
     app -->|plain browser proxy: Dispatch, Session watches and archive mutations: gRPC| dispatcher
     app -->|EnvironmentService exact reader/manager/operator roles: App SVID mTLS| environmentService
-    actions -->|sessions:8080; caller-delegated EnvironmentService list/get/resume; service-profile Actions: Actions SVID mTLS| environmentService
-    actions -->|sessions:8080; Actions SVID mTLS: Session commands; typed envelope for delegation| dispatcher
+    actions -->|controlplane:8080; caller-delegated EnvironmentService list/get/resume; service-profile Actions: Actions SVID mTLS| environmentService
+    actions -->|controlplane:8080; Actions SVID mTLS: Session commands; typed envelope for delegation| dispatcher
     actions -->|Actions SVID mTLS: Session reads; typed envelope for delegation| history
     app -->|EnvironmentService: inventory + on-demand diagnostics| environmentService
     dispatcher -->|EnvironmentService inventory and WakeEnvironment| environmentService
@@ -349,8 +349,8 @@ flowchart LR
     guest -.->|Session gRPC over HTTPS_PROXY/CONNECT; EnvironmentService gRPC :3130| relay
     sidecar -.->|mTLS proxy hop and CONNECT| egress
     relay -.->|mTLS proxy hop and CONNECT| egress
-    egress -.->|Opaque Runner SVID TLS to sessions:8080| rpc
-    egress -.->|Environment SVID TLS to sessions:8080| environmentService
+    egress -.->|Opaque Runner SVID TLS to controlplane:8080| rpc
+    egress -.->|Environment SVID TLS to controlplane:8080| environmentService
     rpc -->|Method-authorized Session calls| dispatcher
 ```
 
@@ -415,11 +415,11 @@ paths admit workload or exact service SVIDs only.
 ```mermaid
 flowchart LR
     app[App service] -->|service mTLS: read, manage and direct create grants| environments[EnvironmentService]
-    actions[Action service] -->|sessions:8080; direct service mTLS: subscribed Action events and service-profile Actions| dispatcher[Dispatcher / Sessions role]
-    actions -->|sessions:8080; service mTLS + typed Identity envelope: session delegation| dispatcher
+    actions[Action service] -->|controlplane:8080; direct service mTLS: subscribed Action events and service-profile Actions| dispatcher[Dispatcher / Sessions role]
+    actions -->|controlplane:8080; service mTLS + typed Identity envelope: session delegation| dispatcher
     actions -->|service mTLS: service-profile reads or typed Identity envelope| history[History]
-    actions -->|sessions:8080; direct service mTLS: service-profile Actions| environments
-    actions -->|sessions:8080; service mTLS + typed Identity envelope: session delegation| environments
+    actions -->|controlplane:8080; direct service mTLS: service-profile Actions| environments
+    actions -->|controlplane:8080; service mTLS + typed Identity envelope: session delegation| environments
     dispatcher -->|HarnessHost| gateway[Runtime Gateway]
     controller[Environment Controller service] -->|controller methods| proxy[Environments lifecycle proxy]
     sampler[Central sampler service] -->|Executor| gateway
@@ -908,6 +908,6 @@ a pinned image before configuration grants it to Actions; caller activation foll
 
 ```mermaid
 flowchart LR
-    actions[Actions] -->|sessions:8080; service SVID plus typed Action delegation| env[EnvironmentService]
+    actions[Actions] -->|controlplane:8080; service SVID plus typed Action delegation| env[EnvironmentService]
     env -->|effective Identity resume grant and token| lifecycle[Guarded lifecycle update]
 ```

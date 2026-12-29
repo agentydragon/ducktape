@@ -15,12 +15,12 @@ from agentplane.system_tests.driver.environment import Environments
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.testing.retry import assertion_attempts
 
-_DEPLOYMENT = "deployment/sessions"
+_DEPLOYMENT = "deployment/controlplane"
 _OVERLAP_SECONDS = 90
 
 
 async def _ready_template_hashes(cluster: Cluster) -> set[str]:
-    pods = json.loads(await cluster.kubectl("get", "pods", "-l", "app.kubernetes.io/name=sessions", "-o", "json"))
+    pods = json.loads(await cluster.kubectl("get", "pods", "-l", "app.kubernetes.io/name=controlplane", "-o", "json"))
     return {
         pod["metadata"]["labels"]["pod-template-hash"]
         for pod in pods["items"]
@@ -59,7 +59,7 @@ async def _roll_with_overlap(cluster: Cluster) -> None:
         "wait",
         "pods",
         "-l",
-        f"app.kubernetes.io/name=sessions,pod-template-hash={before}",
+        f"app.kubernetes.io/name=controlplane,pod-template-hash={before}",
         "--for=delete",
         "--timeout=120s",
     )

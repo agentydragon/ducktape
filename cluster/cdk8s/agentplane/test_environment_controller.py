@@ -62,7 +62,7 @@ def _environments_grpc_target(staging_manifests: list[dict[str, Any]]) -> str:
 def test_environments_monitor_scrapes_the_controllers_metrics_listener(
     staging_manifests: list[dict[str, Any]], controller_settings: Settings
 ) -> None:
-    monitor = find_resource(staging_manifests, "ServiceMonitor", "environment-controller")
+    monitor = find_resource(staging_manifests, "ServiceMonitor", "controlplane")
     selector = monitor["spec"]["selector"]["matchLabels"]
     service = one(
         doc
@@ -173,7 +173,7 @@ def test_controller_and_runtime_policies_admit_the_runtime_listener(staging_mani
 
 
 def test_controller_rbac_needs_no_lease_access(staging_manifests: list[dict[str, Any]]) -> None:
-    role = find_resource(staging_manifests, "Role", "sessions-controller")
+    role = find_resource(staging_manifests, "Role", "controlplane-controller")
     resources = {resource for rule in role["rules"] for resource in rule["resources"]}
     assert "services" not in resources
     assert "leases" not in resources
@@ -225,7 +225,7 @@ def test_actions_environment_peer_shares_dispatcher_listener(
     assert peer.HasField("tls")
     assert receiver.HasField("service_delegation")
     assert peer.tls.client_uri in {actor.spiffe_id for actor in receiver.service_delegation.actors}
-    certificate = find_resource(staging_manifests, "Certificate", "sessions-workload")
+    certificate = find_resource(staging_manifests, "Certificate", "controlplane-workload")
     assert certificate["spec"]["uris"] == [peer.tls.server_uri]
     client_certificate = find_resource(staging_manifests, "Certificate", f"{actions.NAME}-workload")
     assert client_certificate["spec"]["uris"] == [peer.tls.client_uri]
@@ -312,7 +312,7 @@ def test_app_environment_peer_matches_receiver_and_mounted_service_identity(
     settings = ParseDict(mounted_settings.app(staging_manifests), app_config.Settings())
     peer = settings.environment_service
     assert peer.target == _environments_grpc_target(staging_manifests)
-    certificate = find_resource(staging_manifests, "Certificate", "sessions-workload")
+    certificate = find_resource(staging_manifests, "Certificate", "controlplane-workload")
     assert certificate["spec"]["uris"] == [peer.tls.server_uri]
     app_certificate = find_resource(staging_manifests, "Certificate", f"{app.NAME}-workload")
     assert app_certificate["spec"]["uris"] == [peer.tls.client_uri]
@@ -328,7 +328,7 @@ def test_app_environment_peer_matches_receiver_and_mounted_service_identity(
 def test_environment_receiver_can_watch_policy_and_mutate_only_desired_state(
     staging_manifests: list[dict[str, Any]],
 ) -> None:
-    rules = find_resource(staging_manifests, "Role", "sessions-controller")["rules"]
+    rules = find_resource(staging_manifests, "Role", "controlplane-controller")["rules"]
 
     def verbs(group: str, resource: str) -> set[str]:
         return {

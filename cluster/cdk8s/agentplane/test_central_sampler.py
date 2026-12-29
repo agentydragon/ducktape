@@ -81,7 +81,7 @@ def test_history_export_destination_metrics(staging_manifests: list[dict[str, An
     [
         ("app", True),
         ("llm-ingress", True),
-        ("sessions", True),
+        ("controlplane", True),
         # A ServiceMonitor already scrapes the standard Go and process collectors from these `/metrics`.
         ("mcp-edge", False),
         ("policy-controller", False),
@@ -245,7 +245,7 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     sampler_policy = find_resource(staging_manifests, "CiliumNetworkPolicy", central_sampler.NAME)["spec"]
     assert not _admits(sampler_policy, source=session_dispatcher.NAME, port=8080)
     assert _admits(
-        find_resource(staging_manifests, "CiliumNetworkPolicy", "sessions-sampler")["spec"],
+        find_resource(staging_manifests, "CiliumNetworkPolicy", "controlplane-sampler")["spec"],
         source=session_dispatcher.NAME,
         port=central_sampler.PORT,
     )

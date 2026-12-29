@@ -32,7 +32,7 @@ def test_pod_bootstrap_only_starts_the_fixture_database_with_all_its_images() ->
     }
     secret = {"kind": "Secret"}
     certificate = {"kind": "Certificate"}
-    service = {"kind": "Deployment", "metadata": {"namespace": NAMESPACE, "name": "sessions"}}
+    service = {"kind": "Deployment", "metadata": {"namespace": NAMESPACE, "name": "controlplane"}}
     other = {"kind": "Deployment", "metadata": {"namespace": "other", "name": "postgres"}}
     job = {"kind": "Job"}
     early, later = stack._pod_bootstrap([secret, service, database, other, job, certificate], NAMESPACE)

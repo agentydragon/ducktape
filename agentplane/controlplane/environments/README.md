@@ -1,6 +1,6 @@
 # Environments
 
-Environments serves EnvironmentService on every replica at `sessions:8080`, using the
+Environments serves EnvironmentService on every replica at `controlplane:8080`, using the
 Session Dispatcher server SVID; each Environment has one owner for reconciliation and Runtime observation.
 [Serving contract](SPEC.md#environmentservice-listener). App and Actions use service SVIDs. Actions preserves effective-Identity delegation for list/get/resume. Managed Environment CLIs use the dedicated local route. Dispatcher uses the local API for inventory and automatic wake. `wake_executors` grants `WakeEnvironment` to exact service SVIDs. `wake_service_callers` names the service requesters it accepts.
 

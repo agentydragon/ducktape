@@ -43,7 +43,7 @@ def egress(docs: Sequence[Document]) -> Document:
 def environments(docs: Sequence[Document]) -> Document:
     # Disposable clusters can still run a standalone controller.
     standalone = any(doc["kind"] == "Deployment" and doc["metadata"]["name"] == "environments" for doc in docs)
-    workload = "environments" if standalone else "sessions"
+    workload = "environments" if standalone else "controlplane"
     return mounted_config_yaml(docs, workload, workload, ENVIRONMENTS_CONFIG_FILE_ENV)
 
 
@@ -68,4 +68,4 @@ def policy_controller(docs: Sequence[Document]) -> Document:
 
 
 def sessions(docs: Sequence[Document]) -> Document:
-    return mounted_config_yaml(docs, "sessions", "sessions", SESSIONS_CONFIG_FILE_ENV)
+    return mounted_config_yaml(docs, "controlplane", "controlplane", SESSIONS_CONFIG_FILE_ENV)

@@ -13,7 +13,7 @@ from agentplane.system_tests.driver.native_auth import NATIVE_CLIENT_SVID_SECRET
 from agentplane.system_tests.driver.port_forward import PortForward, async_port_forward
 from agentplane.system_tests.driver.tls import service_svid_credentials
 
-SERVICE = "sessions"
+SERVICE = "controlplane"
 
 
 @dataclass(frozen=True)
