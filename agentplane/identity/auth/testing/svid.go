@@ -1,5 +1,5 @@
-// Package workloadauthtesting creates live Sandbox workload credentials: the Pod on an envtest API server, and its
-// Sandbox's registration in a PolicyService fixture.
+// Package workloadauthtesting creates live Environment workload credentials: the Pod on an envtest API server, and its
+// Environment's registration in a PolicyService fixture.
 package workloadauthtesting
 
 import (
@@ -17,20 +17,20 @@ import (
 )
 
 type Workload struct {
-	// Policy holds the Sandbox's registration.
+	// Policy holds the Environment's registration.
 	Policy *policyservice.Fixture
 	// Environment identifies the Environment hosting the workload. An EnvironmentService fixture can seed
 	// its own record with this identity.
 	Environment metav1.ObjectMeta
 	Identity    auth.Identity
-	// Record is the Sandbox's registration as last written, issued and accepted for the Pod.
+	// Record is the Environment's registration as last written, issued and accepted for the Pod.
 	Record    *registration.Registration
 	Principal auth.Principal
 	Subject   auth.IdentityPrincipal
 	URI       string
 }
 
-// NewWorkload creates a Sandbox's Pod, and registers the Sandbox's credential in policy for a new Identity created
+// NewWorkload creates an Environment's Pod, and registers the Environment's credential in policy for a new Identity created
 // through policy. Principal is the separate ServiceAccount identity a TokenReview of that Pod proves. No
 // controller, issuer or kubelet runs.
 func NewWorkload(t *testing.T, api *kubeapiserver.Server, policy *policyservice.Fixture, namespace, name string) Workload {
@@ -84,7 +84,7 @@ func (w Workload) Issue(t *testing.T, id string) string {
 	return uri
 }
 
-// Update writes Record's subject and binding, as the Sandbox's requester would. Leaving an accepted binding clears
+// Update writes Record's subject and binding, as the Environment's requester would. Leaving an accepted binding clears
 // the issued credential.
 func (w Workload) Update(t *testing.T) {
 	t.Helper()
@@ -101,7 +101,7 @@ func (w Workload) Reregister(t *testing.T) {
 	w.Policy.RegisterWorkload(t, w.Record)
 }
 
-// Revoke revokes the registration, as deleting its Sandbox does.
+// Revoke revokes the registration, as deleting its Environment does.
 func (w Workload) Revoke(t *testing.T) {
 	t.Helper()
 	w.Policy.RevokeWorkload(t, w.Record.Namespace, w.Record.Name)
@@ -114,8 +114,8 @@ func (w Workload) SVIDResolver(t *testing.T, namespaces []string, identities aut
 	return w.Policy.SVIDResolver(t, namespaces, identities)
 }
 
-// NewWorkloadForIdentity creates a Sandbox credential in policy for an explicitly supplied existing Identity. It
-// preserves that Identity when creating another Sandbox incarnation under the same name.
+// NewWorkloadForIdentity creates an Environment credential in policy for an explicitly supplied existing Identity. It
+// preserves that Identity when creating another Environment incarnation under the same name.
 func NewWorkloadForIdentity(t *testing.T, api *kubeapiserver.Server, policy *policyservice.Fixture, namespace, name string, identity auth.Identity) Workload {
 	t.Helper()
 	if identity.Name == "" || identity.UID == "" {

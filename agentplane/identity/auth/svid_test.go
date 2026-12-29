@@ -82,7 +82,7 @@ func TestSVIDResolvesAStandingWorkloadWithoutAPod(t *testing.T) {
 // Identity is the incarnation the record names.
 func TestSVIDResolvesAnIdentitySubject(t *testing.T) {
 	policy := policyservice.New(t, testPolicyNamespace, peertls.SessionsURI)
-	workload := workloadauthtesting.NewWorkload(t, api, policy, "svid-"+uuid.NewString(), "sandbox-"+uuid.NewString())
+	workload := workloadauthtesting.NewWorkload(t, api, policy, "svid-"+uuid.NewString(), "environment-"+uuid.NewString())
 	leaf := &x509.Certificate{URIs: []*url.URL{mustURL(t, workload.URI)}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
 	svids := workload.SVIDResolver(t, []string{workload.Environment.Namespace}, policy.View())
 	if got, err := svids.ResolveVerifiedLeaf(t.Context(), leaf); err != nil || got != workload.Subject {
@@ -114,7 +114,7 @@ func TestSVIDRefusesRevokedOrIncompleteWorkloads(t *testing.T) {
 		{"rotated credential", func(t *testing.T, _ *policyservice.Fixture, w workloadauthtesting.Workload, _ *x509.Certificate) {
 			w.Issue(t, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
 		}},
-		{"Sandbox URI form", func(_ *testing.T, _ *policyservice.Fixture, w workloadauthtesting.Workload, c *x509.Certificate) {
+		{"Environment Runtime URI form", func(_ *testing.T, _ *policyservice.Fixture, w workloadauthtesting.Workload, c *x509.Certificate) {
 			c.URIs[0].Path = "/environment-runtime/" + w.Record.Namespace + "/" + string(w.Environment.UID) + "/" + w.Record.Status.CredentialID
 		}},
 		{"cleared binding", func(t *testing.T, _ *policyservice.Fixture, w workloadauthtesting.Workload, _ *x509.Certificate) {
@@ -163,7 +163,7 @@ func mustURL(t *testing.T, raw string) *url.URL {
 func svidWorkload(t *testing.T) (*policyservice.Fixture, workloadauthtesting.Workload, *x509.Certificate) {
 	t.Helper()
 	policy := policyservice.New(t, testPolicyNamespace, peertls.SessionsURI)
-	workload := workloadauthtesting.NewWorkload(t, api, policy, "svid-"+uuid.NewString(), "sandbox-"+uuid.NewString())
+	workload := workloadauthtesting.NewWorkload(t, api, policy, "svid-"+uuid.NewString(), "environment-"+uuid.NewString())
 	leaf := &x509.Certificate{URIs: []*url.URL{mustURL(t, workload.URI)}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
 	return policy, workload, leaf
 }
