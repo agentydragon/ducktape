@@ -340,7 +340,7 @@ def mount_settings(
         ),
         runner_gateway_tls=client.client_tls(environment_service.server_uri(), client_uri=ENVIRONMENT_CONTROLLER_URI),
         runner_security=client.mtls(),
-        # The Environment controller SVID maps to the `sandbox` claim kind in claim_owner_kinds (policy_controller.py).
+        # The Environment controller SVID maps to the `environment` claim kind in claim_owner_kinds (policy_controller.py).
         identity_claims=config_pb2.IdentityClaims(
             enabled=config_pb2.IdentityClaims.Enabled(
                 request_timeout=Duration(seconds=5), sync_interval=Duration(seconds=60)

@@ -139,7 +139,7 @@ class PolicyController(Construct):
             policy_manager_services=sorted(policy_manager_services),
             # Each owner claims the Identities its objects name; the Dispatcher uses the gateway Sessions SVID.
             claim_owner_kinds={
-                ENVIRONMENT_CONTROLLER_URI: config_pb2.CLAIM_OWNER_KIND_SANDBOX,
+                ENVIRONMENT_CONTROLLER_URI: config_pb2.CLAIM_OWNER_KIND_ENVIRONMENT,
                 SESSIONS_URI: config_pb2.CLAIM_OWNER_KIND_SESSION,
                 MCP_EDGE_URI: config_pb2.CLAIM_OWNER_KIND_CONNECTION,
             },
