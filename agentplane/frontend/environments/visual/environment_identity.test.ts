@@ -2,15 +2,9 @@ import { expect } from "playwright/test";
 import type { Page } from "playwright";
 import { vi } from "vitest";
 import { appMount, desktop, mobile, visual } from "../../../../testing/frontend_visual/visual_page";
-import type * as identityControls from "./environment_identity_controls";
+import type {} from "./environment_identity.fixture";
 
 vi.setConfig({ testTimeout: 30000 });
-
-declare global {
-  interface Window {
-    identityControls: typeof identityControls;
-  }
-}
 
 async function identityPanel(page: Page, state: "ready" | "suspended") {
   await page.evaluate(

@@ -1,13 +1,8 @@
 import { expect } from "playwright/test";
 import { vi } from "vitest";
 import { appMount, scrollIntoView, visual, desktop } from "../../../../testing/frontend_visual/visual_page";
-import type * as Controls from "./environment_launch_controls";
+import type {} from "./environment_launch.fixture";
 
-declare global {
-  interface Window {
-    launch: typeof Controls;
-  }
-}
 vi.setConfig({ testTimeout: 60000 });
 
 const mount = appMount((route) => window.launch.mountApp(route));

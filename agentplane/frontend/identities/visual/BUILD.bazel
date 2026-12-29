@@ -10,8 +10,7 @@ typed_lint_sources(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["identity_cleanup_controls.ts"],
-    expose = "cleanup",
+    srcs = ["identity_cleanup.fixture.ts"],
     suite = "identity_cleanup",
     title = "identity cleanup",
     deps = ["//agentplane/frontend/testing:visual_app"],

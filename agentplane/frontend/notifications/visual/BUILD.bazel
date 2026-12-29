@@ -10,8 +10,7 @@ typed_lint_sources(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["notifications_controls.tsx"],
-    expose = "notificationControls",
+    srcs = ["notifications.fixture.tsx"],
     suite = "notifications",
     title = "notification diagnostics",
     deps = [

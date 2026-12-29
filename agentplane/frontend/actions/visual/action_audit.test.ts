@@ -9,16 +9,11 @@ import {
   visual,
   waitForStable,
 } from "../../../../testing/frontend_visual/visual_page";
-import type * as Controls from "./action_audit_controls";
+import type {} from "./action_audit.fixture";
 
-declare global {
-  interface Window {
-    audit: typeof Controls;
-  }
-}
 vi.setConfig({ testTimeout: 60000 });
 
-async function actions(page: Page, ...flags: Parameters<(typeof Controls)["setFlag"]>[0][]) {
+async function actions(page: Page, ...flags: Parameters<Window["audit"]["setFlag"]>[0][]) {
   if (!flags.length) flags.push("pendingActions");
   await page.evaluate((flags) => {
     const a = window.audit;

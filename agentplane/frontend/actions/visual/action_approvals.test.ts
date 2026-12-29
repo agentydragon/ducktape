@@ -2,16 +2,11 @@ import type { Locator, Page } from "playwright";
 import { expect } from "playwright/test";
 import { vi } from "vitest";
 import { desktop, mobile, visual, waitForStable } from "../../../../testing/frontend_visual/visual_page";
-import type * as Controls from "./action_approvals_controls";
+import type {} from "./action_approvals.fixture";
 
-declare global {
-  interface Window {
-    approvals: typeof Controls;
-  }
-}
 vi.setConfig({ testTimeout: 60000 });
 
-async function thread(page: Page, flag: Parameters<(typeof Controls)["setFlag"]>[0], long = false) {
+async function thread(page: Page, flag: Parameters<Window["approvals"]["setFlag"]>[0], long = false) {
   await page.evaluate(
     ({ flag, long }) => {
       const a = window.approvals;

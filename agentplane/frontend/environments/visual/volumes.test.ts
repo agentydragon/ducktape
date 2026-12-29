@@ -1,13 +1,8 @@
 import { expect } from "playwright/test";
 import { vi } from "vitest";
 import { appMount, visual, mobile } from "../../../../testing/frontend_visual/visual_page";
-import type * as Controls from "./volumes_controls";
+import type {} from "./volumes.fixture";
 
-declare global {
-  interface Window {
-    volumes: typeof Controls;
-  }
-}
 vi.setConfig({ testTimeout: 60000 });
 
 const mount = appMount((route) => window.volumes.mountApp(route));

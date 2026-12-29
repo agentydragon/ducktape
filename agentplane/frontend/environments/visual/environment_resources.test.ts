@@ -2,13 +2,8 @@ import { expect } from "playwright/test";
 import type { Page } from "playwright";
 import { vi } from "vitest";
 import { appMount, visual, desktop, mobile } from "../../../../testing/frontend_visual/visual_page";
-import type * as Controls from "./environment_resources_controls";
+import type {} from "./environment_resources.fixture";
 
-declare global {
-  interface Window {
-    resourcesControls: typeof Controls;
-  }
-}
 vi.setConfig({ testTimeout: 60000 });
 
 const mount = appMount((route) => window.resourcesControls.mountApp(route));

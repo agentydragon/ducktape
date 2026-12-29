@@ -2,15 +2,9 @@ import { desktop, mobile, visual, waitForStable } from "../../../../testing/fron
 import { vi } from "vitest";
 import { expect } from "playwright/test";
 import type { Page } from "playwright";
-import type * as NotificationControls from "./notifications_controls";
+import type {} from "./notifications.fixture";
 
 vi.setConfig({ testTimeout: 45000 });
-
-declare global {
-  interface Window {
-    notificationControls: typeof NotificationControls;
-  }
-}
 
 const acceptedAction = "Action d49b85b5-849f-4e7d-a644-d4a8b8c16127 · accepted · no current source error";
 const covered = "Notice covered through #7 · 2 awaiting notice below";

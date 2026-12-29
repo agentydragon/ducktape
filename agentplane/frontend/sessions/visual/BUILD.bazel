@@ -144,8 +144,7 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["history_connection_controls.ts"],
-    expose = "historyControls",
+    srcs = ["history_connection.fixture.ts"],
     suite = "history_connection",
     title = "history",
     deps = [
@@ -169,8 +168,7 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["session_archive_controls.ts"],
-    expose = "archiveControls",
+    srcs = ["session_archive.fixture.ts"],
     suite = "session_archive",
     title = "session archive",
     deps = [
@@ -180,8 +178,7 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["session_inventory_controls.ts"],
-    expose = "inventory",
+    srcs = ["session_inventory.fixture.ts"],
     suite = "session_inventory",
     title = "session inventory",
     deps = [
@@ -193,8 +190,7 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["session_dispatcher_controls.ts"],
-    expose = "dispatcher",
+    srcs = ["session_dispatcher.fixture.ts"],
     suite = "session_dispatcher",
     title = "session dispatcher",
     deps = [

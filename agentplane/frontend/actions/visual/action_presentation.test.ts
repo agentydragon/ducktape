@@ -2,13 +2,8 @@ import type { Locator, Page } from "playwright";
 import { expect } from "playwright/test";
 import { vi } from "vitest";
 import { desktop, visual } from "../../../../testing/frontend_visual/visual_page";
-import type * as Controls from "./action_presentation_controls";
+import type {} from "./action_presentation.fixture";
 
-declare global {
-  interface Window {
-    presentation: typeof Controls;
-  }
-}
 vi.setConfig({ testTimeout: 60000 });
 
 type Example = { group: string; name: string; args: Record<string, string | number | boolean | string[]> };

@@ -1,7 +1,7 @@
 import { desktop, mobile, visual } from "../../../../testing/frontend_visual/visual_page";
 import { vi } from "vitest";
 import { expect } from "playwright/test";
-import type * as HistoryControls from "./history_connection_controls";
+import type {} from "./history_connection.fixture";
 
 import type { Page } from "playwright";
 import type { FixtureSyncState } from "../../testing/fixture_history_sync";
@@ -19,12 +19,6 @@ function mountHistory(page: Page, session: "idle" | "running", state: FixtureSyn
     },
     { session, state, age }
   );
-}
-
-declare global {
-  interface Window {
-    historyControls: typeof HistoryControls;
-  }
 }
 
 visual("test_session_waiting[mobile]", mobile, async (page, capture) => {

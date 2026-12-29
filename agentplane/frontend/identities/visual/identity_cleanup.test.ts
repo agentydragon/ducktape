@@ -2,13 +2,8 @@ import { expect } from "playwright/test";
 import type { Page } from "playwright";
 import { vi } from "vitest";
 import { appMount, visual, desktop } from "../../../../testing/frontend_visual/visual_page";
-import type * as Controls from "./identity_cleanup_controls";
+import type {} from "./identity_cleanup.fixture";
 
-declare global {
-  interface Window {
-    cleanup: typeof Controls;
-  }
-}
 vi.setConfig({ testTimeout: 60000 });
 
 const mount = appMount((route) => window.cleanup.mountApp(route));

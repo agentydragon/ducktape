@@ -2,13 +2,8 @@ import { expect } from "playwright/test";
 import type { Page } from "playwright";
 import { vi } from "vitest";
 import { appMount, visual, waitForStable } from "../../../../testing/frontend_visual/visual_page";
-import type * as Controls from "./policy_bindings_controls";
+import type {} from "./policy_bindings.fixture";
 
-declare global {
-  interface Window {
-    bindings: typeof Controls;
-  }
-}
 vi.setConfig({ testTimeout: 60000 });
 
 const mount = appMount((route) => window.bindings.mountApp(route));

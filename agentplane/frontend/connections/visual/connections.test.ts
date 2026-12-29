@@ -9,13 +9,8 @@ import {
   desktop,
   mobile,
 } from "../../../../testing/frontend_visual/visual_page";
-import type * as Controls from "./connections_controls";
+import type {} from "./connections.fixture";
 
-declare global {
-  interface Window {
-    connections: typeof Controls;
-  }
-}
 vi.setConfig({ testTimeout: 60000 });
 
 const mount = appMount((route) => window.connections.mountApp(route));
