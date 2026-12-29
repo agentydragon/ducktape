@@ -11,8 +11,9 @@ changes generated accessors.
   [Runtime](../env/runtime/internal/coordinator/forward.go) and
   [Runtime Gateway](../controlplane/environments/runtimeproxy/forwarding/executor.go) attach this status
   detail. The [sampler](../sampler/internal/executor/transport/incarnation_fence.go)
-  compares it with the destination UID before rebinding. Keep the message's full
-  name: changing it also changes the type URL inside the gRPC status.
+  checks the destination UID before rebinding and accepts both this type URL and
+  `EnvironmentIncarnationChanged`. Deploy that reader before switching either writer.
+  Retain the old type until no running Runtime sends it.
 
 ## Check independently before changing names
 
