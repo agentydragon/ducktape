@@ -1,4 +1,4 @@
-// Package identityclaims is the one client through which an object owner (the Sandbox Controller, the Session
+// Package identityclaims is the one client through which an object owner (the Environment Controller, the Session
 // Dispatcher, the MCP edge) claims the Identity incarnation its objects name, so that PolicyService refuses to
 // delete the Identity while the object exists (agentplane/policy/SPEC.md, "Identity claims").
 //
@@ -48,7 +48,7 @@ type Claims interface {
 	Sync(ctx context.Context, list func(ctx context.Context) ([]Claim, error)) ([]Claim, error)
 }
 
-// Claim is one claimed object: the Identity incarnation it names and the owner's key for the object (Sandbox
+// Claim is one claimed object: the Identity incarnation it names and the owner's key for the object (Environment
 // `namespace/name/uid`, Session ID or Connection ID).
 type Claim struct {
 	Identity auth.Identity

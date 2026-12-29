@@ -51,7 +51,7 @@ func ValidOwnership(record Ownership) bool {
 	return owner == nil || (len(record.GetOwnerReferences()) == 0 && canonicaluuid.Valid(owner.GetUid()))
 }
 
-// ValidGrantOwnership also rejects retired Sandbox references on sets and
+// ValidGrantOwnership also rejects retired Environment references on sets and
 // bindings. A matching Identity label does not authorize a retired grant.
 func ValidGrantOwnership(record Ownership) bool {
 	return ValidOwnership(record) && !slices.ContainsFunc(record.GetOwnerReferences(), func(ref *kubernetespb.OwnerReference) bool {

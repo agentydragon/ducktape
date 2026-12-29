@@ -43,7 +43,7 @@ type Service struct {
 	// claimOwners are the owner services' SPIFFE IDs: only the claim methods. A claim's owner kind comes from
 	// the caller's entry here, never from a request field.
 	claimOwners map[string]ClaimOwnerKind
-	// environments answers the Sandbox checks; nil when this Policy Controller reads no Environments.
+	// environments answers the Environment checks; nil when this Policy Controller reads no Environments.
 	environments EnvironmentReader
 }
 
@@ -78,7 +78,7 @@ func ValidateClaimOwners(claimOwners map[string]ClaimOwnerKind) error {
 	return nil
 }
 
-// New serves PolicyService from the database. Nil environments disable the Sandbox checks.
+// New serves PolicyService from the database. Nil environments disable the Environment checks.
 func New(
 	namespace string,
 	workloadNamespaces []string,
@@ -281,7 +281,7 @@ func (s *Service) Methods() (auth.Methods, error) {
 	return methods, nil
 }
 
-var errEnvironmentEvidenceUnavailable = status.Error(codes.Unavailable, "live Sandbox evidence is unavailable")
+var errEnvironmentEvidenceUnavailable = status.Error(codes.Unavailable, "live Environment evidence is unavailable")
 
 func (s *Service) requireReader(ctx context.Context) error {
 	admitted, err := auth.Admitted(ctx)

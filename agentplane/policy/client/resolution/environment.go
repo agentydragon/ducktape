@@ -28,7 +28,7 @@ func CheckEnvironment(rule *resourcepb.EnvironmentAccess, allowNames bool) error
 	}
 	for i, selector := range rule.Environments {
 		if selector.Sandbox == nil && selector.BoundIdentity == nil {
-			return fmt.Errorf("environments[%d] must name a Sandbox or a bound Identity", i)
+			return fmt.Errorf("environments[%d] must name an Environment or a bound Identity", i)
 		}
 		if slices.Contains(rule.Operations, resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION) && selector.Sandbox != nil && selector.BoundIdentity == nil {
 			return fmt.Errorf("environments[%d].sandbox must also name boundIdentity for bind_session", i)

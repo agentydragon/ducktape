@@ -57,7 +57,7 @@ func fixture(t *testing.T, objects ...any) (policyClients, *serviceState) {
 	return fixtureWithWriters(t, []string{peertls.AppURI}, objects...)
 }
 
-// newTestService seeds PolicyService's database and the Sandboxes served by testEnvironments.
+// newTestService seeds PolicyService's database and the Environments served by testEnvironments.
 func newTestService(t *testing.T, readers, writers []string, objects ...any) (*Service, auth.Methods, *serviceState) {
 	t.Helper()
 	return newTestServiceWithRoles(t, readers, writers, nil, objects...)
@@ -424,13 +424,13 @@ func TestRevokeRejectsStaleOrOwnedBindings(t *testing.T) {
 			storedBinding(item).Labels = map[string]string{fluxKustomizationNameLabel: "agentplane-staging"}
 			return item
 		}},
-		{name: "Sandbox controller owned", binding: func() *identitystore.PolicyRecord {
+		{name: "Environment controller owned", binding: func() *identitystore.PolicyRecord {
 			item := operatorBinding(uid)
 			storedBinding(item).EnvironmentOwner.ControllerManaged = true
 			return item
 		}},
-		{name: "another Sandbox incarnation", binding: func() *identitystore.PolicyRecord { return operatorBinding(uuid.NewString()) }},
-		{name: "Identity owned, no Sandbox owner", binding: func() *identitystore.PolicyRecord {
+		{name: "another Environment incarnation", binding: func() *identitystore.PolicyRecord { return operatorBinding(uuid.NewString()) }},
+		{name: "Identity owned, no Environment owner", binding: func() *identitystore.PolicyRecord {
 			item := binding("operator-grant", "worker", "base")
 			storedBinding(item).Spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: "agent-worker"}}}
 			storedBinding(item).Labels = map[string]string{resolution.IdentityUIDLabel: "uid-agent-worker"}
@@ -1074,7 +1074,7 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 		Namespace: environment.namespace, Name: environment.name, EnvironmentUid: oldUID, Subject: &identitypb.Identity{Uid: identity.Uid},
 	}}
 	_, err = provisioner.EnsureWorkloadRegistration(ctx, spec)
-	wantCode(t, "replaced Sandbox cannot register", err, codes.NotFound)
+	wantCode(t, "replaced Environment cannot register", err, codes.NotFound)
 	spec.Owner.EnvironmentUid = environmentUID
 	environment.identityUID = oldUID
 	state.environments.record(environment)
@@ -1083,11 +1083,11 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	environment.identityUID = subject.UID
 	state.environments.record(environment)
 	_, err = boxes.EnsureWorkloadRegistration(ctx, spec)
-	wantCode(t, "Actions cannot write Sandbox namespace", err, codes.PermissionDenied)
+	wantCode(t, "Actions cannot write Environment namespace", err, codes.PermissionDenied)
 	_, err = proxy.EnsureWorkloadRegistration(ctx, spec)
 	wantCode(t, "proxy is not a workload writer", err, codes.PermissionDenied)
 	if response, err := provisioner.EnsureWorkloadRegistration(ctx, spec); err != nil || response.GetPending() == nil {
-		t.Fatalf("register existing Sandbox = %v, %v", response, err)
+		t.Fatalf("register existing Environment = %v, %v", response, err)
 	}
 	// An old pass must not unbind or revoke an in-place successor.
 	inspect := &policypb.InspectWorkloadRegistrationRequest{Owner: spec.Owner}
@@ -1108,15 +1108,15 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = provisioner.RevokeWorkloadRegistration(ctx, &policypb.RevokeWorkloadRegistrationRequest{Owner: spec.Owner, RecordUid: seen.RecordUid, ExpectedResourceVersion: seen.ResourceVersion})
-	wantCode(t, "stale Sandbox revoke", err, codes.Aborted)
+	wantCode(t, "stale Environment revoke", err, codes.Aborted)
 	if current, err := provisioner.InspectWorkloadRegistration(ctx, inspect); err != nil || current.GetRequestedPodUid() != newUID {
 		t.Fatalf("lost new binding: %v %v", current, err)
 	}
-	// A deleting Sandbox's Environment Runtime runs once more to seal its Sessions, so its
+	// A deleting Environment's Environment Runtime runs once more to seal its Sessions, so its
 	// controller still registers until teardown.
 	state.environments.requestDeletion(environment)
 	if response, err := provisioner.EnsureWorkloadRegistration(ctx, spec); err != nil || response.GetPending() == nil {
-		t.Fatalf("register deleting Sandbox = %v, %v", response, err)
+		t.Fatalf("register deleting Environment = %v, %v", response, err)
 	}
 
 	fresh := &policypb.WorkloadRegistrationOwner{Namespace: box.Namespace, Name: "fresh-box", Subject: &identitypb.Identity{Uid: subject.UID}}
@@ -1172,7 +1172,7 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 		IdentityName: subject.Name,
 	}
 	_, err = provisioner.EnsureStandingWorkloadRegistration(ctx, standingRequest)
-	wantCode(t, "Sandbox writer cannot claim a standing record", err, codes.PermissionDenied)
+	wantCode(t, "Environment writer cannot claim a standing record", err, codes.PermissionDenied)
 	_, err = standingWriter.EnsureStandingWorkloadRegistration(ctx, standingRequest)
 	wantCode(t, "standing writer must provide the Identity UID", err, codes.InvalidArgument)
 	standingRequest.IdentityUid = subject.UID
