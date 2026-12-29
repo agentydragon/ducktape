@@ -35,7 +35,7 @@ presentations("environments", [
   }),
   rpcExample(methods.listVolumes, {
     scopedRead: true,
-    compact: ["Retained volumes"],
+    compact: ["All retained volumes"],
     arguments: {},
     result: {
       volumes: [
@@ -63,7 +63,7 @@ presentations("environments", [
       ],
       nextAfterUid: "missing-harness-store",
     },
-    resultText: "Attached to environment UID environment-1",
+    resultText: "Harness store of 1.0 GiB, not attached. Its claim is missing.",
     compactCardExpands: false,
   }),
   rpcExample(methods.getVolume, {
@@ -84,7 +84,7 @@ presentations("environments", [
         },
       },
     },
-    resultText: "Attached to environment UID environment-1",
+    resultText: "Workspace of 50.0 GiB, attached to",
     compactCardExpands: false,
   }),
   rpcExample(methods.createVolume, {
@@ -109,7 +109,7 @@ presentations("environments", [
         },
       },
     },
-    resultText: "Provisioning",
+    resultText: "Workspace of 20.0 GiB, not attached. Its claim is being provisioned.",
   }),
   rpcExample(methods.deleteVolume, {
     arguments: { uid: "unattached-workspace" },

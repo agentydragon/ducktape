@@ -18,7 +18,8 @@ import { ChangeFailure } from "../ui/change_failure";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder } from "../ui/placeholder";
 import { createVolume, listStoragePools } from "./client";
-import { LAYOUTS, purposeName, useVolumeChoices, VolumePicker } from "./volumes";
+import { LAYOUTS, useVolumeChoices, VolumePicker } from "./volumes";
+import { purposeName } from "./volume_purpose";
 
 const VOLUME_CREATE = ["volume", "create"];
 const purposes = [VolumePurpose.WORKSPACE, VolumePurpose.HARNESS_STORE];

@@ -6,7 +6,7 @@ import {
   EnvironmentPhaseSchema,
   EnvironmentService,
   type KubernetesResources,
-  KubernetesVolumeStateSchema,
+  KubernetesVolumeState,
   OperatingModeSchema,
   ReadinessStateSchema,
   ResumeOutcome,
@@ -22,6 +22,7 @@ import {
 } from "../../schemas/environment_reads";
 import { enumLabel } from "../session_widgets";
 import { EnvironmentLink } from "../../../references/links";
+import { purposeName } from "../../../environments/volume_purpose";
 import { formatBytes } from "../../../ui/format_bytes";
 import { durationLabel } from "../../../ui/format_time";
 import type { ActionPresentation } from "../presentation";
@@ -50,22 +51,39 @@ function Environment({ value }: { value: EnvironmentDescriptor }): ReactNode {
   );
 }
 
+// A bound claim is the normal state, so it goes unsaid.
+const claimStates: Record<KubernetesVolumeState, string | undefined> = {
+  [KubernetesVolumeState.UNSPECIFIED]: "Its claim state is unknown.",
+  [KubernetesVolumeState.UNKNOWN]: "Its claim state is unknown.",
+  [KubernetesVolumeState.PROVISIONING]: "Its claim is being provisioned.",
+  [KubernetesVolumeState.MISSING]: "Its claim is missing.",
+  [KubernetesVolumeState.REPLACED]: "Its claim was replaced.",
+  [KubernetesVolumeState.TERMINATING]: "Its claim is terminating.",
+  [KubernetesVolumeState.PENDING]: "Its claim is pending.",
+  [KubernetesVolumeState.BOUND]: undefined,
+  [KubernetesVolumeState.LOST]: "Its claim lost its volume.",
+};
+
+// A volume has no name: it reads as its purpose, size and Environment, with its UID beneath.
 function VolumeEntry({ value }: { value: Volume }): ReactNode {
-  const backing = value.backing;
-  const facts = [
-    enumLabel(VolumePurposeSchema, value.purpose),
-    value.capacityBytes > 0n && formatBytes(value.capacityBytes),
-    backing.case === "kubernetes" && enumLabel(KubernetesVolumeStateSchema, backing.value.state),
-    value.deleting && "Deleting",
-  ].filter(Boolean);
+  const claim = value.backing.case === "kubernetes" ? claimStates[value.backing.value.state] : undefined;
   return (
-    <Stack gap={4}>
-      <Text size="sm" fw={600}>
-        Volume {value.uid}
-      </Text>
-      {facts.length > 0 && <Text size="sm">{facts.join(" · ")}</Text>}
+    <Stack gap={2}>
       <Text size="sm">
-        {value.environmentUid ? `Attached to environment UID ${value.environmentUid}` : "Unattached"}
+        {purposeName(value.purpose)}
+        {value.capacityBytes > 0n && ` of ${formatBytes(value.capacityBytes)}`}
+        {value.environmentUid ? (
+          <>
+            , attached to <EnvironmentLink uid={value.environmentUid} />.
+          </>
+        ) : (
+          ", not attached."
+        )}
+        {claim && ` ${claim}`}
+        {value.deleting && " Being deleted."}
+      </Text>
+      <Text size="xs" c="dimmed">
+        {value.uid}
       </Text>
     </Stack>
   );
@@ -123,7 +141,7 @@ export const environmentsPresentationGroup: readonly [string, ReadonlyMap<string
     }),
     rpcRead(listVolumesRead, {
       label: "List volumes",
-      args: ({ args }) => <Text size="sm">Retained volumes{args.afterUid ? ` · after UID ${args.afterUid}` : ""}</Text>,
+      args: () => <Text size="sm">All retained volumes</Text>,
       result: ({ result }) => (
         <Stack gap="sm">
           {result.volumes.length ? (

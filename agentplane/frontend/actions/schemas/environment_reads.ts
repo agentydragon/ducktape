@@ -16,7 +16,8 @@ export const getEnvironmentRead: NativeRead<typeof EnvironmentService.method.get
 export const listVolumesRead: NativeRead<typeof EnvironmentService.method.listVolumes> = nativeRead(
   EnvironmentService.method.listVolumes,
   { afterUid: true },
-  ({ afterUid }) => `Retained volumes${afterUid ? ` · after UID ${afterUid}` : ""}`
+  // A later page lists the same volumes, so the card need not say which page.
+  () => "All retained volumes"
 );
 
 export const getVolumeRead: NativeRead<typeof EnvironmentService.method.getVolume> = nativeRead(
