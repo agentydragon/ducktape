@@ -1,0 +1,69 @@
+# Builds the unreleased bb CLI (third_party/bb: buildbuddy master 6f32c59,
+# which includes buildbuddy#14097) and publishes it as a content-addressed GitHub release,
+# the same tag scheme release.yml uses for the Bazel-built pins.
+# Standalone workflow because the input is upstream BuildBuddy source, not a
+# ducktape Bazel target — see third_party/bb/README.md.
+name: bb unreleased pin
+
+on:
+  workflow_dispatch:
+  push:
+    # branches filter keeps the release's own tag push from re-triggering the
+    # workflow (path filters do not apply to tag pushes).
+    branches: ["**"]
+    paths:
+      - "third_party/bb/**"
+      - ".github/workflows/bb-unreleased.yml"
+
+concurrency:
+  group: bb-unreleased-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build & publish unreleased bb
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Checkout BuildBuddy at 6f32c59 (buildbuddy#14097)
+        uses: actions/checkout@v7
+        with:
+          repository: buildbuddy-io/buildbuddy
+          ref: 6f32c5939f415457fdbb7edbe5523a831e38eac3
+          path: bb-upstream
+
+      - uses: ./.github/actions/setup-ci-secrets
+        with:
+          sops_age_key: ${{ secrets.SOPS_AGE_KEY }}
+
+      - name: Build unreleased bb
+        shell: bash
+        run: |
+          third_party/bb/build_bb.sh \
+            "$GITHUB_WORKSPACE/bb-upstream" \
+            "$RUNNER_TEMP/bb-5.0.518-6f32c59-linux-amd64"
+
+      - name: Publish release if content changed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ env.GH_RELEASE_PAT }}
+        run: |
+          set -euo pipefail
+          binary="$RUNNER_TEMP/bb-5.0.518-6f32c59-linux-amd64"
+          content_sha=$(python3 devinfra/ci/release_content_hash.py "$binary")
+          tag="release/bb-unreleased/sha256-${content_sha:0:12}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "unchanged (release $tag exists), skipping"
+            exit 0
+          fi
+          gh release create "$tag" "$binary" \
+            --title "bb-unreleased (${content_sha:0:12})" \
+            --notes "bb CLI at buildbuddy master 6f32c59 (includes #14097, the log-stream reset fix). Built from third_party/bb by bb-unreleased.yml." \
+            --target "$GITHUB_SHA" \
+            --latest=false
+          echo "Released: $tag"
