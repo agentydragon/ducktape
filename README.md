@@ -10,9 +10,9 @@ report snapshots. The [report index](index.html) links each review and its obser
 
 - **CI test cost:** [test and fixture audit](ci-test-cost/index.html), with fresh Action and Thread browser costs, devel push controls, and a current dependency graph probe. [Evidence](ci-test-cost/evidence.json) · [Manifest](ci-test-cost/manifest.json)
 
-- **Latency (19–25 December UTC)** [Time to green](latency/index.html) reached 330 / 981 seconds at median and p90 across 1,626 greens. December 26 is shown separately. [Merged and open changes](latency/index.html#rollout) · [PR timelines](latency/index.html#startup) · [Next experiments](latency/index.html#opportunities) · [Two-minute scenarios](latency/index.html#two-minutes) · [Evidence](latency/evidence.json) · [Manifest](latency/manifest.json)
+- **Latency (21–27 December UTC)** [Time to green](latency/index.html) reached 304 / 778 seconds at median and p90 across 1,832 greens. [Merged and open changes](latency/index.html#rollout) · [PR timelines](latency/index.html#startup) · [20 interventions](latency/index.html#opportunities) · [Two-minute scenarios](latency/index.html#two-minutes) · [Evidence](latency/evidence.json) · [Manifest](latency/manifest.json)
 
-- **Reliability (19–25 December UTC)** [The weekly report](reliability/index.html) identifies 11 verified false-red heads and seven test recoveries in a 70-head sample. [Rollout and open PRs](reliability/index.html#rollout) · [Test fixes](reliability/index.html#fixes) · [Checks at merge](reliability/index.html#merges) · [Evidence](reliability/evidence.json) · [Manifest](reliability/manifest.json)
+- **Reliability (21–27 December UTC)** [The weekly report](reliability/index.html) identifies 15 verified same-revision recoveries among 2,252 heads and six shard recoveries in a 70-head sample. [Rollout and open PRs](reliability/index.html#rollout) · [Test fixes](reliability/index.html#fixes) · [Checks at merge](reliability/index.html#merges) · [Evidence](reliability/evidence.json) · [Manifest](reliability/manifest.json)
 
 - **Visual reliability:** [report](visual-reliability/index.html), with a visual operation geometry failure, measured visual History cache exposure and current Chart.js patch applicability. [Evidence](visual-reliability/evidence.json) · [Manifest](visual-reliability/manifest.json)
 
