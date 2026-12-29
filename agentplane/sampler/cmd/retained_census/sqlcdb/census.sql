@@ -1,6 +1,6 @@
 -- name: Sessions :many
-SELECT session_id, sandbox_uid::text AS uid, (closed_at IS NOT NULL)::boolean AS closed, spec, creation_spec
-FROM public.session
+SELECT session_id, environment_uid::text AS uid, (closed_at IS NOT NULL)::boolean AS closed, spec, creation_spec
+FROM public.session_record
 WHERE sqlc.narg(after_id)::text IS NULL OR session_id > sqlc.narg(after_id)::text
 ORDER BY session_id LIMIT 256;
 

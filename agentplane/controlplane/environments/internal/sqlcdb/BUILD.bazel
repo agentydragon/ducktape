@@ -18,7 +18,7 @@ sqlc_go_library(
         "storage_pool.ceiling_bytes": "*int64",
         "storage_pool.initial_ceiling_bytes": "*int64",
         "environment_volume.pool_uid": "*github.com/google/uuid.UUID",
-        "session.harness_store_uid": "github.com/google/uuid.UUID",
+        "session_record.harness_store_uid": "github.com/google/uuid.UUID",
         "environment_volume.uid": "github.com/google/uuid.UUID",
         "environment_volume_kubernetes_claim.volume_uid": "github.com/google/uuid.UUID",
         "environment_child_create.attempt": "github.com/google/uuid.UUID",

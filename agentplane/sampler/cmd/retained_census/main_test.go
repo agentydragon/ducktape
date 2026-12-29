@@ -66,7 +66,7 @@ func TestRetainedCensus(t *testing.T) {
 	}
 	hosted := nested(sessionpb.Harness_HARNESS_CODEX)
 	moved := &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CODEX, current), Instructions: "namespace_owner/nested"}
-	postgres.Exec(t, db, `INSERT INTO session VALUES ('a',$1,now(),$2,$3), ('b',$1,NULL,$3,NULL)`, current, encode(moved), encode(hosted))
+	postgres.Exec(t, db, `INSERT INTO session_record VALUES ('a',$1,now(),$2,$3), ('b',$1,NULL,$3,NULL)`, current, encode(moved), encode(hosted))
 	check("session_dispatcher", map[string]int{
 		"rows":                               3,
 		"spec/closed/hosted/uid":             1,
