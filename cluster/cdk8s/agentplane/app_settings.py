@@ -137,9 +137,11 @@ def runtime_catalog(models: HarnessRoutes, *, central_sampler_enabled: bool = Fa
 
 
 def write_service_timeouts(settings: config_pb2.Settings) -> None:
-    """Write out the timeouts the app would otherwise default, so the file states each one it runs with."""
+    """Set the App's required service timeouts."""
     settings.session_dispatcher_request_timeout.FromSeconds(20)
     settings.history_service_request_timeout.FromSeconds(20)
+    settings.system_status_timeout.FromSeconds(5)
+    settings.http_read_header_timeout.FromSeconds(10)
     settings.egress_admin_request_timeout.FromSeconds(5)
     settings.shutdown_drain_timeout.FromSeconds(5)
 
