@@ -453,7 +453,7 @@ async def replica_dies_after_runtime_admission_and_peer_recovers_session(
                 DATABASE,
                 f"""
 UPDATE session_delivery_lease SET expires_at=clock_timestamp() WHERE session_id='{UUID(session)!s}';
-UPDATE sandbox_activity_watch SET expires_at=clock_timestamp() WHERE sandbox_uid='{UUID(uid)!s}';
+UPDATE session_activity_watch SET expires_at=clock_timestamp() WHERE environment_uid='{UUID(uid)!s}';
 UPDATE session SET updated_at=updated_at WHERE session_id='{UUID(session)!s}';
 SELECT pg_notify('agentplane_dispatcher_dispatch', '{UUID(session)!s}');
 WITH released AS (
