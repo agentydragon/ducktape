@@ -1,6 +1,10 @@
 -- +goose Up
 -- Keep both budget histories and their uniqueness constraints in place.
 ALTER TABLE public.wake_attempt RENAME TO identity_wake_reservation;
+-- Old writers still supply routing fields. All readers lock and count by Identity UID.
+ALTER TABLE public.identity_wake_reservation
+    ALTER COLUMN caller_namespace SET DEFAULT '',
+    ALTER COLUMN caller_name SET DEFAULT '';
 ALTER TABLE public.identity_wake_reservation RENAME COLUMN sandbox_uid TO environment_uid;
 ALTER TABLE public.identity_wake_reservation RENAME CONSTRAINT wake_attempt_pkey TO identity_wake_reservation_pkey;
 ALTER TABLE public.identity_wake_reservation RENAME CONSTRAINT wake_attempt_caller_uid_required TO identity_wake_reservation_caller_uid_required;

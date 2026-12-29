@@ -22,8 +22,8 @@ FROM public.identity_wake_reservation WHERE attempted_at > sqlc.arg(window_start
 INSERT INTO public.service_wake_reservation (environment_uid, wake_generation, attempted_at, service_spiffe_id) VALUES ($1, $2, $3, $4);
 
 -- name: InsertWakeAttempt :exec
-INSERT INTO public.identity_wake_reservation (environment_uid, wake_generation, attempted_at, caller_namespace, caller_name, caller_uid)
-VALUES ($1, $2, $3, $4, $5, $6);
+INSERT INTO public.identity_wake_reservation (environment_uid, wake_generation, attempted_at, caller_uid)
+VALUES ($1, $2, $3, $4);
 
 -- name: NoteDispatchWaking :execrows
 UPDATE dispatch SET wake_from_incarnation = COALESCE(dispatch.wake_from_incarnation, sqlc.arg(incarnation)::text),

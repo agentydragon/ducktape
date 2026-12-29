@@ -40,7 +40,7 @@ type wakeBudget struct {
 func (s *Store) reserveInTx(ctx context.Context, q *sqlcdb.Queries, caller wake.WakeBudgetKey, environmentUID string, generation int64) (time.Duration, error) {
 	var lockKey string
 	if caller.ServiceSPIFFEID != "" {
-		if caller.Namespace != "" || caller.Name != "" || caller.UID != "" {
+		if caller.UID != "" {
 			return 0, errors.New("service wake budget cannot contain account fields")
 		}
 		if err := auth.ValidateServiceCallers([]string{caller.ServiceSPIFFEID}); err != nil {
@@ -48,13 +48,8 @@ func (s *Store) reserveInTx(ctx context.Context, q *sqlcdb.Queries, caller wake.
 		}
 		lockKey = "dispatcher-service-wake:" + caller.ServiceSPIFFEID
 	} else {
-		if caller.Namespace == "" || caller.Name == "" || caller.UID == "" {
-			return 0, errors.New("wake caller namespace, name and UID are required")
-		}
-		// Older replicas still lock and read by namespace and name. Keep that lock
-		// and the corresponding insert columns until every reader budgets by UID.
-		if err := q.AdvisoryXactLock(ctx, "dispatcher-wake:"+caller.Namespace+":"+caller.Name); err != nil {
-			return 0, err
+		if caller.UID == "" {
+			return 0, errors.New("wake caller UID is required")
 		}
 		lockKey = "dispatcher-identity-wake:" + caller.UID
 	}
@@ -110,7 +105,7 @@ func (s *Store) reserveInTx(ctx context.Context, q *sqlcdb.Queries, caller wake.
 	}
 	return 0, q.InsertWakeAttempt(ctx, sqlcdb.InsertWakeAttemptParams{
 		EnvironmentUID: environmentUID, WakeGeneration: generation, AttemptedAt: now,
-		CallerNamespace: caller.Namespace, CallerName: caller.Name, CallerUID: caller.UID,
+		CallerUID: caller.UID,
 	})
 }
 
