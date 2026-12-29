@@ -358,6 +358,7 @@ def central_sampler_props(models: Sequence[Route]) -> CentralSamplerProps:
         journal_code_mode_frames=False,
         # Gateway reconnect has a bounded 120s window; a live turn must outlast it.
         rpc_timeout=duration_pb2.Duration(seconds=10),
+        database_operation_timeout=duration_pb2.Duration(seconds=10),
         executor_initialize_timeout=duration_pb2.Duration(seconds=30),
         # Roll and crash cases wait out a dead owner's lease. Renewal every ~8 s, bounded by
         # rpc_timeout, finishes by ~18 s.

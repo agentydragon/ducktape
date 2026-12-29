@@ -117,7 +117,7 @@ func waitRuntimeDone(t *testing.T, done <-chan error) {
 func TestRuntimeShutdownWaitsForClaimReturnAndReleasesOwnership(t *testing.T) {
 	store := storetest.New(t, integrationDatabase)
 	session := storetest.OpenSession(t, store)
-	runtime := New(store, samplersettings.Settings{Settings: &samplerconfig.Settings{MaxLiveSessions: proto.Int32(1), RpcTimeout: durationpb.New(5 * time.Second), Lease: durationpb.New(60 * time.Second)}}, fakeCodeHost(t))
+	runtime := New(store, samplersettings.Settings{Settings: testsupport.WithTimeouts(&samplerconfig.Settings{MaxLiveSessions: proto.Int32(1), RpcTimeout: durationpb.New(5 * time.Second), Lease: durationpb.New(60 * time.Second)})}, fakeCodeHost(t))
 	claimCommitted := make(chan sessionstore.Owner, 1)
 	allowClaimReturn := make(chan struct{})
 	runtime.claimLease = func(ctx context.Context, conversationID string, lease time.Duration) (sessionstore.Owner, error) {
@@ -155,7 +155,7 @@ func TestRuntimeShutdownWaitsForReleaseReturn(t *testing.T) {
 	store := storetest.New(t, integrationDatabase)
 	session := storetest.OpenSession(t, store)
 	logged := testsupport.CaptureLogs(t)
-	runtime := New(store, samplersettings.Settings{Settings: &samplerconfig.Settings{MaxLiveSessions: proto.Int32(1), RpcTimeout: durationpb.New(5 * time.Second), Lease: durationpb.New(60 * time.Second)}}, fakeCodeHost(t))
+	runtime := New(store, samplersettings.Settings{Settings: testsupport.WithTimeouts(&samplerconfig.Settings{MaxLiveSessions: proto.Int32(1), RpcTimeout: durationpb.New(5 * time.Second), Lease: durationpb.New(60 * time.Second)})}, fakeCodeHost(t))
 	releaseCommitted := make(chan sessionstore.Owner, 1)
 	allowReleaseReturn := make(chan struct{})
 	runtime.releaseLease = func(ctx context.Context, owner sessionstore.Owner) error {
@@ -222,9 +222,9 @@ func TestRuntimeShutdownWaitsForReleaseReturn(t *testing.T) {
 }
 
 func TestRuntimeShutdownKeepsEffectContextAliveUntilDriverSettles(t *testing.T) {
-	runtime := New(storetest.New(t, integrationDatabase), samplersettings.Settings{Settings: &samplerconfig.Settings{MaxLiveSessions: proto.Int32(1), RpcTimeout: durationpb.New(1 * time.Second), Lease: durationpb.New(60 * time.Second)}}, fakeCodeHost(t))
+	runtime := New(storetest.New(t, integrationDatabase), samplersettings.Settings{Settings: testsupport.WithTimeouts(&samplerconfig.Settings{MaxLiveSessions: proto.Int32(1), RpcTimeout: durationpb.New(1 * time.Second), Lease: durationpb.New(60 * time.Second)})}, fakeCodeHost(t))
 	seconds := 2
-	runtime.settings.ShutdownDrain = durationpb.New(time.Duration(seconds) * time.Second)
+	runtime.settings.Settings.ShutdownDrainTimeout = durationpb.New(time.Duration(seconds) * time.Second)
 	cancel, done := startRuntimeForTest(t, runtime)
 	runtime.mu.Lock()
 	runtime.drivers.Add(1)
@@ -241,9 +241,9 @@ func TestRuntimeShutdownKeepsEffectContextAliveUntilDriverSettles(t *testing.T) 
 }
 
 func TestRuntimeDrainDeadlineCancelsUnsettledEffect(t *testing.T) {
-	runtime := New(storetest.New(t, integrationDatabase), samplersettings.Settings{Settings: &samplerconfig.Settings{MaxLiveSessions: proto.Int32(1), RpcTimeout: durationpb.New(1 * time.Second), Lease: durationpb.New(60 * time.Second)}}, fakeCodeHost(t))
+	runtime := New(storetest.New(t, integrationDatabase), samplersettings.Settings{Settings: testsupport.WithTimeouts(&samplerconfig.Settings{MaxLiveSessions: proto.Int32(1), RpcTimeout: durationpb.New(1 * time.Second), Lease: durationpb.New(60 * time.Second)})}, fakeCodeHost(t))
 	seconds := 1
-	runtime.settings.ShutdownDrain = durationpb.New(time.Duration(seconds) * time.Second)
+	runtime.settings.Settings.ShutdownDrainTimeout = durationpb.New(time.Duration(seconds) * time.Second)
 	cancel, done := startRuntimeForTest(t, runtime)
 	runtime.mu.Lock()
 	runtime.drivers.Add(1)
@@ -600,15 +600,15 @@ func newDrainFixture(t *testing.T, drainSeconds int) *drainFixture {
 	executorServer := grpc.NewServer()
 	executorpb.RegisterExecutorServer(executorServer, &drainExecutorServer{startGate: f.startGate})
 	executorTarget := grpcserver.Serve(t, executorServer)
-	settings := samplersettings.Settings{Settings: &samplerconfig.Settings{
-		MaxLiveSessions: proto.Int32(1), RpcTimeout: durationpb.New(5 * time.Second), Lease: durationpb.New(60 * time.Second), ShutdownDrain: durationpb.New(time.Duration(drainSeconds) * time.Second),
+	settings := samplersettings.Settings{Settings: testsupport.WithTimeouts(&samplerconfig.Settings{
+		MaxLiveSessions: proto.Int32(1), RpcTimeout: durationpb.New(5 * time.Second), Lease: durationpb.New(60 * time.Second), ShutdownDrainTimeout: durationpb.New(time.Duration(drainSeconds) * time.Second),
 		Executor:    &samplerconfig.Settings_InsecureLocaltestDirectExecutor{InsecureLocaltestDirectExecutor: &samplerconfig.DirectExecutor{Target: proto.String(executorTarget)}},
 		Connections: map[string]*samplerconfig.Connection{"provider": {BaseUrl: proto.String(server.URL), Auth: testsupport.BearerAuth("fixture-credential")}},
 		Models: map[string]*samplerconfig.Model{"fixture-model": {
 			Connection: proto.String("provider"), ProviderModel: proto.String("fixture-model"), Api: proto.String("responses"), Responses: &samplerconfig.Responses{ApiDialect: samplerconfig.ResponsesDialect_RESPONSES_DIALECT_STANDARD.Enum()},
 			ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum(), ReasoningEfforts: []string{""},
 		}},
-	}}
+	})}
 	manager, peers, hostLogDirectory := newFakeCodeModeManagerWithLogDirectory(t, 2*time.Second, 300*time.Second)
 	manager = residentsession.NewCodeModeHost(manager.Manager, store, nil, true, samplersettings.DefaultToolBudgets())
 	f.runtime = New(store, settings, manager)
@@ -893,8 +893,8 @@ func newFakeCodeModeManager(t *testing.T, acknowledge ...string) (*residentsessi
 	return manager, peers
 }
 
-func newFakeCodeModeManagerWithLogDirectory(t *testing.T, rpcTimeout, observationTimeout time.Duration, acknowledge ...string) (*residentsession.CodeModeHost, func() []*runtimetesting.CodeModePeer, string) {
+func newFakeCodeModeManagerWithLogDirectory(t *testing.T, rpcTimeout, maxYieldTime time.Duration, acknowledge ...string) (*residentsession.CodeModeHost, func() []*runtimetesting.CodeModePeer, string) {
 	t.Helper()
-	manager, peers, directory := runtimetesting.NewCodeModeManager(t, rpcTimeout, observationTimeout, acknowledge...)
+	manager, peers, directory := runtimetesting.NewCodeModeManager(t, rpcTimeout, maxYieldTime, acknowledge...)
 	return residentsession.NewCodeModeHost(manager, nil, nil, true, samplersettings.DefaultToolBudgets()), peers, directory
 }

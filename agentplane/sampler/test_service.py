@@ -464,7 +464,7 @@ async def test_restart_abandons_cut_provider_request_and_resamples(
     database_url: str, endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:
     # Exercise the forced drain deadline; 16 seconds is the smallest budget a 1-second drain allows.
-    config.shutdown_drain.FromSeconds(1)
+    config.shutdown_drain_timeout.FromSeconds(1)
     config.shutdown_budget.FromSeconds(16)
     async with AsyncExitStack() as active:
         stub = await active.enter_async_context(service(config, database_url))

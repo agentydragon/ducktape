@@ -11,6 +11,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -90,6 +91,7 @@ func validStartupDiagnosticConfig(t *testing.T) *samplerconfig.Settings {
 	}`), config); err != nil {
 		t.Fatal(err)
 	}
+	testsupport.WithTimeouts(config)
 	if _, err := samplersettings.New(config); err != nil {
 		t.Fatalf("diagnostic settings fixture is invalid: %v", err)
 	}

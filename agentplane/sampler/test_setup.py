@@ -153,7 +153,7 @@ async def test_restart_during_setup_interrupts_without_replaying_effects(
     async with SetupEndpoint(tmp_path / "unreachable") as endpoint:
         config = settings(endpoint.origin, execution_target, codex_binary, code_mode_host, undeclared_outputs_dir())
         # Exercise the drain-deadline fallback; 16 seconds is the smallest budget a 1-second drain allows.
-        config.shutdown_drain.FromSeconds(1)
+        config.shutdown_drain_timeout.FromSeconds(1)
         config.shutdown_budget.FromSeconds(16)
         request = create_request(tmp_path)
         request.setup_script = dedent(f"""\

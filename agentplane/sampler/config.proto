@@ -81,7 +81,7 @@ message Settings {
   option (buf.validate.message).cel = {
     id: "settings.shutdown_cleanup"
     message: "the shutdown budget must leave at least 15 seconds after the shutdown drain for cleanup"
-    expression: "(has(this.shutdown_budget) ? this.shutdown_budget : duration('55s')) - (has(this.shutdown_drain) ? this.shutdown_drain : duration('40s')) >= duration('15s')"
+    expression: "!has(this.shutdown_budget) || !has(this.shutdown_drain_timeout) || this.shutdown_budget - this.shutdown_drain_timeout >= duration('15s')"
   };
 
   reserved 1;
@@ -200,12 +200,17 @@ message Settings {
   ];
   // An unset target_entries takes the Sampler's default, 128, not the History default.
   agentplane.history_service.EventBlockProfile event_block_profile = 34;
-  // Time allowed for provider request transmission through response headers.
-  // Defaults to 120s.
-  google.protobuf.Duration provider_response_header_timeout = 61 [(buf.validate.field).duration.gt = {}];
+  // Time allowed for provider request transmission through response headers. A route's
+  // response_header_timeout overrides it.
+  google.protobuf.Duration provider_response_header_timeout = 61 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
   // Provider silence allowed between semantic events after response headers; time spent writing evidence is excluded.
-  // Defaults to 600s.
-  google.protobuf.Duration provider_idle_timeout = 62 [(buf.validate.field).duration.gt = {}];
+  google.protobuf.Duration provider_idle_timeout = 62 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
   int32 provider_batch_events = 37 [(buf.validate.field).int32 = {
     gte: 1
     lte: 4096
@@ -237,42 +242,68 @@ message Settings {
   ];
   // Optional elapsed turn limit; unset means no maximum.
   google.protobuf.Duration turn_timeout = 67 [(buf.validate.field).duration.gt = {}];
-  // Maximum setup script duration.
-  // Defaults to 3600s.
-  google.protobuf.Duration setup_timeout = 68 [(buf.validate.field).duration.gt = {}];
+  // Bounds a Session's setup: opening its executor and running its setup script.
+  google.protobuf.Duration setup_script_timeout = 68 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  reserved setup_timeout;
   google.protobuf.Duration rpc_timeout = 69 [
     (buf.validate.field).required = true,
     (buf.validate.field).duration.gt = {}
   ];
   // Time allowed to record executor outcomes and native evidence.
-  // Defaults to 5s.
-  google.protobuf.Duration effect_journal_timeout = 70 [(buf.validate.field).duration.gt = {}];
-  // Database operation deadline; defaults to the RPC timeout.
-  google.protobuf.Duration database_operation_timeout = 71 [(buf.validate.field).duration.gt = {}];
+  google.protobuf.Duration effect_journal_timeout = 70 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  // Bounds each database operation.
+  google.protobuf.Duration database_operation_timeout = 71 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
   // Per-operation process and cell termination and close deadline.
-  // Defaults to 5s.
-  google.protobuf.Duration executor_cleanup_timeout = 72 [(buf.validate.field).duration.gt = {}];
+  google.protobuf.Duration executor_cleanup_timeout = 72 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
   // Overall interrupt cleanup deadline.
-  // Defaults to 15s.
-  google.protobuf.Duration interrupt_cleanup_timeout = 73 [(buf.validate.field).duration.gt = {}];
+  google.protobuf.Duration interrupt_cleanup_timeout = 73 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
   // Deadline for a History export push, including connection establishment.
-  // Defaults to 30s.
-  google.protobuf.Duration history_export_timeout = 74 [(buf.validate.field).duration.gt = {}];
-  // Maximum requested wait for a JavaScript observation; execution can continue after yielding.
-  // Defaults to 300s.
-  google.protobuf.Duration code_mode_observation_timeout = 75 [(buf.validate.field).duration.gt = {}];
+  google.protobuf.Duration history_export_timeout = 74 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  // Caps the yield time a JavaScript exec or wait call asks for; the cell keeps running after it yields.
+  google.protobuf.Duration code_mode_max_yield_time = 75 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  reserved code_mode_observation_timeout;
   // Time allowed for the executor OpenSession initialization handshake.
-  // Defaults to 30s.
-  google.protobuf.Duration executor_initialize_timeout = 76 [(buf.validate.field).duration.gt = {}];
+  google.protobuf.Duration executor_initialize_timeout = 76 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
   // Time allowed to resume a retained executor session during a connection outage.
-  // Defaults to 120s.
-  google.protobuf.Duration executor_reconnect_timeout = 77 [(buf.validate.field).duration.gt = {}];
+  google.protobuf.Duration executor_reconnect_timeout = 77 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
   // Wait for active effects to settle before canceling them during shutdown.
-  // Defaults to 40s.
-  google.protobuf.Duration shutdown_drain = 78 [(buf.validate.field).duration.gt = {}];
+  google.protobuf.Duration shutdown_drain_timeout = 78 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  reserved shutdown_drain;
   // Maximum shutdown cleanup budget; must fit inside the Pod termination grace.
-  // Defaults to 55s.
-  google.protobuf.Duration shutdown_budget = 79 [(buf.validate.field).duration.gt = {}];
+  google.protobuf.Duration shutdown_budget = 79 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
   // How long a Session's ownership lasts unrenewed. The owner renews it every third of the lease, each
   // renewal bounded by rpc_timeout; a dead owner's Sessions wait out the lease before another replica takes them.
   google.protobuf.Duration lease = 80 [

@@ -306,7 +306,7 @@ func (r *Session) Request(ctx context.Context, request Operation, execute bool) 
 
 // The host yields an observation at this hint; the cell's execution has no matching deadline.
 func (r *Session) boundObservation(request Operation) (Operation, time.Duration) {
-	limitMS := int(r.manager.observationTimeout / time.Millisecond)
+	limitMS := int(r.manager.maxYieldTime / time.Millisecond)
 	switch operation := request.(type) {
 	case ExecuteOperation:
 		operation.Request.YieldTimeMS = min(operation.Request.YieldTimeMS, limitMS)
