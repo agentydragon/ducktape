@@ -169,12 +169,12 @@ grants:
   - autoApprove:
       exactActions: {}
       actions:
-        history: [list_session_turns]
+        history: [ListSessionTurns]
   - autoApprove:
       exactActions: {}
       executionProfileId: caller_identity
       actions:
-        sessions: [change_model]
+        sessions: [ChangeModel]
 ```
 
 Install the selector-aware PolicySet CRD and roll PolicyService, the Crossplane provider and Actions

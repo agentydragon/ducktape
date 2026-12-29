@@ -18,7 +18,7 @@ class TestActionPresentations(ActionPresentationCases):
     examples = (
         ActionExample(
             "sessions",
-            "create",
+            "CreateSession",
             {
                 "identity": {"uid": "example-identity"},
                 "session_id": EXAMPLE_SESSION,
@@ -40,7 +40,7 @@ class TestActionPresentations(ActionPresentationCases):
         ),
         ActionExample(
             "sessions",
-            "get_session",
+            "GetSession",
             {"session_id": EXAMPLE_SESSION},
             {"session": {"session_id": EXAMPLE_SESSION, "status": {"materialization": "MATERIALIZATION_READY"}}},
             "Dispatcher Session record · Ready",
@@ -48,7 +48,7 @@ class TestActionPresentations(ActionPresentationCases):
         ),
         ActionExample(
             "sessions",
-            "list_sessions",
+            "ListSessions",
             {"limit": 20},
             {"sessions": [{"session_id": EXAMPLE_SESSION}], "next_page_token": "next-page"},
             "More Sessions available.",
@@ -56,7 +56,7 @@ class TestActionPresentations(ActionPresentationCases):
         ),
         ActionExample(
             "sessions",
-            "get_dispatch",
+            "GetDispatch",
             {"command_id": EXAMPLE_COMMAND},
             {
                 "dispatch": {
@@ -70,7 +70,7 @@ class TestActionPresentations(ActionPresentationCases):
         ),
         ActionExample(
             "sessions",
-            "submit_input",
+            "SubmitInput",
             {
                 "target": EXAMPLE_ENVIRONMENT,
                 "session_id": EXAMPLE_SESSION,
@@ -82,14 +82,14 @@ class TestActionPresentations(ActionPresentationCases):
         ),
         ActionExample(
             "sessions",
-            "cancel_dispatch",
+            "CancelDispatch",
             {"command_id": EXAMPLE_COMMAND},
             {"dispatch": {"session_id": EXAMPLE_SESSION, "state": "DELIVERY_STATE_CANCELLED_IN_DISPATCHER"}},
             "Cancelled before delivery",
         ),
         ActionExample(
             "sessions",
-            "interrupt_turn",
+            "InterruptTurn",
             {
                 "target": EXAMPLE_ENVIRONMENT,
                 "session_id": EXAMPLE_SESSION,
@@ -101,7 +101,7 @@ class TestActionPresentations(ActionPresentationCases):
         ),
         ActionExample(
             "sessions",
-            "change_model",
+            "ChangeModel",
             {
                 "target": EXAMPLE_ENVIRONMENT,
                 "session_id": EXAMPLE_SESSION,
@@ -113,7 +113,7 @@ class TestActionPresentations(ActionPresentationCases):
         ),
         ActionExample(
             "sessions",
-            "change_reasoning_effort",
+            "ChangeReasoningEffort",
             {
                 "target": EXAMPLE_ENVIRONMENT,
                 "session_id": EXAMPLE_SESSION,

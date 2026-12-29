@@ -166,7 +166,7 @@ def service_enabled(env: Environment, group: str, name: str | None = None, *, ex
 
 def service_profile_peers(env: Environment) -> set[str]:
     peers = set()
-    if service_enabled(env, ENVIRONMENTS_GROUP) or service_enabled(env, SESSIONS_GROUP, "create"):
+    if service_enabled(env, ENVIRONMENTS_GROUP) or service_enabled(env, SESSIONS_GROUP, "CreateSession"):
         peers.add("environment_service")
     if service_enabled(env, SESSIONS_GROUP):
         peers.add("session_service_dispatcher")

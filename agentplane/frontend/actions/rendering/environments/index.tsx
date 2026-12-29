@@ -6,6 +6,7 @@ import { name, presentation, compactSessionRead } from "../session_action_presen
 import { environmentGetArgs, environmentListArgs } from "../../schemas/environment_reads";
 import { EnvironmentName, sentence } from "../session_widgets";
 import { definePreview } from "../entry";
+import { withCompatibilityAliases } from "../../presentation";
 import type { ActionPresentation } from "../presentation";
 import { defineResultPreview } from "../result_entry";
 
@@ -79,43 +80,50 @@ const resumeLabels: Readonly<Record<string, string>> = {
   RESUME_OUTCOME_STATE_CHANGED: "Environment state changed",
 };
 
-const environmentRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
+const environmentRenderers: ReadonlyMap<string, ActionPresentation> = withCompatibilityAliases(
+  new Map([
+    [
+      "ListEnvironments",
+      compactSessionRead(
+        "List environments",
+        definePreview(environmentListArgs, ({ args }) => (
+          <Text size="sm">
+            Up to {args.limit} environments{args.page_token ? " · next page" : ""}
+          </Text>
+        )),
+        environmentList
+      ),
+    ],
+    [
+      "GetEnvironment",
+      compactSessionRead(
+        "Inspect environment",
+        environmentInspect,
+        defineResultPreview(z.object({ environment }), ({ result }) => <Environment value={result.environment} />)
+      ),
+    ],
+    [
+      "ResumeEnvironment",
+      presentation(
+        "Resume environment",
+        definePreview(z.strictObject({ environment_uid: name, resume_token: name }), ({ args }) => (
+          <EnvironmentName value={{ uid: args.environment_uid }} />
+        )),
+        defineResultPreview(z.object({ environment_uid: name, outcome: name }), ({ result }) => (
+          <Stack gap={4}>
+            <EnvironmentName value={{ uid: result.environment_uid }} />
+            <Text size="sm">{resumeLabels[result.outcome] ?? "Resume outcome unavailable"}</Text>
+          </Stack>
+        ))
+      ),
+    ],
+  ]),
   [
-    "list",
-    compactSessionRead(
-      "List environments",
-      definePreview(environmentListArgs, ({ args }) => (
-        <Text size="sm">
-          Up to {args.limit} environments{args.page_token ? " · next page" : ""}
-        </Text>
-      )),
-      environmentList
-    ),
-  ],
-  [
-    "get",
-    compactSessionRead(
-      "Inspect environment",
-      environmentInspect,
-      defineResultPreview(z.object({ environment }), ({ result }) => <Environment value={result.environment} />)
-    ),
-  ],
-  [
-    "resume",
-    presentation(
-      "Resume environment",
-      definePreview(z.strictObject({ environment_uid: name, resume_token: name }), ({ args }) => (
-        <EnvironmentName value={{ uid: args.environment_uid }} />
-      )),
-      defineResultPreview(z.object({ environment_uid: name, outcome: name }), ({ result }) => (
-        <Stack gap={4}>
-          <EnvironmentName value={{ uid: result.environment_uid }} />
-          <Text size="sm">{resumeLabels[result.outcome] ?? "Resume outcome unavailable"}</Text>
-        </Stack>
-      ))
-    ),
-  ],
-]);
+    ["list", "ListEnvironments"],
+    ["get", "GetEnvironment"],
+    ["resume", "ResumeEnvironment"],
+  ]
+);
 
 export const environmentsPresentationGroup: readonly [string, typeof environmentRenderers] = [
   "environments",

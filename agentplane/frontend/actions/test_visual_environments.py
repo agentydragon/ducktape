@@ -21,11 +21,16 @@ ENVIRONMENT_VIEW = {
 class TestActionPresentations(ActionPresentationCases):
     examples = (
         ActionExample(
-            "environments", "list", {"limit": 12}, {"items": [ENVIRONMENT_VIEW]}, "Pod", compact_card_expands=False
+            "environments",
+            "ListEnvironments",
+            {"limit": 12},
+            {"items": [ENVIRONMENT_VIEW]},
+            "Pod",
+            compact_card_expands=False,
         ),
         ActionExample(
             "environments",
-            "get",
+            "GetEnvironment",
             {"environment_uid": EXAMPLE_ENVIRONMENT["uid"]},
             {"environment": ENVIRONMENT_VIEW},
             "Pod",
@@ -33,7 +38,7 @@ class TestActionPresentations(ActionPresentationCases):
         ),
         ActionExample(
             "environments",
-            "resume",
+            "ResumeEnvironment",
             {"environment_uid": EXAMPLE_ENVIRONMENT["uid"], "resume_token": "recorded-token"},
             {"environment_uid": EXAMPLE_ENVIRONMENT["uid"], "outcome": "RESUME_OUTCOME_REQUESTED"},
             "Resume requested",

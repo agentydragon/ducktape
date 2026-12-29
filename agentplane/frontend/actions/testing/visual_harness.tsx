@@ -4,6 +4,7 @@ import "@mantine/core/styles.css";
 import type { JsonValue } from "@bufbuild/protobuf";
 import type { ActionRequest } from "../../../action_service/api/action_service_pb";
 import { ActionRenderingContext, ActionRendering, type ActionRegistry } from "../rendering/dispatch";
+import type { ActionPresentation } from "../rendering/presentation";
 import { ActionPresentationsVisual } from "./action_presentations_visual";
 // Action decision buttons use the shell stylesheet at desktop widths.
 import "../../shell/shell.css";
@@ -26,9 +27,14 @@ export function installActionVisuals(registry: ActionRegistry): void {
   Object.assign(window, {
     agentplaneVisual: {
       actionRendererKeys(): string[] {
-        return Array.from(registry, ([group, renderers]) =>
-          Array.from(renderers.keys(), (name) => `${group}.${name}`)
-        ).flat();
+        return Array.from(registry, ([group, renderers]) => {
+          const seen = new Set<ActionPresentation>();
+          return Array.from(renderers, ([name, renderer]) => {
+            if (seen.has(renderer)) return undefined;
+            seen.add(renderer);
+            return `${group}.${name}`;
+          }).filter((key): key is string => key !== undefined);
+        }).flat();
       },
       showActionPreview(action: ActionKey, args: ActionArguments, summaries: Record<string, JsonValue> | null): void {
         pending = actionPreview(action, args);

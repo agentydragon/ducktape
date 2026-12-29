@@ -16,7 +16,7 @@ class TestActionPresentations(ActionPresentationCases):
     examples = (
         ActionExample(
             "history",
-            "read_session_events",
+            "ReadSessionEvents",
             {"session_id": EXAMPLE_SESSION, "after_cursor": "12", "limit": 50},
             {"entries": [], "last_cursor": "12"},
             "Returned 0 events",
@@ -24,7 +24,7 @@ class TestActionPresentations(ActionPresentationCases):
         ),
         ActionExample(
             "history",
-            "list_session_turns",
+            "ListSessionTurns",
             {"session_id": EXAMPLE_SESSION, "limit": 20, "before_turn_id": "turn-9"},
             {
                 "turns": [
@@ -55,7 +55,7 @@ class TestActionPresentations(ActionPresentationCases):
         ),
         ActionExample(
             "history",
-            "get_session_summary",
+            "GetSessionSummary",
             {"session_id": EXAMPLE_SESSION},
             {
                 "summary": {
