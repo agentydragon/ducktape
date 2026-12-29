@@ -31,10 +31,10 @@ func CheckEnvironment(rule *resourcepb.EnvironmentAccess, allowNames bool) error
 			return fmt.Errorf("environments[%d] must name an Environment or a bound Identity", i)
 		}
 		if slices.Contains(rule.Operations, resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION) && selector.Environment != nil && selector.BoundIdentity == nil {
-			return fmt.Errorf("environments[%d].sandbox must also name boundIdentity for bind_session", i)
+			return fmt.Errorf("environments[%d].environment must also name boundIdentity for bind_session", i)
 		}
 		if selector.Environment != nil && !EnvironmentTargetPinned(selector.Environment) {
-			return fmt.Errorf("environments[%d].sandbox requires a UID", i)
+			return fmt.Errorf("environments[%d].environment requires a UID", i)
 		}
 		if selector.BoundIdentity != nil {
 			identity := selector.BoundIdentity

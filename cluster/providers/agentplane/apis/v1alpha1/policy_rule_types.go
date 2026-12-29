@@ -94,14 +94,14 @@ type GitHubPRCreate struct {
 
 // EnvironmentTargets selects Environments in the PolicySet's namespace by UID, by inbox tag, or all of them. The fields
 // combine additively.
-// +kubebuilder:validation:XValidation:rule="has(self.sandboxes) || has(self.inboxTags) || (has(self.allSandboxes) && self.allSandboxes)",message="Name an Environment or an inbox tag, or set allSandboxes."
+// +kubebuilder:validation:XValidation:rule="has(self.environments) || has(self.inboxTags) || (has(self.allEnvironments) && self.allEnvironments)",message="Name an Environment or an inbox tag, or set allEnvironments."
 type EnvironmentTargets struct {
 	// Environments may include multiple UID-only targets without names.
 	// +listType=atomic
 	// +kubebuilder:validation:MinItems=1
-	Environments []EnvironmentTarget `json:"sandboxes,omitempty"`
+	Environments []EnvironmentTarget `json:"environments,omitempty"`
 	// AllEnvironments covers every Environment in the namespace, including ones created later.
-	AllEnvironments bool `json:"allSandboxes,omitempty"`
+	AllEnvironments bool `json:"allEnvironments,omitempty"`
 	// InboxTags covers every Environment in the namespace whose `spec.inboxTags` holds one of these when the rule is
 	// checked.
 	// +listType=set
@@ -123,10 +123,10 @@ type EnvironmentTarget struct {
 
 // EnvironmentSelector matches an Environment when every field it names matches. Rules match when any
 // one of their selectors matches.
-// +kubebuilder:validation:XValidation:rule="has(self.sandbox) || has(self.boundIdentity)",message="Name an Environment or a bound Identity."
+// +kubebuilder:validation:XValidation:rule="has(self.environment) || has(self.boundIdentity)",message="Name an Environment or a bound Identity."
 type EnvironmentSelector struct {
 	// Environment matches one Environment by UID.
-	Environment *EnvironmentTarget `json:"sandbox,omitempty"`
+	Environment *EnvironmentTarget `json:"environment,omitempty"`
 	// BoundIdentity matches an Environment whose spec.identity names this Identity when the rule is checked.
 	BoundIdentity *BoundIdentitySelector `json:"boundIdentity,omitempty"`
 }

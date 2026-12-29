@@ -225,10 +225,10 @@ func checkGrants(t *testing.T, a admission) {
 	pinned := object{"name": "dev-1", "uid": uid}
 
 	hosts := []any{"api.example.com"}
-	all := object{"allSandboxes": true}
+	all := object{"allEnvironments": true}
 	worker := object{"name": "worker"}
 	self := object{"boundIdentity": object{"self": true}}
-	unpinned := object{"sandbox": worker}
+	unpinned := object{"environment": worker}
 	resume := []any{"OPERATION_RESUME"}
 	bind := []any{"OPERATION_BIND_SESSION"}
 
@@ -254,36 +254,36 @@ func checkGrants(t *testing.T, a admission) {
 	check("legacy-entity-array", false, action("homeAssistantEntityControl", object{"entities": object{"light.office": []any{"turn_on"}}}))
 	check("missing-repository", false, action("githubRepository", object{"owner": "owner"}))
 	check("missing-entities", false, action("homeAssistantEntityControl", object{}))
-	check("inbox-pinned", true, inbox(object{"sandboxes": []any{pinned}}))
+	check("inbox-pinned", true, inbox(object{"environments": []any{pinned}}))
 	check("inbox-all", true, inbox(all))
-	check("inbox-tags", true, inbox(object{"inboxTags": []any{"test-group"}, "sandboxes": []any{pinned}}))
-	check("sandbox-and-identity", true, environment(resume, object{"sandbox": object{"name": "worker", "uid": uid}, "boundIdentity": pinned}))
+	check("inbox-tags", true, inbox(object{"inboxTags": []any{"test-group"}, "environments": []any{pinned}}))
+	check("environment-and-identity", true, environment(resume, object{"environment": object{"name": "worker", "uid": uid}, "boundIdentity": pinned}))
 	check("unpinned-identity", false, environment(resume, object{"boundIdentity": worker}))
 	check("pinned-identity", true, environment(resume, object{"boundIdentity": pinned}))
 	check("self", true, environment(resume, self))
 	check("bind-self", true, environment(bind, self))
-	check("read", true, environment([]any{"OPERATION_READ"}, object{"sandbox": pinned}))
-	check("multiple-operations", true, environment([]any{"OPERATION_READ", "OPERATION_RESUME", "OPERATION_BIND_SESSION"}, object{"sandbox": pinned, "boundIdentity": pinned}))
-	check("multiple-targets", true, environment(resume, object{"sandbox": pinned}, self))
+	check("read", true, environment([]any{"OPERATION_READ"}, object{"environment": pinned}))
+	check("multiple-operations", true, environment([]any{"OPERATION_READ", "OPERATION_RESUME", "OPERATION_BIND_SESSION"}, object{"environment": pinned, "boundIdentity": pinned}))
+	check("multiple-targets", true, environment(resume, object{"environment": pinned}, self))
 
 	check("invalid-host", false, object{"http": object{"hosts": []any{"*example.com"}}})
 	check("wildcard-credential", false, object{"http": object{"hosts": []any{"*"}, "credentialRef": credential}})
 	check("wildcard-internal", false, object{"http": object{"hosts": []any{"*"}, "clusterInternal": true}})
 	check("empty-inbox", false, inbox(object{}))
-	check("all-false", false, inbox(object{"allSandboxes": false}))
+	check("all-false", false, inbox(object{"allEnvironments": false}))
 	check("empty-tags", false, inbox(object{"inboxTags": []any{}}))
 	check("empty-tag", false, inbox(object{"inboxTags": []any{""}}))
-	check("unpinned-inbox", false, inbox(object{"sandboxes": []any{object{"name": "coordinator"}}}))
-	check("malformed-uid", false, inbox(object{"sandboxes": []any{object{"name": "dev-1", "uid": "dev-1"}}}))
+	check("unpinned-inbox", false, inbox(object{"environments": []any{object{"name": "coordinator"}}}))
+	check("malformed-uid", false, inbox(object{"environments": []any{object{"name": "dev-1", "uid": "dev-1"}}}))
 	check("missing-environments", false, object{"environment": object{"operations": resume}})
 	check("missing-operations", false, object{"environment": object{"environments": []any{unpinned}}})
-	check("unpinned-sandbox", false, environment(resume, unpinned))
+	check("unpinned-environment", false, environment(resume, unpinned))
 	check("send", false, environment([]any{"OPERATION_SEND_MESSAGE"}, unpinned))
 	check("unpinned-bind", false, environment(bind, unpinned))
 	check("unpinned-resume-bind", false, environment([]any{"OPERATION_RESUME", "OPERATION_BIND_SESSION"}, unpinned))
 	check("delete", false, environment([]any{"OPERATION_DELETE"}, self))
 	check("empty-environment", false, environment(resume, object{}))
-	check("empty-sandbox", false, environment(resume, object{"sandbox": object{}}))
+	check("empty-environment", false, environment(resume, object{"environment": object{}}))
 	check("empty-identity", false, environment(resume, object{"boundIdentity": object{}}))
 	check("self-uid", false, environment(resume, object{"boundIdentity": object{"self": true, "uid": uid}}))
 	check("self-name", false, environment(resume, object{"boundIdentity": object{"self": true, "name": "worker"}}))

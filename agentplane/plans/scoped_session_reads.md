@@ -29,7 +29,7 @@ Decide who administers them and how caller replacement affects access.
   Never lend an ingestion or projection service's all-history access to a hosted agent.
 - Resolve recorded associations through creation, adoption, handoff and deletion. Keep retained
   reads possible after losing the Pod, Environment and PVC. Never infer a missing UID from a reused
-  name. Decide separately whether `allSandboxes` covers rows with only a recorded namespace.
+  name. Decide separately whether `allEnvironments` covers rows with only a recorded namespace.
   Until review, an unknown association confers no Environment-based access.
 
 ## Environment trust boundary
