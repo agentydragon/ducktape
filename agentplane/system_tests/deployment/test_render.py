@@ -935,10 +935,10 @@ def test_native_recovery_profile_uses_service_caller_without_app(
     ]
     assert runtime_proxy_test_reader["uris"] == [fixture_chart.RUNTIME_PROXY_TEST_READER_URI]
     assert proxy_readers == set(runtime_proxy_test_reader["uris"])
-    observer_certificate = find_resource(docs, "Certificate", "github-observer-workload")["spec"]
-    assert observer_certificate["uris"] == ["spiffe://agentplane/github-observer"]
-    assert set(observer_certificate["uris"]).isdisjoint(proxy_readers)
-    assert "github_observer" in mounted_settings.actions(docs)
+    assert not any(
+        doc["kind"] == "Certificate" and doc["metadata"]["name"] == "github-observer-workload" for doc in docs
+    )
+    assert "github_observer" not in mounted_settings.actions(docs)
     history = mounted_settings.history(docs)
     assert set(certificate["uris"]) <= set(history["reader_service_callers"])
     assert "resolve_workloads_via_policy_service" not in history
