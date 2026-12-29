@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"context"
@@ -22,7 +22,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/source"
 )
 
-// rowChanges enqueues the Sandbox each row change notice names, and every recorded Sandbox once the notices connect
+// rowChanges enqueues the Environment each row change notice names, and every recorded Environment once the notices connect
 // and again after each reconnection, because notices sent meanwhile are lost.
 func (r *Reconciler) rowChanges() source.Source {
 	return source.Func(func(ctx context.Context, queue workqueue.TypedRateLimitingInterface[reconcile.Request]) error {
@@ -40,7 +40,7 @@ func (r *Reconciler) rowChanges() source.Source {
 				if err := retry.Do(ctx, sourceListRetry(), func(ctx context.Context) error {
 					recorded, _, err := r.Rows.ListPage(ctx, r.Namespace, "", 0)
 					if err != nil {
-						ctrl.LoggerFrom(ctx).Error(err, "listing Sandbox rows failed; retrying")
+						ctrl.LoggerFrom(ctx).Error(err, "listing Environment rows failed; retrying")
 						return retry.RetryableError(err)
 					}
 					for i := range recorded {
@@ -52,7 +52,7 @@ func (r *Reconciler) rowChanges() source.Source {
 				}
 				r.auditOwnership(ctx)
 				if err := r.auditChildren(ctx); err != nil {
-					ctrl.LoggerFrom(ctx).Error(err, "Sandbox orphan audit incomplete")
+					ctrl.LoggerFrom(ctx).Error(err, "Environment orphan audit incomplete")
 				}
 				// Repair a dropped event or a resolved conflict outside our cache selector.
 				interval := r.RepairInterval
@@ -71,9 +71,9 @@ func (r *Reconciler) rowChanges() source.Source {
 	})
 }
 
-var orphanChildren = prometheus.NewGauge(prometheus.GaugeOpts{Name: "agentplane_sandbox_orphan_children", Help: "UID-labelled children with no corresponding Sandbox at the last completed audit."})
+var orphanChildren = prometheus.NewGauge(prometheus.GaugeOpts{Name: "agentplane_environment_orphan_children", Help: "UID-labelled children with no corresponding Environment at the last completed audit."})
 
-var unconfirmedCreates = prometheus.NewCounter(prometheus.CounterOpts{Name: "agentplane_sandbox_unconfirmed_create_total", Help: "Reconciliations blocked waiting for live evidence of a child create."})
+var unconfirmedCreates = prometheus.NewCounter(prometheus.CounterOpts{Name: "agentplane_environment_unconfirmed_create_total", Help: "Reconciliations blocked waiting for live evidence of a child create."})
 
 func init() {
 	metrics.Registry.MustRegister(orphanChildren, unconfirmedCreates)
@@ -110,7 +110,7 @@ func (r *Reconciler) auditChildren(ctx context.Context) error {
 		uid := child.GetLabels()[reference.SandboxUIDLabel]
 		if !live[uid] {
 			orphans++
-			ctrl.LoggerFrom(ctx).Info("Sandbox child without recorded parent", "sandboxUID", uid, "child", client.ObjectKeyFromObject(child), "childUID", child.GetUID())
+			ctrl.LoggerFrom(ctx).Info("Environment child without recorded parent", "environmentUID", uid, "child", client.ObjectKeyFromObject(child), "childUID", child.GetUID())
 		}
 	}
 	orphanChildren.Set(float64(orphans))

@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"time"
@@ -10,21 +10,21 @@ import (
 )
 
 // Publish only accepted incarnations for the Runtime gateway to dial.
-func expectedRuntime(sb *environmentapi.Environment, w workload, snapshot RuntimeSnapshot, ready bool, now time.Time) *environmentapi.RuntimeAssignment {
-	draining := sb.DeletionTimestamp != nil || !environmentRunning(sb) || environmentQuiescing(sb)
-	return runtimeAssignmentForMode(sb, w, snapshot, ready, draining, now)
+func expectedRuntime(environment *environmentapi.Environment, w workload, snapshot RuntimeSnapshot, ready bool, now time.Time) *environmentapi.RuntimeAssignment {
+	draining := environment.DeletionTimestamp != nil || !environmentRunning(environment) || environmentQuiescing(environment)
+	return runtimeAssignmentForMode(environment, w, snapshot, ready, draining, now)
 }
 
-func runtimeAssignmentForMode(sb *environmentapi.Environment, w workload, snapshot RuntimeSnapshot, ready, draining bool, now time.Time) *environmentapi.RuntimeAssignment {
-	previous := sb.Status.RuntimeAssignment
+func runtimeAssignmentForMode(environment *environmentapi.Environment, w workload, snapshot RuntimeSnapshot, ready, draining bool, now time.Time) *environmentapi.RuntimeAssignment {
+	previous := environment.Status.RuntimeAssignment
 	var next environmentapi.RuntimeAssignment
 	if previous != nil {
 		next.Generation = previous.Generation
 	}
 	evidence := kubeobserve.Workload{Pod: w.pod, VM: w.vm, VMI: w.vmi, Launcher: w.launcher}
-	state := evidence.State(compute.Assignment{EnvironmentUID: string(sb.UID), Installation: sb.Namespace, Epoch: string(sb.UID)})
-	if candidate := state.Candidate; candidate != nil && w.runtimeIncarnationPublished && !environmentQuiescedIncarnation(sb, state.Workload.IncarnationUID) {
-		peer, err := (workloadid.ID{Namespace: sb.Namespace, Name: sb.Name, CredentialID: candidate.CredentialID}).URI()
+	state := evidence.State(compute.Assignment{EnvironmentUID: string(environment.UID), Installation: environment.Namespace, Epoch: string(environment.UID)})
+	if candidate := state.Candidate; candidate != nil && w.runtimeIncarnationPublished && !environmentQuiescedIncarnation(environment, state.Workload.IncarnationUID) {
+		peer, err := (workloadid.ID{Namespace: environment.Namespace, Name: environment.Name, CredentialID: candidate.CredentialID}).URI()
 		if err == nil {
 			next.Host = candidate.Address
 			next.Port = environmentapi.EnvironmentRuntimeServicePort
@@ -35,7 +35,7 @@ func runtimeAssignmentForMode(sb *environmentapi.Environment, w workload, snapsh
 				next.Admission = environmentapi.RuntimeDraining
 			}
 			// Draining can drop readiness while the controller still observes the same boot.
-			if (ready || draining) && snapshot.fresh(now) && snapshot.Target == runtimeTarget(sb, w.incarnation(), candidate.CredentialID) {
+			if (ready || draining) && snapshot.fresh(now) && snapshot.Target == runtimeTarget(environment, w.incarnation(), candidate.CredentialID) {
 				next.AcceptedBootID = snapshot.BootID
 				if !draining {
 					next.Admission = environmentapi.RuntimeServing

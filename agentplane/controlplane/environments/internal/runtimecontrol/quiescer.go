@@ -11,7 +11,7 @@ import (
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	sandboxcontroller "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/controller"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/controller"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"google.golang.org/grpc"
@@ -19,8 +19,8 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-func quiesceResult(response *sessionpb.QuiesceResponse) sandboxcontroller.QuiesceResult {
-	return sandboxcontroller.QuiesceResult{Quiescing: response.GetStage() != sessionpb.QuiesceStage_QUIESCE_STAGE_QUIESCED}
+func quiesceResult(response *sessionpb.QuiesceResponse) controller.QuiesceResult {
+	return controller.QuiesceResult{Quiescing: response.GetStage() != sessionpb.QuiesceStage_QUIESCE_STAGE_QUIESCED}
 }
 
 // LifecycleGateway uses one channel for controller-only RPCs. Each durable attempt
@@ -51,30 +51,30 @@ func NewLifecycleGateway(target string, controller *peertls.ClientTLS, holder st
 
 func (g *LifecycleGateway) Close() error { return g.conn.Close() }
 
-func (g *LifecycleGateway) fence(sb *environmentapi.Environment, op environmentruntimepb.LifecycleFence_Operation) *environmentruntimepb.LifecycleFence {
+func (g *LifecycleGateway) fence(environment *environmentapi.Environment, op environmentruntimepb.LifecycleFence_Operation) *environmentruntimepb.LifecycleFence {
 	return &environmentruntimepb.LifecycleFence{
-		IncarnationUid: sb.Status.RuntimeAssignment.IncarnationUID, AcceptedBootId: sb.Status.RuntimeAssignment.AcceptedBootID,
-		Holder: g.holder, EnvironmentUid: string(sb.UID),
-		ResourceVersion: sb.Revision, AssignmentGeneration: uint64(sb.Status.RuntimeAssignment.Generation), Operation: op,
+		IncarnationUid: environment.Status.RuntimeAssignment.IncarnationUID, AcceptedBootId: environment.Status.RuntimeAssignment.AcceptedBootID,
+		Holder: g.holder, EnvironmentUid: string(environment.UID),
+		ResourceVersion: environment.Revision, AssignmentGeneration: uint64(environment.Status.RuntimeAssignment.Generation), Operation: op,
 	}
 }
 
-func drainingAssignment(sb *environmentapi.Environment) (*environmentapi.RuntimeAssignment, error) {
-	a := sb.Status.RuntimeAssignment
-	if sb.UID == "" || a == nil || a.Generation <= 0 || a.Admission != environmentapi.RuntimeDraining ||
-		a.AcceptedBootID == "" || a.IncarnationUID == "" || sb.Status.Incarnation == nil || sb.Status.Incarnation.UID != a.IncarnationUID {
+func drainingAssignment(environment *environmentapi.Environment) (*environmentapi.RuntimeAssignment, error) {
+	a := environment.Status.RuntimeAssignment
+	if environment.UID == "" || a == nil || a.Generation <= 0 || a.Admission != environmentapi.RuntimeDraining ||
+		a.AcceptedBootID == "" || a.IncarnationUID == "" || environment.Status.Incarnation == nil || environment.Status.Incarnation.UID != a.IncarnationUID {
 		return nil, status.Error(codes.Unavailable, "no bound draining Runtime assignment")
 	}
 	return a, nil
 }
 
-func (g *LifecycleGateway) Quiesce(ctx context.Context, sb *environmentapi.Environment, idle *time.Time) (sandboxcontroller.QuiesceResult, error) {
-	a, err := drainingAssignment(sb)
+func (g *LifecycleGateway) Quiesce(ctx context.Context, environment *environmentapi.Environment, idle *time.Time) (controller.QuiesceResult, error) {
+	a, err := drainingAssignment(environment)
 	if err != nil {
-		return sandboxcontroller.QuiesceResult{}, err
+		return controller.QuiesceResult{}, err
 	}
-	if attempt := sb.Status.QuiesceAttempt; attempt == nil || attempt.RunnerPodUID != a.IncarnationUID {
-		return sandboxcontroller.QuiesceResult{}, status.Error(codes.FailedPrecondition, "no matching quiesce attempt")
+	if attempt := environment.Status.QuiesceAttempt; attempt == nil || attempt.RunnerPodUID != a.IncarnationUID {
+		return controller.QuiesceResult{}, status.Error(codes.FailedPrecondition, "no matching quiesce attempt")
 	}
 	request := &sessionpb.QuiesceRequest{}
 	if idle != nil {
@@ -83,12 +83,12 @@ func (g *LifecycleGateway) Quiesce(ctx context.Context, sb *environmentapi.Envir
 	ctx, cancel := context.WithTimeout(ctx, g.quiesceTimeout)
 	defer cancel()
 	response, err := g.client.Quiesce(ctx, &environmentruntimepb.GatewayLifecycleServiceQuiesceRequest{
-		Fence:          g.fence(sb, environmentruntimepb.LifecycleFence_OPERATION_QUIESCE),
-		EnvironmentUid: string(sb.UID), AssignmentGeneration: uint64(a.Generation),
+		Fence:          g.fence(environment, environmentruntimepb.LifecycleFence_OPERATION_QUIESCE),
+		EnvironmentUid: string(environment.UID), AssignmentGeneration: uint64(a.Generation),
 		IncarnationUid: a.IncarnationUID, AcceptedBootId: a.AcceptedBootID, Request: request,
 	})
 	if err != nil {
-		return sandboxcontroller.QuiesceResult{}, err
+		return controller.QuiesceResult{}, err
 	}
 	return quiesceResult(response.GetResponse()), nil
 }

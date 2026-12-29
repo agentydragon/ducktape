@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"fmt"
@@ -63,7 +63,7 @@ func decideWorkload(environment *environmentapi.Environment, w workload, running
 		if kubeVirt {
 			d.action = launchVM
 		} else {
-			d.status = &unready{reason: "KubeVirtMissing", message: "the cluster does not serve KubeVirt's API, so a VM Sandbox cannot run"}
+			d.status = &unready{reason: "KubeVirtMissing", message: "the cluster does not serve KubeVirt's API, so a VM Environment cannot run"}
 		}
 	case w.vm != nil:
 		if len(w.vm.Spec.DataVolumeTemplates) != 0 || slices.ContainsFunc(w.vm.Spec.Template.Spec.Volumes, func(v kubevirtv1.Volume) bool { return v.DataVolume != nil }) {

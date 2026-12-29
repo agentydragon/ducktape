@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"context"
@@ -17,7 +17,7 @@ import (
 )
 
 func runtimeStateWorkload() (*environmentapi.Environment, *corev1.Pod) {
-	return &environmentapi.Environment{Namespace: "test", Name: "sandbox", UID: "sandbox-uid"},
+	return &environmentapi.Environment{Namespace: "test", Name: "environment", UID: "environment-uid"},
 		&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: "test", Name: "runner", UID: "pod-uid"}, Status: corev1.PodStatus{PodIP: "10.1.2.3"}}
 }
 
@@ -100,7 +100,7 @@ func TestRuntimeStatesRejectsInvalidResponseWithoutPublishing(t *testing.T) {
 		defer stop()
 		attempt := <-watcher.calls
 		for _, mutate := range []func(*environmentruntimepb.WatchStateResponse){
-			func(r *environmentruntimepb.WatchStateResponse) { r.EnvironmentUid = "another-sandbox" },
+			func(r *environmentruntimepb.WatchStateResponse) { r.EnvironmentUid = "another-environment" },
 			func(r *environmentruntimepb.WatchStateResponse) { r.IncarnationUid = "old-pod" },
 			func(r *environmentruntimepb.WatchStateResponse) { r.EnvironmentRuntimeBootId = "" },
 			func(r *environmentruntimepb.WatchStateResponse) { r.Facts = nil },
@@ -144,17 +144,17 @@ func TestRuntimeStatesReplacementFencesOldCallbacks(t *testing.T) {
 		if snapshot := states.Snapshot(environment, string(replacement.UID)); snapshot.BootID != "new-boot" || !snapshot.fresh(time.Now()) {
 			t.Fatalf("replacement state = %+v", snapshot)
 		}
-		// A recreated Sandbox with the same namespace/name cannot inherit the old UID's facts.
+		// A recreated Environment with the same namespace/name cannot inherit the old UID's facts.
 		newEnvironment := environment.DeepCopy()
-		newEnvironment.UID = "recreated-sandbox"
+		newEnvironment.UID = "recreated-environment"
 		states.Track(runtimeTarget(newEnvironment, replacement, "replacement-credential"))
 		third := <-watcher.calls
 		if err := second.publish(runtimeStateResponse(second, "late-new-boot")); !errors.Is(err, context.Canceled) {
-			t.Fatalf("deleted Sandbox callback error = %v", err)
+			t.Fatalf("deleted Environment callback error = %v", err)
 		}
 		publishRuntimeState(t, third, runtimeStateResponse(third, "recreated-boot"))
 		if snapshot := states.Snapshot(environment, string(replacement.UID)); snapshot.Connected {
-			t.Fatalf("deleted Sandbox read replacement facts: %+v", snapshot)
+			t.Fatalf("deleted Environment read replacement facts: %+v", snapshot)
 		}
 		states.Track(runtimeTarget(newEnvironment, nil, ""))
 		if snapshot := states.Snapshot(newEnvironment, string(replacement.UID)); snapshot.Connected {
@@ -168,10 +168,10 @@ func TestRuntimeStatesReplacementFencesOldCallbacks(t *testing.T) {
 		publishRuntimeState(t, fourth, runtimeStateResponse(fourth, "before-forget"))
 		states.Forget(types.NamespacedName{Namespace: newEnvironment.Namespace, Name: newEnvironment.Name})
 		if snapshot := states.Snapshot(newEnvironment, string(replacement.UID)); snapshot.Connected {
-			t.Fatalf("deleted Sandbox retained facts: %+v", snapshot)
+			t.Fatalf("deleted Environment retained facts: %+v", snapshot)
 		}
 		if err := fourth.publish(runtimeStateResponse(fourth, "after-forget")); !errors.Is(err, context.Canceled) {
-			t.Fatalf("forgotten Sandbox callback error = %v", err)
+			t.Fatalf("forgotten Environment callback error = %v", err)
 		}
 	})
 }
@@ -260,28 +260,28 @@ func TestRuntimeStatesAddressChangeResetsConnection(t *testing.T) {
 }
 
 func assignmentWorkload() (*environmentapi.Environment, workload, RuntimeSnapshot) {
-	sb, pod := runtimeStateWorkload()
-	sb.Spec.Running = true
+	environment, pod := runtimeStateWorkload()
+	environment.Spec.Running = true
 	pod.Status.Phase = corev1.PodRunning
 	pod.Labels = map[string]string{environmentapi.EnvironmentRuntimeCredentialMetadataKey: "credential"}
 	w := workload{pod: pod, runtimeIncarnationPublished: true}
-	snap := RuntimeSnapshot{Target: runtimeTarget(sb, pod, "credential"), BootID: "boot", Connected: true, LastSeen: time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)}
-	return sb, w, snap
+	snap := RuntimeSnapshot{Target: runtimeTarget(environment, pod, "credential"), BootID: "boot", Connected: true, LastSeen: time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)}
+	return environment, w, snap
 }
 
 func TestDrainingAssignmentRequiresFreshMatchingBoot(t *testing.T) {
-	sb, w, snap := assignmentWorkload()
-	if starting := expectedRuntime(sb, w, snap, false, snap.LastSeen); starting.Admission != environmentapi.RuntimeObserveOnly || starting.AcceptedBootID != "" {
+	environment, w, snap := assignmentWorkload()
+	if starting := expectedRuntime(environment, w, snap, false, snap.LastSeen); starting.Admission != environmentapi.RuntimeObserveOnly || starting.AcceptedBootID != "" {
 		t.Fatalf("unready workload before drain: %+v", starting)
 	}
-	sb.Status.RuntimeAssignment = expectedRuntime(sb, w, snap, true, snap.LastSeen)
-	sb.Spec.Running = false
-	drain := expectedRuntime(sb, w, snap, false, snap.LastSeen)
+	environment.Status.RuntimeAssignment = expectedRuntime(environment, w, snap, true, snap.LastSeen)
+	environment.Spec.Running = false
+	drain := expectedRuntime(environment, w, snap, false, snap.LastSeen)
 	if drain.Admission != environmentapi.RuntimeDraining || drain.AcceptedBootID != "boot" || drain.Generation != 2 {
 		t.Fatalf("lost binding or reopened admission on drain: %+v", drain)
 	}
-	sb.Status.RuntimeAssignment = drain
-	if ready := expectedRuntime(sb, w, snap, true, snap.LastSeen); *ready != *drain {
+	environment.Status.RuntimeAssignment = drain
+	if ready := expectedRuntime(environment, w, snap, true, snap.LastSeen); *ready != *drain {
 		t.Fatalf("readiness changed draining assignment: %+v", ready)
 	}
 
@@ -294,7 +294,7 @@ func TestDrainingAssignmentRequiresFreshMatchingBoot(t *testing.T) {
 	for reason, observation := range map[string]RuntimeSnapshot{
 		"disconnect": disconnected, "replacement": replaced, "timeout": expired, "leader change": {},
 	} {
-		got := expectedRuntime(sb, w, observation, false, snap.LastSeen)
+		got := expectedRuntime(environment, w, observation, false, snap.LastSeen)
 		if got.AcceptedBootID != "" || got.Admission != environmentapi.RuntimeDraining || got.Generation != 3 {
 			t.Errorf("%s: expected boot withdrawal while draining, got %+v", reason, got)
 		}
@@ -302,31 +302,31 @@ func TestDrainingAssignmentRequiresFreshMatchingBoot(t *testing.T) {
 }
 
 func TestAssignmentFencesOldBootAndWithdrawal(t *testing.T) {
-	sb, w, snap := assignmentWorkload()
-	first := expectedRuntime(sb, w, snap, true, snap.LastSeen)
+	environment, w, snap := assignmentWorkload()
+	first := expectedRuntime(environment, w, snap, true, snap.LastSeen)
 	if first == nil || first.Generation != 1 || first.Admission != environmentapi.RuntimeServing {
 		t.Fatal(first)
 	}
 	legacyPort := *first
 	legacyPort.Port = 0
-	sb.Status.RuntimeAssignment = &legacyPort
-	if same := expectedRuntime(sb, w, snap, true, snap.LastSeen); same.Generation != first.Generation {
+	environment.Status.RuntimeAssignment = &legacyPort
+	if same := expectedRuntime(environment, w, snap, true, snap.LastSeen); same.Generation != first.Generation {
 		t.Fatalf("implicit legacy port advanced assignment generation: %v", same)
 	}
-	sb.Status.RuntimeAssignment = first
+	environment.Status.RuntimeAssignment = first
 	w.pod.Status.PodIP = "10.1.2.4"
-	next := expectedRuntime(sb, w, snap, true, snap.LastSeen)
+	next := expectedRuntime(environment, w, snap, true, snap.LastSeen)
 	if next.Generation != 2 || next.AcceptedBootID != "" || next.Admission != environmentapi.RuntimeObserveOnly {
 		t.Fatal(next)
 	}
-	sb.Status.RuntimeAssignment = next
+	environment.Status.RuntimeAssignment = next
 	w.runtimeIncarnationPublished = false
-	gone := expectedRuntime(sb, w, snap, true, snap.LastSeen)
+	gone := expectedRuntime(environment, w, snap, true, snap.LastSeen)
 	if gone.Generation != 3 || gone.Host != "" || gone.IncarnationUID != "" {
 		t.Fatal(gone)
 	}
-	sb.Status.RuntimeAssignment = gone
-	if again := expectedRuntime(sb, w, snap, true, snap.LastSeen); *again != *gone {
+	environment.Status.RuntimeAssignment = gone
+	if again := expectedRuntime(environment, w, snap, true, snap.LastSeen); *again != *gone {
 		t.Fatal(again)
 	}
 }

@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"context"
@@ -22,7 +22,7 @@ const (
 	// LaunchMountPath is where the Environment Runtime container finds LaunchFile. It must equal
 	// the Environment Runtime's --launch-file directory in cluster/cdk8s/agentplane/environment_pod.py.
 	LaunchMountPath = "/run/agentplane/sandbox"
-	// LaunchFile is the key of the Sandbox's launch ConfigMap that the Environment Runtime reads.
+	// LaunchFile is the key of the Environment's launch ConfigMap that the Environment Runtime reads.
 	// A VM guest finds the same file on the disk of serial
 	// LaunchDiskSerial, mounted at the same LaunchMountPath by agentplane/env/images/vm.nix.
 	LaunchFile       = "launch.pb"
@@ -31,10 +31,10 @@ const (
 	launchVolume = "agentplane-launch"
 )
 
-// LaunchConfigMapName is the Sandbox's launch ConfigMap.
+// LaunchConfigMapName is the Environment's launch ConfigMap.
 func LaunchConfigMapName(environment string) string { return environment + "-launch" }
 
-// ensureLaunch keeps the Sandbox's launch ConfigMap. It returns why no Pod may start yet; a running
+// ensureLaunch keeps the Environment's launch ConfigMap. It returns why no Pod may start yet; a running
 // Pod is never stopped for it.
 func (r *KubernetesBackend) ensureLaunch(ctx context.Context, environment *environmentapi.Environment, issued requester.Issued) (*unready, error) {
 	expected, err := (workloadid.ID{Namespace: environment.Namespace, Name: environment.Name, CredentialID: issued.ID}).URI()
@@ -60,7 +60,7 @@ func (r *KubernetesBackend) ensureLaunch(ctx context.Context, environment *envir
 			WithBinaryData(map[string][]byte{LaunchFile: binary}), "ConfigMapConflict")
 }
 
-// withLaunch mounts the Sandbox's launch ConfigMap into the template's Environment Runtime container.
+// withLaunch mounts the Environment's launch ConfigMap into the template's Environment Runtime container.
 func withLaunch(environment *environmentapi.Environment, template *recordstore.Template, spec *corev1.PodSpec) *unready {
 	i := slices.IndexFunc(spec.Containers, func(c corev1.Container) bool { return c.Name == EnvironmentRuntimeContainer })
 	if i < 0 {
@@ -81,7 +81,7 @@ func withLaunch(environment *environmentapi.Environment, template *recordstore.T
 	return nil
 }
 
-// withLaunchDisk attaches the Sandbox's launch ConfigMap to the VM as a disk the guest finds by
+// withLaunchDisk attaches the Environment's launch ConfigMap to the VM as a disk the guest finds by
 // serial.
 func withLaunchDisk(environment *environmentapi.Environment, template *recordstore.Template, instance *kubevirtv1.VirtualMachineInstanceSpec) *unready {
 	if slices.ContainsFunc(instance.Volumes, func(v kubevirtv1.Volume) bool { return v.Name == launchVolume }) ||

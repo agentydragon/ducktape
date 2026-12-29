@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"testing"

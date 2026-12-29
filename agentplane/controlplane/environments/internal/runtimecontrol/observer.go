@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
-	sandboxcontroller "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/controller"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/controller"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
@@ -25,7 +25,7 @@ type RuntimeWatcher struct {
 	HeartbeatTimeout time.Duration
 }
 
-func (w RuntimeWatcher) Watch(ctx context.Context, pin sandboxcontroller.RuntimeTarget, receive func(*environmentruntimepb.WatchStateResponse) error) error {
+func (w RuntimeWatcher) Watch(ctx context.Context, pin controller.RuntimeTarget, receive func(*environmentruntimepb.WatchStateResponse) error) error {
 	if w.Gateway == nil || receive == nil {
 		return errors.New("lifecycle gateway and state receiver are required")
 	}
@@ -63,7 +63,7 @@ func (w RuntimeWatcher) Watch(ctx context.Context, pin sandboxcontroller.Runtime
 
 // bindBoot authenticates exactly one direct frame. Never publish its facts:
 // only a fresh gateway observation can establish readiness.
-func (w RuntimeWatcher) bindBoot(ctx context.Context, pin sandboxcontroller.RuntimeTarget, peerURI string) (string, error) {
+func (w RuntimeWatcher) bindBoot(ctx context.Context, pin controller.RuntimeTarget, peerURI string) (string, error) {
 	credentials, err := w.Security.ClientCredentials(peerURI)
 	if err != nil {
 		return "", fmt.Errorf("configure Environment Runtime transport: %w", err)

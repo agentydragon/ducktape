@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"context"
@@ -27,7 +27,7 @@ func (r *Reconciler) runtimeCredentialRequests(ctx context.Context, environment 
 		return requests, err
 	}
 	// A surviving pass can inspect its successor's registration after
-	// losing the advisory lock. Validate the Sandbox after the inspection.
+	// losing the advisory lock. Validate the Environment after the inspection.
 	current, err := r.Rows.Get(ctx, environment.Key())
 	if err != nil {
 		return requests, err

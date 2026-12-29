@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"testing"
@@ -35,7 +35,7 @@ func seedNamespaceLaunch(t *testing.T, c client.Client) {
 		t.Fatal("no launch to replace")
 	}
 	file.Sandbox.ControlUri = nil
-	// Retired Sandbox field 1 was a length-delimited string.
+	// Retired Environment field 1 was a length-delimited string.
 	file.Sandbox.ProtoReflect().SetUnknown(append([]byte{0x0a, byte(len(namespace))}, namespace...))
 	data, err := proto.Marshal(file)
 	if err != nil {
@@ -54,7 +54,7 @@ func TestRuntimeContainerMountsTheEnvironmentsLaunchFile(t *testing.T) {
 
 	configMap, parsed := getLaunch(t, c)
 	if configMap == nil || !ownedBy(configMap, getEnvironment(t, r)) {
-		t.Fatalf("launch ConfigMap = %v, want one the Sandbox controls", configMap)
+		t.Fatalf("launch ConfigMap = %v, want one the Environment controls", configMap)
 	}
 	pod := getPod(t, c)
 	if pod == nil {
@@ -70,7 +70,7 @@ func TestRuntimeContainerMountsTheEnvironmentsLaunchFile(t *testing.T) {
 	}
 	var found bool
 	for _, volume := range pod.Spec.Volumes {
-		found = found || volume.ConfigMap != nil && volume.ConfigMap.Name == LaunchConfigMapName(sandboxName)
+		found = found || volume.ConfigMap != nil && volume.ConfigMap.Name == LaunchConfigMapName(environmentName)
 	}
 	if !found {
 		t.Errorf("Pod volumes = %v, want the launch ConfigMap", pod.Spec.Volumes)
@@ -89,7 +89,7 @@ func TestVMGetsTheLaunchFileAsADisk(t *testing.T) {
 	_, parsed := getLaunch(t, c)
 	checkLaunchPin(t, parsed, vm.Annotations[environmentapi.EnvironmentRuntimeCredentialMetadataKey])
 	volume := volume(vm, launchVolume)
-	if volume == nil || volume.ConfigMap == nil || volume.ConfigMap.Name != LaunchConfigMapName(sandboxName) {
+	if volume == nil || volume.ConfigMap == nil || volume.ConfigMap.Name != LaunchConfigMapName(environmentName) {
 		t.Fatalf("VM launch volume = %v, want the launch ConfigMap", volume)
 	}
 	var serial string
@@ -122,7 +122,7 @@ func TestLaunchPublishesHarnessStorePin(t *testing.T) {
 
 func checkLaunchPin(t *testing.T, launch *envconfig.Launch, id string) {
 	t.Helper()
-	want := &envconfig.Sandbox{Name: proto.String(sandboxName), Uid: proto.String(environmentUID), ControlUri: proto.String("spiffe://agentplane/" + namespace + "/" + sandboxName + "/" + id)}
+	want := &envconfig.Sandbox{Name: proto.String(environmentName), Uid: proto.String(environmentUID), ControlUri: proto.String("spiffe://agentplane/" + namespace + "/" + environmentName + "/" + id)}
 	if id == "" || !proto.Equal(launch.GetSandbox(), want) {
 		t.Fatalf("launch = %v, want %v", launch, want)
 	}

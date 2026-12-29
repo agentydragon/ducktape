@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"context"
@@ -47,7 +47,7 @@ const (
 	// Indexes Events by the UID of the object they are about.
 	eventObjectUID = "involvedObject.uid"
 	// How long a failed or unfinished quiesce is left alone before the idempotent Quiesce call is
-	// repeated. Environment Runtime facts enqueue the Sandbox on progress; this deadline recovers a
+	// repeated. Environment Runtime facts enqueue the Environment on progress; this deadline recovers a
 	// lost event or a stuck Runtime without polling.
 	quiesceDeadline = time.Minute
 	// How long after an observation heartbeat timeout an Environment Runtime still counts as connected.
@@ -55,7 +55,7 @@ const (
 	runtimeDisconnectGrace = time.Minute
 )
 
-// Reconciler converges one Sandbox at a time: its state PVC, its Pod or VirtualMachine, and its
+// Reconciler converges one Environment at a time: its state PVC, its Pod or VirtualMachine, and its
 // Running condition.
 //
 // +kubebuilder:object:generate=false
@@ -65,9 +65,9 @@ type Reconciler struct {
 	RepairInterval time.Duration
 	WithWriter     func(context.Context, string, func(context.Context) error) error
 	Kube           KubernetesBackend
-	// Namespace holds the Sandboxes this controller owns.
+	// Namespace holds the Environments this controller owns.
 	Namespace string
-	// Seals a Sandbox's Sessions through its Environment Runtime before it stops or is deleted.
+	// Seals an Environment's Sessions through its Environment Runtime before it stops or is deleted.
 	Quiescer Quiescer
 	States   *RuntimeStates
 	// Requests and reads each incarnation's registration through PolicyService, whose Policy Controller issues it.
@@ -78,13 +78,13 @@ type Reconciler struct {
 	watchPending      func(credentialOwner, time.Duration)
 	// Identities supplies whole Identity observations through PolicyService; required.
 	Identities *identitycache.Cache
-	// Claims holds the claim of each Sandbox on the Identity it names; required, and Disabled makes no claim.
+	// Claims holds the claim of each Environment on the Identity it names; required, and Disabled makes no claim.
 	Claims *environmentclaims.Owner
 	// The current time, for observation freshness and idle timers.
 	Now func() time.Time
-	// Rows holds the Sandbox records (records.go); required, listening, and with Namespace.
+	// Rows holds the Environment records (records.go); required, listening, and with Namespace.
 	Rows *recordstore.Store
-	// Templates holds the templates Sandboxes name; required.
+	// Templates holds the templates Environments name; required.
 	Templates TemplateRecords
 	// PodSetup is the ConfigMap in Namespace with Agentplane's part of an Environment Pod (kubernetessetup); required.
 	PodSetup string
@@ -94,13 +94,13 @@ type Reconciler struct {
 	idle idleTimers
 }
 
-// StateVolumeName is the Sandbox's state PVC.
+// StateVolumeName is the Environment's state PVC.
 func StateVolumeName(environment string) string { return environment + "-state" }
 
 // WorkspaceVolumeName is the Environment's retained workspace PVC.
 func WorkspaceVolumeName(environment string) string { return environment + "-workspace" }
 
-// unready is why the Sandbox cannot run; its reason and message go on the Running condition.
+// unready is why the Environment cannot run; its reason and message go on the Running condition.
 //
 // +kubebuilder:object:generate=false
 type unready struct {
@@ -118,7 +118,7 @@ func (u *unready) retryAfterOrZero() time.Duration {
 	return u.retryAfter
 }
 
-// workload is what runs the Sandbox, or ran it: its Pod, or its VirtualMachine with the VMI and
+// workload is what runs the Environment, or ran it: its Pod, or its VirtualMachine with the VMI and
 // virt-launcher Pod of the VM's current run. A start deletes the other kind's first, so only one
 // kind is there unless someone else made it.
 //
@@ -151,7 +151,7 @@ func previouslyPublishedRuntimeIncarnation(environment *environmentapi.Environme
 		previous.Name == incarnation.Name && previous.UID == string(incarnation.UID)
 }
 
-// reconcileOwned runs only after acquiring the current Sandbox observation.
+// reconcileOwned runs only after acquiring the current Environment observation.
 func (r *Reconciler) reconcileOwned(ctx context.Context, environment *environmentapi.Environment) (ctrl.Result, error) {
 	if err := r.Kube.recoverCreate(ctx, environment); err != nil {
 		if errors.Is(err, errUnconfirmed) {
@@ -234,9 +234,9 @@ func (r *KubernetesBackend) workload(ctx context.Context, environment *environme
 	return workload{pod: observed.Pod, vm: observed.VM, vmi: observed.VMI, launcher: observed.Launcher}, err
 }
 
-// finalize seals the Sandbox's Sessions, then tears its workload and volumes down, then lets the
-// Sandbox go. Each step's watch event runs the next. It returns why
-// the Sandbox is still there, or nil once its record is released.
+// finalize seals the Environment's Sessions, then tears its workload and volumes down, then lets the
+// Environment go. Each step's watch event runs the next. It returns why
+// the Environment is still there, or nil once its record is released.
 func (r *Reconciler) finalize(ctx context.Context, environment *environmentapi.Environment, w workload) (workload, *unready, error) {
 	pvc, err := r.Kube.stateVolume(ctx, environment)
 	if err != nil {
@@ -244,11 +244,11 @@ func (r *Reconciler) finalize(ctx context.Context, environment *environmentapi.E
 	}
 	own := pvc != nil && ownedBy(pvc, environment)
 	if environment.Spec.HarnessStoreUID != "" {
-		// A retained store is not labelled as a Sandbox child. A previously
+		// A retained store is not labelled as an Environment child. A previously
 		// published incarnation still has to seal before the reservation is released.
 		own = true
 	}
-	// Without an owned state PVC the Sandbox never had an Environment Runtime. A retained published
+	// Without an owned state PVC the Environment never had an Environment Runtime. A retained published
 	// incarnation still needs sealing even when its Pod disappeared before deletion.
 	needsQuiesce := own && !environmentSessionsQuiesced(environment)
 	var runtimeUID string
@@ -295,7 +295,7 @@ func (r *Reconciler) finalize(ctx context.Context, environment *environmentapi.E
 	if blocked, err := r.reconcileComputeRemoval(ctx, environment, w); err != nil || blocked != nil {
 		return w, blocked, err
 	}
-	// Nothing runs as the Sandbox any more. Its registration is revoked, and the Policy Controller
+	// Nothing runs as the Environment any more. Its registration is revoked, and the Policy Controller
 	// collects its Certificates and their Secrets.
 	requests, err := r.runtimeCredentialRequests(ctx, environment)
 	if err != nil {
@@ -338,8 +338,8 @@ func (r *Reconciler) trackRuntime(environment *environmentapi.Environment, w wor
 	r.States.Track(runtimeTarget(environment, pod, credentialID))
 }
 
-func runtimeTarget(sb *environmentapi.Environment, pod *corev1.Pod, credentialID string) RuntimeTarget {
-	target := RuntimeTarget{Namespace: sb.Namespace, Name: sb.Name, EnvironmentUID: string(sb.UID), CredentialID: credentialID}
+func runtimeTarget(environment *environmentapi.Environment, pod *corev1.Pod, credentialID string) RuntimeTarget {
+	target := RuntimeTarget{Namespace: environment.Namespace, Name: environment.Name, EnvironmentUID: string(environment.UID), CredentialID: credentialID}
 	if pod != nil {
 		target.IncarnationUID = string(pod.UID)
 		target.Address = pod.Status.PodIP
@@ -347,7 +347,7 @@ func runtimeTarget(sb *environmentapi.Environment, pod *corev1.Pod, credentialID
 	return target
 }
 
-// quiesceBeforeStop holds a Sandbox that is to stop while its current Environment Runtime has
+// quiesceBeforeStop holds an Environment that is to stop while its current Environment Runtime has
 // Sessions to seal. Published incarnations remain subject to sealing after takeover.
 func (r *Reconciler) quiesceBeforeStop(ctx context.Context, environment *environmentapi.Environment, w workload) (*unready, error) {
 	pod := w.incarnation()
@@ -380,7 +380,7 @@ func (r *Reconciler) quiesceBeforeStop(ctx context.Context, environment *environ
 }
 
 // holdSuspend keeps delivery fenced until Session setup finishes. The next
-// Runtime fact enqueues the Sandbox. Deletion bypasses this check.
+// Runtime fact enqueues the Environment. Deletion bypasses this check.
 func (r *Reconciler) holdSuspend(environment *environmentapi.Environment, runtimeUID string) *unready {
 	facts := r.States.Snapshot(environment, runtimeUID).Facts
 	if facts.SetupsRunning {
@@ -390,13 +390,13 @@ func (r *Reconciler) holdSuspend(environment *environmentapi.Environment, runtim
 }
 
 // quiesce asks the Environment Runtime in the Pod with this UID to seal every Session and, once the
-// ingress acknowledges each seal, records it on the Sandbox's status for the caller to write. The returned
-// unready always says why the Sandbox is still held and has no retryAfter once the seal is recorded.
+// ingress acknowledges each seal, records it on the Environment's status for the caller to write. The returned
+// unready always says why the Environment is still held and has no retryAfter once the seal is recorded.
 // Before each call, the controller persists its attempt time so watch events and restarts cannot
 // bypass the one-minute retry deadline.
 //
 // A Runtime that reports `Quiesced` on its direct state stream is recorded without another call. Other
-// stage reports enqueue the Sandbox; the persisted deadline throttles calls while a stage is absent
+// stage reports enqueue the Environment; the persisted deadline throttles calls while a stage is absent
 // or stalled.
 func (r *Reconciler) quiesce(ctx context.Context, environment *environmentapi.Environment, w workload, runtimeUID string) (*unready, error) {
 	snapshot := r.States.Snapshot(environment, runtimeUID)
@@ -444,12 +444,12 @@ func (r *KubernetesBackend) stateVolume(ctx context.Context, environment *enviro
 	return r.claim(ctx, environment, stateClaimName(environment))
 }
 
-// claimConflict is why the Sandbox cannot use a PVC of its name: it is another's, or going.
+// claimConflict is why the Environment cannot use a PVC of its name: it is another's, or going.
 func claimConflict(pvc *corev1.PersistentVolumeClaim, environment *environmentapi.Environment, reason string) *unready {
 	if ownedBy(pvc, environment) && pvc.DeletionTimestamp.IsZero() {
 		return nil
 	}
-	return &unready{reason: reason, message: fmt.Sprintf("PVC %s belongs to another Sandbox or is being deleted", pvc.Name)}
+	return &unready{reason: reason, message: fmt.Sprintf("PVC %s belongs to another Environment or is being deleted", pvc.Name)}
 }
 
 func (r *Reconciler) template(ctx context.Context, environment *environmentapi.Environment) (*recordstore.Template, *unready, error) {
@@ -457,7 +457,7 @@ func (r *Reconciler) template(ctx context.Context, environment *environmentapi.E
 		return r.typedTemplate(ctx, environment.Namespace, backend)
 	}
 	if environment.Spec.TemplateUID == "" {
-		return nil, &unready{reason: "TemplateNotFound", message: fmt.Sprintf("Sandbox has no recorded UID for template %s", environment.Spec.Template)}, nil
+		return nil, &unready{reason: "TemplateNotFound", message: fmt.Sprintf("Environment has no recorded UID for template %s", environment.Spec.Template)}, nil
 	}
 	template, err := r.Templates.TemplateByUID(ctx, environment.Spec.TemplateUID)
 	if errors.Is(err, recordstore.ErrTemplateNotFound) {
@@ -472,7 +472,7 @@ func (r *Reconciler) template(ctx context.Context, environment *environmentapi.E
 	return &template, nil, nil
 }
 
-// validTemplate is the condition a template that cannot start a Sandbox holds it in, or nil.
+// validTemplate is the condition a template that cannot start an Environment holds it in, or nil.
 func validTemplate(template *recordstore.Template) *unready {
 	err := templatespec.ValidateTemplateSpec(&template.Spec)
 	var layout *templatespec.VolumeLayoutError
@@ -486,9 +486,9 @@ func validTemplate(template *recordstore.Template) *unready {
 	}
 }
 
-// converge starts a Pod or VM for a Sandbox that is to run and has none, unless gate says why not
-// yet, and stops the one of a Sandbox that is not. A running incarnation keeps its kind and spec
-// whatever the template now says. It returns the workload the Sandbox now has.
+// converge starts a Pod or VM for an Environment that is to run and has none, unless gate says why not
+// yet, and stops the one of an Environment that is not. A running incarnation keeps its kind and spec
+// whatever the template now says. It returns the workload the Environment now has.
 func (r *Reconciler) converge(ctx context.Context, environment *environmentapi.Environment, w workload, running bool, gate *unready) (workload, *unready, error) {
 	template := w.template
 	decide := func() workloadDecision {
@@ -566,7 +566,7 @@ func renderedSpec(spec any) string {
 	return string(encoded)
 }
 
-// render is the template's Pod for this Sandbox, with the state volume filled in. It runs as the
+// render is the template's Pod for this Environment, with the state volume filled in. It runs as the
 // namespace's default account with no ServiceAccount token mounted: the template's own projections,
 // such as its egress sidecar's, are all it gets.
 func render(environment *environmentapi.Environment, template *recordstore.Template, credential requester.Issued) (*corev1.Pod, *unready) {
@@ -585,7 +585,7 @@ func render(environment *environmentapi.Environment, template *recordstore.Templ
 			return nil, &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s defines the managed volume %s itself", template.Name, volume.name)}
 		}
 	}
-	// A Sandbox acts as its Identity through its workload credential, never a ServiceAccount token.
+	// An Environment acts as its Identity through its workload credential, never a ServiceAccount token.
 	spec.ServiceAccountName, spec.AutomountServiceAccountToken = "default", new(false)
 	if blocked := withLaunch(environment, template, spec); blocked != nil {
 		return nil, blocked
@@ -619,13 +619,13 @@ func render(environment *environmentapi.Environment, template *recordstore.Templ
 	}, nil
 }
 
-// environmentLabels label an object made for the Sandbox: its name maps the object's events back to the Sandbox, and its
-// UID makes the object the Sandbox's. No owner reference does: a Sandbox need not be a Kubernetes object.
+// environmentLabels label an object made for the Environment: its name maps the object's events back to the Environment, and its
+// UID makes the object the Environment's. No owner reference does: an Environment need not be a Kubernetes object.
 func environmentLabels(environment *environmentapi.Environment) map[string]string {
 	return map[string]string{reference.SandboxLabel: environment.Name, reference.SandboxUIDLabel: string(environment.UID)}
 }
 
-// ownedBy reports whether obj is the Sandbox's: it carries the Sandbox's UID label.
+// ownedBy reports whether obj is the Environment's: it carries the Environment's UID label.
 func ownedBy(obj metav1.Object, environment *environmentapi.Environment) bool {
 	return kubeobserve.OwnedBy(obj, environment)
 }
@@ -717,7 +717,7 @@ func earliest(a, b time.Duration) time.Duration {
 	return a
 }
 
-// workloadReadyCondition is True only while the Sandbox runs and its incarnation Pod is Ready;
+// workloadReadyCondition is True only while the Environment runs and its incarnation Pod is Ready;
 // otherwise it carries the reason `running` gives, or `PodNotReady` when everything runs but the Pod
 // is not Ready.
 func workloadReadyCondition(environment *environmentapi.Environment, running metav1.Condition, incarnation *corev1.Pod) metav1.Condition {
@@ -746,15 +746,15 @@ func runtimeConnectedCondition(environment *environmentapi.Environment, workload
 		return condition, 0
 	}
 	if snapshot.BootID == "" {
-		condition.Reason, condition.Message = "NeverConnected", "the Sandbox Controller is waiting for the Runtime's first authenticated state"
+		condition.Reason, condition.Message = "NeverConnected", "the Environment Controller is waiting for the Runtime's first authenticated state"
 		return condition, 0
 	}
 	remaining := snapshot.LastSeen.Add(runtimeStateTimeout + runtimeDisconnectGrace).Sub(now)
 	if remaining > 0 {
-		condition.Status, condition.Reason, condition.Message = metav1.ConditionTrue, "Connected", "the Sandbox Controller recently observed this incarnation"
+		condition.Status, condition.Reason, condition.Message = metav1.ConditionTrue, "Connected", "the Environment Controller recently observed this incarnation"
 		return condition, remaining
 	}
-	condition.Reason, condition.Message = "ConnectionLost", "the Sandbox Controller has lost Runtime state observation"
+	condition.Reason, condition.Message = "ConnectionLost", "the Environment Controller has lost Runtime state observation"
 	return condition, 0
 }
 
@@ -844,12 +844,12 @@ func podHasSchedulingFailure(pod *corev1.Pod) bool {
 	return failed
 }
 
-// SetupWithManager wires the watches: each Sandbox, its ConfigMap, the Pods, VMIs and state PVC
+// SetupWithManager wires the watches: each Environment, its ConfigMap, the Pods, VMIs and state PVC
 // carrying its label, the Events about those Pods, and the templates and Identity it names. A starting
 // workload watches PolicyService for issuance and retries if the watch misses it.
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if r.Rows == nil || r.Namespace == "" {
-		return errors.New("the controller needs the Sandbox rows and their namespace")
+		return errors.New("the controller needs the Environment rows and their namespace")
 	}
 	environmentOfLabel := func(_ context.Context, obj client.Object) []reconcile.Request {
 		name, ok := obj.GetLabels()[reference.SandboxLabel]
@@ -871,10 +871,10 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		}
 		return environmentOfLabel(ctx, &pod)
 	})
-	setup := ctrl.NewControllerManagedBy(mgr).Named("sandbox").WithOptions(controller.Options{MaxConcurrentReconciles: r.Workers}).
+	setup := ctrl.NewControllerManagedBy(mgr).Named("environment").WithOptions(controller.Options{MaxConcurrentReconciles: r.Workers}).
 		WatchesRawSource(r.rowChanges()).
 		Watches(&corev1.ConfigMap{}, byEnvironmentLabel).
-		// A virt-launcher Pod is its VMI's, not the Sandbox's, so Pods map back by the label.
+		// A virt-launcher Pod is its VMI's, not the Environment's, so Pods map back by the label.
 		Watches(&corev1.Pod{}, byEnvironmentLabel).
 		Watches(&corev1.PersistentVolumeClaim{}, byEnvironmentLabel).
 		Watches(&corev1.Event{}, byPodEvent)
@@ -888,7 +888,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		setup = setup.Watches(&kubevirtv1.VirtualMachine{}, byEnvironmentLabel).Watches(&kubevirtv1.VirtualMachineInstance{}, byEnvironmentLabel)
 	}
 	if r.Claims.Enabled() && r.Namespace == "" {
-		return errors.New("the Identity claim sync needs the Sandbox namespace")
+		return errors.New("the Identity claim sync needs the Environment namespace")
 	}
 	if err := mgr.Add(claimSync{reconciler: r}); err != nil {
 		return err
@@ -913,22 +913,22 @@ func enqueueEnvironments(ctx context.Context, rows environmentLister, namespace,
 	return retry.Do(ctx, sourceListRetry(), func(ctx context.Context) error {
 		environments, _, err := rows.ListPage(ctx, namespace, "", 0)
 		if err != nil {
-			ctrl.LoggerFrom(ctx).Error(err, "listing Sandboxes after a source change failed; retrying", "template", template)
+			ctrl.LoggerFrom(ctx).Error(err, "listing Environments after a source change failed; retrying", "template", template)
 			return retry.RetryableError(err)
 		}
 		for i := range environments {
-			sb := &environments[i]
-			if template == "" || sb.Spec.Template == template {
-				add(reconcile.Request{NamespacedName: sb.Key()})
+			environment := &environments[i]
+			if template == "" || environment.Spec.Template == template {
+				add(reconcile.Request{NamespacedName: environment.Key()})
 			}
 		}
 		return nil
 	})
 }
 
-// watchIdentities enqueues every Sandbox once, then after each version of the view. Starting from version 0 means a
+// watchIdentities enqueues every Environment once, then after each version of the view. Starting from version 0 means a
 // change landing before the first wait is not lost; WaitAfter coalesces bursts, and the view moving for a
-// change no Sandbox cares about only costs a requeue. A stale transition and the resync after it are both
+// change no Environment cares about only costs a requeue. A stale transition and the resync after it are both
 // versions, so a start held as IdentityUnknown is retried on recovery.
 func watchIdentities(ctx context.Context, view *identitycache.Cache, rows environmentLister, namespace string, add func(reconcile.Request)) {
 	for version := uint64(0); ; {

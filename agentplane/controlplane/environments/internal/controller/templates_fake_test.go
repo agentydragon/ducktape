@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"context"
@@ -56,9 +56,9 @@ type templateRows struct{}
 func (templateRows) ListPage(_ context.Context, namespace, _ string, _ int64) ([]environmentapi.Environment, string, error) {
 	var records []environmentapi.Environment
 	for _, name := range []string{"first", "second"} {
-		var sb environmentapi.Environment
-		sb.Namespace, sb.Name, sb.Spec.Template = namespace, name, name+"-template"
-		records = append(records, sb)
+		var environment environmentapi.Environment
+		environment.Namespace, environment.Name, environment.Spec.Template = namespace, name, name+"-template"
+		records = append(records, environment)
 	}
 	return records, "", nil
 }
