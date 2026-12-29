@@ -1075,7 +1075,7 @@ def environment() -> Environment:
             hostname=_ACTIONS_HOSTNAME,
             extra_egress=(cilium.egress_via_gateway("auth.allegedly.works"), EgressRule.to_fqdns("claude.ai")),
         ),
-        vm_sandboxes=True,
+        vm_environments=True,
         workspace_claim_size=f"{_WORKSPACE_SIZE_GIB}Gi",
         # The replicated class pins its copies and its diskless attachments to
         # topology.kubernetes.io/zone=hil-ovh, which kept VM guests off wyrm2 and

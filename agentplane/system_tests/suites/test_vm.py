@@ -33,7 +33,7 @@ pytest_plugins = ("agentplane.system_tests.vm.pytest_plugin",)
 # gazelle:include_dep @pypi//protobuf
 
 pytestmark = [
-    pytest.mark.vm_sandboxes,
+    pytest.mark.vm_environments,
     pytest.mark.scripted_model,
     pytest.mark.case_batch,
     pytest.mark.asyncio(loop_scope="module"),

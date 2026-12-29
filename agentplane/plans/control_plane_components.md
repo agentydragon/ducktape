@@ -122,7 +122,7 @@ kubernetes:
 ```
 
 Default new installations to Pod only. Generate the allowlist and templates from the
-same chart settings, mapping `vm_sandboxes` to `KUBEVIRT_VM`. Preserve existing opt-ins on upgrade. Enforce the allowlist inside
+same chart settings, mapping `vm_environments` to `KUBEVIRT_VM`. Preserve existing opt-ins on upgrade. Enforce the allowlist inside
 the backend even for templates submitted directly through the API.
 
 Discovery checks availability; it never enables a type. For example, installing the

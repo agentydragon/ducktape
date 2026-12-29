@@ -161,9 +161,9 @@ def test_staging_puts_both_vm_claims_on_the_single_copy_local_class_and_keeps_po
     assert pod_template["workspaceVolume"]["layout"] == {"type": "DirectoryTree"}
 
 
-def test_vm_storage_class_requires_vm_sandboxes() -> None:
-    with pytest.raises(ValueError, match="vm_storage_class requires vm_sandboxes"):
-        replace(staging.ENV, vm_sandboxes=False, vm_storage_class="example-storage")
+def test_vm_storage_class_requires_vm_environments() -> None:
+    with pytest.raises(ValueError, match="vm_storage_class requires vm_environments"):
+        replace(staging.ENV, vm_environments=False, vm_storage_class="example-storage")
 
 
 def test_vm_template_renders_mtls_server_listener(vm_spec: dict[str, Any], runtime: dict[str, Any]) -> None:

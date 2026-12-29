@@ -25,7 +25,7 @@ pytest_plugins = (
     "agentplane.system_tests.deployment.scripted_pytest_plugin",
 )
 
-pytestmark = pytest.mark.vm_sandboxes
+pytestmark = pytest.mark.vm_environments
 
 
 async def test_fresh_workspace_storage_survives_replacement(cluster: Cluster, executor: Executor) -> None:

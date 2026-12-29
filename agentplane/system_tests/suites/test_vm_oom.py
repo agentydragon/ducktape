@@ -27,7 +27,7 @@ pytest_plugins = (
 )
 
 
-@pytest.mark.vm_sandboxes
+@pytest.mark.vm_environments
 @pytest.mark.scripted_model
 @pytest.mark.timeout(600)
 async def test_codex_tool_oom(

@@ -176,7 +176,7 @@ def environment_chart(
         image_pull_secret_names=sandbox_pod.PULL_SECRETS,
         codex_config_values=PRODUCTION_CONFIG,
     )
-    if env.vm_sandboxes:
+    if env.vm_environments:
         relay_settings = runner_template.add_launcher_relay_settings(name="launcher-relay-egress-sidecar")
         launcher_relay.LauncherRelayPolicy(
             runner_scope,

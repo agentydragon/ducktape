@@ -445,7 +445,7 @@ def environment(
         app=app,
         actions=actions,
         mcp_edge=mcp_edge,
-        vm_sandboxes=runtime is EnvironmentRuntime.KUBEVIRT,
+        vm_environments=runtime is EnvironmentRuntime.KUBEVIRT,
         # The loop-block provisioner accepts exactly this size; production sizes have no place here.
         workspace_claim_size=block_storage.CLAIM_CAPACITY,
         vm_resources=vm_configuration.RESOURCES if runtime is not EnvironmentRuntime.POD else None,
