@@ -702,13 +702,7 @@ def running_stack(
             policy_kinds = {"EgressCredential", "PolicySet", "PolicyBinding"}
             policies = [d for d in fixture.objects if d["kind"] in policy_kinds]
             bundles = [d for d in fixture.objects if d["kind"] == "Bundle"]
-            # CLEANUP(added 2026-12-29): Drop EnvironmentTemplate here once cluster/cdk8s/agentplane stops
-            #   rendering it. No test launches from one, and the fixture has no such CRD.
-            rest = [
-                d
-                for d in fixture.objects
-                if d["kind"] not in {"Namespace", "EnvironmentTemplate", "Bundle", *policy_kinds}
-            ]
+            rest = [d for d in fixture.objects if d["kind"] not in {"Namespace", "Bundle", *policy_kinds}]
             # PostgreSQL can initialize during service imports. Derive its images from the
             # rendered Pod, including init containers and image volumes. Guest stacks retain
             # their existing deployment and disk unpack order.

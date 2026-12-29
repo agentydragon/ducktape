@@ -109,7 +109,7 @@ from agentplane.system_tests.driver.native_auth import (
     RUNTIME_PROXY_TEST_READER_URI,
 )
 from agentplane.system_tests.k3s.namespaces import CREDENTIALS_NAMESPACE, NAMESPACE
-from agentplane.system_tests.vm import block_storage, configuration as vm_configuration, guest_root
+from agentplane.system_tests.vm import configuration as vm_configuration, guest_root
 from cluster.cdk8s import public_web_pki
 from cluster.cdk8s.agentplane import (
     actions,
@@ -259,9 +259,7 @@ def operator_oidc() -> operator_config_pb2.OperatorOidc:
 
 def runtime_catalog(routes: HarnessRoutes) -> catalog_pb2.Catalog:
     """Publish the recipe's actual route selections."""
-    catalog = app_settings.runtime_catalog(
-        routes, templates=(environment_pod.NAME,), central_sampler_enabled=bool(routes.central_sampler)
-    )
+    catalog = app_settings.runtime_catalog(routes, central_sampler_enabled=bool(routes.central_sampler))
     if routes.central_sampler:
         # This fixture exercises the pinned Lite host with its official model.
         assert list(catalog.models.harnesses[session_pb2.Harness.Name(session_pb2.HARNESS_CENTRAL_SAMPLER)]) == [
@@ -441,8 +439,6 @@ def environment(
         actions=actions,
         mcp_edge=mcp_edge,
         vm_environments=runtime is EnvironmentRuntime.KUBEVIRT,
-        # The loop-block provisioner accepts exactly this size; production sizes have no place here.
-        workspace_claim_size=block_storage.CLAIM_CAPACITY,
         vm_resources=vm_configuration.RESOURCES if runtime is not EnvironmentRuntime.POD else None,
         vm_executor=env_config.Executor(
             shell=env_config.ExecutorShell(name="bash", path="/run/current-system/sw/bin/bash"),
@@ -830,7 +826,7 @@ _CODEX_CONFIG = {
 }
 
 
-def add_pod_setup(chart: Chart, env: Environment) -> environment_pod.RunnerPodTemplate:
+def add_pod_setup(chart: Chart, env: Environment) -> environment_pod.PodSetup:
     sandbox_pod.add_tool_config(chart, env)
     sandbox_sidecar_resources = k8s.ResourceRequirements(
         requests={
@@ -838,13 +834,11 @@ def add_pod_setup(chart: Chart, env: Environment) -> environment_pod.RunnerPodTe
             "memory": k8s.Quantity.from_string(Size.mebibytes(32).as_string()),
         }
     )
-    runner = environment_pod.RunnerPodTemplate(
+    return environment_pod.PodSetup(
         Construct(chart, "environment-sandbox"),
-        "runner-template",
+        "pod-setup",
         env,
-        name=environment_pod.NAME,
         image=ENVIRONMENT_TOOLS_IMAGE,
-        storage_class="local-path",
         # Sized so the pod suites' concurrent Sandboxes fit the nested node; the limits make an
         # outgrown request an OOM kill rather than a silent squeeze. Measured working sets:
         # `memory/peaks.json` in the suite's undeclared outputs.
@@ -855,23 +849,11 @@ def add_pod_setup(chart: Chart, env: Environment) -> environment_pod.RunnerPodTe
             },
             limits={"memory": k8s.Quantity.from_string(Size.gibibytes(1).as_string())},
         ),
-        executor_resources=k8s.ResourceRequirements(
-            requests={
-                "cpu": k8s.Quantity.from_string(Cpu.millis(250).amount),
-                "memory": k8s.Quantity.from_string(Size.mebibytes(128).as_string()),
-            },
-            limits={
-                "cpu": k8s.Quantity.from_string(Cpu.units(2).amount),
-                "memory": k8s.Quantity.from_string(Size.gibibytes(1).as_string()),
-            },
-        ),
         sidecar_resources=sandbox_sidecar_resources,
         image_pull_secret_names=(),
         trust_mounts=sandbox_pod.egress_proxy_mounts(),
         codex_config_values=_CODEX_CONFIG,
     )
-    runner.add_pod_setup()
-    return runner
 
 
 def _fixture_vm_firmware(kernel_args: str) -> VirtualMachineSpecTemplateSpecDomainFirmware:
@@ -889,7 +871,7 @@ def _fixture_vm_firmware(kernel_args: str) -> VirtualMachineSpecTemplateSpecDoma
 
 
 def add_vm_setup(
-    chart: Chart, env: Environment, runner_template: environment_pod.RunnerPodTemplate, *, guest_root_host_disk: bool
+    chart: Chart, env: Environment, pod_setup: environment_pod.PodSetup, *, guest_root_host_disk: bool
 ) -> None:
     """Compose the VM setup from the fixture's runner Pod.
 
@@ -897,15 +879,14 @@ def add_vm_setup(
     instead of a containerDisk the stack must import (issue #20575)."""
     root_disk = HostDiskRoot(str(guest_root.HOST_PATH)) if guest_root_host_disk else _VM_GUEST_ROOT_IMAGE
     scope = chart
-    relay_settings = runner_template.add_launcher_relay_settings(name="launcher-relay-egress-sidecar")
+    relay_settings = pod_setup.add_launcher_relay_settings(name="launcher-relay-egress-sidecar")
     launcher_relay.LauncherRelayPolicy(
         scope,
         "launcher-relay",
         namespace=env.namespace,
-        relay_template=runner_template.add_launcher_relay_template(name="launcher-relay"),
+        relay_template=pod_setup.add_launcher_relay_template(name="launcher-relay"),
         settings_config_map=relay_settings,
     )
-    state_storage_class = env.vm_storage_class or runner_template.storage_class
     config = ConfigMap(
         scope,
         "environment-vm-config",
@@ -914,19 +895,16 @@ def add_vm_setup(
             env, codex_readiness=_VM_CODEX_READINESS, codex_config_values=_CODEX_CONFIG
         ),
     )
-    environment_vm.EnvironmentVmTemplate(
+    environment_vm.VmSetup(
         scope,
-        "environment-vm-template",
+        "environment-vm-setup",
         env,
-        template_name=environment_vm.NAME,
         root_image=root_disk,
         root_disk_serial=_VM_GUEST_ROOT_SERIAL,
         firmware=_fixture_vm_firmware(_VM_GUEST_KERNEL_ARGS),
         config_map=config,
         labels=environment_pod.ENVIRONMENT_RUNTIME_LABELS,
-        state_storage_class=state_storage_class,
-        workspace_storage_class=block_storage.STORAGE_CLASS,
-    ).add_vm_setup()
+    )
 
 
 def add_command_templates(chart: Chart, env: Environment) -> command_sandbox.CommandSandbox:

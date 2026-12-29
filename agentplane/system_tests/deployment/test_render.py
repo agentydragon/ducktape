@@ -65,8 +65,7 @@ def _vm_setup(docs: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def _renders_vm(doc: dict[str, Any]) -> bool:
-    # CLEANUP(added 2026-12-29): Drop the EnvironmentTemplate half once cluster/cdk8s/agentplane stops rendering it.
-    return (doc["kind"] == "ConfigMap" and "vm.json" in doc.get("data", {})) or doc["kind"] == "EnvironmentTemplate"
+    return doc["kind"] == "ConfigMap" and "vm.json" in doc.get("data", {})
 
 
 def test_fixture_policy_sets_only_grant_identity_rules(full_fixture: rendered_fixture.RenderedFixture) -> None:

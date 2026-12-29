@@ -7,7 +7,6 @@ package agentplane.app.config;
 
 import "agentplane/controlplane/environments/api/environment_service.proto";
 import "agentplane/proto/session.proto";
-import "agentplane/proto/volume.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 
