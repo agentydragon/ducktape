@@ -1,7 +1,7 @@
 import type { Identity, PolicyBinding } from "../../policy/api/policy_service_pb";
 import type { EnvironmentDescriptor } from "../../controlplane/environments/api/environment_service_pb";
 import type { Session } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
-import { bindingSubjectIdentityUid, IDENTITY_UID_LABEL, unsupportedEnvironmentOwner } from "../policy/metadata";
+import { bindingSubjectIdentityUid, IDENTITY_UID_LABEL } from "../policy/metadata";
 
 /**
  * The bindings naming an identity, split by what a delete does to them. An identity's own bindings
@@ -16,8 +16,7 @@ export interface IdentityBindings {
 export function identityBindings(identity: Identity, bindings: readonly PolicyBinding[]): IdentityBindings {
   const uid = identity.identity?.uid;
   const naming = bindings.filter((binding) => !!uid && bindingSubjectIdentityUid(binding) === uid);
-  const owned = (binding: PolicyBinding): boolean =>
-    !!uid && !unsupportedEnvironmentOwner(binding) && binding.labels[IDENTITY_UID_LABEL] === uid;
+  const owned = (binding: PolicyBinding): boolean => !!uid && binding.labels[IDENTITY_UID_LABEL] === uid;
   return {
     own: naming.filter(owned),
     referencing: naming.filter((binding) => !owned(binding)),

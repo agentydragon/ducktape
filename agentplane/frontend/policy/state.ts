@@ -1,6 +1,5 @@
 import type { PolicyBinding, PolicySet } from "../../policy/api/policy_service_pb";
 import type { BindingStateKind } from "../ui/status_mark";
-import { unsupportedEnvironmentOwner } from "./metadata";
 
 export interface BindingState {
   kind: BindingStateKind;
@@ -37,7 +36,6 @@ export function bindingState(binding: PolicyBinding, setsByUid: ReadonlyMap<stri
     (uid) => !setsByUid.has(uid) && (!diagnostics || diagnostics.missingSets.includes(uid))
   );
   const refusals = [
-    ...(unsupportedEnvironmentOwner(binding) ? ["Unsupported Environment ownership"] : []),
     ...(uids.length === 0 ? ["PolicyBinding has no pinned PolicySet references"] : []),
     ...missingSets.map((uid) => `No PolicySet has UID ${uid}`),
     ...(diagnostics?.invalidSets.filter(pinnedVersion) ?? []).map(

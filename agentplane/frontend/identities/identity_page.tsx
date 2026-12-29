@@ -19,7 +19,7 @@ import { ConfirmIdentityDelete } from "./delete";
 import { identityOrigin } from "./origin";
 import { identityBindings, type IdentityBindings } from "./references";
 import { AccountsReached, OriginBadge } from "./summary";
-import { grantIdentityPolicyBinding, revokeIdentityPolicyBinding, revokeEnvironmentPolicyBinding } from "./client";
+import { grantIdentityPolicyBinding, revokeIdentityPolicyBinding } from "./client";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
 import { LastSeen } from "../ui/last_seen";
@@ -49,20 +49,15 @@ function ManageBindings({
     onSuccess: () => setPicked([]),
   });
   const granting = useMutationProgress(grantChange.mutationKey);
-  function revokeTarget(binding: PolicyBinding) {
-    if ("kustomize.toolkit.fluxcd.io/name" in binding.labels || binding.ownerReferences.length) return;
-    const owner = binding.environmentOwner;
-    if (owner) {
-      if (owner.controllerManaged || !owner.uid) return;
-      return { revoke: revokeEnvironmentPolicyBinding, uid: owner.uid };
-    }
-    if (id.uid && binding.labels[IDENTITY_UID_LABEL] === id.uid) {
-      return { revoke: revokeIdentityPolicyBinding, uid: id.uid };
-    }
+  function revocable(binding: PolicyBinding): boolean {
+    return (
+      !("kustomize.toolkit.fluxcd.io/name" in binding.labels) &&
+      !!id.uid &&
+      binding.labels[IDENTITY_UID_LABEL] === id.uid
+    );
   }
   async function revoke(binding: PolicyBinding): Promise<void> {
-    const target = revokeTarget(binding);
-    if (target && binding.identity?.uid) await target.revoke(target.uid, binding.identity.uid);
+    if (revocable(binding) && binding.identity?.uid) await revokeIdentityPolicyBinding(id.uid, binding.identity.uid);
   }
   return (
     <Stack gap="xs">
@@ -110,7 +105,7 @@ function ManageBindings({
         bindings={bindings}
         policySets={sets}
         onRevoke={revoke}
-        canRevoke={(binding) => Boolean(revokeTarget(binding))}
+        canRevoke={revocable}
         revokeHeld={!current}
       />
     </Stack>

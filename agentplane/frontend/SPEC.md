@@ -349,10 +349,8 @@ binding is permanent. Hover or focus previews the rules and the active bindings 
 the set. Activating a badge opens a read-only rules dialog, with links to the contributing rows
 in **Bindings**. Binding rows show the same badge and dialog with their own rule diagnostics;
 the binding row shows the expiry. The Environment Identity tab shows the Identity's bindings read-only and links to the Identity view, where operators grant and revoke policies. All workloads using the Identity share its grants.
-The Identity view revokes an operator-managed Environment grant using its typed Environment UID.
-The UI flags a retired Environment owner reference or mixed ownership as **Unsupported owner**.
-It excludes the binding from effective grants and account summaries, blocks Identity cleanup
-and disables revocation even with a matching Identity label.
+The Identity view revokes only the Identity's own grants, those labeled with its UID; Flux-applied
+bindings stay read-only.
 
 The New session form places editable **Session settings** first. Its separate **Environment identity**
 section shows the same policy set summary and links to the Identity's **Bindings** tab. It distinguishes an unassigned Identity from a missing Identity resource and waits for the

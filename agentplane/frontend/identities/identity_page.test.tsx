@@ -19,7 +19,6 @@ const mocks = vi.hoisted(() => ({
   check: vi.fn(),
   grant: vi.fn(),
   revoke: vi.fn(),
-  revokeEnvironment: vi.fn(),
 }));
 vi.mock("../environments/live", () => ({
   useRequiredEnvironmentsLive: () => ({ snapshot: [] }),
@@ -32,7 +31,6 @@ vi.mock("./client", () => ({
   checkIdentityDelete: mocks.check,
   grantIdentityPolicyBinding: mocks.grant,
   revokeIdentityPolicyBinding: mocks.revoke,
-  revokeEnvironmentPolicyBinding: mocks.revokeEnvironment,
 }));
 let container: HTMLDivElement;
 afterEach(async () => {
@@ -52,31 +50,6 @@ it("revokes an Identity-owned grant using its exact Identity and binding UIDs", 
   if (!revoke) throw new Error("no revoke button");
   await act(async () => revoke.click());
   await vi.waitFor(() => expect(mocks.revoke).toHaveBeenCalledWith("uid-shared", "uid-own-launch"));
-});
-
-it("revokes only typed operator grants despite matching Identity labels", async () => {
-  mocks.revokeEnvironment.mockResolvedValue(undefined);
-  const subject = identity("shared");
-  const owned = (name: string, controllerManaged: boolean) =>
-    create(PolicyBindingSchema, {
-      ...bindingFields(name, "shared", subject.identity!.uid),
-      environmentOwner: { uid: "environment-uid", controllerManaged },
-    });
-  const legacy = create(PolicyBindingSchema, {
-    ...bindingFields("legacy", "shared", subject.identity!.uid),
-    ownerReferences: [
-      { kind: "Sandbox", apiVersion: "agentplane.allegedly.works/v1alpha1", name: "worker", uid: "old-uid" },
-    ],
-  });
-  await render(subject, [owned("grant", false), owned("managed", true), legacy]);
-  await act(async () => bindingsTab().click());
-  expect(container.textContent).toContain("Environment grant");
-  expect(container.textContent).toContain("Unsupported owner");
-  expect(container.querySelector('[aria-label="Revoke legacy"]')).toBeNull();
-  expect(container.querySelector('[aria-label="Revoke managed"]')).toBeNull();
-  await act(async () => revokeButton("grant").click());
-  await vi.waitFor(() => expect(mocks.revokeEnvironment.mock.calls).toEqual([["environment-uid", "uid-grant"]]));
-  expect(mocks.revoke).not.toHaveBeenCalled();
 });
 
 it("holds and reports only the binding being revoked while another one is revoked too", async () => {

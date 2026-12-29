@@ -4,7 +4,7 @@ import type { JSX } from "react";
 
 import type { PolicyBinding, PolicySet } from "../../policy/api/policy_service_pb";
 import { useNow } from "../ui/time_ago";
-import { hasVisibleEgressResolution, policySetsByUid, unsupportedEnvironmentOwner } from "./metadata";
+import { hasVisibleEgressResolution, policySetsByUid } from "./metadata";
 import { PolicySetBadge, type SetBinding } from "./set_badge";
 import { matchesPolicySetVersion } from "./state";
 
@@ -68,7 +68,7 @@ export function EffectivePolicySets({
   for (const binding of bindings) {
     const name = binding.identity?.name;
     const spec = binding.spec;
-    if (!name || !spec || unsupportedEnvironmentOwner(binding)) continue;
+    if (!name || !spec) continue;
     const expiry = spec.expiresAt ? timestampDate(spec.expiresAt).getTime() : null;
     if (expiry !== null && expiry <= now) continue;
     const contributor = { name, expiry, binding, href: identityBindingsPath(identityName, name) };

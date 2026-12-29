@@ -489,7 +489,6 @@ it("watches and labels policy bindings for the selected Identity", async () => {
   await render();
   await act(async () => tab("Identity").click());
 
-  expect(actionPolicies[0]?.subject).toBeUndefined();
   expect(actionPolicies[0]?.identityUid).toBe("test-identity-uid");
   expect(policyWatch.selector).toEqual({ case: "identityUid", value: "test-identity-uid" });
   expect(policyWatch.fence).toBe(`${readyEnvironment.uid}\0${policyIdentity.identity!.uid}`);
@@ -498,7 +497,6 @@ it("watches and labels policy bindings for the selected Identity", async () => {
     "Manage Identity bindings"
   );
   expect(container.textContent).not.toContain("Grant policy sets");
-  expect(container.textContent).not.toContain("No binding names this ServiceAccount.");
 });
 
 it("shows all Identity grants without Environment revocation controls", async () => {
@@ -508,17 +506,13 @@ it("shows all Identity grants without Environment revocation controls", async ()
     spec: { grants: [{ permission: { case: "http", value: { hosts: ["packages.example.org"] } } }] },
   });
   policyWatch.sets = [policySet];
-  policyWatch.bindings = [
-    ["local-grant", readyEnvironment.uid],
-    ["other-grant", "other-uid"],
-  ].map(([name, uid]) =>
+  policyWatch.bindings = ["local-grant", "other-grant"].map((name) =>
     create(PolicyBindingSchema, {
       identity: { name, uid: `uid-${name}` },
       spec: { policySetRefs: [{ uid: "pypi-uid" }] },
       egressDiagnostics: create(EgressBindingDiagnosticsSchema, {
         resolvedSets: [{ identity: policySet.identity, generation: 1n, ruleIndices: [0] }],
       }),
-      environmentOwner: { uid },
     })
   );
   await render();

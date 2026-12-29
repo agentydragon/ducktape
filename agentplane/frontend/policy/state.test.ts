@@ -40,16 +40,6 @@ function binding(status: string | null, generation = 2n) {
   });
 }
 describe("bindingState", () => {
-  it("flags retired ownership even with a current positive verdict", () => {
-    const current = binding("True");
-    const legacy = create(PolicyBindingSchema, {
-      generation: current.generation,
-      spec: current.spec,
-      status: current.status,
-      ownerReferences: [{ kind: "Sandbox", uid: "environment-uid" }],
-    });
-    expect(bindingState(legacy, sets).kind).toBe("refused");
-  });
   it("waits for a current reader verdict", () => {
     expect(bindingState(binding(null), sets).kind).toBe("pending");
     expect(bindingState(binding("Unknown"), sets).kind).toBe("pending");
