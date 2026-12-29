@@ -17273,7 +17273,47 @@ rules:
   - apiGroups:
       - agentplane.m.allegedly.works
     resources:
+      - egresscredentials
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - agentplane.m.allegedly.works
+    resources:
+      - identities
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - agentplane.m.allegedly.works
+    resources:
+      - policybindings
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - agentplane.m.allegedly.works
+    resources:
       - policysets
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - agentplane.m.allegedly.works
+    resources:
+      - standingworkloadregistrations
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - agentplane.m.allegedly.works
+    resources:
+      - storagepools
     verbs:
       - get
       - list

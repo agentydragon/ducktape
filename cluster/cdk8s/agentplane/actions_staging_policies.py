@@ -680,16 +680,26 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
             for index, subject in enumerate(access.profile_subjects("agentplane-sandbox-read"))
         )
     )
-    # Shared-diagnostics read of the staging PolicySet declarations themselves. The managed
-    # accounts get this Role through bind_accounts; the static Haku identities get it here so
-    # they keep parity with the managed Haku launch (test_agent_rbac.py).
+    # Shared-diagnostics read of the staging Agentplane policy declarations themselves
+    # (PolicySets, PolicyBindings, Identities, EgressCredentials, StoragePools and
+    # StandingWorkloadRegistrations; EnvironmentTemplates stay out). These name credentials
+    # but carry no secret values. The managed accounts get this Role through bind_accounts;
+    # the static Haku identities get it here so they keep parity with the managed Haku launch
+    # (test_agent_rbac.py).
     policysets_reader = Role(
         scope,
         "role-agentplane-policysets-reader",
         metadata=ApiObjectMetadata(name="agentplane-policysets-reader", namespace=_NAMESPACE),
         rules=[
             RolePolicyRule(
-                resources=[custom_resource("agentplane.m.allegedly.works", "policysets")],
+                resources=[
+                    custom_resource("agentplane.m.allegedly.works", "egresscredentials"),
+                    custom_resource("agentplane.m.allegedly.works", "identities"),
+                    custom_resource("agentplane.m.allegedly.works", "policybindings"),
+                    custom_resource("agentplane.m.allegedly.works", "policysets"),
+                    custom_resource("agentplane.m.allegedly.works", "standingworkloadregistrations"),
+                    custom_resource("agentplane.m.allegedly.works", "storagepools"),
+                ],
                 verbs=["get", "list", "watch"],
             )
         ],
