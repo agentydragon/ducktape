@@ -917,7 +917,7 @@ def _early_boot_configuration_audit(vmi: dict[str, Any], qemu_cmdline: str) -> d
             "extra_in_manual": sorted(kernel_args - expected_args),
         },
         "unmatched_topology": [
-            "direct VMI, no Sandbox controller or Runtime workload",
+            "direct VMI, no Environment controller or Runtime workload",
             "placeholder Secret, ConfigMap and config/launch/trust disk contents",
             "host scheduling and retained baseline may differ",
         ],
@@ -1871,7 +1871,7 @@ def _run_cycle(
                 boot_observer.enter_context(
                     boot_rcu.capture(k3s.kubectl, namespace_name, vmi_uid, output / "boot-rcu-host.jsonl")
                 )
-            shutdown_diagnostic.write_progress(output, "started", sandbox_uid=vmi_uid)
+            shutdown_diagnostic.write_progress(output, "started", vmi_uid=vmi_uid)
             pvc = _wait_for_pvc(k3s, namespace_name)
             k3s.kubectl(
                 "wait",
@@ -2019,7 +2019,7 @@ def _run_cycle(
                 f"libvirt_domain_type=qemu\n{qemu_cmdline}"
             )
 
-            shutdown_diagnostic.write_progress(output, "sandbox_ready", sandbox_uid=vmi_uid)
+            shutdown_diagnostic.write_progress(output, "guest_ready", vmi_uid=vmi_uid)
 
             # A normal VMI deletion asks KubeVirt to send the guest ACPI power button. No
             # QMP command or force-delete participates in the measured shutdown path. The
@@ -2052,7 +2052,7 @@ def _run_cycle(
                     )
                 if not _wait_for_delete(k3s, "vmi", _VMI_NAME, namespace_name, _SHUTDOWN_WAIT_SECONDS):
                     raise RuntimeError("KubeVirt did not remove the VMI after the bounded graceful deletion")
-                shutdown_diagnostic.write_progress(output, "sandbox_deleted", sandbox_uid=vmi_uid)
+                shutdown_diagnostic.write_progress(output, "guest_deleted", vmi_uid=vmi_uid)
             finally:
                 _stop_launcher_lifecycle_capture(stop_lifecycle, lifecycle_thread)
 
