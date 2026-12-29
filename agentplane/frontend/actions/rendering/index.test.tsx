@@ -1785,7 +1785,16 @@ describe("card decision buttons capability", () => {
     rpcInvocation(EnvironmentService.method.listEnvironments, { limit: 10 }),
     rpcInvocation(EnvironmentService.method.getEnvironment, { environmentUid: "uid-1" }),
     rpcInvocation(EnvironmentService.method.listVolumes, { afterUid: "volume-1" }),
+    rpcInvocation(EnvironmentService.method.getVolume, { uid: "volume-1" }),
     rpcInvocation(SessionDispatcherService.method.getSession, { sessionId: "session-1" }),
+    rpcInvocation(SessionDispatcherService.method.readMailbox, { sessionId: "session-1", afterCursor: 4n, limit: 20 }),
+    rpcInvocation(SessionDispatcherService.method.getMailboxStatus, { sessionId: "session-1" }),
+    rpcInvocation(SessionDispatcherService.method.getMailboxMessage, { messageId: "message-1" }),
+    rpcInvocation(SessionDispatcherService.method.getSubscription, {
+      sessionId: "session-1",
+      subscriptionId: "subscription-1",
+    }),
+    rpcInvocation(SessionDispatcherService.method.listSubscriptions, { sessionId: "session-1", afterVersion: 2n }),
     rpcInvocation(SessionDispatcherService.method.listSessions, { limit: 0 }),
     rpcInvocation(HistoryService.method.readSessionEvents, {
       sessionId: "session-1",
@@ -1818,6 +1827,26 @@ describe("card decision buttons capability", () => {
     expect(appActionRendering.actionCompactCardExpands(action, args)).toBe(false);
     expect(appActionRendering.actionOffersCardDecisionButtons(action, { ...args, all_sessions: true })).toBe(false);
     expect(appActionRendering.actionCompactCardExpands(action, { ...args, all_sessions: true })).toBe(true);
+  });
+
+  it("sends a subscription list that asks for provider status to full review", () => {
+    const { group, name, args } = rpcInvocation(SessionDispatcherService.method.listSubscriptions, {
+      sessionId: "session-1",
+      includeProviderStatus: true,
+    });
+    const action = identity(group, name);
+    expect(appActionRendering.actionOffersCardDecisionButtons(action, args)).toBe(false);
+    expect(appActionRendering.actionCompactCardExpands(action, args)).toBe(true);
+  });
+
+  it.each([
+    rpcInvocation(EnvironmentService.method.createEnvironment, { name: "env-1", actingIdentityUid: "identity-1" }),
+    rpcInvocation(EnvironmentService.method.deleteEnvironment, { environmentUid: "uid-1" }),
+    rpcInvocation(EnvironmentService.method.createVolume, { uid: "volume-1", capacityBytes: 1024n }),
+    rpcInvocation(EnvironmentService.method.deleteVolume, { uid: "volume-1" }),
+    rpcInvocation(SessionDispatcherService.method.acknowledgeMailbox, { sessionId: "session-1", throughCursor: 6n }),
+  ])("keeps $group/$name in full review", ({ group, name, args }) => {
+    expect(appActionRendering.actionOffersCardDecisionButtons(identity(group, name), args)).toBe(false);
   });
 
   it("keeps compact Gmail search approvals for visible scope and sends custom labels to review", () => {

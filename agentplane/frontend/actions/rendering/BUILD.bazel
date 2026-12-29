@@ -672,6 +672,7 @@ ts_library(
         "//agentplane/frontend/actions:environment_read_schemas",
         "//agentplane/frontend/references:links",
         "//agentplane/frontend/ui:format_bytes",
+        "//agentplane/frontend/ui:format_time",
         "//agentplane/proto:volume_pb",
     ],
 )

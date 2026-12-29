@@ -13,6 +13,20 @@ const EXAMPLE_COMMAND = "81000000-0000-4000-8000-000000000002";
 const EXAMPLE_SESSION_LABEL = "Session 81000000";
 const methods = SessionDispatcherService.method;
 const dispatch = (state: DeliveryState) => ({ dispatch: { sessionId: EXAMPLE_SESSION, state } });
+const inbox = (cursors: { acknowledged: bigint; covered?: bigint }) => ({
+  sessionId: EXAMPLE_SESSION,
+  mailboxId: "test-mailbox",
+  lastCursor: 6n,
+  covered: 6n,
+  ...cursors,
+});
+const acceptedSubscription = {
+  subscriptionId: "accepted-subscription",
+  sessionId: EXAMPLE_SESSION,
+  source: { provider: { case: "github", value: { repository: "example/repository" } } },
+  version: 3n,
+  accepted: true,
+} as const;
 const changeSettings = {
   async checkPending(pending, example) {
     if (example.name === "ChangeModel") {
@@ -108,5 +122,88 @@ presentations("sessions", [
     arguments: { sessionId: EXAMPLE_SESSION, commandId: EXAMPLE_COMMAND, effort: "high" },
     result: dispatch(DeliveryState.QUEUED_IN_DISPATCHER),
     resultText: "Queued for delivery",
+  }),
+  rpcExample(methods.readMailbox, {
+    scopedRead: true,
+    compact: ["Up to 20 entries after cursor 4, without acknowledging"],
+    arguments: { sessionId: EXAMPLE_SESSION, afterCursor: 4n, limit: 20 },
+    result: {
+      mailbox: inbox({ acknowledged: 4n }),
+      entries: [
+        {
+          cursor: 5n,
+          content: {
+            case: "message",
+            value: { messageId: "unacknowledged-message", sender: { name: "test-sender", uid: "test-sender-uid" } },
+          },
+        },
+        {
+          cursor: 6n,
+          content: {
+            case: "event",
+            value: { provider: "github", sourceEventKey: "test-event", subscriptionIds: ["accepted-subscription"] },
+          },
+        },
+      ],
+    },
+    resultText: "#5 · Message from test-sender",
+    compactCardExpands: false,
+  }),
+  rpcExample(methods.getMailboxStatus, {
+    scopedRead: true,
+    arguments: { sessionId: EXAMPLE_SESSION },
+    result: {
+      status: { mailbox: inbox({ acknowledged: 4n, covered: 5n }), unannouncedCount: 1n, unacknowledgedCount: 2n },
+    },
+    resultText: "2 unacknowledged · 1 not yet announced",
+    compactCardExpands: false,
+  }),
+  rpcExample(methods.getMailboxMessage, {
+    scopedRead: true,
+    compact: ["Message announced-message"],
+    arguments: { messageId: "announced-message" },
+    result: {
+      message: {
+        messageId: "announced-message",
+        sessionId: EXAMPLE_SESSION,
+        idempotencyKey: "test-key",
+        covered: true,
+      },
+    },
+    resultText: "Announced",
+    compactCardExpands: false,
+  }),
+  rpcExample(methods.acknowledgeMailbox, {
+    arguments: { sessionId: EXAMPLE_SESSION, throughCursor: 6n },
+    pendingText: ["Through cursor 6"],
+    result: { mailbox: inbox({ acknowledged: 6n }) },
+    resultText: "Acknowledged through 6 of 6",
+  }),
+  rpcExample(methods.getSubscription, {
+    scopedRead: true,
+    compact: ["Subscription accepted-subscription"],
+    arguments: { sessionId: EXAMPLE_SESSION, subscriptionId: "accepted-subscription" },
+    result: { subscription: acceptedSubscription },
+    resultText: "GitHub subscription accepted-subscription · accepted",
+    compactCardExpands: false,
+  }),
+  rpcExample(methods.listSubscriptions, {
+    scopedRead: true,
+    compact: ["After version 2"],
+    arguments: { sessionId: EXAMPLE_SESSION, afterVersion: 2n },
+    result: {
+      subscriptions: [
+        acceptedSubscription,
+        {
+          subscriptionId: "cancelled-subscription",
+          sessionId: EXAMPLE_SESSION,
+          source: { provider: { case: "threads", value: { threadId: "test-thread" } } },
+          version: 4n,
+          cancelled: true,
+        },
+      ],
+    },
+    resultText: "Threads subscription cancelled-subscription · cancelled",
+    compactCardExpands: false,
   }),
 ]);

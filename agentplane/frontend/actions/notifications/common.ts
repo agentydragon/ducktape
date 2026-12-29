@@ -9,9 +9,10 @@ export function fixedActionNotification(actionTitle: string): ActionNotification
   });
 }
 
-export function environmentTargetNotification(actionTitle: string): ActionNotificationFormatter {
+/** A fixed title naming the target by the UID in the request's `field` argument. */
+export function uidTargetNotification(actionTitle: string, field: string): ActionNotificationFormatter {
   return (request) => {
-    const uid = actionArguments(request).environment_uid;
+    const uid = actionArguments(request)[field];
     return fixedActionNotification(typeof uid === "string" && uid ? actionTitle + " " + uid : actionTitle)(request);
   };
 }

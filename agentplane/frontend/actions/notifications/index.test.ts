@@ -153,6 +153,12 @@ describe("action notification formatting", () => {
       title: "Resume environment target-1",
     },
     { ...rpcInvocation(environments.listVolumes, { afterUid: "volume-1" }), title: "List volumes" },
+    {
+      ...rpcInvocation(environments.deleteEnvironment, { environmentUid: "target-1" }),
+      title: "Delete environment target-1",
+    },
+    { ...rpcInvocation(environments.getVolume, { uid: "volume-1" }), title: "Inspect volume volume-1" },
+    { ...rpcInvocation(environments.deleteVolume, { uid: "volume-1" }), title: "Delete volume volume-1" },
     { ...rpcInvocation(sessions.createSession, { sessionId: TEST_SESSION }), title: "Create Session" },
     { ...rpcInvocation(sessions.getSession, { sessionId: TEST_SESSION }), title: "Read Dispatcher Session" },
     { ...rpcInvocation(sessions.listSessions, { limit: 20 }), title: "List Sessions" },
