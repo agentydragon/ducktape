@@ -85,7 +85,7 @@ func newWorkloadIngressTestServer(
 
 	svidResolver := workload.SVIDResolver(t, []string{workload.Environment.Namespace},
 		policyservice.ForTest(t, testPolicyNamespace, peertls.SessionsURI).View())
-	handler, err := newIngressHandler(testConfig(backendURL), svidResolver, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler, err := newIngressHandler(testConfig(backendURL), svidResolver, nil, routeGrantView{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}

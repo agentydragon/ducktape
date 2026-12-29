@@ -68,6 +68,7 @@ from agentplane.app import config_pb2 as app_config, public_config_pb2
 from agentplane.controlplane.environments.runtimeconfig import catalog_pb2
 from agentplane.env import config_pb2 as env_config
 from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with this module's config_pb2
+from agentplane.llm_ingress import config_pb2 as llm_ingress_config
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
@@ -442,7 +443,12 @@ def environment(
         history_commit_byte_limit=1 << 20,
         history_frame_queue_limit=16,
         central_sampler=central_sampler,
-        llm_ingress=LlmIngressProps(litellm_key_secret_name=_LITELLM_KEY_SECRET, models=[], codex_routes=routes.codex),
+        llm_ingress=LlmIngressProps(
+            litellm_key_secret_name=_LITELLM_KEY_SECRET,
+            models=[],
+            codex_routes=routes.codex,
+            route_grant_mode=llm_ingress_config.ROUTE_GRANT_MODE_OBSERVE,
+        ),
         egress=EgressProps(
             basic_grants=(egress.unprofiled_session_rule(),),
             ca_secret_name=_EGRESS_CA,

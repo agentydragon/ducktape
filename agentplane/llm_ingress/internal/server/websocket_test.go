@@ -84,7 +84,7 @@ func TestWebSocketIsRelayedWithCallerAttribution(t *testing.T) {
 	}
 	c.settings.Forwarding = configured.settings.GetForwarding()
 	c.settings.Websockets = &llmingressconfig.WebSockets{MaxConnections: proto.Int32(1)}
-	handler, err := newIngressHandler(c, callers, identities, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler, err := newIngressHandler(c, callers, identities, routeGrantView{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}

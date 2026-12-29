@@ -42,6 +42,10 @@ _CODEX_CATALOG_PATH = PurePosixPath("/etc/agentplane-llm-ingress-codex/codex_mod
 _MAX_WEBSOCKETS = 200
 
 
+# The ingress reads a call's body to find its LLM route, so it holds up to this much per call until the call is
+# sent. Anthropic's Messages API takes requests up to 32 MB.
+_MAX_ROUTE_BODY_BYTES = 32 << 20
+
 _DEFAULT_MEMORY_REQUEST = Size.mebibytes(128)
 _DEFAULT_MEMORY_LIMIT = Size.mebibytes(512)
 
@@ -151,6 +155,11 @@ class LlmIngress(Construct):
             rpc=serving_tls.spiffe_listener(self.service.pod_port),
             forwarding=env.llm_ingress.forwarding,
             websockets=config_pb2.WebSockets(max_connections=_MAX_WEBSOCKETS),
+            route_grants=config_pb2.RouteGrants(
+                policy_namespace=env.namespace,
+                mode=env.llm_ingress.route_grant_mode,
+                max_body_bytes=_MAX_ROUTE_BODY_BYTES,
+            ),
         )
         settings = SettingsFile(
             self,

@@ -26,10 +26,12 @@ log_llm_requests: true
 rpc: {listen_address: "127.0.0.1:6060", tls: {cert_file: /tls/cert, key_file: /tls/key}, spiffe: {ca_file: /tls/ca}}
 codex_model_catalog_file: /yaml/codex_models.json
 log_level: LOG_LEVEL_INFO
-models:
+` + routeGrantSettings + `models:
   - model: test/model
     total_context_budget_tokens: 8192
 `
+
+const routeGrantSettings = "route_grants: {policy_namespace: test-policies, mode: ROUTE_GRANT_MODE_OBSERVE, max_body_bytes: 1048576}\n"
 
 var validSettings = settingsWithoutPolicyService + configtest.PolicyServiceSettings(peertls.LLMIngressURI)
 
@@ -115,6 +117,15 @@ func TestInvalidForwarding(t *testing.T) {
 	} {
 		if _, err := loadSettings(t, strings.Replace(validSettings, field, invalid, 1)); err == nil {
 			t.Errorf("accepted %q replaced by %q", field, invalid)
+		}
+	}
+}
+
+// A deployment chooses how LLM route grants apply: a missing section or mode does not turn them off.
+func TestRouteGrantsMustBeConfigured(t *testing.T) {
+	for _, invalid := range []string{"", "route_grants: {policy_namespace: test-policies, max_body_bytes: 1048576}\n"} {
+		if _, err := loadSettings(t, strings.Replace(validSettings, routeGrantSettings, invalid, 1)); err == nil {
+			t.Errorf("accepted route grant settings %q", invalid)
 		}
 	}
 }

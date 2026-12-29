@@ -188,6 +188,11 @@ func testConfig(backendURL string) config {
 			LitellmUrl:  proto.String(backendURL),
 			Attribution: defaultAttribution(),
 			Forwarding:  testForwarding(),
+			RouteGrants: &llmingressconfig.RouteGrants{
+				PolicyNamespace: proto.String(testPolicyNamespace),
+				Mode:            llmingressconfig.RouteGrantMode_ROUTE_GRANT_MODE_OBSERVE.Enum(),
+				MaxBodyBytes:    proto.Int32(1 << 20),
+			},
 		},
 		liteLLMKey: testBackendKey,
 	}
@@ -196,7 +201,7 @@ func testConfig(backendURL string) config {
 func newConfiguredIngressTestHandler(t *testing.T, c config) *ingressHandler {
 	t.Helper()
 	callers := policyservice.ForTest(t, testPolicyNamespace, peertls.SessionsURI).SVIDResolver(t, []string{testNamespace}, identityViewOf(t, testPolicyNamespace))
-	handler, err := newIngressHandler(c, callers, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler, err := newIngressHandler(c, callers, nil, routeGrantView{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -857,7 +862,8 @@ func TestRealBinaryStartsWithSettingsFileAndExplicitSecret(t *testing.T) {
 			policyAddress, ca.RootFile, peertls.PolicyControllerURI, serverFiles.CertFile, serverFiles.KeyFile, peertls.LLMIngressURI) +
 		"litellm_url: " + backendServer.URL + "\n" +
 		"models:\n  - model: configured/model\n    total_context_budget_tokens: 8192\n" +
-		"log_level: LOG_LEVEL_INFO\n" + forwardingSettings
+		"log_level: LOG_LEVEL_INFO\n" + forwardingSettings +
+		"route_grants: {policy_namespace: " + testPolicyNamespace + ", mode: ROUTE_GRANT_MODE_OBSERVE, max_body_bytes: 1048576}\n"
 	if err := os.WriteFile(settings, []byte(settingsYAML), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1111,7 +1117,7 @@ func TestCredentialReadOutageIsSanitizedBeforeBackend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler, err := newIngressHandler(testConfig(backend.URL), callers, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler, err := newIngressHandler(testConfig(backend.URL), callers, nil, routeGrantView{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1164,6 +1170,23 @@ func (f *fakePolicy) WatchIdentities(_ *policypb.WatchIdentitiesRequest, stream 
 		if err := stream.Send(frame); err != nil {
 			return err
 		}
+	}
+	<-stream.Context().Done()
+	return stream.Context().Err()
+}
+
+// WatchPolicySets serves no PolicySets, so the ingress grants no LLM route.
+func (f *fakePolicy) WatchPolicySets(_ *policypb.WatchPolicySetsRequest, stream grpc.ServerStreamingServer[policypb.WatchPolicySetsResponse]) error {
+	if err := stream.Send(&policypb.WatchPolicySetsResponse{Frame: &policypb.WatchPolicySetsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}}); err != nil {
+		return err
+	}
+	<-stream.Context().Done()
+	return stream.Context().Err()
+}
+
+func (f *fakePolicy) WatchPolicyBindings(_ *policypb.WatchPolicyBindingsRequest, stream grpc.ServerStreamingServer[policypb.WatchPolicyBindingsResponse]) error {
+	if err := stream.Send(&policypb.WatchPolicyBindingsResponse{Frame: &policypb.WatchPolicyBindingsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}}); err != nil {
+		return err
 	}
 	<-stream.Context().Done()
 	return stream.Context().Err()

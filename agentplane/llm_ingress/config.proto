@@ -56,6 +56,8 @@ message Settings {
   // removes every caller's `Upgrade` and forwards the handshake as a plain request.
   WebSockets websockets = 17;
   Forwarding forwarding = 18 [(buf.validate.field).required = true];
+  // Checks each call's LLM route against the route grants of its caller's Identity.
+  RouteGrants route_grants = 19 [(buf.validate.field).required = true];
 
   // Retired; a file still carrying them gets the unknown-key warning. litellm_key comes from its Secret.
   reserved 13 to 15;
@@ -117,6 +119,37 @@ message WebSockets {
     (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
   ];
+}
+
+// A call names its LLM route (LiteLLM's model name) in its JSON body's top-level `model`, and a Responses
+// WebSocket names one in each `response.create` message. No route is granted by default.
+message RouteGrants {
+  // Where the PolicySets and PolicyBindings that grant LLM routes live.
+  string policy_namespace = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  RouteGrantMode mode = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum = {
+      defined_only: true
+      not_in: [0]
+    }
+  ];
+  // The most bytes of a request body, or of one WebSocket message, read to find its route. A body is held
+  // in memory until it is sent on, one per forwarding slot at most.
+  int32 max_body_bytes = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+}
+
+enum RouteGrantMode {
+  ROUTE_GRANT_MODE_UNSPECIFIED = 0;
+  // Log and count each call the grants would refuse, and forward it.
+  ROUTE_GRANT_MODE_OBSERVE = 1;
+  // Refuse each call whose route is not granted to its caller's Identity.
+  ROUTE_GRANT_MODE_ENFORCE = 2;
 }
 
 // Agentplane client policy for an exposed route, not verified provider capacity.

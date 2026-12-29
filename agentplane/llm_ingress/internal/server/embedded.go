@@ -16,6 +16,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/httptls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	"google.golang.org/grpc"
@@ -30,6 +31,8 @@ type EmbeddedService struct {
 	config         config
 	healthStatus   *health.Server
 	stopHealthGate func()
+	// grants is the LLM route grant view of the last server built; readiness also waits for its first snapshot.
+	grants routeGrantView
 }
 
 // LoadEmbeddedIfConfigured loads the standalone ingress settings for an embedding process. An
@@ -57,29 +60,44 @@ func (s *EmbeddedService) ListenAddress() string {
 }
 
 // NewHTTPServer builds the same mTLS HTTP/2 and gRPC surface used by the standalone process, with
-// the caller's live Identity view. It leaves readiness behavior to the caller, so standalone and
-// embedded listeners can share the server while choosing whether to wait for the first snapshot.
-// The returned cleanup closes only the provider transport's idle connections; Server.Shutdown owns
-// active requests.
+// the caller's live Identity view, and follows the LLM route grants until ctx ends. It leaves readiness
+// behavior to the caller, so standalone and embedded listeners can share the server while choosing
+// whether to wait for the first snapshot. The returned cleanup closes only the provider transport's
+// idle connections; Server.Shutdown owns active requests.
 func (s *EmbeddedService) NewHTTPServer(
-	policy policyservice.Lookup,
+	ctx context.Context,
+	policy policypb.PolicyServiceClient,
 	identities *identitycache.Cache,
 ) (*http.Server, *grpc.Server, func(), error) {
 	if s == nil {
 		return nil, nil, nil, errors.New("LLM ingress is not configured")
 	}
-	callers, err := policyservice.SVIDResolver(policy, s.config.settings.GetAllowedServiceAccountNamespaces(), identities)
+	callers, grants, err := s.policyViews(ctx, policy, identities)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	return s.newHTTPServer(callers, identities)
+	return s.newHTTPServer(callers, identities, grants)
 }
 
-func (s *EmbeddedService) newHTTPServer(callers *auth.SVIDResolver, identities *identitycache.Cache) (*http.Server, *grpc.Server, func(), error) {
-	handler, err := newIngressHandler(s.config, callers, identities, loggerFor(s.config.settings))
+// policyViews resolves callers through PolicyService and follows the LLM route grants until ctx ends.
+func (s *EmbeddedService) policyViews(ctx context.Context, policy policypb.PolicyServiceClient, identities *identitycache.Cache) (*auth.SVIDResolver, routeGrantView, error) {
+	callers, err := policyservice.SVIDResolver(policy, s.config.settings.GetAllowedServiceAccountNamespaces(), identities)
+	if err != nil {
+		return nil, routeGrantView{}, err
+	}
+	grants, err := watchRouteGrants(ctx, policy, s.config.settings.GetRouteGrants().GetPolicyNamespace(), identities)
+	if err != nil {
+		return nil, routeGrantView{}, err
+	}
+	return callers, grants, nil
+}
+
+func (s *EmbeddedService) newHTTPServer(callers *auth.SVIDResolver, identities *identitycache.Cache, grants routeGrantView) (*http.Server, *grpc.Server, func(), error) {
+	handler, err := newIngressHandler(s.config, callers, identities, grants, loggerFor(s.config.settings))
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	s.grants = grants
 	models := make(map[string]*llmingressconfig.Model, len(s.config.settings.GetModels()))
 	for _, model := range s.config.settings.GetModels() {
 		models[model.GetModel()] = model
@@ -116,22 +134,23 @@ func (s *EmbeddedService) newHTTPServer(callers *auth.SVIDResolver, identities *
 // standalone ingress and embedding process use this gate.
 func (s *EmbeddedService) Serve(
 	ctx context.Context,
-	policy policyservice.Lookup,
+	policy policypb.PolicyServiceClient,
 	identities *identitycache.Cache,
 	waitForIdentity func(context.Context) error,
 	shutdownTimeout time.Duration,
 ) error {
-	callers, err := policyservice.SVIDResolver(policy, s.config.settings.GetAllowedServiceAccountNamespaces(), identities)
+	callers, grants, err := s.policyViews(ctx, policy, identities)
 	if err != nil {
 		return err
 	}
-	return s.serve(ctx, callers, identities, waitForIdentity, shutdownTimeout)
+	return s.serve(ctx, callers, identities, grants, waitForIdentity, shutdownTimeout)
 }
 
 func (s *EmbeddedService) serve(
 	ctx context.Context,
 	callers *auth.SVIDResolver,
 	identities *identitycache.Cache,
+	grants routeGrantView,
 	waitForIdentity func(context.Context) error,
 	shutdownTimeout time.Duration,
 ) error {
@@ -140,7 +159,7 @@ func (s *EmbeddedService) serve(
 		return err
 	}
 	defer listener.Close()
-	server, grpcServer, closeIdle, err := s.newHTTPServer(callers, identities)
+	server, grpcServer, closeIdle, err := s.newHTTPServer(callers, identities, grants)
 	if err != nil {
 		return err
 	}
@@ -180,8 +199,9 @@ func (s *EmbeddedService) serve(
 }
 
 // GateIdentityReadiness makes this listener report NOT_SERVING until its caller's live Identity
-// view has completed the first snapshot. Standalone ingress and the central proxy call this through
-// Serve so readiness stays closed while the listener starts.
+// view has completed the first snapshot, and so have the LLM route grants of the server it built.
+// Standalone ingress and the central proxy call this through Serve so readiness stays closed while
+// the listener starts.
 func (s *EmbeddedService) GateIdentityReadiness(ctx context.Context, current func(context.Context) error) error {
 	if s.healthStatus == nil {
 		return errors.New("create the LLM ingress HTTP server before gating readiness")
@@ -189,7 +209,16 @@ func (s *EmbeddedService) GateIdentityReadiness(ctx context.Context, current fun
 	if s.stopHealthGate != nil {
 		return errors.New("LLM ingress identity readiness is already gated")
 	}
-	s.stopHealthGate = identitycache.GateHealth(ctx, s.healthStatus, current)
+	ready := current
+	if grants := s.grants; grants.health != nil {
+		ready = func(ctx context.Context) error {
+			if err := current(ctx); err != nil {
+				return err
+			}
+			return grants.synced(ctx)
+		}
+	}
+	s.stopHealthGate = identitycache.GateHealth(ctx, s.healthStatus, ready)
 	return nil
 }
 
