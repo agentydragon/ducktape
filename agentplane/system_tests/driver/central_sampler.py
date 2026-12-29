@@ -57,11 +57,7 @@ class CentralStack:
     runner: EnvironmentRunner
 
     async def sampler_session_status(self, session_id: str) -> harness_host_pb2.Session:
-        call = self.sampler_host.ListSessions(harness_host_pb2.ListSessionsRequest(), timeout=10)
-        headers = await call.initial_metadata()
-        response = await call
-        versions = [value for key, value in headers if key == "x-agentplane-harness-host-session-version"]
-        assert versions == ["1"], f"unsupported HarnessHost Session version: {versions}"
+        response = await self.sampler_host.ListSessions(harness_host_pb2.ListSessionsRequest(), timeout=10)
         (session,) = [entry for entry in response.sessions if entry.session_id == session_id]
         assert session.HasField("central_sampler_v1"), session
         return session

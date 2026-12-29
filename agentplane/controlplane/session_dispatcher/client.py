@@ -10,7 +10,7 @@ from agentplane.controlplane.session_dispatcher.runtime_proxy_metadata import (
     INCARNATION_UID_HEADER,
 )
 from agentplane.env.api import environment_runtime_pb2_grpc
-from agentplane.grpc.calls import ServiceError, call_unary, dial
+from agentplane.grpc.calls import call_unary, dial
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
 from agentplane.proto import session_pb2
 from agentplane.proto.identity_pb2 import EnvironmentDestination
@@ -112,36 +112,12 @@ class EnvironmentControlClient:
         self, destination: EnvironmentDestination, *, expected_incarnation_uid: str | None = None
     ) -> list[harness_host_pb2.Session]:
         """Read live Session-host inventory through the Runtime gateway, fenced to this Environment identity."""
-        async with dial(
-            self.host_target, channel_credentials=self.channel_credentials, server_name=self.server_name
-        ) as channel:
-            host: harness_host_pb2_grpc.HarnessHostStub = harness_host_pb2_grpc.HarnessHostStub(channel)
-            request = harness_host_pb2.ListSessionsRequest()
-
-            async def checked_call(
-                _request: Message,
-                *,
-                metadata: grpc.aio.Metadata,
-                timeout: float,  # noqa: ASYNC109 - gRPC callback option supplied by call_unary.
-            ) -> harness_host_pb2.ListSessionsResponse:
-                call = host.ListSessions(request, metadata=metadata, timeout=timeout)
-                headers = await call.initial_metadata()
-                version = [value for key, value in headers if key == "x-agentplane-harness-host-session-version"]
-                if version != ["1"]:
-                    if await call.code() != grpc.StatusCode.OK:
-                        return await call
-                    raise ServiceError(
-                        grpc.StatusCode.FAILED_PRECONDITION,
-                        "HarnessHost ListSessions returned an unsupported session version",
-                    )
-                return await call
-
-            response = await call_unary(
-                checked_call,
-                request,
-                timeout_s=self.request_timeout_s,
-                metadata=self._metadata(destination, expected_incarnation_uid),
-            )
+        response = await self.harness_host_unary(
+            destination,
+            lambda host: host.ListSessions,
+            harness_host_pb2.ListSessionsRequest(),
+            expected_incarnation_uid=expected_incarnation_uid,
+        )
         return list(response.sessions)
 
 

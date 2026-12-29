@@ -382,8 +382,7 @@ runs (`PodRunning`) or the VMI runs (`VMRunning`). Otherwise it is False, with r
 `Starting`, `PullingImage`, `Stopping`, `PodEnded`,
 `VMEnded`, `SuspendPending`, `Quiescing`, `Deleting`,
 `SetupInvalid`, `VolumeLayoutMismatch`, `SpecMissing`, `KubeVirtMissing`,
-`RunnerCredentialMissing`, `RunnerCredentialRequired`,
-`RunnerCredentialPending`, `RunnerCredentialMismatch`, a pending WorkloadCredential's reason
+`RunnerCredentialMissing`, `RunnerCredentialPending`, `RunnerCredentialMismatch`, a pending WorkloadCredential's reason
 (`Requested`, `RecordConflict`, `PredecessorDeleting`, or the Policy Controller's `Ready`
 reason such as `CertificatePending`),
 `VMIStopping`, `IncarnationUnpublished`,

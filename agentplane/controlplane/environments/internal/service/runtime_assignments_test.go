@@ -59,7 +59,7 @@ func TestWatchRuntimeAssignmentsMapsRecordsForAppAndProxyOnly(t *testing.T) {
 
 func TestWatchRuntimeAssignmentsSendsChangesAfterTheOpening(t *testing.T) {
 	environment := environmentObject(environmentUID)
-	environment.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 1, IncarnationUID: "pod-1", Admission: environmentapi.RuntimeServing}
+	environment.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 1, IncarnationUID: "pod-1", Port: environmentapi.EnvironmentRuntimeServicePort, Admission: environmentapi.RuntimeServing}
 	objects := readerWithEnvironments(t, environment)
 	rpc := serveDiscovery(t, objects, runtimeconfig.Catalog{})
 	ctx, cancel := context.WithTimeout(serviceContext(t, peertls.AppURI), 15*time.Second)
@@ -99,7 +99,7 @@ func nextRuntimeAssignmentChange(t *testing.T, stream grpc.ServerStreamingClient
 
 func TestWatchRuntimeAssignmentsRefreshesQuietProxyInventory(t *testing.T) {
 	environment := environmentObject(environmentUID)
-	environment.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 1, IncarnationUID: "pod-1", Admission: environmentapi.RuntimeServing}
+	environment.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 1, IncarnationUID: "pod-1", Port: environmentapi.EnvironmentRuntimeServicePort, Admission: environmentapi.RuntimeServing}
 	objects := readerWithEnvironments(t, environment)
 	policy := newPolicy(t)
 	service := newService(t, policy, objects, runtimeconfig.Catalog{}, Options{

@@ -99,8 +99,7 @@ func (r Requests) ensurePod(ctx context.Context, environment *environmentapi.Env
 	pod := w.Pod
 	id := pod.Labels[environmentapi.EnvironmentRuntimeCredentialMetadataKey]
 	if !ValidID(id) {
-		// Only the exact previously published legacy incarnation can retain its route.
-		return KeepPublished{Gate: &Gate{Reason: "RunnerCredentialMissing", Message: fmt.Sprintf("Pod %s has no controller-issued Environment Runtime credential", pod.Name)}}, nil
+		return ReplacePod{Message: fmt.Sprintf("Pod %s has no controller-issued Environment Runtime credential", pod.Name)}, nil
 	}
 	if pod.UID == "" {
 		return Pending{Gate: *credentialPending("RunnerCredentialPending", fmt.Sprintf("Pod %s has no assigned UID yet", pod.Name))}, nil
@@ -147,7 +146,7 @@ func (r Requests) ensureVM(ctx context.Context, environment *environmentapi.Envi
 		return RecordStart{Issued: issued, Kind: environmentapi.RunnerCredentialKindVM}, nil
 	}
 	if !ValidID(id) {
-		return KeepPublished{Gate: &Gate{Reason: "RunnerCredentialRequired", Message: "Environment Runtime mTLS credentials are installed after the legacy VM stops"}}, nil
+		return HaltMismatch{Message: fmt.Sprintf("VM %s has no controller-issued Environment Runtime credential", vm.Name)}, nil
 	}
 	vmi := w.VMI
 	if vmi == nil {

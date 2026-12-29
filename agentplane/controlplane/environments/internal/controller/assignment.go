@@ -46,16 +46,7 @@ func runtimeAssignmentForMode(environment *environmentapi.Environment, w workloa
 	if previous == nil && next.IncarnationUID == "" {
 		return nil
 	}
-	previousAssignmentChanged := previous == nil
-	if previous != nil {
-		previousValue := *previous
-		// The listener port was implicit in pre-column JSON assignments.
-		if previousValue.IncarnationUID != "" && previousValue.Port == 0 {
-			previousValue.Port = environmentapi.EnvironmentRuntimeServicePort
-		}
-		previousAssignmentChanged = next != previousValue
-	}
-	if previousAssignmentChanged {
+	if previous == nil || next != *previous {
 		next.Generation++
 	}
 	return &next

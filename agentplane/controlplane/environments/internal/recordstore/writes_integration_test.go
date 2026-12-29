@@ -334,7 +334,7 @@ func TestDeleteDrainsPersistedRuntimeAssignment(t *testing.T) {
 	if err := store.WriteSpec(t.Context(), environment); err != nil {
 		t.Fatal(err)
 	}
-	environment.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 7, IncarnationUID: "pod", Admission: environmentapi.RuntimeServing}
+	environment.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 7, IncarnationUID: "pod", Port: environmentapi.EnvironmentRuntimeServicePort, Admission: environmentapi.RuntimeServing}
 	if err := store.WriteStatus(t.Context(), environment); err != nil {
 		t.Fatal(err)
 	}
@@ -418,7 +418,7 @@ func TestRuntimeAssignmentWriteRollsBackStatusWhenAssignmentFails(t *testing.T) 
 		FOR EACH ROW EXECUTE FUNCTION reject_runtime_assignment()`); err != nil {
 		t.Fatal(err)
 	}
-	environment.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 1, IncarnationUID: "pod", Admission: environmentapi.RuntimeServing}
+	environment.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 1, IncarnationUID: "pod", Port: environmentapi.EnvironmentRuntimeServicePort, Admission: environmentapi.RuntimeServing}
 	if err := store.WriteStatus(t.Context(), environment); err == nil {
 		t.Fatal("typed assignment trigger unexpectedly allowed the write")
 	}

@@ -162,9 +162,6 @@ message WatchSessionsResponse {
   }
 }
 
-// ListSessions and WatchSessions send x-agentplane-harness-host-session-version: 1
-// in their initial response metadata. Readers must require it before accepting status;
-// the preceding SessionSummary wire format used incompatible fields at these numbers.
 message Session {
   string session_id = 1;
   string active_turn_id = 2;

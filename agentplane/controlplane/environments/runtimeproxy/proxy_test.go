@@ -27,27 +27,19 @@ type observedHarnessHost struct {
 	listCalls    atomic.Int32
 	watchCalls   atomic.Int32
 	blockWatch   atomic.Bool
-	legacyStatus atomic.Bool
 	watchStarted chan struct{}
 }
 
 func (h *observedHarnessHost) ListSessions(ctx context.Context, _ *harnesshostpb.ListSessionsRequest) (*harnesshostpb.ListSessionsResponse, error) {
 	h.listCalls.Add(1)
-	if !h.legacyStatus.Load() {
-		if err := grpc.SetHeader(ctx, metadata.Pairs(harnesshost.SessionVersionMetadataKey, harnesshost.SessionVersion)); err != nil {
-			return nil, err
-		}
+	if err := grpc.SetHeader(ctx, metadata.Pairs(harnesshost.SessionVersionMetadataKey, harnesshost.SessionVersion)); err != nil {
+		return nil, err
 	}
 	return &harnesshostpb.ListSessionsResponse{}, nil
 }
 
 func (h *observedHarnessHost) WatchSessions(_ *harnesshostpb.WatchSessionsRequest, stream harnesshostpb.HarnessHost_WatchSessionsServer) error {
 	h.watchCalls.Add(1)
-	if h.legacyStatus.Load() {
-		// The old WatchSessions upsert had this exact wire layout. Its SessionSpec
-		// collides with Session.active_turn_id; a reader must reject the header first.
-		return stream.SendMsg(&sessionpb.ListSessionsResponse{Sessions: []*sessionpb.SessionSummary{{SessionId: "legacy", Spec: &sessionpb.SessionSpec{Model: "legacy-model"}}}})
-	}
 	if err := stream.SendHeader(metadata.Pairs(harnesshost.SessionVersionMetadataKey, harnesshost.SessionVersion)); err != nil {
 		return err
 	}
@@ -95,8 +87,8 @@ func TestRuntimeProxyAuthenticatesCallerAndEnvironmentIdentity(t *testing.T) {
 	if _, err := hostClient.ListSessions(f.callerContext(peertls.SessionsURI), &harnesshostpb.ListSessionsRequest{}, grpc.Header(&hostHeader)); err != nil {
 		t.Fatalf("authorized Sessions HarnessHost call did not reach Runtime: %v", err)
 	}
-	if err := harnesshost.RequireSessionVersion(hostHeader); err != nil {
-		t.Fatalf("proxy ListSessions version header: %v", err)
+	if got := hostHeader.Get(harnesshost.SessionVersionMetadataKey); len(got) != 1 || got[0] != harnesshost.SessionVersion {
+		t.Fatalf("proxy ListSessions version header = %v", got)
 	}
 	if host.listCalls.Load() != 1 {
 		t.Fatalf("authorized HarnessHost calls reached Runtime %d times, want 1", host.listCalls.Load())
@@ -109,8 +101,8 @@ func TestRuntimeProxyAuthenticatesCallerAndEnvironmentIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := harnesshost.RequireSessionVersion(watchHeader); err != nil {
-		t.Fatalf("proxy WatchSessions version header: %v", err)
+	if got := watchHeader.Get(harnesshost.SessionVersionMetadataKey); len(got) != 1 || got[0] != harnesshost.SessionVersion {
+		t.Fatalf("proxy WatchSessions version header = %v", got)
 	}
 	watchFrame, err := hostWatch.Recv()
 	if err != nil || watchFrame.GetCaughtUp() == nil {
@@ -236,21 +228,6 @@ func TestRuntimeProxyAuthenticatesCallerAndEnvironmentIdentity(t *testing.T) {
 			t.Fatalf("%s before deletion = %v, want forwarded", command.name, err)
 		}
 	}
-
-	// A pre-status Runtime can send a valid old protobuf payload whose fields collide
-	// with Session. Refuse it before Recv, rather than forwarding a misleading status.
-	host.legacyStatus.Store(true)
-	if _, err := hostClient.ListSessions(f.callerContext(peertls.SessionsURI), &harnesshostpb.ListSessionsRequest{}); status.Code(err) != codes.FailedPrecondition {
-		t.Fatalf("legacy HarnessHost ListSessions = %v, want FailedPrecondition", err)
-	}
-	legacyWatch, err := hostClient.WatchSessions(f.callerContext(peertls.SessionsURI), &harnesshostpb.WatchSessionsRequest{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := legacyWatch.Recv(); status.Code(err) != codes.FailedPrecondition {
-		t.Fatalf("legacy HarnessHost WatchSessions = %v, want FailedPrecondition before decoding old wire", err)
-	}
-	host.legacyStatus.Store(false)
 
 	// Start this watch while the assignment is still serving.
 	host.blockWatch.Store(true)

@@ -691,10 +691,7 @@ Listener reconnect rescans committed rows. A PostgreSQL `session_activity_watch`
 replica authoritative observation per Environment; contenders retry at its database-reported expiry.
 Replica loss permits takeover after expiry. Lease renewal failure cancels the stream.
 
-The observer requires exactly one `x-agentplane-harness-host-session-version: 1` response header
-before decoding the first frame. Older Runtimes, missing/duplicate headers and unsupported versions
-read Unknown; they cannot be interpreted as an idle Session. Connections use the same exact Environment
-routing and Sessions service SVID as native command delivery. No Environment restart is automatic.
+Connections use the same exact Environment routing and Sessions service SVID as native command delivery. No Environment restart is automatic.
 
 Every connection starts a fresh snapshot. Upserts are buffered through each CaughtUp before being
 stored verbatim as Observed. Missing Sessions remain Unknown. Stream loss publishes REASON_STREAM_LOST;

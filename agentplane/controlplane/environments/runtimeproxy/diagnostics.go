@@ -49,17 +49,7 @@ func (g *Server) RuntimeStatus(ctx context.Context, target *identitypb.Environme
 	if current != connection {
 		return nil, status.Error(codes.Aborted, "Runtime observation changed")
 	}
-	return runtimeDiagnostics(snapshot), nil
-}
-
-// Select the diagnostic fields explicitly: an older Runtime can still return the removed
-// per-Session field as unknown protobuf data, which must not cross the proxy boundary.
-func runtimeDiagnostics(snapshot *sessionpb.GetStatusResponse) *sessionpb.GetStatusResponse {
-	return &sessionpb.GetStatusResponse{
-		Processes:                snapshot.GetProcesses(),
-		EnvironmentRuntimeBootId: snapshot.GetEnvironmentRuntimeBootId(),
-		Lifecycle:                snapshot.GetLifecycle(),
-	}
+	return snapshot, nil
 }
 
 // ResourceSample returns the most recent authenticated observation on this replica.
