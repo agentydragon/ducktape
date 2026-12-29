@@ -618,6 +618,10 @@ async def test_restart_settles_live_javascript_and_continues(
         assert await store.events(request.session_id, 0, limit=len(prefix)) == prefix
 
 
+async def count_process_reads(store: Store) -> int:
+    return sum(intent.request.WhichOneof("operation") == "read_process" for intent in await store.executor_intents())
+
+
 async def test_exited_process_with_open_output_yields_and_preserves_late_output(
     database_url: str, endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:
@@ -651,9 +655,9 @@ async def test_exited_process_with_open_output_yields_and_preserves_late_output(
 
             # The periodic Session work scan must not become process/read polling.
             await asyncio.sleep(0.3)
-            before = sum(intent.request.get("method") == "process/read" for intent in await store.intents())
+            before = await count_process_reads(store)
             await asyncio.sleep(1.3)
-            after = sum(intent.request.get("method") == "process/read" for intent in await store.intents())
+            after = await count_process_reads(store)
             assert after == before
 
             release.write_text("")
@@ -1657,6 +1661,13 @@ async def test_view_image_reads_executor_file_and_prepares_cell_image(
         # Nested read evidence keeps digests, not the file's bytes.
         file_base64 = base64.b64encode(oversized.getvalue()).decode()
         assert not [intent for intent in await store.intents() if file_base64 in f"{intent.request}{intent.result}"]
+        file_bytes = oversized.getvalue()
+        assert not [
+            intent
+            for intent in await store.executor_intents()
+            if file_bytes in intent.request.SerializeToString()
+            or (intent.result is not None and file_bytes in intent.result.SerializeToString())
+        ]
 
 
 async def test_input_yields_a_running_cell_and_joins_the_turn(

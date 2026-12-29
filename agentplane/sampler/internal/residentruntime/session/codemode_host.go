@@ -148,7 +148,9 @@ func (r *CodeMode) delegate(ctx context.Context, session *codemode.Session, requ
 		var evidence any = map[string]any{"error": rejected.Message}
 		var outcome *executor.ToolOutcomeError
 		if errors.As(err, &outcome) {
-			evidence = outcome.Evidence()
+			if evidence, err = outcome.Evidence(); err != nil {
+				return empty, empty, fmt.Errorf("encode executor failure evidence: %w", err)
+			}
 		}
 		if err := r.store.FinishNested(ctx, r.owner, intent, evidence); err != nil {
 			return empty, empty, err

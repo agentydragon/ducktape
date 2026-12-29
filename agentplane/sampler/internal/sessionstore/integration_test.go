@@ -681,7 +681,7 @@ func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if result["status"] != "abandoned" || result["remote_outcome"] != "unknown" || result["automatic_replay"] != false {
+		if result["status"] != "abandoned" || result["remote_outcome"] != "OUTCOME_UNKNOWN" || result["automatic_replay"] != false {
 			t.Fatalf("abandoned intent %s result=%v", intentID, result)
 		}
 	}
@@ -925,7 +925,7 @@ func TestStoreRecoverSessionAbandonsSoleUnresolvedSamplingIntent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result["status"] != "abandoned" || result["remote_outcome"] != "unknown" || result["automatic_replay"] != false ||
+	if result["status"] != "abandoned" || result["remote_outcome"] != "OUTCOME_UNKNOWN" || result["automatic_replay"] != false ||
 		result["provider_completion_unknown"] != true || result["output_committed"] != false {
 		t.Fatalf("sampling abandonment result=%v", result)
 	}
@@ -1979,7 +1979,7 @@ func TestStoreEmptyProcessOutputRemainsNonNull(t *testing.T) {
 	if err := store.ProcessResult(t.Context(), owner, "empty-output", nil, executionstate.ProcessRunning, nil, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.AbandonProcess(t.Context(), owner, "empty-output", nil, outputbuffer.New(outputbuffer.MaxBytes), NestedUnknown, ""); err != nil {
+	if err := store.AbandonProcess(t.Context(), owner, "empty-output", nil, outputbuffer.New(outputbuffer.MaxBytes), executorintent.Outcome_OUTCOME_UNKNOWN, ""); err != nil {
 		t.Fatal(err)
 	}
 	var length int
@@ -2072,7 +2072,7 @@ func TestStoreAbandonedProcessPreservesEvidenceAndLeavesScheduler(t *testing.T) 
 	if err := store.RetainProcessOutput(t.Context(), owner, "1234-unknown", 9, []byte("observed output"), true, new(17)); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.AbandonProcess(t.Context(), owner, "1234-unknown", nil, nil, NestedUnknown, "retained-executor"); err != nil {
+	if err := store.AbandonProcess(t.Context(), owner, "1234-unknown", nil, nil, executorintent.Outcome_OUTCOME_UNKNOWN, "retained-executor"); err != nil {
 		t.Fatal(err)
 	}
 	process, err := store.ProcessByModelSession(t.Context(), owner, 1234)

@@ -1,5 +1,6 @@
 syntax = "proto3";
-// Stored in sampler_intent.request_proto and result_proto, and as binary payloads of the intent's History boundary records.
+// Request and Result are stored in sampler_intent.request_proto and result_proto, and as binary payloads of the
+// intent's History boundary records. ExecutionFailure is exported as protojson.
 package agentplane.sampler.internal.executorintent;
 
 import "agentplane/env/api/executor.proto";
@@ -88,3 +89,39 @@ message RetainedOutput {
 message Abandoned {}
 
 message Interrupted {}
+
+// ExecutionFailure is a failed executor operation as the model sees it, in the rejected tool promise, and as
+// the tool intent's evidence records it.
+message ExecutionFailure {
+  string message = 1;
+  // The executor wire method, such as process/read.
+  string method = 2;
+  string phase = 3;
+  string intent_id = 4;
+  string process_id = 5;
+  string execution_session_id = 6;
+  // The process output cursor this operation had observed.
+  optional uint64 after_seq = 7;
+  // What is known about the affected process. request_outcome is this request's own fate where it differs.
+  Outcome remote_outcome = 8;
+  optional Outcome request_outcome = 9;
+  optional bool automatic_replay = 10;
+  agentplane.executor.ExecutionEnvironmentFailure.State environment_state = 11;
+  string current_incarnation_uid = 12;
+  // Evidence only: the transport error and all the output a failed read retained.
+  string transport_error = 13;
+  RetainedOutput buffered = 14;
+  // A bounded lossy UTF-8 view of a failed read's output, for the model.
+  ObservedOutput observed_output = 15;
+}
+
+message ObservedOutput {
+  string text = 1;
+  string encoding = 2;
+  uint32 retained_bytes = 3;
+  uint32 omitted_bytes = 4;
+  uint32 display_omitted_bytes = 5;
+  uint32 shown_head_bytes = 6;
+  uint32 shown_tail_bytes = 7;
+  bool truncated = 8;
+}

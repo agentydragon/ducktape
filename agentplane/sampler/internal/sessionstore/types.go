@@ -344,16 +344,6 @@ const (
 	IntentResultAbandoned IntentResultStatus = "abandoned"
 )
 
-// NestedOutcome is a remote effect's outcome in tool and process evidence JSON.
-type NestedOutcome string
-
-const (
-	NestedCompleted     NestedOutcome = "completed"
-	NestedRejected      NestedOutcome = "rejected"
-	NestedUnknown       NestedOutcome = "unknown"
-	NestedNotDispatched NestedOutcome = "not_dispatched"
-)
-
 // RejectedCellResult is the stored result of a cell intent rejected before dispatch.
 type RejectedCellResult struct {
 	Status     IntentResultStatus `json:"status"`

@@ -23,17 +23,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// rejectedProcessReadEvidence preserves the existing projection for a known exec-server
-// read rejection while keeping the values typed until JSON serialization.
-type rejectedProcessReadEvidence struct {
-	Error              string                     `json:"error"`
-	ExecutorIntentID   string                     `json:"executor_intent_id"`
-	ProcessID          string                     `json:"process_id"`
-	ExecutionSessionID string                     `json:"execution_session_id"`
-	RemoteOutcome      sessionstore.NestedOutcome `json:"remote_outcome"`
-	AutomaticReplay    bool                       `json:"automatic_replay"`
-}
-
 func processReadOutput(result *executorpb.ReadProcessResponse) []byte {
 	var output []byte
 	for _, chunk := range result.Chunks {

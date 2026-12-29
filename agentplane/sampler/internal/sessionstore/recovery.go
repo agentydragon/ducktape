@@ -317,7 +317,7 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 			}
 			if err := s.recordEvidence(ctx, tx, conversation, session, uuid.NewString(), eventpb.ExecutionProgress_KIND_CODE_HOST_LOSS, eventpb.ExecutionProgress_PHASE_COMMITTED, map[string]any{
 				"previous_instance": deref(previous), "next_instance": instanceID, "host_lost": hostLost, "stale_generation_work": staleWork,
-				"javascript_state_reset": true, "automatic_replay": false, "remote_outcome": NestedUnknown,
+				"javascript_state_reset": true, "automatic_replay": false, "remote_outcome": executorintent.Outcome_OUTCOME_UNKNOWN.String(),
 				"abandoned_intents": abandonedIntents, "abandoned_cells": abandonedCells, "abandoned_processes": abandonedProcesses,
 				"unblocked": session.Blocked,
 			}); err != nil {
@@ -372,7 +372,7 @@ func (s *Store) abandonHandles(ctx context.Context, tx *sql.Tx, conversation *Co
 			return nil, nil, err
 		}
 		abandonedProcesses = append(abandonedProcesses, map[string]any{
-			"process_id": process.ID, "after_seq": process.AfterSequence, "exit_code": process.ExitCode, "remote_outcome": NestedUnknown,
+			"process_id": process.ID, "after_seq": process.AfterSequence, "exit_code": process.ExitCode, "remote_outcome": executorintent.Outcome_OUTCOME_UNKNOWN.String(),
 			"automatic_replay": false, "buffered_bytes": len(process.BufferedOutput), "omitted_bytes": process.OmittedBytes,
 		})
 	}
@@ -401,7 +401,7 @@ func (s *Store) abandonIntent(ctx context.Context, tx *sql.Tx, conversation *Con
 		_, err := s.recordEvidenceWithSources(ctx, tx, conversation, session, intentID, kind.progressKind(), eventpb.ExecutionProgress_PHASE_ABANDONED, abandoned)
 		return err
 	}
-	abandoned := map[string]any{"status": IntentResultAbandoned, "remote_outcome": NestedUnknown, "automatic_replay": false}
+	abandoned := map[string]any{"status": IntentResultAbandoned, "remote_outcome": executorintent.Outcome_OUTCOME_UNKNOWN.String(), "automatic_replay": false}
 	if kind == IntentSampling || kind == IntentCompaction {
 		abandoned["provider_completion_unknown"] = true
 		abandoned["output_committed"] = false
@@ -623,7 +623,7 @@ func (s *Store) RecoverSession(ctx context.Context, id, ownerKey string, expecte
 		}
 		recoveryEvidence := map[string]any{
 			"status": "recovered", "operator_note": note, "javascript_state_reset": true,
-			"remote_outcome": NestedUnknown, "automatic_replay": false,
+			"remote_outcome": executorintent.Outcome_OUTCOME_UNKNOWN.String(), "automatic_replay": false,
 			"abandoned_intent_ids": abandonedIntentIDs,
 		}
 		if pendingSampling {
@@ -721,7 +721,7 @@ func (s *Store) rebindExecutorIncarnation(ctx context.Context, owner Owner, envi
 		session.Configuration = wire
 		if err := s.recordEvidence(ctx, tx, conversation, session, uuid.NewString(), eventpb.ExecutionProgress_KIND_EXECUTOR, eventpb.ExecutionProgress_PHASE_INCARNATION_CHANGED, map[string]any{
 			"environment_uid": environmentUID, "previous_incarnation_uid": previousUID, "replacement_incarnation_uid": replacementUID,
-			"remote_outcome": NestedUnknown, "automatic_replay": false,
+			"remote_outcome": executorintent.Outcome_OUTCOME_UNKNOWN.String(), "automatic_replay": false,
 		}); err != nil {
 			return err
 		}
@@ -751,15 +751,15 @@ func (s *Store) retireExecutorSession(ctx context.Context, tx *sql.Tx, conversat
 		if err != nil {
 			return err
 		}
-		outcome := NestedUnknown
+		outcome := executorintent.Outcome_OUTCOME_UNKNOWN
 		if process.ID == notDispatchedProcessID && process.Status == executionstate.ProcessStarting {
-			outcome = NestedNotDispatched
+			outcome = executorintent.Outcome_OUTCOME_NOT_DISPATCHED
 		}
 		if err := q.AbandonProcess(ctx, process.ID, conversation.ID); err != nil {
 			return err
 		}
 		if err := s.recordEvidence(ctx, tx, conversation, session, process.ID, eventpb.ExecutionProgress_KIND_PROCESS, eventpb.ExecutionProgress_PHASE_ABANDONED, map[string]any{
-			"remote_outcome": outcome, "automatic_replay": false, "executor_session_id": sessionID,
+			"remote_outcome": outcome.String(), "automatic_replay": false, "executor_session_id": sessionID,
 			"previous_status": process.Status, "after_seq": process.AfterSequence, "exit_code": process.ExitCode,
 			"buffered_bytes": len(process.BufferedOutput), "omitted_bytes": process.OmittedBytes,
 		}); err != nil {
@@ -952,7 +952,7 @@ func (s *Store) recoverExecution(ctx context.Context, tx *sql.Tx, conversation *
 	conversation.Pending = nil
 	conversation.Stopped = false
 	if err := s.recordEvidence(ctx, tx, conversation, session, uuid.NewString(), eventpb.ExecutionProgress_KIND_RECOVERY, eventpb.ExecutionProgress_PHASE_COMMITTED, map[string]any{
-		"status": "automatic_recovery", "javascript_state_reset": true, "automatic_replay": false, "remote_outcome": NestedUnknown,
+		"status": "automatic_recovery", "javascript_state_reset": true, "automatic_replay": false, "remote_outcome": executorintent.Outcome_OUTCOME_UNKNOWN.String(),
 		"interrupted": interrupted, "abandoned_intents": operations, "abandoned_cells": cells, "abandoned_processes": processes,
 	}); err != nil {
 		return false, err

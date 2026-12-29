@@ -86,7 +86,7 @@ WHERE waiter.datname = current_database()
 A Session whose JavaScript host is gone (Pod replaced, host process restarted) or whose owner
 generation left work behind (lease lost, drain deadline) is not blocked and needs no operator. The
 next owner settles it before its next model step, in one transaction: every unresolved intent is
-abandoned with `remote_outcome: unknown` and `automatic_replay: false`; live cells and nonterminal
+abandoned with `remote_outcome: OUTCOME_UNKNOWN` and `automatic_replay: false`; live cells and nonterminal
 process handles become `abandoned`, keeping each handle's last cursor and retained output; the
 model tool call of a lost cell gets a failed output naming the nested calls with unknown outcome;
 a pending provider request is abandoned with `output_committed: false` and continues within its
@@ -139,7 +139,7 @@ prior mutations are never replayed. A failed or ambiguous resume never silently 
 fresh session.
 
 An executor operation whose remote outcome is unknown rejects its own tool promise and records
-`remote_outcome: unknown` and `automatic_replay: false`. The affected process handle is marked
+`remote_outcome: OUTCOME_UNKNOWN` and `automatic_replay: false`. The affected process handle is marked
 abandoned with its last read cursor and observed output; this does not mean the remote command failed
 or exited. The cell may catch the error and continue, or an uncaught rejection produces the normal
 `Script failed` result. Later explicit executor calls may reconnect, but the failed operation is not
@@ -243,8 +243,8 @@ Omitting the field preserves the existing fence during this recovery. Ordinary e
 can automatically adopt a verified new incarnation of the same Environment UID without this operator step.
 
 Recovery preserves every request and boundary record, writes an `abandoned` result with
-`remote_outcome: unknown` and `automatic_replay: false` (for an executor intent, `OUTCOME_UNKNOWN`
-with `abandoned`), and completes unanswered model calls with
+`remote_outcome: OUTCOME_UNKNOWN` and `automatic_replay: false` (for an executor intent, outcome
+`OUTCOME_UNKNOWN` with `abandoned`), and completes unanswered model calls with
 an aborted output matching each call ID. It retains provider history and adds a model-visible note
 that remote effects may have occurred and prior `store()` / `load()` values and live-cell handles are
 unavailable to the continuation. It does not kill remote processes or report them exited; their

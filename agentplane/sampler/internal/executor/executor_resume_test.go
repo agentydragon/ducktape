@@ -209,7 +209,7 @@ func TestExecCommandExpectedIncarnationRejectsBeforeWorkspaceSetup(t *testing.T)
 	if err := json.Unmarshal([]byte(outcome.Error()), &message); err != nil {
 		t.Fatalf("decode model-facing execution fence facts: %v; message=%q", err, outcome.Error())
 	}
-	if message["current_incarnation_uid"] != "current-incarnation" || message["remote_outcome"] != "not_dispatched" || message["request_outcome"] != "not_dispatched" || message["method"] != "initialize" {
+	if message["current_incarnation_uid"] != "current-incarnation" || message["remote_outcome"] != "OUTCOME_NOT_DISPATCHED" || message["request_outcome"] != "OUTCOME_NOT_DISPATCHED" || message["method"] != "initialize" {
 		t.Fatalf("unexpected stale fence message facts: %+v", message)
 	}
 	if opened == nil || opened.Scope.GetExpectedIncarnationUid() != "stale-incarnation" || opened.ResumeSessionId != nil {
@@ -345,35 +345,27 @@ func TestExecCommandExpectedIncarnationReadFenceAbandonsWithoutReplay(t *testing
 	if !errors.As(err, &outcome) {
 		t.Fatalf("exec error=%v, want structured process/read fence", err)
 	}
-	toolEvidence, ok := outcome.Evidence().(executionFailureEvidence)
-	if !ok {
-		t.Fatalf("process/read fence evidence has type %T, want executionFailureEvidence", outcome.Evidence())
+	toolEvidence := outcome.evidence
+	if toolEvidence.GetCurrentIncarnationUid() != "current-incarnation" || toolEvidence.GetRemoteOutcome() != executorintent.Outcome_OUTCOME_UNKNOWN ||
+		toolEvidence.GetRequestOutcome() != executorintent.Outcome_OUTCOME_NOT_DISPATCHED ||
+		toolEvidence.GetProcessId() == "" || toolEvidence.GetExecutionSessionId() != "retained-executor" ||
+		toolEvidence.AfterSeq == nil || *toolEvidence.AfterSeq != 1 ||
+		!bytes.Equal(toolEvidence.GetBuffered().GetRetained(), []byte("partial output")) {
+		t.Fatalf("process/read fence tool evidence lost typed facts: %v", toolEvidence)
 	}
-	if toolEvidence.CurrentIncarnationUID != "current-incarnation" || toolEvidence.RemoteOutcome != sessionstore.NestedUnknown ||
-		toolEvidence.RequestOutcome == nil || *toolEvidence.RequestOutcome != sessionstore.NestedNotDispatched ||
-		toolEvidence.ProcessID == "" || toolEvidence.ExecutionSessionID != "retained-executor" ||
-		toolEvidence.AfterSeq == nil || *toolEvidence.AfterSeq != 1 || toolEvidence.BufferedOutput == nil ||
-		*toolEvidence.BufferedOutput != "partial output" || toolEvidence.BufferedOutputBase64 == nil ||
-		!bytes.Equal(*toolEvidence.BufferedOutputBase64, []byte("partial output")) {
-		t.Fatalf("process/read fence tool evidence lost typed facts: %+v", toolEvidence)
-	}
-	var message map[string]any
-	if err := json.Unmarshal([]byte(outcome.Error()), &message); err != nil {
-		t.Fatalf("decode model-facing process/read facts: %v; message=%q", err, outcome.Error())
-	}
+	message := modelFailure(t, outcome.Error())
 	if starts != 1 || reads != 2 {
 		t.Fatalf("fenced call started %d processes and made %d reads, want one start and two reads with no replay", starts, reads)
 	}
-	if message["method"] != "process/read" || message["remote_outcome"] != "unknown" || message["request_outcome"] != "not_dispatched" || message["automatic_replay"] != false || message["current_incarnation_uid"] != "current-incarnation" || message["execution_session_id"] != "retained-executor" || message["after_seq"] != float64(1) {
-		t.Fatalf("unexpected process/read fence facts: %+v", message)
+	if message.GetMethod() != "process/read" || message.GetRemoteOutcome() != executorintent.Outcome_OUTCOME_UNKNOWN ||
+		message.GetRequestOutcome() != executorintent.Outcome_OUTCOME_NOT_DISPATCHED || message.AutomaticReplay == nil || message.GetAutomaticReplay() ||
+		message.GetCurrentIncarnationUid() != "current-incarnation" || message.GetExecutionSessionId() != "retained-executor" ||
+		message.AfterSeq == nil || *message.AfterSeq != 1 || message.GetObservedOutput().GetText() != "partial output" {
+		t.Fatalf("unexpected process/read fence facts: %v", message)
 	}
-	observedOutput, ok := message["observed_output"].(map[string]any)
-	if !ok || observedOutput["text"] != "partial output" {
-		t.Fatalf("fenced read did not retain observed process output: %+v", message["observed_output"])
-	}
-	processID, ok := message["process_id"].(string)
-	if !ok || processID == "" {
-		t.Fatalf("process/read fence omitted process ID: %+v", message)
+	processID := message.GetProcessId()
+	if processID == "" {
+		t.Fatalf("process/read fence omitted process ID: %v", message)
 	}
 	process, err := store.Process(t.Context(), owner, processID)
 	if err != nil {
@@ -630,23 +622,8 @@ func TestExecCommandExpectedIncarnationDoesNotRevealUIDOnAuthorizationFailure(t 
 	if !errors.As(err, &outcome) || strings.Contains(outcome.Error(), "current_incarnation_uid") || strings.Contains(outcome.Error(), "candidate") {
 		t.Fatalf("authorization failure leaked or accepted incarnation UID: %v", err)
 	}
-	evidence, ok := outcome.Evidence().(executionFailureEvidence)
-	if !ok {
-		t.Fatalf("authorization failure evidence has type %T, want executionFailureEvidence", outcome.Evidence())
-	}
-	if evidence.CurrentIncarnationUID != "" {
-		t.Fatalf("authorization failure evidence leaked current UID: %+v", evidence)
-	}
-	wire, err := json.Marshal(evidence)
-	if err != nil {
-		t.Fatalf("marshal authorization failure evidence: %v", err)
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(wire, &fields); err != nil {
-		t.Fatalf("decode authorization failure evidence: %v", err)
-	}
-	if _, ok := fields["current_incarnation_uid"]; ok {
-		t.Fatalf("authorization failure projection leaked current UID field: %s", wire)
+	if evidence := outcome.evidence; evidence.GetCurrentIncarnationUid() != "" {
+		t.Fatalf("authorization failure evidence leaked current UID: %v", evidence)
 	}
 	stored, err := store.GetSession(t.Context(), request.SessionId, peertls.SessionsURI)
 	if err != nil {

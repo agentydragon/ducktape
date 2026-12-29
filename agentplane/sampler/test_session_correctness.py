@@ -27,6 +27,7 @@ from agentplane.grpc.serving import serving
 from agentplane.proto import event_pb2
 from agentplane.sampler import config_pb2
 from agentplane.sampler.api import sampler_admin_pb2, sampler_pb2
+from agentplane.sampler.internal.executorintent import executor_intent_pb2
 from agentplane.sampler.testing import (
     Endpoint,
     create_request,
@@ -36,7 +37,7 @@ from agentplane.sampler.testing import (
     turn_completed,
     with_fields,
 )
-from agentplane.sampler.testing_store import IntentSnapshot, Store, expire_retry_window
+from agentplane.sampler.testing_store import ExecutorIntentSnapshot, Store, expire_retry_window
 from agentplane.testing.retry import assertion_attempts
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
@@ -53,8 +54,15 @@ async def assert_intents_settled(store: Store, session_id: str) -> None:
     async for attempt in _store_retries():
         with attempt:
             pending = [(i.id, i.request.get("kind")) for i in await store.intents() if i.result is None]
+            pending_executor = [i.id for i in await store.executor_intents() if i.result is None]
             assert not pending
+            assert not pending_executor
     assert not (await store.get_session(session_id)).blocked
+
+
+async def assert_all_intents_settled(store: Store) -> None:
+    assert all(intent.result is not None for intent in await store.intents())
+    assert all(intent.result is not None for intent in await store.executor_intents())
 
 
 def wait_for_host_pid(directory: Path) -> int:
@@ -200,13 +208,13 @@ def find_started_process_id(proxy: ExecutorProxy, marker: str) -> str:
     return process_id
 
 
-async def find_start_intent(store: Store, marker: str) -> IntentSnapshot:
-    """The one `process/start` intent whose argv carries `marker`."""
+async def find_start_intent(store: Store, marker: str) -> ExecutorIntentSnapshot:
+    """The one `StartProcess` intent whose argv carries `marker`."""
     intents = [
         intent
-        for intent in await store.intents()
-        if intent.request.get("method") == "process/start"
-        and marker in json.dumps(intent.request.get("params", {}).get("argv"))
+        for intent in await store.executor_intents()
+        if intent.request.WhichOneof("operation") == "start_process"
+        and any(marker in arg for arg in intent.request.start_process.argv)
     ]
     assert len(intents) == 1
     return intents[0]
@@ -234,10 +242,9 @@ async def assert_lost_start_ack_settled(proxy: ExecutorProxy, store: Store, mark
     assert not any(read.process_id == process_id for read in proxy.reads)
     start_intent = await find_start_intent(store, marker)
     assert start_intent.result is not None
-    assert start_intent.result["remote_outcome"] == "unknown"
-    assert start_intent.result["automatic_replay"] is False
+    assert start_intent.result.outcome == executor_intent_pb2.OUTCOME_UNKNOWN
     await assert_process_abandoned(store, process_id)
-    assert all(intent.result is not None for intent in await store.intents())
+    await assert_all_intents_settled(store)
 
 
 @pytest.mark.parametrize("failure", ["permanent", "failed", "429", "503", "partial", "invalid_wait"])
@@ -388,7 +395,7 @@ async def test_lost_process_read_reply_resumes_same_process_and_cursor(
     assert sum(read.request_id == dropped.request_id for read in reads) == 2
     assert output.encode() in b"".join(chunk.data for chunk in reply.chunks)
     assert (await find_start_intent(store, "fault-marker")).result is not None
-    assert all(intent.result is not None for intent in await store.intents())
+    await assert_all_intents_settled(store)
 
 
 async def test_lost_process_read_after_observed_output_is_catchable_without_replay(
@@ -446,7 +453,7 @@ async def test_lost_process_read_after_observed_output_is_catchable_without_repl
                 failure = failures[0]
                 assert failure["observed_output"]["text"] == observed_output
                 assert "command may still be running" in failure["message"]
-                assert failure["remote_outcome"] == "unknown"
+                assert failure["remote_outcome"] == "OUTCOME_UNKNOWN"
                 assert failure["automatic_replay"] is False
                 await exchange.send(
                     *response_stream(
@@ -475,15 +482,15 @@ async def test_lost_process_read_after_observed_output_is_catchable_without_repl
             tool_intents = [
                 intent
                 for intent in await store.intents()
-                if intent.result is not None and intent.result.get("buffered_output_base64")
+                if intent.result is not None and intent.result.get("buffered")
             ]
             assert len(tool_intents) == 1
             result = tool_intents[0].result
             assert result is not None
-            assert base64.b64decode(result["buffered_output_base64"]) == observed_output.encode()
-            assert result["remote_outcome"] == "unknown"
+            assert base64.b64decode(result["buffered"]["retained"]) == observed_output.encode()
+            assert result["remote_outcome"] == "OUTCOME_UNKNOWN"
             assert result["automatic_replay"] is False
-            assert result["after_seq"] > 0
+            assert int(result["after_seq"]) > 0
             assert failure["after_seq"] == result["after_seq"]
             assert failure["intent_id"] == result["intent_id"]
             events = await recorded_events(stub, request.session_id)
@@ -494,10 +501,7 @@ async def test_lost_process_read_after_observed_output_is_catchable_without_repl
                 and event.boundary_record.boundary == "tool"
                 and event.boundary_record.direction == "result"
             ]
-            assert any(
-                json.loads(boundary.payload).get("buffered_output_base64") == result["buffered_output_base64"]
-                for boundary in boundaries
-            )
+            assert any(json.loads(boundary.payload).get("buffered") == result["buffered"] for boundary in boundaries)
 
     assert proxy.dropped_count == 2
     assert (tmp_path / "fault-marker").read_text() == "x"
@@ -505,7 +509,7 @@ async def test_lost_process_read_after_observed_output_is_catchable_without_repl
     await assert_process_abandoned(store, find_started_process_id(proxy, lost_output))
     intents = await store.intents()
     assert any(intent.id == failure["intent_id"] and intent.result is not None for intent in intents)
-    assert all(intent.result is not None for intent in intents)
+    await assert_all_intents_settled(store)
 
 
 async def test_lost_process_start_ack_rejects_tool_and_caught_call_continues(

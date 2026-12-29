@@ -174,8 +174,8 @@ func (s *Store) ProcessResult(ctx context.Context, owner Owner, processID string
 
 // AbandonProcess stops scheduling a remote handle whose remote outcome is unknown while
 // retaining every observed byte and exit code for inspection. It never records a remote exit.
-func (s *Store) AbandonProcess(ctx context.Context, owner Owner, processID string, afterSequence *uint64, output *outputbuffer.Buffer, remoteOutcome NestedOutcome, executorSessionID string) error {
-	if remoteOutcome != NestedUnknown && remoteOutcome != NestedNotDispatched {
+func (s *Store) AbandonProcess(ctx context.Context, owner Owner, processID string, afterSequence *uint64, output *outputbuffer.Buffer, remoteOutcome executorintent.Outcome, executorSessionID string) error {
+	if remoteOutcome != executorintent.Outcome_OUTCOME_UNKNOWN && remoteOutcome != executorintent.Outcome_OUTCOME_NOT_DISPATCHED {
 		return protocol.ErrInvalid
 	}
 	return s.transaction(ctx, "sampler.abandon_process", func(ctx context.Context, tx *sql.Tx) error {
@@ -215,7 +215,7 @@ func (s *Store) AbandonProcess(ctx context.Context, owner Owner, processID strin
 			return err
 		}
 		return s.recordEvidence(ctx, tx, conversation, session, processID, eventpb.ExecutionProgress_KIND_PROCESS, eventpb.ExecutionProgress_PHASE_ABANDONED, map[string]any{
-			"after_seq": afterSequence, "exit_code": process.ExitCode, "remote_outcome": remoteOutcome,
+			"after_seq": afterSequence, "exit_code": process.ExitCode, "remote_outcome": remoteOutcome.String(),
 			"automatic_replay": false, "buffered_bytes": len(buffered), "omitted_bytes": omitted,
 			"executor_session_id": executorSessionID,
 		})
