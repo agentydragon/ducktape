@@ -40,12 +40,11 @@ from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.frontend_visual.capture import VisualPage
 from testing.frontend_visual.viewports import DESKTOP, MOBILE
 
-
 DISPATCHER = "**/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcherService/"
 
 
 def dispatched_command_id(body: bytes) -> str:
-    return session_dispatcher_pb2.SubmitInputResponse.FromString(body).dispatch.command_id
+    return str(session_dispatcher_pb2.SubmitInputResponse.FromString(body).dispatch.command_id)
 
 
 async def expect_archived_events(
@@ -107,6 +106,15 @@ async def held_submit_reply(page: Page) -> AsyncIterator[tuple[asyncio.Queue[API
             async with asyncio.timeout(15):
                 await reply_finished.wait()
         await page.unroute_all(behavior="wait")
+
+
+async def _submit_on_enter(page: Page, text: str) -> None:
+    composer = message_composer(page)
+    await composer.fill(text)
+    # History and the editable draft can appear before the Session accepts commands.
+    # Enter and the Send button share the same readiness check.
+    await expect(page.get_by_role("button", name="Send", exact=True)).to_be_enabled()
+    await composer.press("Enter")
 
 
 async def expand_item_evidence(page: Page) -> None:
@@ -546,9 +554,7 @@ async def test_streamed_admission_survives_a_lost_http_reply_and_reload(session_
     await session_browser.start_replay()
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
     async with held_submit_reply(page) as (replies, drop_reply):
-        composer = message_composer(page)
-        await composer.fill("Test input saved without its HTTP reply")
-        await composer.press("Enter")
+        await _submit_on_enter(page, "Test input saved without its HTTP reply")
         async with asyncio.timeout(15):
             response = await replies.get()
             command = await source.runner.commands.get()
@@ -582,9 +588,7 @@ async def test_lost_runner_receipt_reconciles_from_session_without_retry(session
         await route.fulfill(status=504, content_type="application/json", body='{"detail":"outcome uncertain"}')
 
     await route_once(page, DISPATCHER + "SubmitInput", lose_receipt)
-    composer = message_composer(page)
-    await composer.fill("Test late admission from feed")
-    await composer.press("Enter")
+    await _submit_on_enter(page, "Test late admission from feed")
     async with asyncio.timeout(15):
         receipt = await receipts.get()
         original = await source.runner.commands.get()
@@ -617,9 +621,7 @@ async def test_unconfirmed_command_retries_with_same_identity_then_reconciles(se
 
     await route_once(page, DISPATCHER + "SubmitInput", lose_receipt)
     try:
-        composer = message_composer(page)
-        await composer.fill("Test uncertain admission")
-        await composer.press("Enter")
+        await _submit_on_enter(page, "Test uncertain admission")
         async with asyncio.timeout(15):
             original = await requests.get()
         assert source.runner.commands.empty(), "the scripted 504 must not reach the runner"
@@ -651,7 +653,7 @@ async def test_unconfirmed_command_retries_with_same_identity_then_reconciles(se
 
 @pytest.mark.parametrize("replay_after", [4])
 async def test_unobserved_committed_admission_reconciles_once_after_reload(session_browser: SessionBrowser) -> None:
-    page, source, app = session_browser.page, session_browser.source, session_browser.app
+    page, source = session_browser.page, session_browser.source
     await session_browser.start_replay()
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
 
@@ -662,13 +664,11 @@ async def test_unobserved_committed_admission_reconciles_once_after_reload(sessi
 
     await page.route(DISPATCHER + "BatchGetDispatches", unavailable_batch)
     async with held_submit_reply(page) as (replies, drop_reply):
-        composer = message_composer(page)
-        await composer.fill("Test input whose admission neither browser channel observed")
-        await composer.press("Enter")
+        await _submit_on_enter(page, "Test input whose admission neither browser channel observed")
         async with asyncio.timeout(15):
             response = await replies.get()
             command = await source.runner.commands.get()
-            assert (await app.replay_held()).cursor >= 5
+            assert (await session_browser.replay_held()).cursor >= 5
         assert response.status == 200
         assert dispatched_command_id(await response.body()) == command.command_id
         admission = source.entries[4]
@@ -695,14 +695,14 @@ async def test_unobserved_committed_admission_reconciles_once_after_reload(sessi
         assert receipt.status == 200
         assert session_dispatcher_pb2.GetDispatchResponse.FromString(await receipt.body()).dispatch.command == command
         async with asyncio.timeout(15):
-            assert (await app.replay_held()).cursor >= 5
+            assert (await session_browser.replay_held()).cursor >= 5
         await expect(pending.locator("[data-command-id]")).to_have_attribute("data-command-id", command.command_id)
         await expect(pending.get_by_text(command.submit_input.text, exact=True)).to_be_visible()
         await expect(pending.locator('[data-stage="admitted"]')).to_be_visible()
         await expect(page.locator("[data-session-catchup]")).to_be_attached()
         assert source.runner.commands.empty(), "reload must not manufacture a second command"
 
-        app.release_replay()
+        session_browser.release_replay()
         await expect_pending_message_bubble(page, command.submit_input.text)
         await expect(pending).to_have_count(0)
         await expect(pending.locator('[data-stage="local"]')).to_have_count(0)
@@ -719,18 +719,16 @@ async def test_unobserved_committed_admission_reconciles_once_after_reload(sessi
 
 @pytest.mark.parametrize("replay_after", [4])
 async def test_http_admission_ahead_of_replay_does_not_skip_earlier_events(session_browser: SessionBrowser) -> None:
-    page, source, app = session_browser.page, session_browser.source, session_browser.app
+    page, source = session_browser.page, session_browser.source
     await session_browser.start_replay()
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
     for text in (" and preceding delta A", " and preceding delta B"):
         source.append(event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="test-browser-item", text=text)))
     async with asyncio.timeout(15):
-        assert (await app.replay_held()).cursor >= 5
+        assert (await session_browser.replay_held()).cursor >= 5
 
-    composer = message_composer(page)
-    await composer.fill("Test input admitted ahead of the browser prefix")
     async with page.expect_response(lambda response: response.url.endswith("/SubmitInput")) as replied:
-        await composer.press("Enter")
+        await _submit_on_enter(page, "Test input admitted ahead of the browser prefix")
     response = await replied.value
     async with asyncio.timeout(15):
         command = await source.runner.commands.get()
@@ -745,7 +743,7 @@ async def test_http_admission_ahead_of_replay_does_not_skip_earlier_events(sessi
     await expect(pending.locator("[data-command-id]")).to_have_attribute("data-command-id", command.command_id)
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
 
-    app.release_replay()
+    session_browser.release_replay()
     await expect(
         page.get_by_text("Test retained prefix and preceding delta A and preceding delta B", exact=True)
     ).to_have_count(1)
@@ -759,7 +757,7 @@ async def test_http_admission_ahead_of_replay_does_not_skip_earlier_events(sessi
 
 @pytest.mark.parametrize("replay_after", [4 + 13 * 22])
 async def test_lost_submission_recovers_once_across_tabs(session_browser: SessionBrowser) -> None:
-    page, source, app = session_browser.page, session_browser.source, session_browser.app
+    page, source = session_browser.page, session_browser.source
     # Each ten-message turn adds 22 events. Block the follow just after the seeded history.
     latest = append_items(session_browser, "cross-tab", range(130))
     await session_browser.start_replay()
@@ -773,20 +771,18 @@ async def test_lost_submission_recovers_once_across_tabs(session_browser: Sessio
     second = await page.context.new_page()
     try:
         async with held_submit_reply(page) as (replies, drop_reply):
-            composer = message_composer(page)
-            await composer.fill("Recover this submission across tabs")
-            await composer.press("Enter")
+            await _submit_on_enter(page, "Recover this submission across tabs")
             async with asyncio.timeout(15):
                 response = await replies.get()
                 command = await source.runner.commands.get()
-                assert (await app.replay_held()).cursor > latest.cursor
+                assert (await session_browser.replay_held()).cursor > latest.cursor
             assert dispatched_command_id(await response.body()) == command.command_id
             drop_reply.set()
             await expect(page.locator('[data-stage="unconfirmed"]')).to_be_visible()
 
         # Open a second tab while the first still waits for the admission in History.
         await second.goto(page.url)
-        app.release_replay()
+        session_browser.release_replay()
         await expect_pending_message_bubble(second, command.submit_input.text)
         source.confirm_input(command, message_id="recovered", turn_id=source.attached.active_turn_id)
         for tab in (second, page):
@@ -804,7 +800,7 @@ async def test_lost_submission_recovers_once_across_tabs(session_browser: Sessio
 
 @pytest.mark.parametrize("replay_after", [4])
 async def test_history_reconnects_unconfirmed_command_without_reloading(session_browser: SessionBrowser) -> None:
-    page, source, app = session_browser.page, session_browser.source, session_browser.app
+    page, source = session_browser.page, session_browser.source
     await session_browser.start_replay()
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
     document = await page.evaluate_handle("document")
@@ -817,13 +813,11 @@ async def test_history_reconnects_unconfirmed_command_without_reloading(session_
     page.on("request", record_submission)
     try:
         async with held_submit_reply(page) as (replies, drop_reply):
-            composer = message_composer(page)
-            await composer.fill("Test input pending across a History reconnect")
-            await composer.press("Enter")
+            await _submit_on_enter(page, "Test input pending across a History reconnect")
             async with asyncio.timeout(15):
                 response = await replies.get()
                 command = await source.runner.commands.get()
-                assert (await app.replay_held()).cursor >= 5
+                assert (await session_browser.replay_held()).cursor >= 5
             assert response.status == 200
             assert dispatched_command_id(await response.body()) == command.command_id
             assert source.entries[4].event.command_admitted.command == command
@@ -838,7 +832,7 @@ async def test_history_reconnects_unconfirmed_command_without_reloading(session_
             async with page.expect_request(
                 lambda request: isinstance(window_read(request), history_service_pb2.FollowSessionRequest)
             ) as reconnecting:
-                app.disconnect_replay()
+                session_browser.disconnect_replay()
                 for text in (" and disconnected delta A", " and disconnected delta B"):
                     source.append(
                         event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="test-browser-item", text=text))
@@ -847,13 +841,13 @@ async def test_history_reconnects_unconfirmed_command_without_reloading(session_
             assert isinstance(continuation, history_service_pb2.FollowSessionRequest)
             assert continuation.after_cursor == 4
             async with asyncio.timeout(15):
-                assert (await app.replay_held()).cursor >= 5
+                assert (await session_browser.replay_held()).cursor >= 5
             assert await document.evaluate("original => original === document")
             await expect(pending.locator("[data-command-id]")).to_have_attribute("data-command-id", command.command_id)
             await expect(pending.locator('[data-stage="unconfirmed"]')).to_be_visible()
             await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
 
-            app.release_replay()
+            session_browser.release_replay()
             await expect(
                 page.get_by_text("Test retained prefix and disconnected delta A and disconnected delta B", exact=True)
             ).to_have_count(1)
@@ -878,9 +872,7 @@ async def test_a_refused_stream_keeps_rows_and_follows_on_from_where_it_stopped(
     page, source = session_browser.page, session_browser.source
     await session_browser.start_replay()
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
-    composer = message_composer(page)
-    await composer.fill("Command retained across a refused stream")
-    await composer.press("Enter")
+    await _submit_on_enter(page, "Command retained across a refused stream")
     async with asyncio.timeout(15):
         command = await source.runner.commands.get()
     pending = page.get_by_role("region", name="Input messages")

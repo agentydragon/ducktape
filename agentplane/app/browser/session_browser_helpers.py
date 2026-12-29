@@ -9,17 +9,8 @@ from uuid import UUID
 from playwright.async_api import Locator, Page, Request, Route
 from python.runfiles import Runfiles
 
-from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.history_requests import window_read
-from agentplane.app.testing.http2_proxy import Ingress
-from agentplane.app.testing.replication_source import ENVIRONMENT, ReplicationSource
-from agentplane.app.testing.session_browser import create_browser_session
-from agentplane.app.testing.session_test_support import SessionHTTP
-from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
-from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.history_service.api import history_service_pb2
-from agentplane.history_service.testing.history import History
-from agentplane.proto import event_pb2
 
 
 async def route_once(page: Page, url: str, handler: Callable[[Route], Awaitable[None]]) -> None:
@@ -64,6 +55,7 @@ async def wait_for_async_function(page: Page, expression: str, arg: object = Non
 
 
 HISTORY = "**/upstream/history/agentplane.history_service.HistoryService/"
+
 
 def reads_session(request: Request, session: UUID) -> bool:
     """Whether `request` is a History read of `session`'s window."""
@@ -121,62 +113,6 @@ def recording_requests(page: Page) -> list[Request]:
     return requests
 
 
-async def _seed_navigation_sessions(
-    event_logs: SessionHistory,
-    history: History,
-    store: SessionHTTP,
-    session_dispatcher: SessionDispatcherClient,
-    environment: EnvironmentCluster,
-    *,
-    count: int,
-) -> tuple[list[UUID], list[ReplicationSource]]:
-    """Sessions of 130 messages, ten to a turn, "Session N message M", named "Test navigation session N".
-
-    A session opens on the newest turns holding at least 90 messages: messages 129 down to 40.
-    """
-    sessions: list[UUID] = []
-    sources: list[ReplicationSource] = []
-    for number in range(count):
-        source = ReplicationSource(environment_uid=environment.uid)
-        source.attached.session_id = f"test-navigation-session-{number}"
-        source.append(event_pb2.Event(harness_started=event_pb2.HarnessStarted(pid=123)))
-        for index in range(130):
-            if index % 10 == 0:
-                if index:
-                    source.append(
-                        event_pb2.Event(
-                            turn_completed=event_pb2.TurnCompleted(
-                                turn_id=f"test-navigation-turn-{index - 10}", status=event_pb2.TURN_STATUS_COMPLETED
-                            )
-                        )
-                    )
-                source.append(
-                    event_pb2.Event(turn_started=event_pb2.TurnStarted(turn_id=f"test-navigation-turn-{index}"))
-                )
-            item_id = f"test-navigation-item-{index}"
-            source.append(
-                event_pb2.Event(
-                    item_started=event_pb2.ItemStarted(item_id=item_id, kind=event_pb2.ITEM_KIND_ASSISTANT_TEXT)
-                )
-            )
-            source.append(
-                event_pb2.Event(
-                    item_completed=event_pb2.ItemCompleted(item_id=item_id, text=f"Session {number} message {index}")
-                )
-            )
-        session = await event_logs.seed(ENVIRONMENT, source.attached.session_id)
-        await create_browser_session(session_dispatcher, session, source, environment)
-        await history.set_attached(session, source.attached)
-        await history.record(session, source.entries)
-        await store.rename(session, f"Test navigation session {number}")
-        sessions.append(session)
-        sources.append(source)
-    return sessions, sources
-
-
-type Navigation = tuple[list[UUID], list[ReplicationSource], Ingress]
-
-
 def cache_probe() -> Path:
     return Runfiles.CreateOrRaise().root() / "ducktape/agentplane/frontend/sessions/testing/bundled/cache_probe.js"
 
@@ -194,9 +130,6 @@ async def wait_until_cached(page: Page, session_id: str, through: int) -> None:
     except TimeoutError:
         saved = await page.evaluate("session_id => window.cacheProbe.saved(session_id)", session_id)
         raise AssertionError(f"The Session cache never reached the seeded tail: {saved=}")
-
-
-type CachedSession = tuple[str, Ingress]
 
 
 async def click_evidence(scope: Locator) -> None:

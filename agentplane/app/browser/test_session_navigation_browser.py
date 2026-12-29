@@ -11,8 +11,6 @@ from playwright.async_api import Page, Request, Route, expect
 
 from agentplane.app.browser.session_browser_helpers import (
     HISTORY,
-    Navigation,
-    _seed_navigation_sessions,
     follows,
     opens_window,
     reads_session,
@@ -20,6 +18,7 @@ from agentplane.app.browser.session_browser_helpers import (
     route_once,
     side_reads,
 )
+from agentplane.app.browser.session_browser_navigation_helpers import Navigation, _seed_navigation_sessions
 from agentplane.app.testing import session_view_marks
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.history_requests import older_page_bound, window_read

@@ -9,8 +9,6 @@ from playwright.async_api import Page, Route, expect
 
 from agentplane.app.browser.session_browser_helpers import (
     HISTORY,
-    CachedSession,
-    _seed_navigation_sessions,
     follows,
     install_cache_probe,
     recording_requests,
@@ -19,6 +17,7 @@ from agentplane.app.browser.session_browser_helpers import (
     wait_for_async_function,
     wait_until_cached,
 )
+from agentplane.app.browser.session_browser_navigation_helpers import CachedSession, _seed_navigation_sessions
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.session_browser import BrowserApp
 from agentplane.app.testing.session_test_support import SessionHTTP
