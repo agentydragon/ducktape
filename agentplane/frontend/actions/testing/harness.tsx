@@ -1,5 +1,4 @@
-import { appActionRendering } from "../rendering/index";
-import { ActionRenderingContext } from "../rendering/dispatch";
+import { ActionRenderingContext, type ActionRenderingContextValue } from "../rendering/dispatch";
 import { MantineProvider } from "@mantine/core";
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { type ReactNode, act } from "react";
@@ -228,7 +227,7 @@ export function installActionRpc(routes: readonly RpcRoute[] = []): void {
 }
 
 /** Mounts `node` in the app's Mantine provider, until the test ends. */
-export async function mount(node: ReactNode): Promise<HTMLDivElement> {
+export async function mount(node: ReactNode, rendering: ActionRenderingContextValue = null): Promise<HTMLDivElement> {
   if (!actionFetchInstalled) installActionRpc();
   const container = document.createElement("div");
   document.body.append(container);
@@ -238,7 +237,7 @@ export async function mount(node: ReactNode): Promise<HTMLDivElement> {
   await act(async () => {
     root.render(
       <QueryClientProvider client={queryClient}>
-        <ActionRenderingContext.Provider value={appActionRendering}>
+        <ActionRenderingContext.Provider value={rendering}>
           <MantineProvider env="test">{node}</MantineProvider>
         </ActionRenderingContext.Provider>
       </QueryClientProvider>

@@ -189,9 +189,10 @@ export class ActionRenderingChunk {
   }
 }
 
-export const ActionRenderingContext: Context<ActionRendering | ActionRenderingChunk | null> = createContext<
-  ActionRendering | ActionRenderingChunk | null
->(null);
+export type ActionRenderingContextValue = ActionRendering | ActionRenderingChunk | null;
+
+export const ActionRenderingContext: Context<ActionRenderingContextValue> =
+  createContext<ActionRenderingContextValue>(null);
 
 /** The renderers. Under an `ActionRenderingChunk`, the view suspends until they arrive. */
 export function useActionRendering(): ActionRendering {

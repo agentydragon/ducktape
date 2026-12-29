@@ -29,13 +29,13 @@ import { ActionRequestsProvider, actionRequestQuery } from "./requests";
 import { IdentitySchema } from "../../proto/identity_pb";
 import {
   button,
-  mount,
   installActionRpc,
   request,
   sendActionRequestUpserts,
   sendActionRequests,
   unmountLast,
 } from "./testing/harness";
+import { mountWithAppActionRendering as mount } from "./testing/registry_harness";
 
 const ROW = request(ActionState.DECISION_PENDING, 21);
 ROW.action = create(ActionIdentitySchema, { group: "ssh", name: "exec" });

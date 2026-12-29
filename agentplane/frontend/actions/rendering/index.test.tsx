@@ -9,7 +9,8 @@ import { act, useState } from "react";
 
 import { ActionIdentitySchema, ActionState, type ActionIdentity } from "../../../action_service/api/action_service_pb";
 import { CallToolResultView, type CallToolResult } from "../call_tool_result";
-import { installActionRpc, button, mount, SSH_EXEC_ARGUMENTS, sshExec, toolResult } from "../testing/harness";
+import { installActionRpc, button, SSH_EXEC_ARGUMENTS, sshExec, toolResult } from "../testing/harness";
+import { mountWithAppActionRendering as mount } from "../testing/registry_harness";
 import { ACTION_NOTIFICATION_FORMATTERS } from "../notifications";
 import { executionResult, type PresentedAction } from "../presentation";
 import { ACTION_RENDERERS, appActionRendering } from "./index";
