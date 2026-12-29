@@ -1,4 +1,4 @@
-// Session and Sandbox lifecycle messages, carried by the Environment Runtime control stream
+// Session and Environment lifecycle messages, carried by the Environment Runtime control stream
 // (`environment_runtime.proto`) and its Event ingress (see
 // `agentplane/history_service/api/session_ingress.proto`), and retained by services that
 // read them.
@@ -101,7 +101,7 @@ message Attached {
   // Preserves an archived pre-placement harness when exact historical placement cannot be
   // reconstructed. New Sessions leave this unset and use spec.placement.
   Harness historical_harness = 10;
-  // The Identity this Session executes as, recorded by the Dispatcher from its Sandbox's
+  // The Identity this Session executes as, recorded by the Dispatcher from its Environment's
   // `spec.identity` at creation. Absent for legacy retained Sessions without an exact Identity.
   Identity execution_identity = 11;
   // Set together by native Runtime exporters using placement authorization.
@@ -148,7 +148,7 @@ enum QuiesceStage {
   QUIESCE_STAGE_QUIESCED = 3;
 }
 
-// Reports progress for a Sandbox teardown initiated by `Quiesce`. The runner durably refuses new
+// Reports progress for an Environment teardown initiated by `Quiesce`. The runner durably refuses new
 // and resumed sessions, stops every harness and setup script, then seals every session journal.
 // `QUIESCE_STAGE_QUIESCED` means the ingress acknowledged every final cursor.
 message QuiesceResponse {
