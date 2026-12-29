@@ -534,14 +534,10 @@ message SessionSummary {
 message FindSessionsRequest {
   reserved 1 to 3;
   reserved "sandbox_name", "sandbox_name_contains", "sandbox_uid";
-  oneof environment {
-    // The environment's exact name.
-    string environment_name = 4;
-    // Text the environment's name contains, ignoring case.
-    string environment_name_contains = 5;
-    // The exact environment incarnation.
-    string environment_uid = 6;
-  }
+  reserved 4, 5;
+  reserved "environment_name", "environment_name_contains";
+  // The exact environment incarnation.
+  string environment_uid = 6;
   // Request 1-200 results.
   uint32 limit = 7;
   // Exclusive Session ID from the previous page. Repeat the original environment filter.

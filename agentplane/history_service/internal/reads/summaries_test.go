@@ -3,7 +3,6 @@ package reads
 import (
 	"errors"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -229,27 +228,6 @@ func findIDs(t *testing.T, f fixture, request *historypb.FindSessionsRequest) []
 	return ids
 }
 
-func TestSessionsAreFoundByTheNameOfTheEnvironmentThatWroteThem(t *testing.T) {
-	f := newFixture(t)
-	unique := uuid.NewString()[:8]
-	// Text with LIKE wildcards must match only itself.
-	wildcards := f.session(t, f.history, "wild_%-"+unique)
-	f.session(t, f.history, "wildXY-"+unique)
-	plain := f.session(t, f.history, "plain-"+unique)
-
-	exact := findIDs(t, f, &historypb.FindSessionsRequest{Environment: &historypb.FindSessionsRequest_EnvironmentName{EnvironmentName: "plain-" + unique}})
-	wrongCase := findIDs(t, f, &historypb.FindSessionsRequest{Environment: &historypb.FindSessionsRequest_EnvironmentName{EnvironmentName: "PLAIN-" + unique}})
-	partial := findIDs(t, f, &historypb.FindSessionsRequest{Environment: &historypb.FindSessionsRequest_EnvironmentNameContains{EnvironmentNameContains: "LAIN-" + unique}})
-	literal := findIDs(t, f, &historypb.FindSessionsRequest{Environment: &historypb.FindSessionsRequest_EnvironmentNameContains{EnvironmentNameContains: strings.ToUpper("ild_%-" + unique)}})
-
-	if !slices.Equal(exact, []string{plain.String()}) || len(wrongCase) != 0 || !slices.Equal(partial, exact) {
-		t.Fatalf("exact %v, exact in another case %v, partial %v; want only %s", exact, wrongCase, partial, plain)
-	}
-	if !slices.Equal(literal, []string{wildcards.String()}) {
-		t.Fatalf("a name containing wildcards found %v, want only %s", literal, wildcards)
-	}
-}
-
 func TestSessionsExposeAndFilterByEnvironmentUID(t *testing.T) {
 	f := newFixture(t)
 	first, second := uuid.New(), uuid.New()
@@ -268,41 +246,33 @@ func TestSessionsExposeAndFilterByEnvironmentUID(t *testing.T) {
 		if got := summary.GetEnvironmentUid(); got != environmentUID {
 			t.Errorf("summary UID = %q, want %q", got, environmentUID)
 		}
-		for _, request := range []*historypb.FindSessionsRequest{
-			{Environment: &historypb.FindSessionsRequest_EnvironmentUid{EnvironmentUid: environmentUID}},
-		} {
-			if found := findIDs(t, f, request); !slices.Equal(found, []string{sessionID.String()}) {
-				t.Errorf("FindSessions(%v) = %v, want only %s", request, found, sessionID)
-			}
+		request := &historypb.FindSessionsRequest{EnvironmentUid: environmentUID}
+		if found := findIDs(t, f, request); !slices.Equal(found, []string{sessionID.String()}) {
+			t.Errorf("FindSessions(%v) = %v, want only %s", request, found, sessionID)
 		}
 	}
 }
 
-func TestFindingSessionsNeedsANonEmptyName(t *testing.T) {
+func TestFindingSessionsNeedsANonEmptyUID(t *testing.T) {
 	f := newFixture(t)
-	for name, request := range map[string]*historypb.FindSessionsRequest{
-		"no match":       {},
-		"empty exact":    {Environment: &historypb.FindSessionsRequest_EnvironmentName{}},
-		"empty contains": {Environment: &historypb.FindSessionsRequest_EnvironmentNameContains{}},
-		"empty UID":      {Environment: &historypb.FindSessionsRequest_EnvironmentUid{}},
-	} {
-		if _, err := f.reader.FindSessions(t.Context(), request); !errors.Is(err, storage.ErrInvalidArgument) {
-			t.Errorf("%s: %v, want ErrInvalidArgument", name, err)
-		}
+	request := &historypb.FindSessionsRequest{Limit: 1}
+	if _, err := f.reader.FindSessions(t.Context(), request); !errors.Is(err, storage.ErrInvalidArgument) {
+		t.Errorf("empty UID: %v, want ErrInvalidArgument", err)
 	}
 }
 
 func TestFindSessionsPagesOnlyVisibleRows(t *testing.T) {
 	f := newFixture(t)
 	name := environmentName("paged-")
+	environmentUID := uuid.NewString()
 	owner := storage.Identity{Name: "owner", UID: uuid.NewString()}
 	if _, err := f.db.ExecContext(t.Context(), `INSERT INTO session_history
- (id,last_cursor,environment_name,execution_identity_name,execution_identity_uid)
- SELECT gen_random_uuid(),0,$1,$2,$3 FROM generate_series(1,$4)`, name, owner.Name, owner.UID, maxSummaries+1); err != nil {
+ (id,last_cursor,environment_name,environment_uid,execution_identity_name,execution_identity_uid)
+ SELECT gen_random_uuid(),0,$1,$2,$3,$4 FROM generate_series(1,$5)`, name, environmentUID, owner.Name, owner.UID, maxSummaries+1); err != nil {
 		t.Fatal(err)
 	}
 	reader := f.reader.WithReadScope(storage.OwnedByIdentity(owner))
-	req := &historypb.FindSessionsRequest{Environment: &historypb.FindSessionsRequest_EnvironmentName{EnvironmentName: name}}
+	req := &historypb.FindSessionsRequest{EnvironmentUid: environmentUID}
 	if _, err := reader.FindSessions(t.Context(), req); !errors.Is(err, storage.ErrInvalidArgument) {
 		t.Fatalf("unpaged search: %v", err)
 	}

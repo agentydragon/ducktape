@@ -159,8 +159,8 @@ func TestSelectedSummariesRespectDelegatedReadScope(t *testing.T) {
 	owner := storage.Identity{Name: "watch-owner-" + uuid.NewString(), UID: uuid.NewString()}
 	other := storage.Identity{Name: "watch-other-" + uuid.NewString(), UID: uuid.NewString()}
 	server, connect := newServiceAccessServer(t, time.Minute, callDeadline, nil, []auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, newLiveIdentities(owner, other))
-	ownID := server.recordAs(t, owner)
-	otherID := server.recordAs(t, other)
+	ownID, _ := server.recordAs(t, owner)
+	otherID, _ := server.recordAs(t, other)
 	stream, err := connect(t, peertls.ActionsURI).WatchSessionSummaries(serviceDelegatedIdentity(t, owner), selectedWatch(everySummaryField(), ownID.String(), otherID.String()))
 	if err != nil {
 		t.Fatal(err)

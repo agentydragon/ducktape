@@ -325,8 +325,7 @@ generation identifies who produced them, while the binding identifies who upload
 
 History serves the recorded environment as `SessionSummary.environment_{name,uid}`. The UID
 identifies the Environment. New central Sessions may have no name. Where both sides provide a name it
-must match. Use `FindSessions` by UID for these Sessions. Name searches cover only recorded names,
-including those of deleted environments. Set `limit` to 1–200 (required)
+must match. `FindSessions` requires an exact Environment UID. Set `limit` to 1–200 (required)
 and repeat the filter with `after_session_id` set to the previous `next_after_session_id` until empty.
 Pages use UUID order and current visibility, not a snapshot. Older ServiceAccount
 writers derived the UID from the account's Environment controller ownerReference. A matching writer

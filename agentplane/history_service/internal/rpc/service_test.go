@@ -160,14 +160,15 @@ func (s testServer) record(t *testing.T) (uuid.UUID, uint64) {
 	return sessionID, position
 }
 
-func (s testServer) recordAs(t *testing.T, identity storage.Identity) uuid.UUID {
+func (s testServer) recordAs(t *testing.T, identity storage.Identity) (uuid.UUID, string) {
 	t.Helper()
 	sessionID := uuid.New()
+	environmentUID := uuid.NewString()
 	if _, err := s.history.BindSamplerWriter(t.Context(), sessionID, testWriter,
-		storage.Environment{Name: testWriter.Name, UID: uuid.NewString()}, &identity); err != nil {
+		storage.Environment{Name: testWriter.Name, UID: environmentUID}, &identity); err != nil {
 		t.Fatal(err)
 	}
-	return sessionID
+	return sessionID, environmentUID
 }
 
 // Legacy account tuples are retained audit data, never new ownership assignments.
@@ -252,7 +253,8 @@ func TestAFailureReachesTheClientAsAFixedStatus(t *testing.T) {
 
 func TestSessionHistoryIsReadOverGRPC(t *testing.T) {
 	server := newServer(t, time.Minute)
-	sessionID, _ := server.record(t)
+	identity := storage.Identity{Name: "summary-reader", UID: uuid.NewString()}
+	sessionID, environmentUID := server.recordAs(t, identity)
 	if _, err := server.history.Append(t.Context(), sessionID, []*eventlogpb.EventEntry{testEntry(1), testEntry(2), testEntry(3)}); err != nil {
 		t.Fatal(err)
 	}
@@ -299,7 +301,7 @@ func TestSessionHistoryIsReadOverGRPC(t *testing.T) {
 	if len(batch.GetSummaries()) != 1 || batch.GetSummaries()[0].GetSessionId() != sessionID.String() {
 		t.Errorf("batch %v, want only the recorded Session", batch)
 	}
-	search := &historypb.FindSessionsRequest{Environment: &historypb.FindSessionsRequest_EnvironmentName{EnvironmentName: testWriter.Name}, Limit: 20}
+	search := &historypb.FindSessionsRequest{EnvironmentUid: environmentUID, Limit: 20}
 	for {
 		found, err := server.client.FindSessions(ctx, search)
 		if err != nil {
@@ -309,7 +311,7 @@ func TestSessionHistoryIsReadOverGRPC(t *testing.T) {
 			break
 		}
 		if found.NextAfterSessionId <= search.AfterSessionId {
-			t.Fatalf("Session %s missing from search for %q", sessionID, testWriter.Name)
+			t.Fatalf("Session %s missing from search for %q", sessionID, environmentUID)
 		}
 		search.AfterSessionId = found.NextAfterSessionId
 	}
@@ -335,8 +337,8 @@ func TestServiceReaderAndDelegatedServiceUseSeparateReadScopes(t *testing.T) {
 		[]auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}},
 		newLiveIdentities(owner, other),
 	)
-	owned := server.recordAs(t, owner)
-	foreign := server.recordAs(t, other)
+	owned, _ := server.recordAs(t, owner)
+	foreign, _ := server.recordAs(t, other)
 	legacy, _ := server.record(t)
 	for _, sessionID := range []uuid.UUID{owned, foreign, legacy} {
 		if _, err := server.history.Append(t.Context(), sessionID, []*eventlogpb.EventEntry{testEntry(1)}); err != nil {
@@ -387,7 +389,7 @@ func TestRevokedHistoryGrantStopsFollow(t *testing.T) {
 	parent := storage.Identity{Name: "parent", UID: uuid.NewString()}
 	worker := storage.Identity{Name: "worker", UID: uuid.NewString()}
 	server, connect := newServiceAccessServer(t, time.Minute, callDeadline, nil, []auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, newLiveIdentities(parent, worker))
-	id := server.recordAs(t, worker)
+	id, _ := server.recordAs(t, worker)
 	var revoked atomic.Bool
 	server.service.access = func(caller reader.Identity) sessionaccess.Scope {
 		scope := sessionaccess.Resolve(nil, caller)

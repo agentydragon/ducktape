@@ -109,9 +109,7 @@ SELECT first_cursor, last_cursor FROM (
 
 -- name: FindSessions :many
 SELECT h.id, h.environment_name, h.environment_uid FROM session_history h
-WHERE (h.environment_name = sqlc.narg(exact_name)::text
-    OR h.environment_name ILIKE '%' || sqlc.narg(partial_name)::text || '%'
-    OR h.environment_uid = sqlc.narg(exact_uid)::text)
+WHERE h.environment_uid = sqlc.narg(exact_uid)::text
 AND (sqlc.narg(after_id)::uuid IS NULL OR h.id > sqlc.narg(after_id)::uuid)
 AND (sqlc.arg(unrestricted)::boolean OR
     h.execution_identity_uid = ANY(sqlc.arg(uids)::text[])) ORDER BY h.id LIMIT sqlc.arg(page_size)::int;
