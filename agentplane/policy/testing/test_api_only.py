@@ -145,13 +145,13 @@ async def test_identity_policy_watch(catalog: PolicyController) -> None:
         assert await catalog.get_identity(identity.identity.name) is None
 
 
-async def test_sandbox_grant_revocation_requires_live_cluster_evidence(catalog: PolicyController) -> None:
+async def test_environment_grant_revocation_requires_live_cluster_evidence(catalog: PolicyController) -> None:
     async with catalog.channel(WRITER_URI) as channel:
         writer = rpc.PolicyServiceStub(channel)
-        sandbox_uid = str(uuid4())
+        environment_uid = str(uuid4())
         with pytest.raises(grpc.aio.AioRpcError) as unavailable:
-            await writer.RevokeSandboxPolicyBinding(
-                pb.RevokeSandboxPolicyBindingRequest(environment_uid=sandbox_uid, binding_uid=str(uuid4())),
+            await writer.RevokeEnvironmentPolicyBinding(
+                pb.RevokeEnvironmentPolicyBindingRequest(environment_uid=environment_uid, binding_uid=str(uuid4())),
                 timeout=_TIMEOUT,
             )
         assert unavailable.value.code() == grpc.StatusCode.UNAVAILABLE

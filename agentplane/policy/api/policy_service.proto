@@ -14,7 +14,11 @@ import "google/protobuf/timestamp.proto";
 // `caught_up`, then reports resource changes; reconnecting opens again.
 service PolicyService {
   // Revokes an existing Environment-owned operator grant. Create new grants with GrantIdentityPolicyBinding.
-  rpc RevokeSandboxPolicyBinding(RevokeSandboxPolicyBindingRequest) returns (RevokeSandboxPolicyBindingResponse) {
+  rpc RevokeEnvironmentPolicyBinding(RevokeEnvironmentPolicyBindingRequest) returns (RevokeEnvironmentPolicyBindingResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  // Compatibility for browsers deployed before RevokeEnvironmentPolicyBinding.
+  rpc RevokeSandboxPolicyBinding(RevokeEnvironmentPolicyBindingRequest) returns (RevokeEnvironmentPolicyBindingResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc WatchPolicyBindings(WatchPolicyBindingsRequest) returns (stream WatchPolicyBindingsResponse) {
@@ -199,7 +203,7 @@ message RevokeIdentityPolicyBindingRequest {
 }
 message RevokeIdentityPolicyBindingResponse {}
 
-message RevokeSandboxPolicyBindingRequest {
+message RevokeEnvironmentPolicyBindingRequest {
   reserved 1, 2;
   reserved "sandbox_namespace", "sandbox_name";
   // Only the two UIDs are required. A supplied binding name is an additional check.
@@ -207,7 +211,7 @@ message RevokeSandboxPolicyBindingRequest {
   string environment_uid = 4;
   string binding_uid = 5;
 }
-message RevokeSandboxPolicyBindingResponse {}
+message RevokeEnvironmentPolicyBindingResponse {}
 
 message WatchPolicyBindingsRequest {
   // Required: a service caller has no implicit ServiceAccount subject.
@@ -323,7 +327,7 @@ message PolicyResourceIdentity {
   string uid = 3;
 }
 // One Environment incarnation owns this record. Only operator-managed
-// bindings can be revoked through RevokeSandboxPolicyBinding.
+// bindings can be revoked through RevokeEnvironmentPolicyBinding.
 message PolicyEnvironmentOwner {
   string uid = 1;
   bool controller_managed = 2;
