@@ -1,5 +1,12 @@
 # Agentplane TODOs
 
+- [ ] Check running and suspended Environments for `AGENTPLANE_SESSIONS_URL` values
+      that still point to `sessions` after the [controlplane rename](https://github.com/agentydragon/ducktape/pull/29045).
+      The Service alias alone is insufficient: mailbox RPCs from an older Environment
+      hit egress `403 no-rule` on `sessions` and succeeded on `controlplane`. If old clients
+      remain, test both hostnames under the same restricted proxy rules. Remove the
+      alias once all clients use `controlplane`.
+
 - [ ] Follow up on shared storage contention when interpreting Agentplane latency and
       archive headroom. Track [DNS loss](https://github.com/agentydragon/ducktape/issues/25665) (capture both
       ends of a failed exchange and evaluate a reversible RX ring trial on one worker).
