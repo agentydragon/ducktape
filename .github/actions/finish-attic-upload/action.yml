@@ -35,5 +35,5 @@ runs:
           awk '$0 != ENVIRON["CHECKOUT_SOURCE"]' > "$RUNNER_TEMP/attic-new-paths"
         echo "$(wc -l < "$RUNNER_TEMP/attic-new-paths") new store paths selected for Attic"
         if [[ -s "$RUNNER_TEMP/attic-new-paths" ]]; then
-          attic push --jobs 1 --stdin ducktape:main < "$RUNNER_TEMP/attic-new-paths"
+          bash devinfra/ci/finish_attic_push.sh
         fi

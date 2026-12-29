@@ -1,3 +1,4 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 # === Libraries ===
@@ -491,4 +492,12 @@ py_test(
         "@pypi//pyyaml",
         "@rules_python//python/runfiles",
     ],
+)
+
+sh_test(
+    name = "test_finish_attic_push",
+    srcs = ["test_finish_attic_push.sh"],
+    args = ["$(rlocationpath finish_attic_push.sh)"],
+    data = ["finish_attic_push.sh"],
+    use_bash_launcher = True,
 )
