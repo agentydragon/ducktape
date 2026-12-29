@@ -61,7 +61,7 @@ func NewConfiguration(request *harnesshostpb.CreateSessionRequest) (*sessionconf
 	return &sessionconfig.Configuration{
 		SessionId: request.GetSessionId(), Spec: spec,
 		SetupScript: request.SetupScript, ExecutionIdentity: request.GetExecutionIdentity(),
-		Executor: &identitypb.SandboxDestination{
+		Executor: &identitypb.EnvironmentDestination{
 			Target: &identitypb.EnvironmentTarget{Uid: uid},
 		},
 	}, nil

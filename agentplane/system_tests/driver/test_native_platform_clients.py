@@ -37,7 +37,7 @@ async def test_runner_proxy_names_the_environment_uid(monkeypatch: pytest.Monkey
         environment_runtime_pb2_grpc, "EnvironmentRuntimeStub", lambda _channel: SimpleNamespace(GetStatus=get_status)
     )
 
-    destination = identity_pb2.SandboxDestination(target=identity_pb2.EnvironmentTarget(uid="environment-uid"))
+    destination = identity_pb2.EnvironmentDestination(target=identity_pb2.EnvironmentTarget(uid="environment-uid"))
     client = EnvironmentControlClient(control_target="sessions.test.svc:8080", request_timeout_s=10)
     await client.runner_unary(
         destination,

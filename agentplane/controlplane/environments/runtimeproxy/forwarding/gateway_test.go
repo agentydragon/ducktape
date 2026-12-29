@@ -28,7 +28,7 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 		return gateway.executionRoute(ctx, scope, newSession)
 	}, timeout: gateway.timeout}
 	scope := &executorpb.ExecutionScope{
-		Destination: &identitypb.SandboxDestination{
+		Destination: &identitypb.EnvironmentDestination{
 			Target: &identitypb.EnvironmentTarget{Uid: identity.Uid},
 		},
 		ExpectedIncarnationUid: "previous-incarnation", Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "sampler-session"},
@@ -51,7 +51,7 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 	}
 	c.BootID = "boot"
 	if _, err := checkedExecutor(&executorpb.ExecutionScope{
-		Destination:            &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: "another-environment"}},
+		Destination:            &identitypb.EnvironmentDestination{Target: &identitypb.EnvironmentTarget{Uid: "another-environment"}},
 		ExpectedIncarnationUid: "previous-incarnation",
 	}, c); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("wrong assignment UID = %v, want InvalidArgument before incarnation details", err)
@@ -62,7 +62,7 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 	if _, _, _, err := server.executionConnection(t.Context(), foreign, false); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("gateway admitted Identity attribution: %v", err)
 	}
-	for _, destination := range []*identitypb.SandboxDestination{
+	for _, destination := range []*identitypb.EnvironmentDestination{
 		scope.Destination,
 		{Target: &identitypb.EnvironmentTarget{Uid: identity.Uid}},
 	} {
@@ -99,18 +99,18 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 	}{
 		{name: "invalid scope", scope: &executorpb.ExecutionScope{Destination: scope.Destination, Attribution: scope.Attribution}, code: codes.InvalidArgument},
 		{name: "wrong name", scope: &executorpb.ExecutionScope{
-			Destination:            &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Name: "another", Uid: identity.Uid}},
+			Destination:            &identitypb.EnvironmentDestination{Target: &identitypb.EnvironmentTarget{Name: "another", Uid: identity.Uid}},
 			ExpectedIncarnationUid: scope.ExpectedIncarnationUid, Attribution: scope.Attribution,
 		}, code: codes.InvalidArgument},
 		{name: "wrong legacy namespace", scope: &executorpb.ExecutionScope{
-			Destination: &identitypb.SandboxDestination{
+			Destination: &identitypb.EnvironmentDestination{
 				Target: &identitypb.EnvironmentTarget{Namespace: "other", Name: identity.Name, Uid: identity.Uid},
 				Owner:  &identitypb.ServiceAccount{Namespace: "other", Name: identity.Name},
 			},
 			ExpectedIncarnationUid: scope.ExpectedIncarnationUid, Attribution: scope.Attribution,
 		}, noRoute: true, code: codes.InvalidArgument},
 		{name: "foreign Environment", scope: &executorpb.ExecutionScope{
-			Destination: &identitypb.SandboxDestination{
+			Destination: &identitypb.EnvironmentDestination{
 				Target: &identitypb.EnvironmentTarget{Uid: "another-environment"},
 			},
 			ExpectedIncarnationUid: scope.ExpectedIncarnationUid, Attribution: scope.Attribution,

@@ -18,7 +18,7 @@ from agentplane.controlplane.environments.testing.controller_site import (
 from agentplane.controlplane.environments.testing.environmentcluster.identity import EnvironmentIdentity
 from agentplane.policy.api import policy_service_pb2
 from agentplane.policy.testing.policy_controller_process import PolicyController, PolicyControllers
-from agentplane.proto.identity_pb2 import EnvironmentTarget, Identity, SandboxDestination
+from agentplane.proto.identity_pb2 import EnvironmentDestination, EnvironmentTarget, Identity
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.tls import workload_uri
 
@@ -52,8 +52,8 @@ class EnvironmentCluster(EnvironmentSite):
         return Identity(name=self.execution_identity_name, uid=self.execution_identity_uid)
 
     @property
-    def destination(self) -> SandboxDestination:
-        return SandboxDestination(target=EnvironmentTarget(uid=self.uid))
+    def destination(self) -> EnvironmentDestination:
+        return EnvironmentDestination(target=EnvironmentTarget(uid=self.uid))
 
     async def remove_environment(self) -> None:
         await self.site.remove(pb.CreateEnvironmentResponse(name=self.name, uid=self.uid))

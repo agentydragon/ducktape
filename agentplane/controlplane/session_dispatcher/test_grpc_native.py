@@ -29,7 +29,7 @@ from agentplane.history_service.testing.fixtures import workload_policy_controll
 from agentplane.history_service.testing.go_service import wait_for_history_session, wait_for_history_snapshot
 from agentplane.net.peertls.config import APP_URI, HISTORY_SERVICE_URI, SESSIONS_URI
 from agentplane.proto import command_pb2, event_log_pb2, session_pb2
-from agentplane.proto.identity_pb2 import Identity, SandboxDestination
+from agentplane.proto.identity_pb2 import EnvironmentDestination, Identity
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.retry import assertion_attempts
@@ -174,7 +174,10 @@ async def rejected_opening(
 
 
 async def submit_input(
-    dispatcher: SessionDispatcherClient, destination: SandboxDestination, session_id: str, command: command_pb2.Command
+    dispatcher: SessionDispatcherClient,
+    destination: EnvironmentDestination,
+    session_id: str,
+    command: command_pb2.Command,
 ) -> event_log_pb2.EventEntry:
     assert command.WhichOneof("operation") == "submit_input"
     dispatch = await dispatcher.submit_input(session_id, command.command_id, command.submit_input.text)
@@ -184,7 +187,7 @@ async def submit_input(
 async def complete_turn(
     dispatcher: SessionDispatcherClient,
     local: RunningRunner,
-    destination: SandboxDestination,
+    destination: EnvironmentDestination,
     model: ScriptedModel,
     session_id: str,
     command_id: str,

@@ -21,7 +21,7 @@ from agentplane.controlplane.session_dispatcher.client import EnvironmentControl
 from agentplane.grpc.calls import ServiceError, dial
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
 from agentplane.history_service.client import HistoryServiceClient
-from agentplane.proto.identity_pb2 import EnvironmentTarget, Identity, SandboxDestination
+from agentplane.proto.identity_pb2 import EnvironmentDestination, EnvironmentTarget, Identity
 from agentplane.system_tests.driver import environment_cleanup
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
@@ -267,7 +267,7 @@ async def central_stack(cluster: Cluster, *, backend: Backend) -> AsyncIterator[
                 channel_credentials=sampler_credentials,
                 server_name=f"runtime-gateway.{cluster.namespace}.svc.cluster.local",
             )
-            destination = SandboxDestination(target=EnvironmentTarget(uid=uid))
+            destination = EnvironmentDestination(target=EnvironmentTarget(uid=uid))
             sampler_channel = await stack.enter_async_context(
                 dial(
                     sampler_target,

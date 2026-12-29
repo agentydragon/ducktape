@@ -13,7 +13,7 @@ from agentplane.env.api import environment_runtime_pb2_grpc
 from agentplane.grpc.calls import ServiceError, call_unary, dial
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
 from agentplane.proto import session_pb2
-from agentplane.proto.identity_pb2 import SandboxDestination
+from agentplane.proto.identity_pb2 import EnvironmentDestination
 
 # gazelle:include_dep @pypi//grpcio
 
@@ -39,11 +39,11 @@ class EnvironmentControlClient:
         self.channel_credentials = channel_credentials
         self.server_name = server_name
 
-    def runner(self, destination: SandboxDestination) -> EnvironmentRunner:
+    def runner(self, destination: EnvironmentDestination) -> EnvironmentRunner:
         return EnvironmentRunner(self, destination)
 
     def _metadata(
-        self, destination: SandboxDestination, expected_incarnation_uid: str | None = None
+        self, destination: EnvironmentDestination, expected_incarnation_uid: str | None = None
     ) -> tuple[tuple[str, str], ...]:
         target = destination.target
         if not target.uid or target.namespace or target.name or destination.HasField("owner"):
@@ -55,7 +55,7 @@ class EnvironmentControlClient:
 
     async def runner_unary[T](
         self,
-        destination: SandboxDestination,
+        destination: EnvironmentDestination,
         call: Callable[[environment_runtime_pb2_grpc.EnvironmentRuntimeAsyncStub], Callable[..., Awaitable[T]]],
         request: Message,
         *,
@@ -72,7 +72,7 @@ class EnvironmentControlClient:
 
     async def harness_host_unary[T](
         self,
-        destination: SandboxDestination,
+        destination: EnvironmentDestination,
         call: Callable[[harness_host_pb2_grpc.HarnessHostStub], Callable[..., Awaitable[T]]],
         request: Message,
         *,
@@ -90,7 +90,7 @@ class EnvironmentControlClient:
 
     async def _unary[T](
         self,
-        destination: SandboxDestination,
+        destination: EnvironmentDestination,
         bind_call: Callable[[grpc.aio.Channel], Callable[..., Awaitable[T]]],
         request: Message,
         *,
@@ -109,7 +109,7 @@ class EnvironmentControlClient:
             )
 
     async def list_sessions(
-        self, destination: SandboxDestination, *, expected_incarnation_uid: str | None = None
+        self, destination: EnvironmentDestination, *, expected_incarnation_uid: str | None = None
     ) -> list[harness_host_pb2.Session]:
         """Read live Session-host inventory through the Runtime gateway, fenced to this Sandbox identity."""
         async with dial(
@@ -151,7 +151,7 @@ class EnvironmentRunner:
     def __init__(
         self,
         control: EnvironmentControlClient,
-        destination: SandboxDestination,
+        destination: EnvironmentDestination,
         *,
         host_control: EnvironmentControlClient | None = None,
     ) -> None:

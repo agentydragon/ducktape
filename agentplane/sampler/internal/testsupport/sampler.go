@@ -32,7 +32,7 @@ func FillSessionConfigurationDefaults(request *sessionconfig.Configuration) {
 		request.ExecutionIdentity = &identitypb.Identity{Name: "fixture-session-identity", Uid: "fixture-session-identity-uid"}
 	}
 	if request.GetExecutor() == nil {
-		request.Executor = &identitypb.SandboxDestination{
+		request.Executor = &identitypb.EnvironmentDestination{
 			Target: &identitypb.EnvironmentTarget{Uid: "fixture-sandbox-uid"},
 		}
 	}

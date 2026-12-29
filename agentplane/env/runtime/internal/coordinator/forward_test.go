@@ -111,7 +111,7 @@ func testRuntimeHealthAndFencing(t *testing.T, mode environmentruntimetransport.
 		callContext("pod-uid-1", first.GetEnvironmentRuntimeBootId()),
 		&executorpb.OpenSessionRequest{
 			Scope: &executorpb.ExecutionScope{
-				Destination: &identitypb.SandboxDestination{
+				Destination: &identitypb.EnvironmentDestination{
 					Target: &identitypb.EnvironmentTarget{Uid: "environment-uid"},
 				},
 				ExpectedIncarnationUid: "pod-uid-2", Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "sampler-session"},
@@ -302,7 +302,7 @@ func TestForwardRuntimeRejectsUnconfiguredExecutionSession(t *testing.T) {
 	executorClient := executorpb.NewExecutorClient(conn)
 	refused, err := executorClient.OpenSession(callContext, &executorpb.OpenSessionRequest{
 		Scope: &executorpb.ExecutionScope{
-			Destination: &identitypb.SandboxDestination{
+			Destination: &identitypb.EnvironmentDestination{
 				Target: &identitypb.EnvironmentTarget{Uid: "environment-uid"},
 			},
 			ExpectedIncarnationUid: "pod-uid", Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "session-1"},
