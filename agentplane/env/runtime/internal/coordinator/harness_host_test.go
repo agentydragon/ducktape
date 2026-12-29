@@ -123,8 +123,8 @@ func TestHarnessHostCommandsAndCurrentStateWatch(t *testing.T) {
 	if err != nil || len(listed.GetSessions()) != 1 || listed.GetSessions()[0].GetSessionId() != request.SessionId {
 		t.Fatalf("HarnessHost ListSessions = %v, %v", listed, err)
 	}
-	if err := harnesshost.RequireSessionVersion(transport.header); err != nil {
-		t.Fatalf("ListSessions version header: %v", err)
+	if got := transport.header.Get(harnesshost.SessionVersionMetadataKey); len(got) != 1 || got[0] != harnesshost.SessionVersion {
+		t.Fatalf("ListSessions version header = %q", got)
 	}
 	if _, err := host.ListSessions(context.Background(), &harnesshostpb.ListSessionsRequest{}); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("unauthorized ListSessions = %v, want Unauthenticated", err)
@@ -145,8 +145,8 @@ func TestHarnessHostCommandsAndCurrentStateWatch(t *testing.T) {
 	if initial.GetUpsert().GetSessionId() != request.SessionId {
 		t.Fatalf("initial HarnessHost watch update = %v, want the created Session", initial)
 	}
-	if err := harnesshost.RequireSessionVersion(stream.header); err != nil {
-		t.Fatalf("WatchSessions version header: %v", err)
+	if got := stream.header.Get(harnesshost.SessionVersionMetadataKey); len(got) != 1 || got[0] != harnesshost.SessionVersion {
+		t.Fatalf("WatchSessions version header = %q", got)
 	}
 	if caughtUp := nextHarnessHostUpdate(t, stream); caughtUp.GetCaughtUp() == nil {
 		t.Fatalf("initial HarnessHost watch boundary = %v, want CaughtUp", caughtUp)
