@@ -100,8 +100,10 @@
             "grants": [
               {
                 "autoApprove": {
-                  "actions": {
-                    "test-group": ["test-a"]
+                  "actionsV2": {
+                    "test-group": {
+                      "names": ["test-a"]
+                    }
                   },
                   "argumentSchema": {
                     "type": 5
@@ -272,8 +274,10 @@
             "grants": [
               {
                 "autoApprove": {
-                  "actions": {
-                    "test-group": ["test-read", "test-a"]
+                  "actionsV2": {
+                    "test-group": {
+                      "names": ["test-read", "test-a"]
+                    }
                   },
                   "exactActions": {}
                 }
@@ -293,8 +297,10 @@
             "grants": [
               {
                 "autoApprove": {
-                  "actions": {
-                    "test-group": ["test-a"]
+                  "actionsV2": {
+                    "test-group": {
+                      "names": ["test-a"]
+                    }
                   },
                   "argumentSchema": {
                     "type": 5
@@ -504,8 +510,10 @@
             "grants": [
               {
                 "autoApprove": {
-                  "actions": {
-                    "test-group": ["test-read", "test-a"]
+                  "actionsV2": {
+                    "test-group": {
+                      "names": ["test-read", "test-a"]
+                    }
                   },
                   "exactActions": {}
                 }
@@ -632,8 +640,10 @@
             "grants": [
               {
                 "autoApprove": {
-                  "actions": {
-                    "test-group": ["test-read", "test-a"]
+                  "actionsV2": {
+                    "test-group": {
+                      "names": ["test-read", "test-a"]
+                    }
                   },
                   "exactActions": {}
                 }
@@ -716,8 +726,10 @@
             "grants": [
               {
                 "autoApprove": {
-                  "actions": {
-                    "test-group": ["test-read", "test-a"]
+                  "actionsV2": {
+                    "test-group": {
+                      "names": ["test-read", "test-a"]
+                    }
                   },
                   "exactActions": {}
                 }
@@ -1039,8 +1051,10 @@
             "grants": [
               {
                 "autoApprove": {
-                  "actions": {
-                    "test-group": ["test-read", "test-a"]
+                  "actionsV2": {
+                    "test-group": {
+                      "names": ["test-read", "test-a"]
+                    }
                   },
                   "exactActions": {}
                 }
@@ -1065,17 +1079,23 @@
               },
               {
                 "autoApprove": {
-                  "actions": {
-                    "test-another-group": ["test-c"],
-                    "test-group": ["test-b", "test-a"]
+                  "actionsV2": {
+                    "test-another-group": {
+                      "names": ["test-c"]
+                    },
+                    "test-group": {
+                      "names": ["test-b", "test-a"]
+                    }
                   },
                   "exactActions": {}
                 }
               },
               {
                 "autoApprove": {
-                  "actions": {
-                    "test-group": ["test-echo"]
+                  "actionsV2": {
+                    "test-group": {
+                      "names": ["test-echo"]
+                    }
                   },
                   "argumentSchema": {
                     "additionalProperties": false,
@@ -1095,8 +1115,10 @@
               },
               {
                 "autoApprove": {
-                  "actions": {
-                    "test-github": ["search_code", "get_file_contents"]
+                  "actionsV2": {
+                    "test-github": {
+                      "names": ["search_code", "get_file_contents"]
+                    }
                   },
                   "githubRepository": {
                     "owner": "test-owner",
@@ -1106,21 +1128,29 @@
               },
               {
                 "autoApprove": {
-                  "actions": {
-                    "test-github": ["get_file_contents"]
+                  "actionsV2": {
+                    "test-github": {
+                      "names": ["get_file_contents"]
+                    }
                   },
                   "githubPublicRepository": {}
                 }
               },
               {
                 "autoApprove": {
-                  "actions": {
-                    "test-home-assistant": ["ha_call_service"]
+                  "actionsV2": {
+                    "test-home-assistant": {
+                      "names": ["ha_call_service"]
+                    }
                   },
                   "homeAssistantEntityControl": {
-                    "entities": {
-                      "fan.test_fan": ["turn_off"],
-                      "light.test_lamp": ["turn_on", "toggle"]
+                    "entitiesV2": {
+                      "fan.test_fan": {
+                        "services": ["turn_off"]
+                      },
+                      "light.test_lamp": {
+                        "services": ["turn_on", "toggle"]
+                      }
                     }
                   }
                 }
@@ -1535,17 +1565,23 @@
               },
               {
                 "autoApprove": {
-                  "actions": {
-                    "test-another-group": ["test-c"],
-                    "test-group": ["test-b", "test-a"]
+                  "actionsV2": {
+                    "test-another-group": {
+                      "names": ["test-c"]
+                    },
+                    "test-group": {
+                      "names": ["test-b", "test-a"]
+                    }
                   },
                   "exactActions": {}
                 }
               },
               {
                 "autoApprove": {
-                  "actions": {
-                    "test-group": ["test-echo"]
+                  "actionsV2": {
+                    "test-group": {
+                      "names": ["test-echo"]
+                    }
                   },
                   "argumentSchema": {
                     "additionalProperties": false,
@@ -1565,8 +1601,10 @@
               },
               {
                 "autoApprove": {
-                  "actions": {
-                    "test-github": ["search_code", "get_file_contents"]
+                  "actionsV2": {
+                    "test-github": {
+                      "names": ["search_code", "get_file_contents"]
+                    }
                   },
                   "githubRepository": {
                     "owner": "test-owner",
@@ -1576,21 +1614,29 @@
               },
               {
                 "autoApprove": {
-                  "actions": {
-                    "test-github": ["get_file_contents"]
+                  "actionsV2": {
+                    "test-github": {
+                      "names": ["get_file_contents"]
+                    }
                   },
                   "githubPublicRepository": {}
                 }
               },
               {
                 "autoApprove": {
-                  "actions": {
-                    "test-home-assistant": ["ha_call_service"]
+                  "actionsV2": {
+                    "test-home-assistant": {
+                      "names": ["ha_call_service"]
+                    }
                   },
                   "homeAssistantEntityControl": {
-                    "entities": {
-                      "fan.test_fan": ["turn_off"],
-                      "light.test_lamp": ["turn_on", "toggle"]
+                    "entitiesV2": {
+                      "fan.test_fan": {
+                        "services": ["turn_off"]
+                      },
+                      "light.test_lamp": {
+                        "services": ["turn_on", "toggle"]
+                      }
                     }
                   }
                 }
