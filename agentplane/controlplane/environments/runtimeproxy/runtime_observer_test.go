@@ -492,6 +492,89 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 	}
 }
 
+func TestExecutionConnectionChecksUIDAndIncarnationForEachCaller(t *testing.T) {
+	for _, mode := range []struct {
+		name           string
+		identityScoped bool
+		attribution    *executorpb.ExecutionScope_SessionId
+	}{
+		{name: "gateway", attribution: &executorpb.ExecutionScope_SessionId{SessionId: "session"}},
+		{name: "Identity", identityScoped: true},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
+			const uid = "sandbox-uid"
+			const incarnationUID = "incarnation-uid"
+			connection := &runtimeConnection{
+				identity: &environmentreader.Identity{Uid: uid}, podUID: incarnationUID, ended: make(chan struct{}),
+			}
+			routeCalls := 0
+			server := &executorServer{
+				identityScoped: mode.identityScoped,
+				route: func(_ context.Context, scope *executorpb.ExecutionScope, _ bool) (*runtimeConnection, error) {
+					routeCalls++
+					return checkedExecutor(scope, connection)
+				},
+			}
+			makeScope := func(destination *identitypb.SandboxDestination, expectedIncarnationUID string) *executorpb.ExecutionScope {
+				scope := &executorpb.ExecutionScope{
+					Destination: destination, ExpectedIncarnationUid: expectedIncarnationUID,
+				}
+				if mode.attribution != nil {
+					scope.Attribution = mode.attribution
+				}
+				return scope
+			}
+
+			legacy := makeScope(&identitypb.SandboxDestination{
+				Target: &identitypb.EnvironmentTarget{Uid: uid, Namespace: "tenant", Name: "box"},
+				Owner:  &identitypb.ServiceAccount{Namespace: "tenant", Name: "box"},
+			}, "old-incarnation")
+			if _, _, _, err := server.executionConnection(t.Context(), legacy, false); status.Code(err) != codes.InvalidArgument {
+				t.Fatalf("legacy executor = %v, want InvalidArgument", err)
+			}
+			if routeCalls != 0 {
+				t.Fatalf("legacy executor reached route %d times, want no route", routeCalls)
+			}
+
+			call := func(targetUID, expectedIncarnationUID string) error {
+				t.Helper()
+				_, _, stop, err := server.executionConnection(t.Context(), makeScope(
+					&identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: targetUID}}, expectedIncarnationUID,
+				), false)
+				if stop != nil {
+					stop()
+				}
+				return err
+			}
+			if err := call(uid, incarnationUID); err != nil {
+				t.Fatalf("valid executor = %v", err)
+			}
+			wrongUID := call("different-sandbox", "old-incarnation")
+			if status.Code(wrongUID) != codes.InvalidArgument {
+				t.Fatalf("wrong assignment UID = %v, want InvalidArgument", wrongUID)
+			}
+			for _, detail := range status.Convert(wrongUID).Details() {
+				if _, ok := detail.(*executorpb.SandboxIncarnationChanged); ok {
+					t.Fatalf("wrong assignment UID carried a rebind detail: %v", detail)
+				}
+			}
+			stale := call(uid, "old-incarnation")
+			if status.Code(stale) != codes.FailedPrecondition {
+				t.Fatalf("stale incarnation = %v, want FailedPrecondition", stale)
+			}
+			var changed *executorpb.SandboxIncarnationChanged
+			for _, detail := range status.Convert(stale).Details() {
+				if candidate, ok := detail.(*executorpb.SandboxIncarnationChanged); ok {
+					changed = candidate
+				}
+			}
+			if changed == nil || changed.GetSandboxUid() != uid || changed.GetIncarnationUid() != incarnationUID {
+				t.Fatalf("stale incarnation details = %v", status.Convert(stale).Details())
+			}
+		})
+	}
+}
+
 func TestRemovingOldConnectionKeepsItsSuccessor(t *testing.T) {
 	identity := &environmentreader.Identity{Namespace: "test", Name: "box", Uid: "sandbox-uid"}
 	connections := newConnections()
