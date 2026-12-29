@@ -206,7 +206,6 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 		}
 		for key, value := range map[string]string{
 			"agentplane-environment-uid":             environmentUID,
-			"agentplane-sandbox-uid":                 environmentUID,
 			"agentplane-incarnation-uid":             string(f.pod.UID),
 			"agentplane-environment-runtime-boot-id": runtime.bootID,
 		} {

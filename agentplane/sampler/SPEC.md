@@ -193,7 +193,7 @@ records `request_outcome: "not_dispatched"`. A later model-requested operation m
 the environment is available; no current request is replayed and the JavaScript host remains
 attached.
 
-A typed `EnvironmentIncarnationChanged` detail (also `SandboxIncarnationChanged` during rollout) from the authenticated Gateway or Runner permits the
+A typed `EnvironmentIncarnationChanged` detail from the authenticated Gateway or Runner permits the
 sampler to adopt a new incarnation only when its Environment UID matches the fixed destination. The
 new fence, retirement of old execution handles, and a model-visible notice commit atomically before
 a fresh native session opens. The notice names the old/new incarnation and explains lost process

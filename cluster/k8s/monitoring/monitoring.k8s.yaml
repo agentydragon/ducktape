@@ -761,7 +761,7 @@ spec:
       fullnameOverride: kube-state-metrics
       metricLabelsAllowlist:
         - nodes=[storage.allegedly.works/tier]
-        - pods=[agentplane.allegedly.works/sandbox-uid]
+        - pods=[agentplane.allegedly.works/environment-uid]
       nodeSelector:
         topology.kubernetes.io/zone: hil-ovh
       rbac:

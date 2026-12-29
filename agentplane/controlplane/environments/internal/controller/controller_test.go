@@ -561,8 +561,7 @@ func TestRunningEnvironmentGetsAPod(t *testing.T) {
 	if len(pod.OwnerReferences) != 0 {
 		t.Errorf("Pod owner references = %v, want none", pod.OwnerReferences)
 	}
-	if pod.Labels[reference.EnvironmentOwnerUIDLabel] != environmentUID ||
-		pod.Labels[reference.EnvironmentUIDLabel] != environmentUID ||
+	if pod.Labels[reference.EnvironmentUIDLabel] != environmentUID ||
 		pod.Labels["app.kubernetes.io/name"] != "test-runner" {
 		t.Errorf("Pod labels = %v", pod.Labels)
 	}

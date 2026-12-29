@@ -85,14 +85,6 @@ def add_service(scope: Construct, env: Environment) -> None:
         spec=k8s.ServiceSpec(selector=sessions.pods.selector, ports=[sessions.k8s_service_port()]),
     )
 
-    # Existing Environment images may still have the former Service DNS address.
-    k8s.KubeService(
-        scope,
-        "legacy-dispatcher-address",
-        metadata=k8s.ObjectMeta(name="sessions", namespace=env.namespace),
-        spec=k8s.ServiceSpec(selector=sessions.pods.selector, ports=[sessions.k8s_service_port()]),
-    )
-
 
 def _add_dispatcher_workload(
     scope: Construct,

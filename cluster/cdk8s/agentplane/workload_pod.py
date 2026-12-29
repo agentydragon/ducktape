@@ -120,23 +120,15 @@ def add_tool_config(scope: Construct, env: Environment) -> None:
     caller's proxy and trust variables when present; command boxes supply proxy routing and trust.
     """
     passthrough = " ".join(f"--test_env={var.name}" for var in proxy_environment())
-    tool_config_data = {
-        _BAZELRC_KEY: (
-            f"startup --host_jvm_args=-Djavax.net.ssl.trustStore={_JAVA_TRUST_STORE_PATH}\ncommon {passthrough}\n"
-        )
-    }
-    # Existing Pods and retained launch specs may still mount the previous name.
-    ConfigMap(
-        scope,
-        "previous-tool-config",
-        metadata=ApiObjectMetadata(name="sandbox-tool-config", namespace=env.namespace),
-        data=tool_config_data,
-    )
     tool_config = ConfigMap(
         scope,
         "environment-tool-config",
         metadata=ApiObjectMetadata(name=TOOL_CONFIG_MAP_NAME, namespace=env.namespace),
-        data=tool_config_data,
+        data={
+            _BAZELRC_KEY: (
+                f"startup --host_jvm_args=-Djavax.net.ssl.trustStore={_JAVA_TRUST_STORE_PATH}\ncommon {passthrough}\n"
+            )
+        },
     )
     Role(
         scope,
