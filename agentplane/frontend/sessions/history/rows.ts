@@ -129,6 +129,11 @@ const TURN_OUTCOMES: Record<TurnStatus, { label: string; prominent: boolean }> =
   [TurnStatus.PROCESS_LOST]: { label: "Turn lost", prominent: true },
 };
 
+/** How a turn ended, as the Session view words it; `undefined` for a status this build does not know. */
+export function turnOutcomeLabel(status: TurnStatus): string | undefined {
+  return TURN_OUTCOMES[status]?.label;
+}
+
 export type TurnErrorLabel = { kind: "error"; label: string } | { kind: "ordinary" } | { kind: "unrecognised" };
 
 /** Whether a generated TurnStatus is prominent or ordinary; unknown numeric values remain unrecognised. */

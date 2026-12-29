@@ -4,30 +4,34 @@ import type { ReactNode } from "react";
 import {
   type CreateEnvironmentRequest,
   type EnvironmentDescriptor,
-  EnvironmentPhaseSchema,
   EnvironmentService,
   type KubernetesResources,
   KubernetesVolumeState,
-  OperatingModeSchema,
-  ReadinessStateSchema,
+  ReadinessState,
   ResumeOutcome,
   type Volume,
 } from "../../../../controlplane/environments/api/environment_service_pb";
 import { VolumeLayout } from "../../../../proto/volume_pb";
 import { rpcCall, rpcPresentationGroup, rpcRead } from "../session_action_presentation";
 import { getEnvironmentRead, getVolumeRead, listEnvironmentsRead, listVolumesRead } from "../../reads/environments";
-import { enumLabel } from "../session_widgets";
 import { EnvironmentLink, IdentityLink, VolumeLabel } from "../../../references/links";
+import { environmentOperatingMode, environmentPhase } from "../../../environments/environment_status";
 import { purposeName, volumeNoun } from "../../../environments/volume_purpose";
 import { formatBytes } from "../../../ui/format_bytes";
 import { durationLabel } from "../../../ui/format_time";
 import type { ActionPresentation } from "../presentation";
 
+const readinessLabels: Record<ReadinessState, string | undefined> = {
+  [ReadinessState.UNSPECIFIED]: undefined,
+  [ReadinessState.READY]: "Ready",
+  [ReadinessState.NOT_READY]: "Not ready",
+};
+
 function Environment({ value }: { value: EnvironmentDescriptor }): ReactNode {
   const state = value.observedState;
-  const readiness = state && enumLabel(ReadinessStateSchema, state.readiness?.state ?? 0);
-  const phase = state && enumLabel(EnvironmentPhaseSchema, state.phase);
-  const mode = state && enumLabel(OperatingModeSchema, state.operatingMode);
+  const readiness = state?.readiness;
+  const ready = readiness && readinessLabels[readiness.state];
+  const mode = state && environmentOperatingMode(value);
   const backend = value.configuration?.spec?.backend.case;
   return (
     <Stack gap={4}>
@@ -35,13 +39,13 @@ function Environment({ value }: { value: EnvironmentDescriptor }): ReactNode {
       {backend === "kubernetesPod" && <Text size="sm">Pod</Text>}
       {backend === "kubernetesVm" && <Text size="sm">VM</Text>}
       {mode && <Badge variant="light">{mode}</Badge>}
-      {readiness ? (
+      {ready ? (
         <Text size="sm">
-          {readiness}
-          {state.readiness?.detail && ` · ${state.readiness.detail}`}
+          {ready}
+          {readiness?.detail && `: ${readiness.detail}`}
         </Text>
       ) : (
-        phase && <Text size="sm">{phase}</Text>
+        state && <Text size="sm">{environmentPhase(value)}</Text>
       )}
     </Stack>
   );

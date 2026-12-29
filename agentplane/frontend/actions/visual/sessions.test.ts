@@ -64,7 +64,7 @@ presentations("sessions", [
     result: {
       session: { sessionId: EXAMPLE_SESSION, status: { materialization: SessionStatus_Materialization.WAITING } },
     },
-    resultText: "Session created · Waiting",
+    resultText: "Waiting for the placement owner",
   }),
   rpcExample(methods.getSession, {
     scopedRead: true,
@@ -73,7 +73,7 @@ presentations("sessions", [
     result: {
       session: { sessionId: EXAMPLE_SESSION, status: { materialization: SessionStatus_Materialization.ACCEPTED } },
     },
-    resultText: "Dispatcher Session record · Accepted",
+    resultText: "Accepted by the placement owner",
     compactCardExpands: false,
   }),
   rpcExample(methods.listSessions, {

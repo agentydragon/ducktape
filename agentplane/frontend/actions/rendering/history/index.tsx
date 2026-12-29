@@ -2,10 +2,10 @@ import { Stack, Text } from "@mantine/core";
 import * as z from "zod";
 
 import { HistoryService } from "../../../../history_service/api/history_service_pb";
-import { TurnStatusSchema } from "../../../../proto/event_pb";
+import { TurnStatus, TurnStatusSchema } from "../../../../proto/event_pb";
 import { compactSessionRead, rpcPresentationGroup, rpcRead } from "../session_action_presentation";
 import { SessionLink } from "../../../references/links";
-import { enumLabel, sentence } from "../session_widgets";
+import { turnOutcomeLabel } from "../../../sessions/history/rows";
 import { definePreview } from "../entry";
 import { defineResultPreview } from "../result_entry";
 import type { ActionPresentation } from "../presentation";
@@ -19,6 +19,20 @@ import {
 
 const id = z.string().min(1);
 
+// A turn by its ID and how it ended, in the Session view's words. A status this build does not know shows raw.
+function turnLine(turnId: string, status: TurnStatus, raw?: string): string {
+  return `${turnOutcomeLabel(status) ?? raw ?? "Turn ended with an unknown status"} (${turnId})`;
+}
+
+// A Session summary's last turn, as a sentence.
+const lastTurnSentences: Record<TurnStatus, string> = {
+  [TurnStatus.UNSPECIFIED]: "Its last turn ended without a status.",
+  [TurnStatus.COMPLETED]: "Its last turn completed.",
+  [TurnStatus.INTERRUPTED]: "Its last turn was interrupted.",
+  [TurnStatus.FAILED]: "Its last turn failed.",
+  [TurnStatus.PROCESS_LOST]: "Its last turn was lost.",
+};
+
 // `wait_for_turn` is the Action Service's own wait: its result is the service's JSON, not a generated message.
 const turnWaitResult = defineResultPreview(
   z.object({
@@ -31,7 +45,11 @@ const turnWaitResult = defineResultPreview(
       {result.completed && result.turn ? (
         <>
           <Text size="sm">
-            {sentence(result.turn.status.replace(/^TURN_STATUS_/, ""))} · turn {result.turn.turn_id}
+            {turnLine(
+              result.turn.turn_id,
+              TurnStatusSchema.values.find(({ name }) => name === result.turn?.status)?.number ?? -1,
+              result.turn.status
+            )}
           </Text>
           {result.turn.error && <Text size="sm">{result.turn.error}</Text>}
         </>
@@ -78,7 +96,9 @@ export const historyPresentationGroup: readonly [string, ReadonlyMap<string, Act
             <Stack gap={4}>
               {result.turns.map((turn) => (
                 <Text key={turn.turnId} size="sm">
-                  {enumLabel(TurnStatusSchema, turn.status) ?? "Unfinished"} · turn {turn.turnId}
+                  {turn.completedCursor !== undefined
+                    ? turnLine(turn.turnId, turn.status)
+                    : `Turn in progress (${turn.turnId})`}
                 </Text>
               ))}
             </Stack>
@@ -91,12 +111,11 @@ export const historyPresentationGroup: readonly [string, ReadonlyMap<string, Act
         args: ({ args }) => <SessionLink id={args.sessionId} size="sm" />,
         result: ({ result: { summary } }) => {
           if (!summary) return <Text size="sm">No Session summary returned.</Text>;
-          const lastTurn =
-            summary.lastTurnStatus === undefined ? undefined : enumLabel(TurnStatusSchema, summary.lastTurnStatus);
+          const lastTurn = summary.lastTurnStatus === undefined ? undefined : lastTurnSentences[summary.lastTurnStatus];
           return (
             <Stack gap={4}>
               <SessionLink id={summary.sessionId} size="sm" />
-              {lastTurn && <Text size="sm">Last turn {lastTurn}</Text>}
+              {lastTurn && <Text size="sm">{lastTurn}</Text>}
               {summary.committedCursor > 0n && (
                 <Text size="sm" c="dimmed">
                   History through cursor {summary.committedCursor}

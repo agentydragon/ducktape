@@ -5,7 +5,6 @@ import {
   fromJson,
   getOption,
   isFieldSet,
-  type DescEnum,
   type DescMessage,
   type DescMethod,
   type DescService,
@@ -90,9 +89,4 @@ export function nativeRead<M extends UnaryMethod>(
       return hidden ? undefined : parsed.data;
     },
   };
-}
-
-/** An enum value's own name ("RUNNING" for `OPERATING_MODE_RUNNING`); `undefined` when unset or unknown. */
-export function enumValueName(schema: DescEnum, value: number): string | undefined {
-  return value === 0 ? undefined : schema.value[value]?.localName;
 }

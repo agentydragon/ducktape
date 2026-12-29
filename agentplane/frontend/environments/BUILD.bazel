@@ -352,6 +352,7 @@ ts_library(
         "//agentplane/frontend/sessions:environment_sessions",
         "//agentplane/frontend/sessions:inventory",
         "//agentplane/frontend/sessions:live",
+        "//agentplane/frontend/sessions:materialization",
         "//agentplane/frontend/sessions:new_session_form",
         "//agentplane/frontend/sessions:session_status",
         "//agentplane/frontend/shell:topbar",
