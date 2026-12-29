@@ -81,7 +81,7 @@ func (s *runningProcessExecutor) ReadProcess(context.Context, *executorpb.ReadPr
 }
 
 // unreachableExecutor refuses every session open as retryable, as the Gateway does once the
-// Sandbox behind a retained session is gone.
+// Environment behind a retained session is gone.
 type unreachableExecutor struct {
 	executorpb.UnimplementedExecutorServer
 	opened chan<- struct{}
@@ -116,7 +116,7 @@ func TestDrainReleasesIdleSessionWithBackgroundProcess(t *testing.T) {
 			if err := store.ProcessResult(t.Context(), seed, processID, nil, executionstate.ProcessRunning, nil, false); err != nil {
 				t.Fatal(err)
 			}
-			if err := store.BindInitialExecutorSession(t.Context(), seed, "fixture-sandbox-uid", drainExecutorIncarnation, drainExecutorSession, nil); err != nil {
+			if err := store.BindInitialExecutorSession(t.Context(), seed, "fixture-environment-uid", drainExecutorIncarnation, drainExecutorSession, nil); err != nil {
 				t.Fatal(err)
 			}
 			if err := store.Release(t.Context(), seed); err != nil {
