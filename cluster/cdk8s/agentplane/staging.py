@@ -113,7 +113,8 @@ from cluster.cdk8s.agentplane.app_settings import runtime_catalog
 from cluster.cdk8s.agentplane.chart import environment_chart
 from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
 from cluster.cdk8s.agentplane.codex_models import OPENAI_API_AUTO_COMPACT_TOKENS, codex_auto_compact_tokens
-from cluster.cdk8s.agentplane.database import DbProps
+from cluster.cdk8s.agentplane.database import DbProps, postgres
+from cluster.cdk8s.agentplane.database_reader import grant_job
 from cluster.cdk8s.agentplane.egress_credentials import (
     STAGING_CREDENTIALS_NAMESPACE,
     EgressCredentials,
@@ -1493,7 +1494,15 @@ def _add_standing_identity_access(chart: Chart, env: Environment) -> None:
 
 
 def delivery_chart(app: App, env: Environment = ENV) -> Chart:
-    return control_plane_workload.serving_chart(app, env=env)
+    chart = control_plane_workload.serving_chart(app, env=env)
+    grant_job(
+        chart,
+        cluster=postgres(env),
+        database=Database.SESSION_DISPATCHER,
+        tables=READER_TABLES.public[Database.SESSION_DISPATCHER],
+        records=READER_TABLES.environment_records,
+    )
+    return chart
 
 
 def _add_session_secret(scope: Chart) -> None:
