@@ -46,13 +46,14 @@ import (
 
 // API is the authenticated EnvironmentService, lifecycle and Runtime proxy handlers that the Sessions listener serves.
 type API struct {
-	proxy           *runtimeProxy
-	sharedHealth    *health.Server
-	dispatcherReady chan struct{}
-	methods         auth.Methods
-	management      *environmentservice.Service
-	authority       environmentruntimepb.LifecycleAuthorityServiceServer
-	drain           watchDrain
+	KubernetesNamespace string
+	proxy               *runtimeProxy
+	sharedHealth        *health.Server
+	dispatcherReady     chan struct{}
+	methods             auth.Methods
+	management          *environmentservice.Service
+	authority           environmentruntimepb.LifecycleAuthorityServiceServer
+	drain               watchDrain
 }
 
 func (a API) Sessions(timeout time.Duration) environmentservice.Sessions {
@@ -233,7 +234,8 @@ func New(
 	rpcHealth := health.NewServer()
 	rpcHealth.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
 	api := API{
-		methods: methods, management: service, authority: &lifecycleAuthority{namespace: namespace, records: records}, drain: newWatchDrain(),
+		KubernetesNamespace: namespace,
+		methods:             methods, management: service, authority: &lifecycleAuthority{namespace: namespace, records: records}, drain: newWatchDrain(),
 		sharedHealth: rpcHealth, dispatcherReady: make(chan struct{}),
 	}
 	if proxy != nil {

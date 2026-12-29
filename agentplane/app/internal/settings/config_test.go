@@ -88,7 +88,7 @@ func section(settings map[string]any, name string) map[string]any {
 func TestLoadReadsTheFileTheSecretAndDefaults(t *testing.T) {
 	settings := requiredSettings()
 	delete(settings, "sandbox_namespace")
-	settings["environment_namespace"] = "environments"
+	settings["kubevirt_console_namespace"] = "environments"
 	writeSettings(t, settings)
 	c, err := Load()
 	if err != nil {
@@ -119,6 +119,15 @@ func TestLoadReadsTheFileTheSecretAndDefaults(t *testing.T) {
 	}
 	if c.OIDC != nil {
 		t.Fatalf("OIDC without an oidc section = %+v", c.OIDC)
+	}
+}
+
+func TestLoadWithoutKubeVirtConsole(t *testing.T) {
+	settings := requiredSettings()
+	delete(settings, "sandbox_namespace")
+	writeSettings(t, settings)
+	if _, err := Load(); err != nil {
+		t.Fatal(err)
 	}
 }
 

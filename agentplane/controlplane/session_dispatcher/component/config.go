@@ -35,9 +35,9 @@ func (c Config) DatabasePoolLimits() (maxOpen, maxIdle int) {
 	return postgres.PoolLimits(c.settings.GetDatabasePool())
 }
 
-func (c Config) DatabaseURL() string   { return c.databaseURL }
-func (c Config) Namespace() string     { return c.settings.GetSandboxNamespace() }
-func (c Config) ListenAddress() string { return c.settings.GetRpc().GetListenAddress() }
+func (c Config) DatabaseURL() string     { return c.databaseURL }
+func (c Config) LegacyNamespace() string { return c.settings.GetSandboxNamespace() }
+func (c Config) ListenAddress() string   { return c.settings.GetRpc().GetListenAddress() }
 
 func LoadConfig() (Config, error) {
 	path := strings.TrimSpace(os.Getenv(settingPrefix + "CONFIG_FILE"))
