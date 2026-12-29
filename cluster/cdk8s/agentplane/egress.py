@@ -680,7 +680,7 @@ class Egress(Construct):
         # The interception root the proxy issues leaves from, separate from the cluster's
         # internal CA. Published as a ConfigMap of the same
         # name, which every sandbox Pod mounts over its system bundle and as its Java trust
-        # store (sandbox_pod.py).
+        # store (workload_pod.py).
         interception_root_ca(
             self,
             name="agentplane-egress-root-ca",

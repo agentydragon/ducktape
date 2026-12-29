@@ -8,7 +8,7 @@ not become the box's workload subject. A platform actor needs reviewed delegatio
 A box is a plain Pod, separate from Environments, until boxes are rebuilt from the Environment
 machinery ([ADR](../docs/adr_action_sandboxes.md)). An Environment hosts a Runtime with retained
 volumes; this surface creates a box to _run commands in_, driven by an agent that lives elsewhere.
-Both share the Pod recipe (`cluster/cdk8s/agentplane/sandbox_pod.py`), the namespace's `default`
+Both share the Pod recipe (`cluster/cdk8s/agentplane/workload_pod.py`), the namespace's `default`
 ServiceAccount and PolicyService workload registration.
 
 ## The contract
