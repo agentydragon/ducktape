@@ -37,7 +37,7 @@ func (r *recordingRequester) Revoke(_ context.Context, owner requester.Owner) er
 // publishing the incarnation and persisting its binding remain the controller's responsibility.
 func TestAcceptPodLeavesSnapshotsUnchanged(t *testing.T) {
 	environment := &environmentapi.Environment{
-		Name: "sandbox", Namespace: "test", UID: "sandbox-uid", Revision: "7",
+		Name: "environment", Namespace: "test", UID: "environment-uid", Revision: "7",
 		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: "agent", UID: "identity-uid"}},
 	}
 	identity := registration.Identity{Name: "agent", UID: "identity-uid"}
@@ -70,7 +70,7 @@ func TestAcceptPodLeavesSnapshotsUnchanged(t *testing.T) {
 
 func TestSubjectSnapshotsPreserveIdentityAndOwnerUIDFences(t *testing.T) {
 	environment := &environmentapi.Environment{
-		Name: "sandbox", Namespace: "test", UID: "sandbox-uid",
+		Name: "environment", Namespace: "test", UID: "environment-uid",
 		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: "agent", UID: "old-identity-uid"}},
 	}
 	oldIdentity := registration.Identity{Name: "agent", UID: "old-identity-uid"}
@@ -117,9 +117,9 @@ func TestSubjectSnapshotsPreserveIdentityAndOwnerUIDFences(t *testing.T) {
 			t.Fatalf("revocation owner = %+v", holder)
 		}
 	})
-	t.Run("predecessor Sandbox record cannot select subject", func(t *testing.T) {
+	t.Run("predecessor Environment record cannot select subject", func(t *testing.T) {
 		predecessor := record
-		predecessor.Holder = registration.Environment{Name: environment.Name, UID: "predecessor-sandbox-uid"}
+		predecessor.Holder = registration.Environment{Name: environment.Name, UID: "predecessor-environment-uid"}
 		credentials := &recordingRequester{}
 		requests := Requests{Requester: credentials, Identity: recreatedIdentity, Record: requester.InspectRecord(&predecessor, Owner(rebound))}
 		_, changed, _, err := requests.RequestIncarnation(context.Background(), rebound, registration.Pod{Name: environment.Name, UID: "pod-uid"})
@@ -133,7 +133,7 @@ func TestSubjectSnapshotsPreserveIdentityAndOwnerUIDFences(t *testing.T) {
 // incarnation and never revokes, and only a start waits for the view.
 func TestUnknownIdentityNeverReplacesOrRevokesButBlocksAStart(t *testing.T) {
 	environment := &environmentapi.Environment{
-		Name: "sandbox", Namespace: "test", UID: "sandbox-uid",
+		Name: "environment", Namespace: "test", UID: "environment-uid",
 		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: "agent", UID: "recorded-uid"}},
 	}
 	recorded := registration.Identity{Name: "agent", UID: "recorded-uid"}
@@ -173,12 +173,12 @@ func TestUnknownIdentityNeverReplacesOrRevokesButBlocksAStart(t *testing.T) {
 	}
 }
 
-// An incarnation started before its registration was lost, as every running Sandbox was when
+// An incarnation started before its registration was lost, as every running Environment was when
 // registrations moved stores, is replaced: PolicyService will not bind a registration it lacks, so
 // asking again would fail forever.
 func TestIncarnationWithoutItsRegistrationIsReplaced(t *testing.T) {
 	environment := &environmentapi.Environment{
-		Name: "sandbox", Namespace: "test", UID: "sandbox-uid",
+		Name: "environment", Namespace: "test", UID: "environment-uid",
 		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: "agent", UID: "identity-uid"}},
 	}
 	labels := map[string]string{environmentapi.EnvironmentRuntimeCredentialMetadataKey: "0123456789abcdef0123456789abcdef"}

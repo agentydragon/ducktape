@@ -1,9 +1,9 @@
-// Package environmentclaims is the Sandbox Controller's side of the Identity delete rule: a Sandbox claims the Identity
+// Package environmentclaims is the Environment Controller's side of the Identity delete rule: an Environment claims the Identity
 // incarnation its `spec.identity` names for as long as it names it, so PolicyService refuses to delete the Identity
 // meanwhile (agentplane/policy/SPEC.md, "Identity claims").
 //
-// The claim key is the Sandbox's own `namespace/name/uid`, plus the binding ID after a rebind. The UID does not exist before the Sandbox does, so a create
-// registers right after the Sandbox is created and deletes it again if that fails; every other bind registers before
+// The claim key is the Environment's own `namespace/name/uid`, plus the binding ID after a rebind. The UID does not exist before the Environment does, so a create
+// registers right after the Environment is created and deletes it again if that fails; every other bind registers before
 // the object is written.
 package environmentclaims
 
@@ -25,7 +25,7 @@ import (
 // slots is how many binds may run beside each other. A sync takes all of them: no bind overlaps one.
 const slots = 1 << 10
 
-// Owner is the Sandbox Controller's claims on Identities, or nothing at all when `identity_claims` is disabled: a
+// Owner is the Environment Controller's claims on Identities, or nothing at all when `identity_claims` is disabled: a
 // disabled Owner makes no call to PolicyService and its methods succeed.
 type Owner struct {
 	// claims is nil when disabled.
@@ -37,12 +37,12 @@ type Owner struct {
 	gate *semaphore.Weighted
 
 	mu sync.Mutex
-	// held is what this process registered, by Sandbox: it spares a call per reconcile. A sync replaces it with what
+	// held is what this process registered, by Environment: it spares a call per reconcile. A sync replaces it with what
 	// it sent, and a wrong entry costs a missed bind only until the next sync.
 	held map[types.NamespacedName]Binding
 }
 
-// Binding is one Sandbox's claim on the Identity it names.
+// Binding is one Environment's claim on the Identity it names.
 type Binding struct {
 	Environment types.NamespacedName
 	Key         string
@@ -67,7 +67,7 @@ func (o *Owner) Enabled() bool { return o.claims != nil }
 // SyncInterval is how often Sync should run; zero when disabled.
 func (o *Owner) SyncInterval() time.Duration { return o.interval }
 
-// Key is the claim key of one Sandbox incarnation.
+// Key is the claim key of one Environment incarnation.
 func Key(environment *environmentapi.Environment) string {
 	key := fmt.Sprintf("%s/%s/%s", environment.Namespace, environment.Name, environment.UID)
 	if ref := environment.Spec.Identity; ref != nil && ref.ClaimID != "" {
@@ -76,7 +76,7 @@ func Key(environment *environmentapi.Environment) string {
 	return key
 }
 
-// Register claims identity for key, before the Sandbox naming it is written (see the package comment for create).
+// Register claims identity for key, before the Environment naming it is written (see the package comment for create).
 // Errors wrap identityclaims.ErrIdentityGone or identityclaims.ErrUnavailable; the bind fails closed on any of them.
 func (o *Owner) Register(ctx context.Context, identity auth.Identity, key string) error {
 	if !o.Enabled() {
@@ -91,7 +91,7 @@ func (o *Owner) Register(ctx context.Context, identity auth.Identity, key string
 	return o.claims.Register(ctx, identity, key)
 }
 
-// Release drops the claim after the Sandbox naming the Identity is gone or no longer names it, or when the write that
+// Release drops the claim after the Environment naming the Identity is gone or no longer names it, or when the write that
 // would have named it failed.
 func (o *Owner) Release(ctx context.Context, identityUID, key string) error {
 	if !o.Enabled() {
@@ -102,8 +102,8 @@ func (o *Owner) Release(ctx context.Context, identityUID, key string) error {
 	return o.claims.Release(ctx, identityUID, key)
 }
 
-// Hold makes the claim of an existing Sandbox the one on identity, which the Identity view says is what it names. It
-// registers when the Sandbox is not already held on it and then releases the claim it held before, so a failed
+// Hold makes the claim of an existing Environment the one on identity, which the Identity view says is what it names. It
+// registers when the Environment is not already held on it and then releases the claim it held before, so a failed
 // release is retried by the next call.
 func (o *Owner) Hold(ctx context.Context, environment *environmentapi.Environment, identity auth.Identity) error {
 	if !o.Enabled() {
@@ -131,7 +131,7 @@ func (o *Owner) Hold(ctx context.Context, environment *environmentapi.Environmen
 	return nil
 }
 
-// Drop releases what this process holds for the Sandbox: it no longer names a live Identity, or is gone.
+// Drop releases what this process holds for the Environment: it no longer names a live Identity, or is gone.
 func (o *Owner) Drop(ctx context.Context, name types.NamespacedName) error {
 	if !o.Enabled() {
 		return nil
@@ -153,7 +153,7 @@ func (o *Owner) Drop(ctx context.Context, name types.NamespacedName) error {
 
 // Sync replaces PolicyService's claims of this owner kind with the bindings list returns, which repairs a crash
 // between a register and its commit, a missed release and a claim another replica's sync raced. list runs after the
-// sync is opened and must read the Sandboxes from the Kubernetes API, not a cache that can lag a bind.
+// sync is opened and must read the Environments from the Kubernetes API, not a cache that can lag a bind.
 func (o *Owner) Sync(ctx context.Context, list func(ctx context.Context) ([]Binding, error)) error {
 	if !o.Enabled() {
 		return nil
@@ -184,7 +184,7 @@ func (o *Owner) Sync(ctx context.Context, list func(ctx context.Context) ([]Bind
 		held[binding.Environment] = binding
 	}
 	for _, claim := range gone {
-		slog.WarnContext(ctx, "claim sync: the Identity a Sandbox names died meanwhile", "key", claim.Key, "identity", claim.Identity.Name, "uid", claim.Identity.UID)
+		slog.WarnContext(ctx, "claim sync: the Identity an Environment names died meanwhile", "key", claim.Key, "identity", claim.Identity.Name, "uid", claim.Identity.UID)
 		for name, binding := range held {
 			if binding.Key == claim.Key {
 				delete(held, name)
