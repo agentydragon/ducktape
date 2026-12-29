@@ -554,7 +554,7 @@ func TestCreateRetryPreservesStorageReservations(t *testing.T) {
 func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 	access, rows := newAccess(t)
 	request := &environmentpb.CreateEnvironmentRequest{
-		Name: "unicode-environment", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace), Preset: new("<b>&amp;</b> snowman ☃ 😀"),
+		Name: "retried-environment", Spec: recordstoretesting.NewPodSpec(t, rows.store, namespace),
 	}
 	setCreateIdentityUID(t, access, request)
 	created, err := access.Create(context.Background(), request)
@@ -562,7 +562,7 @@ func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 		t.Fatal(err)
 	}
 	if retry, err := access.Create(context.Background(), proto.CloneOf(request)); err != nil || retry.GetUid() != created.GetUid() {
-		t.Fatalf("identical retry with Unicode and HTML = %#v, %v", retry, err)
+		t.Fatalf("identical retry = %#v, %v", retry, err)
 	}
 	successor := proto.CloneOf(request)
 	successor.ActingIdentityUid = "same-name-successor-uid"

@@ -135,7 +135,7 @@ func TestEvaluateRequiresAValidSupportedOperationAndIdentityCaller(t *testing.T)
 func TestParseRuleRefusesOperationsFieldsAndMalformedSelectors(t *testing.T) {
 	valid := rule(&resourcepb.EnvironmentSelector{Environment: &resourcepb.EnvironmentTarget{Uid: testTarget}})
 	invalid := map[string]*resourcepb.Grant{
-		"wrong type":             {Permission: &resourcepb.Grant_ReadStoragePoolInventory{ReadStoragePoolInventory: &resourcepb.ReadStoragePoolInventory{}}},
+		"wrong type":             {Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{}}},
 		"missing operation":      {Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Environments: valid.GetEnvironment().Environments}}},
 		"unsupported operation":  ruleWithOperations([]resourcepb.EnvironmentAccess_Operation{999}, valid.GetEnvironment().Environments...),
 		"duplicate operation":    ruleWithOperations([]resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_RESUME, resourcepb.EnvironmentAccess_OPERATION_RESUME}, valid.GetEnvironment().Environments...),
