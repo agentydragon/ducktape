@@ -30,10 +30,10 @@ func requiredSettings() map[string]any {
 			"harnesses": map[string]any{"HARNESS_CLAUDE": []string{"model-a"}, "HARNESS_CODEX": []string{}},
 		},
 		"session_presets": map[string]any{
-			"default-thread": map[string]any{"title": "Default", "harness": "HARNESS_CLAUDE", "model": "model-a"},
+			"default-session": map[string]any{"title": "Default", "harness": "HARNESS_CLAUDE", "model": "model-a"},
 		},
 		"environment_preset_list": []any{
-			map[string]any{"name": "work-space", "session_preset": "default-thread"},
+			map[string]any{"name": "work-space", "session_preset": "default-session"},
 		},
 		"egress_admin_url":       "http://egress.test.invalid:8080",
 		"connection_service_url": "http://connection.test.invalid:8080",
@@ -103,7 +103,7 @@ func TestLoadReadsTheFileTheSecretAndDefaults(t *testing.T) {
 		c.EgressAdminRequestTimeout() != 5*time.Second || c.ShutdownDrainTimeout() != 5*time.Second {
 		t.Fatalf("omitted defaults changed: %v", s)
 	}
-	if thread := s.GetSessionPresets()["default-thread"]; thread.GetCwd() != "/state/workspaces/{session_id}" {
+	if thread := s.GetSessionPresets()["default-session"]; thread.GetCwd() != "/state/workspaces/{session_id}" {
 		t.Fatalf("SessionPreset cwd default = %q", thread.GetCwd())
 	}
 	federation := s.GetActionFederation()
@@ -275,13 +275,13 @@ func TestCatalogAndPresetReferences(t *testing.T) {
 		},
 		"SessionPreset model not offered": {
 			func(s map[string]any) {
-				section(section(s, "session_presets"), "default-thread")["harness"] = "HARNESS_CODEX"
+				section(section(s, "session_presets"), "default-session")["harness"] = "HARNESS_CODEX"
 			},
 			"is not offered",
 		},
 		"unsupported SessionPreset effort": {
 			func(s map[string]any) {
-				section(section(s, "session_presets"), "default-thread")["reasoning_effort"] = "extra-high"
+				section(section(s, "session_presets"), "default-session")["reasoning_effort"] = "extra-high"
 			},
 			"not supported",
 		},
@@ -293,7 +293,7 @@ func TestCatalogAndPresetReferences(t *testing.T) {
 		},
 		"oversized setup script": {
 			func(s map[string]any) {
-				section(section(s, "session_presets"), "default-thread")["setup_script"] = strings.Repeat("é", 65_537)
+				section(section(s, "session_presets"), "default-session")["setup_script"] = strings.Repeat("é", 65_537)
 			},
 			"setup_script",
 		},
@@ -447,7 +447,7 @@ func TestInvalidSettingsFilesAreRefused(t *testing.T) {
 
 func TestEnvironmentPresetsKeepTheListOrder(t *testing.T) {
 	preset := func(name string) map[string]any {
-		return map[string]any{"name": name, "session_preset": "default-thread"}
+		return map[string]any{"name": name, "session_preset": "default-session"}
 	}
 	settings := requiredSettings()
 	settings["environment_preset_list"] = []any{preset("zeta"), preset("alpha")}
@@ -493,7 +493,7 @@ func TestEnvironmentPresetsKeepTheListOrder(t *testing.T) {
 func TestVolumeDefaults(t *testing.T) {
 	configure := func(settings map[string]any, capacity int64) {
 		settings["environment_preset_list"] = []any{map[string]any{
-			"name": "pooled", "session_preset": "default-thread",
+			"name": "pooled", "session_preset": "default-session",
 			"workspace": map[string]any{"pool_name": "builds", "capacity_bytes": capacity},
 		}}
 	}
