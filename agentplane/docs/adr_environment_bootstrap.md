@@ -15,4 +15,4 @@ If a future workflow really requires once-per-Environment execution, first defin
 happens when a script changes external state and the Runtime crashes before recording
 success. Retrying can repeat the effect; skipping can leave setup unfinished.
 
-See the [upgrade and rollback notes](../controlplane/environments/README.md#upgrading-environments-with-legacy-launch-scripts).
+See the [restore procedure for older backups](../postgres/migrate/README.md#postgresql-baselines).

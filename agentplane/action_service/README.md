@@ -605,23 +605,6 @@ separate from the integration app's database. Schema versions, adoption and roll
 Actions stores the public JSON result at completion for every group, including Threads.
 Retries and history reads return that document even if the backend RPC schema changes.
 
-#### Upgrading past the binary results
-
-An empty database needs none of this. To take a populated database older than Goose 36 through
-the binary result retirement:
-
-1. Deploy the [JSON writer](https://github.com/agentydragon/ducktape/pull/28520) everywhere.
-2. Run the [Goose 31 backfill](https://github.com/agentydragon/ducktape/pull/28522)
-   until System shows `action_result_json` finished. Before the next
-   release, check for late writes with `SELECT count(*) FROM action_execution WHERE result_proto IS NOT NULL`.
-   If any remain, stop and schedule a repair pass.
-3. Deploy the [Goose 34 reader](https://github.com/agentydragon/ducktape/pull/28531).
-   This release requires completion, rejects new binary results,
-   validates existing rows and stops reading the binary columns.
-4. Wait until every replica and rollback candidate uses the JSON-only reader. Then deploy
-   [Goose 35 and 36](https://github.com/agentydragon/ducktape/pull/28543) to retire the
-   job and remove both obsolete columns. Keep the Goose 34 reader as the oldest rollback target.
-
 ### Service certificate admission
 
 Optional `service_readers` grants exact service SPIFFE IDs the existing read/catalog methods.

@@ -379,26 +379,9 @@ omits the single revision ID, triggering the same fallback. The browser keeps pe
 until acknowledgement. This reduces requests and database writes during normal sync. Offline
 storage still grows with each input until sync succeeds.
 
-Migration 13 requires UUIDv8 for new text-bearing draft revisions. Existing drafts
-remain visible and can be edited or discarded. Empty discard requests can still use
-a random revision ID because only their base is retired. Old UUIDv4 saves cannot be
-distinguished from delayed replays and are rejected; recover any unsynced text from
-the original device before upgrading an old browser.
-
-Migration 14 removes the packed UUIDv4 replay groups, lookup and guard. Deploy it
-only after all App replicas and rollback images use the migration 13 queries.
-
-[Migration 15](https://github.com/agentydragon/ducktape/blob/fbc1585eddd42eaf2d14a9fdd8cd5b6fa6818a09/agentplane/app/migrations/00015_compact_all_draft_retirements.sql) extends
-compaction to all retired revisions in `draft_replay`, including
-rows retired after migration 11 that still have a null body. The 12-byte writer key
-and 4-byte ordinal preserve the entire ID even for an older random revision.
-Visible drafts keep their IDs for pending edits and submission receipts. Once
-retired, they follow the same compaction path as new drafts.
-
-[Migration 18](https://github.com/agentydragon/ducktape/blob/fbc1585eddd42eaf2d14a9fdd8cd5b6fa6818a09/agentplane/app/migrations/00018_draft_targets.sql) renames the shared tables to
-`draft_revision` and `draft_replay`. Their `target_id` identifies a Session or
-authored Thread in the operator namespace. Older replicas can still insert,
-retire and replay revisions through updatable views over the same rows.
+New text-bearing revisions require UUIDv8. A random revision ID is valid for a discard
+because only its base is retired. The `draft_revision` and `draft_replay` tables use
+`target_id` to identify a Session or authored Thread in the operator namespace.
 
 ### Inventory snapshots
 

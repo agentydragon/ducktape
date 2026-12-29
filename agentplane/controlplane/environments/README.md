@@ -85,42 +85,6 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
 Ordinary child resources use narrow server-side apply updates after an uncached ownership
 check. Creation is exclusive, so a same-name collision cannot adopt a foreign resource.
 
-## Upgrading Environments with legacy launch scripts
-
-See [why we retired run-once bootstrap](../../docs/adr_environment_bootstrap.md).
-
-Remove bootstrap from presets and creation requests first. Allow any running script to finish.
-Roll out Environments before replacing Runtime images. An old controller with a configured script
-waits for a result that a new Runtime never sends. During the rollout, an exact retry can still
-recover the original creation receipt. New requests carrying the retired field fail validation.
-
-[Goose 36](https://github.com/agentydragon/ducktape/blob/fbc1585eddd42eaf2d14a9fdd8cd5b6fa6818a09/agentplane/controlplane/environments/migrations/00036_default_retired_bootstrap.sql) gives `environment_spec.bootstrap_utf8`
-an empty default. New writers omit the column. Older writers still name it when replacing
-the spec, even on a status write. Both work with this schema. Only the historical
-[object backfill](internal/recordstore/legacy/object.sql) needs to supply the old value
-before the default exists. Keep the immutable creation receipt for exact retries.
-
-Deploy the release containing only the writer change first. Before deploying
-[Goose 37](https://github.com/agentydragon/ducktape/blob/fbc1585eddd42eaf2d14a9fdd8cd5b6fa6818a09/agentplane/controlplane/environments/migrations/00037_drop_retired_bootstrap.sql), verify all three gates.
-
-1. Every Sessions replica and any standalone Environments writer has rolled to the
-   Goose 36 writer or later and all previous processes have exited. Verify image revisions
-   even when the database already reports 36. The migration lock serializes startup
-   migrations, but serving replicas can keep writing.
-2. No live or restartable Runtime can send the retired `Bootstrap` blocker. Check the
-   runner disk in active Pods, VM instances and the Pod and VM setup against
-   [the retirement change](https://github.com/agentydragon/ducktape/pull/28254).
-   A new image alone does not replace an existing runner. Let any active script
-   finish before replacement. The new controller rejects snapshots with that blocker.
-3. The previous controller has reconciled all records, including stopped Environments.
-   Verify [the stored inventory](../../plans/migration_census.md#retired-environment-bootstrap)
-   again. Investigate previously failed scripts before relying on workspace contents.
-
-Goose 37 refuses to drop a nonempty script under the table lock. After the drop, roll
-back only to a writer that omits the column, such as the Goose 36 release. Check
-`Ready`, Session startup and a status write after reconciliation. Reverting binaries
-cannot restore scripts already cleared from Environment records.
-
 ## Environment records
 
 [Environment records](environmentapi/types.go) live in the Environments database.
@@ -193,23 +157,9 @@ before replacing fields. [Dispatcher admission](../session_dispatcher/internal/s
 reads the deletion flag in a fresh statement after taking the parent lock. Keep UIDs stable
 across upgrades, including assignment and volume references.
 
-Check [coverage](../../plans/migration_census.md#environments-and-dispatcher-session_dispatcher)
-and active versions before crossing each boundary. An upgrade from an older deployment
-may need intermediate binaries.
-
-- **Create retries.** Keep `environment_create_receipt` keyed by Environment UID.
-  [Goose 22 and 23](internal/recordstore/environment_migration.go) require old object-only
-  and annotation writers to have stopped, respectively. Goose 22 catches up retryable receipts.
-  Goose 23 removes a legacy annotation only after checking caller SPIFFE ID, initial Identity UID
-  and decoded request against a receipt under lock. Missing or conflicting evidence stops cleanup.
-  Never infer retry authority from a count or an unrecognized annotation.
-- **Environment records.** [Goose 25 and 26](internal/recordstore/details.go) backfill and verify
-  the reconstructed inventory against the original objects under lock. Repair gaps under those
-  locks in a new migration. Before [typed-only writes](https://github.com/agentydragon/ducktape/blob/fbc1585eddd42eaf2d14a9fdd8cd5b6fa6818a09/agentplane/controlplane/environments/migrations/00027_typed_writes.sql),
-  require compatible readers. Before [Goose 28](https://github.com/agentydragon/ducktape/blob/fbc1585eddd42eaf2d14a9fdd8cd5b6fa6818a09/agentplane/controlplane/environments/migrations/00028_drop_environment_object.sql),
-  require every reader and writer to work without `sandbox_record.object`, including rollback images.
-- **Templates.** Before [Goose 42](https://github.com/agentydragon/ducktape/blob/fbc1585eddd42eaf2d14a9fdd8cd5b6fa6818a09/agentplane/controlplane/environments/migrations/00042_drop_environment_templates.sql) drops their tables and
-  columns, require every replica, including rollback images, to work without them.
+Keep `environment_create_receipt` keyed by Environment UID so creation retries can recover
+the original receipt. See the [current schema](migrations/00047_baseline.sql) and the
+[restore procedure](../../postgres/migrate/README.md#postgresql-baselines) for older backups.
 
 Check Runtime observations separately. An old condition cannot establish current readiness.
 
