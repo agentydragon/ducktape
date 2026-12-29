@@ -1,29 +1,29 @@
 -- Wake budgets name public tables: an Environments transaction can debit them under its own search_path.
 
 -- name: DeleteExpiredServiceWakeAttempts :exec
-DELETE FROM public.service_wake_attempt WHERE attempted_at <= $1;
+DELETE FROM public.service_wake_reservation WHERE attempted_at <= $1;
 
 -- name: DeleteExpiredWakeAttempts :exec
-DELETE FROM public.wake_attempt WHERE attempted_at <= $1;
+DELETE FROM public.identity_wake_reservation WHERE attempted_at <= $1;
 
 -- oldest is meaningful only when attempts > 0.
 -- name: ServiceWakeBudget :one
 SELECT count(*) AS attempts, COALESCE(min(attempted_at), sqlc.arg(window_start))::timestamptz AS oldest,
-    (count(*) FILTER (WHERE sandbox_uid = sqlc.arg(sandbox_uid) AND wake_generation = sqlc.arg(wake_generation)) > 0)::bool AS duplicate
-FROM public.service_wake_attempt WHERE attempted_at > sqlc.arg(window_start) AND service_spiffe_id = sqlc.arg(service_spiffe_id);
+    (count(*) FILTER (WHERE environment_uid = sqlc.arg(environment_uid) AND wake_generation = sqlc.arg(wake_generation)) > 0)::bool AS duplicate
+FROM public.service_wake_reservation WHERE attempted_at > sqlc.arg(window_start) AND service_spiffe_id = sqlc.arg(service_spiffe_id);
 
 -- name: IdentityWakeBudget :one
 SELECT count(*) AS attempts, COALESCE(min(attempted_at), sqlc.arg(window_start))::timestamptz AS oldest,
-    (count(*) FILTER (WHERE sandbox_uid = sqlc.arg(sandbox_uid) AND wake_generation = sqlc.arg(wake_generation)) > 0)::bool AS duplicate
-FROM public.wake_attempt WHERE attempted_at > sqlc.arg(window_start)
+    (count(*) FILTER (WHERE environment_uid = sqlc.arg(environment_uid) AND wake_generation = sqlc.arg(wake_generation)) > 0)::bool AS duplicate
+FROM public.identity_wake_reservation WHERE attempted_at > sqlc.arg(window_start)
     AND caller_uid = sqlc.arg(caller_uid);
 
 -- name: InsertServiceWakeAttempt :exec
-INSERT INTO public.service_wake_attempt (sandbox_uid, wake_generation, attempted_at, service_spiffe_id) VALUES ($1, $2, $3, $4);
+INSERT INTO public.service_wake_reservation (environment_uid, wake_generation, attempted_at, service_spiffe_id) VALUES ($1, $2, $3, $4);
 
 -- name: InsertWakeAttempt :exec
-INSERT INTO public.wake_attempt (sandbox_uid, wake_generation, attempted_at, caller_namespace, caller_name, caller_uid)
-VALUES ($1, $2, $3, $4, $5, $6);
+INSERT INTO public.identity_wake_reservation (environment_uid, wake_generation, attempted_at, caller_uid)
+VALUES ($1, $2, $3, $4);
 
 -- name: NoteDispatchWaking :execrows
 UPDATE dispatch_record SET wake_from_incarnation = COALESCE(dispatch_record.wake_from_incarnation, sqlc.arg(incarnation)::text),

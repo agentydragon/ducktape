@@ -79,7 +79,7 @@ message WakeAssessment {
   WakeState state = 1;
   WakeReason reason = 2;
   google.protobuf.Timestamp observed_at = 3;
-  // Present when the backend observed the Sandbox wake generation.
+  // Present when the backend observed the Environment wake generation.
   optional int64 target_generation = 4;
   // Present only for a bounded retry decision such as a shared wake-budget limit.
   google.protobuf.Timestamp retry_at = 5;
@@ -87,7 +87,7 @@ message WakeAssessment {
   google.rpc.Status error = 6;
 }
 
-// One live fact keeping the Sandbox from being considered idle for autosuspend.
+// One live fact keeping the Environment from being considered idle for autosuspend.
 message AutosuspendBlocker {
   string reason = 1;
   optional string session_id = 2;

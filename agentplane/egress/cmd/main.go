@@ -1,4 +1,4 @@
-// Command egress-proxy is the central egress proxy: it authenticates sandbox workloads, enforces the
+// Command egress-proxy is the central egress proxy: it authenticates Environment workloads, enforces the
 // egress policy the cluster holds, substitutes credentials, and records every decision.
 package main
 

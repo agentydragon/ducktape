@@ -1,4 +1,4 @@
-// What a sandbox may know about its own egress: the egress proxy's rules API.
+// What an Environment may know about its own egress: the egress proxy's rules API.
 syntax = "proto3";
 
 package agentplane.egress;
@@ -16,7 +16,7 @@ service EgressRulesService {
 
 message GetRulesRequest {}
 
-// Everything the sandbox may reach, as the proxy would decide it right now.
+// Everything the Environment may reach, as the proxy would decide it right now.
 message GetRulesResponse {
   // Whom this view is of.
   oneof caller {
@@ -58,7 +58,7 @@ message PostgresRule {
   bool cluster_internal = 5;
 }
 
-// How to present a credential the sandbox does not hold: what to send, and where.
+// How to present a credential the Environment does not hold: what to send, and where.
 message Credential {
   string name = 1;
   // What the credential is and what it can do, as its owner wrote it.

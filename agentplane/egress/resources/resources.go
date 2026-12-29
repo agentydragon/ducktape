@@ -49,7 +49,7 @@ func IsEgress(g *resourcepb.Grant) bool {
 	return g.GetHttp() != nil || g.GetGit() != nil || g.GetGithub() != nil || g.GetPostgres() != nil
 }
 
-// Placeholder is what a sandbox sends where the credential goes. It is derived and never
+// Placeholder is what an Environment sends where the credential goes. It is derived and never
 // authored, so one placeholder means one credential without anything having to check that two
 // spellings agree; the separator is `-` and not `:` because a `:` cannot be a basicUsername
 // component, which ends at the first one.
@@ -60,7 +60,7 @@ func Placeholder(credentialName string) string { return PlaceholderPrefix + cred
 // component and the text around it; adding a presentation means adding a variant, never loosening one.
 type Target interface {
 	isTarget()
-	// ToAPI is the target as an EgressCredential declares it, which is also how a sandbox is told it.
+	// ToAPI is the target as an EgressCredential declares it, which is also how an Environment is told it.
 	ToAPI() *policypb.EgressCredentialSpec_Target
 }
 
@@ -140,7 +140,7 @@ func (a KubernetesServiceAccount) Username() string {
 func (SecretKey) isSource()                {}
 func (KubernetesServiceAccount) isSource() {}
 
-// Credential is a credential a sandbox may present without holding, named so that its
+// Credential is a credential an Environment may present without holding, named so that its
 // placeholder is unique.
 type Credential struct {
 	UID         string

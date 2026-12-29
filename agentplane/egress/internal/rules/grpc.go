@@ -58,7 +58,7 @@ func (s *Service) GetRules(ctx context.Context, _ *egressrulespb.GetRulesRequest
 
 // policiesOf is everything the caller may reach, as the proxy would decide it right now. It is built
 // field by field from policy.EffectivePolicy and never from a resource object, so a field added to an
-// EgressCredential, a second source say, reaches a sandbox only when someone writes it in here.
+// EgressCredential, a second source say, reaches an Environment only when someone writes it in here.
 func policiesOf(policies []policy.EffectivePolicy) ([]*egressrulespb.Policy, error) {
 	out := make([]*egressrulespb.Policy, len(policies))
 	for i, effective := range policies {

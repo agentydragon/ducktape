@@ -42,7 +42,7 @@ async def egress_policy_controller(
     in `workload_namespace`.
 
     It creates `namespace`. `directory` is created here and holds its certificates and config. The egress proxy
-    reads it as `EGRESS_PROXY_URI`. Its Sandbox checks read the EnvironmentService of `workload_namespace`, which runs the Environment Controller.
+    reads it as `EGRESS_PROXY_URI`. Its Environment checks read the EnvironmentService of `workload_namespace`, which runs the Environment Controller.
     """
     with (
         create_temporary_database(postgres_admin_url, database_names()) as url,

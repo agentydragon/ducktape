@@ -354,6 +354,7 @@ py_test(
         "//agentplane/system_tests:conftest",
         "//agentplane/system_tests/driver:app_environment",
         "//agentplane/system_tests/driver:cluster",
+        "//agentplane/system_tests/vm:app_readiness",
         "//agentplane/system_tests/vm:configuration",
         "//agentplane/system_tests/vm:host_qemu",
         "//agentplane/system_tests/vm:pytest_plugin",

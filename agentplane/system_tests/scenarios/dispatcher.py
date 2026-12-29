@@ -776,9 +776,9 @@ async def _wakes_only_opted_in_environment(
                 assert (await environment.get_environment(target_handle)).actions.wake_generation == 1
                 # Both replicas saw the queued work. The shared transaction charges only the winning wake.
                 debits = f"""
-                    SELECT wake_generation FROM public.wake_attempt WHERE sandbox_uid='{uid}'
+                    SELECT wake_generation FROM public.identity_wake_reservation WHERE environment_uid='{uid}'
                     UNION ALL
-                    SELECT wake_generation FROM public.service_wake_attempt WHERE sandbox_uid='{uid}'
+                    SELECT wake_generation FROM public.service_wake_reservation WHERE environment_uid='{uid}'
                 """
                 assert (await cluster.kubectl(*psql_command(DATABASE, debits))).strip() == "1"
                 evidence["wake_generation"] = waking.actions.wake_generation
