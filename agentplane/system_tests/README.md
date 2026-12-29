@@ -161,7 +161,10 @@ keep a cluster case only for the part of the contract that crosses these boundar
   their worker's Sandbox. Queue checks finish before another case uses it; a failed or cancelled
   case discards it. Worker teardown deletes any cached Sandbox before the shared deployment stops
   ([`test_pod.py`](suites/test_pod.py), [`pod_worker.py`](suites/pod_worker.py),
-  [`pod_cases.py`](suites/pod_cases.py)).
+  [`pod_cases.py`](suites/pod_cases.py)). When cancellation interrupts a Pod scenario, the worker
+  snapshots Runtime status and Session views in `test.outputs/pod-interrupted-<environment-uid>.json`
+  before deletion. The reads run concurrently with a ten-second deadline each. A failed read leaves
+  its error type alongside the evidence that was available.
 - Test markers must agree with the selected stack backend; deployment setup rejects scripted-model
   cases on the real-model stack and vice versa ([`pytest_plugin.py`](deployment/pytest_plugin.py)).
 
