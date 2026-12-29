@@ -4,7 +4,7 @@
 load("@image_pins//:pins.bzl", "NGINX_UNPRIVILEGED_DIGEST", "POSTGRES_18_DIGEST", "RYUK_DIGEST")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
-# Both browser suites load this image family, so either can seed the shared snapshot.
+# App browser suites share this image family and its recyclable runner snapshot.
 # Frontend images change independently and use the normal digest-checked loader.
 _BROWSER_IMAGE_EXEC_PROPERTIES = {
     "test.runner-recycling-key": "thread-browser-images-v1-" + "-".join([
@@ -37,10 +37,76 @@ py_test(
 )
 
 py_test(
-    name = "test_session_browser",
+    name = "test_session_volume_browser",
     size = "medium",
-    srcs = ["test_session_browser.py"],
-    # A shard once hung after its cases passed until Bazel's 300 s kill; dump every stack first.
+    srcs = ["test_session_volume_browser.py"],
+    args = [
+        "-o",
+        "faulthandler_timeout=200",
+    ],
+    exec_properties = _BROWSER_IMAGE_EXEC_PROPERTIES,
+    requires_docker = True,
+    shard_count = 1,
+    tags = ["visual"],
+    deps = [
+        ":conftest",
+        ":session_browser_helpers",
+        "//:conftest",
+        "//agentplane/app/testing:session_browser",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
+        "//agentplane/controlplane/environments/api:environment_service_pb2_grpc",
+        "//agentplane/controlplane/environments/testing/environmentcluster:kubernetes",
+        "//agentplane/controlplane/session_dispatcher/testing:dispatcher_process",
+        "//agentplane/net/peertls:config",
+        "@pypi//grpcio",
+        "@pypi//kubernetes_asyncio",
+        "@pypi//playwright",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf stubs
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_session_navigation_browser",
+    size = "medium",
+    srcs = ["test_session_navigation_browser.py"],
+    args = [
+        "-o",
+        "faulthandler_timeout=200",
+    ],
+    exec_properties = _BROWSER_IMAGE_EXEC_PROPERTIES,
+    requires_docker = True,
+    shard_count = 2,
+    tags = ["visual"],
+    deps = [
+        ":conftest",
+        ":session_browser_helpers",
+        "//:conftest",
+        "//agentplane/app/testing:history",
+        "//agentplane/app/testing:history_requests",
+        "//agentplane/app/testing:replication_source",
+        "//agentplane/app/testing:session_browser",
+        "//agentplane/app/testing:session_test_support",
+        "//agentplane/app/testing:session_view_marks",
+        "//agentplane/controlplane/environments/testing/environmentcluster:kubernetes",
+        "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
+        "//agentplane/frontend/sessions/testing:history_interactions",
+        "//agentplane/history_service/api:history_service_pb2",
+        "//agentplane/history_service/testing:history",
+        "//agentplane/proto:event_pb2",
+        "//devinfra/testing:undeclared_outputs",
+        "//testing/frontend_visual:capture",
+        "@pypi//playwright",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf stubs
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_session_cache_browser",
+    size = "medium",
+    srcs = ["test_session_cache_browser.py"],
     args = [
         "-o",
         "faulthandler_timeout=200",
@@ -48,32 +114,126 @@ py_test(
     data = ["//agentplane/frontend/sessions/testing:bundled/cache_probe.js"],
     exec_properties = _BROWSER_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
-    shard_count = 12,
+    shard_count = 1,
+    tags = ["visual"],
+    deps = [
+        ":conftest",
+        ":session_browser_helpers",
+        "//:conftest",
+        "//agentplane/app/testing:history",
+        "//agentplane/app/testing:session_browser",
+        "//agentplane/app/testing:session_test_support",
+        "//agentplane/controlplane/environments/testing/environmentcluster:kubernetes",
+        "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
+        "//agentplane/history_service/testing:history",
+        "//testing/frontend_visual:capture",
+        "@pypi//playwright",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf stubs
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_session_drafts_browser",
+    size = "medium",
+    srcs = ["test_session_drafts_browser.py"],
+    args = [
+        "-o",
+        "faulthandler_timeout=200",
+    ],
+    exec_properties = _BROWSER_IMAGE_EXEC_PROPERTIES,
+    requires_docker = True,
+    shard_count = 1,
     tags = ["visual"],
     deps = [
         ":conftest",
         "//:conftest",
         "//agentplane/app/api:app_service_pb2",
         "//agentplane/app/testing:connect",
-        "//agentplane/app/testing:history",
-        "//agentplane/app/testing:history_requests",
-        "//agentplane/app/testing:http2_proxy",
         "//agentplane/app/testing:replication_source",
         "//agentplane/app/testing:session_browser",
         "//agentplane/app/testing:session_test_support",
-        "//agentplane/app/testing:session_view_marks",
-        "//agentplane/controlplane/environments/api:environment_service_pb2",
-        "//agentplane/controlplane/environments/api:environment_service_pb2_grpc",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
+        "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
+        "//agentplane/frontend/sessions/testing:history_interactions",
+        "//agentplane/proto:event_pb2",
+        "//devinfra/testing:undeclared_outputs",
+        "@pypi//playwright",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf stubs
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_session_observation_browser",
+    size = "medium",
+    srcs = ["test_session_observation_browser.py"],
+    args = [
+        "-o",
+        "faulthandler_timeout=200",
+    ],
+    exec_properties = _BROWSER_IMAGE_EXEC_PROPERTIES,
+    requires_docker = True,
+    shard_count = 2,
+    tags = ["visual"],
+    deps = [
+        ":conftest",
+        ":session_browser_helpers",
+        "//:conftest",
+        "//agentplane/app/testing:history",
+        "//agentplane/app/testing:history_requests",
+        "//agentplane/app/testing:replication_source",
+        "//agentplane/app/testing:session_browser",
+        "//agentplane/app/testing:session_test_support",
         "//agentplane/controlplane/environments/testing/environmentcluster:kubernetes",
         "//agentplane/controlplane/session_dispatcher:client",
-        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/controlplane/session_dispatcher/testing:dispatcher_process",
         "//agentplane/frontend/sessions/testing:history_interactions",
         "//agentplane/history_service/api:history_service_pb2",
         "//agentplane/history_service/testing:go_service",
         "//agentplane/history_service/testing:history",
-        "//agentplane/net/peertls:config",
+        "//agentplane/proto:event_log_pb2",
+        "//agentplane/proto:event_pb2",
+        "//devinfra/testing:undeclared_outputs",
+        "//testing/frontend_visual:capture",
+        "//testing/frontend_visual:viewports",
+        "@pypi//playwright",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf stubs
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_session_delivery_browser",
+    size = "medium",
+    srcs = ["test_session_delivery_browser.py"],
+    args = [
+        "-o",
+        "faulthandler_timeout=200",
+    ],
+    data = ["//agentplane/frontend/sessions/testing:bundled/cache_probe.js"],
+    exec_properties = _BROWSER_IMAGE_EXEC_PROPERTIES,
+    requires_docker = True,
+    shard_count = 5,
+    tags = ["visual"],
+    deps = [
+        ":conftest",
+        ":session_browser_helpers",
+        "//:conftest",
+        "//agentplane/app/api:app_service_pb2",
+        "//agentplane/app/testing:connect",
+        "//agentplane/app/testing:history",
+        "//agentplane/app/testing:history_requests",
+        "//agentplane/app/testing:replication_source",
+        "//agentplane/app/testing:session_browser",
+        "//agentplane/controlplane/environments/testing/environmentcluster:kubernetes",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
+        "//agentplane/controlplane/session_dispatcher/testing:dispatcher_process",
+        "//agentplane/frontend/sessions/testing:history_interactions",
+        "//agentplane/history_service/api:history_service_pb2",
         "//agentplane/proto:command_pb2",
         "//agentplane/proto:event_log_pb2",
         "//agentplane/proto:event_pb2",
@@ -82,12 +242,10 @@ py_test(
         "//testing/frontend_visual:capture",
         "//testing/frontend_visual:viewports",
         "@pypi//grpcio",
-        "@pypi//kubernetes_asyncio",
         "@pypi//playwright",
-        "@pypi//protobuf",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf stubs
         "@pypi//pytest",
         "@pypi//pytest_bazel",
-        "@rules_python//python/runfiles",
     ],
 )
 
@@ -129,5 +287,26 @@ py_library(
         "//agentplane/testing:kubernetes_apiserver_fixtures",
         "//testing:postgres_fixtures",
         "@pypi//pytest",
+    ],
+)
+
+py_library(
+    name = "session_browser_helpers",
+    testonly = True,
+    srcs = ["session_browser_helpers.py"],
+    deps = [
+        "//agentplane/app/testing:history",
+        "//agentplane/app/testing:history_requests",
+        "//agentplane/app/testing:http2_proxy",
+        "//agentplane/app/testing:replication_source",
+        "//agentplane/app/testing:session_browser",
+        "//agentplane/app/testing:session_test_support",
+        "//agentplane/controlplane/environments/testing/environmentcluster:kubernetes",
+        "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
+        "//agentplane/history_service/api:history_service_pb2",
+        "//agentplane/history_service/testing:history",
+        "//agentplane/proto:event_pb2",
+        "@pypi//playwright",
+        "@rules_python//python/runfiles",
     ],
 )
