@@ -1485,6 +1485,6 @@ func TestRevokeEnvironmentGrantByUID(t *testing.T) {
 	if _, err = client.RevokeEnvironmentPolicyBinding(ctx, req); err != nil {
 		t.Fatal(err)
 	}
-	_, err = client.RevokeSandboxPolicyBinding(ctx, req)
+	_, err = client.RevokeEnvironmentPolicyBinding(ctx, req)
 	wantCode(t, "already revoked", err, codes.NotFound)
 }
