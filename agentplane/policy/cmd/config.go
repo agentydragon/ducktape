@@ -82,9 +82,9 @@ func environmentRequestTimeout(p *policycontrollerconfig.EnvironmentServicePeer)
 }
 
 var claimOwnerKinds = map[policycontrollerconfig.ClaimOwnerKind]policyrpc.ClaimOwnerKind{
-	policycontrollerconfig.ClaimOwnerKind_CLAIM_OWNER_KIND_SANDBOX:    policyrpc.ClaimOwnerSandbox,
-	policycontrollerconfig.ClaimOwnerKind_CLAIM_OWNER_KIND_SESSION:    policyrpc.ClaimOwnerSession,
-	policycontrollerconfig.ClaimOwnerKind_CLAIM_OWNER_KIND_CONNECTION: policyrpc.ClaimOwnerConnection,
+	policycontrollerconfig.ClaimOwnerKind_CLAIM_OWNER_KIND_ENVIRONMENT: policyrpc.ClaimOwnerEnvironment,
+	policycontrollerconfig.ClaimOwnerKind_CLAIM_OWNER_KIND_SESSION:     policyrpc.ClaimOwnerSession,
+	policycontrollerconfig.ClaimOwnerKind_CLAIM_OWNER_KIND_CONNECTION:  policyrpc.ClaimOwnerConnection,
 }
 
 func (c config) claimOwners() map[string]policyrpc.ClaimOwnerKind {

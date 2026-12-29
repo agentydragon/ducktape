@@ -91,7 +91,7 @@ var scenarios = map[string]func(t *testing.T, w world){
 	"register and release are idempotent": func(t *testing.T, w world) {
 		identity := w.create(t, "agent")
 		for range 2 {
-			if err := w.claims().Register(t.Context(), identity, "sandbox-1"); err != nil {
+			if err := w.claims().Register(t.Context(), identity, "environment-1"); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -99,7 +99,7 @@ var scenarios = map[string]func(t *testing.T, w world){
 			t.Fatal("delete of a claimed Identity succeeded")
 		}
 		for range 2 {
-			if err := w.claims().Release(t.Context(), identity.UID, "sandbox-1"); err != nil {
+			if err := w.claims().Release(t.Context(), identity.UID, "environment-1"); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -109,21 +109,21 @@ var scenarios = map[string]func(t *testing.T, w world){
 		if w.delete(t, identity) {
 			t.Fatal("delete refused after the claim was released")
 		}
-		if err := w.claims().Release(t.Context(), identity.UID, "sandbox-1"); err != nil {
+		if err := w.claims().Release(t.Context(), identity.UID, "environment-1"); err != nil {
 			t.Fatalf("release of a deleted Identity's claim: %v", err)
 		}
 	},
 	"register on a dead incarnation is fenced": func(t *testing.T, w world) {
 		dead := w.create(t, "agent")
 		w.delete(t, dead)
-		if err := w.claims().Register(t.Context(), dead, "sandbox-1"); !errors.Is(err, identityclaims.ErrIdentityGone) {
+		if err := w.claims().Register(t.Context(), dead, "environment-1"); !errors.Is(err, identityclaims.ErrIdentityGone) {
 			t.Fatalf("register on a deleted incarnation = %v, want ErrIdentityGone", err)
 		}
 		successor := w.create(t, "agent")
-		if err := w.claims().Register(t.Context(), auth.Identity{Name: successor.Name, UID: dead.UID}, "sandbox-1"); !errors.Is(err, identityclaims.ErrIdentityGone) {
+		if err := w.claims().Register(t.Context(), auth.Identity{Name: successor.Name, UID: dead.UID}, "environment-1"); !errors.Is(err, identityclaims.ErrIdentityGone) {
 			t.Fatalf("register with the dead UID on the successor's name = %v, want ErrIdentityGone", err)
 		}
-		if err := w.claims().Register(t.Context(), successor, "sandbox-1"); err != nil {
+		if err := w.claims().Register(t.Context(), successor, "environment-1"); err != nil {
 			t.Fatal(err)
 		}
 	},

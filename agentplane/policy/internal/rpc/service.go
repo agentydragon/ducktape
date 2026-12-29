@@ -51,15 +51,16 @@ type Service struct {
 type ClaimOwnerKind string
 
 const (
-	ClaimOwnerSandbox    ClaimOwnerKind = "sandbox"
-	ClaimOwnerSession    ClaimOwnerKind = "session"
-	ClaimOwnerConnection ClaimOwnerKind = "connection"
+	// Stored in the identity_claim primary key; all replicas must agree on this value.
+	ClaimOwnerEnvironment ClaimOwnerKind = "sandbox"
+	ClaimOwnerSession     ClaimOwnerKind = "session"
+	ClaimOwnerConnection  ClaimOwnerKind = "connection"
 )
 
 // Validate rejects a kind outside the closed set.
 func (k ClaimOwnerKind) Validate() error {
 	switch k {
-	case ClaimOwnerSandbox, ClaimOwnerSession, ClaimOwnerConnection:
+	case ClaimOwnerEnvironment, ClaimOwnerSession, ClaimOwnerConnection:
 		return nil
 	}
 	return fmt.Errorf("unknown claim owner kind %q", string(k))

@@ -67,7 +67,7 @@ func TestStandingBindingRefusesIdentityDeletion(t *testing.T) {
 func TestClaimsRefuseDeleteAndWithdrawUntilReleased(t *testing.T) {
 	f := newDatabaseFixture(t)
 	identity := f.create(t, "claimed")
-	f.claim(t, ClaimOwnerSandbox, identity, "ns/box/uid")
+	f.claim(t, ClaimOwnerEnvironment, identity, "ns/box/uid")
 	f.claim(t, ClaimOwnerSession, identity, "session-1")
 	f.claim(t, ClaimOwnerConnection, identity, "connection-1")
 	want := []string{"ConnectionClaim/connection-1", "SandboxClaim/ns/box/uid", "SessionClaim/session-1"}
@@ -81,7 +81,7 @@ func TestClaimsRefuseDeleteAndWithdrawUntilReleased(t *testing.T) {
 	if !f.exists(t, "claimed") {
 		t.Fatal("a refused delete removed the Identity")
 	}
-	f.release(t, ClaimOwnerSandbox, identity, "ns/box/uid")
+	f.release(t, ClaimOwnerEnvironment, identity, "ns/box/uid")
 	f.release(t, ClaimOwnerConnection, identity, "connection-1")
 	err := f.tryDelete(t, identity, true)
 	wantCode(t, "validate-only with a claim left", err, codes.FailedPrecondition)
@@ -99,51 +99,51 @@ func TestRegisterRefusesStaleIncarnationsAndRepeatsAreIdempotent(t *testing.T) {
 	f := newDatabaseFixture(t)
 	identity := f.create(t, "agent")
 	register := func(name, uid string) error {
-		_, err := f.owners[ClaimOwnerSandbox].RegisterIdentityClaim(testContext(t), &policypb.RegisterIdentityClaimRequest{IdentityName: name, IdentityUid: uid, ClaimKey: "k"})
+		_, err := f.owners[ClaimOwnerEnvironment].RegisterIdentityClaim(testContext(t), &policypb.RegisterIdentityClaimRequest{IdentityName: name, IdentityUid: uid, ClaimKey: "k"})
 		return err
 	}
 	uid := identity.GetIdentity().GetUid()
 	wantCode(t, "register on another UID", register("agent", uuid.NewString()), codes.NotFound)
 	wantCode(t, "register on an unknown name", register("nobody", uid), codes.NotFound)
 	wantCode(t, "register with a malformed UID", register("agent", "not-a-uuid"), codes.InvalidArgument)
-	f.claim(t, ClaimOwnerSandbox, identity, "k")
+	f.claim(t, ClaimOwnerEnvironment, identity, "k")
 	if err := register("", uid); err != nil {
 		t.Fatalf("UID-only retry: %v", err)
 	}
-	f.release(t, ClaimOwnerSandbox, identity, "k")
-	f.release(t, ClaimOwnerSandbox, identity, "k")
+	f.release(t, ClaimOwnerEnvironment, identity, "k")
+	f.release(t, ClaimOwnerEnvironment, identity, "k")
 	f.deleteIdentity(t, identity)
 	wantCode(t, "register on a tombstoned UID", register("agent", uid), codes.NotFound)
-	f.release(t, ClaimOwnerSandbox, identity, "k")
+	f.release(t, ClaimOwnerEnvironment, identity, "k")
 }
 
 func TestGetClaimedIdentityRequiresTheMatchingOwnerAndLiveIncarnation(t *testing.T) {
 	f := newDatabaseFixture(t)
 	identity := f.create(t, "agent")
 	const key = "ns/box/uid"
-	f.claim(t, ClaimOwnerSandbox, identity, key)
+	f.claim(t, ClaimOwnerEnvironment, identity, key)
 	request := &policypb.GetClaimedIdentityRequest{IdentityName: "agent", ClaimKey: key}
-	gotResponse, err := f.owners[ClaimOwnerSandbox].GetClaimedIdentity(testContext(t), request)
+	gotResponse, err := f.owners[ClaimOwnerEnvironment].GetClaimedIdentity(testContext(t), request)
 	got := gotResponse.GetIdentity()
 	if err != nil || got.GetUid() != identity.GetIdentity().GetUid() {
 		t.Fatalf("claimed Identity = %v, %v", got, err)
 	}
 	_, err = f.owners[ClaimOwnerSession].GetClaimedIdentity(testContext(t), request)
 	wantCode(t, "claim of a different kind", err, codes.NotFound)
-	f.release(t, ClaimOwnerSandbox, identity, key)
+	f.release(t, ClaimOwnerEnvironment, identity, key)
 	f.deleteIdentity(t, identity)
 	successor := f.create(t, "agent")
-	f.claim(t, ClaimOwnerSandbox, successor, "ns/replacement/uid")
-	_, err = f.owners[ClaimOwnerSandbox].GetClaimedIdentity(testContext(t), request)
+	f.claim(t, ClaimOwnerEnvironment, successor, "ns/replacement/uid")
+	_, err = f.owners[ClaimOwnerEnvironment].GetClaimedIdentity(testContext(t), request)
 	wantCode(t, "same-name successor claimed by another Environment", err, codes.NotFound)
 }
 
 func TestOwnersTouchOnlyTheirOwnKindOfClaims(t *testing.T) {
 	f := newDatabaseFixture(t)
 	identity := f.create(t, "shared")
-	f.claim(t, ClaimOwnerSandbox, identity, "key")
+	f.claim(t, ClaimOwnerEnvironment, identity, "key")
 
-	// Another kind releasing or syncing the same key leaves the sandbox claim in place.
+	// Another kind releasing or syncing the same key leaves the Environment claim in place.
 	f.release(t, ClaimOwnerSession, identity, "key")
 	stream, err := f.owners[ClaimOwnerSession].SyncIdentityClaims(testContext(t))
 	if err != nil {
@@ -157,7 +157,7 @@ func TestOwnersTouchOnlyTheirOwnKindOfClaims(t *testing.T) {
 	}
 	err = f.tryDelete(t, identity, true)
 	if got := refusalViolations(err); !slices.Equal(got, []string{"SandboxClaim/key"}) {
-		t.Fatalf("violations = %v, want the sandbox claim intact", got)
+		t.Fatalf("violations = %v, want the Environment claim intact", got)
 	}
 
 	// A request cannot choose the kind, and callers outside claim_owner_kinds cannot call at all.

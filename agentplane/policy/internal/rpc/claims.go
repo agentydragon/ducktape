@@ -19,9 +19,9 @@ import (
 
 // claimViolationTypes are the PreconditionFailure violation types of a refusal for claims, by owner kind.
 var claimViolationTypes = map[ClaimOwnerKind]string{
-	ClaimOwnerSandbox:    "SandboxClaim",
-	ClaimOwnerSession:    "SessionClaim",
-	ClaimOwnerConnection: "ConnectionClaim",
+	ClaimOwnerEnvironment: "SandboxClaim",
+	ClaimOwnerSession:     "SessionClaim",
+	ClaimOwnerConnection:  "ConnectionClaim",
 }
 
 // claimedRefusal is the FailedPrecondition that refuses deleting a claimed Identity: one violation per claim, its
