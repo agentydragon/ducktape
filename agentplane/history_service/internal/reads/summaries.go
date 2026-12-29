@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -60,9 +59,6 @@ func (r *Reader) BatchGetSessionSummaries(ctx context.Context, request *historyp
 	return &historypb.BatchGetSessionSummariesResponse{Summaries: summaries}, err
 }
 
-// ErrSearchNeedsLimit prevents pre-pagination clients from accepting a truncated result.
-var ErrSearchNeedsLimit = errors.New("too many sessions for an unpaged search")
-
 // FindSessions reads a bounded page ordered by Session ID.
 func (r *Reader) FindSessions(ctx context.Context, request *historypb.FindSessionsRequest) (*historypb.FindSessionsResponse, error) {
 	var name string
@@ -82,11 +78,8 @@ func (r *Reader) FindSessions(ctx context.Context, request *historypb.FindSessio
 		return nil, invalid("a non-empty environment name or UID match is required")
 	}
 	limit := request.GetLimit()
-	if limit > maxSummaries {
-		return nil, invalid("too many Sessions in one search")
-	}
-	if limit == 0 {
-		limit = maxSummaries
+	if limit < 1 || limit > maxSummaries {
+		return nil, invalid("a search pages 1-200 Sessions")
 	}
 	p.PageSize = int32(limit + 1)
 	if cursor := request.GetAfterSessionId(); cursor != "" {
@@ -105,9 +98,6 @@ func (r *Reader) FindSessions(ctx context.Context, request *historypb.FindSessio
 	response := &historypb.FindSessionsResponse{}
 	for _, row := range rows {
 		if len(response.Sessions) == int(limit) {
-			if request.GetLimit() == 0 {
-				return nil, ErrSearchNeedsLimit
-			}
 			response.NextAfterSessionId = response.Sessions[limit-1].SessionId
 			break
 		}

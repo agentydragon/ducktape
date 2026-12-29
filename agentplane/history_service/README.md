@@ -327,10 +327,9 @@ History serves the recorded environment as `SessionSummary.environment_{name,uid
 identifies the Environment. New central Sessions may have no name. A sealed transfer clears the old
 name until the destination Runtime authenticates and exports. Where both sides provide a name it
 must match. Use `FindSessions` by UID for these Sessions. Name searches cover only recorded names,
-including those of deleted environments. Set `limit` to 1–200
+including those of deleted environments. Set `limit` to 1–200 (required)
 and repeat the filter with `after_session_id` set to the previous `next_after_session_id` until empty.
-Pages use UUID order and current visibility, not a snapshot. Without a limit, more than 200
-matches return ResourceExhausted instead of silently truncating the response. Older ServiceAccount
+Pages use UUID order and current visibility, not a snapshot. Older ServiceAccount
 writers derived the UID from the account's Environment controller ownerReference. A matching writer
 may fill a missing UID on a legacy record.
 

@@ -910,11 +910,11 @@ message MailboxMessage {
   agentplane.proto.Identity sender = 2;
   reserved 3, 7;
   reserved "sender_sandbox", "sender_sandbox_uid";
-  // The sender's Environment name at append time. A service may omit this
-  // label when it supplies sender_environment_uid. Legacy name-only provenance
-  // carries no Environment authority.
+  // The sender's Environment name at append time, looked up by sender_environment_uid.
+  // A service may omit it.
   string sender_environment_name = 8;
-  // Optional credential owner UID at append time. Never resolve a missing UID by name.
+  // The sender's Environment UID at append time: required from a service, taken from a
+  // direct workload credential, absent for a delegated sender. Never resolve a missing UID by name.
   // Identity callers must leave every Environment field unset.
   string sender_environment_uid = 9;
   // Unique per sender and Session mailbox.
