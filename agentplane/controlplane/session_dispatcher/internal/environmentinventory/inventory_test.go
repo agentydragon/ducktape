@@ -34,22 +34,22 @@ func TestEnvironmentSnapshotPreservesWakeAndStopFacts(t *testing.T) {
 	environment := idleSuspended()
 	inventory := &Inventory{}
 	view := inventory.environmentSnapshot(environment)
-	if view.Blocker != "sandbox_suspended" || view.UID != environmentTestUID || view.Name != environment.Name ||
+	if view.Blocker != "environment_suspended" || view.UID != environmentTestUID || view.Name != environment.Name ||
 		!view.WakeOnSend || view.WakeGeneration != 4 || view.ManualStop || view.Deleting {
-		t.Fatalf("wrong live Sandbox view: %+v", view)
+		t.Fatalf("wrong live Environment view: %+v", view)
 	}
 	environment.ObservedState.SuspendedBy = new(string(observedstate.SuspendedByRequested))
 	if view := inventory.environmentSnapshot(environment); !view.ManualStop {
 		t.Fatalf("requested stop was not preserved: %+v", view)
 	}
-	// A Sandbox still stopping is not ready, but cannot be woken yet.
+	// An Environment still stopping is not ready, but cannot be woken yet.
 	environment.ObservedState.StopStage = string(observedstate.StopStageQuiescing)
-	if view := inventory.environmentSnapshot(environment); view.Blocker != "sandbox_not_ready" {
-		t.Fatalf("quiescing Sandbox blocker = %q", view.Blocker)
+	if view := inventory.environmentSnapshot(environment); view.Blocker != "environment_not_ready" {
+		t.Fatalf("quiescing Environment blocker = %q", view.Blocker)
 	}
 	environment.ObservedState.Readiness.State = environmentpb.ReadinessState_READINESS_STATE_READY
 	if view := inventory.environmentSnapshot(environment); view.Blocker != "" {
-		t.Fatalf("ready Sandbox blocker = %q", view.Blocker)
+		t.Fatalf("ready Environment blocker = %q", view.Blocker)
 	}
 }
 

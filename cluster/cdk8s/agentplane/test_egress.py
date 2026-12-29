@@ -189,7 +189,7 @@ def test_caller_identity_approval_never_selects_service_authority(staging_manife
                 policy = entry["autoApprove"]
                 if "callerIdentity" in policy:
                     continue
-                approved = policy["actionsV2"]
+                approved = policy["actions"]
                 assert "*" not in approved
                 if "environments" in approved:
                     assert policy["executionProfileId"] == caller_profile

@@ -1,4 +1,4 @@
-// Deployment-published runtime offers and the templates deployment guidance applies to.
+// Deployment-published runtime offers and workspace guidance.
 // Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
 edition = "2023";
 
@@ -11,9 +11,10 @@ option go_package = "github.com/agentydragon/ducktape/agentplane/controlplane/en
 
 message Catalog {
   ModelCatalog models = 1 [(buf.validate.field).required = true];
-  map<string, TemplateRuntimeConfig> templates = 2;
-  // The same facts for Environments created from a spec instead of a template.
-  TemplateRuntimeConfig typed_specs = 3;
+  reserved 2;
+  reserved templates;
+  // Applies to every Environment.
+  EnvironmentRuntimeConfig typed_specs = 3;
 }
 
 // Configured model routes and the harnesses that can use them.
@@ -70,8 +71,8 @@ message ModelOption {
   string default_reasoning_effort = 4;
 }
 
-// Facts tied to one template actually rendered by deployment config. A missing path is unavailable guidance.
-message TemplateRuntimeConfig {
+// Facts the deployment's Environment setup establishes. A missing path is unavailable guidance.
+message EnvironmentRuntimeConfig {
   string workspace_root = 1;
   string workspace_provenance = 2 [(buf.validate.field).string = {
     in: ["DEPLOYMENT_CONFIG"]

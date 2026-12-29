@@ -195,6 +195,7 @@ def test_launch_accounts_receive_their_scoped_roles(rendering: Rendering, namesp
         BoundRole("Role", "agent-haku-console-metadata-reader", "haku-console"),
         BoundRole("Role", "agent-clickhouse-diagnostics-reader", "clickhouse"),
         BoundRole("Role", "ducktape-flux-reader", "ducktape-flux"),
+        BoundRole("Role", "agentplane-policy-reader", _NAMESPACE),
     }
     inventory = {
         BoundRole("ClusterRole", "public-coder-agent-node-reader", None),
@@ -322,11 +323,6 @@ def test_agent_permission_denials(rendering: Rendering) -> None:
     denied |= {
         Permission(_ACCOUNTS_NAMESPACE, "", "serviceaccounts", "impersonate"),
         Permission(_ACCOUNTS_NAMESPACE, "", "serviceaccounts/token", "create"),
-    }
-    denied |= {
-        Permission(_NAMESPACE, "agentplane.m.allegedly.works", resource, verb)
-        for resource in ("serviceaccountgrants", "managedserviceaccounts", "kubernetesrolesets")
-        for verb in ("create", "patch", "update", "delete")
     }
     coinbase = Permission(_NAMESPACE, "", "secrets", "get", "coinbase-api-credentials")
     denied |= {

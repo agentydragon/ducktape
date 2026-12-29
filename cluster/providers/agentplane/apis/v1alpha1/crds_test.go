@@ -81,8 +81,6 @@ func TestAdmission(t *testing.T) {
 		"actions":        object{"test_group": object{"names": []any{"test_action"}}},
 		"argumentSchema": object{"properties": object{"testArgument": object{"type": "string"}}, "required": []any{"testArgument"}},
 	}}
-	pod := object{"spec": object{"containers": []any{object{"name": "test-runtime", "image": "test-image:1"}}}}
-	volume := object{"name": "test-state", "claim": object{}, "layout": object{"type": "DirectoryTree"}}
 	for _, tc := range []struct {
 		kind           string
 		valid, invalid object
@@ -91,7 +89,6 @@ func TestAdmission(t *testing.T) {
 		{"StandingWorkloadRegistration", object{"identityName": "test-agent", "identityUid": "identity-uid"}, object{"identityName": ""}},
 		{"PolicySet", object{"grants": []any{action}}, object{"rules": []any{object{"type": "egress", "hosts": []any{"example.com"}}}}},
 		{"StoragePool", object{"kubernetes": object{"storageClass": "ssd"}, "ceilingBytes": int64(0)}, object{"kubernetes": object{"storageClass": "ssd"}, "ceilingBytes": int64(-1)}},
-		{"EnvironmentTemplate", object{"pod": pod, "stateVolume": volume}, object{"pod": pod, "vm": object{}, "stateVolume": volume}},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			a := admission{c, tc.kind}

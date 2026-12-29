@@ -7,7 +7,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1"
-	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/environmenttemplate"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/identity"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/policy"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/policyservice"
@@ -73,14 +72,10 @@ func run() error {
 			return err
 		}
 		defer environments.Close()
-		client := environmentpb.NewEnvironmentServiceClient(environments)
 		if settings.GetStoragePools() {
-			if err := storagepool.Setup(mgr, client); err != nil {
+			if err := storagepool.Setup(mgr, environmentpb.NewEnvironmentServiceClient(environments)); err != nil {
 				return err
 			}
-		}
-		if err := environmenttemplate.Setup(mgr, client); err != nil {
-			return err
 		}
 	}
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {

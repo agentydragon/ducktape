@@ -492,27 +492,10 @@ async def seed(server: KubernetesApiServer, policy: PolicyController, *, vmi_onl
 async def seed_vmi(server: KubernetesApiServer, policy: PolicyController, identity_uid: str) -> SeededEnvironment:
     site = await controller_site(server, policy, ENVIRONMENT_NAMESPACE)
     # envtest has no KubeVirt. Exercise the interval after VMI binding and before launcher Pod discovery.
-    template = env_pb.CreateEnvironmentTemplateRequest(name="vm")
-    template.spec.update(
-        {
-            "vm": {
-                "template": {
-                    "spec": {
-                        "domain": {"devices": {"disks": [{"name": "root"}]}},
-                        "volumes": [{"name": "root", "containerDisk": {"image": "example.invalid/guest:v1"}}],
-                    }
-                }
-            },
-            "stateVolume": {
-                "name": "state",
-                "layout": {"type": "DirectoryTree"},
-                "claim": {"accessModes": ["ReadWriteOnce"], "resources": {"requests": {"storage": "1Gi"}}},
-            },
-        }
-    )
-    await site.service.CreateEnvironmentTemplate(template, timeout=10)
     environment = await site.service.CreateEnvironment(
-        env_pb.CreateEnvironmentRequest(name=ENVIRONMENT_A, template=template.name, acting_identity_uid=identity_uid),
+        env_pb.CreateEnvironmentRequest(
+            name=ENVIRONMENT_A, spec=await site.vm_spec(), acting_identity_uid=identity_uid
+        ),
         timeout=10,
     )
     owner = policy_service_pb2.WorkloadRegistrationOwner(

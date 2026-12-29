@@ -542,44 +542,6 @@ spec:
                     name: crossplane_synced_generation
               - groupVersionKind:
                   group: agentplane.m.allegedly.works
-                  kind: EnvironmentTemplate
-                  version: v1alpha1
-                labelsFromPath:
-                  name:
-                    - metadata
-                    - name
-                  namespace:
-                    - metadata
-                    - namespace
-                  paused:
-                    - metadata
-                    - annotations
-                    - crossplane.io/paused
-                metrics:
-                  - each:
-                      gauge:
-                        path:
-                          - metadata
-                          - generation
-                      type: Gauge
-                    help: Desired generation of a Crossplane managed resource.
-                    name: crossplane_generation
-                  - each:
-                      gauge:
-                        labelsFromPath:
-                          status:
-                            - status
-                        path:
-                          - status
-                          - conditions
-                          - "[type=Synced]"
-                        valueFrom:
-                          - observedGeneration
-                      type: Gauge
-                    help: Generation reported in the Crossplane Synced condition.
-                    name: crossplane_synced_generation
-              - groupVersionKind:
-                  group: agentplane.m.allegedly.works
                   kind: StandingWorkloadRegistration
                   version: v1alpha1
                 labelsFromPath:
@@ -906,13 +868,6 @@ spec:
               - agentplane.m.allegedly.works
             resources:
               - policybindings
-            verbs:
-              - list
-              - watch
-          - apiGroups:
-              - agentplane.m.allegedly.works
-            resources:
-              - environmenttemplates
             verbs:
               - list
               - watch

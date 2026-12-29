@@ -8,9 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -36,23 +34,8 @@ func NewRecords(t *testing.T) Records {
 	return Records{store: store, db: db}
 }
 
-// SeedTemplate creates the Pod template a fixture's Environments start from.
-func (r Records) SeedTemplate(t *testing.T, name string) {
-	t.Helper()
-	spec := &templatespec.EnvironmentTemplateSpec{
-		Pod: &corev1.PodTemplateSpec{Spec: corev1.PodSpec{
-			Containers: []corev1.Container{{Name: "test", Image: "test.invalid/runner"}},
-		}},
-		StateVolume: templatespec.StateVolume{Name: "state", Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}},
-	}
-	if _, err := r.store.CreateTemplate(t.Context(), name, spec, nil); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // SeedSpec supplies the desired and observed state an Environment fixture starts with.
 type SeedSpec struct {
-	Template           string
 	Identity           *identitypb.Identity
 	Running            bool
 	WakeOnSend         bool
@@ -62,10 +45,16 @@ type SeedSpec struct {
 // Seed writes an Environment for a test standing in for the Environment Controller.
 func (r Records) Seed(t *testing.T, name types.NamespacedName, spec SeedSpec) *identitypb.EnvironmentTarget {
 	t.Helper()
+	podSpec := recordstoretesting.NewPodSpec(t, r.store, name.Namespace)
+	backend, err := environmentapi.ParseBackend(podSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
 	environment := &environmentapi.Environment{
 		Namespace: name.Namespace, Name: name.Name,
 		Spec: environmentapi.EnvironmentSpec{
-			Template: spec.Template, Running: spec.Running, WakeOnSend: spec.WakeOnSend,
+			WorkspaceVolumeUID: podSpec.GetWorkspace().GetVolumeUid(), HarnessStoreUID: podSpec.GetHarnessStoreUid(), Backend: backend,
+			Running: spec.Running, WakeOnSend: spec.WakeOnSend,
 			Identity: &environmentapi.IdentityRef{Name: spec.Identity.GetName(), UID: spec.Identity.GetUid()},
 		},
 	}
@@ -74,9 +63,6 @@ func (r Records) Seed(t *testing.T, name types.NamespacedName, spec SeedSpec) *i
 	}
 	if err := r.store.Create(t.Context(), environment); err != nil {
 		t.Fatal(err)
-	}
-	if environment.Spec.TemplateUID == "" {
-		t.Fatalf("seed Environment %s: template %q was not seeded", name, spec.Template)
 	}
 	if generation := spec.IdleWakeGeneration; generation != nil {
 		environment.Status = environmentapi.EnvironmentStatus{

@@ -1,5 +1,5 @@
-// Package environmentinventory is the Dispatcher's view of Sandboxes, read from EnvironmentService: a watched inventory
-// for ordinary delivery work, and uncached reads wherever an answer authorizes work or ends a Sandbox's Sessions.
+// Package environmentinventory is the Dispatcher's view of Environments, read from EnvironmentService: a watched inventory
+// for ordinary delivery work, and uncached reads wherever an answer authorizes work or ends an Environment's Sessions.
 package environmentinventory
 
 import (
@@ -27,7 +27,7 @@ import (
 // finishes well inside the unary call timeout.
 const listPage = 25
 
-// Inventory follows WatchEnvironments as a Sandbox catalog. Like an informer, it keeps the last complete view while
+// Inventory follows WatchEnvironments as an Environment catalog. Like an informer, it keeps the last complete view while
 // its stream reconnects, and a new stream's snapshot replaces that view.
 type Inventory struct {
 	environments Source
@@ -145,7 +145,7 @@ func check(environment *environmentpb.EnvironmentDescriptor) error {
 	return nil
 }
 
-// replace installs a complete snapshot and hands the watchers every Sandbox it changed, added or no longer lists.
+// replace installs a complete snapshot and hands the watchers every Environment it changed, added or no longer lists.
 func (i *Inventory) replace(view map[string]*environmentpb.EnvironmentDescriptor) {
 	i.mu.Lock()
 	var changed []dispatcher.EnvironmentKey
@@ -212,7 +212,7 @@ func sameEnvironment(left, right *environmentpb.EnvironmentDescriptor) bool {
 	return proto.Equal(left, right)
 }
 
-// WatchEnvironments hands enqueue every Sandbox already in a completed view, then each later add, update and removal,
+// WatchEnvironments hands enqueue every Environment already in a completed view, then each later add, update and removal,
 // including those a reconnect's snapshot finds.
 func (i *Inventory) WatchEnvironments(enqueue func(dispatcher.EnvironmentKey)) (func(), error) {
 	i.mu.Lock()
@@ -254,7 +254,7 @@ func (i *Inventory) isSynced() bool {
 // The watched view does not establish liveness or grant access.
 func (i *Inventory) LookupEnvironmentName(uid string) (string, bool, error) {
 	if !i.isSynced() {
-		return "", false, errors.New("Sandbox inventory is not synchronized")
+		return "", false, errors.New("Environment inventory is not synchronized")
 	}
 	i.mu.Lock()
 	defer i.mu.Unlock()
@@ -277,7 +277,7 @@ type Watched struct{ *Inventory }
 
 func (i Watched) GetEnvironmentSnapshot(_ context.Context, uid string) (dispatcher.EnvironmentSnapshot, bool, error) {
 	if !i.isSynced() {
-		return dispatcher.EnvironmentSnapshot{}, false, errors.New("Sandbox inventory is not synchronized")
+		return dispatcher.EnvironmentSnapshot{}, false, errors.New("Environment inventory is not synchronized")
 	}
 	i.mu.Lock()
 	defer i.mu.Unlock()
@@ -290,7 +290,7 @@ func (i Watched) GetEnvironmentSnapshot(_ context.Context, uid string) (dispatch
 
 func (i *Inventory) ListEnvironments(context.Context) ([]dispatcher.EnvironmentSnapshot, error) {
 	if !i.isSynced() {
-		return nil, errors.New("Sandbox inventory is not synchronized")
+		return nil, errors.New("Environment inventory is not synchronized")
 	}
 	i.mu.Lock()
 	defer i.mu.Unlock()
@@ -337,7 +337,7 @@ func (i *Inventory) EnvironmentExists(ctx context.Context, environment dispatche
 	return found, err
 }
 
-// GetExecutionIdentity returns the exact Identity bound to the Sandbox, if still live.
+// GetExecutionIdentity returns the exact Identity bound to the Environment, if still live.
 func (i *Inventory) GetExecutionIdentity(ctx context.Context, snapshot dispatcher.EnvironmentSnapshot) (*identitypb.Identity, bool, error) {
 	environment, found, err := i.GetEnvironment(ctx, snapshot)
 	if err != nil || !found || environment.GetObservedState().GetDeletionRequestedAt() != nil {
@@ -353,7 +353,7 @@ func (i *Inventory) GetExecutionIdentity(ctx context.Context, snapshot dispatche
 	// the incarnation the UID names.
 	name, found, err := i.identities.GetIdentityName(ctx, environment.GetIdentityUid())
 	if err != nil {
-		return nil, false, fmt.Errorf("read Sandbox Identity: %w", err)
+		return nil, false, fmt.Errorf("read Environment Identity: %w", err)
 	}
 	if !found || name == "" || name != environment.GetIdentityName() {
 		return nil, false, nil
@@ -361,7 +361,7 @@ func (i *Inventory) GetExecutionIdentity(ctx context.Context, snapshot dispatche
 	return &identitypb.Identity{Name: name, Uid: environment.GetIdentityUid()}, true, nil
 }
 
-// CurrentEnvironmentUIDs lists every Sandbox afresh through EnvironmentService, never the watched view: an older list
+// CurrentEnvironmentUIDs lists every Environment afresh through EnvironmentService, never the watched view: an older list
 // cannot justify a permanent deletion fence.
 func (i *Inventory) CurrentEnvironmentUIDs(ctx context.Context) (map[string]struct{}, error) {
 	result := map[string]struct{}{}
@@ -397,9 +397,9 @@ func (i *Inventory) environmentSnapshot(environment *environmentpb.EnvironmentDe
 		ReadyDetail:    fmt.Sprintf("Readiness=%s/%s: %s", readiness.GetState(), readiness.GetReason(), readiness.GetDetail()),
 	}
 	if readiness.GetState() != environmentpb.ReadinessState_READINESS_STATE_READY {
-		view.Blocker = "sandbox_not_ready"
+		view.Blocker = "environment_not_ready"
 		if state.GetOperatingMode() == environmentpb.OperatingMode_OPERATING_MODE_SUSPENDED && state.GetStopStage() == string(observedstate.StopStageStopped) {
-			view.Blocker = "sandbox_suspended"
+			view.Blocker = "environment_suspended"
 		}
 	}
 	return view

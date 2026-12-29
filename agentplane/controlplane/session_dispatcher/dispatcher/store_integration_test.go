@@ -226,7 +226,7 @@ func TestDeletedEnvironmentRetainsSessionsAndSettlesUnfinishedMaterialization(t 
 			t.Fatalf("retained Session %d: %+v %v", i, row, err)
 		}
 		if state.before == store.SessionWaitingState || state.before == store.SessionInProgressState {
-			if row.Reason != "sandbox_deleted" {
+			if row.Reason != "environment_deleted" {
 				t.Fatalf("unfinished Session reason %d = %q", i, row.Reason)
 			}
 		} else if row.Reason != "prior evidence" {
@@ -992,7 +992,7 @@ func TestCentralCommandsAndInterruptIgnoreExecutorReadiness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	environment, _, _ := (oneEnvironment{blocker: "sandbox_suspended"}).GetEnvironmentSnapshot(ctx, environmentUID)
+	environment, _, _ := (oneEnvironment{blocker: "environment_suspended"}).GetEnvironmentSnapshot(ctx, environmentUID)
 	worker := &DeliveryWorker{Store: queueStore}
 	worker.init()
 	defer worker.queue.ShutDown()
@@ -1003,7 +1003,7 @@ func TestCentralCommandsAndInterruptIgnoreExecutorReadiness(t *testing.T) {
 	if ready, err := worker.prepareDispatch(ctx, row, environment, deliveryOwner); err != nil || !ready {
 		t.Fatalf("central command readiness %v %v", ready, err)
 	}
-	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: oneEnvironment{blocker: "sandbox_suspended"}}
+	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: oneEnvironment{blocker: "environment_suspended"}}
 	result, err := service.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{CommandId: "central-interrupt", SessionId: opening.SessionID, TurnId: "active-turn"})
 	if err != nil || result.GetDispatch().GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER {
 		t.Fatalf("central interrupt: %v %v", result, err)
@@ -1013,7 +1013,7 @@ func TestCentralCommandsAndInterruptIgnoreExecutorReadiness(t *testing.T) {
 func TestCentralSessionUsesConfiguredSampler(t *testing.T) {
 	ctx := admitted(t)
 	queueStore := testStore(t, 3)
-	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: oneEnvironment{blocker: "sandbox_suspended"}, CentralTarget: &dispatcherconfig.CentralSampler{Target: proto.String("configured")}}
+	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: oneEnvironment{blocker: "environment_suspended"}, CentralTarget: &dispatcherconfig.CentralSampler{Target: proto.String("configured")}}
 	request := &dispatcherpb.CreateSessionRequest{
 		SessionId: uuid.NewString(), Identity: testExecutionIdentity(),
 		Spec: &sessionpb.SessionSpec{
@@ -1320,7 +1320,7 @@ func TestSessionOutcomesFenceQueuedWork(t *testing.T) {
 						t.Fatal(err)
 					}
 					// A later suspended environment must not cause wake or redelivery.
-					environment.Blocker, environment.WakeOnSend = "sandbox_suspended", true
+					environment.Blocker, environment.WakeOnSend = "environment_suspended", true
 					worker.Catalog = testCatalog{environment: environment}
 				}
 				wake := &scriptedWake{}

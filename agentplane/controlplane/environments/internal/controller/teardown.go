@@ -36,7 +36,6 @@ func (r *KubernetesBackend) teardown(ctx context.Context, environment *environme
 		blocked = deleting("Pod", w.pod.Name)
 	}
 	if w.vm != nil {
-		// The VM's DataVolumes, the VM-local workspace among them, go with it.
 		if err := r.deleteIfLive(ctx, w.vm); err != nil {
 			return nil, err
 		}

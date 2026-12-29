@@ -9,7 +9,6 @@ go_library(
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/policy/api:policy_service_go_proto",
         "//cluster/providers/agentplane/apis/v1alpha1",
-        "//cluster/providers/agentplane/internal/environmenttemplate",
         "//cluster/providers/agentplane/internal/identity",
         "//cluster/providers/agentplane/internal/policy",
         "//cluster/providers/agentplane/internal/policyservice",

@@ -13,8 +13,9 @@ The standalone [Runtime Gateway](../../runtime_gateway/SPEC.md) serves HarnessHo
 [`client/`](client/) holds the packages other components import: `reference` (the names and metadata that refer to an
 Environment), `access` (environment lifecycle rules) and `observedstate` (the descriptor's suspension values).
 
-The controller reconciles each Environment record into state and optional workspace
-PVCs. While the Environment runs, its template selects a Pod or KubeVirt VM running as the Identity named in the spec.
+The controller reconciles each Environment record. While the Environment runs, its
+[spec](internal/service/SPEC.md#environment-specs) selects a Pod or KubeVirt VM running as the acting Identity, with the
+Environment's HarnessStore and workspace Volumes attached.
 Contract: [`SPEC.md`](SPEC.md). Requesters write Environment desired state through EnvironmentService; this
 controller reconciles each Environment and owns its status. Each runner serves mTLS on its workload network, and the Environments proxy connects to the
 current incarnation using its per-incarnation certificate. The Environment owner binds the workload and boot directly with a narrow SVID, then uses [matching gateway observations](../../runtime_gateway/SPEC.md#controller-lifecycle). Proxy watches cannot replace the binding. History and telemetry
@@ -39,7 +40,7 @@ binds the record to the Pod or VMI it started, and publishes that incarnation on
 accepted it. See [authentication and cutover](../../docs/runner_control.md#authentication-and-incarnation-binding).
 The issued Secret permits both server auth for Runner control and client auth for the egress
 sidecar's separately selected mTLS proxy hop. Pod projections go to Runtime and, when present,
-egress-sidecar; runtime-only custom templates remain supported. Workload containers do not mount
+egress-sidecar. Workload containers do not mount
 it. For a KubeVirt launcher relay, admission checks the record's accepted binding against the
 current VMI before mounting that Secret into the sidecar; it does not mount it into a workload
 container.
@@ -51,12 +52,10 @@ everything else the controller does is unaffected.
 A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) controller:
 
 - [`environmentapi`](environmentapi/types.go) contains the Environment record and scheme, with Bazel
-  visibility limited to Environments. Crossplane compiles the [template schema](templatespec/types.go)
-  against its own Kubernetes dependencies. Bazel runs the pinned `controller-gen` and Go SDK to
+  visibility limited to Environments. Bazel runs the pinned `controller-gen` and Go SDK to
   generate deep-copy methods from declared inputs.
 - [`controller.go`](internal/controller/controller.go): one reconcile per `Environment`. Its VM, VMI, ConfigMap,
-  Pods and state and workspace PVCs (by the Environment label) map back to it; a template's record store notice
-  ([`templates.go`](internal/controller/templates.go)) retries the Environments naming it, and an Identity change
+  and Pods (by the Environment label) map back to it, and an Identity change
   retries every Environment. A start waiting for its credential retries until PolicyService reports it issued.
   Every object the controller makes for an Environment also carries the Environment's UID label (`agentplane.allegedly.works/sandbox-uid`), which names its
   Environment without an owner reference or the name.
@@ -71,8 +70,8 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
   The controller reads those objects and applies its closed outcomes, with VM writes in `vm.go`,
   Pod replacement through the existing delete path and credential binding in the final status write.
 - [`environment_runtime_credential.go`](internal/controller/environment_runtime_credential.go): credential mounts.
-- [`state_volume.go`](internal/controller/state_volume.go): the state layout contract, PVC creation record and identity binding.
-- [`workspace.go`](internal/controller/workspace.go): workspace layout validation, its PVC creation record and persisted claim binding.
+- [`setup.go`](internal/controller/setup.go): Agentplane's own Pod or VM setup, read from its ConfigMap at each start.
+- [`attached_volumes.go`](internal/controller/attached_volumes.go): the checks on an Environment's Volumes before a start.
 - [`identity.go`](internal/controller/identity.go): the live `Identity` gate and object reads for credential subject decisions.
   A retained legacy credential without an Identity is revoked before
   the next start; a running incarnation with one is replaced.
@@ -85,8 +84,7 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
   still grants `list`/`watch` on those kinds.
 
 Ordinary child resources use narrow server-side apply updates after an uncached ownership
-check. Creation is exclusive, so a same-name collision cannot adopt a foreign resource. PVCs
-retain their creation records and are never reapplied from a changed template.
+check. Creation is exclusive, so a same-name collision cannot adopt a foreign resource.
 
 ## Upgrading Environments with legacy launch scripts
 
@@ -111,9 +109,9 @@ Deploy the release containing only the writer change first. Before deploying
    even when the database already reports 36. The migration lock serializes startup
    migrations, but serving replicas can keep writing.
 2. No live or restartable Runtime can send the retired `Bootstrap` blocker. Check the
-   runner disk in active Pods, VM instances and saved templates against
+   runner disk in active Pods, VM instances and the Pod and VM setup against
    [the retirement change](https://github.com/agentydragon/ducktape/pull/28254).
-   A new template alone does not replace an existing runner. Let any active script
+   A new image alone does not replace an existing runner. Let any active script
    finish before replacement. The new controller rejects snapshots with that blocker.
 3. The previous controller has reconciled all records, including stopped Environments.
    Verify [the stored inventory](../../plans/migration_census.md#retired-environment-bootstrap)
@@ -137,7 +135,7 @@ The database retains the existing metadata encoding for labels and annotations, 
 The Environment Controller reconciles desired state and owns status. EnvironmentService reads
 [exact Environment incarnations and Identity bindings](internal/environmentreader/reader.go)
 and serves the canonical `EnvironmentDescriptor` through get, list and watch.
-[Management RPCs](internal/service/management.go) provide template listing,
+[Management RPCs](internal/service/management.go) provide
 idempotent creation and [guarded updates](internal/service/management/access.go)
 for suspension, deletion and policy changes.
 
@@ -159,45 +157,9 @@ nullable Session IDs.
 `spec.inboxTags` are plain strings with no backing object; a `session_inbox_access` rule targeting
 one covers every Environment holding it ([messages](../../subscriptions/docs/agents/messages.md)).
 
-Kubebuilder markers on [`EnvironmentTemplateSpec`](templatespec/types.go) shape
-`spec.forProvider` in Crossplane's `EnvironmentTemplate` CRD. The
-[admission test](templatespec/test_template_admission.py) exercises the generated CEL
-rules on a real API server. Bound every list a rule iterates or sits under with `MaxItems` to stay
-within the server's cost budget.
-
 For integration tests, [`EnvironmentCluster`](testing/environmentcluster/kubernetes.py) seeds a running Environment in the
 Environments database and its Pod on an envtest API server.
 [Namespace helpers](testing/environmentcluster/environment_namespace.py) provide shared Kubernetes fixture operations.
-
-## Rolling out EnvironmentTemplate fields
-
-During the `runtimeVolume` rollout, a CEL rule read a missing field and blocked status
-updates on existing declarations. Once the manifests supplied the field, older Sessions
-replicas rejected it as unknown. All four templates still showed `Ready=True` while
-`Synced=False`. A new start uses the saved spec for the pinned UID, so a failed update
-can leave it on an older image or mount layout.
-
-For a field that changes how an Environment starts, split the rollout at these checks:
-
-1. **Deploy readers first.** Teach [EnvironmentService](internal/service/templates.go)
-   and the record store to accept the new field and keep the current declarations usable.
-   Leave writers on the existing shape. Test both shapes through the template RPC and
-   readback. Wait for every Sessions replica to run the new reader.
-2. **Expand admission.** Ship the provider and generated CRD with the field optional.
-   Guard CEL access with `has()` and validate supplied values. In the
-   [admission test](templatespec/test_template_admission.py), install the previous
-   declaration before upgrading the CRD. Check a status update on that object, a valid
-   new spec and rejection of an invalid value. Verify the installed CRD and provider.
-3. **Update writers.** Publish any required guest images and launcher first. Change
-   the rendered declarations in place. For each UID, check `Synced=True` and
-   `Ready=True` after the change and compare the saved fields and image references
-   with the desired spec. For storage changes, check the effective mounts and a restart
-   on the retained volumes before requiring the field or retiring the old reader.
-
-If a check fails, stop advancing. While both forms work, revert declarations and paired
-image pins together and verify saved specs before rolling readers back. If the field is
-already required, restore compatible admission first. Recreating a template under the
-same name breaks existing Environment UID bindings.
 
 ## Running
 
@@ -206,6 +168,7 @@ runs Environments and Sessions in one process. CI publishes the image as `agentp
 The [Environments construct](../../../cluster/cdk8s/agentplane/environment_controller.py) mounts
 the YAML settings at `AGENTPLANE_ENVIRONMENTS_CONFIG_FILE`. The process validates them against
 [`config.proto`](config.proto) alongside the Sessions configuration.
+`environment_pod.py` and `environment_vm.py` beside it render the Pod and VM setup the controller reads at each start.
 
 At startup the controller discovers whether the cluster serves KubeVirt's API and only then watches
 VirtualMachines and VMIs. Without that API, VM Environments report `Running=False` with reason
@@ -293,24 +256,6 @@ the table holds when the LISTEN connection drops or returns. The Runtime proxy r
 the rows too, with no Environment informer: it reconciles an Environment's Runtime observer when its row's
 notice arrives, and every recorded Environment when the LISTEN connection drops or returns. Its Pods and
 KubeVirt objects stay informer reads. A replica is not ready while that connection is down.
-
-The record store also holds the templates Environments name, as `environment_template` rows written through
-EnvironmentService's template RPCs by the services in `environment_service.template_writers`
-([service README](internal/service/README.md)): in staging the Crossplane provider, in the system tests the
-fixture's stand-in for it. A new Environment resolves its template name once in the same transaction that writes its
-row, and stores that UID in `sandbox_record.template_uid`. If the name is absent, the row stays unresolved. Once
-created, the template name and UID are immutable together: retries and spec, status, or deletion writes do not
-resolve the name again. An unresolved reference stays unresolved if a template later takes the name.
-
-At each start the controller reads the live spec by the recorded UID. In-place template edits take effect at the
-next start. A deleted template makes the next start report `TemplateNotFound`, even if its name is reused. An
-existing workload keeps its rendered spec. The controller uses the display name to route
-`environment_template_changes` notifications. After a LISTEN gap it queues every Environment in one namespace scan, including
-those whose template disappeared during the gap.
-`ListEnvironmentTemplates` lists the live template names.
-
-A legacy backfill could only resolve names present at migration time. A pin from that backfill
-cannot prove historical template identity. An unresolved or deleted UID yields `TemplateNotFound`.
 
 ## Reconciliation and handoff
 
@@ -409,12 +354,3 @@ The browser reads runtime process and lifecycle evidence via
 `EnvironmentService.GetRuntimeDiagnostics` over Connect. App forwards the request over its
 existing gRPC connection with the App service SVID. The Controller needs no HTTP listener.
 See the [diagnostic contract](SPEC.md#live-runtime-diagnostics).
-
-## Retiring the experimental backend
-
-Before upgrading, stop submissions for Firecracker templates. Use the previous
-controller to retire their Environments, wait for launcher and storage teardown,
-then remove the templates. Verify there are no remaining templates with
-`backend = 'firecracker'` in `environment_template` before switching controllers.
-There is no cold-start conversion of a checkpoint to a Pod or VM. See the
-[archived design](../../x/firecracker/README.md) for the storage constraints.

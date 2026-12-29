@@ -158,7 +158,7 @@ func (c Config) run(ctx context.Context, ready chan<- EnvironmentAPI) error {
 		WithWriter: (&writerGate{namespace: s.GetNamespace(), locks: locks, timeout: writerTimeout}).run, Workers: workers, RepairInterval: claims.SyncInterval(),
 		Ownership: controller.Ownership{Holder: owner, Duration: ownership.AsDuration()},
 		Quiescer:  gateway, States: states, Credentials: credentials, RegistrationWatch: policyClient, Identities: identities, Claims: claims, Now: time.Now,
-		Templates: records, Rows: records, PodSetup: s.GetPodSetupConfigMap(), VMSetup: s.GetVmSetupConfigMap(),
+		Rows: records, PodSetup: s.GetPodSetupConfigMap(), VMSetup: s.GetVmSetupConfigMap(),
 	}
 	if err := reconciler.SetupWithManager(mgr); err != nil {
 		return err

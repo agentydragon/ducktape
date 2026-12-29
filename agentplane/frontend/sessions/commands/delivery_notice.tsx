@@ -8,7 +8,13 @@ import {
   type Dispatch,
   type DispatchWorksetItem,
 } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
-import { CommandProgress, receiptProgressStage, waitingReasonLabel, type CommandSubject } from "./command_progress";
+import {
+  CommandProgress,
+  deliveryReasonLabel,
+  receiptProgressStage,
+  waitingReasonLabel,
+  type CommandSubject,
+} from "./command_progress";
 import { noticeKey, type NoticeAttention } from "./command_notice_attention";
 import { readFullDispatchReason, type ReadDispatchReceipts, type ReasonLookup } from "./dispatch_workset";
 
@@ -109,7 +115,7 @@ function useReceiptReason(readReceipts: ReadDispatchReceipts, item: DispatchWork
   };
   const fullReason = result && "reason" in result ? result.reason : undefined;
   const message = fullReason ?? item.reason;
-  const reason = message === "sandbox_deleted" ? "Environment was deleted" : message;
+  const reason = deliveryReasonLabel(message);
   const showFullReason = item.reasonTruncated && fullReason === undefined;
 
   return {

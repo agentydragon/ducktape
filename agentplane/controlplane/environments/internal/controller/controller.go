@@ -18,7 +18,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/kubeobserve"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecredentials"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
@@ -39,8 +38,8 @@ import (
 )
 
 const (
-	// On the Pod or VirtualMachine: the JSON of the spec rendered from the template when it was
-	// created or last started, so it can be diffed against what the template renders now. The
+	// On the Pod or VirtualMachine: the JSON of the spec rendered from the setup when it was
+	// created or last started, so it can be diffed against what the setup renders now. The
 	// integration app reads this annotation to show the rendered workload differences.
 	RenderedSpecAnnotation = "agentplane.allegedly.works/rendered-spec"
 
@@ -55,7 +54,7 @@ const (
 	runtimeDisconnectGrace = time.Minute
 )
 
-// Reconciler converges one Environment at a time: its state PVC, its Pod or VirtualMachine, and its
+// Reconciler converges one Environment at a time: its Pod or VirtualMachine, and its
 // Running condition.
 //
 // +kubebuilder:object:generate=false
@@ -84,8 +83,6 @@ type Reconciler struct {
 	Now func() time.Time
 	// Rows holds the Environment records (records.go); required, listening, and with Namespace.
 	Rows *recordstore.Store
-	// Templates holds the templates Environments name; required.
-	Templates TemplateRecords
 	// PodSetup is the ConfigMap in Namespace with Agentplane's part of an Environment Pod (kubernetessetup); required.
 	PodSetup string
 	// VMSetup is the same for a VM; empty where VMs are unavailable.
@@ -94,11 +91,8 @@ type Reconciler struct {
 	idle idleTimers
 }
 
-// StateVolumeName is the Environment's state PVC.
+// StateVolumeName is the state PVC of an Environment being deleted since before it could attach a harness store.
 func StateVolumeName(environment string) string { return environment + "-state" }
-
-// WorkspaceVolumeName is the Environment's retained workspace PVC.
-func WorkspaceVolumeName(environment string) string { return environment + "-workspace" }
 
 // unready is why the Environment cannot run; its reason and message go on the Running condition.
 //
@@ -124,8 +118,6 @@ func (u *unready) retryAfterOrZero() time.Duration {
 //
 // +kubebuilder:object:generate=false
 type workload struct {
-	// Use one template snapshot for claim selection and the new incarnation it will serve.
-	template *recordstore.Template
 	pod      *corev1.Pod
 	vm       *kubevirtv1.VirtualMachine
 	vmi      *kubevirtv1.VirtualMachineInstance
@@ -189,7 +181,7 @@ func (r *Reconciler) reconcileOwned(ctx context.Context, environment *environmen
 		return ctrl.Result{}, err
 	}
 	r.trackRuntime(environment, w)
-	blocked, err := r.ensureStateVolume(ctx, environment, &w)
+	blocked, err := r.checkStateVolume(ctx, environment)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -259,7 +251,7 @@ func (r *Reconciler) finalize(ctx context.Context, environment *environmentapi.E
 	if needsQuiesce {
 		var blocked *unready
 		if environment.Spec.HarnessStoreUID != "" {
-			if blocked, err := r.ensureStateVolume(ctx, environment, &w); blocked != nil || err != nil {
+			if blocked, err := r.checkStateVolume(ctx, environment); blocked != nil || err != nil {
 				return w, blocked, err
 			}
 		}
@@ -444,69 +436,13 @@ func (r *KubernetesBackend) stateVolume(ctx context.Context, environment *enviro
 	return r.claim(ctx, environment, stateClaimName(environment))
 }
 
-// claimConflict is why the Environment cannot use a PVC of its name: it is another's, or going.
-func claimConflict(pvc *corev1.PersistentVolumeClaim, environment *environmentapi.Environment, reason string) *unready {
-	if ownedBy(pvc, environment) && pvc.DeletionTimestamp.IsZero() {
-		return nil
-	}
-	return &unready{reason: reason, message: fmt.Sprintf("PVC %s belongs to another Environment or is being deleted", pvc.Name)}
-}
-
-func (r *Reconciler) template(ctx context.Context, environment *environmentapi.Environment) (*recordstore.Template, *unready, error) {
-	if backend := environment.Spec.Backend; backend != nil {
-		return r.typedTemplate(ctx, environment.Namespace, backend)
-	}
-	if environment.Spec.TemplateUID == "" {
-		return nil, &unready{reason: "TemplateNotFound", message: fmt.Sprintf("Environment has no recorded UID for template %s", environment.Spec.Template)}, nil
-	}
-	template, err := r.Templates.TemplateByUID(ctx, environment.Spec.TemplateUID)
-	if errors.Is(err, recordstore.ErrTemplateNotFound) {
-		return nil, &unready{reason: "TemplateNotFound", message: fmt.Sprintf("template %s (UID %s) not found", environment.Spec.Template, environment.Spec.TemplateUID)}, nil
-	}
-	if err != nil {
-		return nil, nil, err
-	}
-	if blocked := validTemplate(&template); blocked != nil {
-		return nil, blocked, nil
-	}
-	return &template, nil, nil
-}
-
-// validTemplate is the condition a template that cannot start an Environment holds it in, or nil.
-func validTemplate(template *recordstore.Template) *unready {
-	err := templatespec.ValidateTemplateSpec(&template.Spec)
-	var layout *templatespec.VolumeLayoutError
-	switch {
-	case err == nil:
-		return nil
-	case errors.As(err, &layout):
-		return layoutMismatch(layout.Message)
-	default:
-		return &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s: %s", template.Name, err)}
-	}
-}
-
 // converge starts a Pod or VM for an Environment that is to run and has none, unless gate says why not
 // yet, and stops the one of an Environment that is not. A running incarnation keeps its kind and spec
-// whatever the template now says. It returns the workload the Environment now has.
+// whatever the setup now says. It returns the workload the Environment now has.
 func (r *Reconciler) converge(ctx context.Context, environment *environmentapi.Environment, w workload, running bool, gate *unready) (workload, *unready, error) {
-	template := w.template
-	decide := func() workloadDecision {
-		return decideWorkload(environment, w, running, gate, template, r.Kube.kubeVirt)
-	}
-	d := decide()
-	if d.action == loadTemplate {
-		var blocked *unready
-		var err error
-		template, blocked, err = r.template(ctx, environment)
-		if blocked != nil || err != nil {
-			return w, blocked, err
-		}
-		d = decide()
-	}
-	// Use the same template snapshot for checkpoint safety, storage and rendering.
+	d := decideWorkload(environment, w, running, gate, r.Kube.kubeVirt)
 	if d.checkWorkspace {
-		if blocked, err := r.ensureWorkspaceVolume(ctx, environment, template); blocked != nil || err != nil {
+		if blocked, err := r.checkWorkspaceVolume(ctx, environment); blocked != nil || err != nil {
 			return w, blocked, err
 		}
 	}
@@ -525,22 +461,25 @@ func (r *Reconciler) converge(ctx context.Context, environment *environmentapi.E
 			return w, nil, err
 		}
 		return w, d.status, nil
-	case removeHaltedVM:
-		if err := r.Kube.deleteIfLive(ctx, w.vm); err != nil {
-			return w, nil, err
-		}
-		return w, d.status, nil
 	case launchVM:
-		return r.Kube.startVM(ctx, environment, w, template)
+		setup, blocked, err := r.vmSetup(ctx, environment.Namespace)
+		if blocked != nil || err != nil {
+			return w, blocked, err
+		}
+		return r.Kube.startVM(ctx, environment, w, setup)
 	case launchPod:
-		return r.startPod(ctx, environment, w, template)
+		return r.startPod(ctx, environment, w)
 	default:
 		return w, nil, fmt.Errorf("unexpected workload action %d", d.action)
 	}
 }
 
-func (r *Reconciler) startPod(ctx context.Context, environment *environmentapi.Environment, w workload, template *recordstore.Template) (workload, *unready, error) {
-	pod, blocked, err := r.Kube.createPod(ctx, environment, template, w.credential)
+func (r *Reconciler) startPod(ctx context.Context, environment *environmentapi.Environment, w workload) (workload, *unready, error) {
+	setup, blocked, err := r.podSetup(ctx, environment.Namespace, environment.Spec.Backend.KubernetesPod)
+	if blocked != nil || err != nil {
+		return w, blocked, err
+	}
+	pod, blocked, err := r.Kube.createPod(ctx, environment, setup, w.credential)
 	if blocked != nil || err != nil {
 		return w, blocked, err
 	}
@@ -566,31 +505,26 @@ func renderedSpec(spec any) string {
 	return string(encoded)
 }
 
-// render is the template's Pod for this Environment, with the state volume filled in. It runs as the
-// namespace's default account with no ServiceAccount token mounted: the template's own projections,
+// render is the setup's Pod for this Environment, with its Volumes filled in. It runs as the
+// namespace's default account with no ServiceAccount token mounted: the setup's own projections,
 // such as its egress sidecar's, are all it gets.
-func render(environment *environmentapi.Environment, template *recordstore.Template, credential requester.Issued) (*corev1.Pod, *unready) {
-	if blocked := validTemplate(template); blocked != nil {
-		return nil, blocked
-	}
-	podTemplate := template.Spec.Pod
-	spec := podTemplate.Spec.DeepCopy()
-	type managedVolume struct{ name, claim string }
-	managed := []managedVolume{{template.Spec.StateVolume.Name, stateClaimName(environment)}}
-	if workspace := template.Spec.WorkspaceVolume; workspace != nil {
-		managed = append(managed, managedVolume{workspace.Name, workspaceClaimName(environment)})
+func render(environment *environmentapi.Environment, setup *corev1.PodTemplateSpec, credential requester.Issued) (*corev1.Pod, *unready) {
+	spec := setup.Spec.DeepCopy()
+	managed := []struct{ name, claim string }{
+		{setupStateVolume, environment.Status.Volumes.State.Name},
+		{setupWorkspaceVolume, environment.Status.Volumes.Workspace.Name},
 	}
 	for _, volume := range managed {
 		if slices.ContainsFunc(spec.Volumes, func(v corev1.Volume) bool { return v.Name == volume.name }) {
-			return nil, &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s defines the managed volume %s itself", template.Name, volume.name)}
+			return nil, setupInvalid(fmt.Sprintf("the Pod setup defines the managed volume %s itself", volume.name))
 		}
 	}
 	// An Environment acts as its Identity through its workload credential, never a ServiceAccount token.
 	spec.ServiceAccountName, spec.AutomountServiceAccountToken = "default", new(false)
-	if blocked := withLaunch(environment, template, spec); blocked != nil {
+	if blocked := withLaunch(environment, spec); blocked != nil {
 		return nil, blocked
 	}
-	if blocked := withEnvironmentRuntimeTLS(template, spec, credential.SecretName); blocked != nil {
+	if blocked := withEnvironmentRuntimeTLS(spec, credential.SecretName); blocked != nil {
 		return nil, blocked
 	}
 	for _, volume := range managed {
@@ -601,12 +535,12 @@ func render(environment *environmentapi.Environment, template *recordstore.Templ
 			}},
 		})
 	}
-	annotations := maps.Clone(podTemplate.Annotations)
+	annotations := maps.Clone(setup.Annotations)
 	if annotations == nil {
 		annotations = map[string]string{}
 	}
 	annotations[RenderedSpecAnnotation] = renderedSpec(spec)
-	labels := withEnvironmentLabels(podTemplate.Labels, environment)
+	labels := withEnvironmentLabels(setup.Labels, environment)
 	labels[environmentapi.EnvironmentRuntimeCredentialMetadataKey] = credential.ID
 	return &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
@@ -844,8 +778,8 @@ func podHasSchedulingFailure(pod *corev1.Pod) bool {
 	return failed
 }
 
-// SetupWithManager wires the watches: each Environment, its ConfigMap, the Pods, VMIs and state PVC
-// carrying its label, the Events about those Pods, and the templates and Identity it names. A starting
+// SetupWithManager wires the watches: each Environment, its ConfigMap, the Pods and VMIs
+// carrying its label, the Events about those Pods, and the Identity it names. A starting
 // workload watches PolicyService for issuance and retries if the watch misses it.
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if r.Rows == nil || r.Namespace == "" {
@@ -893,7 +827,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if err := mgr.Add(claimSync{reconciler: r}); err != nil {
 		return err
 	}
-	return setup.WatchesRawSource(r.identityChanges()).WatchesRawSource(templateChanges(r.Templates, r.Rows, r.Namespace)).Complete(r)
+	return setup.WatchesRawSource(r.identityChanges()).Complete(r)
 }
 
 type environmentLister interface {
@@ -907,20 +841,15 @@ func (r *Reconciler) identityChanges() source.Source {
 	})
 }
 
-// enqueueEnvironments re-reads the namespace after a change. A blank template
-// selects all rows, including those whose template disappeared during a gap.
-func enqueueEnvironments(ctx context.Context, rows environmentLister, namespace, template string, add func(reconcile.Request)) error {
+func enqueueEnvironments(ctx context.Context, rows environmentLister, namespace string, add func(reconcile.Request)) error {
 	return retry.Do(ctx, sourceListRetry(), func(ctx context.Context) error {
 		environments, _, err := rows.ListPage(ctx, namespace, "", 0)
 		if err != nil {
-			ctrl.LoggerFrom(ctx).Error(err, "listing Environments after a source change failed; retrying", "template", template)
+			ctrl.LoggerFrom(ctx).Error(err, "listing Environments after a source change failed; retrying")
 			return retry.RetryableError(err)
 		}
 		for i := range environments {
-			environment := &environments[i]
-			if template == "" || environment.Spec.Template == template {
-				add(reconcile.Request{NamespacedName: environment.Key()})
-			}
+			add(reconcile.Request{NamespacedName: environments[i].Key()})
 		}
 		return nil
 	})
@@ -937,7 +866,7 @@ func watchIdentities(ctx context.Context, view *identitycache.Cache, rows enviro
 			return // WaitAfter fails only when ctx ends: the manager is stopping.
 		}
 		version = snapshot.Version
-		if err := enqueueEnvironments(ctx, rows, namespace, "", add); err != nil {
+		if err := enqueueEnvironments(ctx, rows, namespace, add); err != nil {
 			return
 		}
 	}

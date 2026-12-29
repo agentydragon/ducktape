@@ -72,7 +72,6 @@ func TestEnvironmentFacadeUsesExplicitBrowserAccessOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]bool{
-		environmentpb.EnvironmentService_ListEnvironmentTemplates_FullMethodName:          false,
 		environmentpb.EnvironmentService_CreateEnvironment_FullMethodName:                 false,
 		environmentpb.EnvironmentService_ListEnvironments_FullMethodName:                  false,
 		environmentpb.EnvironmentService_WatchEnvironments_FullMethodName:                 false,

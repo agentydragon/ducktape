@@ -51,7 +51,6 @@ func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) 
 	environmentUID := types.UID("00000000-0000-4000-8000-00000000000c")
 	environment := &environmentapi.Environment{
 		Namespace: "agentplane", Name: "workspace", UID: environmentUID,
-		Spec: environmentapi.EnvironmentSpec{Template: "runner-vm"},
 	}
 	rows, db := recordstoretesting.Listening(t)
 	recordstoretesting.Record(t, db, environment)

@@ -151,11 +151,9 @@ func (v *controllableView) setStale(stale bool) {
 // testEnvironments reads the named Environments from their rows.
 func testEnvironments(t *testing.T, names ...string) environmentLister {
 	t.Helper()
-	rows, _ := recordstoretesting.Listening(t)
+	rows, db := recordstoretesting.Listening(t)
 	for _, name := range names {
-		if err := rows.Create(t.Context(), &environmentapi.Environment{Namespace: namespace, Name: name}); err != nil {
-			t.Fatal(err)
-		}
+		recordstoretesting.Record(t, db, &environmentapi.Environment{Namespace: namespace, Name: name})
 	}
 	return rows
 }

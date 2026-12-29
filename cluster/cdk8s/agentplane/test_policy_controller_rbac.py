@@ -67,10 +67,8 @@ def test_workload_issuer_can_watch_only_its_certificate_namespaces(
     assert not _allowed(controller_permissions, "", "secrets", "watch")
 
 
-@pytest.mark.parametrize(
-    "resource", ["serviceaccountgrants", "managedserviceaccounts", "kubernetesrolesets", "egresscredentials"]
-)
-def test_controller_has_no_legacy_intent_access(controller_permissions: set[Permission], resource: str) -> None:
+@pytest.mark.parametrize("resource", ["egresscredentials"])
+def test_controller_has_no_egresscredential_access(controller_permissions: set[Permission], resource: str) -> None:
     assert not _allowed(controller_permissions, GROUP, resource, "get", "list", "watch", "create", "patch", "delete")
     assert not _allowed(controller_permissions, GROUP, f"{resource}/status", "patch", "update")
 
@@ -92,8 +90,7 @@ def test_staging_uses_only_crossplane_policy_declarations(staging_manifests: lis
             (grant.resource, grant.verb)
             for grant in permissions
             if grant.api_group in {GROUP, managed_group}
-            and grant.resource.split("/")[0]
-            in {"policysets", "policybindings", "kubernetesrolesets", "serviceaccountgrants", "managedserviceaccounts"}
+            and grant.resource.split("/")[0] in {"policysets", "policybindings"}
         }
 
 

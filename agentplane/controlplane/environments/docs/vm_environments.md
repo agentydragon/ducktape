@@ -1,10 +1,10 @@
 # VM Environments
 
-An Environment with `EnvironmentSpec.kubernetes_vm` runs its Runtime in a NixOS guest under KubeVirt instead of
+An Environment whose spec has `kubernetes_vm` runs its Runtime in a NixOS guest under KubeVirt instead of
 in a Pod. The Environment Controller owns the lifecycle
 ([`SPEC.md` § VMs](../SPEC.md)); the guest is
 [`env/images/vm.nix`](../../../env/images/vm.nix) and its shared configuration schema is [`env/config.proto`](../../../env/config.proto);
-the controller setup comes from [`environment_vm.py`](../../../../cluster/cdk8s/agentplane/environment_vm.py) and the egress relay is
+Agentplane's VM setup is [`environment_vm.py`](../../../../cluster/cdk8s/agentplane/environment_vm.py) and the egress relay is
 [`launcher_relay.py`](../../../../cluster/cdk8s/agentplane/launcher_relay.py). The traffic diagram is in
 [`agentplane/README.md`](../../../README.md). The Gateway dials the guest's private mTLS gRPC listener through KubeVirt's forwarded runner port
 ([runner control](../../../docs/runner_control.md)).
@@ -47,7 +47,7 @@ lost.
 
 - [Environment storage layouts](environment_storage.md) distinguish PVC ownership, retained contents and
   compatible Pod/VM attachments. A disk-image PVC is not an ordinary Pod filesystem mount, and
-  changing a template never converts an existing volume.
+  changing the VM setup never converts an existing volume.
 - The state PVC reaches the guest over virtiofs at `/state`, laid out as in a runner Pod. KubeVirt's
   `virtiofsd` is uid/gid 107 with no capabilities, so only guest root and a user with uid and gid 107
   can write there; the runner runs as root and harnesses as 107. The VM home lives at `/state/home`
@@ -63,17 +63,11 @@ lost.
   `repoBuildClients` as the `environment-tools` Pod image, so the repository hooks and build clients are available on either
   runner type. A runner or CLI release republishes only that small disk. The harnesses and tools are
   still in the guest image.
-- A VM Environment can mount a `BlockFilesystem` workspace with ext4
-  directly on a block PVC. `RawDiskImage` remains supported for custom VM workspace claims backed
-  by a filesystem PVC. The workspace claim survives stop/start and replacement of the VM object.
-  The VM's separate state PVC remains a `DirectoryTree` on a `Filesystem` claim, attached through
-  virtiofs; staging puts both VM claims on `piraeus-ssd-local`, the single-copy class, so a guest may run on
+- A VM's workspace is a `BlockFilesystem` Volume with ext4 directly on a block PVC. It survives stop/start and replacement of the VM object.
+  Its HarnessStore is a `DirectoryTree` on a `Filesystem` claim, attached through
+  virtiofs. On a single-copy pool such as `ssd-local`, a guest may first run on
   any untainted node with an `ssd` pool (the OVH workers, wyrm2, optiplex) and then stays on the node holding
-  its disk. The Pod runner keeps its
-  `DirectoryTree` workspace and existing storage class. Fresh VM claims use the new
-  layout; changing the template does not convert retained image-file workspaces. Custom VM
-  templates may also declare generic DataVolume disks; those
-  remain VM-owned and are not managed workspace declarations. The guest mounts its workspace disk
+  its disks. The guest mounts its workspace disk
   with `autoFormat`: `systemd-makefs` creates the ext4 only when `blkid` finds no filesystem or
   swap signature, so any other filesystem fails to mount instead of being rewritten. A disk with
   data but no signature, or with only a partition table, is formatted too; the layouts never produce
@@ -93,7 +87,7 @@ lost.
 
 ## Fresh VM trial readiness
 
-Basic live acceptance passed on 2026-10-25 PDT against the deployed staging `environment-vm` template:
+Basic live acceptance passed on 2026-10-25 PDT against staging's then `environment-vm` template:
 both fresh 10 GiB claims bound on `piraeus-ssd-2-autodiskful`, with `Block` workspace and
 `Filesystem` state modes; the launcher became Ready; and the connected runner reported successful
 bootstrap for that incarnation. The bootstrap checked the workspace's ext4 filesystem and wrote,

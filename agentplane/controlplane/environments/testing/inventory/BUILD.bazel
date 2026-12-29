@@ -12,6 +12,7 @@ go_library(
         "//agentplane/controlplane/environments/environmentapi",
         "//agentplane/controlplane/environments/internal/environmentclaims",
         "//agentplane/controlplane/environments/internal/recordstore",
+        "//agentplane/controlplane/environments/internal/recordstore/testing",
         "//agentplane/controlplane/environments/internal/resume",
         "//agentplane/controlplane/environments/internal/service",
         "//agentplane/controlplane/environments/lifecycle",

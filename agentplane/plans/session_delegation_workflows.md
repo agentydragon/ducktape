@@ -84,19 +84,17 @@ their existing DAG nodes. Avoid a second general authorization owner in a new fa
 
 Deferred at the stakeholder's request, under
 [`ENVIRONMENT_MANAGEMENT`](task_dag.md#environment_management--dedicated-environment-tools-and-creation).
-Today Pod/VM workload templates are `EnvironmentTemplate` rows in the Environments database, declared
-through Crossplane from Git-managed cdk8s configuration; launch defaults also live in app/deployment presets. `EnvironmentService`
-already has `ListEnvironmentTemplates` (runtime template names) and typed `CreateEnvironment`.
+Launch defaults live in the app's presets.
 
 The [`environments/create` and `environments/delete` Actions](../action_service/SPEC.md#session-delegation-actions)
 exist. Create takes an acting Identity UID and a
-[typed spec](../controlplane/environments/internal/service/SPEC.md#typed-specs) with Volume UIDs. Remaining:
+[typed spec](../controlplane/environments/internal/service/SPEC.md#environment-specs) with Volume UIDs. Remaining:
 matching the acting Identity to the caller, and lookup of a creation after a lost reply.
 
 ### Accepted choices, 2026-10-31
 
-- **Full template catalogue.** Reopened 2026-12-28: templates are being
-  [split up](unified_environment_api.md#split-up-templates), and whether agents can read named
+- **Full template catalogue.** Reopened 2026-12-28: backend templates are gone,
+  and whether agents can read named
   configurations is [undecided](task_dag.md#environment_template_catalogue_design--whether-agents-can-read-named-launch-configurations).
   The earlier choice: provide a paginated backend read and CLI without the app. Show
   every published template to every authenticated caller. Require separate creation approval.
@@ -171,7 +169,7 @@ type TemplateDescriptor = {
   template: TemplateRef;
   backend: "pod" | "vm";
   configuration: {
-    workload: EnvironmentTemplateSpec; // existing public Pod/VM and volume schema
+    workload: EnvironmentSpec; // the typed spec CreateEnvironment takes
     execution_identity: IdentityRef;
     wake_on_send: boolean;
     idle_suspend_after_seconds?: integer; // >= 60; absent means no idle suspension
@@ -185,7 +183,7 @@ type CreationObservation = { creation_id: UUID; source: "environment" } & (
 );
 ```
 
-`TemplateDescriptor` projects published `EnvironmentTemplate` configuration and launch defaults; it is
+`TemplateDescriptor` projects a published launch configuration; it is
 not a new persisted entity. Its revision covers the complete resolved configuration, including the
 execution Identity. The creation schema has no arbitrary Pod spec, alternate-Identity or
 resource-override field; the configuration fixes the namespace, and `name` must be a valid Environment

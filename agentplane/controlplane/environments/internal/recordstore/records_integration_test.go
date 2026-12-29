@@ -10,9 +10,9 @@ import (
 func TestControllerCountsSeparateLocalAndFleetState(t *testing.T) {
 	store := openMigrated(t)
 	ctx := t.Context()
-	put(t, store, testEnvironment("first", firstUID, "pod", "1"))
-	put(t, store, testEnvironment("second", secondUID, "pod", "2"))
-	put(t, store, testEnvironment("third", thirdUID, "pod", "3"))
+	put(t, store, testEnvironment("first", firstUID, "1"))
+	put(t, store, testEnvironment("second", secondUID, "2"))
+	put(t, store, testEnvironment("third", thirdUID, "3"))
 	if _, err := store.db.ExecContext(ctx, `UPDATE sandbox_record SET controller_owner='a',
  controller_until=clock_timestamp()+CASE name WHEN 'first' THEN interval '1 hour' ELSE interval '-10 seconds' END
  WHERE name != 'third'`); err != nil {
@@ -34,11 +34,11 @@ func TestRecordsRefuseTakenNamesAndStaleWrites(t *testing.T) {
 	ctx := t.Context()
 	records := Records{Store: store}
 
-	environment := testEnvironment("test-box", "", "test-template", "")
+	environment := launchable(t, store, "test-box")
 	if err := records.Create(ctx, environment); err != nil {
 		t.Fatal(err)
 	}
-	if err := records.Create(ctx, testEnvironment("test-box", "", "test-template", "")); !errors.Is(err, ErrNameTaken) {
+	if err := records.Create(ctx, launchable(t, store, "test-box")); !errors.Is(err, ErrNameTaken) {
 		t.Fatalf("creating a taken name returned %v, want AlreadyExists", err)
 	}
 	stale := environment.DeepCopy()

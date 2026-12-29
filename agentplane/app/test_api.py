@@ -64,10 +64,6 @@ async def test_go_app_serves_environment_and_session_views_from_generated_contra
     assert environment.observed_state.readiness.state == environment_service_pb2.READINESS_STATE_NOT_READY
     assert environment.observed_state.readiness.reason == "NeverConnected"
 
-    templates = await rpc(http, "environments", "ListEnvironmentTemplates")
-    assert templates.status_code == 200, templates.text
-    assert templates.json()["names"] == ["pod"]
-
     assert await SessionHTTP(http).metadata() == []
 
 
