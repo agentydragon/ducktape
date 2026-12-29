@@ -29,7 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-// Start serves inventory for stopped Sandbox rows. An empty object client preserves the
+// Start serves inventory for stopped Environment rows. An empty object client preserves the
 // service's optional Pod and ServiceAccount lookups without running a Kubernetes API server.
 func Start(t *testing.T, databaseURL, namespace string, identities auth.IdentityUIDReader, ca *peertlstesting.CA) (string, func(name, owner string) *identitypb.EnvironmentTarget) {
 	t.Helper()

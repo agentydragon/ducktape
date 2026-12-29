@@ -1,4 +1,4 @@
-"""Exercise the Environment API, Sandbox reconciler and PolicyService together on envtest."""
+"""Exercise the Environment API, Environment reconciler and PolicyService together on envtest."""
 
 import asyncio
 from dataclasses import dataclass

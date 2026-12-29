@@ -1,4 +1,4 @@
-// Run EnvironmentService on its production handlers, optionally with the Sandbox reconciler on envtest.
+// Run EnvironmentService on its production handlers, optionally with the Environment reconciler on envtest.
 package main
 
 import (
