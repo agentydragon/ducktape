@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/proto/databasepool"
 	_ "github.com/lib/pq"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -35,8 +34,13 @@ func DriverURL(dsn string) string {
 	return dsn
 }
 
+type poolSettings interface {
+	GetMaxOpen() int32
+	GetMaxIdle() int32
+}
+
 // PoolLimits converts validated serving pool settings to database/sql limits.
-func PoolLimits(pool *databasepool.DatabasePool) (maxOpen, maxIdle int) {
+func PoolLimits(pool poolSettings) (maxOpen, maxIdle int) {
 	return int(pool.GetMaxOpen()), int(pool.GetMaxIdle())
 }
 
