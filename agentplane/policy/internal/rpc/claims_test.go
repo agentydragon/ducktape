@@ -70,7 +70,7 @@ func TestClaimsRefuseDeleteAndWithdrawUntilReleased(t *testing.T) {
 	f.claim(t, ClaimOwnerEnvironment, identity, "ns/box/uid")
 	f.claim(t, ClaimOwnerSession, identity, "session-1")
 	f.claim(t, ClaimOwnerConnection, identity, "connection-1")
-	want := []string{"ConnectionClaim/connection-1", "SandboxClaim/ns/box/uid", "SessionClaim/session-1"}
+	want := []string{"ConnectionClaim/connection-1", "EnvironmentClaim/ns/box/uid", "SessionClaim/session-1"}
 	for _, validateOnly := range []bool{true, false} {
 		err := f.tryDelete(t, identity, validateOnly)
 		wantCode(t, "delete of a claimed Identity", err, codes.FailedPrecondition)
@@ -156,7 +156,7 @@ func TestOwnersTouchOnlyTheirOwnKindOfClaims(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = f.tryDelete(t, identity, true)
-	if got := refusalViolations(err); !slices.Equal(got, []string{"SandboxClaim/key"}) {
+	if got := refusalViolations(err); !slices.Equal(got, []string{"EnvironmentClaim/key"}) {
 		t.Fatalf("violations = %v, want the Environment claim intact", got)
 	}
 

@@ -64,7 +64,7 @@ service PolicyService {
   // Checks the observed UID, removes owned grants and tombstones the Identity in one transaction.
   // Claims, active workload registrations and bindings the Identity does not own can block deletion.
   // FailedPrecondition carries PreconditionFailure violations for the first blocking group.
-  // Claim violations carry the owner kind (SandboxClaim, SessionClaim or ConnectionClaim)
+  // Claim violations carry the owner kind (EnvironmentClaim, SessionClaim or ConnectionClaim)
   // and claim key. validate_only performs the same checks without deleting anything.
   rpc DeleteIdentity(DeleteIdentityRequest) returns (DeleteIdentityResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
