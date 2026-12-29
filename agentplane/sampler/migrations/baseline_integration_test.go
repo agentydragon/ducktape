@@ -71,4 +71,7 @@ func TestRequireServiceOwner(t *testing.T) {
 	if postgres.Count(t, db, "SELECT count(*) FROM sampler_session WHERE service_spiffe_id='spiffe://agentplane/sessions'") != 1 {
 		t.Fatal("lost the retained owner")
 	}
+	if _, err := db.ExecContext(t.Context(), "UPDATE sampler_session SET service_spiffe_id=''"); err == nil {
+		t.Fatal("accepted an empty service owner")
+	}
 }
