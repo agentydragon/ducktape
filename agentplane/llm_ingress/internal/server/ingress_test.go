@@ -61,7 +61,7 @@ var ingressServerRlocation string
 
 const (
 	testAudience   = "test-llm-ingress"
-	testNamespace  = "test-sandboxes"
+	testNamespace  = "test-environments"
 	testBackendKey = "sk-server-held-test-key"
 )
 
@@ -333,14 +333,14 @@ func TestTwoWorkloadsShareBackendKeyAndKeepVerifiedMetadataDistinct(t *testing.T
 	ingress := newIngressTestServer(t, backend.URL)
 	client := ingress.client(t, caller.URI)
 
-	body := `{"model":"chatgpt-sub/oai-responses/gpt-5.6-luna","stream":true,"metadata":{"sandbox_name":"forged"}}`
+	body := `{"model":"chatgpt-sub/oai-responses/gpt-5.6-luna","stream":true,"metadata":{"environment_name":"forged"}}`
 	firstHeaders := http.Header{}
 	firstHeaders.Set("Content-Type", "application/json")
-	firstHeaders.Set("x-litellm-spend-logs-metadata", `{"agentplane.sandbox_name":"forged"}`)
+	firstHeaders.Set("x-litellm-spend-logs-metadata", `{"agentplane.environment_name":"forged"}`)
 	firstHeaders.Set("x-litellm-customer-id", "forged")
 	firstHeaders.Set("x-api-key", "forged")
 	firstHeaders.Set("x-litellm-api-key", "forged")
-	for _, name := range []string{"x-agentplane-pod-uid", "x-sandbox-name", "x-pod-uid", "x-agent-id", "x-thread-id"} {
+	for _, name := range []string{"x-agentplane-pod-uid", "x-environment-name", "x-sandbox-name", "x-pod-uid", "x-agent-id", "x-thread-id"} {
 		firstHeaders.Set(name, "forged")
 	}
 	first, firstBody := request(t, client, http.MethodPost, ingress.URL+"/v1/responses?trace=kept", body, firstHeaders)
@@ -371,7 +371,7 @@ func TestTwoWorkloadsShareBackendKeyAndKeepVerifiedMetadataDistinct(t *testing.T
 		}
 		for _, name := range []string{
 			"x-litellm-customer-id", "x-api-key", "x-litellm-api-key", "x-agentplane-pod-uid",
-			"x-sandbox-name", "x-pod-uid", "x-agent-id", "x-thread-id",
+			"x-environment-name", "x-sandbox-name", "x-pod-uid", "x-agent-id", "x-thread-id",
 		} {
 			if got.headers.Get(name) != "" {
 				t.Errorf("forged header %q reached backend", name)
@@ -524,8 +524,8 @@ func TestCredentialAndIdentityHeadersAreReplacedByVerifiedOnes(t *testing.T) {
 		"X-Ordinary":                    {"kept"},
 	}
 	principal := auth.Principal{
-		Account: auth.Account{Namespace: testNamespace, Name: "sandbox-a"},
-		PodName: "sandbox-a", PodUID: "pod-a-uid",
+		Account: auth.Account{Namespace: testNamespace, Name: "environment-a"},
+		PodName: "environment-a", PodUID: "pod-a-uid",
 	}
 	attribution := defaultAttribution()
 	attribution.Baggage = []*llmingressconfig.Field{
@@ -587,7 +587,7 @@ func TestCredentialAndIdentityHeadersAreReplacedByVerifiedOnes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if customForwarded.Get("X-Litellm-Spend-Logs-Metadata") != "" || customForwarded.Get("X-Custom-Verified") != `{"Pod.Name":"sandbox-a"}` ||
+	if customForwarded.Get("X-Litellm-Spend-Logs-Metadata") != "" || customForwarded.Get("X-Custom-Verified") != `{"Pod.Name":"environment-a"}` ||
 		customForwarded.Get("Baggage") != "custom.PodUid=pod-a-uid" {
 		t.Fatalf("custom attribution did not preserve key spelling and verified sources: %v", customForwarded)
 	}

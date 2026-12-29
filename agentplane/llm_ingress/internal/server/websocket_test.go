@@ -63,7 +63,7 @@ func (f *fakeResponsesSocket) snapshot() []http.Header {
 	return append([]http.Header(nil), f.requests...)
 }
 
-// A delegating central sampler's socket and a sandbox workload's (native Codex) are relayed frame by
+// A delegating central sampler's socket and an Environment workload's (native Codex) are relayed frame by
 // frame with the handshake's verified attribution, and the relay bounds open sockets.
 func TestWebSocketIsRelayedWithCallerAttribution(t *testing.T) {
 	backend := newFakeResponsesSocket(t)
@@ -144,7 +144,7 @@ func TestWebSocketIsRelayedWithCallerAttribution(t *testing.T) {
 	})
 	conn.CloseNow()
 
-	t.Run("sandbox workload", func(t *testing.T) {
+	t.Run("Environment workload", func(t *testing.T) {
 		conn, _, err := websocket.Dial(ctx, server.URL+"/v1/responses", &websocket.DialOptions{HTTPClient: server.client(t, named.URI)})
 		if err != nil {
 			t.Fatal(err)

@@ -44,7 +44,7 @@ func TestWorkloadListenerUsesLiveSVIDAndReplacesCallerIdentity(t *testing.T) {
 		metadata["agentplane.identity_uid"] != string(workload.Identity.UID) ||
 		metadata["agentplane.pod_name"] != workload.Subject.PodName ||
 		metadata["agentplane.pod_uid"] != workload.Subject.PodUID {
-		t.Fatalf("forwarded Identity metadata = %#v, want live Sandbox Identity %#v", metadata, workload.Subject)
+		t.Fatalf("forwarded Identity metadata = %#v, want live Environment Identity %#v", metadata, workload.Subject)
 	}
 	if forwarded.Get("x-agentplane-subject") != "" {
 		t.Fatalf("forwarded caller identity header = %q, want stripped", forwarded.Get("x-agentplane-subject"))
