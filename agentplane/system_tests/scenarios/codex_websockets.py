@@ -9,16 +9,20 @@ from __future__ import annotations
 
 import asyncio
 import json
+from typing import Any
 from uuid import uuid4
 
 from agentplane.app.testing.client import Client
+from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.env.native.codex.testing import responses_sse
 from agentplane.env.native.codex.testing.model import MODEL
 from agentplane.proto import session_pb2
 from agentplane.system_tests.driver.agent import Agent
-from agentplane.system_tests.driver.environment import CODEX_WEBSOCKETS_TEMPLATE, Environments
+from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment import Environments
 from agentplane.system_tests.driver.offered_models import models_offered_for
+from agentplane.system_tests.driver.pod_setup import changed_pod_setup
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 
 # gazelle:include_dep @pypi//protobuf
@@ -29,9 +33,28 @@ SECOND_REPLY = "CODEX_WEBSOCKET_SECOND_OK"
 
 
 async def codex_continues_both_turns_on_one_attributed_socket(
-    client: Client, dispatcher: SessionDispatcherClient, environments: Environments, scripted: ScriptedUpstream
+    cluster: Cluster,
+    client: Client,
+    dispatcher: SessionDispatcherClient,
+    environments: Environments,
+    scripted: ScriptedUpstream,
 ) -> None:
-    view = await environments(f"systest-codex-ws-{uuid4().hex[:8]}", template=CODEX_WEBSOCKETS_TEMPLATE)
+    name = f"systest-codex-ws-{uuid4().hex[:8]}"
+    async with changed_pod_setup(cluster, name, _use_websockets):
+        view = await environments(name)
+        await _continue_both_turns(client, dispatcher, view, scripted)
+
+
+def _use_websockets(_pod: dict[str, Any], runtime_config: dict[str, Any]) -> None:
+    runtime_config["codex"]["config"]["model_providers.agentplane.supports_websockets"] = True
+
+
+async def _continue_both_turns(
+    client: Client,
+    dispatcher: SessionDispatcherClient,
+    view: environment_service_pb2.EnvironmentDescriptor,
+    scripted: ScriptedUpstream,
+) -> None:
     assert view.kubernetes_diagnostics.HasField("pod")
     harness = session_pb2.HARNESS_CODEX
     model_name = (await models_offered_for(client, [harness]))[harness]

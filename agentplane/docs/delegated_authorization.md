@@ -124,7 +124,7 @@ Shared middleware in `identity/auth`, composed with the existing per-method rule
    effective Identity; neither supplies Pod proof for the original caller.
 6. Run the method's normal resource/policy checks for the effective Identity. For example,
    `SubmitInput` checks it against the Identity incarnation recorded with the Session, while
-   `EnvironmentService` compares it with the Sandbox's current exact Identity binding.
+   `EnvironmentService` compares it with the Environment's current exact Identity binding.
 
 The handler consumes the admitted context, not raw identity headers, tool arguments or labels.
 No handler-specific copy of delegation parsing or privileged fallback is allowed. A
@@ -155,7 +155,7 @@ correlation, not capabilities or evidence that a human approved anything.
 
 Where a backend durably admits an operation, retain actor, effective caller and provenance with
 that admission. Native `CreateSession` applies the effective Identity's current `bind_session`
-grant; the new Session executes as the placed Sandbox's exact live Identity. Its creator may recover
+grant; the new Session executes as the placed Environment's exact live Identity. Its creator may recover
 only the exact creation receipt after grant removal; creator status grants no Session read, command
 or attachment authority. Keep the Session's logical execution principal separate from both its creator and
 the peer writing evidence. Do not store bearer tokens or Action lease tokens in these records.
@@ -181,7 +181,7 @@ Session's environment attachments do not establish its effective caller. Each co
 its own contract to the retained execution Identity; missing proof never becomes the actor's
 Identity or a same-named successor. History's sampler grant is `ingress.sampler_service_actor`;
 LLM ingress separately grants `central_sampler_services`.
-Neither grant is a requirement that all Sessions or retained History records have a Sandbox,
+Neither grant is a requirement that all Sessions or retained History records have an Environment,
 a single environment attachment or an execution Identity. Do not add speculative generic grants,
 a delegation-chain service or arbitrary provenance maps ahead of a consumer.
 

@@ -2,73 +2,46 @@
 
 import json
 from collections.abc import Callable, Iterator
-from itertools import chain
 from typing import Any
-
-from more_itertools import one
-
-from agentplane.system_tests.vm.configuration import OOM_TEMPLATE
 
 Kubectl = Callable[..., str]
 _PROFILE_ROOT_IMAGE = "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-vm-guest-root-profile:unset"
 BOOT_RCU_OBSERVER_ARG = "agentplane.boot-rcu-observe=1"
 BOOT_RCU_WINDOW_ARG = "agentplane.boot-rcu-observe-window=360"
 SHUTDOWN_SYSRQ_ARG = "agentplane.shutdown-sysrq=1"
+BOOT_EVIDENCE_ARG = "agentplane.boot-evidence=1"
+NATIVE_PROFILE_ARG = "agentplane.env.native-profile=1"
+# Runs the private supervisor checks before the Runtime starts.
+SUPERVISION_CHECKS_ARG = "agentplane.supervision-checks=1"
+# Publishes kernel counters and executor identity from a root service outside the execution slices.
+CGROUP_OBSERVER_ARG = "agentplane.cgroup-observer=1"
 
 
-def _vms(objects: list[dict[str, Any]]) -> Iterator[dict[str, Any]]:
-    """The VM spec of every rendered VM template."""
-    templates = (obj["spec"]["forProvider"] for obj in objects if obj["kind"] == "EnvironmentTemplate")
-    return (template["vm"] for template in templates if "vm" in template)
-
-
-def _setup_vms(objects: list[dict[str, Any]]) -> Iterator[dict[str, Any]]:
-    """The VM spec Environments launched from a spec get; edits are written back after each step."""
+def _setups(objects: list[dict[str, Any]]) -> Iterator[tuple[dict[str, str], dict[str, Any]]]:
+    """Each VM setup's data and its VM, which is written back after each step."""
     for obj in objects:
         if obj["kind"] == "ConfigMap" and "vm.json" in obj.get("data", {}):
             vm = json.loads(obj["data"]["vm.json"])
-            yield vm
+            yield obj["data"], vm
             obj["data"]["vm.json"] = json.dumps(vm)
-
-
-def _oom_vm(objects: list[dict[str, Any]]) -> dict[str, Any]:
-    template = one(
-        obj for obj in objects if obj["kind"] == "EnvironmentTemplate" and obj["metadata"]["name"] == OOM_TEMPLATE
-    )
-    vm: dict[str, Any] = template["spec"]["forProvider"]["vm"]
-    return vm
 
 
 def select_native_profile(objects: list[dict[str, Any]], *, enabled: bool, profile_root: bool) -> None:
     """Select the manual profile root and opt-in sampler inside the VM test action."""
     if enabled and not profile_root:
         raise ValueError("native profiling requires //agentplane/system_tests/suites:test_vm_profile")
-    if not enabled and not profile_root:
-        return
     if enabled:
-        boot = _oom_vm(objects)["template"]["spec"]["domain"]["firmware"]["kernelBoot"]
-        boot["kernelArgs"] += " agentplane.env.native-profile=1"
+        add_kernel_args(objects, NATIVE_PROFILE_ARG)
     if profile_root:
-        for vm in _vms(objects):
-            spec = vm["template"]["spec"]
-            root = one(disk for disk in spec["domain"]["devices"]["disks"] if "bootOrder" in disk)
-            volume = one(volume for volume in spec["volumes"] if volume["name"] == root["name"])
-            if "containerDisk" not in volume:
+        for data, _ in _setups(objects):
+            if "vm_root" not in data:
                 raise ValueError("the profile guest root replaces a containerDisk root, not a host-disk root")
-            volume["containerDisk"]["image"] = _PROFILE_ROOT_IMAGE
-
-
-def select_boot_evidence(objects: list[dict[str, Any]], *, enabled: bool) -> None:
-    """Select retained device-discovery evidence on the OOM guest in the VM system test."""
-    if not enabled:
-        return
-    boot = _oom_vm(objects)["template"]["spec"]["domain"]["firmware"]["kernelBoot"]
-    boot["kernelArgs"] += " agentplane.boot-evidence=1"
+            data["vm_root"] = _PROFILE_ROOT_IMAGE
 
 
 def add_kernel_args(objects: list[dict[str, Any]], *arguments: str) -> None:
     """Append the selected arguments once to every VM."""
-    for vm in chain(_vms(objects), _setup_vms(objects)):
+    for _, vm in _setups(objects):
         boot = vm["template"]["spec"]["domain"]["firmware"]["kernelBoot"]
         args = boot["kernelArgs"].split()
         for argument in arguments:
@@ -81,7 +54,7 @@ def select_libvirt_monitor_debug(objects: list[dict[str, Any]], *, enabled: bool
     """Enable libvirt QEMU-monitor debug logs only on this test action's VMs."""
     if not enabled:
         return
-    for vm in chain(_vms(objects), _setup_vms(objects)):
+    for _, vm in _setups(objects):
         metadata = vm["template"].setdefault("metadata", {})
         metadata.setdefault("labels", {})["debugLogs"] = "true"
         metadata.setdefault("annotations", {})["kubevirt.io/libvirt-log-filters"] = "1:qemu.qemu_monitor 3:*"

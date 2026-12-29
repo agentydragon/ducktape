@@ -8,8 +8,8 @@ from opentelemetry import trace
 from agentplane.app.testing.client import Client
 from agentplane.system_tests.driver.app_environment import environment_scope
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.environment import VM_TEMPLATE
 from agentplane.system_tests.vm import host_qemu
+from agentplane.system_tests.vm.configuration import VM
 from agentplane.system_tests.vm.shutdown_diagnostic import write_progress
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
@@ -27,7 +27,7 @@ async def test_one_guest_receives_acpi_and_powers_down(
     output_dir = undeclared_outputs_dir()
     write_progress(output_dir, "started")
     async with environment_scope(cluster, client, phase_tracer) as create:
-        sandbox = await create("vm-shutdown-diagnostic", template=VM_TEMPLATE)
+        sandbox = await create("vm-shutdown-diagnostic", backend=VM)
         write_progress(output_dir, "guest_ready", sandbox_uid=sandbox.uid)
         if host_qemu.virtiofsd_timeline_enabled():
             if not sandbox.kubernetes_diagnostics.HasField("pod"):

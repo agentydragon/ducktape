@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/llm_ingress/api/modelconfigpb"
 	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
 	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/otelsetup"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"google.golang.org/grpc"
@@ -29,7 +30,7 @@ func Run() int {
 	logger := configureLogging(c.settings)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	shutdownTracing, err := observability.Init(ctx, "llm-ingress")
+	shutdownTracing, err := otelsetup.Init(ctx, "llm-ingress")
 	if err != nil {
 		logger.Error("LLM ingress tracing setup failed", "error", err)
 		return 1

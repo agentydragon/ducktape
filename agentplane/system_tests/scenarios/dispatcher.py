@@ -30,7 +30,7 @@ from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.containerd_task import stopped_container_task
 from agentplane.system_tests.driver.dispatcher_operations import session_until
 from agentplane.system_tests.driver.dispatcher_transport import forward, service_caller
-from agentplane.system_tests.driver.environment import POD_TEMPLATE
+from agentplane.system_tests.driver.environment import POD
 from agentplane.system_tests.driver.environment_cleanup import delete_environment
 from agentplane.system_tests.driver.environment_diagnostics import (
     archive_runner_data,
@@ -347,7 +347,7 @@ async def replica_dies_after_runtime_admission_and_peer_recovers_session(
         identity = await identities.enter_async_context(scenario_identity(cluster, environment_name, policies))
         target_handle = await environment.create_environment(
             environments_pb.CreateEnvironmentRequest(
-                name=environment_name, template=POD_TEMPLATE, acting_identity_uid=identity["uid"]
+                name=environment_name, spec=await environment.create_spec(POD), acting_identity_uid=identity["uid"]
             )
         )
         uid = target_handle.uid
@@ -663,7 +663,7 @@ async def _wakes_only_opted_in_environment(
     target_handle = await environment.create_environment(
         environments_pb.CreateEnvironmentRequest(
             name=environment_name,
-            template=POD_TEMPLATE,
+            spec=await environment.create_spec(POD),
             acting_identity_uid=identity["uid"],
             wake_on_send=True,
             idle_suspend_after=Duration(seconds=20),
@@ -959,7 +959,7 @@ async def controller_succession(cluster: Cluster) -> None:
         async with native_environment_client(cluster) as environment:
             target = await environment.create_environment(
                 environments_pb.CreateEnvironmentRequest(
-                    name=environment_name, template=POD_TEMPLATE, acting_identity_uid=identity["uid"]
+                    name=environment_name, spec=await environment.create_spec(POD), acting_identity_uid=identity["uid"]
                 )
             )
             initial = await environment.wait_for_environment(target, is_ready, timeout_s=BOUND_SECONDS)

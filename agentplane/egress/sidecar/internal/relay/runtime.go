@@ -14,7 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/sidecar/sidecarconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/httptls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/otelsetup"
 )
 
 // Run loads the sidecar configuration, initializes its transports, and serves until shutdown.
@@ -34,7 +34,7 @@ func Run() int {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
-	shutdownTracing, err := observability.Init(ctx, "egress-sidecar")
+	shutdownTracing, err := otelsetup.Init(ctx, "egress-sidecar")
 	if err != nil {
 		slog.Error("egress sidecar tracing setup failed", "error", err)
 		return 1

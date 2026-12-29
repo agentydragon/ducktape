@@ -35,6 +35,7 @@ go_library(
         "//agentplane/net/listener",
         "//agentplane/net/peertls",
         "//agentplane/observability",
+        "//agentplane/observability/otelsetup",
         "//agentplane/policy/client/identitycache",
         "//agentplane/policy/workloadclient/policyservice",
         "//agentplane/postgres",

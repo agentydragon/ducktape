@@ -8,7 +8,7 @@ every topology change.
 
 Before changing staging:
 
-1. **Inventory state and owners.** Sandbox/workspace volumes, runner session storage and native
+1. **Inventory state and owners.** Environment/workspace volumes, runner session storage and native
    harness history, command journals and receipts, archived Events and cursors, Thread IDs, names and
    archive state, and the identity/configuration/grant records involved. Separate irreplaceable
    source or user-authored data from projections that can be regenerated, and leave unrelated

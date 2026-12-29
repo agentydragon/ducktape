@@ -12,7 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/configuration"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/coordinator"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/workspace"
-	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/otelsetup"
 	"go.opentelemetry.io/otel/attribute"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -102,7 +102,7 @@ func runService(ctx context.Context, args []string, logLevel zap.AtomicLevel) er
 		return err
 	}
 	logLevel.SetLevel(settings.LogLevel)
-	shutdownTracing, err := observability.Init(
+	shutdownTracing, err := otelsetup.Init(
 		ctx, "environment-runtime", attribute.String("sandbox.uid", settings.Launch.GetSandbox().GetUid()),
 	)
 	if err != nil {

@@ -28,7 +28,8 @@ from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment import (
     ENVIRONMENT_READY_SECONDS,
     ENVIRONMENT_RUNTIME_CONTAINER,
-    POD_TEMPLATE,
+    POD,
+    Backend,
     Environments,
 )
 from agentplane.system_tests.driver.environment_ownership import release_owned_environments, remember_environment
@@ -38,7 +39,7 @@ from agentplane.system_tests.driver.identity import (
     create_scenario_identity,
     delete_scenario_identity,
 )
-from agentplane.system_tests.driver.native_platform import native_environment_client
+from agentplane.system_tests.driver.native_platform import create_spec, native_environment_client
 from agentplane.system_tests.driver.runtime_kind import RunnerCredentialKind, runner_credential_kind
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.system_tests.vm import boot_rcu
@@ -115,19 +116,18 @@ async def environment_scope(
         async def create(
             name: str,
             *,
-            template: str | None = None,
-            spec: environment_service_pb2.EnvironmentSpec | None = None,
+            backend: Backend = POD,
             policies: list[str] | None = None,
             preset: str | None = None,
             idle_suspend_after_seconds: int | None = None,
         ) -> environment_service_pb2.EnvironmentDescriptor:
-            if template is None:
-                template = "" if spec is not None else POD_TEMPLATE
             with phase_tracer.start_as_current_span(
                 "system_test.environment.create",
-                attributes={"environment.name": name, "environment.template": template},
+                attributes={"environment.name": name, "environment.backend": backend.name},
             ):
-                request = environment_service_pb2.CreateEnvironmentRequest(name=name, template=template, spec=spec)
+                request = environment_service_pb2.CreateEnvironmentRequest(
+                    name=name, spec=await create_spec(cluster, backend)
+                )
                 if preset is not None:
                     request.preset = preset
                 if idle_suspend_after_seconds is not None:

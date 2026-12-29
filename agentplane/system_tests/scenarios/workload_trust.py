@@ -18,19 +18,19 @@ import ssl
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
-
-from google.protobuf.json_format import MessageToDict
 
 from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.environments.testing.environment_ref import EnvironmentRef
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.dispatcher_transport import forward
-from agentplane.system_tests.driver.environment import ENVIRONMENT_RUNTIME_CONTAINER, POD_TEMPLATE
+from agentplane.system_tests.driver.environment import ENVIRONMENT_RUNTIME_CONTAINER, POD
 from agentplane.system_tests.driver.environment_cleanup import delete_environment
 from agentplane.system_tests.driver.environment_transport import is_ready
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, scenario_identity
-from agentplane.system_tests.driver.native_platform import native_environment_client, template_writer_client
+from agentplane.system_tests.driver.native_platform import native_environment_client
+from agentplane.system_tests.driver.pod_setup import changed_pod_setup
 from agentplane.system_tests.driver.tls import service_root_certificates
 from agentplane.system_tests.driver.workload_registrations import live_registration
 
@@ -208,8 +208,6 @@ async def a_cluster_ca_leaf_naming_the_proxy_is_refused_by_the_runner(
 # Where the impostor Environment's Runtime reads its serving certificate: a Secret volume, which kubelet
 # updates in place and the Runtime reloads on its next handshake.
 _SERVING_LEAF_PATH = "/run/agentplane/impostor-leaf"
-_RUNTIME_CONFIG_VOLUME = "environment-runtime-config"
-_RUNTIME_CONFIG_KEY = "environment-runtime.json"
 
 
 async def _wait_ready(cluster: Cluster, target: EnvironmentRef) -> None:
@@ -257,46 +255,28 @@ async def a_cluster_ca_leaf_at_a_runner_address_is_refused_by_runtime_proxy(
     Ready. Swapping the same file to the Environment's own credential makes it Ready, so Environments was
     dialing that address and only the issuer differed. The real runner `view` stays connected."""
     name = f"systest-impostor-{uuid4().hex[:8]}"
-    async with template_writer_client(cluster) as templates:
-        spec = MessageToDict((await templates.get_template(POD_TEMPLATE)).spec)
-    pod = spec["pod"]["spec"]
-    config_volume = next(v for v in pod["volumes"] if v["name"] == _RUNTIME_CONFIG_VOLUME)
-    base_config = await cluster.get_object("configmap", config_volume["configMap"]["name"])
-    runtime_config = json.loads(base_config["data"][_RUNTIME_CONFIG_KEY])
-    # The cluster bundle still verifies the Runtime's own chain, so it starts with the impostor leaf.
-    runtime_config["control"]["security"]["mtls"] |= {
-        "cert_file": f"{_SERVING_LEAF_PATH}/tls.crt",
-        "key_file": f"{_SERVING_LEAF_PATH}/tls.key",
-    }
-    config_volume["configMap"]["name"] = name
-    runtime = next(c for c in pod["containers"] if c["name"] == ENVIRONMENT_RUNTIME_CONTAINER)
-    runtime["volumeMounts"] = [
-        *runtime.get("volumeMounts", []),
-        {"name": "impostor-leaf", "mountPath": _SERVING_LEAF_PATH, "readOnly": True},
-    ]
-    # Kubelet holds the Pod until the Secret exists, which needs the URI the controller allocates.
-    pod["volumes"].append({"name": "impostor-leaf", "secret": {"secretName": name}})
+
+    def present_impostor(pod: dict[str, Any], runtime_config: dict[str, Any]) -> None:
+        # The cluster bundle still verifies the Runtime's own chain, so it starts with the impostor leaf.
+        runtime_config["control"]["security"]["mtls"] |= {
+            "cert_file": f"{_SERVING_LEAF_PATH}/tls.crt",
+            "key_file": f"{_SERVING_LEAF_PATH}/tls.key",
+        }
+        runtime = next(c for c in pod["containers"] if c["name"] == ENVIRONMENT_RUNTIME_CONTAINER)
+        runtime["volumeMounts"] = [
+            *runtime.get("volumeMounts", []),
+            {"name": "impostor-leaf", "mountPath": _SERVING_LEAF_PATH, "readOnly": True},
+        ]
+        # Kubelet holds the Pod until the Secret exists, which needs the URI the controller allocates.
+        pod["volumes"].append({"name": "impostor-leaf", "secret": {"secretName": name}})
+
     async with contextlib.AsyncExitStack() as cleanup:
         environment = await cleanup.enter_async_context(native_environment_client(cluster))
-        templates = await cleanup.enter_async_context(template_writer_client(cluster))
         identity = await cleanup.enter_async_context(scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS)))
-        await cluster.kubectl(
-            "create",
-            "-f",
-            "-",
-            body={
-                "apiVersion": "v1",
-                "kind": "ConfigMap",
-                "metadata": {"name": name, "namespace": cluster.namespace},
-                "data": {_RUNTIME_CONFIG_KEY: json.dumps(runtime_config)},
-            },
-        )
-        cleanup.push_async_callback(cluster.kubectl, "delete", "configmap", name, "--wait=false")
-        template = await templates.create_template(name, spec)
-        cleanup.push_async_callback(templates.delete_template, template)
+        await cleanup.enter_async_context(changed_pod_setup(cluster, name, present_impostor))
         target = await environment.create_environment(
             environment_service_pb2.CreateEnvironmentRequest(
-                name=name, template=name, acting_identity_uid=identity["uid"]
+                name=name, spec=await environment.create_spec(POD), acting_identity_uid=identity["uid"]
             )
         )
         cleanup.push_async_callback(cluster.kubectl, "delete", "secret", name, "--wait=false")

@@ -1,4 +1,4 @@
-package observability
+package otelsetup
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 
@@ -63,12 +64,12 @@ func TestHTTPProtocolExporterAndW3CPropagation(t *testing.T) {
 	}
 	defer shutdown()
 
-	ctx, span := Start(context.Background(), "parent")
+	ctx, span := observability.Start(context.Background(), "parent")
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target.URL+"/private/path?secret=query", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	client := &http.Client{Transport: HTTPTransport(http.DefaultTransport)}
+	client := &http.Client{Transport: observability.HTTPTransport(http.DefaultTransport)}
 	response, err := client.Do(request)
 	if err != nil {
 		t.Fatalf("instrumented request error = %v", err)
