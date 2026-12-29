@@ -189,7 +189,7 @@ providers retry their appends. Reads stay available.
   and survives Runtime restart. Older servers omit it.
 - Central sampler V1 keeps today's Environment-backed identity, admission, notification and wake
   semantics. Its executor environment is required and fixed for the Session. This is not an optional
-  attachment API, and it does not permit a central Session to open without an environment.
+  attachment API, and it does not permit a central Session to open without an Environment.
 - `CreateSession` requires `identity.uid` (`INVALID_ARGUMENT` if absent).
   [Dispatcher](api.go) fills an omitted Identity name from the placement's live
   Environment binding, or from the retained execution Identity on an authorized retry.

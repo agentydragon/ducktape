@@ -81,7 +81,7 @@ returns `NOT_CONFIGURED` and makes no query; remove it before rolling back to an
 does not recognize it.
 
 Environments uses cAdvisor container working sets and the current Pod spec's container limits,
-plus kubelet statistics for Sandbox-owned filesystem PVCs. The cAdvisor cgroup path must contain
+plus kubelet statistics for Environment-owned filesystem PVCs. The cAdvisor cgroup path must contain
 the current Pod UID. Kubelet volume series identify claims by name; Environments verifies the
 recorded PVC UID against Kubernetes and ignores samples older than the current claim. It does
 not present a filesystem claim request as capacity, or show host-side metrics as guest usage.
@@ -97,7 +97,7 @@ Follow-ups are tracked in [TODO.md](../../TODO.md).
 
 `environment_service.runtime_proxy` enables [Runtime forwarding](runtimeproxy/SPEC.md) on the
 same every-replica listener. It is omitted in deployment configuration until
-its accepting image is pinned. Each replica owns an independent Sandbox/Pod inventory and Runtime
+its accepting image is pinned. Each replica owns an independent Environment/Pod inventory and Runtime
 watch, including standbys; it never consumes the owner's lifecycle facts. The inventory's Environments
 are their rows, followed through change notices and re-read on every LISTEN connection change. Readiness additionally
 requires a synchronized, healthy routing inventory, but no connected Runtime. Inventory or observer
@@ -184,7 +184,7 @@ execution requires the [identity_executor opt-in](runtimeproxy/SPEC.md#environme
   after and controlled by the Environment, with the Identity the Environment acts as as subject and no
   binding, and waits until the Policy Controller has issued it
   ([workload credentials](../../docs/workload_authentication.md#workload-registrations)). The leaf URI SAN
-  is `spiffe://agentplane/<namespace>/<Sandbox name>/<credential-id>`, with digital-signature,
+  is `spiffe://agentplane/<namespace>/<Environment name>/<credential-id>`, with digital-signature,
   server-authentication and client-authentication usages. Server auth serves Runner control;
   client auth lets the egress sidecar authenticate to the central proxy's forward listener. The
   controller creates no Certificate and reads no Secret: it labels the workload with the issued
@@ -267,7 +267,7 @@ execution requires the [identity_executor opt-in](runtimeproxy/SPEC.md#environme
   controller recorded on the VM as accepted for that VMI.
 - Its `WorkloadCredential`'s required subject is the bound Identity, checked against live PolicyService state
   before each start.
-- A Sandbox-owned `WorkloadCredential` without an Identity subject is revoked before the next start;
+- An Environment-owned `WorkloadCredential` without an Identity subject is revoked before the next start;
   a running Pod with such a record is replaced, and a running VM is halted. The controller never
   falls back to a ServiceAccount subject, including one with the Environment's name.
 - An absent or unavailable binding gates starts with `IdentityMissing`. When the controller reports
@@ -295,11 +295,11 @@ execution requires the [identity_executor opt-in](runtimeproxy/SPEC.md#environme
 
 The controller uses `lifecycle_gateway_target` for Runtime observation and quiescence. The Runtime Gateway checks lifecycle requests against the Environment owner, revision,
 assignment generation, incarnation and boot ID. The controller does not replay a lost reply on
-another transport. No per-Sandbox control Service is created.
+another transport. No per-Environment control Service is created.
 
 ## Launch
 
-- After issuance the controller writes the owned ConfigMap `<sandbox>-launch` before starting
+- After issuance the controller writes the owned ConfigMap `<environment>-launch` before starting
   compute, including a recovery start to seal Sessions. Its binary `launch.pb` carries the exact
   Environment name and UID, the issued control URI, Session storage scope and optional HarnessStore
   Volume UID. Pending issuance leaves the previous file intact. A Pod mounts it read-only
