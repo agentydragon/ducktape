@@ -36,7 +36,7 @@ func TestEnvironmentRunsFromItsRow(t *testing.T) {
 		return err == nil && f.objects.Get(ctx, key, &pod) == nil && row.Status.RunnerCredential != nil &&
 			row.Status.RunnerCredential.PodUID == string(pod.UID)
 	})
-	if pod.Labels[reference.SandboxUIDLabel] != string(environment.UID) || len(pod.OwnerReferences) != 0 {
+	if pod.Labels[reference.EnvironmentUIDLabel] != string(environment.UID) || len(pod.OwnerReferences) != 0 {
 		t.Fatalf("Pod labels %v and owners %v, want the row's UID label and no owner", pod.Labels, pod.OwnerReferences)
 	}
 	if _, err := f.policy.WorkloadRecords().Get(ctx, key.Namespace, key.Name); err != nil {

@@ -161,7 +161,7 @@ py_library(
     name = "storage",
     srcs = ["storage.py"],
     deps = [
-        "//agentplane:sandbox_resource",
+        "//agentplane:environment_labels",
         "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/env:config_pb2",
         "//agentplane/grpc:calls",
@@ -190,7 +190,7 @@ py_library(
     srcs = ["suspend_resume.py"],
     deps = [
         ":runner_identity",
-        "//agentplane:sandbox_resource",
+        "//agentplane:environment_labels",
         "//agentplane/app/testing:client",
         "//agentplane/app/testing:history_reads",
         "//agentplane/controlplane/environments/api:environment_service_pb2",
@@ -262,7 +262,7 @@ py_library(
     srcs = ["vm_environment_oom.py"],
     deps = [
         ":vm_environment",
-        "//agentplane:sandbox_resource",
+        "//agentplane:environment_labels",
         "//agentplane/app/testing:client",
         "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/controlplane/session_dispatcher:client",

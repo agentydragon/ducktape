@@ -88,7 +88,7 @@ func testWriterLoss(t *testing.T, duringInspect bool, want error) {
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
 		Namespace: key.Namespace, Name: key.Name, UID: "late-pod",
 		Labels: map[string]string{
-			reference.SandboxUIDLabel:                              string(environment.UID),
+			reference.EnvironmentUIDLabel:                          string(environment.UID),
 			environmentapi.EnvironmentRuntimeCredentialMetadataKey: "0123456789abcdef0123456789abcdef",
 		},
 	}}

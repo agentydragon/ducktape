@@ -191,7 +191,7 @@ func TestVMTemplateGetsARunningVMWithStateOverVirtiofs(t *testing.T) {
 	if !runtimecredentials.VMRunning(vm) {
 		t.Errorf("VM run strategy = %v, want Always", vm.Spec.RunStrategy)
 	}
-	if labels := vm.Spec.Template.ObjectMeta.Labels; labels[reference.SandboxLabel] != environmentName || labels["app.kubernetes.io/name"] != "test-environment-vm" {
+	if labels := vm.Spec.Template.ObjectMeta.Labels; labels[reference.EnvironmentLabel] != environmentName || labels["app.kubernetes.io/name"] != "test-environment-vm" {
 		t.Errorf("VMI template labels = %v; the VMI and its virt-launcher Pod need the Environment label", labels)
 	}
 	state := volume(vm, contract.State.VolumeName)
@@ -538,7 +538,7 @@ func TestWorkspaceVolumeIsAPVCOfTheEnvironmentAttachedToTheVM(t *testing.T) {
 	if pvc == nil {
 		t.Fatal("no workspace PVC")
 	}
-	if !ownedBy(pvc, getEnvironment(t, r)) || pvc.Labels[reference.SandboxLabel] != environmentName || len(pvc.OwnerReferences) != 0 {
+	if !ownedBy(pvc, getEnvironment(t, r)) || pvc.Labels[reference.EnvironmentLabel] != environmentName || len(pvc.OwnerReferences) != 0 {
 		t.Errorf("workspace PVC owners %v, labels %v; the Environment's labels alone must make it the Environment's and the cache select it", pvc.OwnerReferences, pvc.Labels)
 	}
 	if !apiequality.Semantic.DeepEqual(pvc.Spec, template.Spec.WorkspaceVolume.Claim) {

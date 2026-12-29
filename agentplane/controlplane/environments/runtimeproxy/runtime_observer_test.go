@@ -765,10 +765,10 @@ func TestRuntimeDiscoveryEnqueuesTheEnvironmentAnEventConcerns(t *testing.T) {
 	g := &Server{observerQueue: workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[string]())}
 	defer g.observerQueue.ShutDown()
 	handler := g.RuntimeDiscoveryHandler()
-	labelled := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "test-runner-pod", Labels: map[string]string{reference.SandboxLabel: "test-pod-box"}}}
+	labelled := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "test-runner-pod", Labels: map[string]string{reference.EnvironmentLabel: "test-pod-box"}}}
 	handler.OnUpdate(labelled, labelled)
 	handler.OnAdd(&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "test-unlabelled-pod"}}, false)
-	handler.OnDelete(toolscache.DeletedFinalStateUnknown{Obj: &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "test-deleted-pod", Labels: map[string]string{reference.SandboxLabel: "test-deleted-box"}}}})
+	handler.OnDelete(toolscache.DeletedFinalStateUnknown{Obj: &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "test-deleted-pod", Labels: map[string]string{reference.EnvironmentLabel: "test-deleted-box"}}}})
 	queued := make(map[string]struct{})
 	for g.observerQueue.Len() > 0 {
 		name, _ := g.observerQueue.Get()

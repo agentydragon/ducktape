@@ -23,11 +23,11 @@ func TestReadDuringVMTeardown(t *testing.T) {
 	}}
 	launcher := func(name string) *corev1.Pod {
 		return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
-			Namespace: sb.Namespace, Name: name, Labels: map[string]string{reference.SandboxLabel: sb.Name},
+			Namespace: sb.Namespace, Name: name, Labels: map[string]string{reference.EnvironmentLabel: sb.Name},
 			OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(vmi, kubevirtv1.GroupVersion.WithKind("VirtualMachineInstance"))},
 		}}
 	}
-	foreign := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: sb.Namespace, Name: sb.Name, Labels: map[string]string{reference.SandboxUIDLabel: "previous"}}}
+	foreign := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: sb.Namespace, Name: sb.Name, Labels: map[string]string{reference.EnvironmentUIDLabel: "previous"}}}
 	second := launcher("second")
 	kube := fake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(vmi, foreign, launcher("first"), second).Build()
 	w, err := Read(t.Context(), kube, sb, true)

@@ -180,7 +180,7 @@ runtime_integration_test(
         ":conftest",
         ":history",
         "//:conftest",
-        "//agentplane:sandbox_resource",
+        "//agentplane:environment_labels",
         "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/controlplane/environments/testing/environmentcluster:kubernetes",
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",

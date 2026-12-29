@@ -70,7 +70,7 @@ from kyverno_validatingpolicy_crds.io.kyverno.policies import (
 )
 
 from agentplane.egress import sidecar_config
-from agentplane.sandbox_resource import SANDBOX_LABEL, SANDBOX_UID_LABEL
+from agentplane.environment_labels import ENVIRONMENT_LABEL, ENVIRONMENT_UID_LABEL
 from cluster.cdk8s.agentplane import sandbox_pod
 from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.cert_manager import cluster_ca
@@ -111,8 +111,8 @@ def _launcher_variables(*, relay_name: str) -> dict[str, str]:
         "vmi": _get(_KUBEVIRT_API_VERSION, "virtualmachineinstances", "variables.vmiOwner.name"),
         "vmOwner": _owner("VirtualMachine", _KUBEVIRT_API_VERSION, "variables.vmi"),
         "vm": _get(_KUBEVIRT_API_VERSION, "virtualmachines", "variables.vmOwner.name"),
-        "sandboxName": f"variables.vm.metadata.labels['{SANDBOX_LABEL}']",
-        "sandboxUID": f"variables.vm.metadata.labels['{SANDBOX_UID_LABEL}']",
+        "sandboxName": f"variables.vm.metadata.labels['{ENVIRONMENT_LABEL}']",
+        "sandboxUID": f"variables.vm.metadata.labels['{ENVIRONMENT_UID_LABEL}']",
         "vmiVolumes": "(has(variables.vmi.spec.volumes) ? variables.vmi.spec.volumes : [])",
         "runnerSecret": (
             f"variables.vmiVolumes.filter(v, v.name == '{RUNNER_TLS_SECRET_VOLUME_NAME}' && has(v.secret))"

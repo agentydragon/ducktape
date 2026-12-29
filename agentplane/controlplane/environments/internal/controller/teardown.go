@@ -70,7 +70,7 @@ func (r *KubernetesBackend) deleteLabelled(ctx context.Context, environment *env
 	var blocked *unready
 	for _, kind := range kinds {
 		// Only a live list can establish that the previous stage has drained.
-		if err := r.uncached.List(ctx, kind.list, client.InNamespace(environment.Namespace), client.MatchingLabels{reference.SandboxUIDLabel: string(environment.UID)}); err != nil {
+		if err := r.uncached.List(ctx, kind.list, client.InNamespace(environment.Namespace), client.MatchingLabels{reference.EnvironmentUIDLabel: string(environment.UID)}); err != nil {
 			return nil, err
 		}
 		if err := meta.EachListItem(kind.list, func(item runtime.Object) error {

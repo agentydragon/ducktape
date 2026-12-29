@@ -87,7 +87,7 @@ func (r *Reconciler) auditChildren(ctx context.Context) error {
 	}
 	var children []client.Object
 	for _, list := range kinds {
-		if err := r.Kube.uncached.List(ctx, list, client.InNamespace(r.Namespace), client.HasLabels{reference.SandboxUIDLabel}); err != nil {
+		if err := r.Kube.uncached.List(ctx, list, client.InNamespace(r.Namespace), client.HasLabels{reference.EnvironmentUIDLabel}); err != nil {
 			return err
 		}
 		if err := meta.EachListItem(list, func(child runtime.Object) error {
@@ -107,7 +107,7 @@ func (r *Reconciler) auditChildren(ctx context.Context) error {
 	}
 	var orphans int
 	for _, child := range children {
-		uid := child.GetLabels()[reference.SandboxUIDLabel]
+		uid := child.GetLabels()[reference.EnvironmentUIDLabel]
 		if !live[uid] {
 			orphans++
 			ctrl.LoggerFrom(ctx).Info("Environment child without recorded parent", "environmentUID", uid, "child", client.ObjectKeyFromObject(child), "childUID", child.GetUID())

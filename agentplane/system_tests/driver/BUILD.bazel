@@ -667,7 +667,7 @@ py_library(
         ":runtime_kind",
         ":tracing",
         "//agentplane:crd_group",
-        "//agentplane:sandbox_resource",
+        "//agentplane:environment_labels",
         "//agentplane/app/testing:client",
         "//agentplane/controlplane/environments/api:environment_service_pb2",
         "//agentplane/controlplane/environments/testing:environment_ref",

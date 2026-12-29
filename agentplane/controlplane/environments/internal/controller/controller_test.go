@@ -557,7 +557,7 @@ func TestRunningEnvironmentGetsStateVolumeAndPod(t *testing.T) {
 	if len(pvc.OwnerReferences) != 0 {
 		t.Errorf("state PVC owner references = %v, want none", pvc.OwnerReferences)
 	}
-	if pvc.Labels[reference.SandboxLabel] != environmentName || pvc.Labels[reference.SandboxUIDLabel] != environmentUID {
+	if pvc.Labels[reference.EnvironmentLabel] != environmentName || pvc.Labels[reference.EnvironmentUIDLabel] != environmentUID {
 		t.Errorf("state PVC labels = %v", pvc.Labels)
 	}
 	if got := pvc.Spec.Resources.Requests[corev1.ResourceStorage]; got.String() != "1Gi" {
@@ -572,7 +572,7 @@ func TestRunningEnvironmentGetsStateVolumeAndPod(t *testing.T) {
 	if len(pod.OwnerReferences) != 0 {
 		t.Errorf("Pod owner references = %v, want none", pod.OwnerReferences)
 	}
-	if pod.Labels[reference.SandboxLabel] != environmentName || pod.Labels[reference.SandboxUIDLabel] != environmentUID ||
+	if pod.Labels[reference.EnvironmentLabel] != environmentName || pod.Labels[reference.EnvironmentUIDLabel] != environmentUID ||
 		pod.Labels["app.kubernetes.io/name"] != "test-runner" {
 		t.Errorf("Pod labels = %v", pod.Labels)
 	}
@@ -1213,11 +1213,11 @@ func TestTeardownWaitsForEveryChildCarryingTheUIDLabel(t *testing.T) {
 	t.Parallel()
 	unowned := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{
 		Namespace: namespace, Name: "test-unowned-claim", UID: "uid-test-unowned-claim", Finalizers: []string{"test.example/hold"},
-		Labels: map[string]string{reference.SandboxLabel: environmentName, reference.SandboxUIDLabel: environmentUID},
+		Labels: map[string]string{reference.EnvironmentLabel: environmentName, reference.EnvironmentUIDLabel: environmentUID},
 	}}
 	foreign := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{
 		Namespace: namespace, Name: "test-foreign-claim", UID: "uid-test-foreign-claim",
-		Labels: map[string]string{reference.SandboxLabel: environmentName},
+		Labels: map[string]string{reference.EnvironmentLabel: environmentName},
 	}}
 	r, c := newReconciler(t, false, testTemplate("test-image:v1"), unowned, foreign)
 	reconcileOnce(t, r)

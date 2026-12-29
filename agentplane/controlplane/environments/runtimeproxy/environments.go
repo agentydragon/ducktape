@@ -226,7 +226,7 @@ func podIsReadyForEnvironment(pod *corev1.Pod, environment environmentView) bool
 	// A virt-launcher Pod is its VMI's, which runtimeDestination follows to the Sandbox's VM; any other Pod of the
 	// Sandbox carries its UID label.
 	if owner := metav1.GetControllerOf(pod); owner != nil && owner.APIVersion == environmentVMIAPIVer && owner.Kind == environmentVMIKind {
-		return pod.Labels[reference.SandboxLabel] == environment.identity.Name
+		return pod.Labels[reference.EnvironmentLabel] == environment.identity.Name
 	}
-	return pod.Labels[reference.SandboxLabel] == environment.identity.Name && pod.Labels[reference.SandboxUIDLabel] == environment.identity.Uid
+	return pod.Labels[reference.EnvironmentLabel] == environment.identity.Name && pod.Labels[reference.EnvironmentUIDLabel] == environment.identity.Uid
 }
