@@ -9,8 +9,8 @@ import (
 // ErrTargetGone means teardown won before the reservation could commit.
 var ErrTargetGone = errors.New("wake target is deleting or absent")
 
-// WakeBudgetKey is whose budget a wake attempt spends. Identities use the Environment namespace and their
-// name and UID; service requesters use their exact SPIFFE ID.
+// WakeBudgetKey is whose budget a wake attempt spends. Identities use their UID; services use their SPIFFE ID.
+// Namespace and name are still written for older Dispatcher replicas.
 type WakeBudgetKey struct {
 	Namespace, Name, UID string
 	ServiceSPIFFEID      string
