@@ -28,7 +28,7 @@ from constructs import Construct
 from python.runfiles import Runfiles
 
 from agentplane.system_tests.driver.fixture_database import POSTGRES_NAME, POSTGRES_USER
-from cluster.cdk8s.agentplane.service_database import Database
+from cluster.cdk8s.agentplane.service_database import READER_ROLE, Database
 from cluster.cdk8s.secret_ref import SecretRef
 
 _BOOTSTRAP_CONFIG = f"{POSTGRES_NAME}-bootstrap"
@@ -74,7 +74,8 @@ def add_database(scope: Construct, *, namespace: str, databases: Sequence[Databa
         metadata=ApiObjectMetadata(name=_BOOTSTRAP_CREDENTIALS, namespace=namespace),
         string_data={"password": _PASSWORD},
     )
-    bootstrap_statements: list[str] = []
+    # Every service's migrations grant this role, and the service logins cannot create it.
+    bootstrap_statements = [f"CREATE ROLE {READER_ROLE};"]
     for database in databases:
         _database_secret(db_scope, namespace=namespace, database=database)
         bootstrap_statements.extend(

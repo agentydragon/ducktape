@@ -278,3 +278,11 @@ func TestDraftTargetsRollingUpgrade(t *testing.T) {
 		t.Fatal("legacy replay update lost the compacted separation decision or the new retirement")
 	}
 }
+
+func TestReaderCannotReadCredentials(t *testing.T) {
+	db := openDatabase(t)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	postgres.AssertReaderAccess(t, db, "session_metadata", "operator_browser_session")
+}

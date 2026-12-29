@@ -105,11 +105,9 @@ def grant_job(
     role: str = READER_ROLE,
     records: Sequence[str] = (),
 ) -> None:
-    # TODO: Retire these psql Jobs. Have each service reconcile its reader grants after its startup
-    # migrations, from an allowlist beside them, without blocking serving. A Goose migration runs
-    # once, so it cannot wait for CNPG to create the login or skip deployments without a reader.
-    # Apply the list only at the binary's own schema version, or an older replica could revoke a
-    # newer release's grants.
+    # TODO: Delete these Jobs, their network policy and `reader_tables.py` once every service has
+    # deployed its `*_reader_grants.sql` migration. Until then a Job revokes any grant its list
+    # lacks, so a migration that grants a new table must also add it to `reader_tables.py`.
     owner_credentials = SecretRef(namespace=cluster.namespace, name=database.secret_name)
     name = "database-reader-grants-" + database.replace("_", "-")
     if role != READER_ROLE:

@@ -75,9 +75,12 @@ releases: expand and enqueue, then `RequireFinished` and contract.
 
 Services deploy independently and in any order, and one can stay blocked while the others move on.
 
-- Work that needs a migrated schema, such as table grants, runs in the service that owns the
-  migration, not in a separate Job. CNPG creates database roles; the owning service grants access to
-  its tables. The existing `database-reader-grants-*` Jobs predate this rule; don't add more.
+- Work that needs a migrated schema runs in the service that owns the migration, not in a separate Job.
+- CNPG creates database roles; Goose migrations grant them access. A migration that creates a table
+  grants `SELECT` on it to `agentplane_reader`, the operator's diagnostic login, unless the table holds
+  credentials: browser sessions, OAuth tokens, state or verifiers, or Web Push keys or endpoints.
+  A rename keeps existing grants. Until the `database-reader-grants-*` Jobs are deleted, also list the
+  table in [`reader_tables.py`](../cluster/cdk8s/agentplane/reader_tables.py).
 - Nothing in a Flux Kustomization may wait for something that only a Kustomization depending on it
   creates. `agentplane-staging-delivery` deploys `sessions` and waits for `agentplane-staging` to be
   healthy, so a Job in `agentplane-staging` that waits for a new `sessions` table deadlocks both.

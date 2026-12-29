@@ -8,6 +8,7 @@ go_library(
     srcs = [
         "electric.go",
         "postgres.go",
+        "reader.go",
     ],
     data = [
         "//devinfra/oci:oci_load_bin",

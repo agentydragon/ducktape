@@ -154,6 +154,11 @@ class Db(Construct):
                 if database == Database.SESSION_DISPATCHER:
                     continue
                 grant_job(self, cluster=cluster, database=database, tables=props.database_reader.public[database])
+        else:
+            # Each service's migrations grant this role access to its tables, so it must exist.
+            auxiliary_roles.append(
+                ClusterSpecManagedRoles(name=READER_ROLE, ensure=ClusterSpecManagedRolesEnsure.PRESENT, login=False)
+            )
         if props.http_body_monitor:
             _role_credentials(
                 self,

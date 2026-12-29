@@ -107,3 +107,11 @@ func TestRetireActionResultJSON(t *testing.T) {
 		t.Fatal("expected the original JSON without temporary columns or migration progress")
 	}
 }
+
+func TestReaderCannotReadCredentials(t *testing.T) {
+	db := cloneDatabase(t)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	postgres.AssertReaderAccess(t, db, "action_request", "action_push_delivery", "action_push_subscription", "mcp_linkage_flow", "mcp_oauth_token_state")
+}

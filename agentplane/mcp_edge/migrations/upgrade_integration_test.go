@@ -46,3 +46,11 @@ func TestBaselineRejectsOlderHistory(t *testing.T) {
 		t.Fatalf("expected v7 upgrade instructions, got %v", err)
 	}
 }
+
+func TestReaderCannotReadCredentials(t *testing.T) {
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	postgres.AssertReaderAccess(t, db, "external_connection", "connection_enrollment", "oauth_authorization", "oauth_token")
+}
