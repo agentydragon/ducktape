@@ -47,8 +47,8 @@ changes generated accessors.
   `mailbox_delivery.sender_environment_uid` and the `mailbox_item` view. Migrations 74 and 75 moved
   wake reservations, Sessions and dispatches to `environment_uid` on `identity_wake_reservation`,
   `service_wake_reservation`, `session_record` and `dispatch_record`. Older replicas write through
-  views under the previous table names. Environment
-  records also use the column on [environment_volume](../controlplane/environments/internal/sqlcdb/volumes.sql)
-  and [sandbox_child_create](../controlplane/environments/internal/sqlcdb/children.sql).
+  views under the previous table names.
+  Environment migration 43 uses `environment_uid` on [environment_child_create](../controlplane/environments/internal/sqlcdb/children.sql).
+  [environment_volume](../controlplane/environments/internal/sqlcdb/volumes.sql) still uses `sandbox_uid`.
   Use new migrations that allow mixed replicas. Preserve wake uniqueness and
   teardown checks throughout the transition.
