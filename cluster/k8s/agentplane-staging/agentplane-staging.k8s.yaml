@@ -8287,8 +8287,8 @@ data:
        either an event or a message. An event has the `provider` that recorded it, its `sourceEventKey`, the
        `subscriptionIds` it matched and the provider's own `payload`, kept as the bytes the provider produced:
        interpret it by provider, and rely only on the facts the provider documents. A message from another agent
-       has a `messageId`, the `sender` Identity the Dispatcher authenticated, the `senderEnvironmentName`,
-       its `senderEnvironmentUid` when recorded (never infer it from a reused name), its
+       has a `messageId`, the `sender` Identity the Dispatcher authenticated, optional `senderEnvironmentName`
+       and `senderEnvironmentUid` (neither for delegated sends; never infer a UID from a reused name), its
        `body` and, when the sender gave one, `fromSession`, an unverified label for the Session it wrote from. Reply
        only through a send of your own ([messages](/notifications/messages.md)).
     4. Page after the last returned cursor until caught up, including beyond `through_at_preparation`.
@@ -8363,6 +8363,11 @@ data:
     Use `agentplane notifications send` and `message` for these operations. The App browser facade is separate from the workload CLI.
 
     ## Send
+
+    In Code Mode, call `sessions__append_mailbox_message` as `caller_identity` with `session_id` and
+    `message: {body, idempotency_key, from_session}`. Omit sender fields. The Dispatcher verifies the
+    Identity without attributing an Environment. Keep `entry.message.message_id` for
+    `sessions__get_mailbox_message` with `message_id`. Acknowledgement does not prove completion.
 
     You may send to any Session that runs as your own Identity, and otherwise only to the Sandboxes a
     `session_inbox_access` rule bound to your Identity allows `send_message` to. Without one
