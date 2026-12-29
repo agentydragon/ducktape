@@ -2,7 +2,9 @@
 
 load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
-load("//agentplane/frontend:visual_tests.bzl", "agentplane_visual_bundle", "agentplane_visual_test")
+load("//agentplane/frontend:visual_tests.bzl", "agentplane_visual_bundle")
+load("//agentplane/frontend:vitest.bzl", "agentplane_vitest_test")
+load("//testing/frontend_visual:ts_visual_test.bzl", "ts_visual_test")
 
 # Group, renderer module, exported map, owning Bazel target, browser shards.
 _GROUPS = [
@@ -48,16 +50,21 @@ def visual_group_bundles():
             out = directory + "/index.html",
         )
 
+def gallery_test(suite, bundle, deps, shards = 1, tags = []):
+    """Run a Playwright spec against a provider or card bundle."""
+    ts_visual_test(
+        name = "visual_" + suite + "_test",
+        srcs = [suite + ".test.ts"],
+        harness = ":" + bundle + "_index",
+        assets = [":" + bundle + "_bundle_css", ":" + bundle + "_bundle_js"],
+        title = "Agentplane: " + suite.replace("_", " "),
+        deps = deps,
+        shard_count = shards,
+        tags = tags,
+        test_rule = agentplane_vitest_test,
+    )
+
 def visual_group_tests():
-    """Run every registered provider's examples at both production form factors."""
+    """Each renderer group owns its browser bundle and examples."""
     for group, _, _, _, shards in _GROUPS:
-        package = "//agentplane/frontend/actions/testing:"
-        agentplane_visual_test(
-            name = "visual_" + group,
-            src = "test_visual_" + group + ".py",
-            bundle = package + group + "_bundle",
-            index = package + group + "_index",
-            shard_count = shards,
-            test_deps = [package + "action_presentation_cases"] + ([package + "home_assistant"] if group == "home_assistant" else []),
-            title = "Agentplane: %s action presentations" % group,
-        )
+        gallery_test(group, group, [":presentation_cases"] + ([":manage_updates"] if group == "home_assistant" else []), shards)

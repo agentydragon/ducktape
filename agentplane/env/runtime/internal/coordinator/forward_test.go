@@ -111,7 +111,7 @@ func testRuntimeHealthAndFencing(t *testing.T, mode environmentruntimetransport.
 		callContext("pod-uid-1", first.GetEnvironmentRuntimeBootId()),
 		&executorpb.OpenSessionRequest{
 			Scope: &executorpb.ExecutionScope{
-				Destination: &identitypb.SandboxDestination{
+				Destination: &identitypb.EnvironmentDestination{
 					Target: &identitypb.EnvironmentTarget{Uid: "environment-uid"},
 				},
 				ExpectedIncarnationUid: "pod-uid-2", Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "sampler-session"},
@@ -302,7 +302,7 @@ func TestForwardRuntimeRejectsUnconfiguredExecutionSession(t *testing.T) {
 	executorClient := executorpb.NewExecutorClient(conn)
 	refused, err := executorClient.OpenSession(callContext, &executorpb.OpenSessionRequest{
 		Scope: &executorpb.ExecutionScope{
-			Destination: &identitypb.SandboxDestination{
+			Destination: &identitypb.EnvironmentDestination{
 				Target: &identitypb.EnvironmentTarget{Uid: "environment-uid"},
 			},
 			ExpectedIncarnationUid: "pod-uid", Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "session-1"},
@@ -458,7 +458,7 @@ func TestControllerBindsRuntimeForIndependentAuthenticatedProxyReplicas(t *testi
 				}
 			}
 			if _, err := client.GetStatus(call("old-environment", "pod-uid", initial.GetEnvironmentRuntimeBootId()), &sessionpb.GetStatusRequest{}); status.Code(err) != codes.PermissionDenied {
-				t.Fatalf("foreign Sandbox call admitted: %v", err)
+				t.Fatalf("foreign Environment call admitted: %v", err)
 			}
 		}
 	}
@@ -477,8 +477,8 @@ func TestControllerBindsRuntimeForIndependentAuthenticatedProxyReplicas(t *testi
 	}{
 		{name: "Gateway cannot observe passively", client: gateway, request: passiveRequest, code: codes.Unauthenticated},
 		{name: "Controller cannot open Gateway watch", client: controller, request: &environmentruntimepb.WatchStateRequest{EnvironmentUid: "environment-uid", IncarnationUid: "pod-uid"}, code: codes.Unauthenticated},
-		{name: "foreign Sandbox", client: controller, request: &environmentruntimepb.WatchStateRequest{EnvironmentUid: "foreign", IncarnationUid: "pod-uid", ObserveOnly: true}, code: codes.PermissionDenied},
-		{name: "missing Sandbox", client: controller, request: &environmentruntimepb.WatchStateRequest{IncarnationUid: "pod-uid", ObserveOnly: true}, code: codes.InvalidArgument},
+		{name: "foreign Environment", client: controller, request: &environmentruntimepb.WatchStateRequest{EnvironmentUid: "foreign", IncarnationUid: "pod-uid", ObserveOnly: true}, code: codes.PermissionDenied},
+		{name: "missing Environment", client: controller, request: &environmentruntimepb.WatchStateRequest{IncarnationUid: "pod-uid", ObserveOnly: true}, code: codes.InvalidArgument},
 		{name: "missing incarnation", client: controller, request: &environmentruntimepb.WatchStateRequest{EnvironmentUid: "environment-uid", ObserveOnly: true}, code: codes.InvalidArgument},
 		{name: "Gateway cannot adopt old UID", client: gateway, request: &environmentruntimepb.WatchStateRequest{EnvironmentUid: "environment-uid", IncarnationUid: "old-pod"}, code: codes.FailedPrecondition},
 		{name: "passive cannot replace incarnation", client: controller, request: &environmentruntimepb.WatchStateRequest{EnvironmentUid: "environment-uid", IncarnationUid: "replacement", ObserveOnly: true}, code: codes.FailedPrecondition},

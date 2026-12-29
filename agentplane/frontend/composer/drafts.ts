@@ -360,7 +360,7 @@ export class ComposerDrafts extends Listeners {
     const starting = !this.account || this.account !== payload.accountKey;
     const unverified = !this.account ? this.snapshot.editor : null;
     this.account = payload.accountKey;
-    this.presence?.verifyThread(this.scope, this.account);
+    this.presence?.verifyScope(this.scope, this.account);
     try {
       sessionStorage.setItem(ACCOUNT_HINT, this.account);
     } catch {

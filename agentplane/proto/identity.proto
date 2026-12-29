@@ -32,7 +32,7 @@ message EnvironmentTarget {
 // Execution addresses an Environment by target.name and target.uid.
 // Legacy senders also supply target.namespace and a matching owner. These
 // fields must appear together and never select a principal or routing scope.
-message SandboxDestination {
+message EnvironmentDestination {
   ServiceAccount owner = 1;
   reserved 2, 3;
   reserved "sandbox", "sandbox_uid";

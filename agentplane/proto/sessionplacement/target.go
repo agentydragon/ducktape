@@ -46,7 +46,7 @@ func directUID(uid string, wire []byte) string {
 }
 
 // ValidExecutor requires a direct Environment UID without routing names or an owner.
-func ValidExecutor(destination *identitypb.SandboxDestination) bool {
+func ValidExecutor(destination *identitypb.EnvironmentDestination) bool {
 	target := destination.GetTarget()
 	return target.GetUid() != "" && target.GetNamespace() == "" && target.GetName() == "" && destination.GetOwner() == nil
 }

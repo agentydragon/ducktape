@@ -131,7 +131,7 @@ func TestLostExecutorNoticeFollowsPendingToolResultForEachProvider(t *testing.T)
 				store := storetest.New(t, integrationDatabase)
 				request := &sessionconfig.Configuration{
 					SessionId: uuid.NewString(),
-					Executor: &identitypb.SandboxDestination{
+					Executor: &identitypb.EnvironmentDestination{
 						Target: &identitypb.EnvironmentTarget{Uid: "environment-uid"},
 					},
 					ExpectedIncarnationUid: "original",

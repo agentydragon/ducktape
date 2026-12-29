@@ -46,10 +46,10 @@ const (
 	// callDeadline only bounds a call that stopped making progress, so a hang fails the test.
 	callDeadline = 30 * time.Second
 
-	sandboxName = "test-sandbox"
-	otherName   = "test-other"
-	testSession = "test-session"
-	webhookKey  = "test-webhook-secret-of-sixteen-or-more"
+	environmentName = "test-environment"
+	otherName       = "test-other"
+	testSession     = "test-session"
+	webhookKey      = "test-webhook-secret-of-sixteen-or-more"
 )
 
 type acceptanceWorkloadSet struct {
@@ -108,7 +108,7 @@ func acceptanceIdentityWorkloads(t *testing.T) *acceptanceWorkloadSet {
 		result := newIdentityWorkload(t, name)
 		return &result
 	}
-	acceptanceWorkloads = &acceptanceWorkloadSet{environment: create(sandboxName), other: create(otherName)}
+	acceptanceWorkloads = &acceptanceWorkloadSet{environment: create(environmentName), other: create(otherName)}
 	environmentUID = string(acceptanceWorkloads.environment.Environment.UID)
 	t.Cleanup(func() { acceptanceWorkloads = nil })
 	return acceptanceWorkloads
@@ -161,7 +161,7 @@ func restart(t *testing.T, tune func(*config)) running {
 	if ca != nil {
 		healthConnection = ca.Connect(t, address, workloads.environment.URI, peertls.GitHubObserverURI)
 		calls["actions"] = ca.Connect(t, address, peertls.ActionsURI, peertls.GitHubObserverURI)
-		calls[sandboxName] = healthConnection
+		calls[environmentName] = healthConnection
 		calls[otherName] = ca.Connect(t, address, workloads.other.URI, peertls.GitHubObserverURI)
 	}
 	return running{

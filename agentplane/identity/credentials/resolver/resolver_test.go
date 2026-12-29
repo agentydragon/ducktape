@@ -33,14 +33,14 @@ var stored = memoryrecords.New()
 
 func TestMain(m *testing.M) { os.Exit(policyservice.RunTests(m.Run)) }
 
-// The Sandbox a record names as its holder is data: no Sandbox exists here, and the resolver never
+// The Environment a record names as its holder is data: no Environment exists here, and the resolver never
 // looks for one.
 func environmentHolder(name string) registration.Holder {
 	return registration.Environment{Name: name, UID: "0f0e0d0c-0b0a-4908-8706-050403020100"}
 }
 
 var (
-	// boxHolder holds an ownerless bound record, as an Identity's sandbox box's is.
+	// boxHolder holds an ownerless bound record, like an Action box.
 	boxHolder      = registration.ActionBox{Caller: registration.Identity{Name: "test-caller", UID: "test-caller-uid"}}
 	standingHolder = registration.Standing{DeclarationUID: "test-declaration-uid"}
 )
@@ -168,7 +168,7 @@ func TestAnAcceptedIncarnationResolvesToItsIdentity(t *testing.T) {
 }
 
 // Deleting an Identity revokes every credential naming it, and a same-named successor is another
-// incarnation. The record is ownerless and bound, as an Identity's sandbox box's is: nothing owns
+// incarnation. The record is ownerless and bound, like an Action box: nothing owns
 // it, so the Identity's deletion revokes it without deleting it.
 func TestADeletedIdentityRevokesItsCredentials(t *testing.T) {
 	ctx := t.Context()
@@ -232,7 +232,7 @@ func TestRefusals(t *testing.T) {
 	}
 
 	for name, leaf := range map[string]func(t *testing.T) *x509.Certificate{
-		"the Sandbox URI form": func(t *testing.T) *x509.Certificate {
+		"the Environment Runtime URI form": func(t *testing.T) *x509.Certificate {
 			return leafFor(t, ca, "spiffe://agentplane/environment-runtime/"+servedNamespace+"/"+string(pod)+"/"+credentialIDs[0], x509.ExtKeyUsageClientAuth)
 		},
 		"a server-only certificate": func(t *testing.T) *x509.Certificate {

@@ -110,7 +110,7 @@ func TestIdentityExecutor(t *testing.T) {
 	// A stale display name matches B. Only A holds the bound UID.
 	bind(auth.Identity{Name: b.Identity.Name, UID: a.Identity.UID})
 	f.serveIdentityRuntime(t, g, "first-boot")
-	target := &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: string(f.environment.UID)}}
+	target := &identitypb.EnvironmentDestination{Target: &identitypb.EnvironmentTarget{Uid: string(f.environment.UID)}}
 	open := func(ctx context.Context) *executorpb.StartProcessRequest {
 		t.Helper()
 		stream, err := client.OpenSession(ctx, &executorpb.OpenSessionRequest{Scope: &executorpb.ExecutionScope{Destination: target}, RequestId: "open"})
@@ -138,7 +138,7 @@ func TestIdentityExecutor(t *testing.T) {
 	start(delegated, command, codes.InvalidArgument)
 	command.Scope.Attribution = nil
 	legacy := proto.CloneOf(command)
-	legacy.Scope.Destination = &identitypb.SandboxDestination{
+	legacy.Scope.Destination = &identitypb.EnvironmentDestination{
 		Target: &identitypb.EnvironmentTarget{Namespace: f.namespace, Name: f.environment.Name, Uid: string(f.environment.UID)},
 		Owner:  &identitypb.ServiceAccount{Namespace: f.namespace, Name: f.environment.Name},
 	}

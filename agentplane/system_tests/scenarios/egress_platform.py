@@ -28,22 +28,22 @@ BINDING_SECONDS = 60.0
 
 async def decision_for(
     cluster: Cluster,
-    sandbox: environment_service_pb2.EnvironmentDescriptor,
+    view: environment_service_pb2.EnvironmentDescriptor,
     host: str,
     *,
     reader_svid_secret: str,
     after: datetime | None = None,
 ) -> Decision:
-    """The newest decision for this live Sandbox Identity about `host`, after `after`."""
+    """The newest decision for this live Environment Identity about `host`, after `after`."""
     with tracer.start_as_current_span(
         "system_test.egress.proxy_decision", record_exception=False, set_status_on_exception=False
     ):
-        assert sandbox.identity_name
-        assert sandbox.identity_uid
+        assert view.identity_name
+        assert view.identity_uid
         async with egress_decisions.watch_client(cluster, svid_secret=reader_svid_secret) as stub:
             async for attempt in exception_attempts(timeout=DECISION_SECONDS, interval=1):
                 with attempt:
-                    decisions = await egress_decisions.snapshot_exact_identity(stub, sandbox.identity_uid)
+                    decisions = await egress_decisions.snapshot_exact_identity(stub, view.identity_uid)
                     for decision in reversed(decisions):
                         if decision.host == host and (after is None or decision.at.ToDatetime(tzinfo=UTC) > after):
                             return decision
@@ -120,7 +120,7 @@ async def standing_account(cluster: Cluster, account: str, policy_set: str) -> A
 async def create_kubernetes_probe(
     cluster: Cluster, view: environment_service_pb2.EnvironmentDescriptor
 ) -> AsyncIterator[tuple[str, str, str, str, str]]:
-    """Create a private ConfigMap and grant its exact get permission through the Sandbox Identity."""
+    """Create a private ConfigMap and grant its exact get permission through the Environment Identity."""
     assert view.identity_name
     suffix = secrets.token_hex(4)
     name = f"{view.name}-kubernetes-probe"

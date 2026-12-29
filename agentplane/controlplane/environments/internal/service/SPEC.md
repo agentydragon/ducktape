@@ -234,7 +234,7 @@ claim in the managed namespace and the purpose and layout the spec needs.
 Allocate each new Volume in a pool with `CreateVolume`
 or reuse a compatible retained Volume. A launch never allocates Volumes.
 
-Use the app or a reviewed `environments/create` with the required Volume UIDs and an existing Identity.
+Use the app or a reviewed `environments/CreateEnvironment` with the required Volume UIDs and an existing Identity.
 
 The Environment insert reserves both requested Volumes atomically. Reservations are
 exclusive and immutable through suspension and teardown. Removing the Environment row

@@ -36,6 +36,7 @@ py_library(
         "//agentplane/system_tests/driver:native_artifacts",
         "//agentplane/system_tests/driver:offered_models",
         "//agentplane/system_tests/driver:scenario",
+        "//agentplane/system_tests/vm:app_readiness",
         "@pypi//opentelemetry_api",
         "@pypi//protobuf",
         "@pypi//pytest",

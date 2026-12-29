@@ -170,8 +170,8 @@ func checkDelivery(t *testing.T, kind placement.SessionPlacement) {
 		selected = sampler
 	}
 	spec := &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(harness, environment.UID)}
-	host := &HarnessHostClient{Namespace: "test", Timeout: time.Second}
-	host.TargetTemplate, host.GatewayTLS = serveSessionsTLS(t, peertls.RuntimeProxyURI, proxy)
+	host := &HarnessHostClient{Timeout: time.Second}
+	host.GatewayTarget, host.GatewayTLS = serveSessionsTLS(t, peertls.RuntimeProxyURI, proxy)
 	target, tls := serveSessionsTLS(t, peertls.CentralSamplerURI, sampler)
 	central := centralSampler(target, tls)
 	var guard *harnesshostpb.DeliveryGuard
@@ -267,7 +267,7 @@ func TestCentralDeliveryRequiresConfiguredTarget(t *testing.T) {
 }
 
 func TestHarnessHostPinsRuntimeGateway(t *testing.T) {
-	host := HarnessHostClient{GatewayTLS: &peertls.ClientTLS{ServerURI: peertls.EnvironmentControllerURI}, TargetTemplate: "runtime-gateway:8082"}
+	host := HarnessHostClient{GatewayTLS: &peertls.ClientTLS{ServerURI: peertls.EnvironmentControllerURI}, GatewayTarget: "runtime-gateway:8082"}
 	if _, err := host.proxyTarget(EnvironmentSnapshot{UID: "existing"}); err == nil {
 		t.Fatal("accepted EnvironmentService peer for HarnessHost")
 	}

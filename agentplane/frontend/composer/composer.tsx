@@ -293,7 +293,7 @@ export function DraftPicker({ drafts }: { drafts: ComposerDraftState }): JSX.Ele
   );
 }
 
-/** Keep the draft editor available when thread metadata or the History window cannot open. */
+/** Keep the draft editor available when Session metadata or the History window cannot open. */
 export function DraftOnlyComposer({ drafts }: Pick<SessionComposerProps, "drafts">): JSX.Element {
   return (
     <SessionComposer

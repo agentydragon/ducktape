@@ -12,41 +12,41 @@ class DraftPresence extends Listeners {
   private attempted = false;
   // Only server responses establish this partition, never an offline draft hint.
   cacheAccount = (): string | null | undefined => this.account || (this.attempted ? null : undefined);
-  // Only a successful per-Thread draft read authorizes a warm restore in this document.
-  private verifiedThreads = new Set<string>();
+  // A successful read authorizes a warm restore for that Session or authored Thread only.
+  private verifiedScopes = new Set<string>();
   private setAccount(account: string): void {
     if (account !== this.account) {
-      this.verifiedThreads.clear();
+      this.verifiedScopes.clear();
       this.remote.clear();
       this.observations.clear();
       this.account = account;
     }
   }
-  verifyThread(thread: string, account: string): void {
+  verifyScope(scope: string, account: string): void {
     this.setAccount(account);
-    this.verifiedThreads.add(thread);
+    this.verifiedScopes.add(scope);
   }
-  verifiedAccount(thread: string): string | null {
-    return this.verifiedThreads.has(thread) ? this.account : null;
+  verifiedAccount(scope: string): string | null {
+    return this.verifiedScopes.has(scope) ? this.account : null;
   }
   private remote = new Set<string>();
   private observations = new Map<string, Observation>();
   private active: string | null = null;
 
-  observe(thread: string, state: Observation): void {
-    this.active = thread;
-    this.observations.set(thread, state);
+  observe(scope: string, state: Observation): void {
+    this.active = scope;
+    this.observations.set(scope, state);
     this.notify();
   }
-  leave(thread: string): void {
-    if (this.active === thread) this.active = null;
+  leave(scope: string): void {
+    if (this.active === scope) this.active = null;
     this.notify();
   }
-  has(thread: string): boolean {
-    const local = this.observations.get(thread);
+  has(scope: string): boolean {
+    const local = this.observations.get(scope);
     if (local && (!this.account || local.account === this.account))
-      return thread === this.active ? local.other : local.any;
-    return this.remote.has(thread);
+      return scope === this.active ? local.other : local.any;
+    return this.remote.has(scope);
   }
   follow = (): (() => void) => {
     const controller = new AbortController();
@@ -66,13 +66,13 @@ class DraftPresence extends Listeners {
         if (controller.signal.aborted || !summary.accountKey) return;
         this.setAccount(summary.accountKey);
         this.remote = new Set([...summary.sessionIds, ...summary.authoredThreadIds.map(authoredDraftKey)]);
-        for (const [thread, obs] of before) {
+        for (const [scope, obs] of before) {
           if (
-            this.observations.get(thread) === obs &&
+            this.observations.get(scope) === obs &&
             (obs.account !== this.account ||
-              (thread !== this.active && (!obs.pending || this.remote.has(thread) === obs.any)))
+              (scope !== this.active && (!obs.pending || this.remote.has(scope) === obs.any)))
           )
-            this.observations.delete(thread);
+            this.observations.delete(scope);
         }
         this.notify();
       } catch {
@@ -114,9 +114,9 @@ export function DraftPresenceProvider({ children }: { children: ReactNode }): JS
 }
 export const useDraftPresence = (): DraftPresence | null => useContext(Context);
 const noopSubscribe = () => () => {};
-export function useHasDraft(thread: string | undefined): boolean {
+export function useHasDraft(scope: string | undefined): boolean {
   const presence = useDraftPresence();
-  return useSyncExternalStore(presence?.subscribe ?? noopSubscribe, () => !!thread && !!presence?.has(thread));
+  return useSyncExternalStore(presence?.subscribe ?? noopSubscribe, () => !!scope && !!presence?.has(scope));
 }
 
 export function useCacheAccount(): string | null | undefined {

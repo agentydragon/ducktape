@@ -21,7 +21,7 @@ message Settings {
   option (buf.validate.message).cel = {
     id: "settings.pgcancel_worker_limit"
     message: "PostgreSQL cancel workers must not exceed pgcancel_worker_limit"
-    expression: "!has(this.postgres) || this.postgres.cancel_workers <= (has(this.pgcancel_worker_limit) ? this.pgcancel_worker_limit : 32)"
+    expression: "!has(this.postgres) || this.postgres.cancel_workers <= this.pgcancel_worker_limit"
   };
 
   // The one namespace holding the PolicySet, PolicyBinding and EgressCredential objects this proxy enforces. One
@@ -35,7 +35,7 @@ message Settings {
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
-  // Every namespace whose ServiceAccounts may authenticate here, the sandbox namespace included. An agent this cluster
+  // Every namespace whose ServiceAccounts may authenticate here, the Environment namespace included. An agent this cluster
   // does not host runs where it runs, so naming its namespace is what lets it present a token at all; it grants nothing
   // on its own, since a subject no binding names still reaches no rule.
   repeated string allowed_service_account_namespaces = 3 [(buf.validate.field).repeated = {
@@ -63,8 +63,7 @@ message Settings {
     (buf.validate.field).required = true,
     (buf.validate.field).duration.gt = {}
   ];
-  // Previous ConfigMaps omit this block and use the original HTTP pool limits.
-  UpstreamPools upstream_pools = 34;
+  UpstreamPools upstream_pools = 34 [(buf.validate.field).required = true];
   // Shared gRPC listener address serving rules, health and, when configured, EgressAdmin. Absent means 0.0.0.0:8081.
   string admin_listen_address = 12 [(buf.validate.field).string.min_len = 1];
   // Exact service SPIFFE IDs admitted to EgressAdmin methods; empty disables that API. Service-ID rules live in the
@@ -91,27 +90,36 @@ message Settings {
     defined_only: true
     not_in: [0]
   }];
-  // Absent means 200. The bound is history.MaxCapacity.
-  int32 decision_history_size = 19 [(buf.validate.field).int32 = {
-    gte: 1
-    lte: 1000
-  }];
-  // Absent means 7 days.
-  google.protobuf.Duration decision_retention = 29 [(buf.validate.field).duration = {
-    gte: {seconds: 86400}
-    lte: {seconds: 31536000}
-  }];
+  // The bound is history.MaxCapacity.
+  int32 decision_history_size = 19 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 1000
+    }
+  ];
+  google.protobuf.Duration decision_retention = 29 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gte: {seconds: 86400}
+      lte: {seconds: 31536000}
+    }
+  ];
   DecisionWatchQueues decision_watch_queues = 33 [(buf.validate.field).required = true];
-  // Absent means 2000.
-  int32 decision_queue_size = 21 [(buf.validate.field).int32 = {
-    gte: 1
-    lte: 100000
-  }];
-  // Absent means 100.
-  int32 decision_batch_size = 22 [(buf.validate.field).int32 = {
-    gte: 1
-    lte: 1000
-  }];
+  int32 decision_queue_size = 21 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 100000
+    }
+  ];
+  int32 decision_batch_size = 22 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 1000
+    }
+  ];
   // The `local` API server kubernetesServiceAccount credentials act on. Unset, every such credential is unavailable.
   // The proxy's RBAC, not this setting, bounds which accounts it may impersonate.
   APIServer local_api_server = 23;
@@ -134,13 +142,21 @@ message Settings {
   reserved 7, 8, 26;
   reserved github_author_timeout_seconds, github_stack_pr_lookup_parallelism, github_author_timeout;
 
-  // Previous ConfigMaps omit these settings and retain 2s and 32 respectively.
-  google.protobuf.Duration database_operation_timeout = 35 [(buf.validate.field).duration.gt = {}];
-  int32 pgcancel_worker_limit = 36 [(buf.validate.field).int32.gt = 0];
+  google.protobuf.Duration database_operation_timeout = 35 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  int32 pgcancel_worker_limit = 36 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
   agentplane.proto.DatabasePool database_pool = 32 [(buf.validate.field).required = true];
 
-  // Bounds each watch response write to a slow reader. Defaults to 5s.
-  google.protobuf.Duration watch_write_timeout = 37 [(buf.validate.field).duration.gt = {}];
+  // Bounds each watch response write to a slow reader.
+  google.protobuf.Duration watch_write_timeout = 37 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
 }
 
 message FeatureGates {

@@ -1,10 +1,9 @@
+import { VM_SIDECARS } from "../environments/testing/environment_status_fixtures";
 import { clone, create } from "@bufbuild/protobuf";
 import { DurationSchema } from "@bufbuild/protobuf/wkt";
 import { ago, timestampAgo } from "./clock";
 import {
   EGRESS_SIDECAR,
-  POD_EXECUTOR,
-  POD_RUNTIME,
   ENVIRONMENTS,
   requiredEnvironment,
   environmentNamed,
@@ -22,11 +21,6 @@ import {
   EnvironmentDescriptorSchema,
   EnvironmentConditionSchema,
   EnvironmentPhase,
-  EnvironmentResourceWarning_Reason,
-  WatchEnvironmentResourcesResponseSchema,
-  ResourceStatus,
-  type EnvironmentDescriptor,
-  type WatchEnvironmentResourcesResponse,
 } from "../../controlplane/environments/api/environment_service_pb";
 import { AutosuspendBlockerSchema } from "../../proto/environment_lifecycle_pb";
 import { OwnerReferenceSchema } from "../../proto/kubernetes_pb";
@@ -36,17 +30,12 @@ import {
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { FeedStatus, type SessionViewEntity } from "../../history_service/api/history_service_pb";
 import { type SessionListItem } from "../sessions/inventory";
-import { identities } from "./identities";
-import { interleavedRows } from "./session_rows";
-import { IDLE_SESSION, RUNNING_SESSION, UNNAMED_STOPPED_SESSION } from "./session_ids";
-import { requiredSession } from "./session_fixtures";
+import { identities } from "../identities/testing/identities";
+import { interleavedRows } from "../sessions/testing/session_rows";
+import { IDLE_SESSION, RUNNING_SESSION, UNNAMED_STOPPED_SESSION } from "../sessions/testing/session_ids";
+import { requiredSession } from "../sessions/testing/session_fixtures";
 
 const VM_APP_CONTAINERS: string[] = ["compute", EGRESS_SIDECAR];
-const VM_SIDECARS: string[] = [
-  "virtiofs-state",
-  "virtiofs-agentplane-environment-runtime-trust",
-  "virtiofs-agentplane-environment-runtime-tls",
-];
 
 export const RETAINED_IDENTITY_RECORDS: Map<string, string> = new Map([
   ["ready-environment", "environment-policy-identity"],
@@ -56,101 +45,6 @@ export type EnvironmentSessionFixtureState = {
   sessionViewRows: (sessionId: string) => SessionViewEntity[];
   mapSession: (session: SessionListItem) => SessionListItem;
 };
-
-export function visualResources(environment: EnvironmentDescriptor): WatchEnvironmentResourcesResponse {
-  const pod = environment.kubernetesDiagnostics?.pod;
-  const environmentUid = environment.uid;
-  if (pod?.status?.phase !== "Running") {
-    return create(WatchEnvironmentResourcesResponseSchema, { environmentUid, status: ResourceStatus.UNAVAILABLE });
-  }
-  const sampledAt = timestampAgo(21_000);
-  const mib = 1024n * 1024n;
-  const gib = 1024n * mib;
-  const vm = pod.ownerReferences.some(({ kind }) => kind === "VirtualMachineInstance");
-  const container = (label: string, used: bigint, limit?: bigint, low = false) => {
-    const id = `container/${label}`;
-    return {
-      id,
-      label,
-      sampledAt,
-      resource: {
-        case: "containerMemory" as const,
-        value: { container: label, incarnationUid: pod.uid, workingSetBytes: used, limitBytes: limit },
-      },
-      warning: low ? { resourceId: id, label, reason: EnvironmentResourceWarning_Reason.LOW_MEMORY } : undefined,
-    };
-  };
-  const backing = (role: "state" | "workspace", availableBytes: bigint, low = false) => {
-    const id = `volume/${role}`;
-    const label = `${role === "workspace" ? "Workspace" : "State"} backing filesystem`;
-    return {
-      id,
-      label,
-      sampledAt,
-      resource: {
-        case: "backingFilesystem" as const,
-        value: {
-          pvcUid: `${environmentUid}-${role}-pvc`,
-          capacityBytes: 10n * gib,
-          availableBytes,
-          inodesTotal: 655360n,
-          inodesFree: low ? 36840n : 592610n,
-        },
-      },
-      warning: low ? { resourceId: id, label, reason: EnvironmentResourceWarning_Reason.LOW_DISK_SPACE } : undefined,
-    };
-  };
-  return create(WatchEnvironmentResourcesResponseSchema, {
-    environmentUid,
-    status: ResourceStatus.AVAILABLE,
-    readings: vm
-      ? [
-          container("compute", 6n * gib),
-          container(EGRESS_SIDECAR, 36n * mib, 128n * mib),
-          ...VM_SIDECARS.map((name) => container(name, 24n * mib)),
-          {
-            id: "guest/memory",
-            label: "Guest RAM",
-            sampledAt,
-            resource: {
-              case: "guestMemory",
-              value: {
-                runtimeBootId: "visual-guest-boot",
-                totalBytes: 8n * gib,
-                availableBytes: gib,
-              },
-            },
-            warning: {
-              resourceId: "guest/memory",
-              label: "Guest RAM",
-              reason: EnvironmentResourceWarning_Reason.LOW_MEMORY,
-            },
-          },
-          {
-            id: "guest/fs/state/workspaces",
-            label: "Guest workspace",
-            sampledAt,
-            resource: {
-              case: "guestFilesystem",
-              value: {
-                runtimeBootId: "visual-guest-boot",
-                mount: "/state/workspaces",
-                capacityBytes: 10n * gib,
-                availableBytes: 6n * gib,
-              },
-            },
-          },
-          backing("state", 7n * gib),
-        ]
-      : [
-          container(POD_RUNTIME, 794n * mib, 4n * gib),
-          container(POD_EXECUTOR, 3700n * mib, 4n * gib, true),
-          container(EGRESS_SIDECAR, 36n * mib, 128n * mib),
-          backing("state", 7n * gib),
-          backing("workspace", 700n * mib, true),
-        ],
-  });
-}
 
 export function autosuspendCountdown(state: EnvironmentSessionFixtureState): void {
   const environment = requiredEnvironment("ready-environment");
@@ -298,12 +192,6 @@ export function setRunningEnvironmentConditions(name: string): void {
     status: "True",
     lastTransitionTime: ago([245, 245, 46, 46, 255][index]! * 1000),
   }));
-}
-
-export function setEnvironmentPreset(environmentName: string, preset: string): void {
-  const environment = environmentNamed(environmentName);
-  if (!environment?.configuration) throw new Error(`Environment ${environmentName} has no configuration fixture`);
-  environment.configuration.preset = preset;
 }
 
 export function bindEnvironmentIdentity(environmentName: string, identityName: string): void {

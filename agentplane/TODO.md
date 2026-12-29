@@ -37,18 +37,13 @@
       stored Action arguments, App SessionSpec overrides, CLI output, MCP input schemas. Stage
       each as expand → readers → contract, as in #24908/#24918/#24919 and #25110/#25111/#25112.
       Remaining:
-  - [Runtime and app consumers](plans/environment_uid_consumers.md): `sandbox_uid` in
-    `env/api/executor.proto` (`SandboxIncarnationChanged`); `sandbox_identity{,_uid}_metadata_key` in `app/public_config.proto`.
-  - RPCs and messages named for Sandbox: `RevokeSandboxPolicyBinding`
-    (`policy/api/policy_service.proto`); `ListEnvironmentPresets`,
-    `GetEnvironmentForm`, `EnvironmentPreset` and `NewEnvironmentDefaults` (`app/`); `SandboxDestination`
-    (`proto/identity.proto`).
+  - [Runtime consumers](plans/environment_uid_consumers.md): `sandbox_uid` in
+    `env/api/executor.proto` (`SandboxIncarnationChanged`).
   - Dispatcher columns: the `environment_name`/`sandbox_uid`
     columns ([baseline](controlplane/session_dispatcher/migrations/00056_baseline.sql)). Rename them in new
     migrations that old and new replicas can both run against.
-  - Decide one noun, Session or Thread, for the same object across the APIs.
-  - Settings fields (`sandbox_namespace`, `NewEnvironmentDefaults`, `env/config.proto`'s `Sandbox`). Settings
-    files are keyed by field name.
+  - Use Session for the agent trace, Session view for its projection, and Thread for editable messages.
+  - Stage the `sandbox_namespace` rename across App and Dispatcher settings readers and deployment files.
 
 - [ ] Recheck staging query plans after applying the candidate indexes. Before the first GitHub
       fanout index, `EXPLAIN ANALYZE` used `github_delivery_position_repository`, filtered 271,937
@@ -128,15 +123,15 @@
       and last upstream error; and make upstream body/error text consistent across error construction paths
       (showing the upstream text is acceptable). Design TBD.
 
-- [ ] Expand [Sandbox resource readings](controlplane/environments/SPEC.md#environment-resource-readings) to
+- [ ] Expand [Environment resource readings](controlplane/environments/SPEC.md#environment-resource-readings) to
       custom guest mounts, and writable scratch pressure. Keep guest,
       launcher, backing filesystem, and storage pool readings separate.
 - [ ] Verify that [staging's enabled Mimir queries](controlplane/environments/SPEC.md#environment-resource-readings)
-      return fresh cAdvisor memory and kubelet filesystem PVC readings for a running Sandbox.
+      return fresh cAdvisor memory and kubelet filesystem PVC readings for a running Environment.
 - [ ] Show recent OOM and eviction evidence with its source and retain it across workload replacement.
-- [ ] Defer historical Sandbox charts until needed. A Grafana dashboard may suffice.
+- [ ] Defer historical Environment charts until needed. A Grafana dashboard may suffice.
       Check which series Mimir already retains before adding guest or launcher exports through Alloy.
-      The Runtime proxy keeps only the latest guest sample. Correlate by Sandbox, workload and
+      The Runtime proxy keeps only the latest guest sample. Correlate by Environment, workload and
       volume UIDs to distinguish replacements. Preserve gaps during suspension or missing observations
       and show the lowest headroom per bucket.
 

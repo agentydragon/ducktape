@@ -23,12 +23,14 @@ async def identity(cluster: Cluster, pod_name: str) -> tuple[str, str]:
     return (metadata["uid"], labels[_RUNNER_CREDENTIAL_LABEL])
 
 
-async def assert_certificate_issued(cluster: Cluster, sandbox_name: str, credential_id: str, namespace: str) -> None:
-    """The Sandbox registration issued `credential_id`, signed for exactly its SPIFFE URI."""
+async def assert_certificate_issued(
+    cluster: Cluster, environment_name: str, credential_id: str, namespace: str
+) -> None:
+    """The Environment registration issued `credential_id`, signed for exactly its SPIFFE URI."""
     with tracer.start_as_current_span("system_test.pki.runner_certificate"):
-        record = await live_registration(cluster, sandbox_name)
+        record = await live_registration(cluster, environment_name)
         assert record.credential_id == credential_id, record
-        assert record.uri == f"spiffe://agentplane/{namespace}/{sandbox_name}/{credential_id}", record
+        assert record.uri == f"spiffe://agentplane/{namespace}/{environment_name}/{credential_id}", record
         assert record.bound_incarnation is not None, record
         assert record.accepted_incarnation == record.bound_incarnation, record
         assert record.ready, record

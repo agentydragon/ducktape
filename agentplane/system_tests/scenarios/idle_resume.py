@@ -151,7 +151,7 @@ async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_c
     (undeclared_outputs_dir() / "explicit-resume-idle-pod.json").write_text(
         json.dumps(
             {
-                "sandbox": MessageToDict(view, preserving_proto_field_name=True),
+                "environment": MessageToDict(view, preserving_proto_field_name=True),
                 "identity_name": view.identity_name,
                 "identity_resume_denial": denied["error"],
                 "explicit_identity_grant": granted,

@@ -26,7 +26,7 @@ func TestUpFreshDatabaseCreatesCurrentSchema(t *testing.T) {
 	assertGooseVersion(t, db)
 
 	_, err := db.ExecContext(t.Context(), `
-		INSERT INTO thread (id, created_at)
+		INSERT INTO session_metadata (id, created_at)
 		VALUES ('00000000-0000-0000-0000-000000000001', '2026-01-01T00:00:00Z')
 	`)
 	if err != nil {
@@ -161,6 +161,8 @@ func TestDraftWriterUpgrade(t *testing.T) {
 	migratetest.UpTo(t, db, schema, 12)
 	const save = `INSERT INTO thread_draft_revision(thread_id, operator_issuer, operator_subject, revision_id, body)
  VALUES ('00000000-0000-4000-8000-000000000001','issuer','subject',$1,'unsent')`
+	const current = `INSERT INTO draft_revision(target_id, operator_issuer, operator_subject, revision_id, body)
+ VALUES ('00000000-0000-4000-8000-000000000001','issuer','subject',$1,'unsent')`
 	postgres.Exec(t, db, save, "00000000-0000-4000-8000-000000000002")
 	postgres.Exec(t, db, `INSERT INTO thread_draft_legacy_replay(thread_id,operator_issuer,operator_subject,revisions,separated)
  VALUES ('00000000-0000-4000-8000-000000000001','issuer','subject',
@@ -170,14 +172,14 @@ func TestDraftWriterUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertNotCreated(t, db, "thread_draft_legacy_replay")
-	if n := postgres.Count(t, db, "SELECT count(*) FROM thread_draft_revision WHERE body='unsent'"); n != 1 {
+	if n := postgres.Count(t, db, "SELECT count(*) FROM draft_revision WHERE body='unsent'"); n != 1 {
 		t.Fatal("lost an active draft")
 	}
-	postgres.Exec(t, db, "UPDATE thread_draft_revision SET body=NULL")
-	if _, err := db.ExecContext(t.Context(), save, "00000000-0000-4000-8000-000000000003"); err == nil {
+	postgres.Exec(t, db, "UPDATE draft_revision SET body=NULL")
+	if _, err := db.ExecContext(t.Context(), current, "00000000-0000-4000-8000-000000000003"); err == nil {
 		t.Fatal("accepted a delayed UUIDv4 save")
 	}
-	postgres.Exec(t, db, save, "00000000-0000-8000-8000-000000000003")
+	postgres.Exec(t, db, current, "00000000-0000-8000-8000-000000000003")
 }
 
 func TestCompactDraftsAcrossUpgrade(t *testing.T) {
@@ -193,13 +195,13 @@ func TestCompactDraftsAcrossUpgrade(t *testing.T) {
 	if err := Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
-	const matches = `SELECT count(*) FROM thread_draft_revision
+	const matches = `SELECT count(*) FROM draft_revision
  WHERE body='unsent' AND revision_id='11111111-1111-4111-8111-111100000004'`
 	if postgres.Count(t, db, matches) != 1 {
 		t.Fatal("upgrade lost a visible draft or changed its ID")
 	}
-	postgres.Exec(t, db, "UPDATE thread_draft_revision SET body=NULL WHERE body IS NOT NULL")
-	if postgres.Count(t, db, "SELECT count(*) FROM thread_draft_revision") != 0 {
+	postgres.Exec(t, db, "UPDATE draft_revision SET body=NULL WHERE body IS NOT NULL")
+	if postgres.Count(t, db, "SELECT count(*) FROM draft_revision") != 0 {
 		t.Fatal("retired drafts remain in the live table")
 	}
 	if postgres.Count(t, db, `SELECT count(*) FROM (VALUES
@@ -211,70 +213,5 @@ func TestCompactDraftsAcrossUpgrade(t *testing.T) {
  WHERE draft_replay('00000000-0000-4000-8000-000000000001','issuer','subject',id)
  IS DISTINCT FROM forked`) != 0 {
 		t.Fatal("compaction lost a fork decision or filled a gap")
-	}
-}
-
-func TestSessionMetadataRollingUpgrade(t *testing.T) {
-	db := openDatabase(t)
-	migratetest.UpTo(t, db, schema, 16)
-	const id = "00000000-0000-4000-8000-000000000001"
-	const rename = `INSERT INTO thread(id,created_at,name) VALUES ($1,now(),$2)
- ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name RETURNING id,created_at,name`
-	const receipt = `INSERT INTO command_notice_acknowledgement
- (thread_id,operator_issuer,operator_subject,command_id,receipt_version)
- VALUES ($1,'issuer','subject','cmd',1)
- ON CONFLICT (thread_id,operator_issuer,operator_subject,command_id,receipt_version) DO NOTHING`
-	const failure = `INSERT INTO execution_failure_acknowledgement
- (thread_id,operator_issuer,operator_subject,command_id,outcome_cursor)
- VALUES ($1,'issuer','subject','cmd',2) ON CONFLICT DO NOTHING`
-	postgres.Exec(t, db, rename, id, "before")
-	postgres.Exec(t, db, receipt, id)
-	if err := Up(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
-	if postgres.Count(t, db, "SELECT count(*) FROM session_metadata WHERE name='before'") != 1 {
-		t.Fatal("lost pre-upgrade Session")
-	}
-	postgres.Exec(t, db, rename, id, "legacy")
-	postgres.Exec(t, db, "UPDATE session_metadata SET name='current' WHERE name='legacy'")
-	if postgres.Count(t, db, "SELECT count(*) FROM thread WHERE name='current'") != 1 {
-		t.Fatal("replicas disagree on Session name")
-	}
-	postgres.Exec(t, db, receipt, id)
-	postgres.Exec(t, db, `INSERT INTO session_execution_failure_acknowledgement
- (session_id,operator_issuer,operator_subject,command_id,outcome_cursor)
- VALUES ($1,'issuer','subject','cmd',2)`, id)
-	postgres.Exec(t, db, failure, id)
-	if postgres.Count(t, db, "SELECT count(*) FROM session_command_notice_acknowledgement") != 1 ||
-		postgres.Count(t, db, "SELECT count(*) FROM execution_failure_acknowledgement") != 1 {
-		t.Fatal("lost or duplicated acknowledgements")
-	}
-}
-
-func TestDraftTargetsRollingUpgrade(t *testing.T) {
-	db := openDatabase(t)
-	migratetest.UpTo(t, db, schema, 17)
-	const target = "00000000-0000-4000-8000-000000000001"
-	const revision = "00000000-0000-8000-8000-000000000001"
-	const legacyInsert = `INSERT INTO thread_draft_revision
- (thread_id, operator_issuer, operator_subject, revision_id, body, separated)
- VALUES ($1,'issuer','subject',$2,'unsent',true) ON CONFLICT DO NOTHING`
-	postgres.Exec(t, db, legacyInsert, target, revision)
-	if err := Up(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
-	postgres.Exec(t, db, legacyInsert, target, revision)
-	if postgres.Count(t, db, "SELECT count(*) FROM draft_revision WHERE body='unsent' AND separated") != 1 {
-		t.Fatal("upgrade or legacy retry changed the draft")
-	}
-	postgres.Exec(t, db, "UPDATE draft_revision SET body=NULL WHERE target_id=$1", target)
-	postgres.Exec(t, db, `INSERT INTO thread_draft_replay AS r
- (thread_id,operator_issuer,operator_subject,writer,retired,separated)
- VALUES ($1,'issuer','subject',substring(uuid_send($2::uuid) FOR 12),'{[2,3)}','{}')
- ON CONFLICT (thread_id,operator_issuer,operator_subject,writer) DO UPDATE
- SET retired=r.retired + excluded.retired, separated=r.separated + excluded.separated`, target, revision)
-	if postgres.Count(t, db, `SELECT count(*) FROM draft_replay WHERE retired @> 2::bigint
- AND draft_replay(target_id,operator_issuer,operator_subject,'00000000-0000-8000-8000-000000000001')`) != 1 {
-		t.Fatal("legacy replay update lost the compacted separation decision or the new retirement")
 	}
 }

@@ -203,7 +203,7 @@ func samplerAdmissions(t *testing.T) (historical, current *sessionconfig.Configu
 	t.Helper()
 	original := testsupport.SessionConfig("")
 	target := &identitypb.EnvironmentTarget{Namespace: "legacy", Name: "executor", Uid: uuid.NewString()}
-	original.Executor = &identitypb.SandboxDestination{
+	original.Executor = &identitypb.EnvironmentDestination{
 		Target: target, Owner: &identitypb.ServiceAccount{Namespace: target.Namespace, Name: target.Name},
 	}
 	testsupport.FillSessionConfigurationDefaults(original)
@@ -213,7 +213,7 @@ func samplerAdmissions(t *testing.T) (historical, current *sessionconfig.Configu
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !proto.Equal(current.Executor, &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: target.Uid}}) {
+	if !proto.Equal(current.Executor, &identitypb.EnvironmentDestination{Target: &identitypb.EnvironmentTarget{Uid: target.Uid}}) {
 		t.Fatalf("fresh executor = %v, want UID only", current.Executor)
 	}
 	return original, current
@@ -263,7 +263,7 @@ func TestStoreSessionFreezesPlatformGuidanceAndRetainsRawBriefing(t *testing.T) 
 			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: "fixture-executor-uid"}}},
 			Cwd:       "/fixture", Model: "fixture-model", Instructions: briefing,
 		},
-		Executor: &identitypb.SandboxDestination{
+		Executor: &identitypb.EnvironmentDestination{
 			Target: &identitypb.EnvironmentTarget{Uid: "fixture-executor-uid"},
 		},
 		ExecutionIdentity: fixtureExecutionIdentity(),
@@ -358,7 +358,7 @@ func TestStoreSessionWithoutPlatformGuidanceKeepsCallerPromptAcrossActivation(t 
 			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: "fixture-executor-uid"}}},
 			Cwd:       "/fixture", Model: "fixture-model", Instructions: "\n  Fixture raw caller prompt.\n",
 		},
-		Executor: &identitypb.SandboxDestination{
+		Executor: &identitypb.EnvironmentDestination{
 			Target: &identitypb.EnvironmentTarget{Uid: "fixture-executor-uid"},
 		},
 		ExecutionIdentity: fixtureExecutionIdentity(),
@@ -556,7 +556,7 @@ func seedLegacyBlock(t *testing.T, store *Store, session *Session) {
 
 func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 	store := newTestStore(t)
-	executor := &identitypb.SandboxDestination{
+	executor := &identitypb.EnvironmentDestination{
 		Target: &identitypb.EnvironmentTarget{Uid: "fixture-environment-uid"},
 	}
 	const previousIncarnationUID = "fixture-previous-incarnation"
@@ -2610,7 +2610,7 @@ func TestDescribePreservesSessionConfigurationAndUpdatesModel(t *testing.T) {
 		Cwd: "/fixture", Model: "fixture-model",
 		ReasoningEffort: "high", Instructions: "stored instructions",
 	}
-	executor := &identitypb.SandboxDestination{
+	executor := &identitypb.EnvironmentDestination{
 		Target: &identitypb.EnvironmentTarget{Uid: "fixture-environment-uid"},
 	}
 	session, err := openStoreSession(t, store, &sessionconfig.Configuration{
@@ -3118,7 +3118,7 @@ func TestStoreRequiresIdentityForEveryCreateAndDoesNotRewriteSession(t *testing.
 			}}},
 			Cwd: "/fixture", Model: "fixture-model",
 		},
-		Executor: &identitypb.SandboxDestination{
+		Executor: &identitypb.EnvironmentDestination{
 			Target: &identitypb.EnvironmentTarget{Uid: target.Uid},
 		},
 	}
@@ -3157,7 +3157,7 @@ func TestStoreRetryConflictsOnRetiredExecutionPrincipal(t *testing.T) {
 			}}},
 			Cwd: "/fixture", Model: "fixture-model",
 		},
-		Executor: &identitypb.SandboxDestination{
+		Executor: &identitypb.EnvironmentDestination{
 			Target: target,
 		},
 		ExecutionIdentity: fixtureExecutionIdentity(),
@@ -3399,7 +3399,7 @@ func TestDescribeLegacyCreateSessionConfiguration(t *testing.T) {
 	id := uuid.NewString()
 	identity := fixtureExecutionIdentity()
 	spec := &sessionpb.SessionSpec{Cwd: "/legacy", Model: "test-model"}
-	destination := &identitypb.SandboxDestination{
+	destination := &identitypb.EnvironmentDestination{
 		Target: &identitypb.EnvironmentTarget{Namespace: "legacy", Name: "executor", Uid: "environment-uid"},
 		Owner:  &identitypb.ServiceAccount{Namespace: "legacy", Name: "executor"},
 	}

@@ -13,6 +13,7 @@ import {
 } from "../session_action_presentation";
 import { DispatchDetails, EnvironmentName, SessionLink, SessionRecord, SessionSetup } from "../session_widgets";
 import { definePreview } from "../entry";
+import { withCompatibilityAliases } from "../../presentation";
 import type { ActionPresentation } from "../presentation";
 import { defineResultPreview } from "../result_entry";
 import { sessionReads } from "../../schemas/session_reads";
@@ -95,15 +96,15 @@ const sessionList = defineResultPreview(
   )
 );
 
-const sessionLookup = definePreview(sessionReads.get_session, ({ args }) => (
+const sessionLookup = definePreview(sessionReads.GetSession, ({ args }) => (
   <SessionLink id={args.session_id} label={args.session_id} />
 ));
 
-const dispatchLookupArgs = definePreview(sessionReads.get_dispatch, ({ args }) => (
+const dispatchLookupArgs = definePreview(sessionReads.GetDispatch, ({ args }) => (
   <Text size="sm">Command {args.command_id}</Text>
 ));
 
-const sessionListArgs = definePreview(sessionReads.list_sessions, ({ args }) => (
+const sessionListArgs = definePreview(sessionReads.ListSessions, ({ args }) => (
   <Text size="sm">
     {args.limit ? `Up to ${args.limit} Sessions` : "A page of Sessions"}
     {args.page_token ? " · next page" : ""}
@@ -112,77 +113,90 @@ const sessionListArgs = definePreview(sessionReads.list_sessions, ({ args }) => 
 const sessionCommand = sessionId.strict().extend({ command_id: name });
 const targetedCommand = sessionCommand.extend({ target: target.strict() });
 
-const sessionRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
-  ["create", presentation("Create Session", createSession, sessionResult("Session created"))],
+const sessionRenderers: ReadonlyMap<string, ActionPresentation> = withCompatibilityAliases(
+  new Map([
+    ["CreateSession", presentation("Create Session", createSession, sessionResult("Session created"))],
+    [
+      "GetSession",
+      compactSessionRead("Read Dispatcher Session", sessionLookup, sessionResult("Dispatcher Session record")),
+    ],
+    ["ListSessions", compactSessionRead("List Sessions", sessionListArgs, sessionList)],
+    ["GetDispatch", compactSessionRead("Read command delivery", dispatchLookupArgs, dispatchLookup)],
+    [
+      "SubmitInput",
+      presentation(
+        "Submit Session input",
+        definePreview(targetedCommand.extend({ text: name }), ({ args }) => (
+          <Stack gap="xs">
+            <EnvironmentName value={args.target} />
+            <SessionLink id={args.session_id} />
+            <TextBlock heading="Message" format="prose" text={args.text} />
+          </Stack>
+        )),
+        dispatchResult
+      ),
+    ],
+    ["CancelDispatch", presentation("Cancel queued Session command", dispatchLookupArgs, dispatchResult)],
+    [
+      "InterruptTurn",
+      presentation(
+        "Interrupt Session turn",
+        definePreview(targetedCommand.extend({ turn_id: name }), ({ args }) => (
+          <Stack gap={4}>
+            <EnvironmentName value={args.target} />
+            <SessionLink id={args.session_id} />
+            <Text size="sm">Observed turn {args.turn_id}</Text>
+          </Stack>
+        )),
+        dispatchResult
+      ),
+    ],
+    [
+      "ChangeModel",
+      presentation(
+        "Change Session model",
+        definePreview(targetedCommand.extend({ model: name }), ({ args }) => (
+          <Stack gap={4}>
+            <EnvironmentName value={args.target} />
+            <Text size="sm" c="dimmed" style={{ overflowWrap: "anywhere" }}>
+              Sandbox UID {args.target.uid}
+            </Text>
+            <SessionLink id={args.session_id} />
+            <Text size="sm">Use {args.model} for future turns</Text>
+          </Stack>
+        )),
+        dispatchResult
+      ),
+    ],
+    [
+      "ChangeReasoningEffort",
+      presentation(
+        "Change Session reasoning effort",
+        definePreview(targetedCommand.extend({ effort: name }), ({ args }) => (
+          <Stack gap={4}>
+            <EnvironmentName value={args.target} />
+            <Text size="sm" c="dimmed" style={{ overflowWrap: "anywhere" }}>
+              Sandbox UID {args.target.uid}
+            </Text>
+            <SessionLink id={args.session_id} />
+            <Text size="sm">Set reasoning effort to {args.effort} for future turns</Text>
+          </Stack>
+        )),
+        dispatchResult
+      ),
+    ],
+  ]),
   [
-    "get_session",
-    compactSessionRead("Read Dispatcher Session", sessionLookup, sessionResult("Dispatcher Session record")),
-  ],
-  ["list_sessions", compactSessionRead("List Sessions", sessionListArgs, sessionList)],
-  ["get_dispatch", compactSessionRead("Read command delivery", dispatchLookupArgs, dispatchLookup)],
-  [
-    "submit_input",
-    presentation(
-      "Submit Session input",
-      definePreview(targetedCommand.extend({ text: name }), ({ args }) => (
-        <Stack gap="xs">
-          <EnvironmentName value={args.target} />
-          <SessionLink id={args.session_id} />
-          <TextBlock heading="Message" format="prose" text={args.text} />
-        </Stack>
-      )),
-      dispatchResult
-    ),
-  ],
-  ["cancel_dispatch", presentation("Cancel queued Session command", dispatchLookupArgs, dispatchResult)],
-  [
-    "interrupt_turn",
-    presentation(
-      "Interrupt Session turn",
-      definePreview(targetedCommand.extend({ turn_id: name }), ({ args }) => (
-        <Stack gap={4}>
-          <EnvironmentName value={args.target} />
-          <SessionLink id={args.session_id} />
-          <Text size="sm">Observed turn {args.turn_id}</Text>
-        </Stack>
-      )),
-      dispatchResult
-    ),
-  ],
-  [
-    "change_model",
-    presentation(
-      "Change Session model",
-      definePreview(targetedCommand.extend({ model: name }), ({ args }) => (
-        <Stack gap={4}>
-          <EnvironmentName value={args.target} />
-          <Text size="sm" c="dimmed" style={{ overflowWrap: "anywhere" }}>
-            Sandbox UID {args.target.uid}
-          </Text>
-          <SessionLink id={args.session_id} />
-          <Text size="sm">Use {args.model} for future turns</Text>
-        </Stack>
-      )),
-      dispatchResult
-    ),
-  ],
-  [
-    "change_reasoning_effort",
-    presentation(
-      "Change Session reasoning effort",
-      definePreview(targetedCommand.extend({ effort: name }), ({ args }) => (
-        <Stack gap={4}>
-          <EnvironmentName value={args.target} />
-          <Text size="sm" c="dimmed" style={{ overflowWrap: "anywhere" }}>
-            Sandbox UID {args.target.uid}
-          </Text>
-          <SessionLink id={args.session_id} />
-          <Text size="sm">Set reasoning effort to {args.effort} for future turns</Text>
-        </Stack>
-      )),
-      dispatchResult
-    ),
-  ],
-]);
+    ["create", "CreateSession"],
+    ["get_session", "GetSession"],
+    ["list_sessions", "ListSessions"],
+    ["get_dispatch", "GetDispatch"],
+    ["submit_input", "SubmitInput"],
+    ["cancel_dispatch", "CancelDispatch"],
+    ["interrupt_turn", "InterruptTurn"],
+    ["change_model", "ChangeModel"],
+    ["change_reasoning_effort", "ChangeReasoningEffort"],
+  ]
+);
 
 export const sessionsPresentationGroup: readonly [string, typeof sessionRenderers] = ["sessions", sessionRenderers];

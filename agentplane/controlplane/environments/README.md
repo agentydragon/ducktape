@@ -28,8 +28,7 @@ Session: the controller calls `GatewayLifecycleService.Quiesce` through the Runt
 `status.quiescedIncarnation`. The controller uses `lifecycle_gateway_target` with the client certificate
 from `runner_gateway_tls`. The controller's `runtime_watch_heartbeat_timeout` bounds both the initial
 Runtime binding and silence between gateway observations. `quiesce_timeout` bounds each Quiesce RPC
-within the remaining Environment writer deadline. Both are positive durations and default independently
-to 30s when omitted. Wait for all controller replicas to upgrade before relying on overrides.
+within the remaining Environment writer deadline. Both are required positive durations.
 `identity_claims` is a required setting (`disabled: {}`, or `enabled` with `request_timeout` and `sync_interval`) for the Environments' claims on their Identities; see [SPEC](SPEC.md#identity).
 Storage layouts, compatible attachments and retained identities: [Environment storage](docs/environment_storage.md).
 

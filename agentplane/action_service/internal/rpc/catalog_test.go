@@ -218,9 +218,9 @@ func TestOpenGroupWatchFollowsDiscoveryByAnotherRequest(t *testing.T) {
 	group, _ := groups.Group("threads")
 	var reads atomic.Int32
 	group.Discover = func(context.Context) (map[string]catalog.ActionDefinition, error) {
-		name := "read_thread"
+		name := "ReadThread"
 		if reads.Add(1) > 1 {
-			name = "fetch_thread"
+			name = "FetchThread"
 		}
 		actions := map[string]catalog.ActionDefinition{name: {Description: "read a thread", InputSchema: json.RawMessage(`{"type":"object"}`)}}
 		groups.Update("threads", func(g *catalog.Group) { g.ObservedActions = actions })
@@ -234,7 +234,7 @@ func TestOpenGroupWatchFollowsDiscoveryByAnotherRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	opening := grpcstream.Opening(t, stream)
-	if len(opening) != 1 || len(opening[0].Actions) != 1 || opening[0].Actions[0].Name != "read_thread" {
+	if len(opening) != 1 || len(opening[0].Actions) != 1 || opening[0].Actions[0].Name != "ReadThread" {
 		t.Fatalf("opening: %v", opening)
 	}
 	list, err := s.client.ListActionGroups(ctx, &action_servicepb.ListActionGroupsRequest{})

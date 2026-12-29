@@ -5,6 +5,7 @@ import { name, compactSessionRead } from "../session_action_presentation";
 import { SessionLink, sentence } from "../session_widgets";
 import { definePreview } from "../entry";
 import { defineResultPreview } from "../result_entry";
+import { withCompatibilityAliases } from "../../presentation";
 import type { ActionPresentation } from "../presentation";
 import { eventSelection, historyReads } from "../../schemas/session_reads";
 
@@ -51,7 +52,7 @@ const listedTurns = defineResultPreview(
     )
 );
 
-const sessionLookup = definePreview(historyReads.get_session_summary, ({ args }) => (
+const sessionLookup = definePreview(historyReads.GetSessionSummary, ({ args }) => (
   <SessionLink id={args.session_id} label={args.session_id} />
 ));
 
@@ -85,47 +86,54 @@ const turnWaitArgs = definePreview(historyReads.wait_for_turn, ({ args }) => (
     {args.after_cursor && <Text size="sm">After cursor {args.after_cursor}</Text>}
   </Stack>
 ));
-const historyRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
-  [
-    "read_session_events",
-    compactSessionRead(
-      "Read Session events",
-      definePreview(historyReads.read_session_events, ({ args }) => (
-        <Stack gap={4}>
-          <SessionLink id={args.session_id} label={args.session_id} />
-          <Text size="sm">
-            Up to {args.limit} events {eventSelection(args)}
-          </Text>
-          {args.kinds?.length ? (
+const historyRenderers: ReadonlyMap<string, ActionPresentation> = withCompatibilityAliases(
+  new Map([
+    [
+      "ReadSessionEvents",
+      compactSessionRead(
+        "Read Session events",
+        definePreview(historyReads.ReadSessionEvents, ({ args }) => (
+          <Stack gap={4}>
+            <SessionLink id={args.session_id} label={args.session_id} />
             <Text size="sm">
-              Only {args.kinds.map((kind) => sentence(kind.replace(/^EVENT_KIND_/, ""))).join(", ")}
+              Up to {args.limit} events {eventSelection(args)}
             </Text>
-          ) : null}
-          {args.view?.bodies?.length ? <Text size="sm">Long bodies cut</Text> : null}
-        </Stack>
-      )),
-      defineResultPreview(z.object({ entries: z.array(z.unknown()) }), ({ result }) => (
-        <Text size="sm">Returned {result.entries.length} events</Text>
-      ))
-    ),
-  ],
+            {args.kinds?.length ? (
+              <Text size="sm">
+                Only {args.kinds.map((kind) => sentence(kind.replace(/^EVENT_KIND_/, ""))).join(", ")}
+              </Text>
+            ) : null}
+            {args.view?.bodies?.length ? <Text size="sm">Long bodies cut</Text> : null}
+          </Stack>
+        )),
+        defineResultPreview(z.object({ entries: z.array(z.unknown()) }), ({ result }) => (
+          <Text size="sm">Returned {result.entries.length} events</Text>
+        ))
+      ),
+    ],
+    [
+      "ListSessionTurns",
+      compactSessionRead(
+        "List Session turns",
+        definePreview(historyReads.ListSessionTurns, ({ args }) => (
+          <Stack gap={4}>
+            <SessionLink id={args.session_id} label={args.session_id} />
+            <Text size="sm">
+              Up to {args.limit} turns{args.before_turn_id ? ` before turn ${args.before_turn_id}` : ""}
+            </Text>
+          </Stack>
+        )),
+        listedTurns
+      ),
+    ],
+    ["wait_for_turn", compactSessionRead("Wait for a Session turn", turnWaitArgs, turnWaitResult)],
+    ["GetSessionSummary", compactSessionRead("Read Session summary", sessionLookup, sessionSummary)],
+  ]),
   [
-    "list_session_turns",
-    compactSessionRead(
-      "List Session turns",
-      definePreview(historyReads.list_session_turns, ({ args }) => (
-        <Stack gap={4}>
-          <SessionLink id={args.session_id} label={args.session_id} />
-          <Text size="sm">
-            Up to {args.limit} turns{args.before_turn_id ? ` before turn ${args.before_turn_id}` : ""}
-          </Text>
-        </Stack>
-      )),
-      listedTurns
-    ),
-  ],
-  ["wait_for_turn", compactSessionRead("Wait for a Session turn", turnWaitArgs, turnWaitResult)],
-  ["get_session_summary", compactSessionRead("Read Session summary", sessionLookup, sessionSummary)],
-]);
+    ["read_session_events", "ReadSessionEvents"],
+    ["list_session_turns", "ListSessionTurns"],
+    ["get_session_summary", "GetSessionSummary"],
+  ]
+);
 
 export const historyPresentationGroup: readonly [string, typeof historyRenderers] = ["history", historyRenderers];

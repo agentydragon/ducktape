@@ -378,7 +378,7 @@ func TestKubernetesRefusesIncompleteSettings(t *testing.T) {
 			s["workload_reader_scopes"] = map[string]any{peertls.LLMIngressURI: map[string][]string{"namespaces": {"other"}}}
 		}, "settings.workload_reader_scope"},
 		"writers outside issuance": {func(s map[string]any) {
-			s["workload_writer_namespaces"] = map[string]any{"sandbox_controller": []string{"other"}}
+			s["workload_writer_namespaces"] = map[string]any{"environment_controller": []string{"other"}}
 		}, "settings.workload_writer_scope"},
 	} {
 		settings := issuing()
@@ -422,7 +422,8 @@ func TestWorkloadWriterScopesAreIssuerNamespaces(t *testing.T) {
 		writers map[string]any
 		ok      bool
 	}{
-		"inside":                 {map[string]any{"sandbox_controller": []string{"agents"}, "standing": []string{"tools"}}, true},
+		"legacy writer key":      {map[string]any{"sandbox_controller": []string{"agents"}, "standing": []string{"tools"}}, true},
+		"inside":                 {map[string]any{"environment_controller": []string{"agents"}, "standing": []string{"tools"}}, true},
 		"actions outside":        {map[string]any{"sandbox_controller": []string{"agents"}, "actions": []string{"other"}}, false},
 		"standing outside":       {map[string]any{"sandbox_controller": []string{"agents"}, "standing": []string{"other"}}, false},
 		"no Environment writers": {map[string]any{"actions": []string{"agents"}}, false},

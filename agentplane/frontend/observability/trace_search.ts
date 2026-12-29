@@ -4,7 +4,8 @@ type TraceTarget = { kind: "environment" | "session"; id: string };
 
 /** Make an Explore link whose TraceQL literal and URL query are independently escaped. */
 export function traceSearchUrl(settings: TraceSearch, target: TraceTarget): string {
-  const attribute = target.kind === "environment" ? "span.sandbox.name" : "span.session.id";
+  // Unscoped: the Environment Runtime sets environment.uid on its resource, other services on their spans.
+  const attribute = target.kind === "environment" ? ".environment.uid" : "span.session.id";
   const query = `{ ${attribute} = ${JSON.stringify(target.id)} && resource.deployment.environment.name = ${JSON.stringify(settings.deploymentEnvironment)} }`;
   const base = settings.grafanaBaseUrl.endsWith("/") ? settings.grafanaBaseUrl : `${settings.grafanaBaseUrl}/`;
   const url = new URL("explore", base);

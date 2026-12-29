@@ -197,14 +197,15 @@ def _image_manifest_impl(ctx):
             runfiles = runfiles.merge(ctx.runfiles(transitive_files = image[DefaultInfo].files))
             runfiles = runfiles.merge(image[DefaultInfo].default_runfiles)
         groups[name] = references
-    out = ctx.actions.declare_file(ctx.label.name + ".json")
+    out = ctx.outputs.manifest
     ctx.actions.write(out, json.encode(groups))
     return [DefaultInfo(files = depset([out]), runfiles = runfiles.merge(ctx.runfiles([out])))]
 
 image_manifest = rule(
     implementation = _image_manifest_impl,
     attrs = {name: attr.label_keyed_string_dict(allow_files = True) for name in _IMAGE_GROUPS},
-    doc = "Write grouped image references and OCI layout runfiles paths to one JSON manifest.",
+    outputs = {"manifest": "%{name}.json"},
+    doc = "Use the rule for the manifest and OCI runfiles, or its .json output for the manifest alone.",
 )
 
 def k3s_tcg_vm_image_manifest(name):

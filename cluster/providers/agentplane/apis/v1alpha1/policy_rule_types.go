@@ -88,17 +88,17 @@ type GitHubPRCreate struct {
 	HeadRefs []string `json:"headRefs"`
 }
 
-// SandboxTargets names Sandboxes in the PolicySet's namespace by name, by inbox tag, or all of them. The fields
+// EnvironmentTargets selects Environments in the PolicySet's namespace by UID, by inbox tag, or all of them. The fields
 // combine additively.
-// +kubebuilder:validation:XValidation:rule="has(self.sandboxes) || has(self.inboxTags) || (has(self.allSandboxes) && self.allSandboxes)",message="Name a Sandbox or an inbox tag, or set allSandboxes."
-type SandboxTargets struct {
+// +kubebuilder:validation:XValidation:rule="has(self.sandboxes) || has(self.inboxTags) || (has(self.allSandboxes) && self.allSandboxes)",message="Name an Environment or an inbox tag, or set allSandboxes."
+type EnvironmentTargets struct {
 	// Sandboxes may include multiple UID-only targets without names.
 	// +listType=atomic
 	// +kubebuilder:validation:MinItems=1
-	Sandboxes []SandboxTarget `json:"sandboxes,omitempty"`
-	// AllSandboxes covers every Sandbox in the namespace, including ones created later.
+	Sandboxes []EnvironmentTarget `json:"sandboxes,omitempty"`
+	// AllSandboxes covers every Environment in the namespace, including ones created later.
 	AllSandboxes bool `json:"allSandboxes,omitempty"`
-	// InboxTags covers every Sandbox in the namespace whose `spec.inboxTags` holds one of these when the rule is
+	// InboxTags covers every Environment in the namespace whose `spec.inboxTags` holds one of these when the rule is
 	// checked.
 	// +listType=set
 	// +kubebuilder:validation:MinItems=1
@@ -107,30 +107,30 @@ type SandboxTargets struct {
 	InboxTags []string `json:"inboxTags,omitempty"`
 }
 
-// SandboxTarget requires a UID. Only the UID participates in matching.
-// +kubebuilder:validation:XValidation:rule="has(self.uid)",message="Specify a Sandbox UID."
-type SandboxTarget struct {
+// EnvironmentTarget requires a UID. Only the UID participates in matching.
+// +kubebuilder:validation:XValidation:rule="has(self.uid)",message="Specify an Environment UID."
+type EnvironmentTarget struct {
 	// +kubebuilder:validation:MinLength=1
 	Name string `json:"name,omitempty"`
-	// UID pins the target to one incarnation of the Sandbox.
+	// UID pins the target to one incarnation of the Environment.
 	// +kubebuilder:validation:Format=uuid
 	UID string `json:"uid,omitempty"`
 }
 
-// EnvironmentSelector matches a Sandbox when every field it names matches. Rules match when any
+// EnvironmentSelector matches an Environment when every field it names matches. Rules match when any
 // one of their selectors matches.
-// +kubebuilder:validation:XValidation:rule="has(self.sandbox) || has(self.boundIdentity)",message="Name a Sandbox or a bound Identity."
+// +kubebuilder:validation:XValidation:rule="has(self.sandbox) || has(self.boundIdentity)",message="Name an Environment or a bound Identity."
 type EnvironmentSelector struct {
-	// Sandbox matches one Sandbox by UID.
-	Sandbox *SandboxTarget `json:"sandbox,omitempty"`
-	// BoundIdentity matches a Sandbox whose spec.identity names this Identity when the rule is checked.
+	// Sandbox matches one Environment by UID.
+	Sandbox *EnvironmentTarget `json:"sandbox,omitempty"`
+	// BoundIdentity matches an Environment whose spec.identity names this Identity when the rule is checked.
 	BoundIdentity *BoundIdentitySelector `json:"boundIdentity,omitempty"`
 }
 
 // BoundIdentitySelector selects a specific Identity or the rule's subject.
 // +kubebuilder:validation:XValidation:rule="has(self.self) && self.self ? !has(self.name) && !has(self.uid) : has(self.uid)",message="Specify a pinned Identity UID or self, exclusively."
 type BoundIdentitySelector struct {
-	// Name is the exact name of the Sandbox's bound Identity.
+	// Name is the exact name of the Environment's bound Identity.
 	// +kubebuilder:validation:MinLength=1
 	Name string `json:"name,omitempty"`
 	// Self names the Identity of the binding's subject, resolved for each lookup.

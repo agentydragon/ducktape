@@ -7,10 +7,10 @@
 
 ## Context
 
-"Thread" names the History fold's conversation-style projection of a Session (`thread_*` tables,
-`ReadSessionViewEntities`; [Session layering](session_layering.md#authorities-and-representations)).
-The operator wants two things kept apart by name: the logs we get from a harness or process, and
-the messaging object, with editable messages, that agents and people act on.
+A [Session view](session_layering.md#authorities-and-representations) presents the events of
+a Session. History stores its projection in `session_view_*` tables and exposes it through
+`ReadSessionViewEntities`. People and agents edit messages in a separate Thread. Editing a
+message does not change the Session events that recorded its publication.
 
 Inside an Agentplane Session, a hosted harness keeps its own session object (`native_session_id`: a
 Claude session ID or Codex thread ID), and the code-mode Executor its own (`execution_session_id`).
@@ -27,8 +27,7 @@ Agentplane Sessions
   being the Journal service; the app shows a **journal view** of a Session, a rendering of its
   Journal rather than a conversation.
 - **Thread:** the messaging object with editable messages that agents and people act on.
-- The projection meaning of "Thread" goes away with the fold. Until then, new code, APIs and docs
-  do not use "Thread" for it.
+- **Session view:** the readable projection of a Session, or the UI that displays it.
 - "Conversation" names neither: the central sampler uses it for model context.
 - **Session:** unqualified, always the Agentplane Session. Its ID is the only address.
 - **Native session:** a hosted harness's own session object. **Execution session:** the code-mode

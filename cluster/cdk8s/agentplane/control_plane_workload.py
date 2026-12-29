@@ -264,7 +264,6 @@ class ControlPlane(Construct):
             database_pool=database_pool_pb2.DatabasePool(max_open=8, max_idle=4),
             background_migrations=database.background_migrations(),
             subscription_limits=config_pb2.SubscriptionLimits(active_per_session=64, sessions_per_identity=64),
-            sandbox_namespace=namespace,
             policy_namespace=namespace,
             # The gateway Sessions SVID maps to the `session` claim kind in claim_owner_kinds (policy_controller.py).
             identity_claims="enabled",
@@ -276,7 +275,7 @@ class ControlPlane(Construct):
             ),
             rpc=serving_tls.spiffe_listener(endpoint.pod_port),
             gateway_tls=client.client_tls(RUNTIME_PROXY_URI, client_uri=SESSIONS_URI),
-            runner_control_target_template=runtime_gateway.service(namespace).authority,
+            gateway_target=runtime_gateway.service(namespace).authority,
             dispatcher_service_callers=sorted({APP_URI, GITHUB_OBSERVER_URI, ACTIONS_URI}),
             dispatcher_service_delegation=dispatcher_service_delegation,
             # The defaults the file has always spelled out.

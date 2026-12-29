@@ -59,7 +59,7 @@ type EnvironmentKey struct{ Name, UID string }
 // WakeRequester asks Environments to wake an Environment at the generation a delivery observed, for the requester the
 // row is attributed to: the Identity it acted as or the service actor. Environments decides the wake.
 type WakeRequester interface {
-	RequestWake(context.Context, *environmentpb.WakeEnvironmentRequest, string) (*environmentlifecyclepb.WakeAssessment, error)
+	RequestWake(context.Context, *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error)
 }
 
 type SessionDelivery interface {
@@ -600,6 +600,7 @@ func (w *DeliveryWorker) deliverCommand(ctx context.Context, head *store.Dispatc
 		trace.WithAttributes(
 			attribute.String("session.id", head.SessionID),
 			attribute.String("environment.name", head.EnvironmentName),
+			attribute.String("environment.uid", environment.UID),
 		),
 	)
 	defer span.End()
@@ -672,6 +673,7 @@ func (w *DeliveryWorker) deliverSession(ctx context.Context, session *store.Sess
 		trace.WithAttributes(
 			attribute.String("session.id", session.SessionID),
 			attribute.String("environment.name", session.EnvironmentName),
+			attribute.String("environment.uid", environment.UID),
 		),
 	)
 	defer span.End()

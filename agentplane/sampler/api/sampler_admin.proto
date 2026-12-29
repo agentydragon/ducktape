@@ -30,7 +30,7 @@ message RecoverSessionResponse {
 
 message SessionDescription {
   agentplane.proto.Attached attached = 1;
-  agentplane.proto.SandboxDestination executor = 2;
+  agentplane.proto.EnvironmentDestination executor = 2;
   string expected_incarnation_uid = 3;
   // Uncertain effects or lost live JavaScript prohibit continuation.
   bool blocked = 4;

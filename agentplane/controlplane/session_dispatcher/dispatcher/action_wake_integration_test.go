@@ -67,7 +67,7 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedEnvironment(t *tes
 				t.Fatalf("after denied wake: %v %v", before, err)
 			}
 			// This fixture uses separate databases, so exercise the remote reservation protocol.
-			manager, err := wake.NewManager(plane.Remote, namespace, queueStore)
+			manager, err := wake.NewManager(plane.Remote, queueStore)
 			if err != nil {
 				t.Fatal(err)
 			}

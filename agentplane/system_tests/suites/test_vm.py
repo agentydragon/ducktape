@@ -79,7 +79,7 @@ async def vm_cases(
         async with (
             scripted.case_scope(),
             native_platform_clients(cluster) as platform,
-            native_environment_scope(cluster, platform) as sandboxes,
+            native_environment_scope(cluster, platform) as environments,
         ):
             match harness:
                 case session_pb2.HARNESS_CLAUDE:
@@ -88,7 +88,7 @@ async def vm_cases(
                     model_id = selected_model_ids.codex
                 case _:
                     raise ValueError(f"unsupported VM harness: {harness}")
-            uid = await vm_environment.vm_environment_turn(cluster, platform, sandboxes, harness, model_id, scripted)
+            uid = await vm_environment.vm_environment_turn(cluster, platform, environments, harness, model_id, scripted)
         # Assert only this case's identities, so harness selection and a failed peer do
         # not force the other case to wait for evidence it cannot produce.
         await _wait_for_vm_process_trace_contract({uid}, require_codex=harness == session_pb2.HARNESS_CODEX)
