@@ -3,7 +3,13 @@ import { type JSX, type ReactNode, useEffect } from "react";
 
 import { UserMessage, VerbatimText } from "../../../../util/frontend/transcript/message";
 import { Body, UserInputBubble, pendingSentMessage } from "../history/cards";
-import { CommandProgress, receiptProgressStage, type CommandStage, type CommandSubject } from "./command_progress";
+import {
+  CommandProgress,
+  deliveryReasonLabel,
+  receiptProgressStage,
+  type CommandStage,
+  type CommandSubject,
+} from "./command_progress";
 import { EvidencePanel, EvidenceToggle, revealEvidenceOnTap } from "../history/evidence";
 import { type CommandIssue } from "./command_delivery";
 import type { LocalCommands, LocalCommand, PendingCommand } from "./local_commands";
@@ -101,7 +107,7 @@ function CommandOutcome({
     <CommandProgress
       stage={stage}
       subject={commandSubject}
-      reason={reason === "sandbox_deleted" ? "Environment was deleted" : reason}
+      reason={deliveryReasonLabel(reason)}
       local={local}
       unsent={unsent}
     />

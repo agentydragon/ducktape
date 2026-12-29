@@ -123,7 +123,7 @@ export function commandRoutes(flags: ReadonlySet<string>): RpcRoute[] {
                   sessionId: input.filter?.scope.case === "sessionId" ? input.filter.scope.value : undefined,
                   ...COMMAND_TARGET,
                   state: DeliveryState.QUEUED_IN_DISPATCHER,
-                  reason: queuedReasons.get(commandId) ?? "sandbox_resuming",
+                  reason: queuedReasons.get(commandId) ?? "environment_resuming",
                   updatedAt: timestampAgo(1_000),
                 }
               ),
@@ -209,7 +209,7 @@ export function recordDispatchCoverageLoss(sessionId: string): Promise<void> {
 export async function rememberDispatch(sessionId: string = RUNNING_SESSION): Promise<void> {
   await rememberDispatched(sessionId, "queued-dispatch", "Continue when the Environment is ready.", {
     state: DeliveryState.QUEUED_IN_DISPATCHER,
-    reason: "sandbox_resuming",
+    reason: "environment_resuming",
   });
 }
 
@@ -237,7 +237,7 @@ export function dispatchWorkset(withNoticeVersions = false): void {
         commandId: "7988d401-0000-4000-8000-000000000002",
         operation: Operation.SUBMIT_INPUT,
         state: DeliveryState.QUEUED_IN_DISPATCHER,
-        reason: "sandbox_resuming",
+        reason: "environment_resuming",
       },
     ],
     recentIssues: [
@@ -276,7 +276,7 @@ export function outstandingCommandConversation(state: SessionViewRowsState): voi
     { text: ".", reason: cannotApply },
     { text: ".", reason: cannotApply },
     { text: "continue", reason: cannotApply },
-    { text: ".", reason: "sandbox_deleted" },
+    { text: ".", reason: "environment_deleted" },
     {
       text: ".",
       reason:
@@ -320,7 +320,7 @@ export function outstandingCommandConversation(state: SessionViewRowsState): voi
     commandId: queuedId,
     operation: Operation.SUBMIT_INPUT,
     state: DeliveryState.QUEUED_IN_DISPATCHER,
-    reason: "sandbox_resuming",
+    reason: "environment_resuming",
     updatedAt: timestampAgo(500),
   };
   const archiveTestInput =
@@ -387,7 +387,7 @@ export function outstandingCommandConversation(state: SessionViewRowsState): voi
 /** A short message puts its wake failure indicator near the right edge. */
 export async function rememberShortRefusedWake(): Promise<void> {
   const commandId = "short-wake-refused";
-  const reason = "sandbox_wake_failed";
+  const reason = "environment_wake_failed";
   queuedReasons.set(commandId, reason);
   await rememberDispatched(RUNNING_SESSION, commandId, "Short", { state: DeliveryState.QUEUED_IN_DISPATCHER, reason });
 }

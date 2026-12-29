@@ -630,7 +630,7 @@ it.each([
     sessionId: "session",
     ...target,
     state: DeliveryState.QUEUED_IN_DISPATCHER,
-    reason: "sandbox_resuming",
+    reason: "environment_resuming",
     updatedAt: timestampFromDate(new Date("2026-10-14T12:00:00Z")),
   });
   vi.stubGlobal(
@@ -660,7 +660,7 @@ it.each([
     sessionId: "session",
     ...target,
     state: DeliveryState.QUEUED_IN_DISPATCHER,
-    reason: "sandbox_resuming",
+    reason: "environment_resuming",
     updatedAt: { seconds: BigInt(Date.parse("2026-10-14T12:00:00Z") / 1000), nanos: 0 },
   });
   expect(result.admission).toBeUndefined();
