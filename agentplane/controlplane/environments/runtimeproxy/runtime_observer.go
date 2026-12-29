@@ -11,7 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeproxy/forwarding"
-	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
 	"github.com/sethvargo/go-retry"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -201,7 +201,7 @@ func (g *Server) observeRuntime(ctx context.Context, destination forwarding.Dest
 	if err != nil {
 		return err
 	}
-	conn, err := grpc.NewClient(destination.Target, observability.GRPCClientOptions(creds,
+	conn, err := grpc.NewClient(destination.Target, grpctracing.ClientOptions(creds,
 		grpc.WithNoProxy(),
 		grpc.WithDisableRetry(),
 	)...)

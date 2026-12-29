@@ -15,7 +15,7 @@ go_library(
         "//agentplane/identity/auth/listener",
         "//agentplane/net/listener",
         "//agentplane/net/peertls",
-        "//agentplane/observability",
+        "//agentplane/observability/grpctracing",
         "//agentplane/policy/client/identitycache",
         "//agentplane/policy/workloadclient/policyservice",
         "//agentplane/postgres",

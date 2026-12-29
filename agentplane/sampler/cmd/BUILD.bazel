@@ -30,6 +30,7 @@ go_library(
         "//agentplane/net/listener",
         "//agentplane/net/peertls",
         "//agentplane/observability",
+        "//agentplane/observability/grpctracing",
         "//agentplane/observability/otelsetup",
         "//agentplane/postgres",
         "//agentplane/postgres/background",

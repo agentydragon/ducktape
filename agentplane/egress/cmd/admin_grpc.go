@@ -17,7 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
 	"google.golang.org/grpc"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
@@ -67,7 +67,7 @@ func newAdminServer(
 		service = admin.NewService(options)
 	}
 	serverOptions = append(serverOptions, methods.ServerOptions(0)...)
-	serverOptions = append(serverOptions, observability.GRPCServerOption())
+	serverOptions = append(serverOptions, grpctracing.ServerOption())
 	server := grpc.NewServer(serverOptions...)
 	// Readiness is live policy and acknowledged admission writes; liveness is the process answering.
 	healthpb.RegisterHealthServer(server, probes.NewReadiness(admin.Readiness(options.Index, options.HistoryHealth)))

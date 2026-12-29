@@ -34,7 +34,7 @@ go_library(
         "//agentplane/llm_ingress/embed",
         "//agentplane/net/listener",
         "//agentplane/net/peertls",
-        "//agentplane/observability",
+        "//agentplane/observability/grpctracing",
         "//agentplane/observability/otelsetup",
         "//agentplane/policy/client/identitycache",
         "//agentplane/policy/workloadclient/policyservice",

@@ -22,7 +22,7 @@ import (
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrationstatus/migrationspb"
 	browseraccesspb "github.com/agentydragon/ducktape/agentplane/proto/browseraccesspb"
@@ -137,7 +137,7 @@ func newFacade(ctx context.Context, target string, timeout time.Duration, tls *p
 	if err != nil {
 		return nil, err
 	}
-	opts := observability.GRPCClientOptions(credentials, grpc.WithDisableRetry())
+	opts := grpctracing.ClientOptions(credentials, grpc.WithDisableRetry())
 	if timeout > 0 {
 		opts = append(opts, grpc.WithUnaryInterceptor(rpcdeadline.UnaryTimeout(timeout)))
 	}

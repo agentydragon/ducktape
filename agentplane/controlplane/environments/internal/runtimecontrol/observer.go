@@ -14,7 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
 	"google.golang.org/grpc"
 )
 
@@ -69,7 +69,7 @@ func (w RuntimeWatcher) bindBoot(ctx context.Context, pin controller.RuntimeTarg
 		return "", fmt.Errorf("configure Environment Runtime transport: %w", err)
 	}
 	target := net.JoinHostPort(pin.Address, strconv.Itoa(environmentapi.EnvironmentRuntimeServicePort))
-	conn, err := grpc.NewClient(target, observability.GRPCClientOptions(credentials,
+	conn, err := grpc.NewClient(target, grpctracing.ClientOptions(credentials,
 		grpc.WithNoProxy(),
 		grpc.WithDisableRetry(),
 	)...)
