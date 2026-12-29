@@ -13,7 +13,7 @@ option go_package = "github.com/agentydragon/ducktape/agentplane/policy/policyco
 
 // The kind of Identity claim a service owns.
 enum ClaimOwnerKind {
-  reserved "CLAIM_OWNER_KIND_SANDBOX";
+  reserved CLAIM_OWNER_KIND_SANDBOX;
   CLAIM_OWNER_KIND_UNSPECIFIED = 0;
   CLAIM_OWNER_KIND_ENVIRONMENT = 1;
   CLAIM_OWNER_KIND_SESSION = 2;
