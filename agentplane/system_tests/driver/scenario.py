@@ -25,7 +25,7 @@ async def open_resources(
         client = await resources.enter_async_context(
             Client.connect(base_url=base_url, token=token, dispatcher=dispatcher)
         )
-        sandbox = await resources.enter_async_context(environment_scope(cluster, client, phase_tracer))
+        environments = await resources.enter_async_context(environment_scope(cluster, client, phase_tracer))
 
         if native_diagnostics:
 
@@ -40,7 +40,7 @@ async def open_resources(
             resources.push_async_callback(diagnostics)
         error: BaseException | None = None
         try:
-            yield client, sandbox
+            yield client, environments
         except BaseException as caught:
             error = caught
             raise

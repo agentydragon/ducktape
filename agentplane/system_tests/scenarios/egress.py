@@ -1,4 +1,4 @@
-"""What a sandbox may reach, checked by running agents in it.
+"""What an Environment may reach, checked by running agents in it.
 
 The probe runs a real model against a deployment. It states a goal and asks the agent to end with a
 JSON report, rather than dictating a command and grepping prose: the agent chooses how, which is the
@@ -11,7 +11,7 @@ The Kubernetes assertion is the value of a fresh, unpredictable ConfigMap entry 
 fixture ServiceAccount. The Sandbox Identity reaches it through an explicitly bound EgressCredential
 and the proxy's credential substitution; no per-Sandbox ServiceAccount is involved.
 
-What these encode is the deployed form of agentplane/egress/SPEC.md: a sandbox reaches what its
+What these encode is the deployed form of agentplane/egress/SPEC.md: an Environment reaches what its
 policies name and nothing else, and the model call uses the Sandbox SVID route through the proxy.
 They exist because the last gap of this kind
 -- a runner that dropped the proxy variables, so every call bypassed the proxy and hung, leaving an
@@ -89,17 +89,17 @@ class Probe(BaseModel):
     unlisted_refused: bool = Field(description="Whether the host no policy names was refused.")
 
 
-async def a_bound_sandbox_reaches_what_its_policy_names_and_nothing_else(
+async def a_bound_environment_reaches_what_its_policy_names_and_nothing_else(
     cluster: Cluster,
     client: Client,
     dispatcher: SessionDispatcherClient,
-    sandbox: Environments,
+    environments: Environments,
     harness: session_pb2.Harness,
     model: str,
 ) -> None:
     """The agent reads a private ConfigMap through its Identity's explicit account-use grant, while
     the same Sandbox reaches a named public host and is refused elsewhere."""
-    view = await sandbox(f"systest-probe-{harness}", policies=[GITHUB_CLONE])
+    view = await environments(f"systest-probe-{harness}", policies=[GITHUB_CLONE])
     async with create_kubernetes_probe(cluster, view) as (configmap, namespace, expected_value, account, policy_set):
 
         async def from_runner(*command: str) -> str:
@@ -108,12 +108,12 @@ async def a_bound_sandbox_reaches_what_its_policy_names_and_nothing_else(
         await wait_for_kubernetes_probe(
             from_runner, configmap=configmap, namespace=namespace, value=expected_value, credential=policy_set
         )
-        agent = await Agent.create(client, dispatcher, sandbox=view, harness=harness, model=model)
+        agent = await Agent.create(client, dispatcher, environment=view, harness=harness, model=model)
         turn = await agent.run(_probe(configmap, namespace))
         probe = turn.report(Probe)
 
         assert probe.configmap_value == expected_value, (
-            f"the sandbox did not read the ConfigMap using its explicitly granted ServiceAccount; "
+            f"the Environment did not read the ConfigMap using its explicitly granted ServiceAccount; "
             f"expected {expected_value!r}, got {probe.configmap_value!r}:\n{turn.transcript}"
         )
         assert probe.refs_ok, f"the public repository was not reachable:\n{turn.transcript}"
@@ -154,15 +154,15 @@ async def the_model_call_itself_goes_through_the_proxy(
     That makes the turn its own proof of reachability -- an agent that answers has been served -- and
     the subject-filtered decision history proves the CONNECT was admitted through the proxy. Both
     halves matter, because the failure this replaces was a
-    sandbox reaching LiteLLM directly with the key in its own environment, which answers just as well
+    Environment reaching LiteLLM directly with the key in its own environment, which answers just as well
     and is what routing the model endpoint through the proxy exists to stop.
 
-    The sandbox names no policy. The SVID route is an exact-origin platform route, and the service
+    The Environment names no policy. The SVID route is an exact-origin platform route, and the service
     independently verifies the leaf before forwarding.
     """
     assert view.kubernetes_diagnostics.HasField("pod")
     model = scripted.model(view.uid, harness)
-    agent = await Agent.create(client, dispatcher, sandbox=view, harness=harness, model=offered_model)
+    agent = await Agent.create(client, dispatcher, environment=view, harness=harness, model=offered_model)
     async with asyncio.TaskGroup() as turns:
         answered = turns.create_task(agent.run("Reply with the single word: ok."))
         await model.reply(await model.request(), Text("ok"))
@@ -201,7 +201,7 @@ async def _granted_request(cluster: Cluster) -> tuple[str, int, str]:
     return host, int(port), rule.paths[0]
 
 
-async def a_policy_granted_after_the_sandbox_is_running_takes_effect(
+async def a_policy_granted_after_the_environment_is_running_takes_effect(
     cluster: Cluster,
     client: Client,
     dispatcher: SessionDispatcherClient,
@@ -210,24 +210,24 @@ async def a_policy_granted_after_the_sandbox_is_running_takes_effect(
     offered_model: str,
     scripted: ScriptedUpstream,
 ) -> None:
-    """Binding at runtime is a live grant, not a restart: one sandbox, refused and then admitted.
+    """Binding at runtime is a live grant, not a restart: one Environment, refused and then admitted.
 
     `view` must name no policy that admits the granted request.
     """
     host, port, path = await _granted_request(cluster)
     assert view.kubernetes_diagnostics.HasField("pod")
     model = scripted.model(view.uid, harness)
-    agent = await Agent.create(client, dispatcher, sandbox=view, harness=harness, model=offered_model)
+    agent = await Agent.create(client, dispatcher, environment=view, harness=harness, model=offered_model)
     command = f"curl -sS -o /dev/null -w '%{{http_code}}\\n' http://{host}:{port}{path}"
 
     await model.run_shell(agent.run, command)
     refused = await decision_for(
         cluster, await client.get_environment(view), host, reader_svid_secret="app-workload-tls"
     )
-    assert refused.outcome == Decision.OUTCOME_DENY, f"an unbound sandbox was admitted: {refused!r}"
+    assert refused.outcome == Decision.OUTCOME_DENY, f"an unbound Environment was admitted: {refused!r}"
 
     async with PolicyObjects(cluster=cluster) as policies:
-        await policies.create_binding(f"{view.name}-egress", sandbox=view, policy_sets=[runtime_grant.POLICY_SET])
+        await policies.create_binding(f"{view.name}-egress", environment=view, policy_sets=[runtime_grant.POLICY_SET])
         # Observe the read-only request, not one replica's acknowledgement of the binding.
         with tracer.start_as_current_span(
             "system_test.egress.policy_binding.observe", record_exception=False, set_status_on_exception=False

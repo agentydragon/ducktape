@@ -186,13 +186,13 @@ async def codex_tool_oom(
     client: Client,
     dispatcher: SessionDispatcherClient,
     control: EnvironmentControlClient,
-    sandbox: Environments,
+    environments: Environments,
     offered_model: str,
     scripted: ScriptedUpstream,
     *,
     native_profile: bool,
 ) -> None:
-    view = await sandbox("systest-vm-codex-oom", template=OOM_TEMPLATE)
+    view = await environments("systest-vm-codex-oom", template=OOM_TEMPLATE)
     assert view.kubernetes_diagnostics.HasField("pod")
     model = scripted.model(view.uid, session_pb2.HARNESS_CODEX)
     assert isinstance(model, CodexModel)
@@ -204,7 +204,7 @@ async def codex_tool_oom(
             agent = await Agent.create(
                 client,
                 dispatcher,
-                sandbox=view,
+                environment=view,
                 harness=session_pb2.HARNESS_CODEX,
                 model=offered_model,
                 cwd=VM_WORKING_DIRECTORY,

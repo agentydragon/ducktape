@@ -30,13 +30,13 @@ py_test(
     ],
 )
 
-# Live against staging: one sandbox and one turn per harness. `eternal` because the bound is the suite's own
+# Live against staging: one Environment and one turn per harness. `eternal` because the bound is the suite's own
 # -- a Pod scheduled and pulled, then a turn that may take TURN_SECONDS. Its latency ceilings are asserted
 # inside the test, not by Bazel's clock.
 py_test(
-    name = "test_thread_latency",
+    name = "test_session_latency",
     timeout = "eternal",
-    srcs = ["test_thread_latency.py"],
+    srcs = ["test_session_latency.py"],
     env_inherit = [
         "AGENTPLANE_SYSTEM_TEST_NAMESPACE",
         "AGENTPLANE_SYSTEM_TEST_TOKEN",

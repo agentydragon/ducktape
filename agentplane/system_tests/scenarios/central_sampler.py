@@ -28,7 +28,7 @@ from agentplane.testing.scripted_model import Text
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 
-async def pod_exec_session_rebinds_after_sandbox_suspend_resume(
+async def pod_exec_session_rebinds_after_environment_suspend_resume(
     cluster: Cluster,
     environments: EnvironmentServiceClient,
     scripted: ScriptedUpstream,

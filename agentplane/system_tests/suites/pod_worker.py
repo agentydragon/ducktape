@@ -1,4 +1,4 @@
-"""One sequential Pod case worker and its reusable Sandbox."""
+"""One sequential Pod case worker and its reusable Environment."""
 
 from __future__ import annotations
 
@@ -24,13 +24,13 @@ from agentplane.system_tests.driver.tracing import tracer
 @dataclass(frozen=True)
 class EnvironmentCase:
     client: Client
-    sandbox: environment_service_pb2.EnvironmentDescriptor
+    environment: environment_service_pb2.EnvironmentDescriptor
 
 
 @dataclass(frozen=True)
 class FreshCase:
     client: Client
-    sandboxes: Environments
+    environments: Environments
 
 
 @dataclass
@@ -40,7 +40,7 @@ class Worker:
     token: str
     scripted: ScriptedUpstream
     dispatcher: SessionDispatcherClient
-    _sandbox: environment_service_pb2.EnvironmentDescriptor | None = field(default=None, init=False)
+    _environment: environment_service_pb2.EnvironmentDescriptor | None = field(default=None, init=False)
     _owned: AsyncExitStack = field(default_factory=AsyncExitStack, init=False)
 
     @classmethod
@@ -59,11 +59,11 @@ class Worker:
             yield worker
 
     async def discard(self, error: BaseException | None = None) -> None:
-        self._sandbox = None
+        self._environment = None
         await close_resources(self._owned.pop_all(), error)
 
     @asynccontextmanager
-    async def reused_sandbox(self) -> AsyncIterator[EnvironmentCase]:
+    async def reused_environment(self) -> AsyncIterator[EnvironmentCase]:
         try:
             async with (
                 scenario.open_resources(self.cluster, self.base_url, self.token, tracer, native_diagnostics=False) as (
@@ -72,27 +72,27 @@ class Worker:
                 ),
                 self.scripted.case_scope(),
             ):
-                if self._sandbox is None:
+                if self._environment is None:
                     _, create = await self._owned.enter_async_context(
                         scenario.open_resources(
                             self.cluster, self.base_url, self.token, tracer, native_diagnostics=False
                         )
                     )
-                    self._sandbox = await create(f"systest-protocol-{uuid4().hex[:8]}")
-                current = await client.get_environment(self._sandbox)
-                assert current.uid == self._sandbox.uid
+                    self._environment = await create(f"systest-protocol-{uuid4().hex[:8]}")
+                current = await client.get_environment(self._environment)
+                assert current.uid == self._environment.uid
                 assert current.kubernetes_diagnostics.HasField("pod")
-                assert self._sandbox.kubernetes_diagnostics.HasField("pod")
-                assert current.kubernetes_diagnostics.pod.uid == self._sandbox.kubernetes_diagnostics.pod.uid, (
-                    f"shared runner was replaced: {self._sandbox.name}"
+                assert self._environment.kubernetes_diagnostics.HasField("pod")
+                assert current.kubernetes_diagnostics.pod.uid == self._environment.kubernetes_diagnostics.pod.uid, (
+                    f"shared runner was replaced: {self._environment.name}"
                 )
-                yield EnvironmentCase(client, self._sandbox)
+                yield EnvironmentCase(client, self._environment)
         except BaseException as error:
             await self.discard(error)
             raise
 
     @asynccontextmanager
-    async def fresh_sandboxes(self) -> AsyncIterator[FreshCase]:
+    async def fresh_environments(self) -> AsyncIterator[FreshCase]:
         await self.discard()
         async with resource_scope() as owned, self.scripted.case_scope():
             client, create = await owned.enter_async_context(
