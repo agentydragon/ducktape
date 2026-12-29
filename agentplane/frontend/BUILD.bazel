@@ -1,10 +1,8 @@
 # gazelle:exclude test_visual_historical_sessions.py
 # gazelle:exclude test_visual_history.py
-# gazelle:exclude test_visual_identities.py
 # gazelle:exclude test_visual_history_layout.py
 # gazelle:exclude test_visual_live_history.py
 # gazelle:exclude test_visual_policies.py
-# gazelle:exclude test_visual_policy_inventory.py
 # gazelle:exclude test_visual_navigation.py
 # gazelle:exclude test_visual_scenes.py
 
@@ -223,19 +221,6 @@ agentplane_visual_test(
 )
 
 agentplane_visual_test(
-    name = "visual_identities",
-    src = "test_visual_identities.py",
-    title = "Agentplane: identities",
-)
-
-agentplane_visual_test(
-    name = "visual_policy_inventory",
-    src = "test_visual_policy_inventory.py",
-    shard_count = 2,
-    title = "Agentplane: realistic policy grants",
-)
-
-agentplane_visual_test(
     name = "visual_navigation",
     src = "test_visual_navigation.py",
     shard_count = 2,
@@ -245,7 +230,7 @@ agentplane_visual_test(
 agentplane_visual_test(
     name = "visual_policies",
     src = "test_visual_policies.py",
-    shard_count = 4,
+    shard_count = 2,
     title = "Agentplane: policies",
 )
 

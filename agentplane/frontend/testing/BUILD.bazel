@@ -378,10 +378,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":fetch_mock",
-        ":identities",
         ":network",
-        ":policies",
-        ":realistic_policy_grants",
         ":session_fixture",
         ":session_fixtures",
         ":session_ids",
@@ -738,6 +735,61 @@ agentplane_ts_visual_test(
     deps = [
         ":visual_app",
         "//agentplane/frontend/actions/testing:action_fixtures",
+    ],
+)
+
+agentplane_ts_visual_test(
+    srcs = [
+        "identity_cleanup_controls.ts",
+        "identity_cleanup_entry.ts",
+    ],
+    suite = "identity_cleanup",
+    title = "identity cleanup",
+    deps = [":visual_app"],
+)
+
+agentplane_ts_visual_test(
+    srcs = [
+        "policy_bindings_controls.ts",
+        "policy_bindings_entry.ts",
+    ],
+    suite = "policy_bindings",
+    title = "policy bindings",
+    deps = [":visual_app"],
+)
+
+agentplane_ts_visual_test(
+    srcs = [
+        "mcp_servers_controls.ts",
+        "mcp_servers_entry.ts",
+    ],
+    suite = "mcp_servers",
+    title = "mcp servers",
+    deps = [":visual_app"],
+)
+
+agentplane_ts_visual_test(
+    srcs = [
+        "connections_controls.ts",
+        "connections_entry.ts",
+    ],
+    suite = "connections",
+    title = "connections",
+    deps = [":visual_app"],
+)
+
+agentplane_ts_visual_test(
+    srcs = [
+        "policy_inventory_controls.ts",
+        "policy_inventory_entry.ts",
+    ],
+    suite = "policy_inventory",
+    title = "policy inventory",
+    deps = [
+        ":identities",
+        ":policies",
+        ":realistic_policy_grants",
+        ":visual_app",
     ],
 )
 

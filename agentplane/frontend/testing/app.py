@@ -21,8 +21,6 @@ DELETED_ENVIRONMENT_SESSION = "5f1c4a2e-0000-4000-8000-000000000005"
 CODEX_ACTIVITY_HISTORY_IDLE_SESSION = "5f1c4a2e-0000-4000-8000-000000000010"
 CODEX_ACTIVITY_HISTORY_RUNNING_SESSION = "5f1c4a2e-0000-4000-8000-000000000011"
 CODEX_ACTIVITY_RESTARTING_SESSION = "5f1c4a2e-0000-4000-8000-000000000012"
-# The harness's Connection still bound to a ServiceAccount (`sampleConnection()`).
-BOUND_CONNECTION = "10000000-0000-4000-8000-000000000001"
 
 
 class Flag(StrEnum):
@@ -44,12 +42,6 @@ class Flag(StrEnum):
     COMMAND_SUBMISSION_REFUSED = "commandSubmissionRefused"
     NOTIFICATION_STREAM_DROPPED = "notificationStreamDropped"
     NOTIFICATION_EXTRA_ENTRY = "notificationExtraEntry"
-    CONNECTION_RENAMED = "connectionRenamed"
-    UNKNOWN_MCP_STATUS = "unknownMcpStatus"
-    MCP_LINKAGE_CHANGED = "mcpLinkageChanged"
-    MCP_HEALTH_CHANGED = "mcpHealthChanged"
-    # The identity watch sends its opening, then drops; every reconnect fails.
-    IDENTITY_STREAM_DROPPED = "identityStreamDropped"
     # The volume watch sends its opening, then drops; every reconnect fails.
     VOLUME_STREAM_DROPPED = "volumeStreamDropped"
     # The health checks watch opens and sends nothing.
@@ -185,15 +177,6 @@ class AgentplaneFixture:
 
     async def set_running_environment_conditions(self, name: str) -> None:
         await self.page.evaluate("name => window.agentplaneVisual.setRunningEnvironmentConditions(name)", name)
-
-    async def add_realistic_policy_grants(self) -> None:
-        await self.page.evaluate("() => window.agentplaneVisual.addRealisticPolicyGrants()")
-
-    async def bind_environment_identity(self, environment: str, identity: str) -> None:
-        await self.page.evaluate(
-            "([environment, identity]) => window.agentplaneVisual.bindEnvironmentIdentity(environment, identity)",
-            [environment, identity],
-        )
 
     async def set_historical_session(self, session_id: str, archived: bool) -> None:
         await self.page.evaluate(

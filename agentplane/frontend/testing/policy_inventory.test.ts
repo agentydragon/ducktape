@@ -1,0 +1,109 @@
+import { expect } from "playwright/test";
+import type { Page, Locator } from "playwright";
+import { vi } from "vitest";
+import { visual } from "../../../testing/frontend_visual/visual_page";
+import type * as Controls from "./policy_inventory_controls";
+
+declare global {
+  interface Window {
+    grants: typeof Controls;
+  }
+}
+vi.setConfig({ testTimeout: 60000 });
+
+async function mount(page: Page, route: string) {
+  await page.evaluate((route) => window.grants.mountApp(route), route);
+  await expect(page.locator("#app > *").first()).toBeAttached();
+}
+async function openSettings(page: Page) {
+  if (page.viewportSize()!.width < 600) await page.getByRole("button", { name: "Toggle navigation" }).click();
+  await page.getByRole("button", { name: "Settings" }).click();
+}
+async function openPolicySet(section: Locator, name: string) {
+  await section.getByRole("button", { name, exact: true }).first().click();
+  const details = section.page().getByRole("dialog", { name: "Policy set: " + name });
+  await expect(details).toBeVisible();
+  await expect(section.page().getByRole("tooltip")).toHaveCount(0);
+  await details.scrollIntoViewIfNeeded();
+  return details;
+}
+visual("test_identity_dense_grants", "both", async (page, capture) => {
+  await page.evaluate(() => window.grants.addRealisticPolicyGrants());
+  await mount(page, "/identities/coder-identity");
+  const sets = page.getByRole("list", { name: "Effective policy sets" });
+  await expect(sets.getByRole("button", { name: "send-to-coders", exact: true })).toBeVisible();
+  await expect(
+    sets.getByRole("button", { name: "kubernetes-account-shared-diagnostics-for-coding-environments", exact: true })
+  ).toBeVisible();
+  expect(await page.locator("#app").evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await capture({ target: page.locator("#app") });
+  const selected = sets.getByRole("button", { name: "rerun-failed-jobs", exact: true });
+  if (page.viewportSize()!.width >= 600) {
+    await selected.hover();
+    await expect(page.getByRole("tooltip").filter({ hasText: "rerun-failed-jobs" })).toBeVisible();
+    await capture({ checkpoint: "policy-set-preview" });
+  }
+  const details = await openPolicySet(sets, "rerun-failed-jobs");
+  await expect(details.getByText("Argument JSON Schema")).toBeVisible();
+  await capture({ target: page.locator("#app"), checkpoint: "policy-set-details" });
+  await details.getByRole("button", { name: "Show JSON" }).click();
+  await expect(details.getByRole("button", { name: "Hide JSON" })).toBeVisible();
+  const jsonBlock = details.locator(".ui-code-block-placeholder, .ui-code-block");
+  await jsonBlock.scrollIntoViewIfNeeded();
+  await expect(details.locator(".ui-code-block .cm-content")).toContainText("argumentSchema");
+  await capture({ target: page.locator("#app"), checkpoint: "policy-set-json" });
+  await details.getByRole("button", { name: "Close policy set details" }).click();
+  await page.getByRole("tab", { name: "Bindings" }).click();
+  const section = page.getByRole("region", { name: "Bindings for coder-identity" });
+  await expect(section.getByText("coder-identity-owned")).toBeVisible();
+  await expect(section.getByText("coder-identity-extra")).toBeVisible();
+  await expect(section.getByText("send-to-coders").filter({ visible: true })).toBeVisible();
+  await section.scrollIntoViewIfNeeded();
+  await capture({ target: page.locator("#app"), checkpoint: "bindings" });
+  await openPolicySet(section, "packages");
+  await capture({ target: page.locator("#app"), checkpoint: "binding-policy-set-details" });
+});
+
+visual("test_environment_dense_grants", "both", async (page, capture) => {
+  await page.evaluate(() => window.grants.addRealisticPolicyGrants());
+  await page.evaluate(() => window.grants.bindEnvironmentIdentity("ready-environment", "coder-identity"));
+  await mount(page, "/environments/ready-environment?tab=identity");
+  const panel = page.getByRole("tabpanel", { name: "Identity" });
+  await expect(panel.getByText("ready-environment-coder-grant")).toBeVisible();
+  for (const name of ["github-agent", "rerun-failed-jobs"]) {
+    await expect(panel.getByText(name).filter({ visible: true }).first()).toBeVisible();
+  }
+  await capture({ target: page.locator("#app") });
+  await openPolicySet(panel, "github-agent");
+  await capture({ target: page.locator("#app"), checkpoint: "policy-set-details" });
+});
+
+visual("test_thread_form_dense_identity_grants", "both", async (page, capture) => {
+  await page.evaluate(() => window.grants.addRealisticPolicyGrants());
+  await page.evaluate(() => window.grants.bindEnvironmentIdentity("ready-environment", "coder-identity"));
+  await mount(page, "/environments/ready-environment");
+  await page.getByRole("button", { name: "New session", exact: true }).click();
+  const section = page
+    .getByRole("group", { name: "New session" })
+    .getByRole("region", { name: "Environment identity" });
+  await expect(section.getByRole("list", { name: "Effective policy sets" })).toBeVisible();
+  await expect(section.getByRole("button", { name: "send-to-coders", exact: true })).toBeVisible();
+  await section.scrollIntoViewIfNeeded();
+  await capture({ target: page.locator("#app") });
+  await openPolicySet(section, "basic");
+  await capture({ target: page.locator("#app"), checkpoint: "policy-set-details" });
+});
+
+visual("test_connection_dense_caller_grants", "both", async (page, capture) => {
+  await page.evaluate(() => window.grants.addRealisticPolicyGrants());
+  await mount(page, "/");
+  await openSettings(page);
+  await page.getByRole("button", { name: "View grants", exact: true }).first().click();
+  const section = page.getByRole("region", { name: "Grants for personal" });
+  await expect(section.getByText("personal-coder-grants")).toBeVisible();
+  await expect(section.getByText("send-to-coders").filter({ visible: true })).toBeVisible();
+  await section.scrollIntoViewIfNeeded();
+  await capture({ target: page.locator(".mantine-Modal-content") });
+  const details = await openPolicySet(section, "send-to-coders");
+  await capture({ target: details, checkpoint: "policy-set-details" });
+});

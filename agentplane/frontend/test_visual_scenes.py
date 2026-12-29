@@ -404,13 +404,6 @@ async def test_environment_status_last_seen(view: VisualPage, app: AgentplaneFix
 
 
 @DESKTOP_AND_MOBILE
-async def test_consent(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/connection-enrollments/test-only-opaque-handle")
-    await expect(view.page.locator('select[name="identity"]')).to_be_visible()
-    await view.capture(target=view.page.locator("#app"))
-
-
-@DESKTOP_AND_MOBILE
 async def test_environment(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_app("/environments/ready-environment")
     page = view.page
@@ -560,78 +553,6 @@ async def test_environment_status(view: VisualPage, app: AgentplaneFixture) -> N
     await view.check(context="fixture ready")
     await expect(assignment).to_be_in_viewport()
     await view.capture(target=diagnostics)
-
-
-@DESKTOP_AND_MOBILE
-async def test_identity_bindings(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/identities/environment-policy-identity?tab=bindings")
-    await expect(view.page.get_by_role("img", name="Binding has issues", exact=True)).to_have_count(1)
-    await expect(view.page.get_by_role("img", name="Diagnostics pending", exact=True)).to_have_count(1)
-    stale = view.page.get_by_role("row").filter(has_text="ready-environment-stale-refusal")
-    await expect(stale.get_by_role("img", name="Diagnostics pending", exact=True)).to_be_visible()
-    await view.capture(target=view.page.locator("#app"))
-
-
-@DESKTOP_AND_MOBILE
-async def test_identity_bindings_stale_refusal_hover(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/identities/environment-policy-identity?tab=bindings")
-    await view.page.get_by_role("img", name="Diagnostics pending", exact=True).hover()
-    await expect(view.page.get_by_role("tooltip")).to_contain_text("judged generation 1")
-    await view.capture(target=view.page.locator("#app"))
-
-
-@DESKTOP_AND_MOBILE
-async def test_identity_bindings_rules(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/identities/environment-policy-identity?tab=bindings")
-    page = view.page
-    row = page.get_by_role("row").filter(has_text="ready-environment-github-public")
-    target = row.get_by_role("button", name="github-public")
-    await target.focus()
-    preview = page.get_by_role("tooltip")
-    await expect(preview).to_contain_text("api.github.com")
-    await view.capture("effective-policy-set-preview", target=page.locator("#app"))
-
-    await target.press("Enter")
-    details = page.get_by_role("dialog", name="Policy set: github-public")
-    await expect(details).to_contain_text("api.github.com")
-    await expect(details).to_contain_text("resolves for egress")
-    await view.capture("identity-policy-set-details", target=page.locator("#app"))
-
-    await details.get_by_role("button", name="Close policy set details").click()
-    await expect(details).to_have_count(0)
-    await target.press("Enter")
-    await expect(details).to_be_visible()
-    await page.keyboard.press("Escape")
-    await expect(details).to_have_count(0)
-
-
-@DESKTOP_AND_MOBILE
-async def test_identity_policy_set_details(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/identities/environment-policy-identity")
-    page = view.page
-    sets = page.get_by_role("list", name="Effective policy sets")
-    target = sets.get_by_role("button", name="github-public")
-    await target.focus()
-    preview = page.get_by_role("tooltip")
-    await expect(preview).to_contain_text("api.github.com")
-    await view.capture("identity-policy-set-preview", target=page.locator("#app"))
-
-    await target.press("Enter")
-    details = page.get_by_role("dialog", name="Policy set: github-public")
-    await expect(details).to_contain_text("api.github.com")
-    await expect(details).to_contain_text("resolves for egress")
-    await view.capture("effective-policy-set-details", target=page.locator("#app"))
-
-    await details.get_by_role("button", name="Close policy set details").click()
-    await expect(details).to_have_count(0)
-
-
-@DESKTOP_AND_MOBILE
-async def test_identity_bindings_refused_binding_hover(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/identities/environment-policy-identity?tab=bindings")
-    await view.page.get_by_role("img", name="Binding has issues", exact=True).hover()
-    await expect(view.page.get_by_role("tooltip")).to_contain_text("harness-release")
-    await view.capture(target=view.page.locator("#app"))
 
 
 @DESKTOP_AND_MOBILE

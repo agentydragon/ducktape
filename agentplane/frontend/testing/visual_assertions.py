@@ -48,18 +48,6 @@ async def _expect_notice_badges(page: Page, *, stale: bool) -> None:
         await expect(badge).to_have_css("opacity", "0.5" if stale else "1")
 
 
-async def _open_settings(page: Page) -> None:
-    await _open_phone_navigation(page)
-    await page.get_by_role("button", name="Settings").click()
-
-
-async def _select_reconnect(page: Page) -> None:
-    connection = page.locator('select[name="connection"]')
-    await connection.select_option(index=1)
-    await page.locator('select[name="identity"]').select_option(value="operator-assistant")
-    await expect(page.locator("[data-reconnect-review]")).to_be_visible()
-
-
 async def _open_run(page: Page) -> None:
     run = (
         page.locator(".ui-disclosure-summary[aria-expanded='false']")
@@ -157,26 +145,6 @@ async def _expand_tool_steps(page: Page) -> None:
         if await control.get_attribute("aria-expanded") == "false":
             await control.click()
     await expect(page.locator(".transcript-step-details .ui-code-block .cm-content").first).to_be_attached()
-    await wait_for_stable(page)
-
-
-async def _open_select(
-    page: Page, *, label: str, available: str, picked: str | None = None, press_arrow_down: bool = False
-) -> None:
-    selector = page.get_by_role("combobox", name=label, exact=True)
-    await expect(selector).to_be_enabled()
-    if press_arrow_down:
-        await selector.press("ArrowDown")
-    else:
-        # Mantine opens this read-only combobox from its visible PillsInput wrapper.
-        wrapper = selector.locator(
-            "xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' mantine-MultiSelect-input ')][1]"
-        )
-        await wrapper.click()
-    await expect(page.get_by_role("option", name=re.compile(re.escape(available)))).to_be_visible()
-    if picked is not None:
-        await expect(page.get_by_role("option", name=re.compile(re.escape(picked)))).to_have_count(0)
-    await page.mouse.move(0, 0)
     await wait_for_stable(page)
 
 

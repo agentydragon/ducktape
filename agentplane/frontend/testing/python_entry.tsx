@@ -19,9 +19,6 @@ import {
   addSuspendedEnvironments,
   visualNativeSpec,
 } from "../environments/testing/environment_inventory";
-import { POLICY_SETS } from "./policies";
-import { identities, identityBindings } from "./identities";
-import { realisticPolicyGrants } from "./realistic_policy_grants";
 import { IDLE_SESSION, RUNNING_SESSION } from "./session_ids";
 import {
   addDispatcherActivityHost,
@@ -77,7 +74,6 @@ import {
   autosuspendBusy,
   autosuspendCountdown,
   autosuspendStarting,
-  bindEnvironmentIdentity,
   centralSamplerOnEnvironment,
   setRunningEnvironmentConditions,
 } from "./environment_fixtures";
@@ -201,18 +197,6 @@ const visualHarness = {
   },
   asVmEnvironment,
   setRunningEnvironmentConditions,
-  addRealisticPolicyGrants(): void {
-    const fixture = realisticPolicyGrants();
-    POLICY_SETS.push(...fixture.sets);
-    identities.push(fixture.identity);
-    identityBindings.push(
-      fixture.identityBinding,
-      fixture.operatorBinding,
-      fixture.environmentBinding,
-      fixture.callerBinding
-    );
-  },
-  bindEnvironmentIdentity,
   setHistoricalSession,
   nameSession(sessionId: string, name: string): void {
     const session = requiredSession(sessionId);
