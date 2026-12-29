@@ -299,7 +299,10 @@ def test_staging_session_delegation_tools_and_peer_credentials(
         group = groups[key]
         assert group["caller_profile_id"] == "caller_identity"
         assert "direct_tools" not in group
-        if key != "environments":
+        if key == "sessions":
+            for method in ("AppendMailboxMessage", "GetMailboxMessage"):
+                assert group["actions"][method]["allowed_profiles"] == ["caller_identity"]
+        elif key != "environments":
             assert "actions" not in group
         if key == "threads":
             assert "service_profile_id" not in group

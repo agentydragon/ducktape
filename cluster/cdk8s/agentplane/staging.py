@@ -1050,7 +1050,12 @@ def environment() -> Environment:
                     ),
                 },
             ),
-            sessions=_DELEGATED_GROUP,
+            sessions=replace(
+                _DELEGATED_GROUP,
+                action_profiles=dict.fromkeys(
+                    ("AppendMailboxMessage", "GetMailboxMessage"), frozenset({_CALLER_IDENTITY_PROFILE})
+                ),
+            ),
             threads=ServiceActionGroupProps(caller_profile_id=_CALLER_IDENTITY_PROFILE),
             history=_DELEGATED_GROUP,
         ),

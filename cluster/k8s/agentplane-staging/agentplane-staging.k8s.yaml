@@ -11172,6 +11172,13 @@ data:
           description: Uses the authority selected for the Action. See its allowed execution profiles.
           executor_kind: EXECUTOR_KIND_SESSION_DISPATCHER
         available: true
+        actions:
+          AppendMailboxMessage:
+            allowed_profiles:
+              - caller_identity
+          GetMailboxMessage:
+            allowed_profiles:
+              - caller_identity
         caller_profile_id: caller_identity
         service_profile_id: action_service
       ssh:
