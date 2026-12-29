@@ -175,12 +175,12 @@ def test_staging_approvals_use_only_typed_action_lists(staging_manifests: list[d
             continue
         for rule in doc["spec"]["forProvider"]["grants"]:
             if approval := rule.get("autoApprove"):
-                assert "actions" not in approval
+                assert "actionsV2" not in approval
                 if "callerIdentity" in approval:
-                    assert "actionsV2" not in approval
+                    assert "actions" not in approval
                 else:
-                    assert approval["actionsV2"]
-                    for group in approval["actionsV2"].values():
+                    assert approval["actions"]
+                    for group in approval["actions"].values():
                         assert group["names"]
                         assert all(isinstance(name, str) for name in group["names"])
 
@@ -196,7 +196,7 @@ def test_gaffer_policy_approves_only_scoped_branch_and_pr_requests(staging_manif
         assert set(rule) == {"autoApprove"}
         policy = rule["autoApprove"]
         assert "argumentSchema" in policy
-        ((group, targets),) = policy["actionsV2"].items()
+        ((group, targets),) = policy["actions"].items()
         assert group == "github"
         action = one(targets["names"])
         arguments = {"owner": "agentydragon", "repo": "gaffer-private", **required_args[action]}
