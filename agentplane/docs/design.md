@@ -5,8 +5,8 @@ Choices a competent author would reopen, with the constraint that decided each.
 ## Central upstream Codex app-server: rejected
 
 Idea: run upstream `codex app-server` in the control plane, with only `codex exec-server` in each
-Sandbox (`environment/add` + `thread/start.environments`). The Codex harness runs only inside
-Sandboxes; the [central sampler](../sampler/README.md) is an Agentplane-owned loop that hosts only
+Environment (`environment/add` + `thread/start.environments`). The Codex harness runs only inside
+Environments; the [central sampler](../sampler/README.md) is an Agentplane-owned loop that hosts only
 Codex's pinned code-mode JavaScript host, not the app-server.
 
 Operator accepted the central sampler instead (2026-10-27); on 2026-11-16 Codex in containers was
@@ -14,10 +14,10 @@ Operator accepted the central sampler instead (2026-10-27); on 2026-11-16 Codex 
 
 - **No registration path.** The exec-server registers itself through a Noise relay to OpenAI's
   environment registry or, in direct mode, AWS SigV4. Neither fits runners' private mTLS gRPC
-  servers. It needs a new per-Sandbox byte tunnel and bearer; the connection does not supply one.
+  servers. It needs a new per-Environment byte tunnel and bearer; the connection does not supply one.
 - **No place for the harness.** One shared app-server: one exit fails every hosted Session's turn, and
   owners share `CODEX_HOME`, configuration and memories (Phase 2 consolidates every eligible
-  thread). One harness Pod per Sandbox: today's failure scope, nothing shared.
+  thread). One harness Pod per Environment: today's failure scope, nothing shared.
 - **Executor loss is not a failure signal.** An exec-server restart loses running processes and Codex
   does not replay them. A yielded `exec_command` can return buffered output, a non-null
   `session_id` and a `completed` `commandExecution` item with no observed exit, so "exit code not

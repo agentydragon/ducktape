@@ -1,7 +1,7 @@
 # Runner control
 
 The runner serves native gRPC on one private listener: `EnvironmentRuntime`, `HarnessHost`,
-`Executor` and standard gRPC health. The Sandbox owner, Environments proxy and Runtime Gateway reach the listener at the workload's
+`Executor` and standard gRPC health. The Environment owner, Environments proxy and Runtime Gateway reach the listener at the workload's
 Pod IP and runner port. KubeVirt forwards the port into the guest. The caller's SVID limits
 its methods. History ingress travels outbound separately.
 
@@ -16,17 +16,17 @@ The service definitions are `env/api/environment_runtime.proto`, `harness_host/h
 
 ## State observation and fencing
 
-Each Sandbox has [one reconciler](../controlplane/environments/README.md#reconciliation-and-handoff).
+Each Environment has [one reconciler](../controlplane/environments/README.md#reconciliation-and-handoff).
 The owner's [binding observer](../controlplane/environments/internal/runtimecontrol/observer.go)
 calls `WatchState(observe_only=true)` directly. Its narrow SVID grants no command or Executor
-authority. The request names the Sandbox UID and workload Pod UID (the virt-launcher Pod
+authority. The request names the Environment UID and workload Pod UID (the virt-launcher Pod
 for a VM). Runtime adopts that binding for its process lifetime and returns a fresh boot ID
 per process. A reconnect may repeat the binding. No caller can replace it.
 
 The controller closes the direct stream after one authenticated frame. Only a
 [matching Gateway observation](../runtime_gateway/SPEC.md#controller-lifecycle) supplies
 quiesce, setup, idle and blocker facts for reconciliation. The controller checks
-Sandbox, Pod and boot on each frame and fences old callbacks by watch generation.
+Environment, Pod and boot on each frame and fences old callbacks by watch generation.
 Takeover starts fresh watches and idle timers. A disconnect retries after one second.
 After 30 seconds without a frame, idle eligibility lapses. Connectivity status has a
 further minute of grace. Reconnect starts a full idle timer even for an unchanged idle
@@ -36,13 +36,13 @@ survive takeover. A published incarnation must seal before stop or deletion even
 ## Runner proxy
 
 [Each replica](../controlplane/environments/runtimeproxy/SPEC.md#runtime-observation-and-independent-replica-connections)
-verifies its own connection to Runtime. Match the current Sandbox, Pod and boot before forwarding.
+verifies its own connection to Runtime. Match the current Environment, Pod and boot before forwarding.
 A lost stream on one replica leaves other replicas' connections and admitted Runtime work intact.
 Never replay an uncertain mutation through another replica. See [receivers](#environments-receiver).
 
 ## Event ingress
 
-The SandboxTemplate sets one `ingress.target` for every Session journal in its Sandbox. The
+The EnvironmentTemplate sets one `ingress.target` for every Session journal in its Environment. The
 Runtime pushes to that endpoint independently of control RPCs. Deployments that keep History
 use the [History ingress transport and writer binding](../history_service/README.md#runner-ingress).
 A deployment can instead implement [`SessionJournalIngress.Push`](../history_service/api/session_ingress.proto)
@@ -66,10 +66,10 @@ and keeps the journal entries on its state volume. Unacknowledged lag is bounded
 `quiesced` once all Sessions have closed locally and any Sessions without a movable journal
 have received their seal acknowledgement. New native Sessions on scoped HarnessStores with a
 continuation can leave export to the successor. Repeated `Quiesce` requests continue the same
-operation. The Sandbox Controller retries an unfinished request at its one-minute deadline
+operation. The Environment Controller retries an unfinished request at its one-minute deadline
 and reconciles sooner on an observed stage change. The persisted request time survives a
 Controller restart. A retained Session blocks deletion of its HarnessStore. A Runtime that cannot report
-leaves the Sandbox sealing for the operator.
+leaves the Environment sealing for the operator.
 
 ## Lifecycle operations
 
@@ -84,26 +84,26 @@ Final admission closes before the journal seals described above.
 ## Authentication and incarnation binding
 
 Environments and the Runtime Gateway dial Runtime over mTLS as
-`spiffe://agentplane/runtime-proxy`. The Sandbox owner's direct observation uses
+`spiffe://agentplane/runtime-proxy`. The Environment owner's direct observation uses
 `spiffe://agentplane/sandbox-controller`. A bearer cannot replace a certificate.
 
 Standalone behavior tests can explicitly select insecure transport at both endpoints. It supplies
-plaintext without peer authentication; it never fabricates a certificate identity. Live Sandbox/Pod/VM
-ownership and incarnation validation, Sandbox/incarnation/boot-ID fencing and command admission
+plaintext without peer authentication; it never fabricates a certificate identity. Live Environment/Pod/VM
+ownership and incarnation validation, Environment/incarnation/boot-ID fencing and command admission
 remain enforced.
-Every Sandbox incarnation gets a credential; k3s keeps real cert-manager/trust-manager and
+Every Environment incarnation gets a credential; k3s keeps real cert-manager/trust-manager and
 mTLS in every stack. Bad mTLS credentials never trigger an insecure retry.
 
 Each Environment Runtime
 certificate has exactly one URI SAN, its WorkloadCredential's
-`spiffe://agentplane/<namespace>/<sandbox-name>/<credential-id>`.
+`spiffe://agentplane/<namespace>/<environment-name>/<credential-id>`.
 Certificates must chain to the configured trust roots and permit the peer's client/server EKU.
 A CA-valid certificate with the wrong URI is rejected.
 
-Before each workload incarnation the Sandbox Controller requests a credential through the
-Sandbox's [WorkloadCredential](workload_authentication.md#workload-registrations); the Policy
-Controller mints its ID and cert-manager issues its certificate into a distinct Secret. The workload carries that ID. Proxy authorization checks the current Sandbox UID, current incarnation Pod, owner
-chain and credential ID. VM authorization checks the launcher, VMI and Sandbox-owned VM.
+Before each workload incarnation the Environment Controller requests a credential through the
+Environment's [WorkloadCredential](workload_authentication.md#workload-registrations); the Policy
+Controller mints its ID and cert-manager issues its certificate into a distinct Secret. The workload carries that ID. Proxy authorization checks the current Environment UID, current incarnation Pod, owner
+chain and credential ID. VM authorization checks the launcher, VMI and Environment-owned VM.
 An old credential ID never authorizes a replacement workload. Names and addresses
 are not identity evidence.
 
@@ -121,7 +121,7 @@ when either selected leaf expires, so a persistent channel reconnects with rotat
 connection keeps the roots it was verified with until it closes. Workload deletion or replacement is
 checked on continuing observation.
 
-The certificate authenticates the Sandbox workload, not every process within it. Code able to read
+The certificate authenticates the Environment workload, not every process within it. Code able to read
 the runner's private key can act as that workload. No runner certificate authenticates as the
 Runtime proxy, and certificates do not replace command authorization or journal deduplication.
 
@@ -138,7 +138,7 @@ the outcome of admitted work uncertain.
 ```mermaid
 flowchart LR
     SECRET[(runner credential Secret)]
-    subgraph POD[Sandbox Pod]
+    subgraph POD[Environment Pod]
         RUNTIME[Environment Runtime]
         SIDECAR[egress-sidecar]
         WORKLOAD[workload and executor<br/>no Secret mount]
@@ -165,10 +165,10 @@ Custom runtime-only templates remain supported and receive the projection only i
 Secret from its existing root-only virtiofs mount and each bundle from its own virtiofs mount, while the launcher relay gets a projection of that
 Secret into its own sidecar mount.
 Kyverno checks the VM's accepted-credential annotations against the current VMI UID and credential
-label before injection. It reads the VM and VMI, not the Sandbox record or Secret. A missing accepted credential
+label before injection. It reads the VM and VMI, not the Environment record or Secret. A missing accepted credential
 fails mutation, so KubeVirt retries after the binding is recorded instead of admitting a Pod with
 a placeholder Secret name. The sidecar verifies the proxy's fixed SPIFFE identity; the proxy
-checks the Runner client identity against current Sandbox/incarnation state.
+checks the Runner client identity against current Environment/incarnation state.
 
 The [sidecar routes](../egress/README.md#sidecar-routes) distinguish local gRPC from
 HTTP origins. Runtime opens its own authenticated History stream through CONNECT.
@@ -177,7 +177,7 @@ HTTP origins. Runtime opens its own authenticated History stream through CONNECT
 
 - [Control plane](../controlplane/README.md) at `sessions:8080`. Verify
   `spiffe://agentplane/session-dispatcher`. Each replica serves Dispatcher and
-  EnvironmentService independently of Sandbox ownership. App, Actions and managed
+  EnvironmentService independently of Environment ownership. App, Actions and managed
   CLIs use EnvironmentService. Dispatcher uses its local API for inventory and automatic wake.
   Enable [status and lifecycle forwarding](../controlplane/environments/SPEC.md#optional-runtime-lifecycle-and-diagnostics-receiver)
   on this listener only after deploying a compatible reader.
@@ -193,7 +193,7 @@ grant no forwarding authority.
 
 `GetRuntimeDiagnostics` gives the App service peer a live snapshot with Environment UID,
 workload incarnation, boot ID and observation time. Environments uses its private fenced Runtime
-transport and checks the live Sandbox incarnation before and after reading. Offline state returns
+transport and checks the live Environment incarnation before and after reading. Offline state returns
 an unavailable error and never triggers wake. The [Environments contract](../controlplane/environments/SPEC.md#live-runtime-diagnostics)
 defines its authorization and freshness. The App uses this RPC for on-demand Runtime diagnostics.
 Session running marks and the archive guard read Dispatcher activity.
