@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"context"
@@ -29,12 +29,12 @@ func (r *Reconciler) withWriter(ctx context.Context, name string, work func(cont
 
 func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl.Result, error) {
 	if r.Ownership.Holder == "" || r.Ownership.Duration <= 0 {
-		return ctrl.Result{}, errors.New("Sandbox ownership is required")
+		return ctrl.Result{}, errors.New("Environment ownership is required")
 	}
 	var result ctrl.Result
 	var admitted bool
 	err := r.withWriter(ctx, req.Name, func(ctx context.Context) error {
-		sb, err := r.Rows.Get(ctx, req.NamespacedName)
+		environment, err := r.Rows.Get(ctx, req.NamespacedName)
 		if err != nil {
 			r.idle.forget(req.NamespacedName)
 			if !errors.Is(err, recordstore.ErrNotFound) {
@@ -44,13 +44,13 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 			// Keep the Identity claim until teardown has removed the row.
 			return r.Claims.Drop(ctx, req.NamespacedName)
 		}
-		version := sb.Revision
-		owned, err := r.Rows.ClaimController(ctx, sb, r.Ownership.Holder, r.Ownership.Duration)
+		version := environment.Revision
+		owned, err := r.Rows.ClaimController(ctx, environment, r.Ownership.Holder, r.Ownership.Duration)
 		if err != nil {
 			claimAttempts.WithLabelValues("error").Inc()
 			return err
 		}
-		if !owned || version != sb.Revision {
+		if !owned || version != environment.Revision {
 			r.States.Forget(req.NamespacedName)
 			r.idle.forget(req.NamespacedName)
 		}
@@ -61,12 +61,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 			return nil
 		}
 		admitted = true
-		if version == sb.Revision {
+		if version == environment.Revision {
 			claimAttempts.WithLabelValues("renewed").Inc()
 		} else {
 			claimAttempts.WithLabelValues("acquired").Inc()
 		}
-		result, err = r.reconcileOwned(ctx, sb)
+		result, err = r.reconcileOwned(ctx, environment)
 		if err == nil {
 			result.RequeueAfter = earliest(result.RequeueAfter, renew)
 		}
@@ -83,36 +83,36 @@ func (r *Reconciler) ReleaseOwnership(ctx context.Context) error {
 	return r.Rows.ReleaseController(ctx, r.Ownership.Holder)
 }
 
-func (r *Reconciler) checkOwner(ctx context.Context, sb *environmentapi.Environment) error {
+func (r *Reconciler) checkOwner(ctx context.Context, environment *environmentapi.Environment) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	ok, err := r.Rows.CheckController(ctx, sb, r.Ownership.Holder)
+	ok, err := r.Rows.CheckController(ctx, environment, r.Ownership.Holder)
 	if err != nil {
 		return err
 	}
 	if !ok {
-		return errors.New("Sandbox ownership or revision changed")
+		return errors.New("Environment ownership or revision changed")
 	}
 	return nil
 }
 
-var lastPass = prometheus.NewGauge(prometheus.GaugeOpts{Name: "agentplane_sandbox_last_success_timestamp_seconds", Help: "Unix time of the last successful Sandbox reconciliation on this replica."})
+var lastPass = prometheus.NewGauge(prometheus.GaugeOpts{Name: "agentplane_environment_last_success_timestamp_seconds", Help: "Unix time of the last successful Environment reconciliation on this replica."})
 
 var claimAttempts = prometheus.NewCounterVec(prometheus.CounterOpts{
-	Name: "agentplane_sandbox_claim_total", Help: "Sandbox claim attempts by outcome.",
+	Name: "agentplane_environment_claim_total", Help: "Environment claim attempts by outcome.",
 }, []string{"outcome"})
 
 var ownership = prometheus.NewGaugeVec(prometheus.GaugeOpts{
-	Name: "agentplane_sandbox_ownership", Help: "Rows by ownership state at the last successful audit. Only local is per replica.",
+	Name: "agentplane_environment_ownership", Help: "Rows by ownership state at the last successful audit. Only local is per replica.",
 }, []string{"state"})
 
 var oldestExpired = prometheus.NewGauge(prometheus.GaugeOpts{
-	Name: "agentplane_sandbox_oldest_expired_seconds", Help: "Time since the oldest outstanding expiry in the namespace at the last audit.",
+	Name: "agentplane_environment_oldest_expired_seconds", Help: "Time since the oldest outstanding expiry in the namespace at the last audit.",
 })
 
 var ownershipAudit = prometheus.NewGauge(prometheus.GaugeOpts{
-	Name: "agentplane_sandbox_ownership_audit_timestamp_seconds", Help: "Unix time of the last successful ownership audit.",
+	Name: "agentplane_environment_ownership_audit_timestamp_seconds", Help: "Unix time of the last successful ownership audit.",
 })
 
 func init() {
@@ -122,7 +122,7 @@ func init() {
 func (r *Reconciler) auditOwnership(ctx context.Context) {
 	counts, err := r.Rows.ControllerCounts(ctx, r.Namespace, r.Ownership.Holder)
 	if err != nil {
-		ctrl.LoggerFrom(ctx).Error(err, "Sandbox ownership audit incomplete")
+		ctrl.LoggerFrom(ctx).Error(err, "Environment ownership audit incomplete")
 		return
 	}
 	ownership.WithLabelValues("local").Set(float64(counts.Local))

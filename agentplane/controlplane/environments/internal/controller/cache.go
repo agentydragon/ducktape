@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
@@ -12,11 +12,11 @@ import (
 )
 
 // CacheByObject restricts the manager's cache. Of the kinds the controller creates or watches by the
-// Sandbox label (Pods, PVCs, ConfigMaps and, with KubeVirt, VMs and VMIs) it holds only
+// Environment label (Pods, PVCs, ConfigMaps and, with KubeVirt, VMs and VMIs) it holds only
 // objects carrying the label, so an unrelated object in the namespace is neither stored nor enqueued.
 // Events carry no labels: it holds those about any Pod.
 //
-// Every controller-created object filtered by the Sandbox label carries it.
+// Every controller-created object filtered by the Environment label carries it.
 func CacheByObject(kubeVirt bool) (map[client.Object]cache.ByObject, error) {
 	labelled, err := labels.NewRequirement(reference.SandboxLabel, selection.Exists, nil)
 	if err != nil {

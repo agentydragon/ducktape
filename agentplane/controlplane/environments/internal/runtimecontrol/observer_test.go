@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
-	sandboxcontroller "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/controller"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/controller"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -60,7 +60,7 @@ func (g *observationGateway) Observe(req *environmentruntimepb.GatewayLifecycleS
 
 func TestRuntimeWatcherBindsDirectlyAndForwardsOnlyGatewayFacts(t *testing.T) {
 	const credentialID = "0123456789abcdef0123456789abcdef"
-	uri, err := (workloadid.ID{Namespace: "agentplane", Name: "sandbox", CredentialID: credentialID}).URI()
+	uri, err := (workloadid.ID{Namespace: "agentplane", Name: "environment", CredentialID: credentialID}).URI()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestRuntimeWatcherBindsDirectlyAndForwardsOnlyGatewayFacts(t *testing.T) {
 		deadline: make(chan time.Time, 1),
 		requests: make(chan *environmentruntimepb.WatchStateRequest, 1),
 		response: &environmentruntimepb.WatchStateResponse{
-			EnvironmentUid: "sandbox-uid", IncarnationUid: "pod-uid", EnvironmentRuntimeBootId: "runtime-boot",
+			EnvironmentUid: "environment-uid", IncarnationUid: "pod-uid", EnvironmentRuntimeBootId: "runtime-boot",
 			Facts: &environmentruntimestatepb.EnvironmentRuntimeFacts{},
 		},
 	}
@@ -91,7 +91,7 @@ func TestRuntimeWatcherBindsDirectlyAndForwardsOnlyGatewayFacts(t *testing.T) {
 		_ = listener.Close()
 	})
 
-	pin := sandboxcontroller.RuntimeTarget{Namespace: "agentplane", Name: "sandbox", EnvironmentUID: "sandbox-uid", IncarnationUID: "pod-uid", Address: "127.0.0.1", CredentialID: credentialID}
+	pin := controller.RuntimeTarget{Namespace: "agentplane", Name: "environment", EnvironmentUID: "environment-uid", IncarnationUID: "pod-uid", Address: "127.0.0.1", CredentialID: credentialID}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	responses := make(chan *environmentruntimepb.WatchStateResponse, 1)
@@ -125,7 +125,7 @@ func TestRuntimeWatcherBindsDirectlyAndForwardsOnlyGatewayFacts(t *testing.T) {
 		checkRPCDeadline(t, <-runtime.deadline, started, watcher.HeartbeatTimeout)
 		if request.GetEnvironmentUid() != pin.EnvironmentUID || request.GetIncarnationUid() != pin.IncarnationUID ||
 			!request.GetObserveOnly() {
-			t.Fatalf("WatchState request = %v, want passive watch for this Sandbox incarnation", request)
+			t.Fatalf("WatchState request = %v, want passive watch for this Environment incarnation", request)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("Runtime did not receive a direct mTLS WatchState request")

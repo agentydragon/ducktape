@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"context"
@@ -65,7 +65,7 @@ func setIdleSuspendAfter(t *testing.T, r *Reconciler, after *time.Duration) {
 	})
 }
 
-// idleRuntime is a running Sandbox whose Environment Runtime has gone idle, with a clock the test advances through now.
+// idleRuntime is a running Environment whose Environment Runtime has gone idle, with a clock the test advances through now.
 func idleRuntime(t *testing.T, after *time.Duration) (r *Reconciler, c client.Client, now *time.Time) {
 	t.Helper()
 	r, c = runningWithRuntime(t)
@@ -133,10 +133,10 @@ func TestARuntimeIdleForIdleSuspendAfterSuspendsItsEnvironment(t *testing.T) {
 	quiesceSessions(t, r)
 	reconcileOnce(t, r)
 	if getPod(t, c) != nil {
-		t.Fatal("the idle Sandbox kept its Pod after its Environment Runtime sealed")
+		t.Fatal("the idle Environment kept its Pod after its Environment Runtime sealed")
 	}
 	if getPVC(t, c) == nil {
-		t.Fatal("suspending an idle Sandbox deleted its state PVC")
+		t.Fatal("suspending an idle Environment deleted its state PVC")
 	}
 }
 
@@ -153,7 +153,7 @@ func TestIdleSuspensionIsOffUnlessTheEnvironmentAsksForIt(t *testing.T) {
 	publishIdleSince(t, r, &runtimeIdleSince)
 	reconcileOnce(t, r)
 	if calls := r.Quiescer.(*fakeQuiescer).calls; calls != 0 || getEnvironment(t, r).Status.OperatingMode != environmentapi.OperatingModeRunning {
-		t.Fatalf("an idle Sandbox with no idleSuspendAfter was asked to quiesce %d times", calls)
+		t.Fatalf("an idle Environment with no idleSuspendAfter was asked to quiesce %d times", calls)
 	}
 	if got := getEnvironment(t, r).Status.IdleSuspendAt; got != nil {
 		t.Fatalf("idleSuspendAt = %v after suspension was disabled, want absent", got)
@@ -183,7 +183,7 @@ func TestIdleSuspendAtDoesNotCauseStatusWritesAsTheCountdownAdvances(t *testing.
 		t.Fatalf("idleSuspendAt changed during countdown: got %v", second.Status.IdleSuspendAt)
 	}
 	if second.Revision != resourceVersion {
-		t.Fatalf("countdown wrote the Sandbox record: resourceVersion %q -> %q", resourceVersion, second.Revision)
+		t.Fatalf("countdown wrote the Environment record: resourceVersion %q -> %q", resourceVersion, second.Revision)
 	}
 }
 
@@ -261,7 +261,7 @@ func TestIdleSuspendAtClearsWhenConvergenceIsBlocked(t *testing.T) {
 	reconcileOnce(t, r)
 	environment := getEnvironment(t, r)
 	if environment.Status.IdleSuspendAt == nil {
-		t.Fatal("the running idle Sandbox has no published deadline")
+		t.Fatal("the running idle Environment has no published deadline")
 	}
 
 	deadline := environment.Status.IdleSuspendAt.DeepCopy()
@@ -324,7 +324,7 @@ func TestARuntimeThatRefusesToQuiesceKeepsItsEnvironmentRunningAndTheTimerStarts
 	t.Parallel()
 	r, _, now := idleRuntime(t, durationPtr(idleSuspendAfter))
 	quiescer := r.Quiescer.(*fakeQuiescer)
-	quiescer.err = status.Error(codes.Aborted, "the Sandbox is busy")
+	quiescer.err = status.Error(codes.Aborted, "the Environment is busy")
 	reconcileOnce(t, r)
 	*now = now.Add(idleSuspendAfter)
 	publishIdleSince(t, r, &runtimeIdleSince)
@@ -367,7 +367,7 @@ func TestAnUnreachableIdleRuntimeIsAskedAgainAtTheQuiesceDeadline(t *testing.T) 
 		t.Fatalf("idleSuspendAt after an unreachable Environment Runtime = %v, want %v", got, want)
 	}
 	if getEnvironment(t, r).Status.OperatingMode != environmentapi.OperatingModeRunning {
-		t.Fatal("a failed request suspended the Sandbox")
+		t.Fatal("a failed request suspended the Environment")
 	}
 	reconcileOnce(t, r)
 	if quiescer.calls != 1 {
@@ -379,7 +379,7 @@ func TestAnUnreachableIdleRuntimeIsAskedAgainAtTheQuiesceDeadline(t *testing.T) 
 	quiescer.result = QuiesceResult{Quiescing: true}
 	reconcileOnce(t, r)
 	if quiescer.calls != 2 || getEnvironment(t, r).Status.OperatingMode != environmentapi.OperatingModeSuspended {
-		t.Fatalf("quiesce calls = %d, mode = %s; want a second request that suspended the Sandbox", quiescer.calls, getEnvironment(t, r).Status.OperatingMode)
+		t.Fatalf("quiesce calls = %d, mode = %s; want a second request that suspended the Environment", quiescer.calls, getEnvironment(t, r).Status.OperatingMode)
 	}
 	if got := getEnvironment(t, r).Status.IdleSuspendAt; got != nil {
 		t.Fatalf("idleSuspendAt = %v after the Environment Runtime accepted suspension, want absent", got)
@@ -420,7 +420,7 @@ func TestAWakeDuringTheIdleQuiesceReplacesTheIncarnation(t *testing.T) {
 	quiesceSessions(t, r)
 	reconcileOnce(t, r)
 	if pod := getPod(t, c); pod != nil && string(pod.UID) == "uid-pod" {
-		t.Fatal("the woken Sandbox kept the incarnation whose Environment Runtime quiesced")
+		t.Fatal("the woken Environment kept the incarnation whose Environment Runtime quiesced")
 	}
 }
 
@@ -428,7 +428,7 @@ func TestSuspendedBySaysWhoStoppedTheEnvironment(t *testing.T) {
 	t.Parallel()
 	r, _, now := idleRuntime(t, durationPtr(idleSuspendAfter))
 	if by := getEnvironment(t, r).Status.SuspendedBy; by != nil {
-		t.Fatalf("a running Sandbox is suspended by %s", *by)
+		t.Fatalf("a running Environment is suspended by %s", *by)
 	}
 	reconcileOnce(t, r)
 	*now = now.Add(idleSuspendAfter)
@@ -438,7 +438,7 @@ func TestSuspendedBySaysWhoStoppedTheEnvironment(t *testing.T) {
 		t.Fatalf("suspendedBy = %v, want Idle", by)
 	}
 
-	// A requester that stops the Sandbox itself takes over the reason.
+	// A requester that stops the Environment itself takes over the reason.
 	setRunning(t, r, false)
 	reconcileOnce(t, r)
 	stopped := getEnvironment(t, r)
@@ -460,16 +460,16 @@ func TestSuspendedBySaysWhoStoppedTheEnvironment(t *testing.T) {
 func TestIdleProbePublishesDrainAndAttemptTogether(t *testing.T) {
 	t.Parallel()
 	r, _ := runningWithRuntime(t)
-	sb := getEnvironment(t, r)
+	environment := getEnvironment(t, r)
 	pod := &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{Namespace: sb.Namespace, Labels: map[string]string{environmentapi.EnvironmentRuntimeCredentialMetadataKey: "credential"}},
+		ObjectMeta: metav1.ObjectMeta{Namespace: environment.Namespace, Labels: map[string]string{environmentapi.EnvironmentRuntimeCredentialMetadataKey: "credential"}},
 		Status:     corev1.PodStatus{Phase: corev1.PodRunning, PodIP: "10.1.2.3"},
 	}
 	w := workload{pod: pod, runtimeIncarnationPublished: true}
-	w.pod.Name = sb.Name
+	w.pod.Name = environment.Name
 	w.pod.UID = "uid-pod"
-	snap := RuntimeSnapshot{Target: runtimeTarget(sb, w.pod, "credential"), BootID: "boot", Connected: true, LastSeen: testNow}
-	if err := r.recordQuiesce(t.Context(), sb, w, "uid-pod", snap); err != nil {
+	snap := RuntimeSnapshot{Target: runtimeTarget(environment, w.pod, "credential"), BootID: "boot", Connected: true, LastSeen: testNow}
+	if err := r.recordQuiesce(t.Context(), environment, w, "uid-pod", snap); err != nil {
 		t.Fatal(err)
 	}
 	stored := getEnvironment(t, r)

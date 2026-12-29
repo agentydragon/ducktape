@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"context"
@@ -55,13 +55,13 @@ func TestCredentialChanges(t *testing.T) {
 		if err := r.credentialChanges().Start(ctx, q); err != nil {
 			t.Fatal(err)
 		}
-		owner := credentialOwner{key: types.NamespacedName{Namespace: "test", Name: "sandbox"}, uid: "first"}
+		owner := credentialOwner{key: types.NamespacedName{Namespace: "test", Name: "environment"}, uid: "first"}
 		r.watchPending(owner, time.Minute)
 		r.watchPending(owner, time.Minute)
 		first := <-client.calls
 		first.frames <- false
 		synctest.Wait()
-		if len(client.calls) != 0 || q.Len() != 0 || first.owner.GetNamespace() != "test" || first.owner.GetName() != "sandbox" || first.owner.GetEnvironmentUid() != "first" {
+		if len(client.calls) != 0 || q.Len() != 0 || first.owner.GetNamespace() != "test" || first.owner.GetName() != "environment" || first.owner.GetEnvironmentUid() != "first" {
 			t.Fatalf("unexpected pending watch %v, extra calls %d, queued %d", first.owner, len(client.calls), q.Len())
 		}
 		// Reuse of a name must not suppress the new owner's watch.

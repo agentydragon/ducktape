@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 )
 
-// controllerCompute adapts the Sandbox controller's scoped request to the generic lifecycle
+// controllerCompute adapts the Environment controller's scoped request to the generic lifecycle
 // contract. Kubernetes observations and every workload transition pass through KubernetesBackend.
 type controllerCompute struct {
 	reconciler     *Reconciler
@@ -64,7 +64,7 @@ func (c *controllerCompute) Reconcile(ctx context.Context, intent compute.Intent
 		return compute.Progress{Kind: compute.ProgressSubmitted}, nil
 	}
 	if (intent.Goal == compute.GoalRunning) != c.running {
-		return compute.Progress{}, errors.New("compute intent does not match the active Sandbox reconciliation")
+		return compute.Progress{}, errors.New("compute intent does not match the active Environment reconciliation")
 	}
 	switch c.step {
 	case computeStepCredentials:
@@ -116,7 +116,7 @@ func (r *Reconciler) reconcileComputeRemoval(ctx context.Context, environment *e
 func (c *controllerCompute) run(ctx context.Context, goal compute.Goal) (workload, *unready, error) {
 	environment := c.environment
 	if environment.Spec.TemplateUID == "" {
-		return c.workload, &unready{reason: "TemplateNotFound", message: "Sandbox has no recorded UID for template " + environment.Spec.Template}, nil
+		return c.workload, &unready{reason: "TemplateNotFound", message: "Environment has no recorded UID for template " + environment.Spec.Template}, nil
 	}
 	c.running = goal == compute.GoalRunning
 	requirements := computeRequirements(environment, c.workload)

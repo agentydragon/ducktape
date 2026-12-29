@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"context"
@@ -119,7 +119,7 @@ func testWorkspaceVMTemplate(image string) *recordstore.Template {
 
 func getWorkspacePVC(t *testing.T, c client.Client) *corev1.PersistentVolumeClaim {
 	t.Helper()
-	return getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKey{Namespace: namespace, Name: WorkspaceVolumeName(sandboxName)})
+	return getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKey{Namespace: namespace, Name: WorkspaceVolumeName(environmentName)})
 }
 
 func getVM(t *testing.T, c client.Client) *kubevirtv1.VirtualMachine {
@@ -142,7 +142,7 @@ func startVMI(t *testing.T, c client.Client, phase kubevirtv1.VirtualMachineInst
 	ctx := context.Background()
 	vm := getVM(t, c)
 	vmi := &kubevirtv1.VirtualMachineInstance{ObjectMeta: metav1.ObjectMeta{
-		Namespace: namespace, Name: sandboxName, UID: "uid-vmi",
+		Namespace: namespace, Name: environmentName, UID: "uid-vmi",
 		Labels:          vm.Spec.Template.ObjectMeta.Labels,
 		OwnerReferences: []metav1.OwnerReference{controllerRef("VirtualMachine", vm.Name, vm.UID)},
 	}}
@@ -154,7 +154,7 @@ func startVMI(t *testing.T, c client.Client, phase kubevirtv1.VirtualMachineInst
 		t.Fatal(err)
 	}
 	launcher := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
-		Namespace: namespace, Name: "virt-launcher-" + sandboxName + "-test", UID: "uid-launcher",
+		Namespace: namespace, Name: "virt-launcher-" + environmentName + "-test", UID: "uid-launcher",
 		Labels:          vmi.Labels,
 		OwnerReferences: []metav1.OwnerReference{controllerRef("VirtualMachineInstance", vmi.Name, vmi.UID)},
 	}}
@@ -191,11 +191,11 @@ func TestVMTemplateGetsARunningVMWithStateOverVirtiofs(t *testing.T) {
 	if !runtimecredentials.VMRunning(vm) {
 		t.Errorf("VM run strategy = %v, want Always", vm.Spec.RunStrategy)
 	}
-	if labels := vm.Spec.Template.ObjectMeta.Labels; labels[reference.SandboxLabel] != sandboxName || labels["app.kubernetes.io/name"] != "test-environment-vm" {
-		t.Errorf("VMI template labels = %v; the VMI and its virt-launcher Pod need the Sandbox label", labels)
+	if labels := vm.Spec.Template.ObjectMeta.Labels; labels[reference.SandboxLabel] != environmentName || labels["app.kubernetes.io/name"] != "test-environment-vm" {
+		t.Errorf("VMI template labels = %v; the VMI and its virt-launcher Pod need the Environment label", labels)
 	}
 	state := volume(vm, contract.State.VolumeName)
-	if state == nil || state.PersistentVolumeClaim == nil || state.PersistentVolumeClaim.ClaimName != StateVolumeName(sandboxName) {
+	if state == nil || state.PersistentVolumeClaim == nil || state.PersistentVolumeClaim.ClaimName != StateVolumeName(environmentName) {
 		t.Fatalf("VM state volume = %v, want the state PVC", state)
 	}
 	filesystems := vm.Spec.Template.Spec.Domain.Devices.Filesystems
@@ -237,14 +237,14 @@ func TestVMTemplateGetsARunningVMWithStateOverVirtiofs(t *testing.T) {
 		t.Fatalf("VM disks = %v, want launch disk %s with serial %s", vm.Spec.Template.Spec.Domain.Devices.Disks, contract.Disks.Launch.VolumeName, contract.Disks.Launch.Serial)
 	}
 	launchVolume := volume(vm, contract.Disks.Launch.VolumeName)
-	if launchVolume == nil || launchVolume.ConfigMap == nil || launchVolume.ConfigMap.Name != LaunchConfigMapName(sandboxName) {
-		t.Fatalf("VM launch volume = %v, want the Sandbox launch ConfigMap", launchVolume)
+	if launchVolume == nil || launchVolume.ConfigMap == nil || launchVolume.ConfigMap.Name != LaunchConfigMapName(environmentName) {
+		t.Fatalf("VM launch volume = %v, want the Environment launch ConfigMap", launchVolume)
 	}
 	if EnvironmentRuntimeTLSMountPath != contract.EnvironmentRuntimeTLS.RuntimePath || EnvironmentRuntimeTrustMountPath != contract.EnvironmentRuntimeTrust.Mount {
 		t.Fatalf("Runtime credential paths = TLS %q, trust %q; want %q and %q", EnvironmentRuntimeTLSMountPath, EnvironmentRuntimeTrustMountPath, contract.EnvironmentRuntimeTLS.RuntimePath, contract.EnvironmentRuntimeTrust.Mount)
 	}
-	// One template serves many Sandboxes, and DataVolume names are per namespace.
-	workspace := sandboxName + "-" + workspaceVolume
+	// One template serves many Environments, and DataVolume names are per namespace.
+	workspace := environmentName + "-" + workspaceVolume
 	if dvs := vm.Spec.DataVolumeTemplates; len(dvs) != 1 || dvs[0].Name != workspace {
 		t.Errorf("VM DataVolume templates = %v, want %s", dvs, workspace)
 	}
@@ -260,7 +260,7 @@ func TestRenderVMRejectsVirtiofsTagsOverQEMULimit(t *testing.T) {
 	t.Parallel()
 	template := testVMTemplate("test-guest:v1")
 	template.Spec.StateVolume.Name = strings.Repeat("s", maxVirtiofsTagBytes-1) + "é"
-	environment := &environmentapi.Environment{Namespace: namespace, Name: sandboxName}
+	environment := &environmentapi.Environment{Namespace: namespace, Name: environmentName}
 
 	vm, blocked := renderVM(environment, template, requester.Issued{ID: "0123456789abcdef0123456789abcdef", SecretName: runtimeCredentialTestSecret})
 	if vm != nil {
@@ -524,7 +524,7 @@ func TestVMDeletionWaitsForTheVMIBeforeTheStateVolume(t *testing.T) {
 	}
 	reconcileOnce(t, r)
 	if _, err := r.Rows.Get(context.Background(), environmentKey); !errors.Is(err, recordstore.ErrNotFound) {
-		t.Fatalf("Sandbox still present once the VMI was gone: %v", err)
+		t.Fatalf("Environment still present once the VMI was gone: %v", err)
 	}
 }
 
@@ -538,8 +538,8 @@ func TestWorkspaceVolumeIsAPVCOfTheEnvironmentAttachedToTheVM(t *testing.T) {
 	if pvc == nil {
 		t.Fatal("no workspace PVC")
 	}
-	if !ownedBy(pvc, getEnvironment(t, r)) || pvc.Labels[reference.SandboxLabel] != sandboxName || len(pvc.OwnerReferences) != 0 {
-		t.Errorf("workspace PVC owners %v, labels %v; the Sandbox's labels alone must make it the Sandbox's and the cache select it", pvc.OwnerReferences, pvc.Labels)
+	if !ownedBy(pvc, getEnvironment(t, r)) || pvc.Labels[reference.SandboxLabel] != environmentName || len(pvc.OwnerReferences) != 0 {
+		t.Errorf("workspace PVC owners %v, labels %v; the Environment's labels alone must make it the Environment's and the cache select it", pvc.OwnerReferences, pvc.Labels)
 	}
 	if !apiequality.Semantic.DeepEqual(pvc.Spec, template.Spec.WorkspaceVolume.Claim) {
 		t.Errorf("workspace PVC spec = %v, want the template's claim", pvc.Spec)
@@ -584,7 +584,7 @@ func TestResumeVMWithRetiredRuntimeClaim(t *testing.T) {
 	r, c := newReconciler(t, true, testWorkspaceVMTemplate("guest:v1"))
 	reconcileOnce(t, r)
 	box := getEnvironment(t, r)
-	legacy, err := r.Kube.createClaim(t.Context(), box, sandboxName+"-runtime", testClaim(),
+	legacy, err := r.Kube.createClaim(t.Context(), box, environmentName+"-runtime", testClaim(),
 		"agentplane.allegedly.works/runtime-volume-record", stateVolumeRecord{Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}})
 	if err != nil {
 		t.Fatal(err)

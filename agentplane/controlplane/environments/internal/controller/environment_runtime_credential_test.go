@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"context"
@@ -70,7 +70,7 @@ func fakeCertManagerCreate(ctx context.Context, c client.WithWatch, obj client.O
 	})
 }
 
-// issueCredential runs the Policy Controller's provisioner on r's registrations in the Sandbox's namespace until it
+// issueCredential runs the Policy Controller's provisioner on r's registrations in the Environment's namespace until it
 // settles.
 func issueCredential(t *testing.T, r *Reconciler, environment client.ObjectKey) {
 	t.Helper()
@@ -79,7 +79,7 @@ func issueCredential(t *testing.T, r *Reconciler, environment client.ObjectKey) 
 	}
 }
 
-// requestIssued asks for the Sandbox's credential, as the controller does, and issues it.
+// requestIssued asks for the Environment's credential, as the controller does, and issues it.
 func requestIssued(t *testing.T, r *Reconciler, environment *environmentapi.Environment, binding registration.Binding) requester.Issued {
 	t.Helper()
 	for range 2 {
@@ -103,7 +103,7 @@ func requestIssued(t *testing.T, r *Reconciler, environment *environmentapi.Envi
 	return requester.Issued{}
 }
 
-// newCredentialReconciler records the Sandbox in PostgreSQL and seeds its Kubernetes children.
+// newCredentialReconciler records the Environment in PostgreSQL and seeds its Kubernetes children.
 func newCredentialReconciler(t *testing.T, environment *environmentapi.Environment, objects ...client.Object) (*Reconciler, client.WithWatch) {
 	t.Helper()
 	scheme := testscheme.New(t)
@@ -130,19 +130,19 @@ func newCredentialReconciler(t *testing.T, environment *environmentapi.Environme
 	return r, c
 }
 
-const credentialTestNamespace = "sandboxes"
+const credentialTestNamespace = "environments"
 
 func credentialTestEnvironment() *environmentapi.Environment {
 	return &environmentapi.Environment{Namespace: credentialTestNamespace, Name: "test", UID: environmentUID, Spec: environmentapi.EnvironmentSpec{Running: true, Identity: &environmentapi.IdentityRef{Name: defaultTestIdentity}}}
 }
 
-// readRecord is the Sandbox's registration in r's PolicyService.
+// readRecord is the Environment's registration in r's PolicyService.
 func readRecord(t *testing.T, r *Reconciler, environment *environmentapi.Environment) registration.Registration {
 	t.Helper()
 	return policyOf(t, r).Workload(t, environment.Namespace, environment.Name)
 }
 
-// registered reports whether r's PolicyService holds a registration of the Sandbox key names.
+// registered reports whether r's PolicyService holds a registration of the Environment key names.
 func registered(t *testing.T, r *Reconciler, key client.ObjectKey) bool {
 	t.Helper()
 	_, err := policyOf(t, r).WorkloadRecords().Get(t.Context(), key.Namespace, key.Name)
@@ -252,7 +252,7 @@ func TestPodEnvironmentRuntimeTLSRejectsOtherContainersClaimingReservedMount(t *
 	}
 }
 
-// credentialTestVM is the Sandbox's VM, its template carrying credential id and acceptedVMI recorded
+// credentialTestVM is the Environment's VM, its template carrying credential id and acceptedVMI recorded
 // as accepted for it.
 func credentialTestVM(environment *environmentapi.Environment, id, acceptedVMI string, strategy kubevirtv1.VirtualMachineRunStrategy) *kubevirtv1.VirtualMachine {
 	return &kubevirtv1.VirtualMachine{
@@ -260,7 +260,7 @@ func credentialTestVM(environment *environmentapi.Environment, id, acceptedVMI s
 			Namespace: environment.Namespace, Name: environment.Name, UID: "vm-uid",
 			Annotations: map[string]string{environmentapi.EnvironmentRuntimeCredentialMetadataKey: id, runtimecredentials.VMIUIDAnnotation: acceptedVMI},
 			OwnerReferences: []metav1.OwnerReference{{
-				APIVersion: reference.EnvironmentAPIVersion, Kind: "Sandbox", Name: environment.Name, UID: environment.UID, Controller: new(true),
+				APIVersion: reference.EnvironmentAPIVersion, Kind: "Environment", Name: environment.Name, UID: environment.UID, Controller: new(true),
 			}},
 		},
 		Spec: kubevirtv1.VirtualMachineSpec{RunStrategy: &strategy},
@@ -506,7 +506,7 @@ func TestPodWithARotatedCredentialIsReplaced(t *testing.T) {
 		t.Fatal(err)
 	}
 	if bound := getRuntimeCredential(t, r, environment); bound.PodUID != "pod-first" {
-		t.Fatalf("Sandbox accepted %+v", bound)
+		t.Fatalf("Environment accepted %+v", bound)
 	}
 
 	// The first Pod is gone; a stale replacement still carries its ID.
@@ -553,8 +553,8 @@ func getRuntimeCredential(t *testing.T, r *Reconciler, environment *environmenta
 func TestStatusBindingIgnoresRunnerCredentialAnnotations(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	// A Sandbox writer holding patch but not sandboxes/status sets the VM credential annotations on
-	// the Sandbox, pointing at another generation.
+	// An Environment writer with patch access only to the main resource sets the VM credential annotations on
+	// the Environment, pointing at another generation.
 	environment := credentialTestEnvironment()
 	environment.Annotations = map[string]string{
 		environmentapi.EnvironmentRuntimeCredentialMetadataKey: "fedcba9876543210fedcba9876543210",

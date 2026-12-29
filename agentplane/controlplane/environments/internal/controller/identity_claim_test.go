@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"context"
@@ -15,9 +15,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-const claimedEnvironmentKey = namespace + "/" + sandboxName + "/" + environmentUID
+const claimedEnvironmentKey = namespace + "/" + environmentName + "/" + environmentUID
 
-// newClaimingReconciler is a reconciler over a running Sandbox naming the fixture's default Identity, whose claims go
+// newClaimingReconciler is a reconciler over a running Environment naming the fixture's default Identity, whose claims go
 // to a fake PolicyService. The Identity is live in the fake unless unknownToPolicyService.
 func newClaimingReconciler(t *testing.T, unknownToPolicyService bool, objects ...client.Object) (*Reconciler, client.WithWatch, *claimstesting.Fake, auth.Identity) {
 	t.Helper()
@@ -44,9 +44,9 @@ func TestAReconciledEnvironmentClaimsItsIdentityBeforeStartingAndReleasesItWhenG
 		t.Fatalf("claims after the first reconcile = %+v, want %+v", got, want)
 	}
 	if getPod(t, c) == nil {
-		t.Fatal("the claimed Sandbox did not start")
+		t.Fatal("the claimed Environment did not start")
 	}
-	// Deleting the Identity is refused while the Sandbox names it, which is the point of the claim.
+	// Deleting the Identity is refused while the Environment names it, which is the point of the claim.
 	if err := fake.DeleteIdentity(identity); err == nil {
 		t.Fatal("the claimed Identity was deletable")
 	}
@@ -60,17 +60,17 @@ func TestAReconciledEnvironmentClaimsItsIdentityBeforeStartingAndReleasesItWhenG
 			break
 		}
 		if len(fake.Claims()) != 1 {
-			t.Fatal("the claim went before the Sandbox did")
+			t.Fatal("the claim went before the Environment did")
 		}
 	}
 	if _, err := r.Reconcile(context.Background(), request); err != nil {
 		t.Fatal(err)
 	}
 	if got := fake.Claims(); len(got) != 0 {
-		t.Fatalf("claims after the Sandbox is gone = %+v, want none", got)
+		t.Fatalf("claims after the Environment is gone = %+v, want none", got)
 	}
 	if err := fake.DeleteIdentity(identity); err != nil {
-		t.Fatalf("the Identity stayed claimed after its Sandbox was gone: %v", err)
+		t.Fatalf("the Identity stayed claimed after its Environment was gone: %v", err)
 	}
 }
 
@@ -91,7 +91,7 @@ func TestChangingTheIdentityMovesTheClaim(t *testing.T) {
 	changeSpec(t, r, func(spec *environmentapi.EnvironmentSpec) { spec.Identity = nil })
 	reconcileOnce(t, r)
 	if got := fake.Claims(); len(got) != 0 {
-		t.Fatalf("claims after the Sandbox names no Identity = %+v, want none", got)
+		t.Fatalf("claims after the Environment names no Identity = %+v, want none", got)
 	}
 }
 
@@ -104,20 +104,20 @@ func TestAUnavailablePolicyServiceStartsNothingNewButStopsNothingRunning(t *test
 		t.Fatalf("Running reason = %q, want %q", reason, reasonIdentityClaimUnavailable)
 	}
 	if getPod(t, c) != nil {
-		t.Fatal("a Sandbox without its claim started")
+		t.Fatal("an Environment without its claim started")
 	}
 
 	fake.SetUnavailable(false)
 	reconcileOnce(t, r)
 	if getPod(t, c) == nil {
-		t.Fatal("the Sandbox did not start once the claim was made")
+		t.Fatal("the Environment did not start once the claim was made")
 	}
 	// The workload is running and held; PolicyService going away again changes nothing for it, and the claim is not
 	// asked for again.
 	fake.SetUnavailable(true)
 	reconcileOnce(t, r)
 	if getPod(t, c) == nil {
-		t.Fatal("a running Sandbox was stopped because PolicyService was unavailable")
+		t.Fatal("a running Environment was stopped because PolicyService was unavailable")
 	}
 }
 
@@ -130,29 +130,29 @@ func TestAnEnvironmentNamingAnIdentityWithoutALiveIncarnationMakesNoClaim(t *tes
 		t.Fatalf("Running reason = %q, want IdentityMissing", reason)
 	}
 	if getPod(t, c) != nil || len(fake.Claims()) != 0 {
-		t.Fatal("a Sandbox on a dead Identity started or claimed it")
+		t.Fatal("an Environment on a dead Identity started or claimed it")
 	}
 }
 
 func TestSyncDropsAClaimWhoseEnvironmentWasNeverCommittedAndRestoresALostOne(t *testing.T) {
 	t.Parallel()
 	r, c, fake, identity := newClaimingReconciler(t, false)
-	// A crash between a register and the write of the object naming it leaves a claim no Sandbox backs.
+	// A crash between a register and the write of the object naming it leaves a claim no Environment backs.
 	if err := fake.Register(context.Background(), identity, namespace+"/never-created/uid-never"); err != nil {
 		t.Fatal(err)
 	}
-	// A claim another replica's sync swept (or a restart lost) is missing for a Sandbox that exists.
+	// A claim another replica's sync swept (or a restart lost) is missing for an Environment that exists.
 	if err := r.Claims.Sync(context.Background(), r.listBindings); err != nil {
 		t.Fatal(err)
 	}
 	got := fake.Claims()
 	if len(got) != 1 || got[0].Key != claimedEnvironmentKey {
-		t.Fatalf("claims after sync = %+v, want only the existing Sandbox's", got)
+		t.Fatalf("claims after sync = %+v, want only the existing Environment's", got)
 	}
-	// The process now remembers it holds it, so the reconcile asks for nothing more and the Sandbox starts.
+	// The process now remembers it holds it, so the reconcile asks for nothing more and the Environment starts.
 	reconcileOnce(t, r)
 	if getPod(t, c) == nil {
-		t.Fatal("the Sandbox did not start")
+		t.Fatal("the Environment did not start")
 	}
 }
 
@@ -171,20 +171,20 @@ func TestNameOnlyEnvironmentDoesNotRecoverItsExistingClaim(t *testing.T) {
 		t.Fatalf("controller recovered a name-only binding: %+v", ref)
 	}
 	if getPod(t, c) != nil || runningReason(t, r) != "Stopped" {
-		t.Fatalf("stopped Sandbox: Pod=%v reason=%s", getPod(t, c), runningReason(t, r))
+		t.Fatalf("stopped Environment: Pod=%v reason=%s", getPod(t, c), runningReason(t, r))
 	}
 	// Model a start already requested by an old writer while the original claim still exists.
 	recordLegacySpec(t, r, func(spec *environmentapi.EnvironmentSpec) { spec.Running = true })
 	reconcileOnce(t, r)
 	if getPod(t, c) != nil || runningReason(t, r) != "IdentityMissing" {
-		t.Fatalf("name-only Sandbox: Pod=%v reason=%s", getPod(t, c), runningReason(t, r))
+		t.Fatalf("name-only Environment: Pod=%v reason=%s", getPod(t, c), runningReason(t, r))
 	}
 	// Claim sync considers only exact stored pins and releases the unresolvable old claim.
 	if err := r.Claims.Sync(t.Context(), r.listBindings); err != nil {
 		t.Fatal(err)
 	}
 	if got := claims.Claims(); len(got) != 0 {
-		t.Fatalf("name-only Sandbox kept claims: %v", got)
+		t.Fatalf("name-only Environment kept claims: %v", got)
 	}
 }
 
@@ -203,10 +203,10 @@ func TestNameOnlyEnvironmentWithoutAClaimDoesNotAcquireTheLiveName(t *testing.T)
 
 func TestSyncClaimsOnlyTheEnvironmentsInTheControllersNamespace(t *testing.T) {
 	t.Parallel()
-	// The controller's Role is namespaced: a Sandbox elsewhere is not its own, even if it names the same Identity.
+	// The controller's Role is namespaced: an Environment elsewhere is not its own, even if it names the same Identity.
 	r, _, fake, _ := newClaimingReconciler(t, false)
 	recordLegacyEnvironment(t, r, &environmentapi.Environment{
-		Namespace: "test-other-sandboxes", Name: sandboxName,
+		Namespace: "test-other-environments", Name: environmentName,
 		Spec: environmentapi.EnvironmentSpec{Template: templateName, Identity: &environmentapi.IdentityRef{Name: defaultTestIdentity}},
 	})
 	if err := r.Claims.Sync(context.Background(), r.listBindings); err != nil {

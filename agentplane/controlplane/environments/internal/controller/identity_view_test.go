@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"context"
@@ -148,7 +148,7 @@ func (v *controllableView) setStale(stale bool) {
 	v.waitUntil(func(s identitycache.Snapshot) bool { _, _, err := s.Lookup(""); return err == nil })
 }
 
-// testEnvironments reads the named Sandboxes from their rows.
+// testEnvironments reads the named Environments from their rows.
 func testEnvironments(t *testing.T, names ...string) environmentLister {
 	t.Helper()
 	rows, _ := recordstoretesting.Listening(t)
@@ -197,7 +197,7 @@ func (r *failingLists) ListPage(ctx context.Context, namespace, after string, li
 	return r.environmentLister.ListPage(ctx, namespace, after, limit)
 }
 
-// startIdentityChangeSource runs the source until the test ends and returns the Sandboxes it enqueues, after the
+// startIdentityChangeSource runs the source until the test ends and returns the Environments it enqueues, after the
 // round the source runs on start.
 func startIdentityChangeSource(t *testing.T, view *controllableView, objects environmentLister) <-chan reconcile.Request {
 	t.Helper()
@@ -233,7 +233,7 @@ func receive(t *testing.T, changes <-chan reconcile.Request) string {
 		}
 		return e.Name
 	case <-time.After(10 * time.Second):
-		t.Fatal("no Sandbox enqueued")
+		t.Fatal("no Environment enqueued")
 		return ""
 	}
 }
@@ -285,7 +285,7 @@ func TestIdentityChangeRetriesAFailedList(t *testing.T) {
 	}
 }
 
-// A Sandbox whose start is held as IdentityUnknown is requeued when the real view goes stale and again when it
+// An Environment whose start is held as IdentityUnknown is requeued when the real view goes stale and again when it
 // resyncs, so the held start retries once the view answers; a Reconcile in between reads Unknown, then the live Identity.
 func TestAHeldStartIsRequeuedWhenTheViewGoesStaleAndRecovers(t *testing.T) {
 	t.Parallel()

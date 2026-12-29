@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"context"
@@ -15,9 +15,9 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 )
 
-// idleTimers records, per Sandbox, when the controller first observed its Runtime idle, measured
+// idleTimers records, per Environment, when the controller first observed its Runtime idle, measured
 // from the instant the Runtime publishes. Elapsed time uses the controller's clock, so a skewed
-// Runtime clock cannot suspend a Sandbox early; a restarted controller starts every timer over.
+// Runtime clock cannot suspend an Environment early; a restarted controller starts every timer over.
 type idleTimers struct {
 	mu        sync.Mutex
 	sightings map[types.NamespacedName]idleSighting
@@ -62,22 +62,22 @@ func (t *idleTimers) forget(key types.NamespacedName) {
 	delete(t.sightings, key)
 }
 
-// idleCheck holds the Environment Runtime facts used to decide when to stop a running Sandbox.
+// idleCheck holds the Environment Runtime facts used to decide when to stop a running Environment.
 type idleCheck struct {
 	// The Environment Runtime has entered lameduck, so it refuses every Session, though nothing records why: the
-	// controller's suspension write failed, or it restarted before making one. The Sandbox takes the stop
+	// controller's suspension write failed, or it restarted before making one. The Environment takes the stop
 	// path, which seals the incarnation and, as it is to run, replaces it.
 	lameduck bool
 	// When the idle timer next matters; zero where no event will end the wait.
 	recheck time.Duration
-	// The next attempt to suspend this idle Sandbox, absent when no attempt is scheduled.
+	// The next attempt to suspend this idle Environment, absent when no attempt is scheduled.
 	suspendAt *metav1.Time
 }
 
-// suspendIfIdle suspends a Sandbox after its Environment Runtime has been idle for
+// suspendIfIdle suspends an Environment after its Environment Runtime has been idle for
 // `spec.idleSuspendAfter`. It asks the Runtime in a Pod or VM to quiesce only if it has remained
 // idle since the timer started. Work that arrives after that check makes the Runtime refuse instead
-// of draining a Sandbox with new work. Once the Runtime accepts, suspension is set in memory for
+// of draining an Environment with new work. Once the Runtime accepts, suspension is set in memory for
 // the following write, using the wake generation read before the call. A concurrent wake makes
 // that write fail on the stale resource version; the next reconcile finds the Runtime in lameduck
 // and replaces it rather than leaving the wake unanswered.
@@ -127,19 +127,19 @@ func (r *Reconciler) suspendIfIdle(ctx context.Context, environment *environment
 	case status.Code(err) == codes.Aborted:
 		environment.Status.QuiesceAttempt = nil
 		// The Environment Runtime is busy again, or idle since another instant: its next fact, which enqueues the
-		// Sandbox, says which. Otherwise the timer starts over.
+		// Environment, says which. Otherwise the timer starts over.
 		notBefore := now.Add(after)
 		r.idle.holdUntil(key, notBefore)
 		deadline := idleSuspendStatusTime(notBefore)
 		return idleCheck{recheck: after, suspendAt: &deadline}, nil
 	case err != nil:
-		logger.Error(err, "asking an idle Environment Runtime to quiesce", "sandbox", key.String())
+		logger.Error(err, "asking an idle Environment Runtime to quiesce", "environment", key.String())
 		notBefore := now.Add(quiesceDeadline)
 		r.idle.holdUntil(key, notBefore)
 		deadline := idleSuspendStatusTime(notBefore)
 		return idleCheck{recheck: quiesceDeadline, suspendAt: &deadline}, nil
 	}
-	logger.Info("suspending an idle Sandbox", "sandbox", key.String(), "idleSince", facts.IdleSince, "idleSuspendAfter", after.String())
+	logger.Info("suspending an idle Environment", "environment", key.String(), "idleSince", facts.IdleSince, "idleSuspendAfter", after.String())
 	idle, generation := observedstate.SuspendedByIdle, environment.Spec.WakeGeneration
 	environment.Status.SuspendedBy, environment.Status.SuspendedAtWakeGeneration = &idle, &generation
 	// The accepted request is the quiesce's first attempt, so the stop path does not repeat it at once.

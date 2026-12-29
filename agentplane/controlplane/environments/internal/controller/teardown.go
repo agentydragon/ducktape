@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"cmp"
@@ -16,14 +16,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// labelled is one kind of object the controller finds by the Sandbox's UID label.
+// labelled is one kind of object the controller finds by the Environment's UID label.
 type labelled struct {
 	kind string
 	list client.ObjectList
 }
 
-// teardown deletes what the Sandbox's workload left: its Pod and VM, and every Pod, VM, PVC and ConfigMap carrying
-// its UID label, found by that label rather than by owner reference, so it works without the Sandbox CR. PVCs and
+// teardown deletes what the Environment's workload left: its Pod and VM, and every Pod, VM, PVC and ConfigMap carrying
+// its UID label, found by that label rather than by owner reference, so it works without the Environment CR. PVCs and
 // the launch ConfigMap go only once no such Pod or VM is left, nor its VM's VMI, so no guest still writes to the
 // state PVC. A replacement for a pinned claim is foreign even if it copied the label.
 // It returns what is still being deleted, or nil once nothing is left.
@@ -63,7 +63,7 @@ func (r *KubernetesBackend) teardown(ctx context.Context, environment *environme
 	})
 }
 
-// deleteLabelled deletes the objects of these kinds that carry the Sandbox's UID label and returns the first still
+// deleteLabelled deletes the objects of these kinds that carry the Environment's UID label and returns the first still
 // present, or nil when there are none. An object another controller owns, such as a VMI or its virt-launcher Pod,
 // goes with its owner, so it is waited for, not deleted.
 func (r *KubernetesBackend) deleteLabelled(ctx context.Context, environment *environmentapi.Environment, kinds []labelled) (*unready, error) {
@@ -94,19 +94,19 @@ func (r *KubernetesBackend) deleteLabelled(ctx context.Context, environment *env
 
 // The UID precondition on Delete only protects against replacement after the list.
 // Check the durable binding too, in case the original was already gone.
-func skipClaim(sb *environmentapi.Environment, pvc *corev1.PersistentVolumeClaim) bool {
-	volumes := sb.Status.Volumes
+func skipClaim(environment *environmentapi.Environment, pvc *corev1.PersistentVolumeClaim) bool {
+	volumes := environment.Status.Volumes
 	if volumes == nil {
 		return false
 	}
 	if state := volumes.State; state != nil && state.Name == pvc.Name {
-		return sb.Spec.HarnessStoreUID != "" || state.UID != string(pvc.UID)
+		return environment.Spec.HarnessStoreUID != "" || state.UID != string(pvc.UID)
 	}
 	if runtime := volumes.Runtime; runtime != nil && runtime.Name == pvc.Name {
 		return runtime.UID != string(pvc.UID)
 	}
 	workspace := volumes.Workspace
-	return workspace != nil && workspace.Name == pvc.Name && (sb.Spec.WorkspaceVolumeUID != "" || workspace.UID != string(pvc.UID))
+	return workspace != nil && workspace.Name == pvc.Name && (environment.Spec.WorkspaceVolumeUID != "" || workspace.UID != string(pvc.UID))
 }
 
 func deleting(kind, name string) *unready {

@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"context"
@@ -19,7 +19,7 @@ type credentialOwner struct {
 }
 
 // credentialChanges installs the callback before workers start. Never wait under
-// the Sandbox writer lock. The first frame covers issuance racing watch setup.
+// the Environment writer lock. The first frame covers issuance racing watch setup.
 // A lost stream or a peer without the readiness field leaves the usual retry intact.
 func (r *Reconciler) credentialChanges() source.Source {
 	return source.Func(func(ctx context.Context, queue workqueue.TypedRateLimitingInterface[reconcile.Request]) error {
@@ -36,7 +36,7 @@ func (r *Reconciler) credentialChanges() source.Source {
 				pending.Delete(owner)
 				if err != nil {
 					if wait.Err() == nil {
-						ctrl.LoggerFrom(ctx).V(1).Info("Credential watch interrupted, retaining scheduled retry", "sandbox", owner.key, "error", err)
+						ctrl.LoggerFrom(ctx).V(1).Info("Credential watch interrupted, retaining scheduled retry", "environment", owner.key, "error", err)
 					}
 					return
 				}

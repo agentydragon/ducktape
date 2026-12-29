@@ -1,4 +1,4 @@
-package sandboxcontroller
+package controller
 
 import (
 	"context"
@@ -11,7 +11,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// viewChange is what happens to the Identity view the Sandbox's Identity is read through. A same-name successor
+// viewChange is what happens to the Identity view the Environment's Identity is read through. A same-name successor
 // replaces the Identity in PolicyService too, since a registration names only an Identity PolicyService holds.
 type viewChange struct {
 	name  string
@@ -28,7 +28,7 @@ var viewChanges = []viewChange{
 	{"view stale", func(_ *testing.T, _ *Reconciler, v *controllableView) { v.setStale(true) }},
 }
 
-// newViewReconciler is a Sandbox acting as defaultTestIdentity, read through a hand-driven view that holds it.
+// newViewReconciler is an Environment acting as defaultTestIdentity, read through a hand-driven view that holds it.
 func newViewReconciler(t *testing.T, running bool) (*Reconciler, client.Client, *controllableView) {
 	t.Helper()
 	r, c := newReconciler(t, running, testTemplate("test-image:v1"))
@@ -38,14 +38,14 @@ func newViewReconciler(t *testing.T, running bool) (*Reconciler, client.Client, 
 	return r, c, view
 }
 
-// suspend takes a running Sandbox with a Pod to Stopped with no Pod.
+// suspend takes a running Environment with a Pod to Stopped with no Pod.
 func suspend(t *testing.T, r *Reconciler, c client.Client) {
 	t.Helper()
 	setRunning(t, r, false)
 	quiesceSessions(t, r)
 	reconcileOnce(t, r)
 	if getPod(t, c) != nil {
-		t.Fatal("the Sandbox kept its Pod after it was suspended")
+		t.Fatal("the Environment kept its Pod after it was suspended")
 	}
 	if getPVC(t, c) == nil {
 		t.Fatal("suspending deleted the state PVC")
@@ -88,7 +88,7 @@ func TestARunningWorkloadUnderEachChangeOfItsIdentityView(t *testing.T) {
 	}
 }
 
-// A Sandbox that starts needs a live Identity: with a stale view it is refused with its own reason,
+// An Environment that starts needs a live Identity: with a stale view it is refused with its own reason,
 // creating nothing, and it starts when the view answers.
 func TestAStartUnderEachChangeOfTheIdentityView(t *testing.T) {
 	t.Parallel()
@@ -195,7 +195,7 @@ func TestAStaleViewStillSuspendsAnIdleEnvironment(t *testing.T) {
 	publishIdleSince(t, r, &runtimeIdleSince)
 	reconcileOnce(t, r)
 	if quiescer.calls != 1 {
-		t.Fatalf("quiesce calls = %d, want the idle Sandbox suspended through a stale view", quiescer.calls)
+		t.Fatalf("quiesce calls = %d, want the idle Environment suspended through a stale view", quiescer.calls)
 	}
 	if suspended := getEnvironment(t, r); suspended.Status.SuspendedBy == nil || *suspended.Status.SuspendedBy != observedstate.SuspendedByIdle {
 		t.Fatalf("suspendedBy = %v, want Idle", suspended.Status.SuspendedBy)
@@ -221,6 +221,6 @@ func TestAStaleViewStillDeletesARunningEnvironment(t *testing.T) {
 	reconcileOnce(t, r)
 	reconcileOnce(t, r)
 	if _, err := r.Rows.Get(context.Background(), environmentKey); !errors.Is(err, recordstore.ErrNotFound) {
-		t.Fatalf("Sandbox still present after its finalizer's work under a stale view: %v", err)
+		t.Fatalf("Environment still present after its finalizer's work under a stale view: %v", err)
 	}
 }
