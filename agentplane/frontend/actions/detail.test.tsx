@@ -35,7 +35,7 @@ import {
   sendActionRequests,
   unmountLast,
 } from "./testing/harness";
-import { mountWithAppActionRendering as mount } from "./testing/registry_harness";
+import { mount } from "./testing/registry_harness";
 
 const ROW = request(ActionState.DECISION_PENDING, 21);
 ROW.action = create(ActionIdentitySchema, { group: "ssh", name: "exec" });

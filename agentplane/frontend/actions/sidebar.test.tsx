@@ -11,7 +11,7 @@ import { ActionsAttentionBar, ActionsSidebarSection } from "./sidebar";
 import { ActionRequestsProvider } from "./requests";
 import { ActionRenderingChunk, ActionRenderingContext } from "./rendering/dispatch";
 import { actionRequest, installActionRpc, request, sendActionRequests, unmountLast } from "./testing/harness";
-import { mountWithAppActionRendering as mount } from "./testing/registry_harness";
+import { mount } from "./testing/registry_harness";
 
 import { Code, ConnectError } from "@connectrpc/connect";
 import { OperatorActionService } from "../../action_service/api/operator_action_service_pb";

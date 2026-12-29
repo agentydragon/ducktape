@@ -291,13 +291,6 @@ export async function sendActionGroupUpserts(values: readonly ActionGroup[]): Pr
   });
 }
 
-/** Mounts `node` with the Action stream stubbed, then pushes `pending` down it. */
-export async function renderLive(node: ReactNode, pending: readonly ActionRequest[] = []): Promise<HTMLDivElement> {
-  const container = await mount(node);
-  await sendActionRequests(pending);
-  return container;
-}
-
 /** The lines in the expanded command block, including a final empty line if present. */
 export function shownCommand(view: HTMLElement): string[] {
   return [...view.querySelectorAll(".ui-code-block .cm-line")].map((line) => line.textContent ?? "");
