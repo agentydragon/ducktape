@@ -3,6 +3,7 @@ load(
     "//agentplane/system_tests/k3s:defs.bzl",
     "APP_IMAGES",
     "BACKEND_SERVICE_IMAGES",
+    "CODEX_HARNESSES_IMAGES",
     "DELETION_TEST_DISK_IMAGE",
     "ENVIRONMENT_TOOLS_REFERENCE",
     "HARNESSES_IMAGES",
@@ -53,7 +54,14 @@ image_manifest(
 image_manifest(
     name = "deletion_image_manifest",
     testonly = True,
-    fixture = BACKEND_SERVICE_IMAGES | HARNESSES_IMAGES | DELETION_TEST_DISK_IMAGE,
+    fixture = BACKEND_SERVICE_IMAGES | CODEX_HARNESSES_IMAGES | DELETION_TEST_DISK_IMAGE,
+    pki = PKI_IMAGES,
+)
+
+image_manifest(
+    name = "dispatcher_image_manifest",
+    testonly = True,
+    fixture = BACKEND_SERVICE_IMAGES | CODEX_HARNESSES_IMAGES | RUNNER_DISK_IMAGE,
     pki = PKI_IMAGES,
 )
 
@@ -117,7 +125,7 @@ POD_NATIVE_FIXTURE = k3s_fixture(
 )
 
 DISPATCHER_FIXTURE = k3s_fixture(
-    images = ":pod_native_image_manifest",
+    images = ":dispatcher_image_manifest",
     manifests = ":dispatcher_manifests.json",
 )
 

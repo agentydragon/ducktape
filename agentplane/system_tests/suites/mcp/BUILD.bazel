@@ -2,7 +2,7 @@ load(
     "//agentplane/system_tests/k3s:defs.bzl",
     "BACKEND_SERVICE_IMAGES",
     "CENTRAL_IMAGES",
-    "HARNESSES_IMAGES",
+    "CODEX_HARNESSES_IMAGES",
     "K3S_TAGS",
     "PKI_IMAGES",
     "POD_EXEC_PROPERTIES",
@@ -20,7 +20,7 @@ package(
 image_manifest(
     name = "central_native_image_manifest",
     testonly = True,
-    fixture = BACKEND_SERVICE_IMAGES | HARNESSES_IMAGES | CENTRAL_IMAGES | RUNNER_DISK_IMAGE,
+    fixture = BACKEND_SERVICE_IMAGES | CODEX_HARNESSES_IMAGES | CENTRAL_IMAGES | RUNNER_DISK_IMAGE,
     pki = PKI_IMAGES,
 )
 
