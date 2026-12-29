@@ -82,7 +82,7 @@ func newWakeWorkerFixture(t *testing.T, spec *sessionpb.SessionSpec, wake WakeRe
 	if err != nil {
 		t.Fatal(err)
 	}
-	dispatch, err := queueStore.Enqueue(ctx, sessionID, environmentName, environmentUID, input(commandID, "hello"), caller)
+	dispatch, err := queueStore.Enqueue(ctx, sessionID, environmentUID, input(commandID, "hello"), caller)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -403,7 +403,7 @@ func TestSessionWakeCannotBypassCancelledCommandAssessmentAfterRestart(t *testin
 			if _, err := fixture.queueStore.CancelForCaller(ctx, fixture.dispatch.CommandID, testStoreCaller()); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := fixture.queueStore.Enqueue(ctx, fixture.opening.SessionID, fixture.environment.Name, fixture.environment.UID, input(uuid.NewString(), "later authorized notice"), fixture.caller); err != nil {
+			if _, err := fixture.queueStore.Enqueue(ctx, fixture.opening.SessionID, fixture.environment.UID, input(uuid.NewString(), "later authorized notice"), fixture.caller); err != nil {
 				t.Fatal(err)
 			}
 			for range 2 {
@@ -451,7 +451,7 @@ func TestCancellationDuringWakeRetainsUncertaintyForSession(t *testing.T) {
 	if err != nil || row.State != store.CancelledState || row.WakeAssessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN || row.WakeAssessment.GetTargetGeneration() != fixture.environment.WakeGeneration {
 		t.Fatalf("lost in-flight wake marker: %+v %v", row, err)
 	}
-	if _, err := fixture.queueStore.Enqueue(ctx, fixture.opening.SessionID, fixture.environment.Name, fixture.environment.UID, input(uuid.NewString(), "later notice"), fixture.caller); err != nil {
+	if _, err := fixture.queueStore.Enqueue(ctx, fixture.opening.SessionID, fixture.environment.UID, input(uuid.NewString(), "later notice"), fixture.caller); err != nil {
 		t.Fatal(err)
 	}
 	worker := &DeliveryWorker{Store: store.NewIsolatedStoreForTest(fixture.queueStore.DB, 3), Wake: wake}
@@ -584,7 +584,7 @@ func TestAnIdentitySenderWakesASuspendedRecipient(t *testing.T) {
 		t.Fatal("open the Identity-run Session:", err)
 	}
 	sender := store.IdentityCaller{Identity: identity, Proof: store.IdentitySVID{Pod: &store.PodIdentity{Name: "sender-pod", UID: "sender-pod-uid"}}}
-	row, err := queueStore.Enqueue(ctx, sessionID, environmentName, environmentUID, input("identity-wake-command-"+uuid.NewString()[:8], "hello"), sender)
+	row, err := queueStore.Enqueue(ctx, sessionID, environmentUID, input("identity-wake-command-"+uuid.NewString()[:8], "hello"), sender)
 	if err != nil {
 		t.Fatal("enqueue the Identity sender's input:", err)
 	}

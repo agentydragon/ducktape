@@ -10,7 +10,7 @@ ORDER BY d.position LIMIT 1;
 -- WakeCommands includes cancelled work that can still have an external wake in flight.
 -- name: WakeCommands :many
 SELECT * FROM dispatch_record
-WHERE session_id = sqlc.arg(session_id) AND environment_name = sqlc.arg(environment_name) AND environment_uid = sqlc.arg(environment_uid)
+WHERE session_id = sqlc.arg(session_id) AND environment_uid = sqlc.arg(environment_uid)
     AND (state_value = sqlc.arg(queued_state) OR wake_from_incarnation IS NOT NULL)
 ORDER BY position;
 

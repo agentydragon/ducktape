@@ -4,14 +4,14 @@
 -- RUNNER_ADMITTED (3) and CANCELLED_IN_DISPATCHER (7). An absent reason reads as empty, as in DescribeDispatch.
 -- name: DispatchWorkset :many
 WITH visible AS (
-    SELECT o.session_id, o.environment_name, o.environment_uid FROM session_record o
+    SELECT o.session_id, o.environment_uid FROM session_record o
     WHERE o.session_id = sqlc.arg(session_id)
         AND (sqlc.arg(privileged)::bool OR o.execution_identity_uid::text = ANY(sqlc.arg(owner_uids)::text[]))
 ), active AS (
     SELECT d.command_id, d.operation_value, d.state_value, COALESCE(LEFT(d.reason, 256), '') AS reason,
         COALESCE(length(d.reason) > 256, false) AS reason_truncated, d.admission IS NOT NULL AS journal_admitted,
         d.created_at, d.updated_at, d.version AS receipt_version, d.position AS rank, 0 AS bucket
-    FROM dispatch_record d JOIN visible o ON o.session_id = d.session_id AND o.environment_name = d.environment_name AND o.environment_uid = d.environment_uid
+    FROM dispatch_record d JOIN visible o ON o.session_id = d.session_id AND o.environment_uid = d.environment_uid
     WHERE d.state_value IN (1, 2)
     ORDER BY d.position LIMIT sqlc.arg(active_limit)
 ), recent AS (
@@ -24,7 +24,7 @@ WITH visible AS (
             COALESCE(length(d.reason) > 256, false) AS reason_truncated, d.admission IS NOT NULL AS journal_admitted,
             d.created_at, d.updated_at, d.version AS receipt_version, d.version AS rank
         FROM dispatch_record d
-        WHERE d.session_id = o.session_id AND d.environment_name = o.environment_name AND d.environment_uid = o.environment_uid
+        WHERE d.session_id = o.session_id AND d.environment_uid = o.environment_uid
             AND d.state_value IN (3, 6, 7, 8)
             AND d.state_value = states.state_value ORDER BY d.version DESC LIMIT sqlc.arg(recent_limit))
     ) candidate

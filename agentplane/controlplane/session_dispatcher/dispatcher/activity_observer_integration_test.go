@@ -59,7 +59,7 @@ func (c *activityCatalog) setDown(cause dispatcherpb.SessionActivity_Environment
 	defer c.mu.Unlock()
 	c.down = cause
 	for _, handler := range c.handlers {
-		handler(EnvironmentKey{Name: c.environment.Name, UID: c.environment.UID})
+		handler(EnvironmentKey{UID: c.environment.UID})
 	}
 }
 

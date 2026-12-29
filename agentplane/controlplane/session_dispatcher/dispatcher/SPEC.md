@@ -182,9 +182,10 @@ providers retry their appends. Reads stay available.
 ### Placement and creation
 
 - Dispatcher preserves the original creation request for retries. The
-  `session_placement` row records the current Environment name, UID and generation.
+  `session_placement` row records the current Environment UID and generation.
   `Session.placement` exposes the Environment UID and harness selection.
-  The name comes from an authoritative UID lookup for internal projections and policy.
+  Dispatcher matches Sessions, Dispatches and handoffs to an Environment by UID alone. A name comes from an
+  authoritative UID lookup.
   `Session.placement_generation` fences delivery and handoff. Generation starts at one, advances on native handoff
   and survives Runtime restart. Older servers omit it.
 - Central sampler V1 keeps today's Environment-backed identity, admission, notification and wake
@@ -302,7 +303,7 @@ and `identity_claim_timeout` only with `enabled`, which requires both.
 - The worker checks the live execution Identity before placement and again
   immediately before Runner delivery. Source errors fail closed and retry, while
   a changed Identity fails queued work instead of delivering it under the replacement.
-- The delivery router requires the Session record and checks its stored Environment name and UID for
+- The delivery router requires the Session record and checks its stored Environment UID for
   native and central Sessions before selecting the backend. A missing record never falls back to
   a native Runtime. This check is not an atomic fence against deletion after the read; managed
   quiescence and Runtime's admission barrier remain separate.

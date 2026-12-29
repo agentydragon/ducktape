@@ -195,7 +195,7 @@ func notify(handlers []func(dispatcher.EnvironmentKey), keys ...dispatcher.Envir
 }
 
 func key(environment *environmentpb.EnvironmentDescriptor) dispatcher.EnvironmentKey {
-	return dispatcher.EnvironmentKey{Name: environment.GetName(), UID: environment.GetUid()}
+	return dispatcher.EnvironmentKey{UID: environment.GetUid()}
 }
 
 // sameEnvironment compares descriptors apart from when EnvironmentService assembled them.
@@ -304,14 +304,7 @@ func (i *Inventory) ListEnvironments(context.Context) ([]dispatcher.EnvironmentS
 // GetEnvironment reads the exact live Environment, uncached, so authorization never rests on a watched snapshot.
 // Only EnvironmentService's NotFound reports absence; any other failure is an error.
 func (i *Inventory) GetEnvironment(ctx context.Context, snapshot dispatcher.EnvironmentSnapshot) (*environmentpb.EnvironmentDescriptor, bool, error) {
-	if snapshot.Name == "" || snapshot.UID == "" {
-		return nil, false, errors.New("Environment name and UID are required")
-	}
-	environment, found, err := i.byUID(ctx, snapshot.UID)
-	if found && environment.GetName() != snapshot.Name {
-		return nil, false, errors.New("EnvironmentService answered for another Environment")
-	}
-	return environment, found, err
+	return i.byUID(ctx, snapshot.UID)
 }
 
 func (i *Inventory) byUID(ctx context.Context, uid string) (*environmentpb.EnvironmentDescriptor, bool, error) {
@@ -333,7 +326,7 @@ func (i *Inventory) byUID(ctx context.Context, uid string) (*environmentpb.Envir
 
 // EnvironmentExists answers from EnvironmentService, never from the watched view: cached absence cannot end Sessions.
 func (i *Inventory) EnvironmentExists(ctx context.Context, environment dispatcher.EnvironmentKey) (bool, error) {
-	_, found, err := i.GetEnvironment(ctx, dispatcher.EnvironmentSnapshot{Name: environment.Name, UID: environment.UID})
+	_, found, err := i.GetEnvironment(ctx, dispatcher.EnvironmentSnapshot{UID: environment.UID})
 	return found, err
 }
 

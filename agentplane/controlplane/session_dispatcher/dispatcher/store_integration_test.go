@@ -188,7 +188,7 @@ func enqueueWithSession(t *testing.T, queueStore *store.Store, ctx context.Conte
 	} else if err != nil {
 		return nil, err
 	}
-	return queueStore.Enqueue(ctx, sessionID, environmentName, environmentUID, command, testStoreCaller())
+	return queueStore.Enqueue(ctx, sessionID, environmentUID, command, testStoreCaller())
 }
 
 func TestDeletedEnvironmentRetainsSessionsAndSettlesUnfinishedMaterialization(t *testing.T) {
@@ -1441,7 +1441,7 @@ func TestEveryCommandAdmissionRequiresSession(t *testing.T) {
 			t.Fatalf("missing Session command: %v", err)
 		}
 	}
-	if _, err := queueStore.Enqueue(ctx, "missing", "environment-api", environmentUID, input(uuid.NewString(), "input"), testStoreCaller()); !errors.Is(err, store.ErrNotFound) {
+	if _, err := queueStore.Enqueue(ctx, "missing", environmentUID, input(uuid.NewString(), "input"), testStoreCaller()); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("store missing Session: %v", err)
 	}
 	if rows, err := queueStore.ListDispatchesForCaller(ctx, testSessionDispatchFilter("missing"), testStoreCaller()); err != nil || len(rows) != 0 {
@@ -1518,7 +1518,7 @@ func TestCommandAdmissionRechecksSessionAfterConcurrentDeletion(t *testing.T) {
 			admissionPID := postgres.BackendPID(t, ctx, db)
 			result := make(chan error, 1)
 			go func() {
-				_, err := store.NewIsolatedStoreForTest(db, 3).Enqueue(ctx, sessionID, "test-deletion", environmentUID, input(uuid.NewString(), "input"), admission)
+				_, err := store.NewIsolatedStoreForTest(db, 3).Enqueue(ctx, sessionID, environmentUID, input(uuid.NewString(), "input"), admission)
 				result <- err
 			}()
 			postgres.WaitForBlocker(t, ctx, queueStore.DB, admissionPID, deletionPID)

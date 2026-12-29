@@ -7,7 +7,7 @@ JOIN session_record s ON s.session_id = m.session_id AND s.closed_at IS NULL AND
 GROUP BY m.session_id ORDER BY min(e.created_at) LIMIT 1000;
 
 -- name: SessionPlacement :one
-SELECT environment_name, environment_uid::text AS environment_uid FROM session_record WHERE session_id = $1;
+SELECT environment_uid::text AS environment_uid FROM session_record WHERE session_id = $1;
 
 -- name: SessionClosed :one
 SELECT (closed_at IS NOT NULL)::bool AS closed FROM session_record WHERE session_id = $1;

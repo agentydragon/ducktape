@@ -40,7 +40,7 @@ func validateSessionExecutor(session *store.Session, environment EnvironmentSnap
 	if session.PlacementGeneration != environment.PlacementGeneration {
 		return status.Error(codes.FailedPrecondition, "session placement generation changed")
 	}
-	if session.EnvironmentName != environment.Name || session.EnvironmentUID != environment.UID {
+	if session.EnvironmentUID != environment.UID {
 		return status.Error(codes.FailedPrecondition, "session executor identity changed")
 	}
 	return nil

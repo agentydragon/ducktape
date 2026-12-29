@@ -310,7 +310,7 @@ func (s *Service) checkIdentityPlacement(
 // requireLiveExecution checks the recorded target before applying scoped backend trust or proving
 // that an Identity caller still matches its current and retained execution Identity.
 func (s *Service) requireLiveExecution(ctx context.Context, session *store.Session, environment EnvironmentSnapshot, caller store.Caller) error {
-	if session == nil || session.EnvironmentName != environment.Name || session.EnvironmentUID != environment.UID {
+	if session == nil || session.EnvironmentUID != environment.UID {
 		return status.Error(codes.PermissionDenied, "Session target does not match")
 	}
 	switch c := caller.(type) {
@@ -444,7 +444,7 @@ func (s *Service) enqueue(ctx context.Context, commandID, sessionID string, comm
 	if err != nil {
 		return nil, err
 	}
-	row, err := s.Store.Enqueue(ctx, sessionID, session.EnvironmentName, session.EnvironmentUID, command, caller)
+	row, err := s.Store.Enqueue(ctx, sessionID, session.EnvironmentUID, command, caller)
 	if err != nil {
 		return nil, apiError(err)
 	}

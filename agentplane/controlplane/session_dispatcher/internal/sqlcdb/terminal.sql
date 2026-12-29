@@ -72,7 +72,7 @@ DELETE FROM session_delivery_lease WHERE session_id = $1;
 -- name: CompleteHandoff :execrows
 UPDATE session_handoff SET completed_at = now()
 WHERE session_id = sqlc.arg(session_id) AND generation = sqlc.arg(generation) AND previous_uid = sqlc.arg(previous_uid)
-    AND destination_name = sqlc.arg(destination_name) AND destination_uid = sqlc.arg(destination_uid)
+    AND destination_uid = sqlc.arg(destination_uid)
     AND completed_at IS NULL;
 
 -- name: MoveSessionPlacement :exec

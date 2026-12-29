@@ -47,7 +47,7 @@ func TestSessionAndDispatchRowMappings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if session.SessionID != "session-id" || session.EnvironmentName != "environment-name" || session.EnvironmentUID != environmentUID ||
+	if session.SessionID != "session-id" || session.EnvironmentUID != environmentUID ||
 		session.Reason != "session reason" || session.Traceparent != "session trace" || !SameIdentity(session.ExecutionIdentity, testExecutionIdentity()) {
 		t.Fatalf("session readback: %+v", session)
 	}
@@ -56,9 +56,42 @@ func TestSessionAndDispatchRowMappings(t *testing.T) {
 		t.Fatal(err)
 	}
 	if dispatch.CommandID != cmd.GetCommandId() || dispatch.SessionID != session.SessionID ||
-		dispatch.EnvironmentName != session.EnvironmentName || dispatch.EnvironmentUID != session.EnvironmentUID ||
+		dispatch.EnvironmentUID != session.EnvironmentUID ||
 		dispatch.Reason != "dispatch reason" || dispatch.Traceparent != "dispatch trace" || !proto.Equal(dispatch.Command, cmd) {
 		t.Fatalf("dispatch readback: %+v", dispatch)
+	}
+}
+
+// A later release stops writing Environment names, so rows without one must still read, queue and list.
+func TestDispatchesReadWithoutStoredEnvironmentNames(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t, 3)
+	if _, err := enqueueWithSession(t, store, ctx, "session-unnamed", "environment-unnamed", environmentUID, input("first", "hello")); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"session_record", "session_placement", "dispatch_record"} {
+		if _, err := store.DB.ExecContext(ctx, "UPDATE "+table+" SET environment_name=NULL WHERE session_id=$1", "session-unnamed"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.Enqueue(ctx, "session-unnamed", environmentUID, input("second", "again"), testStoreCaller()); err != nil {
+		t.Fatal(err)
+	}
+	if session, head, err := store.SessionHead(ctx, "session-unnamed"); err != nil || session != nil || head == nil || head.CommandID != "first" {
+		t.Fatalf("head = %+v, %+v, %v", session, head, err)
+	}
+	wakes, err := store.WakeCommands(ctx, "session-unnamed", environmentUID)
+	if err != nil || len(wakes) != 2 {
+		t.Fatalf("wake commands = %d, %v", len(wakes), err)
+	}
+	batch, err := store.BatchGetDispatches(ctx, "session-unnamed", testStoreCaller(), []string{"first", "second"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, result := range batch.GetResults() {
+		if result.GetDispatch().GetEnvironmentUid() != environmentUID {
+			t.Fatalf("batch result = %v", result)
+		}
 	}
 }
 
@@ -342,7 +375,7 @@ func TestDeletedEnvironmentWakesReplicasAndRetainsSessionCommands(t *testing.T) 
 	if work, err := store.SessionsWithPendingWork(ctx); err != nil || len(work) != 0 {
 		t.Fatalf("retained commands scheduled for delivery: %v, %v", work, err)
 	}
-	next, err := store.Enqueue(ctx, "session-deleted", "environment-deleted", uid, input("new-input", "held"), testStoreCaller())
+	next, err := store.Enqueue(ctx, "session-deleted", uid, input("new-input", "held"), testStoreCaller())
 	if err != nil || next.State != QueueState {
 		t.Fatalf("detached input: %+v %v", next, err)
 	}
@@ -565,7 +598,7 @@ func TestDetachedInputUsesExactSessionOwner(t *testing.T) {
 	}
 	command := input("after-deletion", "hold until attached")
 	send := func(c Caller) (*Dispatch, error) {
-		return store.Enqueue(ctx, id, "gone", environmentUID, command, c)
+		return store.Enqueue(ctx, id, environmentUID, command, c)
 	}
 	if _, err := send(owner); !errors.Is(err, ErrEnvironmentDeleted) {
 		t.Fatalf("legacy deletion accepted input: %v", err)
@@ -646,7 +679,7 @@ func TestServiceProofSurvivesLostReplies(t *testing.T) {
 	if _, err := createSessionForCaller(store, ctx, id, "environment", environmentUID, spec, nil, execution, caller); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Enqueue(ctx, id, "environment", environmentUID, command, caller); err != nil {
+	if _, err := store.Enqueue(ctx, id, environmentUID, command, caller); err != nil {
 		t.Fatal(err)
 	}
 
@@ -660,7 +693,7 @@ func TestServiceProofSurvivesLostReplies(t *testing.T) {
 	if err != nil || !SameIdentity(session.ExecutionIdentity, execution) {
 		t.Fatalf("Session retry: %+v, %v", session, err)
 	}
-	dispatch, err := restarted.Enqueue(ctx, id, "environment", environmentUID, command, caller)
+	dispatch, err := restarted.Enqueue(ctx, id, environmentUID, command, caller)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -689,7 +722,7 @@ func TestWorkloadProofKeepsPodProvenance(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		dispatch, err := store.Enqueue(ctx, id, "environment", environmentUID, input(uuid.NewString(), "test"), caller)
+		dispatch, err := store.Enqueue(ctx, id, environmentUID, input(uuid.NewString(), "test"), caller)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -772,7 +805,7 @@ func TestDetachedHandoffRetainsTerminalReceiptsAndMovesOnlyPendingWork(t *testin
 	if err := store.EndEnvironment(ctx, environmentUID); err != nil {
 		t.Fatal(err)
 	}
-	pending, err := store.Enqueue(ctx, id, "host", environmentUID, input("new", "queue"), caller)
+	pending, err := store.Enqueue(ctx, id, environmentUID, input("new", "queue"), caller)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -867,7 +900,7 @@ func TestTeardownRejectsNewWorkButAllowsSettlement(t *testing.T) {
 		t.Fatal(err)
 	}
 	postgres.Exec(t, s.DB, `UPDATE environment_records.environment_spec SET delete_requested_at=now() WHERE environment_uid=$1`, environmentUID)
-	if _, err := s.Enqueue(ctx, head.SessionID, "host", environmentUID, input("second", "later"), testStoreCaller()); !errors.Is(err, ErrEnvironmentDeleted) {
+	if _, err := s.Enqueue(ctx, head.SessionID, environmentUID, input("second", "later"), testStoreCaller()); !errors.Is(err, ErrEnvironmentDeleted) {
 		t.Fatalf("enqueue during teardown: %v", err)
 	}
 	receipt := &eventlogpb.EventEntry{Cursor: 17}

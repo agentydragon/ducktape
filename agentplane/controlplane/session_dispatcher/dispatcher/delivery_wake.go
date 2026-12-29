@@ -57,7 +57,7 @@ func (w *DeliveryWorker) prepareDispatch(ctx context.Context, row *store.Dispatc
 	var commands []*store.Dispatch
 	if session != nil && session.State == store.SessionWaitingState && session.Placement.RequiresReadyExecutor() &&
 		environment.Blocker == "environment_suspended" && environment.WakeOnSend && !environment.ManualStop {
-		commands, err = w.Store.WakeCommands(ctx, row.SessionID, environment.Name, environment.UID)
+		commands, err = w.Store.WakeCommands(ctx, row.SessionID, environment.UID)
 		if err != nil {
 			return false, err
 		}
@@ -90,7 +90,7 @@ func (w *DeliveryWorker) prepareSession(ctx context.Context, row *store.Session,
 	var commands []*store.Dispatch
 	if assessDownstream {
 		var err error
-		commands, err = w.Store.WakeCommands(ctx, row.SessionID, environment.Name, environment.UID)
+		commands, err = w.Store.WakeCommands(ctx, row.SessionID, environment.UID)
 		if err != nil {
 			return false, err
 		}

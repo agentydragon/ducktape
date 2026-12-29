@@ -88,11 +88,10 @@ func (s *Store) PrepareDueMailboxNotices(ctx context.Context, now time.Time, deb
 // prepareMailboxNotice names every unannounced entry in one notice, unless the mailbox's previous notice
 // is still being delivered or the Session acknowledged the entries meanwhile.
 func (s *Store) prepareMailboxNotice(ctx context.Context, sessionID string, caller Caller) error {
-	address, err := s.q.SessionPlacement(ctx, sessionID)
+	environmentUID, err := s.q.SessionPlacement(ctx, sessionID)
 	if err != nil {
 		return err
 	}
-	environmentName, environmentUID := address.EnvironmentName, address.EnvironmentUID
 	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
 		if err := s.lockLiveEnvironment(ctx, q, environmentUID); err != nil {
 			return err
@@ -140,7 +139,7 @@ func (s *Store) prepareMailboxNotice(ctx context.Context, sessionID string, call
 		if err != nil {
 			return err
 		}
-		if _, err := s.enqueueLocked(ctx, tx, q, sessionID, environmentName, environmentUID, command, op, data, wakeAssessment, caller); err != nil {
+		if _, err := s.enqueueLocked(ctx, tx, q, sessionID, environmentUID, command, op, data, wakeAssessment, caller); err != nil {
 			return err
 		}
 		return q.RecordMailboxNotice(ctx, last, command.GetCommandId(), sessionID)

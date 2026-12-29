@@ -46,9 +46,6 @@ func (s *Service) attachTarget(ctx context.Context, caller store.Caller, row *st
 	if err != nil {
 		return zero, err
 	}
-	if handoff.DestinationName != "" && current.Name != handoff.DestinationName {
-		return zero, status.Error(codes.NotFound, "destination not found")
-	}
 	if c, ok := caller.(store.IdentityCaller); ok {
 		identity, err := s.authorizeIdentityPlacement(ctx, c, current)
 		if err != nil {
@@ -107,7 +104,7 @@ func (s *Service) AttachSession(ctx context.Context, req *dispatcherpb.AttachSes
 		fresh := h == nil
 		if fresh {
 			h = &store.Handoff{SessionID: id, Generation: g, PreviousUID: row.EnvironmentUID, DestinationUID: uid}
-		} else if h.PreviousUID != row.EnvironmentUID || h.DestinationName == "" {
+		} else if h.PreviousUID != row.EnvironmentUID {
 			return nil, conflict
 		}
 		target, err := s.attachTarget(ctx, caller, row, h)

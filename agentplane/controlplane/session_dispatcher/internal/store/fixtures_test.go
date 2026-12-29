@@ -78,7 +78,7 @@ func enqueueWithSession(t *testing.T, store *Store, ctx context.Context, session
 	} else if err != nil {
 		return nil, err
 	}
-	return store.Enqueue(ctx, sessionID, environmentName, environmentUID, command, testStoreCaller())
+	return store.Enqueue(ctx, sessionID, environmentUID, command, testStoreCaller())
 }
 
 func identityWakeKey(uid string) wake.WakeBudgetKey {

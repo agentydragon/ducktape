@@ -86,7 +86,7 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedEnvironment(t *tes
 				identity, caller); err != nil {
 				t.Fatal("create Action-owned Session:", err)
 			}
-			row, err := queueStore.Enqueue(ctx, sessionID, seeded.Name, seeded.GetUid(),
+			row, err := queueStore.Enqueue(ctx, sessionID, seeded.GetUid(),
 				input(commandID, "fake action send"), caller)
 			if err != nil {
 				t.Fatal("enqueue Action-attributed send:", err)
