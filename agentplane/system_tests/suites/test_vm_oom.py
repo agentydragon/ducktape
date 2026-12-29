@@ -33,7 +33,7 @@ async def test_codex_tool_oom(
     scripted: ScriptedUpstream,
 ) -> None:
     models = await models_offered_for(client, [session_pb2.HARNESS_CODEX])
-    async with scenario_resources() as (owned_client, sandbox), environment_harness_host(cluster) as control:
+    async with scenario_resources() as (owned_client, environments), environment_harness_host(cluster) as control:
         await traced_scenario(
             "codex-tool-oom",
             vm_environment_oom.codex_tool_oom(
@@ -41,7 +41,7 @@ async def test_codex_tool_oom(
                 owned_client,
                 dispatcher,
                 control,
-                sandbox,
+                environments,
                 models[session_pb2.HARNESS_CODEX],
                 scripted,
                 native_profile=os.environ.get("AGENTPLANE_VM_NATIVE_PROFILE") == "1",

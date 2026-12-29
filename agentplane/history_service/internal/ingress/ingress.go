@@ -48,7 +48,7 @@ type Service struct {
 
 type pushStream = grpc.BidiStreamingServer[session_ingresspb.PushRequest, session_ingresspb.PushResponse]
 
-// pusher is a Push caller: a Sandbox Identity or an exact service actor.
+// pusher is a Push caller: an Environment Identity or an exact service actor.
 type pusher interface{ isPusher() }
 
 // identityPusher is a runner authenticated as an Identity, with the environment owning its workload
@@ -118,7 +118,7 @@ func samplerServiceWriter(caller pusher) (storage.ServiceWriter, bool) {
 func newIdentityPusher(caller auth.IdentityPrincipal) (identityPusher, error) {
 	owner := caller.Workload.Environment
 	if owner.UID == "" {
-		return identityPusher{}, status.Error(codes.PermissionDenied, "the workload credential is not a Sandbox's")
+		return identityPusher{}, status.Error(codes.PermissionDenied, "the workload credential is not an Environment's")
 	}
 	// The controller registers the runner under the Environment's name.
 	// Keep this label from the verified certificate for History display and

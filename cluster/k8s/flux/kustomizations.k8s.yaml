@@ -4605,10 +4605,6 @@ spec:
       namespace: agentplane-staging
     - apiVersion: batch/v1
       kind: Job
-      name: database-reader-grants-session-dispatcher
-      namespace: agentplane-staging
-    - apiVersion: batch/v1
-      kind: Job
       name: database-reader-grants-central-sampler
       namespace: agentplane-staging
     - apiVersion: batch/v1

@@ -1,4 +1,4 @@
-"""App-backed Sandbox readiness, lifecycle operations, and cleanup diagnostics."""
+"""App-backed Environment readiness, lifecycle operations, and cleanup diagnostics."""
 
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 async def environment_scope(
     cluster: Cluster, client: Client, phase_tracer: trace.Tracer
 ) -> AsyncIterator[Environments]:
-    """Own every Sandbox created in this scope, including one that never becomes ready."""
+    """Own every Environment created in this scope, including one that never becomes ready."""
     async with AsyncExitStack() as cleanup:
         owned: list[identity_pb2.EnvironmentTarget] = []
         failed_vm_readiness: dict[
@@ -107,7 +107,7 @@ async def environment_scope(
                 raise ExceptionGroup("Scenario Identity cleanup failed", cleanup_errors)
             return False
 
-        # Run after every Sandbox is released so its WorkloadCredential no longer references the
+        # Run after every Environment is released so its WorkloadCredential no longer references the
         # Identity. Deletion uses the exact Identity UID and retries while controller-owned refs clear.
         cleanup.push_async_exit(delete_launched_identities)
         cleanup.push_async_exit(release_owned)
@@ -137,7 +137,7 @@ async def environment_scope(
                 try:
                     created = await client.create_environment(request)
                 except httpx.HTTPStatusError as error:
-                    # A definite refusal means no Sandbox references this Identity. Timeouts and
+                    # A definite refusal means no Environment references this Identity. Timeouts and
                     # throttling may hide an accepted create, so leave the Identity for recovery.
                     status = error.response.status_code
                     if 400 <= status < 500 and status not in (408, 429):
@@ -159,9 +159,9 @@ async def environment_scope(
                         [failed_view] if failed_view is not None else None,
                         stage="readiness",
                     )
-                    error.add_note(f"Sandbox readiness diagnostics: {path}")
+                    error.add_note(f"Environment readiness diagnostics: {path}")
                 except Exception as diagnostic_error:
-                    error.add_note(f"Sandbox readiness diagnostics failed: {diagnostic_error!r}")
+                    error.add_note(f"Environment readiness diagnostics failed: {diagnostic_error!r}")
                 if (
                     failed_view is not None
                     and failed_view.name == created.name
@@ -173,13 +173,13 @@ async def environment_scope(
             kind = runner_credential_kind(view)
             if kind is None:
                 raise EnvironmentNotReadyError(
-                    f"Sandbox {view.name} ({view.uid}) reached Ready without a runner credential binding",
+                    f"Environment {view.name} ({view.uid}) reached Ready without a runner credential binding",
                     last_view=view,
                 )
             if kind is RunnerCredentialKind.VM:
                 if not view.kubernetes_diagnostics.HasField("pod"):
                     raise EnvironmentNotReadyError(
-                        f"VM Sandbox {view.name} ({view.uid}) reached Ready without a launcher Pod identity",
+                        f"VM Environment {view.name} ({view.uid}) reached Ready without a launcher Pod identity",
                         last_view=view,
                     )
                 await assert_admitted_launcher_topology(cluster, view.name, view.uid, view.kubernetes_diagnostics.pod)
@@ -221,7 +221,7 @@ def _nanoseconds(timestamp: str) -> int:
 
 
 class EnvironmentNotReadyError(Exception):
-    """A lifecycle wait ended before the expected Sandbox state was observed."""
+    """A lifecycle wait ended before the expected Environment state was observed."""
 
     def __init__(self, message: str, *, last_view: environment_service_pb2.EnvironmentDescriptor | None = None) -> None:
         super().__init__(message)
@@ -229,7 +229,7 @@ class EnvironmentNotReadyError(Exception):
 
 
 async def wait_until_running(client: Client, target: EnvironmentRef) -> environment_service_pb2.EnvironmentDescriptor:
-    """Wait for the named Sandbox incarnation to report its own Ready condition."""
+    """Wait for the named Environment incarnation to report its own Ready condition."""
     if not target.name or not target.uid:
         raise ValueError("an Environment name and UID are required")
     name, expected_uid = target.name, target.uid
@@ -263,7 +263,7 @@ async def wait_until_running(client: Client, target: EnvironmentRef) -> environm
                         record_launch_transitions(ready_span, view)
                         return view
                 raise EnvironmentNotReadyError(
-                    f"{name}'s Sandbox inventory stream ended before observing Ready", last_view=last_view
+                    f"{name}'s Environment inventory stream ended before observing Ready", last_view=last_view
                 )
         except TimeoutError as error:
             if not deadline.expired():
@@ -326,9 +326,9 @@ async def suspend_and_delete(cluster: Cluster, client: Client, name: str, uid: s
         except TimeoutError as error:
             try:
                 path = await _write_environment_diagnostics(cluster, client, name, uid, last_snapshot, stage="cleanup")
-                error.add_note(f"Sandbox cleanup diagnostics: {path}")
+                error.add_note(f"Environment cleanup diagnostics: {path}")
             except Exception as diagnostic_error:
-                error.add_note(f"Sandbox cleanup diagnostics failed: {diagnostic_error!r}")
+                error.add_note(f"Environment cleanup diagnostics failed: {diagnostic_error!r}")
             raise
 
 

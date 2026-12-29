@@ -7,7 +7,9 @@ def seconds:
 
 [.execution[]?
  | select(.invocationLinkType == 1 and .actionMnemonic == "TestRunner")
- | . as $action | .executedActionMetadata as $clock
+ # Bazel also labels its separate JUnit XML generator TestRunner.
+ | select((.commandSnippet // "") | startswith("test/generate-xml.sh ") | not)
+ | .executedActionMetadata as $clock
  | select($clock.executionStartTimestamp and $clock.executionCompletedTimestamp)
  | {label: .targetLabel,
     process_seconds: (($clock.executionCompletedTimestamp | seconds)

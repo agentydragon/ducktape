@@ -116,7 +116,7 @@ func nextIdleSince(idleSince sql.NullTime, event *eventpb.Event) sql.NullTime {
 	return idleSince
 }
 
-// isModelActivity is a conservative proxy for the Thread having used a model. It is not an observed provider
+// isModelActivity is a conservative proxy for the Session view having used a model. It is not an observed provider
 // request or evidence of a cache hit: tool results and harness bookkeeping can arrive much later than the
 // request that caused them.
 func isModelActivity(event *eventpb.Event) bool {
@@ -138,7 +138,7 @@ func isModelActivity(event *eventpb.Event) bool {
 	return false
 }
 
-// recordModelActivity updates the Thread's last model activity from a newly admitted batch.
+// recordModelActivity updates the Session view's last model activity from a newly admitted batch.
 func recordModelActivity(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, entries []*eventlogpb.EventEntry) error {
 	for index := len(entries) - 1; index >= 0; index-- {
 		if isModelActivity(entries[index].GetEvent()) {

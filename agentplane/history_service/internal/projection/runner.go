@@ -48,7 +48,7 @@ type bugError struct {
 }
 
 func (e *bugError) Error() string {
-	return fmt.Sprintf("panic in the thread fold: %v\n%s", e.value, e.stack)
+	return fmt.Sprintf("panic in the Session view fold: %v\n%s", e.value, e.stack)
 }
 
 // claim is a pending Session this replica leased for a cycle, with the version of its pending mark.
@@ -105,13 +105,13 @@ func (r *FoldRunner) Run(ctx context.Context, interval time.Duration, changes <-
 		case ctx.Err() != nil:
 			return
 		case errors.As(err, &bug):
-			slog.ErrorContext(ctx, "Thread fold stopped", "error", err)
+			slog.ErrorContext(ctx, "Session view fold stopped", "error", err)
 			status.SetServingStatus(FoldHealthService, healthpb.HealthCheckResponse_NOT_SERVING)
 			return
 		case err != nil:
-			slog.WarnContext(ctx, "Thread fold cycle failed; will retry", "error", err)
+			slog.WarnContext(ctx, "Session view fold cycle failed; will retry", "error", err)
 		default:
-			slog.InfoContext(ctx, "Thread fold", "sessions", backlog.Sessions, "behind", backlog.Behind,
+			slog.InfoContext(ctx, "Session view fold", "sessions", backlog.Sessions, "behind", backlog.Behind,
 				"events_behind", backlog.EventsBehind)
 			if backlog.Behind > 0 {
 				continue
@@ -250,7 +250,7 @@ func (r *FoldRunner) advance(ctx context.Context, c claim) *Progress {
 	}
 	progress, err := r.projector.ProjectBatch(ctx, sessionID, c.lease)
 	if err == nil {
-		slog.DebugContext(ctx, "Thread fold", "session_id", sessionID, "through", progress.ThroughCursor,
+		slog.DebugContext(ctx, "Session view fold", "session_id", sessionID, "through", progress.ThroughCursor,
 			"committed", progress.CommittedCursor)
 		if progress.ThroughCursor < progress.CommittedCursor {
 			return &progress
@@ -265,11 +265,11 @@ func (r *FoldRunner) advance(ctx context.Context, c claim) *Progress {
 			r.mu.Lock()
 			r.parked[sessionID] = c.version
 			r.mu.Unlock()
-			slog.ErrorContext(ctx, "Thread fold stalled; pending version parked", "session_id", sessionID,
+			slog.ErrorContext(ctx, "Session view fold stalled; pending version parked", "session_id", sessionID,
 				"pending_version", c.version, "error", err)
 			return nil
 		}
-		slog.WarnContext(ctx, "Thread fold stalled; will retry", "session_id", sessionID, "error", err)
+		slog.WarnContext(ctx, "Session view fold stalled; will retry", "session_id", sessionID, "error", err)
 	}
 	return nil
 }

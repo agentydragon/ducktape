@@ -38,7 +38,7 @@ async def run_harness_pair_in_own_environments(
 ) -> None:
     """`run_harness_pair`, deleting each harness's Sandboxes before the next harness starts."""
 
-    # TODO: Move cases needing no bespoke Sandbox onto the worker's reused_sandbox(). Blockers: inbox/ack
+    # TODO: Move cases needing no bespoke Sandbox onto the worker's reused_environment(). Blockers: inbox/ack
     #   cursors carry over, mutating cases (a policy granted while running) don't fit, and the second
     #   harness could pass on state the first left behind.
     async def scoped(harness: session_pb2.Harness, model: str) -> None:

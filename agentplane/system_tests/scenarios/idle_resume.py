@@ -56,11 +56,11 @@ async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_c
     cluster: Cluster,
     client: Client,
     dispatcher: SessionDispatcherClient,
-    sandbox: Environments,
+    environments: Environments,
     scripted: ScriptedUpstream,
 ) -> None:
     """An explicit grant controls Identity resume; an operator later resumes without replaying work."""
-    view = await sandbox(
+    view = await environments(
         f"systest-explicit-resume-{uuid4().hex[:8]}", template=POD_TEMPLATE, idle_suspend_after_seconds=20
     )
     assert view.kubernetes_diagnostics.HasField("pod")
@@ -70,7 +70,7 @@ async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_c
     harness = session_pb2.HARNESS_CODEX
     model_name = (await models_offered_for(client, [harness]))[harness]
     agent = await Agent.create(
-        client, dispatcher, sandbox=view, harness=harness, model=model_name, cwd=WORKING_DIRECTORY
+        client, dispatcher, environment=view, harness=harness, model=model_name, cwd=WORKING_DIRECTORY
     )
     model = scripted.model(view.uid, harness)
     # A token is a generation precondition, not authority. Even the operator's current token
