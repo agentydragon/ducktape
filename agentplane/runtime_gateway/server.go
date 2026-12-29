@@ -14,7 +14,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentsconfig"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeproxy"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeproxy/forwarding"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
@@ -38,8 +38,8 @@ import (
 type Server struct {
 	config     *environmentsconfig.RuntimeGatewaySettings
 	runtime    settings
-	proxy      *runtimeproxy.Gateway
-	observer   *runtimeproxy.AssignmentObserver
+	proxy      *forwarding.Gateway
+	observer   *forwarding.AssignmentObserver
 	reconnects atomic.Uint64
 	rpc        *grpc.Server
 	health     *health.Server
@@ -60,7 +60,7 @@ func New(config *environmentsconfig.RuntimeGatewaySettings) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("Runtime gateway listener TLS: %w", err)
 	}
-	observer, err := runtimeproxy.NewAssignmentObserver(runtimeproxy.AssignmentObserverConfig{
+	observer, err := forwarding.NewAssignmentObserver(forwarding.AssignmentObserverConfig{
 		RunnerSecurity: validated.runnerSecurity, AssignmentTimeout: validated.assignmentTimeout, LivenessTimeout: validated.runtimeHeartbeatTimeout,
 		MaxReconnectDelay: validated.maxReconnectDelay,
 	})
@@ -68,7 +68,7 @@ func New(config *environmentsconfig.RuntimeGatewaySettings) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{config: config, runtime: validated, observer: observer}
-	proxy := runtimeproxy.NewGatewayProxy(observer)
+	proxy := forwarding.NewGatewayProxy(observer)
 	s.proxy = proxy
 	methods, err := proxy.Methods()
 	if err != nil {
@@ -260,7 +260,7 @@ func probeRoutes(ready func() error) http.Handler {
 }
 
 type gatewayMetrics struct {
-	observer *runtimeproxy.AssignmentObserver
+	observer *forwarding.AssignmentObserver
 }
 
 var (

@@ -3,91 +3,30 @@ package runtimeproxy
 import (
 	"context"
 	"io"
-	"maps"
 	"net"
-	"strconv"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 func TestAssignmentObserverAdmitsOnlyFreshAuthenticatedAssignments(t *testing.T) {
 	f := newEnvironmentFixture(t)
 	server := f.newServer(t)
 	destination, _ := startProductionRuntime(t, f, server)
-	host, portText, err := net.SplitHostPort(destination.target)
+	uid := destination.Identity.Uid
+	gateway, observer := assignedGateway(t, f, destination, "shared-runtime-boot")
+	host, _, err := net.SplitHostPort(destination.Target)
 	if err != nil {
 		t.Fatal(err)
 	}
-	port, err := strconv.ParseUint(portText, 10, 32)
-	if err != nil {
-		t.Fatal(err)
-	}
-	assignment := &environmentpb.RuntimeAssignment{
-		EnvironmentUid: string(f.environment.UID), EnvironmentName: f.environment.Name, Generation: 9,
-		IncarnationUid: destination.podUID, Host: host, Port: uint32(port), ExpectedPeerUri: destination.peerURI,
-		Admission: environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_SERVING, AcceptedBootId: "shared-runtime-boot",
-	}
-	observer, err := NewAssignmentObserver(AssignmentObserverConfig{
-		RunnerSecurity:    peertls.Security{Mode: peertls.MutualTLS, TLS: &f.serverTLS},
-		AssignmentTimeout: 5 * time.Second, LivenessTimeout: 5 * time.Second, MaxReconnectDelay: 50 * time.Millisecond,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	watchCtx, cancelWatch := context.WithCancel(t.Context())
-	snapshotReady := make(chan struct{})
-	followDone := make(chan struct{})
-	t.Cleanup(func() {
-		cancelWatch()
-		<-followDone
-		observer.Close()
-	})
-	frames := []*environmentpb.WatchRuntimeAssignmentsResponse{
-		{Frame: &environmentpb.WatchRuntimeAssignmentsResponse_Upsert{Upsert: assignment}},
-		{Frame: &environmentpb.WatchRuntimeAssignmentsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}},
-	}
-	go func() {
-		defer close(followDone)
-		index := 0
-		_, _ = observer.Follow(watchCtx, func() (*environmentpb.WatchRuntimeAssignmentsResponse, error) {
-			if index < len(frames) {
-				frame := frames[index]
-				index++
-				if index == len(frames) {
-					close(snapshotReady)
-				}
-				return frame, nil
-			}
-			<-watchCtx.Done()
-			return nil, watchCtx.Err()
-		})
-	}()
-	<-snapshotReady
-
-	deadline := time.Now().Add(5 * time.Second)
-	uid := assignment.EnvironmentUid
-	var live *runtimeConnection
-	for time.Now().Before(deadline) {
-		live, err = observer.admit(uid, assignment.IncarnationUid, false)
-		if err == nil {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if live == nil || live.direct == nil {
-		t.Fatalf("authenticated assignment: %v", err)
-	}
-	gateway := NewGatewayProxy(observer)
 	client := environmentruntimepb.NewGatewayLifecycleServiceClient(serveServer(t, server, gateway.RegisterGateway))
 	ctx, cancel := context.WithTimeout(f.callerContext(peertls.SandboxControllerURI), 5*time.Second)
 	defer cancel()
 	pin := &environmentruntimepb.GatewayLifecycleServiceObserveRequest{
-		EnvironmentUid: uid, IncarnationUid: assignment.IncarnationUid, ExpectedPeerUri: assignment.ExpectedPeerUri,
+		EnvironmentUid: uid, IncarnationUid: destination.PodUID, ExpectedPeerUri: destination.PeerURI,
 		Host: host, BootId: "old-boot",
 	}
 	stale, err := client.Observe(ctx, pin)
@@ -97,7 +36,7 @@ func TestAssignmentObserverAdmitsOnlyFreshAuthenticatedAssignments(t *testing.T)
 	if _, err := stale.Recv(); err == nil {
 		t.Fatal("gateway substituted its own boot for a stale binding")
 	}
-	pin.BootId = assignment.AcceptedBootId
+	pin.BootId = "shared-runtime-boot"
 	stream, err := client.Observe(ctx, pin)
 	if err != nil {
 		t.Fatal(err)
@@ -108,116 +47,10 @@ func TestAssignmentObserverAdmitsOnlyFreshAuthenticatedAssignments(t *testing.T)
 	}
 	cancel()
 	// The gateway retains the last complete inventory on an interrupted refresh.
-	if synced, err := observer.Follow(watchCtx, func() (*environmentpb.WatchRuntimeAssignmentsResponse, error) { return nil, io.EOF }); synced || err != io.EOF {
+	if synced, err := observer.Follow(t.Context(), func() (*environmentpb.WatchRuntimeAssignmentsResponse, error) { return nil, io.EOF }); synced || err != io.EOF {
 		t.Fatalf("interrupted refresh: synced=%t, error %v", synced, err)
 	}
-	if _, err := observer.admit(uid, "", false); err != nil {
-		t.Fatal(err)
-	}
-	observer.mu.Lock()
-	observer.expires = time.Now()
-	observer.mu.Unlock()
-	if _, err := observer.admit(uid, "", true); err == nil || observer.Synchronized() {
-		t.Fatal("expired snapshot admitted a call")
-	}
-	assignment.Generation++
-	assignment.Admission = environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_DRAINING
-	if err := observer.replaceSnapshot(watchCtx, map[string]*environmentpb.RuntimeAssignment{uid: assignment}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := observer.admit(uid, "", false); err == nil {
-		t.Fatal("admitted draining assignment")
-	}
-	if held, err := observer.admit(uid, assignment.IncarnationUid, true); err != nil || held != live {
-		t.Fatalf("held session lost while draining: %v", err)
-	}
-}
-
-func TestAssignmentObserverDoesNotApplyTruncatedSnapshot(t *testing.T) {
-	f := newEnvironmentFixture(t)
-	observer, err := NewAssignmentObserver(AssignmentObserverConfig{
-		RunnerSecurity:    peertls.Security{Mode: peertls.MutualTLS, TLS: &f.serverTLS},
-		AssignmentTimeout: 5 * time.Second, LivenessTimeout: time.Second, MaxReconnectDelay: time.Second,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer observer.Close()
-	frames := []*environmentpb.WatchRuntimeAssignmentsResponse{
-		{Frame: &environmentpb.WatchRuntimeAssignmentsResponse_Upsert{Upsert: &environmentpb.RuntimeAssignment{EnvironmentUid: "environment-a", Generation: 1}}},
-	}
-	index := 0
-	synced, err := observer.Follow(t.Context(), func() (*environmentpb.WatchRuntimeAssignmentsResponse, error) {
-		if index < len(frames) {
-			frame := frames[index]
-			index++
-			return frame, nil
-		}
-		return nil, io.EOF
-	})
-	// A truncated opening must not reset the reconnect backoff either.
-	if synced || err != io.EOF {
-		t.Fatalf("Follow = synced %t, error %v; want unsynced EOF", synced, err)
-	}
-	if observer.Synchronized() {
-		t.Fatal("truncated opening became visible")
-	}
-}
-
-func TestRejectStaleSnapshotsAcrossWithdrawal(t *testing.T) {
-	o := &AssignmentObserver{config: AssignmentObserverConfig{AssignmentTimeout: time.Minute}}
-	snapshot := func(generation uint64, boot string) error {
-		return o.replaceSnapshot(t.Context(), map[string]*environmentpb.RuntimeAssignment{"a": {EnvironmentUid: "a", Generation: generation, AcceptedBootId: boot}})
-	}
-	if err := snapshot(5, "current"); err != nil {
-		t.Fatal(err)
-	}
-	deadline := o.expires
-	if snapshot(4, "prior") == nil || snapshot(5, "different") == nil {
-		t.Fatal("accepted stale or conflicting assignment")
-	}
-	if o.expires != deadline || o.assignments["a"].AcceptedBootId != "current" {
-		t.Fatal("rejected snapshot changed inventory or freshness")
-	}
-	if err := o.replaceSnapshot(t.Context(), map[string]*environmentpb.RuntimeAssignment{}); err != nil {
-		t.Fatal(err)
-	}
-	if snapshot(5, "current") == nil {
-		t.Fatal("stale snapshot resurrected removed assignment")
-	}
-	if err := snapshot(6, "successor"); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestAssignmentObserverFollowsUpsertsRemovalsAndCheckpoints(t *testing.T) {
-	upsert := func(uid string, generation uint64) *environmentpb.WatchRuntimeAssignmentsResponse {
-		return &environmentpb.WatchRuntimeAssignmentsResponse{Frame: &environmentpb.WatchRuntimeAssignmentsResponse_Upsert{
-			Upsert: &environmentpb.RuntimeAssignment{EnvironmentUid: uid, Generation: generation},
-		}}
-	}
-	removed := &environmentpb.WatchRuntimeAssignmentsResponse{Frame: &environmentpb.WatchRuntimeAssignmentsResponse_Removed{
-		Removed: &environmentpb.RuntimeAssignmentRemoval{EnvironmentUid: "environment-b"},
-	}}
-	caughtUp := &environmentpb.WatchRuntimeAssignmentsResponse{Frame: &environmentpb.WatchRuntimeAssignmentsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}}
-	frames := []*environmentpb.WatchRuntimeAssignmentsResponse{upsert("environment-a", 1), upsert("environment-b", 1), caughtUp, upsert("environment-a", 2), removed, caughtUp}
-	observer := &AssignmentObserver{config: AssignmentObserverConfig{AssignmentTimeout: time.Minute}}
-	synced, err := observer.Follow(t.Context(), func() (*environmentpb.WatchRuntimeAssignmentsResponse, error) {
-		if len(frames) == 0 {
-			return nil, io.EOF
-		}
-		frame := frames[0]
-		frames = frames[1:]
-		return frame, nil
-	})
-	if !synced || err != io.EOF {
-		t.Fatalf("Follow = synced %t, error %v; want a synced stream that ended", synced, err)
-	}
-	got := map[string]uint64{}
-	for uid, held := range observer.assignments {
-		got[uid] = held.GetGeneration()
-	}
-	if want := map[string]uint64{"environment-a": 2}; !maps.Equal(got, want) || !observer.Synchronized() {
-		t.Fatalf("observer holds %v (synchronized %t), want %v", got, observer.Synchronized(), want)
+	if _, connected, _ := observer.Stats(); !observer.Synchronized() || connected != 1 {
+		t.Fatal("truncated refresh lost the current Runtime")
 	}
 }

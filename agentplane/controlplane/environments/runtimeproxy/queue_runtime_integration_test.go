@@ -21,7 +21,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -161,7 +160,7 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 	}
 
 	server := f.newServer(t)
-	runtimeDestination, err := server.runtimeDestination(ctx, f.environment)
+	destination, err := server.runtimeDestination(ctx, f.environment)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,10 +175,11 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 	harnesshostpb.RegisterHarnessHostServer(runtimeServer, &queueHarnessHost{runtime: runtime})
 	go func() { _ = runtimeServer.Serve(runtimeListener) }()
 	defer runtimeServer.Stop()
-	runtimeDestination.target = runtimeListener.Addr().String()
+	destination.Target = runtimeListener.Addr().String()
 
-	_, observerDone, _ := runObserver(t, server, runtimeDestination)
-	gateway := assignedGateway(t, awaitConnection(t, server, environmentUID, runtime.bootID, observerDone))
+	_, observerDone, _ := runObserver(t, server, destination)
+	awaitConnection(t, server, environmentUID, runtime.bootID, observerDone)
+	gateway, _ := assignedGateway(t, f, destination, runtime.bootID)
 	proxy := serveServer(t, server, func(s *grpc.Server) { server.RegisterProxy(s); gateway.RegisterGateway(s) })
 	worker, err := service.NewDeliveryWorker(ctx, integrationDatabase.URL)
 	if err != nil {

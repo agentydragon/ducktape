@@ -10,16 +10,13 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
-	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
-	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
-	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeproxy/forwarding"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/sethvargo/go-retry"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -27,46 +24,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-type fencedRuntimeConn struct {
-	conn       *grpc.ClientConn
-	identity   metadata.MD
-	connection *runtimeConnection
-}
-
-// Invoke reports a call its connection's end cancelled (conn closing under a call that held it, or
-// the executor's end-of-connection cancel) as that end, which callers retry, rather than Canceled.
-func (c *fencedRuntimeConn) Invoke(ctx context.Context, method string, args, reply any, opts ...grpc.CallOption) error {
-	err := c.conn.Invoke(metadata.NewOutgoingContext(ctx, c.identity.Copy()), method, args, reply, opts...)
-	if status.Code(err) == codes.Canceled {
-		select {
-		case <-c.connection.ended:
-			return c.connection.error()
-		default:
-		}
-	}
-	return err
-}
-
-func (c *fencedRuntimeConn) NewStream(ctx context.Context, desc *grpc.StreamDesc, method string, opts ...grpc.CallOption) (grpc.ClientStream, error) {
-	streamContext, cancel := context.WithCancel(ctx)
-	go func() {
-		select {
-		case <-c.connection.ended:
-			cancel()
-		case <-streamContext.Done():
-		}
-	}()
-	stream, err := c.conn.NewStream(metadata.NewOutgoingContext(streamContext, c.identity.Copy()), desc, method, opts...)
-	if err != nil {
-		cancel()
-		return nil, err
-	}
-	return stream, nil
-}
-
 // runtimeObserver is one Sandbox's observer worker; done closes when the worker stops on its own.
 type runtimeObserver struct {
-	destination runtimeDestination
+	destination forwarding.Destination
 	cancel      context.CancelFunc
 	done        chan struct{}
 }
@@ -110,7 +70,7 @@ func (g *Server) reconcileObserver(ctx context.Context, name string, active map[
 	// A KubeVirt informer starts on its first read and blocks it until synced, so reads are bounded.
 	readCtx, release := context.WithTimeout(ctx, g.config.ControlTiming.LivenessTimeout)
 	defer release()
-	var wanted *runtimeDestination
+	var wanted *forwarding.Destination
 	environment, err := g.environments.rows.Get(readCtx, client.ObjectKey{Namespace: g.config.Namespace, Name: name})
 	switch {
 	case errors.Is(err, recordstore.ErrNotFound):
@@ -129,7 +89,7 @@ func (g *Server) reconcileObserver(ctx context.Context, name string, active map[
 		select {
 		case <-current.done:
 		default:
-			if wanted != nil && current.destination.equal(*wanted) {
+			if wanted != nil && current.destination.Equal(*wanted) {
 				return nil
 			}
 			current.cancel()
@@ -162,7 +122,7 @@ func (g *Server) reconcileObserver(ctx context.Context, name string, active map[
 			}
 			// Transport recovery does not wait for a Sandbox or Pod event.
 			// Each attempt validates the current workload and learns its boot ID.
-			slog.Warn("Environment Runtime observer reconnecting", "sandbox", destination.identity.Name, "error", err)
+			slog.Warn("Environment Runtime observer reconnecting", "sandbox", destination.Identity.Name, "error", err)
 			return retry.RetryableError(err)
 		})
 	}()
@@ -235,83 +195,43 @@ func observedEnvironment(obj any) (string, bool) {
 	return name, name != ""
 }
 
-func (g *Server) observeRuntime(ctx context.Context, destination runtimeDestination) error {
+func (g *Server) observeRuntime(ctx context.Context, destination forwarding.Destination) error {
 	timing := g.config.ControlTiming
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	creds, err := g.config.RunnerSecurity.ClientCredentials(destination.peerURI)
+	creds, err := g.config.RunnerSecurity.ClientCredentials(destination.PeerURI)
 	if err != nil {
 		return err
 	}
-	conn, err := grpc.NewClient(destination.target, observability.GRPCClientOptions(creds,
+	conn, err := grpc.NewClient(destination.Target, observability.GRPCClientOptions(creds,
 		grpc.WithNoProxy(),
 		grpc.WithDisableRetry(),
 	)...)
 	if err != nil {
 		return err
 	}
-	var connection *runtimeConnection
+	var connection *forwarding.Connection
 	defer func() {
 		if connection != nil {
 			g.connections.remove(connection, status.Error(codes.Unavailable, "Environment Runtime observation ended"))
 		}
-		cancel()
 		_ = conn.Close()
 	}()
-	watch, err := environmentruntimepb.NewEnvironmentRuntimeClient(conn).WatchState(ctx, &environmentruntimepb.WatchStateRequest{
-		EnvironmentUid: destination.identity.Uid, IncarnationUid: destination.podUID, IncludeResources: true,
-	})
-	if err != nil {
-		return err
-	}
-	span := trace.SpanFromContext(watch.Context())
-	span.SetAttributes(
-		attribute.String("sandbox.name", destination.identity.Name),
-		attribute.String("sandbox.uid", destination.identity.Uid),
-	)
-	return streaming.ReceiveWithHeartbeat(ctx, timing.LivenessTimeout,
-		status.Error(codes.Unavailable, "Environment Runtime state timed out"), watch.Recv, nil,
-		func(response *environmentruntimepb.WatchStateResponse) error {
-			if err := g.config.RunnerSecurity.AuthorizePeer(watch.Context(), destination.peerURI); err != nil {
-				return status.Error(codes.Unauthenticated, "Environment Runtime certificate is no longer valid")
-			}
-			if response.GetEnvironmentRuntimeBootId() == "" || response.GetEnvironmentUid() != destination.identity.Uid || response.GetIncarnationUid() != destination.podUID {
-				return status.Error(codes.InvalidArgument, "Environment Runtime state has invalid identity")
-			}
-			if connection != nil && connection.bootID != response.EnvironmentRuntimeBootId {
-				return status.Error(codes.Aborted, "Environment Runtime boot changed")
-			}
-			validateCtx, release := context.WithTimeout(ctx, timing.LivenessTimeout)
-			err := g.validateRuntimeDestination(validateCtx, destination)
-			if err == nil && connection == nil {
-				connection = authenticatedConnection(conn, destination, response.EnvironmentRuntimeBootId, cancel)
-				// Publish the callable connection only after validating the workload and boot.
-				g.connections.accept(connection)
-				span.AddEvent("runner.control.ready", trace.WithAttributes(
-					attribute.String("sandbox.incarnation_uid", destination.podUID),
-					attribute.String("runtime.boot_id", response.EnvironmentRuntimeBootId),
-				))
-			}
-			if err == nil {
-				connection.resources.Store(response.Resources)
-			}
-			release()
+	return destination.Watch(ctx, conn, g.config.RunnerSecurity, timing.LivenessTimeout, true, func(watchCtx context.Context, c *forwarding.Connection) error {
+		validateCtx, release := context.WithTimeout(ctx, timing.LivenessTimeout)
+		defer release()
+		if err := g.validateRuntimeDestination(validateCtx, destination); err != nil {
 			return err
-		})
-}
-
-func authenticatedConnection(conn *grpc.ClientConn, destination runtimeDestination, boot string, cancel func()) *runtimeConnection {
-	connection := &runtimeConnection{
-		destination: destination,
-		identity:    destination.identity, podUID: destination.podUID,
-		bootID: boot, ended: make(chan struct{}), closeDirect: cancel,
-	}
-	connection.direct = &fencedRuntimeConn{conn: conn, connection: connection, identity: metadata.Pairs(
-		"agentplane-sandbox-uid", destination.identity.Uid,
-		"agentplane-incarnation-uid", destination.podUID,
-		"agentplane-environment-runtime-boot-id", boot,
-	)}
-	connection.runtime = environmentruntimepb.NewEnvironmentRuntimeClient(connection.direct)
-	connection.harnessHost = harnesshostpb.NewHarnessHostClient(connection.direct)
-	return connection
+		}
+		if connection == nil {
+			// Publish the callable connection only after validating the workload and boot.
+			connection = c
+			g.connections.accept(c)
+			span := trace.SpanFromContext(watchCtx)
+			span.SetAttributes(attribute.String("sandbox.name", destination.Identity.Name), attribute.String("sandbox.uid", destination.Identity.Uid))
+			span.AddEvent("runner.control.ready", trace.WithAttributes(
+				attribute.String("sandbox.incarnation_uid", destination.PodUID),
+				attribute.String("runtime.boot_id", c.BootID),
+			))
+		}
+		return nil
+	})
 }

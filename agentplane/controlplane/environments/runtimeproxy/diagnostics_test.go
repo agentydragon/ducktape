@@ -55,12 +55,12 @@ func TestRuntimeDiagnosticsUsesFencedLiveConnection(t *testing.T) {
 	runtime := &diagnosticRuntime{observedRuntime: observedRuntime{environmentUID: string(f.environment.UID), incarnationUID: string(f.pod.UID), bootID: "diagnostic-boot"}, read: func() (*sessionpb.GetStatusResponse, error) { return snapshot, nil }}
 	server := grpc.NewServer(grpc.Creds(credentials))
 	environmentruntimepb.RegisterEnvironmentRuntimeServer(server, runtime)
-	destination.target = grpcserver.Serve(t, server)
+	destination.Target = grpcserver.Serve(t, server)
 	cancel, done, _ := runObserver(t, proxy, destination)
 	connection := awaitConnection(t, proxy, string(f.environment.UID), runtime.bootID, done)
 	// Neither a previous client context nor untrusted proxy headers supply the Runtime fence.
 	ctx := metadata.NewOutgoingContext(t.Context(), metadata.Pairs("authorization", "Bearer foreign", environmentruntimeclient.EnvironmentUIDMetadataKey, "other"))
-	got, err := proxy.RuntimeStatus(ctx, destination.identity, destination.podUID)
+	got, err := proxy.RuntimeStatus(ctx, destination.Identity, destination.PodUID)
 	if err != nil || !proto.Equal(got, expected) {
 		t.Fatalf("live diagnostics = %v, %v", got, err)
 	}
@@ -69,9 +69,9 @@ func TestRuntimeDiagnosticsUsesFencedLiveConnection(t *testing.T) {
 		incarnation string
 		code        codes.Code
 	}{
-		{nil, destination.podUID, codes.InvalidArgument},
-		{&identitypb.EnvironmentTarget{Namespace: f.namespace, Name: f.environment.Name, Uid: "old-sandbox"}, destination.podUID, codes.NotFound},
-		{destination.identity, "old-incarnation", codes.Aborted},
+		{nil, destination.PodUID, codes.InvalidArgument},
+		{&identitypb.EnvironmentTarget{Namespace: f.namespace, Name: f.environment.Name, Uid: "old-sandbox"}, destination.PodUID, codes.NotFound},
+		{destination.Identity, "old-incarnation", codes.Aborted},
 	} {
 		if _, err := proxy.RuntimeStatus(ctx, test.target, test.incarnation); status.Code(err) != test.code {
 			t.Fatalf("stale target/incarnation = %v", err)
@@ -83,19 +83,19 @@ func TestRuntimeDiagnosticsUsesFencedLiveConnection(t *testing.T) {
 	runtime.read = func() (*sessionpb.GetStatusResponse, error) {
 		return &sessionpb.GetStatusResponse{EnvironmentRuntimeBootId: "new-boot"}, nil
 	}
-	if _, err := proxy.RuntimeStatus(ctx, destination.identity, destination.podUID); status.Code(err) != codes.Unavailable {
+	if _, err := proxy.RuntimeStatus(ctx, destination.Identity, destination.PodUID); status.Code(err) != codes.Unavailable {
 		t.Fatalf("boot mismatch = %v", err)
 	}
 	runtime.read = func() (*sessionpb.GetStatusResponse, error) {
 		proxy.connections.remove(connection, status.Error(codes.Unavailable, "watch lost"))
 		return snapshot, nil
 	}
-	if _, err := proxy.RuntimeStatus(ctx, destination.identity, destination.podUID); status.Code(err) != codes.Unavailable {
+	if _, err := proxy.RuntimeStatus(ctx, destination.Identity, destination.PodUID); status.Code(err) != codes.Unavailable {
 		t.Fatalf("watch lost during read = %v", err)
 	}
 	cancel()
 	waitObserver(t, done)
-	if _, err := proxy.RuntimeStatus(ctx, destination.identity, destination.podUID); status.Code(err) != codes.Unavailable {
+	if _, err := proxy.RuntimeStatus(ctx, destination.Identity, destination.PodUID); status.Code(err) != codes.Unavailable {
 		t.Fatalf("offline Runtime = %v", err)
 	}
 }
