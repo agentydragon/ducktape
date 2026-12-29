@@ -20,6 +20,8 @@ metrics_bind_address: ":9090"
 health_probe_bind_address: ":9091"
 lifecycle_gateway_target: runtime-gateway:8443
 pod_setup_config_map: test-pod-setup
+runtime_watch_heartbeat_timeout: 1.5s
+quiesce_timeout: 7s
 identity_claims:
   disabled: {}
 runner_security:
