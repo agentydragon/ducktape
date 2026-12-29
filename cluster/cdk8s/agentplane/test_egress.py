@@ -178,7 +178,7 @@ def test_caller_identity_approval_never_selects_service_authority(staging_manife
     for group in groups:
         settings_group = settings["action_groups"][group]
         assert settings_group["caller_profile_id"] == caller_profile
-        assert settings_group.get("service_profile_id") == (None if group == "threads" else service_profile)
+        assert settings_group["service_profile_id"] == service_profile
 
     # Any other standing grant selecting service authority for these groups would bypass operator review.
     for obj in staging_manifests:

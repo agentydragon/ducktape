@@ -380,10 +380,11 @@ def test_service_action_groups_scope_endpoints_and_egress(
         namespace=f"only-{group_key.replace('_', '-')}",
         actions=replace(
             staging.ENV.actions,
-            **{
-                key: group if key == group_key else None
-                for key in actions.configured_service_action_groups(staging.ENV)
-            },
+            environments=group if group_key == actions.ENVIRONMENTS_GROUP else None,
+            sessions=group if group_key == actions.SESSIONS_GROUP else None,
+            threads=group if group_key == actions.THREADS_GROUP else None,
+            history=group if group_key == actions.HISTORY_GROUP else None,
+            history_wait=group if group_key == actions.HISTORY_WAIT_GROUP else None,
         ),
     )
     docs = _render_actions(scratch_app, env)

@@ -10874,33 +10874,10 @@ data:
         description: Find, refresh, and resume existing environments using each Action's selected authority.
         executor:
           description: Uses the authority selected for the Action. See its allowed execution profiles.
-          executor_kind: EXECUTOR_KIND_ENVIRONMENTS
+          executor_kind: EXECUTOR_KIND_GRPC
+          endpoint: sessions
+          service: agentplane.environments.v1.EnvironmentService
         available: true
-        actions:
-          CreateEnvironment:
-            allowed_profiles:
-              - action_service
-          CreateVolume:
-            allowed_profiles:
-              - action_service
-          DeleteEnvironment:
-            allowed_profiles:
-              - action_service
-          DeleteVolume:
-            allowed_profiles:
-              - action_service
-          GetStoragePool:
-            allowed_profiles:
-              - caller_identity
-          GetVolume:
-            allowed_profiles:
-              - action_service
-          ListStoragePools:
-            allowed_profiles:
-              - caller_identity
-          ListVolumes:
-            allowed_profiles:
-              - action_service
         caller_profile_id: caller_identity
         service_profile_id: action_service
       github:
@@ -11082,7 +11059,9 @@ data:
         description: Read retained Session turns, summaries, and event pages using each Action's selected authority.
         executor:
           description: Uses the authority selected for the Action. See its allowed execution profiles.
-          executor_kind: EXECUTOR_KIND_HISTORY
+          executor_kind: EXECUTOR_KIND_GRPC
+          endpoint: history
+          service: agentplane.history_service.HistoryService
         available: true
         caller_profile_id: caller_identity
         service_profile_id: action_service
@@ -11092,6 +11071,7 @@ data:
         executor:
           description: Uses the authority selected for the Action. See its allowed execution profiles.
           executor_kind: EXECUTOR_KIND_HISTORY_WAIT
+          endpoint: history
         available: true
         caller_profile_id: caller_identity
         service_profile_id: action_service
@@ -11147,7 +11127,9 @@ data:
         description: Create and control Sessions using each Action's selected authority. Submit input after creation.
         executor:
           description: Uses the authority selected for the Action. See its allowed execution profiles.
-          executor_kind: EXECUTOR_KIND_SESSION_DISPATCHER
+          executor_kind: EXECUTOR_KIND_GRPC
+          endpoint: sessions
+          service: agentplane.runner_gateway.dispatcher.SessionDispatcherService
         available: true
         caller_profile_id: caller_identity
         service_profile_id: action_service
@@ -11204,9 +11186,12 @@ data:
         description: Read, post and edit authored messages as the caller Identity.
         executor:
           description: Uses the authority selected for the Action. See its allowed execution profiles.
-          executor_kind: EXECUTOR_KIND_THREADS
+          executor_kind: EXECUTOR_KIND_GRPC
+          endpoint: threads
+          service: agentplane.thread_service.api.threads.ThreadService
         available: true
         caller_profile_id: caller_identity
+        service_profile_id: action_service
     execution_profiles:
       action_service:
         description: Use the Agentplane Action Service workload SVID. Results are limited to the service's grants and the requested scope.
@@ -11242,51 +11227,6 @@ data:
       allowed_push_hosts:
         - fcm.googleapis.com
         - updates.push.services.mozilla.com
-    session_delegation_dispatcher:
-      target: controlplane.agentplane-staging.svc.cluster.local:8080
-      tls:
-        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
-        server_uri: spiffe://agentplane/session-dispatcher
-        cert_file: /run/agentplane/workload-tls/tls.crt
-        key_file: /run/agentplane/workload-tls/tls.key
-        client_uri: spiffe://agentplane/actions
-      request_timeout: 40s
-    session_service_dispatcher:
-      target: controlplane.agentplane-staging.svc.cluster.local:8080
-      tls:
-        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
-        server_uri: spiffe://agentplane/session-dispatcher
-        cert_file: /run/agentplane/workload-tls/tls.crt
-        key_file: /run/agentplane/workload-tls/tls.key
-        client_uri: spiffe://agentplane/actions
-      request_timeout: 15s
-    session_service_history:
-      target: history-service.agentplane-staging.svc.cluster.local:8080
-      tls:
-        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
-        server_uri: spiffe://agentplane/history-ingress
-        cert_file: /run/agentplane/workload-tls/tls.crt
-        key_file: /run/agentplane/workload-tls/tls.key
-        client_uri: spiffe://agentplane/actions
-      request_timeout: 15s
-    environment_service:
-      target: controlplane.agentplane-staging.svc.cluster.local:8080
-      tls:
-        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
-        server_uri: spiffe://agentplane/session-dispatcher
-        cert_file: /run/agentplane/workload-tls/tls.crt
-        key_file: /run/agentplane/workload-tls/tls.key
-        client_uri: spiffe://agentplane/actions
-      request_timeout: 40s
-    session_delegation_history:
-      target: history-service.agentplane-staging.svc.cluster.local:8080
-      tls:
-        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
-        server_uri: spiffe://agentplane/history-ingress
-        cert_file: /run/agentplane/workload-tls/tls.crt
-        key_file: /run/agentplane/workload-tls/tls.key
-        client_uri: spiffe://agentplane/actions
-      request_timeout: 40s
     github_observer:
       target: github-observer.agentplane-staging.svc.cluster.local:8080
       tls:
@@ -11296,15 +11236,6 @@ data:
         key_file: /run/agentplane/workload-tls/tls.key
         client_uri: spiffe://agentplane/actions
       request_timeout: 15s
-    thread_service:
-      target: threads.agentplane-staging.svc.cluster.local:8080
-      tls:
-        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
-        server_uri: spiffe://agentplane/threads
-        cert_file: /run/agentplane/workload-tls/tls.crt
-        key_file: /run/agentplane/workload-tls/tls.key
-        client_uri: spiffe://agentplane/actions
-      request_timeout: 40s
     argument_pattern_budget: 1s
     background_migrations:
       lease: 60s
@@ -11342,6 +11273,34 @@ data:
         key_file: /run/agentplane/workload-tls/tls.key
         client_uri: spiffe://agentplane/actions
       request_timeout: 15s
+    grpc_endpoints:
+      history:
+        target: history-service.agentplane-staging.svc.cluster.local:8080
+        tls:
+          ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+          server_uri: spiffe://agentplane/history-ingress
+          cert_file: /run/agentplane/workload-tls/tls.crt
+          key_file: /run/agentplane/workload-tls/tls.key
+          client_uri: spiffe://agentplane/actions
+        request_timeout: 40s
+      sessions:
+        target: controlplane.agentplane-staging.svc.cluster.local:8080
+        tls:
+          ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+          server_uri: spiffe://agentplane/session-dispatcher
+          cert_file: /run/agentplane/workload-tls/tls.crt
+          key_file: /run/agentplane/workload-tls/tls.key
+          client_uri: spiffe://agentplane/actions
+        request_timeout: 40s
+      threads:
+        target: threads.agentplane-staging.svc.cluster.local:8080
+        tls:
+          ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+          server_uri: spiffe://agentplane/threads
+          cert_file: /run/agentplane/workload-tls/tls.crt
+          key_file: /run/agentplane/workload-tls/tls.key
+          client_uri: spiffe://agentplane/actions
+        request_timeout: 40s
 immutable: false
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -11489,14 +11448,6 @@ spec:
     - toEndpoints:
         - matchLabels:
             app.kubernetes.io/name: history-service
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
-            - port: "8080"
-              protocol: TCP
-    - toEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: controlplane
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
