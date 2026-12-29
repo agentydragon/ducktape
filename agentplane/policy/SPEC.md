@@ -258,7 +258,7 @@ and deletion require the exact record UID, and refuse a record with a managed ow
 
 ## Workload credentials
 
-`WatchSandboxWorkloadIdentity` lets the Environment controller follow the Identity of an exact
+`WatchEnvironmentWorkloadIdentity` lets the Environment controller follow the Identity of an exact
 registration owner in its configured namespaces. It emits an empty subject when that owner
 has no record and reconfirms the subject periodically for the downstream reader check.
 It also reports whether the issuer marked the current registration generation ready. The
