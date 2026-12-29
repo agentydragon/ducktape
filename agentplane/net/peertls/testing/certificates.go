@@ -300,7 +300,7 @@ func copyFile(t *testing.T, source, destination string) {
 
 func WorkloadURI(t *testing.T, credentialID string) string {
 	t.Helper()
-	uri, err := workloadid.ID{Namespace: "agent-ns", Name: "sandbox-uid", CredentialID: credentialID}.URI()
+	uri, err := workloadid.ID{Namespace: "agent-ns", Name: "environment-uid", CredentialID: credentialID}.URI()
 	if err != nil {
 		t.Fatal(err)
 	}

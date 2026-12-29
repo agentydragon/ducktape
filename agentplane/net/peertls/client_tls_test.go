@@ -125,7 +125,7 @@ func TestServiceSVIDCallerValidation(t *testing.T) {
 		"missing cert":      func(c *peertls.ClientTLS) { c.CertFile = "" },
 		"relative key":      func(c *peertls.ClientTLS) { c.KeyFile = "key" },
 		"missing identity":  func(c *peertls.ClientTLS) { c.ClientURI = "" },
-		"workload identity": func(c *peertls.ClientTLS) { c.ClientURI = "spiffe://agentplane/ns/test/sandbox/agent/uid/uid" },
+		"workload identity": func(c *peertls.ClientTLS) { c.ClientURI = "spiffe://agentplane/ns/test/environment/agent/uid/uid" },
 		"other role":        func(c *peertls.ClientTLS) { c.ClientURI = peertls.MCPEdgeURI },
 		"server-only TLS":   func(c *peertls.ClientTLS) { c.CertFile, c.KeyFile, c.ClientURI = "", "", "" },
 	} {
