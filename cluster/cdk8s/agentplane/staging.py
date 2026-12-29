@@ -1274,6 +1274,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         },
     )
     _add_launch_accounts(chart, env)
+    _add_preset_identities(chart, env)
     _add_standing_identity_access(chart, env)
     # The issuer serves Environments' own namespace and every namespace holding standing registrations.
     workload_namespaces = {env.namespace, *env.egress.standing_workload_namespaces}
@@ -1444,6 +1445,25 @@ def _add_launch_accounts(chart: Chart, env: Environment) -> None:
             account=kubernetes_account_ref.account(env.namespace, preset),
             policy_namespace=env.namespace,
             description=f"The '{preset}' preset's Kubernetes identity.",
+        )
+
+
+def _add_preset_identities(chart: Chart, env: Environment) -> None:
+    """The Identities launch presets act as, each bound to its group's PolicySets."""
+    for preset_identity in staging_config.preset_identities(env.namespace):
+        identity = Identity(
+            chart,
+            f"identity-{preset_identity.name}",
+            metadata=ApiObjectMetadata(name=preset_identity.name, namespace=env.namespace),
+            description=preset_identity.description,
+        )
+        PolicyBinding(
+            chart,
+            f"policy-binding-{preset_identity.name}",
+            metadata=ApiObjectMetadata(name=preset_identity.name, namespace=env.namespace),
+            spec=git_owned_policy_binding_spec(
+                subject=identity.binding_subject(), policy_sets=preset_identity.policy_sets
+            ),
         )
 
 
