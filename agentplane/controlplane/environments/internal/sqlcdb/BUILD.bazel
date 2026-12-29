@@ -32,7 +32,7 @@ sqlc_go_library(
         "template_fields.uid": "github.com/google/uuid.UUID",
         "environment_template.uid": "github.com/google/uuid.UUID",
         "environment_template_create_key.template_uid": "github.com/google/uuid.UUID",
-        "sandbox_child_create.attempt": "github.com/google/uuid.UUID",
+        "environment_child_create.attempt": "github.com/google/uuid.UUID",
         "environment_volume.sandbox_uid": "*string",
     },
     db_types = {"uuid": "string"},

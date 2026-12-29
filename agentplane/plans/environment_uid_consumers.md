@@ -44,7 +44,7 @@ changes generated accessors.
   activity tracking to `deleted_environment.environment_uid` and
   `session_activity_watch.environment_uid`. The `mailbox_entry` view exposes
   `mailbox_delivery.sender_sandbox_uid`; include its insert trigger. Environment
-  records also use the column on [environment_volume](../controlplane/environments/internal/sqlcdb/volumes.sql)
-  and [sandbox_child_create](../controlplane/environments/internal/sqlcdb/children.sql).
+  records also use the column on [environment_volume](../controlplane/environments/internal/sqlcdb/volumes.sql).
+  Migration 41 uses `environment_uid` on [environment_child_create](../controlplane/environments/internal/sqlcdb/children.sql).
   Use new migrations that allow mixed replicas. Preserve wake uniqueness and
   teardown checks throughout the transition.
