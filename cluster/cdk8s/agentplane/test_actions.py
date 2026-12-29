@@ -61,7 +61,7 @@ _MCP_PROTOCOL_PATHS = {
 }
 
 
-def _render_actions(app: App, env: Environment) -> list[dict[str, Any]]:
+def _render_actions(app: App, env: Environment, *, connect_github_observer: bool = True) -> list[dict[str, Any]]:
     chart = Chart(app, "actions-test", disable_resource_name_hashes=True)
     # Supply all peers so the tests can detect an unused peer in the settings or egress policy.
     actions.Actions(
@@ -72,10 +72,29 @@ def _render_actions(app: App, env: Environment) -> list[dict[str, Any]]:
         history=history_service.service(env.namespace),
         dispatcher=session_dispatcher.sessions_service(env.namespace),
         environment_service_endpoint=environment_service.peer(env.namespace),
+        connect_github_observer=connect_github_observer,
         placement=None,
         registry_secret_name=None,
     ).add_platform_resources()
     return chart.to_json()
+
+
+def test_disabling_observer_connection_removes_its_settings_and_network_policy(scratch_app: App) -> None:
+    env = replace(staging.ENV, namespace="actions-without-observer")
+    docs = _render_actions(scratch_app, env, connect_github_observer=False)
+    settings = mounted_settings.actions(docs)
+    assert not settings.get("github_observer")
+
+    observer = github_observer.service(env.namespace).pods.cilium
+    policy = find_resource(docs, "CiliumNetworkPolicy", actions.NAME)["spec"]
+    assert all(
+        endpoint.get("matchLabels") != observer
+        for rule in policy["ingress"]
+        for endpoint in rule.get("fromEndpoints", [])
+    )
+    assert all(
+        endpoint.get("matchLabels") != observer for rule in policy["egress"] for endpoint in rule.get("toEndpoints", [])
+    )
 
 
 def test_public_route_exposes_protocol_paths_only(staging_manifests: list[dict[str, Any]]) -> None:

@@ -282,6 +282,7 @@ class Actions(Construct):
         self.image_pull_policy = image_pull_policy
         self.memory_request = memory_request
         self.memory_limit = memory_limit
+        self.connect_github_observer = connect_github_observer
         self.service = service(env.namespace)
         self.mcp_oauth = mcp_oauth_secret(env.namespace)
 
@@ -592,7 +593,11 @@ class Actions(Construct):
             metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
             endpoint_selector=self.service.pods.selector,
             ingress=[
-                github_observer.service(namespace).pods.admit(self.service.pod_port),
+                *(
+                    [github_observer.service(namespace).pods.admit(self.service.pod_port)]
+                    if self.connect_github_observer
+                    else []
+                ),
                 # egress.py and app.py import this module, so their Pods are named here.
                 Pods.for_app(namespace=namespace, name="egress").admit(self.service.pod_port),
                 Pods.for_app(namespace=namespace, name="app").admit(self.service.pod_port),
@@ -607,7 +612,7 @@ class Actions(Construct):
                 cilium.dns_egress(resolves=["*"]),
                 EgressRule.to_entities(Entity.KUBE_APISERVER),
                 database.egress(self.env),
-                github_observer.service(namespace).egress(),
+                *([github_observer.service(namespace).egress()] if self.connect_github_observer else []),
                 policy_controller.tls_service(namespace).egress(),
                 self.dispatcher.egress(),
                 *([self.history.egress()] if history_egress else []),
