@@ -20,7 +20,6 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/app/internal/metadata",
-        "//agentplane/postgres/migrate/migratetest",
         "//agentplane/testing/postgres",
         "@com_github_google_uuid//:uuid",
     ],

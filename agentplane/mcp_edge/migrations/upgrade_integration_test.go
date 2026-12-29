@@ -28,7 +28,7 @@ func TestBaselinePreservesAppliedHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	if postgres.Count(t, db, applied) != before || postgres.Count(t, db, `SELECT count(*) FROM external_connection WHERE bound_identity_name='agent'`) != 1 {
-		t.Fatal("startup changed v8 history or identities")
+		t.Fatal("startup changed v10 history or identities")
 	}
 }
 

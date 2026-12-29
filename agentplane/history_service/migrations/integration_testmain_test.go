@@ -10,5 +10,5 @@ import (
 var migrationDatabase *postgres.Database
 
 func TestMain(m *testing.M) {
-	os.Exit(postgres.RunIntegrationTests(m.Run, postgres.EnsureElectricRole, &migrationDatabase))
+	os.Exit(postgres.RunIntegrationTests(m.Run, postgres.NoMigrations, &migrationDatabase))
 }

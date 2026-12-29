@@ -1,7 +1,6 @@
 package recordstore
 
 import (
-	"database/sql"
 	"errors"
 	"testing"
 	"time"
@@ -139,24 +138,6 @@ func podBackend() *environmentapi.Backend {
 func launchable(t *testing.T, store *Store, name string) *environmentapi.Environment {
 	t.Helper()
 	return launchableOn(t, store, name, podBackend())
-}
-
-// recorded is the Environment stored under uid, or nil without a row.
-func recorded(t *testing.T, db *sql.DB, uid types.UID) *environmentapi.Environment {
-	t.Helper()
-	var object []byte
-	err := db.QueryRowContext(t.Context(), `SELECT object FROM sandbox_record WHERE uid = $1`, uid).Scan(&object)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	var environment environmentapi.Environment
-	if err := decodeLegacyEnvironment(object, &environment); err != nil {
-		t.Fatal(err)
-	}
-	return &environment
 }
 
 // put preserves the exact UID and revision required by fencing tests.

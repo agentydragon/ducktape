@@ -25,7 +25,6 @@ from agentplane.policy.testing.fixtures import run_policy_controllers
 from agentplane.policy.testing.policy_controller_process import PolicyControllers
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.certificate_crd import install_certificate_crd
-from agentplane.testing.electric_role import ensure_electric_role
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from testing.postgres import DatabaseClones, DatabaseNames, PostgresDatabaseTemplate
 
@@ -70,7 +69,6 @@ history_policy_controllers = workload_policy_controllers(
 @pytest.fixture(scope="session")
 def service_database_template(postgres_admin_url: str) -> Iterator[PostgresDatabaseTemplate]:
     """The History schema as the Go migrator builds it, once."""
-    ensure_electric_role(postgres_admin_url)
     with migrated_history_template(postgres_admin_url, "service_test_template") as template:
         yield template
 

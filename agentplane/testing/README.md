@@ -50,8 +50,6 @@ here or in the owning service's `testing/`.
   `codex exec-server` executor process, temporary-database `database_url`.
 - [`tls.py`](tls.py): throwaway CAs (`make_ca`), server leaves (`issue_leaf`), workload mTLS leaves with URI + DNS SANs
   (`issue_workload_leaf`, `workload_uri`), SSL contexts.
-- [`electric_role.py`](electric_role.py): `ensure_electric_role`, create the cluster-wide role History's baseline
-  migration grants, before migrations.
 
 ## Go (`agentplane/testing/<pkg>`)
 
@@ -62,8 +60,7 @@ here or in the owning service's `testing/`.
   `NoMigrations` for schema tests. `Clone(t)` snapshots the source on first use and needs it idle then.
   If tests also connect to the source, use `RunIntegrationTestsWithCloneTemplate` to snapshot before tests start.
   `DumpClone(t, db)` takes a logical backup inside the fixture container and returns a function to restore that clone.
-  See `Open`, `Exec`, `Count`, `RejectWrite`, `BackendPID`, `WaitForBlocker` and `EnsureElectricRole`.
-- [`migratetest`](../postgres/migrate/migratetest/) prepares a database at a chosen version with `UpTo`.
+  See `Open`, `Exec`, `Count`, `RejectWrite`, `BackendPID` and `WaitForBlocker`.
 - [`kubefault`](kubefault/) intercepts selected Kubernetes `Get`, `List` or `Watch` calls. Writes pass through.
 - [`policy/testing/policyservice`](../policy/testing/policyservice/): production PolicyService
   over PostgreSQL. Wrap the package's `TestMain` in `policyservice.RunTests` and tag its Bazel test

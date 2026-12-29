@@ -34,7 +34,6 @@ py_library(
     srcs = ["browser_postgres.py"],
     deps = [
         ":go_service",
-        "//agentplane/testing:electric_role",
         "//testing:postgres",
         "//testing:postgres_fixtures",
         "@pypi//psycopg",
@@ -64,7 +63,6 @@ py_library(
         "//agentplane/policy/testing:fixtures",
         "//agentplane/policy/testing:policy_controller_process",
         "//agentplane/testing:certificate_crd",
-        "//agentplane/testing:electric_role",
         "//agentplane/testing:kubernetes_apiserver",
         "//testing:postgres",
         "@pypi//pytest",

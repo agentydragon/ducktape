@@ -15,13 +15,3 @@ sqlc_migrations(
     probe_table = "environment_record",
     visibility = ["//agentplane/controlplane/environments/internal/sqlcdb:__pkg__"],
 )
-
-filegroup(
-    name = "legacy_schema",
-    srcs = [
-        "00017_baseline.sql",
-        "00020_environment_fields.sql",
-        "00024_record_details.sql",
-    ],
-    visibility = ["//agentplane/controlplane/environments/internal/recordstore/legacy:__pkg__"],
-)

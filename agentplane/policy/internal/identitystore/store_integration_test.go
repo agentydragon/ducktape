@@ -8,7 +8,6 @@ import (
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
-	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -122,28 +121,6 @@ func TestIdempotencyKeyIsUniqueAndNeedsDigest(t *testing.T) {
 		VALUES ($1, 'three', 'test', 'other', 1, now())`, secondUID), "23514")
 }
 
-func TestEnvironmentClaimKeyUpgrade(t *testing.T) {
-	db := postgres.Open(t, integrationDatabase.Clone(t))
-	migratetest.UpTo(t, db, schema, 46)
-	if err := insertIdentity(t, db, firstUID, "agent", nil); err != nil {
-		t.Fatal(err)
-	}
-	postgres.Exec(t, db, `INSERT INTO identity_claim (identity_uid, owner_kind, claim_key, registered_at)
-		VALUES ($1, 'sandbox', 'key', to_timestamp(123))`, firstUID)
-	if err := Up(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
-	for _, kind := range []string{"sandbox", "environment"} {
-		var owner string
-		err := db.QueryRowContext(t.Context(), `SELECT owner_kind FROM identity_claim
-			WHERE identity_uid = $1 AND owner_kind = stored_claim_kind($2)
-			AND claim_key = 'key' AND registered_at = to_timestamp(123)`, firstUID, kind).Scan(&owner)
-		if err != nil || owner != "environment" {
-			t.Fatalf("lookup with %q after upgrade: owner %q, error %v", kind, owner, err)
-		}
-	}
-}
-
 func TestClaimsNeedAnIdentityAndAKnownOwnerKind(t *testing.T) {
 	db := openMigrated(t).db
 	claim := `INSERT INTO identity_claim (identity_uid, owner_kind, claim_key, registered_at) VALUES ($1, $2, 'k', now())`
@@ -192,95 +169,4 @@ func TestBindingWritesProjectExpiry(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(false)
-}
-
-func TestRequireMigratedPolicySets(t *testing.T) {
-	store := openMigrated(t)
-	postgres.Exec(t, store.db, `INSERT INTO policy_object (kind, name, uid, revision, record)
-		VALUES ('PolicySet', 'example', $1, 11, $2)`, firstUID, []byte{1})
-	tx, err := store.db.BeginTx(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback()
-	if err := requireEmptyPolicySets(t.Context(), tx); err != errUnmigratedSets {
-		t.Fatalf("migration guard = %v", err)
-	}
-}
-
-func TestGitSelectorMigration(t *testing.T) {
-	push := &resourcepb.GitPushRule{Refs: "refs/heads/test/*"}
-	push.ProtoReflect().SetUnknown([]byte("\x12\x06create\x12\x09forcePush\x12\x06delete"))
-	repo := &resourcepb.GitHubAPIRule{PullRequests: &resourcepb.GitHubPullRequestRule{}, Stacks: &resourcepb.GitHubStackRule{}}
-	repo.PullRequests.ProtoReflect().SetUnknown([]byte("\x1a\x15\x0a\x13credentialPrincipal"))
-	repo.Stacks.ProtoReflect().SetUnknown([]byte("\x2a\x28\x0a\x13credentialPrincipal\x12\x11refs/heads/test/*"))
-	set := &recordspb.PolicySet{Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{
-		{Permission: &resourcepb.Grant_Git{Git: &resourcepb.GitAccess{Repository: &resourcepb.GitSmartHTTPRule{Push: []*resourcepb.GitPushRule{push}}}}},
-		{Permission: &resourcepb.Grant_Github{Github: &resourcepb.GitHubAccess{Repository: repo}}},
-	}}}
-	set.Generation = 7
-	pin := &resourcepb.CredentialRef{Uid: secondUID}
-	pin.ProtoReflect().SetUnknown([]byte("\x0a\x06github"))
-	set.Spec.Grants[1].GetGithub().CredentialRef = pin
-	store := openMigrated(t)
-	ctx := t.Context()
-	insert := func(uid string, record *recordspb.PolicySet) {
-		t.Helper()
-		wire, err := proto.Marshal(record)
-		if err != nil {
-			t.Fatal(err)
-		}
-		postgres.Exec(t, store.db, `INSERT INTO policy_object (kind, name, uid, revision, record)
-			VALUES ('PolicySet', $1, $2, 11, $3)`, uid, uid, wire)
-	}
-	read := func() *recordspb.PolicySet {
-		t.Helper()
-		var wire []byte
-		if err := store.db.QueryRowContext(ctx, `SELECT record FROM policy_object WHERE uid = $1 AND revision = 11`, firstUID).Scan(&wire); err != nil {
-			t.Fatal(err)
-		}
-		got := &recordspb.PolicySet{}
-		if err := proto.Unmarshal(wire, got); err != nil {
-			t.Fatal(err)
-		}
-		return got
-	}
-	migrate := func() error {
-		tx, err := store.db.BeginTx(ctx, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer tx.Rollback()
-		if err := migrateGitSelectors(ctx, tx); err != nil {
-			return err
-		}
-		if err := migrateCredentialUIDs(ctx, tx); err != nil {
-			return err
-		}
-		return tx.Commit()
-	}
-	insert(firstUID, set)
-	invalid := proto.CloneOf(set)
-	invalid.Spec.Grants[0].GetGit().Repository.Push[0].ProtoReflect().SetUnknown([]byte("\x12\x03new"))
-	insert(secondUID, invalid)
-	if err := migrate(); err == nil {
-		t.Fatal("accepted unknown operation")
-	}
-	if !proto.Equal(read(), set) {
-		t.Fatal("failed migration changed another policy")
-	}
-	postgres.Exec(t, store.db, `DELETE FROM policy_object WHERE uid = $1`, secondUID)
-	pin.ProtoReflect().SetUnknown(nil)
-	push.ProtoReflect().SetUnknown(nil)
-	push.Operations = []resourcepb.GitPushRule_Operation{resourcepb.GitPushRule_OPERATION_CREATE, resourcepb.GitPushRule_OPERATION_FORCE_PUSH, resourcepb.GitPushRule_OPERATION_DELETE}
-	repo.PullRequests = &resourcepb.GitHubPullRequestRule{EditOwn: true}
-	repo.Stacks = &resourcepb.GitHubStackRule{MemberHeadRefs: []string{"refs/heads/test/*"}}
-	for range 2 {
-		if err := migrate(); err != nil {
-			t.Fatal(err)
-		}
-		if got := read(); !proto.Equal(got, set) {
-			t.Fatalf("migrated policy = %v, want %v", got, set)
-		}
-	}
 }

@@ -4,7 +4,6 @@ load("//devinfra/go:sqlc.bzl", "sqlc_migrations")
 go_library(
     name = "migrations",
     srcs = [
-        "errors.go",
         "migrations.go",
     ],
     embedsrcs = [":sql"],
@@ -30,13 +29,11 @@ go_test(
     size = "medium",
     srcs = [
         "baseline_integration_test.go",
-        "errors_test.go",
     ],
     embed = [":migrations"],
     tags = ["requires_docker"],
     deps = [
         "//agentplane/action_service/api:action_service_go_proto",
-        "//agentplane/postgres/migrate/migratetest",
         "//agentplane/proto:environment_lifecycle_go_proto",
         "//agentplane/testing/postgres",
         "@org_golang_google_genproto_googleapis_rpc//code",

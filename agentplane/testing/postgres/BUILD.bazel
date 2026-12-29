@@ -6,7 +6,6 @@ go_library(
     name = "postgres",
     testonly = True,
     srcs = [
-        "electric.go",
         "postgres.go",
     ],
     data = [

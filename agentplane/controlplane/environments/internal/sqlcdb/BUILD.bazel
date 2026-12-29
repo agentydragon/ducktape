@@ -11,7 +11,6 @@ filegroup(
 
 sqlc_go_library(
     name = "sqlcdb",
-    srcs = ["legacy.go"],
     column_types = {
         "storage_pool_kubernetes.pool_uid": "github.com/google/uuid.UUID",
         "storage_pool.uid": "github.com/google/uuid.UUID",
@@ -26,5 +25,4 @@ sqlc_go_library(
     },
     db_types = {"uuid": "string"},
     schema = ":schema",
-    deps = ["//agentplane/controlplane/environments/internal/recordstore/legacy"],
 )

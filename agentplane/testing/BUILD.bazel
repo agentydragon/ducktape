@@ -43,15 +43,6 @@ py_library(
 )
 
 py_library(
-    name = "electric_role",
-    srcs = ["electric_role.py"],
-    deps = [
-        "@pypi//psycopg",
-        "@pypi//sqlalchemy",
-    ],
-)
-
-py_library(
     name = "certificate_crd",
     srcs = ["certificate_crd.py"],
     data = ["@cert_manager_certificate_crd//file"],

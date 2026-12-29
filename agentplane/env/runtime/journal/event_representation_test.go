@@ -65,7 +65,7 @@ func TestContractionMigration(t *testing.T) {
 			db := openJournalFile(t, path)
 			for _, q := range []string{
 				"ALTER TABLE event_entry ADD COLUMN payload BLOB NOT NULL DEFAULT X''",
-				"DELETE FROM runner_goose_version WHERE version_id=8",
+				"UPDATE runner_goose_version SET version_id=7 WHERE version_id=8",
 			} {
 				if _, err := db.ExecContext(ctx, q); err != nil {
 					t.Fatal(err)

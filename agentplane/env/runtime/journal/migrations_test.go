@@ -92,7 +92,7 @@ func TestJournalRefusesLegacyVersionFourAndKeepsEvidence(t *testing.T) {
 		t.Fatalf("native request evidence: %d, %v", count, err)
 	}
 	var version int
-	if err := db.QueryRowContext(t.Context(), "SELECT max(version_id) FROM "+journalMigrationTableName).Scan(&version); err != nil || version != 7 {
+	if err := db.QueryRowContext(t.Context(), "SELECT max(version_id) FROM "+journalMigrationTableName).Scan(&version); err != nil || version != 4 {
 		t.Fatalf("version after rejection = %d, %v", version, err)
 	}
 	if err := db.QueryRowContext(t.Context(), "SELECT count(*) FROM "+journalMigrationTableName+" WHERE version_id=4 AND is_applied=1").Scan(&count); err != nil || count != 1 {
@@ -147,7 +147,7 @@ func TestJournalBaselineRejectsIncompleteOrCorruptPredecessor(t *testing.T) {
 			if err := db.QueryRowContext(t.Context(), "SELECT max(version_id) FROM "+journalMigrationTableName).Scan(&version); err != nil {
 				t.Fatal(err)
 			}
-			if version == 7 {
+			if version == 8 {
 				t.Fatal("rejected predecessor was marked as migrated")
 			}
 		})
@@ -244,10 +244,7 @@ func setVersionFourSchema(t *testing.T, db *sql.DB) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := tx.ExecContext(t.Context(), "DELETE FROM "+journalMigrationTableName+" WHERE version_id=8"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tx.ExecContext(t.Context(), "UPDATE "+journalMigrationTableName+" SET version_id=4 WHERE version_id=7"); err != nil {
+	if _, err := tx.ExecContext(t.Context(), "UPDATE "+journalMigrationTableName+" SET version_id=4 WHERE version_id=8"); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Commit(); err != nil {

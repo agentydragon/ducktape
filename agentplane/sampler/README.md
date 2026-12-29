@@ -75,10 +75,9 @@ Once serving, every replica runs the database's [background migrations](../postg
 (`migrations.Background`) under the `background_migrations` limits. `MigrationService.WatchMigrations`
 reports them and the Goose schema version to the App only.
 
-Goose 78 retires the completed placement and response summary jobs. Goose 79
-creates an empty [executor selection](migrations/00079_executor_selection.sql).
-Goose 80 registers the initial empty pass so the App can report its status.
-Goose 83 registers `session_executor_uids_historical` for Sessions outside that selection.
+The [baseline](migrations/00085_baseline.sql) creates an empty executor selection
+and registers the initial pass for App status reporting. It also registers
+`session_executor_uids_historical` for Sessions outside that selection.
 It skips live owners and checks any local History pin before rewriting the executor.
 On a restored database, finish the upgrade with a compatible reader before starting a
 UID-only Sampler. Check both jobs and repeat the [census](../plans/migration_census.md#retained-executor-addresses-and-session-placements).

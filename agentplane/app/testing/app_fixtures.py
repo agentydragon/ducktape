@@ -17,7 +17,6 @@ from agentplane.history_service.testing.fixtures import (
     service_database_template,
     service_history_db_url,
 )
-from agentplane.testing.electric_role import ensure_electric_role
 from agentplane.testing.kubernetes_apiserver_fixtures import api_server, kubeconfig
 from agentplane.testing.postgres_url import go_postgres_url
 from testing.postgres import DatabaseClones, PostgresDatabaseTemplate
@@ -55,7 +54,6 @@ __all__ = [
 
 @pytest.fixture(scope="session")
 def app_database_template(postgres_admin_url: str) -> Iterator[PostgresDatabaseTemplate]:
-    ensure_electric_role(postgres_admin_url)
     with PostgresDatabaseTemplate(postgres_admin_url, "agentplane_app_test_template") as template:
         migrated = subprocess.run(
             [
