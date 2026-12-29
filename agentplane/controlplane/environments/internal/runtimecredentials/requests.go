@@ -1,5 +1,5 @@
-// Package runtimecredentials decides which credential a Sandbox incarnation may use. It receives
-// object snapshots and requests WorkloadCredentials; child and Sandbox writes belong to the controller.
+// Package runtimecredentials decides which credential an Environment incarnation may use. It receives
+// object snapshots and requests WorkloadCredentials; child and Environment writes belong to the controller.
 package runtimecredentials
 
 import (
@@ -21,7 +21,7 @@ type Gate struct {
 	RetryAfter      time.Duration
 }
 
-// IdentityLookup is what the Identity view says about the Identity a Sandbox names. Unknown is not
+// IdentityLookup is what the Identity view says about the Identity an Environment names. Unknown is not
 // Missing: a view that cannot answer says nothing about whether the Identity exists, so it must
 // never be read as the Identity being gone.
 type IdentityLookup interface{ isIdentityLookup() }
@@ -55,7 +55,7 @@ type Requests struct {
 	OnPending func(time.Duration)
 }
 
-// Owner is the Sandbox as its WorkloadCredential's holder: the record takes the Sandbox's name,
+// Owner is the Environment as its WorkloadCredential's holder: the record takes the Environment's name,
 // and teardown revokes it.
 func Owner(environment *environmentapi.Environment) requester.Owner {
 	return requester.ForEnvironment(environment.Namespace, environment.Name, environment.UID)
@@ -78,7 +78,7 @@ func (r Requests) Revoke(ctx context.Context, environment *environmentapi.Enviro
 	return r.Requester.Revoke(ctx, r.observedOwner(environment))
 }
 
-// RequestStart asks for the unbound credential the Sandbox's next incarnation starts
+// RequestStart asks for the unbound credential the Environment's next incarnation starts
 // with. A record naming another subject is revoked first, since a record's subject changes only
 // with a new binding.
 func (r Requests) RequestStart(ctx context.Context, environment *environmentapi.Environment) (requester.Issued, *Gate, error) {
@@ -87,15 +87,15 @@ func (r Requests) RequestStart(ctx context.Context, environment *environmentapi.
 		return requester.Issued{}, blocked, nil
 	}
 	if changed {
-		return requester.Issued{}, credentialPending("IdentityChanged", "the WorkloadCredential subject differs from the Sandbox's Identity and is being revoked"),
+		return requester.Issued{}, credentialPending("IdentityChanged", "the WorkloadCredential subject differs from the Environment's Identity and is being revoked"),
 			r.Revoke(ctx, environment)
 	}
 	return r.requestCredential(ctx, environment, subject, nil)
 }
 
-// RequestIncarnation asks for the credential bound to the incarnation the Sandbox
+// RequestIncarnation asks for the credential bound to the incarnation the Environment
 // accepts. changed says the incarnation's credential no longer verifies, and it must go instead:
-// its recorded subject differs from the Sandbox's Identity, or its registration was replaced or is
+// its recorded subject differs from the Environment's Identity, or its registration was replaced or is
 // gone. PolicyService binds only an existing registration, so an incarnation started before its
 // record was lost cannot recover it.
 func (r Requests) RequestIncarnation(ctx context.Context, environment *environmentapi.Environment, binding registration.Binding) (issued requester.Issued, changed bool, pending *Gate, err error) {
@@ -113,7 +113,7 @@ func (r Requests) RequestIncarnation(ctx context.Context, environment *environme
 	return issued, false, pending, err
 }
 
-// requestCredential asks for the credential the Sandbox's incarnation runs with: binding is the one
+// requestCredential asks for the credential the Environment's incarnation runs with: binding is the one
 // it accepts, or nil before one exists.
 func (r Requests) requestCredential(ctx context.Context, environment *environmentapi.Environment, subject registration.Identity, binding registration.Binding) (requester.Issued, *Gate, error) {
 	credential, err := r.Requester.Ensure(ctx, requester.Request{
@@ -135,7 +135,7 @@ func (r Requests) requestCredential(ctx context.Context, environment *environmen
 	}
 }
 
-// Identity returns the live subject the Sandbox names, or a gate preventing the next start.
+// Identity returns the live subject the Environment names, or a gate preventing the next start.
 func Identity(environment *environmentapi.Environment, lookup IdentityLookup) (registration.Identity, *Gate) {
 	ref := environment.Spec.Identity
 	if ref == nil {
@@ -155,7 +155,7 @@ func Identity(environment *environmentapi.Environment, lookup IdentityLookup) (r
 	return registration.Identity{}, &Gate{Reason: ReasonIdentityMissing, Message: fmt.Sprintf("the bound incarnation of Identity %s is unavailable", ref.Name)}
 }
 
-// credentialSubject is who the Sandbox's WorkloadCredential is requested for. An incarnation keeps
+// credentialSubject is who the Environment's WorkloadCredential is requested for. An incarnation keeps
 // the Identity its record already names: a running workload never changes identity, even when that
 // Identity goes. changed says a running incarnation must be replaced, or an unbound record revoked
 // before it is requested anew. blocked says no credential may be requested now: no incarnation may

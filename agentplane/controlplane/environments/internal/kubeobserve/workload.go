@@ -24,7 +24,7 @@ type Workload struct {
 	Launcher *corev1.Pod
 }
 
-// OwnedBy checks the Sandbox UID label on a direct child.
+// OwnedBy checks the Environment UID label on a direct child.
 func OwnedBy(obj metav1.Object, environment *environmentapi.Environment) bool {
 	return obj.GetLabels()[reference.EnvironmentUIDLabel] == string(environment.UID)
 }
