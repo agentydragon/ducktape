@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/facts"
@@ -24,7 +25,7 @@ var ErrDeliveryReused = errors.New("GitHub delivery ID reused with different con
 // PRReviewObservation ties a normalized review to its pull request.
 type PRReviewObservation struct {
 	PullRequestNumber int64
-	Review            githubmodel.ReviewObservation
+	Review            observation.Review
 }
 
 // Ingest is a validated webhook delivery as it is stored.
@@ -47,18 +48,18 @@ type Ingest struct {
 // readable across rolls and independent of optional raw body retention.
 type Projection struct {
 	// Repository is nil for an installation event that names none.
-	Repository *githubmodel.Repository
+	Repository *observation.Repository
 	// HeadSHA is the commit the event is about, if it is about one.
 	HeadSHA *string
 	// Subjects are the subjects the event refers to, all in Repository.
 	Subjects []SubjectKey
 	// CheckRun and CommitStatus are native facts extracted from complete webhook payloads. Incomplete payloads
 	// remain raw deliveries and do not claim normalized coverage.
-	CheckRun     *githubmodel.CheckRun
-	CommitStatus *githubmodel.CommitStatus
+	CheckRun     *observation.CheckRun
+	CommitStatus *observation.CommitStatus
 	// Review and Lifecycle are complete PR state facts from the shared webhook normalizer.
 	Review    *PRReviewObservation
-	Lifecycle *githubmodel.PRLifecycleObservation
+	Lifecycle *observation.PRLifecycle
 }
 
 // receiptLock serializes position allocation through commit across receivers. A

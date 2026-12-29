@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication/fanout"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub observations from common notification types.
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -174,7 +176,7 @@ func TestCommentObservationPagesAndOpaquePayloadRetention(t *testing.T) {
 	h.follow(pullRequestSource(7, githubmodel.EventFilter{Event: githubmodel.EventIssueComment}))
 	stamp := time.Now().UTC()
 	var page []map[string]any
-	for i := 1; i <= githubmodel.DeliveryPageSize+1; i++ {
+	for i := 1; i <= fanout.DeliveryPageSize+1; i++ {
 		page = append(page, commentVersion(i, "body\x00text", stamp))
 	}
 	h.commentList(conversationPath, page...)
@@ -183,7 +185,7 @@ func TestCommentObservationPagesAndOpaquePayloadRetention(t *testing.T) {
 	if len(entries) != len(page) {
 		t.Fatalf("entries = %d, want %d across pages", len(entries), len(page))
 	}
-	var got githubmodel.CommentObservation
+	var got observation.Comment
 	if err := json.Unmarshal(entries[0].Payload, &got); err != nil || got.Body != "body\x00text" {
 		t.Fatalf("opaque body = %q, error = %v", got.Body, err)
 	}

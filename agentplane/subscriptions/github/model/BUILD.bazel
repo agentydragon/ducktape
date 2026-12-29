@@ -9,12 +9,6 @@ go_library(
     name = "model",
     srcs = [
         "event_identity.go",
-        "github_comments.go",
-        "github_commit.go",
-        "github_mergeability.go",
-        "github_repository.go",
-        "github_reviews.go",
-        "publication.go",
         "selection.go",
         "subscription.go",
         "validation.go",

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sourceadapter"
@@ -45,11 +46,11 @@ func TestReviewsRepairAMissedWebhookAfterRestartAndShareTheRead(t *testing.T) {
 		t.Fatalf("identity = %#v, want review observation", entries[0].Event)
 	}
 	requireEqual(t, entries[0].SubscriptionIDs, sortedIDs(first.ID, second.ID))
-	var review githubmodel.ReviewObservation
+	var review observation.Review
 	if err := json.Unmarshal(entries[0].Payload, &review); err != nil {
 		t.Fatal(err)
 	}
-	if review.ID != 31 || review.Reviewer.ID != 101 || review.State != githubmodel.ReviewApproved || review.CommitSHA != fixture.BaseSHA {
+	if review.ID != 31 || review.Reviewer.ID != 101 || review.State != observation.ReviewApproved || review.CommitSHA != fixture.BaseSHA {
 		t.Fatalf("review = %+v, want original review identity and evaluated older commit", review)
 	}
 	if got := h.fake.Count(reviewsPath); got != 2 {
@@ -121,11 +122,11 @@ func TestMergedLifecycleRepairDeduplicatesALateWebhook(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatalf("entries = %d, want recovered merge", len(entries))
 	}
-	var lifecycle githubmodel.PRLifecycleObservation
+	var lifecycle observation.PRLifecycle
 	if err := json.Unmarshal(entries[0].Payload, &lifecycle); err != nil {
 		t.Fatal(err)
 	}
-	if lifecycle.State != githubmodel.PullRequestMerged || lifecycle.Action == nil || *lifecycle.Action != "closed" {
+	if lifecycle.State != observation.PullRequestMerged || lifecycle.Action == nil || *lifecycle.Action != "closed" {
 		t.Fatalf("lifecycle = %+v, want MERGED with closed action", lifecycle)
 	}
 	h.ingest("pull_request", map[string]any{

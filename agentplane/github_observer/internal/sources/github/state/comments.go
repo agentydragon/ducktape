@@ -8,6 +8,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
@@ -108,13 +109,13 @@ func recordCommentWebhook(ctx context.Context, tx transaction.Tx, ingest Ingest)
 
 type commentPayload struct {
 	PullRequestNumber int64 `json:"pullRequestNumber"`
-	githubmodel.CommentObservation
+	observation.Comment
 	ObservedAt time.Time `json:"observedAt"`
 }
 
 // CompleteComments publishes only versions that no receipt or earlier poll has
 // covered. A failed page cannot publish a partial list or advance the cursor.
-func (g *State) CompleteComments(ctx context.Context, lease RefreshLease, fence AccessFence, since time.Time, comments []githubmodel.CommentObservation) error {
+func (g *State) CompleteComments(ctx context.Context, lease RefreshLease, fence AccessFence, since time.Time, comments []observation.Comment) error {
 	key, ok := lease.Key.(CommentRefreshKey)
 	if !ok || !fence.matches(key.AppID, key.InstallationID, key.Subject) {
 		return errors.New("comment refresh requires its own lease and repository access fence")

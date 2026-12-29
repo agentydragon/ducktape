@@ -27,7 +27,7 @@ import (
 
 // DeliveryPageSize is how many deliveries one Deliveries call returns at most. A full page means
 // there may be more.
-const DeliveryPageSize = githubmodel.DeliveryPageSize
+const DeliveryPageSize = 128
 
 // Match is what decides which stored deliveries a GitHub subscription is owed.
 type Match struct {

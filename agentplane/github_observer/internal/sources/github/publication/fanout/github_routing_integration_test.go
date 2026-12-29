@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
@@ -173,9 +174,9 @@ func TestTargetedNewPollAssociationRevealsEarlierBaseCIOnlyOnce(t *testing.T) {
 	g.checkSchedule(t, false, sub)
 	poll := func() {
 		t.Helper()
-		g.observePullRequest(t, sub, githubmodel.PullRequestObservation{
+		g.observePullRequest(t, sub, observation.PullRequest{
 			BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
-			State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting,
+			State: observation.PullRequestOpen, Mergeability: observation.Conflicting,
 		})
 	}
 	poll()
@@ -195,7 +196,7 @@ func TestTargetedBranchWakeIncludesUnknownAndRacingBases(t *testing.T) {
 		sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: int64(n + 1)}))
 		prs = append(prs, sub)
 		if base != "" {
-			g.observePullRequest(t, sub, githubmodel.PullRequestObservation{BaseRef: base, HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Mergeable, MergeCommit: testMergeCommit(commitB, commitA)})
+			g.observePullRequest(t, sub, observation.PullRequest{BaseRef: base, HeadSHA: commitA, BaseSHA: commitB, State: observation.PullRequestOpen, Mergeability: observation.Mergeable, MergeCommit: testMergeCommit(commitB, commitA)})
 		}
 	}
 	g.forcePullRequestRefreshDue(t, prs[2])
@@ -216,13 +217,13 @@ func TestTargetedPollWakesSameHeadAcrossPullRequests(t *testing.T) {
 	other := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 8}, githubmodel.EventFilter{Event: githubmodel.EventStatus}))
 	unrelated := g.follow(t, g.source(githubmodel.IssueSubject{Number: 8}))
 	g.parkFollowers(t)
-	g.observePullRequest(t, pr, githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Conflicting})
+	g.observePullRequest(t, pr, observation.PullRequest{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: observation.PullRequestOpen, Mergeability: observation.Conflicting})
 	g.checkSchedule(t, true, pr)
 	g.checkSchedule(t, false, other, unrelated)
 	g.addRevision(t, other.Subject, commitA)
 	g.drainAndRelease(t, other)
 	g.parkFollowers(t)
-	g.pollCheckRuns(t, pr.Subject, []githubmodel.CheckRun{checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")})
+	g.pollCheckRuns(t, pr.Subject, []observation.CheckRun{checkRunObservation(g, commitA, observation.CheckRunCompleted, "success")})
 	g.checkSchedule(t, true, pr, other)
 	g.checkSchedule(t, false, unrelated)
 	if got := g.shadowCandidate(t, other); !got.Valid || got.Bool {

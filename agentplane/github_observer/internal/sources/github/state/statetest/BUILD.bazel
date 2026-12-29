@@ -7,7 +7,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest",
     visibility = ["//agentplane/github_observer/internal/sources/github:__subpackages__"],
     deps = [
+        "//agentplane/github_observer/internal/sources/github/observation",
         "//agentplane/github_observer/internal/sources/github/state",
-        "//agentplane/subscriptions/github/model",
     ],
 )

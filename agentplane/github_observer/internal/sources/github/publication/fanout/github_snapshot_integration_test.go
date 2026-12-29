@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
 
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -18,17 +19,17 @@ import (
 func publishSnapshotObservations(t *testing.T, g githubFixture, sub githubSubscription, event githubmodel.EventName, start, count int) {
 	t.Helper()
 	if event == githubmodel.EventCheckRun {
-		runs := make([]githubmodel.CheckRun, count)
+		runs := make([]observation.CheckRun, count)
 		for i := range runs {
-			runs[i] = checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")
+			runs[i] = checkRunObservation(g, commitA, observation.CheckRunCompleted, "success")
 			runs[i].ID = int64(start + i + 1)
 			runs[i].Name = fmt.Sprintf("check-%d", start+i)
 		}
 		g.pollCheckRuns(t, sub.Subject, runs)
 	} else {
-		reviews := make([]githubmodel.ReviewObservation, count)
+		reviews := make([]observation.Review, count)
 		for i := range reviews {
-			reviews[i] = testPRReview(int64(start+i+1), githubmodel.ReviewApproved, commitA)
+			reviews[i] = testPRReview(int64(start+i+1), observation.ReviewApproved, commitA)
 		}
 		g.pollReviews(t, sub.Subject, reviews)
 	}
@@ -39,9 +40,9 @@ func snapshotSubscription(t *testing.T, event githubmodel.EventName, count int) 
 	g := newGitHubFixture(t)
 	source := g.source(githubmodel.PullRequestSubject{Number: 7}, githubmodel.EventFilter{Event: event})
 	seed := g.follow(t, source)
-	g.observePullRequest(t, seed, githubmodel.PullRequestObservation{
+	g.observePullRequest(t, seed, observation.PullRequest{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB,
-		State: githubmodel.PullRequestOpen, Mergeability: githubmodel.Mergeable,
+		State: observation.PullRequestOpen, Mergeability: observation.Mergeable,
 		MergeCommit: testMergeCommit(commitB, commitA),
 	})
 	publishSnapshotObservations(t, g, seed, event, 0, count)
@@ -236,16 +237,16 @@ func TestObservationCheckpointRetention(t *testing.T) {
 
 func TestSubscriptionSnapshotsUseOnlyTheBoundBaseInstallation(t *testing.T) {
 	g, seed, table := snapshotSubscription(t, githubmodel.EventCheckRun, 1)
-	base := githubmodel.Repository{ID: g.repository, Name: testRepositoryName}
+	base := observation.Repository{ID: g.repository, Name: testRepositoryName}
 	fork := g.fork(10)
 
 	// Both extra installations have valid grants and current checks on the same SHA.
-	for i, repository := range []githubmodel.Repository{base, fork} {
+	for i, repository := range []observation.Repository{base, fork} {
 		key := statetest.Grant(t, g.state, g.app, g.installation+int64(i)+1, repository)
 		statetest.Validate(t, g.state, key)
 		sender := g
 		sender.repository, sender.installation = repository.ID, key.InstallationID
-		run := checkRunObservation(sender, commitA, githubmodel.CheckRunCompleted, "success")
+		run := checkRunObservation(sender, commitA, observation.CheckRunCompleted, "success")
 		delivery := normalizedCheckRunDelivery(sender, run)
 		delivery.Repository = &repository
 		g.ingest(t, delivery)
@@ -270,7 +271,7 @@ func TestSubscriptionSnapshotsUseOnlyTheBoundBaseInstallation(t *testing.T) {
 
 func TestCreationSnapshotFiltersAfterChoosingTheLatestAttempt(t *testing.T) {
 	g, _, table := snapshotSubscription(t, githubmodel.EventCheckRun, 1)
-	rerun := checkRunObservation(g, commitA, githubmodel.CheckRunInProgress, "")
+	rerun := checkRunObservation(g, commitA, observation.CheckRunInProgress, "")
 	rerun.Name = "check-0"
 	g.ingest(t, normalizedCheckRunDelivery(g, rerun))
 

@@ -1,8 +1,9 @@
-package model
+package observation
 
 import (
 	"time"
 
+	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // GitHub source validation shares a package name with the subscription model.
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 )
 
@@ -85,7 +86,7 @@ type CommitStatus struct {
 
 // NormalizeCheckRun validates and normalizes one native check-run fact.
 func NormalizeCheckRun(run CheckRun) (CheckRun, error) {
-	if run.RepositoryID <= 0 || !IsCommitSHA(run.HeadSHA) || run.ID <= 0 {
+	if run.RepositoryID <= 0 || !githubmodel.IsCommitSHA(run.HeadSHA) || run.ID <= 0 {
 		return CheckRun{}, model.Invalid("check run must name a repository, commit SHA and ID")
 	}
 	if run.AppID < 0 {
@@ -124,7 +125,7 @@ func NormalizeCheckRun(run CheckRun) (CheckRun, error) {
 
 // NormalizeCommitStatus validates and normalizes one native commit-status fact.
 func NormalizeCommitStatus(status CommitStatus) (CommitStatus, error) {
-	if status.RepositoryID <= 0 || !IsCommitSHA(status.SHA) || status.ID <= 0 {
+	if status.RepositoryID <= 0 || !githubmodel.IsCommitSHA(status.SHA) || status.ID <= 0 {
 		return CommitStatus{}, model.Invalid("commit status must name a repository, commit SHA and ID")
 	}
 	if err := model.CheckText("commit status context", status.Context, 1, 512); err != nil {

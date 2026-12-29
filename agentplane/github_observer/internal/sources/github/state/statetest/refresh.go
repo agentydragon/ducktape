@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state"
-	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model"
 )
 
 // Validate refreshes the grant as a successful call to GitHub would, unless it is fresh, and returns its fence.
@@ -43,7 +43,7 @@ func RefreshSubject(t *testing.T, store *githubstate.State, subject githubstate.
 }
 
 // Grant gives the installation access to the repository and returns the key.
-func Grant(t *testing.T, store *githubstate.State, app, installation int64, repository githubmodel.Repository) githubstate.AccessKey {
+func Grant(t *testing.T, store *githubstate.State, app, installation int64, repository observation.Repository) githubstate.AccessKey {
 	t.Helper()
 	key := githubstate.AccessKey{AppID: app, InstallationID: installation, RepositoryID: repository.ID}
 	if err := store.Grant(t.Context(), key, repository.Name); err != nil {

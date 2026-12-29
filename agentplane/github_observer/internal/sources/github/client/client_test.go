@@ -18,8 +18,7 @@ import (
 	"testing"
 	"time"
 
-	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
-
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	fixture "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/testing" // Shared fake API server; avoids colliding with Go testing.
 	"github.com/agentydragon/ducktape/agentplane/github_observer/observerconfig"
 	"google.golang.org/protobuf/proto"
@@ -55,19 +54,19 @@ func TestReadsReturnTheirResources(t *testing.T) {
 	if err != nil || id != installationID {
 		t.Errorf("Installation = %d, %v", id, err)
 	}
-	for name, read := range map[string]func() (githubmodel.Repository, error){
-		"by name": func() (githubmodel.Repository, error) { return client.Repository(ctx, "owner/repo", installationID) },
-		"by ID":   func() (githubmodel.Repository, error) { return client.RepositoryByID(ctx, 100, installationID) },
+	for name, read := range map[string]func() (observation.Repository, error){
+		"by name": func() (observation.Repository, error) { return client.Repository(ctx, "owner/repo", installationID) },
+		"by ID":   func() (observation.Repository, error) { return client.RepositoryByID(ctx, 100, installationID) },
 	} {
-		if repository, err := read(); err != nil || repository != (githubmodel.Repository{ID: 100, Name: "owner/repo"}) {
+		if repository, err := read(); err != nil || repository != (observation.Repository{ID: 100, Name: "owner/repo"}) {
 			t.Errorf("repository %s = %+v, %v", name, repository, err)
 		}
 	}
 	pullRequest, err := client.PullRequest(ctx, "owner/repo", 7, installationID)
 	if err != nil || pullRequest.HeadSHA != fixture.SHA || pullRequest.BaseRef != "main" ||
-		pullRequest.BaseSHA != fixture.BaseSHA || pullRequest.State != githubmodel.PullRequestOpen ||
-		pullRequest.Mergeability != githubmodel.Mergeable || pullRequest.MergeCommit == nil ||
-		*pullRequest.MergeCommit != (githubmodel.MergeCommit{SHA: fixture.MergeCommitSHA, BaseSHA: fixture.BaseSHA, HeadSHA: fixture.SHA}) {
+		pullRequest.BaseSHA != fixture.BaseSHA || pullRequest.State != observation.PullRequestOpen ||
+		pullRequest.Mergeability != observation.Mergeable || pullRequest.MergeCommit == nil ||
+		*pullRequest.MergeCommit != (observation.MergeCommit{SHA: fixture.MergeCommitSHA, BaseSHA: fixture.BaseSHA, HeadSHA: fixture.SHA}) {
 		t.Errorf("PullRequest = %+v, %v", pullRequest, err)
 	}
 	if err := client.CheckIssue(ctx, "owner/repo", 8, installationID); err != nil {
@@ -85,31 +84,31 @@ func TestPullRequestReportsLifecycleAndMergeabilityStates(t *testing.T) {
 		merged        string
 		mergeable     string
 		mergeCommit   string
-		wantState     githubmodel.PullRequestState
-		wantMergeable githubmodel.MergeableState
+		wantState     observation.PullRequestState
+		wantMergeable observation.MergeableState
 		wantProof     bool
 		wantRefReads  int
 		wantTestReads int
 	}{
 		{
 			name: "mergeable", state: "open", merged: "false", mergeable: "true", mergeCommit: fixture.MergeCommitSHA,
-			wantState: githubmodel.PullRequestOpen, wantMergeable: githubmodel.Mergeable, wantProof: true, wantRefReads: 1, wantTestReads: 1,
+			wantState: observation.PullRequestOpen, wantMergeable: observation.Mergeable, wantProof: true, wantRefReads: 1, wantTestReads: 1,
 		},
 		{
 			name: "conflicting", state: "open", merged: "false", mergeable: "false",
-			wantState: githubmodel.PullRequestOpen, wantMergeable: githubmodel.Conflicting, wantRefReads: 1,
+			wantState: observation.PullRequestOpen, wantMergeable: observation.Conflicting, wantRefReads: 1,
 		},
 		{
 			name: "mergeability is being computed", state: "open", merged: "false", mergeable: "null",
-			wantState: githubmodel.PullRequestOpen, wantMergeable: githubmodel.MergeabilityUnknown, wantRefReads: 1,
+			wantState: observation.PullRequestOpen, wantMergeable: observation.MergeabilityUnknown, wantRefReads: 1,
 		},
 		{
 			name: "closed unmerged", state: "closed", merged: "false", mergeable: "null",
-			wantState: githubmodel.PullRequestClosed, wantMergeable: githubmodel.MergeabilityUnknown,
+			wantState: observation.PullRequestClosed, wantMergeable: observation.MergeabilityUnknown,
 		},
 		{
 			name: "merged", state: "closed", merged: "true", mergeable: "true", mergeCommit: fixture.MergeCommitSHA,
-			wantState: githubmodel.PullRequestMerged, wantMergeable: githubmodel.Mergeable,
+			wantState: observation.PullRequestMerged, wantMergeable: observation.Mergeable,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -120,19 +119,19 @@ func TestPullRequestReportsLifecycleAndMergeabilityStates(t *testing.T) {
 			}
 			fake.Respond("/repos/owner/repo/pulls/7", 200, nil,
 				`{"number":7,"state":"`+test.state+`","merged":`+test.merged+`,"base":{"ref":"main","sha":"`+fixture.BaseSHA+`"},"mergeable":`+test.mergeable+mergeCommitField+`,"head":{"sha":"`+fixture.SHA+`","repo":null}}`)
-			observation, err := newTestClient(t, fake).PullRequest(t.Context(), "owner/repo", 7, installationID)
+			observed, err := newTestClient(t, fake).PullRequest(t.Context(), "owner/repo", 7, installationID)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if observation.HeadSHA != fixture.SHA || observation.BaseRef != "main" ||
-				observation.State != test.wantState || observation.Mergeability != test.wantMergeable {
-				t.Errorf("PullRequest = %+v", observation)
+			if observed.HeadSHA != fixture.SHA || observed.BaseRef != "main" ||
+				observed.State != test.wantState || observed.Mergeability != test.wantMergeable {
+				t.Errorf("PullRequest = %+v", observed)
 			}
-			if observation.BaseSHA != fixture.BaseSHA {
-				t.Errorf("pull request base SHA = %q, want %q", observation.BaseSHA, fixture.BaseSHA)
+			if observed.BaseSHA != fixture.BaseSHA {
+				t.Errorf("pull request base SHA = %q, want %q", observed.BaseSHA, fixture.BaseSHA)
 			}
-			if (observation.MergeCommit != nil) != test.wantProof {
-				t.Errorf("merge proof = %+v, want present %v", observation.MergeCommit, test.wantProof)
+			if (observed.MergeCommit != nil) != test.wantProof {
+				t.Errorf("merge proof = %+v, want present %v", observed.MergeCommit, test.wantProof)
 			}
 			if got := fake.Count("/repos/owner/repo/pulls/7"); got != 1 {
 				t.Errorf("%d pull request reads, want one", got)
@@ -202,13 +201,13 @@ func TestOpenMergeablePullRequestsNeedAValidTestMergeForTheCurrentRevisions(t *t
 				fake.Respond(commitPath, http.StatusOK, nil, test.commitBody)
 			}
 
-			observation, err := newTestClient(t, fake).PullRequest(t.Context(), "owner/repo", 7, installationID)
+			observed, err := newTestClient(t, fake).PullRequest(t.Context(), "owner/repo", 7, installationID)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if observation.State != githubmodel.PullRequestOpen || observation.Mergeability != githubmodel.MergeabilityUnknown ||
-				observation.MergeCommit != nil || observation.BaseSHA != fixture.BaseSHA {
-				t.Errorf("observation = %+v, want UNKNOWN without proof at current base %s", observation, fixture.BaseSHA)
+			if observed.State != observation.PullRequestOpen || observed.Mergeability != observation.MergeabilityUnknown ||
+				observed.MergeCommit != nil || observed.BaseSHA != fixture.BaseSHA {
+				t.Errorf("observation = %+v, want UNKNOWN without proof at current base %s", observed, fixture.BaseSHA)
 			}
 			if got := fake.Count(commitPath); got != test.wantCommitGet {
 				t.Errorf("test-merge reads = %d, want %d", got, test.wantCommitGet)
@@ -230,22 +229,22 @@ func TestOpenPullRequestUsesActualBaseRefInsteadOfPRBaseMetadata(t *testing.T) {
 			fake := fixture.NewFake(t)
 			fake.Respond("/repos/owner/repo/pulls/7", http.StatusOK, nil,
 				fixture.MergeablePullRequestBody("main", test.prBaseSHA, fixture.SHA, test.mergeable, testMergeCommitSHAIf(test.mergeable)))
-			observation, err := newTestClient(t, fake).PullRequest(t.Context(), "owner/repo", 7, installationID)
+			observed, err := newTestClient(t, fake).PullRequest(t.Context(), "owner/repo", 7, installationID)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if observation.BaseSHA != fixture.BaseSHA {
-				t.Errorf("base SHA = %q, want current branch tip %s rather than PR metadata %s", observation.BaseSHA, fixture.BaseSHA, test.prBaseSHA)
+			if observed.BaseSHA != fixture.BaseSHA {
+				t.Errorf("base SHA = %q, want current branch tip %s rather than PR metadata %s", observed.BaseSHA, fixture.BaseSHA, test.prBaseSHA)
 			}
-			want := githubmodel.Conflicting
+			want := observation.Conflicting
 			if test.mergeable == "true" {
-				want = githubmodel.Mergeable
+				want = observation.Mergeable
 			}
-			if observation.Mergeability != want {
-				t.Errorf("mergeability = %s, want %s", observation.Mergeability, want)
+			if observed.Mergeability != want {
+				t.Errorf("mergeability = %s, want %s", observed.Mergeability, want)
 			}
-			if (observation.MergeCommit != nil) != (test.mergeable == "true") {
-				t.Errorf("merge proof = %+v, want present %v", observation.MergeCommit, test.mergeable == "true")
+			if (observed.MergeCommit != nil) != (test.mergeable == "true") {
+				t.Errorf("merge proof = %+v, want present %v", observed.MergeCommit, test.mergeable == "true")
 			}
 		})
 	}
@@ -277,12 +276,12 @@ func TestOpenPullRequestWithoutCurrentBaseRefIsUnknownWithoutInventingASHA(t *te
 				fake.Respond("/repos/owner/repo/git/ref/heads/main", test.baseStatus, nil, "")
 			}
 
-			observation, err := newTestClient(t, fake).PullRequest(t.Context(), "owner/repo", 7, installationID)
+			observed, err := newTestClient(t, fake).PullRequest(t.Context(), "owner/repo", 7, installationID)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if observation.Mergeability != githubmodel.MergeabilityUnknown || observation.MergeCommit != nil || observation.BaseSHA != "" {
-				t.Errorf("observation = %+v, want UNKNOWN with no base SHA or proof", observation)
+			if observed.Mergeability != observation.MergeabilityUnknown || observed.MergeCommit != nil || observed.BaseSHA != "" {
+				t.Errorf("observation = %+v, want UNKNOWN with no base SHA or proof", observed)
 			}
 			if got := fake.Count("/repos/owner/repo/git/ref/heads/main"); got != test.wantRefReads {
 				t.Errorf("base ref reads = %d, want %d", got, test.wantRefReads)
@@ -318,12 +317,12 @@ func TestBaseRefIsReadAfterTheTestMergeAndFencesAMovingBase(t *testing.T) {
 		}
 	}
 
-	observation, err := newTestClient(t, fake).PullRequest(t.Context(), "owner/repo", 7, installationID)
+	observed, err := newTestClient(t, fake).PullRequest(t.Context(), "owner/repo", 7, installationID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if observation.BaseSHA != fixture.OtherBaseSHA || observation.Mergeability != githubmodel.MergeabilityUnknown || observation.MergeCommit != nil {
-		t.Errorf("observation = %+v, want UNKNOWN after base moved to %s", observation, fixture.OtherBaseSHA)
+	if observed.BaseSHA != fixture.OtherBaseSHA || observed.Mergeability != observation.MergeabilityUnknown || observed.MergeCommit != nil {
+		t.Errorf("observation = %+v, want UNKNOWN after base moved to %s", observed, fixture.OtherBaseSHA)
 	}
 	requests := fake.RequestURIs()
 	if len(requests) < 2 || !strings.HasSuffix(requests[len(requests)-2], "/commits/"+fixture.MergeCommitSHA) ||

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -151,9 +152,9 @@ func TestFreshRefreshesSkipTheGitHubLock(t *testing.T) {
 		}
 	}
 	prLease := statetest.Acquire(t, g.state, subject)
-	pr := githubmodel.PullRequestObservation{
+	pr := observation.PullRequest{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: strings.Repeat("b", 40),
-		State: githubmodel.PullRequestClosed, Mergeability: githubmodel.MergeabilityUnknown,
+		State: observation.PullRequestClosed, Mergeability: observation.MergeabilityUnknown,
 	}
 	if err := g.state.CompleteSubject(ctx, *prLease, base, githubstate.SubjectObservation{PullRequest: &pr}); err != nil {
 		t.Fatal(err)
@@ -204,9 +205,9 @@ func TestDeferredRefreshesSkipTheGitHubLock(t *testing.T) {
 	checks := githubstate.CommitRefreshKey{AppID: g.app, InstallationID: g.installation, Subject: subject, Event: githubmodel.EventCheckRun}
 	reviews := githubstate.ReviewRefreshKey{AppID: g.app, InstallationID: g.installation, Subject: subject}
 	prLease := statetest.Acquire(t, g.state, subject)
-	pr := githubmodel.PullRequestObservation{
+	pr := observation.PullRequest{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: strings.Repeat("b", 40),
-		State: githubmodel.PullRequestClosed, Mergeability: githubmodel.MergeabilityUnknown,
+		State: observation.PullRequestClosed, Mergeability: observation.MergeabilityUnknown,
 	}
 	if err := g.state.CompleteSubject(ctx, *prLease, base, githubstate.SubjectObservation{PullRequest: &pr}); err != nil {
 		t.Fatal(err)
@@ -291,7 +292,7 @@ func TestSubjectRefreshIsNotRecordedUnderAGrantThatMovedOn(t *testing.T) {
 	// The subject's lease died with the installation's event, and the fence it read under is no longer good.
 	statetest.RequireDeferred(t, g.state.CompleteSubject(t.Context(), *lease, base, githubstate.SubjectObservation{}))
 	lease = statetest.Acquire(t, g.state, subject)
-	statetest.RequireDeferred(t, g.state.CompleteSubject(t.Context(), *lease, base, githubstate.SubjectObservation{PullRequest: &githubmodel.PullRequestObservation{HeadSHA: commitA}}))
+	statetest.RequireDeferred(t, g.state.CompleteSubject(t.Context(), *lease, base, githubstate.SubjectObservation{PullRequest: &observation.PullRequest{HeadSHA: commitA}}))
 	if got := postgres.Count(t, g.db, `SELECT count(*) FROM github_subject_revision WHERE repository_id = $1`, g.repository); got != 0 {
 		t.Errorf("%d revisions recorded under a stale fence, want none", got)
 	}
@@ -303,12 +304,12 @@ func TestPullRequestObservationMayAdvanceItsSubjectGeneration(t *testing.T) {
 	base := statetest.Validate(t, g.state, g.access())
 	refresh := statetest.Acquire(t, g.state, subject)
 
-	observation := githubmodel.PullRequestObservation{
+	snapshot := observation.PullRequest{
 		BaseRef: "main", HeadSHA: commitA, BaseSHA: strings.Repeat("b", 40),
-		State: githubmodel.PullRequestClosed, Mergeability: githubmodel.MergeabilityUnknown,
+		State: observation.PullRequestClosed, Mergeability: observation.MergeabilityUnknown,
 	}
 	if err := g.state.CompleteSubject(t.Context(), *refresh, base, githubstate.SubjectObservation{
-		PullRequest: &observation,
+		PullRequest: &snapshot,
 	}); err != nil {
 		t.Fatalf("completing a changed pull request observation: %v", err)
 	}
@@ -441,7 +442,7 @@ func TestCommentRefreshFencesChangedAccessAndParents(t *testing.T) {
 		t.Fatalf("missing parent: %v, %v", claim, err)
 	}
 	parent := statetest.Acquire(t, g.state, subject)
-	pr := githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: strings.Repeat("b", 40), State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown}
+	pr := observation.PullRequest{BaseRef: "main", HeadSHA: commitA, BaseSHA: strings.Repeat("b", 40), State: observation.PullRequestOpen, Mergeability: observation.MergeabilityUnknown}
 	if err := g.state.CompleteSubject(ctx, *parent, fence, githubstate.SubjectObservation{PullRequest: &pr}); err != nil {
 		t.Fatal(err)
 	}
@@ -450,7 +451,7 @@ func TestCommentRefreshFencesChangedAccessAndParents(t *testing.T) {
 	key.Event = githubmodel.EventPullRequestReviewComment
 	other := statetest.Acquire(t, g.state, key)
 	at := time.Now().UTC()
-	comments := []githubmodel.CommentObservation{{ID: 1, CreatedAt: at, UpdatedAt: at, Body: "feedback"}}
+	comments := []observation.Comment{{ID: 1, CreatedAt: at, UpdatedAt: at, Body: "feedback"}}
 	postgres.Exec(t, g.db, `UPDATE github_subject SET generation = generation + 1`)
 	err := g.state.CompleteComments(ctx, *first, fence, time.Time{}, comments)
 	statetest.RequireDeferred(t, err)

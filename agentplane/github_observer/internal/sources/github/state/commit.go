@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
@@ -53,19 +54,19 @@ func (k CommitRefreshKey) validate() error {
 }
 
 type githubCheckRunEventPayload struct {
-	githubmodel.CheckRun
+	observation.CheckRun
 	ObservedAt time.Time `json:"observedAt"`
 }
 
 type githubCommitStatusEventPayload struct {
-	githubmodel.CommitStatus
+	observation.CommitStatus
 	ObservedAt time.Time `json:"observedAt"`
 }
 
 // observeGitHubCheckRun stores one native check-run state. Equal facts keep their first payload immutable;
 // changes append transitions, including a legitimate completed -> in_progress -> completed rerun.
-func observeGitHubCheckRun(ctx context.Context, tx transaction.Tx, appID, installationID int64, run githubmodel.CheckRun, at time.Time, position int64) (bool, error) {
-	run, err := githubmodel.NormalizeCheckRun(run)
+func observeGitHubCheckRun(ctx context.Context, tx transaction.Tx, appID, installationID int64, run observation.CheckRun, at time.Time, position int64) (bool, error) {
+	run, err := observation.NormalizeCheckRun(run)
 	if err != nil {
 		return false, err
 	}
@@ -74,8 +75,8 @@ func observeGitHubCheckRun(ctx context.Context, tx transaction.Tx, appID, instal
 }
 
 // observeGitHubCommitStatus stores the newest status row for its context. Older status IDs cannot replace it.
-func observeGitHubCommitStatus(ctx context.Context, tx transaction.Tx, appID, installationID int64, status githubmodel.CommitStatus, at time.Time, _ int64) (bool, error) {
-	status, err := githubmodel.NormalizeCommitStatus(status)
+func observeGitHubCommitStatus(ctx context.Context, tx transaction.Tx, appID, installationID int64, status observation.CommitStatus, at time.Time, _ int64) (bool, error) {
+	status, err := observation.NormalizeCommitStatus(status)
 	if err != nil {
 		return false, err
 	}

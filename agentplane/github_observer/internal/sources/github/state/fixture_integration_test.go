@@ -9,13 +9,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
-	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 )
@@ -67,8 +67,8 @@ func (g fixture) status(t *testing.T, subject githubstate.SubjectKey) githubstat
 	return status
 }
 
-func (g fixture) fork(offset int64) githubmodel.Repository {
-	return githubmodel.Repository{ID: g.repository + offset, Name: forkName}
+func (g fixture) fork(offset int64) observation.Repository {
+	return observation.Repository{ID: g.repository + offset, Name: forkName}
 }
 
 func (g fixture) invalidateInstallation(t *testing.T) {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
@@ -27,14 +28,14 @@ func (p *Provider) refreshCommitResource(ctx context.Context, key githubstate.Co
 
 // The lease pins the PR head. Read that SHA through the subscribed repository even on a cross-repository PR.
 func refreshCommitObservations[T any](ctx context.Context, p *Provider, key githubstate.CommitRefreshKey, lease githubstate.RefreshLease, base githubstate.AccessFence,
-	read func(context.Context, githubmodel.HeadRevision, int64) ([]T, error),
+	read func(context.Context, observation.HeadRevision, int64) ([]T, error),
 	complete func(context.Context, githubstate.RefreshLease, githubstate.AccessFence, []T) error,
 ) error {
 	name, err := p.state.RepositoryName(ctx, key.Subject.RepositoryID)
 	if err != nil {
 		return p.refreshFailed(ctx, lease, err)
 	}
-	revision := githubmodel.HeadRevision{Repository: githubmodel.Repository{ID: key.Subject.RepositoryID, Name: name}, SHA: lease.HeadSHA}
+	revision := observation.HeadRevision{Repository: observation.Repository{ID: key.Subject.RepositoryID, Name: name}, SHA: lease.HeadSHA}
 	observations, err := read(ctx, revision, key.InstallationID)
 	if err != nil {
 		return p.refreshFailed(ctx, lease, err)

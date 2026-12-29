@@ -1,0 +1,24 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "observation",
+    srcs = [
+        "comments.go",
+        "commit.go",
+        "mergeability.go",
+        "repository.go",
+        "reviews.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation",
+    visibility = ["//agentplane/github_observer:__subpackages__"],
+    deps = [
+        "//agentplane/subscriptions/github/model",
+        "//agentplane/subscriptions/model",
+    ],
+)
+
+go_test(
+    name = "observation_test",
+    srcs = ["observation_test.go"],
+    embed = [":observation"],
+)
