@@ -1,14 +1,9 @@
+import type {} from "./environment_display.fixture";
 import type { Page } from "playwright";
 import { expect } from "playwright/test";
 import { vi } from "vitest";
 import { desktop, visual } from "../../../../testing/frontend_visual/visual_page";
-import type { display } from "./environment_display_entry";
 
-declare global {
-  interface Window {
-    display: typeof display;
-  }
-}
 vi.setConfig({ testTimeout: 30000 });
 async function status(page: Page, name: string, preset?: string) {
   await page.evaluate(([name, preset]) => window.display.mountEnvironmentStatus(name, preset), [name, preset] as const);

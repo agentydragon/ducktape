@@ -10,7 +10,6 @@ typed_lint_sources(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["composer_entry.ts"],
     suite = "composer",
     title = "composer",
     deps = [

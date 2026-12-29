@@ -10,7 +10,6 @@ typed_lint_sources(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["authored_threads_entry.ts"],
     suite = "authored_threads",
     title = "authored threads",
     deps = [

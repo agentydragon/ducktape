@@ -70,4 +70,9 @@ export const rolloutsVisual: { mountApp: typeof mountApp; completedRollout(): vo
   reportedRollout: () => serveRollout("Reported session excerpt", reportedRows),
 };
 
-Object.assign(window, { rolloutsVisual });
+declare global {
+  interface Window {
+    rolloutsVisual: typeof rolloutsVisual;
+  }
+}
+window.rolloutsVisual = rolloutsVisual;

@@ -1,15 +1,10 @@
+import type {} from "./tool_run.fixture";
 import { expect } from "playwright/test";
 import type { Locator, Page } from "playwright";
 import { vi } from "vitest";
 import { inViewport, desktop, mobile, visual, waitForStable } from "../../../../testing/frontend_visual/visual_page";
 
 vi.setConfig({ testTimeout: 30000 });
-
-declare global {
-  interface Window {
-    mountToolRun(): void;
-  }
-}
 
 async function mountRun(page: Page) {
   await page.evaluate(() => window.mountToolRun());

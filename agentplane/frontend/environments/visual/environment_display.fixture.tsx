@@ -84,4 +84,9 @@ export const display = {
     );
   },
 };
-Object.assign(window, { display });
+declare global {
+  interface Window {
+    display: typeof display;
+  }
+}
+window.display = display;

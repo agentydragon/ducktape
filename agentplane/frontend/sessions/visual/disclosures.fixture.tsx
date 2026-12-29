@@ -253,4 +253,9 @@ function mountDisclosure(props: DisclosureVisualProps): void {
   mount(<DisclosureVisual {...props} />);
 }
 
-Object.assign(window, { mountDisclosure });
+declare global {
+  interface Window {
+    mountDisclosure(props: DisclosureVisualProps): void;
+  }
+}
+window.mountDisclosure = mountDisclosure;

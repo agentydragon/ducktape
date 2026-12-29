@@ -25,4 +25,9 @@ export function mountDebugHistory(scene: "failed" | "failedAfterContent" | "inte
     </ChronologicalDebugProvider>
   );
 }
-Object.assign(window, { mountDebugHistory });
+declare global {
+  interface Window {
+    mountDebugHistory: typeof mountDebugHistory;
+  }
+}
+window.mountDebugHistory = mountDebugHistory;

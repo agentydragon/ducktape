@@ -23,4 +23,9 @@ function mountToolRun() {
   );
 }
 
-Object.assign(window, { mountToolRun });
+declare global {
+  interface Window {
+    mountToolRun(): void;
+  }
+}
+window.mountToolRun = mountToolRun;

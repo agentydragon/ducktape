@@ -1,16 +1,10 @@
+import type { DisclosureVisualProps } from "./disclosures.fixture";
 import { vi } from "vitest";
 import { expect } from "playwright/test";
 import type { Page } from "playwright";
 import { mobile, visual, waitForStable } from "../../../../testing/frontend_visual/visual_page";
-import type { DisclosureVisualProps } from "./disclosures_entry";
 
 vi.setConfig({ testTimeout: 30000 });
-
-declare global {
-  interface Window {
-    mountDisclosure(props: DisclosureVisualProps): void;
-  }
-}
 
 const scroll = "[data-disclosure-demo-scroll]";
 const main = ".demo-main .ui-disclosure-item > .ui-disclosure-heading";

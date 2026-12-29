@@ -1,15 +1,10 @@
+import type {} from "./reasoning.fixture";
 import { expect } from "playwright/test";
 import type { Page } from "playwright";
 import { vi } from "vitest";
 import { desktop, mobile, visual } from "../../../../testing/frontend_visual/visual_page";
-import type { mountReasoning } from "./reasoning_entry";
 
 vi.setConfig({ testTimeout: 30000 });
-declare global {
-  interface Window {
-    mountReasoning: typeof mountReasoning;
-  }
-}
 
 const linked =
   "The [projection path](https://example.test/projection) may explain this result. I should **verify it** before " +
@@ -17,7 +12,7 @@ const linked =
   "source payload with its projected row before changing the client.";
 const previewSelector = ".transcript-step-preview .ui-markdown--single-line";
 
-async function mount(page: Page, steps: Parameters<typeof mountReasoning>[0]) {
+async function mount(page: Page, steps: Parameters<Window["mountReasoning"]>[0]) {
   await page.evaluate((steps) => window.mountReasoning(steps), steps);
   if (steps.length > 1) {
     await page

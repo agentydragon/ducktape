@@ -1,15 +1,10 @@
+import type {} from "./shell_calls.fixture";
 import { expect } from "playwright/test";
 import type { Locator, Page } from "playwright";
 import { vi } from "vitest";
 import { desktop, mobile, visual, waitForStable } from "../../../../testing/frontend_visual/visual_page";
-import type { mountShellCall } from "./shell_calls_entry";
 
 vi.setConfig({ testTimeout: 30000 });
-declare global {
-  interface Window {
-    mountShellCall: typeof mountShellCall;
-  }
-}
 
 async function focus(target: Locator) {
   await target.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }));
@@ -18,7 +13,7 @@ async function focus(target: Locator) {
   await expect(target).toBeInViewport({ ratio: 1 });
 }
 
-async function openCall(page: Page, step: Parameters<typeof mountShellCall>[0][number]) {
+async function openCall(page: Page, step: Parameters<Window["mountShellCall"]>[0][number]) {
   await page.evaluate((step) => window.mountShellCall([step]), step);
   const call = page.locator(".transcript-step-details").first();
   await expect(call).toBeVisible();

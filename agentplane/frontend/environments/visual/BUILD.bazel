@@ -10,7 +10,6 @@ typed_lint_sources(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["environment_display_entry.tsx"],
     suite = "environment_display",
     title = "environment display",
     deps = [
@@ -40,7 +39,6 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["environment_identity.fixture.ts"],
     suite = "environment_identity",
     title = "environment identity",
     deps = [
@@ -50,21 +48,18 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["volumes.fixture.ts"],
     suite = "volumes",
     title = "volumes",
     deps = ["//agentplane/frontend/testing:visual_app"],
 )
 
 agentplane_ts_visual_test(
-    srcs = ["environment_resources.fixture.ts"],
     suite = "environment_resources",
     title = "environment resources",
     deps = ["//agentplane/frontend/testing:visual_app"],
 )
 
 agentplane_ts_visual_test(
-    srcs = ["environment_inventory.fixture.ts"],
     suite = "environment_inventory",
     title = "environment inventory",
     deps = [
@@ -74,7 +69,6 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["environment_launch.fixture.ts"],
     suite = "environment_launch",
     title = "environment launch",
     deps = [

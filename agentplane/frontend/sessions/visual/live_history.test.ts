@@ -1,9 +1,9 @@
+import type {} from "./live_history.fixture";
 import { expect } from "playwright/test";
 import type { Page } from "playwright";
 import { vi } from "vitest";
 import { visual, desktop, mobile } from "../../../../testing/frontend_visual/visual_page";
 import { RUNNING_SESSION } from "../testing/session_ids";
-import type * as fixtures from "../../testing/app_fixtures";
 
 import {
   scrollIntoToolOutput,
@@ -19,11 +19,6 @@ import {
   holdingStill,
 } from "./history_gestures";
 
-declare global {
-  interface Window {
-    liveHistoryVisual: typeof fixtures;
-  }
-}
 vi.setConfig({ testTimeout: 90000 });
 const smallMobile = { ...mobile, width: 360, height: 650 };
 async function appendToolCall(live: LiveControls, name: string) {

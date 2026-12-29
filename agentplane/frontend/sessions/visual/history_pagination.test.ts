@@ -1,9 +1,9 @@
+import type {} from "./history_pagination.fixture";
 import { expect } from "playwright/test";
 import type { Page, Locator } from "playwright";
 import { vi } from "vitest";
 import { appMount, visual, desktop, mobile } from "../../../../testing/frontend_visual/visual_page";
 import { RUNNING_SESSION } from "../testing/session_ids";
-import type * as fixtures from "../../testing/app_fixtures";
 
 import {
   wheel,
@@ -14,11 +14,6 @@ import {
   captureReadingAnchor,
 } from "./history_gestures";
 
-declare global {
-  interface Window {
-    historyPaginationVisual: typeof fixtures;
-  }
-}
 vi.setConfig({ testTimeout: 90000 });
 const touch = { ...mobile, hasTouch: true };
 const mount = appMount((route) => window.historyPaginationVisual.mountApp(route));

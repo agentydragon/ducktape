@@ -10,7 +10,6 @@ typed_lint_sources(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["connections.fixture.ts"],
     suite = "connections",
     title = "connections",
     deps = ["//agentplane/frontend/testing:visual_app"],

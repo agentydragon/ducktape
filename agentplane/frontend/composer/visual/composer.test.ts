@@ -1,14 +1,9 @@
+import type {} from "./composer.fixture";
 import { expect } from "playwright/test";
 import { vi } from "vitest";
 import { appMount, visual } from "../../../../testing/frontend_visual/visual_page";
 import { IDLE_SESSION, RUNNING_SESSION } from "../../sessions/testing/session_ids";
-import type * as fixtures from "../../testing/app_fixtures";
 
-declare global {
-  interface Window {
-    composerVisual: typeof fixtures;
-  }
-}
 vi.setConfig({ testTimeout: 90000 });
 
 const mount = appMount((route) => window.composerVisual.mountApp(route));

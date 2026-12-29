@@ -13,4 +13,9 @@ export function mountShellCall(steps: (ShellCallFixtureName | "reasoning")[]): v
     />
   );
 }
-Object.assign(window, { mountShellCall });
+declare global {
+  interface Window {
+    mountShellCall: typeof mountShellCall;
+  }
+}
+window.mountShellCall = mountShellCall;

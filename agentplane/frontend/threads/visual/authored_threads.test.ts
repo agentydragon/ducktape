@@ -1,15 +1,10 @@
+import type {} from "./authored_threads.fixture";
 import { expect } from "playwright/test";
 import type { Page } from "playwright";
 import { vi } from "vitest";
 import { appMount, visual, desktop, mobile } from "../../../../testing/frontend_visual/visual_page";
 import { IDLE_SESSION, RUNNING_SESSION } from "../../sessions/testing/session_ids";
-import type * as fixtures from "../../testing/app_fixtures";
 
-declare global {
-  interface Window {
-    authoredThreadsVisual: typeof fixtures;
-  }
-}
 vi.setConfig({ testTimeout: 90000 });
 const touch = { ...mobile, hasTouch: true };
 const mount = appMount((route) => window.authoredThreadsVisual.mountApp(route));

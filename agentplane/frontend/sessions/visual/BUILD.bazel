@@ -36,7 +36,6 @@ ts_library(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["messages_entry.tsx"],
     suite = "messages",
     title = "message rows",
     deps = [
@@ -55,7 +54,6 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["reasoning_entry.tsx"],
     suite = "reasoning",
     title = "reasoning rows",
     deps = [
@@ -68,7 +66,6 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["shell_calls_entry.tsx"],
     suite = "shell_calls",
     title = "shell calls",
     deps = [
@@ -82,7 +79,6 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["tool_run_entry.tsx"],
     suite = "tool_run",
     title = "tool run",
     deps = [
@@ -97,7 +93,6 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["debug_history_entry.tsx"],
     suite = "debug_history",
     title = "debug history",
     deps = [
@@ -127,7 +122,6 @@ ts_library(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["command_delivery.fixture.ts"],
     suite = "command_delivery",
     title = "history",
     deps = [
@@ -144,7 +138,6 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["history_connection.fixture.ts"],
     suite = "history_connection",
     title = "history",
     deps = [
@@ -154,7 +147,6 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["disclosures_entry.tsx"],
     suite = "disclosures",
     title = "disclosure layout",
     deps = [
@@ -168,7 +160,6 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["session_archive.fixture.ts"],
     suite = "session_archive",
     title = "session archive",
     deps = [
@@ -178,7 +169,6 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["session_inventory.fixture.ts"],
     suite = "session_inventory",
     title = "session inventory",
     deps = [
@@ -190,7 +180,6 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["session_dispatcher.fixture.ts"],
     suite = "session_dispatcher",
     title = "session dispatcher",
     deps = [
@@ -203,7 +192,6 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["session_scenes_entry.ts"],
     suite = "session_scenes",
     title = "session scenes",
     deps = [
@@ -213,7 +201,6 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["session_history_entry.ts"],
     suite = "session_history",
     title = "session history",
     deps = [
@@ -223,7 +210,6 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["rollouts_entry.ts"],
     suite = "rollouts",
     title = "rollouts",
     deps = [
@@ -246,7 +232,6 @@ ts_library(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["live_history_entry.ts"],
     suite = "live_history",
     title = "live history",
     deps = [
@@ -258,7 +243,6 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["history_pagination_entry.ts"],
     suite = "history_pagination",
     title = "history pagination",
     deps = [
@@ -270,7 +254,6 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["history_layout_entry.ts"],
     suite = "history_layout",
     title = "history layout",
     deps = [

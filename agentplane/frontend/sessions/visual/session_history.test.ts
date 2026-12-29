@@ -1,3 +1,4 @@
+import type {} from "./session_history.fixture";
 import { expect } from "playwright/test";
 import type { Page } from "playwright";
 import { vi } from "vitest";
@@ -11,14 +12,7 @@ import {
   waitForStable,
 } from "../../../../testing/frontend_visual/visual_page";
 import { IDLE_SESSION, RUNNING_SESSION, UNNAMED_STOPPED_SESSION } from "../testing/session_ids";
-import type * as fixtures from "../../testing/app_fixtures";
 
-declare global {
-  interface Window {
-    startSwitchProbe(): () => Record<string, number>[];
-    sessionHistoryVisual: typeof fixtures;
-  }
-}
 vi.setConfig({ testTimeout: 90000 });
 const mount = appMount((route) => window.sessionHistoryVisual.mountApp(route));
 async function expandToolSteps(page: Page) {

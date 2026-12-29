@@ -10,7 +10,6 @@ typed_lint_sources(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["navigation_entry.ts"],
     suite = "navigation",
     title = "navigation",
     deps = [

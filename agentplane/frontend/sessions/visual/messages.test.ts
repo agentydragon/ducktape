@@ -1,17 +1,12 @@
+import type {} from "./messages.fixture";
 import { expect } from "playwright/test";
 import type { Page, Locator } from "playwright";
 import { vi } from "vitest";
 import { desktop, mobile, visual, waitForStable } from "../../../../testing/frontend_visual/visual_page";
-import type { mountMessage } from "./messages_entry";
 
 vi.setConfig({ testTimeout: 30000 });
-declare global {
-  interface Window {
-    mountMessage: typeof mountMessage;
-  }
-}
 
-async function mount(page: Page, props: Parameters<typeof mountMessage>[0]) {
+async function mount(page: Page, props: Parameters<Window["mountMessage"]>[0]) {
   await page.evaluate((props) => window.mountMessage(props), props);
   return page.getByTestId("history-row-frame");
 }

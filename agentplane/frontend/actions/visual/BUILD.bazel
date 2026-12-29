@@ -99,14 +99,12 @@ agentplane_visual_bundle(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["action_presentation.fixture.ts"],
     suite = "action_presentation",
     title = "action presentation",
     deps = ["//agentplane/frontend/testing:visual_app"],
 )
 
 agentplane_ts_visual_test(
-    srcs = ["action_approvals.fixture.ts"],
     suite = "action_approvals",
     title = "action approvals",
     deps = [
@@ -116,7 +114,6 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["action_audit.fixture.ts"],
     suite = "action_audit",
     title = "action audit",
     deps = [
@@ -126,7 +123,6 @@ agentplane_ts_visual_test(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["mcp_servers.fixture.ts"],
     suite = "mcp_servers",
     title = "mcp servers",
     deps = ["//agentplane/frontend/testing:visual_app"],

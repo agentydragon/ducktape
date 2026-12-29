@@ -1,3 +1,4 @@
+import type {} from "./rollouts.fixture";
 import { expect } from "playwright/test";
 import type { Page } from "playwright";
 import { vi } from "vitest";
@@ -11,13 +12,7 @@ import {
   waitForStable,
 } from "../../../../testing/frontend_visual/visual_page";
 import { IDLE_SESSION } from "../testing/session_ids";
-import type { rolloutsVisual } from "./rollouts_entry";
 
-declare global {
-  interface Window {
-    rolloutsVisual: typeof rolloutsVisual;
-  }
-}
 vi.setConfig({ testTimeout: 90000 });
 const mount = appMount((route) => window.rolloutsVisual.mountApp(route));
 async function rolloutGeometry(page: Page, diagnostics: Diagnostics, state: string) {

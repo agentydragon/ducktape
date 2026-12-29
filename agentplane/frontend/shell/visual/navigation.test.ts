@@ -1,4 +1,5 @@
 /// <reference types="node" />
+import type {} from "./navigation.fixture";
 import { readFileSync } from "node:fs";
 import { expect } from "playwright/test";
 import type { Page } from "playwright";
@@ -12,13 +13,7 @@ import {
   type Capture,
 } from "../../../../testing/frontend_visual/visual_page";
 import { IDLE_SESSION, RUNNING_SESSION } from "../../sessions/testing/session_ids";
-import type * as fixtures from "../../testing/app_fixtures";
 
-declare global {
-  interface Window {
-    navigationVisual: typeof fixtures;
-  }
-}
 vi.setConfig({ testTimeout: 90000 });
 const smallMobile = { ...mobile, width: 360, height: 650 };
 const touch = { ...mobile, hasTouch: true };

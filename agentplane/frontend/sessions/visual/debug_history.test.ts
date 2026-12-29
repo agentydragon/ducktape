@@ -1,14 +1,9 @@
+import type {} from "./debug_history.fixture";
 import type { Locator } from "playwright";
 import { expect } from "playwright/test";
 import { vi } from "vitest";
 import { desktop, mobile, visual } from "../../../../testing/frontend_visual/visual_page";
-import type { mountDebugHistory } from "./debug_history_entry";
 
-declare global {
-  interface Window {
-    mountDebugHistory: typeof mountDebugHistory;
-  }
-}
 vi.setConfig({ testTimeout: 30000 });
 async function expandObservation(drawer: Locator, cursor: number, kind: string, content: string) {
   const row = drawer.locator(`[data-debug-observation="${cursor}"]`);
@@ -22,7 +17,7 @@ function drawerTest(
   name: string,
   viewport: typeof desktop | "both",
   height: number,
-  scene: Parameters<typeof mountDebugHistory>[0],
+  scene: Parameters<Window["mountDebugHistory"]>[0],
   check: (drawer: Locator) => Promise<void>
 ) {
   visual("test_debug_history_" + name, viewport, async (page, capture, { width }) => {

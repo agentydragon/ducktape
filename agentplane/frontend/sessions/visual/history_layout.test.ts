@@ -1,17 +1,12 @@
+import type {} from "./history_layout.fixture";
 import { expect } from "playwright/test";
 import type { Page, Locator } from "playwright";
 import { vi } from "vitest";
 import { appMount, visual, desktop, mobile } from "../../../../testing/frontend_visual/visual_page";
 import { IDLE_SESSION } from "../testing/session_ids";
-import type * as fixtures from "../../testing/app_fixtures";
 
 import { scrollIntoToolOutput, toolCallIn, readAt, wheel, frames, holdingStill } from "./history_gestures";
 
-declare global {
-  interface Window {
-    historyLayoutVisual: typeof fixtures;
-  }
-}
 vi.setConfig({ testTimeout: 90000 });
 const mount = appMount((route) => window.historyLayoutVisual.mountApp(route));
 async function summaryLabelLeft(heading: Locator) {

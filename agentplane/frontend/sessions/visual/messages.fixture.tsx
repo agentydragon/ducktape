@@ -35,4 +35,9 @@ export function mountMessage({
   mount(<HistoryRowVisual entities={[message]} bodies={new Map([[`test-entity-1:${field}`, text]])} />);
 }
 
-Object.assign(window, { mountMessage });
+declare global {
+  interface Window {
+    mountMessage: typeof mountMessage;
+  }
+}
+window.mountMessage = mountMessage;

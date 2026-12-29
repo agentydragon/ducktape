@@ -12,14 +12,12 @@ typed_lint_sources(
 )
 
 agentplane_ts_visual_test(
-    srcs = ["policy_bindings.fixture.ts"],
     suite = "policy_bindings",
     title = "policy bindings",
     deps = ["//agentplane/frontend/testing:visual_app"],
 )
 
 agentplane_ts_visual_test(
-    srcs = ["policy_inventory.fixture.ts"],
     suite = "policy_inventory",
     title = "policy inventory",
     deps = [

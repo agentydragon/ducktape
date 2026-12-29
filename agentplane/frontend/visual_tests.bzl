@@ -24,20 +24,19 @@ def agentplane_visual_bundle(name, entry_point, output_dir, deps):
     native.filegroup(name = name + "_js", testonly = True, srcs = [script])
     native.filegroup(name = name + "_css", testonly = True, srcs = [stylesheet])
 
-def agentplane_ts_visual_test(suite, title, srcs, deps):
+def agentplane_ts_visual_test(suite, title, deps):
     """Pair a Vitest spec with a browser fixture and the common HTML shell."""
     ts_library(
-        name = suite + "_entry",
-        srcs = srcs,
+        name = suite + "_fixture",
+        srcs = native.glob([suite + ".fixture.ts*"], allow_empty = False),
         tsconfig = "//agentplane/frontend:tsconfig",
         deps = deps,
     )
-    entry = suite + ".fixture.js" if ".fixture." in srcs[0] else suite + "_entry.js"
     agentplane_visual_bundle(
         name = suite + "_bundle",
-        entry_point = entry,
+        entry_point = suite + ".fixture.js",
         output_dir = suite,
-        deps = [":" + suite + "_entry"],
+        deps = [":" + suite + "_fixture"],
     )
     copy_file(
         name = suite + "_index",
@@ -51,5 +50,5 @@ def agentplane_ts_visual_test(suite, title, srcs, deps):
         harness = ":" + suite + "_index",
         test_rule = agentplane_vitest_test,
         title = "Agentplane: " + title,
-        deps = [":" + suite + "_entry"],
+        deps = [":" + suite + "_fixture"],
     )

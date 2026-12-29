@@ -1,14 +1,9 @@
+import type {} from "./session_scenes.fixture";
 import { expect } from "playwright/test";
 import { vi } from "vitest";
 import { appMount, visual, desktop, mobile } from "../../../../testing/frontend_visual/visual_page";
 import { IDLE_SESSION, RUNNING_SESSION, UNNAMED_STOPPED_SESSION } from "../testing/session_ids";
-import type * as fixtures from "../../testing/app_fixtures";
 
-declare global {
-  interface Window {
-    sessionScenesVisual: typeof fixtures;
-  }
-}
 vi.setConfig({ testTimeout: 90000 });
 const mount = appMount((route) => window.sessionScenesVisual.mountApp(route));
 visual("test_session_recovery_messages", "both", async (page, capture) => {
