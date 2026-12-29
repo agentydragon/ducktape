@@ -28,6 +28,7 @@ go_library(
         "//agentplane/net/listener",
         "//agentplane/net/peertls",
         "//agentplane/observability",
+        "//agentplane/observability/otelsetup",
         "//agentplane/protosettings",
         "@com_github_spiffe_go_spiffe_v2//spiffeid",
         "@org_golang_google_grpc//:grpc",
