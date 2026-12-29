@@ -27,8 +27,8 @@ async def _create_agent(client: Client, *, environment_uid: str = "00000000-0000
     await Agent.create(
         client,
         create_autospec(SessionDispatcherClient, instance=True),
-        sandbox=environment_service_pb2.EnvironmentDescriptor(
-            name="test-sandbox", uid=environment_uid, identity_uid="test-identity-uid"
+        environment=environment_service_pb2.EnvironmentDescriptor(
+            name="test-environment", uid=environment_uid, identity_uid="test-identity-uid"
         ),
         harness=session_pb2.HARNESS_CODEX,
         model="test-model",
@@ -296,7 +296,7 @@ async def test_credentials_turn_cancels_model_wait_when_collection_fails() -> No
 @pytest.mark.parametrize(
     ("tool_succeeded", "tool_output"),
     [
-        (True, 'Output:\n{"identity":{"name":"sandbox"}}'),
+        (True, 'Output:\n{"identity":{"name":"environment"}}'),
         (False, 'Exit code: 3\n{"error":{"code":"UNAVAILABLE","message":"egress rules unavailable"}}'),
     ],
 )
@@ -326,7 +326,7 @@ async def test_run_preserves_tool_outcome_on_completed_turn(tool_succeeded: bool
     assert turn.tool_outputs == [tool_output]
     command = "agentplane --json egress rules"
     if tool_succeeded:
-        assert turn.shell_json(command) == {"identity": {"name": "sandbox"}}
+        assert turn.shell_json(command) == {"identity": {"name": "environment"}}
     else:
         with pytest.raises(AssertionError, match=r"egress rules.*failed") as caught:
             turn.shell_json(command)

@@ -36,17 +36,17 @@ def executor() -> Executor:
 
 
 @pytest.mark.scripted_model
-async def test_two_harness_threads_keep_their_context_after_sandbox_suspend_resume(
+async def test_two_harness_sessions_keep_their_context_after_environment_suspend_resume(
     cluster: Cluster,
     client: Client,
     dispatcher: SessionDispatcherClient,
-    sandbox: Environments,
+    environments: Environments,
     scripted: ScriptedUpstream,
     executor: Executor,
 ) -> None:
     async with environment_harness_host(cluster) as control:
-        await suspend_resume.two_harness_threads_keep_their_context_after_sandbox_suspend_resume(
-            cluster, client, dispatcher, control, sandbox, scripted, executor
+        await suspend_resume.two_harness_sessions_keep_their_context_after_environment_suspend_resume(
+            cluster, client, dispatcher, control, environments, scripted, executor
         )
 
 

@@ -53,7 +53,7 @@ measured cache trials. Open experiments and revival gates live in the
 [comparison plan](plans/vm_fixture_comparison.md).
 
 `test_vm_tcg`, `test_vm_manual`, `test_vm_oom`, `test_vm_kvm` and `test_vm_profile` carry the `manual` tag. The staging check
-[`test_thread_latency`](suites/live/test_thread_latency.py) carries both `manual` and `no-remote-exec`.
+[`test_session_latency`](suites/live/test_session_latency.py) carries both `manual` and `no-remote-exec`.
 See the [live-test instructions](#running-live).
 
 Pod, MCP Actions, and VM harness cases use the same bounded batch runner. Pytest selection determines
@@ -279,13 +279,13 @@ test -n "${AGENTPLANE_SYSTEM_TEST_TOKEN:-}"
 The caller-supplied token must not be printed or saved. A Bazel module-loading failure is a caller's
 Bazel/repository-rule issue, not a staging failure.
 
-Run a staging thread-latency check with:
+Run a staging Session latency check with:
 
 ```bash
-bazelisk test //agentplane/system_tests/suites/live:test_thread_latency --test_output=streamed --test_arg=-s
+bazelisk test //agentplane/system_tests/suites/live:test_session_latency --test_output=streamed --test_arg=-s
 ```
 
-`test_thread_latency` times a model turn and the cold and warm reads used to open its thread; its
+`test_session_latency` times a model turn and the cold and warm reads used to open its Session view; its
 module docstring defines the stages and limits. The test writes evidence under `test.outputs/`.
 A rerun replaces local outputs, so save evidence first if needed.
 

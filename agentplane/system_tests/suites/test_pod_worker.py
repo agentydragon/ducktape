@@ -58,21 +58,21 @@ async def test_worker_reuse_and_fresh_case_ownership(monkeypatch: pytest.MonkeyP
 
     async def reused(worker: Worker) -> None:
         nonlocal original
-        async with worker.reused_sandbox() as case:
+        async with worker.reused_environment() as case:
             if original is None:
-                original = case.sandbox
-            assert case.sandbox is original
+                original = case.environment
+            assert case.environment is original
 
     async def fresh(worker: Worker) -> None:
-        async with worker.fresh_sandboxes() as case:
+        async with worker.fresh_environments() as case:
             assert original is not None
             assert original.uid in deleted
-            await case.sandboxes("fresh")
+            await case.environments("fresh")
 
     async def after(worker: Worker) -> None:
-        async with worker.reused_sandbox() as case:
+        async with worker.reused_environment() as case:
             assert original is not None
-            assert case.sandbox.uid != original.uid
+            assert case.environment.uid != original.uid
 
     cases = {
         "first": Case("first", reused),
