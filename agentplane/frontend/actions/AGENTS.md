@@ -35,3 +35,17 @@
   materially change access or exposure. A Calendar event list can leave its date window under
   disclosure when the card makes the broader read clear. Give changes to scope or side effects
   the scrutiny their consequences warrant, even when the primary operation is a read.
+
+## Native RPC renderers
+
+- One small renderer per Action, typed on its request and response messages: `rpcRead` or `rpcCall`
+  with the method descriptor, and one typed notification function per RPC. Write each card and
+  notification as plain text for that Action. No shared formatter that picks fields by name, infers
+  display from field types, or glues looked-up strings onto a title table. An Action without a
+  known schema falls back to the recorded-JSON view.
+- Enum labels are written per value (a `Record<Enum, string>` or a `switch`), or the raw enum value
+  name. Never derive display text from enum value names.
+- Say what the agent reads or changes, not how it sorts, filters, limits or pages a read. Those
+  arguments stay in full review's Raw view.
+- Custom renderers only need to handle fresh calls. After a proto or renderer change, older Action
+  requests may fall back to recorded JSON. That is fine: add no compatibility code for them.
