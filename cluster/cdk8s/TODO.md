@@ -78,7 +78,7 @@ new peer registry.
 ## Watch GitHub secret inputs declaratively (deferred)
 
 Keep the current polling and Attic rotator Workspace notification for now.
-The deployed provider-opentofu v1.1.10 defaults to a 10-minute poll interval
+The deployed provider-opentofu v1.2.0 defaults to a 10-minute poll interval
 with plus-or-minus one minute of jitter, so unrelated Secret changes normally
 propagate on the next poll, plus OpenTofu execution time.
 
