@@ -9,7 +9,7 @@ changes generated accessors.
 
 - **[SandboxIncarnationChanged](../env/api/executor.proto), tag 1.**
   [Runtime](../env/runtime/internal/coordinator/forward.go) and
-  [Runtime Gateway](../controlplane/environments/runtimeproxy/executor.go) attach this status
+  [Runtime Gateway](../controlplane/environments/runtimeproxy/forwarding/executor.go) attach this status
   detail. The [sampler](../sampler/internal/executor/transport/incarnation_fence.go)
   compares it with the destination UID before rebinding. Keep the message's full
   name: changing it also changes the type URL inside the gRPC status.

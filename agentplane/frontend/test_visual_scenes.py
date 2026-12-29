@@ -312,7 +312,7 @@ async def test_skeleton_rows_are_as_tall_as_loaded_rows(
 
 @DESKTOP_AND_MOBILE
 async def test_environments(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.build(Scene.ADD_SUSPENDED_ENVIRONMENTES)
+    await app.build(Scene.ADD_SUSPENDED_ENVIRONMENTS)
     await app.mount_app("/environments")
     await view.page.wait_for_selector('[aria-label="Wake on message for ready-environment"]', state="attached")
     await view.capture(target=view.page.locator("#app"))
@@ -335,7 +335,7 @@ async def test_environment_setting_change_in_flight(view: VisualPage, app: Agent
 
 @DESKTOP_AND_MOBILE
 async def test_runtime_assignment_inventory(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.build(Scene.ADD_SUSPENDED_ENVIRONMENTES)
+    await app.build(Scene.ADD_SUSPENDED_ENVIRONMENTS)
     await app.mount_app("/environments")
     section = view.page.locator('[aria-labelledby="runtime-assignments-title"]')
     table = section.get_by_role("table", name="Runtime assignments")
@@ -398,7 +398,7 @@ async def test_create_session_disabled_tooltip(
 
 @DESKTOP_AND_MOBILE
 async def test_environment_create_session_suspended(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.build(Scene.ADD_SUSPENDED_ENVIRONMENTES)
+    await app.build(Scene.ADD_SUSPENDED_ENVIRONMENTS)
     await app.mount_app("/environments/idle-suspended-environment")
     await expect(view.page.get_by_text("Creating a session will wake the Environment.", exact=False)).to_be_visible()
     await view.page.get_by_role("button", name="New session", exact=True).click()
@@ -409,7 +409,7 @@ async def test_environment_create_session_suspended(view: VisualPage, app: Agent
 
 @DESKTOP_AND_MOBILE
 async def test_environment_status_idle_suspended(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
-    await app.build(Scene.ADD_SUSPENDED_ENVIRONMENTES)
+    await app.build(Scene.ADD_SUSPENDED_ENVIRONMENTS)
     await app.mount_environment_status("idle-suspended-environment", width=routed_content_width(viewport))
     minutes = view.page.get_by_label("Idle suspend minutes for idle-suspended-environment")
     await expect(minutes).to_have_value("30")

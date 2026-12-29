@@ -7,12 +7,11 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
-
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentreader"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeproxy/forwarding"
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -37,7 +36,7 @@ const (
 )
 
 type environmentView struct {
-	identity    *environmentreader.Identity
+	identity    *identitypb.EnvironmentTarget
 	phase       string
 	incarnation *environmentapi.Incarnation
 }
@@ -45,68 +44,23 @@ type environmentView struct {
 // environmentResolver reads current Environment records and checks the corresponding
 // workloads only while the Kubernetes informer cache is healthy.
 type environmentResolver struct {
-	namespace    string
-	rows         *recordstore.Store
-	environments *environmentreader.Reader
-	objects      client.Reader
-	health       *watchhealth.Health
+	namespace string
+	rows      *recordstore.Store
+	objects   client.Reader
+	health    *watchhealth.Health
 }
 
-func newEnvironmentResolver(namespace string, objects client.Reader, rows *recordstore.Store, health *watchhealth.Health, identities auth.IdentityUIDReader) (*environmentResolver, error) {
+func newEnvironmentResolver(namespace string, objects client.Reader, rows *recordstore.Store, health *watchhealth.Health) (*environmentResolver, error) {
 	if health == nil || rows == nil || objects == nil {
 		return nil, fmt.Errorf("Kubernetes cache, health and Environment records are required")
 	}
-	environments, err := environmentreader.New(namespace, rows, identities)
-	if err != nil {
-		return nil, err
-	}
-	return &environmentResolver{namespace: namespace, rows: rows, environments: environments, objects: objects, health: health}, nil
+	return &environmentResolver{namespace: namespace, rows: rows, objects: objects, health: health}, nil
 }
 
-func routingView(view environmentreader.View) environmentView {
-	return environmentView{identity: view.Identity, phase: environmentPhase(view.Resource), incarnation: view.Resource.Status.Incarnation}
-}
-
-func unavailable(err error) error {
-	if err == nil {
-		return nil
-	}
-	if rpcStatus, ok := status.FromError(err); ok && rpcStatus.Code() != codes.Unknown {
-		return err
-	}
-	return status.Error(codes.Unavailable, "Environment or Environment Runtime routing is unavailable")
-}
-
-type executionEnvironmentUnavailableError struct {
-	state executorpb.ExecutionEnvironmentFailure_State
-	code  codes.Code
-	msg   string
-}
-
-func (e *executionEnvironmentUnavailableError) Error() string { return e.msg }
-
-func (e *executionEnvironmentUnavailableError) GRPCStatus() *status.Status {
-	return status.New(e.code, e.msg)
-}
-
-func environmentUnavailable(state executorpb.ExecutionEnvironmentFailure_State) *executionEnvironmentUnavailableError {
-	switch state {
-	case executorpb.ExecutionEnvironmentFailure_STATE_SUSPENDED,
-		executorpb.ExecutionEnvironmentFailure_STATE_STARTING,
-		executorpb.ExecutionEnvironmentFailure_STATE_NOT_READY:
-		return &executionEnvironmentUnavailableError{
-			state: state, code: codes.Unavailable, msg: "destination unavailable; no offline admission",
-		}
-	case executorpb.ExecutionEnvironmentFailure_STATE_QUIESCING:
-		return &executionEnvironmentUnavailableError{
-			state: state, code: codes.FailedPrecondition, msg: "Environment Runtime or Environment state refused the request",
-		}
-	case executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE:
-		return &executionEnvironmentUnavailableError{
-			state: state, code: codes.Unavailable, msg: "Environment Runtime control route is unavailable",
-		}
-	default:
-		return nil
+func routingView(record *environmentapi.Environment) environmentView {
+	return environmentView{
+		identity: &identitypb.EnvironmentTarget{Namespace: record.Namespace, Name: record.Name, Uid: string(record.UID)},
+		phase:    environmentPhase(record), incarnation: record.Status.Incarnation,
 	}
 }
 
@@ -169,7 +123,7 @@ func (r *environmentResolver) record(ctx context.Context, environmentUID string)
 }
 
 func (r *environmentResolver) readyDestination(ctx context.Context, record *environmentapi.Environment, writes, allowSuspending bool) (environmentView, error) {
-	view := routingView(environmentreader.View{Identity: &environmentreader.Identity{Namespace: record.Namespace, Name: record.Name, Uid: string(record.UID)}, Resource: record})
+	view := routingView(record)
 	span := trace.SpanFromContext(ctx)
 	span.SetAttributes(
 		attribute.String("sandbox.phase", view.phase),
@@ -179,24 +133,24 @@ func (r *environmentResolver) readyDestination(ctx context.Context, record *envi
 		span.SetAttributes(attribute.String("sandbox.incarnation_uid", view.incarnation.UID))
 	}
 	if view.phase == modeSuspended || view.phase == phaseSuspend && !allowSuspending {
-		return environmentView{}, environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_SUSPENDED)
+		return environmentView{}, forwarding.EnvironmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_SUSPENDED)
 	}
 	if view.phase == phaseCreate {
-		return environmentView{}, environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_STARTING)
+		return environmentView{}, forwarding.EnvironmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_STARTING)
 	}
 	if view.phase == phaseTearDown || writes && view.phase == phaseQuiescing {
-		return environmentView{}, environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_QUIESCING)
+		return environmentView{}, forwarding.EnvironmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_QUIESCING)
 	}
 	if view.phase != phaseRunning && view.phase != phaseQuiescing && !(allowSuspending && view.phase == phaseSuspend) {
 		return environmentView{}, status.Error(codes.Unavailable, "destination unavailable; no offline admission")
 	}
 	if view.incarnation == nil {
-		return environmentView{}, environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_STARTING)
+		return environmentView{}, forwarding.EnvironmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_STARTING)
 	}
 	var pod corev1.Pod
 	err := r.objects.Get(ctx, client.ObjectKey{Namespace: r.namespace, Name: view.incarnation.Name}, &pod)
 	if apierrors.IsNotFound(err) {
-		return environmentView{}, environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_NOT_READY)
+		return environmentView{}, forwarding.EnvironmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_NOT_READY)
 	}
 	if err != nil {
 		return environmentView{}, fmt.Errorf("read Environment Runtime Pod: %w", err)
@@ -204,7 +158,7 @@ func (r *environmentResolver) readyDestination(ctx context.Context, record *envi
 	podReady := podIsReadyForEnvironment(&pod, view)
 	span.SetAttributes(attribute.Bool("runtime.proxy.pod_ready", podReady))
 	if !podReady {
-		return environmentView{}, environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_NOT_READY)
+		return environmentView{}, forwarding.EnvironmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_NOT_READY)
 	}
 	return view, nil
 }

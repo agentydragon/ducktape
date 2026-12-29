@@ -13,7 +13,11 @@ def main() -> None:
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     fixture = suite_deployment.render(
-        runtime=EnvironmentRuntime.POD, backend=Backend.LOCAL_MODEL, include_app=False, include_history=False
+        runtime=EnvironmentRuntime.POD,
+        backend=Backend.LOCAL_MODEL,
+        include_app=False,
+        include_history=False,
+        include_observer=False,
     )
     write_fixture(args.output, fixture, models=MODEL_PLACEHOLDERS[Backend.LOCAL_MODEL])
 

@@ -6,115 +6,21 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/harness_host"
-
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentruntimeclient"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentreader"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
+	"github.com/agentydragon/ducktape/agentplane/harness_host"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
-
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/types/known/timestamppb"
 	corev1 "k8s.io/api/core/v1"
 )
-
-type testAuthority struct {
-	environmentruntimepb.LifecycleAuthorityServiceClient
-	err error
-}
-
-func (a *testAuthority) Check(context.Context, *environmentruntimepb.LifecycleAuthorityServiceCheckRequest, ...grpc.CallOption) (*environmentruntimepb.LifecycleAuthorityServiceCheckResponse, error) {
-	return &environmentruntimepb.LifecycleAuthorityServiceCheckResponse{}, a.err
-}
-
-type quiesceRuntime struct {
-	environmentruntimepb.EnvironmentRuntimeClient
-	calls       int
-	beforeReply func()
-}
-
-func (r *quiesceRuntime) Quiesce(_ context.Context, req *sessionpb.QuiesceRequest, _ ...grpc.CallOption) (*sessionpb.QuiesceResponse, error) {
-	r.calls++
-	if req.GetIfIdleSince().GetSeconds() != 42 {
-		return nil, status.Error(codes.Aborted, "lost idle guard")
-	}
-	if r.beforeReply != nil {
-		r.beforeReply()
-	}
-	return &sessionpb.QuiesceResponse{Stage: sessionpb.QuiesceStage_QUIESCE_STAGE_DRAINING}, nil
-}
-
-func TestGatewayQuiesceRequiresCurrentDrainThroughReply(t *testing.T) {
-	runtime := &quiesceRuntime{}
-	id := &environmentreader.Identity{Namespace: "test", Name: "box", Uid: "uid"}
-	connection := &runtimeConnection{
-		destination: runtimeDestination{identity: id, podUID: "pod", target: "localhost:9090"},
-		podUID:      "pod", bootID: "boot", runtime: runtime,
-	}
-	gateway := assignedGateway(t, connection)
-	o := gateway.observer
-	a := o.assignments[id.Uid]
-	authority := &testAuthority{}
-	gateway.Authority = authority
-	service := &gatewayLifecycle{gateway: gateway}
-	req := &environmentruntimepb.GatewayLifecycleServiceQuiesceRequest{
-		EnvironmentUid: id.Uid, AssignmentGeneration: a.Generation, IncarnationUid: "pod", AcceptedBootId: "boot",
-		Request: &sessionpb.QuiesceRequest{IfIdleSince: &timestamppb.Timestamp{Seconds: 42}},
-	}
-	req.Fence = &environmentruntimepb.LifecycleFence{EnvironmentUid: id.Uid, AssignmentGeneration: a.Generation, IncarnationUid: "pod", AcceptedBootId: "boot", Operation: environmentruntimepb.LifecycleFence_OPERATION_QUIESCE}
-	reject := func(want codes.Code) {
-		t.Helper()
-		if response, err := service.Quiesce(t.Context(), req); response != nil || status.Code(err) != want {
-			t.Fatalf("Quiesce = %v, %v; want %s", response, err, want)
-		}
-	}
-	reject(codes.Aborted) // Serving, not draining.
-	a.Admission = environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_DRAINING
-	req.AcceptedBootId = ""
-	reject(codes.InvalidArgument)
-	req.AcceptedBootId = "old-boot"
-	req.Fence.AcceptedBootId = "old-boot"
-	reject(codes.Aborted)
-	req.AcceptedBootId = "boot"
-	req.Fence.AcceptedBootId = "boot"
-	a.Generation++
-	reject(codes.Aborted)
-	req.AssignmentGeneration = a.Generation
-	req.Fence.AssignmentGeneration = a.Generation
-	req.IncarnationUid = "old-pod"
-	req.Fence.IncarnationUid = "old-pod"
-	reject(codes.Aborted)
-	req.IncarnationUid = "pod"
-	req.Fence.IncarnationUid = "pod"
-	authority.err = status.Error(codes.FailedPrecondition, "lost leadership")
-	reject(codes.FailedPrecondition)
-	authority.err = nil
-	if runtime.calls != 0 {
-		t.Fatalf("invalid requests reached Runtime %d times", runtime.calls)
-	}
-	response, err := service.Quiesce(t.Context(), req)
-	if err != nil || response.GetResponse().GetStage() != sessionpb.QuiesceStage_QUIESCE_STAGE_DRAINING {
-		t.Fatalf("forwarding with idle guard: %v, %v", response, err)
-	}
-	runtime.beforeReply = func() { a.Generation++ }
-	reject(codes.Aborted)
-	req.AssignmentGeneration = a.Generation
-	req.Fence.AssignmentGeneration = a.Generation
-	runtime.beforeReply = func() { delete(o.assignments, id.Uid) }
-	reject(codes.Unavailable)
-	if runtime.calls != 3 {
-		t.Fatalf("got %d Runtime calls, want one per admitted request", runtime.calls)
-	}
-}
 
 type observedHarnessHost struct {
 	harnesshostpb.UnimplementedHarnessHostServer
@@ -171,10 +77,11 @@ func TestRuntimeProxyAuthenticatesCallerAndEnvironmentIdentity(t *testing.T) {
 	host := &observedHarnessHost{watchStarted: make(chan struct{})}
 	environmentruntimepb.RegisterEnvironmentRuntimeServer(runtimeServer, runtime)
 	harnesshostpb.RegisterHarnessHostServer(runtimeServer, host)
-	destination.target = grpcserver.Serve(t, runtimeServer)
+	destination.Target = grpcserver.Serve(t, runtimeServer)
 
 	_, observerDone, _ := runObserver(t, server, destination)
-	gateway := assignedGateway(t, awaitConnection(t, server, string(f.environment.UID), "proxy-test-boot", observerDone))
+	awaitConnection(t, server, string(f.environment.UID), runtime.bootID, observerDone)
+	gateway, observer := assignedGateway(t, f, destination, runtime.bootID)
 	proxy := serveServer(t, server, func(s *grpc.Server) { server.RegisterProxy(s); gateway.RegisterGateway(s) })
 	client := environmentruntimepb.NewEnvironmentRuntimeClient(proxy)
 	if _, err := client.GetStatus(f.callerContext(peertls.AppURI), &sessionpb.GetStatusRequest{}); err != nil {
@@ -356,7 +263,10 @@ func TestRuntimeProxyAuthenticatesCallerAndEnvironmentIdentity(t *testing.T) {
 	// The controller can still seal a live Runtime while a held suspend is visible in the
 	// Server's cache. Other proxy methods remain unavailable in that phase.
 	// The fixture controller withdraws the assignment when it suspends the Environment.
-	delete(gateway.observer.assignments, string(f.environment.UID))
+	applyAssignments(t, observer)
+	if _, err := fencedWatch.Recv(); status.Code(err) != codes.Unavailable {
+		t.Fatalf("withdrawn HarnessHost watch = %v, want Unavailable", err)
+	}
 	f.environment.Status.OperatingMode = environmentapi.OperatingModeSuspended
 	f.environment.Status.StopStage = ""
 	if err := f.rows.WriteStatus(t.Context(), f.environment); err != nil {
@@ -422,16 +332,5 @@ func TestRuntimeProxyAuthenticatesCallerAndEnvironmentIdentity(t *testing.T) {
 	}
 	if _, err := client.Quiesce(f.callerContext(peertls.SandboxControllerURI), &sessionpb.QuiesceRequest{}); err != nil {
 		t.Fatalf("deletion Quiesce: %v", err)
-	}
-
-	// An invalidated Runtime connection ends an active HarnessHost stream with its retryable
-	// connection status instead of leaking the transport's Canceled result.
-	connection, err := server.connections.holder(string(f.environment.UID))
-	if err != nil {
-		t.Fatalf("get Runtime connection before invalidation: %v", err)
-	}
-	server.connections.remove(connection, errSupersededConnection)
-	if _, err := fencedWatch.Recv(); status.Code(err) != codes.Aborted {
-		t.Fatalf("invalidated HarnessHost watch = %v, want Aborted", err)
 	}
 }

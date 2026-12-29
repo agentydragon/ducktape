@@ -9,7 +9,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecontrol",
     visibility = [
         "//agentplane/controlplane/environments/controlplane:__pkg__",
-        "//agentplane/controlplane/environments/testing/serving_fixture:__pkg__",
+        "//agentplane/controlplane/environments/testing/serving_fixture/environment_fixture:__pkg__",
     ],
     deps = [
         "//agentplane/controlplane/environments/environmentapi",

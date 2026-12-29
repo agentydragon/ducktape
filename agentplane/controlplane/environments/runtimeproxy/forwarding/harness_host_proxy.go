@@ -1,4 +1,4 @@
-package runtimeproxy
+package forwarding
 
 import (
 	"context"
@@ -95,8 +95,8 @@ func (p *harnessHostProxy) WatchSessions(request *harnesshostpb.WatchSessionsReq
 	// Cancellation can return an empty header without an error. Connection loss
 	// remains an incarnation-fence error, not an unsupported-version diagnosis.
 	select {
-	case <-connection.ended:
-		return connection.error()
+	case <-connection.Ended:
+		return connection.Err()
 	default:
 	}
 	if err != nil {
@@ -112,8 +112,8 @@ func (p *harnessHostProxy) WatchSessions(request *harnesshostpb.WatchSessionsReq
 		response, err := upstream.Recv()
 		if err != nil {
 			select {
-			case <-connection.ended:
-				return connection.error()
+			case <-connection.Ended:
+				return connection.Err()
 			default:
 			}
 			if err == io.EOF {

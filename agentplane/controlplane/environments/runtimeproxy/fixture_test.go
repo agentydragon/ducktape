@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"io"
 	"net"
 	"strconv"
 	"sync/atomic"
@@ -16,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentruntimeclient"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeproxy/forwarding"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/testscheme"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
@@ -26,9 +28,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
-
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/protobuf/types/known/emptypb"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -57,7 +59,7 @@ func serverMethods(t *testing.T, g *Server) auth.Methods {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gatewayMethods, err := (&Gateway{}).Methods()
+	gatewayMethods, err := (&forwarding.Gateway{}).Methods()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +223,7 @@ func serveServer(t *testing.T, g *Server, register func(*grpc.Server)) *grpcmeth
 	return grpcmethods.ServeTLSWithTimeout(t, 0, peertls.RuntimeProxyURI, serverMethods(t, g), register, proxyCallers...)
 }
 
-func runObserver(t *testing.T, g *Server, destination runtimeDestination) (context.CancelFunc, <-chan struct{}, <-chan error) {
+func runObserver(t *testing.T, g *Server, destination forwarding.Destination) (context.CancelFunc, <-chan struct{}, <-chan error) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
@@ -242,14 +244,14 @@ func waitObserver(t *testing.T, done <-chan struct{}) {
 	channeltest.ClosedWithin(t, 5*time.Second, done, "Runtime observer shutdown")
 }
 
-func awaitConnection(t *testing.T, g *Server, environmentUID, bootID string, done <-chan struct{}) *runtimeConnection {
+func awaitConnection(t *testing.T, g *Server, environmentUID, bootID string, done <-chan struct{}) *forwarding.Connection {
 	t.Helper()
 	deadline := time.NewTimer(5 * time.Second)
 	defer deadline.Stop()
 	poll := time.NewTicker(time.Millisecond)
 	defer poll.Stop()
 	for {
-		if connection, err := g.connections.holder(environmentUID); err == nil && connection.bootID == bootID {
+		if connection, err := g.connections.holder(environmentUID); err == nil && connection.BootID == bootID {
 			return connection
 		}
 		select {
@@ -262,27 +264,57 @@ func awaitConnection(t *testing.T, g *Server, environmentUID, bootID string, don
 	}
 }
 
-func assignedGateway(t *testing.T, c *runtimeConnection) *Gateway {
+// Apply a complete opening snapshot and disconnect. The observer retains it until expiry.
+func applyAssignments(t *testing.T, observer *forwarding.AssignmentObserver, assignments ...*environmentpb.RuntimeAssignment) {
 	t.Helper()
-	d := c.destination
-	if d.peerURI == "" {
-		uri, err := (workloadid.ID{Namespace: d.identity.Namespace, Name: d.identity.Name, CredentialID: "test-peer"}).URI()
-		if err != nil {
-			t.Fatal(err)
+	var frames []*environmentpb.WatchRuntimeAssignmentsResponse
+	for _, assignment := range assignments {
+		frames = append(frames, &environmentpb.WatchRuntimeAssignmentsResponse{Frame: &environmentpb.WatchRuntimeAssignmentsResponse_Upsert{Upsert: assignment}})
+	}
+	frames = append(frames, &environmentpb.WatchRuntimeAssignmentsResponse{Frame: &environmentpb.WatchRuntimeAssignmentsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}})
+	synced, err := observer.Follow(t.Context(), func() (*environmentpb.WatchRuntimeAssignmentsResponse, error) {
+		if len(frames) == 0 {
+			return nil, io.EOF
 		}
-		d.peerURI = uri
-		c.destination = d
+		frame := frames[0]
+		frames = frames[1:]
+		return frame, nil
+	})
+	if !synced || err != io.EOF {
+		t.Fatalf("assignment snapshot synced=%t, error %v", synced, err)
 	}
-	host, portString, err := net.SplitHostPort(d.target)
+}
+
+func assignedGateway(t *testing.T, f *environmentFixture, d forwarding.Destination, boot string) (*forwarding.Gateway, *forwarding.AssignmentObserver) {
+	t.Helper()
+	host, portText, err := net.SplitHostPort(d.Target)
 	if err != nil {
 		t.Fatal(err)
 	}
-	port, err := strconv.Atoi(portString)
+	port, err := strconv.ParseUint(portText, 10, 32)
 	if err != nil {
 		t.Fatal(err)
 	}
-	uid := d.identity.Uid
-	a := &environmentpb.RuntimeAssignment{EnvironmentUid: uid, EnvironmentName: d.identity.Name, IncarnationUid: d.podUID, ExpectedPeerUri: d.peerURI, Host: host, Port: uint32(port), AcceptedBootId: c.bootID, Generation: 1, Admission: environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_SERVING}
-	o := &AssignmentObserver{config: AssignmentObserverConfig{LivenessTimeout: 10 * time.Second}, expires: time.Now().Add(time.Minute), assignments: map[string]*environmentpb.RuntimeAssignment{uid: a}, live: map[string]*runtimeConnection{uid: c}}
-	return NewGatewayProxy(o)
+	observer, err := forwarding.NewAssignmentObserver(forwarding.AssignmentObserverConfig{
+		RunnerSecurity:    peertls.Security{Mode: peertls.MutualTLS, TLS: &f.serverTLS},
+		AssignmentTimeout: time.Minute, LivenessTimeout: 10 * time.Second, MaxReconnectDelay: 50 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(observer.Close)
+	applyAssignments(t, observer, &environmentpb.RuntimeAssignment{
+		EnvironmentUid: d.Identity.Uid, EnvironmentName: d.Identity.Name, IncarnationUid: d.PodUID,
+		ExpectedPeerUri: d.PeerURI, Host: host, Port: uint32(port), AcceptedBootId: boot, Generation: 1,
+		Admission: environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_SERVING,
+	})
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, connected, _ := observer.Stats(); connected == 1 {
+			return forwarding.NewGatewayProxy(observer), observer
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("gateway never authenticated its assigned Runtime")
+	return nil, nil
 }
