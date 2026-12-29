@@ -160,7 +160,7 @@ func rpcWithAssessment(code codes.Code, message string, assessment *environmentl
 
 func assessmentRPCError(assessment *environmentlifecyclepb.WakeAssessment) error {
 	code := codes.Unavailable
-	message := "Sandbox state is unavailable"
+	message := "Environment state is unavailable"
 	if assessment.GetError() != nil {
 		code = codes.Code(assessment.GetError().GetCode())
 		message = assessment.GetError().GetMessage()
