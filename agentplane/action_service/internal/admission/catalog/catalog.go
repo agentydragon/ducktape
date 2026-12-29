@@ -469,7 +469,8 @@ func binding(key string, s *actionconfig.Executor) (Binding, error) {
 	case action_servicepb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS,
 		action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER,
 		action_servicepb.ExecutorKind_EXECUTOR_KIND_THREADS,
-		action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY:
+		action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY,
+		action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY_WAIT:
 		return ServiceBinding{Kind: s.GetExecutorKind(), Description: s.GetDescription()}, nil
 	default:
 		return nil, errors.New("unsupported executor kind")

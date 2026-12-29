@@ -3,6 +3,8 @@ package history_test
 import (
 	"context"
 	"encoding/json"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -217,8 +219,8 @@ func TestHistoryWaitStopsAtTheFirstCompletionAfterTheReadCursor(t *testing.T) {
 			}}}},
 		}}}})
 	}}
-	executor := serviceexectest.NewDelegatedExecutor(t, backend, "history")
-	waitRequest := requestFor("wait_for_turn", map[string]any{"session_id": serviceexectest.SessionID, "after_cursor": "1000", "wait_seconds": 5})
+	executor := serviceexectest.NewDelegatedExecutor(t, backend, "history_wait")
+	waitRequest := waitRequestFor(map[string]any{"session_id": serviceexectest.SessionID, "after_cursor": "1000", "wait_seconds": 5})
 
 	outcome, err := executor.Attempt(t.Context(), waitRequest)
 	if err != nil || outcome.State != store.ExecutionSucceeded {
@@ -251,12 +253,12 @@ func TestHistoryWaitReportsAnElapsedWaitWithTheCursorReached(t *testing.T) {
 		<-stream.Context().Done()
 		return stream.Context().Err()
 	}}
-	executor := serviceexectest.NewDelegatedExecutor(t, backend, "history")
+	executor := serviceexectest.NewDelegatedExecutor(t, backend, "history_wait")
 	// The executor shortens the requested wait to the budget this execution still has, so the caller
 	// receives coverage facts instead of a failed read.
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	waitRequest := requestFor("wait_for_turn", map[string]any{"session_id": serviceexectest.SessionID, "after_cursor": "1000", "wait_seconds": 30})
+	waitRequest := waitRequestFor(map[string]any{"session_id": serviceexectest.SessionID, "after_cursor": "1000", "wait_seconds": 30})
 
 	outcome, err := executor.Attempt(ctx, waitRequest)
 	if err != nil || outcome.State != store.ExecutionSucceeded {
@@ -279,10 +281,10 @@ func TestHistoryWaitRefusesBeforeReadingWhenTheBudgetIsAlreadySpent(t *testing.T
 		t.Error("a spent History budget must not start a follow")
 		return nil
 	}}
-	executor := serviceexectest.NewDelegatedExecutor(t, backend, "history")
+	executor := serviceexectest.NewDelegatedExecutor(t, backend, "history_wait")
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
-	waitRequest := requestFor("wait_for_turn", map[string]any{"session_id": serviceexectest.SessionID, "wait_seconds": 5})
+	waitRequest := waitRequestFor(map[string]any{"session_id": serviceexectest.SessionID, "wait_seconds": 5})
 
 	outcome, err := executor.Attempt(ctx, waitRequest)
 	if err != nil || outcome.State != store.ExecutionFailed ||
@@ -295,6 +297,10 @@ func requestFor(action string, args any) store.ExecutionRequest {
 	return serviceexectest.RequestForGroup("history", action, args)
 }
 
+func waitRequestFor(args any) store.ExecutionRequest {
+	return serviceexectest.RequestForGroup("history_wait", "wait_for_turn", args)
+}
+
 func TestHistoryExecutionProfiles(t *testing.T) {
 	executor, err := serviceexectest.Compile("history", nil, new(grpc.ClientConn))
 	if err != nil {
@@ -305,6 +311,21 @@ func TestHistoryExecutionProfiles(t *testing.T) {
 			if !executor.SupportsExecutionProfile(action, mode) {
 				t.Errorf("action %s does not support %s", action, mode)
 			}
+		}
+	}
+}
+
+func TestHistoryWaitGroupOffersOnlyTheWaitUnderBothAuthorities(t *testing.T) {
+	executor, err := serviceexectest.Compile("history_wait", nil, new(grpc.ClientConn))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := slices.Sorted(maps.Keys(executor.Actions())); !slices.Equal(got, []string{"wait_for_turn"}) {
+		t.Fatalf("history_wait Actions = %v", got)
+	}
+	for _, mode := range []executionprofile.Mode{executionprofile.CallerIdentity, executionprofile.ActionService} {
+		if !executor.SupportsExecutionProfile("wait_for_turn", mode) {
+			t.Errorf("wait_for_turn does not support %s", mode)
 		}
 	}
 	executortest.AssertProperties(t, executor.Actions()["wait_for_turn"].InputSchema,

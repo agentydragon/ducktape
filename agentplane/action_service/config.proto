@@ -37,7 +37,7 @@ message Settings {
   option (buf.validate.message).cel = {
     id: "settings.service_group"
     message: "service executors serve only their corresponding group"
-    expression: "this.action_groups.all(k, this.action_groups[k].executor.executor_kind == 5 ? k == 'environments' : this.action_groups[k].executor.executor_kind == 6 ? k == 'sessions' : this.action_groups[k].executor.executor_kind == 7 ? k == 'history' : this.action_groups[k].executor.executor_kind != 8 || k == 'threads')"
+    expression: "this.action_groups.all(k, this.action_groups[k].executor.executor_kind == 5 ? k == 'environments' : this.action_groups[k].executor.executor_kind == 6 ? k == 'sessions' : this.action_groups[k].executor.executor_kind == 7 ? k == 'history' : this.action_groups[k].executor.executor_kind == 9 ? k == 'history_wait' : this.action_groups[k].executor.executor_kind != 8 || k == 'threads')"
   };
   option (buf.validate.message).cel = {
     id: "settings.direct_tool_separator"
@@ -355,7 +355,7 @@ message ActionGroup {
 
 // Where a group's Actions run, and the settings of that kind. `mcp` reaches a reviewed upstream server; `pod` runs in
 // this service, as the caller; `environments`, `session_dispatcher` and `history` forward the admitted caller to
-// their owning Session APIs.
+// their owning Session APIs; `history_wait` runs hand-written waits on History.
 message Executor {
   reserved 1;
   reserved kind;
@@ -393,7 +393,8 @@ message Executor {
       5,
       6,
       7,
-      8
+      8,
+      9
     ]
   }];
   // The executor as a caller sees it, such as whose account it acts as.

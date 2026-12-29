@@ -28,11 +28,16 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 func Compile(group string, delegated, service grpc.ClientConnInterface) (*serviceexec.Group, error) {
 	spec := services.ByGroup(nil)[group]
-	return spec.Compile(group, serviceexec.Local(spec.API), serviceexec.Connections{Delegated: delegated, Service: service}, time.Second)
+	var descriptor protoreflect.ServiceDescriptor
+	if spec.API != nil {
+		descriptor = serviceexec.Local(spec.API)
+	}
+	return spec.Compile(group, descriptor, serviceexec.Connections{Delegated: delegated, Service: service}, time.Second)
 }
 
 const (

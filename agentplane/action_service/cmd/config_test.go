@@ -458,7 +458,7 @@ action_groups:
 		switch group {
 		case "sessions":
 			settings += fmt.Sprintf(delegatedPeer, "session_delegation_dispatcher")
-		case "history":
+		case "history", "history_wait":
 			settings += fmt.Sprintf(delegatedPeer, "session_delegation_history")
 		}
 		return settings
@@ -488,6 +488,7 @@ action_groups:
 		{"sessions", "CancelDispatch", dispatcher, "session_service_dispatcher"},
 		{"sessions", "GetDispatch", dispatcher, "session_service_dispatcher"},
 		{"history", "wait_for_turn", history, "session_service_history"},
+		{"history_wait", "wait_for_turn", history, "session_service_history"},
 		{"history", "GetSessionSummary", history, "session_service_history"},
 		{"history", "ReadSessionEvents", history, "session_service_history"},
 		{"history", "ListSessionTurns", history, "session_service_history"},

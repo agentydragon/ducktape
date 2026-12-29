@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +23,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/sandbox"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
+	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -307,6 +310,36 @@ func TestReflectedActionRefresh(t *testing.T) {
 	method.InputType = proto.String(".missing.Type")
 	if group.Current(t.Context()).Available {
 		t.Fatal("invalid schema served stale catalog")
+	}
+}
+
+func TestAHandWrittenServiceGroupResolvesWithoutReflection(t *testing.T) {
+	settings, err := settingstest.ActionGroups(`{"history_wait":{"caller_profile_id":"self","service_profile_id":"svc","title":"t","description":"d","available":true,"executor":{"executor_kind":"EXECUTOR_KIND_HISTORY_WAIT","description":"local"}}}`, map[string]*actionconfig.ExecutionProfile{
+		"self": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Delegate caller")},
+		"svc":  {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE), Description: new("Actions SVID")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups, err := catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles(), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config{actionGroups: groups}
+	group, _ := groups.Group("history_wait")
+	// No reflection connection: a hand-written group must never dial one.
+	cache := newSchemaCache(cfg, "history_wait", group, services.ByGroup(cfg.settings)["history_wait"], serviceexec.Connections{Service: new(grpc.ClientConn)}, nil)
+	group.Discover = cache.discover
+	current := group.Current(t.Context())
+	if !current.Available || len(current.Actions) != 1 {
+		t.Fatalf("history_wait offered %v, available=%v", slices.Collect(maps.Keys(current.Actions)), current.Available)
+	}
+	wait := current.Actions["wait_for_turn"]
+	if wait.RPCMethod != "" || !slices.Equal(wait.AllowedProfiles, []string{"self", "svc"}) {
+		t.Fatalf("wait_for_turn = method %q profiles %v", wait.RPCMethod, wait.AllowedProfiles)
+	}
+	if pin := current.DirectTools["wait_for_turn"]; pin == nil || *pin != "self" {
+		t.Fatalf("wait_for_turn direct tool pinned to %v", pin)
 	}
 }
 
