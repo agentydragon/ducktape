@@ -7523,6 +7523,11 @@ data:
 
     ## Lost submission response
 
+    In Code Mode, call `tools.get_action_request({idempotency_key: key})` with the original
+    submission key. If you have the request ID, use `tools.get_action_request({request_id: id})`
+    instead. Both return the current receipt for your Identity, including pending decisions,
+    without submitting another Action or waiting for approval.
+
     Find the original request with `agentplane actions get --key KEY`, using the original key. A repeated
     submission is refused; neither a retry nor a new key recovers the response. After a lost response, `agentplane actions submit` reports the error without a lookup; run
     `get --key` using the original key and never resubmit. Admission can still be running when a lookup initially finds
