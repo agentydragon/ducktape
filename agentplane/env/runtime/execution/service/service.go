@@ -263,15 +263,15 @@ func (c Config) admit(ctx context.Context, scope *executorpb.ExecutionScope) err
 }
 
 // ValidateScopeBinding checks the request destination and expected incarnation
-// against one Sandbox. FailedPrecondition means the destination matched but
+// against one Environment. FailedPrecondition means the destination matched but
 // the incarnation differed. Each caller validates shape and proves its authority.
 func ValidateScopeBinding(scope *executorpb.ExecutionScope, environmentUID, incarnationUID string) error {
 	destination := scope.GetDestination()
 	if !sessionplacement.ValidExecutor(destination) || destination.GetTarget().GetUid() != environmentUID {
-		return status.Error(codes.PermissionDenied, "execution destination names another Sandbox")
+		return status.Error(codes.PermissionDenied, "execution destination names another Environment")
 	}
 	if scope.GetExpectedIncarnationUid() != incarnationUID {
-		return status.Error(codes.FailedPrecondition, "Sandbox incarnation changed")
+		return status.Error(codes.FailedPrecondition, "Environment incarnation changed")
 	}
 	return nil
 }

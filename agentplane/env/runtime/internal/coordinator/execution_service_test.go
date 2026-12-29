@@ -132,7 +132,7 @@ func TestFencedExecutionBackendLossLogsCauseAndRemainsRecoverable(t *testing.T) 
 	}
 	fields := entries[0].ContextMap()
 	for key, want := range map[string]string{
-		"sandbox_uid":     "test-environment-uid",
+		"environment_uid": "test-environment-uid",
 		"incarnation_uid": "test-incarnation",
 		"backend":         "systemd",
 		"loss_reason":     backendLoss.Error(),

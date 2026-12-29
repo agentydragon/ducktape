@@ -24,7 +24,7 @@ func TestSystemdOwnerValidate(t *testing.T) {
 }
 
 func TestSystemdScopeIdentity(t *testing.T) {
-	const stateDir, environmentUID = "/state/sandbox", "sandbox-uid"
+	const stateDir, environmentUID = "/state/environment", "environment-uid"
 	identities := make(map[string]SystemdScopeID)
 	for _, scope := range []SystemdScopeID{SystemdEnvironmentRuntimeScopeID, "harness", "execution-service"} {
 		owner := RuntimeOwner(scope)
@@ -37,7 +37,7 @@ func TestSystemdScopeIdentity(t *testing.T) {
 		}
 		identities[identity] = scope
 		if identity == systemdScopeIdentity(stateDir+"-other", environmentUID, owner) || identity == systemdScopeIdentity(stateDir, environmentUID+"-other", owner) {
-			t.Fatalf("scope %q did not distinguish Sandbox state owners", scope)
+			t.Fatalf("scope %q did not distinguish Environment state owners", scope)
 		}
 	}
 }

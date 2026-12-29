@@ -85,7 +85,7 @@ func newTestSource(t *testing.T, count int) (Source, ingressTestStore, []*eventl
 		Announce: func() *sessionpb.Attached {
 			return &sessionpb.Attached{
 				SessionId:  testSessionID,
-				Spec:       &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{EnvironmentUid: "sandbox-uid", Harness: sessionpb.Harness_HARNESS_CLAUDE}}}, Cwd: "/workspace", Model: "test-model"},
+				Spec:       &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{EnvironmentUid: "environment-uid", Harness: sessionpb.Harness_HARNESS_CLAUDE}}}, Cwd: "/workspace", Model: "test-model"},
 				LastCursor: j.LastCursor(),
 			}
 		},

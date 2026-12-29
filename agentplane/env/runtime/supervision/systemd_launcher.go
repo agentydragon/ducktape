@@ -142,7 +142,7 @@ func (p *SystemdLauncher) configureScope(stateDir, environmentUID string, owner 
 		return err
 	}
 	if environmentUID == "" {
-		return errors.New("VM supervision requires a Sandbox owner UID")
+		return errors.New("VM supervision requires an Environment owner UID")
 	}
 	if p.Slice != WorkloadSlice && p.Slice != ExecutorSlice && p.Slice != CommandSlice {
 		return errors.New("invalid native systemd slice")

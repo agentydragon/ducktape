@@ -63,7 +63,7 @@ func newExecutionServiceHandle(config service.Config, run func(context.Context, 
 			// process-domain fencing have completed.
 			zap.L().Warn(
 				"embedded Execution backend loss fenced",
-				zap.String("sandbox_uid", config.EnvironmentUID),
+				zap.String("environment_uid", config.EnvironmentUID),
 				zap.String("incarnation_uid", config.IncarnationUID),
 				zap.String("backend", string(config.Owner)),
 				zap.String("loss_reason", err.Error()),
