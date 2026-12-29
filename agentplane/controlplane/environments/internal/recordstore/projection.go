@@ -8,7 +8,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sqlcdb"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -39,7 +38,7 @@ func specFields(s *environmentapi.Environment) sqlcdb.ProjectSpecParams {
 	spec := s.Spec
 	fields := sqlcdb.ProjectSpecParams{
 		EnvironmentUID: string(s.UID), CreatedAt: instant(&s.CreationTimestamp), DeleteRequestedAt: instant(s.DeletionTimestamp),
-		SpecGeneration: s.Generation, Preset: s.Preset, TemplateName: spec.Template, DesiredRunning: spec.Running,
+		SpecGeneration: s.Generation, Preset: s.Preset, DesiredRunning: spec.Running,
 		WakeOnSend: spec.WakeOnSend, WakeGeneration: spec.WakeGeneration, ScopeRuntimeState: spec.ScopeRuntimeState,
 		AllowServiceAccountResume: spec.ResumePolicy != nil && spec.ResumePolicy.AllowOwnServiceAccount,
 	}
@@ -93,7 +92,7 @@ func projectChildren(ctx context.Context, q *sqlcdb.Queries, s *environmentapi.E
 		}
 	}
 	if volumes := status.Volumes; volumes != nil {
-		pin := func(purpose, name, id string, layout templatespec.VolumeLayout) error {
+		pin := func(purpose, name, id string, layout environmentapi.VolumeLayout) error {
 			return q.ProjectOwnedClaim(ctx, sqlcdb.ProjectOwnedClaimParams{EnvironmentUID: uid, Purpose: purpose, ClaimName: name, ClaimUID: id, Layout: string(layout.Type), Filesystem: layout.Filesystem})
 		}
 		if c := volumes.State; c != nil && spec.HarnessStoreUID == "" {

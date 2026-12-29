@@ -50,7 +50,6 @@ _MANAGED_RESOURCES = (
     ("agentplane.m.allegedly.works", "Identity", "identities"),
     ("agentplane.m.allegedly.works", "PolicySet", "policysets"),
     ("agentplane.m.allegedly.works", "PolicyBinding", "policybindings"),
-    ("agentplane.m.allegedly.works", "EnvironmentTemplate", "environmenttemplates"),
     ("agentplane.m.allegedly.works", "StandingWorkloadRegistration", "standingworkloadregistrations"),
     ("agentplane.m.allegedly.works", "EgressCredential", "egresscredentials"),
 )

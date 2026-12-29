@@ -160,9 +160,12 @@ func TestServiceProfileCreatesAndDeletes(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t}
 	executor := serviceexectest.NewServiceProfileExecutor(t, backend, "environments")
 	args := map[string]any{
-		"name": "work", "template": "pod", "acting_identity_uid": serviceexectest.CallerUID,
-		"workspace_volume_uid": serviceexectest.SessionID, "harness_store_uid": serviceexectest.CommandID,
-		"idle_suspend_after": "1800s",
+		"name": "work", "acting_identity_uid": serviceexectest.CallerUID, "idle_suspend_after": "1800s",
+		"spec": map[string]any{
+			"workspace":         map[string]any{"volume_uid": serviceexectest.SessionID},
+			"harness_store_uid": serviceexectest.CommandID,
+			"kubernetes_vm":     map[string]any{},
+		},
 	}
 	profile := &executionprofile.Profile{Mode: executionprofile.ActionService}
 	args["preset"] = "forged"
@@ -176,9 +179,9 @@ func TestServiceProfileCreatesAndDeletes(t *testing.T) {
 	create.ExecutionProfile = profile
 	out, err := executor.Attempt(t.Context(), create)
 	got := backend.GotCreate
-	if err != nil || out.State != store.ExecutionSucceeded || got == nil || got.Name != "work" || got.Template != "pod" ||
-		got.ActingIdentityUid != serviceexectest.CallerUID || got.WorkspaceVolumeUid != serviceexectest.SessionID ||
-		got.HarnessStoreUid != serviceexectest.CommandID || got.IdleSuspendAfter.AsDuration() != 30*time.Minute || got.Preset != nil {
+	if err != nil || out.State != store.ExecutionSucceeded || got == nil || got.Name != "work" || got.GetSpec().GetKubernetesVm() == nil ||
+		got.ActingIdentityUid != serviceexectest.CallerUID || got.GetSpec().GetWorkspace().GetVolumeUid() != serviceexectest.SessionID ||
+		got.GetSpec().GetHarnessStoreUid() != serviceexectest.CommandID || got.IdleSuspendAfter.AsDuration() != 30*time.Minute || got.Preset != nil {
 		t.Fatalf("create: %+v, %v, request %v", out, err, got)
 	}
 	remove := requestFor("delete", map[string]any{"environment_uid": serviceexectest.CommandID})

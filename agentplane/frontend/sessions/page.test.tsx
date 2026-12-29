@@ -1601,6 +1601,9 @@ it("does not send a retained command whose admission it already holds", async ()
 });
 
 it.each([
+  ["environment_resuming", "Environment is waking; message is queued"],
+  ["environment_wake_failed: unavailable", "Dispatcher could not wake the Environment and keeps retrying: unavailable"],
+  ["environment_operator_requested_stop", "An operator stopped the Environment; resume it to send the queued message"],
   ["sandbox_resuming", "Environment is waking; message is queued"],
   ["wake_on_send_disabled", "Message is queued; wake on message is off, so resume the Environment manually to send it"],
   ["sandbox_wake_failed", "Dispatcher could not wake the Environment and keeps retrying"],
@@ -2481,7 +2484,7 @@ it("replaces a queued Dispatcher receipt with the failure its stream reports", a
   const queued = dispatchReceipt(
     waiting.commandId,
     DeliveryState.QUEUED_IN_DISPATCHER,
-    "sandbox_not_ready",
+    "environment_not_ready",
     "2026-10-17T12:26:30Z"
   );
   vi.mocked(submitInput).mockResolvedValue(queued);
@@ -2508,7 +2511,7 @@ it("follows the dispatches of queued commands only until they settle", async () 
   const queued = dispatchReceipt(
     waiting.commandId,
     DeliveryState.QUEUED_IN_DISPATCHER,
-    "sandbox_not_ready",
+    "environment_not_ready",
     "2026-10-17T12:26:30Z"
   );
   vi.mocked(submitInput).mockResolvedValue(queued);
@@ -2527,7 +2530,7 @@ it("keeps queued commands under Last seen while their Dispatcher watch is out, u
   const waiting = message("queued-through-outage");
   await (await restoredStore(SESSION.metadata.sessionId)).remember(waiting);
   const queued = (at: string) =>
-    dispatchReceipt(waiting.commandId, DeliveryState.QUEUED_IN_DISPATCHER, "sandbox_not_ready", at);
+    dispatchReceipt(waiting.commandId, DeliveryState.QUEUED_IN_DISPATCHER, "environment_not_ready", at);
   vi.mocked(submitInput).mockResolvedValue(queued("2026-10-17T12:26:30Z"));
   const container = await render();
   await sendDispatches([queued("2026-10-17T12:26:31Z")]);
@@ -2561,7 +2564,12 @@ it("keeps a missing Dispatcher receipt unconfirmed", async () => {
   const waiting = message("missing-dispatch-receipt");
   await (await restoredStore(SESSION.metadata.sessionId)).remember(waiting);
   vi.mocked(submitInput).mockResolvedValue(
-    dispatchReceipt(waiting.commandId, DeliveryState.QUEUED_IN_DISPATCHER, "sandbox_not_ready", "2026-10-17T12:26:30Z")
+    dispatchReceipt(
+      waiting.commandId,
+      DeliveryState.QUEUED_IN_DISPATCHER,
+      "environment_not_ready",
+      "2026-10-17T12:26:30Z"
+    )
   );
 
   const container = await render();

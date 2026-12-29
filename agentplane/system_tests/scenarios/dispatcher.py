@@ -421,7 +421,9 @@ async def replica_dies_after_runtime_admission_and_peer_recovers_session(
             pb.ChangeReasoningEffortRequest(session_id=session, command_id=command, effort="low"), timeout=15
         )
         assert queued.dispatch.state == pb.DELIVERY_STATE_QUEUED_IN_DISPATCHER
-        waiting = await session_until(stub, session, lambda row: row.status.reason == "sandbox_operator_requested_stop")
+        waiting = await session_until(
+            stub, session, lambda row: row.status.reason == "environment_operator_requested_stop"
+        )
         assert waiting.placement.environment_hosted.environment_uid == uid
         assert created.session.placement_generation == waiting.placement_generation == 1
         assert not waiting.status.HasField("harness_ready")

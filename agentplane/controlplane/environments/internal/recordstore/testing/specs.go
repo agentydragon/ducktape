@@ -1,0 +1,52 @@
+package recordstoretesting
+
+import (
+	"testing"
+
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
+	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
+	"github.com/google/uuid"
+)
+
+// Volume records a Volume whose claim is ready in namespace.
+func Volume(t *testing.T, store *recordstore.Store, namespace string, purpose volumepb.VolumePurpose, layout environmentapi.VolumeLayout) string {
+	t.Helper()
+	v := recordstore.Volume{
+		UID: uuid.New(), Purpose: purpose, Layout: layout,
+		Kubernetes: recordstore.KubernetesVolume{StorageClass: "fast"}, CapacityBytes: 1 << 30,
+	}
+	if _, err := store.CreateVolume(t.Context(), v); err != nil {
+		t.Fatal(err)
+	}
+	pin := recordstore.ClaimPin{Namespace: namespace, Name: "claim-" + v.UID.String(), UID: uuid.NewString()}
+	if err := store.PinClaim(t.Context(), v.UID, pin); err != nil {
+		t.Fatal(err)
+	}
+	return v.UID.String()
+}
+
+// PodSpec is a Pod spec naming these Volumes.
+func PodSpec(workspace, harnessStore string) *environmentpb.EnvironmentSpec {
+	return &environmentpb.EnvironmentSpec{
+		Workspace:       &environmentpb.WorkspaceSource{Source: &environmentpb.WorkspaceSource_VolumeUid{VolumeUid: workspace}},
+		HarnessStoreUid: harnessStore,
+		Backend: &environmentpb.EnvironmentSpec_KubernetesPod{KubernetesPod: &environmentpb.KubernetesPod{
+			Resources: &environmentpb.KubernetesResourceRequirements{
+				Requests: &environmentpb.KubernetesResources{Cpu: "250m", Memory: "1Gi", EphemeralStorage: "2Gi"},
+				Limits:   &environmentpb.KubernetesResources{Cpu: "2", Memory: "8Gi"},
+			},
+		}},
+	}
+}
+
+// NewPodSpec is a Pod spec with new Volumes.
+func NewPodSpec(t *testing.T, store *recordstore.Store, namespace string) *environmentpb.EnvironmentSpec {
+	t.Helper()
+	tree := environmentapi.VolumeLayout{Type: environmentapi.DirectoryTree}
+	return PodSpec(
+		Volume(t, store, namespace, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE, tree),
+		Volume(t, store, namespace, volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE, tree),
+	)
+}

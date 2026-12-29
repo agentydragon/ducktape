@@ -23,6 +23,12 @@ import (
 // beforeSpecs is the last version before migration 40 needs each Environment's template, which legacy rows here lack.
 const beforeSpecs = 39
 
+// defaultTemplateName is Goose 41, which today's writer needs. These rows can't reach it: migration 40 refuses them.
+func defaultTemplateName(t *testing.T, db *sql.DB) {
+	t.Helper()
+	postgres.Exec(t, db, "ALTER TABLE environment_spec ALTER COLUMN template_name SET DEFAULT ''")
+}
+
 func legacyJSON(s *environmentapi.Environment) ([]byte, error) {
 	return json.Marshal(struct {
 		Metadata metav1.ObjectMeta                `json:"metadata"`
@@ -66,19 +72,13 @@ func TestLegacyEnvironmentMetadataAndDeepCopy(t *testing.T) {
 	}
 }
 
-func storeAtVersion(t *testing.T, version int64) *Store {
-	t.Helper()
-	url := integrationDatabase.Clone(t)
-	db := postgres.Open(t, url)
-	migratetest.UpTo(t, db, schema, version)
-	return &Store{db: db, queries: sqlcdb.New(db), databaseURL: url}
-}
-
 func TestChildReservationAcrossControllerUpgrade(t *testing.T) {
 	ctx := t.Context()
-	store := storeAtVersion(t, 40)
-	db := store.db
-	environment := testEnvironment("worker", firstUID, "pod", "1")
+	url := integrationDatabase.Clone(t)
+	db := postgres.Open(t, url)
+	migratetest.UpTo(t, db, schema, 41)
+	store := &Store{db: db, queries: sqlcdb.New(db), databaseURL: url}
+	environment := testEnvironment("worker", firstUID, "1")
 	put(t, store, environment)
 	old := ChildCreate{Attempt: uuid.New(), Kind: "Pod", Name: "worker"}
 	const reserve = `INSERT INTO sandbox_child_create (sandbox_uid, attempt, kind, name)
@@ -129,6 +129,7 @@ func TestEnvironmentFieldsUpgrade(t *testing.T) {
 		t.Fatalf("receipt: %v %v", &req, err)
 	}
 	store := &Store{db: db, queries: sqlcdb.New(db)}
+	defaultTemplateName(t, db)
 	next := get(t, store, first)
 	next.Spec.Running = false
 	next.Spec.InboxTags = nil
@@ -167,6 +168,7 @@ func TestEnvironmentSpecWriterCutover(t *testing.T) {
 	if postgres.Count(t, db, "SELECT count(*) FROM environment_spec WHERE bootstrap_utf8=decode('610062','hex')") != 1 {
 		t.Fatal("migration lost the old script")
 	}
+	defaultTemplateName(t, db)
 	// The store's own reads need columns this schema lacks.
 	s := first.DeepCopy()
 	s.Spec.Running = false
@@ -208,7 +210,7 @@ func TestEnvironmentCatchUp(t *testing.T) {
 	store := &Store{db: db, queries: sqlcdb.New(db)}
 	legacyCreate := func(name, receipt string) *environmentapi.Environment {
 		t.Helper()
-		s := testEnvironment(name, types.UID(uuid.NewString()), "template", "")
+		s := testEnvironment(name, types.UID(uuid.NewString()), "")
 		s.Annotations = map[string]string{environmentapi.CreateIntentAnnotation: receipt}
 		raw, err := legacyJSON(s)
 		if err != nil {
@@ -281,7 +283,7 @@ func seedLegacyInventory(t *testing.T, db *sql.DB, count int) *environmentapi.En
 	t.Helper()
 	var first *environmentapi.Environment
 	for i := range count {
-		s := testEnvironment(fmt.Sprintf("env-%d", i), types.UID(uuid.NewString()), "template", "")
+		s := testEnvironment(fmt.Sprintf("env-%d", i), types.UID(uuid.NewString()), "")
 		s.Spec.InboxTags = []string{"one", "two"}
 		s.Annotations = map[string]string{environmentapi.CreateIntentAnnotation: fmt.Sprintf(`{"actor":{"kind":"service","service_spiffe_id":"spiffe://example.org/service"},"identity_uid":"%s","request":{"name":"%s","identity":"old","wake_on_send":true,"bootstrap":":"}}`, secondUID, s.Name)}
 		raw, err := legacyJSON(s)
@@ -372,7 +374,7 @@ func TestTypedWriteUpgradeRejectsDrift(t *testing.T) {
 func TestTypedReadsAfterObjectRemoval(t *testing.T) {
 	ctx := t.Context()
 	store := openMigrated(t)
-	s := testEnvironment("typed", "", "template", "")
+	s := launchable(t, store, "typed")
 	s.Preset = proto.String("preset")
 	s.Labels = map[string]string{"other": "keep"}
 	s.Spec.Identity = &environmentapi.IdentityRef{Name: "agent", UID: uuid.NewString(), ClaimID: "claim"}

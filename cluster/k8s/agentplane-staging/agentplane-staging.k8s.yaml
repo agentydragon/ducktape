@@ -3179,7 +3179,7 @@ spec:
   forProvider:
     grants:
       - autoApprove:
-          actionsV2:
+          actions:
             orchestration_v1:
               names:
                 - list_launch_presets
@@ -15316,6 +15316,29 @@ subjects:
     namespace: agentplane-staging-k8s-accounts
 ---
 apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-accounts-agentplane-policy-reader
+  namespace: agentplane-staging
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agentplane-policy-reader
+subjects:
+  - kind: ServiceAccount
+    name: finance-agent
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: haku
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: public-coder
+    namespace: agentplane-staging-k8s-accounts
+  - kind: ServiceAccount
+    name: shared-diagnostics
+    namespace: agentplane-staging-k8s-accounts
+---
+apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
   name: agentplane-accounts-public-coder-agent-node-reader
@@ -16764,7 +16787,7 @@ spec:
   forProvider:
     grants:
       - autoApprove:
-          actionsV2:
+          actions:
             github:
               names:
                 - find_duplicate
@@ -16810,7 +16833,7 @@ spec:
   forProvider:
     grants:
       - autoApprove:
-          actionsV2:
+          actions:
             github:
               names:
                 - get_me
@@ -16827,7 +16850,7 @@ spec:
   forProvider:
     grants:
       - autoApprove:
-          actionsV2:
+          actions:
             github:
               names:
                 - actions_get
@@ -16858,7 +16881,7 @@ spec:
                 - search_pull_requests
           githubPublicRepository: {}
       - autoApprove:
-          actionsV2:
+          actions:
             github:
               names:
                 - actions_get
@@ -16891,7 +16914,7 @@ spec:
             owner: agentydragon
             repository: ducktape
       - autoApprove:
-          actionsV2:
+          actions:
             github:
               names:
                 - actions_get
@@ -16924,7 +16947,7 @@ spec:
             owner: agentydragon-agent
             repository: ducktape
       - autoApprove:
-          actionsV2:
+          actions:
             github:
               names:
                 - actions_get
@@ -16968,7 +16991,7 @@ spec:
   forProvider:
     grants:
       - autoApprove:
-          actionsV2:
+          actions:
             github:
               names:
                 - actions_run_trigger
@@ -17001,7 +17024,7 @@ spec:
   forProvider:
     grants:
       - autoApprove:
-          actionsV2:
+          actions:
             github:
               names:
                 - create_branch
@@ -17024,7 +17047,7 @@ spec:
               - branch
             type: object
       - autoApprove:
-          actionsV2:
+          actions:
             github:
               names:
                 - create_pull_request
@@ -17197,13 +17220,6 @@ metadata:
   namespace: agentplane-staging
 rules:
   - apiGroups:
-      - agentplane.m.allegedly.works
-    resources:
-      - environmenttemplates
-    verbs:
-      - get
-      - list
-  - apiGroups:
       - kubevirt.io
     resources:
       - virtualmachines
@@ -17240,6 +17256,82 @@ subjects:
     kind: ServiceAccount
     name: claude-ai
     namespace: agentplane-staging
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agentplane-policy-reader
+  namespace: agentplane-staging
+rules:
+  - apiGroups:
+      - agentplane.m.allegedly.works
+    resources:
+      - egresscredentials
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - agentplane.m.allegedly.works
+    resources:
+      - identities
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - agentplane.m.allegedly.works
+    resources:
+      - policybindings
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - agentplane.m.allegedly.works
+    resources:
+      - policysets
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - agentplane.m.allegedly.works
+    resources:
+      - standingworkloadregistrations
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - agentplane.m.allegedly.works
+    resources:
+      - storagepools
+    verbs:
+      - get
+      - list
+      - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-policy-reader
+  namespace: agentplane-staging
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agentplane-policy-reader
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: oidc-ksbx-groups:haku
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: haku:access-profile:haku
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: haku
+    namespace: haku-sandbox
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -17606,7 +17698,7 @@ spec:
   forProvider:
     grants:
       - autoApprove:
-          actionsV2:
+          actions:
             sandbox:
               names:
                 - create
@@ -17628,7 +17720,7 @@ spec:
   forProvider:
     grants:
       - autoApprove:
-          actionsV2:
+          actions:
             home_assistant:
               names:
                 - ha_config_get_automation
@@ -17690,7 +17782,7 @@ spec:
   forProvider:
     grants:
       - autoApprove:
-          actionsV2:
+          actions:
             gmail:
               names:
                 - drafts_get
@@ -17715,7 +17807,7 @@ spec:
   forProvider:
     grants:
       - autoApprove:
-          actionsV2:
+          actions:
             google_calendar:
               names:
                 - get_event
@@ -17734,7 +17826,7 @@ spec:
   forProvider:
     grants:
       - autoApprove:
-          actionsV2:
+          actions:
             tana:
               names:
                 - get_children
@@ -17757,7 +17849,7 @@ spec:
   forProvider:
     grants:
       - autoApprove:
-          actionsV2:
+          actions:
             grocy_sf:
               names:
                 - entities_get
@@ -17811,7 +17903,7 @@ spec:
   forProvider:
     grants:
       - autoApprove:
-          actionsV2:
+          actions:
             ssh:
               names:
                 - list_targets
@@ -17828,7 +17920,7 @@ spec:
   forProvider:
     grants:
       - autoApprove:
-          actionsV2:
+          actions:
             kubernetes_admin:
               names:
                 - nodes_stats_summary

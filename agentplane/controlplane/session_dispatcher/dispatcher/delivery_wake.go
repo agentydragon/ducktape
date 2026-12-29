@@ -56,7 +56,7 @@ func (w *DeliveryWorker) prepareDispatch(ctx context.Context, row *store.Dispatc
 	}
 	var commands []*store.Dispatch
 	if session != nil && session.State == store.SessionWaitingState && session.Placement.RequiresReadyExecutor() &&
-		environment.Blocker == "sandbox_suspended" && environment.WakeOnSend && !environment.ManualStop {
+		environment.Blocker == "environment_suspended" && environment.WakeOnSend && !environment.ManualStop {
 		commands, err = w.Store.WakeCommands(ctx, row.SessionID, environment.Name, environment.UID)
 		if err != nil {
 			return false, err
@@ -86,7 +86,7 @@ func (w *DeliveryWorker) prepareSession(ctx context.Context, row *store.Session,
 	if !row.Placement.RequiresReadyExecutor() {
 		return w.prepareCentral(ctx, work, environment, owner)
 	}
-	assessDownstream := environment.Blocker == "sandbox_suspended" && environment.WakeOnSend && !environment.ManualStop
+	assessDownstream := environment.Blocker == "environment_suspended" && environment.WakeOnSend && !environment.ManualStop
 	var commands []*store.Dispatch
 	if assessDownstream {
 		var err error
@@ -193,9 +193,9 @@ func (w *DeliveryWorker) noteWaiting(ctx context.Context, work queuedWork, owner
 
 func (w *DeliveryWorker) prepare(ctx context.Context, work queuedWork, environment EnvironmentSnapshot, owner store.SessionOwner) (bool, error) {
 	if environment.Deleting {
-		return false, w.noteWaiting(ctx, work, owner, "sandbox_deleted")
+		return false, w.noteWaiting(ctx, work, owner, "environment_deleted")
 	}
-	if environment.ManualStop && environment.Blocker == "sandbox_suspended" {
+	if environment.ManualStop && environment.Blocker == "environment_suspended" {
 		assessment := assessmentFor(environment, work.wakeAssessment,
 			environmentpb.WakeState_WAKE_STATE_DENIED,
 			environmentpb.WakeReason_WAKE_REASON_OPERATOR_REQUESTED_STOP, nil)
@@ -206,7 +206,7 @@ func (w *DeliveryWorker) prepare(ctx context.Context, work queuedWork, environme
 		if err := w.Store.ClearWakeState(ctx, work.id, owner, work.session); err != nil {
 			return false, err
 		}
-		return false, w.noteWaiting(ctx, work, owner, "sandbox_operator_requested_stop")
+		return false, w.noteWaiting(ctx, work, owner, "environment_operator_requested_stop")
 	}
 	if environment.Blocker == "" {
 		assessment := assessmentFor(environment, work.wakeAssessment, environmentpb.WakeState_WAKE_STATE_NOT_NEEDED, 0, nil)
@@ -228,7 +228,7 @@ func (w *DeliveryWorker) prepare(ctx context.Context, work queuedWork, environme
 	if work.wakeRequestedAt != nil || work.wakeAssessment.GetState() == environmentpb.WakeState_WAKE_STATE_REQUESTED {
 		return w.waitForRequestedWake(ctx, work, owner, environment)
 	}
-	if environment.Blocker != "sandbox_suspended" {
+	if environment.Blocker != "environment_suspended" {
 		if err := w.recordAssessment(ctx, work, owner, nil, work.wakeAssessment); err != nil {
 			return false, err
 		}
@@ -249,7 +249,7 @@ func (w *DeliveryWorker) prepare(ctx context.Context, work queuedWork, environme
 		if err := w.recordAssessment(ctx, work, owner, blocker, work.wakeAssessment); err != nil {
 			return false, err
 		}
-		return false, w.noteWaiting(ctx, work, owner, "sandbox_wake_outcome_unknown")
+		return false, w.noteWaiting(ctx, work, owner, "environment_wake_outcome_unknown")
 	}
 
 	if work.wakeAssessment.GetState() == environmentpb.WakeState_WAKE_STATE_RATE_LIMITED &&
@@ -273,7 +273,7 @@ func (w *DeliveryWorker) prepare(ctx context.Context, work queuedWork, environme
 		if err := w.recordAssessment(ctx, work, owner, blocker, assessment); err != nil {
 			return false, err
 		}
-		return false, w.noteWaiting(ctx, work, owner, "sandbox_suspended")
+		return false, w.noteWaiting(ctx, work, owner, "environment_suspended")
 	}
 	if work.otherWake != nil {
 		w.scheduleWakeRetry(work.key, work.otherWake)
@@ -325,23 +325,23 @@ func (w *DeliveryWorker) prepare(ctx context.Context, work queuedWork, environme
 	if err := w.recordAssessment(ctx, work, owner, blocker, assessment); err != nil {
 		return false, err
 	}
-	reason := "sandbox_suspended"
+	reason := "environment_suspended"
 	switch assessment.GetState() {
 	case environmentpb.WakeState_WAKE_STATE_REQUESTED:
 		w.scheduleWakeDeadline(work.key, *work.wakeRequestedAt)
-		reason = "sandbox_resuming"
+		reason = "environment_resuming"
 	case environmentpb.WakeState_WAKE_STATE_RATE_LIMITED:
 		w.scheduleWakeRetry(work.key, assessment)
 		reason = "wake_rate_limited"
 	case environmentpb.WakeState_WAKE_STATE_FAILED:
 		w.backoff(work.key, work.workID())
-		reason = "sandbox_wake_failed"
+		reason = "environment_wake_failed"
 	case environmentpb.WakeState_WAKE_STATE_NOT_NEEDED:
-		reason = "sandbox_not_ready"
+		reason = "environment_not_ready"
 	case environmentpb.WakeState_WAKE_STATE_AUTOMATIC_WAKE_DISABLED:
 		reason = "automatic_wake_disabled"
 	case environmentpb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN:
-		reason = "sandbox_wake_outcome_unknown"
+		reason = "environment_wake_outcome_unknown"
 	}
 	return false, w.noteWaiting(ctx, work, owner, reason)
 }
@@ -363,7 +363,7 @@ func (w *DeliveryWorker) waitForRequestedWake(
 	if requestedAt == nil {
 		observedAt := work.wakeAssessment.GetObservedAt()
 		if observedAt == nil {
-			return false, w.noteWaiting(ctx, work, owner, "sandbox_resuming")
+			return false, w.noteWaiting(ctx, work, owner, "environment_resuming")
 		}
 		storedAt, err := w.Store.NoteWakeRequestedAt(ctx, work.id, owner, work.session, observedAt.AsTime())
 		if err != nil || storedAt == nil {
@@ -385,7 +385,7 @@ func (w *DeliveryWorker) waitForRequestedWake(
 		return false, nil
 	}
 	w.queue.AddAfter(work.key, remaining)
-	return false, w.noteWaiting(ctx, work, owner, "sandbox_resuming")
+	return false, w.noteWaiting(ctx, work, owner, "environment_resuming")
 }
 
 func assessmentFor(

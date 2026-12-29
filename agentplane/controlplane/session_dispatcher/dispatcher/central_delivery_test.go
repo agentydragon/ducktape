@@ -158,14 +158,14 @@ func TestSessionDeliveryTargetsAndCommands(t *testing.T) {
 }
 
 func checkDelivery(t *testing.T, kind placement.SessionPlacement) {
-	environment := EnvironmentSnapshot{PlacementGeneration: 7, Name: "test-executor", UID: "test-environment-uid", Incarnation: "test-pod-uid", Blocker: "sandbox_not_ready"}
+	environment := EnvironmentSnapshot{PlacementGeneration: 7, Name: "test-executor", UID: "test-environment-uid", Incarnation: "test-pod-uid", Blocker: "environment_not_ready"}
 	proxy := &deliveryHost{t: t, environment: &environment, requests: make(chan proto.Message, 1)}
 	sampler := &deliveryHost{t: t, requests: make(chan proto.Message, 1)}
 	selected := proxy
 	harness := sessionpb.Harness_HARNESS_CODEX
 	if kind == placement.CentralSampler {
 		// Logical admission does not need an execution Pod.
-		environment.Incarnation, environment.Blocker = "", "sandbox_suspended"
+		environment.Incarnation, environment.Blocker = "", "environment_suspended"
 		harness = sessionpb.Harness_HARNESS_CENTRAL_SAMPLER
 		selected = sampler
 	}

@@ -30,8 +30,8 @@ var (
 	ErrNameTaken = errors.New("an Environment of that name is recorded")
 	// ErrChanged: another incarnation holds the name, or a later write changed the record since the caller read it.
 	ErrChanged = errors.New("the recorded Environment changed since it was read")
-	// ErrTemplateReferenceChanged: a write tried to change the template a recorded Environment is pinned to.
-	ErrTemplateReferenceChanged = errors.New("the recorded Environment template reference is immutable")
+	// ErrBackendRequired: a new Environment must say what it runs on.
+	ErrBackendRequired = errors.New("an Environment backend is required")
 	// ErrBackendChanged: a write tried to change the backend choice an Environment was created with.
 	ErrBackendChanged = errors.New("the recorded Environment's backend choice is immutable")
 	// ErrRuntimeAssignmentChanged: a write would overwrite a newer or conflicting assignment generation.
@@ -41,15 +41,22 @@ var (
 )
 
 // Create records a new Environment with environment's name, labels, annotations and spec, under a new UID, with generation 1,
-// the creation time and no status, and sets environment to the record. It resolves the template name once in the insert
-// transaction; a name with no current template stays unresolved.
+// the creation time and no status, and sets environment to the record. It reserves both Volumes the spec names.
 func (s *Store) Create(ctx context.Context, environment *environmentapi.Environment) error {
-	return s.create(ctx, environment, false, nil)
+	return s.create(ctx, environment, nil)
 }
 
-func (s *Store) create(ctx context.Context, environment *environmentapi.Environment, independent bool, receipt *sqlcdb.ProjectCreateReceiptParams) error {
+func (s *Store) create(ctx context.Context, environment *environmentapi.Environment, receipt *sqlcdb.ProjectCreateReceiptParams) error {
 	if err := validateIdentityPin(environment); err != nil {
 		return err
+	}
+	switch spec := environment.Spec; {
+	case spec.Backend == nil:
+		return ErrBackendRequired
+	case spec.HarnessStoreUID == "":
+		return ErrHarnessStoreRequired
+	case spec.WorkspaceVolumeUID == "":
+		return ErrWorkspaceRequired
 	}
 	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
 		now, err := q.Now(ctx)
@@ -62,32 +69,26 @@ func (s *Store) create(ctx context.Context, environment *environmentapi.Environm
 			Preset:            environment.Preset, Labels: environment.Labels, Annotations: environment.Annotations,
 			Spec: *environment.Spec.DeepCopy(),
 		}
-		var templateUID string
-		var backendProto []byte
-		if backend := created.Spec.Backend; backend != nil {
-			if backendProto, err = proto.Marshal(backend.Message()); err != nil {
-				return err
-			}
+		backendProto, err := proto.Marshal(created.Spec.Backend.Message())
+		if err != nil {
+			return err
 		}
 		identityName, identityUID := identityColumns(created)
-		insertEnvironmentRow, err := q.InsertSandbox(ctx, sqlcdb.InsertSandboxParams{
+		created.Revision, err = q.InsertSandbox(ctx, sqlcdb.InsertSandboxParams{
 			UID:          string(created.UID),
 			Namespace:    created.Namespace,
 			Name:         created.Name,
-			TemplateName: created.Spec.Template,
 			IdentityName: identityName,
 			IdentityUID:  identityUID,
 			BackendProto: backendProto,
 		})
-		created.Revision, templateUID = insertEnvironmentRow.ResourceVersion, insertEnvironmentRow.TemplateUID
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("create Environment %s/%s: %w", created.Namespace, created.Name, ErrNameTaken)
 		}
 		if err != nil {
 			return err
 		}
-		created.Spec.TemplateUID = templateUID
-		if err := attachVolumes(ctx, q, created, independent); err != nil {
+		if err := attachVolumes(ctx, q, created); err != nil {
 			return err
 		}
 		if err := projectCurrent(ctx, q, created); err != nil {
@@ -152,7 +153,7 @@ func (s *Store) Remove(ctx context.Context, environment *environmentapi.Environm
 }
 
 // write stores what change makes of environment's record, unless that is the same record, and sets environment to the result.
-// It preserves the exact persisted template name and UID pair. With generational, a changed record takes the next
+// With generational, a changed record takes the next
 // generation, as a spec change or deletion does.
 func (s *Store) write(
 	ctx context.Context, environment *environmentapi.Environment, generational bool, debit func(context.Context, *sql.Tx) error, change func(next *environmentapi.Environment, now time.Time),
@@ -178,10 +179,6 @@ func (s *Store) write(
 		}
 		if next.Spec.ScopeRuntimeState != current.Spec.ScopeRuntimeState || next.Spec.HarnessStoreUID != current.Spec.HarnessStoreUID || next.Spec.WorkspaceVolumeUID != current.Spec.WorkspaceVolumeUID {
 			return ErrVolumeConflict
-		}
-		if next.Spec.Template != current.Spec.Template || next.Spec.TemplateUID != current.Spec.TemplateUID {
-			return fmt.Errorf("write Environment %s changes its template reference: %w",
-				current.Key(), ErrTemplateReferenceChanged)
 		}
 		if !equality.Semantic.DeepEqual(next.Spec.Backend, current.Spec.Backend) {
 			return fmt.Errorf("write Environment %s: %w", current.Key(), ErrBackendChanged)

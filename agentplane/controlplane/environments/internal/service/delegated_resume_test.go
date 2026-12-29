@@ -15,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/access"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
+	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/resume"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
@@ -186,7 +187,7 @@ func TestServiceManagerCreateAdmission(t *testing.T) {
 		{name: "ungranted-direct", actor: peertls.CentralSamplerURI, code: codes.PermissionDenied},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			request := &environmentpb.CreateEnvironmentRequest{Name: tc.name, Template: "test", ActingIdentityUid: identity.UID}
+			request := &environmentpb.CreateEnvironmentRequest{Name: tc.name, Spec: recordstoretesting.NewPodSpec(t, objects.rows, discoveryNamespace), ActingIdentityUid: identity.UID}
 			rpc := dial(tc.actor)
 			created, err := rpc.CreateEnvironment(t.Context(), request)
 			if status.Code(err) != tc.code {

@@ -152,8 +152,7 @@ The retained ServiceAccount's direct Kubernetes access includes:
   the `agent-readable-*` namespaces (section 4).
 - The same narrow console metadata and ClickHouse diagnostics Roles used by public coder and
   Haku.
-- `get`/`list` on the Agentplane `environmenttemplates` declarations and read-only KubeVirt VM/VMI views, plus the VMI
-  `console` subresource, in **agentplane-staging** (`claude-ai-sandbox-reader`), so a read-only
+- Read-only KubeVirt VM/VMI views, plus the VMI `console` subresource, in **agentplane-staging** (`claude-ai-sandbox-reader`), so a read-only
   check needs no approval.
 - `get` on one explicitly named Secret: `agentplane-staging/coinbase-api-credentials`
   (the view-only Coinbase CDP key).
@@ -304,6 +303,11 @@ namespace-scoped diagnostics bundle in `cluster/cdk8s/agentplane/staging_config.
 
 - Metadata in every active `agent-readable-*` namespace; pod logs only in the
   log-approved namespaces, including `agentplane-staging`.
+- Read-only `get/list/watch` on the staging Agentplane policy declarations
+  (`agentplane-policy-reader` in `agentplane-staging`, via the
+  shared-diagnostics grant): PolicySets, PolicyBindings, Identities,
+  EgressCredentials, StoragePools and StandingWorkloadRegistrations. These name
+  credentials but carry no secret values.
 - Cluster-wide read-only inspection through `cluster-diagnostics-reader`, including
   RedisReplication, legacy Flux Terraform, and OpenTofu Workspace resources.
 - The existing Ducktape Flux, Haku Console metadata, and ClickHouse diagnostics Roles.

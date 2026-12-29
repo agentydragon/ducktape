@@ -1,14 +1,14 @@
 # Environment Controller
 
-Reconciles each Environment, a row of the Environments database, into a Pod or KubeVirt VirtualMachine, and its state and optional workspace PVCs. An Environment is its state,
-running or not; an **incarnation** is one Pod, or one run of the VM. An Environment is created from either:
+Reconciles each Environment, a row of the Environments database, into a Pod or KubeVirt VirtualMachine with its HarnessStore and workspace Volumes attached. An Environment is its state,
+running or not; an **incarnation** is one Pod, or one run of the VM.
 
-- a template: the template UID it pins, a record in the Environments database, sets exactly one of `pod` or `vm`;
-- a [typed spec](internal/service/SPEC.md#typed-specs), stored in its own record and immutable.
-  The controller combines it with Agentplane's images, certificates, configuration and security settings, from the
-  ConfigMap named by `pod_setup_config_map` for `kubernetes_pod` or `vm_setup_config_map` for `kubernetes_vm`. It reads that through the Kubernetes API at each
-  start, so a running Environment keeps its images and picks up newer ones after suspend and resume. A missing or
-  invalid setup holds a start at `SetupInvalid`, rechecked every minute, and does not disturb a running Environment.
+Each Environment has a [spec](internal/service/SPEC.md#environment-specs), stored in its record and immutable. The
+controller combines it with Agentplane's images, certificates, configuration and security settings, from the ConfigMap
+named by `pod_setup_config_map` for `kubernetes_pod` or `vm_setup_config_map` for `kubernetes_vm`. It reads that through
+the Kubernetes API at each start, so a running Environment keeps its images and picks up newer ones after suspend and
+resume. A missing or invalid setup holds a start at `SetupInvalid`, rechecked every minute, and does not disturb a running
+Environment.
 
 ## Deployment settings
 
@@ -25,7 +25,7 @@ Environment ownership. Each Environment has one reconciler. Inventory comes from
 
 Explicit resume and the public `WakeEnvironment` RPC have no budget dependency. Standalone wake executors reserve by generation. Embedded [Dispatcher wake](../session_dispatcher/dispatcher/wake/manager.go) commits the debit with the guarded generation change after policy checks. A missing or deleting target costs no budget. A version conflict rolls back the debit.
 
-The [shared listener](../README.md) authenticates workload and exact-role service SVIDs without TokenReview. Configure per-method roles and typed delegation. `template_writers` lists the service SVIDs allowed to read and write templates. API access grants no additional Runtime control authority.
+The [shared listener](../README.md) authenticates workload and exact-role service SVIDs without TokenReview. Configure per-method roles and typed delegation. `storage_pool_writers` lists the service SVIDs allowed to write storage pools. API access grants no additional Runtime control authority.
 
 Readiness depends on the bound listener, synchronized policy watches and a LISTEN round trip. It is independent of Environment ownership, reconciliation and Runtime readiness. Liveness stays independent of those watches. Listener failure stops the process. Shutdown withdraws health and allows [five seconds for RPCs to drain](../../grpc/graceful/stop.go). Reconnect interrupted watches and reconcile uncertain mutations before retrying.
 
@@ -109,31 +109,15 @@ Controller lifecycle calls use this proxy. App diagnostics use
 use the separate [Runtime Gateway](../../runtime_gateway/SPEC.md). Direct and delegated Identity
 execution requires the [identity_executor opt-in](runtimeproxy/SPEC.md#environment-runtime-proxy-authorization).
 
-## State PVC
+## Volumes
 
-- A manager can [attach independent Volumes](internal/service/SPEC.md#independent-volumes)
-  at creation. These keep their own names and UIDs, survive Environment deletion and never
-  receive Environment ownership labels. The controller checks their recorded layout, claim
-  UID and volume mode before startup. A pending PVC can wait for its first consumer.
-  With `environment_service.independent_volume_defaults`, supply a HarnessStore UID
-  and a workspace UID if the template declares a workspace. Allocate new
-  Volumes in a pool before launching.
-  The default creation and cleanup rules below apply to template-owned storage.
-- By default an Environment gets `<sandbox>-state`, created from its template's `stateVolume` claim when
-  the Environment is created, whether or not it is running. A HarnessStore Volume can fill this slot
-  instead.
-- The state volume requires a layout and a `Filesystem` claim. Pods and KubeVirt
-  use `DirectoryTree`.
-  The controller records the layout on each PVC and pins the claim's name, UID and layout in
-  `status.volumes.state` before attaching it. An existing PVC without a creation record is rejected, including a controller-owned claim.
-  A missing or changed claim, foreign PVC, lost or unsupported record, changed layout, or changed UID blocks workload
-  start without replacing the retained PVC.
-- The PVC carries the Environment's UID label and no owner reference, so the Pod going away or stopping
-  never removes it, and no deletion propagation removes it before the seal completes. An Environment
-  never uses a PVC labelled for another Environment, and reports `StateVolumeConflict` or
-  `RuntimeVolumeConflict` instead.
-- Deleting the Environment deletes its PVCs once its Sessions are sealed and its Pod or VM is gone, and
-  its record goes only once they are gone (below). Stopping never does.
+- Every Environment names a HarnessStore and a workspace [Volume](internal/service/SPEC.md#independent-volumes) at creation.
+  They keep their own names and UIDs, survive Environment deletion and never receive Environment ownership labels.
+- Before a start the controller checks each Volume's recorded layout, claim UID and volume mode, and refuses the start on a
+  mismatch without replacing the claim or any running workload. A pending PVC can wait for its first consumer.
+- The HarnessStore is always a `DirectoryTree`: a Pod mounts it and a VM gets it through virtiofs. A Pod's workspace is a
+  `DirectoryTree` and a VM's is a `BlockFilesystem`, attached as a disk. Nothing is converted or reformatted.
+  [Storage contract](docs/environment_storage.md).
 
 ## Incarnations
 
@@ -147,7 +131,7 @@ execution requires the [identity_executor opt-in](runtimeproxy/SPEC.md#environme
   clears `spec.running` of an idle-suspended Environment replaces `Idle` with `Requested`.
   `status.suspendedAtWakeGeneration` is set exactly with `Idle`.
 - While `spec.running` is set, a Pod Environment has one Pod, named after it and controlled
-  by it, with the template's declared volumes backed by their PVCs. A plain Pod that goes away or ends while
+  by it, with its Volumes' PVCs mounted. A plain Pod that goes away or ends while
   running is replaced by a new incarnation on the same PVC.
 - Clearing `spec.running` deletes a plain Pod, once its published runner incarnation has sealed every
   Session (`status.quiescedIncarnation` names the sealed Pod). After ownership takeover, absent observation history does not prove that a published
@@ -166,7 +150,7 @@ execution requires the [identity_executor opt-in](runtimeproxy/SPEC.md#environme
   (one minute on staging), suspends an idle Environment. Unset,
   the controller never suspends it for idleness. Once the runner has been idle that long, timed on
   the controller's clock from when it first saw that idle period, the controller asks the runner to
-  quiesce only if it is still idle since then for Pod and VM templates.
+  quiesce only if it is still idle since then.
   A runner that is busy again, or idle since another instant, refuses, and the wait
   starts over; a controller restart also restarts it. Terminals and background processes do not
   count as work. Idleness never deletes an Environment.
@@ -183,11 +167,10 @@ execution requires the [identity_executor opt-in](runtimeproxy/SPEC.md#environme
   absent, stale or belongs to another incarnation.
 - A wake that lands while a Pod or VM idle suspension is being recorded replaces the incarnation:
   that runner is already sealed to new work.
-- Each incarnation reads its setup as it is when it starts: Agentplane's ConfigMap for an Environment with a
-  spec, otherwise its template. Editing either never changes a running Pod or VM, its kind included.
+- Each incarnation reads its setup as it is when it starts. Editing the setup never changes a running Pod or VM.
 - Runtime control uses the Environment Runtime as an mTLS server. The Environments Runtime proxy is its command client;
   the Environment Controller has a dedicated SVID authorized only for passive state observation. The
-  controller exposes no transport choice on a template and labels workloads only with the
+  controller exposes no transport choice and labels workloads only with the
   credential ID each incarnation was started with.
   Its direct `WatchState(observe_only=true)` names the accepted workload Pod UID (the
   virt-launcher Pod UID for a VM). Runtime uses this authenticated observation to bind the
@@ -208,12 +191,11 @@ execution requires the [identity_executor opt-in](runtimeproxy/SPEC.md#environme
   credential ID and mounts the issued Secret by name. Two trust-manager bundles are mounted beside
   it: `cluster-internal-ca-bundle`, the cluster root, and `agentplane-workload-ca-bundle`, the
   workload CA alone, which an Environment Runtime's control listener trusts for the Environments proxy's client SVID and its
-  sidecar for the server SVIDs it dials. A Pod template cannot declare or claim the reserved runner
+  sidecar for the server SVIDs it dials. The Pod setup cannot declare or claim the reserved runner
   TLS volume name or mount path in any regular or init container.
 - A Pod projects the same per-incarnation Secret and both trust bundles, the workload CA as
   `workload-ca.crt` beside the cluster bundle's `ca.crt`, to the Environment Runtime and,
-  when the template includes it, the `egress-sidecar` container. Runtime-only custom templates remain
-  valid. The workload and executor containers receive no mount. The sidecar uses those files when
+  when the setup includes it, the `egress-sidecar` container. The workload and executor containers receive no mount. The sidecar uses those files when
   `proxy.transport` selects TLS with `auth.mode: spiffe`; a handshake or certificate failure ends the
   request. It sends the Kubernetes-audience token as destination context, reviewed against the live
   Environment Pod; that token never authenticates an SVID hop.
@@ -236,10 +218,8 @@ execution requires the [identity_executor opt-in](runtimeproxy/SPEC.md#environme
   those annotations without rotating the credential or accepting a replacement incarnation.
 - An older running Pod or VM without a runner credential follows the normal quiesce and stop path;
   the controller does not halt an active VM just to install credentials.
-- Each Pod and VM carries the spec rendered from the template when it started
-  (`agentplane.allegedly.works/rendered-spec`), for diffing against what the template renders now.
-- A template that does not exist, sets none or multiple kinds, has an incompatible workspace layout, or
-  defines its state or workspace volume itself, starts nothing.
+- Each Pod and VM carries the workload spec rendered when it started
+  (`agentplane.allegedly.works/rendered-spec`), for diffing against what its spec and setup render now.
 
 ## VMs
 
@@ -248,8 +228,8 @@ execution requires the [identity_executor opt-in](runtimeproxy/SPEC.md#environme
 - A VM Environment has one VirtualMachine, named after it and controlled by it. While `spec.running`
   is set its run strategy is `Always`, so KubeVirt replaces a VMI that ends; clearing it sets
   `Halted`. Stopping keeps the VM and its disks.
-- Each start of a halted VM sets its spec from the template as it is then; its disks stay.
-- The guest gets the state PVC via virtiofs under the template's state volume name.
+- Each start of a halted VM renders its spec from the setup as it is then; its disks stay.
+- The guest gets the HarnessStore via virtiofs.
 - The runner TLS Secret is a separate virtiofs config volume under a root-only guest directory.
   The runner reads its certificate and private key there; the guest's unprivileged native-agent
   account cannot traverse that directory. The KubeVirt launcher relay receives a projection of this
@@ -265,20 +245,6 @@ execution requires the [identity_executor opt-in](runtimeproxy/SPEC.md#environme
   disks at `/run/agentplane/config` and `/run/agentplane/sandbox`. Their filenames, device serials
   and guest mounts are recorded in [`env/images/vm_guest_contract.json`](../../env/images/vm_guest_contract.json);
   the guest image build asserts its evaluated mounts against that contract.
-- Each of the template's DataVolume templates is named `<sandbox>-<name>`, and the template's
-  volumes naming it follow. Those disks belong to the VM: they outlive stops and go with the VM.
-- Optional `workspaceVolume` declares a retained workspace's name, claim and required layout:
-  `DirectoryTree`, `RawDiskImage` or `BlockFilesystem`. Directory trees mount in Pods or reach VMs
-  through virtiofs; disk layouts attach to VMs and require explicit `ext4`.
-  The layout and claim mode must agree. Pod and VM state PVCs remain `DirectoryTree`.
-- The Environment owns `<sandbox>-workspace`, which survives suspension and compatible kind changes.
-  The PVC's creation record persists its layout and claim declaration, and `status.volumes.workspace`
-  pins its name, UID and layout. A restart recovers a recorded claim, never adopts unrecorded contents.
-  A changed layout, incompatible attachment, conflicting identity or omission of a retained workspace
-  refuses the next start with `VolumeLayoutMismatch`, before replacing a workload. No conversion or
-  reformatting occurs. [Storage contract](docs/environment_storage.md).
-- A kind change cannot discard a retained VM's DataVolume disks. Custom VM templates without a
-  managed workspace declaration continue to use their own DataVolumes across stop/start.
 - The VM, its VMI and its virt-launcher Pod carry the Environment name and UID labels. The controller does not set
   the launcher's ServiceAccount: KubeVirt sets one only from a volume the guest could read, so the
   namespace's launcher admission sets the default account with token automount disabled.
@@ -296,7 +262,7 @@ execution requires the [identity_executor opt-in](runtimeproxy/SPEC.md#environme
   ServiceAccount and no `PolicyBinding` for it; what it may do comes from the Identity's bindings,
   which a launch creates before the Environment. The launch passes the Identity's UID to `CreateEnvironment`.
 - Its Pods run as the namespace's `default` ServiceAccount with `automountServiceAccountToken: false`,
-  whatever the template names. A VM's launcher runs the same way; the launcher admission
+  whatever the setup names. A VM's launcher runs the same way; the launcher admission
   admits it through the VMI's owner chain, the VM's Environment labels and the credential the
   controller recorded on the VM as accepted for that VMI.
 - Its `WorkloadCredential`'s required subject is the bound Identity, checked against live PolicyService state
@@ -338,7 +304,7 @@ another transport. No per-Sandbox control Service is created.
   Environment name and UID, the issued control URI, Session storage scope and optional HarnessStore
   Volume UID. Pending issuance leaves the previous file intact. A Pod mounts it read-only
   in the `environment-runtime` container. A KubeVirt VM
-  gets a virtio disk with serial `agentplane-launch`. A Pod template missing that container or
+  gets a virtio disk with serial `agentplane-launch`. A Pod setup missing that container or
   defining the launch volume itself cannot start.
 - A ConfigMap of that name that the Environment does not own starts nothing.
 
@@ -352,8 +318,8 @@ establish which binaries and launch files a restart will use.
 1. Confirm the controller in every active and restartable Sessions replica writes URI-only launches
    ([#28424](https://github.com/agentydragon/ducktape/pull/28424)). Before that writer runs,
    Pod and KubeVirt runner disks must already read URIs
-   ([#28311](https://github.com/agentydragon/ducktape/pull/28311)). Include saved templates,
-   running workloads, recovery and rollback candidates. Updating a template leaves running
+   ([#28311](https://github.com/agentydragon/ducktape/pull/28311)). Include the Pod and VM setup,
+   running workloads, recovery and rollback candidates. Updating the setup leaves running
    workloads on their original disks.
 2. Decode `binaryData["launch.pb"]` in each owned launch ConfigMap as `agentplane.env.Launch`.
    Check the Environment name and UID, the exact issued `environment.control_uri` including credential
@@ -388,7 +354,7 @@ together. Leave History journals and immutable checkpoint inputs intact.
 
 ## Deletion
 
-- A deleted Environment with a state PVC of its own keeps its Pod or VM until its `Quiesced`
+- A deleted Environment whose runner ever started keeps its Pod or VM until its `Quiesced`
   condition is True. It is set once the runner has sealed every Session and the ingress has
   acknowledged each seal, so history holds every Session through its seal before its state goes.
   A stopped Environment runs once more to seal only if the runner that last connected is not the one
@@ -398,12 +364,12 @@ together. Leave History journals and immutable checkpoint inputs intact.
   own binding accepted before publication. A restart needed for sealing waits for issuance and
   rotates the credential as an ordinary start does; deletion never reuses the previous workload's key.
 - Then the Pod or VM is deleted. Once it, any VMI and every Pod or VM carrying the Environment's UID label
-  are gone, the PVCs and the launch ConfigMap carrying that label are deleted, and once they are gone
+  are gone, the launch ConfigMap and any PVCs carrying that label are deleted, and once they are gone
   the controller revokes the Environment's WorkloadCredential, whose Certificates and Secrets go with it,
   and removes the Environment's row. An object another controller owns, such as a virt-launcher Pod, is waited for,
   not deleted. A PVC with the name of a pinned claim (including a retired Runtime claim) but a different UID
   is a replacement, even if it copied the Environment UID label. Teardown neither deletes it nor waits for it.
-- An Environment without a state PVC of its own never had a runner, so nothing is sealed.
+- An Environment whose runner never started has nothing to seal.
 - Nothing forces a seal: an Environment whose seal cannot complete stays recorded.
 - No child has an owner reference, so no deletion propagation removes the Pod or VM before the seal
   completes. Namespace deletion does, and the unsealed tail of a Session's journal is lost.
@@ -415,7 +381,7 @@ virt-launcher Pod once Kubernetes assigns it a node. The `Running` condition is 
 runs (`PodRunning`) or the VMI runs (`VMRunning`). Otherwise it is False, with reason `Stopped`,
 `Starting`, `PullingImage`, `Stopping`, `PodEnded`,
 `VMEnded`, `SuspendPending`, `Quiescing`, `Deleting`,
-`TemplateNotFound`, `TemplateInvalid`, `StateVolumeConflict`, `VolumeLayoutMismatch`,
+`SetupInvalid`, `VolumeLayoutMismatch`, `SpecMissing`, `KubeVirtMissing`,
 `RunnerCredentialMissing`, `RunnerCredentialRequired`,
 `RunnerCredentialPending`, `RunnerCredentialMismatch`, a pending WorkloadCredential's reason
 (`Requested`, `RecordConflict`, `PredecessorDeleting`, or the Policy Controller's `Ready`

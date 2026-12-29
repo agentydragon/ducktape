@@ -502,6 +502,7 @@ class MountedCertificate:
     def identity(self) -> transport_pb2.ServiceIdentity:
         return transport_pb2.ServiceIdentity(ca_file=self.ca_file, cert_file=self.cert_file, key_file=self.key_file)
 
+
 MUTUAL_TLS = transport_pb2.Transport(mutual_tls=transport_pb2.MutualTLS())
 PLAINTEXT = transport_pb2.Transport(plaintext=transport_pb2.Plaintext())
 SYSTEM_TLS = transport_pb2.Transport(tls=transport_pb2.TLS())
@@ -510,22 +511,24 @@ SYSTEM_TLS = transport_pb2.Transport(tls=transport_pb2.TLS())
 GitHub Observer, before (`cluster/cdk8s/agentplane/github_observer.py`):
 
 ```python
-session_dispatcher=config_pb2.SessionDispatcher(
-    target=dispatcher.authority,
-    tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=GITHUB_OBSERVER_URI),
-    request_timeout=duration_pb2.Duration(seconds=15),
-),
+session_dispatcher = (
+    config_pb2.SessionDispatcher(
+        target=dispatcher.authority,
+        tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=GITHUB_OBSERVER_URI),
+        request_timeout=duration_pb2.Duration(seconds=15),
+    ),
+)
 ```
 
 After:
 
 ```python
-identity=serving_tls.identity(),
-session_dispatcher=transport_pb2.ServicePeer(
-    target=dispatcher.authority,
-    transport=MUTUAL_TLS,
-    request_timeout=duration_pb2.Duration(seconds=15),
-),
+identity = (serving_tls.identity(),)
+session_dispatcher = (
+    transport_pb2.ServicePeer(
+        target=dispatcher.authority, transport=MUTUAL_TLS, request_timeout=duration_pb2.Duration(seconds=15)
+    ),
+)
 ```
 
 Sampler connections:
@@ -539,8 +542,8 @@ Sampler connections:
 An allowlist, before and after:
 
 ```python
-dispatcher_service_callers=sorted({APP_URI, GITHUB_OBSERVER_URI}),
-dispatcher_service_callers=sorted({Service.SERVICE_APP, Service.SERVICE_GITHUB_OBSERVER}),
+dispatcher_service_callers = (sorted({APP_URI, GITHUB_OBSERVER_URI}),)
+dispatcher_service_callers = (sorted({Service.SERVICE_APP, Service.SERVICE_GITHUB_OBSERVER}),)
 ```
 
 Test producers that switch to explicit `plaintext`:

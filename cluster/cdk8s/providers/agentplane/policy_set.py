@@ -8,7 +8,7 @@ from typing import Any
 from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySetSpecForProviderGrants,
     PolicySetSpecForProviderGrantsAutoApprove,
-    PolicySetSpecForProviderGrantsAutoApproveActionsV2,
+    PolicySetSpecForProviderGrantsAutoApproveActions,
     PolicySetSpecForProviderGrantsAutoApproveGithubRepository,
     PolicySetSpecForProviderGrantsHttp,
     PolicySetSpecForProviderGrantsHttpCredentialRef,
@@ -74,10 +74,8 @@ class Rule:
         )
 
 
-def _typed_actions(
-    actions: Mapping[str, Sequence[str]],
-) -> dict[str, PolicySetSpecForProviderGrantsAutoApproveActionsV2]:
-    return {group: PolicySetSpecForProviderGrantsAutoApproveActionsV2(names=names) for group, names in actions.items()}
+def _typed_actions(actions: Mapping[str, Sequence[str]]) -> dict[str, PolicySetSpecForProviderGrantsAutoApproveActions]:
+    return {group: PolicySetSpecForProviderGrantsAutoApproveActions(names=names) for group, names in actions.items()}
 
 
 class AutoApproveIf:
@@ -102,7 +100,7 @@ class AutoApproveIf:
         """Matches the listed Action and exact profile scope."""
         return Rule.action_auto_approve(
             policy=PolicySetSpecForProviderGrantsAutoApprove(
-                exact_actions={}, actions_v2=_typed_actions(actions), execution_profile_id=execution_profile_id
+                exact_actions={}, actions=_typed_actions(actions), execution_profile_id=execution_profile_id
             )
         )
 
@@ -116,7 +114,7 @@ class AutoApproveIf:
                 github_repository=PolicySetSpecForProviderGrantsAutoApproveGithubRepository(
                     owner=owner, repository=repository
                 ),
-                actions_v2=_typed_actions(actions),
+                actions=_typed_actions(actions),
                 execution_profile_id=execution_profile_id,
             )
         )
@@ -128,7 +126,7 @@ class AutoApproveIf:
         """Requires a listed Action's arguments to satisfy `schema`."""
         return Rule.action_auto_approve(
             policy=PolicySetSpecForProviderGrantsAutoApprove(
-                actions_v2=_typed_actions(actions), argument_schema=schema, execution_profile_id=execution_profile_id
+                actions=_typed_actions(actions), argument_schema=schema, execution_profile_id=execution_profile_id
             )
         )
 
@@ -140,8 +138,6 @@ class AutoApproveIf:
         confirms public."""
         return Rule.action_auto_approve(
             policy=PolicySetSpecForProviderGrantsAutoApprove(
-                github_public_repository={},
-                actions_v2=_typed_actions(actions),
-                execution_profile_id=execution_profile_id,
+                github_public_repository={}, actions=_typed_actions(actions), execution_profile_id=execution_profile_id
             )
         )

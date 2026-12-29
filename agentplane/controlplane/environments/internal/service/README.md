@@ -1,6 +1,6 @@
 # EnvironmentService
 
-`EnvironmentService` owns managed Environment creation, template listing, discovery, watches, and
+`EnvironmentService` owns managed Environment creation, discovery, watches, and
 separately authorized lifecycle and policy mutations. It is a separate gRPC service from the Session Dispatcher,
 served by every Control Plane replica on the shared listener at `sessions:8080`. Its public contract is defined in
 [`agentplane/controlplane/environments/api/environment_service.proto`](../../api/environment_service.proto).
@@ -50,9 +50,8 @@ that Environment UID and generation; the backend rechecks current identity, poli
 token is used.
 
 Workspace paths and harness/model/effort choices are deployment-configured facts. They are returned
-only when the target's exact template has a published mapping; custom templates preserve
-these fields as unavailable. The workspace descriptor says whether the configured root is enforced
-by that template's Runner; it does not add a cwd restriction. The current Runner creates missing
+when the runtime catalog publishes `typed_specs`, and are unavailable otherwise. The workspace descriptor says whether
+the configured root is enforced by the Runner; it does not add a cwd restriction. The current Runner creates missing
 requested cwd directories while materializing a Session.
 Per-target instructions are absent because the Environment API has no such field. Platform guidance is a separate source.
 
@@ -71,16 +70,6 @@ the requester whose delivery waits (a live Identity or a service SPIFFE ID) and 
 the executor reserved budget to advance. The requester's automatic-wake policy applies, never the
 executor's own grants, and the write happens only at that generation. It has no HTTP facade.
 
-`GetEnvironmentTemplate`, `CreateEnvironmentTemplate`, `UpdateEnvironmentTemplate` and
-`DeleteEnvironmentTemplate` admit only exact service SVIDs in `template_writers`, such as the
-Crossplane provider applying template declarations. They keep templates in the record store under
-unique names; the store assigns each template a UID. A create may carry an idempotency key: a retry
-with the same spec returns the template it made, and a key whose template is gone stays spent.
-Update and delete name the UID and fail `FAILED_PRECONDITION` once the name holds another template.
-Specs decode strictly into `EnvironmentTemplateSpec` and must pass the controller's own template checks.
-Environments start from these rows, and `ListEnvironmentTemplates`, for Environment managers, lists
-their names. The template-writer RPCs have no HTTP facade.
-
 Call `EnvironmentService.ResumeEnvironment` explicitly, then observe the same target again.
 `REQUESTED` confirms acceptance of desired running state, not readiness; no Session or input is
 opened or replayed. Reconcile an uncertain reply before taking another action. The
@@ -89,7 +78,7 @@ opened or replayed. Reconcile an uncertain reply before taking another action. T
 
 For a child Session, choose a separate path under the configured root, such as
 `/state/workspaces/ci-latency-2026-10-31`. The Runner creates missing cwd directories while materializing
-the Session, so a prior `mkdir` is unnecessary. On templates that omit a configured workspace
+the Session, so a prior `mkdir` is unnecessary. Without a configured workspace
 boundary, this path is guidance on the mounted workspace volume; the Runner's existing path checks
 remain authoritative. The target's workspace volume is shared by its Sessions; a distinct cwd is
 workflow organization, not isolation.

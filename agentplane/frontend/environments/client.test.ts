@@ -95,7 +95,7 @@ it("surfaces an unconfirmed deletion without replaying it over JSON", async () =
 it("launches through the operator APIs with the exact picked PolicySets and Identity", async () => {
   const request = create(CreateEnvironmentRequestSchema, {
     name: "launched",
-    template: "test-template",
+    spec: { harnessStoreUid: "test-store" },
     preset: "test-preset",
     inboxTags: ["test-group"],
   });
@@ -135,7 +135,7 @@ it("launches through the operator APIs with the exact picked PolicySets and Iden
     { identityUid: "identity-uid", policySets: ["test-basic", "test-packages"] },
     {
       name: "launched",
-      template: "test-template",
+      spec: { harnessStoreUid: "test-store" },
       preset: "test-preset",
       inboxTags: ["test-group"],
       actingIdentityUid: "identity-uid",
@@ -148,7 +148,6 @@ it.each([Code.DeadlineExceeded, Code.Unavailable, Code.ResourceExhausted])(
   async (code) => {
     const request = create(CreateEnvironmentRequestSchema, {
       name: `uncertain-${code}`,
-      template: "test-template",
     });
     const calls: string[] = [];
     vi.stubGlobal(
@@ -179,7 +178,6 @@ it.each([Code.DeadlineExceeded, Code.Unavailable, Code.ResourceExhausted])(
 it("deletes the Identity after a definite Environment create refusal", async () => {
   const request = create(CreateEnvironmentRequestSchema, {
     name: "rejected",
-    template: "test-template",
   });
   const calls: string[] = [];
   vi.stubGlobal(

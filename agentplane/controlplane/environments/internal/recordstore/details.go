@@ -12,7 +12,6 @@ import (
 	detailspb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/details"
 	legacy "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/legacy"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sqlcdb"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"google.golang.org/protobuf/proto"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -85,12 +84,12 @@ func projectDetails(ctx context.Context, q *sqlcdb.Queries, s *environmentapi.En
 	return q.ProjectDetails(ctx, string(s.UID), raw)
 }
 
-func claim(name, uid string, layout templatespec.VolumeLayout) *detailspb.Claim {
+func claim(name, uid string, layout environmentapi.VolumeLayout) *detailspb.Claim {
 	return &detailspb.Claim{Name: name, Uid: uid, Layout: string(layout.Type), Filesystem: layout.Filesystem}
 }
 
-func claimLayout(c *detailspb.Claim) templatespec.VolumeLayout {
-	return templatespec.VolumeLayout{Type: templatespec.VolumeLayoutType(c.Layout), Filesystem: c.Filesystem}
+func claimLayout(c *detailspb.Claim) environmentapi.VolumeLayout {
+	return environmentapi.VolumeLayout{Type: environmentapi.VolumeLayoutType(c.Layout), Filesystem: c.Filesystem}
 }
 
 func timestamp(t *time.Time) *metav1.Time {
@@ -123,7 +122,6 @@ func typedEnvironment(row sqlcdb.ReadEnvironmentsRow) (*environmentapi.Environme
 	s.DeletionTimestamp = timestamp(row.DeleteRequestedAt)
 	s.Preset = row.Preset
 	s.Spec = environmentapi.EnvironmentSpec{
-		Template: optionalText(row.TemplateName), TemplateUID: row.TemplateUID,
 		Running: row.DesiredRunning.Bool, WakeOnSend: row.WakeOnSend.Bool,
 		WakeGeneration: row.WakeGeneration.Int64, ScopeRuntimeState: row.ScopeRuntimeState.Bool,
 		InboxTags:       d.InboxTags,

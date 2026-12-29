@@ -47,7 +47,7 @@ They differ in everything else:
 |           | Environment                                                | Action box                                   |
 | --------- | ---------------------------------------------------------- | -------------------------------------------- |
 | Records   | rows in the Environments database                          | none; the Pod's labels and annotations       |
-| Templates | Environment templates in the Environments database         | core `PodTemplate`s the Action config offers |
+| Shape     | a typed spec plus Agentplane's Pod or VM setup             | core `PodTemplate`s the Action config offers |
 | Runtime   | Environment Runtime; commands through its Executor         | none; commands arrive by `pods/exec`         |
 | Storage   | retained state and workspace volumes                       | none beyond the Pod (an emptyDir build home) |
 | Lifecycle | suspend, resume, quiesce; seal every Session before delete | create, exec, dispose                        |
@@ -66,11 +66,11 @@ feature (retained state, runner and control channel, pause and image swap, VM ba
 caller box would refuse. The replacement direction answers this with an Environment that runs a
 Runtime without a harness and skips quiesce.
 
-### 2. Two template catalogs; no template is valid for both
+### 2. Boxes have templates; Environments have typed specs
 
-- **Environment templates** are records read only by the Environments service: backend, Runtime
-  and state volumes, and the Pod or VM shape
-  ([template schema](../../controlplane/environments/templatespec/types.go)).
+- An **Environment** is created from a
+  [spec](../../controlplane/environments/internal/service/SPEC.md#environment-specs), which Agentplane combines with its
+  own Pod or VM setup.
 - **Action box templates** are entries in the Action Service's reviewed configuration: a name and
   the description an agent chooses by, each naming a core `PodTemplate` cdk8s renders beside it
   ([`command_sandbox.py`](../../../cluster/cdk8s/agentplane/command_sandbox.py)). The Action Service

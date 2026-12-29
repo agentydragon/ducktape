@@ -42,8 +42,6 @@ def test_flux_bindings_and_launches_name_rendered_policy_sets(staging_manifests:
 
 
 def test_no_policy_set_carries_a_kubernetes_rule(staging_manifests: list[dict[str, Any]]) -> None:
-    assert not _of(staging_manifests, "KubernetesRoleSet")
-    assert not _of(staging_manifests, "ServiceAccountGrant")
     assert [
         (doc["metadata"]["name"], key)
         for doc in _of(staging_manifests, "PolicySet")

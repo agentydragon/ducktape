@@ -22,12 +22,12 @@ intra-Environment hardening reminder here.
 
 **An agent connected through MCP starts a Pod and runs commands in it under automatic approval**
 ([plan](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging)).
-First [replace templates with a typed spec](unified_environment_api.md#split-up-templates), which
-needs no execution work. Keep `sandbox/*` working for `claude-ai` until it has moved.
+Keep `sandbox/*` working for `claude-ai` until it has moved.
 Also wanted in the short to medium term, unranked:
 
 - [One map of callers to RPCs](#service_caller_method_map--one-map-of-callers-to-rpcs).
 - [Thinner gRPC Actions](#action_grpc_bridge_thin--derive-grpc-actions-from-their-rpcs).
+- [Agent-facing RPCs](#agent-facing-rpcs) · [prioritized inventory](agent_rpc_actions.md).
 - [Requests for temporary permissions](#agent_permission_requests--request-and-manage-permissions-on-an-identity).
 - [A consistent title bar](#page_title_bar--one-title-bar-layout-across-pages).
 
@@ -553,7 +553,7 @@ that Identity into every Environment acting as it.
 **Undecided, deferred** (operator, 2026-12-28). Named launch configurations live in the app's presets.
 Decide whether agents and the CLI also get a list they can read. If so, choose its owner and how it is
 published. Callers would copy a configuration into a full spec; `CreateEnvironment` never takes its
-name. [Splitting up templates](unified_environment_api.md#split-up-templates) does not wait for this.
+name.
 
 ### `ENVIRONMENT_MANAGEMENT` — dedicated environment tools and creation
 
@@ -732,7 +732,7 @@ Scratch checkouts filled the 20 GiB `/tmp` on the kubelet partition.
 Use one layout across Pod and KubeVirt. Keep harness state on its own
 claim, agent files in visible workspace directories, and ordinary temporary files in
 `/tmp`. No nested mounts or mounts at `/home`. Share only what each container needs.
-See [current paths](../controlplane/environments/docs/environment_storage.md#agent-paths-in-the-templates).
+See [current paths](../controlplane/environments/docs/environment_storage.md#agent-paths).
 
 ```mermaid
 flowchart LR
@@ -804,6 +804,7 @@ flowchart LR
     DATABASE_READER_DESIGN[Design: whether to restore read-only database access]
     PAGE_TITLE_BAR[Candidate: one title bar layout across pages]
     ACTION_GRPC_BRIDGE_THIN[Candidate: derive gRPC Actions from their RPCs]
+    AGENT_RPC_WATCH_HEALTH[Candidate: inspect provider health for one watch]
     VM_STARTUP_LATENCY[Later: measure production VM startup]
     ACTION_SURFACES_DESIGN[Decision: where and in what states Actions render]
     EGRESS_RELAY_RENAME[Deferred: rename egress sidecar to relay]
@@ -922,11 +923,10 @@ callers, unknown methods and direct use of a delegated-only method are tested.
 ### `ACTION_GRPC_BRIDGE_THIN` — derive gRPC Actions from their RPCs
 
 **Candidate; operator, 2026-12-28.** Publishing an RPC as an Action should need only its annotation.
-Today a group also needs an executor package, an [executor kind](../action_service/api/executor_kind.proto),
-settings rules, a [Python roster](../action_service/catalog.py) and per-Action lists in
-[staging](../../cluster/cdk8s/agentplane/staging.py). [#28702](https://github.com/agentydragon/ducktape/pull/28702)
-touches 28 files to publish two RPCs. The lists also drift: `sessions/attach` is annotated but missing
-from staging's, so it is not a direct tool.
+Existing delegated groups now [derive direct tools](../action_service/README.md#direct-tools).
+Adding a service still needs an [executor kind](../action_service/api/executor_kind.proto),
+[registration](../action_service/internal/services/services.go) and
+[deployment settings](../../cluster/cdk8s/agentplane/staging.py).
 
 Proposed order:
 
@@ -936,11 +936,13 @@ Proposed order:
 2. **Caller authority by default.** Every published RPC runs as the caller, as an Action without a
    profile already does. Annotate only the RPCs that may also run with the Action Service's authority.
    A deployment must still allow that authority, and the receiving service still authorizes the call.
-3. **Direct tools by default.** The MCP edge already lists only tools that policy approves for the
-   caller, so `direct_tools` need not repeat the choice. Check the tool count agents then see.
-4. **Names from the RPC.** Use the full method name in requests and policies, and `Service__Method` for
-   tools. Check MCP clients' name length limits. Accept old names until policies, the frontend and
-   agent guides have moved. Stored requests keep their old names and stay readable.
+3. **Discovery cost.** Check the tool count agents see through the MCP edge and the
+   [sampler catalog](../sampler/SPEC.md#action-tools) as more RPCs become Actions.
+4. **Names from the RPC.** The [cutover PR](https://github.com/agentydragon/ducktape/pull/28843)
+   (open 2026-12-29 UTC) keeps the group prefix, e.g. `sessions__ReadMailbox`. Check MCP clients'
+   name length limits. Hold [alias removal](https://github.com/agentydragon/ducktape/pull/28886)
+   until policies, clients and guides have moved, cached tool lists have refreshed and queued or
+   approved requests using old names have drained. Stored requests must remain readable.
 
 Keep in deployment settings: service addresses, whether a service is offered, and use of the Action
 Service's authority. Keep approval in policy: an annotation must not grant access.
@@ -969,6 +971,16 @@ databases still hold its grants.
 
 **Exit:** the reader is restored under the chosen ownership, or its grants are revoked in every
 database and the role is dropped.
+
+### Agent-facing RPCs
+
+**Operator request, 2026-12-28.** Let agents complete routine work via Actions without a shell.
+Start with the [prioritized RPC inventory](agent_rpc_actions.md). Existing delegated groups can
+proceed independently of the bridge refactor.
+
+- **`AGENT_RPC_WATCH_HEALTH` · P0 candidate.** Let the inbox owner request provider diagnostics
+  for one watch via `GetSubscription`. Distinguish missing status, a current error and recovery
+  without changing the renewal version. Verify isolation between Identities.
 
 ### `PAGE_TITLE_BAR` — one title bar layout across pages
 
@@ -2776,8 +2788,7 @@ in one ADR for `ENVIRONMENT_DELETE_OPEN_SESSIONS`, `POLICY_DELETE_REFERENCED` an
 
 **Unscheduled.** Git declares no [Environments](../controlplane/environments/README.md)
 today. The operator, 2026-12-05: "The move of those templates - and probably environments too - should come with xplane
-CRs that configure them in DB, that's how the current ones should be managed". Templates have their
-kind until they are [split up](unified_environment_api.md#split-up-templates). Add an Environment kind to `crossplane-provider-agentplane` that writes through the
+CRs that configure them in DB, that's how the current ones should be managed". Templates are gone. Add an Environment kind to `crossplane-provider-agentplane` that writes through the
 EnvironmentService API, beside API-created Environments. Preserve existing Environment UIDs:
 Dispatcher placement, queued work and History use them. Whether the declaration carries run state is
 [open](session_lifecycle.md#stop-and-start-versus-crossplane-reconciliation).

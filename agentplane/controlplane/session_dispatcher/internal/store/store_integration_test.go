@@ -361,7 +361,7 @@ func TestDeletedEnvironmentWakesReplicasAndRetainsSessionCommands(t *testing.T) 
 		reason string
 	}{
 		"deleted-queued":         {QueueState, ""},
-		"deleted-delivering":     {UnknownState, "sandbox_deleted"},
+		"deleted-delivering":     {UnknownState, "environment_deleted"},
 		"test-deleted-cancelled": {CancelledState, "test-prior-cancellation"},
 		interrupt.GetCommandId(): {AdmittedState, ""},
 	} {

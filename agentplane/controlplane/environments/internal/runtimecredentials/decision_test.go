@@ -49,7 +49,7 @@ func TestAcceptPodLeavesSnapshotsUnchanged(t *testing.T) {
 	beforeEnvironment, beforePod, beforeRecord := environment.DeepCopy(), pod.DeepCopy(), record
 	credentials := &recordingRequester{issued: requester.Issued{ID: id, Accepted: true}}
 	requests := Requests{Requester: credentials, Identity: LiveIdentity{Identity: identity}, Record: requester.InspectRecord(&record, Owner(environment))}
-	outcome, err := requests.Decide(context.Background(), environment, Workload{Pod: pod}, true, nil)
+	outcome, err := requests.Decide(context.Background(), environment, Workload{Pod: pod}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +190,7 @@ func TestIncarnationWithoutItsRegistrationIsReplaced(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			credentials := &recordingRequester{err: requester.ErrRecordChanged}
 			requests := Requests{Requester: credentials, Identity: LiveIdentity{Identity: registration.Identity{Name: "agent", UID: "identity-uid"}}}
-			outcome, err := requests.Decide(context.Background(), environment, workload, true, nil)
+			outcome, err := requests.Decide(context.Background(), environment, workload, true)
 			if err != nil {
 				t.Fatal(err)
 			}
