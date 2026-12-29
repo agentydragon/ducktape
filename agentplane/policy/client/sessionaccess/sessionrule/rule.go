@@ -28,9 +28,13 @@ func ParseRule(g *resourcepb.Grant) (Rule, error) {
 	r := g.GetSession()
 	target := r.GetTargetIdentity()
 	if target == nil || len(r.Operations) == 0 {
-		return Rule{}, errors.New("session_access requires an exact target Identity and operations")
+		return Rule{}, errors.New("session_access requires a target Identity and operations")
 	}
-	if err := uuid.Validate(target.GetUid()); err != nil {
+	if target.GetSelf() {
+		if target.GetName() != "" || target.GetUid() != "" {
+			return Rule{}, errors.New("a self target Identity takes no name or UID")
+		}
+	} else if err := uuid.Validate(target.GetUid()); err != nil {
 		return Rule{}, errors.New("target Identity UID must be a valid UUID")
 	}
 	var permissions Permission
@@ -50,6 +54,9 @@ func ParseRule(g *resourcepb.Grant) (Rule, error) {
 			return Rule{}, fmt.Errorf("duplicate session_access operation %q", op)
 		}
 		permissions |= bit
+	}
+	if target.GetSelf() && permissions != Create {
+		return Rule{}, errors.New("a self target takes only create: an Identity already reads and controls its own Sessions")
 	}
 	if permissions&Control != 0 {
 		permissions |= Read

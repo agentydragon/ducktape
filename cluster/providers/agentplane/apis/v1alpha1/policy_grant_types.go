@@ -57,6 +57,7 @@ type PostgresAccess struct {
 	Endpoint      PostgresRule  `json:"endpoint"`
 }
 
+// +kubebuilder:validation:XValidation:rule="!has(self.targetIdentity.self) || !self.targetIdentity.self || self.operations == ['OPERATION_CREATE']",message="A self target takes only OPERATION_CREATE: an Identity already reads and controls its own Sessions."
 type SessionAccess struct {
 	// +listType=set
 	// +kubebuilder:validation:MinItems=1

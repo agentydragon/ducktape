@@ -196,7 +196,11 @@ function sessionScope(session: SessionAccess): string {
   const operations = session.operations.map(
     (op) => SessionAccess_Operation[op]?.replace(/^OPERATION_/, "").toLowerCase() ?? String(op)
   );
-  return `Operations ${valueList(operations, "none configured")}; target Identity ${session.targetIdentity?.name || "unnamed"} (UID ${session.targetIdentity?.uid || "not configured"})`;
+  const target = session.targetIdentity;
+  const identity = target?.self
+    ? "the binding subject's own Identity"
+    : `${target?.name || "unnamed"} (UID ${target?.uid || "not configured"})`;
+  return `Operations ${valueList(operations, "none configured")}; target Identity ${identity}`;
 }
 
 function stackAccess(stacks: GitHubStackRule | undefined): string {

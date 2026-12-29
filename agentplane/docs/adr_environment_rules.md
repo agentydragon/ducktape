@@ -42,7 +42,7 @@ selector whose fields all match the current Environment.
 For a fresh native **or** central Session, [Dispatcher](../controlplane/session_dispatcher/dispatcher/SPEC.md#placement-and-creation)
 requires an Identity caller to have both `bind_session` on the live Environment
 and [`session_access.create`](../policy/client/sessionaccess/README.md) on its execution
-Identity, even for self. Reject unbound, deleting or operator-stopped targets.
+Identity, even for self; a `self` target grants that to each subject of its binding. Reject unbound, deleting or operator-stopped targets.
 Configured service callers keep separate creation authority. There is no
 per-Environment Session cap. A creator may recover its exact receipt after the
 Environment disappears. Read and control have their own rules. A different
