@@ -20,7 +20,7 @@ import (
 // a wait.
 type waitForTurnArgs struct {
 	SessionID   uuid.UUID `json:"session_id"`
-	AfterCursor *string   `json:"after_cursor,omitempty" jsonschema_description:"Exclusive History cursor as a decimal string, usually the through_cursor of a prior history__list_session_turns reply or the last_cursor of a history__read_session_events reply. Omitted means from the start of retained History, where an earlier turn can already satisfy the wait." jsonschema:"pattern=^(0|[1-9][0-9]*)$,minLength=1,maxLength=20"`
+	AfterCursor *string   `json:"after_cursor,omitempty" jsonschema_description:"Exclusive History cursor as a decimal string, usually the through_cursor of a prior history__ListSessionTurns reply or the last_cursor of a history__ReadSessionEvents reply. Omitted means from the start of retained History, where an earlier turn can already satisfy the wait." jsonschema:"pattern=^(0|[1-9][0-9]*)$,minLength=1,maxLength=20"`
 	WaitSeconds float64   `json:"wait_seconds" jsonschema_description:"Maximum wait. The Action also stops within the execution budget this deployment grants the Action." jsonschema:"exclusiveMinimum=0,maximum=30"`
 }
 

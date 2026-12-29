@@ -129,7 +129,7 @@ func attachWithRestoreRetry(t *testing.T, ctx context.Context, queue *store.Stor
 	harnesshostpb.RegisterHarnessHostServer(server, peer)
 	service := &Service{
 		Store: queue, DispatcherServices: sets.New(peertls.AppURI), Environments: &authorityInventory{snapshot: destination, identity: testExecutionIdentity()}, History: peer,
-		Host: &HarnessHostClient{TargetTemplate: grpcserver.Serve(t, server), GatewayTLS: ca.IssueClientTLS(t, peertls.SessionsURI, peertls.RuntimeProxyURI), Timeout: 5 * time.Second},
+		Host: &HarnessHostClient{GatewayTarget: grpcserver.Serve(t, server), GatewayTLS: ca.IssueClientTLS(t, peertls.SessionsURI, peertls.RuntimeProxyURI), Timeout: 5 * time.Second},
 	}
 	req := &dispatcherpb.AttachSessionRequest{SessionId: id, ExpectedGeneration: 1, EnvironmentUid: destination.UID}
 	if _, err := service.AttachSession(ctx, req); status.Code(err) != codes.Unavailable {

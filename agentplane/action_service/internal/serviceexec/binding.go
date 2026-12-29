@@ -53,11 +53,11 @@ func (g *Group) AddUnaryMethods(svc protoreflect.ServiceDescriptor, group string
 		if m.IsStreamingClient() || m.IsStreamingServer() || (a.GetEffect() != actionpb.Action_EFFECT_READ && a.GetEffect() != actionpb.Action_EFFECT_WRITE) {
 			return fmt.Errorf("%s: expected unary READ or WRITE", string(m.Name()))
 		}
-		name := a.GetName()
-		if name == "" {
-			name = strings.ToLower(boundary.ReplaceAllString(string(m.Name()), "${1}_${2}"))
+		name := string(m.Name())
+		alias := a.GetName()
+		if alias == "" {
+			alias = strings.ToLower(boundary.ReplaceAllString(name, "${1}_${2}"))
 		}
-		alias := string(m.Name())
 		if alias == name {
 			alias = ""
 		}

@@ -48,21 +48,21 @@ type Federator interface {
 
 // Dependencies are the runtime interfaces for the raw facades and console stream.
 type Dependencies struct {
-	Auth                 *auth.Auth
-	EnvironmentNamespace string
-	Environments         EnvironmentInventory
-	Federator            Federator
-	DispatcherHTTP       Upstream
-	EnvironmentHTTP      Upstream
-	PolicyHTTP           Upstream
-	EgressHTTP           Upstream
-	ActionHTTP           Upstream
-	ConnectionHTTP       Upstream
-	ThreadsHTTP          Upstream
-	HistoryHTTP          Upstream
-	SamplerHTTP          Upstream
-	Console              *environments.ConsoleConnector
-	Logger               *slog.Logger
+	Auth                     *auth.Auth
+	KubeVirtConsoleNamespace string
+	Environments             EnvironmentInventory
+	Federator                Federator
+	DispatcherHTTP           Upstream
+	EnvironmentHTTP          Upstream
+	PolicyHTTP               Upstream
+	EgressHTTP               Upstream
+	ActionHTTP               Upstream
+	ConnectionHTTP           Upstream
+	ThreadsHTTP              Upstream
+	HistoryHTTP              Upstream
+	SamplerHTTP              Upstream
+	Console                  *environments.ConsoleConnector
+	Logger                   *slog.Logger
 }
 
 // RegisterRoutes installs raw upstream facades and the console stream through the caller boundary.
@@ -271,7 +271,7 @@ func (r *streamingRoutes) console(w http.ResponseWriter, request *http.Request) 
 		return
 	}
 	startSSE(w)
-	console, err := r.deps.Console.Open(ctx, &identitypb.EnvironmentTarget{Namespace: r.deps.EnvironmentNamespace, Name: environment.GetName(), Uid: uid})
+	console, err := r.deps.Console.Open(ctx, &identitypb.EnvironmentTarget{Namespace: r.deps.KubeVirtConsoleNamespace, Name: environment.GetName(), Uid: uid})
 	if err != nil {
 		r.consoleError(w, ctx, "Environment console stream failed", err)
 		return

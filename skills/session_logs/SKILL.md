@@ -15,7 +15,7 @@ If `AGENTPLANE_SESSION_ID` is set and the `agentplane` CLI is available, use thi
 for `/backtrace` and `/followups` instead of looking for a local CLI transcript. The sampler
 may run outside the workspace.
 
-1. For an authored conversation, use `threads__read_thread` with the **Thread ID from
+1. For an authored conversation, use `threads__ReadThread` with the **Thread ID from
    launch instructions**. Page backward with `before_position`, read in chronological
    order and check `after_change` from the saved `thread.last_change` for edits. This is
    where the operator's requests and the replies they actually saw live.

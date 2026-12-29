@@ -31,7 +31,7 @@ Actions inventory grant can expose a bounded page of the deployment's Environmen
 return opaque continuation tokens that must be used with the same authority. Exact reads can answer
 not found for an absent resource or one outside the selected authority's visibility.
 
-For `sessions/create`, caller Identity needs `session_access.create` on the execution Identity
+For `sessions/CreateSession`, caller Identity needs `session_access.create` on the execution Identity
 and `bind_session` on the Environment. Always supply `identity.uid`, even for self.
 Dispatcher checks the Environment and execution Identity at admission. Attachment takes only
 `environment_uid`, `session_id` and a decimal-string `expected_generation`.
@@ -46,24 +46,24 @@ when selecting `HARNESS_CENTRAL_SAMPLER`.
 Action group/action names remain the approved contract names. MCP Edge exposes each configured
 direct tool as `<group>__<action>`:
 
-| Action                             | Direct MCP tool                     |
-| ---------------------------------- | ----------------------------------- |
-| `environments/list`                | `environments__list`                |
-| `environments/get`                 | `environments__get`                 |
-| `environments/resume`              | `environments__resume`              |
-| `sessions/create`                  | `sessions__create`                  |
-| `sessions/submit_input`            | `sessions__submit_input`            |
-| `sessions/cancel_dispatch`         | `sessions__cancel_dispatch`         |
-| `sessions/get_session`             | `sessions__get_session`             |
-| `sessions/list_sessions`           | `sessions__list_sessions`           |
-| `sessions/get_dispatch`            | `sessions__get_dispatch`            |
-| `sessions/interrupt_turn`          | `sessions__interrupt_turn`          |
-| `sessions/change_model`            | `sessions__change_model`            |
-| `sessions/change_reasoning_effort` | `sessions__change_reasoning_effort` |
-| `history/get_session_summary`      | `history__get_session_summary`      |
-| `history/read_session_events`      | `history__read_session_events`      |
-| `history/list_session_turns`       | `history__list_session_turns`       |
-| `history/wait_for_turn`            | `history__wait_for_turn`            |
+| Action                           | Direct MCP tool                   |
+| -------------------------------- | --------------------------------- |
+| `environments/ListEnvironments`  | `environments__ListEnvironments`  |
+| `environments/GetEnvironment`    | `environments__GetEnvironment`    |
+| `environments/ResumeEnvironment` | `environments__ResumeEnvironment` |
+| `sessions/CreateSession`         | `sessions__CreateSession`         |
+| `sessions/SubmitInput`           | `sessions__SubmitInput`           |
+| `sessions/CancelDispatch`        | `sessions__CancelDispatch`        |
+| `sessions/GetSession`            | `sessions__GetSession`            |
+| `sessions/ListSessions`          | `sessions__ListSessions`          |
+| `sessions/GetDispatch`           | `sessions__GetDispatch`           |
+| `sessions/InterruptTurn`         | `sessions__InterruptTurn`         |
+| `sessions/ChangeModel`           | `sessions__ChangeModel`           |
+| `sessions/ChangeReasoningEffort` | `sessions__ChangeReasoningEffort` |
+| `history/GetSessionSummary`      | `history__GetSessionSummary`      |
+| `history/ReadSessionEvents`      | `history__ReadSessionEvents`      |
+| `history/ListSessionTurns`       | `history__ListSessionTurns`       |
+| `history/wait_for_turn`          | `history__wait_for_turn`          |
 
 Direct Actions use the request messages in the [Environment](../../controlplane/environments/api/environment_service.proto),
 [Session Dispatcher](../../controlplane/session_dispatcher/api/session_dispatcher.proto) and
@@ -71,7 +71,7 @@ Direct Actions use the request messages in the [Environment](../../controlplane/
 Session creation uses a target with an immutable UID and optional name. Session and command IDs are
 caller-minted UUIDs. Creation accepts one offered runtime configuration and optional setup script;
 `spec.instructions` is an additive standing brief and does not start a turn. Submit the first
-task separately with `sessions__submit_input`.
+task separately with `sessions__SubmitInput`.
 
 Every listed Action supports both execution modes where the deployment offers the corresponding
 profile. Discover profile IDs and descriptions with `list_execution_profiles` and allowed IDs with
@@ -79,17 +79,17 @@ profile. Discover profile IDs and descriptions with `list_execution_profiles` an
 `arguments`. Auto-approval of a profiled Action requires a policy scoped to that exact profile ID.
 A deployment can pin a direct MCP tool to one allowed profile with `direct_tool_profile_id`.
 
-`environments__list` returns the owning Discovery page. Continue by passing its `next_page_token` as
+`environments__ListEnvironments` returns the owning Discovery page. Continue by passing its `next_page_token` as
 `page_token` with the same authority. At cutover from the previous input schema, resubmit in-flight
-reads with the same opaque cursor value under `page_token`. `environments__get` immediately refreshes
+reads with the same opaque cursor value under `page_token`. `environments__GetEnvironment` immediately refreshes
 one exact incarnation by `environment_uid`.
-It has no wait fields and never resumes a target. `environments__resume` sends
+It has no wait fields and never resumes a target. `environments__ResumeEnvironment` sends
 one explicit request using `environment_uid` and `resume_token` from a fresh get; its result is
 acceptance, not readiness. Environment Service enforces the selected authority and lifecycle policy.
-`sessions__get_session` returns the Dispatcher's retained Session projection, and
-`history__get_session_summary` returns History's summary of the same Session. Asking both is two
+`sessions__GetSession` returns the Dispatcher's retained Session projection, and
+`history__GetSessionSummary` returns History's summary of the same Session. Asking both is two
 calls, and each fails on its own when that service does not have the Session.
-`history__read_session_events` and `history__list_session_turns` take History's
+`history__ReadSessionEvents` and `history__ListSessionTurns` take History's
 `ReadSessionEventsRequest` and `ListSessionTurnsRequest` in ProtoJSON with proto field names, and
 return its responses: selections, kinds and view filters are History's
 ([History Service](../../history_service/README.md#read-and-follow-one-session)).

@@ -130,6 +130,22 @@ describe("action notification formatting", () => {
   });
 
   it.each([
+    ["environments", "ListEnvironments", "List environments"],
+    ["environments", "GetEnvironment", "Inspect environment target-1"],
+    ["environments", "ResumeEnvironment", "Resume environment target-1"],
+    ["sessions", "CreateSession", "Create Session"],
+    ["sessions", "GetSession", "Read Dispatcher Session"],
+    ["sessions", "ListSessions", "List Sessions"],
+    ["sessions", "GetDispatch", "Read command delivery"],
+    ["sessions", "SubmitInput", "Submit Session input"],
+    ["sessions", "CancelDispatch", "Cancel Session command"],
+    ["sessions", "InterruptTurn", "Interrupt Session turn"],
+    ["sessions", "ChangeModel", "Change Session model"],
+    ["sessions", "ChangeReasoningEffort", "Change Session reasoning effort"],
+    ["history", "GetSessionSummary", "Read Session summary"],
+    ["history", "ReadSessionEvents", "Read Session events"],
+    ["history", "ListSessionTurns", "List Session turns"],
+    // Retained names keep notifications readable for receipts created before the cutover.
     ["environments", "list", "List environments"],
     ["environments", "get", "Inspect environment target-1"],
     ["environments", "resume", "Resume environment target-1"],

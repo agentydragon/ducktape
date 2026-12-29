@@ -150,7 +150,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 		identity: identity, runtime: receiver,
 		catalog: &observedCatalog{Watched: Watched{Inventory: catalog}},
 		sender: &dispatcher.HarnessHostClient{
-			Namespace: namespace, Timeout: 5 * time.Second, TargetTemplate: target,
+			Timeout: 5 * time.Second, GatewayTarget: target,
 			GatewayTLS: ca.IssueClientTLS(t, peertls.SessionsURI, peertls.RuntimeProxyURI),
 		},
 	}

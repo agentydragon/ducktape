@@ -75,7 +75,7 @@ service SessionDispatcherService {
   rpc SubmitInput(SubmitInputRequest) returns (SubmitInputResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Durably submit one message to a Session by ID. Supply a fresh caller-minted `command_id` and reuse it only to recover this same command; caller Identity authority requires control of the Session’s execution Identity. The typed Dispatch receipt means stored or queued, not consumed by the agent. If the reply is uncertain, recover the Dispatch by the same command ID with `sessions__get_dispatch`, then follow the turn with `history__wait_for_turn` or read the command's History entries with `history__read_session_events`; this Action never replays the submission."
+      description: "Durably submit one message to a Session by ID. Supply a fresh caller-minted `command_id` and reuse it only to recover this same command; caller Identity authority requires control of the Session’s execution Identity. The typed Dispatch receipt means stored or queued, not consumed by the agent. If the reply is uncertain, recover the Dispatch by the same command ID with `sessions__GetDispatch`, then follow the turn with `history__wait_for_turn` or read the command's History entries with `history__ReadSessionEvents`; this Action never replays the submission."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
@@ -97,7 +97,7 @@ service SessionDispatcherService {
   rpc InterruptTurn(InterruptTurnRequest) returns (InterruptTurnResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      description: "Queue an interrupt for exactly the observed turn. Supply the Session UUID, opaque turn ID, and a caller-minted command UUID. The backend never redirects a stale turn ID to its successor. The Dispatch records queue and admission state, not task success. If the reply is uncertain, read the Dispatch by the same command ID with `sessions__get_dispatch`."
+      description: "Queue an interrupt for exactly the observed turn. Supply the Session UUID, opaque turn ID, and a caller-minted command UUID. The backend never redirects a stale turn ID to its successor. The Dispatch records queue and admission state, not task success. If the reply is uncertain, read the Dispatch by the same command ID with `sessions__GetDispatch`."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
@@ -149,7 +149,7 @@ service SessionDispatcherService {
   rpc GetSession(GetSessionRequest) returns (GetSessionResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Read the Session Dispatcher's status record by Session ID under the selected authority. For the retained History summary of the same Session, call `history__get_session_summary`. The result wraps the Dispatcher Session, including its placement and materialization status. Not found can mean absent or outside the selected Identity's scope."
+      description: "Read the Session Dispatcher's status record by Session ID under the selected authority. For the retained History summary of the same Session, call `history__GetSessionSummary`. The result wraps the Dispatcher Session, including its placement and materialization status. Not found can mean absent or outside the selected Identity's scope."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }

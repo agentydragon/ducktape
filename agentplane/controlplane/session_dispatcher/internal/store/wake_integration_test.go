@@ -29,7 +29,12 @@ func TestCustomWakeBudgetAcrossReplicas(t *testing.T) {
 		}
 		return wait
 	}
-	if reserve(first, 1) != 0 || reserve(second, 2) != 0 || reserve(second, 1) != 0 {
+	if reserve(first, 1) != 0 {
+		t.Fatal("first reservation was delayed")
+	}
+	// The same Identity retains its attempts even when the legacy routing fields change.
+	caller.Namespace, caller.Name = "other", "renamed"
+	if reserve(second, 2) != 0 || reserve(second, 1) != 0 {
 		t.Fatal("two generations and a duplicate should fit the shared budget")
 	}
 	// Older than the pre-roll window but still charged against the configured one.

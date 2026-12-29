@@ -69,17 +69,21 @@ describe("Action presentation slots", () => {
   });
 
   it("shows the Environment page token without exposing its opaque cursor", async () => {
-    const action = identity("environments", "list");
-    const preview = await mount(appActionRendering.renderPaneCollapsed(action, { limit: 10, page_token: "cursor-1" }));
-    expect(preview.textContent).toContain("next page");
-    expect(preview.textContent).not.toContain("cursor");
+    for (const name of ["ListEnvironments", "list"]) {
+      const action = identity("environments", name);
+      const preview = await mount(
+        appActionRendering.renderPaneCollapsed(action, { limit: 10, page_token: "cursor-1" })
+      );
+      expect(preview.textContent).toContain("next page");
+      expect(preview.textContent).not.toContain("cursor");
 
-    const renderedResult = await mount(
-      appActionRendering.renderNativeDetailsResult(action, { items: [], next_page_token: "cursor-2" })
-    );
-    expect(renderedResult.textContent).toContain("No eligible environments.");
-    expect(renderedResult.textContent).toContain("More environments available.");
-    expect(renderedResult.textContent).not.toContain("cursor-2");
+      const renderedResult = await mount(
+        appActionRendering.renderNativeDetailsResult(action, { items: [], next_page_token: "cursor-2" })
+      );
+      expect(renderedResult.textContent).toContain("No eligible environments.");
+      expect(renderedResult.textContent).toContain("More environments available.");
+      expect(renderedResult.textContent).not.toContain("cursor-2");
+    }
   });
 
   it("summarizes supported Home Assistant service calls using the target and effect", async () => {
@@ -1760,14 +1764,14 @@ describe("card decision buttons capability", () => {
   });
 
   it.each([
-    ["environments", "list", { limit: 10 }],
-    ["environments", "get", { environment_uid: "uid-1" }],
-    ["sessions", "get_session", { session_id: "session-1" }],
-    ["sessions", "list_sessions", { limit: 0 }],
-    ["history", "read_session_events", { session_id: "session-1", after_cursor: "9007199254740993", limit: 50 }],
+    ["environments", "ListEnvironments", { limit: 10 }],
+    ["environments", "GetEnvironment", { environment_uid: "uid-1" }],
+    ["sessions", "GetSession", { session_id: "session-1" }],
+    ["sessions", "ListSessions", { limit: 0 }],
+    ["history", "ReadSessionEvents", { session_id: "session-1", after_cursor: "9007199254740993", limit: 50 }],
     [
       "history",
-      "read_session_events",
+      "ReadSessionEvents",
       {
         session_id: "session-1",
         items: { item_ids: ["item-1"], after_cursor: "4" },
@@ -1779,10 +1783,10 @@ describe("card decision buttons capability", () => {
         },
       },
     ],
-    ["history", "list_session_turns", { session_id: "session-1", limit: 20, before_turn_id: "turn-9" }],
-    ["sessions", "get_dispatch", { command_id: "command-1" }],
+    ["history", "ListSessionTurns", { session_id: "session-1", limit: 20, before_turn_id: "turn-9" }],
+    ["sessions", "GetDispatch", { command_id: "command-1" }],
     ["history", "wait_for_turn", { session_id: "session-1", after_cursor: "12", wait_seconds: 15 }],
-    ["history", "get_session_summary", { session_id: "session-1" }],
+    ["history", "GetSessionSummary", { session_id: "session-1" }],
   ] as const)("allows a scoped %s/%s and rejects unknown options", (group, name, args) => {
     const action = identity(group, name);
     expect(appActionRendering.actionOffersCardDecisionButtons(action, args)).toBe(true);

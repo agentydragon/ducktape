@@ -182,9 +182,9 @@ it("offers a reload above compact cards whose decision buttons did not load", as
 });
 
 it.each([
-  ["sessions", "get_session", { session_id: "test-session" }, "test-session"],
-  ["environments", "get", { environment_uid: "uid-1" }, "UID uid-1"],
-  ["environments", "list", { limit: 25 }, "Up to 25 environments"],
+  ["sessions", "GetSession", { session_id: "test-session" }, "test-session"],
+  ["environments", "GetEnvironment", { environment_uid: "uid-1" }, "UID uid-1"],
+  ["environments", "ListEnvironments", { limit: 25 }, "Up to 25 environments"],
 ] as const)("shows the principal and decisions on a profiled %s/%s read", async (group, name, args, scope) => {
   const container = await mount(
     <ActionsTestApp>
@@ -212,7 +212,7 @@ it("requires full details before deciding on a profiled Action", async () => {
       <ActionsSidebarSection />
     </ActionsTestApp>
   );
-  const profiled = actionRequest(ActionState.DECISION_PENDING, 22, "sessions", "change_model", {
+  const profiled = actionRequest(ActionState.DECISION_PENDING, 22, "sessions", "ChangeModel", {
     arguments: { session_id: "test-session", model: "test-model" },
     executionProfile: create(ExecutionProfileSchema, {
       id: "action_service",

@@ -80,7 +80,7 @@ func TestActivityClientGuardsWireVersionAndRoutes(t *testing.T) {
 					sampler := &CentralActivityClient{Target: centralSampler(addr, tls), Timeout: 5 * time.Second}
 					err = sampler.WatchActivity(ctx, apply)
 				} else {
-					client := &HarnessHostClient{Namespace: "test", Timeout: 5 * time.Second, TargetTemplate: addr, GatewayTLS: tls}
+					client := &HarnessHostClient{Timeout: 5 * time.Second, GatewayTarget: addr, GatewayTLS: tls}
 					err = client.WatchActivity(ctx, environment, apply)
 				}
 				if test.allowed {
