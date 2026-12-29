@@ -341,7 +341,11 @@ function summarizeRule(rule: Grant): { type: string; scope: string; truncated: b
       return { type: "Storage pool inventory", scope: "Read inventory", truncated: false };
     case "model": {
       const models = limitList(p.value.names);
-      return { type: "Inference models", scope: `Call ${models.value} through LLM ingress`, truncated: models.truncated };
+      return {
+        type: "Inference models",
+        scope: `Call ${models.value} through LLM ingress`,
+        truncated: models.truncated,
+      };
     }
     case "git": {
       if (!p.value.repository)
