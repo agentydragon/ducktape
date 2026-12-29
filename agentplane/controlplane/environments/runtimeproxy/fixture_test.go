@@ -156,7 +156,7 @@ func (f *environmentFixture) createReadyPod(t *testing.T, name string) {
 			Name: name, Namespace: f.namespace,
 			Labels: map[string]string{
 				environmentapi.EnvironmentRuntimeCredentialMetadataKey: "test-environment-runtime-credential",
-				reference.SandboxLabel:                                 testSandbox, reference.SandboxUIDLabel: string(f.environment.UID),
+				reference.EnvironmentLabel:                             testSandbox, reference.EnvironmentUIDLabel: string(f.environment.UID),
 			},
 		},
 		Spec: corev1.PodSpec{

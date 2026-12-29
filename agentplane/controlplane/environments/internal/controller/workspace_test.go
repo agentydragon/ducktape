@@ -230,7 +230,7 @@ func TestWorkspaceClaimCollisionsFailClosed(t *testing.T) {
 			case "unrecorded":
 				delete(pvc.Annotations, WorkspaceRecordAnnotation)
 			case "foreign":
-				pvc.Labels[reference.SandboxUIDLabel] = "another-environment"
+				pvc.Labels[reference.EnvironmentUIDLabel] = "another-environment"
 			case "deleting":
 				pvc.Finalizers = []string{"test.example/hold"}
 			case "replaced-uid":
@@ -324,7 +324,7 @@ func TestOwnedUnrecordedWorkspaceIsNeverAdoptedOnFirstStart(t *testing.T) {
 	t.Parallel()
 	claim := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{
 		Namespace: namespace, Name: WorkspaceVolumeName(environmentName), UID: "unrecorded-claim",
-		Labels: map[string]string{reference.SandboxUIDLabel: environmentUID},
+		Labels: map[string]string{reference.EnvironmentUIDLabel: environmentUID},
 	}}
 	r, c := newReconciler(t, true, workspaceTemplate("vm", templatespec.RawDiskImage), claim)
 	reconcileOnce(t, r)

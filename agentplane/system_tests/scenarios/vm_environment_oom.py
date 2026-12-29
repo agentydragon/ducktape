@@ -20,9 +20,9 @@ from agentplane.controlplane.session_dispatcher.client import EnvironmentControl
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.env.native.codex import wire
 from agentplane.env.native.codex.testing import frames, responses_sse
+from agentplane.environment_labels import ENVIRONMENT_LABEL, ENVIRONMENT_UID_LABEL
 from agentplane.harness_host import harness_host_pb2
 from agentplane.proto import identity_pb2, session_pb2
-from agentplane.sandbox_resource import SANDBOX_LABEL, SANDBOX_UID_LABEL
 from agentplane.system_tests.driver.agent import TURN_SECONDS, Agent, Turn
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment import VM_WORKING_DIRECTORY, Environments
@@ -165,8 +165,8 @@ async def _capture_native_profile(cluster: Cluster, sandbox_name: str, sandbox_u
     """Copy the selected guest's perf.data from its local-path state PVC before Sandbox teardown."""
     claim = json.loads(await cluster.kubectl("get", "pvc", f"{sandbox_name}-state", "-o", "json"))
     labels = claim["metadata"]["labels"]
-    assert labels[SANDBOX_LABEL] == sandbox_name
-    assert labels[SANDBOX_UID_LABEL] == sandbox_uid
+    assert labels[ENVIRONMENT_LABEL] == sandbox_name
+    assert labels[ENVIRONMENT_UID_LABEL] == sandbox_uid
     volume = json.loads(await cluster.kubectl("get", "pv", claim["spec"]["volumeName"], "-o", "json"))
     assert volume["spec"]["claimRef"]["uid"] == claim["metadata"]["uid"]
     assert volume["spec"]["claimRef"]["namespace"] == cluster.namespace

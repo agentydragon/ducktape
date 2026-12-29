@@ -622,7 +622,7 @@ func render(environment *environmentapi.Environment, template *recordstore.Templ
 // environmentLabels label an object made for the Environment: its name maps the object's events back to the Environment, and its
 // UID makes the object the Environment's. No owner reference does: an Environment need not be a Kubernetes object.
 func environmentLabels(environment *environmentapi.Environment) map[string]string {
-	return map[string]string{reference.SandboxLabel: environment.Name, reference.SandboxUIDLabel: string(environment.UID)}
+	return map[string]string{reference.EnvironmentLabel: environment.Name, reference.EnvironmentUIDLabel: string(environment.UID)}
 }
 
 // ownedBy reports whether obj is the Environment's: it carries the Environment's UID label.
@@ -852,7 +852,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		return errors.New("the controller needs the Environment rows and their namespace")
 	}
 	environmentOfLabel := func(_ context.Context, obj client.Object) []reconcile.Request {
-		name, ok := obj.GetLabels()[reference.SandboxLabel]
+		name, ok := obj.GetLabels()[reference.EnvironmentLabel]
 		if !ok {
 			return nil
 		}

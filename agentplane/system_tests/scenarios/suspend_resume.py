@@ -15,9 +15,9 @@ from agentplane.app.testing.history_reads import SessionEventReader
 from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
+from agentplane.environment_labels import ENVIRONMENT_UID_LABEL
 from agentplane.harness_host import harness_host_pb2
 from agentplane.proto import event_log_pb2, identity_pb2, session_pb2
-from agentplane.sandbox_resource import SANDBOX_UID_LABEL
 from agentplane.system_tests.driver.agent import (
     TURN_SECONDS,
     Agent,
@@ -60,7 +60,7 @@ def _storage_volumes(cluster: Cluster, sandbox_uid: str) -> dict[str, tuple[str,
     claims = [
         claim
         for claim in json.loads(result.stdout)["items"]
-        if claim["metadata"].get("labels", {}).get(SANDBOX_UID_LABEL) == sandbox_uid
+        if claim["metadata"].get("labels", {}).get(ENVIRONMENT_UID_LABEL) == sandbox_uid
     ]
     assert claims, "expected Environment-owned storage PVCs"
     for claim in claims:

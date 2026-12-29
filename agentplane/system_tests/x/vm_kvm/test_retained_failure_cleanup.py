@@ -19,7 +19,7 @@ import pytest
 import pytest_bazel
 
 from agentplane.controlplane.environments.api import environment_service_pb2
-from agentplane.sandbox_resource import SANDBOX_UID_LABEL
+from agentplane.environment_labels import ENVIRONMENT_UID_LABEL
 from agentplane.system_tests.deployment import rendered_fixture, stack as stack_module
 from agentplane.system_tests.deployment.stack import StackInputs, running_stack
 from agentplane.system_tests.driver.cluster import Cluster
@@ -222,7 +222,7 @@ def _run_snapshot(
     device_fd: int,
 ) -> dict[str, Any]:
     sandbox_uid = sandbox.uid
-    vms = _resource(k3s, "get", "vm", "-n", namespace, "-l", f"{SANDBOX_UID_LABEL}={sandbox_uid}")["items"]
+    vms = _resource(k3s, "get", "vm", "-n", namespace, "-l", f"{ENVIRONMENT_UID_LABEL}={sandbox_uid}")["items"]
     if len(vms) != 1:
         raise AssertionError(f"expected one VM labelled for Sandbox {sandbox.name} ({sandbox_uid}), got {len(vms)}")
     # KubeVirt names a VM's VMI after the VM.

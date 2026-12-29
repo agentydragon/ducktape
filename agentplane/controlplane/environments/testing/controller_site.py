@@ -8,7 +8,7 @@ import grpc
 import pytest
 from kubernetes_asyncio import client
 
-from agentplane import sandbox_resource
+from agentplane import environment_labels
 from agentplane.controlplane.environments.api import environment_service_pb2 as pb, environment_service_pb2_grpc as rpc
 from agentplane.net.peertls.config import SANDBOX_CONTROLLER_URI
 from agentplane.policy.api import policy_service_pb2
@@ -68,7 +68,7 @@ class ControllerSite(EnvironmentSite):
             while True:
                 await issue_certificates(self.server, self.ca, self.namespace)
                 pods = await core.list_namespaced_pod(
-                    self.namespace, label_selector=f"{sandbox_resource.SANDBOX_UID_LABEL}={target.uid}"
+                    self.namespace, label_selector=f"{environment_labels.ENVIRONMENT_UID_LABEL}={target.uid}"
                 )
                 if pods.items and pods.items[0].metadata.uid != previous_uid:
                     pod = pods.items[0]
@@ -118,11 +118,11 @@ class ControllerSite(EnvironmentSite):
         async with asyncio.timeout(60), self.policy.client(SANDBOX_CONTROLLER_URI) as registrations:
             while True:
                 pods = await core.list_namespaced_pod(
-                    self.namespace, label_selector=f"{sandbox_resource.SANDBOX_UID_LABEL}={target.uid}"
+                    self.namespace, label_selector=f"{environment_labels.ENVIRONMENT_UID_LABEL}={target.uid}"
                 )
                 await issue_certificates(self.server, self.ca, self.namespace)
                 claims = await core.list_namespaced_persistent_volume_claim(
-                    self.namespace, label_selector=f"{sandbox_resource.SANDBOX_UID_LABEL}={target.uid}"
+                    self.namespace, label_selector=f"{environment_labels.ENVIRONMENT_UID_LABEL}={target.uid}"
                 )
                 if not pods.items:
                     # envtest lacks the PVC protection controller.
