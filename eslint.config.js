@@ -117,6 +117,8 @@ export default [
   // These scripts execute in browser pages or service workers.
   {
     files: [
+      "agentplane/app/testing/session_view_marks.js",
+      "agentplane/frontend/sessions/testing/session_page.js",
       "attendant/page.js",
       "testing/frontend_visual/assets/capture_diagnostics.js",
       "testing/frontend_visual/assets/capture_diagnostics_fixture.js",

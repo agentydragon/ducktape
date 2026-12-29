@@ -1,4 +1,3 @@
-/* global window, document, requestAnimationFrame, MutationObserver, KeyboardEvent */
 // Page-side helpers of the session history browser tests, installed into each page before it mounts
 // the app (history_interactions.py) and called by name through window.__sessionPage.
 //
