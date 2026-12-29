@@ -37,15 +37,15 @@ type executionFailureRecord struct {
 type executionFailureEvidence struct {
 	Status  sessionstore.IntentResultStatus `json:"status"`
 	Message string                          `json:"message,omitempty"`
-	processObservation
+	processFailureObservation
 	TransportError string `json:"transport_error,omitempty"`
 	tooloutput.BufferedEvidence
 	ObservedOutput *observedProcessOutput `json:"observed_output,omitempty"`
 }
 
-// processObservation is shared by journal evidence and the rejected promise.
+// processFailureObservation is shared by journal evidence and the rejected promise.
 // Transport errors and full output remain private to the evidence envelope.
-type processObservation struct {
+type processFailureObservation struct {
 	Method                transport.Method            `json:"method"`
 	Phase                 string                      `json:"phase,omitempty"`
 	IntentID              string                      `json:"intent_id,omitempty"`
@@ -59,8 +59,8 @@ type processObservation struct {
 	CurrentIncarnationUID string                      `json:"current_incarnation_uid,omitempty"`
 }
 
-func (f executionFailureRecord) observation() processObservation {
-	return processObservation{
+func (f executionFailureRecord) observation() processFailureObservation {
+	return processFailureObservation{
 		Method: f.method, Phase: f.phase, IntentID: f.intentID,
 		ProcessID: f.processID, ExecutionSessionID: f.executionSessionID, AfterSeq: f.afterSequence,
 		RemoteOutcome: f.remoteOutcome, RequestOutcome: f.requestOutcome,
@@ -71,7 +71,7 @@ func (f executionFailureRecord) observation() processObservation {
 
 func (f executionFailureRecord) intentEvidence() executionFailureEvidence {
 	return executionFailureEvidence{
-		Status: sessionstore.IntentResultAbandoned, processObservation: f.observation(),
+		Status: sessionstore.IntentResultAbandoned, processFailureObservation: f.observation(),
 		TransportError: f.transportError, BufferedEvidence: tooloutput.CaptureBuffer(f.output),
 	}
 }
@@ -98,7 +98,7 @@ type observedProcessOutput struct {
 
 type observedProcessFailure struct {
 	Message string `json:"message"`
-	processObservation
+	processFailureObservation
 	ObservedOutput *observedProcessOutput `json:"observed_output,omitempty"`
 }
 
@@ -107,7 +107,7 @@ func executionFailureMessage(f executionFailureRecord) (string, error) {
 		f.message = "execution request failed before dispatch"
 	}
 	failure := observedProcessFailure{
-		Message: f.message, processObservation: f.observation(), ObservedOutput: f.observedOutput(),
+		Message: f.message, processFailureObservation: f.observation(), ObservedOutput: f.observedOutput(),
 	}
 	if failure.ObservedOutput == nil && failure.EnvironmentState == "" && failure.CurrentIncarnationUID == "" {
 		return failure.Message, nil
