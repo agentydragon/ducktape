@@ -1282,6 +1282,9 @@ const visualHarness = {
   dispatcherActivityHost: addDispatcherActivityHost,
   addSession: addDispatcherSession,
   postKeys,
+  seedReadThread(): void {
+    seenChange = authoredMetadata("demo").lastChange;
+  },
   otherThreadReply(body: string): void {
     otherReply = body;
     publishStreams(ThreadService.method.watchThreads);
