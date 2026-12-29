@@ -22,7 +22,7 @@ type EffectiveRule struct {
 // ListEffectivePolicies returns the egress policies the caller holds, as Evaluate would walk them:
 // bindings by name, each binding's sets as it lists them. A set granted by two bindings appears
 // under each.
-func (i *Index) ListEffectivePolicies(caller reader.Subject) []EffectivePolicy {
+func (i *Index) ListEffectivePolicies(caller reader.Identity) []EffectivePolicy {
 	grants := i.Rules.Grants(caller)
 	i.mu.RLock()
 	defer i.mu.RUnlock()

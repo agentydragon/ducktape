@@ -1,5 +1,5 @@
-// Package inboxaccess enforces the `session_inbox_access` rules of PolicySets: which Environments' Session inboxes a
-// ServiceAccount or Identity may send messages to, by the PolicyBindings that grant it those rules.
+// Package inboxaccess enforces the `session_inbox_access` rules of PolicySets: which Environments' Session inboxes an
+// Identity may send messages to, by the PolicyBindings that grant it those rules.
 package inboxaccess
 
 import (
@@ -53,7 +53,7 @@ func (r Rule) covers(recipient Recipient) bool {
 
 // Permits reports whether a binding of the sender grants a rule allowing a send to the recipient.
 // The caller checks the index's availability before consulting it.
-func Permits(rules *reader.Index[Rule], sender reader.Subject, recipient Recipient) bool {
+func Permits(rules *reader.Index[Rule], sender reader.Identity, recipient Recipient) bool {
 	for _, grant := range rules.Grants(sender) {
 		for _, set := range grant.Sets {
 			for _, rule := range set.Rules {

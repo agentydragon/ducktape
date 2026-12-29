@@ -29,7 +29,7 @@ const (
 )
 
 var (
-	caller = reader.ServiceAccount{Namespace: namespace, Name: "sb"}
+	caller = reader.Identity{UID: "test-caller-uid"}
 	bearer = resources.SchemeToken{Header: authorization, Scheme: "Bearer"}
 
 	githubCredential = secretCredential("github-pat", "token", bearer, resources.BasicPassword{Header: authorization})
@@ -66,21 +66,24 @@ func binding(name string, sets ...string) *policypb.PolicyBinding {
 	return bindingFor(caller, name, sets...)
 }
 
-func bindingFor(subject reader.ServiceAccount, name string, sets ...string) *policypb.PolicyBinding {
+func bindingFor(subject reader.Identity, name string, sets ...string) *policypb.PolicyBinding {
 	return &policypb.PolicyBinding{
 		Identity:   &policypb.PolicyResourceIdentity{Name: name, Namespace: namespace},
 		Generation: 3,
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject: &resourcepb.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySetRefs: policytest.SetRefs(sets...),
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: subject.UID}}},
+			PolicySetRefs: policytest.SetRefs(sets...),
 		},
 	}
 }
 
+// newIndex is an Index that has observed the caller's Identity and holds these records.
 func newIndex(
 	sets []*policypb.PolicySet, bindings []*policypb.PolicyBinding, credentials []resources.Credential,
 	secrets ...resources.Secret,
 ) *Index {
 	index := NewIndex()
+	index.Rules.PutIdentity(caller.UID)
 	for _, set := range sets {
 		index.Rules.PutPolicySet(set)
 	}
@@ -192,7 +195,7 @@ func TestEvaluate(t *testing.T) {
 		"binding for another Environment": {
 			standardIndex(
 				[]*policypb.PolicySet{policySet("github", githubRule)},
-				bindingFor(reader.ServiceAccount{Namespace: namespace, Name: "other"}, "b", "github"),
+				bindingFor(reader.Identity{UID: "test-other-uid"}, "b", "github"),
 			),
 			outbound(),
 			Denied{decision.NoBinding},
@@ -259,16 +262,6 @@ func TestEvaluate(t *testing.T) {
 			assertDecision(t, c.index.Evaluate(caller, c.request), c.want)
 		})
 	}
-}
-
-// A subject is a namespace and a name together: the proxy serves workloads from more than one
-// namespace, so a binding that matched on the name alone would reach across them.
-func TestTheSameNameInAnotherNamespaceIsADifferentSubject(t *testing.T) {
-	bound := standardIndex([]*policypb.PolicySet{policySet("github", githubRule)}, binding("b", "github"))
-	elsewhere := reader.ServiceAccount{Namespace: "somewhere-else", Name: caller.Name}
-
-	assertDecision(t, bound.Evaluate(caller, outbound()), Allowed{Binding: "b", Policy: "github"})
-	assertDecision(t, bound.Evaluate(elsewhere, outbound()), Denied{decision.NoBinding})
 }
 
 func scopedIndex(credential resources.Credential) *Index {
@@ -463,7 +456,7 @@ func TestAPolicyBindingWithoutEgressRulesForTheCallerIsNoBinding(t *testing.T) {
 		),
 		"another subject": standardIndex(
 			[]*policypb.PolicySet{policySet("github", githubRule)},
-			bindingFor(reader.ServiceAccount{Namespace: namespace, Name: "another"}, "pb", "github"),
+			bindingFor(reader.Identity{UID: "test-another-uid"}, "pb", "github"),
 		),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -571,7 +564,7 @@ func toAPIServer(options ...func(*Request)) Request {
 func proxyToken() (string, error) { return "proxy-own-token", nil }
 
 // admit evaluates as the proxy does, with the API server token reader of this admission.
-func admit(index *Index, subject reader.ServiceAccount, request Request) Decision {
+func admit(index *Index, subject reader.Identity, request Request) Decision {
 	if index.LocalAPIServer != nil {
 		request.APIServerToken = index.LocalAPIServer.Token
 	}
@@ -636,7 +629,8 @@ func TestTheProxysBearerGoesOnlyToTheLocalAPIServerOverTLS(t *testing.T) {
 
 func TestLosingTheUseRuleStopsImpersonationOnTheNextRequest(t *testing.T) {
 	index := accountIndex(proxyToken)
-	other := reader.ServiceAccount{Namespace: namespace, Name: "other-environment"}
+	other := reader.Identity{UID: "test-other-environment-uid"}
+	index.Rules.PutIdentity(other.UID)
 	index.Rules.PutBinding(bindingFor(other, "other", "account"))
 	if _, ok := admit(index, caller, toAPIServer()).(Allowed); !ok {
 		t.Fatal("the bound caller was refused")

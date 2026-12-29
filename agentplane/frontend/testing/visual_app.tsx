@@ -5,7 +5,7 @@ import { ThreadService } from "../../thread_service/api/threads_pb";
 import { WebPushService } from "../../action_service/api/web_push_service_pb";
 import { timestampAgo } from "./clock";
 import { ENVIRONMENTS, requiredEnvironment, environmentByUid } from "../environments/testing/environment_inventory";
-import { BINDINGS, POLICY_SETS, TEST_CODER_POLICY_SETS } from "../policy/testing/policies";
+import { POLICY_SETS, TEST_CODER_POLICY_SETS } from "../policy/testing/policies";
 import { deleteIdentity, identities, identityBindings } from "../identities/testing/identities";
 import { DECISIONS, actionPolicy } from "./egress";
 import { IDLE_SESSION, RUNNING_SESSION, SUSPENDED_SESSION } from "../sessions/testing/session_ids";
@@ -29,12 +29,10 @@ import {
 import { OperatorActionService } from "../../action_service/api/operator_action_service_pb";
 import {
   PolicyService,
-  PolicyBindingSchema,
   WatchPolicyBindingsResponseSchema,
   WatchPolicySetsResponseSchema,
 } from "../../policy/api/policy_service_pb";
 import { EgressAdminService, WatchDecisionsResponseSchema } from "../../egress/api/egress_admin_pb";
-import { SubjectSchema } from "../../policy/api/policy_types_pb";
 import { bindingSubjectIdentityUid } from "../policy/metadata";
 import { ConnectionService } from "../../mcp_edge/api/connection_service_pb";
 import {
@@ -47,7 +45,7 @@ import {
 } from "../../controlplane/environments/api/environment_service_pb";
 import { TEST_REASONING_EFFORTS } from "../sessions/testing/model_catalog";
 import { statusRoutes, visualResources } from "../environments/testing/environment_status_fixtures";
-import { clone, create, type JsonValue } from "@bufbuild/protobuf";
+import { create, type JsonValue } from "@bufbuild/protobuf";
 import "@mantine/core/styles.css";
 import App from "../shell/app";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -919,17 +917,11 @@ registerRoutes(
   }),
   ...credentialRoutes,
   rpcRoute(PolicyService.method.watchPolicyBindings, (input, signal) => {
-    const subject = input.selector.case === "subject" ? input.selector.value : {};
     const identityUid = input.selector.case === "identityUid" ? input.selector.value : null;
     const bindings =
-      input.selector.case === "everyIdentity"
+      identityUid === null
         ? identityBindings
-        : identityUid !== null
-          ? identityBindings.filter((item) => bindingSubjectIdentityUid(item) === identityUid)
-          : BINDINGS.map((item) => clone(PolicyBindingSchema, item)).map((item) => {
-              item.spec!.subject = create(SubjectSchema, subject);
-              return item;
-            });
+        : identityBindings.filter((item) => bindingSubjectIdentityUid(item) === identityUid);
     return rpcWatch(
       [
         ...bindings.map((value) => create(WatchPolicyBindingsResponseSchema, { frame: { case: "upsert", value } })),
@@ -968,14 +960,10 @@ registerRoutes(
   rpcRoute(ActionService.method.watchActionPolicy, (input, signal) =>
     rpcWatch(
       [
-        actionPolicy(
-          input.identityUid !== undefined
-            ? {
-                name: identities.find((item) => item.identity?.uid === input.identityUid)?.identity?.name ?? "",
-                uid: input.identityUid ?? "",
-              }
-            : { namespace: input.subject?.namespace ?? "", name: input.subject?.name ?? "" }
-        ),
+        actionPolicy({
+          name: identities.find((item) => item.identity?.uid === input.identityUid)?.identity?.name ?? "",
+          uid: input.identityUid ?? "",
+        }),
       ],
       signal
     )

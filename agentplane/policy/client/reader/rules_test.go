@@ -184,7 +184,6 @@ func TestAnIdentityBindingAnswersOnlyALookupOfItsLiveIdentity(t *testing.T) {
 	f := newFixture(t)
 	f.create(f.policySet("test-set", testRule()))
 	agent := f.policy.CreateIdentityAndWait(t, "test-agent")
-	f.create(f.policyBinding("test-account-grant", "test-set"))
 	identityGrant := f.policyBinding("test-identity-grant", "test-set")
 	identityGrant.Spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: agent.Name}}}
 	f.create(identityGrant)
@@ -194,14 +193,6 @@ func TestAnIdentityBindingAnswersOnlyALookupOfItsLiveIdentity(t *testing.T) {
 		return slices.Equal(grantedBindings(f.index.Grants(live)), []string{"test-identity-grant"})
 	})
 
-	// Neither kind of lookup finds the other kind's binding.
-	if got := grantedBindings(f.index.Grants(subject)); !slices.Equal(got, []string{"test-account-grant"}) {
-		t.Errorf("a ServiceAccount lookup found %v", got)
-	}
-	// A ServiceAccount whose name is the Identity's is still not the Identity.
-	if got := f.index.Bindings(ServiceAccount{Namespace: f.namespace, Name: agent.Name}); len(got) != 0 {
-		t.Errorf("a ServiceAccount lookup by the Identity's name found %+v", got)
-	}
 	if got := f.index.Bindings(live); len(got) != 1 || got[0].Binding.GetIdentity().GetName() != "test-identity-grant" || got[0].Rules() != 1 {
 		t.Errorf("Bindings of the Identity = %+v", got)
 	}

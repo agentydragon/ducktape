@@ -277,8 +277,7 @@ storage release](#what-must-stop-before-an-environment-can-go-away) in either ca
 
 **Tentative operator preference, 2026-12-13.** Let each Identity own every binding
 naming it as subject while the relation stays 1:N. [Bindings](../policy/SPEC.md#grants)
-have one Identity subject even when several share a PolicySet. This preference
-excludes ServiceAccount subjects. Compare refusal with transactional cascade or
+have one Identity subject even when several share a PolicySet. Compare refusal with transactional cascade or
 a finalizer.
 
 For [binding Actions](identity_ownership.md#proposed-policybinding-actions), test

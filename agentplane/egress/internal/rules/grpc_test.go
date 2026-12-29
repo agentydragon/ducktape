@@ -126,7 +126,7 @@ func TestGetRulesTellsTheCallerHowToPresentEveryCredential(t *testing.T) {
 	}
 
 	want := &egressrulespb.GetRulesResponse{
-		Caller: &egressrulespb.GetRulesResponse_Identity{Identity: &identitypb.Identity{Name: "sb", Uid: string(workload.Identity.UID)}},
+		Identity: &identitypb.Identity{Name: "sb", Uid: string(workload.Identity.UID)},
 		Policies: []*egressrulespb.Policy{{Name: "github", Rules: []*egressrulespb.Rule{
 			{
 				Hosts:   []string{"api.github.com"},
@@ -295,7 +295,7 @@ func TestGetRulesAnswersNoEgressWithNoPolicies(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := &egressrulespb.GetRulesResponse{Caller: &egressrulespb.GetRulesResponse_Identity{Identity: &identitypb.Identity{Name: "nobody", Uid: string(workload.Identity.UID)}}}
+	want := &egressrulespb.GetRulesResponse{Identity: &identitypb.Identity{Name: "nobody", Uid: string(workload.Identity.UID)}}
 	if !proto.Equal(got, want) {
 		t.Errorf("response = %v, want %v", got, want)
 	}

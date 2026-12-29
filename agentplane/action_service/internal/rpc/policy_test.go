@@ -30,9 +30,10 @@ import (
 func TestWatchActionPolicyFollowsPolicyAndHealth(t *testing.T) {
 	namespace := newPolicyNamespace(t)
 	set := namespace.policySet(t, "watched-set", exactActions(testGroup, testAction))
+	watched := namespace.identities.CreateIdentityAndWait(t, "test-watched")
 	index := namespace.watch(t)
 	s := serveWithPolicy(t, &catalog.Catalog{}, namespace, index)
-	request := &action_servicepb.WatchActionPolicyRequest{Subject: accountView(callerAccount)}
+	request := &action_servicepb.WatchActionPolicyRequest{IdentityUid: &watched.UID}
 	stream, err := s.client.WatchActionPolicy(as(t, s.operatorToken), request)
 	if err != nil {
 		t.Fatal(err)
@@ -50,10 +51,10 @@ func TestWatchActionPolicyFollowsPolicyAndHealth(t *testing.T) {
 		}
 	}
 	initial := until("initial snapshot", func(policy *action_servicepb.CallerActionPolicy) bool { return policy.GetSynced() })
-	if !proto.Equal(initial.GetSubject(), request.Subject) || len(initial.GetBindings()) != 0 {
+	if initial.GetIdentity().GetUid() != watched.UID || len(initial.GetBindings()) != 0 {
 		t.Fatalf("initial policy = %v", initial)
 	}
-	binding := namespace.binding(t, "watched-binding", callerAccount, set.GetIdentity().GetName())
+	binding := namespace.binding(t, "watched-binding", watched, set.GetIdentity().GetName())
 	until("binding and its policy", func(policy *action_servicepb.CallerActionPolicy) bool {
 		return policy.GetSynced() && len(policy.GetBindings()) == 1 && len(policy.GetAutoApproveIf()) == 1
 	})
@@ -75,27 +76,25 @@ func TestWatchActionPolicyFollowsPolicyAndHealth(t *testing.T) {
 
 func TestWatchActionPolicyUsesGetAuthorization(t *testing.T) {
 	namespace := newPolicyNamespace(t)
-	namespace.policySet(t, "watched-set", exactActions(testGroup, testAction))
-	namespace.binding(t, "watched-binding", callerAccount, "watched-set")
 	index := namespace.watch(t)
 	s := serveWithPolicy(t, &catalog.Catalog{}, namespace, index)
 	eventually.Eventually(t, "the operator's binding diagnostics", func() bool {
-		view, err := s.readPolicy(t, s.operatorToken, accountView(callerAccount))
+		view, err := s.readPolicy(t, s.operatorToken, &s.caller.Identity.UID)
 		return err == nil && len(view.GetBindings()) == 1 && view.GetBindings()[0].GetReady() != nil
 	})
 	for name, tc := range map[string]struct {
-		token   string
-		subject *identitypb.ServiceAccount
+		token       string
+		identityUID *string
 	}{
 		"workload": {callerCertificate, nil},
-		"operator": {s.operatorToken, accountView(callerAccount)},
+		"operator": {s.operatorToken, &s.caller.Identity.UID},
 	} {
 		t.Run(name, func(t *testing.T) {
-			want, err := s.client.GetActionPolicy(as(t, tc.token), &action_servicepb.GetActionPolicyRequest{Subject: tc.subject})
+			want, err := s.client.GetActionPolicy(as(t, tc.token), &action_servicepb.GetActionPolicyRequest{IdentityUid: tc.identityUID})
 			if err != nil {
 				t.Fatal(err)
 			}
-			stream, err := s.client.WatchActionPolicy(as(t, tc.token), &action_servicepb.WatchActionPolicyRequest{Subject: tc.subject})
+			stream, err := s.client.WatchActionPolicy(as(t, tc.token), &action_servicepb.WatchActionPolicyRequest{IdentityUid: tc.identityUID})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -144,7 +143,7 @@ func TestIdentityActionPolicyUsesTheSameAuthorizationAndRedaction(t *testing.T) 
 				t.Fatalf("watch = %v, get = %v", got, want)
 			}
 			policy := got.GetActionPolicy()
-			if !policy.GetSynced() || !proto.Equal(policy.GetIdentity(), identity) || policy.GetSubject() != nil ||
+			if !policy.GetSynced() || !proto.Equal(policy.GetIdentity(), identity) ||
 				!slices.Equal(bindingNames(policy), []string{"admit-" + identity.GetName()}) || len(policy.GetAutoApproveIf()) != 1 {
 				t.Fatalf("Identity policy = %v", policy)
 			}
@@ -169,10 +168,7 @@ func TestIdentityActionPolicyUsesTheSameAuthorizationAndRedaction(t *testing.T) 
 func TestIdentityPolicyWatchStaysWithTheSelectedUID(t *testing.T) {
 	namespace := newPolicyNamespace(t)
 	set := namespace.policySet(t, "watched-set", exactActions(testGroup, testAction))
-	// The ServiceAccount shares the Identity's name and has a live policy.
-	account := auth.Account{Namespace: testNamespace, Name: "watched-identity"}
-	namespace.binding(t, "account-binding", account, set.GetIdentity().GetName())
-	identity := namespace.identities.CreateIdentityAndWait(t, account.Name)
+	identity := namespace.identities.CreateIdentityAndWait(t, "watched-identity")
 	namespace.identities.GrantIdentityPolicy(t, identity, set.GetIdentity().GetName())
 	index := namespace.watch(t)
 	s := serveWithPolicy(t, &catalog.Catalog{}, namespace, index)
@@ -224,9 +220,6 @@ func TestIdleActionPolicyWatchEndsWhenCredentialIsRevoked(t *testing.T) {
 	wantCode(t, "revoked policy watch", err, codes.Unauthenticated)
 }
 
-// unboundAccount is an account no binding names.
-var unboundAccount = auth.Account{Namespace: "test-elsewhere", Name: "test-unbound"}
-
 func (n policyNamespace) policySet(t *testing.T, name string, rules ...*resourcepb.Grant) *policypb.PolicySet {
 	t.Helper()
 	set := &policypb.PolicySet{
@@ -237,12 +230,13 @@ func (n policyNamespace) policySet(t *testing.T, name string, rules ...*resource
 	return n.identities.DatabasePolicySet(t, name)
 }
 
-func (n policyNamespace) binding(t *testing.T, name string, subject auth.Account, sets ...string) *policypb.PolicyBinding {
+func (n policyNamespace) binding(t *testing.T, name string, subject auth.Identity, sets ...string) *policypb.PolicyBinding {
 	t.Helper()
 	binding := &policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: n.name, Name: name},
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject: &resourcepb.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySetRefs: policyspec.RequestedSets(sets...),
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: subject.UID}}},
+			PolicySetRefs: policyspec.RequestedSets(sets...),
 		},
 	}
 	n.identities.SeedPolicies(t, binding)
@@ -262,15 +256,10 @@ func refusedSchema() *resourcepb.Grant {
 	}}}
 }
 
-// accountView is the account as a request or a view names it.
-func accountView(account auth.Account) *identitypb.ServiceAccount {
-	return store.ServiceAccount(account).Proto()
-}
-
-// readPolicy is the policy the bearer is shown of the subject, its own when subject is nil.
-func (s *served) readPolicy(t *testing.T, token string, subject *identitypb.ServiceAccount) (*action_servicepb.CallerActionPolicy, error) {
+// readPolicy is the policy the bearer is shown of the Identity with this UID, its own when identityUID is nil.
+func (s *served) readPolicy(t *testing.T, token string, identityUID *string) (*action_servicepb.CallerActionPolicy, error) {
 	t.Helper()
-	got, err := s.client.GetActionPolicy(as(t, token), &action_servicepb.GetActionPolicyRequest{Subject: subject})
+	got, err := s.client.GetActionPolicy(as(t, token), &action_servicepb.GetActionPolicyRequest{IdentityUid: identityUID})
 	return got.GetActionPolicy(), err
 }
 
@@ -283,45 +272,42 @@ func bindingNames(view *action_servicepb.CallerActionPolicy) []string {
 	return names
 }
 
-func TestEachPrincipalReadsThePolicyOfTheAccountsItMayName(t *testing.T) {
+func TestEachPrincipalReadsThePolicyOfTheIdentitiesItMayName(t *testing.T) {
 	namespace := newPolicyNamespace(t)
-	namespace.policySet(t, "test-set", exactActions(testGroup, testAction))
-	for binding, account := range map[string]auth.Account{
-		"test-caller-binding": callerAccount, "test-other-binding": otherAccount,
-	} {
-		namespace.binding(t, binding, account, "test-set")
-	}
 	index := namespace.watch(t)
 	s := serveWithPolicy(t, &catalog.Catalog{}, namespace, index)
+	caller, other := s.caller.Identity, s.otherCaller.Identity
+	unbound := namespace.identities.CreateIdentityAndWait(t, "test-unbound")
+	unboundIdentity := store.Identity{Name: unbound.Name, UID: unbound.UID}
 	for name, tc := range map[string]struct {
 		token string
-		// subject is the account named, or nil for the caller's own.
-		subject *auth.Account
+		// subject is the Identity named, or nil for the caller's own.
+		subject *store.Identity
 		code    codes.Code
-		// whose policy is shown, by account and its bindings, and whether with the operator's diagnostics.
-		whose    auth.Account
+		// whose policy is shown, by Identity and its bindings, and whether with the operator's diagnostics.
+		whose    store.Identity
 		bindings []string
 		operator bool
 	}{
-		"its own, named by a caller":           {token: callerCertificate, subject: &callerAccount, whose: callerAccount, bindings: []string{"test-caller-binding"}},
-		"another account's, by a caller":       {token: callerCertificate, subject: &otherAccount, whose: otherAccount, bindings: []string{"test-other-binding"}},
-		"an account no binding names":          {token: callerCertificate, subject: &unboundAccount, whose: unboundAccount},
+		"its own, named by a caller":           {token: callerCertificate, subject: &caller, whose: caller, bindings: []string{"admit-" + caller.Name}},
+		"another Identity's, by a caller":      {token: callerCertificate, subject: &other, whose: other, bindings: []string{"admit-" + other.Name}},
+		"an Identity no binding names":         {token: callerCertificate, subject: &unboundIdentity, whose: unboundIdentity},
 		"a service reader has no policy grant": {token: secondReaderCertificate, code: codes.PermissionDenied},
-		"another account's, by a service reader": {
-			token: secondReaderCertificate, subject: &callerAccount, code: codes.PermissionDenied,
+		"another Identity's, by a service reader": {
+			token: secondReaderCertificate, subject: &caller, code: codes.PermissionDenied,
 		},
-		"an account's, by an operator": {
-			token: s.operatorToken, subject: &callerAccount, whose: callerAccount, bindings: []string{"test-caller-binding"}, operator: true,
+		"an Identity's, by an operator": {
+			token: s.operatorToken, subject: &caller, whose: caller, bindings: []string{"admit-" + caller.Name}, operator: true,
 		},
-		"another service reader's own":                 {token: readerCertificate, code: codes.PermissionDenied},
-		"another account's, by another service reader": {token: readerCertificate, subject: &callerAccount, code: codes.PermissionDenied},
-		"a Kubernetes bearer's own":                    {token: validKubernetesToken, code: codes.Unauthenticated},
-		"another account's, by a Kubernetes bearer":    {token: validKubernetesToken, subject: &callerAccount, code: codes.Unauthenticated},
-		"an operator's own, which it has none of":      {token: s.operatorToken, code: codes.InvalidArgument},
+		"another service reader's own":                  {token: readerCertificate, code: codes.PermissionDenied},
+		"another Identity's, by another service reader": {token: readerCertificate, subject: &caller, code: codes.PermissionDenied},
+		"a Kubernetes bearer's own":                     {token: validKubernetesToken, code: codes.Unauthenticated},
+		"another Identity's, by a Kubernetes bearer":    {token: validKubernetesToken, subject: &caller, code: codes.Unauthenticated},
+		"an operator's own, which it has none of":       {token: s.operatorToken, code: codes.InvalidArgument},
 	} {
-		var subject *identitypb.ServiceAccount
+		var subject *string
 		if tc.subject != nil {
-			subject = accountView(*tc.subject)
+			subject = &tc.subject.UID
 		}
 		got, err := s.readPolicy(t, tc.token, subject)
 		if tc.code != codes.OK {
@@ -332,7 +318,7 @@ func TestEachPrincipalReadsThePolicyOfTheAccountsItMayName(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 			continue
 		}
-		if !proto.Equal(got.GetSubject(), accountView(tc.whose)) || !got.GetSynced() || !slices.Equal(bindingNames(got), tc.bindings) {
+		if got.GetIdentity().GetUid() != tc.whose.UID || !got.GetSynced() || !slices.Equal(bindingNames(got), tc.bindings) {
 			t.Errorf("%s: shown %v, want the policy of %v with bindings %v", name, got, tc.whose, tc.bindings)
 		}
 		for _, binding := range got.GetBindings() {
@@ -346,14 +332,7 @@ func TestEachPrincipalReadsThePolicyOfTheAccountsItMayName(t *testing.T) {
 func TestActionPolicyRejectsMalformedSelectors(t *testing.T) {
 	s := serve(t)
 	for name, request := range map[string]*action_servicepb.GetActionPolicyRequest{
-		"empty UID selector":            {IdentityUid: proto.String("")},
-		"both selectors":                {Subject: accountView(callerAccount), IdentityUid: proto.String(s.caller.Identity.UID)},
-		"no namespace":                  {Subject: &identitypb.ServiceAccount{Name: callerAccount.Name}},
-		"no ServiceAccount name":        {Subject: &identitypb.ServiceAccount{Namespace: testNamespace}},
-		"malformed namespace":           {Subject: &identitypb.ServiceAccount{Namespace: "bad.namespace", Name: callerAccount.Name}},
-		"malformed ServiceAccount name": {Subject: &identitypb.ServiceAccount{Namespace: testNamespace, Name: "bad/account"}},
-		"empty ServiceAccount":          {Subject: &identitypb.ServiceAccount{}},
-
+		"empty UID selector":     {IdentityUid: proto.String("")},
 		"malformed Identity UID": {IdentityUid: proto.String("not-a-uid")},
 		"zero Identity UID":      {IdentityUid: proto.String(uuid.Nil.String())},
 	} {
@@ -362,7 +341,7 @@ func TestActionPolicyRejectsMalformedSelectors(t *testing.T) {
 				ctx := as(t, token)
 				_, err := s.client.GetActionPolicy(ctx, request)
 				wantCode(t, "get", err, codes.InvalidArgument)
-				watch, err := s.client.WatchActionPolicy(ctx, &action_servicepb.WatchActionPolicyRequest{Subject: request.Subject, IdentityUid: request.IdentityUid})
+				watch, err := s.client.WatchActionPolicy(ctx, &action_servicepb.WatchActionPolicyRequest{IdentityUid: request.IdentityUid})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -377,15 +356,11 @@ func TestOnlyAnOperatorIsShownTheBindingDiagnostics(t *testing.T) {
 	namespace := newPolicyNamespace(t)
 	set := namespace.policySet(t, "test-set", exactActions(testGroup, testAction))
 	refused := namespace.policySet(t, "test-refused-set", exactActions(testGroup, testAction))
-	binding := &policypb.PolicyBinding{
-		Identity: &policypb.PolicyResourceIdentity{Namespace: namespace.name, Name: "test-binding"},
-		Spec: &resourcepb.PolicyBindingSpec{
-			Subject:       &resourcepb.Subject{Namespace: callerAccount.Namespace, Name: callerAccount.Name},
-			PolicySetRefs: policyspec.RequestedSets("test-set", "test-refused-set", "test-missing-set"),
-		},
-	}
-	namespace.identities.SeedPolicies(t, binding)
-	binding = namespace.identities.DatabasePolicyBinding(t, binding.GetIdentity().GetName())
+	missing := namespace.policySet(t, "test-missing-set", exactActions(testGroup, testAction))
+	viewed := namespace.identities.CreateIdentityAndWait(t, "test-viewed")
+	binding := namespace.binding(t, "test-binding", viewed, "test-set", "test-refused-set", "test-missing-set")
+	// Delete a set after the binding pinned it.
+	namespace.identities.DeleteDatabasePolicySet(t, missing)
 	index := namespace.watch(t)
 	// Preserve the real UID and binding pin, but simulate an older watch record
 	// that would now be refused by PolicyService on write.
@@ -393,7 +368,7 @@ func TestOnlyAnOperatorIsShownTheBindingDiagnostics(t *testing.T) {
 	index.Rules.PutPolicySet(refused)
 	s := serveWithPolicy(t, &catalog.Catalog{}, namespace, index)
 	workloadView := &action_servicepb.CallerActionPolicy{
-		Subject: accountView(callerAccount), Synced: true,
+		Identity: &identitypb.Identity{Name: viewed.Name, Uid: viewed.UID}, Synced: true,
 		Bindings: []*action_servicepb.CallerBinding{{
 			Name: "test-binding", PolicySets: []*action_servicepb.ActionPolicySet{{Name: "test-set", Generation: set.Generation}},
 		}},
@@ -416,10 +391,10 @@ func TestOnlyAnOperatorIsShownTheBindingDiagnostics(t *testing.T) {
 		MissingPolicySets: []string{binding.Spec.PolicySetRefs[2].Uid},
 		Generation:        &binding.Generation,
 	}
-	subject := accountView(callerAccount)
+	subject := &viewed.UID
 	for name, tc := range map[string]struct {
 		token   string
-		subject *identitypb.ServiceAccount
+		subject *string
 		want    *action_servicepb.CallerActionPolicy
 	}{
 		"a workload naming the subject":     {callerCertificate, subject, workloadView},
@@ -467,11 +442,9 @@ func TestOnlyAnOperatorIsShownTheBindingDiagnostics(t *testing.T) {
 
 func TestAPolicyIndexWhoseWatchFailsShowsNothingAutoDecided(t *testing.T) {
 	namespace := newPolicyNamespace(t)
-	namespace.policySet(t, "test-set", exactActions(testGroup, testAction))
-	namespace.binding(t, "test-binding", callerAccount, "test-set")
 	index := namespace.watch(t)
 	s := serveWithPolicy(t, &catalog.Catalog{}, namespace, index)
-	if got, err := s.readPolicy(t, callerCertificate, accountView(callerAccount)); err != nil || !got.GetSynced() || len(got.GetAutoApproveIf()) != 1 {
+	if got, err := s.readPolicy(t, callerCertificate, nil); err != nil || !got.GetSynced() || len(got.GetAutoApproveIf()) != 1 {
 		t.Fatalf("the caller's policy while the index is available: %v, %v", got, err)
 	}
 
@@ -480,24 +453,14 @@ func TestAPolicyIndexWhoseWatchFailsShowsNothingAutoDecided(t *testing.T) {
 	// retries, and the operator sees unsynced policy.
 	_, err := s.readPolicy(t, callerCertificate, nil)
 	wantCode(t, "unavailable Identity binding index", err, codes.Unavailable)
-	unsynced := &action_servicepb.CallerActionPolicy{Subject: accountView(callerAccount)}
-	for name, tc := range map[string]struct {
-		token   string
-		subject *identitypb.ServiceAccount
-	}{
-		"the caller's, to an operator": {s.operatorToken, accountView(callerAccount)},
-	} {
-		if got, err := s.readPolicy(t, tc.token, tc.subject); err != nil || !proto.Equal(got, unsynced) {
-			t.Errorf("%s: %v, %v; want %v", name, got, err, unsynced)
-		}
+	unsynced := &action_servicepb.CallerActionPolicy{Identity: s.caller.Identity.Proto()}
+	if got, err := s.readPolicy(t, s.operatorToken, &s.caller.Identity.UID); err != nil || !proto.Equal(got, unsynced) {
+		t.Errorf("the caller's, to an operator: %v, %v; want %v", got, err, unsynced)
 	}
 }
 
 func TestNativeActionServiceAnswersActionPolicy(t *testing.T) {
 	namespace := newPolicyNamespace(t)
-	namespace.policySet(t, "test-set", exactActions(testGroup, testAction))
-	namespace.binding(t, "test-caller-binding", callerAccount, "test-set")
-	namespace.binding(t, "test-other-binding", otherAccount, "test-set")
 	index := namespace.watch(t)
 	s := serveWithPolicy(t, &catalog.Catalog{}, namespace, index)
 	identity := s.otherCaller.Identity.Proto()
@@ -505,10 +468,9 @@ func TestNativeActionServiceAnswersActionPolicy(t *testing.T) {
 		token   string
 		request *action_servicepb.GetActionPolicyRequest
 	}{
-		"a caller's own":                 {callerCertificate, &action_servicepb.GetActionPolicyRequest{}},
-		"another account's, by a caller": {callerCertificate, &action_servicepb.GetActionPolicyRequest{Subject: accountView(otherAccount)}},
-		"an account's, by an operator":   {s.operatorToken, &action_servicepb.GetActionPolicyRequest{Subject: accountView(otherAccount)}},
-		"an Identity's, by an operator":  {s.operatorToken, &action_servicepb.GetActionPolicyRequest{IdentityUid: proto.String(identity.Uid)}},
+		"a caller's own":                  {callerCertificate, &action_servicepb.GetActionPolicyRequest{}},
+		"another Identity's, by a caller": {callerCertificate, &action_servicepb.GetActionPolicyRequest{IdentityUid: proto.String(identity.Uid)}},
+		"an Identity's, by an operator":   {s.operatorToken, &action_servicepb.GetActionPolicyRequest{IdentityUid: proto.String(identity.Uid)}},
 	} {
 		got, err := s.client.GetActionPolicy(as(t, tc.token), tc.request)
 		if err != nil || len(got.GetActionPolicy().GetBindings()) != 1 {
@@ -520,17 +482,9 @@ func TestNativeActionServiceAnswersActionPolicy(t *testing.T) {
 		request *action_servicepb.GetActionPolicyRequest
 		code    codes.Code
 	}{
-		"no bearer":                     {"", &action_servicepb.GetActionPolicyRequest{}, codes.Unauthenticated},
-		"an unlabeled reader":           {readerCertificate, &action_servicepb.GetActionPolicyRequest{}, codes.PermissionDenied},
-		"an operator naming no account": {s.operatorToken, &action_servicepb.GetActionPolicyRequest{}, codes.InvalidArgument},
-		"a subject without a name": {
-			callerCertificate,
-			&action_servicepb.GetActionPolicyRequest{Subject: &identitypb.ServiceAccount{Namespace: testNamespace}}, codes.InvalidArgument,
-		},
-		"both selectors": {
-			callerCertificate,
-			&action_servicepb.GetActionPolicyRequest{Subject: accountView(otherAccount), IdentityUid: proto.String(identity.Uid)}, codes.InvalidArgument,
-		},
+		"no bearer":                      {"", &action_servicepb.GetActionPolicyRequest{}, codes.Unauthenticated},
+		"an unlabeled reader":            {readerCertificate, &action_servicepb.GetActionPolicyRequest{}, codes.PermissionDenied},
+		"an operator naming no Identity": {s.operatorToken, &action_servicepb.GetActionPolicyRequest{}, codes.InvalidArgument},
 	} {
 		_, err := s.client.GetActionPolicy(as(t, tc.token), tc.request)
 		wantCode(t, name, err, tc.code)

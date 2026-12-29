@@ -26,11 +26,6 @@ func testRuleType(g *resourcepb.Grant) bool { return g.GetHttp() != nil }
 // testCondition is the condition the reader under test keeps on each binding.
 var testCondition = Condition{Type: "SessionMailboxAccessReady", Rules: "test rules", Reason: "TestEnforced"}
 
-var (
-	subject        = ServiceAccount{Namespace: "test-subject", Name: "test-workload"}
-	bindingSubject = &resourcepb.Subject{Namespace: subject.Namespace, Name: subject.Name}
-)
-
 func TestMain(m *testing.M) { os.Exit(policyservicetesting.RunTests(m.Run)) }
 
 // faults can break or hold the PolicySet stream without interrupting the binding and Identity streams.
@@ -202,10 +197,14 @@ func (f *fixture) policySet(name string, rules ...*resourcepb.Grant) *policypb.P
 	}
 }
 
+// policyBinding binds the sets to every Identity, a subject PolicyService admits without a live Identity.
 func (f *fixture) policyBinding(name string, sets ...string) *policypb.PolicyBinding {
 	return &policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: f.namespace, Name: name},
-		Spec:     &resourcepb.PolicyBindingSpec{Subject: bindingSubject, PolicySetRefs: policyspec.RequestedSets(sets...)},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}},
+			PolicySetRefs: policyspec.RequestedSets(sets...),
+		},
 	}
 }
 

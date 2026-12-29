@@ -37,7 +37,8 @@ func otherReaders() *resourcepb.Grant {
 // refuse the entire set if a record persisted before that change contains it.
 func TestReaderRefusesPreviouslyStoredInvalidSchema(t *testing.T) {
 	index := NewIndex(time.Second)
-	subject := reader.ServiceAccount{Namespace: "test", Name: "caller"}
+	subject := reader.Identity{UID: "test-caller-uid"}
+	index.Rules.PutIdentity(subject.UID)
 	const uid = "11111111-1111-4111-8111-111111111111"
 	index.Rules.PutPolicySet(&policypb.PolicySet{
 		Identity: &policypb.PolicyResourceIdentity{Name: "old", Uid: uid},
@@ -46,7 +47,7 @@ func TestReaderRefusesPreviouslyStoredInvalidSchema(t *testing.T) {
 	index.Rules.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Name: "binding"},
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject:       &resourcepb.Subject{Namespace: subject.Namespace, Name: subject.Name},
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: subject.UID}}},
 			PolicySetRefs: []*resourcepb.SetReference{{Uid: uid}},
 		},
 	})
@@ -132,12 +133,16 @@ func TestAnIdentityIsAdmittedWhileABindingNamesItsIncarnation(t *testing.T) {
 func TestBindingsResolveAsAdmissionDecidesFromThem(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	subject := reader.ServiceAccount{Namespace: f.callers, Name: "test-workload"}
+	workload := f.identity("test-workload")
+	subject := reader.Identity{UID: workload.UID}
 	f.seed(f.policySet("test-auto", otherReaders(), exactActions()))
 	f.seed(f.policySet("test-other-reader", otherReaders()))
-	f.seed(f.policyBinding(f.policy, "test-b", subject, "test-auto", "test-missing"))
-	f.seed(f.policyBinding(f.policy, "test-a", subject, "test-other-reader"))
-	f.seed(f.policyBinding(f.policy, "test-someone-else", reader.ServiceAccount{Namespace: f.callers, Name: "test-other"}, "test-auto"))
+	f.seed(f.policySet("test-missing", exactActions()))
+	f.seed(f.policyBinding(f.policy, "test-b", workload, "test-auto", "test-missing"))
+	f.seed(f.policyBinding(f.policy, "test-a", workload, "test-other-reader"))
+	f.seed(f.policyBinding(f.policy, "test-someone-else", f.identity("test-other"), "test-auto"))
+	// Delete a set after admission pinned it.
+	f.identities.DeleteDatabasePolicySet(t, f.set("test-missing"))
 	f.start()
 
 	auto, other := f.set("test-auto"), f.set("test-other-reader")
@@ -171,8 +176,8 @@ func TestBindingsResolveAsAdmissionDecidesFromThem(t *testing.T) {
 func TestWatchedAutoApprovalRulesKeepTheirExecutionProfileScope(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	legacy := reader.ServiceAccount{Namespace: f.callers, Name: "legacy-caller"}
-	profiled := reader.ServiceAccount{Namespace: f.callers, Name: "profiled-caller"}
+	legacy := f.identity("legacy-caller")
+	profiled := f.identity("profiled-caller")
 	f.seed(f.policySet("legacy-rule", exactActions()))
 	f.seed(f.policyBinding(f.policy, "legacy-grant", legacy, "legacy-rule"))
 	f.seed(f.policySet("profiled-rule", &resourcepb.Grant{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
@@ -184,7 +189,7 @@ func TestWatchedAutoApprovalRulesKeepTheirExecutionProfileScope(t *testing.T) {
 	f.eventually("the profile policy to sync", f.available)
 	provider := policies.NewProvider(nil)
 	for _, check := range []struct {
-		subject reader.ServiceAccount
+		subject auth.Identity
 		profile *executionprofile.Profile
 		model   string
 		allowed bool
@@ -198,7 +203,7 @@ func TestWatchedAutoApprovalRulesKeepTheirExecutionProfileScope(t *testing.T) {
 	} {
 		// Profile-shaped arguments must have no effect on the policy's selection.
 		arguments := map[string]any{"model": check.model, "execution_profile_id": "caller"}
-		decision := provider.Decide(t.Context(), f.index.ResolveBindings(check.subject), testAction, check.profile, arguments)
+		decision := provider.Decide(t.Context(), f.index.ResolveBindings(reader.Identity{UID: check.subject.UID}), testAction, check.profile, arguments)
 		if _, allowed := decision.(policies.Allow); allowed != check.allowed {
 			t.Errorf("%s with profile %v and model %q: got %T, want allowed=%t", check.subject.Name, check.profile, check.model, decision, check.allowed)
 		}
@@ -208,9 +213,8 @@ func TestWatchedAutoApprovalRulesKeepTheirExecutionProfileScope(t *testing.T) {
 func TestInformerDoesNotWriteBindingConditions(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	subject := reader.ServiceAccount{Namespace: f.callers, Name: "test-workload"}
 	f.seed(f.policySet("test-auto", exactActions()))
-	grant := f.policyBinding(f.policy, "test-grant", subject, "test-auto")
+	grant := f.policyBinding(f.policy, "test-grant", f.identity("test-workload"), "test-auto")
 	f.seed(grant)
 	f.identities.ReportBindingCondition(t, grant.GetIdentity().GetName(), &resourcepb.Condition{
 		Type: "EnvironmentReady", Status: "True", Reason: "Applied", Message: "another service's report",

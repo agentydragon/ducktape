@@ -20,8 +20,8 @@ import { type StreamStatus, useOptionalStreamStatus, useStreamStatus } from "../
 /** The two independently owned resource collections shown together by the policy UI. */
 export type PolicyResources = { bindings: PolicyBinding[]; sets: PolicySet[] };
 
-/** Which bindings to watch: the generated request's selector, only Identity or catalog queries. */
-export type BindingSelector = Exclude<WatchPolicyBindingsRequest["selector"], { case: undefined | "subject" }>;
+/** Which bindings to watch: the generated request's selector. */
+export type BindingSelector = Exclude<WatchPolicyBindingsRequest["selector"], { case: undefined }>;
 
 function policyCollectionConfig<T extends { identity?: PolicyResourceIdentity }>(
   kind: string

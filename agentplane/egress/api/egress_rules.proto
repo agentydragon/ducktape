@@ -9,8 +9,7 @@ service EgressRulesService {
   // The egress rules of the authenticated caller, redacted.
   //
   // The answer holds no credential value and no Secret it is read from. The caller is the
-  // ServiceAccount or Identity resolved from its verified credential; no field of the request
-  // selects a subject.
+  // Identity resolved from its verified credential; no field of the request selects a subject.
   rpc GetRules(GetRulesRequest) returns (GetRulesResponse);
 }
 
@@ -18,14 +17,11 @@ message GetRulesRequest {}
 
 // Everything the Environment may reach, as the proxy would decide it right now.
 message GetRulesResponse {
-  // Whom this view is of.
-  oneof caller {
-    // A ServiceAccount.
-    agentplane.proto.ServiceAccount subject = 1;
-    // An Identity with the UID of the incarnation the caller's credential resolves to now: the values
-    // `session-dispatcher create --identity --identity-uid` takes.
-    agentplane.proto.Identity identity = 3;
-  }
+  reserved 1;
+  reserved "subject";
+  // Whom this view is of: the Identity incarnation the caller's credential resolves to now, the values
+  // `session-dispatcher create --identity --identity-uid` takes.
+  agentplane.proto.Identity identity = 3;
   // Granted egress policies; empty means no egress.
   repeated Policy policies = 2;
 }

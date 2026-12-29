@@ -1,7 +1,6 @@
 package reader
 
 import (
-	"fmt"
 	"log/slog"
 	"slices"
 	"sync"
@@ -195,17 +194,6 @@ func (i *Index[R]) DeleteIdentity(uid string) {
 	delete(i.identities, uid)
 }
 
-// Subject is who a lookup asks about: a ServiceAccount or an Identity. A binding names exactly one
-// kind of subject, so a lookup of one kind never finds a binding of the other.
-type Subject interface{ subject() }
-
-// ServiceAccount is a Kubernetes ServiceAccount, as the caller authenticated. It names the bindings
-// whose subject is that ServiceAccount.
-type ServiceAccount struct {
-	Namespace string
-	Name      string
-}
-
 // Identity is one incarnation of an Identity in the policy namespace, identified by UID. It names
 // the bindings pinned to that UID and those for all Identities, only while that incarnation is live.
 // Policy evaluation matches by UID alone; the name is attribution, not authority.
@@ -220,9 +208,6 @@ type Identity struct {
 	UID string
 }
 
-func (ServiceAccount) subject() {}
-func (Identity) subject()       {}
-
 // Grant is one binding naming the caller, and the sets with rules of this type it grants.
 type Grant[R any] struct {
 	Binding string
@@ -232,10 +217,10 @@ type Grant[R any] struct {
 // Grants returns the bindings that give the caller rules of this type, in binding-name order. A
 // binding names its sets in grant order; a missing or refused set takes nothing from the others,
 // and a set with no rules of this type is another reader's and grants this one nothing.
-func (i *Index[R]) Grants(caller Subject) []Grant[R] {
+func (i *Index[R]) Grants(caller Identity) []Grant[R] {
 	i.mu.RLock()
 	defer i.mu.RUnlock()
-	if _, identity := caller.(Identity); identity && i.identitiesStale {
+	if i.identitiesStale {
 		return nil
 	}
 	return i.knownGrants(caller)
@@ -243,7 +228,7 @@ func (i *Index[R]) Grants(caller Subject) []Grant[R] {
 
 // KnownGrants is for rechecking traffic already admitted. It applies locally known changes and
 // expiries during an outage using the last observed Identities. Admission must use Grants.
-func (i *Index[R]) KnownGrants(caller Subject) []Grant[R] {
+func (i *Index[R]) KnownGrants(caller Identity) []Grant[R] {
 	i.mu.RLock()
 	defer i.mu.RUnlock()
 	return i.knownGrants(caller)
@@ -268,7 +253,7 @@ func (i *Index[R]) knowsIdentity(caller Identity) bool {
 	return caller.UID != "" && i.identities[caller.UID]
 }
 
-func (i *Index[R]) knownGrants(caller Subject) []Grant[R] {
+func (i *Index[R]) knownGrants(caller Identity) []Grant[R] {
 	var granted []Grant[R]
 	for _, name := range i.naming(caller) {
 		var sets []PolicySet[R]
@@ -292,10 +277,10 @@ type BindingResolution[R any] struct {
 
 // Bindings returns every binding naming the subject, in binding-name order, with how the sets it
 // names stand, including a binding that grants this reader nothing.
-func (i *Index[R]) Bindings(subject Subject) []BindingResolution[R] {
+func (i *Index[R]) Bindings(subject Identity) []BindingResolution[R] {
 	i.mu.RLock()
 	defer i.mu.RUnlock()
-	if _, identity := subject.(Identity); identity && i.identitiesStale {
+	if i.identitiesStale {
 		return nil
 	}
 	var found []BindingResolution[R]
@@ -307,7 +292,7 @@ func (i *Index[R]) Bindings(subject Subject) []BindingResolution[R] {
 }
 
 // naming is the names of the live bindings naming the subject, sorted.
-func (i *Index[R]) naming(subject Subject) []string {
+func (i *Index[R]) naming(subject Identity) []string {
 	var names []string
 	now := i.now()
 	for name, binding := range i.bindings {
@@ -320,34 +305,27 @@ func (i *Index[R]) naming(subject Subject) []string {
 }
 
 // names reports whether a binding's subject is the lookup's.
-func (i *Index[R]) names(binding *policypb.PolicyBinding, subject Subject) bool {
+func (i *Index[R]) names(binding *policypb.PolicyBinding, subject Identity) bool {
 	bound := binding.GetSpec().GetSubject()
-	if bound.GetAllIdentities() {
-		caller, ok := subject.(Identity)
-		return ok && i.knowsIdentity(caller) && resolution.AllIdentities(bound) &&
-			!resolution.HasOwner(binding) && binding.GetLabels()[resolution.IdentityUIDLabel] == ""
+	if !i.knowsIdentity(subject) {
+		return false
 	}
-	switch subject := subject.(type) {
-	case ServiceAccount:
-		return subject.Namespace != "" && subject.Name != "" && bound.GetSelector() == nil && bound.GetNamespace() == subject.Namespace && bound.GetName() == subject.Name
-	case Identity:
-		if !i.knowsIdentity(subject) || bound.GetNamespace() != "" || bound.GetName() != "" ||
-			bound.GetIdentity() == nil || bound.GetIdentity().GetName() != "" || !resolution.MatchesUID(bound.GetIdentity().GetUid(), subject.UID) {
-			return false
-		}
-		// Reject legacy Identity owner references that disagree with the label or subject so a stale
-		// binding cannot become an unowned, name-following grant.
-		ownerUID := binding.GetLabels()[resolution.IdentityUIDLabel]
-		for _, owner := range binding.GetOwnerReferences() {
-			if owner.GetKind() == "Identity" {
-				if owner.GetApiVersion() != resolution.IdentityOwnerAPIVersion ||
-					owner.GetUid() == "" || owner.GetUid() != ownerUID {
-					return false
-				}
+	if bound.GetAllIdentities() {
+		return resolution.AllIdentities(bound) && !resolution.HasOwner(binding) && binding.GetLabels()[resolution.IdentityUIDLabel] == ""
+	}
+	if bound.GetIdentity() == nil || bound.GetIdentity().GetName() != "" || !resolution.MatchesUID(bound.GetIdentity().GetUid(), subject.UID) {
+		return false
+	}
+	// Reject legacy Identity owner references that disagree with the label or subject so a stale
+	// binding cannot become an unowned, name-following grant.
+	ownerUID := binding.GetLabels()[resolution.IdentityUIDLabel]
+	for _, owner := range binding.GetOwnerReferences() {
+		if owner.GetKind() == "Identity" {
+			if owner.GetApiVersion() != resolution.IdentityOwnerAPIVersion ||
+				owner.GetUid() == "" || owner.GetUid() != ownerUID {
+				return false
 			}
 		}
-		return ownerUID == "" || ownerUID == subject.UID
-	default:
-		panic(fmt.Sprintf("unknown subject %T", subject))
 	}
+	return ownerUID == "" || ownerUID == subject.UID
 }

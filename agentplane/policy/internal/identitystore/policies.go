@@ -153,8 +153,8 @@ func policyRecord[T sqlcdb.PolicyByNameRow | sqlcdb.PolicyByUIDRow | sqlcdb.Poli
 }
 
 // checkBindingIdentityUID keeps the indexed SQL subject UID in step with the typed binding spec.
-// The column is null for ServiceAccount and allIdentities subjects; a direct Identity subject must
-// carry the same UID in both places. Check this on every read so watches and point lookups fail
+// The column is null for an allIdentities subject; a direct Identity subject must carry the same
+// UID in both places. Check this on every read so watches and point lookups fail
 // closed even for rows written before the typed record became authoritative.
 func (p PolicyRecord) checkBindingIdentityUID() error {
 	binding, ok := p.Proto.(*recordspb.PolicyBinding)
@@ -342,13 +342,10 @@ func (p PolicyRecord) checkBinding() (*time.Time, error) {
 		if !resolution.AllIdentities(subject) || p.IdentityUID.Valid || p.IdentityOwned || resolution.HasOwner(binding) || binding.GetLabels()[resolution.IdentityUIDLabel] != "" {
 			return nil, fmt.Errorf("binding %q must have only the allIdentities subject and no owner", p.Name)
 		}
-	} else if identity := subject.GetIdentity(); p.IdentityUID.Valid {
-		if !uidPin(identity.GetName(), identity.GetUid()) || identity.GetUid() != p.IdentityUID.UUID.String() ||
-			subject.GetName() != "" || subject.GetNamespace() != "" {
-			return nil, fmt.Errorf("binding %q subject is not pinned to Identity %s", p.Name, p.IdentityUID.UUID)
-		}
-	} else if subject.GetSelector() != nil || subject.GetName() == "" || subject.GetNamespace() == "" {
-		return nil, fmt.Errorf("binding %q needs an explicit subject", p.Name)
+	} else if identity := subject.GetIdentity(); !p.IdentityUID.Valid {
+		return nil, fmt.Errorf("binding %q needs an Identity or allIdentities subject", p.Name)
+	} else if !uidPin(identity.GetName(), identity.GetUid()) || identity.GetUid() != p.IdentityUID.UUID.String() {
+		return nil, fmt.Errorf("binding %q subject is not pinned to Identity %s", p.Name, p.IdentityUID.UUID)
 	}
 	for _, condition := range binding.GetStatus().GetConditions() {
 		switch condition.GetType() {

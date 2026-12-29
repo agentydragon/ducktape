@@ -846,14 +846,6 @@ func TestAnIdentityIsDecidedByItsOwnBindingsAndRecordedByName(t *testing.T) {
 	}
 	presenting := header("x-api-key", "agentplane-credential-key")
 
-	// Its workload's ServiceAccount, of the same name, is not the Identity: nor is the runner's binding.
-	l.index.Rules.PutBinding(&policypb.PolicyBinding{
-		Identity: &policypb.PolicyResourceIdentity{Name: "namesake", Namespace: policyNamespace},
-		Spec: &resourcepb.PolicyBindingSpec{
-			Subject:       &resourcepb.Subject{Namespace: runner.Namespace, Name: agent.Identity.Name},
-			PolicySetRefs: policytest.SetRefs("egress"),
-		},
-	})
 	if response := send("/allowed", presenting); response.StatusCode != 403 ||
 		response.Header.Get("x-agentplane-egress") != egressRefusal("no-binding") || key.take() != "" {
 		t.Fatalf("unbound Identity: status %d, %q", response.StatusCode, response.Header.Get("x-agentplane-egress"))

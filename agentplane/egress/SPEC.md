@@ -218,7 +218,7 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   certificate and trust roots. The sidecar establishes destination
   TLS through an exact opaque CONNECT route; the destination verifies the actual peer and live
   Environment credential. No caller header selects the subject.
-  The response contains only the caller -- its ServiceAccount, or its Identity by name and current UID -- and its
+  The response contains only the caller -- its Identity by name and current UID -- and its
   redacted rules: hosts, methods, paths,
   credential descriptions, placeholders and presentation targets, never Secret names, keys or
   values. Missing, ambiguous, invalid or stale credentials fail before reading rules; unavailable

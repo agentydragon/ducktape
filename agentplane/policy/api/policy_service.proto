@@ -210,15 +210,13 @@ message RevokeEnvironmentPolicyBindingRequest {
 message RevokeEnvironmentPolicyBindingResponse {}
 
 message WatchPolicyBindingsRequest {
-  // Required: a service caller has no implicit ServiceAccount subject.
-  reserved 2;
-  reserved "identity";
+  reserved 1, 2;
+  reserved "subject", "identity";
+  // Required.
   oneof selector {
-    // The bindings naming this ServiceAccount.
-    agentplane.proto.ServiceAccount subject = 1;
     // Every binding for one Identity or all Identities; only true is valid.
     bool every_identity = 3;
-    // All bindings, including ServiceAccount subjects; only true is valid.
+    // All bindings; only true is valid.
     bool every_binding = 4;
     // The bindings whose subject is the exact Identity incarnation with this UID.
     string identity_uid = 6;

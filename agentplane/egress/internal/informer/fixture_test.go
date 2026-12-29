@@ -31,8 +31,6 @@ const host = "api.informer-test.invalid"
 var (
 	fixtures atomic.Int32
 
-	subject = reader.ServiceAccount{Namespace: "test-subject", Name: "test-workload"}
-
 	apiConfig *rest.Config
 	apiClient client.Client
 	apiScheme = runtime.NewScheme()
@@ -131,7 +129,7 @@ func egressRule(credential string) *resourcepb.Grant {
 
 // decide is what the index decides for the subject's GET to the test host presenting the credential's
 // placeholder, or nothing when credential is empty.
-func decide(index *policy.Index, credential string) policy.Decision {
+func decide(index *policy.Index, subject reader.Identity, credential string) policy.Decision {
 	headers := http.Header{}
 	if credential != "" {
 		headers.Set("Authorization", "Bearer "+resources.Placeholder(credential))
@@ -143,9 +141,9 @@ func substituted(value string) []presentation.HeaderRewrite {
 	return []presentation.HeaderRewrite{{Header: "Authorization", Values: []string{"Bearer " + value}}}
 }
 
-func (f *fixture) eventuallyDecides(credential string, want policy.Decision) {
+func (f *fixture) eventuallyDecides(subject reader.Identity, credential string, want policy.Decision) {
 	f.t.Helper()
 	f.eventually(fmt.Sprintf("the decision for %q to be %#v", credential, want), func() bool {
-		return reflect.DeepEqual(decide(f.index, credential), want)
+		return reflect.DeepEqual(decide(f.index, subject, credential), want)
 	})
 }

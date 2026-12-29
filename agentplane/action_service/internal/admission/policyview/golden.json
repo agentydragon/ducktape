@@ -29,9 +29,8 @@
             }
           }
         ],
-        "subject": {
-          "name": "test-workload",
-          "namespace": "test-callers"
+        "identity": {
+          "uid": "00000000-0000-4000-8000-0000000000a1"
         },
         "synced": true
       },
@@ -63,8 +62,9 @@
               }
             ],
             "subject": {
-              "name": "test-workload",
-              "namespace": "test-callers"
+              "identity": {
+                "uid": "00000000-0000-4000-8000-0000000000a1"
+              }
             }
           }
         }
@@ -115,8 +115,7 @@
         }
       ],
       "subject": {
-        "name": "test-workload",
-        "namespace": "test-callers"
+        "uid": "00000000-0000-4000-8000-0000000000a1"
       },
       "synced": true,
       "workload": {
@@ -133,9 +132,8 @@
             ]
           }
         ],
-        "subject": {
-          "name": "test-workload",
-          "namespace": "test-callers"
+        "identity": {
+          "uid": "00000000-0000-4000-8000-0000000000a1"
         },
         "synced": true
       }
@@ -201,9 +199,8 @@
             }
           }
         ],
-        "subject": {
-          "name": "test-workload",
-          "namespace": "test-callers"
+        "identity": {
+          "uid": "00000000-0000-4000-8000-0000000000a1"
         },
         "synced": true
       },
@@ -235,8 +232,9 @@
               }
             ],
             "subject": {
-              "name": "test-workload",
-              "namespace": "test-callers"
+              "identity": {
+                "uid": "00000000-0000-4000-8000-0000000000a1"
+              }
             }
           },
           "status": {
@@ -330,8 +328,7 @@
         }
       ],
       "subject": {
-        "name": "test-workload",
-        "namespace": "test-callers"
+        "uid": "00000000-0000-4000-8000-0000000000a1"
       },
       "synced": true,
       "workload": {
@@ -378,9 +375,8 @@
             ]
           }
         ],
-        "subject": {
-          "name": "test-workload",
-          "namespace": "test-callers"
+        "identity": {
+          "uid": "00000000-0000-4000-8000-0000000000a1"
         },
         "synced": true
       }
@@ -455,9 +451,8 @@
             }
           }
         ],
-        "subject": {
-          "name": "test-workload",
-          "namespace": "test-callers"
+        "identity": {
+          "uid": "00000000-0000-4000-8000-0000000000a1"
         },
         "synced": true
       },
@@ -480,8 +475,9 @@
               }
             ],
             "subject": {
-              "name": "test-workload",
-              "namespace": "test-callers"
+              "identity": {
+                "uid": "00000000-0000-4000-8000-0000000000a1"
+              }
             }
           },
           "status": {
@@ -523,8 +519,7 @@
         }
       ],
       "subject": {
-        "name": "test-workload",
-        "namespace": "test-callers"
+        "uid": "00000000-0000-4000-8000-0000000000a1"
       },
       "synced": true,
       "workload": {
@@ -587,9 +582,8 @@
             ]
           }
         ],
-        "subject": {
-          "name": "test-workload",
-          "namespace": "test-callers"
+        "identity": {
+          "uid": "00000000-0000-4000-8000-0000000000a1"
         },
         "synced": true
       }
@@ -599,9 +593,8 @@
         "autoApprovalCandidates": [],
         "autoApproveIf": [],
         "bindings": [],
-        "subject": {
-          "name": "test-workload",
-          "namespace": "test-callers"
+        "identity": {
+          "uid": "00000000-0000-4000-8000-0000000000a1"
         },
         "synced": true
       },
@@ -621,8 +614,9 @@
               }
             ],
             "subject": {
-              "name": "test-other-workload",
-              "namespace": "test-callers"
+              "identity": {
+                "uid": "00000000-0000-4000-8000-0000000000a2"
+              }
             }
           }
         }
@@ -653,17 +647,15 @@
         }
       ],
       "subject": {
-        "name": "test-workload",
-        "namespace": "test-callers"
+        "uid": "00000000-0000-4000-8000-0000000000a1"
       },
       "synced": true,
       "workload": {
         "autoApprovalCandidates": [],
         "autoApproveIf": [],
         "bindings": [],
-        "subject": {
-          "name": "test-workload",
-          "namespace": "test-callers"
+        "identity": {
+          "uid": "00000000-0000-4000-8000-0000000000a1"
         },
         "synced": true
       }
@@ -673,9 +665,8 @@
         "autoApprovalCandidates": [],
         "autoApproveIf": [],
         "bindings": [],
-        "subject": {
-          "name": "test-workload",
-          "namespace": "test-callers"
+        "identity": {
+          "uid": "00000000-0000-4000-8000-0000000000a1"
         },
         "synced": false
       },
@@ -695,8 +686,9 @@
               }
             ],
             "subject": {
-              "name": "test-workload",
-              "namespace": "test-callers"
+              "identity": {
+                "uid": "00000000-0000-4000-8000-0000000000a1"
+              }
             }
           },
           "status": {
@@ -739,17 +731,15 @@
         }
       ],
       "subject": {
-        "name": "test-workload",
-        "namespace": "test-callers"
+        "uid": "00000000-0000-4000-8000-0000000000a1"
       },
       "synced": false,
       "workload": {
         "autoApprovalCandidates": [],
         "autoApproveIf": [],
         "bindings": [],
-        "subject": {
-          "name": "test-workload",
-          "namespace": "test-callers"
+        "identity": {
+          "uid": "00000000-0000-4000-8000-0000000000a1"
         },
         "synced": false
       }
@@ -957,9 +947,8 @@
             }
           }
         ],
-        "subject": {
-          "name": "test-workload",
-          "namespace": "test-callers"
+        "identity": {
+          "uid": "00000000-0000-4000-8000-0000000000a1"
         },
         "synced": true
       },
@@ -979,8 +968,9 @@
               }
             ],
             "subject": {
-              "name": "test-workload",
-              "namespace": "test-callers"
+              "identity": {
+                "uid": "00000000-0000-4000-8000-0000000000a1"
+              }
             }
           },
           "status": {
@@ -1012,8 +1002,9 @@
               }
             ],
             "subject": {
-              "name": "test-workload",
-              "namespace": "test-callers"
+              "identity": {
+                "uid": "00000000-0000-4000-8000-0000000000a1"
+              }
             }
           }
         },
@@ -1032,8 +1023,9 @@
               }
             ],
             "subject": {
-              "name": "test-other-workload",
-              "namespace": "test-callers"
+              "identity": {
+                "uid": "00000000-0000-4000-8000-0000000000a2"
+              }
             }
           }
         }
@@ -1160,8 +1152,7 @@
         }
       ],
       "subject": {
-        "name": "test-workload",
-        "namespace": "test-callers"
+        "uid": "00000000-0000-4000-8000-0000000000a1"
       },
       "synced": true,
       "workload": {
@@ -1348,9 +1339,8 @@
             ]
           }
         ],
-        "subject": {
-          "name": "test-workload",
-          "namespace": "test-callers"
+        "identity": {
+          "uid": "00000000-0000-4000-8000-0000000000a1"
         },
         "synced": true
       }
@@ -1519,9 +1509,8 @@
             }
           }
         ],
-        "subject": {
-          "name": "test-workload",
-          "namespace": "test-callers"
+        "identity": {
+          "uid": "00000000-0000-4000-8000-0000000000a1"
         },
         "synced": true
       },
@@ -1541,8 +1530,9 @@
               }
             ],
             "subject": {
-              "name": "test-workload",
-              "namespace": "test-callers"
+              "identity": {
+                "uid": "00000000-0000-4000-8000-0000000000a1"
+              }
             }
           }
         }
@@ -1646,8 +1636,7 @@
         }
       ],
       "subject": {
-        "name": "test-workload",
-        "namespace": "test-callers"
+        "uid": "00000000-0000-4000-8000-0000000000a1"
       },
       "synced": true,
       "workload": {
@@ -1804,9 +1793,8 @@
             ]
           }
         ],
-        "subject": {
-          "name": "test-workload",
-          "namespace": "test-callers"
+        "identity": {
+          "uid": "00000000-0000-4000-8000-0000000000a1"
         },
         "synced": true
       }

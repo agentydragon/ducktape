@@ -147,7 +147,7 @@ type callerActor struct {
 type policyView struct {
 	Synced        shown[bool]              `json:"synced,omitzero"`
 	AutoApproveIf shown[[]effectivePolicy] `json:"auto_approve_if,omitzero"`
-	Subject       shown[any]               `json:"subject,omitzero"`
+	Subject       shown[policyIdentity]    `json:"subject,omitzero"`
 	Bindings      shown[[]callerBinding]   `json:"bindings,omitzero"`
 }
 
@@ -412,11 +412,7 @@ func (d *viewDecoder) policyView(policy *pb.CallerActionPolicy, fields []string)
 			}
 			view.AutoApproveIf = show(effective)
 		case "subject":
-			if identity := policy.GetIdentity(); identity != nil {
-				view.Subject = show(any(policyIdentity{Name: identity.GetName(), UID: identity.GetUid()}))
-			} else {
-				view.Subject = show(any(accountView(policy.GetSubject())))
-			}
+			view.Subject = show(policyIdentity{Name: policy.GetIdentity().GetName(), UID: policy.GetIdentity().GetUid()})
 		case "bindings":
 			bindings := make([]callerBinding, 0, len(policy.GetBindings()))
 			for _, binding := range policy.GetBindings() {

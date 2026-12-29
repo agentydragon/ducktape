@@ -80,12 +80,12 @@ type match struct {
 // credential; one presenting none is decided by the first matching rule and is forwarded as it
 // came. So a placeholder is never forwarded, and widening what a subject may reach never takes a
 // credential away from it.
-func (i *Index) Evaluate(caller reader.Subject, request Request) Decision {
+func (i *Index) Evaluate(caller reader.Identity, request Request) Decision {
 	return i.evaluate(i.Rules.Grants(caller), request)
 }
 
 // EvaluateKnown rechecks already admitted traffic against locally known policy and expiries.
-func (i *Index) EvaluateKnown(caller reader.Subject, request Request) Decision {
+func (i *Index) EvaluateKnown(caller reader.Identity, request Request) Decision {
 	return i.evaluate(i.Rules.KnownGrants(caller), request)
 }
 

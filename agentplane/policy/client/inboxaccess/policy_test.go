@@ -16,8 +16,8 @@ const (
 )
 
 var (
-	sender = reader.ServiceAccount{Namespace: testNamespace, Name: "test-sender"}
-	other  = reader.ServiceAccount{Namespace: testNamespace, Name: "test-other"}
+	sender = reader.Identity{UID: "00000000-0000-4000-8000-000000000003"}
+	other  = reader.Identity{UID: "00000000-0000-4000-8000-000000000004"}
 )
 
 // recipient is the current incarnation of the test recipient, holding the inbox tags.
@@ -29,16 +29,18 @@ func sendRule(targets *resourcepb.EnvironmentTargets) *resourcepb.Grant {
 	return &resourcepb.Grant{Permission: &resourcepb.Grant_SendMessage{SendMessage: targets}}
 }
 
-// policyOf is an index holding one set of the rules, bound to sender.
+// policyOf is an index holding one set of the rules, bound to sender, and observing both test senders.
 func policyOf(rules ...*resourcepb.Grant) *reader.Index[Rule] {
 	policy := NewRules()
+	policy.PutIdentity(sender.UID)
+	policy.PutIdentity(other.UID)
 	policy.PutPolicySet(&policypb.PolicySet{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: testNamespace, Name: "test-set", Uid: "set-uid"},
 		Spec:     &resourcepb.PolicySetSpec{Grants: rules},
 	})
 	policy.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: testNamespace, Name: "test-binding"},
-		Spec:     &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Namespace: sender.Namespace, Name: sender.Name}, PolicySetRefs: []*resourcepb.SetReference{{Uid: "set-uid"}}},
+		Spec:     &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: sender.UID}}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: "set-uid"}}},
 	})
 	return policy
 }
@@ -79,14 +81,14 @@ func TestASendIsPermittedOnlyToTheEnvironmentsARuleTargets(t *testing.T) {
 	}
 }
 
-func TestOnlyTheBoundAccountMaySend(t *testing.T) {
+func TestOnlyTheBoundIdentityMaySend(t *testing.T) {
 	policy := policyOf(sendRule(&resourcepb.EnvironmentTargets{AllEnvironments: true}))
 	if Permits(policy, other, recipient()) {
-		t.Error("an account no binding names may send")
+		t.Error("an Identity no binding names may send")
 	}
 	policy.DeleteBinding("test-binding")
 	if Permits(policy, sender, recipient()) {
-		t.Error("the account may still send once its binding is gone")
+		t.Error("the Identity may still send once its binding is gone")
 	}
 }
 
@@ -110,8 +112,8 @@ func TestARuleThisServiceCannotEnforceIsRefused(t *testing.T) {
 	}
 }
 
-// A binding naming an Identity lets exactly the incarnation live under that name send: not a deleted
-// predecessor's credential, and not a ServiceAccount of the same name.
+// A binding naming an Identity lets exactly the incarnation live under that name send, not a deleted
+// predecessor's credential.
 func TestABindingNamingAnIdentityLetsItsLiveIncarnationSend(t *testing.T) {
 	policy := NewRules()
 	policy.PutPolicySet(&policypb.PolicySet{
@@ -128,8 +130,5 @@ func TestABindingNamingAnIdentityLetsItsLiveIncarnationSend(t *testing.T) {
 	}
 	if Permits(policy, reader.Identity{UID: formerUID}, recipient()) {
 		t.Error("a predecessor incarnation of the bound Identity may send")
-	}
-	if Permits(policy, reader.ServiceAccount{Namespace: testNamespace, Name: "test-agent"}, recipient()) {
-		t.Error("a ServiceAccount named like the bound Identity may send")
 	}
 }

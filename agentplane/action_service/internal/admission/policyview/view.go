@@ -1,4 +1,4 @@
-// Package policyview is what a reader may know of an account's Action policy: what its bindings auto-decide, as
+// Package policyview is what a reader may know of an Identity's Action policy: what its bindings auto-decide, as
 // admission would resolve them now. A caller cannot act on policy it cannot read: without this it would have to submit
 // and watch the Decision to learn whether an Action waits for an operator.
 //
@@ -39,24 +39,16 @@ const (
 	Operator
 )
 
-// View is the subject's effective Action policy as reader may see it, from the resolution admission decides from.
+// View is the Identity's effective Action policy as reader may see it, from the resolution admission decides from.
 // While the index is unavailable it holds no binding and no policy, as nothing then auto-decides.
-func View(index *informer.Index, subject reader.Subject, viewer Reader, actions *catalog.Catalog) *action_servicepb.CallerActionPolicy {
+func View(index *informer.Index, subject reader.Identity, viewer Reader, actions *catalog.Catalog) *action_servicepb.CallerActionPolicy {
 	resolved, synced := index.Resolve(subject)
-	view := &action_servicepb.CallerActionPolicy{Synced: synced}
-	switch subject := subject.(type) {
-	case reader.ServiceAccount:
-		view.Subject = &identitypb.ServiceAccount{Namespace: subject.Namespace, Name: subject.Name}
-	case reader.Identity:
-		// The name is display only: the resolution above matched by UID.
-		view.Identity = &identitypb.Identity{Uid: subject.UID}
-		if index.Identities != nil {
-			if identity, ok, err := index.Identities.LookupUID(subject.UID); err == nil && ok {
-				view.Identity.Name = identity.Name
-			}
+	// The name is display only: the resolution above matched by UID.
+	view := &action_servicepb.CallerActionPolicy{Synced: synced, Identity: &identitypb.Identity{Uid: subject.UID}}
+	if index.Identities != nil {
+		if identity, ok, err := index.Identities.LookupUID(subject.UID); err == nil && ok {
+			view.Identity.Name = identity.Name
 		}
-	default:
-		panic(fmt.Sprintf("unknown policy subject %T", subject))
 	}
 	type candidate struct {
 		group, name, profileID string
