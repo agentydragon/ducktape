@@ -48,7 +48,7 @@ func TestSystemdExecutionRequiresReconciledRuntimeScope(t *testing.T) {
 func TestExecutionConfigResolvesCompatibleReadinessDefaultsAndRejectsInvalidWindows(t *testing.T) {
 	config := Config{
 		Transport: backend.DefaultTransport(), MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
-		EnvironmentUID: "test-sandbox-uid", IncarnationUID: "test-incarnation", StateDir: "/state/execution",
+		EnvironmentUID: "test-environment-uid", IncarnationUID: "test-incarnation", StateDir: "/state/execution",
 		ContainerSocket: "/run/executor.sock", ExecutorURL: "ws://127.0.0.1:4501", Owner: backend.OwnerCompanion, Placement: backend.PlacementDirect,
 	}
 	resolved, err := config.Resolve()
@@ -529,7 +529,7 @@ func stalledProbe() (http.Handler, <-chan struct{}) {
 }
 
 func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
-	config := Config{EnvironmentUID: "test-sandbox-uid", IncarnationUID: "test-incarnation"}
+	config := Config{EnvironmentUID: "test-environment-uid", IncarnationUID: "test-incarnation"}
 	scope := &executorpb.ExecutionScope{
 		Destination: &identitypb.EnvironmentDestination{
 			Target: &identitypb.EnvironmentTarget{Uid: config.EnvironmentUID},
@@ -594,7 +594,7 @@ func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
 					s.Destination.Owner = &identitypb.ServiceAccount{Namespace: "another-namespace", Name: "another-owner"}
 				}, codes.PermissionDenied},
 				{"missing-target", func(s *executorpb.ExecutionScope) { s.Destination.Target = nil }, codes.PermissionDenied},
-				{"sandbox", func(s *executorpb.ExecutionScope) { s.Destination.Target.Name = "another-sandbox" }, codes.PermissionDenied},
+				{"environment", func(s *executorpb.ExecutionScope) { s.Destination.Target.Name = "another-environment" }, codes.PermissionDenied},
 				{"uid", func(s *executorpb.ExecutionScope) { s.Destination.Target.Uid = "another-uid" }, codes.PermissionDenied},
 				{"incarnation", func(s *executorpb.ExecutionScope) { s.ExpectedIncarnationUid = "old-incarnation" }, codes.FailedPrecondition},
 				{"missing attribution", func(s *executorpb.ExecutionScope) { s.Attribution = nil }, codes.InvalidArgument},

@@ -25,7 +25,7 @@ func TestSystemdScopeDeclarationHasNoNativeEffects(t *testing.T) {
 	host := NewHost(t.Context(), store, processTestNamespace, RuntimeDomain, &workers, func(err error) { t.Error(err) })
 	owner := SystemdOwner{Unit: "test-owner.service", LifetimeDirectory: filepath.Join(t.TempDir(), "absent"), ScopeID: "test-scope"}
 	launcher := scopeTestLauncher()
-	supervisor, err := host.DeclareSystemdScope(t.Context(), launcher, "/test-state", "test-sandbox-uid", owner)
+	supervisor, err := host.DeclareSystemdScope(t.Context(), launcher, "/test-state", "test-environment-uid", owner)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func TestSystemdScopeDeclarationHasNoNativeEffects(t *testing.T) {
 	if process.PID() != 0 {
 		t.Fatalf("unready native process PID = %d", process.PID())
 	}
-	if _, err := host.DeclareSystemdScope(t.Context(), launcher, "/test-state", "test-sandbox-uid", owner); err == nil {
+	if _, err := host.DeclareSystemdScope(t.Context(), launcher, "/test-state", "test-environment-uid", owner); err == nil {
 		t.Fatal("scope redeclaration accepted")
 	}
 }
@@ -63,7 +63,7 @@ func TestSystemdScopeReadinessWakesOnlyDependentProcessesAndSurvivesEngineRestar
 		var allowFence atomic.Bool
 		var fencedCalls, failedCalls atomic.Int32
 		for _, scope := range []SystemdScopeID{"blocked", "independent"} {
-			_, err := host.DeclareSystemdScope(lifetime, scopeTestLauncher(), "/test-state", "test-sandbox-uid", SystemdOwner{
+			_, err := host.DeclareSystemdScope(lifetime, scopeTestLauncher(), "/test-state", "test-environment-uid", SystemdOwner{
 				Unit: "test-owner.service", LifetimeDirectory: "/test-lifetime", ScopeID: scope,
 			})
 			if err != nil {
