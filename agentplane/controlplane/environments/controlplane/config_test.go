@@ -396,20 +396,14 @@ func TestSettingsIgnoreAdditions(t *testing.T) {
 	}
 }
 
-func TestControlPlaneNamespaceMatchesTheDispatcher(t *testing.T) {
+func TestControlPlaneWithEnvironmentService(t *testing.T) {
 	t.Setenv(configFileEnv, settingsFile(t, baseSettings+environmentServiceSettings+environmentRuntimeProxySettings))
 	c, err := LoadControlPlaneConfig(testDatabaseURL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.ValidateControlPlane(""); err != nil {
+	if err := c.ValidateControlPlane(); err != nil {
 		t.Fatal(err)
-	}
-	if err := c.ValidateControlPlane(c.settings.GetNamespace()); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.ValidateControlPlane("different"); err == nil {
-		t.Fatal("accepted different namespaces")
 	}
 }
 

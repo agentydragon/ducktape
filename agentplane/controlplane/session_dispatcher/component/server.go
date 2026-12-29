@@ -160,7 +160,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	host := &dispatcher.HarnessHostClient{
 		Timeout:       runnerTimeout,
 		GatewayTLS:    c.runtimeGatewayTLS(),
-		GatewayTarget: s.GetRunnerControlTargetTemplate(),
+		GatewayTarget: s.GetGatewayTarget(),
 	}
 	watched := environmentinventory.Watched{Inventory: catalog}
 	activity := &dispatcher.HostActivityObserver{Store: queueStore, Catalog: watched, Client: host, Hub: hub}

@@ -115,14 +115,10 @@ func identityClaimsOwner(
 	return environmentclaims.New(claims, enabled.GetRequestTimeout().AsDuration(), enabled.GetSyncInterval().AsDuration())
 }
 
-// ValidateControlPlane prevents starting a second controller without environment_service
-// or for a different set of workloads than the Dispatcher.
-func (c Config) ValidateControlPlane(namespace string) error {
+// ValidateControlPlane prevents starting a second controller without environment_service.
+func (c Config) ValidateControlPlane() error {
 	if c.settings.EnvironmentService == nil {
 		return errors.New("Environments needs environment_service")
-	}
-	if namespace != "" && c.settings.GetNamespace() != namespace {
-		return errors.New("Environments namespace must match sandbox_namespace")
 	}
 	return nil
 }

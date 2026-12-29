@@ -281,7 +281,7 @@ def app_props(
         new_environment_defaults=public_config_pb2.NewEnvironmentDefaults(wake_on_send=False),
         egress_admin_url=str(AnyHttpUrl(egress.admin(NAMESPACE).url)),
         egress_admin_tls=workload_tls.service_client_tls(EGRESS_PROXY_URI, client_uri=APP_URI),
-        sandbox_namespace=NAMESPACE,
+        kubevirt_console_namespace=NAMESPACE,
         session_dispatcher_target=session_dispatcher.sessions_service(NAMESPACE).authority,
         session_dispatcher_tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=APP_URI),
         environment_service=app_config.EnvironmentServicePeer(

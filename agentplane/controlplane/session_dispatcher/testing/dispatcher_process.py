@@ -188,7 +188,6 @@ async def run_dispatcher(
                     attempts_per_caller=10, window=Duration(seconds=60), deadline=Duration(seconds=600)
                 ),
                 background_migrations=background_testing.runner(),
-                sandbox_namespace=policy_controller.namespace,
                 policy_namespace=policy_controller.namespace,
                 identity_claims="disabled",
                 policy_service=policy_controller.peer(runtime_transport.SESSIONS_URI),
@@ -196,7 +195,7 @@ async def run_dispatcher(
                 gateway_tls=environment_service.tls_for(
                     runtime_transport.SESSIONS_URI, server_uri=runtime_transport.RUNTIME_PROXY_URI
                 ),
-                runner_control_target_template=environment_service.runtime_target,
+                gateway_target=environment_service.runtime_target,
                 dispatcher_service_callers=[runtime_transport.APP_URI],
                 central_sampler=central_sampler,
                 dispatcher_service_delegation=actions_delegation,

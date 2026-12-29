@@ -16,11 +16,10 @@ const (
 	wakeBudget        = "wake_budget: {attempts_per_caller: 2, window: 90s, deadline: 45s}\n"
 	databasePool      = "database_pool: {max_open: 8, max_idle: 4}\n"
 	requiredFile      = wakeBudget + withoutWakeBudget
-	withoutWakeBudget = databasePool + `sandbox_namespace: agentplane
-background_migrations: {lease: 60s, lock_timeout: 1s, batch_delay: 0s, pass_delay: 0s, poll: 1s, max_retained_wal_bytes: 1073741824, status_interval: 1s}
+	withoutWakeBudget = databasePool + `background_migrations: {lease: 60s, lock_timeout: 1s, batch_delay: 0s, pass_delay: 0s, poll: 1s, max_retained_wal_bytes: 1073741824, status_interval: 1s}
 policy_namespace: agentplane
 identity_claims: disabled
-runner_control_target_template: 'runtime-gateway.agentplane.svc:8082'
+gateway_target: 'runtime-gateway.agentplane.svc:8082'
 gateway_tls: {ca_file: /tmp/workload-ca, server_uri: spiffe://agentplane/runtime-proxy, ` + sessionsSVID + `}
 rpc:
   listen_address: ':8080'
@@ -42,7 +41,7 @@ const sessionsSVID = "cert_file: /tmp/sessions-cert, key_file: /tmp/sessions-key
 var loadTestConfig = configtest.FileLoader(settingPrefix, LoadConfig, databaseURLEnv)
 
 func TestSettingsLoadWithTheirDefaults(t *testing.T) {
-	c, err := loadTestConfig(t, strings.Replace(requiredFile, "sandbox_namespace: agentplane\n", "", 1))
+	c, err := loadTestConfig(t, requiredFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,10 +222,14 @@ func TestDispatcherServiceDelegationIsScopedToServiceMethodsAndActionActors(t *t
 
 func TestHostProcessTargetsAreAccepted(t *testing.T) {
 	settings := strings.Replace(requiredFile, "listen_address: ':8080'", "listen_address: 127.0.0.1:41001", 1)
-	settings = strings.Replace(settings, "runner_control_target_template: 'runtime-gateway.agentplane.svc:8082'",
-		"gateway_target: 127.0.0.1:41001", 1)
-	if _, err := loadTestConfig(t, settings); err != nil {
+	settings = strings.Replace(settings, "gateway_target: 'runtime-gateway.agentplane.svc:8082'",
+		"runner_control_target_template: 127.0.0.1:41001", 1)
+	c, err := loadTestConfig(t, settings)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if got := c.settings.GetGatewayTarget(); got != "127.0.0.1:41001" {
+		t.Fatalf("legacy gateway address resolved to %q", got)
 	}
 }
 
