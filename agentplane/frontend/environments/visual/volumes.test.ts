@@ -9,7 +9,10 @@ const mount = appMount((route) => window.volumes.mountApp(route));
 
 visual("test_volumes_picker", "both", async (page, capture) => {
   await mount(page, "/environments");
-  await page.getByRole("button", { name: "Choose Workspace volume" }).click();
+  await page
+    .getByRole("radiogroup", { name: "Workspace volume source" })
+    .getByText("Use existing", { exact: true })
+    .click();
   const picker = page.getByRole("table", { name: "Available volumes" });
   await expect(picker).toBeVisible();
   await expect(picker.getByRole("button", { name: "Delete" })).toHaveCount(0);
@@ -158,7 +161,10 @@ visual("test_launch_storage_recovery", "both", async (page, capture) => {
   await expect(recovery).toContainText("Unconfirmed");
   await capture({ target: recovery });
   await recovery.getByRole("button", { name: "Edit launch" }).click();
-  await page.getByRole("button", { name: "Choose Workspace volume" }).click();
+  await page
+    .getByRole("radiogroup", { name: "Workspace volume source" })
+    .getByText("Use existing", { exact: true })
+    .click();
   const picker = page.getByRole("table", { name: "Available volumes" });
   await picker
     .getByRole("row")

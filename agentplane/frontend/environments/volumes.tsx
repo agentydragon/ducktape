@@ -3,7 +3,9 @@ import {
   Button,
   Checkbox,
   Group,
+  Input,
   Modal,
+  SegmentedControl,
   SimpleGrid,
   Stack,
   Table,
@@ -712,54 +714,63 @@ function VolumeTable({
   );
 }
 
+/** A launch slot's choice between a new volume, whose fields the caller shows, and a retained one picked here. */
 export function VolumePicker({
   items,
   current,
   purpose,
+  reuse,
   value,
+  onReuse,
   onChange,
 }: {
   items: Volume[];
   current: boolean;
   purpose: VolumePurpose;
+  reuse: boolean;
   value: string | null;
-  onChange: (uid: string | null) => void;
+  onReuse: (reuse: boolean) => void;
+  onChange: (uid: string) => void;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
   const label = purpose === VolumePurpose.WORKSPACE ? "Workspace volume" : "Harness store";
   return (
     <Stack gap="xs">
-      <Group gap="xs">
-        <Text size="sm" fw={500} w="9rem">
-          {label}
-        </Text>
-        <Button
-          size="compact-sm"
-          variant="light"
-          disabled={!current && !open}
-          aria-label={"Choose " + label}
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-        >
-          {open ? "Close" : value ? "Change" : "Use existing"}
-        </Button>
-        <Text size="sm" style={{ overflowWrap: "anywhere" }}>
-          {value ?? "Create new"}
-        </Text>
-        {value && (
-          <Button
-            variant="light"
-            size="compact-sm"
-            onClick={() => {
+      <Input.Wrapper label={label} labelElement="div">
+        <div>
+          <SegmentedControl
+            aria-label={label + " source"}
+            data={[
+              { value: "new", label: "Create new" },
+              // Switching to reuse needs a current list to pick from.
+              { value: "existing", label: "Use existing", disabled: !current && !reuse },
+            ]}
+            value={reuse ? "existing" : "new"}
+            onChange={(source) => {
               setOpen(false);
-              onChange(null);
+              onReuse(source === "existing");
             }}
+          />
+        </div>
+      </Input.Wrapper>
+      {reuse && value && (
+        <Group gap="xs">
+          <Text size="sm" ff="monospace" style={{ overflowWrap: "anywhere" }}>
+            {value}
+          </Text>
+          <Button
+            size="compact-sm"
+            variant="default"
+            disabled={!current && !open}
+            aria-label={"Change " + label}
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
           >
-            Create new
+            {open ? "Close" : "Change"}
           </Button>
-        )}
-      </Group>
-      {open && (
+        </Group>
+      )}
+      {reuse && (open || !value) && (
         <VolumeTable
           stale={!current}
           items={items.filter((v) => v.purpose === purpose)}

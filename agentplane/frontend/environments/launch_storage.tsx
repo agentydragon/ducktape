@@ -26,8 +26,8 @@ const GIB = 1n << 30n;
 const MAX_BYTES = (1n << 63n) - 1n;
 
 type Draft = { poolName: string; poolUid?: string; layout: VolumeLayout; size: string; unit: "GiB" | "bytes" };
-/** A retained Volume, or the draft of a new one. */
-type Slot = { existing: string | null; draft: Draft };
+/** Whether the launch reuses a retained Volume or creates one; each choice keeps its input while the other applies. */
+type Slot = { reuse: boolean; existing: string | null; draft: Draft };
 
 function volumeDraft(defaults?: VolumeDefaults): Draft {
   const bytes = defaults?.capacityBytes ?? 10n * GIB;
@@ -41,7 +41,7 @@ function volumeDraft(defaults?: VolumeDefaults): Draft {
 }
 
 function slot(defaults?: VolumeDefaults): Slot {
-  return { existing: null, draft: volumeDraft(defaults) };
+  return { reuse: false, existing: null, draft: volumeDraft(defaults) };
 }
 
 function selectedPool(draft: Draft, pools: StoragePool[] | undefined): StoragePool | undefined {
@@ -63,7 +63,7 @@ function allocation(purpose: VolumePurpose, draft: Draft, pools: StoragePool[] |
 }
 
 function resolve(value: Slot, purpose: VolumePurpose, layout: VolumeLayout, pools: StoragePool[] | undefined) {
-  if (value.existing) return { uid: value.existing, create: null };
+  if (value.reuse) return value.existing ? { uid: value.existing, create: null } : null;
   const spec = allocation(purpose, { ...value.draft, layout }, pools);
   return spec && { uid: "", create: spec };
 }
@@ -82,7 +82,11 @@ export function useLaunchStorage(workspaceLayout: VolumeLayout): {
     setWorkspace(slot(workspaceDefaults));
     setStore(slot(storeDefaults));
   }, []);
-  const choices = useVolumeChoices(workspace.existing, store.existing, workspaceLayout);
+  const choices = useVolumeChoices(
+    workspace.reuse ? workspace.existing : null,
+    store.reuse ? store.existing : null,
+    workspaceLayout
+  );
   const pools = useQuery({ queryKey: ["storage-pools"], queryFn: listStoragePools });
   const available = pools.isSuccess ? pools.data : undefined;
   const w = resolve(workspace, VolumePurpose.WORKSPACE, workspaceLayout, available);
@@ -162,12 +166,14 @@ function SlotFields({
             items={items}
             current={current}
             purpose={purpose}
+            reuse={value.reuse}
             value={value.existing}
+            onReuse={(reuse) => change({ ...value, reuse })}
             onChange={(existing) => change({ ...value, existing })}
           />
         </LastSeen>
       )}
-      {!value.existing && (
+      {!value.reuse && (
         <Group align="start" gap="xs">
           <VolumeFields draft={value.draft} pools={pools} change={(draft) => change({ ...value, draft })} />
         </Group>
