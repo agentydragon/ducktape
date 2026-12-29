@@ -47,7 +47,7 @@ func validateControlTiming(timing ControlTiming) error {
 	return nil
 }
 
-// Server serves the per-Sandbox Runtime proxy and dials authenticated Runtimes.
+// Server serves the per-Environment Runtime proxy and dials authenticated Runtimes.
 // Environments owns the receiver and its independent Runtime observation.
 type Server struct {
 	config          Config
@@ -55,11 +55,11 @@ type Server struct {
 	environments    *environmentResolver
 	connections     *connections
 	objects         client.Reader
-	// observerQueue holds the names of Sandboxes whose observer RunRuntimeObservers must reconcile.
+	// observerQueue holds the names of Environments whose observer RunRuntimeObservers must reconcile.
 	observerQueue workqueue.TypedRateLimitingInterface[string]
 }
 
-// New reads Sandbox records from rows, Identities from policy and Pods and KubeVirt
+// New reads Environment records from rows, Identities from policy and Pods and KubeVirt
 // objects from the informer cache guarded by objectsHealth.
 func New(
 	config Config,
@@ -124,7 +124,7 @@ func (g *Server) Methods() (auth.Methods, error) {
 	return methods, nil
 }
 
-// RegisterProxy installs the per-Sandbox Environment Runtime proxy.
+// RegisterProxy installs the per-Environment Runtime proxy.
 func (g *Server) RegisterProxy(server *grpc.Server) {
 	environmentruntimepb.RegisterEnvironmentRuntimeServer(server, &environmentRuntimeProxy{server: g})
 	if g.executorMethods != nil {

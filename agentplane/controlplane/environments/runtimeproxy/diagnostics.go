@@ -12,7 +12,7 @@ import (
 )
 
 // RuntimeStatus is Environments' internal diagnostic read on its replica-local transport.
-// The caller supplies the incarnation from an uncached Sandbox read; no incoming proxy headers
+// The caller supplies the incarnation from an uncached Environment read; no incoming proxy headers
 // or caller credentials are forwarded to the Runtime.
 func (g *Server) RuntimeStatus(ctx context.Context, target *identitypb.EnvironmentTarget, incarnationUID string) (*sessionpb.GetStatusResponse, error) {
 	if target.GetNamespace() == "" || target.GetName() == "" || target.GetUid() == "" || incarnationUID == "" {

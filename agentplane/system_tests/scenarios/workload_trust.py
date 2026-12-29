@@ -1,6 +1,6 @@
 """SVID verifiers trust the Agentplane workload CA alone, not the cluster root it chains to.
 
-A Certificate anyone may request from `cluster-internal-ca`, naming a live Sandbox's exact Runtime
+A Certificate anyone may request from `cluster-internal-ca`, naming a live Environment's exact Runtime
 URI, its WorkloadCredential's, with client auth, must not authenticate to the egress proxy's forward
 listener; one naming the Runtime proxy must not authenticate to a runner's control listener; one
 naming a runner, served at that runner's address, must not authenticate to the Environments proxy dialing it.
@@ -129,7 +129,7 @@ async def _cluster_ca_leaf(
 async def a_cluster_ca_leaf_with_a_live_sandbox_uri_is_refused(
     cluster: Cluster, view: environment_service_pb2.EnvironmentDescriptor
 ) -> None:
-    # The Sandbox's registration names the Runtime's URI and the Secret holding its key pair.
+    # The Environment's registration names the Runtime's URI and the Secret holding its key pair.
     record = await live_registration(cluster, view.name)
     credential, uri = record.secret_name, record.uri
     assert credential, record
@@ -148,7 +148,7 @@ async def a_cluster_ca_leaf_with_a_live_sandbox_uri_is_refused(
                 target, roots=roots, server_name=server_name, certificate=certificate, authority=authority
             )
 
-        assert await answers(own), "the Sandbox's own SVID was refused"
+        assert await answers(own), "the Environment's own SVID was refused"
         assert not await answers(impostor), f"a cluster-internal-ca leaf naming {uri} authenticated to the egress proxy"
 
 
@@ -201,11 +201,11 @@ async def a_cluster_ca_leaf_naming_the_proxy_is_refused_by_the_runner(
         assert not await _answers_http2(target, roots=roots, certificate=impostor), (
             f"a cluster-internal-ca leaf naming {_RUNTIME_PROXY_URI} authenticated to a runner's control listener"
         )
-    # The Controller's independent Runtime observation still reports the Sandbox Ready.
+    # The Controller's independent Runtime observation still reports the Environment Ready.
     await _wait_ready(cluster, view)
 
 
-# Where the impostor Sandbox's Runtime reads its serving certificate: a Secret volume, which kubelet
+# Where the impostor Environment's Runtime reads its serving certificate: a Secret volume, which kubelet
 # updates in place and the Runtime reloads on its next handshake.
 _SERVING_LEAF_PATH = "/run/agentplane/impostor-leaf"
 _RUNTIME_CONFIG_VOLUME = "environment-runtime-config"
@@ -232,8 +232,8 @@ async def _put_tls_secret(cluster: Cluster, name: str, crt: bytes, key: bytes) -
     )
 
 
-async def _proxy_handshake_failures(cluster: Cluster, sandbox: str) -> list[str]:
-    """The errors of the control plane's failed attempts to observe `sandbox`'s runner."""
+async def _proxy_handshake_failures(cluster: Cluster, environment_name: str) -> list[str]:
+    """The errors of the control plane's failed attempts to observe `environment_name`'s runner."""
     logs = await cluster.kubectl(
         "logs", "-l", "app.kubernetes.io/name=sessions", "--tail=-1", "--since=10m", "--prefix=false"
     )
@@ -241,7 +241,10 @@ async def _proxy_handshake_failures(cluster: Cluster, sandbox: str) -> list[str]
     for line in logs.splitlines():
         with contextlib.suppress(json.JSONDecodeError):
             record = json.loads(line)
-            if record.get("msg") == "Environment Runtime observer reconnecting" and record.get("sandbox") == sandbox:
+            if (
+                record.get("msg") == "Environment Runtime observer reconnecting"
+                and record.get("environment") == environment_name
+            ):
                 failures.append(record["error"])
     return failures
 
@@ -249,9 +252,9 @@ async def _proxy_handshake_failures(cluster: Cluster, sandbox: str) -> list[str]
 async def a_cluster_ca_leaf_at_a_runner_address_is_refused_by_runtime_proxy(
     cluster: Cluster, view: environment_service_pb2.EnvironmentDescriptor
 ) -> None:
-    """A Sandbox whose own Runtime serves a `cluster-internal-ca` leaf naming its runner URI: the
-    Environments dials it at the runner's Pod address and fails the TLS handshake, and the Sandbox is not
-    Ready. Swapping the same file to the Sandbox's own credential makes it Ready, so Environments was
+    """An Environment whose own Runtime serves a `cluster-internal-ca` leaf naming its runner URI: the
+    Environments dials it at the runner's Pod address and fails the TLS handshake, and the Environment is not
+    Ready. Swapping the same file to the Environment's own credential makes it Ready, so Environments was
     dialing that address and only the issuer differed. The real runner `view` stays connected."""
     name = f"systest-impostor-{uuid4().hex[:8]}"
     async with template_writer_client(cluster) as templates:
@@ -298,7 +301,7 @@ async def a_cluster_ca_leaf_at_a_runner_address_is_refused_by_runtime_proxy(
         )
         cleanup.push_async_callback(cluster.kubectl, "delete", "secret", name, "--wait=false")
         cleanup.push_async_callback(delete_environment, environment, target)
-        # The Sandbox's registration, once issued, names the Runtime's URI and its own key pair's Secret.
+        # The Environment's registration, once issued, names the Runtime's URI and its own key pair's Secret.
         async with asyncio.timeout(READY_SECONDS):
             while True:
                 with contextlib.suppress(LookupError):
@@ -322,7 +325,7 @@ async def a_cluster_ca_leaf_at_a_runner_address_is_refused_by_runtime_proxy(
                 await asyncio.sleep(2)
         readiness = (await environment.get_environment(target)).observed_state.readiness
         assert readiness.state != environment_service_pb2.READINESS_STATE_READY, (
-            f"a Sandbox serving a cluster-internal-ca leaf naming {uri} is Ready"
+            f"an Environment serving a cluster-internal-ca leaf naming {uri} is Ready"
         )
 
         await _put_tls_secret(cluster, name, *own)

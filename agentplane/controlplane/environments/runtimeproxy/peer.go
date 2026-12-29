@@ -23,11 +23,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// runtimeDestination derives the Sandbox identity and address from its active Environment Runtime workload.
+// runtimeDestination derives the Environment identity and address from its active Environment Runtime workload.
 func (g *Server) runtimeDestination(ctx context.Context, environment *environmentapi.Environment) (forwarding.Destination, error) {
 	ref := environment.Status.Incarnation
 	if ref == nil {
-		return forwarding.Destination{}, status.Error(codes.Unavailable, "Sandbox has no Environment Runtime incarnation")
+		return forwarding.Destination{}, status.Error(codes.Unavailable, "Environment has no Environment Runtime incarnation")
 	}
 	var pod corev1.Pod
 	if err := g.readWorkload(ctx, environment.Namespace, ref.Name, &pod); err != nil {
@@ -44,18 +44,18 @@ func (g *Server) runtimeDestination(ctx context.Context, environment *environmen
 			return forwarding.Destination{}, err
 		}
 		if vmi.UID != owner.UID || !vmi.DeletionTimestamp.IsZero() || vmi.Labels[reference.EnvironmentLabel] != environment.Name {
-			return forwarding.Destination{}, status.Error(codes.PermissionDenied, "Sandbox workload VM incarnation changed")
+			return forwarding.Destination{}, status.Error(codes.PermissionDenied, "Environment workload VM incarnation changed")
 		}
 		vmOwner := metav1.GetControllerOf(&vmi)
 		if vmOwner == nil || vmOwner.APIVersion != environmentVMIAPIVer || vmOwner.Kind != "VirtualMachine" || vmOwner.Name != environment.Name {
-			return forwarding.Destination{}, status.Error(codes.PermissionDenied, "workload VMI is not owned by its Sandbox VM")
+			return forwarding.Destination{}, status.Error(codes.PermissionDenied, "workload VMI is not owned by its Environment VM")
 		}
 		var vm kubevirtv1.VirtualMachine
 		if err := g.readWorkload(ctx, pod.Namespace, vmOwner.Name, &vm); err != nil {
 			return forwarding.Destination{}, err
 		}
 		if vm.UID != vmOwner.UID || vm.Labels[reference.EnvironmentUIDLabel] != string(environment.UID) {
-			return forwarding.Destination{}, status.Error(codes.PermissionDenied, "workload VM is not owned by its Sandbox")
+			return forwarding.Destination{}, status.Error(codes.PermissionDenied, "workload VM is not owned by its Environment")
 		}
 		credentialID = vmi.Labels[environmentapi.EnvironmentRuntimeCredentialMetadataKey]
 	}
@@ -73,7 +73,7 @@ func (g *Server) runtimeDestination(ctx context.Context, environment *environmen
 	}, nil
 }
 
-// readWorkload reads one object used to route to a Sandbox's Environment Runtime. A missing object
+// readWorkload reads one object used to route to an Environment's Environment Runtime. A missing object
 // means that route is unavailable; any other failure is retried.
 func (g *Server) readWorkload(ctx context.Context, namespace, name string, object client.Object) error {
 	err := g.objects.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, object)
@@ -88,20 +88,20 @@ func (g *Server) readWorkload(ctx context.Context, namespace, name string, objec
 
 // validateRuntimeDestination rechecks the workload on every Environment Runtime heartbeat, independently of
 // transport authentication. Cached reads reject replaced workloads locally; the Runtime checks
-// Sandbox UID, incarnation and boot ID on every forwarded call, including from a stale replica.
+// Environment UID, incarnation and boot ID on every forwarded call, including from a stale replica.
 func (g *Server) validateRuntimeDestination(ctx context.Context, expected forwarding.Destination) error {
 	if expected.Identity.Namespace != g.config.Namespace {
 		return status.Error(codes.PermissionDenied, "Environment Runtime is outside the Environments namespace")
 	}
 	environment, err := g.environments.rows.Get(ctx, client.ObjectKey{Namespace: expected.Identity.Namespace, Name: expected.Identity.Name})
 	if errors.Is(err, recordstore.ErrNotFound) {
-		return status.Error(codes.Unavailable, "Sandbox is gone")
+		return status.Error(codes.Unavailable, "Environment is gone")
 	}
 	if err != nil {
 		return err
 	}
 	if string(environment.UID) != expected.Identity.Uid {
-		return status.Error(codes.PermissionDenied, "Sandbox incarnation was replaced")
+		return status.Error(codes.PermissionDenied, "Environment incarnation was replaced")
 	}
 	current, err := g.runtimeDestination(ctx, environment)
 	if err != nil {
