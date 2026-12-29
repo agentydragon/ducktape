@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import type { JSX } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -7,6 +6,7 @@ import { cleanupMounted, mountWithMantine, renderWithMantine } from "../../../ut
 import { liveStream } from "../testing/stream_status";
 import { ReferenceDirectoryProvider } from "./directory";
 import { EnvironmentLink, IdentityLink, SessionLink } from "./links";
+import type { JSX } from "react";
 
 const sources = vi.hoisted(() => ({
   environments: null as { snapshot: { uid: string; name: string }[] | null } | null,
@@ -60,25 +60,28 @@ function seed(): void {
 }
 
 it.each([
-  [
-    <EnvironmentLink uid="uid-found-environment" recordedName="recorded" />,
-    "found-environment",
-    "/environments/found-environment",
-  ],
-  [<IdentityLink uid="uid-found-identity" />, "found-identity", "/identities/found-identity"],
-  [<SessionLink id="uid-named-session" />, "Named session", "/sessions/uid-named-session"],
-  [<SessionLink id="uid-untitled-session" />, "Session uid-unti", "/sessions/uid-untitled-session"],
+  {
+    node: <EnvironmentLink uid="uid-found-environment" recordedName="recorded" />,
+    text: "found-environment",
+    href: "/environments/found-environment",
+  },
+  { node: <IdentityLink uid="uid-found-identity" />, text: "found-identity", href: "/identities/found-identity" },
+  { node: <SessionLink id="uid-named-session" />, text: "Named session", href: "/sessions/uid-named-session" },
+  { node: <SessionLink id="uid-untitled-session" />, text: "Session uid-unti", href: "/sessions/uid-untitled-session" },
   // A Session the metadata watch does not list has no title, but still exists.
-  [<SessionLink id="uid-unlisted-session" />, "Session uid-unli", "/sessions/uid-unlisted-session"],
-])("links a resolved reference by its current name", async (node, text, href) => {
+  { node: <SessionLink id="uid-unlisted-session" />, text: "Session uid-unli", href: "/sessions/uid-unlisted-session" },
+])("links a resolved reference by its current name", async ({ node, text, href }) => {
   seed();
   expect(link(await render(node))).toEqual({ text, href });
 });
 
 it.each([
-  [<EnvironmentLink uid="uid-gone-environment" recordedName="recorded-environment" />, "recorded-environment"],
-  [<IdentityLink uid="uid-gone-identity" />, "Identity uid-gone"],
-])("strikes through a reference its complete set no longer holds, unlinked", async (node, text) => {
+  {
+    node: <EnvironmentLink uid="uid-gone-environment" recordedName="recorded-environment" />,
+    text: "recorded-environment",
+  },
+  { node: <IdentityLink uid="uid-gone-identity" />, text: "Identity uid-gone" },
+])("strikes through a reference its complete set no longer holds, unlinked", async ({ node, text }) => {
   seed();
   const container = await render(node);
   expect(link(container)).toBeNull();
@@ -88,10 +91,10 @@ it.each([
 });
 
 it.each([
-  [<EnvironmentLink uid="uid-environment" />, "Waiting for Environments"],
-  [<IdentityLink uid="uid-identity" />, "Waiting for Identities"],
-  [<SessionLink id="uid-session" />, "Waiting for Sessions"],
-])("names the stream it waits for before its first complete set", async (node, waiting) => {
+  { node: <EnvironmentLink uid="uid-environment" />, waiting: "Waiting for Environments" },
+  { node: <IdentityLink uid="uid-identity" />, waiting: "Waiting for Identities" },
+  { node: <SessionLink id="uid-session" />, waiting: "Waiting for Sessions" },
+])("names the stream it waits for before its first complete set", async ({ node, waiting }) => {
   sources.environments = { snapshot: null };
   const container = await render(node);
   expect(link(container)).toBeNull();
@@ -99,10 +102,14 @@ it.each([
 });
 
 it.each([
-  [<EnvironmentLink uid="uid-environment" recordedName="recorded-environment" />, "recorded-environment", null],
-  [<IdentityLink uid="uid-identity" />, "Identity uid-iden", null],
-  [<SessionLink id="uid-session" />, "Session uid-sess", "/sessions/uid-session"],
-])("shows what the record holds where no directory is mounted", async (node, text, href) => {
+  {
+    node: <EnvironmentLink uid="uid-environment" recordedName="recorded-environment" />,
+    text: "recorded-environment",
+    href: null,
+  },
+  { node: <IdentityLink uid="uid-identity" />, text: "Identity uid-iden", href: null },
+  { node: <SessionLink id="uid-session" />, text: "Session uid-sess", href: "/sessions/uid-session" },
+])("shows what the record holds where no directory is mounted", async ({ node, text, href }) => {
   const container = await render(node, false);
   expect(container.querySelector(".mantine-Text-root")?.textContent).toBe(text);
   expect(link(container)?.href ?? null).toBe(href);
