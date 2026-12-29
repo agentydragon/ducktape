@@ -208,20 +208,23 @@ Clusters need no `central_sampler` database or `pg_stat_statements` extension.
 
 On the [PostgreSQL dashboard](https://grafana.allegedly.works/d/agentplane-postgres),
 compare the cluster total with the database breakdown first. Statement counters omit
-background WAL. Then use the family panels for Sampler (`central_sampler`), History
-(`sandbox_service`) and GitHub Observer (`notifications`). The
-`cnpg_sampler_wal_family_{bytes,fpi,calls,rows}_total` counters carry `datname` and
-`family` labels. Rates and ratios use the same Pod's counters before taking the
+background WAL. Then use the per-table panels for Sampler (`central_sampler`), History
+(`sandbox_service`), GitHub Observer (`notifications`) and the other databases. The
+`cnpg_sampler_wal_table_{bytes,fpi,calls,rows}_total` counters carry `datname` and
+`tables` labels. Rates and ratios use the same Pod's counters before taking the
 maximum across Pods during a primary change.
 
-The [classifier](../../../cluster/cdk8s/agentplane/wal_family.sql) looks for the first
-write target in the first 4,096 characters of each top-level statement. For example,
-inserting a receipt and queuing its projection in one statement counts once under
-`receipt_ingest`. Sampler starts provider attempts through a SQL function, so the
-`provider` family includes the writes inside that call. Reads, unavailable text and
-unrecognized statements fall into `other`. A change in SQL shape can move work
-between families. No SQL text, query IDs or arbitrary table names leave PostgreSQL
-in these metrics.
+The [query](../../../cluster/cdk8s/agentplane/wal_by_table.sql) labels each top-level
+statement with every table it writes, found in the first 4,096 characters of its text.
+PostgreSQL keeps one set of counters per statement, so a statement that writes several
+tables, such as appending journal events and moving the Session cursor in one CTE, is one
+series named after all of them, joined with `+`. Writes by triggers, foreign-key
+cascades and called functions count under the calling statement. A call to a writer
+function, such as the Sampler's `sampler_begin_provider_attempt`, is labeled with the
+function's name. `other` holds statements that write no table, such as reads that set hint
+bits (staging has data checksums on), row locks from `SELECT … FOR UPDATE` and DDL, and
+statements whose text is unavailable. A change in SQL shape can move work between
+series. No SQL text or query IDs leave PostgreSQL in these metrics.
 
 WAL per call uses all executions. WAL per row uses the rows PostgreSQL reports for
 the outer command, which can differ from the number written by its CTEs or triggers.
@@ -229,8 +232,8 @@ The GitHub Observer transaction chart counts application operations across all o
 Several operations can issue identical SQL, so use it to compare timing only.
 
 Check the statement statistics panel for eviction cycles and global resets.
-Eviction can lower a family total and make Prometheus infer a counter restart.
-The family panels omit five-minute windows where a counter used in the calculation
+Eviction can lower a per-table total and make Prometheus infer a counter restart.
+The per-table panels omit five-minute windows where a counter used in the calculation
 decreased. New writes can mask smaller losses, and the database totals can still
 show apparent spikes.
 

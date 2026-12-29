@@ -79,10 +79,17 @@ class AgentplaneDashboard:
         min_value: float | None = 0,
         stacked: bool = False,
         color_by_name: bool = False,
+        ranked: bool = False,
         slot: int | None = None,
     ) -> None:
         # Keep existing panel links stable when a chart moves.
         position = number if slot is None else slot
+        legend_options = VizLegendOptions().display_mode(common.LegendDisplayMode.LIST).show_legend(True)
+        if ranked:
+            # Many series: rank them in a table beside the chart.
+            legend_options.display_mode(common.LegendDisplayMode.TABLE).placement(common.LegendPlacement.RIGHT).calcs(
+                ["mean", "max"]
+            ).sort_by("Mean").sort_desc(True)
         panel = (
             line_panel()
             .id(number + 5)
@@ -90,7 +97,7 @@ class AgentplaneDashboard:
             .description(description)
             .grid_pos(dashboard.GridPos(h=8, w=12, x=12 * (position % 2), y=4 + 8 * (position // 2)))
             .unit(unit)
-            .legend(VizLegendOptions().display_mode(common.LegendDisplayMode.LIST).show_legend(True))
+            .legend(legend_options)
         )
         if stacked:
             panel.stacking(StackingConfig().mode(common.StackingMode.NORMAL).group("A")).fill_opacity(50)

@@ -78,8 +78,11 @@ def test_agentplane_dashboard_links_and_folder(scratch_app: App) -> None:
                 "Statement full-page images by database",
                 "Connections by database",
                 "GitHub Observer · transactions by operation",
-                *(f"{service} · WAL by family" for service in ("Sampler", "History", "GitHub Observer")),
-                *(f"{service} · full-page images by family" for service in ("Sampler", "History", "GitHub Observer")),
+                *(
+                    f"{section} · {metric}"
+                    for section in ("Sampler", "History", "GitHub Observer", "Other databases")
+                    for metric in ("WAL by table", "full-page images by table")
+                ),
             }
         if name == "agentplane":
             assert "cnpg_sampler_wal" not in dashboards[name]["json"]

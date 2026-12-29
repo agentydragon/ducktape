@@ -190,7 +190,7 @@ class Db(Construct):
         if env.central_sampler is not None:
             query_dir = Runfiles.CreateOrRaise().root() / "ducktape/cluster/cdk8s/agentplane"
             queries = yaml.safe_load((query_dir / "sampler_wal_metrics.yaml").read_text())
-            queries["sampler_wal_family"]["query"] = (query_dir / "wal_family.sql").read_text()
+            queries["sampler_wal_table"]["query"] = (query_dir / "wal_by_table.sql").read_text()
             k8s.KubeConfigMap(
                 self,
                 "sampler-wal-metrics-queries",

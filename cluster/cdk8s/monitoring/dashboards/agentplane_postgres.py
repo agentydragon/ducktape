@@ -6,42 +6,47 @@ from cluster.cdk8s.monitoring.dashboards.agentplane_panels import AgentplaneDash
 
 _NS = 'namespace="agentplane-staging"'
 _BACKUP_BUCKET = 'namespace="seaweedfs",bucket="agentplane-staging-db-backups"'
+_SERVICES = {"GitHub Observer": "notifications", "Sampler": "central_sampler", "History": "sandbox_service"}
 
 
-def _family_rate(database: str, counter: str) -> str:
-    samples = f'cnpg_sampler_wal_family_{counter}_total{{{_NS},datname="{database}"}}[5m]'
+def _table_rate(databases: str, counter: str) -> str:
+    samples = f"cnpg_sampler_wal_table_{counter}_total{{{_NS},{databases}}}[5m]"
     # Eviction can remove just one statement from an aggregate. Treating the
     # remainder as a counter that restarted at zero manufactures a WAL spike.
     return f"(rate({samples}) unless resets({samples}) > 0)"
 
 
-def _family_panels(result: AgentplaneDashboard, first: int, service: str, database: str) -> None:
-    wal = _family_rate(database, "bytes")
-    images = _family_rate(database, "fpi")
-    calls = _family_rate(database, "calls")
-    rows = _family_rate(database, "rows")
+def _table_panels(result: AgentplaneDashboard, first: int, service: str, databases: str, by: str, legend: str) -> None:
+    wal = _table_rate(databases, "bytes")
+    images = _table_rate(databases, "fpi")
+    calls = _table_rate(databases, "calls")
+    rows = _table_rate(databases, "rows")
     attribution = (
-        f"Top-level statements in {database}, grouped by the first write target or known writer function. "
-        "A statement spanning multiple tables counts once. Other includes reads and unrecognized SQL. "
-        "Five-minute windows with a counter decrease are omitted for the affected series."
+        "Top-level statements, labeled with every table they write. PostgreSQL counts WAL per statement, so a "
+        "statement writing several tables appears once under all of them, joined with +. Writes by triggers, "
+        "foreign-key cascades and called functions count under the calling statement; a writer function call "
+        "is labeled with its name. Other holds statements that write no table: reads setting hint bits, row "
+        "locks and DDL. Five-minute windows with a counter decrease are omitted for the affected series."
     )
     result.chart(
         first,
-        f"{service} · WAL by family",
+        f"{service} · WAL by table",
         "Bps",
         attribution,
-        (f"max by (family) ({wal})", "{{family}}"),
+        (f"max by ({by}) ({wal})", legend),
         color_by_name=True,
         stacked=True,
+        ranked=True,
     )
     result.chart(
         first + 1,
-        f"{service} · full-page images by family",
+        f"{service} · full-page images by table",
         "suffix: FPIs/s",
         attribution,
-        (f"max by (family) ({images})", "{{family}}"),
+        (f"max by ({by}) ({images})", legend),
         color_by_name=True,
         stacked=True,
+        ranked=True,
     )
     # Divide on each Pod before selecting one ratio across a primary change.
     result.chart(
@@ -49,17 +54,19 @@ def _family_panels(result: AgentplaneDashboard, first: int, service: str, databa
         f"{service} · WAL per statement call",
         "bytes",
         "WAL bytes divided by executions, including calls that affected no rows. " + attribution,
-        (f"max by (family) ({wal} / ({calls} > 0))", "{{family}}"),
+        (f"max by ({by}) ({wal} / ({calls} > 0))", legend),
         color_by_name=True,
+        ranked=True,
     )
     result.chart(
         first + 3,
         f"{service} · WAL per reported row",
         "bytes",
         "PostgreSQL counts rows returned or affected by the top-level command. "
-        "Nested writes can change more rows. Families with zero reported rows are omitted. " + attribution,
-        (f"max by (family) ({wal} / ({rows} > 0))", "{{family}}"),
+        "Nested writes can change more rows. Series with zero reported rows are omitted. " + attribution,
+        (f"max by ({by}) ({wal} / ({rows} > 0))", legend),
         color_by_name=True,
+        ranked=True,
     )
 
 
@@ -188,12 +195,12 @@ def build_dashboard() -> dashboard.Dashboard:
         "Statement statistics · discontinuities over 5 min",
         "short",
         "Eviction cycles and global resets of pg_stat_statements across all databases. "
-        "A family WAL counter can fall when a statement disappears. Smaller losses can be masked by new writes.",
+        "A per-table WAL counter can fall when a statement disappears. Smaller losses can be masked by new writes.",
         (f"max(increase(cnpg_sampler_wal_statements_deallocations_total{{{_NS}}}[5m]))", "Eviction cycles"),
         (f"max(changes(cnpg_sampler_wal_statements_reset_timestamp_seconds{{{_NS}}}[5m]))", "Global resets"),
         (
-            f"sum(max by (datname, family) (resets(cnpg_sampler_wal_family_bytes_total{{{_NS}}}[5m])))",
-            "Family WAL decreases",
+            f"sum(max by (datname, tables) (resets(cnpg_sampler_wal_table_bytes_total{{{_NS}}}[5m])))",
+            "Table WAL decreases",
         ),
     )
     result.chart(
@@ -208,7 +215,14 @@ def build_dashboard() -> dashboard.Dashboard:
         ),
         stacked=True,
     )
-    _family_panels(result, 12, "GitHub Observer", "notifications")
-    _family_panels(result, 16, "Sampler", "central_sampler")
-    _family_panels(result, 20, "History", "sandbox_service")
+    for first, (service, database) in zip(range(12, 24, 4), _SERVICES.items(), strict=True):
+        _table_panels(result, first, service, f'datname="{database}"', "tables", "{{tables}}")
+    _table_panels(
+        result,
+        24,
+        "Other databases",
+        f'datname!~"{"|".join(_SERVICES.values())}"',
+        "datname, tables",
+        "{{datname}} · {{tables}}",
+    )
     return result.build()

@@ -15,10 +15,14 @@ from testing.frontend_visual.context import FROZEN_NOW_MS
 
 _END = FROZEN_NOW_MS // 1000
 _START = _END - 3600
-_FAMILIES = (
-    ("GitHub Observer", "notifications", "receipt_ingest", "subscriptions"),
-    ("Sampler", "central_sampler", "journal_pack", "intent_insert"),
-    ("History", "sandbox_service", "thread_payload", "journal_append"),
+_EVICTED = "evicted_writer()"
+_COMBINED = "combined_write_a + combined_write_b"
+# Each section's series as (database, tables label, WAL scale).
+_SECTIONS = (
+    ("GitHub Observer", (("notifications", _COMBINED, 5), ("notifications", "single_write", 3))),
+    ("Sampler", (("central_sampler", _COMBINED, 6), ("central_sampler", "single_write", 3))),
+    ("History", (("sandbox_service", _COMBINED, 7), ("sandbox_service", "single_write", 3))),
+    ("Other databases", (("egress", "single_write", 4), ("session_dispatcher", _COMBINED, 2))),
 )
 
 
@@ -34,18 +38,18 @@ def _samples() -> str:
                 value = base
             lines.append(f"{metric}{{{labels}}} {value} {timestamp}")
 
-    for index, (_, datname, main, secondary) in enumerate(_FAMILIES):
-        for family, scale in [(main, 5 + index), (secondary, 3), ("other", 1)]:
-            labels = f'{ns},datname="{datname}",pod="postgres-1",family="{family}"'
-            series("cnpg_sampler_wal_family_bytes_total", labels, scale * 1000, counter=True)
-            series("cnpg_sampler_wal_family_fpi_total", labels, scale, counter=True)
-            series("cnpg_sampler_wal_family_calls_total", labels, 4 + scale, counter=True)
-            series("cnpg_sampler_wal_family_rows_total", labels, 0 if family == "other" else scale * 3, counter=True)
-    # The only two samples for this family straddle an eviction. Plain rate() would show a spike.
+    for _, tables in _SECTIONS:
+        for datname, table, scale in [*tables, *((datname, "other", 1) for datname, _, _ in tables)]:
+            labels = f'{ns},datname="{datname}",pod="postgres-1",tables="{table}"'
+            series("cnpg_sampler_wal_table_bytes_total", labels, scale * 1000, counter=True)
+            series("cnpg_sampler_wal_table_fpi_total", labels, scale, counter=True)
+            series("cnpg_sampler_wal_table_calls_total", labels, 4 + scale, counter=True)
+            series("cnpg_sampler_wal_table_rows_total", labels, 0 if table == "other" else scale * 3, counter=True)
+    # The only two samples for this series straddle an eviction. Plain rate() would show a spike.
     labels = f'{ns},pod="postgres-1"'
     for timestamp, value in [(_START + 1200, 900_000), (_START + 1230, 800_000)]:
         lines.append(
-            f'cnpg_sampler_wal_family_bytes_total{{{labels},datname="central_sampler",family="provider"}} {value} {timestamp}'
+            f'cnpg_sampler_wal_table_bytes_total{{{labels},datname="central_sampler",tables="{_EVICTED}"}} {value} {timestamp}'
         )
     for i, timestamp in enumerate(range(_START - 300, _END + 1, 30)):
         lines.append(f"cnpg_sampler_wal_statements_deallocations_total{{{labels}}} {i // 45} {timestamp}")
@@ -85,24 +89,27 @@ async def test_postgres_dashboard_visual(tmp_path: Path, test_outputs: BoundTest
         await expect(page.get_by_text("Attributed statements", exact=True).first).to_be_visible()
         await capture_dashboard(view)
         await expect(page.get_by_text("No data", exact=True)).to_have_count(0)
-        for service, _, main, secondary in _FAMILIES:
+        for section, tables in _SECTIONS:
             for metric in (
-                "WAL by family",
-                "full-page images by family",
+                "WAL by table",
+                "full-page images by table",
                 "WAL per statement call",
                 "WAL per reported row",
             ):
-                panel = page.get_by_role("region", name=f"{service} · {metric}", exact=True)
-                for legend in (main, secondary):
-                    await expect(panel.get_by_text(legend, exact=True)).to_be_visible()
-                await expect(panel.get_by_text("other", exact=True)).to_have_count(
-                    0 if metric == "WAL per reported row" else 1
-                )
-                await expect(panel.get_by_text("provider", exact=True)).to_have_count(0)
+                panel = page.get_by_role("region", name=f"{section} · {metric}", exact=True)
+                for datname, table, _ in tables:
+                    # The other-databases panels name each series' database too.
+                    prefix = f"{datname} · " if section == "Other databases" else ""
+                    await expect(panel.get_by_text(prefix + table, exact=True)).to_be_visible()
+                    # Other reports no rows, so it has no WAL per row.
+                    await expect(panel.get_by_text(prefix + "other", exact=True)).to_have_count(
+                        0 if metric == "WAL per reported row" else 1
+                    )
+                await expect(panel.get_by_text(_EVICTED, exact=True)).to_have_count(0)
         for legend in (
             "Eviction cycles",
             "Global resets",
-            "Family WAL decreases",
+            "Table WAL decreases",
             "github.ingest",
             "subscription.source_status",
         ):
