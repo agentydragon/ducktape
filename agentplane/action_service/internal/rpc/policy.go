@@ -50,7 +50,6 @@ func (s *Service) actionPolicy(ctx context.Context, identityUID *string, unknown
 	// The policy read may land on a different replica than ListActionGroups.
 	// Warm missing rosters on opening, never in response to a watch wakeup.
 	if refresh {
-		s.catalog.Refresh(ctx)
 		var wg sync.WaitGroup
 		for _, group := range s.catalog.Groups() {
 			if group.CallerProfileID != "" && group.ObservedActions == nil {

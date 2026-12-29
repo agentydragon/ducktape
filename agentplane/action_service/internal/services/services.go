@@ -11,8 +11,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/proto/actionpb"
 	"github.com/agentydragon/ducktape/agentplane/thread_service/api/threadspb"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
@@ -55,7 +57,10 @@ func (s Service) Compile(key string, descriptor protoreflect.ServiceDescriptor, 
 		return nil, fmt.Errorf("ActionGroup %s: pass a descriptor exactly when the group reflects an API", key)
 	}
 	if descriptor != nil {
-		if err := handlers.AddUnaryMethods(descriptor, key, budget); err != nil {
+		if proto.GetExtension(descriptor.Options(), actionpb.E_ActionGroup).(string) != key {
+			return nil, fmt.Errorf("%s: expected action_group %q", descriptor.FullName(), key)
+		}
+		if err := handlers.AddUnaryMethods(descriptor, budget); err != nil {
 			return nil, err
 		}
 	}

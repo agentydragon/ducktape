@@ -9,8 +9,6 @@ option go_package = "github.com/agentydragon/ducktape/agentplane/action_service/
 
 service CatalogService {
   option (agentplane.proto.action_group) = "inventory";
-  option (agentplane.proto.action_group_title) = "Inventory";
-  option (agentplane.proto.action_group_description) = "Read and save test inventory items.";
 
   rpc ReadItem(ReadItemRequest) returns (ReadItemResponse) {
     option (agentplane.proto.action) = {

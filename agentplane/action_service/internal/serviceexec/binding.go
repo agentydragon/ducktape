@@ -35,10 +35,7 @@ func Local(api *grpc.ServiceDesc) protoreflect.ServiceDescriptor {
 }
 
 // AddUnaryMethods registers just the annotated unary RPCs of a reflected service.
-func (g *Group) AddUnaryMethods(svc protoreflect.ServiceDescriptor, group string, budget time.Duration) error {
-	if proto.GetExtension(svc.Options(), actionpb.E_ActionGroup).(string) != group {
-		return fmt.Errorf("%s: expected action_group %q", svc.FullName(), group)
-	}
+func (g *Group) AddUnaryMethods(svc protoreflect.ServiceDescriptor, budget time.Duration) error {
 	// Keep the validator's descriptor cache scoped to this service snapshot.
 	validator, err := protovalidate.New()
 	if err != nil {

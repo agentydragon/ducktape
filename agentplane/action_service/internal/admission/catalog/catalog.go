@@ -21,6 +21,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/argumentschema"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -107,6 +108,11 @@ type PodBinding struct {
 type ServiceBinding struct {
 	Kind        action_servicepb.ExecutorKind
 	Description string
+	// Endpoint is the grpc_endpoints key of a GRPC group, and of a HISTORY_WAIT group that does not use the History
+	// peers.
+	Endpoint string
+	// Service is a GRPC group's service on Endpoint.
+	Service protoreflect.FullName
 }
 
 func (MCPBinding) isBinding()     {}
@@ -176,8 +182,7 @@ func (g *Group) ResolveDirectTools() {
 	}
 }
 
-// Catalog is the groups this process was started with, and those its sources have published since, by key. The zero
-// Catalog holds none.
+// Catalog is the groups this process was started with, by key. The zero Catalog holds none.
 //
 // While the catalog serves, a group changes only through Update, which replaces it: a group read from the catalog
 // never changes under its reader.
@@ -186,39 +191,8 @@ type Catalog struct {
 	mu       sync.RWMutex
 	groups   map[string]*Group
 	profiles map[string]executionprofile.Profile
-	// changed is closed by the next Update or Add; nil in the zero Catalog, which never changes.
+	// changed is closed by the next Update; nil in the zero Catalog, which never changes.
 	changed chan struct{}
-	// sources learn groups while the catalog serves; AddSource sets them before it serves.
-	sources []func(context.Context)
-}
-
-// AddSource registers a discovery that publishes groups with Add when Refresh runs it. Call it before the catalog
-// serves.
-func (c *Catalog) AddSource(refresh func(context.Context)) {
-	c.sources = append(c.sources, refresh)
-}
-
-// Refresh runs every source and returns once each has published what it found.
-func (c *Catalog) Refresh(ctx context.Context) {
-	var wg sync.WaitGroup
-	for _, refresh := range c.sources {
-		wg.Go(func() { refresh(ctx) })
-	}
-	wg.Wait()
-}
-
-// Add publishes a group a source discovered while the catalog serves and wakes the readers waiting on Changed. It
-// refuses a key the catalog already holds.
-func (c *Catalog) Add(key string, group *Group) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if _, held := c.groups[key]; held {
-		return fmt.Errorf("ActionGroup %s already exists", key)
-	}
-	c.groups[key] = group
-	close(c.changed)
-	c.changed = make(chan struct{})
-	return nil
 }
 
 // Groups are the catalog's groups in key order, as they stood when the iteration began.
@@ -298,14 +272,9 @@ var (
 )
 
 // Resolve returns the Action and its group. An unavailable group's Actions are ErrUnavailable whether or not it
-// lists them, as it lists none while it is unavailable. A group the catalog does not hold yet refreshes its sources
-// first.
+// lists them, as it lists none while it is unavailable.
 func (c *Catalog) Resolve(ctx context.Context, group, action string) (*Group, ActionDefinition, error) {
-	g, found := c.Group(group)
-	if !found && len(c.sources) > 0 {
-		c.Refresh(ctx)
-		g, _ = c.Group(group)
-	}
+	g, _ := c.Group(group)
 	if g != nil {
 		g = g.Current(ctx)
 	}
@@ -507,8 +476,12 @@ func binding(key string, s *actionconfig.Executor) (Binding, error) {
 		action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER,
 		action_servicepb.ExecutorKind_EXECUTOR_KIND_THREADS,
 		action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY,
-		action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY_WAIT:
-		return ServiceBinding{Kind: s.GetExecutorKind(), Description: s.GetDescription()}, nil
+		action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY_WAIT,
+		action_servicepb.ExecutorKind_EXECUTOR_KIND_GRPC:
+		return ServiceBinding{
+			Kind: s.GetExecutorKind(), Description: s.GetDescription(),
+			Endpoint: s.GetEndpoint(), Service: protoreflect.FullName(s.GetService()),
+		}, nil
 	default:
 		return nil, errors.New("unsupported executor kind")
 	}

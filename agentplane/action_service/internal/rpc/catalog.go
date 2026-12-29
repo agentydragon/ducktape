@@ -106,9 +106,6 @@ func groupViews(ctx context.Context, groups *catalog.Catalog, healthDetail, refr
 	}
 	var entries []*entry
 	var wg sync.WaitGroup
-	if refresh {
-		groups.Refresh(ctx)
-	}
 	for key, group := range groups.Groups() {
 		item := &entry{key, group}
 		entries = append(entries, item)

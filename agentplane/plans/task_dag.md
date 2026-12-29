@@ -968,11 +968,18 @@ already post the watched Session's status to the subscriber's mailbox but reach 
 
 Proposed order:
 
-1. **Endpoints, not services.** Settings list gRPC endpoints: target, TLS and request timeout. The
-   Action Service calls reflection `ListServices` on each and publishes every service carrying
-   `action_group`. One executor kind and one peer per endpoint replace the per-service kinds, peer
-   fields, CEL pins, registration and packages. The group title and description become service
-   options.
+1. **Endpoints and groups in settings.** Settings list gRPC endpoints (target, TLS, request timeout)
+   in `grpc_endpoints`. Each `grpc` group names an endpoint and a service's full name, with its own
+   key, title and description, so one service can be mounted twice (operator, 2026-12-29: "imagine
+   you wanted to connect 2 different endpoints serving the same grpc service"). The Action Service
+   reflects that service and offers its annotated unary methods. This one executor kind replaces the
+   per-service kinds, peer fields, CEL pins, registration and packages (operator, 2026-12-29: "we'll
+   get rid of the per-service executors replaced by the grpc generic executor"); `history_wait` names
+   its endpoint too. Order: the image accepts both shapes
+   ([#29067](https://github.com/agentydragon/ducktape/pull/29067)), staging switches its settings,
+   then the per-service kinds and peers go. The App's renderers and read decisions find a group by
+   the service's `action_group` key; to show a second mount's Actions, the Action request must carry
+   its RPC so they can key by method.
 2. **Both authorities everywhere.** Every published RPC offers the caller's Identity and the Action
    Service's (operator, 2026-12-29: "allow both own identity and action service identity in all
    agentplane services"). No per-endpoint authority flag, per-method authority annotation or
@@ -989,13 +996,13 @@ Proposed order:
    until policies, clients and guides have moved, cached tool lists have refreshed and queued or
    approved requests using old names have drained. Stored requests must remain readable.
 
-Keep in deployment settings: endpoints, their trust and timeouts, whether an endpoint is offered, and
-the execution profiles. Keep approval in policy: an annotation must not grant access. Staging's caller Identity
+Keep in deployment settings: endpoints, their trust and timeouts, the groups (endpoint, service, key,
+title, description, whether offered) and the execution profiles. Keep approval in policy: an annotation must not grant access. Staging's caller Identity
 auto-approval already covers a newly annotated RPC, leaving the receiving service's own checks as its
 only gate.
 
-**Exit:** annotating one more RPC on a listed endpoint makes it an Action with both authorities and no
-other source or settings change.
+**Exit:** annotating one more RPC of a configured service makes it an Action with both authorities and
+no other source or settings change; offering another service is one settings entry.
 
 ### `ACTION_PRESENTATION_ANNOTATIONS` — proto annotations for common Action presentations
 

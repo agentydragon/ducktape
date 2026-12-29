@@ -12,8 +12,10 @@ go_library(
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
         "//agentplane/history_service/api:history_service_go_proto",
+        "//agentplane/proto:action_go_proto",
         "//agentplane/thread_service/api:threads_go_proto",
         "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_protobuf//proto",
         "@org_golang_google_protobuf//reflect/protoreflect",
     ],
 )

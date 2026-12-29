@@ -26,10 +26,7 @@ import (
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
-	"github.com/agentydragon/ducktape/agentplane/thread_service/api/threadspb"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/health"
-	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -349,63 +346,71 @@ func TestAHandWrittenServiceGroupResolvesWithoutReflection(t *testing.T) {
 	}
 }
 
-func TestAnEndpointPublishesItsAnnotatedServicesUnderBothProfiles(t *testing.T) {
-	profiles := map[string]*actionconfig.ExecutionProfile{
-		"self": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Delegate caller")},
-		"svc":  {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE), Description: new("Actions SVID")},
-	}
+func TestGroupsServeAnEndpointsServiceUnderTheirOwnKeysAndTitles(t *testing.T) {
 	server := grpc.NewServer()
 	historypb.RegisterHistoryServiceServer(server, historypb.UnimplementedHistoryServiceServer{})
-	threadspb.RegisterThreadServiceServer(server, threadspb.UnimplementedThreadServiceServer{})
-	healthpb.RegisterHealthServer(server, health.NewServer())
-	if err := discovery.Register(server, &historypb.HistoryService_ServiceDesc, &threadspb.ThreadService_ServiceDesc, &healthpb.Health_ServiceDesc); err != nil {
+	if err := discovery.Register(server, &historypb.HistoryService_ServiceDesc); err != nil {
 		t.Fatal(err)
 	}
 	conn := grpcserver.ConnectInMemory(t, server)
-	// A group the settings already configure keeps its key.
-	settings, err := settingstest.ActionGroups(`{"threads":{"caller_profile_id":"self","title":"Configured threads","description":"d","available":true,"executor":{"executor_kind":"EXECUTOR_KIND_THREADS","description":"rpc"}}}`, profiles)
+	settings, err := settingstest.Settings(`action_groups:
+  first:
+    title: First History
+    description: The first mount.
+    caller_profile_id: self
+    service_profile_id: svc
+    executor: {executor_kind: EXECUTOR_KIND_GRPC, description: rpc, endpoint: test-endpoint, service: agentplane.history_service.HistoryService}
+  second:
+    title: Second History
+    description: The second mount.
+    caller_profile_id: self
+    service_profile_id: svc
+    executor: {executor_kind: EXECUTOR_KIND_GRPC, description: rpc, endpoint: test-endpoint, service: agentplane.history_service.HistoryService}
+  history_wait:
+    title: Waits
+    description: Hand-written waits.
+    caller_profile_id: self
+    service_profile_id: svc
+    executor: {executor_kind: EXECUTOR_KIND_HISTORY_WAIT, description: local, endpoint: test-endpoint}
+grpc_endpoints:
+  test-endpoint:
+    target: test-endpoint:8080
+    request_timeout: 5s
+    tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/history-ingress", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
+`, map[string]*actionconfig.ExecutionProfile{
+		"self": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Delegate caller")},
+		"svc":  {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE), Description: new("Actions SVID")},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings.GrpcActions = &actionconfig.GrpcActions{CallerProfileId: new("self"), ServiceProfileId: new("svc")}
 	groups, err := catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles(), time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg := config{settings: settings, actionGroups: groups}
-	routes := newEndpointRoutes()
-	groups.AddSource(newGRPCEndpoint(cfg, "test-endpoint", 5*time.Second, conn, serviceexec.Connections{Delegated: conn, Service: conn}, routes).refresh)
-	route := executors{catalog: groups, endpoints: routes}
-
-	// Until the endpoint answers, a request of a group it may publish waits.
-	if executor, ready := route.Route(store.ActionIdentity{Group: "history", Name: "GetSessionSummary"}); executor == nil || ready {
-		t.Fatalf("unanswered endpoint routed history to %T, ready=%v", executor, ready)
+	endpoint := grpcEndpoint{connections: serviceexec.Connections{Delegated: conn, Service: conn}, timeout: 5 * time.Second}
+	for key, group := range groups.Groups() {
+		group.Discover = endpointGroup(cfg, key, group, group.Executor.(catalog.ServiceBinding), endpoint).discover
 	}
-	group, summary, err := groups.Resolve(t.Context(), "history", "GetSessionSummary")
-	if err != nil {
-		t.Fatal(err)
+	for key, title := range map[string]string{"first": "First History", "second": "Second History"} {
+		group, summary, err := groups.Resolve(t.Context(), key, "GetSessionSummary")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if group.Title != title || group.Executor.(catalog.ServiceBinding).Kind != action_servicepb.ExecutorKind_EXECUTOR_KIND_GRPC {
+			t.Fatalf("%s group = %q %+v", key, group.Title, group.Executor)
+		}
+		if !slices.Equal(summary.AllowedProfiles, []string{"self", "svc"}) || summary.RPCMethod != historypb.HistoryService_GetSessionSummary_FullMethodName {
+			t.Fatalf("%s GetSessionSummary = method %q profiles %v", key, summary.RPCMethod, summary.AllowedProfiles)
+		}
+		if pin := group.DirectTools["GetSessionSummary"]; pin == nil || *pin != "self" {
+			t.Fatalf("%s GetSessionSummary direct tool pinned to %v", key, pin)
+		}
 	}
-	if group.Title != "History" || group.Description == "" || group.Executor.(catalog.ServiceBinding).Kind != action_servicepb.ExecutorKind_EXECUTOR_KIND_GRPC {
-		t.Fatalf("history group = %q %q %+v", group.Title, group.Description, group.Executor)
-	}
-	if !slices.Equal(summary.AllowedProfiles, []string{"self", "svc"}) || summary.RPCMethod != historypb.HistoryService_GetSessionSummary_FullMethodName {
-		t.Fatalf("GetSessionSummary = method %q profiles %v", summary.RPCMethod, summary.AllowedProfiles)
-	}
-	if pin := group.DirectTools["GetSessionSummary"]; pin == nil || *pin != "self" {
-		t.Fatalf("GetSessionSummary direct tool pinned to %v", pin)
-	}
-	if got := slices.Collect(maps.Keys(maps.Collect(groups.Groups()))); !slices.Equal(slices.Sorted(slices.Values(got)), []string{"history", "threads"}) {
-		t.Fatalf("groups = %v, want the configured threads and the published history only", got)
-	}
-	if threads, _ := groups.Group("threads"); threads.Title != "Configured threads" {
-		t.Fatalf("the endpoint replaced the configured threads group with %q", threads.Title)
-	}
-	if executor, ready := route.Route(store.ActionIdentity{Group: "history", Name: "GetSessionSummary"}); executor == nil || !ready {
-		t.Fatalf("published history routed to %T, ready=%v", executor, ready)
-	}
-	// Once every endpoint has answered, a group none published is unsupported.
-	if executor, _ := route.Route(store.ActionIdentity{Group: "missing", Name: "Read"}); executor != nil {
-		t.Fatalf("an unpublished group routed to %T", executor)
+	wait, _ := groups.Group("history_wait")
+	if current := wait.Current(t.Context()); !slices.Equal(slices.Collect(maps.Keys(current.Actions)), []string{"wait_for_turn"}) {
+		t.Fatalf("history_wait offered %v", slices.Collect(maps.Keys(current.Actions)))
 	}
 }
 

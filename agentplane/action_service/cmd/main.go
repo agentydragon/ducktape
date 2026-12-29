@@ -152,24 +152,14 @@ func openDatabase(ctx context.Context, c config) (*sql.DB, error) {
 // or of a group no Executor runs, fails as unsupported; one of a group that is unavailable waits for it to come back.
 type executors struct {
 	catalog *catalog.Catalog
-	// byGroup holds the Executor of each group the settings configure, by key.
+	// byGroup holds the Executor of each group, by key.
 	byGroup map[string]worker.Executor
-	// endpoints route the groups the grpc_actions endpoints publish.
-	endpoints *endpointRoutes
 }
 
 func (e executors) Route(action store.ActionIdentity) (worker.Executor, bool) {
 	executor, bound := e.byGroup[action.Group]
 	if !bound {
-		published, pending := e.endpoints.route(action.Group)
-		switch {
-		case published != nil:
-			executor = published
-		case pending:
-			return awaitingEndpoints{}, false
-		default:
-			return nil, false
-		}
+		return nil, false
 	}
 	// Route also runs under the claim transaction. Reflected executors
 	// resolve individual actions under the lease, outside that transaction.
@@ -653,11 +643,34 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		hintClient = readspb.NewGitHubHintsServiceClient(conn)
 		hints = make(githubHints, 1)
 	}
+	endpoints := map[string]grpcEndpoint{}
+	for name, peer := range c.settings.GetGrpcEndpoints() {
+		service, err := dial(peer)
+		if err != nil {
+			return fmt.Errorf("gRPC endpoint %s: %w", name, err)
+		}
+		defer service.Close()
+		delegated, err := dialDelegated(peer)
+		if err != nil {
+			return fmt.Errorf("gRPC endpoint %s: %w", name, err)
+		}
+		defer delegated.Close()
+		endpoints[name] = grpcEndpoint{
+			connections: serviceexec.Connections{Delegated: delegated, Service: service}, timeout: requestTimeout(peer),
+		}
+	}
 	// Use the service's SVID for reflection, independent of the authority
 	// selected for each invocation. Reuse the connection across reads.
 	registry := services.ByGroup(c.settings)
 	for key, group := range c.actionGroups.Groups() {
-		if _, ok := group.Executor.(catalog.ServiceBinding); !ok {
+		binding, ok := group.Executor.(catalog.ServiceBinding)
+		if !ok {
+			continue
+		}
+		if binding.Endpoint != "" {
+			cache := endpointGroup(c, key, group, binding, endpoints[binding.Endpoint])
+			group.Discover = cache.discover
+			byGroup[key] = cache
 			continue
 		}
 		service := registry[key]
@@ -695,12 +708,6 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		group.Discover = cache.discover
 		byGroup[key] = cache
 	}
-	endpoints, closeEndpoints, err := grpcEndpoints(c)
-	if err != nil {
-		return err
-	}
-	defer closeEndpoints()
-	go endpoints.publishOnceAnswered(ctx, c.actionGroups)
 	requests := store.New(db)
 	supervisors, err := mcpExecutors(c.actionGroups, linkages, c.argumentPatternBudget())
 	if err != nil {
@@ -730,7 +737,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		}
 	}
 
-	actions := executors{catalog: c.actionGroups, byGroup: byGroup, endpoints: endpoints}
+	actions := executors{catalog: c.actionGroups, byGroup: byGroup}
 	dispatcher, err := worker.New(requests, actions, c.workerTiming())
 	if err != nil {
 		return err

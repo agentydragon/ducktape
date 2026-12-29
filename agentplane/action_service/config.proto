@@ -50,9 +50,9 @@ message Settings {
     expression: "this.action_groups.all(g, this.action_groups[g].actions.all(a, this.action_groups[g].actions[a].allowed_profiles.all(p, p in this.execution_profiles)))"
   };
   option (buf.validate.message).cel = {
-    id: "settings.grpc_actions_profiles"
-    message: "grpc_actions names only configured execution_profiles"
-    expression: "!has(this.grpc_actions) || this.grpc_actions.caller_profile_id in this.execution_profiles && this.grpc_actions.service_profile_id in this.execution_profiles"
+    id: "settings.executor_endpoint"
+    message: "an executor's endpoint names one of grpc_endpoints"
+    expression: "this.action_groups.all(k, !has(this.action_groups[k].executor.endpoint) || this.action_groups[k].executor.endpoint in this.grpc_endpoints)"
   };
   option (buf.validate.message).cel = {
     id: "settings.mcp_client_metadata"
@@ -172,26 +172,13 @@ message Settings {
   // Session Dispatcher that receives the events of subscribed Action requests. Absent delivers none.
   ServicePeer subscription_dispatcher = 39;
 
-  // Services published as Action groups by their own annotations. Absent publishes none.
-  GrpcActions grpc_actions = 40;
-}
-
-// Every service carrying `(agentplane.proto.action_group)` on these endpoints is an Action group, keyed and titled by
-// its service options. Each of its annotated unary methods is an Action offered under both profiles.
-message GrpcActions {
-  // By a name of the operator's choosing, which appears only in logs and errors. The peer's timeout bounds each call
-  // and each reflection read.
-  map<string, ServicePeer> endpoints = 1 [
-    (buf.validate.field).map.min_pairs = 1,
-    (buf.validate.field).map.keys.string = {
-      pattern: "^[a-z][a-z0-9_-]*$"
-      max_len: 200
-    }
-  ];
-  // A CALLER_IDENTITY profile; each Action's direct tool runs under it.
-  string caller_profile_id = 2 [(buf.validate.field).string.min_len = 1];
-  // An ACTION_SERVICE profile.
-  string service_profile_id = 3 [(buf.validate.field).string.min_len = 1];
+  // The gRPC backends that grpc and history_wait executors name, by a key of the operator's choosing. The Action
+  // Service reads reflection and calls as itself on one connection to each, and as the caller on another; the peer's
+  // timeout bounds each call and each reflection read.
+  map<string, ServicePeer> grpc_endpoints = 40 [(buf.validate.field).map.keys.string = {
+    pattern: "^[a-z][a-z0-9_-]*$"
+    max_len: 200
+  }];
 }
 
 message LinkageTiming {
@@ -325,6 +312,11 @@ message ActionGroup {
     expression: "this.direct_tools.all(tool, !(tool in this.actions) || size(this.actions[tool].allowed_profiles) <= 1 || has(this.actions[tool].direct_tool_profile_id))"
   };
   option (buf.validate.message).cel = {
+    id: "action_group.grpc"
+    message: "a grpc group offers each annotated method under its caller_profile_id and service_profile_id, with no per-Action settings or direct_tools"
+    expression: "this.executor.executor_kind != 10 || has(this.caller_profile_id) && has(this.service_profile_id) && size(this.actions) == 0 && size(this.direct_tools) == 0"
+  };
+  option (buf.validate.message).cel = {
     id: "action_group.hidden_direct_tool"
     message: "direct_tools names a hidden Action"
     expression: "this.direct_tools.all(tool, !(tool in this.hidden_actions))"
@@ -380,8 +372,9 @@ message ActionGroup {
 }
 
 // Where a group's Actions run, and the settings of that kind. `mcp` reaches a reviewed upstream server; `pod` runs in
-// this service, as the caller; `environments`, `session_dispatcher` and `history` forward the admitted caller to
-// their owning Session APIs; `history_wait` runs hand-written waits on History.
+// this service, as the caller; `grpc` exposes one service of a configured endpoint; `environments`,
+// `session_dispatcher` and `history` forward the admitted caller to their owning Session APIs; `history_wait` runs
+// hand-written waits on History.
 message Executor {
   reserved 1;
   reserved kind;
@@ -411,6 +404,11 @@ message Executor {
     message: "a pod executor, and only it, needs a namespace"
     expression: "(this.executor_kind == 2) == has(this.namespace)"
   };
+  option (buf.validate.message).cel = {
+    id: "executor.grpc"
+    message: "a grpc executor names an endpoint and a service; only a history_wait executor also names an endpoint"
+    expression: "this.executor_kind == 10 ? has(this.endpoint) && has(this.service) : !has(this.service) && (this.executor_kind == 9 || !has(this.endpoint))"
+  };
 
   agentplane.action_service.ExecutorKind executor_kind = 12 [(buf.validate.field).required = true, (buf.validate.field).enum = {
     in: [
@@ -420,7 +418,8 @@ message Executor {
       6,
       7,
       8,
-      9
+      9,
+      10
     ]
   }];
   // The executor as a caller sees it, such as whose account it acts as.
@@ -471,6 +470,11 @@ message Executor {
   ];
   reserved 10;
   reserved presets;
+  // grpc, history_wait: a key of grpc_endpoints. A history_wait executor without one uses the History peers.
+  string endpoint = 13 [(buf.validate.field).string.min_len = 1];
+  // grpc: the full name of the endpoint's service, such as `agentplane.history.HistoryService`. Its methods carrying
+  // `(agentplane.proto.action)` are the group's Actions.
+  string service = 14 [(buf.validate.field).string.pattern = "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$"];
 }
 
 // One Action's description and parameter contract, or, without a description, an allowed_profiles override of an
