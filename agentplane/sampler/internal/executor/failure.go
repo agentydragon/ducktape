@@ -35,50 +35,51 @@ type executionFailureRecord struct {
 // executionFailureEvidence is a JSON boundary DTO. Its pointers retain the distinction
 // between an omitted observation and an explicitly observed zero cursor or empty buffer.
 type executionFailureEvidence struct {
-	Status                sessionstore.IntentResultStatus `json:"status"`
-	Message               string                          `json:"message,omitempty"`
-	Method                transport.Method                `json:"method"`
-	Phase                 string                          `json:"phase,omitempty"`
-	IntentID              string                          `json:"intent_id,omitempty"`
-	ProcessID             string                          `json:"process_id,omitempty"`
-	ExecutionSessionID    string                          `json:"execution_session_id,omitempty"`
-	AfterSeq              *uint64                         `json:"after_seq,omitempty"`
-	RemoteOutcome         sessionstore.NestedOutcome      `json:"remote_outcome"`
-	RequestOutcome        *sessionstore.NestedOutcome     `json:"request_outcome,omitempty"`
-	AutomaticReplay       bool                            `json:"automatic_replay"`
-	EnvironmentState      string                          `json:"environment_state,omitempty"`
-	CurrentIncarnationUID string                          `json:"current_incarnation_uid,omitempty"`
-	TransportError        string                          `json:"transport_error,omitempty"`
+	Status  sessionstore.IntentResultStatus `json:"status"`
+	Message string                          `json:"message,omitempty"`
+	processFailureObservation
+	TransportError string `json:"transport_error,omitempty"`
 	tooloutput.BufferedEvidence
 	ObservedOutput *observedProcessOutput `json:"observed_output,omitempty"`
 }
 
+// processFailureObservation is shared by journal evidence and the rejected promise.
+// Transport errors and full output remain private to the evidence envelope.
+type processFailureObservation struct {
+	Method                transport.Method            `json:"method"`
+	Phase                 string                      `json:"phase,omitempty"`
+	IntentID              string                      `json:"intent_id,omitempty"`
+	ProcessID             string                      `json:"process_id,omitempty"`
+	ExecutionSessionID    string                      `json:"execution_session_id,omitempty"`
+	AfterSeq              *uint64                     `json:"after_seq,omitempty"`
+	RemoteOutcome         sessionstore.NestedOutcome  `json:"remote_outcome"`
+	RequestOutcome        *sessionstore.NestedOutcome `json:"request_outcome,omitempty"`
+	AutomaticReplay       bool                        `json:"automatic_replay"`
+	EnvironmentState      string                      `json:"environment_state,omitempty"`
+	CurrentIncarnationUID string                      `json:"current_incarnation_uid,omitempty"`
+}
+
+func (f executionFailureRecord) observation() processFailureObservation {
+	return processFailureObservation{
+		Method: f.method, Phase: f.phase, IntentID: f.intentID,
+		ProcessID: f.processID, ExecutionSessionID: f.executionSessionID, AfterSeq: f.afterSequence,
+		RemoteOutcome: f.remoteOutcome, RequestOutcome: f.requestOutcome,
+		AutomaticReplay: f.automaticReplay, EnvironmentState: f.environmentState,
+		CurrentIncarnationUID: f.currentIncarnationUID,
+	}
+}
+
 func (f executionFailureRecord) intentEvidence() executionFailureEvidence {
-	return f.evidence(false)
+	return executionFailureEvidence{
+		Status: sessionstore.IntentResultAbandoned, processFailureObservation: f.observation(),
+		TransportError: f.transportError, BufferedEvidence: tooloutput.CaptureBuffer(f.output),
+	}
 }
 
 func (f executionFailureRecord) toolEvidence() executionFailureEvidence {
-	return f.evidence(true)
-}
-
-func (f executionFailureRecord) evidence(includeMessage bool) executionFailureEvidence {
-	evidence := executionFailureEvidence{
-		Status: sessionstore.IntentResultAbandoned, Method: f.method, Phase: f.phase,
-		IntentID: f.intentID, ProcessID: f.processID, ExecutionSessionID: f.executionSessionID,
-		AfterSeq: f.afterSequence, RemoteOutcome: f.remoteOutcome, RequestOutcome: f.requestOutcome,
-		AutomaticReplay: f.automaticReplay, CurrentIncarnationUID: f.currentIncarnationUID,
-		TransportError: f.transportError,
-	}
-	if includeMessage {
-		evidence.Message = f.message
-	}
-	evidence.EnvironmentState = f.environmentState
-	evidence.BufferedEvidence = tooloutput.CaptureBuffer(f.output)
-	if includeMessage && f.method == transport.MethodProcessRead && f.output != nil && f.output.TotalBytes() > 0 {
-		observed := observedOutputEvidence(f.output)
-		evidence.ObservedOutput = &observed
-	}
-
+	evidence := f.intentEvidence()
+	evidence.Message = f.message
+	evidence.ObservedOutput = f.observedOutput()
 	return evidence
 }
 
@@ -96,19 +97,9 @@ type observedProcessOutput struct {
 }
 
 type observedProcessFailure struct {
-	Message               string                      `json:"message"`
-	Method                transport.Method            `json:"method"`
-	Phase                 string                      `json:"phase,omitempty"`
-	IntentID              string                      `json:"intent_id,omitempty"`
-	ProcessID             string                      `json:"process_id,omitempty"`
-	ExecutionSessionID    string                      `json:"execution_session_id,omitempty"`
-	AfterSeq              *uint64                     `json:"after_seq,omitempty"`
-	RemoteOutcome         sessionstore.NestedOutcome  `json:"remote_outcome"`
-	RequestOutcome        *sessionstore.NestedOutcome `json:"request_outcome,omitempty"`
-	AutomaticReplay       bool                        `json:"automatic_replay"`
-	EnvironmentState      string                      `json:"environment_state,omitempty"`
-	CurrentIncarnationUID string                      `json:"current_incarnation_uid,omitempty"`
-	ObservedOutput        *observedProcessOutput      `json:"observed_output,omitempty"`
+	Message string `json:"message"`
+	processFailureObservation
+	ObservedOutput *observedProcessOutput `json:"observed_output,omitempty"`
 }
 
 func executionFailureMessage(f executionFailureRecord) (string, error) {
@@ -116,15 +107,7 @@ func executionFailureMessage(f executionFailureRecord) (string, error) {
 		f.message = "execution request failed before dispatch"
 	}
 	failure := observedProcessFailure{
-		Message: f.message, Method: f.method, Phase: f.phase, IntentID: f.intentID,
-		ProcessID: f.processID, ExecutionSessionID: f.executionSessionID, AfterSeq: f.afterSequence,
-		RemoteOutcome: f.remoteOutcome, RequestOutcome: f.requestOutcome,
-		AutomaticReplay: f.automaticReplay, CurrentIncarnationUID: f.currentIncarnationUID,
-	}
-	failure.EnvironmentState = f.environmentState
-	if f.method == transport.MethodProcessRead && f.output != nil && f.output.TotalBytes() > 0 {
-		observed := observedOutputEvidence(f.output)
-		failure.ObservedOutput = &observed
+		Message: f.message, processFailureObservation: f.observation(), ObservedOutput: f.observedOutput(),
 	}
 	if failure.ObservedOutput == nil && failure.EnvironmentState == "" && failure.CurrentIncarnationUID == "" {
 		return failure.Message, nil
@@ -158,7 +141,11 @@ func executionFailureProjection(failure *transport.Failure) executionFailureReco
 	return record
 }
 
-func observedOutputEvidence(output *outputbuffer.Buffer) observedProcessOutput {
+func (f executionFailureRecord) observedOutput() *observedProcessOutput {
+	output := f.output
+	if f.method != transport.MethodProcessRead || output == nil || output.TotalBytes() == 0 {
+		return nil
+	}
 	retained := output.RetainedBytes()
 	const shownBytes = 8 * 1024
 	head, tail := retained, []byte(nil)
@@ -172,7 +159,7 @@ func observedOutputEvidence(output *outputbuffer.Buffer) observedProcessOutput {
 		text += fmt.Sprintf("\n... %d retained bytes not shown; %d earlier bytes omitted ...\n", displayOmitted, output.OmittedBytes())
 	}
 	text += tooloutput.LossyUTF8(tail)
-	return observedProcessOutput{
+	return &observedProcessOutput{
 		Text: text, Encoding: "utf8_lossy", RetainedBytes: len(retained), OmittedBytes: output.OmittedBytes(),
 		DisplayOmittedBytes: displayOmitted, ShownHeadBytes: len(head), ShownTailBytes: len(tail),
 		Truncated: displayOmitted > 0 || output.OmittedBytes() > 0,
