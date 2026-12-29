@@ -57,15 +57,15 @@ async def _host_session(stack: GatewayStack, session_id: str) -> harness_host_pb
 
 
 async def test_sampler_crash_settles_live_work_once_and_continues_the_turn(
-    sandbox: EnvironmentCluster, gateway_stack: GatewayStack, tmp_path: Path
+    environment: EnvironmentCluster, gateway_stack: GatewayStack, tmp_path: Path
 ) -> None:
     stack = gateway_stack
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     request = create_request(workspace)
-    request.spec.placement.central_sampler_v1.executor_environment_uid = sandbox.uid
+    request.spec.placement.central_sampler_v1.executor_environment_uid = environment.uid
     session_id = request.session_id
-    await create_and_wait(stack.dispatcher, request.spec, sandbox.execution_identity, session_id=session_id)
+    await create_and_wait(stack.dispatcher, request.spec, environment.execution_identity, session_id=session_id)
     await admitted(
         stack.dispatcher,
         await stack.dispatcher.submit_input(session_id, TURN, "Start an executor process and keep this turn active."),

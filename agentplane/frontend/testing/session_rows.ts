@@ -226,7 +226,7 @@ export const fixtureStderr: Event = fixtureEvent({
 export function standardRows(sessionId: string): SessionViewEntity[] {
   const suspended = sessionId === SUSPENDED_SESSION;
   const session = sessionById(sessionId);
-  if (!session) throw new Error(`Unknown fixture Thread: ${sessionId}`);
+  if (!session) throw new Error(`Unknown fixture Session: ${sessionId}`);
   const rows = [
     viewState(
       34,

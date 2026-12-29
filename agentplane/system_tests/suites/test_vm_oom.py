@@ -18,8 +18,13 @@ from agentplane.system_tests.scenarios import vm_environment_oom
 
 # gazelle:include_dep //agentplane/system_tests/vm:pytest_plugin
 # gazelle:include_dep //agentplane/system_tests:app_fixtures
+# gazelle:include_dep //agentplane/system_tests/deployment:scripted_pytest_plugin
 # gazelle:include_dep @pypi//protobuf
-pytest_plugins = ("agentplane.system_tests.vm.pytest_plugin", "agentplane.system_tests.app_fixtures")
+pytest_plugins = (
+    "agentplane.system_tests.vm.pytest_plugin",
+    "agentplane.system_tests.app_fixtures",
+    "agentplane.system_tests.deployment.scripted_pytest_plugin",
+)
 
 
 @pytest.mark.vm_sandboxes
@@ -33,7 +38,7 @@ async def test_codex_tool_oom(
     scripted: ScriptedUpstream,
 ) -> None:
     models = await models_offered_for(client, [session_pb2.HARNESS_CODEX])
-    async with scenario_resources() as (owned_client, sandbox), environment_harness_host(cluster) as control:
+    async with scenario_resources() as (owned_client, environments), environment_harness_host(cluster) as control:
         await traced_scenario(
             "codex-tool-oom",
             vm_environment_oom.codex_tool_oom(
@@ -41,7 +46,7 @@ async def test_codex_tool_oom(
                 owned_client,
                 dispatcher,
                 control,
-                sandbox,
+                environments,
                 models[session_pb2.HARNESS_CODEX],
                 scripted,
                 native_profile=os.environ.get("AGENTPLANE_VM_NATIVE_PROFILE") == "1",

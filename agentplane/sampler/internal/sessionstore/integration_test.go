@@ -13,6 +13,7 @@ import (
 	"time"
 
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -190,7 +191,7 @@ func openStoreSession(t *testing.T, store *Store, request *sessionconfig.Configu
 func openSessionForStore(t *testing.T, store *Store, setup string) *Session {
 	t.Helper()
 	request := testsupport.SessionConfig(setup)
-	session, err := openStoreSession(t, store, request, "fixture-account", protocol.APIStyleResponses)
+	session, err := openStoreSession(t, store, request, peertls.SessionsURI, protocol.APIStyleResponses)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +229,7 @@ func TestUIDOnlyRetryPreservesHistoricalAdmission(t *testing.T) {
 	original, retry := samplerAdmissions(t)
 	target := original.Executor.Target
 	create := func(request *sessionconfig.Configuration) (*Session, error) {
-		return store.CreateSession(t.Context(), request, "owner", protocol.APIStyleResponses, nil)
+		return store.CreateSession(t.Context(), request, peertls.SessionsURI, protocol.APIStyleResponses, nil)
 	}
 	first, err := create(original)
 	if err != nil {
@@ -285,7 +286,7 @@ func TestStoreSessionFreezesPlatformGuidanceAndRetainsRawBriefing(t *testing.T) 
 			}
 		}
 	}
-	opened, err := store.CreateSession(t.Context(), request, "fixture-caller-uid", protocol.APIStyleResponses, &guideA)
+	opened, err := store.CreateSession(t.Context(), request, peertls.SessionsURI, protocol.APIStyleResponses, &guideA)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +314,7 @@ func TestStoreSessionFreezesPlatformGuidanceAndRetainsRawBriefing(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := store.CreateSession(t.Context(), proto.CloneOf(request), "fixture-caller-uid", protocol.APIStyleResponses, &guideB)
+	reopened, err := store.CreateSession(t.Context(), proto.CloneOf(request), peertls.SessionsURI, protocol.APIStyleResponses, &guideB)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,23 +324,23 @@ func TestStoreSessionFreezesPlatformGuidanceAndRetainsRawBriefing(t *testing.T) 
 	exact := proto.CloneOf(request)
 	exact.Executor.Owner = nil
 	exact.Executor.Target.Namespace = ""
-	retry, err := store.CreateSession(t.Context(), exact, "fixture-caller-uid", protocol.APIStyleResponses, &guideB)
+	retry, err := store.CreateSession(t.Context(), exact, peertls.SessionsURI, protocol.APIStyleResponses, &guideB)
 	if err != nil || !bytes.Equal(retry.Configuration, opened.Configuration) {
 		t.Fatalf("exact retry changed legacy admission: %v", err)
 	}
 	bad := proto.CloneOf(request)
 	bad.Executor.Owner.Name = "another"
-	if _, err := store.CreateSession(t.Context(), bad, "fixture-caller-uid", protocol.APIStyleResponses, nil); !errors.Is(err, protocol.ErrInvalid) {
+	if _, err := store.CreateSession(t.Context(), bad, peertls.SessionsURI, protocol.APIStyleResponses, nil); !errors.Is(err, protocol.ErrInvalid) {
 		t.Fatalf("conflicting owner = %v", err)
 	}
 	bad = proto.CloneOf(request)
 	bad.Executor.Owner.Namespace, bad.Executor.Target.Namespace = "another", "another"
-	if _, err := store.CreateSession(t.Context(), bad, "fixture-caller-uid", protocol.APIStyleResponses, nil); !errors.Is(err, ErrConflict) {
+	if _, err := store.CreateSession(t.Context(), bad, peertls.SessionsURI, protocol.APIStyleResponses, nil); !errors.Is(err, ErrConflict) {
 		t.Fatalf("changed legacy scope = %v", err)
 	}
 	olderRetry := proto.CloneOf(request)
 	olderRetry.ExecutionIdentity = nil
-	if _, err := store.CreateSession(t.Context(), olderRetry, "fixture-caller-uid", protocol.APIStyleResponses, &guideB); !errors.Is(err, protocol.ErrInvalid) {
+	if _, err := store.CreateSession(t.Context(), olderRetry, peertls.SessionsURI, protocol.APIStyleResponses, &guideB); !errors.Is(err, protocol.ErrInvalid) {
 		t.Fatalf("retry without execution Identity error=%v, want invalid", err)
 	}
 	after, err := store.Read(t.Context(), owner)
@@ -355,12 +356,12 @@ func TestStoreSessionFreezesPlatformGuidanceAndRetainsRawBriefing(t *testing.T) 
 	}
 	changed := proto.CloneOf(request)
 	changed.Spec.Instructions = "Fixture replacement briefing."
-	if _, err := store.CreateSession(t.Context(), changed, "fixture-caller-uid", protocol.APIStyleResponses, &guideB); !errors.Is(err, ErrConflict) {
+	if _, err := store.CreateSession(t.Context(), changed, peertls.SessionsURI, protocol.APIStyleResponses, &guideB); !errors.Is(err, ErrConflict) {
 		t.Fatalf("changed caller briefing error=%v, want ErrConflict", err)
 	}
 	freshRequest := proto.CloneOf(request)
 	freshRequest.SessionId = uuid.NewString()
-	fresh, err := store.CreateSession(t.Context(), freshRequest, "fixture-caller-uid", protocol.APIStyleResponses, &guideB)
+	fresh, err := store.CreateSession(t.Context(), freshRequest, peertls.SessionsURI, protocol.APIStyleResponses, &guideB)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -388,13 +389,13 @@ func TestStoreSessionWithoutPlatformGuidanceKeepsCallerPromptAcrossActivation(t 
 		},
 		ExecutionIdentity: fixtureExecutionIdentity(),
 	}
-	opened, err := store.CreateSession(t.Context(), request, "fixture-caller-uid", protocol.APIStyleResponses, nil)
+	opened, err := store.CreateSession(t.Context(), request, peertls.SessionsURI, protocol.APIStyleResponses, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	owner := claim(t, store, opened)
 	guide := "Fixture enabled platform guide."
-	reopened, err := store.CreateSession(t.Context(), request, "fixture-caller-uid", protocol.APIStyleResponses, &guide)
+	reopened, err := store.CreateSession(t.Context(), request, peertls.SessionsURI, protocol.APIStyleResponses, &guide)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -592,7 +593,7 @@ func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 			Cwd: "/fixture", Model: "fixture-model",
 		},
 		Executor: executor, ExpectedIncarnationUid: previousIncarnationUID,
-	}, "fixture-account", protocol.APIStyleResponses)
+	}, peertls.SessionsURI, protocol.APIStyleResponses)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -630,7 +631,7 @@ func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	seedLegacyBlock(t, store, session)
-	blocked, err := store.GetSession(t.Context(), session.ID, "fixture-account")
+	blocked, err := store.GetSession(t.Context(), session.ID, peertls.SessionsURI)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -647,25 +648,25 @@ func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 	}
 
 	cursor := blocked.Cursor
-	if _, err := store.RecoverSession(t.Context(), session.ID, "other-account", cursor, "reviewed evidence", ""); !errors.Is(err, ErrForbidden) {
+	if _, err := store.RecoverSession(t.Context(), session.ID, peertls.AppURI, cursor, "reviewed evidence", ""); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("wrong account recovered session: %v", err)
 	}
-	if _, err := store.RecoverSession(t.Context(), session.ID, "fixture-account", cursor-1, "reviewed evidence", ""); !errors.Is(err, protocol.ErrPrecondition) {
+	if _, err := store.RecoverSession(t.Context(), session.ID, peertls.SessionsURI, cursor-1, "reviewed evidence", ""); !errors.Is(err, protocol.ErrPrecondition) {
 		t.Fatalf("stale cursor recovered session: %v", err)
 	}
-	if _, err := store.RecoverSession(t.Context(), session.ID, "fixture-account", cursor, "reviewed evidence", ""); !errors.Is(err, protocol.ErrPrecondition) {
+	if _, err := store.RecoverSession(t.Context(), session.ID, peertls.SessionsURI, cursor, "reviewed evidence", ""); !errors.Is(err, protocol.ErrPrecondition) {
 		t.Fatalf("active owner lease was ignored: %v", err)
 	}
 	expireLease(t, store, session)
 
-	recovered, err := store.RecoverSession(t.Context(), session.ID, "fixture-account", cursor, "reviewed evidence", replacementIncarnationUID)
+	recovered, err := store.RecoverSession(t.Context(), session.ID, peertls.SessionsURI, cursor, "reviewed evidence", replacementIncarnationUID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if recovered.Blocked || recovered.BlockedReason != nil || recovered.Cursor <= cursor {
 		t.Fatalf("recovered session state=%+v", recovered)
 	}
-	persisted, err := store.GetSession(t.Context(), session.ID, "fixture-account")
+	persisted, err := store.GetSession(t.Context(), session.ID, peertls.SessionsURI)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -687,7 +688,7 @@ func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 	if err := store.Finish(t.Context(), owner, cellIntent, map[string]any{"late": true}, nil, nil); !errors.As(err, new(*LostOwnershipError)) {
 		t.Fatalf("old owner wrote after recovery: %v", err)
 	}
-	if _, err := store.RecoverSession(t.Context(), session.ID, "fixture-account", cursor, "reviewed evidence", replacementIncarnationUID); !errors.Is(err, protocol.ErrPrecondition) {
+	if _, err := store.RecoverSession(t.Context(), session.ID, peertls.SessionsURI, cursor, "reviewed evidence", replacementIncarnationUID); !errors.Is(err, protocol.ErrPrecondition) {
 		t.Fatalf("stale retry recovered twice: %v", err)
 	}
 
@@ -811,7 +812,7 @@ func TestAutomaticRecoveryPreservesKnownRejectedCellResult(t *testing.T) {
 	if err := store.Reject(t.Context(), owner, cellIntent, &protocol.KnownFailureError{Message: reason, Evidence: map[string]any{"reason": reason, "dispatched": false}}); err != nil {
 		t.Fatal(err)
 	}
-	recovered, err := store.GetSession(t.Context(), session.ID, "fixture-account")
+	recovered, err := store.GetSession(t.Context(), session.ID, peertls.SessionsURI)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -868,7 +869,7 @@ func TestAutomaticRecoverySupportsLostRuntimeWithoutPendingIntent(t *testing.T) 
 			if err := store.FailExecution(t.Context(), owner, session.ID, nil, errors.New("runtime lost")); err != nil {
 				t.Fatal(err)
 			}
-			recovered, err := store.GetSession(t.Context(), session.ID, "fixture-account")
+			recovered, err := store.GetSession(t.Context(), session.ID, peertls.SessionsURI)
 			if err != nil || recovered.Blocked {
 				t.Fatalf("lost runtime: session=%v err=%v", recovered, err)
 			}
@@ -910,26 +911,26 @@ func TestStoreRecoverSessionAbandonsSoleUnresolvedSamplingIntent(t *testing.T) {
 	if err := store.FailExecution(t.Context(), owner, session.ID, &activeCommand, errors.New("provider stream interrupted")); err != nil {
 		t.Fatal(err)
 	}
-	blocked, err := store.GetSession(t.Context(), session.ID, "fixture-account")
+	blocked, err := store.GetSession(t.Context(), session.ID, peertls.SessionsURI)
 	if err != nil || !blocked.Blocked {
 		t.Fatalf("sampling interruption blocked=%v err=%v", blocked.Blocked, err)
 	}
-	if _, err := store.RecoverSession(t.Context(), session.ID, "fixture-account", blocked.Cursor, "reviewed provider request", ""); !errors.Is(err, protocol.ErrPrecondition) {
+	if _, err := store.RecoverSession(t.Context(), session.ID, peertls.SessionsURI, blocked.Cursor, "reviewed provider request", ""); !errors.Is(err, protocol.ErrPrecondition) {
 		t.Fatalf("recovery ignored active owner: %v", err)
 	}
 	expireLease(t, store, session)
-	if _, err := store.RecoverSession(t.Context(), session.ID, "fixture-account", blocked.Cursor-1, "reviewed provider request", ""); !errors.Is(err, protocol.ErrPrecondition) {
+	if _, err := store.RecoverSession(t.Context(), session.ID, peertls.SessionsURI, blocked.Cursor-1, "reviewed provider request", ""); !errors.Is(err, protocol.ErrPrecondition) {
 		t.Fatalf("stale cursor recovered sampling: %v", err)
 	}
 	competingOwner := claim(t, store, session)
-	if _, err := store.RecoverSession(t.Context(), session.ID, "fixture-account", blocked.Cursor, "reviewed provider request", ""); !errors.Is(err, protocol.ErrPrecondition) {
+	if _, err := store.RecoverSession(t.Context(), session.ID, peertls.SessionsURI, blocked.Cursor, "reviewed provider request", ""); !errors.Is(err, protocol.ErrPrecondition) {
 		t.Fatalf("recovery raced through competing owner: %v", err)
 	}
 	if err := store.Release(t.Context(), competingOwner); err != nil {
 		t.Fatal(err)
 	}
 	simulateReclaimedRows(t, store, session.ID, int(blocked.Cursor))
-	recovered, err := store.RecoverSession(t.Context(), session.ID, "fixture-account", blocked.Cursor, "reviewed provider request", "")
+	recovered, err := store.RecoverSession(t.Context(), session.ID, peertls.SessionsURI, blocked.Cursor, "reviewed provider request", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -996,7 +997,7 @@ func TestStoreRecoverSessionAbandonsSoleUnresolvedSamplingIntent(t *testing.T) {
 	if _, err := store.Admit(t.Context(), session.ID, &commandpb.Command{
 		CommandId: "continue-after-recovery",
 		Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "Continue"}},
-	}, "fixture-account", nil); err != nil {
+	}, peertls.SessionsURI, nil); err != nil {
 		t.Fatalf("same Session did not accept new input: %v", err)
 	}
 }
@@ -1012,12 +1013,12 @@ func TestStoreRecoverSessionRejectsSamplingWithOtherUnresolvedEffect(t *testing.
 	if err := store.FailExecution(t.Context(), owner, session.ID, nil, errors.New("unknown outcomes")); err != nil {
 		t.Fatal(err)
 	}
-	blocked, err := store.GetSession(t.Context(), session.ID, "fixture-account")
+	blocked, err := store.GetSession(t.Context(), session.ID, peertls.SessionsURI)
 	if err != nil {
 		t.Fatal(err)
 	}
 	expireLease(t, store, session)
-	if _, err := store.RecoverSession(t.Context(), session.ID, "fixture-account", blocked.Cursor, "provider and executor uncertain", ""); !errors.Is(err, protocol.ErrPrecondition) {
+	if _, err := store.RecoverSession(t.Context(), session.ID, peertls.SessionsURI, blocked.Cursor, "provider and executor uncertain", ""); !errors.Is(err, protocol.ErrPrecondition) {
 		t.Fatalf("mixed sampling and executor uncertainty recovered: %v", err)
 	}
 }
@@ -1031,7 +1032,7 @@ func TestStoreRecoverSessionRejectsSamplingPendingWithWrongIntentKind(t *testing
 	if err := store.FailExecution(t.Context(), owner, session.ID, nil, errors.New("unknown provider outcome")); err != nil {
 		t.Fatal(err)
 	}
-	blocked, err := store.GetSession(t.Context(), session.ID, "fixture-account")
+	blocked, err := store.GetSession(t.Context(), session.ID, peertls.SessionsURI)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1045,7 +1046,7 @@ func TestStoreRecoverSessionRejectsSamplingPendingWithWrongIntentKind(t *testing
 		t.Fatal(err)
 	}
 	expireLease(t, store, session)
-	if _, err := store.RecoverSession(t.Context(), session.ID, "fixture-account", blocked.Cursor, "reviewed mismatched request", ""); !errors.Is(err, protocol.ErrPrecondition) {
+	if _, err := store.RecoverSession(t.Context(), session.ID, peertls.SessionsURI, blocked.Cursor, "reviewed mismatched request", ""); !errors.Is(err, protocol.ErrPrecondition) {
 		t.Fatalf("wrong sampling intent kind recovered: %v", err)
 	}
 }
@@ -1077,12 +1078,12 @@ func TestStoreRecoverSessionRejectsCompactionAndSetupBoundaries(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			blocked, err := store.GetSession(t.Context(), session.ID, "fixture-account")
+			blocked, err := store.GetSession(t.Context(), session.ID, peertls.SessionsURI)
 			if err != nil {
 				t.Fatal(err)
 			}
 			expireLease(t, store, session)
-			if _, err := store.RecoverSession(t.Context(), session.ID, "fixture-account", blocked.Cursor, "not recoverable", ""); !errors.Is(err, protocol.ErrPrecondition) {
+			if _, err := store.RecoverSession(t.Context(), session.ID, peertls.SessionsURI, blocked.Cursor, "not recoverable", ""); !errors.Is(err, protocol.ErrPrecondition) {
 				t.Fatalf("unsupported %s boundary recovered: %v", kind, err)
 			}
 		})
@@ -1148,7 +1149,7 @@ func recoverCompactedSession(t *testing.T, store *Store, api protocol.APIStyle, 
 	ctx := t.Context()
 	session, err := openStoreSession(t, store, &sessionconfig.Configuration{
 		SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"},
-	}, "fixture-account", api)
+	}, peertls.SessionsURI, api)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1271,7 +1272,7 @@ func TestStoreCodeHostLossNoticesOnceAndFencesPendingCalls(t *testing.T) {
 				SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{
 					Cwd: "/fixture", Model: "fixture-model",
 				},
-			}, "fixture-account", api)
+			}, peertls.SessionsURI, api)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1422,7 +1423,7 @@ func TestStoreFailedNativeExecutionAutomaticallyRecovers(t *testing.T) {
 	if err != nil || result["status"] != string(IntentResultAbandoned) || result["remote_outcome"] != string(NestedUnknown) || result["automatic_replay"] != false {
 		t.Fatalf("abandoned intent result=%v err=%v", result, err)
 	}
-	unblocked, err := store.GetSession(t.Context(), session.ID, "fixture-account")
+	unblocked, err := store.GetSession(t.Context(), session.ID, peertls.SessionsURI)
 	if err != nil || unblocked.Blocked || unblocked.BlockedReason != nil {
 		t.Fatalf("automatic recovery left the Session blocked: %+v err=%v", unblocked, err)
 	}
@@ -1771,7 +1772,7 @@ func TestStoreStaleGenerationSamplingIntentIsAbandonedForResampling(t *testing.T
 			if conversation.Pending != nil {
 				t.Fatalf("pending pointer survived settlement: %+v", conversation.Pending)
 			}
-			settled, err := store.GetSession(t.Context(), session.ID, "fixture-account")
+			settled, err := store.GetSession(t.Context(), session.ID, peertls.SessionsURI)
 			if err != nil || settled.Blocked {
 				t.Fatalf("Session still blocked after settlement: blocked=%v err=%v", settled.Blocked, err)
 			}
@@ -1833,7 +1834,7 @@ func TestStoreBlockSettlesAtNextClaimOnlyWithoutOutsideEffects(t *testing.T) {
 			if err != nil || changed != tc.settles {
 				t.Fatalf("reconcile changed=%v err=%v, want changed=%v", changed, err, tc.settles)
 			}
-			got, err := store.GetSession(t.Context(), session.ID, "fixture-account")
+			got, err := store.GetSession(t.Context(), session.ID, peertls.SessionsURI)
 			if err != nil || got.Blocked == tc.settles {
 				t.Fatalf("blocked=%v err=%v, want blocked=%v", got.Blocked, err, !tc.settles)
 			}
@@ -2135,7 +2136,7 @@ func TestStoreReleasesModelSessionNumberOnExit(t *testing.T) {
 
 func TestCompletedCompactionReleasesCommandBeforeNextInput(t *testing.T) {
 	store, session, owner := claimedSession(t)
-	if _, err := store.Admit(t.Context(), session.ID, &commandpb.Command{CommandId: "compact", Operation: &commandpb.Command_Compact{Compact: &commandpb.Compact{}}}, "fixture-account", nil); err != nil {
+	if _, err := store.Admit(t.Context(), session.ID, &commandpb.Command{CommandId: "compact", Operation: &commandpb.Command_Compact{Compact: &commandpb.Compact{}}}, peertls.SessionsURI, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.NextCommand(t.Context(), owner, session.ID); err != nil {
@@ -2184,7 +2185,7 @@ func TestStoreInterruptIsFencedToItsTurnAndSettledAtomically(t *testing.T) {
 		t.Fatalf("turn command=%v err=%v", command, err)
 	}
 	interrupt := &commandpb.Command{CommandId: "interrupt-1", Operation: &commandpb.Command_InterruptTurn{InterruptTurn: &commandpb.InterruptTurn{TurnId: "turn-1"}}}
-	if _, err := store.Admit(t.Context(), session.ID, interrupt, "fixture-account", nil); err != nil {
+	if _, err := store.Admit(t.Context(), session.ID, interrupt, peertls.SessionsURI, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.NextCommand(t.Context(), owner, session.ID); err != nil {
@@ -2334,7 +2335,7 @@ func TestLateInterruptIsSettledWithItsTurn(t *testing.T) {
 					_, err := store.Admit(t.Context(), session.ID, &commandpb.Command{
 						CommandId: commandID,
 						Operation: &commandpb.Command_InterruptTurn{InterruptTurn: &commandpb.InterruptTurn{TurnId: "first"}},
-					}, "fixture-account", nil)
+					}, peertls.SessionsURI, nil)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -2382,7 +2383,7 @@ func TestLateInterruptIsSettledWithItsTurn(t *testing.T) {
 				_, err = store.Admit(t.Context(), session.ID, &commandpb.Command{
 					CommandId: "too-late",
 					Operation: &commandpb.Command_InterruptTurn{InterruptTurn: &commandpb.InterruptTurn{TurnId: "first"}},
-				}, "fixture-account", nil)
+				}, peertls.SessionsURI, nil)
 				if !errors.Is(err, protocol.ErrPrecondition) {
 					t.Fatalf("ended turn accepted an interrupt: %v", err)
 				}
@@ -2431,7 +2432,7 @@ func TestKnownRejectionPreservesOtherEffectUncertainty(t *testing.T) {
 			_, err = store.Admit(t.Context(), session.ID, &commandpb.Command{
 				CommandId: "second",
 				Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "Continue"}},
-			}, "fixture-account", nil)
+			}, peertls.SessionsURI, nil)
 			if err != nil {
 				t.Fatalf("recovered session refused new input: %v", err)
 			}
@@ -2640,7 +2641,7 @@ func TestDescribePreservesSessionConfigurationAndUpdatesModel(t *testing.T) {
 	}
 	session, err := openStoreSession(t, store, &sessionconfig.Configuration{
 		SessionId: uuid.NewString(), Spec: spec, Executor: executor, ExpectedIncarnationUid: "fixture-incarnation-uid",
-	}, "fixture-account", protocol.APIStyleResponses)
+	}, peertls.SessionsURI, protocol.APIStyleResponses)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2669,7 +2670,7 @@ func TestSessionEventAppendNotifiesTransactionally(t *testing.T) {
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("no-op update created event: %v err=%v", entries, err)
 	}
-	_, err = store.Admit(t.Context(), session.ID, &commandpb.Command{CommandId: fmt.Sprintf("event-%d", before), Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "wake"}}}, "fixture-account", nil)
+	_, err = store.Admit(t.Context(), session.ID, &commandpb.Command{CommandId: fmt.Sprintf("event-%d", before), Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "wake"}}}, peertls.SessionsURI, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2783,7 +2784,7 @@ func TestFinishCommandWithUnknownNativeEffectsAutomaticallyRecovers(t *testing.T
 	if err != nil || settled.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_UNKNOWN {
 		t.Fatalf("unknown execution command outcome=%+v err=%v", settled, err)
 	}
-	persisted, err := store.GetSession(t.Context(), session.ID, "fixture-account")
+	persisted, err := store.GetSession(t.Context(), session.ID, peertls.SessionsURI)
 	if err != nil || persisted.Blocked || persisted.BlockedReason != nil {
 		t.Fatalf("unknown native effects left Session blocked: %+v err=%v", persisted, err)
 	}
@@ -2823,7 +2824,7 @@ func TestFinishCommandWithUnknownNativeEffectsAutomaticallyRecovers(t *testing.T
 
 func admitInput(t *testing.T, store *Store, sessionID, commandID, text string) {
 	t.Helper()
-	if _, err := store.Admit(t.Context(), sessionID, &commandpb.Command{CommandId: commandID, Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: text}}}, "fixture-account", nil); err != nil {
+	if _, err := store.Admit(t.Context(), sessionID, &commandpb.Command{CommandId: commandID, Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: text}}}, peertls.SessionsURI, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -2907,14 +2908,14 @@ func TestCommandTransactionsRequireTheOwnersSession(t *testing.T) {
 
 func admitEffortChange(t *testing.T, store *Store, sessionID, commandID, effort string) {
 	t.Helper()
-	if _, err := store.Admit(t.Context(), sessionID, &commandpb.Command{CommandId: commandID, Operation: &commandpb.Command_ChangeReasoningEffort{ChangeReasoningEffort: &commandpb.ChangeReasoningEffort{Effort: effort}}}, "fixture-account", nil); err != nil {
+	if _, err := store.Admit(t.Context(), sessionID, &commandpb.Command{CommandId: commandID, Operation: &commandpb.Command_ChangeReasoningEffort{ChangeReasoningEffort: &commandpb.ChangeReasoningEffort{Effort: effort}}}, peertls.SessionsURI, nil); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func admitModelChange(t *testing.T, store *Store, sessionID, commandID, model string) {
 	t.Helper()
-	if _, err := store.Admit(t.Context(), sessionID, &commandpb.Command{CommandId: commandID, Operation: &commandpb.Command_ChangeModel{ChangeModel: &commandpb.ChangeModel{Model: model}}}, "fixture-account", nil); err != nil {
+	if _, err := store.Admit(t.Context(), sessionID, &commandpb.Command{CommandId: commandID, Operation: &commandpb.Command_ChangeModel{ChangeModel: &commandpb.ChangeModel{Model: model}}}, peertls.SessionsURI, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -2943,7 +2944,7 @@ func TestSteeringJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 	if found, err := store.HasSteeringInput(t.Context(), owner, session.ID); err != nil || !found {
 		t.Fatalf("input behind a model change during a running cell found=%v err=%v", found, err)
 	}
-	if _, err := store.Admit(t.Context(), session.ID, &commandpb.Command{CommandId: "compact", Operation: &commandpb.Command_Compact{Compact: &commandpb.Compact{}}}, "fixture-account", nil); err != nil {
+	if _, err := store.Admit(t.Context(), session.ID, &commandpb.Command{CommandId: "compact", Operation: &commandpb.Command_Compact{Compact: &commandpb.Compact{}}}, peertls.SessionsURI, nil); err != nil {
 		t.Fatal(err)
 	}
 	admitInput(t, store, session.ID, "after-compact", "next turn text")
@@ -3120,7 +3121,7 @@ func TestPendingInterruptTakesPrecedenceOverSteering(t *testing.T) {
 	if _, err := store.NextCommand(t.Context(), owner, session.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Admit(t.Context(), session.ID, &commandpb.Command{CommandId: "interrupt-1", Operation: &commandpb.Command_InterruptTurn{InterruptTurn: &commandpb.InterruptTurn{TurnId: "turn-1"}}}, "fixture-account", nil); err != nil {
+	if _, err := store.Admit(t.Context(), session.ID, &commandpb.Command{CommandId: "interrupt-1", Operation: &commandpb.Command_InterruptTurn{InterruptTurn: &commandpb.InterruptTurn{TurnId: "turn-1"}}}, peertls.SessionsURI, nil); err != nil {
 		t.Fatal(err)
 	}
 	admitInput(t, store, session.ID, "steer", "too late")
@@ -3147,7 +3148,7 @@ func TestStoreRequiresIdentityForEveryCreateAndDoesNotRewriteSession(t *testing.
 			Target: &identitypb.EnvironmentTarget{Uid: target.Uid},
 		},
 	}
-	if _, err := store.CreateSession(t.Context(), request, "fixture-owner-uid", protocol.APIStyleResponses, nil); !errors.Is(err, protocol.ErrInvalid) {
+	if _, err := store.CreateSession(t.Context(), request, peertls.SessionsURI, protocol.APIStyleResponses, nil); !errors.Is(err, protocol.ErrInvalid) {
 		t.Fatalf("new Session without execution Identity error=%v, want invalid", err)
 	}
 	var count int
@@ -3156,13 +3157,13 @@ func TestStoreRequiresIdentityForEveryCreateAndDoesNotRewriteSession(t *testing.
 	}
 
 	request.ExecutionIdentity = fixtureExecutionIdentity()
-	opened, err := store.CreateSession(t.Context(), request, "fixture-owner-uid", protocol.APIStyleResponses, nil)
+	opened, err := store.CreateSession(t.Context(), request, peertls.SessionsURI, protocol.APIStyleResponses, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	missingIdentityRetry := proto.CloneOf(request)
 	missingIdentityRetry.ExecutionIdentity = nil
-	if _, err := store.CreateSession(t.Context(), missingIdentityRetry, "fixture-owner-uid", protocol.APIStyleResponses, nil); !errors.Is(err, protocol.ErrInvalid) {
+	if _, err := store.CreateSession(t.Context(), missingIdentityRetry, peertls.SessionsURI, protocol.APIStyleResponses, nil); !errors.Is(err, protocol.ErrInvalid) {
 		t.Fatalf("retry without execution Identity error=%v, want invalid", err)
 	}
 	var retained []byte
@@ -3187,14 +3188,14 @@ func TestStoreRetryConflictsOnRetiredExecutionPrincipal(t *testing.T) {
 		},
 		ExecutionIdentity: fixtureExecutionIdentity(),
 	}
-	opened, err := store.CreateSession(t.Context(), request, "fixture-owner-uid", protocol.APIStyleResponses, nil)
+	opened, err := store.CreateSession(t.Context(), request, peertls.SessionsURI, protocol.APIStyleResponses, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	legacyRetry := proto.CloneOf(request)
 	legacyRetry.ProtoReflect().SetUnknown(retiredExecutionPrincipalWire())
-	if _, err := store.CreateSession(t.Context(), legacyRetry, "fixture-owner-uid", protocol.APIStyleResponses, nil); !errors.Is(err, ErrConflict) {
+	if _, err := store.CreateSession(t.Context(), legacyRetry, peertls.SessionsURI, protocol.APIStyleResponses, nil); !errors.Is(err, ErrConflict) {
 		t.Fatalf("retired execution_principal retry error=%v, want conflict", err)
 	}
 	var retained []byte
@@ -3219,63 +3220,58 @@ func retiredExecutionPrincipalWire() []byte {
 func TestStoreRetryConflictsOnRetiredSessionRouting(t *testing.T) {
 	store := newTestStore(t)
 	request := &sessionconfig.Configuration{SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"}}
-	opened, err := openStoreSession(t, store, request, "fixture-account", protocol.APIStyleResponses)
+	opened, err := openStoreSession(t, store, request, peertls.SessionsURI, protocol.APIStyleResponses)
 	if err != nil {
 		t.Fatal(err)
 	}
 	retiredRouting := proto.CloneOf(request)
 	retiredRouting.Spec.ProtoReflect().SetUnknown([]byte{0x32, 0x00})
-	if _, err := openStoreSession(t, store, retiredRouting, "fixture-account", protocol.APIStyleResponses); !errors.Is(err, ErrConflict) {
+	if _, err := openStoreSession(t, store, retiredRouting, peertls.SessionsURI, protocol.APIStyleResponses); !errors.Is(err, ErrConflict) {
 		t.Fatalf("retry with retired routing metadata error=%v, want conflict", err)
 	}
 	request.Spec.Model = "different"
-	if _, err := openStoreSession(t, store, request, "fixture-account", protocol.APIStyleResponses); !errors.Is(err, ErrConflict) {
+	if _, err := openStoreSession(t, store, request, peertls.SessionsURI, protocol.APIStyleResponses); !errors.Is(err, ErrConflict) {
 		t.Fatalf("changed session spec accepted: %v", err)
 	}
-	if _, err := store.GetSession(t.Context(), opened.ID, "fixture-account"); err != nil {
+	if _, err := store.GetSession(t.Context(), opened.ID, peertls.SessionsURI); err != nil {
 		t.Fatalf("conflicting retries damaged the retained Session: %v", err)
 	}
 }
 
-func TestServiceSessionOwnershipIsSeparateFromLegacyAccountOwnership(t *testing.T) {
+func TestServiceSessionOwnership(t *testing.T) {
 	store := newTestStore(t)
-	legacy := openSessionForStore(t, store, "")
-	service := "spiffe://agentplane/sessions"
+	other := openSessionForStore(t, store, "")
+	service := peertls.AppURI
 	request := &sessionconfig.Configuration{SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"}}
+	if _, err := openStoreSession(t, store, request, "account-uid", protocol.APIStyleResponses); !errors.Is(err, protocol.ErrInvalid) {
+		t.Fatalf("account owner accepted: %v", err)
+	}
 	opened, err := openStoreSession(t, store, request, service, protocol.APIStyleResponses)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var account string
-	var spiffe sql.NullString
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT account_uid,service_spiffe_id FROM sampler_session WHERE id=$1`, opened.ID).Scan(&account, &spiffe); err != nil {
-		t.Fatal(err)
-	}
-	if account != "" || !spiffe.Valid || spiffe.String != service {
-		t.Fatalf("service stored as account=%q,service=%v", account, spiffe)
-	}
 	if _, err := store.GetSession(t.Context(), opened.ID, service); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.GetSession(t.Context(), opened.ID, legacy.OwnerKey); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("legacy accessed service session: %v", err)
+	if _, err := store.GetSession(t.Context(), opened.ID, other.OwnerKey); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("other service accessed session: %v", err)
 	}
-	if _, err := store.GetSession(t.Context(), legacy.ID, service); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("service inherited legacy session: %v", err)
+	if _, err := store.GetSession(t.Context(), other.ID, service); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("service inherited another session: %v", err)
 	}
 	listed, err := store.HostSessions(t.Context(), service)
 	if err != nil || len(listed) != 1 || listed[0].GetSessionId() != opened.ID {
 		t.Fatalf("service inventory=%v,%v", listed, err)
 	}
-	if _, err := openStoreSession(t, store, request, legacy.OwnerKey, protocol.APIStyleResponses); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("legacy reopened service session: %v", err)
+	if _, err := openStoreSession(t, store, request, other.OwnerKey, protocol.APIStyleResponses); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("other service reopened session: %v", err)
 	}
 }
 
 func TestInitialExecutorBindingRetainsHistoryAndCreationIdempotency(t *testing.T) {
 	store := newTestStore(t)
 	request := &sessionconfig.Configuration{SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"}}
-	session, err := openStoreSession(t, store, request, "fixture-owner-uid", protocol.APIStyleResponses)
+	session, err := openStoreSession(t, store, request, peertls.SessionsURI, protocol.APIStyleResponses)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3288,7 +3284,7 @@ func TestInitialExecutorBindingRetainsHistoryAndCreationIdempotency(t *testing.T
 	if err := store.BindInitialExecutorSession(t.Context(), owner, environmentUID, "verified-incarnation", "native-session", nil); err != nil {
 		t.Fatal(err)
 	}
-	retained, err := store.GetSession(t.Context(), session.ID, "fixture-owner-uid")
+	retained, err := store.GetSession(t.Context(), session.ID, peertls.SessionsURI)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3307,7 +3303,7 @@ func TestInitialExecutorBindingRetainsHistoryAndCreationIdempotency(t *testing.T
 	for _, expected := range []string{"", "dispatcher-incarnation"} {
 		retry := proto.CloneOf(request)
 		retry.ExpectedIncarnationUid = expected
-		duplicate, err := store.CreateSession(t.Context(), retry, "fixture-owner-uid", protocol.APIStyleResponses, nil)
+		duplicate, err := store.CreateSession(t.Context(), retry, peertls.SessionsURI, protocol.APIStyleResponses, nil)
 		if err != nil || !bytes.Equal(duplicate.Configuration, retained.Configuration) {
 			t.Fatalf("duplicate rewrote binding: %v", err)
 		}
@@ -3321,7 +3317,7 @@ func TestExecutorBindingWithUnreadableTranscript(t *testing.T) {
 	ctx := t.Context()
 	store := newTestStore(t)
 	request := testsupport.SessionConfig("")
-	session, err := openStoreSession(t, store, request, "fixture-account", protocol.APIStyleResponses)
+	session, err := openStoreSession(t, store, request, peertls.SessionsURI, protocol.APIStyleResponses)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3470,12 +3466,12 @@ func TestRecoverBlockedSessionWithoutRemainingHandles(t *testing.T) {
 	store, session, _ := claimedSession(t)
 	seedLegacyBlock(t, store, session)
 	assertRecoveryStats(t, store, samplermetrics.RecoveryStats{BlockedSessions: 1})
-	blocked, err := store.GetSession(t.Context(), session.ID, "fixture-account")
+	blocked, err := store.GetSession(t.Context(), session.ID, peertls.SessionsURI)
 	if err != nil || !blocked.Blocked {
 		t.Fatalf("blocked=%+v err=%v", blocked, err)
 	}
 	expireLease(t, store, session)
-	recovered, err := store.RecoverSession(t.Context(), session.ID, "fixture-account", blocked.Cursor, "Reviewed retained boundary evidence", "")
+	recovered, err := store.RecoverSession(t.Context(), session.ID, peertls.SessionsURI, blocked.Cursor, "Reviewed retained boundary evidence", "")
 	if err != nil || recovered.Blocked {
 		t.Fatalf("recovered=%+v err=%v", recovered, err)
 	}

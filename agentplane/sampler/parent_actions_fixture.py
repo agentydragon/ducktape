@@ -38,7 +38,7 @@ class WorkloadActions:
 
 @asynccontextmanager
 async def workload_actions(
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     dispatcher: DispatcherProcess,
     history: GoHistoryService,
     postgres_admin_url: str,
@@ -92,9 +92,9 @@ async def workload_actions(
                 spiffe=listener_pb2.SpiffeAuth(ca_file=str(ca_file)),
             ),
             background_migrations=background_testing.runner(),
-            policy_namespace=sandbox.namespace,
-            policy_service=sandbox.policy_controller.peer(ACTIONS_URI),
-            caller_service_account_namespaces=[sandbox.namespace],
+            policy_namespace=environment.namespace,
+            policy_service=environment.policy_controller.peer(ACTIONS_URI),
+            caller_service_account_namespaces=[environment.namespace],
             action_groups={
                 group: config_pb2.ActionGroup(
                     title=group.title(),
@@ -129,7 +129,7 @@ async def workload_actions(
             workload_cli_origin(
                 ca=ca,
                 ca_file=ca_file,
-                workload_uri=sandbox.environment_runtime_identity_uri,
+                workload_uri=environment.environment_runtime_identity_uri,
                 target=target,
                 server_uri=ACTIONS_URI,
                 service_prefix="/agentplane.action_service.ActionService/",

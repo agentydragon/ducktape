@@ -53,7 +53,7 @@ func svidConfig(t *testing.T, ca *peertlstesting.CA) config {
 			ReaderServiceCallers: []string{peertls.AppURI},
 			Ingress: &historyconfig.Ingress{
 				CommitEntryLimit: proto.Int32(128), CommitByteLimit: proto.Int32(1 << 20), FrameQueueLimit: proto.Int32(16),
-				WriterNamespaces: []string{"test-sandbox-namespace"},
+				WriterNamespaces: []string{"test-environment-namespace"},
 			},
 			FoldInterval: durationpb.New(time.Hour),
 			BackgroundMigrations: &backgroundconfig.Runner{
@@ -86,7 +86,7 @@ func startWithSVIDs(t *testing.T, ca *peertlstesting.CA, policy *policyservicete
 // newRunner creates, through policy, the Identity workload that pushes to History.
 func newRunner(t *testing.T, policy *policyservicetesting.Fixture) workloadauthtesting.Workload {
 	t.Helper()
-	return workloadauthtesting.NewWorkload(t, kube, policy, "test-sandbox-namespace", "history-runner-"+uuid.NewString()[:8])
+	return workloadauthtesting.NewWorkload(t, kube, policy, "test-environment-namespace", "history-runner-"+uuid.NewString()[:8])
 }
 
 // startWithIdentities is startWithSVIDs resolving Identities through identities.
@@ -122,7 +122,7 @@ func startWithIdentities(t *testing.T, ca *peertlstesting.CA, policy *policyserv
 
 func TestSharedListenerPreservesHistoryReadAndWriterPolicies(t *testing.T) {
 	policy := newPolicyFixture(t)
-	workload := workloadauthtesting.NewWorkload(t, kube, policy, "test-sandbox-namespace", "svid-"+uuid.NewString())
+	workload := workloadauthtesting.NewWorkload(t, kube, policy, "test-environment-namespace", "svid-"+uuid.NewString())
 	ca := peertlstesting.NewCA(t)
 	service := startWithSVIDs(t, ca, policy, func(c *config) {
 		c.settings.PolicyService = policyServiceSettings(policy.Peer())
@@ -191,11 +191,11 @@ func TestSharedListenerPreservesHistoryReadAndWriterPolicies(t *testing.T) {
 
 const testPolicyNamespace = "test-policies"
 
-// newPolicyFixture admits History's workload lookup over credentials in test-sandbox-namespace.
+// newPolicyFixture admits History's workload lookup over credentials in test-environment-namespace.
 func newPolicyFixture(t *testing.T) *policyservicetesting.Fixture {
 	t.Helper()
 	policy := policyservicetesting.NewWithWorkloadReader(
-		t, testPolicyNamespace, peertls.HistoryIngressURI, peertls.HistoryIngressURI, []string{"test-sandbox-namespace"},
+		t, testPolicyNamespace, peertls.HistoryIngressURI, peertls.HistoryIngressURI, []string{"test-environment-namespace"},
 	)
 	return policy
 }
@@ -237,8 +237,8 @@ func TestTheServiceIsNotServingUntilItsIdentityViewIsCurrent(t *testing.T) {
 func TestAnIdentitySVIDReadsTheSessionsItsIdentityExecuted(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
 	policy := newPolicyFixture(t)
-	first := workloadauthtesting.NewWorkload(t, kube, policy, "test-sandbox-namespace", "test-first-"+uuid.NewString()[:8])
-	other := workloadauthtesting.NewWorkload(t, kube, policy, "test-sandbox-namespace", "test-other-"+uuid.NewString()[:8])
+	first := workloadauthtesting.NewWorkload(t, kube, policy, "test-environment-namespace", "test-first-"+uuid.NewString()[:8])
+	other := workloadauthtesting.NewWorkload(t, kube, policy, "test-environment-namespace", "test-other-"+uuid.NewString()[:8])
 	runner := newRunner(t, policy)
 	service := startWithIdentities(t, ca, policy, runner, policy.View(), nil)
 	firstConnection := ca.Connect(t, service.rpcAddress, first.URI, peertls.HistoryIngressURI)
@@ -282,7 +282,7 @@ func TestAnIdentitySVIDReadsTheSessionsItsIdentityExecuted(t *testing.T) {
 	}
 
 	successor := policy.ReplaceIdentityAndWait(t, first.Identity)
-	successorWorkload := workloadauthtesting.NewWorkloadForIdentity(t, kube, policy, "test-sandbox-namespace", "test-successor-"+uuid.NewString()[:8], successor)
+	successorWorkload := workloadauthtesting.NewWorkloadForIdentity(t, kube, policy, "test-environment-namespace", "test-successor-"+uuid.NewString()[:8], successor)
 	// The view has the successor, so its credential is authenticated and reads nothing of its predecessor's.
 	if err := read(ca.Connect(t, service.rpcAddress, successorWorkload.URI, peertls.HistoryIngressURI)); status.Code(err) != codes.NotFound {
 		t.Fatalf("a same-named successor Identity read its predecessor's Session: %v", err)

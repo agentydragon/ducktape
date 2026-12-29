@@ -29,7 +29,7 @@ from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.history_requests import older_page_bound, window_read
 from agentplane.app.testing.http2_proxy import Ingress
-from agentplane.app.testing.replication_source import SANDBOX, SESSION, ReplicationSource
+from agentplane.app.testing.replication_source import ENVIRONMENT, SESSION, ReplicationSource
 from agentplane.app.testing.session_browser import (
     BrowserApp,
     SessionBrowser,
@@ -179,7 +179,7 @@ async def review_session_browser(
 
 
 async def test_retained_volume_lifecycle_over_binary_connect(
-    browser_app: BrowserApp, page: Page, sandbox: EnvironmentCluster, gateway_service: DispatcherProcess
+    browser_app: BrowserApp, page: Page, environment: EnvironmentCluster, gateway_service: DispatcherProcess
 ) -> None:
     peer = gateway_service.environment_service
     async with grpc.aio.secure_channel(peer.target, peer.channel_credentials(APP_URI)) as channel:
@@ -227,13 +227,13 @@ async def test_retained_volume_lifecycle_over_binary_connect(
         assert (await result.json())["code"] == "unavailable"
         retry = row.get_by_role("button", name="Retry deleting volume")
         await expect(retry).to_be_visible()
-        core = k8s_client.CoreV1Api(sandbox.server.api)
-        claims = await core.list_namespaced_persistent_volume_claim(sandbox.namespace)
+        core = k8s_client.CoreV1Api(environment.server.api)
+        claims = await core.list_namespaced_persistent_volume_claim(environment.namespace)
         (claim,) = [item for item in claims.items if item.spec.storage_class_name == "test-storage"]
         assert claim.metadata.deletion_timestamp is not None
         assert claim.spec.storage_class_name == "test-storage"
         claim.metadata.finalizers.remove("kubernetes.io/pvc-protection")
-        await core.replace_namespaced_persistent_volume_claim(claim.metadata.name, sandbox.namespace, claim)
+        await core.replace_namespaced_persistent_volume_claim(claim.metadata.name, environment.namespace, claim)
 
         await retry.click()
         async with page.expect_response(prefix + "DeleteVolume") as retrying:
@@ -250,15 +250,15 @@ async def test_archived_session_page_survives_deleted_environment_and_reload(
     event_logs: SessionHistory,
     history: History,
     session_source: ReplicationSource,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     session_dispatcher: SessionDispatcherClient,
 ) -> None:
     page = review_view.page
-    session_id = await event_logs.seed(SANDBOX, SESSION)
-    await create_browser_session(session_dispatcher, session_id, session_source, sandbox)
+    session_id = await event_logs.seed(ENVIRONMENT, SESSION)
+    await create_browser_session(session_dispatcher, session_id, session_source, environment)
     await history.set_attached(session_id, session_source.attached)
     await history.record(session_id, session_source.entries)
-    await sandbox.remove_sandbox()
+    await environment.remove_environment()
     await store.rename(session_id, "Test archived session")
     async with browser_app as (app, ingress):
         await app.login(page)
@@ -308,7 +308,7 @@ async def _seed_navigation_sessions(
     history: History,
     store: SessionHTTP,
     session_dispatcher: SessionDispatcherClient,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     *,
     count: int,
 ) -> tuple[list[UUID], list[ReplicationSource]]:
@@ -319,7 +319,7 @@ async def _seed_navigation_sessions(
     sessions: list[UUID] = []
     sources: list[ReplicationSource] = []
     for number in range(count):
-        source = ReplicationSource(sandbox_uid=sandbox.uid)
+        source = ReplicationSource(environment_uid=environment.uid)
         source.attached.session_id = f"test-navigation-session-{number}"
         source.append(event_pb2.Event(harness_started=event_pb2.HarnessStarted(pid=123)))
         for index in range(130):
@@ -346,8 +346,8 @@ async def _seed_navigation_sessions(
                     item_completed=event_pb2.ItemCompleted(item_id=item_id, text=f"Session {number} message {index}")
                 )
             )
-        session = await event_logs.seed(SANDBOX, source.attached.session_id)
-        await create_browser_session(session_dispatcher, session, source, sandbox)
+        session = await event_logs.seed(ENVIRONMENT, source.attached.session_id)
+        await create_browser_session(session_dispatcher, session, source, environment)
         await history.set_attached(session, source.attached)
         await history.record(session, source.entries)
         await store.rename(session, f"Test navigation session {number}")
@@ -366,12 +366,12 @@ async def navigation(
     store: SessionHTTP,
     event_logs: SessionHistory,
     history: History,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     session_dispatcher: SessionDispatcherClient,
 ) -> AsyncIterator[Navigation]:
     """The seeded navigation sessions and their sources, with `page` logged in to the app's ingress."""
     sessions, sources = await _seed_navigation_sessions(
-        event_logs, history, store, session_dispatcher, sandbox, count=2
+        event_logs, history, store, session_dispatcher, environment, count=2
     )
     async with browser_app as (app, ingress):
         await app.login(page)
@@ -449,12 +449,12 @@ async def cached_session(
     store: SessionHTTP,
     event_logs: SessionHistory,
     history: History,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     session_dispatcher: SessionDispatcherClient,
 ) -> AsyncIterator[CachedSession]:
     """Open one session and wait for it to be saved through its tail."""
     (session_id,), (source,) = await _seed_navigation_sessions(
-        event_logs, history, store, session_dispatcher, sandbox, count=1
+        event_logs, history, store, session_dispatcher, environment, count=1
     )
     session = str(session_id)
     async with browser_app as (app, ingress):
@@ -651,14 +651,14 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
     event_logs: SessionHistory,
     history: History,
     history_service: GoHistoryService,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     gateway_service: DispatcherProcess,
-    sandbox_control: EnvironmentControlClient,
+    environment_control: EnvironmentControlClient,
     session_dispatcher: SessionDispatcherClient,
     tmp_path: Path,
 ) -> None:
     page = review_view.page
-    source = ReplicationSource(sandbox_uid=sandbox.uid)
+    source = ReplicationSource(environment_uid=environment.uid)
     source.attached.active_turn_id = "test-projected-turn"
     source.append(event_pb2.Event(harness_started=event_pb2.HarnessStarted(pid=123)))
     source.append(event_pb2.Event(turn_started=event_pb2.TurnStarted(turn_id="test-projected-turn")))
@@ -704,15 +704,15 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
     def followed_items() -> set[str]:
         return {item.item_id for following in follows(requests) for item in following.view.follow_items}
 
-    session = await event_logs.seed(SANDBOX, SESSION)
+    session = await event_logs.seed(ENVIRONMENT, SESSION)
     await store.rename(session, "Streamed session")
     async with (
-        scripted_runner(source, sandbox, gateway_service, sandbox_control, tmp_path),
+        scripted_runner(source, environment, gateway_service, environment_control, tmp_path),
         source.ingesting(history),
         browser_app as (app, ingress),
         asyncio.timeout(60),
     ):
-        await create_browser_session(session_dispatcher, session, source, sandbox)
+        await create_browser_session(session_dispatcher, session, source, environment)
         await accepted_session(session_dispatcher, session)
         await app.login(page)
         opened = await source.opened.get()
@@ -1002,7 +1002,7 @@ async def test_browser_replays_streams_and_reloads_one_exact_session(session_bro
     await expect(page.get_by_text(complete_text, exact=True)).to_have_count(1)
     await expect(page.get_by_role("img", name="Streaming", exact=True)).to_have_count(0)
     await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_disabled()
-    (session,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
+    (session,) = await session_browser.store.list_sessions(environment=ENVIRONMENT)
     assert await session_browser.event_logs.events(session.id, limit=100) == source.entries
 
 
@@ -1130,7 +1130,7 @@ async def test_sidebar_receives_rename_and_archive_from_another_app_replica(
         and request.headers.get("content-type") == "application/connect+proto"
         for request in requests
     ), "missing binary Connect request for WatchSessionMetadata"
-    (session,) = await store.list_sessions(sandbox=SANDBOX)
+    (session,) = await store.list_sessions(environment=ENVIRONMENT)
     await store.rename(session.id, "Test rename from another replica")
     await expect(sidebar.get_by_text("Test rename from another replica", exact=True)).to_be_visible()
     await expect(sidebar.get_by_text("Browser session", exact=True)).to_have_count(0)
@@ -1220,7 +1220,7 @@ async def test_archive_closes_session_and_historical_sessions_keep_archive_state
     assert session["status"].get("archived", False) is False
     assert session["status"]["admission"] == "ADMISSION_OPEN"
 
-    historical_id = await session_browser.event_logs.seed(SANDBOX, str(uuid4()))
+    historical_id = await session_browser.event_logs.seed(ENVIRONMENT, str(uuid4()))
     await session_browser.history.record(historical_id, source.entries, attached=source.attached)
     await session_browser.store.rename(historical_id, "Test historical session")
     archive_historical = await rpc(
@@ -1328,7 +1328,7 @@ async def test_failed_turn_preserves_confirmed_input_and_allows_another_turn(
     await expect(page.locator(".transcript-user-bubble .transcript-verbatim")).to_have_text(command.submit_input.text)
     await expect_input_confirmed(page)
     if raw:
-        (session,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
+        (session,) = await session_browser.store.list_sessions(environment=ENVIRONMENT)
         await expect_archived_events(session_browser.event_logs, session.id, source.entries)
         lifecycle = page.locator(f'[data-session-anchor="{failed.cursor}"]')
         await click_evidence(lifecycle)
@@ -1378,7 +1378,7 @@ async def test_failed_turn_preserves_confirmed_input_and_allows_another_turn(
     )
     await expect_input_confirmed(page)
     assert source.runner.commands.empty()
-    (session,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
+    (session,) = await session_browser.store.list_sessions(environment=ENVIRONMENT)
     archived = await session_browser.event_logs.events(session.id, limit=100)
     assert archived == source.entries
     assert [entry.event.command_admitted.command for entry in archived if entry.event.HasField("command_admitted")] == [
@@ -1546,13 +1546,13 @@ async def test_transferred_commands_show_unknown_and_queued_delivery_after_reloa
     review_session_browser: SessionBrowser,
     review_view: VisualPage,
     viewport_name: str,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     session_browser = review_session_browser
     page, source = session_browser.page, session_browser.source
     await session_browser.start_replay()
-    (session,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
+    (session,) = await session_browser.store.list_sessions(environment=ENVIRONMENT)
     attempted: asyncio.Queue[str] = asyncio.Queue()
     release = asyncio.Event()
     admit = source.runner.admit
@@ -1604,7 +1604,7 @@ async def test_transferred_commands_show_unknown_and_queued_delivery_after_reloa
         )
         # Restart across deletion so Dispatcher sees the removed Environment before it
         # can attempt delivery against an incarnation that is still stopping.
-        await gateway_service.restart(while_stopped=sandbox.remove_sandbox)
+        await gateway_service.restart(while_stopped=environment.remove_environment)
         await page.reload()
         for command_id, original in zip(ids, originals, strict=True):
             row = page.locator(f'[data-command-id="{command_id}"]')
@@ -1672,7 +1672,7 @@ async def test_reload_redelivers_an_unsaved_command_with_its_original_identity(s
     assert command.command_id
     assert command.submit_input.text == "Test input retained across an unsent request"
     await expect(page.get_by_role("button", name="Retry", exact=True)).to_be_enabled()
-    (session,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
+    (session,) = await session_browser.store.list_sessions(environment=ENVIRONMENT)
     assert await session_browser.event_logs.last_cursor(session.id) == 4
 
     async with page.expect_request(original.url) as redelivered:
@@ -1752,7 +1752,7 @@ async def test_streamed_admission_survives_a_lost_http_reply_and_reload(session_
             command = await source.runner.commands.get()
         assert response.status == 200
         assert dispatched_command_id(await response.body()) == command.command_id
-        (session,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
+        (session,) = await session_browser.store.list_sessions(environment=ENVIRONMENT)
         await expect_pending_message_bubble(page, command.submit_input.text)
         archived = await expect_archived_events(session_browser.event_logs, session.id, source.entries)
         (admission,) = (entry for entry in archived if entry.event.command_admitted.command == command)
@@ -1788,7 +1788,7 @@ async def test_lost_runner_receipt_reconciles_from_session_without_retry(session
         original = await source.runner.commands.get()
     assert receipt.status == 200
     assert dispatched_command_id(await receipt.body()) == original.command_id
-    (session,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
+    (session,) = await session_browser.store.list_sessions(environment=ENVIRONMENT)
     archived = await expect_archived_events(session_browser.event_logs, session.id, source.entries)
     (admission,) = (entry for entry in archived if entry.event.command_admitted.command == original)
     await expect_pending_message_bubble(page, original.submit_input.text)
@@ -1836,7 +1836,7 @@ async def test_unconfirmed_command_retries_with_same_identity_then_reconciles(se
         async with asyncio.timeout(15):
             assert await source.runner.commands.get() == original
         await expect_pending_message_bubble(page, original.submit_input.text)
-        (session,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
+        (session,) = await session_browser.store.list_sessions(environment=ENVIRONMENT)
         archived = await expect_archived_events(session_browser.event_logs, session.id, source.entries)
         assert any(
             entry.event.HasField("command_admitted") and entry.event.command_admitted.command == original
@@ -1888,7 +1888,7 @@ async def test_unobserved_committed_admission_reconciles_once_after_reload(sessi
         assert dispatched_command_id(await response.body()) == command.command_id
         admission = source.entries[4]
         assert admission.event.command_admitted.command == command
-        (session,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
+        (session,) = await session_browser.store.list_sessions(environment=ENVIRONMENT)
         assert await session_browser.event_logs.events(session.id, limit=100) == source.entries
 
         async with page.expect_event("requestfailed", predicate=lambda request: request.url == response.url):
@@ -1952,7 +1952,7 @@ async def test_http_admission_ahead_of_replay_does_not_skip_earlier_events(sessi
     assert response.status == 200
     assert dispatched_command_id(await response.body()) == command.command_id
     assert source.entries[6].event.command_admitted.command == command
-    (session,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
+    (session,) = await session_browser.store.list_sessions(environment=ENVIRONMENT)
     await expect_archived_events(session_browser.event_logs, session.id, source.entries)
 
     pending = page.get_by_role("region", name="Input messages")
@@ -2081,7 +2081,7 @@ async def test_history_reconnects_unconfirmed_command_without_reloading(session_
             assert await document.evaluate("original => original === document")
             assert len(submissions) == 1
             assert source.runner.commands.empty()
-            (session,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
+            (session,) = await session_browser.store.list_sessions(environment=ENVIRONMENT)
             await expect_archived_events(session_browser.event_logs, session.id, source.entries)
     finally:
         await document.dispose()
@@ -2173,7 +2173,7 @@ async def test_ahead_snapshot_is_not_a_session_view_or_effective_model(session_b
     await expect(page.get_by_role("button", name="Send", exact=True)).to_be_disabled()
     await expect(page.locator('[aria-label="Interrupt"]:enabled')).to_have_count(0)
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(0)
-    (session,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
+    (session,) = await session_browser.store.list_sessions(environment=ENVIRONMENT)
     assert await session_browser.event_logs.last_cursor(session.id) == 0
 
     await session_browser.start_replay()
@@ -2207,7 +2207,7 @@ async def test_an_unfoldable_suffix_stops_browser_without_replacing_verified_his
     await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_disabled()
     await expect(message_composer(page)).to_be_enabled()
     await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_disabled()
-    (session,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
+    (session,) = await session_browser.store.list_sessions(environment=ENVIRONMENT)
     assert (await session_browser.event_logs.events(session.id, limit=100))[-1] == rejected
 
 

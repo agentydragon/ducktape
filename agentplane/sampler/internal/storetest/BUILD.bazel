@@ -7,6 +7,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest",
     visibility = ["//agentplane/sampler:__subpackages__"],
     deps = [
+        "//agentplane/net/peertls",
         "//agentplane/proto:command_go_proto",
         "//agentplane/sampler/internal/sessionconfig",
         "//agentplane/sampler/internal/sessionstore",

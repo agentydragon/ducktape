@@ -30,7 +30,7 @@ def _polling(seconds: float) -> AsyncRetrying:
 
 
 async def a_preset_launches_an_initialized_editable_codex_session(
-    client: Client, dispatcher: SessionDispatcherClient, sandbox: Environments, scripted: ScriptedUpstream
+    client: Client, dispatcher: SessionDispatcherClient, environments: Environments, scripted: ScriptedUpstream
 ) -> None:
     with tracer.start_as_current_span(
         "system_test.launch_preset.resolve", record_exception=False, set_status_on_exception=False
@@ -40,7 +40,7 @@ async def a_preset_launches_an_initialized_editable_codex_session(
         session_preset = presets.session_presets[preset.session_preset]
     assert session_preset.harness == session_pb2.HARNESS_CODEX
 
-    view = await sandbox(
+    view = await environments(
         "systest-test-preset",
         template=preset.template,
         preset=launch_preset.ENVIRONMENT_PRESET,

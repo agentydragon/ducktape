@@ -62,7 +62,7 @@ func TestSVIDKeepsTheFirstWriterIdentityGate(t *testing.T) {
 	if got := pushHandlers.Load(); got != 0 {
 		t.Fatalf("mixed credentials reached Push handler %d times", got)
 	}
-	// The established SVID call retains its admitted writer through Sandbox deletion and final seal.
+	// The established SVID call retains its admitted writer through Environment deletion and final seal.
 	admitted := firstIngress.open(t, "")
 	admitted.send(append([]*session_ingresspb.PushRequest{announce(session, 0, "")}, entries(1)...)...)
 	admitted.acknowledged(1, false)
@@ -109,12 +109,12 @@ func TestSVIDKeepsTheFirstWriterIdentityGate(t *testing.T) {
 		t.Fatalf("revoked stream committed %v", got)
 	}
 
-	// Removing the Sandbox, and with it its record, also revokes an established stream before it
+	// Removing the Environment, and with it its record, also revokes an established stream before it
 	// can write a seal.
 	first.Revoke(t)
 	sealRevocation.send(sealed(1, first.Principal.PodUID))
 	if code := sealRevocation.refused(); code != codes.Unauthenticated {
-		t.Fatalf("removed Sandbox established seal: %v", code)
+		t.Fatalf("removed Environment established seal: %v", code)
 	}
 	page, err := service.History.ReadPage(t.Context(), sealRevocationSession, 0, 10)
 	if err != nil {
@@ -168,9 +168,9 @@ func readsAs(t *testing.T, history *storage.Store, identity auth.Identity, sessi
 func TestEnvironmentRuntimeWritesAsItsIdentityPinnedToItsEnvironment(t *testing.T) {
 	namespace := "history-identity-" + uuid.NewString()
 	policy := defaultPolicyOf(t)
-	first := workloadauthtesting.NewWorkload(t, kube, policy, namespace, "test-first-sandbox")
-	sibling := workloadauthtesting.NewWorkloadForIdentity(t, kube, policy, namespace, "test-sibling-sandbox", first.Identity)
-	other := workloadauthtesting.NewWorkload(t, kube, policy, namespace, "test-other-sandbox")
+	first := workloadauthtesting.NewWorkload(t, kube, policy, namespace, "test-first-environment")
+	sibling := workloadauthtesting.NewWorkloadForIdentity(t, kube, policy, namespace, "test-sibling-environment", first.Identity)
+	other := workloadauthtesting.NewWorkload(t, kube, policy, namespace, "test-other-environment")
 
 	service, _ := newService(t, testSilenceLimit)
 	connect := serveSVIDIngress(t, service, namespace, policy)
@@ -183,8 +183,8 @@ func TestEnvironmentRuntimeWritesAsItsIdentityPinnedToItsEnvironment(t *testing.
 		t.Fatal("an Identity-run Session reads by exactly its execution Identity")
 	}
 	for name, workload := range map[string]workloadauthtesting.Workload{
-		"the same Identity in another Sandbox": sibling,
-		"another Identity":                     other,
+		"the same Identity in another Environment": sibling,
+		"another Identity":                         other,
 	} {
 		refused := connect(workload.URI).open(t, "")
 		refused.send(announce(session, 1, ""))
@@ -210,11 +210,11 @@ func TestEnvironmentRuntimeWritesAsItsIdentityPinnedToItsEnvironment(t *testing.
 	first.Revoke(t)
 	policy.DeleteOutOfBandAndWait(t, first.Identity)
 	if !readsAs(t, service.History, first.Identity, session) {
-		t.Fatal("a retained Session stopped reading once its Sandbox and Identity were deleted")
+		t.Fatal("a retained Session stopped reading once its Environment and Identity were deleted")
 	}
 	successor := policy.CreateIdentityAndWait(t, first.Identity.Name)
-	recreated := workloadauthtesting.NewWorkloadForIdentity(t, kube, policy, namespace, "test-recreated-sandbox", successor)
-	// The view has the successor, so the recreated Sandbox's credential is authenticated and is no writer of the
+	recreated := workloadauthtesting.NewWorkloadForIdentity(t, kube, policy, namespace, "test-recreated-environment", successor)
+	// The view has the successor, so the recreated Environment's credential is authenticated and is no writer of the
 	// predecessor's Session.
 	refused := connect(recreated.URI).open(t, "")
 	refused.send(announce(session, 1, ""))

@@ -114,10 +114,10 @@ it("preserves unknown protobuf fields through a visual RPC in both directions", 
       fetch: (input, init) => route.handle(new Request(input, init)),
     })
   );
-  const request = create(GetSessionMetadataRequestSchema, { sessionId: "test-thread" });
+  const request = create(GetSessionMetadataRequestSchema, { sessionId: "test-session" });
   request.$unknown = [{ no: 100, wireType: WireType.Varint, data: new Uint8Array([42]) }];
   const response = await client.getSessionMetadata(request);
-  expect(response.metadata?.sessionId).toBe("test-thread");
+  expect(response.metadata?.sessionId).toBe("test-session");
   expect(response.$unknown).toEqual(request.$unknown);
 });
 

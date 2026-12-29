@@ -15,7 +15,7 @@ export function testEntity(
   overrides: MessageInitShape<typeof SessionViewEntitySchema> = {}
 ): SessionViewEntity {
   return create(SessionViewEntitySchema, {
-    sessionId: "test-thread",
+    sessionId: "test-session",
     projectionEpoch: "test-epoch",
     entityId: `test-entity-${cursor}`,
     entityIndex: BigInt(cursor),

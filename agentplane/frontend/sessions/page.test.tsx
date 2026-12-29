@@ -88,7 +88,7 @@ import {
   observedHostedSession,
   reference,
   serving,
-  THREAD,
+  SESSION,
   sessionPageState,
   sessionListFixture,
   toggle,
@@ -102,7 +102,7 @@ import { sessionListWatchRoutes } from "./testing/session_list_watch_routes";
 const COMMAND_TARGET = { environmentUid: "20000000-0000-4000-8000-000000000001" };
 
 function dispatchFixture(fields: MessageInitShape<typeof DispatchSchema>): Dispatch {
-  return create(DispatchSchema, { sessionId: THREAD.metadata.sessionId, ...fields });
+  return create(DispatchSchema, { sessionId: SESSION.metadata.sessionId, ...fields });
 }
 
 type SessionListItem = InventoryModule.SessionListItem;
@@ -136,8 +136,8 @@ function inventoryEnvironment(scenario: "ready" | "suspended" = "ready", wakeOnS
   const uid = "20000000-0000-4000-8000-000000000001";
   const environment =
     scenario === "ready"
-      ? readyEnvironment(THREAD.summary.environmentName!, uid)
-      : suspendedEnvironment(THREAD.summary.environmentName!, uid);
+      ? readyEnvironment(SESSION.summary.environmentName!, uid)
+      : suspendedEnvironment(SESSION.summary.environmentName!, uid);
   environment.identityName = "composer-test-identity";
   environment.identityUid = "00000000-0000-4000-8000-000000000003";
   if (environment.kubernetesDiagnostics?.pod) environment.kubernetesDiagnostics.pod.uid = "test-pod-1";
@@ -198,12 +198,12 @@ let receiptBatchRequests: Array<{ commandIds?: string[]; sessionId?: string }>;
 function sharedSessionView(): SessionListItem {
   const sharedSummary = sharedSession.summary;
   const attachedOverride =
-    sharedSummary && Object.hasOwn(sharedSummary, "attached") ? sharedSummary.attached : THREAD.summary.attached;
-  const attached = attachedOverride === undefined ? undefined : { ...THREAD.summary.attached, ...attachedOverride };
+    sharedSummary && Object.hasOwn(sharedSummary, "attached") ? sharedSummary.attached : SESSION.summary.attached;
+  const attached = attachedOverride === undefined ? undefined : { ...SESSION.summary.attached, ...attachedOverride };
   return sessionListFixture({
-    metadata: { ...THREAD.metadata, ...sharedSession.metadata },
+    metadata: { ...SESSION.metadata, ...sharedSession.metadata },
     summary: {
-      ...THREAD.summary,
+      ...SESSION.summary,
       ...sharedSummary,
       feedStatus: sharedSummary?.feedStatus ?? sharedFeed,
       attached,
@@ -212,8 +212,8 @@ function sharedSessionView(): SessionListItem {
   });
 }
 
-function dispatcherSnapshotThreads(): SessionListItem[] {
-  const candidates = sessionRows ?? [THREAD, sharedSessionView()];
+function dispatcherSnapshotSessions(): SessionListItem[] {
+  const candidates = sessionRows ?? [SESSION, sharedSessionView()];
   const unique = new Map(candidates.map((sessionItem) => [sessionItem.metadata.sessionId, sessionItem]));
   return [...unique.values()];
 }
@@ -238,7 +238,7 @@ beforeEach(async () => {
   document.head.append(favicon);
   localStorage.clear();
   vi.stubGlobal("indexedDB", new IDBFactory());
-  await restoredStore(THREAD.metadata.sessionId);
+  await restoredStore(SESSION.metadata.sessionId);
   commits.length = 0;
   const start = IDBDatabase.prototype.transaction;
   vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(function (
@@ -306,7 +306,7 @@ beforeEach(async () => {
     if (!inventoryFresh || inventoryDrops) watch.drop();
   });
   const sessionWatches = sessionListWatchRoutes(() => sessionRows ?? [sharedSessionView()], {
-    sessions: dispatcherSnapshotThreads,
+    sessions: dispatcherSnapshotSessions,
     historical: () => sessionRows ?? [],
   });
   const dispatchRoute = rpcWatchRoute(SessionDispatcherService.method.watchDispatches, (watch) => {
@@ -342,7 +342,7 @@ beforeEach(async () => {
       rpcRoute(SessionDispatcherService.method.listSubscriptions, () => ({ subscriptions: [] })),
       rpcRoute(SessionDispatcherService.method.batchGetDispatches, (request) => {
         receiptBatchRequests.push(request);
-        const sessionId = request.sessionId || THREAD.metadata.sessionId;
+        const sessionId = request.sessionId || SESSION.metadata.sessionId;
         const results = request.commandIds.map((commandId) => {
           const found = selectedReceipts.find((row) => row.commandId === commandId);
           if (!found)
@@ -378,7 +378,7 @@ it("offers a Grafana trace link from the Session menu when configured", async ()
   expect(new URL((link as HTMLAnchorElement).href).searchParams.get("panes")).toContain("span.session.id");
 });
 
-it("offers an Environment-scoped Langfuse link from the active Thread menu", async () => {
+it("offers an Environment-scoped Langfuse link from the active Session menu", async () => {
   const link = menuItem(await sessionMenuItems(), "Identity LLM traces Langfuse");
   expect(link).toBeInstanceOf(HTMLAnchorElement);
   const url = new URL((link as HTMLAnchorElement).href);
@@ -424,7 +424,7 @@ it("resolves a UID-only central Environment in More and keeps its Langfuse link 
   expect(link).toBeInstanceOf(HTMLAnchorElement);
   expect(new URL((link as HTMLAnchorElement).href).searchParams.get("filter")).toBe(
     "metadata;stringObject;attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id;=;" +
-      THREAD.metadata.sessionId
+      SESSION.metadata.sessionId
   );
 });
 
@@ -469,7 +469,7 @@ function page(
   state: SessionHistoryState = sessionPageState(),
   {
     mountKey,
-    sessionId = THREAD.metadata.sessionId,
+    sessionId = SESSION.metadata.sessionId,
     afterSessionsSnapshot = false,
   }: {
     mountKey?: string;
@@ -675,7 +675,7 @@ it("explains every runner blocker and links sessions outside the loaded Session 
     changedEnvironment(autosuspendEnvironment(null), {
       observedState: {
         autosuspendBlockers: [
-          create(AutosuspendBlockerSchema, { reason: "ActiveTurn", sessionId: THREAD.metadata.sessionId }),
+          create(AutosuspendBlockerSchema, { reason: "ActiveTurn", sessionId: SESSION.metadata.sessionId }),
           create(AutosuspendBlockerSchema, { reason: "PendingCommand", sessionId: unlistedSession }),
           create(AutosuspendBlockerSchema, { reason: "Setup", sessionId: unlistedSession }),
           create(AutosuspendBlockerSchema, { reason: "Activation", sessionId: unlistedSession }),
@@ -695,8 +695,8 @@ it("explains every runner blocker and links sessions outside the loaded Session 
   expect(details?.textContent).toContain("Setup running");
   expect(details?.textContent).toContain("Session starting");
   expect(details?.textContent).toContain("Command being admitted");
-  expect(details?.querySelector(`a[href="/sessions/${THREAD.metadata.sessionId}"]`)?.textContent).toBe(
-    THREAD.metadata.name
+  expect(details?.querySelector(`a[href="/sessions/${SESSION.metadata.sessionId}"]`)?.textContent).toBe(
+    SESSION.metadata.name
   );
   expect(details?.querySelector(`a[href="/sessions/${unlistedSession}"]`)?.textContent).toBe("Session 00000000");
   expect(inventoryWatches).toHaveLength(inventories);
@@ -707,14 +707,14 @@ it.each([null, "2026-01-01T12:12:00Z"])(
   "links the busy sibling from an idle Session even with a retained deadline (%s)",
   async (deadline) => {
     const sibling = sessionListFixture({
-      metadata: { ...THREAD.metadata, sessionId: "00000000-0000-4000-8000-000000000098", name: "Busy sibling" },
-      summary: THREAD.summary,
+      metadata: { ...SESSION.metadata, sessionId: "00000000-0000-4000-8000-000000000098", name: "Busy sibling" },
+      summary: SESSION.summary,
       session: observedHostedSession("00000000-0000-4000-8000-000000000098", { activeTurnId: "sibling-turn" }),
     });
     const active = sessionListFixture({
-      metadata: THREAD.metadata,
-      summary: { ...THREAD.summary, feedStatus: FeedStatus.ENDED, attached: { harnessState: HarnessState.STOPPED } },
-      session: observedHostedSession(THREAD.metadata.sessionId, { activeTurnId: "current-turn" }),
+      metadata: SESSION.metadata,
+      summary: { ...SESSION.summary, feedStatus: FeedStatus.ENDED, attached: { harnessState: HarnessState.STOPPED } },
+      session: observedHostedSession(SESSION.metadata.sessionId, { activeTurnId: "current-turn" }),
     });
     sessionRows = [active, sibling];
     sharedFeed = FeedStatus.ENDED;
@@ -722,7 +722,7 @@ it.each([null, "2026-01-01T12:12:00Z"])(
       changedEnvironment(autosuspendEnvironment(deadline), {
         observedState: {
           autosuspendBlockers: [
-            create(AutosuspendBlockerSchema, { reason: "ActiveTurn", sessionId: THREAD.metadata.sessionId }),
+            create(AutosuspendBlockerSchema, { reason: "ActiveTurn", sessionId: SESSION.metadata.sessionId }),
             create(AutosuspendBlockerSchema, { reason: "ActiveTurn", sessionId: sibling.metadata.sessionId }),
           ],
         },
@@ -741,12 +741,12 @@ it("shows the current session's busy reason instead of a retained deadline", asy
     changedEnvironment(autosuspendEnvironment("2026-01-01T12:12:00Z"), {
       observedState: {
         autosuspendBlockers: [
-          create(AutosuspendBlockerSchema, { reason: "ActiveTurn", sessionId: THREAD.metadata.sessionId }),
+          create(AutosuspendBlockerSchema, { reason: "ActiveTurn", sessionId: SESSION.metadata.sessionId }),
         ],
       },
     }),
   ];
-  sharedSession = { session: observedHostedSession(THREAD.metadata.sessionId, { activeTurnId: "current-turn" }) };
+  sharedSession = { session: observedHostedSession(SESSION.metadata.sessionId, { activeTurnId: "current-turn" }) };
   const hint = (await render()).querySelector(".agentplane-composer-autosuspend");
   expect(hint?.textContent).toBe("Autosuspend waiting: Turn running");
   expect(hint?.querySelector("a")).toBeNull();
@@ -764,7 +764,7 @@ it.each([
       },
       observedState: {
         autosuspendBlockers: [
-          create(AutosuspendBlockerSchema, { reason: "ActiveTurn", sessionId: THREAD.metadata.sessionId }),
+          create(AutosuspendBlockerSchema, { reason: "ActiveTurn", sessionId: SESSION.metadata.sessionId }),
         ],
       },
     }),
@@ -866,19 +866,19 @@ function stoppedSession(): SessionHistoryState {
 function sessionDuringSetup(): typeof sharedSession {
   return {
     summary: { attached: { setupState: SetupState.SUCCEEDED, harnessState: HarnessState.RUNNING } },
-    session: observedHostedSession(THREAD.metadata.sessionId, {
+    session: observedHostedSession(SESSION.metadata.sessionId, {
       setup: SetupState.RUNNING,
       harnessState: HarnessAttachment_State.DETACHED,
     }),
   };
 }
 
-function renderSuspendedThread({ wakeOnSend }: { wakeOnSend: boolean }): Promise<HTMLDivElement> {
+function renderSuspendedSession({ wakeOnSend }: { wakeOnSend: boolean }): Promise<HTMLDivElement> {
   environments = [
     changedEnvironment(inventoryEnvironment("suspended", wakeOnSend), { observedState: { suspendedBy: "Requested" } }),
   ];
   sharedSession = {
-    session: environmentDownSession(THREAD.metadata.sessionId),
+    session: environmentDownSession(SESSION.metadata.sessionId),
     summary: {
       feedStatus: FeedStatus.ENDED,
       attached: {
@@ -892,7 +892,7 @@ function renderSuspendedThread({ wakeOnSend }: { wakeOnSend: boolean }): Promise
 }
 
 it("queues a message through the Dispatcher for a fresh suspended Environment with wake-on-message", async () => {
-  const container = await renderSuspendedThread({ wakeOnSend: true });
+  const container = await renderSuspendedSession({ wakeOnSend: true });
   const field = composer(container);
   expect(field.disabled).toBe(false);
   expect(button(container, "Send").disabled).toBe(true);
@@ -906,13 +906,13 @@ it("queues a message through the Dispatcher for a fresh suspended Environment wi
   await press(field, {});
 
   expect(field.value).toBe("");
-  expect(vi.mocked(submitInput).mock.calls[0]?.[0]).toBe(THREAD.metadata.sessionId);
+  expect(vi.mocked(submitInput).mock.calls[0]?.[0]).toBe(SESSION.metadata.sessionId);
   expect(sentOperations()).toMatchObject([{ case: "submitInput", value: { text: "Continue after resume" } }]);
 });
 
 it("allows drafting and offers resume for a fresh suspended Environment without wake-on-message", async () => {
   vi.mocked(resumeEnvironment).mockResolvedValue(undefined);
-  const container = await renderSuspendedThread({ wakeOnSend: false });
+  const container = await renderSuspendedSession({ wakeOnSend: false });
   const field = composer(container);
   expect(field.disabled).toBe(false);
   expect(field.placeholder).toBe(
@@ -925,7 +925,7 @@ it("allows drafting and offers resume for a fresh suspended Environment without 
   expect(resume).toBeDefined();
   await act(async () => resume?.click());
   expect(resumeEnvironment).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ name: THREAD.summary.environmentName!, uid: "20000000-0000-4000-8000-000000000001" })
+    expect.objectContaining({ name: SESSION.summary.environmentName!, uid: "20000000-0000-4000-8000-000000000001" })
   );
 });
 
@@ -936,7 +936,7 @@ async function expectDraftRetained(container: HTMLDivElement): Promise<void> {
   await type(field, draft);
   await press(field, {});
   expect(composer(container).value).toBe(draft);
-  expect((await restoredStore(THREAD.metadata.sessionId)).getSnapshot().commands).toEqual([]);
+  expect((await restoredStore(SESSION.metadata.sessionId)).getSnapshot().commands).toEqual([]);
 }
 
 it.each([SetupState.FAILED, SetupState.INTERRUPTED])(
@@ -944,7 +944,7 @@ it.each([SetupState.FAILED, SetupState.INTERRUPTED])(
   async (setupState) => {
     environments = [inventoryEnvironment("ready", true)];
     sharedSession = {
-      session: observedHostedSession(THREAD.metadata.sessionId, {
+      session: observedHostedSession(SESSION.metadata.sessionId, {
         setup: setupState,
         harnessState: HarnessAttachment_State.DETACHED,
       }),
@@ -972,7 +972,7 @@ it.each<[string, Inventory, boolean]>([
   expect(submitInput).not.toHaveBeenCalled();
 });
 
-it("blocks sending on an archived Thread when its suspended Environment would wake on message", async () => {
+it("blocks sending on an archived Session when its suspended Environment would wake on message", async () => {
   environments = [inventoryEnvironment("suspended", true)];
   sharedSession = { metadata: { archived: true } };
   await expectDraftRetained(await render());
@@ -1021,7 +1021,7 @@ it.each([
           launchOutcome: LaunchOutcome.PENDING,
         },
       },
-      session: observedHostedSession(THREAD.metadata.sessionId, { harnessState: HarnessAttachment_State.DETACHED }),
+      session: observedHostedSession(SESSION.metadata.sessionId, { harnessState: HarnessAttachment_State.DETACHED }),
     },
   ],
   [
@@ -1035,7 +1035,7 @@ it.each([
           launchOutcome: LaunchOutcome.STARTED,
         },
       },
-      session: observedHostedSession(THREAD.metadata.sessionId, { harnessState: HarnessAttachment_State.DETACHED }),
+      session: observedHostedSession(SESSION.metadata.sessionId, { harnessState: HarnessAttachment_State.DETACHED }),
     },
   ],
 ] as const)("sends input to %s without an explicit resume action", async (_name, snapshot) => {
@@ -1049,7 +1049,7 @@ it.each([
   await type(composer(container), "Wake for this message");
   await press(composer(container), {});
   expect(sentOperations()).toMatchObject([{ case: "submitInput", value: { text: "Wake for this message" } }]);
-  expect(vi.mocked(submitInput).mock.calls[0]?.[0]).toBe(THREAD.metadata.sessionId);
+  expect(vi.mocked(submitInput).mock.calls[0]?.[0]).toBe(SESSION.metadata.sessionId);
 });
 
 it("queues input while one-shot setup runs", async () => {
@@ -1062,7 +1062,7 @@ it("queues input while one-shot setup runs", async () => {
 });
 
 it.each([
-  ["a failed Thread operation", sessionPageState({ rows: [viewState({ status: SessionViewFeedStatus.FAILED })] })],
+  ["a failed Session operation", sessionPageState({ rows: [viewState({ status: SessionViewFeedStatus.FAILED })] })],
   ["failed Session synchronization", sessionPageState({ windowError: "shape unavailable" })],
 ] as const)("allows drafting but blocks sending during %s", async (_label, state) => {
   await expectDraftRetained(await render(state));
@@ -1071,14 +1071,14 @@ it.each([
 
 it("shows the Session id in the More menu, not inline once a name is set", async () => {
   const container = await render();
-  expect(document.body.textContent).not.toContain(THREAD.metadata.sessionId);
+  expect(document.body.textContent).not.toContain(SESSION.metadata.sessionId);
   await act(async () => button(container, "More").click());
-  expect(document.body.textContent).toContain(THREAD.metadata.sessionId);
+  expect(document.body.textContent).toContain(SESSION.metadata.sessionId);
 });
 
-it("shows a historical Thread as read only and hides live Session controls", async () => {
+it("shows a historical Session as read only and hides live Session controls", async () => {
   const historical = sessionListFixture({
-    metadata: { sessionId: THREAD.metadata.sessionId, name: "Retained Session" },
+    metadata: { sessionId: SESSION.metadata.sessionId, name: "Retained Session" },
     summary: { environment: undefined },
     session: undefined,
     historical: true,
@@ -1105,7 +1105,7 @@ it("lists the Session's Environment and harness in the More menu", async () => {
   const container = await render();
   await act(async () => button(container, "More").click());
   const menu = document.querySelector('[role="menu"]');
-  expect(menu?.textContent).toContain(THREAD.summary.environmentName!);
+  expect(menu?.textContent).toContain(SESSION.summary.environmentName!);
   expect(menu?.textContent).toContain("Claude");
 });
 
@@ -1139,7 +1139,7 @@ it("reads the Environment for the topbar and the composer from the one inventory
   environments = [
     changedEnvironment(inventoryEnvironment("suspended", true), { observedState: { suspendedBy: "Requested" } }),
   ];
-  sharedSession = { session: environmentDownSession(THREAD.metadata.sessionId) };
+  sharedSession = { session: environmentDownSession(SESSION.metadata.sessionId) };
   const { container, title } = await mountWithTopbar(page());
   const indicator = title.querySelector(".agentplane-session-status-indicator");
   expect(indicator?.getAttribute("data-status")).toBe("suspended");
@@ -1153,7 +1153,7 @@ it.each<["Idle" | "Requested", string]>([
   "says an Environment suspended by %s was suspended %s, in the indicator and composer",
   async (suspendedBy, reason) => {
     environments = [changedEnvironment(inventoryEnvironment("suspended"), { observedState: { suspendedBy } })];
-    sharedSession = { session: environmentDownSession(THREAD.metadata.sessionId) };
+    sharedSession = { session: environmentDownSession(SESSION.metadata.sessionId) };
     const container = await render();
     expect(container.querySelector(".agentplane-session-status-indicator")?.getAttribute("aria-label")).toBe(
       "Environment suspended"
@@ -1170,7 +1170,7 @@ it("offers to resume a suspended Environment, and only from a current inventory"
   const button = buttonIn(container, "Resume Environment");
   await act(async () => button?.click());
   expect(resumeEnvironment).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ name: THREAD.summary.environmentName!, uid: "20000000-0000-4000-8000-000000000001" })
+    expect.objectContaining({ name: SESSION.summary.environmentName!, uid: "20000000-0000-4000-8000-000000000001" })
   );
 });
 
@@ -1283,13 +1283,13 @@ it("does not call a failed Pod an Environment that is starting", async () => {
 it("shows the Dispatcher's active turn when History reports the runner stopped", async () => {
   sessionRows = [
     sessionListFixture({
-      metadata: THREAD.metadata,
+      metadata: SESSION.metadata,
       summary: {
-        ...THREAD.summary,
+        ...SESSION.summary,
         feedStatus: FeedStatus.ENDED,
         attached: { harnessState: HarnessState.STOPPED, activeTurnId: "" },
       },
-      session: observedHostedSession(THREAD.metadata.sessionId, { activeTurnId: "turn-1" }),
+      session: observedHostedSession(SESSION.metadata.sessionId, { activeTurnId: "turn-1" }),
     }),
   ];
   const indicator = (await render()).querySelector(".agentplane-session-status-indicator");
@@ -1317,7 +1317,7 @@ function matching(text: string | RegExp): unknown {
 
 it("keeps one environment inventory stream mounted across Session route remounts", async () => {
   const view = await mountWithTopbar(page());
-  await view.rerender(page(sessionPageState(), { mountKey: "next-thread" }));
+  await view.rerender(page(sessionPageState(), { mountKey: "next-session" }));
 
   expect(inventoryWatches).toHaveLength(1);
 });
@@ -1334,7 +1334,7 @@ it("fetches Session metadata when it is absent from the live snapshot", async ()
 
   const container = await renderAfterSessionsSnapshot();
 
-  expect(getSessionListItem).toHaveBeenCalledExactlyOnceWith(THREAD.metadata.sessionId);
+  expect(getSessionListItem).toHaveBeenCalledExactlyOnceWith(SESSION.metadata.sessionId);
   expect(container.querySelector("textarea")).not.toBeNull();
 });
 
@@ -1347,7 +1347,7 @@ it.each([
     sharedSession = {
       summary: { environment: undefined, attached: undefined },
       session: {
-        sessionId: THREAD.metadata.sessionId,
+        sessionId: SESSION.metadata.sessionId,
         placement: {
           kind: {
             case: "centralSamplerV1",
@@ -1378,7 +1378,7 @@ it.each([
   sharedSession = {
     summary: { projectionEpoch: "retained-epoch" },
     session: {
-      sessionId: THREAD.metadata.sessionId,
+      sessionId: SESSION.metadata.sessionId,
       status: {
         materialization,
         reason: "invalid model",
@@ -1527,7 +1527,7 @@ function admission(value: Command): EventEntry {
   });
 }
 
-async function admit(_threadId: string, commandId: string, text: string): Promise<Dispatch> {
+async function admit(_sessionId: string, commandId: string, text: string): Promise<Dispatch> {
   const command = create(CommandSchema, {
     commandId,
     operation: { case: "submitInput", value: { text } },
@@ -1576,7 +1576,7 @@ function retry(container: HTMLDivElement, commandId: string): HTMLButtonElement 
 }
 
 it("does not send a retained command whose admission it already holds", async () => {
-  const store = await restoredStore(THREAD.metadata.sessionId);
+  const store = await restoredStore(SESSION.metadata.sessionId);
   const command = message("retained-admitted");
   await store.remember(command);
   await store.acknowledgeDispatch(
@@ -1611,7 +1611,7 @@ it.each([
   ],
 ])("shows a queued Dispatcher receipt for %s without offering a retry", async (reason, expectedLabel) => {
   const queued = message("queued-by-dispatcher");
-  await (await restoredStore(THREAD.metadata.sessionId)).remember(queued);
+  await (await restoredStore(SESSION.metadata.sessionId)).remember(queued);
   vi.mocked(submitInput).mockResolvedValue(
     dispatchFixture({
       commandId: queued.commandId,
@@ -1634,7 +1634,7 @@ it.each([
 
 it("shows the cause when a send-triggered Environment wake misses its deadline", async () => {
   const failed = message("wake-deadline");
-  await (await restoredStore(THREAD.metadata.sessionId)).remember(failed);
+  await (await restoredStore(SESSION.metadata.sessionId)).remember(failed);
   const reason = "wake_deadline_expired: Ready=False/Unschedulable: 0/2 nodes are available: PVC is not bound";
   const dispatch = dispatchFixture({
     commandId: failed.commandId,
@@ -1658,7 +1658,7 @@ it("shows the cause when a send-triggered Environment wake misses its deadline",
 
 it("shows a runner's refusal at runner admission, apart from delivery failures", async () => {
   const refused = message("runner-refused");
-  await (await restoredStore(THREAD.metadata.sessionId)).remember(refused);
+  await (await restoredStore(SESSION.metadata.sessionId)).remember(refused);
   const reason = "runner FailedPrecondition: session is blocked";
   vi.mocked(submitInput).mockResolvedValue(
     dispatchFixture({
@@ -1732,7 +1732,7 @@ function selectedWorksetWatch(
 ): Promise<ServedRpcWatch<typeof SessionDispatcherService.method.watchDispatches>> {
   return vi.waitFor(() => {
     const watch = dispatchWatches.find(
-      ({ request, signal }) => request.worksetSessionId === THREAD.metadata.sessionId && !signal.aborted
+      ({ request, signal }) => request.worksetSessionId === SESSION.metadata.sessionId && !signal.aborted
     );
     if (!watch || watch === previous) throw new Error("No Session workset watch");
     return watch;
@@ -1754,7 +1754,7 @@ it("shows Dispatcher delivery before History materializes and keeps one watch wh
     watch.send(
       worksetFrame({
         workset: {
-          sessionId: THREAD.metadata.sessionId,
+          sessionId: SESSION.metadata.sessionId,
           active: [
             {
               commandId: "pre-history",
@@ -1779,7 +1779,7 @@ it("discards the old workset when a Session becomes unavailable and is selected 
     const view = useDispatchWorkset(sessionId);
     return <span>{view.snapshot?.recentIssues[0]?.reason ?? "no current workset"}</span>;
   }
-  const { container, rerender } = await mountReact(<WorksetProbe sessionId={THREAD.metadata.sessionId} />);
+  const { container, rerender } = await mountReact(<WorksetProbe sessionId={SESSION.metadata.sessionId} />);
   const first = await selectedWorksetWatch();
   await showIssues(first, issueReceipt("same-session", 1n, "First workset"));
   expect(container.textContent).toBe("First workset");
@@ -1788,7 +1788,7 @@ it("discards the old workset when a Session becomes unavailable and is selected 
   expect(first.signal.aborted).toBe(true);
   expect(container.textContent).toBe("no current workset");
   sendWorksetOnOpen = false;
-  await rerender(<WorksetProbe sessionId={THREAD.metadata.sessionId} />);
+  await rerender(<WorksetProbe sessionId={SESSION.metadata.sessionId} />);
   const next = await selectedWorksetWatch(first);
   expect(next.request.resumeToken).toBe("");
   expect(container.textContent).toBe("no current workset");
@@ -1799,7 +1799,7 @@ it("discards the old workset when a Session becomes unavailable and is selected 
 it("expires the connection that supplied transfer evidence immediately on clean lease renewal", async () => {
   let connection: AbortSignal | null = null;
   function WorksetProbe() {
-    const view = useDispatchWorkset(THREAD.metadata.sessionId);
+    const view = useDispatchWorkset(SESSION.metadata.sessionId);
     connection = view.connection;
     return <span>{view.stale ? "stale" : "current"}</span>;
   }
@@ -1816,7 +1816,7 @@ it("expires the connection that supplied transfer evidence immediately on clean 
 });
 
 it("releases verified originals from the live Session owner without recovering drafts from the archive", async () => {
-  const sessionId = THREAD.metadata.sessionId;
+  const sessionId = SESSION.metadata.sessionId;
   sendWorksetOnOpen = false;
   const command = message("guarded-transfer");
   const draft = message("never-posted");
@@ -1870,7 +1870,7 @@ it("shows server delivery for a fresh browser and defers to settled History", as
     watch.send(
       worksetFrame({
         workset: {
-          sessionId: THREAD.metadata.sessionId,
+          sessionId: SESSION.metadata.sessionId,
           active: [
             {
               commandId: "remote-message",
@@ -1928,7 +1928,7 @@ it("shows server delivery for a fresh browser and defers to settled History", as
   expect(container.querySelector('[data-command-id="remote-effort"]')).toBeNull();
   expect(container.textContent).not.toContain("Intermediate delivery receipt");
   expect(buttonIn(container, "Older delivery issues")).toBeDefined();
-  expect((await restoredStore(THREAD.metadata.sessionId)).getSnapshot().commands).toHaveLength(0);
+  expect((await restoredStore(SESSION.metadata.sessionId)).getSnapshot().commands).toHaveLength(0);
 });
 
 it("keeps one History bubble for an unresolved receipt across dismissal and a newer revision", async () => {
@@ -1976,14 +1976,14 @@ it("shows the Dispatcher input when an unspecified History command has no render
 
 it("leaves a locally retained command with its existing browser row", async () => {
   const local = message("local-workset");
-  await (await restoredStore(THREAD.metadata.sessionId)).remember(local);
+  await (await restoredStore(SESSION.metadata.sessionId)).remember(local);
   const container = await render();
   const watch = await selectedWorksetWatch();
   await act(async () => {
     watch.send(
       worksetFrame({
         workset: {
-          sessionId: THREAD.metadata.sessionId,
+          sessionId: SESSION.metadata.sessionId,
           active: [
             {
               commandId: local.commandId,
@@ -1998,7 +1998,7 @@ it("leaves a locally retained command with its existing browser row", async () =
   });
   expect(pendingRow(container, local.commandId)).not.toBeNull();
   expect(container.querySelectorAll(`[data-command-id="${local.commandId}"]`)).toHaveLength(1);
-  expect((await restoredStore(THREAD.metadata.sessionId)).getSnapshot().commands).toHaveLength(1);
+  expect((await restoredStore(SESSION.metadata.sessionId)).getSnapshot().commands).toHaveLength(1);
 });
 
 const ISSUE_TIMESTAMP = "2026-11-20T12:00:00.123456Z";
@@ -2021,7 +2021,7 @@ async function showIssues(
   await act(async () => {
     watch.send(
       worksetFrame({
-        workset: { sessionId: THREAD.metadata.sessionId, recentIssues },
+        workset: { sessionId: SESSION.metadata.sessionId, recentIssues },
         resumeToken: "delivery-issues",
       })
     );
@@ -2033,7 +2033,7 @@ it("acknowledges only the exact revision, including a matching local notice, and
   const first = issueReceipt(local.commandId, 9007199254740993n);
   const newer = issueReceipt(local.commandId, 9007199254740994n, "Dispatcher found a new problem");
   selectedReceipts = [first];
-  const store = await restoredStore(THREAD.metadata.sessionId);
+  const store = await restoredStore(SESSION.metadata.sessionId);
   await store.remember(local);
   await store.updateDispatch(local.commandId, dispatchFixture(first));
   const writes: AcknowledgeNoticeRequest[] = [];
@@ -2049,10 +2049,13 @@ it("acknowledges only the exact revision, including a matching local notice, and
   expect(container.querySelectorAll(`[data-command-id="${local.commandId}"]`)).toHaveLength(1);
   await act(async () => buttonIn(localRow!, "Dismiss")!.click());
   expect(writes).toMatchObject([
-    { sessionId: THREAD.metadata.sessionId, notice: { commandId: local.commandId, receiptVersion: 9007199254740993n } },
+    {
+      sessionId: SESSION.metadata.sessionId,
+      notice: { commandId: local.commandId, receiptVersion: 9007199254740993n },
+    },
   ]);
   expect(container.querySelector(`[data-command-id="${local.commandId}"]`)).toBeNull();
-  expect((await restoredStore(THREAD.metadata.sessionId)).getSnapshot().commands).toHaveLength(1);
+  expect((await restoredStore(SESSION.metadata.sessionId)).getSnapshot().commands).toHaveLength(1);
   await showIssues(watch);
   expect(container.querySelector(`[data-command-id="${local.commandId}"]`)).toBeNull();
   expect(receiptBatchRequests.at(-1)?.commandIds).toEqual([local.commandId]);
@@ -2067,7 +2070,7 @@ it("reconciles a missing receipt by exact ID and original content", async () => 
   const local = message("missing-receipt", ".");
   const unrelated = message("other-missing-receipt", ".");
   for (const command of [local, unrelated]) {
-    const store = await restoredStore(THREAD.metadata.sessionId);
+    const store = await restoredStore(SESSION.metadata.sessionId);
     await store.remember(command);
     await store.updateDispatch(
       command.commandId,
@@ -2097,7 +2100,7 @@ it("reconciles a missing receipt by exact ID and original content", async () => 
   expect((await openDeliveryDetails(bubble)).textContent).toContain(exact.reason);
   await act(async () => buttonIn(bubble, "Dismiss")!.click());
   expect(writes).toMatchObject([
-    { sessionId: THREAD.metadata.sessionId, notice: { commandId: local.commandId, receiptVersion: 91n } },
+    { sessionId: SESSION.metadata.sessionId, notice: { commandId: local.commandId, receiptVersion: 91n } },
   ]);
   expect(container.querySelector(`[data-command-id="${local.commandId}"]`)).toBeNull();
   const unmatched = pendingRow(container, unrelated.commandId);
@@ -2105,13 +2108,13 @@ it("reconciles a missing receipt by exact ID and original content", async () => 
     "Dispatcher did not return a receipt for this command"
   );
   expect(buttonIn(unmatched, "Dismiss")).toBeUndefined();
-  expect((await restoredStore(THREAD.metadata.sessionId)).getSnapshot().commands).toHaveLength(2);
+  expect((await restoredStore(SESSION.metadata.sessionId)).getSnapshot().commands).toHaveLength(2);
 });
 
 it("keeps a saved local failure with no authoritative receipt for acknowledgement", async () => {
   const local = message("unverified-saved-issue");
   const receipt = issueReceipt(local.commandId, 51n, "Saved local failure");
-  const store = await restoredStore(THREAD.metadata.sessionId);
+  const store = await restoredStore(SESSION.metadata.sessionId);
   await store.remember(local);
   await store.updateDispatch(local.commandId, dispatchFixture(receipt));
   const request = vi.fn(() => ({
@@ -2123,11 +2126,11 @@ it("keeps a saved local failure with no authoritative receipt for acknowledgemen
   expect((await openDeliveryDetails(row)).textContent).toContain(receipt.reason);
   expect(buttonIn(row, "Dismiss")).toBeUndefined();
   expect(request).not.toHaveBeenCalled();
-  expect((await restoredStore(THREAD.metadata.sessionId)).getSnapshot().commands).toHaveLength(1);
+  expect((await restoredStore(SESSION.metadata.sessionId)).getSnapshot().commands).toHaveLength(1);
 });
 
 it("bounds exact lookup and shared acknowledgement batches when a browser has over 100 saved issues", async () => {
-  const store = await restoredStore(THREAD.metadata.sessionId);
+  const store = await restoredStore(SESSION.metadata.sessionId);
   for (let index = 1; index <= 105; index++) {
     const command = message(`saved-issue-${index}`);
     const receipt = issueReceipt(command.commandId, BigInt(index));
@@ -2145,7 +2148,7 @@ it("bounds exact lookup and shared acknowledgement batches when a browser has ov
   expect(largeBatches).toEqual([16, 16, 16, 16, 16, 16, 9]);
   expect(appBatchSizes).toEqual([100, 5]);
   expect(container.querySelector('[data-command-id="saved-issue-105"]')).toBeNull();
-  expect((await restoredStore(THREAD.metadata.sessionId)).getSnapshot().commands).toHaveLength(105);
+  expect((await restoredStore(SESSION.metadata.sessionId)).getSnapshot().commands).toHaveLength(105);
 });
 
 it("dismisses one delivery issue while another's dismissal is saving, and reports a failure at its own issue", async () => {
@@ -2268,13 +2271,13 @@ it("keeps older issues actionable after every recent issue is acknowledged", asy
   await act(async () => {
     watch.send(
       worksetFrame({
-        workset: { sessionId: THREAD.metadata.sessionId, recentIssues: recent, moreRecentIssuesAvailable: true },
+        workset: { sessionId: SESSION.metadata.sessionId, recentIssues: recent, moreRecentIssuesAvailable: true },
         resumeToken: "clipped-workset",
       })
     );
   });
   expect(container.textContent).not.toContain("Already acknowledged");
-  expect((await restoredStore(THREAD.metadata.sessionId)).getSnapshot().commands).toHaveLength(0);
+  expect((await restoredStore(SESSION.metadata.sessionId)).getSnapshot().commands).toHaveLength(0);
   await act(async () => buttonIn(container, "Older delivery issues")!.click());
   const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
   await act(async () => buttonIn(dialog, "Older")!.click());
@@ -2282,7 +2285,7 @@ it("keeps older issues actionable after every recent issue is acknowledged", asy
   await act(async () => buttonIn(dialog, "Dismiss")!.click());
   expect(writes).toMatchObject([
     {
-      sessionId: THREAD.metadata.sessionId,
+      sessionId: SESSION.metadata.sessionId,
       notice: { commandId: prior.commandId, receiptVersion: prior.receiptVersion },
     },
   ]);
@@ -2294,7 +2297,7 @@ it("keeps older issues actionable after every recent issue is acknowledged", asy
 it("refreshes saved receipts and dismissals on return to the tab and ignores the superseded lookup", async () => {
   const local = message("saved-while-away");
   const issue = issueReceipt(local.commandId, 9007199254740993n);
-  const store = await restoredStore(THREAD.metadata.sessionId);
+  const store = await restoredStore(SESSION.metadata.sessionId);
   await store.remember(local);
   await store.updateDispatch(local.commandId, dispatchFixture(issue));
   selectedReceipts = [issue];
@@ -2436,7 +2439,7 @@ it("reads a full current reason by command ID and retains the view across expire
     watch.send(
       worksetFrame({
         workset: {
-          sessionId: THREAD.metadata.sessionId,
+          sessionId: SESSION.metadata.sessionId,
           recentIssues: [{ ...row, reason: "Runner effect could not be confirmed", reasonTruncated: true }],
         },
         resumeToken: "legacy-workset",
@@ -2462,7 +2465,7 @@ it("reads a full current reason by command ID and retains the view across expire
     const replacement = await selectedWorksetWatch(watch);
     expect(replacement.request.resumeToken).toBe("");
     await act(async () =>
-      replacement.send(worksetFrame({ workset: { sessionId: THREAD.metadata.sessionId }, resumeToken: "fresh" }))
+      replacement.send(worksetFrame({ workset: { sessionId: SESSION.metadata.sessionId }, resumeToken: "fresh" }))
     );
     expect(container.textContent).not.toContain(reason);
     expect(container.querySelector('.agentplane-last-seen[data-stale="true"]')).toBeNull();
@@ -2474,7 +2477,7 @@ it("reads a full current reason by command ID and retains the view across expire
 
 it("replaces a queued Dispatcher receipt with the failure its stream reports", async () => {
   const waiting = message("queued-then-failed");
-  await (await restoredStore(THREAD.metadata.sessionId)).remember(waiting);
+  await (await restoredStore(SESSION.metadata.sessionId)).remember(waiting);
   const queued = dispatchReceipt(
     waiting.commandId,
     DeliveryState.QUEUED_IN_DISPATCHER,
@@ -2501,7 +2504,7 @@ it("replaces a queued Dispatcher receipt with the failure its stream reports", a
 
 it("follows the dispatches of queued commands only until they settle", async () => {
   const waiting = message("followed-until-admitted");
-  await (await restoredStore(THREAD.metadata.sessionId)).remember(waiting);
+  await (await restoredStore(SESSION.metadata.sessionId)).remember(waiting);
   const queued = dispatchReceipt(
     waiting.commandId,
     DeliveryState.QUEUED_IN_DISPATCHER,
@@ -2522,7 +2525,7 @@ it("follows the dispatches of queued commands only until they settle", async () 
 
 it("keeps queued commands under Last seen while their Dispatcher watch is out, until it catches up again", async () => {
   const waiting = message("queued-through-outage");
-  await (await restoredStore(THREAD.metadata.sessionId)).remember(waiting);
+  await (await restoredStore(SESSION.metadata.sessionId)).remember(waiting);
   const queued = (at: string) =>
     dispatchReceipt(waiting.commandId, DeliveryState.QUEUED_IN_DISPATCHER, "sandbox_not_ready", at);
   vi.mocked(submitInput).mockResolvedValue(queued("2026-10-17T12:26:30Z"));
@@ -2556,7 +2559,7 @@ it("keeps queued commands under Last seen while their Dispatcher watch is out, u
 
 it("keeps a missing Dispatcher receipt unconfirmed", async () => {
   const waiting = message("missing-dispatch-receipt");
-  await (await restoredStore(THREAD.metadata.sessionId)).remember(waiting);
+  await (await restoredStore(SESSION.metadata.sessionId)).remember(waiting);
   vi.mocked(submitInput).mockResolvedValue(
     dispatchReceipt(waiting.commandId, DeliveryState.QUEUED_IN_DISPATCHER, "sandbox_not_ready", "2026-10-17T12:26:30Z")
   );
@@ -2576,7 +2579,7 @@ it("keeps a missing Dispatcher receipt unconfirmed", async () => {
 });
 
 it("opens compact command detail on touch and closes on blur or Escape", async () => {
-  await (await restoredStore(THREAD.metadata.sessionId)).remember(message("touch"));
+  await (await restoredStore(SESSION.metadata.sessionId)).remember(message("touch"));
   const container = await render();
   const progress = pendingRow(container, "touch").querySelector<HTMLElement>(".agentplane-command-progress");
   const indicator = progress?.querySelector<HTMLButtonElement>(".agentplane-command-progress-hit");
@@ -2608,14 +2611,14 @@ it("opens compact command detail on touch and closes on blur or Escape", async (
 
 it("lets the browser cancel only a locally queued, never-sent message", async () => {
   const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-  await (await restoredStore(THREAD.metadata.sessionId)).remember(message("unsent"));
+  await (await restoredStore(SESSION.metadata.sessionId)).remember(message("unsent"));
   const container = await render();
   expect(vi.mocked(submitInput)).not.toHaveBeenCalled();
   const row = pendingRow(container, "unsent");
   expect(buttonIn(row, "Cancel")).toBeDefined();
   expect(buttonIn(row, "Retry")).toBeUndefined();
   await act(async () => buttonIn(row, "Cancel")?.click());
-  expect((await restoredStore(THREAD.metadata.sessionId)).getSnapshot().commands).toEqual([]);
+  expect((await restoredStore(SESSION.metadata.sessionId)).getSnapshot().commands).toEqual([]);
   online.mockReturnValue(true);
   await act(async () => window.dispatchEvent(new Event("online")));
   await settleOutbox();
@@ -2625,7 +2628,7 @@ it("lets the browser cancel only a locally queued, never-sent message", async ()
 
 it("does not offer Cancel once an offline command has begun its first HTTP attempt", async () => {
   const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-  await (await restoredStore(THREAD.metadata.sessionId)).remember(message("queued"));
+  await (await restoredStore(SESSION.metadata.sessionId)).remember(message("queued"));
   const container = await render();
   expect(buttonIn(pendingRow(container, "queued"), "Cancel")).toBeDefined();
   online.mockReturnValue(true);
@@ -2633,12 +2636,12 @@ it("does not offer Cancel once an offline command has begun its first HTTP attem
   await settleOutbox();
 
   expect(sentIds()).toEqual(["queued"]);
-  expect(await (await restoredStore(THREAD.metadata.sessionId)).cancelUnsent("queued")).toBe(false);
+  expect(await (await restoredStore(SESSION.metadata.sessionId)).cancelUnsent("queued")).toBe(false);
   expect(buttonIn(pendingRow(container, "queued"), "Cancel")).toBeUndefined();
 });
 
 it("checks an ambiguous submission against the stored command without resending it", async () => {
-  await (await restoredStore(THREAD.metadata.sessionId)).remember(message("hung"));
+  await (await restoredStore(SESSION.metadata.sessionId)).remember(message("hung"));
   let expire!: (reason: unknown) => void;
   vi.mocked(submitInput).mockReturnValueOnce(
     new Promise((_resolve, reject) => {
@@ -2672,13 +2675,13 @@ it("checks an ambiguous submission against the stored command without resending 
   await settleOutbox();
 
   expect(sentIds()).toEqual(["hung"]);
-  expect(getDispatch).toHaveBeenCalledWith(THREAD.metadata.sessionId, "hung", expect.any(AbortSignal));
+  expect(getDispatch).toHaveBeenCalledWith(SESSION.metadata.sessionId, "hung", expect.any(AbortSignal));
   expect(progressLabel(container, "hung")).toContain("Runner accepted · waiting for agent confirmation");
   expect(progressLabel(container, "hung")).not.toContain("signal timed out");
 });
 
 it("leaves a command whose delivery reply was lost unconfirmed", async () => {
-  await (await restoredStore(THREAD.metadata.sessionId)).remember(message("lost"));
+  await (await restoredStore(SESSION.metadata.sessionId)).remember(message("lost"));
   vi.mocked(submitInput).mockRejectedValueOnce(new Error("Command admission unconfirmed: 503"));
   const container = await render();
   expect(progressLabel(container, "lost")).toBe("Dispatcher receipt unconfirmed");
@@ -2690,26 +2693,26 @@ it("leaves a command whose delivery reply was lost unconfirmed", async () => {
 it("keeps authored input when reconnect cannot recover its receipt", async () => {
   vi.mocked(getDispatch).mockRejectedValue(new Error("receipt lookup unavailable"));
   const command = message("offline");
-  await (await restoredStore(THREAD.metadata.sessionId)).remember(command);
+  await (await restoredStore(SESSION.metadata.sessionId)).remember(command);
   vi.mocked(submitInput).mockRejectedValueOnce(new Error("lost reply"));
   const container = await render();
   expect((await openDeliveryDetails(pendingRow(container, "offline"))).textContent).toContain("lost reply");
   await act(async () => window.dispatchEvent(new Event("online")));
   await settleOutbox();
 
-  expect(getDispatch).toHaveBeenCalledWith(THREAD.metadata.sessionId, command.commandId, expect.any(AbortSignal));
+  expect(getDispatch).toHaveBeenCalledWith(SESSION.metadata.sessionId, command.commandId, expect.any(AbortSignal));
   expect(sentIds()).toEqual(["offline"]);
   expect((await openDeliveryDetails(pendingRow(container, "offline"))).textContent).toContain(
     "receipt lookup unavailable"
   );
-  expect((await restoredStore(THREAD.metadata.sessionId)).getSnapshot().commands[0].command).toEqual(command);
+  expect((await restoredStore(SESSION.metadata.sessionId)).getSnapshot().commands[0].command).toEqual(command);
 });
 
 it.each([
   ["missing payload", undefined],
   ["conflicting payload", message("uncertain", "different authored text")],
 ])("keeps an attempted command after reload with a %s", async (_label, returnedCommand) => {
-  const store = await restoredStore(THREAD.metadata.sessionId);
+  const store = await restoredStore(SESSION.metadata.sessionId);
   const command = message("uncertain");
   await store.remember(command);
   expect(await store.markAttempted(command.commandId)).toBe(true);
@@ -2723,9 +2726,9 @@ it.each([
   );
   const container = await render();
   expect(sentIds()).toEqual([]);
-  expect(getDispatch).toHaveBeenCalledWith(THREAD.metadata.sessionId, command.commandId, expect.any(AbortSignal));
+  expect(getDispatch).toHaveBeenCalledWith(SESSION.metadata.sessionId, command.commandId, expect.any(AbortSignal));
   expect(pendingRow(container, command.commandId).querySelector('[data-stage="unconfirmed"]')).not.toBeNull();
-  expect((await restoredStore(THREAD.metadata.sessionId)).getSnapshot().commands[0]).toMatchObject({
+  expect((await restoredStore(SESSION.metadata.sessionId)).getSnapshot().commands[0]).toMatchObject({
     command,
     dispatch: null,
   });
@@ -2733,7 +2736,7 @@ it.each([
 
 it("does not retry an old Session after leaving while its recovery read is pending", async () => {
   const command = message("navigate-during-recovery");
-  const store = await restoredStore(THREAD.metadata.sessionId);
+  const store = await restoredStore(SESSION.metadata.sessionId);
   await store.remember(command);
   expect(await store.markAttempted(command.commandId)).toBe(true);
   let finishRecovery!: () => void;
@@ -2746,9 +2749,9 @@ it("does not retry an old Session after leaving while its recovery read is pendi
 
   await settleOutbox();
   const call = vi.mocked(getDispatch).mock.calls[0];
-  expect(call).toEqual([THREAD.metadata.sessionId, command.commandId, expect.any(AbortSignal)]);
+  expect(call).toEqual([SESSION.metadata.sessionId, command.commandId, expect.any(AbortSignal)]);
   vi.mocked(getSessionListItem).mockImplementation(async (sessionId) =>
-    sessionListFixture({ metadata: { ...THREAD.metadata, sessionId } })
+    sessionListFixture({ metadata: { ...SESSION.metadata, sessionId } })
   );
   await view.rerender(page(sessionPageState(), { sessionId: "other-session" }));
   expect(call[2]?.aborted).toBe(true);
@@ -2760,7 +2763,7 @@ it("does not retry an old Session after leaving while its recovery read is pendi
 it("moves a local control into chronological history once projected and retains its effected outcome", async () => {
   const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
   await (
-    await restoredStore(THREAD.metadata.sessionId)
+    await restoredStore(SESSION.metadata.sessionId)
   ).remember(
     create(CommandSchema, {
       commandId: "inline-model",
@@ -2794,7 +2797,7 @@ it("moves a local control into chronological history once projected and retains 
   expect(settled.querySelector('[data-stage="local"]')).toBeNull();
   expect(settled.querySelector(".agentplane-command-check")).not.toBeNull();
   expect(settled.textContent).toContain("Set model: next-model");
-  expect((await restoredStore(THREAD.metadata.sessionId)).getSnapshot().commands).toHaveLength(0);
+  expect((await restoredStore(SESSION.metadata.sessionId)).getSnapshot().commands).toHaveLength(0);
   online.mockRestore();
 });
 
@@ -2998,7 +3001,7 @@ async function renderHistory(
         {historyRows(segments).map((row) => (
           <section key={rowKey(row)}>
             <HistoryRowView
-              sessionId="test-thread"
+              sessionId="test-session"
               row={row}
               live={() => live}
               inputEchoes={inputEchoes}
@@ -3212,7 +3215,7 @@ describe("recovery presentation", () => {
 });
 
 it("reads an older original on a fresh Session page while the History window is unavailable", async () => {
-  const sid = THREAD.metadata.sessionId;
+  const sid = SESSION.metadata.sessionId;
   const old = {
     sessionId: sid,
     commandId: "older",

@@ -51,7 +51,6 @@ func (s *Store) reserveInTx(ctx context.Context, q *sqlcdb.Queries, caller wake.
 		if caller.Namespace == "" || caller.Name == "" || caller.UID == "" {
 			return 0, errors.New("wake caller namespace, name and UID are required")
 		}
-		// Keep sharing a lock with older writers that stored attempts without a UID.
 		lockKey = "dispatcher-wake:" + caller.Namespace + ":" + caller.Name
 	}
 	if err := q.AdvisoryXactLock(ctx, lockKey); err != nil {

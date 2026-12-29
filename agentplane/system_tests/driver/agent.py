@@ -37,7 +37,7 @@ from agentplane.testing.scripted_model import ModelRequest, ScriptedModel
 
 # Under the workspace root Runtime enforces; the executor does not mount the state claim.
 WORKING_DIRECTORY = "/state/workspaces/work"
-# How long a Running sandbox may still be short of a connected runner. Generous because the gap is
+# How long a Running environment may still be short of a connected runner. Generous because the gap is
 # a container start, not a fixed cost, and a scenario that waits a few seconds here is cheaper than
 # one that fails a whole run.
 RUNNER_ANSWERS_SECONDS = 120.0
@@ -76,7 +76,7 @@ class Agent:
         client: Client,
         dispatcher: SessionDispatcherClient,
         *,
-        sandbox: environment_service_pb2.EnvironmentDescriptor,
+        environment: environment_service_pb2.EnvironmentDescriptor,
         harness: session_pb2.Harness,
         model: str,
         instructions: str = "",
@@ -91,7 +91,7 @@ class Agent:
         is the proto's own default and creates the session the runner would create without the field.
         """
         # Keep the same placement and identity on every retry, even if the descriptor changes.
-        name, environment_uid, identity_uid = sandbox.name, sandbox.uid, sandbox.identity_uid
+        name, environment_uid, identity_uid = environment.name, environment.uid, environment.identity_uid
         if not environment_uid:
             raise ValueError("Sandbox UID must be nonempty")
         with tracer.start_as_current_span(

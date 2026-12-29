@@ -8,13 +8,13 @@ from agentplane.history_service.testing.fixtures import (
     service_history_db_url,
 )
 from agentplane.policy.testing.fixtures import policy_controllers
-from agentplane.testing.environment_fixtures import sandbox
+from agentplane.testing.environment_fixtures import environment
 from agentplane.testing.kubernetes_apiserver_fixtures import api_server, kubeconfig
 from agentplane.testing.native_gateway_fixtures import (
     controller_enabled,
     dispatcher as session_dispatcher,
     gateway_service,
-    runtime_client as sandbox_control,
+    runtime_client as environment_control,
 )
 from agentplane.testing.runtime_fixtures import (
     config,
@@ -42,6 +42,8 @@ __all__ = [
     "database_clones",
     "database_names",
     "endpoint",
+    "environment",
+    "environment_control",
     "gateway_service",
     "harness",
     "history_certificate_crd",
@@ -56,8 +58,6 @@ __all__ = [
     "pytest_runtest_makereport",
     "runner",
     "runner_gateway",
-    "sandbox",
-    "sandbox_control",
     "service_database_template",
     "service_history_db_url",
     "session_dispatcher",

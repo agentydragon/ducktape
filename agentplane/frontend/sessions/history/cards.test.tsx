@@ -32,7 +32,7 @@ function renderCard(
       <RetainedDisclosureProvider>
         {/* The history's row carries the anchor; a card renders inside it. */}
         <div data-session-anchor={card.cursor.toString()}>
-          <EntityCard sessionId="test-thread" entity={card} live={live} />
+          <EntityCard sessionId="test-session" entity={card} live={live} />
         </div>
       </RetainedDisclosureProvider>
     </SessionHistorySyncContext.Provider>
@@ -504,7 +504,7 @@ describe("tool call rows", () => {
     const show = (visible: boolean) => (
       <SessionHistorySyncContext.Provider value={serving(bodies)}>
         <RetainedDisclosureProvider>
-          {visible && <EntityCard sessionId="test-thread" entity={toolEntity("Bash")} live={false} />}
+          {visible && <EntityCard sessionId="test-session" entity={toolEntity("Bash")} live={false} />}
         </RetainedDisclosureProvider>
       </SessionHistorySyncContext.Provider>
     );

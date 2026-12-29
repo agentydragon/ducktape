@@ -58,7 +58,10 @@ pytest_plugins = ("agentplane.app.testing.integration_fixtures", "agentplane.tes
 
 @pytest.fixture
 async def failed_bridge_state(
-    request: pytest.FixtureRequest, runner: RunningRunner, event_logs: SessionHistory, sandbox_runner: EnvironmentRunner
+    request: pytest.FixtureRequest,
+    runner: RunningRunner,
+    event_logs: SessionHistory,
+    environment_runner: EnvironmentRunner,
 ) -> AsyncIterator[None]:
     """Preserve each service's cursor and admission state when an app-level bridge case fails.
 
@@ -68,7 +71,7 @@ async def failed_bridge_state(
     if (evidence := FailureEvidence.for_failed_call(request)) is None:
         return
     state: dict[str, Any] = {}
-    for session in await sandbox_runner.list_sessions():
+    for session in await environment_runner.list_sessions():
         session_id = session.session_id
         observed: dict[str, Any] = {"runner_cursor": runner.journal_cursor(session_id)}
         state[session_id] = observed
@@ -92,10 +95,13 @@ async def failed_bridge_state(
     evidence.write_json("bridge-state.json", state)
 
 
-async def _create(http: httpx.AsyncClient, spec: session_pb2.SessionSpec, sandbox: EnvironmentCluster) -> UUID:
+async def _create(http: httpx.AsyncClient, spec: session_pb2.SessionSpec, environment: EnvironmentCluster) -> UUID:
     """Create a Session through the app, then wait for App metadata and History projection."""
     session = await Client(http).create_session(
-        uuid4(), environment_uid=sandbox.uid, identity_uid=sandbox.execution_identity_uid, overrides=MessageToDict(spec)
+        uuid4(),
+        environment_uid=environment.uid,
+        identity_uid=environment.execution_identity_uid,
+        overrides=MessageToDict(spec),
     )
     session_id = UUID(session.session_id)
     async for attempt in assertion_attempts(timeout=30, interval=0.1):
@@ -112,16 +118,16 @@ async def _runner_session(runner: EnvironmentRunner, session_id: str | UUID) -> 
     return next(session for session in sessions if session.session_id == str(session_id))
 
 
-async def _kill_harness(runner: RunningRunner, sandbox_runner: EnvironmentRunner, session_id: str | UUID) -> None:
-    await kill_harness(runner, await sandbox_runner.status(), str(session_id))
+async def _kill_harness(runner: RunningRunner, environment_runner: EnvironmentRunner, session_id: str | UUID) -> None:
+    await kill_harness(runner, await environment_runner.status(), str(session_id))
 
 
 @pytest.fixture
-def sandbox_runner(
-    sandbox: EnvironmentCluster, sandbox_control: EnvironmentControlClient, runner: RunningRunner
+def environment_runner(
+    environment: EnvironmentCluster, environment_control: EnvironmentControlClient, runner: RunningRunner
 ) -> EnvironmentRunner:
     """The production Runtime proxy for this test's Environment."""
-    return sandbox_control.runner(sandbox.destination)
+    return environment_control.runner(environment.destination)
 
 
 async def _stored_events(
@@ -259,12 +265,12 @@ async def _open_session_with_seed(
     http: httpx.AsyncClient,
     model: ScriptedModel,
     spec: session_pb2.SessionSpec,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     *,
     seed_prompt: str,
     seed_answer: str,
 ) -> str:
-    session_id = str(await _create(http, spec, sandbox))
+    session_id = str(await _create(http, spec, environment))
     await _submit_input(http, session_id, command_id="seed-input", text=seed_prompt)
     request = await _next_model_request(model)
     assert request.user_texts[-1] == seed_prompt
@@ -288,8 +294,8 @@ recovery_modes = pytest.mark.parametrize("stop_mode", ["interrupt", "shutdown", 
 @recovery_modes
 async def test_stream_recovery_reports_the_content_the_model_receives(
     http: httpx.AsyncClient,
-    sandbox: EnvironmentCluster,
-    sandbox_runner: EnvironmentRunner,
+    environment: EnvironmentCluster,
+    environment_runner: EnvironmentRunner,
     model: ScriptedModel,
     runner: RunningRunner,
     history: History,
@@ -300,7 +306,7 @@ async def test_stream_recovery_reports_the_content_the_model_receives(
     seed_prompt, seed_answer = "Remember the seed prompt", "SEED_ANSWER_FOR_STREAM_RECOVERY"
     partial = "PARTIAL_STREAM_MUST_STAY_UNFINISHED"
     session_id = await _open_session_with_seed(
-        http, model, spec, sandbox, seed_prompt=seed_prompt, seed_answer=seed_answer
+        http, model, spec, environment, seed_prompt=seed_prompt, seed_answer=seed_answer
     )
     await _submit_input(http, session_id, command_id="streaming-input", text="Start a long answer")
     request = await _next_model_request(model)
@@ -312,7 +318,7 @@ async def test_stream_recovery_reports_the_content_the_model_receives(
     )
     item_id = next(row.entity_id for row in items.values() if _folded_body(chunks, row.item.text_ref) == partial)
     assert items[item_id].item.WhichOneof("completion") is None
-    turn_id, before = await _interrupt_and_recover(http, runner, sandbox_runner, session_id, stop_mode)
+    turn_id, before = await _interrupt_and_recover(http, runner, environment_runner, session_id, stop_mode)
     await _submit_input(http, session_id, command_id="stream-recovery-input", text="Continue after recovery")
     request = await _next_model_request(model)
     recovery_cursor = await _wait_for_conversation_reconciliation(http, runner, session_id, turn_id, before)
@@ -348,15 +354,15 @@ async def test_stream_recovery_reports_the_content_the_model_receives(
 
 
 async def _interrupt_and_recover(
-    http: httpx.AsyncClient, runner: RunningRunner, sandbox_runner: EnvironmentRunner, session_id: str, mode: str
+    http: httpx.AsyncClient, runner: RunningRunner, environment_runner: EnvironmentRunner, session_id: str, mode: str
 ) -> tuple[str, int]:
-    session = await _runner_session(sandbox_runner, session_id)
+    session = await _runner_session(environment_runner, session_id)
     turn_id = session.active_turn_id
     assert turn_id
     existing = await runner.history_entries(session_id)
     before = existing[-1].cursor if existing else 0
     if mode == "kill":
-        await _kill_harness(runner, sandbox_runner, session_id)
+        await _kill_harness(runner, environment_runner, session_id)
     elif mode == "interrupt":
         response = await rpc(
             http,
@@ -430,8 +436,8 @@ async def _wait_for_conversation_reconciliation(
 @recovery_modes
 async def test_tool_recovery_reports_context_without_repeating_side_effects(
     http: httpx.AsyncClient,
-    sandbox: EnvironmentCluster,
-    sandbox_runner: EnvironmentRunner,
+    environment: EnvironmentCluster,
+    environment_runner: EnvironmentRunner,
     model: ScriptedModel,
     runner: RunningRunner,
     history: History,
@@ -461,7 +467,7 @@ async def test_tool_recovery_reports_context_without_repeating_side_effects(
         }
     )
     session_id = await _open_session_with_seed(
-        http, model, spec, sandbox, seed_prompt=seed_prompt, seed_answer=seed_answer
+        http, model, spec, environment, seed_prompt=seed_prompt, seed_answer=seed_answer
     )
     await _submit_input(http, session_id, command_id="tool-input", text="Run the blocking side effect once")
     request = await _next_model_request(model)
@@ -487,7 +493,7 @@ async def test_tool_recovery_reports_context_without_repeating_side_effects(
     assert _folded_body(chunks, incomplete_tools[0].item.output_ref) == ""
 
     item_id = incomplete_tools[0].entity_id
-    turn_id, before = await _interrupt_and_recover(http, runner, sandbox_runner, session_id, stop_mode)
+    turn_id, before = await _interrupt_and_recover(http, runner, environment_runner, session_id, stop_mode)
     await _submit_input(http, session_id, command_id="tool-recovery-input", text=recovery_prompt)
     request = await _next_model_request(model)
     recovery_cursor = await _wait_for_conversation_reconciliation(http, runner, session_id, turn_id, before)
@@ -526,8 +532,8 @@ async def test_tool_recovery_reports_context_without_repeating_side_effects(
 @recovery_modes
 async def test_resume_after_tool_completion_preserves_the_result_and_does_not_repeat_it(
     http: httpx.AsyncClient,
-    sandbox: EnvironmentCluster,
-    sandbox_runner: EnvironmentRunner,
+    environment: EnvironmentCluster,
+    environment_runner: EnvironmentRunner,
     model: ScriptedModel,
     runner: RunningRunner,
     history: History,
@@ -546,7 +552,7 @@ async def test_resume_after_tool_completion_preserves_the_result_and_does_not_re
     )
     partial = "PARTIAL_AFTER_COMPLETED_TOOL"
     session_id = await _open_session_with_seed(
-        http, model, spec, sandbox, seed_prompt=seed_prompt, seed_answer=seed_answer
+        http, model, spec, environment, seed_prompt=seed_prompt, seed_answer=seed_answer
     )
     await _submit_input(http, session_id, command_id="completed-tool-input", text="Run one completed tool")
     request = await _next_model_request(model)
@@ -581,7 +587,7 @@ async def test_resume_after_tool_completion_preserves_the_result_and_does_not_re
         ),
     )
 
-    turn_id, before = await _interrupt_and_recover(http, runner, sandbox_runner, session_id, stop_mode)
+    turn_id, before = await _interrupt_and_recover(http, runner, environment_runner, session_id, stop_mode)
     items, chunks = await _folded_items(history, session_id)
     completed_tools = [
         row
@@ -629,7 +635,7 @@ async def test_replica_commands_and_history_reads_survive_owner_replica_exit(
     app: AppProcess,
     db_url: str,
     history_service: GoHistoryService,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     gateway_access: GatewayAccess,
     http: httpx.AsyncClient,
     runner: RunningRunner,
@@ -637,14 +643,14 @@ async def test_replica_commands_and_history_reads_survive_owner_replica_exit(
     model: ScriptedModel,
     spec: session_pb2.SessionSpec,
 ) -> None:
-    sandboxes = EnvironmentsAccess(kubeconfig=sandbox.server.kubeconfig, namespace=sandbox.namespace)
+    environments = EnvironmentsAccess(kubeconfig=environment.server.kubeconfig, namespace=environment.namespace)
     async with (
-        app_process(db_url, history_service, sandboxes=sandboxes, gateway=gateway_access) as survivor,
+        app_process(db_url, history_service, environments=environments, gateway=gateway_access) as survivor,
         httpx.AsyncClient(
             base_url=survivor.url, cookies=survivor.cookies, headers={"Origin": survivor.url}, timeout=60
         ) as survivor_http,
     ):
-        session_id = await _create(http, spec, sandbox)
+        session_id = await _create(http, spec, environment)
         await accepted_session(session_dispatcher, session_id)
         async for attempt in assertion_attempts(timeout=10, interval=0.05):
             with attempt:
@@ -691,8 +697,8 @@ async def test_replica_commands_and_history_reads_survive_owner_replica_exit(
 
 async def test_open_and_inputs_reach_the_runner_while_history_lags(
     runner: RunningRunner,
-    sandbox: EnvironmentCluster,
-    sandbox_runner: EnvironmentRunner,
+    environment: EnvironmentCluster,
+    environment_runner: EnvironmentRunner,
     event_logs: SessionHistory,
     http: httpx.AsyncClient,
     model: ScriptedModel,
@@ -702,7 +708,7 @@ async def test_open_and_inputs_reach_the_runner_while_history_lags(
 ) -> None:
     """The Dispatcher creates the Session and delivers its inputs, before and after a harness kill, while
     History's ingress is held back."""
-    session_id = await _create(http, spec, sandbox)
+    session_id = await _create(http, spec, environment)
     await accepted_session(session_dispatcher, session_id)
     await history.service.settled(session_id, lambda _summary: True)
     opened_cursor = runner.journal_cursor(str(session_id))
@@ -716,7 +722,7 @@ async def test_open_and_inputs_reach_the_runner_while_history_lags(
         await model.reply(await _next_model_request(model), Text("SEED_REPLY"))
         async for attempt in assertion_attempts(timeout=20, interval=0.1):
             with attempt:
-                (session,) = await sandbox_runner.list_sessions()
+                (session,) = await environment_runner.list_sessions()
                 assert runner.journal_cursor(str(session_id)) > seed.admission.cursor
                 assert not session.active_turn_id
 
@@ -724,11 +730,11 @@ async def test_open_and_inputs_reach_the_runner_while_history_lags(
             await wait_for_claude_transcript(
                 spec, str(session_id), runner.journal_entries(str(session_id)), runner.state_dir, "SEED_REPLY"
             )
-        await _kill_harness(runner, sandbox_runner, session_id)
+        await _kill_harness(runner, environment_runner, session_id)
         # The native process exited while History stayed behind; later input prepares it again.
         async for attempt in assertion_attempts(timeout=10, interval=0.1):
             with attempt:
-                (summary,) = await sandbox_runner.list_sessions()
+                (summary,) = await environment_runner.list_sessions()
                 assert summary.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_DETACHED
         receipt_response = await _submit_input(http, session_id, command_id="after-archive-lag", text="CONTINUE")
         receipt = await admitted(
@@ -739,7 +745,7 @@ async def test_open_and_inputs_reach_the_runner_while_history_lags(
         control_cursor = 0
         async for attempt in assertion_attempts(timeout=20, interval=0.1):
             with attempt:
-                (session,) = await sandbox_runner.list_sessions()
+                (session,) = await environment_runner.list_sessions()
                 assert runner.journal_cursor(str(session_id)) > receipt.admission.cursor
                 assert not session.active_turn_id
                 control_cursor = runner.journal_cursor(str(session_id))
@@ -805,7 +811,7 @@ def _input(label: str, text: str) -> command_pb2.Command:
 
 
 async def _submit_history_input(
-    dispatcher: SessionDispatcherClient, session_id: UUID, sandbox: EnvironmentCluster, command: command_pb2.Command
+    dispatcher: SessionDispatcherClient, session_id: UUID, environment: EnvironmentCluster, command: command_pb2.Command
 ) -> None:
     answer = await dispatcher.submit_input(str(session_id), command.command_id, command.submit_input.text)
     assert (answer.command_id, answer.operation) == (command.command_id, command_pb2.OPERATION_SUBMIT_INPUT)
@@ -852,22 +858,22 @@ def _texts(entries: list[event_log_pb2.EventEntry]) -> list[str]:
 async def test_every_history_reader_observes_the_same_log_and_resume_uses_the_observed_cursor(
     http: httpx.AsyncClient,
     session_dispatcher: SessionDispatcherClient,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     spec: session_pb2.SessionSpec,
     model: ScriptedModel,
 ) -> None:
     """Independent readers resume at observed cursors; command IDs remain idempotent."""
     client = Client(http)
-    session_id = await _create(http, spec, sandbox)
+    session_id = await _create(http, spec, environment)
     first_reader = SessionEventReader(client, session_id)
     second_reader = SessionEventReader(client, session_id)
 
     command = _input("test-history-first", "Reply with exactly: HISTORY_FIRST")
-    await _submit_history_input(session_dispatcher, session_id, sandbox, command)
+    await _submit_history_input(session_dispatcher, session_id, environment, command)
     with pytest.raises(ServiceError) as reused:
         await session_dispatcher.submit_input(str(session_id), command.command_id, "Something else")
     assert reused.value.code == grpc.StatusCode.ALREADY_EXISTS
-    await _submit_history_input(session_dispatcher, session_id, sandbox, command)
+    await _submit_history_input(session_dispatcher, session_id, environment, command)
     request = await model.request()
     assert request.user_texts[-1] == command.submit_input.text
     await model.reply(request, Text("HISTORY_FIRST"))
@@ -899,7 +905,7 @@ async def test_every_history_reader_observes_the_same_log_and_resume_uses_the_ob
     _same_log(first, replayed)
 
     next_command = _input("test-history-second", "Reply with exactly: HISTORY_SECOND")
-    await _submit_history_input(session_dispatcher, session_id, sandbox, next_command)
+    await _submit_history_input(session_dispatcher, session_id, environment, next_command)
     request = await model.request()
     assert request.user_texts[-1] == next_command.submit_input.text
     await model.reply(request, Text("HISTORY_SECOND"))
@@ -954,16 +960,16 @@ async def test_every_history_reader_observes_the_same_log_and_resume_uses_the_ob
 async def test_unwatched_turns_are_archived_and_a_failed_turn_leaves_the_next_input_its_own_turn(
     http: httpx.AsyncClient,
     session_dispatcher: SessionDispatcherClient,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     spec: session_pb2.SessionSpec,
     model: ScriptedModel,
 ) -> None:
     """No history reader is open while either turn runs; the runner archives both outcomes."""
     client = Client(http)
-    session_id = await _create(http, spec, sandbox)
+    session_id = await _create(http, spec, environment)
 
     failing = _input("test-failing-input", "Reply with exactly: MODEL_HTTP_ERROR")
-    await _submit_history_input(session_dispatcher, session_id, sandbox, failing)
+    await _submit_history_input(session_dispatcher, session_id, environment, failing)
     for _ in range(3):
         request = await model.request()
         assert request.user_texts[-1] == failing.submit_input.text
@@ -995,7 +1001,7 @@ async def test_unwatched_turns_are_archived_and_a_failed_turn_leaves_the_next_in
     _same_log(failed, reloaded)
 
     follow_up = _input("test-follow-up-input", "Reply with exactly: AFTER_HTTP_ERROR_OK")
-    await _submit_history_input(session_dispatcher, session_id, sandbox, follow_up)
+    await _submit_history_input(session_dispatcher, session_id, environment, follow_up)
     request = await model.request()
     assert request.user_texts[-1] == follow_up.submit_input.text
     await model.reply(request, Text("AFTER_HTTP_ERROR_OK"))
@@ -1021,7 +1027,7 @@ async def test_unwatched_turns_are_archived_and_a_failed_turn_leaves_the_next_in
 async def test_standing_instructions_reach_only_the_session_that_set_them(
     http: httpx.AsyncClient,
     session_dispatcher: SessionDispatcherClient,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     spec: session_pb2.SessionSpec,
     model: ScriptedModel,
 ) -> None:
@@ -1029,13 +1035,13 @@ async def test_standing_instructions_reach_only_the_session_that_set_them(
     instructed_spec = session_pb2.SessionSpec()
     instructed_spec.CopyFrom(spec)
     instructed_spec.instructions = instruction
-    instructed = await _create(http, instructed_spec, sandbox)
-    control = await _create(http, spec, sandbox)
+    instructed = await _create(http, instructed_spec, environment)
+    control = await _create(http, spec, environment)
     client = Client(http)
 
     async def check(session_id: UUID, *, has_instruction: bool) -> None:
         command = _input(str(uuid4()), "In one sentence, explain what a checksum is.")
-        await _submit_history_input(session_dispatcher, session_id, sandbox, command)
+        await _submit_history_input(session_dispatcher, session_id, environment, command)
         request = await model.request()
         assert command.submit_input.text in request.user_texts
         assert (instruction in request.system_text) == has_instruction

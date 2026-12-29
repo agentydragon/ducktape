@@ -25,9 +25,9 @@ async def run_runtime_with_history(
     config: RunnerTestConfig,
     runner_gateway: Gateway,
     history_service: GoHistoryService,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     environment_service: EnvironmentServiceProcess,
-    sandbox_control: EnvironmentControlClient,
+    environment_control: EnvironmentControlClient,
     *,
     api: KubernetesApiServer,
     policy_controller: PolicyController,
@@ -40,11 +40,11 @@ async def run_runtime_with_history(
         listen_address="127.0.0.1:9090",
         security=peertls_config_pb2.Security(
             mtls=environment_service.issue_workload_tls(
-                sandbox.environment_runtime_identity_uri, directory / "environment-runtime-transport"
+                environment.environment_runtime_identity_uri, directory / "environment-runtime-transport"
             )
         ),
     )
-    launched = replace(config, launch=replace(config.launch, sandbox=sandbox.identity))
+    launched = replace(config, launch=replace(config.launch, environment_identity=environment.identity))
     # The second History replica verifies the Runtime's Environment Identity against the test API server.
     # Component readers and scripted writers keep using the original replica on the same database.
     ingress_directory = directory / "runner-history"
@@ -56,7 +56,7 @@ async def run_runtime_with_history(
             directory=ingress_directory,
             policy_controller=policy_controller,
             policy_controllers=history_service.policy_controllers,
-            writer_namespaces=(sandbox.namespace,),
+            writer_namespaces=(environment.namespace,),
             svid_ca=environment_service.ca,
         ) as ingress_service,
         history_ingress(ingress_service.ingress_target) as ingress,
@@ -68,8 +68,8 @@ async def run_runtime_with_history(
             ingress_endpoint=ingress,
             observe_control=False,
             controller_credentials=environment_service.channel_credentials(SANDBOX_CONTROLLER_URI),
-            incarnation_uid=sandbox.pod_uid,
-            on_bound=lambda: environment_service.wait_for_runner(sandbox_control, sandbox),
+            incarnation_uid=environment.pod_uid,
+            on_bound=lambda: environment_service.wait_for_runner(environment_control, environment),
         ) as started,
     ):
         yield started

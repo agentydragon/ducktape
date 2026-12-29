@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
@@ -16,7 +17,7 @@ func seedPendingToolCall(t *testing.T, store *Store, api protocol.APIStyle, mode
 	t.Helper()
 	ctx := t.Context()
 	request := &sessionconfig.Configuration{SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Model: "fixture-model", Cwd: "/fixture"}}
-	session, err := openStoreSession(t, store, request, "fixture-account", api)
+	session, err := openStoreSession(t, store, request, peertls.SessionsURI, api)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +195,7 @@ func TestParallelToolCallsKeepIndependentDispatchAndOutput(t *testing.T) {
 			ctx := t.Context()
 			store := newTestStore(t)
 			request := &sessionconfig.Configuration{SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Model: "fixture-model", Cwd: "/fixture"}}
-			session, err := openStoreSession(t, store, request, "fixture-account", api)
+			session, err := openStoreSession(t, store, request, peertls.SessionsURI, api)
 			if err != nil {
 				t.Fatal(err)
 			}

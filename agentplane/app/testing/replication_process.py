@@ -645,7 +645,7 @@ async def app_process(
     database_url: str,
     history: GoHistoryService,
     *,
-    sandboxes: EnvironmentsAccess,
+    environments: EnvironmentsAccess,
     gateway: GatewayAccess | None,
     environment_service: EnvironmentServiceProcess | None = None,
     browser_login: bool = False,
@@ -677,17 +677,17 @@ async def app_process(
         ):
             settings: dict[str, object] = {
                 "database_url": database_url,
-                "kubeconfig": str(sandboxes.kubeconfig),
-                "sandbox_namespace": sandboxes.namespace,
+                "kubeconfig": str(environments.kubeconfig),
+                "sandbox_namespace": environments.namespace,
                 "history_service_target": history.read_target,
                 "history_service_tls": _message_dict(history.reader_tls),
             }
             if gateway is not None:
-                environments = environment_service
-                if environments is None:
-                    environments = await backends.enter_async_context(
+                service = environment_service
+                if service is None:
+                    service = await backends.enter_async_context(
                         run_environment_service(
-                            sandboxes.kubeconfig,
+                            environments.kubeconfig,
                             gateway.policy_controller,
                             caller_uri=APP_URI,
                             environment_runtime_ca=gateway.environment_runtime_ca,
@@ -698,9 +698,7 @@ async def app_process(
                 settings["policy_service_tls"] = _message_dict(policy_service.tls)
                 settings["environment_service"] = _message_dict(
                     config_pb2.EnvironmentServicePeer(
-                        target=environments.target,
-                        request_timeout=Duration(seconds=20),
-                        tls=environments.tls_for(APP_URI),
+                        target=service.target, request_timeout=Duration(seconds=20), tls=service.tls_for(APP_URI)
                     )
                 )
                 settings["session_dispatcher_target"] = gateway.target

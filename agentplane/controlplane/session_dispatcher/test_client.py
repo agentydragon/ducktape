@@ -14,21 +14,24 @@ from agentplane.proto.identity_pb2 import SandboxDestination
 pytest_plugins = ("agentplane.controlplane.session_dispatcher.runner_client_fixtures",)
 
 
-async def test_runner_client_routes_with_complete_sandbox_identity(
-    sandbox: EnvironmentCluster, sandbox_control: EnvironmentControlClient, runner: RunningRunner
+async def test_runner_client_routes_with_complete_environment_identity(
+    environment: EnvironmentCluster, environment_control: EnvironmentControlClient, runner: RunningRunner
 ) -> None:
-    assert await sandbox_control.list_sessions(sandbox.destination) == []
+    assert await environment_control.list_sessions(environment.destination) == []
 
-    assert await sandbox_control.list_sessions(sandbox.destination, expected_incarnation_uid=sandbox.pod_uid) == []
+    assert (
+        await environment_control.list_sessions(environment.destination, expected_incarnation_uid=environment.pod_uid)
+        == []
+    )
     with pytest.raises(ServiceError) as wrong_workload:
-        await sandbox_control.list_sessions(sandbox.destination, expected_incarnation_uid="previous-workload")
+        await environment_control.list_sessions(environment.destination, expected_incarnation_uid="previous-workload")
     assert wrong_workload.value.code.name == "ABORTED"
 
     stale = SandboxDestination()
-    stale.CopyFrom(sandbox.destination)
-    stale.target.uid = "stale-sandbox-incarnation"
+    stale.CopyFrom(environment.destination)
+    stale.target.uid = "stale-environment-incarnation"
     with pytest.raises(ServiceError) as rejected:
-        await sandbox_control.list_sessions(stale)
+        await environment_control.list_sessions(stale)
     assert rejected.value.code.name == "UNAVAILABLE"
 
 

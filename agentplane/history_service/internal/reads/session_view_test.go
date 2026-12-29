@@ -13,7 +13,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// More deltas than a fold page, so the folded Thread comes from several batches.
+// More deltas than a fold page, so the folded Session view comes from several batches.
 const deltas = testPageSize + 2
 
 // foldedReply is a Session whose reply streamed as deltas, folded in full.
@@ -23,7 +23,7 @@ func foldedReply(t *testing.T, f fixture) uuid.UUID {
 	for index := range deltas {
 		entries = append(entries, replyDelta(uint64(3+index), strconv.Itoa(index%10)))
 	}
-	sessionID := f.session(t, f.history, environmentName("thread-"), entries...)
+	sessionID := f.session(t, f.history, environmentName("session-"), entries...)
 	f.fold(t, sessionID)
 	return sessionID
 }
@@ -100,7 +100,7 @@ func TestAWindowHoldsExactlyTheRequestedIndexes(t *testing.T) {
 	sessionID := foldedReply(t, f)
 	all := readEntities(t, f, &historypb.ReadSessionViewEntitiesRequest{SessionId: sessionID.String(), Window: entityRange(0, 200)})
 	if len(all.Entities) < 3 {
-		t.Fatalf("the folded Thread has %d entities, the test needs 3", len(all.Entities))
+		t.Fatalf("the folded Session view has %d entities, the test needs 3", len(all.Entities))
 	}
 
 	middle := readEntities(t, f, &historypb.ReadSessionViewEntitiesRequest{SessionId: sessionID.String(), Window: entityRange(1, 1)})

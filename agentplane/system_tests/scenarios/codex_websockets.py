@@ -29,14 +29,14 @@ SECOND_REPLY = "CODEX_WEBSOCKET_SECOND_OK"
 
 
 async def codex_continues_both_turns_on_one_attributed_socket(
-    client: Client, dispatcher: SessionDispatcherClient, sandbox: Environments, scripted: ScriptedUpstream
+    client: Client, dispatcher: SessionDispatcherClient, environments: Environments, scripted: ScriptedUpstream
 ) -> None:
-    view = await sandbox(f"systest-codex-ws-{uuid4().hex[:8]}", template=CODEX_WEBSOCKETS_TEMPLATE)
+    view = await environments(f"systest-codex-ws-{uuid4().hex[:8]}", template=CODEX_WEBSOCKETS_TEMPLATE)
     assert view.kubernetes_diagnostics.HasField("pod")
     harness = session_pb2.HARNESS_CODEX
     model_name = (await models_offered_for(client, [harness]))[harness]
     endpoint = scripted.responses(view.uid)
-    agent = await Agent.create(client, dispatcher, sandbox=view, harness=harness, model=model_name)
+    agent = await Agent.create(client, dispatcher, environment=view, harness=harness, model=model_name)
 
     async with asyncio.TaskGroup() as turns:
         first_turn = turns.create_task(agent.run(f"Reply with exactly: {FIRST_REPLY}"))

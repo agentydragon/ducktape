@@ -6,7 +6,7 @@ import { useHasDraft, authoredDraftKey } from "../composer/draft_presence";
 import { IconPencil } from "../ui/icons";
 import { IconWithBadges } from "../ui/icon_with_badges";
 import { MarkGlyph } from "../ui/mark_glyph";
-import { THREAD_STATUS_MARKS, type ThreadStatusKind } from "../ui/status_mark";
+import { SESSION_STATUS_MARKS, type SessionStatusKind } from "../ui/status_mark";
 import { SessionNoticeBadge } from "../notifications/session_notices";
 import type { MailboxStatus } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import "./session_status_indicator.css";
@@ -40,7 +40,7 @@ export function SessionStatusIndicator({
   sessionId?: string;
   threadId?: string;
   unreadBadge?: JSX.Element | null;
-  kind: ThreadStatusKind;
+  kind: SessionStatusKind;
   label: string;
   status?: MailboxStatus;
   live?: boolean;
@@ -77,7 +77,7 @@ export function SessionStatusIndicator({
             tabIndex={0}
             className="agentplane-session-status-mark"
           >
-            <MarkGlyph mark={THREAD_STATUS_MARKS[kind]} size="small" />
+            <MarkGlyph mark={SESSION_STATUS_MARKS[kind]} size="small" />
           </Box>
         </Tooltip>
       </IconWithBadges>

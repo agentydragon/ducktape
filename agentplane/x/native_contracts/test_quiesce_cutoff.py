@@ -71,7 +71,7 @@ async def start_runtime(
     tmp_path: Path,
 ) -> AsyncIterator[Callable[[EnvironmentCluster], Awaitable[StartedRuntime]]]:
     """Start the real Runtime binary with the supplied Pod incarnation's credential."""
-    environment = {**config.harness_environment, "ANTHROPIC_AUTH_TOKEN": launches.TOKEN, "OTEL_SDK_DISABLED": "true"}
+    process_env = {**config.harness_environment, "ANTHROPIC_AUTH_TOKEN": launches.TOKEN, "OTEL_SDK_DISABLED": "true"}
     remote = gateway_service.environment_runtime_client(request_timeout_s=2)
     controller_credentials = gateway_service.environment_service.channel_credentials(
         "spiffe://agentplane/sandbox-controller"
@@ -84,28 +84,28 @@ async def start_runtime(
             finally:
                 await process.close()
 
-        async def start(sandbox: EnvironmentCluster) -> StartedRuntime:
-            incarnation_uid = sandbox.pod_uid
-            control = runtime_control(gateway_service, sandbox, tmp_path)
+        async def start(environment: EnvironmentCluster) -> StartedRuntime:
+            incarnation_uid = environment.pod_uid
+            control = runtime_control(gateway_service, environment, tmp_path)
             # The replacement Pod keeps the journal but gets a new control credential.
             command = launches.command(
-                replace(config, launch=replace(config.launch, sandbox=sandbox.identity)),
+                replace(config, launch=replace(config.launch, environment_identity=environment.identity)),
                 control=control,
                 ingress=ingress,
                 model_config_target=model_endpoint,
                 runner_binary=runtime_binary,
             )
-            container = await asyncio.to_thread(pid1_container, command, tmp_path, environment)
+            container = await asyncio.to_thread(pid1_container, command, tmp_path, process_env)
             await asyncio.to_thread(container.__enter__)
             process = RunnerProcess(container)
             processes.push_async_callback(stop, process)
-            await bind_incarnation(control, sandbox.uid, incarnation_uid, controller_credentials)
+            await bind_incarnation(control, environment.uid, incarnation_uid, controller_credentials)
             boot_id: str | None = None
             async for attempt in assertion_attempts(timeout=15, interval=0.05, reraise=True):
                 with attempt:
                     try:
                         status = await remote.runner_unary(
-                            sandbox.destination,
+                            environment.destination,
                             lambda stub: stub.GetStatus,
                             session_pb2.GetStatusRequest(),
                             expected_incarnation_uid=incarnation_uid,
@@ -119,14 +119,14 @@ async def start_runtime(
                     assert status.environment_runtime_boot_id
                     boot_id = status.environment_runtime_boot_id
             assert boot_id is not None
-            await gateway_service.environment_service.wait_for_runner(remote, sandbox)
+            await gateway_service.environment_service.wait_for_runner(remote, environment)
 
             async def wait_for_quiesced() -> None:
                 # The controller can withdraw the Gateway route as soon as Runtime
                 # quiesces. Observe the same boot over its controller connection.
                 async with (
                     asyncio.timeout(30),
-                    observe_incarnation(control, sandbox.uid, incarnation_uid, controller_credentials) as watch,
+                    observe_incarnation(control, environment.uid, incarnation_uid, controller_credentials) as watch,
                 ):
                     async for state in watch:
                         assert state.environment_runtime_boot_id == boot_id
@@ -168,7 +168,7 @@ async def _history_page(history: GoHistoryService, session_id: str):
 
 async def _wait_for_session_status(
     runtime_client: EnvironmentControlClient,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     session_id: str,
     incarnation_uid: str,
     boot_id: str,
@@ -178,13 +178,15 @@ async def _wait_for_session_status(
     async for attempt in assertion_attempts(timeout=30, interval=0.05, reraise=True):
         with attempt:
             status = await runtime_client.runner_unary(
-                sandbox.destination,
+                environment.destination,
                 lambda stub: stub.GetStatus,
                 session_pb2.GetStatusRequest(),
                 expected_incarnation_uid=incarnation_uid,
             )
             assert status.environment_runtime_boot_id == boot_id, status
-            sessions = await runtime_client.list_sessions(sandbox.destination, expected_incarnation_uid=incarnation_uid)
+            sessions = await runtime_client.list_sessions(
+                environment.destination, expected_incarnation_uid=incarnation_uid
+            )
             session = next((row for row in sessions if row.session_id == session_id), None)
             assert session is not None, f"Session {session_id} not visible in HarnessHost inventory: {sessions}"
             assert session.WhichOneof("host") == "environment_hosted", session
@@ -201,14 +203,14 @@ async def test_routed_interrupt_cannot_cross_quiesce_history_seal(
     dispatcher: SessionDispatcherClient,
     runtime_client: EnvironmentControlClient,
     history_service: GoHistoryService,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     config: RunnerTestConfig,
     start_runtime: Callable[[EnvironmentCluster], Awaitable[StartedRuntime]],
     model: ScriptedModel,
     spec: session_pb2.SessionSpec,
 ) -> None:
-    process, original_boot_id, wait_for_quiesced = await start_runtime(sandbox)
-    session_id = await create_and_wait(dispatcher, spec, sandbox.execution_identity)
+    process, original_boot_id, wait_for_quiesced = await start_runtime(environment)
+    session_id = await create_and_wait(dispatcher, spec, environment.execution_identity)
 
     seed_id = str(uuid4())
     seed = await dispatcher.submit_input(session_id, seed_id, "Reply SEAL-SEED")
@@ -229,7 +231,7 @@ async def test_routed_interrupt_cannot_cross_quiesce_history_seal(
     active_request = await model.request()
     assert active_request.user_texts[-1] == "Wait for teardown"
     retained_session = await _wait_for_session_status(
-        runtime_client, sandbox, session_id, sandbox.pod_uid, original_boot_id
+        runtime_client, environment, session_id, environment.pod_uid, original_boot_id
     )
     assert retained_session.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_ATTACHED
     initial_snapshot = await history_snapshot(history_service.reader, session_id)
@@ -262,20 +264,20 @@ async def test_routed_interrupt_cannot_cross_quiesce_history_seal(
         await asyncio.to_thread((gate / "command").write_text, delayed_id)
         delayed_call = asyncio.create_task(
             gateway_service.environment_runtime_client("spiffe://agentplane/sessions").harness_host_unary(
-                sandbox.destination,
+                environment.destination,
                 lambda host: host.InterruptTurn,
                 harness_host_pb2.InterruptTurnRequest(
-                    guard=harness_host_pb2.DeliveryGuard(environment_uid=sandbox.uid, placement_generation=1),
+                    guard=harness_host_pb2.DeliveryGuard(environment_uid=environment.uid, placement_generation=1),
                     session_id=session_id,
                     command_id=delayed_id,
                     turn_id=active_turn_id,
                 ),
-                expected_incarnation_uid=sandbox.pod_uid,
+                expected_incarnation_uid=environment.pod_uid,
             )
         )
         await _wait_for_file(gate / "entered", delayed_id, task=delayed_call)
 
-        await controller.runner_unary(sandbox.destination, lambda stub: stub.Quiesce, session_pb2.QuiesceRequest())
+        await controller.runner_unary(environment.destination, lambda stub: stub.Quiesce, session_pb2.QuiesceRequest())
         await wait_for_quiesced()
 
         sealed = await _history_page(history_service, session_id)
@@ -335,16 +337,16 @@ async def test_routed_interrupt_cannot_cross_quiesce_history_seal(
         # adopt that seal; the same Session journal then accepts fresh Dispatcher input. The
         # controller replaces the Pod of a Runtime it sees quiesced; as a kubelet would, stop the
         # old process only after that.
-        successor_sandbox = await sandbox.replace_runner_pod()
+        successor_environment = await environment.replace_runner_pod()
         await process.stop()
         await process.close()
-        successor_uid = successor_sandbox.pod_uid
-        assert successor_uid != sandbox.pod_uid
-        _, successor_boot_id, _ = await start_runtime(successor_sandbox)
+        successor_uid = successor_environment.pod_uid
+        assert successor_uid != environment.pod_uid
+        _, successor_boot_id, _ = await start_runtime(successor_environment)
         assert successor_boot_id != original_boot_id
         await _wait_for_session_status(
             runtime_client,
-            sandbox,
+            environment,
             session_id,
             successor_uid,
             successor_boot_id,

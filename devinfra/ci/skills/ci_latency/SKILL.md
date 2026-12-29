@@ -291,8 +291,12 @@ bbapi execution "$INVOCATION" --json > executions.json
 jq -f scripts/test_costs.jq executions.json
 ```
 
-The tested recipe counts `TestRunner` actions with `invocationLinkType=1`
-(`NEW`); type 2 is work reused from another invocation. Process seconds sum
+The recipe counts originating `TestRunner` actions (`invocationLinkType=1`, `NEW`).
+Type 2 reuses work from another invocation. Bazel can run
+`test/generate-xml.sh` under the same mnemonic and label after a shard finishes.
+The recipe excludes that command from test costs. Its execution still consumes
+worker capacity. If command snippets are missing, check the primary outputs
+against test-result events before using the count as shard exposure. Process seconds sum
 across shards, while `longest_action_seconds` is one action's duration; neither
 is invocation critical-path time. CPU seconds are separate, and missing CPU
 records are counted rather than assumed zero. A target's summary can retain

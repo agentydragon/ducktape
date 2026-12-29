@@ -55,15 +55,15 @@ class ScriptedAgent:
         cls,
         client: Client,
         dispatcher: SessionDispatcherClient,
-        sandbox: environment_service_pb2.EnvironmentDescriptor,
+        environment: environment_service_pb2.EnvironmentDescriptor,
         *,
         harness: session_pb2.Harness,
         model: str,
         upstream: ScriptedUpstream,
     ) -> ScriptedAgent:
-        assert sandbox.uid
-        agent = await Agent.create(client, dispatcher, sandbox=sandbox, harness=harness, model=model)
-        return cls(agent=agent, model=upstream.model(sandbox.uid, harness))
+        assert environment.uid
+        agent = await Agent.create(client, dispatcher, environment=environment, harness=harness, model=model)
+        return cls(agent=agent, model=upstream.model(environment.uid, harness))
 
     async def run(self, *args: str) -> action_service_pb2.ActionRequest:
         """Run `agentplane --json ARGS` in the session and return its receipt."""

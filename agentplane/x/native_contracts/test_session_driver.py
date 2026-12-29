@@ -35,8 +35,8 @@ async def history_after_turns(
             await asyncio.sleep(0.05)
 
 
-async def runtime_idle(remote: EnvironmentControlClient, sandbox: EnvironmentCluster, session_id: str) -> None:
-    runner = remote.runner(sandbox.destination)
+async def runtime_idle(remote: EnvironmentControlClient, environment: EnvironmentCluster, session_id: str) -> None:
+    runner = remote.runner(environment.destination)
     async with asyncio.timeout(20):
         while True:
             sessions = [row for row in await runner.list_sessions() if row.session_id == session_id]
@@ -56,7 +56,7 @@ async def runtime_idle(remote: EnvironmentControlClient, sandbox: EnvironmentClu
 async def test_native_session_driver_reads_exact_turn_across_history_outage_and_prior_turn(
     dispatcher: SessionDispatcherClient,
     history_service: GoHistoryService,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     runtime_client: EnvironmentControlClient,
     start_runtime: Callable[[], Awaitable[RunnerProcess]],
     model: ScriptedModel[Any],
@@ -71,7 +71,7 @@ async def test_native_session_driver_reads_exact_turn_across_history_outage_and_
         dispatcher,
         history_service.reader,
         spec=spec,
-        identity=sandbox.execution_identity,
+        identity=environment.execution_identity,
         session_id=session_id,
         setup_script=setup_script,
     )
@@ -123,7 +123,7 @@ async def test_native_session_driver_reads_exact_turn_across_history_outage_and_
                     await asyncio.wait_for(read_timed_out.wait(), timeout=5)
                     assert not collecting.done(), "the retained prior turn was accepted for the new command"
                     await model.reply(second_request, Text("SECOND"))
-                    await runtime_idle(runtime_client, sandbox, str(session_id))
+                    await runtime_idle(runtime_client, environment, str(session_id))
                     assert not collecting.done(), "Runtime completion was incorrectly reported as a History result"
                 second_turn = await asyncio.wait_for(collecting, timeout=20)
     finally:

@@ -1376,7 +1376,7 @@ func readSettlements(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, after
 	return settlements, nil
 }
 
-// ReadObservations seeks a bounded metadata window in the retained prefix, including deleted Sandboxes.
+// ReadObservations seeks a bounded metadata window in the retained prefix, including deleted Environments.
 // Neither bound selects the tail; observations ascend by cursor.
 func (s *Store) ReadObservations(ctx context.Context, sessionID uuid.UUID, before, after *uint64, limit int) (*historypb.ReadSessionObservationsResponse, error) {
 	if limit < 1 || limit > 200 || (before != nil && after != nil) ||

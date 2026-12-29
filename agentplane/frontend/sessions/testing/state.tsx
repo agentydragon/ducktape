@@ -239,7 +239,7 @@ export function sessionListFixture({
   };
 }
 
-export const THREAD: SessionListItem = sessionListFixture({
+export const SESSION: SessionListItem = sessionListFixture({
   metadata: { name: "Test Session" },
   summary: { environment: { name: "composer-test", uid: "20000000-0000-4000-8000-000000000001" } },
 });
@@ -256,7 +256,7 @@ export function viewState({
   activeTurn?: string | null;
 } = {}): SessionViewEntity {
   return create(SessionViewEntitySchema, {
-    sessionId: THREAD.metadata.sessionId,
+    sessionId: SESSION.metadata.sessionId,
     projectionEpoch: "test-epoch",
     entityId: "current",
     cursor: 1n,
@@ -332,7 +332,7 @@ export function reference(ownerId: string, field: SessionViewPayloadField): Sess
 
 export function entity(value: MessageInitShape<typeof SessionViewEntitySchema>["entity"]): SessionViewEntity {
   return create(SessionViewEntitySchema, {
-    sessionId: "test-thread",
+    sessionId: "test-session",
     projectionEpoch: "test-epoch",
     entityId: "test-entity",
     entityIndex: 1n,

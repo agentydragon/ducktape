@@ -19,16 +19,16 @@ pytest_plugins = ("agentplane.system_tests.deployment.pytest_plugin", "agentplan
 
 
 @pytest.mark.real_model
-async def test_a_bound_sandbox_reaches_what_its_policy_names_and_nothing_else(
+async def test_a_bound_environment_reaches_what_its_policy_names_and_nothing_else(
     cluster: Cluster,
     client: Client,
     dispatcher: SessionDispatcherClient,
-    sandbox: Environments,
+    environments: Environments,
     harness: session_pb2.Harness,
     model: str,
 ) -> None:
-    await egress.a_bound_sandbox_reaches_what_its_policy_names_and_nothing_else(
-        cluster, client, dispatcher, sandbox, harness, model
+    await egress.a_bound_environment_reaches_what_its_policy_names_and_nothing_else(
+        cluster, client, dispatcher, environments, harness, model
     )
 
 

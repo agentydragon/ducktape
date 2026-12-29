@@ -43,6 +43,7 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/env/api:executor_go_proto",
+        "//agentplane/net/peertls",
         "//agentplane/proto:command_go_proto",
         "//agentplane/sampler:config_go_proto",
         "//agentplane/sampler/api:sampler_admin_go_proto",

@@ -1,5 +1,5 @@
 // Package rpc serves the History Service's HistoryService gRPC API: the reads of retained Session history and
-// of its folded Threads, raw entry follows and summary change watches.
+// of its folded Session views, raw entry follows and summary change watches.
 //
 // Methods admits a live workload SVID subject. An Identity reads its own Sessions and those covered by session_access: a public Session UUID is not itself authority to read a transcript.
 package rpc
@@ -204,11 +204,11 @@ func failure(ctx context.Context, err error) error {
 	case errors.Is(err, reads.ErrEvidenceNotFound):
 		return status.Error(codes.NotFound, "entity evidence not found")
 	case errors.Is(err, reads.ErrScopeReset):
-		return status.Error(codes.FailedPrecondition, "thread projection epoch was reset")
+		return status.Error(codes.FailedPrecondition, "Session view projection epoch was reset")
 	case errors.Is(err, reads.ErrInvalidStoredEntity):
 		// A stored row outside the published view contract is a server fault, not a bad request.
-		slog.Error("stored thread entity failed validation", "error", err)
-		return status.Error(codes.Internal, "stored thread entity is invalid")
+		slog.Error("stored Session view entity failed validation", "error", err)
+		return status.Error(codes.Internal, "stored Session view entity is invalid")
 	case errors.Is(err, reads.ErrSearchNeedsLimit):
 		return status.Error(codes.ResourceExhausted, "too many sessions; set limit to 1-200 and follow next_after_session_id")
 	case errors.Is(err, storage.ErrInvalidArgument):
