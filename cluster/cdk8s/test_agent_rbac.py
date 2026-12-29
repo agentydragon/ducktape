@@ -195,7 +195,7 @@ def test_launch_accounts_receive_their_scoped_roles(rendering: Rendering, namesp
         BoundRole("Role", "agent-haku-console-metadata-reader", "haku-console"),
         BoundRole("Role", "agent-clickhouse-diagnostics-reader", "clickhouse"),
         BoundRole("Role", "ducktape-flux-reader", "ducktape-flux"),
-        BoundRole("Role", "agentplane-policysets-reader", _NAMESPACE),
+        BoundRole("Role", "agentplane-policy-reader", _NAMESPACE),
     }
     inventory = {
         BoundRole("ClusterRole", "public-coder-agent-node-reader", None),

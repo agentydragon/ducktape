@@ -123,10 +123,10 @@ _GRANTS: dict[str, KubernetesGrant] = {
     "ducktape-flux-read": RoleBindingGrant(
         namespace="ducktape-flux", role_ref=RoleRef(kind="Role", name="ducktape-flux-reader")
     ),
-    # PolicySet declarations only: the grants they carry name credentials, never secret
-    # values. Defined in cluster/cdk8s/agentplane/actions_staging_policies.py.
-    "agentplane-policysets-read": RoleBindingGrant(
-        namespace="agentplane-staging", role_ref=RoleRef(kind="Role", name="agentplane-policysets-reader")
+    # Agentplane policy declarations only: the grants they carry name credentials, never
+    # secret values. Defined in cluster/cdk8s/agentplane/actions_staging_policies.py.
+    "agentplane-policy-read": RoleBindingGrant(
+        namespace="agentplane-staging", role_ref=RoleRef(kind="Role", name="agentplane-policy-reader")
     ),
 }
 
@@ -136,7 +136,7 @@ SHARED_DIAGNOSTICS = (
     "haku-console-metadata",
     "clickhouse-diagnostics",
     "ducktape-flux-read",
-    "agentplane-policysets-read",
+    "agentplane-policy-read",
 )
 PUBLIC_INVENTORY = ("public-coder-node-read", "public-coder-cluster-metadata-read")
 HAKU_EXTRAS = ("cluster-diagnostics", "haku-sandbox-write")

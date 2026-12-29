@@ -686,10 +686,10 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
     # but carry no secret values. The managed accounts get this Role through bind_accounts;
     # the static Haku identities get it here so they keep parity with the managed Haku launch
     # (test_agent_rbac.py).
-    policysets_reader = Role(
+    policy_reader = Role(
         scope,
-        "role-agentplane-policysets-reader",
-        metadata=ApiObjectMetadata(name="agentplane-policysets-reader", namespace=_NAMESPACE),
+        "role-agentplane-policy-reader",
+        metadata=ApiObjectMetadata(name="agentplane-policy-reader", namespace=_NAMESPACE),
         rules=[
             RolePolicyRule(
                 resources=[
@@ -706,13 +706,13 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
     )
     RoleBinding(
         scope,
-        "rolebinding-agentplane-policysets-reader",
-        metadata=ApiObjectMetadata(name="agentplane-policysets-reader", namespace=_NAMESPACE),
-        role=policysets_reader,
+        "rolebinding-agentplane-policy-reader",
+        metadata=ApiObjectMetadata(name="agentplane-policy-reader", namespace=_NAMESPACE),
+        role=policy_reader,
     ).add_subjects(
         *(
-            subject.imported(scope, f"policysets-reader-subject-{index}")
-            for index, subject in enumerate(access.profile_subjects("agentplane-policysets-read"))
+            subject.imported(scope, f"policy-reader-subject-{index}")
+            for index, subject in enumerate(access.profile_subjects("agentplane-policy-read"))
         )
     )
     # GitHub downloads with nothing substituted: a release asset or a tag archive, which is what a
