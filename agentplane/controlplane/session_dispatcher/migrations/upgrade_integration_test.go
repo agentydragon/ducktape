@@ -7,6 +7,7 @@ import (
 	"testing/fstest"
 
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"google.golang.org/protobuf/proto"
 )
@@ -234,6 +235,28 @@ func TestHistoricalSessionRollout(t *testing.T) {
 	}
 	if _, err := db.ExecContext(ctx, `INSERT INTO dispatcher_session_id (session_id) VALUES ($1)`, id); err == nil {
 		t.Fatal("legacy import did not reserve its Session ID")
+	}
+}
+
+func TestRetireExecutionAccounts(t *testing.T) {
+	ctx := t.Context()
+	db := openMigrationDatabase(t)
+	migratetest.UpTo(t, db, schema, 68)
+	postgres.Exec(t, db, `INSERT INTO public.session (session_id, sandbox_name, sandbox_uid, spec, created_at, updated_at, state_value,
+		execution_account_namespace, execution_account_name)
+		VALUES ('s', 'env', gen_random_uuid(), '', now(), now(), 1, 'ns', 'account')`)
+	if err := Up(ctx, db); err == nil || !strings.Contains(err.Error(), "Session execution account data remains") {
+		t.Fatalf("nonempty execution account migration error = %v", err)
+	}
+	if n := postgres.Count(t, db, "SELECT count(*) FROM public.session WHERE execution_account_name='account'"); n != 1 {
+		t.Fatal("failed migration changed the account")
+	}
+	postgres.Exec(t, db, "UPDATE public.session SET execution_account_namespace=NULL, execution_account_name=NULL")
+	if err := Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if n := postgres.Count(t, db, "SELECT count(*) FROM public.session WHERE session_id='s'"); n != 1 {
+		t.Fatal("lost the Session")
 	}
 }
 
