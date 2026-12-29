@@ -51,7 +51,12 @@ func (s *Store) reserveInTx(ctx context.Context, q *sqlcdb.Queries, caller wake.
 		if caller.Namespace == "" || caller.Name == "" || caller.UID == "" {
 			return 0, errors.New("wake caller namespace, name and UID are required")
 		}
-		lockKey = "dispatcher-wake:" + caller.Namespace + ":" + caller.Name
+		// Older replicas still lock and read by namespace and name. Keep that lock
+		// and the corresponding insert columns until every reader budgets by UID.
+		if err := q.AdvisoryXactLock(ctx, "dispatcher-wake:"+caller.Namespace+":"+caller.Name); err != nil {
+			return 0, err
+		}
+		lockKey = "dispatcher-identity-wake:" + caller.UID
 	}
 	if err := q.AdvisoryXactLock(ctx, lockKey); err != nil {
 		return 0, err
@@ -83,9 +88,9 @@ func (s *Store) reserveInTx(ctx context.Context, q *sqlcdb.Queries, caller wake.
 		if err := q.DeleteExpiredWakeAttempts(ctx, windowStart); err != nil {
 			return 0, err
 		}
-		row, err := q.AccountWakeBudget(ctx, sqlcdb.AccountWakeBudgetParams{
+		row, err := q.IdentityWakeBudget(ctx, sqlcdb.IdentityWakeBudgetParams{
 			WindowStart: windowStart, SandboxUID: environmentUID, WakeGeneration: generation,
-			CallerNamespace: caller.Namespace, CallerName: caller.Name, CallerUID: caller.UID,
+			CallerUID: caller.UID,
 		})
 		if err != nil {
 			return 0, err
