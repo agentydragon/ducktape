@@ -49,7 +49,7 @@ func (s *Session) Admit(ctx context.Context, command *commandpb.Command, lameduc
 		return nil, status.Error(codes.Aborted, "this Session no longer admits new commands")
 	}
 	if old == nil && (lameduck || closed) && command.GetInterruptTurn() == nil {
-		return nil, status.Error(codes.Aborted, "this Sandbox is quiesced")
+		return nil, status.Error(codes.Aborted, "this Environment is quiesced")
 	}
 	expected := ""
 	if v := command.GetInterruptTurn(); v != nil {

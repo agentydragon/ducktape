@@ -46,7 +46,7 @@ func (r *Runtime) admitCodexRequest(ctx context.Context, effect func(context.Con
 	r.mu.Lock()
 	if !r.acceptingLocked() {
 		r.mu.Unlock()
-		return status.Error(codes.Aborted, "this Sandbox is quiesced")
+		return status.Error(codes.Aborted, "this Environment is quiesced")
 	}
 	err := r.changeAdmissionsLocked(1)
 	r.idleSince = nil

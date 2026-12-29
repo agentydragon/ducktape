@@ -84,7 +84,7 @@ func newTestStore(t *testing.T, root string, resources state.State) *retained.St
 	return store
 }
 
-// newTestRecord returns the retained record of a Session hosted by the test Sandbox.
+// newTestRecord returns the retained record of a Session hosted by the test Environment.
 func newTestRecord(t *testing.T, kind sessionpb.Harness, cwd, setup string) *retained.Record {
 	t.Helper()
 	record, err := retained.NewRecord(&sessionpb.SessionSpec{

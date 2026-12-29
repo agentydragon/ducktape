@@ -70,7 +70,7 @@ func (c Config) validate() error {
 		return errors.New("command supervisor requires systemd command placement")
 	}
 	if c.EnvironmentUID == "" || c.IncarnationUID == "" {
-		return errors.New("execution configuration requires Sandbox UID and incarnation UID")
+		return errors.New("execution configuration requires Environment UID and incarnation UID")
 	}
 	if !filepath.IsAbs(c.StateDir) {
 		return errors.New("execution state directory must be absolute")

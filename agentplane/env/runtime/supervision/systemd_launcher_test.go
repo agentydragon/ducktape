@@ -37,7 +37,7 @@ func TestSystemdScopeIdentity(t *testing.T) {
 		}
 		identities[identity] = scope
 		if identity == systemdScopeIdentity(stateDir+"-other", environmentUID, owner) || identity == systemdScopeIdentity(stateDir, environmentUID+"-other", owner) {
-			t.Fatalf("scope %q did not distinguish Sandbox state owners", scope)
+			t.Fatalf("scope %q did not distinguish Environment state owners", scope)
 		}
 	}
 }

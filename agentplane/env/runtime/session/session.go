@@ -364,7 +364,7 @@ func (s *Session) sealJournal(ctx context.Context, expected lifecycle.Environmen
 		return nil
 	}
 	s.closeAdmissionLocked(expected.Generation)
-	if err := s.settleUndispatched(ctx, "the Sandbox was quiesced before this command was dispatched"); err != nil {
+	if err := s.settleUndispatched(ctx, "the Environment was quiesced before this command was dispatched"); err != nil {
 		return err
 	}
 	s.cutoff.settled = true
