@@ -9,7 +9,7 @@ from google.protobuf.message import Message
 from agentplane.github_observer import config_pb2
 from agentplane.identity.auth import listener_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
-from agentplane.net.peertls.config import GITHUB_OBSERVER_URI, SANDBOX_CONTROLLER_URI, SESSION_DISPATCHER_URI
+from agentplane.net.peertls.config import ENVIRONMENT_CONTROLLER_URI, GITHUB_OBSERVER_URI, SESSION_DISPATCHER_URI
 
 _CA = "/test/ca.pem"
 
@@ -102,7 +102,7 @@ def test_valid_settings(settings: config_pb2.Settings) -> None:
         pytest.param(
             _settings(
                 session_dispatcher=config_pb2.SessionDispatcher(
-                    target="dispatcher.test:8080", tls=_svid(SANDBOX_CONTROLLER_URI)
+                    target="dispatcher.test:8080", tls=_svid(ENVIRONMENT_CONTROLLER_URI)
                 )
             ),
             "session_dispatcher.server_uri",

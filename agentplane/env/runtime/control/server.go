@@ -57,7 +57,7 @@ type watch struct {
 	incarnationUID string
 }
 
-// incarnation is the Runtime workload incarnation the Sandbox Controller bound. It is bound once per
+// incarnation is the Runtime workload incarnation the Environment Controller bound. It is bound once per
 // process and never revoked.
 type incarnation struct {
 	environmentUID string
@@ -95,7 +95,7 @@ func New(config Config, backend environmentruntimepb.EnvironmentRuntimeServer, h
 // Listen opens the configured authenticated control listener and registers the
 // Environment Runtime, HarnessHost, executor stream, and standard gRPC health services.
 func (s *Server) Listen(executor executorpb.ExecutorServer) (net.Listener, *grpc.Server, error) {
-	transportCredentials, err := s.config.Security.ServerCredentials(environmentruntimetransport.RuntimeProxyURI, environmentruntimetransport.SandboxControllerURI)
+	transportCredentials, err := s.config.Security.ServerCredentials(environmentruntimetransport.RuntimeProxyURI, environmentruntimetransport.EnvironmentControllerURI)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -141,7 +141,7 @@ func (s *Server) directWatchContext(req *environmentruntimepb.WatchStateRequest,
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if s.identity == nil {
-		return nil, status.Error(codes.Unavailable, "Sandbox Controller has not bound the Runtime incarnation")
+		return nil, status.Error(codes.Unavailable, "Environment Controller has not bound the Runtime incarnation")
 	}
 	if req.IncarnationUid != s.boundIncarnationUID {
 		return nil, status.Error(codes.FailedPrecondition, "Gateway watch cannot replace the Runtime incarnation")
@@ -298,8 +298,8 @@ func (s *Server) passiveWatchContext(req *environmentruntimepb.WatchStateRequest
 }
 
 func (s *Server) authorizeControllerPeer(ctx context.Context) error {
-	if err := s.config.Security.AuthorizePeer(ctx, environmentruntimetransport.SandboxControllerURI); err != nil {
-		return status.Error(codes.Unauthenticated, "observe-only peer is not authenticated as the Sandbox Controller")
+	if err := s.config.Security.AuthorizePeer(ctx, environmentruntimetransport.EnvironmentControllerURI); err != nil {
+		return status.Error(codes.Unauthenticated, "observe-only peer is not authenticated as the Environment Controller")
 	}
 	return nil
 }

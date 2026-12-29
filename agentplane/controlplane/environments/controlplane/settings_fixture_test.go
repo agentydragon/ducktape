@@ -46,7 +46,7 @@ func settingsFile(t *testing.T, content string) string {
 	return configtest.WriteSettings(t, content)
 }
 
-var policyServiceSettings = configtest.PolicyServiceSettings(peertls.SandboxControllerURI)
+var policyServiceSettings = configtest.PolicyServiceSettings(peertls.EnvironmentControllerURI)
 
 const catalogSettings = `environment_service:
   sandbox_ownership_duration: 120s

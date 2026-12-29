@@ -16,7 +16,7 @@ from agentplane.controlplane.session_dispatcher.testing.dispatcher_process impor
 from agentplane.env import config_pb2
 from agentplane.history_service.testing.fixtures import history_policy_controllers as policy_controllers
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
-from agentplane.net.peertls.config import APP_URI, SANDBOX_CONTROLLER_URI
+from agentplane.net.peertls.config import APP_URI, ENVIRONMENT_CONTROLLER_URI
 from agentplane.policy.testing.policy_controller_process import PolicyControllers
 from agentplane.testing.environment_fixtures import environment
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
@@ -66,7 +66,7 @@ async def gateway_service(
     async with run_dispatcher_with_environment(
         api_server.kubeconfig,
         policy_controller=await policy_controllers.serving(environment.namespace),
-        runtime_proxy_controller_callers=(SANDBOX_CONTROLLER_URI,) if controller_enabled else (),
+        runtime_proxy_controller_callers=(ENVIRONMENT_CONTROLLER_URI,) if controller_enabled else (),
     ) as service:
         yield service
 

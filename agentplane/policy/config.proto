@@ -151,7 +151,7 @@ message WorkloadIssuance {
 }
 
 message WorkloadWriterNamespaces {
-  // Namespaces the Sandbox Controller may manage workload registrations in.
+  // Namespaces the Environment Controller may manage workload registrations in.
   repeated string sandbox_controller = 1 [(buf.validate.field).repeated = {
     min_items: 1
     unique: true

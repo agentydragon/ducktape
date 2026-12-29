@@ -44,8 +44,8 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
+    ENVIRONMENT_CONTROLLER_URI,
     RUNTIME_PROXY_URI,
-    SANDBOX_CONTROLLER_URI,
     SESSIONS_URI,
 )
 from agentplane.policy.testing.policy_controller_process import PolicyControllers
@@ -244,7 +244,7 @@ async def gateway_stack(
                     ingress_endpoint=ingress,
                     control_endpoint=control,
                     observe_control=False,
-                    controller_credentials=environments.channel_credentials(SANDBOX_CONTROLLER_URI),
+                    controller_credentials=environments.channel_credentials(ENVIRONMENT_CONTROLLER_URI),
                     incarnation_uid=environment.pod_uid,
                 ) as running_runner,
             ):

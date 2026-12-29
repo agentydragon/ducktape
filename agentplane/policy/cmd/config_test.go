@@ -19,7 +19,7 @@ func requiredSettings() map[string]any {
 		"policy_namespace": "policies", "database_max_connections": 8, "binding_sweep_interval": "60s",
 		"rpc": rpcListener(),
 		"kubernetes": map[string]any{
-			"environment_service": environmentServicePeer(peertls.SandboxControllerURI, peertls.PolicyControllerURI, 5),
+			"environment_service": environmentServicePeer(peertls.EnvironmentControllerURI, peertls.PolicyControllerURI, 5),
 		},
 	}
 }
@@ -86,10 +86,10 @@ func TestEnvironmentServiceIsEnvironmentsReachedWithThePolicyControllerSVID(t *t
 		ok   bool
 	}{
 		"combined control plane": {environmentServicePeer(peertls.SessionDispatcherURI, peertls.PolicyControllerURI, 5), true},
-		"Environments":           {environmentServicePeer(peertls.SandboxControllerURI, peertls.PolicyControllerURI, 5), true},
+		"Environments":           {environmentServicePeer(peertls.EnvironmentControllerURI, peertls.PolicyControllerURI, 5), true},
 		"another server":         {environmentServicePeer(peertls.AppURI, peertls.PolicyControllerURI, 5), false},
-		"another client SVID":    {environmentServicePeer(peertls.SandboxControllerURI, peertls.AppURI, 5), false},
-		"no request timeout":     {environmentServicePeer(peertls.SandboxControllerURI, peertls.PolicyControllerURI, 0), false},
+		"another client SVID":    {environmentServicePeer(peertls.EnvironmentControllerURI, peertls.AppURI, 5), false},
+		"no request timeout":     {environmentServicePeer(peertls.EnvironmentControllerURI, peertls.PolicyControllerURI, 0), false},
 		"absent":                 {nil, false},
 	} {
 		t.Run(name, func(t *testing.T) {

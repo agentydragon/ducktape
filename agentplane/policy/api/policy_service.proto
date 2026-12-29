@@ -121,7 +121,7 @@ service PolicyService {
   // Reads only an exact owner's record. An absent, replaced or foreign record returns NOT_FOUND.
   rpc InspectWorkloadRegistration(InspectWorkloadRegistrationRequest) returns (InspectWorkloadRegistrationResponse);
   rpc EnsureWorkloadRegistration(EnsureWorkloadRegistrationRequest) returns (EnsureWorkloadRegistrationResponse);
-  // UID-only revocation, for the Sandbox Controller alone.
+  // UID-only revocation, for the Environment Controller alone.
   rpc RevokeWorkloadRegistration(RevokeWorkloadRegistrationRequest) returns (RevokeWorkloadRegistrationResponse);
   // Action box revocation by exact registration, Pod and start credential. There is deliberately no
   // fallback to the UID-only method when this RPC is unavailable.
@@ -506,7 +506,7 @@ message DeleteEgressCredentialRequest {
 }
 message DeleteEgressCredentialResponse {}
 
-// The authenticated provisioner determines the owner kind. The Sandbox Controller supplies an exact
+// The authenticated provisioner determines the owner kind. The Environment Controller supplies an exact
 // Environment UID; Actions supply a pinned delegated Identity. No caller can write issuer status.
 message WorkloadRegistrationOwner {
   string namespace = 1;
@@ -571,7 +571,7 @@ message EnsureWorkloadRegistrationResponse {
 }
 message RevokeWorkloadRegistrationRequest {
   WorkloadRegistrationOwner owner = 1;
-  // Required for the Sandbox Controller and legacy Action clients. A replaced record's request has no effect.
+  // Required for the Environment Controller and legacy Action clients. A replaced record's request has no effect.
   string record_uid = 2;
   string expected_resource_version = 3;
 }

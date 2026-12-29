@@ -34,9 +34,9 @@ from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides 
 from agentplane.net.peertls.config import (
     APP_URI,
     CENTRAL_SAMPLER_URI,
+    ENVIRONMENT_CONTROLLER_URI,
     HISTORY_SERVICE_URI,
     POLICY_CONTROLLER_URI,
-    SANDBOX_CONTROLLER_URI,
 )
 from agentplane.policy.api import policy_service_pb2
 from agentplane.policy.testing.policy_controller_process import PolicyController, PolicyControllers
@@ -235,7 +235,7 @@ class GoHistoryService:
             owner = policy_service_pb2.WorkloadRegistrationOwner(
                 namespace=writer.namespace, name=writer.name, environment_uid=environment.uid
             )
-            async with site.policy.client(SANDBOX_CONTROLLER_URI) as policy:
+            async with site.policy.client(ENVIRONMENT_CONTROLLER_URI) as policy:
                 current = await policy.inspect_workload_registration(owner)
             if current is not None and identity_name in {None, current.subject.name}:
                 if identity_uid not in {None, current.subject.uid}:

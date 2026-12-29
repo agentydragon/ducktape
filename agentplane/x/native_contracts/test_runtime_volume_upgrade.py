@@ -34,7 +34,7 @@ from agentplane.env.e2e.testing.model_config import model_config
 from agentplane.env.e2e.testing.process_fixtures import RunnerProcess, pid1_container
 from agentplane.environment_labels import ENVIRONMENT_LABEL, ENVIRONMENT_UID_LABEL
 from agentplane.history_service.testing.go_service import GoHistoryService
-from agentplane.net.peertls.config import SANDBOX_CONTROLLER_URI
+from agentplane.net.peertls.config import ENVIRONMENT_CONTROLLER_URI
 from agentplane.policy.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import event_pb2, session_pb2
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
@@ -148,7 +148,7 @@ async def _runner(
         process = RunnerProcess(container)
         primary: BaseException | None = None
         try:
-            credentials = gateway.environment_service.channel_credentials(SANDBOX_CONTROLLER_URI)
+            credentials = gateway.environment_service.channel_credentials(ENVIRONMENT_CONTROLLER_URI)
             await bind_incarnation(control, cluster.uid, cluster.pod_uid, credentials)
             await gateway.environment_service.wait_for_runner(gateway.environment_runtime_client(), cluster)
             yield process, control
@@ -196,7 +196,7 @@ async def test_resume_without_runtime_volume(
 
         # Hold the seal acknowledgement across the controller's Quiesce. The
         # exact old Pod must retain its credential while it is still flushing.
-        credentials = gateway_service.environment_service.channel_credentials(SANDBOX_CONTROLLER_URI)
+        credentials = gateway_service.environment_service.channel_credentials(ENVIRONMENT_CONTROLLER_URI)
         async with (
             asyncio.timeout(30),
             observe_incarnation(control, environment.uid, environment.pod_uid, credentials) as watch,
@@ -229,7 +229,7 @@ async def test_resume_without_runtime_volume(
                 assert observed.runtime_incarnation_uid == environment.pod_uid
                 assert observed.stop_stage == "Quiescing"
                 assert observed.quiesced_incarnation_uid != environment.pod_uid
-                async with environment.policy_controller.client(SANDBOX_CONTROLLER_URI) as policy:
+                async with environment.policy_controller.client(ENVIRONMENT_CONTROLLER_URI) as policy:
                     registration = await policy.inspect_workload_registration(environment.registration_owner)
                     assert registration is not None
                     assert registration.requested_pod_uid == environment.pod_uid

@@ -51,7 +51,7 @@ func gatewayWithCertificates(t *testing.T, ca *peertlstesting.CA) *environmentsc
 	config := validSettings()
 	config.Rpc.Tls = &listenerconfig.TLS{CertFile: &leaf.CertFile, KeyFile: &leaf.KeyFile}
 	config.Rpc.Spiffe.CaFile = &leaf.CAFile
-	config.EnvironmentsTls = peertlstesting.ClientTLSConfig(peertlstesting.ClientTLS(leaf, peertls.RuntimeProxyURI, peertls.SandboxControllerURI))
+	config.EnvironmentsTls = peertlstesting.ClientTLSConfig(peertlstesting.ClientTLS(leaf, peertls.RuntimeProxyURI, peertls.EnvironmentControllerURI))
 	config.RunnerSecurity.GetMtls().CertFile = &leaf.CertFile
 	config.RunnerSecurity.GetMtls().KeyFile = &leaf.KeyFile
 	config.RunnerSecurity.GetMtls().CaFile = &leaf.CAFile
@@ -68,10 +68,10 @@ func TestGatewayListenerRequiresRuntimeProxyCertificate(t *testing.T) {
 	defer server.rpc.Stop()
 	defer server.observer.Close()
 
-	other := ca.Issue(t, peertls.SandboxControllerURI)
+	other := ca.Issue(t, peertls.EnvironmentControllerURI)
 	config.Rpc.Tls = &listenerconfig.TLS{CertFile: &other.CertFile, KeyFile: &other.KeyFile}
 	if _, err := New(config); err == nil {
-		t.Fatal("gateway accepted a Sandbox Controller certificate on its listener")
+		t.Fatal("gateway accepted a Environment Controller certificate on its listener")
 	}
 }
 
@@ -101,7 +101,7 @@ func TestSettingsRejectInsecureRuntimeAndWatchTiming(t *testing.T) {
 			s.RunnerSecurity = &peertlsconfig.Security{Transport: &peertlsconfig.Security_Insecure_{Insecure: &peertlsconfig.Security_Insecure{}}}
 		},
 		"wrong caller identity": func(s *environmentsconfig.RuntimeGatewaySettings) {
-			s.EnvironmentsTls.ClientUri = proto.String(peertls.SandboxControllerURI)
+			s.EnvironmentsTls.ClientUri = proto.String(peertls.EnvironmentControllerURI)
 		},
 		"assignment timeout before interval": func(s *environmentsconfig.RuntimeGatewaySettings) {
 			s.MaxReconnectDelay = durationpb.New(10 * time.Second)

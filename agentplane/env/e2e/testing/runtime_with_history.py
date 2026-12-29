@@ -15,7 +15,7 @@ from agentplane.env.e2e.testing.history_ingress import history_ingress
 from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.history_service.testing.go_service import GoHistoryService, go_history_service
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
-from agentplane.net.peertls.config import SANDBOX_CONTROLLER_URI
+from agentplane.net.peertls.config import ENVIRONMENT_CONTROLLER_URI
 from agentplane.policy.testing.policy_controller_process import PolicyController
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 
@@ -67,7 +67,7 @@ async def run_runtime_with_history(
             control_endpoint=control,
             ingress_endpoint=ingress,
             observe_control=False,
-            controller_credentials=environment_service.channel_credentials(SANDBOX_CONTROLLER_URI),
+            controller_credentials=environment_service.channel_credentials(ENVIRONMENT_CONTROLLER_URI),
             incarnation_uid=environment.pod_uid,
             on_bound=lambda: environment_service.wait_for_runner(environment_control, environment),
         ) as started,

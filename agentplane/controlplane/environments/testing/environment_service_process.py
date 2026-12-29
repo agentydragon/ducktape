@@ -27,9 +27,9 @@ from agentplane.grpc.calls import ServiceError
 from agentplane.net.peertls import config_pb2
 from agentplane.net.peertls.config import (
     APP_URI,
+    ENVIRONMENT_CONTROLLER_URI,
     POLICY_CONTROLLER_URI,
     RUNTIME_PROXY_URI,
-    SANDBOX_CONTROLLER_URI,
     SESSIONS_URI,
 )
 from agentplane.policy.testing.policy_controller_process import PolicyController
@@ -91,7 +91,7 @@ class EnvironmentServiceProcess:
         """TLS for the primary caller supplied to `run_environment_service`."""
         return self.tls_for(self.client_uri)
 
-    def tls_for(self, service: str, *, server_uri: str = SANDBOX_CONTROLLER_URI) -> config_pb2.ClientTLS:
+    def tls_for(self, service: str, *, server_uri: str = ENVIRONMENT_CONTROLLER_URI) -> config_pb2.ClientTLS:
         cert_file, key_file = self.service_certificates[service]
         return config_pb2.ClientTLS(
             ca_file=str(self.ca_file),
@@ -198,7 +198,7 @@ async def run_environment_service(
         directory = Path(stack.enter_context(TemporaryDirectory(prefix="environments-test-")))
         server_dir = directory / "server"
         server_dir.mkdir()
-        cert, key = issue_workload_leaf(ca, SANDBOX_CONTROLLER_URI, server_dir, dns_name="localhost")
+        cert, key = issue_workload_leaf(ca, ENVIRONMENT_CONTROLLER_URI, server_dir, dns_name="localhost")
 
         service_callers = (caller_uri,)
         # Grant the same inventory readers on every peer.
@@ -211,7 +211,7 @@ async def run_environment_service(
                     *runtime_proxy_controller_callers,
                     *runtime_proxy_executor_callers,
                     RUNTIME_PROXY_URI,
-                    SANDBOX_CONTROLLER_URI,
+                    ENVIRONMENT_CONTROLLER_URI,
                 )
             )
         )
@@ -222,7 +222,7 @@ async def run_environment_service(
             service_certificates[uri] = issue_workload_leaf(ca, uri, client_dir, dns_name="localhost")
 
         runtime_proxy_cert, runtime_proxy_key = service_certificates[RUNTIME_PROXY_URI]
-        policy_service = policy_controller.peer(SANDBOX_CONTROLLER_URI)
+        policy_service = policy_controller.peer(ENVIRONMENT_CONTROLLER_URI)
         credentials = grpc.ssl_channel_credentials(root_certificates=ca.cert_pem)
         environment = {
             **os.environ,
@@ -320,12 +320,12 @@ async def controller_service(
         run_environment_service(
             kubeconfig,
             policy,
-            caller_uri=SANDBOX_CONTROLLER_URI,
+            caller_uri=ENVIRONMENT_CONTROLLER_URI,
             endpoint=endpoint,
             runtime_proxy=observe_runtime,
             reconcile=reconcile,
             sandbox_namespace=namespace,
         ) as peer,
-        grpc.aio.secure_channel(peer.target, peer.channel_credentials(SANDBOX_CONTROLLER_URI)) as channel,
+        grpc.aio.secure_channel(peer.target, peer.channel_credentials(ENVIRONMENT_CONTROLLER_URI)) as channel,
     ):
         yield rpc.EnvironmentServiceStub(channel)

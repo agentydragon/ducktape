@@ -25,8 +25,8 @@ import (
 	"google.golang.org/grpc/peer"
 )
 
-// SandboxControllerURI is the Sandbox Controller's passive Runtime observer identity.
-const SandboxControllerURI = "spiffe://agentplane/sandbox-controller"
+// EnvironmentControllerURI is the Environment Controller's passive Runtime observer identity.
+const EnvironmentControllerURI = "spiffe://agentplane/sandbox-controller"
 
 // AppURI and MCPEdgeURI identify first-party clients, independently of agent Identities.
 const (
@@ -83,7 +83,7 @@ const SystemTestRuntimeProxyReaderURI = "spiffe://agentplane/system-test-runtime
 func isWorkloadServiceURI(uri string) bool {
 	switch uri {
 	case EgressProxyURI, HistoryIngressURI, ThreadsURI, GitHubObserverURI, LLMIngressURI, SessionDispatcherURI, ActionsURI, DocsURI,
-		PolicyControllerURI, CentralSamplerURI, MCPEdgeURI, SandboxControllerURI, CrossplaneProviderAgentplaneURI, SystemTestRuntimeProxyReaderURI:
+		PolicyControllerURI, CentralSamplerURI, MCPEdgeURI, EnvironmentControllerURI, CrossplaneProviderAgentplaneURI, SystemTestRuntimeProxyReaderURI:
 		return true
 	default:
 		return false

@@ -44,7 +44,7 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 
 	// Resolve the stored Environment through the real inventory service, using the fixture's
 	// reader certificate. The MCP connection will use caller delegation instead.
-	inventoryClient := environmentpb.NewEnvironmentServiceClient(dialSVID(t, environments, ca, peertls.ActionsURI, peertls.SandboxControllerURI))
+	inventoryClient := environmentpb.NewEnvironmentServiceClient(dialSVID(t, environments, ca, peertls.ActionsURI, peertls.EnvironmentControllerURI))
 	dispatcherAddress := delegation.Start(t, integrationDatabase.Clone(t), policy.View(), ca,
 		delegation.Inventory{Client: inventoryClient, Target: created, Identity: foreignIdentity})
 	sessionReader := dispatcherpb.NewSessionDispatcherServiceClient(dialSVID(t, dispatcherAddress, ca, peertls.AppURI, peertls.SessionDispatcherURI))
@@ -62,7 +62,7 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 				"sessions":     group("EXECUTOR_KIND_SESSION_DISPATCHER", "Sessions", "create", "submit_input", "get_session", "get_dispatch", "cancel_dispatch", "interrupt_turn"),
 				"history":      group("EXECUTOR_KIND_HISTORY", "History", "list_session_turns", "wait_for_turn"),
 			}
-			settings["environment_service"] = actionPeer(leaf, environments, peertls.SandboxControllerURI)
+			settings["environment_service"] = actionPeer(leaf, environments, peertls.EnvironmentControllerURI)
 			settings["session_delegation_dispatcher"] = actionPeer(leaf, dispatcherAddress, peertls.SessionDispatcherURI)
 			// The History executor requires a History address; none of these tools calls it.
 			settings["session_delegation_history"] = actionPeer(leaf, dispatcherAddress, peertls.SessionDispatcherURI)

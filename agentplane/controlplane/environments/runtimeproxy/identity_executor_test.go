@@ -64,7 +64,7 @@ func (f *environmentFixture) serveIdentityRuntime(t *testing.T, g *Server, boot 
 
 func TestIdentityExecutor(t *testing.T) {
 	f := newEnvironmentFixture(t)
-	policy := policyservicetesting.New(t, f.namespace, peertls.SandboxControllerURI)
+	policy := policyservicetesting.New(t, f.namespace, peertls.EnvironmentControllerURI)
 	a := workloadauthtesting.NewWorkload(t, api, policy, f.namespace, "builder-a")
 	b := workloadauthtesting.NewWorkload(t, api, policy, f.namespace, "builder-b")
 	identities := policy.View()

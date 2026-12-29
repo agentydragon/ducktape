@@ -36,7 +36,7 @@ func openPolicyFixture(t *testing.T, environments ...*environmentRecord) policyF
 	store := openListeningStore(t, database)
 	readers := []string{
 		peertls.AppURI, peertls.CrossplaneProviderAgentplaneURI, peertls.ActionsURI, peertls.EgressProxyURI,
-		peertls.SandboxControllerURI,
+		peertls.EnvironmentControllerURI,
 	}
 	writers := []string{peertls.AppURI, peertls.CrossplaneProviderAgentplaneURI, peertls.ActionsURI, peertls.EgressProxyURI}
 	service, err := New(policyNS, nil, newTestEnvironments(environments...), readers, writers, []string{peertls.CrossplaneProviderAgentplaneURI}, nil, store)
@@ -56,7 +56,7 @@ func openPolicyFixture(t *testing.T, environments ...*environmentRecord) policyF
 	return policyFixture{
 		operator: newClient(peertls.AppURI), provider: newClient(peertls.CrossplaneProviderAgentplaneURI),
 		actions: newClient(peertls.ActionsURI), proxy: newClient(peertls.EgressProxyURI),
-		environmentController: newClient(peertls.SandboxControllerURI), store: store, database: database,
+		environmentController: newClient(peertls.EnvironmentControllerURI), store: store, database: database,
 	}
 }
 

@@ -149,7 +149,7 @@ func TestRuntimeProxyAuthenticatesCallerAndEnvironmentIdentity(t *testing.T) {
 		t.Fatalf("proxy accepted a different expected incarnation: %v", err)
 	}
 	wrongSealContext := metadata.AppendToOutgoingContext(
-		f.callerContext(peertls.SandboxControllerURI), environmentruntimeclient.IncarnationUIDMetadataKey, "replaced-runner-uid",
+		f.callerContext(peertls.EnvironmentControllerURI), environmentruntimeclient.IncarnationUIDMetadataKey, "replaced-runner-uid",
 	)
 	if _, err := client.Quiesce(wrongSealContext, &sessionpb.QuiesceRequest{}); status.Code(err) != codes.Aborted {
 		t.Fatalf("controller Quiesce accepted a different incarnation: %v", err)
@@ -278,7 +278,7 @@ func TestRuntimeProxyAuthenticatesCallerAndEnvironmentIdentity(t *testing.T) {
 	if _, err := hostClient.SubmitInput(f.callerContext(peertls.SessionsURI), &harnesshostpb.SubmitInputRequest{}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("SubmitInput in held suspend = %v, want Unavailable", err)
 	}
-	if _, err := client.Quiesce(f.callerContext(peertls.SandboxControllerURI), &sessionpb.QuiesceRequest{}); err != nil {
+	if _, err := client.Quiesce(f.callerContext(peertls.EnvironmentControllerURI), &sessionpb.QuiesceRequest{}); err != nil {
 		t.Fatalf("controller Quiesce in held suspend did not reach Runtime: %v", err)
 	}
 	if got := runtime.quiesceCalls.Load(); got != 1 {
@@ -291,7 +291,7 @@ func TestRuntimeProxyAuthenticatesCallerAndEnvironmentIdentity(t *testing.T) {
 	if err := f.rows.WriteStatus(t.Context(), f.environment); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.Quiesce(f.callerContext(peertls.SandboxControllerURI), &sessionpb.QuiesceRequest{}); status.Code(err) != codes.Unavailable {
+	if _, err := client.Quiesce(f.callerContext(peertls.EnvironmentControllerURI), &sessionpb.QuiesceRequest{}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("Quiesce for a replaced Runtime = %v, want Unavailable", err)
 	}
 	f.environment.Status.Incarnation.UID = string(f.pod.UID)
@@ -302,7 +302,7 @@ func TestRuntimeProxyAuthenticatesCallerAndEnvironmentIdentity(t *testing.T) {
 	if err := f.objects.Status().Update(t.Context(), f.pod); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.Quiesce(f.callerContext(peertls.SandboxControllerURI), &sessionpb.QuiesceRequest{}); status.Code(err) != codes.Unavailable {
+	if _, err := client.Quiesce(f.callerContext(peertls.EnvironmentControllerURI), &sessionpb.QuiesceRequest{}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("Quiesce with an unready Pod = %v, want Unavailable", err)
 	}
 	if got := runtime.quiesceCalls.Load(); got != 1 {
@@ -330,7 +330,7 @@ func TestRuntimeProxyAuthenticatesCallerAndEnvironmentIdentity(t *testing.T) {
 	if _, err := client.GetStatus(f.callerContext(peertls.AppURI), &sessionpb.GetStatusRequest{}); err != nil {
 		t.Fatalf("deletion diagnostics: %v", err)
 	}
-	if _, err := client.Quiesce(f.callerContext(peertls.SandboxControllerURI), &sessionpb.QuiesceRequest{}); err != nil {
+	if _, err := client.Quiesce(f.callerContext(peertls.EnvironmentControllerURI), &sessionpb.QuiesceRequest{}); err != nil {
 		t.Fatalf("deletion Quiesce: %v", err)
 	}
 }

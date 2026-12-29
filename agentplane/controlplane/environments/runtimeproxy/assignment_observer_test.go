@@ -23,7 +23,7 @@ func TestAssignmentObserverAdmitsOnlyFreshAuthenticatedAssignments(t *testing.T)
 		t.Fatal(err)
 	}
 	client := environmentruntimepb.NewGatewayLifecycleServiceClient(serveServer(t, server, gateway.RegisterGateway))
-	ctx, cancel := context.WithTimeout(f.callerContext(peertls.SandboxControllerURI), 5*time.Second)
+	ctx, cancel := context.WithTimeout(f.callerContext(peertls.EnvironmentControllerURI), 5*time.Second)
 	defer cancel()
 	pin := &environmentruntimepb.GatewayLifecycleServiceObserveRequest{
 		EnvironmentUid: uid, IncarnationUid: destination.PodUID, ExpectedPeerUri: destination.PeerURI,
