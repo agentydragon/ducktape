@@ -53,7 +53,7 @@ func TestActivityDeltaSkipsUnrelatedSession(t *testing.T) {
 			}
 			// Decoding the whole host inventory would fail on this unrelated spec.
 			var version int64
-			if err := db.DB.QueryRowContext(ctx, `UPDATE session SET spec=$1 WHERE session_id=$2 RETURNING version`, []byte{0xff}, unrelated).Scan(&version); err != nil {
+			if err := db.DB.QueryRowContext(ctx, `UPDATE session_record SET spec=$1 WHERE session_id=$2 RETURNING version`, []byte{0xff}, unrelated).Scan(&version); err != nil {
 				t.Fatal(err)
 			}
 			if err := db.RecordHostActivity(ctx, owner, map[string]*harnesshostpb.Session{id: update}); err != nil {
@@ -67,7 +67,7 @@ func TestActivityDeltaSkipsUnrelatedSession(t *testing.T) {
 				t.Fatal("missing activity update")
 			}
 			var after int64
-			if err := db.DB.QueryRowContext(ctx, `SELECT version FROM session WHERE session_id=$1`, unrelated).Scan(&after); err != nil {
+			if err := db.DB.QueryRowContext(ctx, `SELECT version FROM session_record WHERE session_id=$1`, unrelated).Scan(&after); err != nil {
 				t.Fatal(err)
 			}
 			if after != version {

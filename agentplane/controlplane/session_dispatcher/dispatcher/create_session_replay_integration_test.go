@@ -41,7 +41,7 @@ func checkStoredPlacement(t *testing.T, queue *store.Store, id, uid string, want
 	var data, original []byte
 	var projected string
 	var version int64
-	if err := queue.DB.QueryRowContext(t.Context(), "SELECT spec, creation_spec, sandbox_uid, version FROM session WHERE session_id=$1", id).
+	if err := queue.DB.QueryRowContext(t.Context(), "SELECT spec, creation_spec, environment_uid, version FROM session_record WHERE session_id=$1", id).
 		Scan(&data, &original, &projected, &version); err != nil {
 		t.Fatal(err)
 	}

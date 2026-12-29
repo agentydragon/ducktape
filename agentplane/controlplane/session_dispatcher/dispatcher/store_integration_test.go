@@ -182,7 +182,7 @@ func enqueueWithSession(t *testing.T, queueStore *store.Store, ctx context.Conte
 		if _, err := createSession(queueStore, ctx, sessionID, environmentName, environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 			return nil, err
 		}
-		if _, err := queueStore.DB.ExecContext(ctx, "UPDATE session SET state_value=$2 WHERE session_id=$1", sessionID, store.SessionAcceptedState); err != nil {
+		if _, err := queueStore.DB.ExecContext(ctx, "UPDATE session_record SET state_value=$2 WHERE session_id=$1", sessionID, store.SessionAcceptedState); err != nil {
 			return nil, err
 		}
 	} else if err != nil {
@@ -210,7 +210,7 @@ func TestDeletedEnvironmentRetainsSessionsAndSettlesUnfinishedMaterialization(t 
 		if _, err := createSession(queueStore, ctx, ids[i], "deleted-environment", uid, &sessionpb.SessionSpec{}, nil); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := queueStore.DB.ExecContext(ctx, "UPDATE session SET state_value=$2,reason='prior evidence' WHERE session_id=$1", ids[i], state.before); err != nil {
+		if _, err := queueStore.DB.ExecContext(ctx, "UPDATE session_record SET state_value=$2,reason='prior evidence' WHERE session_id=$1", ids[i], state.before); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1035,7 +1035,7 @@ func TestCentralSessionUsesConfiguredSampler(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := queueStore.DB.ExecContext(ctx, "UPDATE session SET spec=$1 WHERE session_id=$2", encoded, request.SessionId); err != nil {
+	if _, err := queueStore.DB.ExecContext(ctx, "UPDATE session_record SET spec=$1 WHERE session_id=$2", encoded, request.SessionId); err != nil {
 		t.Fatal(err)
 	}
 	retry := proto.CloneOf(request)
@@ -1084,7 +1084,7 @@ func TestCreateSessionRejectsNonCanonicalUUIDBeforeRecording(t *testing.T) {
 				t.Fatalf("CreateSession(%q) = %v, want canonical UUID InvalidArgument", sessionID, err)
 			}
 			var recorded bool
-			if err := queueStore.DB.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM session WHERE session_id=$1)", sessionID).Scan(&recorded); err != nil {
+			if err := queueStore.DB.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM session_record WHERE session_id=$1)", sessionID).Scan(&recorded); err != nil {
 				t.Fatal(err)
 			}
 			if recorded {
@@ -1509,7 +1509,7 @@ func TestCommandAdmissionRechecksSessionAfterConcurrentDeletion(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer deletion.Rollback()
-			if _, err := deletion.ExecContext(ctx, "DELETE FROM session WHERE session_id=$1", sessionID); err != nil {
+			if _, err := deletion.ExecContext(ctx, "DELETE FROM session_record WHERE session_id=$1", sessionID); err != nil {
 				t.Fatal(err)
 			}
 			deletionPID := postgres.BackendPID(t, ctx, deletion)
@@ -1545,7 +1545,7 @@ type deletingSessionInventory struct {
 
 func (i *deletingSessionInventory) GetExecutionIdentity(ctx context.Context, _ EnvironmentSnapshot) (*identitypb.Identity, bool, error) {
 	i.calls++
-	_, err := i.queueStore.DB.ExecContext(ctx, "DELETE FROM session WHERE session_id=$1", i.sessionID)
+	_, err := i.queueStore.DB.ExecContext(ctx, "DELETE FROM session_record WHERE session_id=$1", i.sessionID)
 	return i.identity, true, err
 }
 
@@ -1626,7 +1626,7 @@ func TestDeletionAfterLostCommandReplyRemainsUnknown(t *testing.T) {
 		t.Fatal(err)
 	}
 	var state dispatcherpb.DeliveryState
-	if err := queueStore.DB.QueryRowContext(ctx, "SELECT state_value FROM dispatch WHERE command_id=$1", head.CommandID).Scan(&state); err != nil {
+	if err := queueStore.DB.QueryRowContext(ctx, "SELECT state_value FROM dispatch_record WHERE command_id=$1", head.CommandID).Scan(&state); err != nil {
 		t.Fatal(err)
 	}
 	if state != store.UnknownState {

@@ -68,7 +68,7 @@ func TestJournalExporterIdentityPin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := queue.DB.ExecContext(ctx, "UPDATE session SET native_continuation=$2, harness_store_uid=$3, state_value=$4 WHERE session_id=$1", id, data, pin.HarnessStoreUid, store.SessionAcceptedState); err != nil {
+	if _, err := queue.DB.ExecContext(ctx, "UPDATE session_record SET native_continuation=$2, harness_store_uid=$3, state_value=$4 WHERE session_id=$1", id, data, pin.HarnessStoreUid, store.SessionAcceptedState); err != nil {
 		t.Fatal(err)
 	}
 	auth := JournalAuthorization{Store: queue}
@@ -109,7 +109,7 @@ func attachWithRestoreRetry(t *testing.T, ctx context.Context, queue *store.Stor
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := queue.DB.ExecContext(ctx, "UPDATE session SET native_continuation=$2, harness_store_uid=$3, state_value=$4 WHERE session_id=$1", id, data, pin.HarnessStoreUid, store.SessionAcceptedState); err != nil {
+	if _, err := queue.DB.ExecContext(ctx, "UPDATE session_record SET native_continuation=$2, harness_store_uid=$3, state_value=$4 WHERE session_id=$1", id, data, pin.HarnessStoreUid, store.SessionAcceptedState); err != nil {
 		t.Fatal(err)
 	}
 	if err := queue.EndEnvironment(ctx, environmentUID); err != nil {

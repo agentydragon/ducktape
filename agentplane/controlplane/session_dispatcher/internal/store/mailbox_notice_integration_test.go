@@ -40,7 +40,7 @@ func latestNotice(t *testing.T, store *Store, sessionID string) *MailboxNotice {
 
 func setNoticeState(t *testing.T, ctx context.Context, store *Store, commandID string, state int32) {
 	t.Helper()
-	if _, err := store.DB.ExecContext(ctx, "UPDATE dispatch SET state_value = $2 WHERE command_id = $1", commandID, state); err != nil {
+	if _, err := store.DB.ExecContext(ctx, "UPDATE dispatch_record SET state_value = $2 WHERE command_id = $1", commandID, state); err != nil {
 		t.Fatal(err)
 	}
 }

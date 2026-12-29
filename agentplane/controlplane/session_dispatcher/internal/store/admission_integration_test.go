@@ -18,7 +18,7 @@ func closedSessionFixture(t *testing.T, sessionID string) *Store {
 	if _, err := createSession(store, t.Context(), sessionID, "environment-m", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB.ExecContext(t.Context(), "UPDATE session SET state_value=$2 WHERE session_id=$1", sessionID, SessionAcceptedState); err != nil {
+	if _, err := store.DB.ExecContext(t.Context(), "UPDATE session_record SET state_value=$2 WHERE session_id=$1", sessionID, SessionAcceptedState); err != nil {
 		t.Fatal(err)
 	}
 	return store
@@ -276,7 +276,7 @@ func TestMailboxAppendAndAcknowledgementWaitForSessionClose(t *testing.T) {
 	}
 	defer gate.Rollback()
 	gatePID := postgres.BackendPID(t, ctx, gate)
-	if _, err := gate.ExecContext(ctx, "SELECT session_id FROM session WHERE session_id=$1 FOR UPDATE", sessionID); err != nil {
+	if _, err := gate.ExecContext(ctx, "SELECT session_id FROM session_record WHERE session_id=$1 FOR UPDATE", sessionID); err != nil {
 		t.Fatal(err)
 	}
 	closed := make(chan error, 1)
@@ -420,7 +420,7 @@ func TestArchiveClosesAndUnarchiveKeepsAdmissionClosed(t *testing.T) {
 	if _, err := store.ReopenSession(ctx, "session-archive", caller); !errors.Is(err, ErrSessionArchived) {
 		t.Fatalf("reopen archived Session: %v", err)
 	}
-	if _, err := store.DB.ExecContext(ctx, "UPDATE session SET closed_at=NULL WHERE session_id=$1", "session-archive"); err == nil {
+	if _, err := store.DB.ExecContext(ctx, "UPDATE session_record SET closed_at=NULL WHERE session_id=$1", "session-archive"); err == nil {
 		t.Fatal("database accepted an open archived Session")
 	}
 	if _, head, err := store.SessionHead(ctx, "session-archive"); err != nil || head != nil {

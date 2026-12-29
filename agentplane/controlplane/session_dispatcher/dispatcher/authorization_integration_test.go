@@ -442,7 +442,7 @@ func TestSessionRetryReadsDurableReceiptWithoutOwnerInventory(t *testing.T) {
 
 	// Reading failed or uncertain materialization never requeues it or changes its evidence.
 	for _, state := range []dispatcherpb.SessionStatus_Materialization{store.SessionFailedState, store.SessionInProgressState} {
-		if _, err := queueStore.DB.ExecContext(t.Context(), "UPDATE session SET state_value=$2,reason='retained outcome' WHERE session_id=$1", stored.SessionID, state); err != nil {
+		if _, err := queueStore.DB.ExecContext(t.Context(), "UPDATE session_record SET state_value=$2,reason='retained outcome' WHERE session_id=$1", stored.SessionID, state); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := client.CreateSession(authoritySVIDContext(t), request); err != nil {
@@ -529,7 +529,7 @@ func TestSessionDiscoveryUsesRetainedAuthorityAndStablePages(t *testing.T) {
 		t.Fatalf("backend opening harness: %v %v", got, err)
 	}
 	// The last row of a page can disappear between requests without invalidating its cursor.
-	if _, err := queueStore.DB.ExecContext(t.Context(), "DELETE FROM session WHERE session_id=$1", queuedID); err != nil {
+	if _, err := queueStore.DB.ExecContext(t.Context(), "DELETE FROM session_record WHERE session_id=$1", queuedID); err != nil {
 		t.Fatal(err)
 	}
 	second, err := client.ListSessions(authoritySVIDContext(t), &dispatcherpb.ListSessionsRequest{
