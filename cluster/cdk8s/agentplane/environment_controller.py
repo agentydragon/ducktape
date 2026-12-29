@@ -317,8 +317,8 @@ def mount_settings(
             controller_callers=[ENVIRONMENT_CONTROLLER_URI],
         ),
         runtime_catalog=env.runtime_catalog,
-        sandbox_ownership_duration=env.environment_ownership.duration,
-        sandbox_writer_timeout=env.environment_ownership.writer_timeout,
+        environment_ownership_duration=env.environment_ownership.duration,
+        environment_writer_timeout=env.environment_ownership.writer_timeout,
         watch_write_timeout=Duration(seconds=5),
         minimum_idle_suspend_after=env.minimum_idle_suspend_after,
         resource_metrics=(

@@ -95,10 +95,10 @@ func (c Config) run(ctx context.Context, ready chan<- EnvironmentAPI) error {
 	}
 	// Use a fresh identity per process, including restarts in the same Pod.
 	owner := "sessions-" + rand.Text()
-	writerTimeout := s.GetEnvironmentService().GetSandboxWriterTimeout().AsDuration()
+	writerTimeout := s.GetEnvironmentService().GetEnvironmentWriterTimeout().AsDuration()
 	drain := writerTimeout + 5*time.Second
 	options.GracefulShutdownTimeout = &drain
-	ownership := s.GetEnvironmentService().GetSandboxOwnershipDuration()
+	ownership := s.GetEnvironmentService().GetEnvironmentOwnershipDuration()
 	options.Cache = cache.Options{
 		DefaultNamespaces: map[string]cache.Config{s.GetNamespace(): {}},
 		ByObject:          byObject,
