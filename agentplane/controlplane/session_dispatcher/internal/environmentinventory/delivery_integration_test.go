@@ -81,7 +81,7 @@ func (r *deliveryRuntime) SubmitInput(_ context.Context, request *harnesshostpb.
 type noWake struct{}
 
 func (noWake) RequestWake(context.Context, *environmentpb.WakeEnvironmentRequest, string) (*environmentlifecyclepb.WakeAssessment, error) {
-	return nil, errors.New("test Sandbox should not need wake")
+	return nil, errors.New("test Environment should not need wake")
 }
 
 type deliveryFixture struct {
@@ -105,7 +105,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	if err := corev1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
-	// The inventory reads Sandbox records and their Identities; no Pod or ServiceAccount exists here.
+	// The inventory reads Environment records and their Identities; no Pod or ServiceAccount exists here.
 	objects := fake.NewClientBuilder().WithScheme(scheme).Build()
 	namespace := "test-delivery-" + uuid.NewString()
 	policy := policyservicetesting.New(t, namespace, peertls.SessionDispatcherURI)
@@ -377,13 +377,13 @@ func TestEnvironmentDeletionCleansQueuedWorkAndFencesReplacement(t *testing.T) {
 	f.records.Seed(t, name, servicetest.SeedSpec{Template: "test-template", Identity: f.identity, Running: true})
 	f.until(t, func(ctx context.Context) (bool, error) {
 		row, err := f.queueStore.GetDispatch(ctx, command)
-		return err == nil && row.State == store.FailedState && row.Reason == "sandbox_deleted" && row.EnvironmentUID == f.environment.GetUid(), err
+		return err == nil && row.State == store.FailedState && row.Reason == "environment_deleted" && row.EnvironmentUID == f.environment.GetUid(), err
 	})
 	if _, err := f.queueStore.Enqueue(f.ctx, session, f.environment.Name, f.environment.GetUid(), &commandpb.Command{CommandId: uuid.NewString(), Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "test stale input"}}}, store.ServiceCaller{SPIFFEID: peertls.AppURI}); !errors.Is(err, store.ErrEnvironmentDeleted) {
 		t.Fatalf("deleted UID admitted work: %v", err)
 	}
 	if got := f.catalog.scans.Load(); got != scans {
-		t.Fatalf("Sandbox deletion caused a full scan: %d -> %d", scans, got)
+		t.Fatalf("Environment deletion caused a full scan: %d -> %d", scans, got)
 	}
 	select {
 	case id := <-f.runtime.opened:

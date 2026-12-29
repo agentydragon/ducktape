@@ -29,7 +29,7 @@ WITH settled AS (
     UPDATE dispatch SET
         state_value = CASE WHEN delivery_attempted OR state_value = sqlc.arg(admitted_state)::integer
             THEN sqlc.arg(unknown_state)::integer ELSE sqlc.arg(failed_state)::integer END,
-        reason = 'sandbox_deleted', updated_at = now()
+        reason = 'environment_deleted', updated_at = now()
     WHERE dispatch.sandbox_uid = sqlc.arg(sandbox_uid)
         AND (dispatch.state_value IN (sqlc.arg(queued_state), sqlc.arg(delivering_state))
             OR (dispatch.state_value = sqlc.arg(admitted_state) AND dispatch.operation_value = sqlc.arg(submit_input)))
@@ -44,7 +44,7 @@ UPDATE session SET
     environment_deleted_at = COALESCE(environment_deleted_at, now()),
     state_value = CASE state_value WHEN sqlc.arg(waiting_state)::integer THEN sqlc.arg(failed_state)::integer
         WHEN sqlc.arg(in_progress_state)::integer THEN sqlc.arg(unknown_state)::integer ELSE state_value END,
-    reason = CASE WHEN state_value IN (sqlc.arg(waiting_state), sqlc.arg(in_progress_state)) THEN 'sandbox_deleted' ELSE reason END,
+    reason = CASE WHEN state_value IN (sqlc.arg(waiting_state), sqlc.arg(in_progress_state)) THEN 'environment_deleted' ELSE reason END,
     updated_at = CASE WHEN environment_deleted_at IS NULL THEN now() ELSE updated_at END
 WHERE sandbox_uid = sqlc.arg(sandbox_uid) AND environment_deleted_at IS NULL;
 

@@ -98,7 +98,7 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedEnvironment(t *tes
 			t.Cleanup(worker.queue.ShutDown)
 			ready, err := worker.prepareDispatch(ctx, row, EnvironmentSnapshot{
 				Name: seeded.Name, UID: seeded.GetUid(),
-				Incarnation: "fake-old-incarnation", Blocker: "sandbox_suspended", WakeOnSend: true,
+				Incarnation: "fake-old-incarnation", Blocker: "environment_suspended", WakeOnSend: true,
 				WakeGeneration: generation,
 			}, owner)
 			if err != nil || ready {

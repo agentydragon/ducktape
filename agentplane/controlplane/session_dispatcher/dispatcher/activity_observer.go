@@ -269,7 +269,7 @@ func (o *HostActivityObserver) environmentState(ctx context.Context, key Environ
 		return 0, snapshot, err
 	}
 	if !found || live.UID != key.UID || live.Name != key.Name {
-		snapshot.Blocker = "sandbox_not_ready"
+		snapshot.Blocker = "environment_not_ready"
 		return 0, snapshot, nil
 	}
 	return 0, live, nil
