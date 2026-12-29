@@ -225,6 +225,15 @@ identity in the new Session form wait the same way, and the notification panel k
 seen" through a reconnect. A page whose code has not arrived waits the same way, named for the page, and so does an
 Action card for the Action renderers.
 
+## References to Environments, Identities and Sessions
+
+Wherever a page or an Action card names an Environment, an Identity or a Session, it shows that kind's icon (a box,
+a fingerprint, a log) and the object's current name, found by its UID, as a link to its page. A Session without a
+name reads "Session" and the first 8 characters of its ID. Until the watch that holds the name has caught up, a
+word-sized skeleton stands in for the name and names the watch on hover, tap or focus. An Environment or Identity
+that the watch's complete set no longer holds shows the name its record carries, or its kind and short UID, dimmed,
+struck through and unlinked. A name never selects a same-name replacement.
+
 ## Environment status
 
 Hover over an Environment status icon to preview its lifecycle and readiness. Click it to keep the details open for selection and copying; click outside or press Escape to close them.

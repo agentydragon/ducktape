@@ -214,6 +214,7 @@ ts_library(
         "//agentplane/frontend/policy:metadata",
         "//agentplane/frontend/policy:table",
         "//agentplane/frontend/policy:watch",
+        "//agentplane/frontend/references:links",
         "//agentplane/frontend/shell:topbar",
         "//agentplane/frontend/transport:query",
         "//agentplane/frontend/ui:change_failure",

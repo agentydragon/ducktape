@@ -1,17 +1,18 @@
 /** The persistent left sidebar: the Thread and Session lists, the Actions queue, and the footer's page links. */
 import { ActionIcon, Button, Modal, Stack, Tabs, Tooltip } from "@mantine/core";
 import {
-  IconBox,
+  EnvironmentIcon,
   IconDatabase,
-  IconFingerprint,
   IconHeartbeat,
   IconListCheck,
-  IconLogs,
   IconMessages,
   IconPlus,
   IconSettings,
   IconX,
+  IdentityIcon,
+  SessionIcon,
 } from "../ui/icons";
+import { environmentPath } from "../references/paths";
 import { type JSX, useEffect, useState } from "react";
 import { useLocation, useMatch, useNavigate } from "react-router";
 
@@ -136,9 +137,7 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
                   variant="light"
                   onClick={() => {
                     setPicking(false);
-                    goTo(
-                      "/environments/" + encodeURIComponent(name) + "?launch=" + (showThreads ? "thread" : "session")
-                    );
+                    goTo(environmentPath(name) + "?launch=" + (showThreads ? "thread" : "session"));
                   }}
                 >
                   {name}
@@ -173,7 +172,7 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
               </Tabs.Tab>
               <Tabs.Tab value="sessions">
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                  <IconLogs aria-hidden="true" />
+                  <SessionIcon aria-hidden="true" />
                   Sessions{running === undefined ? "" : " · " + running + " running"}
                 </span>
               </Tabs.Tab>
@@ -205,7 +204,7 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
             aria-label="Environments"
             onClick={() => goTo("/environments")}
           >
-            <IconBox />
+            <EnvironmentIcon />
           </ActionIcon>
         </Tooltip>
         <Tooltip label="Volumes" withArrow>
@@ -223,7 +222,7 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
             aria-label="Identities"
             onClick={() => goTo("/identities")}
           >
-            <IconFingerprint />
+            <IdentityIcon />
           </ActionIcon>
         </Tooltip>
         <Tooltip label="All actions" withArrow>

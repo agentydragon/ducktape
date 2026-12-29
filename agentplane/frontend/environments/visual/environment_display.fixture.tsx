@@ -14,6 +14,7 @@ import { mount } from "../../testing/mount";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createAppQueryClient } from "../../transport/query";
 import { EnvironmentIdentity } from "../../sessions/environment_identity";
+import { ReferenceDirectoryProvider } from "../../references/directory";
 import { liveStream } from "../../testing/stream_status";
 
 import { streamRegistry } from "../../transport/stream_status";
@@ -45,13 +46,15 @@ export const display = {
     const identityUid = identityName ? `identity-${identityName}` : null;
     mount(
       <HashRouter>
-        <Paper withBorder p="md" w={width} mx="auto">
-          <EnvironmentIdentity
-            identityName={identityName}
-            identityUid={identityUid}
-            environmentStream={liveStream("Environments")}
-          />
-        </Paper>
+        <ReferenceDirectoryProvider>
+          <Paper withBorder p="md" w={width} mx="auto">
+            <EnvironmentIdentity
+              identityName={identityName}
+              identityUid={identityUid}
+              environmentStream={liveStream("Environments")}
+            />
+          </Paper>
+        </ReferenceDirectoryProvider>
       </HashRouter>
     );
   },

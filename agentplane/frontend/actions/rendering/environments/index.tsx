@@ -70,7 +70,7 @@ export const environmentsPresentationGroup: readonly [string, ReadonlyMap<string
     }),
     rpcRead(getEnvironmentRead, {
       label: "Inspect environment",
-      args: ({ args }) => <Text size="sm">UID {args.environmentUid}</Text>,
+      args: ({ args }) => <EnvironmentName value={{ uid: args.environmentUid }} />,
       result: ({ result }) =>
         result.environment ? (
           <Environment value={result.environment} />

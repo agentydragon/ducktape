@@ -9,6 +9,8 @@ import { type Example, presentations, rpcExample } from "./presentation_cases";
 
 const EXAMPLE_SESSION = "81000000-0000-4000-8000-000000000001";
 const EXAMPLE_COMMAND = "81000000-0000-4000-8000-000000000002";
+// The gallery mounts no directory, so a Session is named by its short ID.
+const EXAMPLE_SESSION_LABEL = "Session 81000000";
 const methods = SessionDispatcherService.method;
 const dispatch = (state: DeliveryState) => ({ dispatch: { sessionId: EXAMPLE_SESSION, state } });
 const changeSettings = {
@@ -18,11 +20,11 @@ const changeSettings = {
     } else {
       await expect(pending).toContainText(`Set reasoning effort to ${example.arguments.effort} for future turns`);
     }
-    const sessionLink = pending.getByRole("link", { name: "Open Session", exact: true });
+    const sessionLink = pending.getByRole("link", { name: EXAMPLE_SESSION_LABEL, exact: true });
     await expect(sessionLink).toHaveAttribute("href", `/sessions/${EXAMPLE_SESSION}`);
   },
   async checkReceipt(receipt) {
-    const sessionLinks = receipt.getByRole("link", { name: "Open Session", exact: true });
+    const sessionLinks = receipt.getByRole("link", { name: EXAMPLE_SESSION_LABEL, exact: true });
     await expect(sessionLinks).toHaveCount(2);
     for (const index of [0, 1]) {
       await expect(sessionLinks.nth(index)).toHaveAttribute("href", `/sessions/${EXAMPLE_SESSION}`);

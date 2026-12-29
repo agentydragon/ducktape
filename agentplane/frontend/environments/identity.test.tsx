@@ -3,6 +3,7 @@ import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, type JSX } from "react";
+import { MemoryRouter } from "react-router";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 
 import { cleanupMounted, mountWithMantine } from "../../../util/frontend/testing/react";
@@ -29,6 +30,7 @@ function environment(stopped: boolean) {
     name: "box",
     uid: "box-uid",
     identityName: "prior-identity",
+    identityUid: "prior-uid",
     observedState: { stopStage: stopped ? "Stopped" : "" },
   });
 }
@@ -52,7 +54,11 @@ function identityField(container: HTMLDivElement): HTMLInputElement | null {
 
 let queryClient = createAppQueryClient();
 function withQueries(node: JSX.Element): JSX.Element {
-  return <QueryClientProvider client={queryClient}>{node}</QueryClientProvider>;
+  return (
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>{node}</MemoryRouter>
+    </QueryClientProvider>
+  );
 }
 
 beforeEach(() => {

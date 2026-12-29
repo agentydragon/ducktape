@@ -3,6 +3,7 @@ import { Group, Text } from "@mantine/core";
 import type { JSX } from "react";
 
 import type { PolicyBinding, PolicySet } from "../../policy/api/policy_service_pb";
+import { identityPath } from "../references/paths";
 import { useNow } from "../ui/time_ago";
 import { hasVisibleEgressResolution, policySetsByUid } from "./metadata";
 import { PolicySetBadge, type SetBinding } from "./set_badge";
@@ -11,7 +12,7 @@ import { matchesPolicySetVersion } from "./state";
 export function identityBindingsPath(name: string, binding?: string): string {
   const query = new URLSearchParams({ tab: "bindings" });
   if (binding) query.set("binding", binding);
-  return `/identities/${encodeURIComponent(name)}?${query}`;
+  return `${identityPath(name)}?${query}`;
 }
 
 type EgressResolution =

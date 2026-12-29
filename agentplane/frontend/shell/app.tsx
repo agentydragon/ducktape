@@ -3,6 +3,8 @@ import { ThreadIndexProvider } from "../threads/index_provider";
 import { ActionRenderingChunk, ActionRenderingContext } from "../actions/rendering/dispatch";
 import { ActionIcon, Modal, Stack, Text, Title } from "@mantine/core";
 import { QueryClientProvider } from "@tanstack/react-query";
+import { ReferenceDirectoryProvider } from "../references/directory";
+import { environmentPath, identityPath } from "../references/paths";
 import { IconMenu2 } from "../ui/icons";
 import { type JSX, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { HashRouter, Route, Routes, useLocation, useMatch, useNavigate, useParams } from "react-router";
@@ -75,11 +77,6 @@ const APP_ACTION_RENDERING = new ActionRenderingChunk(
   async () => (await import("../actions/rendering/index")).appActionRendering
 );
 
-// Hash routing: the API serves the bundle at "/" only, so no path has to reach the server.
-function environmentPath(name: string): string {
-  return `/environments/${encodeURIComponent(name)}`;
-}
-
 function required(value: string | undefined, name: string): string {
   if (value === undefined) throw new Error(`route parameter ${name} is missing`);
   return value;
@@ -92,7 +89,7 @@ function EnvironmentListRoute(): JSX.Element {
 
 function IdentityListRoute(): JSX.Element {
   const navigate = useNavigate();
-  return <IdentityList onOpen={(name) => void navigate(`/identities/${encodeURIComponent(name)}`)} />;
+  return <IdentityList onOpen={(name) => void navigate(identityPath(name))} />;
 }
 
 function IdentityRoute(): JSX.Element {
@@ -288,21 +285,24 @@ export default function App({ sessionHistorySync }: { sessionHistorySync: Sessio
     <QueryClientProvider client={queryClient}>
       <ActionRenderingContext.Provider value={APP_ACTION_RENDERING}>
         <SessionHistorySyncContext.Provider value={sessionHistorySync}>
+          {/* Hash routing: the API serves the bundle at "/" only, so no path has to reach the server. */}
           <HashRouter>
             <RoutedSessionsLiveProvider>
               <EnvironmentsLiveProvider>
-                <DraftPresenceProvider>
-                  <OperatorThreadStatesProvider>
-                    <ThreadInventoryProvider>
-                      <ThreadIndexProvider>
-                        <OpenInbox.Provider value={setInbox}>
-                          <AppRoutes />
-                          {inbox && <SessionInbox sessionId={inbox} onClose={() => setInbox(undefined)} />}
-                        </OpenInbox.Provider>
-                      </ThreadIndexProvider>
-                    </ThreadInventoryProvider>
-                  </OperatorThreadStatesProvider>
-                </DraftPresenceProvider>
+                <ReferenceDirectoryProvider>
+                  <DraftPresenceProvider>
+                    <OperatorThreadStatesProvider>
+                      <ThreadInventoryProvider>
+                        <ThreadIndexProvider>
+                          <OpenInbox.Provider value={setInbox}>
+                            <AppRoutes />
+                            {inbox && <SessionInbox sessionId={inbox} onClose={() => setInbox(undefined)} />}
+                          </OpenInbox.Provider>
+                        </ThreadIndexProvider>
+                      </ThreadInventoryProvider>
+                    </OperatorThreadStatesProvider>
+                  </DraftPresenceProvider>
+                </ReferenceDirectoryProvider>
               </EnvironmentsLiveProvider>
             </RoutedSessionsLiveProvider>
           </HashRouter>

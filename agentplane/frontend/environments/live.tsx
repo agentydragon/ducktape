@@ -64,6 +64,11 @@ export function environmentInventoryFresh(live: Live<EnvironmentDescriptor[]>): 
   return live.stream.standing === "current" && live.health?.healthy === true;
 }
 
+/** The shared inventory when `EnvironmentsLiveProvider` is mounted, else null (e.g. an Action card gallery). */
+export function useOptionalEnvironmentsLive(): Live<EnvironmentDescriptor[]> | null {
+  return useContext(EnvironmentsLiveContext);
+}
+
 export function useRequiredEnvironmentsLive(): Live<EnvironmentDescriptor[]> {
   const live = useContext(EnvironmentsLiveContext);
   if (!live) throw new Error("Environment status requires EnvironmentsLiveProvider");

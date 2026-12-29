@@ -6,6 +6,7 @@ import { NotificationStatus } from "../notifications/notification_status";
 import { ActionIcon, Alert, Anchor, Button, Group, Menu, Stack, Switch, Tabs, Text, Title } from "@mantine/core";
 import { IconDotsVertical, IconPlus, IconTrash } from "../ui/icons";
 import { GrafanaIcon, HeadlampIcon, LangfuseIcon } from "../ui/brand_icons";
+import { IdentityLink } from "../references/links";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder } from "../ui/placeholder";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -589,9 +590,9 @@ export function EnvironmentPage({
         </Tabs.Panel>
         <Tabs.Panel value="identity" pt="sm">
           <Stack gap="md">
-            {identity && (
+            {verifiedUid && (
               <Text size="sm">
-                Policies apply to the Environment&apos;s Identity, <strong>{identityName}</strong>, and all workloads
+                Policies apply to the Environment&apos;s Identity, <IdentityLink uid={verifiedUid} />, and all workloads
                 using it.{" "}
                 <Anchor component={Link} to={identityBindingsPath(identityName)}>
                   Manage Identity bindings

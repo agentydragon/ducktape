@@ -5,7 +5,7 @@ import { type JSX, useEffect, useRef, useState } from "react";
  * (`agentplane/controlplane/environments/internal/service/management/access.go`). The rule is restated here so the UI offers the
  * action when it will be accepted, not so it enforces anything.
  */
-import { ActionIcon, Alert, Anchor, Button, Checkbox, Group, List, Modal, Stack, Text, Tooltip } from "@mantine/core";
+import { ActionIcon, Alert, Button, Checkbox, Group, List, Modal, Stack, Text, Tooltip } from "@mantine/core";
 import { type MutationKey, useMutation } from "@tanstack/react-query";
 import type { EnvironmentDescriptor } from "../../controlplane/environments/api/environment_service_pb";
 import type { Identity } from "../../policy/api/policy_service_pb";
@@ -17,6 +17,7 @@ import { displayableError } from "../transport/client";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
 import { SuspensePlaceholder } from "../ui/placeholder";
+import { SessionLink } from "../references/links";
 import { deleteIdentity, type DeleteOutcome } from "../identities/client";
 import { sessionEnvironmentUid } from "../sessions/placement";
 import { listIdentitySessions } from "../sessions/dispatcher_client";
@@ -326,13 +327,7 @@ export function ConfirmDelete({
               <List size="sm">
                 {blockers.map(({ sessionId }) => (
                   <List.Item key={sessionId}>
-                    <Anchor
-                      size="sm"
-                      href={`/sessions/${encodeURIComponent(sessionId)}`}
-                      style={{ overflowWrap: "anywhere" }}
-                    >
-                      {sessionId}
-                    </Anchor>
+                    <SessionLink id={sessionId} size="sm" />
                   </List.Item>
                 ))}
               </List>

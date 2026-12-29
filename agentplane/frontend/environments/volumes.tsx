@@ -1,6 +1,5 @@
 import {
   ActionIcon,
-  Anchor,
   Button,
   Checkbox,
   Group,
@@ -16,21 +15,21 @@ import {
 } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
 import { Fragment, type JSX, type ReactNode, useMemo, useState } from "react";
-import { Link } from "react-router";
 import {
   KubernetesVolumeState as State,
   type StoragePool,
   type Volume,
 } from "../../controlplane/environments/api/environment_service_pb";
 import { SessionStatus_Admission } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
-import { useOptionalSessionsLive, useSessionInventory } from "../sessions/live";
+import { useSessionInventory } from "../sessions/live";
 import { VolumeLayout, VolumePurpose } from "../../proto/volume_pb";
 import { environmentInventoryFresh, useRequiredEnvironmentsLive, useVolumeInventory } from "./live";
 import { TopbarTitle } from "../shell/topbar";
 import { displayableError } from "../transport/client";
 import { streamRegistry, type StreamStatus } from "../transport/stream_status";
+import { EnvironmentLink, SessionLink } from "../references/links";
 import { formatBytes } from "../ui/format_bytes";
-import { IconAlertTriangle, IconChevronDown, IconChevronRight, IconLogs, IconX } from "../ui/icons";
+import { IconAlertTriangle, IconChevronDown, IconChevronRight, IconX } from "../ui/icons";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { deleteVolume, listStoragePools } from "./client";
@@ -229,23 +228,14 @@ function Explained({ label, children }: { label: string; children: ReactNode }):
 }
 
 /** Where the volume is mounted. An unmounted one that a launch cannot use is marked with why. */
-function Attachment({ volume: v, name }: { volume: Volume; name: string | undefined }): JSX.Element {
+function Attachment({ volume: v }: { volume: Volume }): JSX.Element {
   if (v.deleting)
     return (
       <Text span size="sm" c="red">
         Deleting
       </Text>
     );
-  if (v.environmentUid)
-    return name ? (
-      <Anchor size="sm" component={Link} to={"/environments/" + encodeURIComponent(name)} style={nowrap}>
-        {name}
-      </Anchor>
-    ) : (
-      <Text span size="sm" ff="monospace">
-        {v.environmentUid}
-      </Text>
-    );
+  if (v.environmentUid) return <EnvironmentLink uid={v.environmentUid} size="sm" />;
   const refusal = reuseRefusal(v);
   return (
     <Group component="span" gap={4} wrap="nowrap" display="inline-flex">
@@ -554,10 +544,6 @@ function VolumeTable({
   const environmentNames = new Map(
     (environmentInventoryFresh(environments) ? (environments.snapshot ?? []) : []).map(({ uid, name }) => [uid, name])
   );
-  const liveSessions = useOptionalSessionsLive();
-  const sessionNames = new Map(
-    (liveSessions?.snapshot?.sessionItems ?? []).map((session) => [session.metadata.sessionId, session.metadata.name])
-  );
   const visible = items.filter((v) =>
     [
       v.uid,
@@ -620,18 +606,7 @@ function VolumeTable({
                       shape="dot"
                     />
                   ) : (
-                    linked.map(({ sessionId: id }) => (
-                      <Anchor
-                        key={id}
-                        size="sm"
-                        component={Link}
-                        to={"/sessions/" + encodeURIComponent(id)}
-                        style={{ display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}
-                      >
-                        <IconLogs aria-hidden="true" />
-                        {sessionNames.get(id) ?? id.slice(0, 8)}
-                      </Anchor>
-                    ))
+                    linked.map(({ sessionId: id }) => <SessionLink key={id} id={id} size="sm" />)
                   );
                 const refusal = onDelete ? deletionRefusal(v, references, environmentName) : null;
                 const open = expanded.has(v.uid);
@@ -669,7 +644,7 @@ function VolumeTable({
                           {!onPick && (
                             <Text size="sm" component="div">
                               {v.environmentUid && !v.deleting && "Attached to "}
-                              <Attachment volume={v} name={environmentName} />
+                              <Attachment volume={v} />
                             </Text>
                           )}
                           {sessions && (!Array.isArray(sessions) || sessions.length > 0) && (
@@ -690,7 +665,7 @@ function VolumeTable({
                       </Table.Td>
                       {!onPick && (
                         <Table.Td visibleFrom="sm">
-                          <Attachment volume={v} name={environmentName} />
+                          <Attachment volume={v} />
                         </Table.Td>
                       )}
                       {!onPick && (

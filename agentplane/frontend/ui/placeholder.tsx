@@ -24,12 +24,15 @@ export const SHOW_AFTER_MS = 200;
  *   `columns`. Each row's cells are `row(width)`, the loaded row's cells with skeletons in them.
  * - `dot`: a status mark, the size of an icon beside its text; too small for a caption, so only its tooltip names the
  *   source.
+ * - `word`: a name inside a line of text, `width` wide at that text's size; like `dot`, only its tooltip names the
+ *   source.
  */
 type PlaceholderShape =
   | { shape: "lines"; count: number; size?: MantineFontSize }
   | { shape: "items"; count: number; item: (width: string) => ReactNode; gap?: MantineSpacing }
   | { shape: "table"; count: number; columns: number; row: (width: string) => ReactNode }
-  | { shape: "dot" };
+  | { shape: "dot" }
+  | { shape: "word"; width: string };
 
 /** Widths of successive items' text, so a list of them does not read as one block. */
 const ITEM_WIDTHS = ["70%", "45%", "60%", "35%", "55%"];
@@ -116,6 +119,22 @@ export function Placeholder(
       <Tooltip label={detail} events={{ hover: true, focus: true, touch: true }} disabled={!shown}>
         <Box component="span" {...status} tabIndex={since === null ? undefined : 0} display="inline-flex">
           <Skeleton visible={shown} circle height="var(--agentplane-icon-size)" />
+        </Box>
+      </Tooltip>
+    );
+  }
+  if (props.shape === "word") {
+    return (
+      <Tooltip label={detail} events={{ hover: true, focus: true, touch: true }} disabled={!shown}>
+        <Box
+          component="span"
+          {...status}
+          tabIndex={since === null ? undefined : 0}
+          display="inline-flex"
+          w={props.width}
+          style={{ verticalAlign: "middle" }}
+        >
+          <Skeleton visible={shown} height="1em" radius="xl" />
         </Box>
       </Tooltip>
     );

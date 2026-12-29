@@ -4,6 +4,7 @@ import { MantineProvider } from "@mantine/core";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { MemoryRouter } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { EnvironmentDescriptorSchema } from "../../controlplane/environments/api/environment_service_pb";
@@ -65,13 +66,15 @@ async function mountConfirmation(identityUid: string | undefined) {
       root.render(
         <QueryClientProvider client={queryClient}>
           <MantineProvider defaultColorScheme="auto">
-            <ConfirmDelete
-              target={target}
-              identityName="reader"
-              identityUid={identityUid}
-              onCancel={vi.fn()}
-              onDeleted={onDeleted}
-            />
+            <MemoryRouter>
+              <ConfirmDelete
+                target={target}
+                identityName="reader"
+                identityUid={identityUid}
+                onCancel={vi.fn()}
+                onDeleted={onDeleted}
+              />
+            </MemoryRouter>
           </MantineProvider>
         </QueryClientProvider>
       )
@@ -167,7 +170,7 @@ it("links to both kinds of open Session even without a verified Identity", async
   const { button, unmount } = await mountConfirmation(undefined);
   expect(button("Delete").disabled).toBe(true);
   for (const id of ["hosted", "central"]) {
-    expect(document.querySelector(`[role="dialog"] a[href="/sessions/${id}"]`)?.textContent).toBe(id);
+    expect(document.querySelector(`[role="dialog"] a[href="/sessions/${id}"]`)?.textContent).toBe(`Session ${id}`);
   }
   await unmount();
 });
