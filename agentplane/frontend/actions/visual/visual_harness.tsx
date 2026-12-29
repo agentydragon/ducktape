@@ -16,7 +16,12 @@ import {
 } from "../testing/visual_fixtures";
 import { mount } from "../../testing/mount";
 
-export interface ActionControls {
+declare global {
+  interface Window {
+    actionGallery: ActionControls;
+  }
+}
+interface ActionControls {
   actionRendererKeys(): string[];
   showActionPreview(action: ActionKey, args: ActionArguments, summaries: Record<string, JsonValue> | null): void;
   showActionReceipt(action: ActionKey, args: ActionArguments, result: JsonValue): void;
@@ -30,36 +35,34 @@ export function installActionVisuals(registry: ActionRegistry): void {
   let integrationSummaries: Record<string, JsonValue> | null = null;
   registerRoutes(...actionIntegrationSummaryRoutes(() => integrationSummaries));
 
-  Object.assign(window, {
-    actionGallery: {
-      actionRendererKeys(): string[] {
-        return Array.from(registry, ([group, renderers]) =>
-          Array.from(renderers.keys(), (name) => `${group}.${name}`)
-        ).flat();
-      },
-      showActionPreview(action: ActionKey, args: ActionArguments, summaries: Record<string, JsonValue> | null): void {
-        pending = actionPreview(action, args);
-        integrationSummaries = summaries;
-      },
-      showActionReceipt(action: ActionKey, args: ActionArguments, result: JsonValue): void {
-        receipt = actionReceipt(action, args, result);
-      },
-      mountActionPresentations(sidebarWidth: number, detailWidth: number, mcp: boolean): void {
-        if (pending === undefined || receipt?.execution === undefined) {
-          throw new Error("Seed a pending Action and a receipt before mounting their presentations.");
-        }
-        mount(
-          <ActionRenderingContext.Provider value={rendering}>
-            <ActionPresentationsVisual
-              pending={pending}
-              receipt={receipt}
-              sidebarWidth={sidebarWidth}
-              detailWidth={detailWidth}
-              mcp={mcp}
-            />
-          </ActionRenderingContext.Provider>
-        );
-      },
-    } satisfies ActionControls,
-  });
+  window.actionGallery = {
+    actionRendererKeys(): string[] {
+      return Array.from(registry, ([group, renderers]) =>
+        Array.from(renderers.keys(), (name) => `${group}.${name}`)
+      ).flat();
+    },
+    showActionPreview(action: ActionKey, args: ActionArguments, summaries: Record<string, JsonValue> | null): void {
+      pending = actionPreview(action, args);
+      integrationSummaries = summaries;
+    },
+    showActionReceipt(action: ActionKey, args: ActionArguments, result: JsonValue): void {
+      receipt = actionReceipt(action, args, result);
+    },
+    mountActionPresentations(sidebarWidth: number, detailWidth: number, mcp: boolean): void {
+      if (pending === undefined || receipt?.execution === undefined) {
+        throw new Error("Seed a pending Action and a receipt before mounting their presentations.");
+      }
+      mount(
+        <ActionRenderingContext.Provider value={rendering}>
+          <ActionPresentationsVisual
+            pending={pending}
+            receipt={receipt}
+            sidebarWidth={sidebarWidth}
+            detailWidth={detailWidth}
+            mcp={mcp}
+          />
+        </ActionRenderingContext.Provider>
+      );
+    },
+  };
 }

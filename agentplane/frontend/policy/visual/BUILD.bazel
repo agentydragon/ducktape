@@ -38,6 +38,7 @@ ts_visual_test(
     harness = "//agentplane/frontend/policy:rule_renderer_visual_index",
     test_rule = agentplane_vitest_test,
     title = "Agentplane: policy rule renderer",
+    deps = ["//agentplane/frontend/policy:rule_renderer_visual_harness"],
 )
 
 check_vitest_specs()

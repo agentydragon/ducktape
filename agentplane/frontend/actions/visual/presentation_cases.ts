@@ -1,15 +1,10 @@
+import type {} from "./visual_harness";
 import { expect } from "playwright/test";
 import type { Page, Locator } from "playwright";
 import { vi } from "vitest";
 import type { JsonObject, JsonValue } from "@bufbuild/protobuf";
 import { visual, mobile, waitForStable } from "../../../../testing/frontend_visual/visual_page";
-import type { ActionControls } from "./visual_harness";
 
-declare global {
-  interface Window {
-    actionGallery: ActionControls;
-  }
-}
 export interface Example {
   name: string;
   arguments: JsonObject;

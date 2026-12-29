@@ -72,5 +72,9 @@ export const cardGallery = {
     mountCard(width, <ActionHistoryCard request={receipt} mcp={action.group !== "sandbox"} compact={compact} />);
   },
 };
-Object.assign(window, { cardGallery });
-export type CardGallery = typeof cardGallery;
+declare global {
+  interface Window {
+    cardGallery: typeof cardGallery;
+  }
+}
+window.cardGallery = cardGallery;

@@ -18,12 +18,19 @@ visual tests disable animations).
 ## Adding a visual test
 
 Put production-facing Playwright specs, browser entries and Bazel test targets in the feature's `visual/` package.
-Reserve `testing/` for shared fixtures, helpers and tests of that infrastructure. Use
-`agentplane_ts_visual_test` for a dedicated bundle. If the entry only exposes controls, pass `expose = "mcp"`
-for `window.mcp` and supply just `mcp_servers_controls.ts` in `srcs`. Keep a handwritten
-entry for custom initialization. For Action renderer examples, add a case
-to the provider's existing spec. Run a single target or use `--test_tag_filters=visual` on
-`//agentplane/frontend/...`.
+Reserve `testing/` for shared fixtures, helpers and tests of that infrastructure.
+
+- For an Action renderer example, add data to the provider's existing spec, e.g.
+  [environments](actions/visual/environments.test.ts). The shared [gallery runner](actions/visual/presentation_cases.ts)
+  handles rendering and capture.
+- For a dedicated suite, `agentplane_ts_visual_test(suite = "mcp_servers", ...)` pairs
+  [mcp_servers.fixture.ts](actions/visual/mcp_servers.fixture.ts) (or `.tsx`) with
+  [mcp_servers.test.ts](actions/visual/mcp_servers.test.ts). The fixture runs in Chromium.
+  Declare the suite's Window property alongside its assignment. In the Node spec, use
+  `import type {} from "./mcp_servers.fixture"` to load the declaration and
+  `page.evaluate(() => window.mcp.open("stale"))` to run the browser code.
+
+Run a single target or use `--test_tag_filters=visual` on `//agentplane/frontend/...`.
 
 - The browser entry exposes typed fixture builders and component mounts. Prefer a direct component
   mount when the scenario doesn't depend on the shell. For app tests, explicitly configure mock

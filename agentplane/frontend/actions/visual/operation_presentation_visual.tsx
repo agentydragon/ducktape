@@ -61,6 +61,9 @@ export function OperationPresentationVisual(): JSX.Element {
   );
 }
 
-Object.assign(window, {
-  mountOperations: () => mount(<OperationPresentationVisual />),
-});
+declare global {
+  interface Window {
+    mountOperations(): void;
+  }
+}
+window.mountOperations = () => mount(<OperationPresentationVisual />);

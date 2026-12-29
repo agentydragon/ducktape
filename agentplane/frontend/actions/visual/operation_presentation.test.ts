@@ -1,13 +1,9 @@
+import type {} from "./operation_presentation_visual";
 import { expect } from "playwright/test";
 import { vi } from "vitest";
 import { visual, desktop } from "../../../../testing/frontend_visual/visual_page";
 
 vi.setConfig({ testTimeout: 90000 });
-declare global {
-  interface Window {
-    mountOperations(): void;
-  }
-}
 visual("test_action_payloads_share_operation_surfaces", "both", async (page, capture, viewport) => {
   await page.evaluate(() => window.mountOperations());
   const panel = page.locator("#operation-presentation-surface");

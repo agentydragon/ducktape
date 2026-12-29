@@ -1,16 +1,11 @@
+import type {} from "./card_visual";
 import type { Page, Locator } from "playwright";
 import type { JsonObject, JsonValue } from "@bufbuild/protobuf";
-import type { CardGallery } from "./card_visual";
 import { expect } from "playwright/test";
 import { vi } from "vitest";
 import { scrollIntoView, visual, mobile } from "../../../../testing/frontend_visual/visual_page";
 
 vi.setConfig({ testTimeout: 90000 });
-declare global {
-  interface Window {
-    cardGallery: CardGallery;
-  }
-}
 function cardWidth(viewport: typeof mobile) {
   return viewport.width - (viewport.width === mobile.width ? 0 : 240) - 32;
 }

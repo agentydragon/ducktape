@@ -1,12 +1,8 @@
+import type {} from "../rule_renderer_visual";
 import { expect } from "playwright/test";
 import { vi } from "vitest";
 import { visual, mobile, desktop } from "../../../../testing/frontend_visual/visual_page";
 
-declare global {
-  interface Window {
-    mountPolicyRuleGallery(): void;
-  }
-}
 vi.setConfig({ testTimeout: 60000 });
 for (const [name, screen] of [
   ["desktop", desktop],
