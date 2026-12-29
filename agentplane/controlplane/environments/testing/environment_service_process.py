@@ -33,7 +33,7 @@ from agentplane.net.peertls.config import (
     SESSIONS_URI,
 )
 from agentplane.policy.testing.policy_controller_process import PolicyController
-from agentplane.proto.identity_pb2 import SandboxDestination
+from agentplane.proto.identity_pb2 import EnvironmentDestination
 from agentplane.testing.go_process import GoProcess, RestartGoProcess, WhileStopped, restartable_grpc_service
 from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf
@@ -43,7 +43,7 @@ from util.net import listen_tcp
 
 class Runner(Protocol):
     @property
-    def destination(self) -> SandboxDestination: ...
+    def destination(self) -> EnvironmentDestination: ...
 
 
 @dataclass

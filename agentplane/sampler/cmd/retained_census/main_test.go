@@ -75,7 +75,7 @@ func TestRetainedCensus(t *testing.T) {
 	})
 
 	central := nested(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER)
-	cfg := &sessionconfig.Configuration{Spec: central, Executor: &identitypb.SandboxDestination{
+	cfg := &sessionconfig.Configuration{Spec: central, Executor: &identitypb.EnvironmentDestination{
 		Target: &identitypb.EnvironmentTarget{Namespace: "scope", Name: "old", Uid: original},
 		Owner:  &identitypb.ServiceAccount{Namespace: "scope", Name: "old"},
 	}}
@@ -83,7 +83,7 @@ func TestRetainedCensus(t *testing.T) {
 	postgres.Exec(t, db, "INSERT INTO sampler_session VALUES (gen_random_uuid()::text,$1,$2)", original, encode(cfg))
 	cfg.Executor.Owner.Name = "other"
 	postgres.Exec(t, db, "INSERT INTO sampler_session VALUES (gen_random_uuid()::text,$1,$2)", current, encode(cfg))
-	cfg.Executor = &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: current}}
+	cfg.Executor = &identitypb.EnvironmentDestination{Target: &identitypb.EnvironmentTarget{Uid: current}}
 	postgres.Exec(t, db, "INSERT INTO sampler_session VALUES (gen_random_uuid()::text,$1,$2)", current, encode(cfg))
 	central.Placement.GetCentralSamplerV1().ExecutorEnvironmentUid = original
 	postgres.Exec(t, db, "INSERT INTO sampler_session VALUES (gen_random_uuid()::text,$1,$2)", current, encode(cfg))

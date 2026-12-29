@@ -367,7 +367,7 @@ async def test_process_output_resume_files_and_incarnation_fence(
     runner: RunningRunner, tmp_path: Path, executor_implementation: Literal["native", "codex"]
 ) -> None:
     scope = executor_pb2.ExecutionScope(
-        destination=identity_pb2.SandboxDestination(
+        destination=identity_pb2.EnvironmentDestination(
             target=identity_pb2.EnvironmentTarget(uid=runner.config.launch.environment_identity.uid)
         ),
         expected_incarnation_uid=runner.gateway.control.incarnation_uid,

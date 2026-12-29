@@ -76,7 +76,7 @@ func TestUnauthorizedExecutorCallerCannotReadEnvironmentFailureState(t *testing.
 	connection := grpcmethods.Serve(t, serverMethods(t, g), registerStandIns)
 	stream, err := executorpb.NewExecutorClient(connection).OpenSession(bearing(t, ""), &executorpb.OpenSessionRequest{
 		Scope: &executorpb.ExecutionScope{
-			Destination: &identitypb.SandboxDestination{
+			Destination: &identitypb.EnvironmentDestination{
 				Target: &identitypb.EnvironmentTarget{Uid: string(f.environment.UID)},
 			},
 			ExpectedIncarnationUid: string(f.pod.UID), Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "sampler-session"},

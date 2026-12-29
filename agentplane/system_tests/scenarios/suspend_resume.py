@@ -244,7 +244,7 @@ class _ResumeRun:
 
     async def _host_sessions(self) -> list[harness_host_pb2.Session]:
         assert self.view.kubernetes_diagnostics.HasField("pod")
-        destination = identity_pb2.SandboxDestination(target=identity_pb2.EnvironmentTarget(uid=self.view.uid))
+        destination = identity_pb2.EnvironmentDestination(target=identity_pb2.EnvironmentTarget(uid=self.view.uid))
         return await self.control.runner(destination).list_sessions(
             expected_incarnation_uid=self.view.kubernetes_diagnostics.pod.uid
         )

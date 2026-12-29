@@ -87,7 +87,7 @@ func TestConnectionMetrics(t *testing.T) {
 			}
 			check(0)
 			request := func(id string) *pb.OpenSessionRequest {
-				return &pb.OpenSessionRequest{RequestId: id, Scope: &pb.ExecutionScope{Destination: &identitypb.SandboxDestination{}, ExpectedIncarnationUid: "incarnation", Attribution: &pb.ExecutionScope_SessionId{SessionId: id}}}
+				return &pb.OpenSessionRequest{RequestId: id, Scope: &pb.ExecutionScope{Destination: &identitypb.EnvironmentDestination{}, ExpectedIncarnationUid: "incarnation", Attribution: &pb.ExecutionScope_SessionId{SessionId: id}}}
 			}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()

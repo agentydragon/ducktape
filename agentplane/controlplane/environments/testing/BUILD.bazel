@@ -33,7 +33,7 @@ py_library(
         "@pypi//asyncpg",
         "@pypi//grpcio",
         "@pypi//protobuf",
-        "@pypi//types_protobuf",  # keep: mypy follows generated SandboxDestination stubs
+        "@pypi//types_protobuf",  # keep: mypy follows generated EnvironmentDestination stubs
         "@rules_python//python/runfiles",
     ],
 )

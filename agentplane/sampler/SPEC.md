@@ -35,7 +35,7 @@ reading Session rows, and slow sends are bounded by the RPC timeout.
 `HarnessHost.CreateSession` binds a canonical public Session UUID
 to a `SessionSpec` whose placement is `central_sampler_v1` with one `executor_environment_uid`.
 The authenticated caller’s exact service SPIFFE ID is its owner key. The sampler builds its fixed
-`SandboxDestination` from the placement's executor UID. Retained configurations
+`EnvironmentDestination` from the placement's executor UID. Retained configurations
 can carry an executor name, a legacy namespace and a matching owner. A retry compares the exact Environment and all
 other admission fields without rewriting that original destination or its History journal pin.
 The public creation request carries no executor destination or expected incarnation.
@@ -48,7 +48,7 @@ existing executor and incarnation binding through a separate, wire-compatible st
 message. Older readers need UID placement support before new writers are enabled. Creation retries compare
 immutable configuration,
 independently of changes to the stored incarnation. History announcements carry the derived
-`SandboxDestination` and repeat the placement equality check. The
+`EnvironmentDestination` and repeat the placement equality check. The
 Dispatcher requires and supplies the complete execution Identity named by the executor's Environment,
 retaining it in the immutable configuration across retries and restarts. The authenticated sampler
 actor remains the journal producer identity and is retained separately by History. Deployed History and

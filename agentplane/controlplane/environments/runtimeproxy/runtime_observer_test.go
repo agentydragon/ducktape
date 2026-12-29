@@ -332,7 +332,7 @@ func testGatewayExecution(t *testing.T, f *environmentFixture, g *Server, destin
 	defer stopExec()
 	exec, err := executorpb.NewExecutorClient(publicConn).OpenSession(execCtx, &executorpb.OpenSessionRequest{
 		Scope: &executorpb.ExecutionScope{
-			Destination: &identitypb.SandboxDestination{
+			Destination: &identitypb.EnvironmentDestination{
 				Target: &identitypb.EnvironmentTarget{Uid: string(f.environment.UID)},
 			},
 			Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "test-runner-exec-session"},
@@ -352,7 +352,7 @@ func testGatewayExecution(t *testing.T, f *environmentFixture, g *Server, destin
 	if len(opened.GetNativeFrames()) != 1 || string(opened.GetNativeFrames()[0].GetPayload()) != `{"id":"1","result":{}}` {
 		t.Fatalf("Server changed execution evidence: %v", opened.GetNativeFrames())
 	}
-	unfenced := &executorpb.ExecutionScope{Destination: &identitypb.SandboxDestination{
+	unfenced := &executorpb.ExecutionScope{Destination: &identitypb.EnvironmentDestination{
 		Target: &identitypb.EnvironmentTarget{Uid: string(f.environment.UID)},
 	}, Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "test-runner-exec-session"}}
 	resumedID := opened.GetExecutionSessionId()
@@ -375,7 +375,7 @@ func testGatewayExecution(t *testing.T, f *environmentFixture, g *Server, destin
 	}
 	started, err := executorpb.NewExecutorClient(publicConn).StartProcess(execCtx, &executorpb.StartProcessRequest{
 		Scope: &executorpb.ExecutionScope{
-			Destination: &identitypb.SandboxDestination{
+			Destination: &identitypb.EnvironmentDestination{
 				Target: &identitypb.EnvironmentTarget{Uid: string(f.environment.UID)},
 			},
 			ExpectedIncarnationUid: string(f.pod.UID), Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "test-runner-exec-session"},
