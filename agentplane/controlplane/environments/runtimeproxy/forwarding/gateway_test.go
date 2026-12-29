@@ -40,7 +40,7 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 		t.Fatalf("stale execution scope = %v, want Unavailable", err)
 	}
 	for _, detail := range status.Convert(err).Details() {
-		if _, ok := detail.(*executorpb.SandboxIncarnationChanged); ok {
+		if _, ok := detail.(*executorpb.EnvironmentIncarnationChanged); ok {
 			t.Fatalf("stale Server holder carried a rebind detail: %v", detail)
 		}
 	}
@@ -80,13 +80,13 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 	if status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("stale execution scope with current holder = %v, want FailedPrecondition", err)
 	}
-	var changed *executorpb.SandboxIncarnationChanged
+	var changed *executorpb.EnvironmentIncarnationChanged
 	for _, detail := range status.Convert(err).Details() {
-		if candidate, ok := detail.(*executorpb.SandboxIncarnationChanged); ok {
+		if candidate, ok := detail.(*executorpb.EnvironmentIncarnationChanged); ok {
 			changed = candidate
 		}
 	}
-	if changed == nil || changed.GetSandboxUid() != identity.Uid || changed.GetIncarnationUid() != c.PodUID {
+	if changed == nil || changed.GetEnvironmentUid() != identity.Uid || changed.GetIncarnationUid() != c.PodUID {
 		t.Fatalf("stale execution details = %v, want verified Environment %q and incarnation %q", status.Convert(err).Details(), identity.Uid, c.PodUID)
 	}
 
@@ -130,7 +130,7 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 				t.Fatalf("invalid legacy request reached routing %d times", routeCalls-routeCallsBefore)
 			}
 			for _, detail := range status.Convert(err).Details() {
-				if _, ok := detail.(*executorpb.SandboxIncarnationChanged); ok {
+				if _, ok := detail.(*executorpb.EnvironmentIncarnationChanged); ok {
 					t.Fatalf("rejected request carried a rebind detail: %v", detail)
 				}
 				if test.name == "invalid scope" {
