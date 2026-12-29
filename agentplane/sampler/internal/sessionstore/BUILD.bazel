@@ -142,7 +142,6 @@ go_test(
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",
         "//agentplane/postgres",
-        "//agentplane/postgres/background",
         "//agentplane/postgres/wakeups",
         "//agentplane/proto:backoff_go_proto",
         "//agentplane/proto:command_go_proto",

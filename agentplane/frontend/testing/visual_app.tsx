@@ -395,7 +395,7 @@ registerRoutes(
                 state: { case: "running", value: {} },
               },
               {
-                name: "session_executor_uids",
+                name: "finished_backfill",
                 pass: 1,
                 rowsDone: 0n,
                 state: { case: "finished", value: {} },

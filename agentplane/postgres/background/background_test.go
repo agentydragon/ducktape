@@ -475,6 +475,14 @@ func TestRetire(t *testing.T) {
 	if err := retire(); err != nil {
 		t.Fatalf("empty bootstrap: %v", err)
 	}
+	// A baseline can register a job that never ran. With no source rows there is nothing to backfill.
+	testpostgres.Exec(t, admin, "INSERT INTO "+testTable+" (name) VALUES ('first')")
+	if err := retire(); err != nil {
+		t.Fatalf("registered job on an empty source: %v", err)
+	}
+	if testpostgres.Count(t, admin, "SELECT count(*) FROM "+testTable) != 0 {
+		t.Fatal("retirement must remove the registered job")
+	}
 	insertItems(t, admin, 1)
 	if err := retire(); err == nil {
 		t.Fatal("accepted retained data without completion records")

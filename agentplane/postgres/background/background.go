@@ -104,8 +104,9 @@ func (s Set) CreateTable(ctx context.Context, tx *sql.Tx) error {
 }
 
 // Retire is a transactional Goose step for a squash that removes the corresponding
-// enqueue steps and batches. A fresh database has neither progress nor source data.
-// On upgrade, require proof of completion for every name before forgetting any.
+// enqueue steps and batches. With every source table empty, nothing needs a backfill,
+// so it also forgets jobs a baseline registered but never ran. Otherwise it requires
+// proof of completion for every name before forgetting any.
 func (s Set) Retire(sources []string, names ...string) func(context.Context, *sql.Tx) error {
 	return func(ctx context.Context, tx *sql.Tx) error {
 		table := pq.QuoteIdentifier(s.Table)
@@ -116,12 +117,8 @@ func (s Set) Retire(sources []string, names ...string) func(context.Context, *sq
 		if err := tx.QueryRowContext(ctx, query, pq.Array(names)).Scan(&missing, &unfinished); err != nil {
 			return err
 		}
-		if len(missing) == 0 && len(unfinished) == 0 {
-			_, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE name = ANY($1) AND finished_at IS NOT NULL", pq.Array(names))
-			return err
-		}
-		if len(missing) == len(names) && len(sources) > 0 {
-			empty := true
+		if len(missing) != 0 || len(unfinished) != 0 {
+			empty := len(sources) > 0
 			for _, source := range sources {
 				if err := tx.QueryRowContext(ctx, "SELECT NOT EXISTS (SELECT FROM "+pq.QuoteIdentifier(source)+")").Scan(&empty); err != nil {
 					return err
@@ -130,11 +127,12 @@ func (s Set) Retire(sources []string, names ...string) func(context.Context, *sq
 					break
 				}
 			}
-			if empty {
-				return nil
+			if !empty {
+				return fmt.Errorf("%s: missing completion records: %v; unfinished migrations: %v; run the previous release until all finish before upgrading", s.Table, missing, unfinished)
 			}
 		}
-		return fmt.Errorf("%s: missing completion records: %v; unfinished migrations: %v; run the previous release until all finish before upgrading", s.Table, missing, unfinished)
+		_, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE name = ANY($1)", pq.Array(names))
+		return err
 	}
 }
 

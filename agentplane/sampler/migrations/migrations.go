@@ -11,15 +11,19 @@ import (
 )
 
 // Background tracks resumable migrations for this database.
-var Background = background.Set{
-	Table:      "central_sampler_background_migration",
-	Migrations: []background.Migration{background.New(executorUIDsName, executorUIDs(16)), background.New(executorUIDsHistoricalName, executorUIDsHistorical(16))},
-}
+var Background = background.Set{Table: "central_sampler_background_migration"}
 
 //go:embed *.sql
 var migrationFiles embed.FS
 
 var schema = migrate.Schema{
+	GoMigrations: []*goose.Migration{
+		// The executor UID passes rewrote Session configurations and their History pins.
+		goose.NewGoMigration(86, &goose.GoFunc{RunTx: Background.Retire(
+			[]string{"sampler_session", "sampler_journal_protection"},
+			"session_executor_uids", "session_executor_uids_historical",
+		)}, nil),
+	},
 	Files: migrationFiles, Table: "central_sampler_goose_version", LockID: 7241821,
 }
 

@@ -35,68 +35,7 @@ LEFT JOIN environment_records.environment_create_receipt c ON c.environment_uid 
 ROLLBACK;
 ```
 
-## Retained executor addresses and Session placements
-
-Sampler admission, journal protection, History ingress and live executor calls
-[require UID-only addresses](../proto/sessionplacement/target.go). Before upgrading
-or restoring a database, run the
-[census](../sampler/cmd/retained_census/main.go) once per database. Build locally
-without credentials. Run the binary in an authorized environment with `DATABASE_URL`
-set privately to the corresponding read-only database URL for each invocation.
-Do not send database credentials or retained payloads to a build runner.
-
-```sh
-bazelisk build //agentplane/sampler/cmd/retained_census
-census=bazel-bin/agentplane/sampler/cmd/retained_census/retained_census_/retained_census
-# Select the matching DATABASE_URL before each command.
-"$census" session_dispatcher
-"$census" central_sampler
-"$census" sandbox_service
-```
-
-Each run streams one read-only PostgreSQL snapshot with a one-minute deadline.
-It decodes stored protobufs before API normalization and prints only aggregate
-counts. A successful exit means the scan completed. Compare `rows` with the
-expected inventory below. Missing buckets count as zero only for a complete scan.
-
-| Database             | What contributes to `rows`                                                                                           | What to check                                                                                                                                                                     |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `session_dispatcher` | Every `session_record.spec` plus every non-null `creation_spec`, including closed, archived and detached Sessions    | Current placement must match `environment_uid`. After handoff the original receipt can pin a different Environment. A null receipt uses the current spec for retries.             |
-| `central_sampler`    | Every `sampler_session.configuration`, including stopped conversations and missing conversation rows                 | `namespace_owner` requires the matching legacy pair. `named_executor` and `uid_executor` omit both. The placement must be central and match the executor UID.                     |
-| `sandbox_service`    | Every `session_history.feed_state` and every `session_history_summary.attached`, including nulls and sealed journals | Check both copies. The summary can lag. `feed/all/uid_gap` also counts rows with a null, empty or noncanonical Environment UID, even without a snapshot. Do not add it to `rows`. |
-
-For PostgreSQL records, only the census decodes nested placement targets. Block the corresponding rollout
-while any `namespace_owner`, `named_executor` or `nested` bucket remains,
-including on closed or stopped records. Investigate decode errors, invalid or mixed
-targets, mismatches, missing conversations and UID gaps before drawing conclusions.
-Distinguish absent History snapshots and pre-placement attachments (`no_placement`)
-from UID-only records. A missing Environment name alone is valid after transfer or
-on a new central Session. Never recover a UID from a reused name.
-
-In `sandbox_service`, separate missing Environment pins from missing execution
-Identity pins across **all** retained journals. A writer account UID is neither pin.
-
-```sql
-BEGIN READ ONLY;
-SET LOCAL statement_timeout = '10s';
-SELECT count(*) AS journals,
-       count(*) FILTER (WHERE nullif(environment_uid, '') IS NULL) AS missing_environment_uid,
-       count(*) FILTER (WHERE nullif(execution_identity_uid, '') IS NULL) AS missing_identity_uid,
-       count(*) FILTER (WHERE nullif(environment_uid, '') IS NULL
-                          AND nullif(environment_name, '') IS NOT NULL) AS name_only
-FROM public.session_history;
-ROLLBACK;
-```
-
-These counts cannot establish replay safety. They do not compare complete creation
-requests, unknown fields, setup bytes, authenticated owners, incarnation or generation
-fences, journal cursors or seals. On isolated fixtures retry the original create after
-handoff, reject a changed UID, and verify a stopped sampler can reopen with its original
-executor and History protection binding. Check retained Action arguments and results,
-Runtime storage, launch files, checkpoints and restartable images separately. Do not
-rewrite receipts, executor bytes or journal pins to clear a count. Before selecting Sessions,
-follow the [executor migration checks](../sampler/README.md#running). The sampler census
-does not inspect `sampler_journal_protection.binding` or verify external routing labels.
+## Retained placements
 
 ### Restartable Runtime volumes
 
@@ -155,34 +94,6 @@ Investigate nonterminal work before removing a reader. A successful execution ca
 [stored result](../action_service/internal/store/requests.go) remains JSON. Preserve the original
 arguments and results for idempotency and audit. Check consumers of historical JSON separately from
 readers of binary Session records.
-
-### Deleted executor checks
-
-Compare read-only snapshots by UID. Keep payloads inside the
-authorized environment and report aggregate counts. Repeat after draining named writers
-and open streams: a sampler lease alone does not establish whether a stream is open.
-
-1. For each retained executor missing from `environment_records.environment_record`, look up
-   its exact UID in Dispatcher's `public.deleted_environment.environment_uid`. Count a missing
-   tombstone or a UID present in both tables as unresolved. A tombstone confirms deletion
-   but stores no name, namespace or credential. Verify those against an authoritative
-   pre-deletion record and credential registration for that UID. Never substitute a
-   current Environment with the same name.
-2. Match the sampler Session and source to History's `session_history.id` and `source_id`.
-   Compare execution Identity name and UID, executor UID and any retained Environment
-   name. Check any local protection binding against the original configuration and
-   writer. No local binding does not imply that History has no journal.
-3. Count journals with a legacy ServiceAccount writer separately. Even with matching
-   executor and execution Identity, History requires the sampler service URI for
-   [prefix protection](../history_service/internal/storage/protection.go). Removing
-   the executor name cannot grant that authority. Preserve the writer and cursor.
-
-Leave Sessions with missing evidence, conflicting pins or unresolved writer exceptions
-out of `sampler_executor_selection`. Check Policy's `workload_registration` by
-`environment_uid`, compare the namespace and names, and confirm that
-`workload_registration_issued_uri` records the expected URI for that registration UID.
-A revoked registration can corroborate a deleted target's history but cannot
-authorize a live connection. Recheck deleted targets separately from live ones.
 
 ## Other retained data
 
