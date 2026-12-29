@@ -806,8 +806,6 @@ flowchart LR
     PAGE_TITLE_BAR[Candidate: one title bar layout across pages]
     ACTION_GRPC_BRIDGE_THIN[Candidate: derive gRPC Actions from their RPCs]
     AGENT_RPC_WATCH_HEALTH[Candidate: inspect provider health for one watch]
-    AGENT_RPC_RECEIPTS[Decision: recover Action results without a shell]
-    AGENT_RPC_SENDER[Decision: attribute messages sent through Actions]
     VM_STARTUP_LATENCY[Later: measure production VM startup]
     ACTION_SURFACES_DESIGN[Decision: where and in what states Actions render]
     EGRESS_RELAY_RENAME[Deferred: rename egress sidecar to relay]
@@ -941,9 +939,11 @@ Proposed order:
    A deployment must still allow that authority, and the receiving service still authorizes the call.
 3. **Discovery cost.** Check the tool count agents see through the MCP edge and the
    [sampler catalog](../sampler/SPEC.md#action-tools) as more RPCs become Actions.
-4. **Names from the RPC.** Use the full method name in requests and policies, and `Service__Method` for
-   tools. Check MCP clients' name length limits. Accept old names until policies, the frontend and
-   agent guides have moved. Stored requests keep their old names and stay readable.
+4. **Names from the RPC.** The [cutover PR](https://github.com/agentydragon/ducktape/pull/28843)
+   (open 2026-12-29 UTC) keeps the group prefix, e.g. `sessions__ReadMailbox`. Check MCP clients'
+   name length limits. Hold [alias removal](https://github.com/agentydragon/ducktape/pull/28886)
+   until policies, clients and guides have moved, cached tool lists have refreshed and queued or
+   approved requests using old names have drained. Stored requests must remain readable.
 
 Keep in deployment settings: service addresses, whether a service is offered, and use of the Action
 Service's authority. Keep approval in policy: an annotation must not grant access.
@@ -977,17 +977,11 @@ database and the role is dropped.
 
 **Operator request, 2026-12-28.** Let agents complete routine work via Actions without a shell.
 Start with the [prioritized RPC inventory](agent_rpc_actions.md). Existing delegated groups can
-proceed independently of the bridge refactor. Priorities below are proposed.
+proceed independently of the bridge refactor.
 
 - **`AGENT_RPC_WATCH_HEALTH` · P0 candidate.** Let the inbox owner request provider diagnostics
   for one watch via `GetSubscription`. Distinguish missing status, a current error and recovery
   without changing the renewal version. Verify isolation between Identities.
-- **`AGENT_RPC_RECEIPTS` · P0 decision.** How should Code Mode recover a pending Action?
-  Prefer a direct caller-scoped receipt lookup over submitting a second Action to inspect the
-  first. Review approval and recursion behavior with [a lost reply](agent_rpc_actions.md#recover-an-action-result).
-- **`AGENT_RPC_SENDER` · P1 decision.** Can an agent send a mailbox message without an Environment?
-  Review [sender attribution](agent_rpc_actions.md#send-a-message) before exposing the write.
-  Sender receipt reads can proceed independently.
 
 ### `PAGE_TITLE_BAR` — one title bar layout across pages
 

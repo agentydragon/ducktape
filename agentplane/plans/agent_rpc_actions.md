@@ -5,10 +5,9 @@ The first user is a Code Mode agent with an inbox notice and no working shell. I
 identify what changed, check the source, act and acknowledge the handled entries.
 [Two missed follow-ups](../x/feedback/thread_feedback.md) show why getting a notice is insufficient.
 
-## Starting point
+## Available workflows
 
-At `30a6b959`, the [registered groups](../action_service/internal/services/services.go)
-already cover these workflows:
+The [registered groups](../action_service/internal/services/services.go) cover these workflows:
 
 - [Sessions](../controlplane/session_dispatcher/api/session_dispatcher.proto): create, attach,
   list, inspect, submit input, change model or reasoning effort, interrupt, get or cancel a Dispatch.
@@ -30,6 +29,24 @@ and providers check source access. The Action Service profile can list other inb
 creation keys but cannot fetch or mutate individual watches. These checks are independent of
 the [deferred approval policy](task_dag.md#subscription_authorization_design--auto-allow-and-operator-approved-subscriptions).
 
+### Verified in staging, 2026-12-29 UTC
+
+- **Find a Thread.** [`ListThreads`](https://github.com/agentydragon/ducktape/pull/28860)
+  found the active conversation. It lists the caller's memberships, newest activity first.
+  Page with the last `thread_id` as `after_thread_id`. Membership alone does not tell a Session
+  which conversation to answer.
+- **Send a [Session message](https://github.com/agentydragon/ducktape/pull/28866).** Use
+  `AppendMailboxMessage` as `caller_identity`. The [Dispatcher](../controlplane/session_dispatcher/dispatcher/mailbox.go)
+  derives the sender without an Environment and checks `send_message` for cross-Identity sends.
+  Omit sender and Environment fields. Treat `from_session` as an unverified reply address.
+  Retry with identical content and the same message idempotency key. In a self-send,
+  `GetMailboxMessage` confirmed notice coverage and acknowledgement. Neither proves task completion.
+- **Recover an [Action receipt](https://github.com/agentydragon/ducktape/pull/28869).** Code Mode's
+  `get_action_request` reads directly as the caller without submitting another Action. Pass
+  `request_id` for a pending request or the original Action `idempotency_key` after a lost reply.
+  Both lookups returned the same execution and message IDs for the send above. A missing receipt
+  can race admission. Look it up again instead of resubmitting. Approval alone does not prove execution.
+
 ## Proposed order
 
 ### P0: resolve a notice without a shell
@@ -40,44 +57,17 @@ the [deferred approval policy](task_dag.md#subscription_authorization_design--au
 `GetSubscription` for one watch. Report the last successful check and current error
 separately from the subscription version so an agent can distinguish silence from failure.
 
-#### Recover an Action result
-
-After a tool returns a pending receipt, the agent needs [`GetActionRequest`](../action_service/api/action_service.proto)
-by request ID. After a lost submission reply, use `ListActionRequests` with the original
-idempotency key to recover the ID when available.
-An approval alone does not tell the agent whether execution succeeded.
-
-**Decision:** should the sampler expose caller-scoped Action Service reads directly, or should
-they themselves submit Actions? Prefer direct reads using the authenticated Session Identity.
-Wrapping every lookup in another approval can leave the agent with another pending receipt to
-resolve. Compare with existing MCP receipt tools. Verify a lost reply can be reconciled without
-repeating the original operation, another Identity cannot read the result, and lookup terminates
-when the original request is still pending.
-
 ### P1: keep work moving between Sessions
 
-The first five rows use existing groups. Egress needs a new binding, and Action Service calls
-depend on the receipt decision above.
+Dispatcher, History and Environments have existing groups. Egress needs a new binding.
 
 | Service and candidate RPCs                                                          | Agent task and first check                                                                                                                                                                    |
 | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Dispatcher: `GetMailboxMessage`                                                     | Check the sender's receipt after a handoff. Distinguish notice coverage from acknowledgement. Neither proves task completion.                                                                 |
-| Threads: `ListThreads`                                                              | Recover a missing Thread ID. Page only through the caller's memberships and recheck after revocation. A listed Thread need not belong to the current Session.                                 |
 | Dispatcher: `ListSessionDispatches`, `BatchGetDispatches`                           | Reconcile several worker commands without resubmitting. Page one Session, then fetch exact receipts. Prefer these over the unpaged `ListDispatches`.                                          |
 | History: `FindSessions`, `BatchGetSessionSummaries`                                 | Find retained work after an Environment disappears. Test missing and inaccessible Sessions separately from Dispatcher inventory.                                                              |
 | Environments: `GetEnvironmentByName`                                                | Resolve a known name once and use the returned UID. Reject a stale UID after replacement.                                                                                                     |
 | [Egress](../egress/api/egress_rules.proto): `GetRules`                              | Check the caller's permitted routes and credential placeholders before an external call. Requires a verified caller path to this service. Never return credentials or the bridge's own rules. |
-| Action Service: `GetActionPolicy`, `ListActionRequestEvents`, `CancelActionRequest` | Explain a pending request, inspect progress, withdraw before the execution cutoff. Reuse the P0 receipt decision. Test a cancellation racing execution.                                       |
-
-#### Send a message
-
-`AppendMailboxMessage` would let a worker reply without starting another command.
-The [handler](../controlplane/session_dispatcher/dispatcher/mailbox.go) distinguishes direct
-Identity admission from a service naming a verified sender. A delegated Action needs an
-explicit path. **Decision:** require an Environment, or support a verified Identity alone?
-Prefer Identity alone for a detached sender, subject to recipient policy. Derive sender
-identity from admission, never from tool arguments. Keep `from_session` an unverified label.
-Require denial after revocation and one delivery on retry before publishing this write.
+| Action Service: `GetActionPolicy`, `ListActionRequestEvents`, `CancelActionRequest` | Use caller-scoped reads for policy and progress. Review cancellation separately as a write. Test withdrawal racing execution.                                                                 |
 
 ### P2: address narrower gaps when a caller needs them
 
