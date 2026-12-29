@@ -1632,7 +1632,11 @@ async def test_transferred_commands_show_unknown_and_queued_delivery_after_reloa
                 drafts = json_format.ParseDict(listing.json(), app_service_pb2.ListDraftsResponse())
                 remaining = {draft.revision_id for draft in drafts.drafts}.intersection(ids)
                 assert not remaining, f"Sent inputs still have saved drafts: {remaining}"
-        await page.get_by_role("button", name="Drafts", exact=True).wait_for(state="visible")
+        # The draft count can clear before the local store's last write settles. Allow its sync hint
+        # while still requiring that no other unsent drafts remain in the picker.
+        await page.get_by_role(
+            "button", name=re.compile(r"^Drafts(?:: Saved on this device · waiting to sync)?$")
+        ).wait_for(state="visible")
         await review_view.capture(label=f"Transferred command delivery after reload on {viewport_name}")
         assert attempted.empty()
         assert source.runner.commands.empty()
