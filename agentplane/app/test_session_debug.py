@@ -6,8 +6,8 @@ import httpx
 import pytest_bazel
 
 from agentplane.app.testing.connect import rpc
+from agentplane.app.testing.go_app import AppProcess
 from agentplane.app.testing.history import SessionHistory
-from agentplane.app.testing.replication_process import AppProcess
 from agentplane.app.testing.replication_source import ENVIRONMENT, SESSION, ReplicationSource
 from agentplane.app.testing.session_test_support import SessionHTTP
 from agentplane.history_service.api import history_service_pb2

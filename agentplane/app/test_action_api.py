@@ -23,7 +23,8 @@ from agentplane.app.testing.fake_action_service import (
     action_federation_config,
     served_action_service,
 )
-from agentplane.app.testing.replication_process import AppProcess, EnvironmentsAccess, OIDCProviderOptions, app_process
+from agentplane.app.testing.go_app import AppProcess, OIDCProviderOptions
+from agentplane.app.testing.replication_process import EnvironmentsAccess, app_process
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 

@@ -31,8 +31,8 @@ from agentplane.app import config_pb2 as app_config
 from agentplane.app.oidc import OIDCSecretInputs
 from agentplane.app.testing.browser_certificate import browser_certificate
 from agentplane.app.testing.connect import rpc
+from agentplane.app.testing.go_app import AppProcess, OIDCProviderOptions, oidc_provider, spawn_go_app
 from agentplane.app.testing.http2_proxy import http2_proxy
-from agentplane.app.testing.replication_process import AppProcess, OIDCProviderOptions, oidc_provider, spawn_go_app
 from agentplane.identity.auth import listener_pb2
 from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with this module's config_pb2
 from agentplane.mcp_edge import config_pb2

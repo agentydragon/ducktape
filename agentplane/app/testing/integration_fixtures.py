@@ -5,8 +5,9 @@ from collections.abc import AsyncIterator, Iterator
 import httpx
 import pytest
 
+from agentplane.app.testing.go_app import AppProcess
 from agentplane.app.testing.history import SessionHistory
-from agentplane.app.testing.replication_process import AppProcess, EnvironmentsAccess, GatewayAccess, app_process
+from agentplane.app.testing.replication_process import EnvironmentsAccess, GatewayAccess, app_process
 from agentplane.app.testing.session_test_support import SessionHTTP
 from agentplane.controlplane.environments.testing.controller_site import EnvironmentSite
 from agentplane.controlplane.environments.testing.environmentcluster.environment_namespace import EnvironmentNamespace
