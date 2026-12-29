@@ -28,6 +28,14 @@ import (
 // EnvironmentControllerURI is the Environment Controller's passive Runtime observer identity.
 const EnvironmentControllerURI = "spiffe://agentplane/sandbox-controller"
 
+// ControlPlaneObserverURI is accepted before rotating the controller's client certificate.
+// Older Runtime images only recognize EnvironmentControllerURI.
+const ControlPlaneObserverURI = "spiffe://agentplane/controlplane-observer"
+
+func IsEnvironmentController(uri string) bool {
+	return uri == EnvironmentControllerURI || uri == ControlPlaneObserverURI
+}
+
 // AppURI and MCPEdgeURI identify first-party clients, independently of agent Identities.
 const (
 	// SessionsURI and RuntimeProxyURI follow roles across the planned binary split.
@@ -83,7 +91,7 @@ const SystemTestRuntimeProxyReaderURI = "spiffe://agentplane/system-test-runtime
 func isWorkloadServiceURI(uri string) bool {
 	switch uri {
 	case EgressProxyURI, HistoryIngressURI, ThreadsURI, GitHubObserverURI, LLMIngressURI, SessionDispatcherURI, ActionsURI, DocsURI,
-		PolicyControllerURI, CentralSamplerURI, MCPEdgeURI, EnvironmentControllerURI, CrossplaneProviderAgentplaneURI, SystemTestRuntimeProxyReaderURI:
+		PolicyControllerURI, CentralSamplerURI, MCPEdgeURI, EnvironmentControllerURI, ControlPlaneObserverURI, CrossplaneProviderAgentplaneURI, SystemTestRuntimeProxyReaderURI:
 		return true
 	default:
 		return false

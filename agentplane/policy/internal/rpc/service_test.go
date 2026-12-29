@@ -274,7 +274,7 @@ func TestNewPolicyMethodsHaveNarrowServiceAdmission(t *testing.T) {
 	// widen the new method scopes.
 	ids := []string{
 		peertls.AppURI, peertls.CrossplaneProviderAgentplaneURI, peertls.ActionsURI,
-		peertls.EgressProxyURI, peertls.EnvironmentControllerURI, peertls.SessionsURI,
+		peertls.EgressProxyURI, peertls.EnvironmentControllerURI, peertls.ControlPlaneObserverURI, peertls.SessionsURI,
 	}
 	service, _, _ := newTestService(t, ids, ids)
 	service.policyManagerServices = []string{peertls.CrossplaneProviderAgentplaneURI, peertls.AppURI}
@@ -291,7 +291,7 @@ func TestNewPolicyMethodsHaveNarrowServiceAdmission(t *testing.T) {
 		ctx := transporttesting.PeerContext(t, t.Context(), files)
 		for _, name := range []string{policypb.PolicyService_EnsureWorkloadRegistration_FullMethodName} {
 			_, err := methods.AdmitContext(ctx, name, time.Second)
-			if (err == nil) != (id == peertls.EnvironmentControllerURI || id == peertls.ActionsURI) {
+			if (err == nil) != (id == peertls.EnvironmentControllerURI || id == peertls.ControlPlaneObserverURI || id == peertls.ActionsURI) {
 				t.Errorf("%s admission of %s: %v", name, id, err)
 			}
 		}
@@ -299,7 +299,7 @@ func TestNewPolicyMethodsHaveNarrowServiceAdmission(t *testing.T) {
 			name    string
 			allowed []string
 		}{
-			{policypb.PolicyService_RevokeWorkloadRegistration_FullMethodName, []string{peertls.EnvironmentControllerURI}},
+			{policypb.PolicyService_RevokeWorkloadRegistration_FullMethodName, []string{peertls.EnvironmentControllerURI, peertls.ControlPlaneObserverURI}},
 			{policypb.PolicyService_RevokeActionBoxWorkloadRegistration_FullMethodName, []string{peertls.ActionsURI}},
 		} {
 			_, err := methods.AdmitContext(ctx, method.name, time.Second)
@@ -319,7 +319,7 @@ func TestNewPolicyMethodsHaveNarrowServiceAdmission(t *testing.T) {
 		if _, err := methods.AdmitContext(ctx, policypb.PolicyService_GetEgressCredential_FullMethodName, time.Second); (err == nil) != (id == peertls.CrossplaneProviderAgentplaneURI || id == peertls.AppURI) {
 			t.Errorf("credential definition get admission of %s: %v", id, err)
 		}
-		canReport := id == peertls.EnvironmentControllerURI || id == peertls.SessionsURI
+		canReport := id == peertls.EnvironmentControllerURI || id == peertls.ControlPlaneObserverURI || id == peertls.SessionsURI
 		if _, err := methods.AdmitContext(ctx, policypb.PolicyService_ReportPolicyBindingCondition_FullMethodName, time.Second); (err == nil) != canReport {
 			t.Errorf("condition report admission of %s: %v", id, err)
 		}
