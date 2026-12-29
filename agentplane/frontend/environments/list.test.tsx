@@ -793,9 +793,11 @@ it("resolves pools by current UID and distinguishes zero, unlimited and unknown"
   expect(rows().find((row) => row?.includes("old"))).toContain("Unknown pool · retired");
   expect(rows().find((row) => row?.includes("legacy"))).toContain("Unpooled");
   const pools = container.querySelector('table[aria-label="Storage pools"]')!;
-  expect(pools.textContent).toContain("Requested: 9007199254740993 bytes");
-  expect(pools.textContent).toContain("Ceiling: 0 bytes");
-  expect(pools.textContent).toContain("Unlimited");
+  for (const toggle of pools.querySelectorAll<HTMLButtonElement>("button[aria-expanded]"))
+    await act(async () => toggle.click());
+  expect(pools.textContent).toContain("Requested9007199254740993 bytes");
+  expect(pools.textContent).toContain("Ceiling0 bytes");
+  expect(pools.querySelector('[aria-label="Unlimited"]')).not.toBeNull();
 });
 
 it("keeps deletion available during pool reads and drops stale totals on refresh failure", async () => {
@@ -888,7 +890,7 @@ it("keeps the last rows read-only, marked Last seen, until the full replacement 
   }
 });
 
-it("links a detached Session instead of offering its retained store for deletion", async () => {
+it("links a detached Session and says why its retained store cannot be deleted", async () => {
   vi.spyOn(sessionsLive, "useSessionInventory").mockReturnValue({
     sessions: [create(SessionSchema, { sessionId: "detached", status: { detached: true, harnessStoreUid: "store" } })],
     stream: liveStream("Sessions"),
@@ -901,7 +903,11 @@ it("links a detached Session instead of offering its retained store for deletion
     }),
   ]);
   expect(container.querySelector('a[href="/sessions/detached"]')).not.toBeNull();
-  expect(container.querySelector('button[aria-label="Delete volume store"]')).toBeNull();
+  const remove = volumeButton(container, "Delete volume store");
+  expect(remove.disabled).toBe(true);
+  // A tap lands on the explanation around the disabled button.
+  await act(async () => remove.parentElement!.click());
+  expect(document.querySelector('[role="tooltip"]')?.textContent).toContain("A Session uses this harness store");
 });
 
 it("offers deletion only for unattached volumes with confirmed claim ownership", async () => {
@@ -926,7 +932,8 @@ it("offers deletion only for unattached volumes with confirmed claim ownership",
     }),
     create(VolumeSchema, { uid: "no-pin", backing: backing("") }),
   ]);
-  expect([...container.querySelectorAll("tbody button")].map((button) => button.getAttribute("aria-label"))).toEqual(
+  const enabled = container.querySelectorAll('tbody button[aria-label^="Delete volume"]:not(:disabled)');
+  expect([...enabled].map((button) => button.getAttribute("aria-label"))).toEqual(
     ["PENDING", "BOUND", "LOST", "MISSING"].map((uid) => "Delete volume " + uid)
   );
 });

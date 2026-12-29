@@ -21,7 +21,7 @@ visual("test_volumes_picker", "both", async (page, capture) => {
   await capture({ target: allocation, checkpoint: "pool-allocation" });
   await allocation.getByLabel("Capacity (GiB)", { exact: true }).fill("42");
   await allocation.locator("button").filter({ hasText: "Create volume" }).click();
-  await expect(picker.getByText("test-storage", { exact: true })).toBeVisible();
+  await expect(picker.getByRole("row").filter({ hasText: "test-storage" })).toBeVisible();
 });
 
 visual("test_volumes_inventory_last_seen", mobile, async (page, capture) => {
@@ -43,11 +43,15 @@ visual("test_volumes_inventory", "both", async (page, capture) => {
   await expect(builds).toContainText("Kubernetes · hdd");
   await expect(builds).toContainText("100.0 GiB");
   await expect(builds).toContainText("200.0 GiB");
-  await expect(pools.getByRole("row").filter({ hasText: "fast" })).toContainText("Unlimited");
-  await expect(page.getByText("Available", { exact: true })).toHaveCount(2);
+  await expect(
+    pools.getByRole("row").filter({ hasText: "fast" }).getByRole("img", { name: "Unlimited" })
+  ).toBeVisible();
   const table = page.getByRole("table", { name: "Retained volumes" });
-  await expect(table.getByText("builds", { exact: true })).toBeVisible();
-  await expect(table.getByText("Unpooled", { exact: true })).toBeVisible();
+  const row = (id: string) =>
+    table.getByRole("row").filter({ has: page.getByRole("button", { name: id, exact: true }) });
+  await expect(row("98f6fba0")).toContainText("builds");
+  await expect(row("fc25c091")).toContainText("Unpooled");
+  await expect(row("0a5e7c31").getByRole("img", { name: /cannot use it/ })).toBeVisible();
   await expect(table.getByRole("link", { name: "ready-environment" })).toHaveAttribute(
     "href",
     "#/environments/ready-environment"
@@ -55,11 +59,12 @@ visual("test_volumes_inventory", "both", async (page, capture) => {
   const uid = "98f6fba0-f271-4533-a721-b15667023ab1";
   const deleteVolume = table.getByRole("button", { name: `Delete volume ${uid}`, exact: true });
   await expect(deleteVolume).toBeVisible();
-  await expect(table.getByRole("button", { name: "Delete" })).toHaveCount(2);
+  // Every row has a delete button; those it refuses are disabled and say why.
+  await expect(table.locator('button[aria-label^="Delete volume"]:enabled')).toHaveCount(3);
   await capture({ target: page.locator("#app") });
-  await page.getByRole("button", { name: "Delete unused (2)" }).click();
-  const bulk = page.getByRole("dialog", { name: "Delete 2 unused volumes?" });
-  await expect(bulk.getByText("110.0 GiB total", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "Delete unused (3)" }).click();
+  const bulk = page.getByRole("dialog", { name: "Delete 3 unused volumes?" });
+  await expect(bulk.getByText("115.0 GiB total", { exact: false })).toBeVisible();
   await expect(bulk.getByText("de124a9d", { exact: false })).toHaveCount(0);
   await capture({ target: bulk, checkpoint: "confirm_unused_volumes" });
   await bulk.getByRole("button", { name: "Cancel" }).click();
@@ -72,20 +77,31 @@ visual("test_volumes_inventory", "both", async (page, capture) => {
   await expect(dialog).toHaveCount(0);
   const search = page.getByRole("searchbox", { name: "Search volumes" });
   await search.fill("DirectoryTree");
-  await expect(page.getByRole("button", { name: "Delete matching unused (1)" })).toBeEnabled();
-  const details = table.locator("details").filter({ hasText: "de124a9d" });
-  await details.locator("summary").click();
+  await expect(page.getByRole("button", { name: "Delete matching unused (2)" })).toBeEnabled();
+  const details = table.getByRole("button", { name: "de124a9d", exact: true });
+  await details.click();
   await deleteVolume.click();
   await dialog.getByRole("button", { name: "Delete volume", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(table.getByRole("link", { name: "ready-environment" })).toBeVisible();
   await expect(table.getByText(uid.slice(0, 8), { exact: true })).toHaveCount(0);
   await expect(search).toHaveValue("DirectoryTree");
-  await expect(details).toHaveJSProperty("open", true);
+  await expect(details).toHaveAttribute("aria-expanded", "true");
   await expect(builds).toContainText("0 B");
-  await builds.locator("summary").click();
-  await expect(builds.getByText("Pool UID: test-pool-uid")).toBeVisible();
+  await pools.getByRole("button", { name: "builds", exact: true }).click();
+  await expect(pools.getByText("test-pool-uid", { exact: true })).toBeVisible();
   await capture({ target: page.locator("#app"), checkpoint: "after_volume_deletion" });
+});
+
+visual("test_volumes_delete_refusal", "both", async (page, capture) => {
+  await mount(page, "/volumes");
+  const table = page.getByRole("table", { name: "Retained volumes" });
+  const store = table.getByRole("button", { name: "Delete volume 7b1d9e42-6c3a-4f15-9e8d-2a4b6c8d0e13", exact: true });
+  await expect(store).toBeDisabled();
+  // A tap or click lands on the explanation around the disabled button and pins it open.
+  await store.locator("xpath=..").click();
+  await expect(page.getByRole("tooltip")).toContainText("A Session uses this harness store");
+  await capture();
 });
 
 visual("test_volumes_session_link_shows_name", "both", async (page, capture) => {
@@ -140,7 +156,11 @@ visual("test_launch_storage_recovery", "both", async (page, capture) => {
   await recovery.getByRole("button", { name: "Edit launch" }).click();
   await page.getByRole("button", { name: "Choose Workspace volume" }).click();
   const picker = page.getByRole("table", { name: "Available volumes" });
-  await picker.getByRole("row").filter({ hasText: "test-storage" }).getByRole("button").click();
+  await picker
+    .getByRole("row")
+    .filter({ hasText: "test-storage" })
+    .getByRole("button", { name: /^Select / })
+    .click();
   const workspace = page.getByRole("group", { name: "Workspace volume" });
   await expect(workspace.getByRole("combobox", { name: "Storage pool" })).toHaveCount(0);
   await expect(store.getByLabel("Capacity (bytes)")).toHaveValue("100000000000");

@@ -173,6 +173,22 @@ const retainedVolumes = [
     capacityBytes: 10737418240n,
     layout: VolumeLayout.RAW_DISK_IMAGE,
   },
+  // Kept for the archived Session in dispatcher_inventory_fixtures.ts, so its delete is refused.
+  {
+    backing: { case: "kubernetes" as const, value: { storageClass: "hdd", claimUid: "claim-4", state: State.BOUND } },
+    uid: "7b1d9e42-6c3a-4f15-9e8d-2a4b6c8d0e13",
+    purpose: VolumePurpose.HARNESS_STORE,
+    capacityBytes: 5368709120n,
+    layout: VolumeLayout.DIRECTORY_TREE,
+  },
+  // Its claim is gone, so no launch can mount it.
+  {
+    backing: { case: "kubernetes" as const, value: { storageClass: "ssd", claimUid: "claim-5", state: State.MISSING } },
+    uid: "0a5e7c31-9d2b-4e6f-8a1c-3b5d7f9e1c25",
+    purpose: VolumePurpose.HARNESS_STORE,
+    capacityBytes: 5368709120n,
+    layout: VolumeLayout.DIRECTORY_TREE,
+  },
 ].map((volume) => create(VolumeSchema, volume));
 
 const flags = new Set<Flag>();

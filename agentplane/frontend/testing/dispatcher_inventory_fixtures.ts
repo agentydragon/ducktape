@@ -289,8 +289,12 @@ function sessionInventoryFrames(sessionFixtures: SessionInventoryState, flags: R
             session.metadata.archived || (flags.has("closedSession") && session.metadata.sessionId === IDLE_SESSION)
               ? SessionStatus_Admission.CLOSED
               : SessionStatus_Admission.OPEN,
-          // The retained HarnessStore volume in visual_app.tsx, so its row shows the linked Session.
-          harnessStoreUid: session.metadata.sessionId === RUNNING_SESSION ? "de124a9d-f271-4533-a721-b15667023ab2" : "",
+          // Retained HarnessStore volumes in visual_app.tsx, so their rows show the linked Session.
+          harnessStoreUid:
+            {
+              [RUNNING_SESSION]: "de124a9d-f271-4533-a721-b15667023ab2",
+              [ARCHIVED_SESSION]: "7b1d9e42-6c3a-4f15-9e8d-2a4b6c8d0e13",
+            }[session.metadata.sessionId] ?? "",
         },
       })
     );
