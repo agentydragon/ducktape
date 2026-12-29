@@ -158,7 +158,7 @@ def test_clean_marker_requires_every_cleanup_boundary(
         assert order[-1] == failure
 
 
-def test_leftover_sandbox_prevents_workload_cleanup(
+def test_leftover_environment_prevents_workload_cleanup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fixture: rendered_fixture.RenderedFixture
 ) -> None:
     monkeypatch.setattr(baseline, "_BASELINE_MARKER", tmp_path / "server.json")
@@ -168,14 +168,14 @@ def test_leftover_sandbox_prevents_workload_cleanup(
     cleaned = []
 
     def kubectl(*args: str) -> str:
-        # The Sandbox rows' query, run in the PostgreSQL Pod.
+        # The Environment rows' query, run in the PostgreSQL Pod.
         assert "exec" in args
         assert "psql" in args
-        return json.dumps([{"object": {"metadata": {"name": "test-leftover-sandbox"}}, "resourceVersion": "1"}])
+        return json.dumps([{"object": {"metadata": {"name": "test-leftover-environment"}}, "resourceVersion": "1"}])
 
     monkeypatch.setattr(node, "kubectl", kubectl)
     monkeypatch.setattr(stack, "_baseline_clean", lambda _node, _fixture: cleaned.append(True))
-    with pytest.raises(RuntimeError, match="Sandboxes"):
+    with pytest.raises(RuntimeError, match="Environments"):
         stack._certify_baseline(node, fixture, None, None, marker, contextlib.ExitStack(), contextlib.ExitStack())
     assert not cleaned
     assert json.loads((tmp_path / "server.json").read_text())["state"] == "dirty"
@@ -221,9 +221,9 @@ def test_stack_failure_stops_owned_baseline_before_loop_release(
                 raise RuntimeError("resource close failed")
 
     def fail_workload_cleanup(_node: baseline.K3s, _fixture: rendered_fixture.RenderedFixture) -> None:
-        events.append("check leftover Sandboxes")
+        events.append("check leftover Environments")
         if failure_stage == "workloads":
-            raise RuntimeError("fixture left 1 Sandboxes")
+            raise RuntimeError("fixture left Environments behind: 1")
 
     monkeypatch.setattr(stack, "_no_environments_left", fail_workload_cleanup)
 
@@ -240,7 +240,7 @@ def test_stack_failure_stops_owned_baseline_before_loop_release(
     expected_error = {
         "action": "EnvironmentNotReadyError",
         "resources": "resource close failed",
-        "workloads": "fixture left 1 Sandboxes",
+        "workloads": "fixture left Environments behind: 1",
     }[failure_stage]
     with pytest.raises(RuntimeError, match=expected_error) as raised:
         fail_baseline_cleanup()
@@ -248,7 +248,7 @@ def test_stack_failure_stops_owned_baseline_before_loop_release(
     expected_events = {
         "action": ["close stack resource"],
         "resources": ["close stack resource"],
-        "workloads": ["close stack resource", "check leftover Sandboxes"],
+        "workloads": ["close stack resource", "check leftover Environments"],
     }[failure_stage]
     expected_events += ["stop owned server and pods", "detach fixture loop"]
     assert events == expected_events

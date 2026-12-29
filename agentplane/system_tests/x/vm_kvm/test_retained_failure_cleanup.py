@@ -216,15 +216,17 @@ def _run_snapshot(
     k3s: baseline.K3s,
     marker: dict[str, Any],
     namespace: str,
-    sandbox: environment_service_pb2.EnvironmentDescriptor,
+    environment: environment_service_pb2.EnvironmentDescriptor,
     loop_index: int,
     backing_file: str,
     device_fd: int,
 ) -> dict[str, Any]:
-    sandbox_uid = sandbox.uid
-    vms = _resource(k3s, "get", "vm", "-n", namespace, "-l", f"{ENVIRONMENT_UID_LABEL}={sandbox_uid}")["items"]
+    environment_uid = environment.uid
+    vms = _resource(k3s, "get", "vm", "-n", namespace, "-l", f"{ENVIRONMENT_UID_LABEL}={environment_uid}")["items"]
     if len(vms) != 1:
-        raise AssertionError(f"expected one VM labelled for Sandbox {sandbox.name} ({sandbox_uid}), got {len(vms)}")
+        raise AssertionError(
+            f"expected one VM labelled for Environment {environment.name} ({environment_uid}), got {len(vms)}"
+        )
     # KubeVirt names a VM's VMI after the VM.
     vmi = _resource(k3s, "get", "vmi", vms[0]["metadata"]["name"], "-n", namespace)
     launcher = _launcher_for_vmi(k3s, namespace, vmi)
@@ -258,10 +260,10 @@ def _run_snapshot(
     identity = marker["identity"]
     k3s_pid = int(identity["pid"])
     return {
-        "sandbox": {
-            "name": sandbox.name,
-            "uid": sandbox_uid,
-            "readiness": environment_service_pb2.ReadinessState.Name(sandbox.observed_state.readiness.state),
+        "environment": {
+            "name": environment.name,
+            "uid": environment_uid,
+            "readiness": environment_service_pb2.ReadinessState.Name(environment.observed_state.readiness.state),
         },
         "vmi": {
             "name": vmi["metadata"]["name"],
@@ -296,7 +298,7 @@ def _run_snapshot(
     }
 
 
-async def _start_sandbox(
+async def _start_environment(
     cluster: Cluster, name: str, evidence: dict[str, Any], evidence_path: Path
 ) -> environment_service_pb2.EnvironmentDescriptor:
     """Create a VM Environment through EnvironmentService and wait until it is Ready; stack teardown removes it."""
@@ -307,7 +309,7 @@ async def _start_sandbox(
                 name=name, spec=await platform.environment.create_spec(VM), acting_identity_uid=identity["uid"]
             )
         )
-        evidence["sandbox"] = {"name": target.name, "uid": target.uid}
+        evidence["environment"] = {"name": target.name, "uid": target.uid}
         _save(evidence_path, evidence)
         return await wait_until_running(platform.environment, target)
 
@@ -315,7 +317,7 @@ async def _start_sandbox(
 def test_retained_failure_cleanup(
     stack_inputs: StackInputs, runtime_factory: Any, scripted_listener: Listener, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Inject one caught error after a real Sandbox owns its block disk, then qualify teardown."""
+    """Inject one caught error after a real Environment owns its block disk, then qualify teardown."""
     outputs = undeclared_outputs_dir()
     evidence: dict[str, Any] = {
         "probe": "retained-baseline-failure-cleanup-v1",
@@ -381,7 +383,7 @@ def test_retained_failure_cleanup(
                     k3s,
                     marker,
                     stack_inputs.fixture.namespace,
-                    runtime_holder["sandbox"],
+                    runtime_holder["environment"],
                     device.index,
                     str(device.backing_file),
                     device.device_fd,
@@ -445,10 +447,10 @@ def test_retained_failure_cleanup(
         ) as stack:
             # Install only after setup; a warm-baseline handoff during open_baseline is outside this probe.
             monkeypatch.setattr(baseline, "stop_owned", observe_stop_owned)
-            sandbox_name = f"cleanup-qualification-{uuid4().hex[:10]}"
+            environment_name = f"cleanup-qualification-{uuid4().hex[:10]}"
             namespace = stack_inputs.fixture.namespace
-            sandbox = asyncio.run(_start_sandbox(stack.cluster, sandbox_name, evidence, evidence_path))
-            runtime_holder["sandbox"] = sandbox
+            environment = asyncio.run(_start_environment(stack.cluster, environment_name, evidence, evidence_path))
+            runtime_holder["environment"] = environment
             capabilities = runtime_holder["capabilities"]
             devices = capabilities.workspace_storage._storage.devices
             assert len(devices) == 1, f"expected one raw workspace loop, got {len(devices)}"
@@ -457,7 +459,7 @@ def test_retained_failure_cleanup(
                 stack.k3s,
                 json.loads(baseline._BASELINE_MARKER.read_text()),
                 namespace,
-                sandbox,
+                environment,
                 device.index,
                 str(device.backing_file),
                 device.device_fd,

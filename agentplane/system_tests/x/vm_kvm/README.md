@@ -1,4 +1,4 @@
-# VM Sandbox scenarios on the KVM worker
+# VM Environment scenarios on the KVM worker
 
 Run [`test_vm.py`](../../suites/test_vm.py) with KubeVirt hardware acceleration on the existing
 `kvm-vm` BuildBuddy pool. The required target is `//agentplane/system_tests/suites:test_vm`. This package holds the
@@ -73,7 +73,7 @@ has disappeared; a cleanup action scheduled on a different executor cannot dispo
 
 ## Retained failure-cleanup qualification
 
-`test_retained_failure_cleanup` injects one sentinel after a real Sandbox reaches Ready with a
+`test_retained_failure_cleanup` injects one sentinel after a real Environment reaches Ready with a
 KubeVirt VM using a raw loop-backed volume. It records the merged retained-baseline guard entry,
 owned K3s/container processes, actual open FDs for the VM's block device, and the final sysfs loop
 mapping. The probe writes its detailed receipt to undeclared outputs and requests disposal of its
