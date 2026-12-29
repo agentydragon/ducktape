@@ -82,8 +82,7 @@ func (r *Reader) Incarnation(ctx context.Context, name, uid string) (View, error
 
 // ExecutionIdentity reads the Identity an exact live Environment incarnation names in `spec.identity`,
 // when the live UID matches its stored binding. It returns nil and found=true when the Environment
-// names none, and found=false when the Environment or bound Identity is unavailable or the binding is
-// unverified.
+// names none, and found=false when the Environment or bound Identity is unavailable.
 func (r *Reader) ExecutionIdentity(ctx context.Context, environment *Identity) (*identitypb.Identity, bool, error) {
 	if environment == nil || environment.Namespace != r.namespace || environment.Name == "" || environment.Uid == "" {
 		return nil, false, fmt.Errorf("exact Environment identity in namespace %q is required", r.namespace)
@@ -101,9 +100,6 @@ func (r *Reader) ExecutionIdentity(ctx context.Context, environment *Identity) (
 	}
 	if current.Spec.Identity == nil {
 		return nil, true, nil
-	}
-	if current.Spec.Identity.UID == "" {
-		return nil, false, nil
 	}
 	// Resolve by UID: spec.identity's name only confirms the incarnation the UID names.
 	// r.identities serves whichever policy namespace its caller configured; workload placement

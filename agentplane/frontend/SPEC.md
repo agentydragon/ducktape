@@ -394,8 +394,8 @@ The Environment list and page offer an independent identity-cleanup choice in th
 selected Environment names an Identity. Cleanup requires a live Identity that matches the Environment's
 recorded Identity UID. The choice starts off and is unavailable for a Flux-owned Identity, an
 incomplete or unhealthy Environment/Policy watch, a failed Session inventory, or an unowned PolicyBinding
-still naming that Identity. Another Environment or a retained Session blocks cleanup if it has the
-Identity's UID or reports the same name without a UID. These Identity checks do not prevent deleting the Environment alone. A selected cleanup waits for the Environment to disappear from the live inventory before
+still naming that Identity. Another Environment with the Identity's UID blocks cleanup, and so does a retained
+Session with that UID or with the same name and no UID. These Identity checks do not prevent deleting the Environment alone. A selected cleanup waits for the Environment to disappear from the live inventory before
 deleting the Identity, and shows a refusal or error with a retry action if cleanup cannot finish.
 
 The browser's Session scan and watches are advisory. On dry run and deletion,

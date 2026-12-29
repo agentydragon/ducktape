@@ -72,50 +72,6 @@ func TestCreateRecordsANewEnvironmentUnderANewUID(t *testing.T) {
 	}
 }
 
-func TestActingIdentityPinAppliesOnlyToTheSameName(t *testing.T) {
-	store := openMigrated(t)
-	ctx := t.Context()
-	environment := launchable(t, store, "test-box")
-	environment.Spec.Identity = &environmentapi.IdentityRef{Name: "agent", UID: uuid.NewString()}
-	if err := store.Create(ctx, environment); err != nil {
-		t.Fatal(err)
-	}
-	oldWrite := func(desired *environmentapi.Environment) {
-		t.Helper()
-		tx, err := store.db.BeginTx(ctx, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = tx.Rollback() }()
-		if _, err := tx.ExecContext(ctx, `UPDATE environment_record SET resource_version = next_environment_version() WHERE uid = $1`, desired.UID); err != nil {
-			t.Fatal(err)
-		}
-		if err := ReplaceFields(ctx, tx, desired); err != nil {
-			t.Fatal(err)
-		}
-		if err := tx.Commit(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	old := get(t, store, environment)
-	old.Status.OperatingMode = environmentapi.OperatingModeSuspended
-	oldWrite(old)
-	got := get(t, store, environment)
-	if !got.Spec.Identity.Matches("agent", environment.Spec.Identity.UID) {
-		t.Fatalf("old status write changed the binding: %+v", got.Spec)
-	}
-	got.Spec.Identity = &environmentapi.IdentityRef{Name: "other-agent"}
-	oldWrite(got)
-	if ref := get(t, store, environment).Spec.Identity; ref == nil || ref.Name != "other-agent" || ref.UID != "" {
-		t.Fatalf("old rebind retained the original UID: %+v", ref)
-	}
-	got.Spec.Identity = nil
-	oldWrite(got)
-	if ref := get(t, store, environment).Spec.Identity; ref != nil {
-		t.Fatalf("old clear retained a binding: %+v", ref)
-	}
-}
-
 func TestWritesApplyOnlyToTheRecordTheCallerRead(t *testing.T) {
 	store := openMigrated(t)
 	ctx := t.Context()

@@ -659,7 +659,7 @@ message EnvironmentDescriptor {
   KubernetesDiagnostics kubernetes_diagnostics = 31;
   // The optional Identity named by the Environment's spec; this is a requested binding, not usage proof.
   optional string identity_name = 32;
-  // The exact bound incarnation, absent while a legacy binding cannot be verified.
+  // The exact bound incarnation; present exactly when identity_name is.
   optional string identity_uid = 33;
 }
 

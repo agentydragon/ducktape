@@ -144,11 +144,10 @@ func typedEnvironment(row sqlcdb.ReadEnvironmentsRow) (*environmentapi.Environme
 		s.Spec.ResumePolicy = &environmentapi.ResumePolicy{AllowOwnServiceAccount: row.AllowServiceAccountResume.Bool}
 	}
 	if d.IdentityName != nil {
-		ref := &environmentapi.IdentityRef{Name: *d.IdentityName, ClaimID: optionalText(row.ClaimID)}
-		if ref.Name == row.ActingIdentityName {
-			ref.UID = row.ActingIdentityUID
+		if *d.IdentityName != row.ActingIdentityName || row.ActingIdentityUID == "" {
+			return nil, fmt.Errorf("environment %s names Identity %q without its pin", row.UID, *d.IdentityName)
 		}
-		s.Spec.Identity = ref
+		s.Spec.Identity = &environmentapi.IdentityRef{Name: *d.IdentityName, UID: row.ActingIdentityUID, ClaimID: optionalText(row.ClaimID)}
 	}
 	st := &s.Status
 	st.OperatingMode = environmentapi.OperatingMode(d.OperatingMode)

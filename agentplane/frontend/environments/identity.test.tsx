@@ -129,7 +129,7 @@ it("requires explicitly selecting a same-name replacement before rebinding", asy
   });
 });
 
-it("can still clear a legacy binding without a verified UID", async () => {
+it("can clear a binding to an unavailable Identity", async () => {
   const { container } = await mountWithMantine(
     withQueries(<EnvironmentIdentity environment={environment(true)} current />)
   );

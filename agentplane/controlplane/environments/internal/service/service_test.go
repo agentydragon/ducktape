@@ -578,10 +578,10 @@ func serveIdentityDiscoveryWithLifecycle(
 
 func TestIdentityEnvironmentReadsFollowEnvironmentBindingWithoutActorPrivileges(t *testing.T) {
 	first := environmentObject(environmentUID)
-	first.Spec.Identity = &environmentapi.IdentityRef{Name: "agent"}
+	first.Spec.Identity = &environmentapi.IdentityRef{Name: "agent", UID: uuid.NewString()}
 	second := environmentObject(otherEnvironmentUID)
 	second.Name = "other"
-	second.Spec.Identity = &environmentapi.IdentityRef{Name: "other-agent"}
+	second.Spec.Identity = &environmentapi.IdentityRef{Name: "other-agent", UID: uuid.NewString()}
 	objects := readerWithEnvironments(t, first, second)
 	policy := newPolicy(t)
 	identity := policy.CreateIdentityAndWait(t, "agent")
@@ -914,7 +914,7 @@ func TestRevalidateDescriptorRefreshesIdentityAfterSameUIDChange(t *testing.T) {
 		IdentityName: proto.String("old-agent"),
 	}
 	resource := objects.environment(t, environmentName)
-	resource.Spec.Identity = &environmentapi.IdentityRef{Name: "new-agent"}
+	resource.Spec.Identity = &environmentapi.IdentityRef{Name: "new-agent", UID: uuid.NewString()}
 	objects.record(t, resource)
 	if visible, err := service.revalidateDescriptor(t.Context(), descriptor, environmentCaller{}, true); err != nil || !visible || descriptor.GetIdentityName() != "new-agent" {
 		t.Fatalf("revalidated identity = %q, visible %t, error %v; want new-agent", descriptor.GetIdentityName(), visible, err)
@@ -1432,10 +1432,10 @@ func TestServiceInventoryRequiresHandlerReaderRole(t *testing.T) {
 
 func TestDelegatedActorDoesNotLendInventoryReaderGrant(t *testing.T) {
 	first := environmentObject(environmentUID)
-	first.Spec.Identity = &environmentapi.IdentityRef{Name: "owned-identity"}
+	first.Spec.Identity = &environmentapi.IdentityRef{Name: "owned-identity", UID: uuid.NewString()}
 	other := environmentObject(otherEnvironmentUID)
 	other.Name = "other"
-	other.Spec.Identity = &environmentapi.IdentityRef{Name: "other-identity"}
+	other.Spec.Identity = &environmentapi.IdentityRef{Name: "other-identity", UID: uuid.NewString()}
 	objects := readerWithEnvironments(t, first, other)
 	policy := newPolicy(t)
 	ownedIdentity := policy.CreateIdentityAndWait(t, "owned-identity")
@@ -1513,7 +1513,7 @@ func TestGetFencesEnvironmentReplacementDuringProjection(t *testing.T) {
 
 func TestGetUsesRevalidatedIdentityAfterPodProjection(t *testing.T) {
 	environment := environmentObject(environmentUID)
-	environment.Spec.Identity = &environmentapi.IdentityRef{Name: delegatedIdentityName}
+	environment.Spec.Identity = &environmentapi.IdentityRef{Name: delegatedIdentityName, UID: uuid.NewString()}
 	environment.Status.Incarnation = &environmentapi.Incarnation{Name: "runner", UID: "pod-uid-current"}
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
 		Namespace: discoveryNamespace, Name: "runner", UID: "pod-uid-current",
@@ -1521,7 +1521,7 @@ func TestGetUsesRevalidatedIdentityAfterPodProjection(t *testing.T) {
 	base := readerWithWorkloads(t, []*environmentapi.Environment{environment}, pod)
 	reader := &changeAfterPodRead{WithWatch: base.objects, change: func(context.Context) error {
 		current := base.environment(t, environmentName)
-		current.Spec.Identity = &environmentapi.IdentityRef{Name: "after-pod-read"}
+		current.Spec.Identity = &environmentapi.IdentityRef{Name: "after-pod-read", UID: uuid.NewString()}
 		base.record(t, current)
 		return nil
 	}}

@@ -43,7 +43,7 @@ func (r *Reconciler) identityGate(ctx context.Context, environment *environmenta
 // that needs no Identity proceeds.
 func (r *Reconciler) readIdentity(environment *environmentapi.Environment) (runtimecredentials.IdentityLookup, error) {
 	ref := environment.Spec.Identity
-	if ref == nil || ref.UID == "" {
+	if ref == nil {
 		return runtimecredentials.MissingIdentity{}, nil
 	}
 	identity, found, err := r.Identities.Snapshot().LookupUID(ref.UID)

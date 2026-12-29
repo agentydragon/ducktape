@@ -272,7 +272,7 @@ func validateIdentityPin(environment *environmentapi.Environment) error {
 }
 
 func identityColumns(environment *environmentapi.Environment) (name, uid string) {
-	if ref := environment.Spec.Identity; ref != nil && ref.UID != "" {
+	if ref := environment.Spec.Identity; ref != nil {
 		return ref.Name, ref.UID
 	}
 	return "", ""

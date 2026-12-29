@@ -33,6 +33,7 @@ import (
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -243,7 +244,7 @@ func recordedObjects(t *testing.T, environment *environmentapi.Environment, obje
 // through the PolicyService Fixture: newExecutionIdentity.
 func testIdentityObjects(t *testing.T, environment *environmentapi.Environment, executionUID string) lifecycleObjects {
 	t.Helper()
-	environment.Spec.Identity = &environmentapi.IdentityRef{Name: executionIdentityName}
+	environment.Spec.Identity = &environmentapi.IdentityRef{Name: executionIdentityName, UID: uuid.NewString()}
 	return testObjects(t, environment, executionUID)
 }
 
@@ -339,7 +340,7 @@ func TestServiceWithoutOperatorRoleCannotResumeIdleSuspendedEnvironment(t *testi
 
 func TestIdentityGrantCanResumeForeignEnvironment(t *testing.T) {
 	environment := suspendedEnvironment(&environmentapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 4)
-	environment.Spec.Identity = &environmentapi.IdentityRef{Name: "target-agent"}
+	environment.Spec.Identity = &environmentapi.IdentityRef{Name: "target-agent", UID: uuid.NewString()}
 	objects := testObjects(t, environment, executionUID)
 	policy, caller := newExecutionIdentity(t, objects)
 	target := policy.CreateIdentityAndWait(t, environment.Spec.Identity.Name)
@@ -361,7 +362,7 @@ func TestIdentityGrantCanResumeForeignEnvironment(t *testing.T) {
 
 func TestIdentityResumeHidesForeignTargetWithoutGrant(t *testing.T) {
 	environment := suspendedEnvironment(&environmentapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 3)
-	environment.Spec.Identity = &environmentapi.IdentityRef{Name: "another-agent"}
+	environment.Spec.Identity = &environmentapi.IdentityRef{Name: "another-agent", UID: uuid.NewString()}
 	objects := testObjects(t, environment, executionUID)
 	policy, caller := newExecutionIdentity(t, objects)
 	target := policy.CreateIdentityAndWait(t, environment.Spec.Identity.Name)
@@ -377,7 +378,7 @@ func TestIdentityResumeHidesForeignTargetWithoutGrant(t *testing.T) {
 func TestIdentityGrantSubjectUIDAndExpiryAreChecked(t *testing.T) {
 	t.Run("stale indexed Identity UID", func(t *testing.T) {
 		environment := suspendedEnvironment(&environmentapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 2)
-		environment.Spec.Identity = &environmentapi.IdentityRef{Name: executionIdentityName}
+		environment.Spec.Identity = &environmentapi.IdentityRef{Name: executionIdentityName, UID: uuid.NewString()}
 		objects := testObjects(t, environment, executionUID)
 		policy, current := newExecutionIdentity(t, objects)
 		indexed := auth.Identity{Name: current.Name, UID: "old-identity-uid"}
@@ -460,7 +461,7 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 
 	t.Run("bound target Identity is deleted", func(t *testing.T) {
 		environment := suspendedEnvironment(&environmentapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 5)
-		environment.Spec.Identity = &environmentapi.IdentityRef{Name: "target-agent"}
+		environment.Spec.Identity = &environmentapi.IdentityRef{Name: "target-agent", UID: uuid.NewString()}
 		objects := testObjects(t, environment, executionUID)
 		policy, caller := newExecutionIdentity(t, objects)
 		target := policy.CreateIdentityAndWait(t, "target-agent")
@@ -482,7 +483,7 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 
 	t.Run("bound target is rebound", func(t *testing.T) {
 		environment := suspendedEnvironment(&environmentapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 5)
-		environment.Spec.Identity = &environmentapi.IdentityRef{Name: "target-agent"}
+		environment.Spec.Identity = &environmentapi.IdentityRef{Name: "target-agent", UID: uuid.NewString()}
 		objects := testObjects(t, environment, executionUID)
 		policy, caller := newExecutionIdentity(t, objects)
 		target := policy.CreateIdentityAndWait(t, "target-agent")
@@ -871,7 +872,7 @@ func TestAutomaticWakeAuthorizesTheEnvironmentsOwnIdentity(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			environment := suspendedEnvironment(tc.policy, true, observedstate.SuspendedByIdle, 1)
 			if tc.named != "" {
-				environment.Spec.Identity = &environmentapi.IdentityRef{Name: tc.named}
+				environment.Spec.Identity = &environmentapi.IdentityRef{Name: tc.named, UID: uuid.NewString()}
 			}
 			objects := recordedObjects(t, environment)
 			policy := newPolicy(t)
