@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from agentplane.app.testing.client import Client
+from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.proto import session_pb2
 from agentplane.system_tests.driver.agent import Agent, scripted_turn_with_admission_and_history
@@ -89,7 +90,17 @@ async def a_live_session_continues_through_a_dispatcher_roll(
     )
 
     await _roll_with_overlap(cluster)
-    # Keep both clients open across Pod replacement to exercise the stable Service address.
+    # kube-proxy can still route to the old Pod after deletion. Wait for the original channel
+    # to reach the replacement with a read before submitting the second command exactly once.
+    current_session = await dispatcher.stub.GetSession(
+        session_dispatcher_pb2.GetSessionRequest(session_id=str(agent.session_id)),
+        wait_for_ready=True,
+        timeout=dispatcher.request_timeout_s,
+    )
+    assert current_session.session.session_id == str(agent.session_id)
+    assert (
+        current_session.session.status.materialization == session_dispatcher_pb2.SessionStatus.MATERIALIZATION_ACCEPTED
+    )
     turn, after_roll, _ = await scripted_turn_with_admission_and_history(
         client,
         agent,
