@@ -36,9 +36,9 @@ here or in the owning service's `testing/`.
 - [`kubernetes.py`](kubernetes.py): `CustomObjectsClient` Protocol, typed cast of the dynamic custom-object API (adds
   `_content_type` for JSON Patch).
 - [`environment_fixtures.py`](environment_fixtures.py) exposes [`environment_cluster`](../controlplane/environments/testing/environmentcluster/kubernetes.py) as
-  `sandbox`. The Sandbox lives in PostgreSQL, its execution Identity in PolicyService and its runner Pod on `api_server`.
+  `environment`. The Environment lives in PostgreSQL, its execution Identity in PolicyService and its runner Pod on `api_server`.
 - [`native_gateway_fixtures.py`](native_gateway_fixtures.py): real Dispatcher + Environments (`gateway_service`),
-  envtest, Sandbox and PostgreSQL fixtures for app and native contracts (`dispatcher`, `runtime_client`, `control`).
+  envtest, Environment and PostgreSQL fixtures for app and native contracts (`dispatcher`, `runtime_client`, `control`).
 - [`runtime_fixtures.py`](runtime_fixtures.py): production Go Runtime for app and Session Dispatcher tests.
 - [`native_service_fixtures.py`](native_service_fixtures.py): production service composition without the app or an
   in-test cluster: above + Go History Service, History ingress, `start_runtime` (Runtime in a pid1 container).
@@ -70,7 +70,7 @@ here or in the owning service's `testing/`.
   `requires_docker`. Each fixture clones that database for its Identities, PolicySets and PolicyBindings.
   Use `SeedDatabasePolicySet` and `SeedDatabasePolicyBinding` to create policies through the manager RPCs.
   Keep Kubernetes clients with the tests that manage live resources. Use
-  `ReadEnvironmentsFrom` to supply Sandbox checks; workload registrations live in PolicyService.
+  `ReadEnvironmentsFrom` to supply Environment checks; workload registrations live in PolicyService.
   `ForTest` shares one fixture for the same test, namespace, and caller URI.
   Identity write helpers wait for all tracked views. Replacing an Identity deletes its current incarnation
   and creates another with a different UID, so a stream may see the name absent between the two writes.
@@ -125,7 +125,7 @@ here or in the owning service's `testing/`.
     [Workload registration helpers](../policy/testing/workload_registrations.py) request credentials
     through PolicyService and play cert-manager using a throwaway CA.
 - [Environments fixtures](../controlplane/environments/testing/README.md) cover production Python-launched peers, Runtime proxy
-  readiness, Sandbox record writes, watch inventories and Go clients with Actions or Dispatcher permissions.
+  readiness, Environment record writes, watch inventories and Go clients with Actions or Dispatcher permissions.
   [`testscheme`](../controlplane/environments/testing/README.md#go-clients) is private to Environments.
 - [`sidecar_process`](../egress/testing/sidecar_process.py) launches the Go egress sidecar with HTTP readiness.
 - `session_dispatcher/testing/`
@@ -135,10 +135,10 @@ here or in the owning service's `testing/`.
     proxy over mTLS.
   - [`delegation.Start`](../controlplane/session_dispatcher/testing/delegation/) serves creation and lookup against the real
     Dispatcher store and a supplied inventory, without a delivery worker.
-- `environments/testing/sandboxcluster/`
-  - [`environment_cluster`](../controlplane/environments/testing/environmentcluster/kubernetes.py) creates the records behind the `sandbox` fixture.
+- `environments/testing/environmentcluster/`
+  - [`environment_cluster`](../controlplane/environments/testing/environmentcluster/kubernetes.py) creates the records behind the `environment` fixture.
     Tests supply status and can replace the runner Pod.
-  - [`environment_namespace.py`](../controlplane/environments/testing/environmentcluster/environment_namespace.py): one test's namespace and the objects Sandbox
+  - [`environment_namespace.py`](../controlplane/environments/testing/environmentcluster/environment_namespace.py): one test's namespace and the objects Environment
     readers find there.
   - [`identity.py`](../controlplane/environments/testing/environmentcluster/identity.py): `EnvironmentIdentity` (namespace, name, UID).
 - [Runner fixtures](../env/e2e/README.md#test-infrastructure) cover direct control, Go History ingress,
@@ -160,7 +160,7 @@ here or in the owning service's `testing/`.
 - Go:
   - [`net/peertls/testing`](../net/peertls/testing/): use `CA.Connect` for a gRPC connection,
     `CA.IssueClientTLS` for service client settings, or `ClientTLS` to reuse an existing certificate.
-  - [`identity/auth/testing`](../identity/auth/testing/): live Sandbox workload credentials on an envtest API server.
+  - [`identity/auth/testing`](../identity/auth/testing/): live Environment workload credentials on an envtest API server.
   - [`identity/credentials/testing`](../identity/credentials/testing/): plays the workload-identity issuer and
     cert-manager for requesters' tests.
   - [`sampler/testing/exporttest`](../sampler/testing/exporttest/): TESTONLY view of the sampler sessionstore
