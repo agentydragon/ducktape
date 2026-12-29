@@ -18,14 +18,13 @@ import (
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
 	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
-	"google.golang.org/protobuf/types/known/structpb"
 )
 
 var testAction = store.ActionIdentity{Group: "test-group", Name: "test-action"}
 
 func exactActions() *resourcepb.Grant {
 	return &resourcepb.Grant{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
-		Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, Actions: map[string]*structpb.ListValue{testAction.Group: policyspec.ActionNames(testAction.Name)},
+		Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, ActionsV2: map[string]*resourcepb.ActionNames{testAction.Group: policyspec.TypedActionNames(testAction.Name)},
 	}}}
 }
 
@@ -59,7 +58,7 @@ func TestReaderRefusesPreviouslyStoredInvalidSchema(t *testing.T) {
 
 func refusedSchema() *resourcepb.Grant {
 	return &resourcepb.Grant{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
-		Actions:   map[string]*structpb.ListValue{testAction.Group: policyspec.ActionNames(testAction.Name)},
+		ActionsV2: map[string]*resourcepb.ActionNames{testAction.Group: policyspec.TypedActionNames(testAction.Name)},
 		Evaluator: &resourcepb.ActionPolicy_ArgumentSchema{ArgumentSchema: policyspec.Object(`{"type": 5}`)},
 	}}}
 }
@@ -177,7 +176,7 @@ func TestWatchedAutoApprovalRulesKeepTheirExecutionProfileScope(t *testing.T) {
 	f.seed(f.policySet("legacy-rule", exactActions()))
 	f.seed(f.policyBinding(f.policy, "legacy-grant", legacy, "legacy-rule"))
 	f.seed(f.policySet("profiled-rule", &resourcepb.Grant{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
-		Actions:            map[string]*structpb.ListValue{testAction.Group: policyspec.ActionNames(testAction.Name)},
+		ActionsV2:          map[string]*resourcepb.ActionNames{testAction.Group: policyspec.TypedActionNames(testAction.Name)},
 		ExecutionProfileId: new("caller"), Evaluator: &resourcepb.ActionPolicy_ArgumentSchema{ArgumentSchema: policyspec.Object(`{"required":["model"],"properties":{"model":{"const":"approved"}}}`)},
 	}}}))
 	f.seed(f.policyBinding(f.policy, "profiled-grant", profiled, "profiled-rule"))

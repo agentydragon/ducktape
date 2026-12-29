@@ -60,7 +60,7 @@ func TestWorkloadActionApprovalFollowsBindingExpiryWithoutKubernetes(t *testing.
 	identity := policy.CreateIdentityAndWait(t, "no-kube-actions-"+uuid.NewString())
 	const setName, bindingName = "short-echo", "echo-workload"
 	policy.SeedDatabasePolicySet(t, setName, &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
-		Actions: map[string]*structpb.ListValue{"test-mcp": policyspec.ActionNames("echo")},
+		ActionsV2: map[string]*resourcepb.ActionNames{"test-mcp": policyspec.TypedActionNames("echo")},
 		Evaluator: &resourcepb.ActionPolicy_ArgumentSchema{ArgumentSchema: policyspec.Object(`{
 				"type":"object","required":["message"],"additionalProperties":false,
 				"properties":{"message":{"type":"string","maxLength":200}}
@@ -79,7 +79,7 @@ func TestWorkloadActionApprovalFollowsBindingExpiryWithoutKubernetes(t *testing.
 	// Workload authentication requires a live binding. Keep that grant independent of the
 	// expiring rule so the same SVID can submit after losing auto-approval.
 	policy.SeedDatabasePolicySet(t, "workload-access", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
-		Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, Actions: map[string]*structpb.ListValue{"unused": policyspec.ActionNames("read")},
+		Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, ActionsV2: map[string]*resourcepb.ActionNames{"unused": policyspec.TypedActionNames("read")},
 	}}}}})
 	policy.GrantIdentityPolicy(t, identity, "workload-access")
 

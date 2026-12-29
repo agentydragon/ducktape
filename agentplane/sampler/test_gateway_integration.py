@@ -317,14 +317,16 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                     {
                         "autoApprove": {
                             "exactActions": {},
-                            "actions": {
-                                "sessions": ["create", "submit_input", "get_session", "get_dispatch"],
-                                "history": [
-                                    "get_session_summary",
-                                    "wait_for_turn",
-                                    "list_session_turns",
-                                    "read_session_events",
-                                ],
+                            "actionsV2": {
+                                "sessions": {"names": ["create", "submit_input", "get_session", "get_dispatch"]},
+                                "history": {
+                                    "names": [
+                                        "get_session_summary",
+                                        "wait_for_turn",
+                                        "list_session_turns",
+                                        "read_session_events",
+                                    ]
+                                },
                             },
                         }
                     }

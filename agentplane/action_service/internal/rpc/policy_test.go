@@ -24,7 +24,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/structpb"
 	"k8s.io/apimachinery/pkg/util/wait"
 )
 
@@ -258,7 +257,7 @@ const (
 // refusedSchema models a malformed schema stored before write-time validation.
 func refusedSchema() *resourcepb.Grant {
 	return &resourcepb.Grant{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
-		Actions:   map[string]*structpb.ListValue{testGroup: policyspec.ActionNames(testAction)},
+		ActionsV2: map[string]*resourcepb.ActionNames{testGroup: policyspec.TypedActionNames(testAction)},
 		Evaluator: &resourcepb.ActionPolicy_ArgumentSchema{ArgumentSchema: policyspec.Object(`{"type": 5}`)},
 	}}}
 }
