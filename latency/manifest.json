@@ -1,9 +1,9 @@
 {
-  "source_devel_commit": "b4259a9323d79210cf83ea5b4231542e97b4f2ce",
-  "window_start_utc": "2026-12-19T00:00:00Z",
-  "window_end_utc": "2026-12-26T00:00:00Z",
-  "published_at_utc": "2026-12-26T02:56:40.925724+00:00",
+  "source_devel_commit": "ca4d43618a9bfece4fb115a33a825f642ec01c51",
+  "window_start_utc": "2026-12-21T00:00:00Z",
+  "window_end_utc": "2026-12-28T00:00:00Z",
+  "published_at_utc": "2026-12-29T00:54:08.921038+00:00",
   "attribution": "not collected",
-  "evidence_sha256": "5663ffc0e96ed228c58108dd99e77b6977e195bb13822304bbfacda2eb14b3b4",
-  "report_sha256": "667a19e2ebe056f2687cde066cf390d31078d96edad8cea1c931599e92f82cfa"
+  "evidence_sha256": "e95234a77cc82c351be8705a1545ab5c1ae39f55fbbe41824f24694f89d9e106",
+  "report_sha256": "ac153cd1d918aad8ce887034956807a7f67f9abcedf660aaba1c3ca7c0df2e6c"
 }

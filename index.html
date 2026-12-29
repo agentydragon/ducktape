@@ -74,12 +74,12 @@
           <header>
             <${Title} order=${1} mt="md" mb="sm"> ${"Ducktape reports"} <//>
             <${Text} component="p" my="sm">
-              For 19–25 December 2026, explore ${" "}<${Anchor} href="latency/"
+              For 21–27 December 2026, explore ${" "}<${Anchor} href="latency/"
                 >time to green<//
               >${" and "}
               <${Anchor} href="reliability/">CI reliability<//>
-              ${" "}across 2,017 PR heads. Both reports follow changes through
-              December 26 and show that partial day separately.
+              ${" "}across 2,252 PR heads. Both reports include 20 tested
+              interventions.
             <//>
             <${Text} component="p" my="sm">
               <${Anchor} href="upstream-patches/#gazelle-adoption"
@@ -179,14 +179,14 @@
                 <${Anchor} href=${"latency/"}> ${"Latency"} <//>
               <//>
               <${Text} component="p" my="sm"
-                >19–25 December UTC. Required green took 5m 30s at the median
-                and 16m 21s at p90 on 1,626 passing heads. ${" "}
+                >21–27 December UTC. Required green took 5m 04s at the median
+                and 12m 58s at p90 on 1,832 passing heads. ${" "}
                 <${Anchor} href="latency/#startup">Inspect a PR timeline<//>
                 ${" · "}<${Anchor} href="latency/#rollout"
                   >Merged and open changes<//
                 ><//
               >
-              <${ManifestStamp} src=${"latency/manifest.json?v=20261226"} />
+              <${ManifestStamp} src=${"latency/manifest.json?v=20261229"} />
               <${Text} component="p" my="sm">
                 <${Anchor} href=${"latency/evidence.json"}> ${"evidence"} <//>
                 ${" · "}
@@ -198,14 +198,14 @@
                 <${Anchor} href=${"reliability/"}> ${"Reliability"} <//>
               <//>
               <${Text} component="p" my="sm"
-                >19–25 December UTC. At least 11 of 2,017 heads had an
-                infrastructure failure that recovered on the same revision.
-                ${" "}
+                >21–27 December UTC. At least 15 of 2,252 heads recovered on the
+                same tested revision. Six retries recovered inside a sample of
+                70 Bazel jobs. ${" "}
                 <${Anchor} href="reliability/#rollout"
                   >Follow test fixes and open PRs<//
                 ><//
               >
-              <${ManifestStamp} src=${"reliability/manifest.json?v=20261226"} />
+              <${ManifestStamp} src=${"reliability/manifest.json?v=20261229"} />
               <${Text} component="p" my="sm">
                 <${Anchor} href=${"reliability/evidence.json"}>
                   ${"evidence"}

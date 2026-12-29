@@ -64,7 +64,7 @@
       import { html, mount } from "../report.js";
 
       const evidenceSha =
-        "b3ca2f2e32b616f003cc1cbf6d5a8ac886bd65cede63556a23bea0956c1c3d8b";
+        "043e10ee5d56c07be11f8db828fb3a2f764efd63cfe37a66e7676dfe63bd28f8";
       const response = await fetch(`./evidence.json?v=${evidenceSha}`);
       if (!response.ok) throw new Error(`Evidence HTTP ${response.status}`);
       const bytes = await response.arrayBuffer();
@@ -142,7 +142,7 @@
           repo + "/blob/" + e.earlier_snapshot + "/" + k + "/index.html",
           label,
         );
-      const dates = "19–25 December 2026 · UTC";
+      const dates = "21–27 December 2026 · UTC";
       const start = (title, lead, sibling) =>
         html`<header>
           <${Stack} gap="xs">
@@ -166,13 +166,13 @@
             "Clocks, policy and missing observations",
             html`<${Stack} gap="sm"
               >${p("CDviz stores GitHub job and run transitions. We joined completed job webhooks to PR workflows by run and to PR heads by SHA. At each completion we checked the latest created attempt for each required job. A missing webhook can hide an attempt. Jobs queued before job creation are invisible. Clocks have one-second resolution.")}
-              ${p("The three required contexts were ", e.gates.join(", "), ". Ruleset 15894562 agreed with 671 stored policy observations through December 26 at 00:00 UTC. We saw no strict update rule, merge queue or general review minimum. Drafts, conflicts and extra approval conditions can still block a merge.")}
-              ${p("Of 2,017 heads, 1,626 reached green and 160 saw red without reaching green. Another 204 were replaced before a verdict, 25 ended with a cancellation and two had no verdict. Of 173 heads with a failure, 13 later reached green. Median and p90 time to first failure were 361 and 1,012 seconds. Percentiles use nearest rank.")}
+              ${p("The three required contexts were ", e.gates.join(", "), ". Ruleset 15894562 agreed with 675 stored policy observations through December 27 at 23:46 UTC. We saw no strict update rule, merge queue or general review minimum. Drafts, conflicts and extra approval conditions can still block a merge.")}
+              ${p("Of 2,252 heads, 1,832 reached green and 164 saw red without reaching green. Another 247 were replaced before a verdict, seven ended with a cancellation and two had no observed verdict. Of 180 heads with a failure, 16 later reached green. Median and p90 time to first failure were 372 and 761 seconds. Percentiles use nearest rank.")}
               ${more}<//
             >`,
           ),
           p(
-            "We collected PR events through December 26 at 02:45 UTC. The inspected devel revision was ",
+            "We collected PR events through December 28 at 23:45 UTC. The inspected devel revision was ",
             link(
               repo + "/tree/" + e.source_devel_commit,
               e.source_devel_commit,
@@ -188,151 +188,410 @@
           ),
         );
 
-      const landed = e.rollout.prs.filter((x) => x.state === "MERGED");
-      const pending = e.rollout.prs.filter((x) => x.state === "OPEN");
-      const patch = (n) => e.rollout.prs.find((x) => x.number === n);
-      const previous = (k, label) =>
-        link(
-          repo + "/blob/" + e.previous_snapshot + "/" + k + "/evidence.json",
-          label,
-        );
-      const registry = () =>
-        disclosure(
-          "All reviewed PRs, tested heads and merge times",
-          html`<${Stack} gap="sm">
-            ${p("We selected CI changes and related fixes across the two reports. GitHub state as of ", e.rollout.as_of.slice(0, 16).replace("T", " "), " UTC. Merged commits are in the inspected devel revision. Deployment and recurrence need independent evidence. A count of three means all three required checks reported success on the PR head.")}
-            ${table(
-              ["PR", "Change", "State", "December UTC", "Head", "Checks"],
-              [
-                ...pending,
-                ...landed,
-                ...e.rollout.prs.filter((x) => x.state === "CLOSED"),
-              ].map((a) => [
-                pr(a.number),
-                a.title,
-                a.state.toLowerCase(),
-                a.mergedAt
-                  ? link(
-                      repo + "/commit/" + a.merge,
-                      a.mergedAt.slice(8, 16).replace("T", " "),
-                    )
-                  : "—",
+      const grouped = (...items) => html`<${Stack} gap="sm">${items}<//>`;
+      const rollout = () =>
+        section(
+          "rollout",
+          "What changed on devel",
+          p(
+            "Dispatcher’s longest fresh test process fell from a median 856 s to 196 s in the sampled pushes around ",
+            pr(27476),
+            ". That change removed mid-write crash cases. The separate crash suite ended dead leases directly in ",
+            pr(27459),
+            ". Its median went from 327 s to 146 s. The case lists, sharding and traffic all changed.",
+          ),
+          p(
+            "The browser reload fixes in ",
+            pr(27927),
+            " and ",
+            pr(27943),
+            " preceded 144 fresh browser shards with no failure in this sample. The earlier 200 sampled shards also passed. Two documented phone failures outside this sample make the exact phone case the useful follow-up. Thread labels became Session labels in ",
+            pr(28782),
+            ".",
+          ),
+          p(
+            "VM processes still took a median 324 s across nine fresh starts after ",
+            pr(28166),
+            ". Firecracker results belong to the earlier inventory. ",
+            pr(28266),
+            " retired that backend.",
+          ),
+          disclosure(
+            "Follow-up on the December 26 experiments",
+            grouped(
+              p(
+                "The ",
                 link(
-                  repo + "/pull/" + a.number + "/commits/" + a.headRefOid,
-                  a.headRefOid.slice(0, 8),
+                  repo + "/blob/" + e.previous.commit + "/latency/index.html",
+                  "prior study",
                 ),
-                a.passed.filter(Boolean).length + " / 3",
-              ]),
-              795,
-            )}
-          <//>`,
-        );
-      const total = () =>
-        p(
-          "Of ",
-          e.rollout.prs.length,
-          " reviewed changes, ",
-          landed.length,
-          " merged, ",
-          pending.length,
-          " remain open and two closed without merging. We checked merge ancestry and the latest checks on each PR head.",
-        );
-      const cutoff = p(
-        "December 26 is provisional. By 02:45 UTC, 106 of 115 additional heads reached green in 215 / 449 seconds at median and p90. Six were replaced, one saw red without green, one ended in cancellation and one had no verdict. We exclude these arrivals from weekly totals. The cutoff also shortened follow-up for 82 late December 25 arrivals.",
-      );
-      const prior = (kind) =>
-        p(
-          "The ",
-          previous(kind, "December 18–24 snapshot"),
-          " shared 1,651 heads with this week. All kept their verdicts. December 25 replaces December 18.",
-        );
-      const grouped = (...body) => html`<${Stack} gap="sm">${body}<//>`;
-      const trace = (i, label) =>
-        inv(e.recent.rows.find((r) => r.id === i).inv, label);
-      const now = () =>
-        disclosure(
-          "December 26 · fresh attempts around the latest merges",
-          grouped(
-            p(
-              "We followed Bazel jobs created from midnight UTC through 02:45 that finished with a pass or failure. We matched 74 PR test invocations and 45 pushes to their tested commits and parent runners. Of the other 46 PR jobs, 45 selected no tests and one lost its log stream.",
+                " measured the cost of inheriting a full Bazel graph. In 110 of 114 differential jobs, the restored server had run a full sweep. Restarting it saved 42–46 s in two cached replays with identical label sets. The ",
+                inv("1b4e37c0-9635-4a9a-ab23-2b06a090031c", "selector tests"),
+                " passed at revision 46b12001b of ",
+                pr(27997),
+                ". The proposal remains open. Check the cold build cost before projecting the replay result onto PRs.",
+              ),
+              p(
+                "Five model catalog edits had triggered 54.4 worker-minutes of repeated tests. ",
+                pr(28068),
+                " separated scripted fixtures from the production catalog. The ",
+                inv("67b1e5ce-49b2-4871-98cc-53bf64127c33", "renderer tests"),
+                " passed at ddd95e7d6. The next check is how often an unrelated catalog edit still changes a scripted test’s action digest.",
+              ),
+              p(
+                "After ",
+                pr(28044),
+                ", the prior two Dispatcher roll cleanups took 1.72 and 2.33 s. Five new remote experiments on the same source had cleanup spans from 1.60 to 4.74 s. Each span belongs to the roll scenario’s trace. These repeated tests give less independent exposure than five distinct PRs. Keep looking for a minute-long stall on regular runs.",
+              ),
+              p(
+                "The prior study also verified 11 successful phone reload cases. The later draft-label issue involved a different state. For the Policy Controller restart in ",
+                pr(28034),
+                ", ",
+                pr(28063),
+                " added prior container logs. Preserve the next termination record before diagnosing the restart.",
+              ),
             ),
-            table(
-              [
-                "Change",
-                "Target",
-                "Before",
-                "On PR",
-                "After",
-                "Median before / after (s)",
-              ],
-              e.recent.comparisons.map((x) => [
-                pr(x.pr),
-                x.target,
-                ...[x.before, x.trial, x.after].map((y) =>
-                  y.process[0] ? y.failed + " / " + y.process[0] : "—",
-                ),
-                num(x.before.process[1]) + " / " + num(x.after.process[1]),
-              ]),
-              650,
-            ),
-            p(
-              "Failures / fresh processes, counting retries and individual shards. A dash means no observed execution. We excluded cache hits, shared actions and XML generation. The PR column isolates the proposed change. Before and after use merge ancestry of the tested PR’s first parent or the push commit. Rows overlap. Times include failures. A target’s inventory can change at a merge.",
-            ),
-            table(
-              [
-                "Run",
-                "Dispatcher cleanup (s)",
-                "Resume (s)",
-                "Waits",
-                "Launcher (s)",
-              ],
-              e.recent.rows
-                .filter((r) => r.cleanup_s != null)
-                .map((r) => [
-                  inv(r.inv, r.pr ? "#" + r.pr : r.commit.slice(0, 8)),
-                  r.cleanup_s,
-                  r.resume_s,
-                  r.resume_waits,
-                  r.launcher_s,
+          ),
+          disclosure(
+            "Compare measured exposure around each change",
+            grouped(
+              p(
+                "122 push jobs through December 28. Of those, 35 had comparable fresh work for the tracked labels. We group by merge ancestry. Counts show failed attempts / fresh process starts. Seconds show the median longest fresh process per job. Jobs can appear in several rows.",
+              ),
+              table(
+                [
+                  "Change",
+                  "Suite",
+                  "Before",
+                  "After",
+                  "Before (s)",
+                  "After (s)",
+                ],
+                e.rollout.changes.map((a) => [
+                  pr(a.pr),
+                  a.label.replace("test_", ""),
+                  a.pre.failed + " / " + a.pre.attempts[0],
+                  a.post.failed + " / " + a.post.attempts[0],
+                  num(a.pre.longest[1]),
+                  num(a.post.longest[1]),
                 ]),
-              550,
+                580,
+              ),
+              p(e.rollout.method),
+              p(
+                "The clocks include process startup. A changed service, case order or workload can move these medians. A zero in this small sample cannot establish a fix.",
+              ),
             ),
-            p(
-              "Passing Pod attempts with a new execution, newest job first. Case spans overlap. Two runs include earlier failures. A case’s elapsed time is only one part of its test action.",
+          ),
+          disclosure(
+            "Source and review status of earlier proposals",
+            grouped(
+              p(
+                "Checked at the December 28–29 UTC collection. The interventions table records new work separately.",
+              ),
+              table(
+                ["PR", "State", "Change"],
+                e.rollout.prs.map((a) => [
+                  pr(a.number),
+                  a.state.toLowerCase(),
+                  a.title,
+                ]),
+                470,
+              ),
             ),
           ),
         );
-      const followup = () =>
-        disclosure(
-          "Compare fresh attempts before and after each merge",
-          html`<${Stack} gap="sm">
-            ${p("We sampled 66 devel Bazel jobs, 65 green and one red. We took all 19 completed passes or failures created from December 22 at 21:00 through December 23 at 00:34 UTC, then the first such job by creation time per represented UTC hour from 01:00 through December 25 at 22:45. We matched each tested commit and used merge ancestry to split exposure. We counted distinct new remote executions with matching uncached test events, including retries. Cancelled jobs are outside the sample.")}
-            ${table(
-              [
-                "Change",
-                "Target",
-                "Failed / total before",
-                "After",
-                "Median before (s)",
-                "After (s)",
-              ],
-              e.rollout.comparisons.map((x) => [
-                pr(x.pr),
-                x.label,
-                ...[x.before, x.after].map((v) =>
-                  v.process[0] ? v.failures + " / " + v.process[0] : "—",
-                ),
-                num(x.before.process[1]),
-                num(x.after.process[1]),
-              ]),
-              690,
-            )}
-            ${p("Medians measure individual test processes, including failed attempts. Several changes share the same runs. A missing denominator means no fresh execution. These 436 attempts include different case inventories. The Dispatcher went from one action to two shards and back to one. Compare whole runs in ", link("../latency/#rollout", "the latency report"), ".")}
-          <//>`,
+      function Trials() {
+        const [group, setGroup] = React.useState("All");
+        const narrow = useMediaQuery("(max-width: 52em)");
+        const refs = (x) =>
+          [
+            ...x.prs.map(pr),
+            ...x.links.map(([id, name]) => inv(id, name)),
+          ].flatMap((r, i) => (i ? [" · ", r] : [r]));
+        const rows = e.trials.filter(
+          (t) => group === "All" || t.topic === group,
         );
-
+        return html`<${Stack} gap="sm">
+          <${Select}
+            label="Filter the 20 interventions by area"
+            allowDeselect=${false}
+            value=${group}
+            onChange=${setGroup}
+            data=${["All", ...new Set(e.trials.map((t) => t.topic))]}
+          />
+          ${p(rows.length, " of 20 interventions. Each row links to its experiment or reviewed change.")}
+          ${
+            narrow
+              ? rows.map(
+                  (x) =>
+                    html`<${Stack} key=${x.rank} gap="xs" my="xs"
+                      >${sub(x.rank + ". " + x.name)}${p(x.result)}${p(...refs(x))}<//
+                    >`,
+                )
+              : table(
+                  ["#", "Intervention and evidence", "Result and decision"],
+                  rows.map((x) => [
+                    x.rank,
+                    html`<${Stack} gap="xs" miw="15rem"
+                      >${p(x.name)}${p(...refs(x))}<//
+                    >`,
+                    x.result,
+                  ]),
+                  715,
+                )
+          }<//
+        >`;
+      }
+      const trials = () =>
+        section(
+          "opportunities",
+          "20 interventions tested",
+          p(
+            "Ranked by observed recurrence, time on the critical path, test cost and confidence that the change preserves coverage. The ranking includes rejected trials and tests of existing proposals. The App fixture and dependency changes merged in ",
+            pr(28796),
+            ". Measure the infrastructure retries by the frequency of first failures, recovered jobs and remaining failures after rollout. A shorter process helps a PR only while it blocks another required result.",
+          ),
+          html`<${Trials} />`,
+          disclosure(
+            "Review the checks on each proposed change",
+            grouped(
+              p(
+                "Checks observed at ",
+                e.followup.observedUTC,
+                ". Each link shows a result on the listed PR head. PRs can move after collection. Merged changes still need post-merge exposure before we can estimate impact.",
+              ),
+              table(
+                ["PR", "Head", "State", "Checks on this head"],
+                e.followup.prs.map((x) => [
+                  pr(x.number),
+                  link(
+                    repo + "/commit/" + x.headRefOid,
+                    x.headRefOid.slice(0, 9),
+                  ),
+                  x.state.toLowerCase(),
+                  html`<${Stack} gap="xs"
+                    >${x.checks.map((c) => link(c.url, (c.name.startsWith("BuildBuddy") ? "Ordinary tests" : c.name.split(" ")[0]) + " · " + c.result.toLowerCase().replaceAll("_", " ")))}<//
+                  >`,
+                ]),
+                510,
+              ),
+              p(
+                "A second schema location did not help. Kubeconform 0.8.0 rejected a known-valid manifest after three attempts at an unreachable first location, even with the working local schema second. The local schema alone accepted it and rejected a manifest missing spec.name.",
+              ),
+              p(
+                "The rustfmt change in ",
+                pr(19640),
+                " selected a Rust file and skipped a Python file at a9fcb9169. Its Nix changes no longer applied cleanly. The ",
+                inv("78f9fadd-5ee6-4c6a-8bf9-1de5eed82ddc", "selector replay"),
+                " of ",
+                pr(21652),
+                " passed, but that revision removed cases for changed, unavailable and empty package metadata. Retain the coverage before relying on the fallback.",
+              ),
+            ),
+          ),
+          disclosure(
+            "Browser and Pod experiments",
+            grouped(
+              p(
+                "The 37-case Session browser comparison ran with one attempt and caching of test results disabled. In the original nine-shard trial, shard eight timed out after Enter. Its ingress received no SubmitInput during the 30 s wait. The ",
+                source(
+                  "agentplane/frontend/composer/composer.tsx",
+                  "keyboard handler",
+                ),
+                " ignores Enter until Send is enabled. Waiting for that signal preserves keyboard coverage. Playwright DOM snapshots around Enter show Send disabled in the nine-shard failure. The fixed nine-shard replay shows Send enabled before pressing Enter.",
+              ),
+              p(
+                "A separate ",
+                inv("61935c88-607e-5b4b-8be2-890dbafd006c", "phone PR run"),
+                " on the repaired base reproduced the same ordering in the lost-reply test. Shard eight waited 15 s for a response. Its test ingress also saw no SubmitInput. The trace shows Send disabled at Enter in this attempt and enabled at Enter on the successful retry. This run did not yet include ",
+                pr(28816),
+                ". The evidence file records snapshot times and button state for each comparison.",
+              ),
+              p(
+                "Shard one recorded five completed case bodies, with browser traffic through 296 s of a 300 s budget. JUnit never produced those five case records. The logs show little teardown margin and no stack dump. A single green replay cannot establish that nine shards are safe.",
+              ),
+              p(
+                "The final run combined both browser changes on the corrected migration base. All 37 case names and multiplicities matched the original 12-shard run. Its longest process took 232 s and the suite used 3,952 CPU-seconds. Of 27 cases untouched by these two patches, 26 also slowed down. The median ratio of JUnit time to control time was 1.40 for those cases and 1.05 for the ten cases touched by the patches. The base changed and worker load was uncontrolled. The effect on performance remains unresolved.",
+              ),
+              table(
+                [
+                  "Browser trial",
+                  "Shards",
+                  "Cases in XML",
+                  "Max (s)",
+                  "CPU (s)",
+                  "Errors",
+                ],
+                e.browserBench.map((x) => [
+                  inv(x.inv, x.name),
+                  x.shards.length,
+                  x.completeJUnitCases,
+                  num(Math.max(...x.shards.map((y) => y.seconds))),
+                  num(x.shards.reduce((a, b) => a + b.cpu, 0)),
+                  x.shards.filter((y) => y.exitCode).length,
+                ]),
+                540,
+              ),
+              p(
+                "The Pod control enabled four concurrent cases. Cluster setup and cleanup cost about 102 s. The first isolated Dispatcher roll and six-case complement ran in ",
+                inv("5ec750d4-30d7-4285-ae4e-31c6a54be72b", "143 s"),
+                " and ",
+                inv("caa12740-44cc-44a7-8bac-1bfbe47d9716", "187 s"),
+                " sequentially. Overlapping the two processes took another pair of runs. Peak memory across workers was about 10 GB versus 5.5 GB on one. At four compute units per worker, the filtered comparison increased reserved compute-unit minutes from 18.6 to 20.1.",
+              ),
+              p(
+                "The second split used complementary pytest markers on two Bazel targets with independent Kubernetes stacks. Their JUnit reports contained all seven cases exactly once. The two processes overlapped. They used 483 worker-seconds against 279 for one stack. Their peak memory readings sum to 9.9 GB. Actual simultaneous peak usage could be lower.",
+              ),
+              p(
+                "The final comparison started the unsplit control and both targets within two seconds of one another in a single invocation. All seven cases ran in the control and exactly once across the split. The slower of two workers took 342 s against 410 s in the control. Aggregate CPU rose 42% from 1,369 to 1,950 s. This can save time on a lightly loaded critical path but it duplicates setup and uses two workers. Retain one stack until setup becomes cheaper.",
+              ),
+              p(
+                "For the client comparison, the only scenario change was the final GetEnvironment call inside the roll. The ",
+                inv(
+                  "4b2326cc-1997-47d9-a547-8cc8f6d5a686",
+                  "145 s new-client trial",
+                ),
+                " preserved the UID, session marker and history checks, but removed the check that the pre-roll client still works. One pass provides no evidence of a lower failure rate.",
+              ),
+              table(
+                ["Pod runs", "Cases", "Max (s)", "CPU (s)", "Peak GB"],
+                e.podComparisons.map((x) => [
+                  inv(
+                    x.inv,
+                    {
+                      podInitial: "Original",
+                      podLimit: "Two at once",
+                      podOnly: "Roll alone",
+                      podSix: "Other six",
+                      podPair: "Separate targets",
+                      podClient: "New client",
+                      podTogether: "Matched run",
+                    }[x.trial],
+                  ),
+                  x.cases.length,
+                  num(x.seconds),
+                  num(x.cpu),
+                  x.peakMemoryGB.toFixed(1),
+                ]),
+                520,
+              ),
+            ),
+          ),
+          disclosure(
+            "How to reproduce the App comparisons",
+            grouped(
+              p(
+                "The App trials ran on BuildBuddy with one attempt per test, result caching off and pytest durations enabled. The original App trials use the same inspected App source plus the named changes. The runner mirrored local edits over devel. The rebase includes newer Environment and Session names. One API case changed from thread_views to session_views. We matched these two names explicitly. Real PostgreSQL, Kubernetes and service processes stayed in place for the paths under test.",
+              ),
+              p(
+                "The table shows the longest process and aggregate CPU across the specified number of complete runs. First-run setup and changing worker load matter. Sharding duplicates startup. The six-target split trial changed separate targets concurrently, so it measures performance under joint load. JUnit comparisons include parameterized names and multiplicity.",
+              ),
+              table(
+                ["Trial", "Suite", "Runs", "Cases / run", "Max (s)", "CPU (s)"],
+                e.appTrials.map((x) => [
+                  inv(x.inv, x.arm),
+                  x.target,
+                  x.runs,
+                  x.cases,
+                  num(x.max),
+                  num(x.cpu),
+                ]),
+                600,
+              ),
+            ),
+          ),
+        );
+      const weekly = (reliable) =>
+        grouped(
+          sampleChart(
+            e.daily.map((d) => ({
+              day: d.day.slice(-2),
+              green: d.green[1],
+              tail: d.green[2],
+              recovered: d.confirmed,
+              red: d.red_seen,
+            })),
+            reliable
+              ? [
+                  { name: "red", label: "Saw red", color: "orange.6" },
+                  {
+                    name: "recovered",
+                    label: "Verified recovery",
+                    color: "teal.6",
+                  },
+                ]
+              : [
+                  { name: "green", label: "Median (s)", color: "blue.6" },
+                  { name: "tail", label: "p90 (s)", color: "violet.5" },
+                ],
+            reliable
+              ? "Heads with a failure and those with a verified recovery by arrival day"
+              : "Time to all three checks passing by arrival day",
+          ),
+          scrollTip,
+          table(
+            reliable
+              ? [
+                  "Dec",
+                  "Heads",
+                  "Saw red",
+                  "Recovered",
+                  "Red at cutoff",
+                  "First red (s)",
+                ]
+              : [
+                  "Dec",
+                  "Heads",
+                  "Green",
+                  "Median (s)",
+                  "p90 (s)",
+                  "Under 2 min",
+                ],
+            e.daily.map((d) =>
+              reliable
+                ? [
+                    d.day.slice(-2),
+                    d.heads,
+                    d.red_seen,
+                    d.confirmed,
+                    d.states.red,
+                    pair(d.red),
+                  ]
+                : [
+                    d.day.slice(-2),
+                    d.heads,
+                    d.green[0],
+                    d.green[1],
+                    num(d.green[2]),
+                    d.under120,
+                  ],
+            ),
+            520,
+          ),
+        );
+      const appendix = (kind, notes) =>
+        method(
+          p(notes),
+          p(
+            "The ",
+            link(
+              repo + "/blob/" + e.previous.commit + "/" + kind + "/index.html",
+              "December 19–25 snapshot",
+            ),
+            " shares 1,426 heads with this cohort. Their verdicts agree. It recorded 1,626 greens of 2,017, 330 / 981 s at median and p90 and 11 verified same-revision recoveries. The intervening days changed both volume and PR mix.",
+          ),
+          p(
+            "Coverage overlaps the ",
+            older(kind, "December 18–24 snapshot"),
+            " by four days. The earlier sample had 1,674 greens among 2,155 heads, with a median of 398 s and p90 of 1,028 s. It identified 17 same-revision false reds. Mix and exposure changed across windows.",
+          ),
+          p(
+            "Times are seconds from the PR event unless specified. Comparison runs use the linked invocation IDs. Follow-up push evidence, source reviews and candidate runs extend beyond the seven-day cohort.",
+          ),
+        );
       function Pairs() {
-        const [kind, set] = React.useState("Schema download");
+        const [kind, set] = React.useState("Schema fetch");
         const rows = e.recoveries.filter((x) => x.cause === kind);
         return html`<${Stack} gap="sm"
           ><${Select}
@@ -367,487 +626,335 @@
           )}<//
         >`;
       }
-      const proof = (n) => e.merges.candidates.find((a) => a.pr === n);
-      const name = (t) => t.split(":").pop();
-      const first = (n) => e.retries.find((r) => r.pr === n);
-      const thread = () =>
-        source(
-          "agentplane/app/browser/test_thread_browser.py",
-          "Thread browser test",
+      const shortLabel = (a) => a.label.split(":").pop();
+      const samplePairs = e.matches.filter((x) => x.api === "FLAKY");
+      const detailRows = (xs) =>
+        table(
+          [
+            "Test · shard",
+            "Revision",
+            "First result",
+            "Seconds",
+            "Execution links",
+            "Run",
+          ],
+          xs.map((a) => [
+            shortLabel(a) + " · " + a.shard,
+            a.source.slice(0, 9),
+            a.results.join(" → "),
+            a.duration.join(" + "),
+            a.originating.map((x) => (x ? "Own" : "Shared")).join(" / "),
+            grouped(inv(a.inv, "Bazel"), job(a.job || a, "Job")),
+          ]),
+          700,
         );
       const content = () => [
         start(
           "CI reliability",
-          "11 of 2,017 heads recovered from a verified infrastructure failure. Seven test sequences recovered inside a separate sample of 70 jobs.",
+          "15 of 2,252 heads recovered on the same tested revision",
           "Latency",
         ),
         section(
           "week",
-          "Schema downloads caused all three verified recoveries on December 25",
+          "Schema downloads and cache uploads accounted for 11 of those heads",
           p(
-            "The weekly lower bound is 0.55% of arrivals. Of 173 heads that saw a required failure, 13 passed a failed job on rerun. For 11, the logs established an infrastructure error and an identical tested revision. All 11 reached green. The median gap from a failed result to its recovery was 281 seconds, including time waiting to retry.",
+            "180 heads saw a required check fail. Of these, 16 reached green and 164 stayed red. We verified 15 recoveries from the logs. That gives a lower bound of 0.67% of all heads and 8.3% of those with a failure. Most failures were never rerun on the same revision.",
           ),
-          sampleChart(
-            e.daily.map((d) => ({
-              day: d.day.slice(-2),
-              "False red %": +((100 * d.verified) / d.heads).toFixed(2),
-            })),
-            [{ name: "False red %", color: "orange.7" }],
-            "Verified recoveries as a percentage of all PR heads by December arrival day in UTC",
+          weekly(true),
+          p(
+            "The first red arrived in 372 / 761 s at median / p90. Across 16 confirmed failed attempts, the gap to a passing job was 281 / 3,961 s. That includes time before the rerun. The 15 distinct passing reruns used 2,326 job-seconds, counting upstream jobs once.",
           ),
           p(
-            "Verified recoveries as a share of arrivals. A zero means no confirmed recovery. December 23–24 still saw 39 heads turn red and four test sequences recover inside the daily sample.",
-          ),
-          scrollTip,
-          table(
-            [
-              "Dec",
-              "Heads",
-              "Saw red",
-              "Rerun passed",
-              "Verified",
-              "Test recoveries¹",
-            ],
-            e.daily.map((d) => [
-              d.day.slice(-2),
-              d.heads,
-              d.red_seen,
-              d.pair_heads,
-              d.verified,
-              d.internal,
-            ]),
-            545,
-          ),
-          p(
-            "¹ Test recoveries count individual test sequences from ten sampled heads per day. Required-job recoveries count heads across the full cohort. Keep these populations separate.",
-          ),
-          cutoff,
-          prior("reliability"),
-          p(
-            "The previous report counted 17 verified heads. Nine left with December 18 and three entered on December 25. ",
             link("#pairs", "Inspect reruns"),
             " · ",
-            link("#fixes", "Review test failures"),
+            link("#fixes", "See failures inside green builds"),
             " · ",
-            link("#merges", "Check merge timing"),
+            link("#merges", "Check state at merge"),
+            " · ",
+            link("#opportunities", "Review 20 trials"),
           ),
         ),
-        section(
-          "rollout",
-          "Two Pod retries had different causes",
-          p(
-            "Two PRs needed a second Pod attempt among 11 jobs with new Pod executions on December 26. Both turned green. Pod was the longest action on each Bazel test path. Retrying hid one HTTP 503 during replacement and one HTTP 500 during a controller restart.",
-          ),
-          table(
-            ["PR", "First failure", "Critical action", "What to check"],
-            [
-              [
-                pr(28008),
-                "Dispatcher roll · 503",
-                trace(160385576930, "594 s"),
-                "Environment API readiness during replacement",
-              ],
-              [
-                pr(28034),
-                "Policy lookup · 500",
-                trace(160402628709, "542 s"),
-                "Why the Policy Controller exited",
-              ],
-            ],
-            545,
-          ),
-          p(
-            "On ",
-            pr(28034),
-            ", three proxy calls failed while the Policy Controller restarted in the same Pod. The credential RPCs ended in 30–45 microseconds with no corresponding server span. The controller exited with status 1 during a control-plane stall. Lease loss is plausible. The prior process log is missing. ",
-            pr(28063),
-            " captures previous logs and termination state. Keep the authentication checks and diagnose the next restart before changing timeouts.",
-          ),
-          p(
-            "The phone reload case passed 11 of 11 fresh executions after ",
-            pr(27927),
-            " and ",
-            pr(27943),
-            ". We checked the exact case in ",
-            inv(e.after_reload.observations[0].inv, "shard 9"),
-            " of each job. The other 121 Thread shards did not run that case. Eleven passes leave room for a rare race.",
-          ),
-          now(),
-          total(),
-          registry(),
-          disclosure(
-            "Earlier fixes · selected devel pushes through December 25 at 22:45 UTC",
-            grouped(
-              table(
-                ["Change", "Before", "After", "What to watch"],
-                [
-                  [
-                    pr(27575),
-                    "1 / 9",
-                    "0 / 8",
-                    "History layout · wheel returns to old position",
-                  ],
-                  [
-                    pr(27606),
-                    "2 / 263",
-                    "1 / 49",
-                    "Thread · later failure was a different case",
-                  ],
-                  [
-                    pr(27416),
-                    "1 / 7",
-                    "0 / 5",
-                    "Firecracker · checkpoint before memory sample",
-                  ],
-                  [
-                    pr(27436),
-                    "2 / 11",
-                    "0 / 2",
-                    "Quiesce · one earlier run failed twice",
-                  ],
-                  [
-                    pr(27429),
-                    "1 / 4",
-                    "0 / 1",
-                    "Controller · API server readiness",
-                  ],
-                ],
-                525,
-              ),
-              p(
-                "Failed attempts / new remote test processes in sampled devel pushes. These are target totals, so a failure on a different case can appear after a fix. Even zero failures in eight attempts gives little assurance about a rare race. Check case identity on every recurrence.",
-              ),
-              p(
-                "The quiesce fixture also changed in ",
-                pr(27604),
-                ", ",
-                pr(27617),
-                " and ",
-                pr(27660),
-                ". The next useful observation is a fresh cutoff run that reaches proxy readiness and exercises withdrawal. The manifest staging and pin documentation proposals ",
-                pr(27434),
-                " and ",
-                pr(27435),
-                " are open. The December 25 Lint schema fetch uses another path.",
-              ),
-              followup(),
-            ),
-          ),
-        ),
+        rollout(),
         section(
           "pairs",
-          "Three infrastructure priorities",
-          sub("1 · Give schema validation a reproducible input"),
+          "Which jobs recovered?",
+          p(
+            "We saw 19 failed attempts with another completed attempt in the same workflow. Two failed again without a later pass. Of the 17 followed by success, ",
+            pr(27271),
+            " lacks a retrievable failure log. We exclude it from verified counts. ",
+            pr(27955),
+            " failed twice before a single pass. A user account triggered each rerun. The event does not explain why.",
+          ),
+          html`<${Pairs} />`,
+          disclosure(
+            "Frequency by required job and signature",
+            grouped(
+              p(
+                "Denominators include observed successful or failed attempts for this cohort. Retried includes an observed later completed attempt. The last column requires matching tested revisions. The trusted-fork Imports gate can report an upstream failure.",
+              ),
+              table(
+                [
+                  "Check",
+                  "Attempts",
+                  "Failed",
+                  "Failed heads",
+                  "Retried",
+                  "Verified",
+                ],
+                e.failed_jobs.map((a, i) => [
+                  ["Bazel", "Lint", "Imports"][i],
+                  num(a.attempts),
+                  a.failed,
+                  a.fail_heads,
+                  a.retried,
+                  a.recovered,
+                ]),
+                520,
+              ),
+              table(
+                [
+                  "Signature",
+                  "Failed attempts",
+                  "Distinct revisions",
+                  "First / last arrival (Dec)",
+                  "Rerun job (s)",
+                ],
+                Object.keys(e.confirmed.causes).map((k) => {
+                  const r = e.recoveries.filter((x) => x.cause === k),
+                    days = r.map((x) => x.arrival.slice(-2)).sort();
+                  return [
+                    k,
+                    r.length,
+                    k === "No failed log"
+                      ? "Unknown"
+                      : new Set(r.map((x) => x.source)).size,
+                    days[0] + " / " + days.at(-1),
+                    k === "No failed log"
+                      ? "—"
+                      : num(
+                          [
+                            ...new Map(
+                              r.map((a) => [a.passed.id, a.retry_seconds]),
+                            ).values(),
+                          ].reduce((a, b) => a + b, 0),
+                        ),
+                  ];
+                }),
+                590,
+              ),
+            ),
+          ),
+          sub("Lint and Imports"),
           p(
             "On ",
             pr(27801),
-            ", ",
-            pr(27889),
-            " and ",
-            pr(27955),
-            ", kubeconform exhausted schema downloads from GitHub. Four failed Lint jobs shared three passing reruns. On the last head even the first rerun failed. The longest gap was 3h 33m on ",
+            " Kubeconform exhausted three attempts at a public schema URL. Eight failures on seven heads involved the two public schema catalogs. The hook in ",
+            pr(28812),
+            " retries after 5 and 20 seconds, logging the original errors and revalidating every input. A validation error alone still fails immediately. Track first failures even when a retry succeeds.",
+          ),
+          p(
+            "Four Imports jobs on December 26 failed during the final Attic upload with HTTP 503. ",
+            pr(28788),
+            " retries that final operation once for 502, 503 or 504. A second failure still blocks the gate. ",
+            pr(27200),
+            " hit HTTP 502 downloading a CLI in the ",
             job(
-              e.recoveries.find((x) => x.pr === 27889).failed,
-              "the Grafana manifests",
+              e.recoveries.find((a) => a.pr === 27200).upstream[0],
+              "upstream job",
             ),
-            ". This includes human delay.",
-          ),
-          p(
-            "Pin and stage the specific Kubernetes and CRD schemas needed by the affected manifests. Test an empty cache and an unavailable upstream. Require invalid manifests to keep failing. Compare first-attempt and final failures over a week and record the maintenance cost of updating schemas.",
-          ),
-          sub("2 · Recover a remote result without replaying the job"),
-          p(
-            "Four confirmed pairs involved a remote stream or result, including two log failures. A further ",
-            job(
-              { run: 51882492651, id: 160404909458 },
-              "December 26 log reset",
-            ),
-            " also lost the stream. That job is outside the weekly count. The ",
-            source(".github/actions/bb-remote/action.yml", "remote wrapper"),
-            " avoids whole-run retries because a script might already be executing.",
-          ),
-          p(
-            "Join the runner invocation to terminal state and recover its exit status and artifacts. Inject a stream reset for a successful and a failing command. Require one execution. Keep an unknown outcome visible.",
-          ),
-          sub("3 · Retry transient CLI transfers"),
-          p(
-            "Three CLI failures cleared on rerun. The ",
-            source("devinfra/buildbuddy/ci/install_clis.py", "installer"),
-            " verifies pinned digests. ",
+            ". ",
             pr(26426),
-            " has three passing checks and remains open. Discard incomplete files before retrying transient transfers. Keep digest mismatches fatal.",
+            " covers this separate download path.",
+          ),
+          sub("Bazel stream resets"),
+          p(
+            "On ",
+            pr(26957),
+            " both ",
+            inv(e.terminal[0][0], "runner"),
+            " and ",
+            inv(e.terminal[2][0], "child"),
+            " disconnected. On ",
+            pr(28041),
+            " the ",
+            inv(e.terminal[1][0], "remote run"),
+            " completed successfully despite the client stream error. The rerun selected no targets. The rerun proposal in ",
+            pr(21157),
+            " needs a terminal-state check. Prefer reconnecting to the existing invocation when the runner already finished. A disconnect alone cannot establish success.",
+          ),
+          sub("Pod rollout"),
+          p(
+            pr(28284),
+            " ran the same Pod target and configuration on revision 2cedc85242. Two ",
+            inv(e.pod[0].inv, "fresh attempts"),
+            " failed after 109 and 227 s. A ",
+            inv(e.pod[1].inv, "fresh rerun"),
+            " passed in 198 s. The first attempt saw HTTP 503 at the final GetEnvironment after the Dispatcher rolled. A proxy logged unexpected EOF just before the read. The second failed to find a JSON receipt. The logs leave the causal link open.",
           ),
           p(
-            "An unavailable remote execution on ",
-            pr(26495),
-            " accounts for the remaining verified head. ",
-            pr(26558),
-            " remains unexplained and the failed log on ",
-            pr(27271),
-            " was missing. We exclude both. We matched a later successful attempt in the same workflow run, head and gate. Imports links point to the underlying wheel job.",
+            "The test deliberately reconnects the agent after losing its port-forward. Preserve the session identity, history, marker and Environment UID assertions. Compare the App request, downstream proxy and receipt writer timestamps on the next failure. Increasing a global timeout would hide which step failed.",
           ),
-          html`<${Pairs} />`,
         ),
         section(
           "fixes",
-          "Where green jobs hid failures",
-          sub("1 · Phone reload read the row before dispatches arrived"),
+          "Six shard retries recovered inside four PR jobs",
           p(
-            "On December 25, ",
-            inv(e.phone.inv, "devel shard 9 of 12"),
-            " failed the ",
-            thread(),
-            " for transferred commands, then passed in a separate uncached execution. After Dispatcher restarted and the Environment disappeared, the page needed to show an unknown delivery and a queued command. The row count stayed at zero. The test had already failed by the time the new document requested dispatches.",
-          ),
-          table(
-            ["Time after reload (ms)", "Failed", "Passed"],
-            [
-              ["First row check starts", 318, 144],
-              ["ListSessionTurns starts", 5828, 295],
-              ["BatchGetDispatches starts", 6015, 334],
-              ["First row check ends", 5492, 424],
-            ],
-            370,
+            "The PR sample took ten heads each day, ordered by SHA. Of 70 Bazel jobs, 62 passed and eight failed. 54 emitted test events, 14 selected nothing and two had no test events. There were 21,480 target and invocation pairs. We counted 13,410 local cache events, 4,342 remote cache events and 4,993 uncached remote events.",
           ),
           p(
-            "Both Playwright traces show a 503 from ListSubscriptions, so that response alone does not distinguish the outcomes. The check failed before draft verification in ",
-            pr(27490),
-            ". The reason for late startup remains open. In ",
-            inv(e.checks.phone.inv, "two filtered runs"),
-            " both viewports passed on the inspected revision. Filtering removes surrounding load.",
+            "With one retry allowed since ",
+            pr(20820),
+            ", 4,635 uncached sequences passed on the first try. Of 179 repeated sequences, six passed on the second attempt and 173 stayed red. Two of the recoveries followed timeouts. Four pairs originated in these invocations. Two linked to shared executions. All 12 execution IDs differ.",
           ),
-
+          disclosure(
+            "Inspect the six PR recoveries",
+            grouped(
+              p(e.internalNotes),
+              detailRows(e.internal),
+              p(
+                "The two shared timeouts lasted 300 seconds each in one invocation. A third test there failed to find month 47 in an Augur visual. Correlation alone cannot separate executor interference from independent failures. Inspect worker placement and failure artifacts before changing the timeout.",
+              ),
+            ),
+          ),
+          sub("Browser tests led the push sample"),
           p(
-            "In ",
-            inv("ead271cb-a7a1-4820-8e2d-31dae6b185f7", "two paired trials"),
-            " a successful dispatch response held beyond five seconds broke the old check. The repaired check passed after release. ",
+            "BuildBuddy flagged six of 136 Thread browser runs. Eight shards across those runs failed and then passed. Window tests had three flagged runs out of 129. Compare browser service startup and navigation with device-specific synchronization before changing shard counts.",
+          ),
+          p(
+            "The ",
+            inv("a8cc245c-316b-5226-9606-e4fa90a290ae", "phone transfer case"),
+            " checks the server’s draft list, then looks for a button named Drafts. A zero count can already be correct while the accessible name includes the local-save hint. A valid check must reject remaining drafts, failed saves and unconfirmed writes. Preserve the independent server assertion.",
+          ),
+          p(
+            "In follow-up testing on December 29 UTC, the ",
             inv(
-              "73e63ef6-04ef-4e9e-9541-2301267e60da",
-              "Ordinary phone and desktop reruns",
+              "ef626332-8034-586e-9566-8b6e3c128860",
+              "phone PR’s integration job",
             ),
-            " passed twice. The original 499 occurred at teardown. Its cause remains open.",
-          ),
-          sub("2 · Watch the new navigation split"),
-          p(
-            "On ",
-            pr(27891),
-            ", ",
-            inv(e.navigation.inv, "one shard"),
-            " spent 281 seconds failing and 134 passing. Both actions were new and remote. The ",
-            link("../latency/#week", "critical action"),
-            " took 417 seconds on a 603-second green. After 49 passes the mobile drafts case had just 7.33 seconds left. Two following setups received one second each. The ",
-            source("conftest.py", "pytest budget"),
-            " uses 90% of the target timeout minus elapsed time with a one-second floor.",
-          ),
-          p(
-            "At 22:13 UTC ",
-            pr(27892),
-            " split ",
-            source("agentplane/app/frontend/BUILD.bazel", "navigation"),
-            " into two shards. A ",
-            inv(e.checks.navigation.inv, "fresh no-retry run"),
-            " passed in 71 and 80 seconds. Compare the slowest shard, total process cost and completed case inventory under repeated load. One run cannot establish the new failure rate.",
-          ),
-          sub("3 · Separate repaired scrolling and draft races"),
-          p(
-            "The two December 24 History layout failures in ",
-            inv(e.scroll.examples[0], "first trace"),
-            " and ",
-            inv(e.scroll.examples[1], "second trace"),
-            " both exhausted 40 wheel gestures of 695 px while trying to center the expansion button. The scroll position returned to 809 px. The destination was four pixels from the bottom, within the 24 px follow tolerance.",
+            " and the ",
+            inv(
+              "c78d8de1-7ca5-4385-8192-bbb3325b49b8",
+              "default-shard readiness trial",
+            ),
+            " failed during setup. Two Dispatcher migration files claimed version 67. ",
+            pr(28818),
+            " resolved that separate mainline regression on devel by renumbering the later file to 68. On the repaired base, the ",
+            inv(
+              "61780ba2-c33c-4093-959e-c5719cc2da5e",
+              "combined 12-shard run",
+            ),
+            " passed all 37 cases in one attempt. These follow-ups fall outside the weekly sample.",
           ),
           p(
-            "Chromium could move before the passive handler ran. The ",
-            source("util/frontend/transcript/history_viewport.ts", "viewport"),
-            " then reused the old anchor. ",
-            pr(27575),
-            " advances the anchor with accepted motion and preserves follow mode on reaching the bottom. ",
-            inv(e.scroll.probe, "Three fresh two-shard runs"),
-            " passed without retry in 33–54 seconds per shard. Keep real wheel input and the position checks.",
+            "On the ",
+            inv("61935c88-607e-5b4b-8be2-890dbafd006c", "updated phone PR"),
+            ", shard eight timed out waiting for a held SubmitInput response in a different case and passed on retry. The browser recorded a filled draft with Send disabled across Enter in the failed attempt, then enabled in the retry. ",
+            pr(28816),
+            " waits for the same signal that gates the keyboard handler before pressing Enter once.",
           ),
           p(
-            "The cross-tab draft case failed on ",
-            pr(27554),
-            " and recovered in ",
-            inv(first(27554).inv, "shard 11"),
-            ". ",
-            pr(27606),
-            " now allows either tab to complete the save. A later failure at a different assertion should stay separate.",
+            "Two desktop history-layout failures exhausted 40 wheel gestures positioning Show all 60 lines near the middle of the viewport. ",
+            source(
+              "agentplane/frontend/sessions/testing/history_interactions.py",
+              "The position helper",
+            ),
+            " depends on live geometry. Capture the scroll owner, reachable range and movement after each gesture before changing the test. Keep the anchor and real Chromium interaction.",
           ),
           disclosure(
-            "The other recovered cases and their current coverage",
+            "BuildBuddy target outcomes and individual attempts",
             grouped(
               p(
-                "On ",
-                pr(27512),
-                ", the finance visual test waited for an unselected rollout event. Props and Thread hit the 300-second process limit. Their attempts were shared with other invocations. Check the last completed case and selected month in the artifacts before assigning a common cause.",
+                "The repository-wide stats and flake samples cover December 21–27 UTC. We looked up all 21 returned labels. The 28 FLAKY target outcomes expand to 30 recovering shards across 24 push invocations with 60 distinct executions, including four timeouts and one first attempt shared from elsewhere. Five additional heuristic candidates failed twice. A heuristic flag is insufficient evidence of recovery.",
               ),
-              p(
-                "The gateway continuity failure on ",
-                pr(27119),
-                " returned “session already attached”. ",
-                pr(27343),
-                " waits for detach. There were 12 later passes and no earlier exposure in the push sample.",
-              ),
-              p(
-                "Dispatcher crash cleanup on ",
-                pr(27258),
-                " hit a claimed Identity. The direct lease change in ",
-                pr(27459),
-                " addresses the wait, so confirm object references have drained before declaring the cleanup fixed. ",
-                pr(27477),
-                " moved the launcher case to Pod. ",
-                pr(27478),
-                " removed the OAuth linkage case. The original MCP target has no comparable current exposure.",
-              ),
-            ),
-          ),
-        ),
-        section(
-          "retries",
-          "Seven recoveries on five of 70 sampled heads",
-          p(
-            "We sampled ten heads per day by SHA. Of 70 completed Bazel jobs, 63 passed and seven failed. Eleven selected no tests. Of 59 linked invocations, 51 had a fresh sequence. We excluded 22,061 cached or mixed sequences.",
-          ),
-          table(
-            ["Fresh sequence", "Count"],
-            [
-              ["Passed first try", "5,250"],
-              ["Failed or timed out twice", 173],
-              ["Failed then passed", 5],
-              ["Timed out then passed", 2],
-            ],
-            370,
-          ),
-          p(
-            "Seven of 180 initial failures or timeouts recovered among 5,430 fresh sequences. A single broken revision can contribute many failures. Two additional recoveries in the table came from the December 18–24 class sample. They are outside the daily totals.",
-          ),
-          disclosure(
-            "Inspect all nine retries and the two physical executions",
-            grouped(
               table(
                 [
-                  "PR",
-                  "Sample",
                   "Target",
-                  "Shard",
-                  "First (s)",
-                  "Pass (s)",
-                  "Link",
+                  "Runs",
+                  "FLAKY",
+                  "Failed",
+                  "Heuristic",
+                  "First / last UTC day",
                 ],
-                e.retries.map((x) => [
-                  pr(x.pr),
-                  x.discovery,
-                  inv(x.inv, name(x.target)),
-                  x.shard,
-                  x.results[0] + " · " + num(x.attemptSeconds[0]),
-                  num(x.attemptSeconds[1]),
-                  x.physical[0].link === 2 ? "Shared" : "New",
+                e.tracked.map((a) => [
+                  a.label,
+                  a.totalRuns,
+                  a.flakyRuns || 0,
+                  a.failedRuns || 0,
+                  a.likelyFlakyRuns || 0,
+                  a.dates || "—",
                 ]),
                 660,
               ),
-              p(e.sample_method),
-              p(e.retry_notes),
-              "The evidence lists invocation, tested SHA, configuration, run, shard, distinct execution IDs, result-event counts and cache checks.",
-            ),
-          ),
-        ),
-        section(
-          "targets",
-          "Earlier devel index · December 18–24",
-          p(
-            "BuildBuddy indexed eight flaky Thread browser outcomes in 145 target runs. All five Firecracker examples predate December 23. The four gateway crash examples ended December 18. A target can include unrelated tests. Inspect case names and fresh execution records before prioritizing a target-wide change.",
-          ),
-          table(
-            ["Target", "Flaky / runs", "First–last Dec", "Example"],
-            e.tracked
-              .slice(0, 5)
-              .map((t) => [
-                name(t.target),
-                t.flakyRuns + " / " + t.totalRuns,
-                t.first_flaky_utc.slice(8, 10) +
-                  "–" +
-                  t.last_flaky_utc.slice(8, 10),
-                inv(t.observed.at(-1).inv, "Latest"),
-              ]),
-            490,
-          ),
-          disclosure(
-            "All 23 indexed candidates and their push revisions",
-            grouped(
-              table(
-                ["Target", "Runs", "Flaky", "Likely", "Failed"],
-                e.tracked.map((t) => [
-                  t.target,
-                  t.totalRuns,
-                  t.flakyRuns || 0,
-                  t.likelyFlakyRuns || 0,
-                  t.failedRuns || 0,
-                ]),
-                590,
-              ),
-              table(
-                ["Target", "December UTC", "Push", "Invocation"],
-                e.tracked.flatMap((t) =>
-                  t.observed.map((a) => [
-                    name(t.target),
-                    a.when.slice(8, 16).replace("T", " "),
-                    link(
-                      repo + "/commit/" + a.push_sha,
-                      a.push_sha.slice(0, 8),
-                    ),
-                    inv(a.inv, "Inspect"),
-                  ]),
-                ),
-                520,
-              ),
               p(
-                "Repository-filtered target stats and paginated flake samples cover December 18–24. We matched all 39 FLAKY observations to push SHAs. Likely flaky is a separate heuristic. Indexed runs can include cache hits and overlap other samples.",
+                "Dates show observed sample starts. Denominators are API target runs, which can include cached outcomes. The next table groups by full tested SHA, invocation, target, configuration, run and shard. Count the uncached attempts separately from the verdicts.",
               ),
+              detailRows(samplePairs),
+              sub("Heuristic candidates with two failures"),
+              detailRows(e.matches.filter((x) => x.api !== "FLAKY")),
             ),
           ),
         ),
         section(
           "merges",
-          "One visible red at merge",
+          "Two devel merges still had pending checks",
           p(
-            "Of 1,328 merged devel PRs recorded in CDviz this week, 1,309 had all three successes by merge. Twelve had a pending gate, three a cancellation, three incomplete records and one a visible failure. We reconstructed the latest created attempts from completed job webhooks. Missing events can hide pending checks.",
+            "GitHub returned 1,500 merges on all bases. We checked all 1,451 into devel. Of these, 1,447 had evidence of green at merge, two were pending and two lacked complete evidence. We found no documented bypass reason. The other 49 used different bases, including six flagged by the initial screen.",
           ),
           p(
             "On ",
-            pr(26496),
-            ", the ",
-            job(proof(26496).jobs[0], "CLI download"),
-            " failed at 02:02 UTC on December 19. The PR merged at 02:11. The earlier GitHub search found the same exception. Comments and reviews did not establish how it merged. Preserve the gate timeline and actor audit trail for the next exception.",
+            pr(27153),
+            " and ",
+            pr(27382),
+            " the Bazel and Imports checks were cancelled after merge and Lint later passed. For ",
+            pr(27215),
+            " the visible jobs began after merge, including the later Imports failure. On ",
+            pr(17013),
+            " two November checks were green and Lint history is missing. None establishes a flake.",
           ),
           disclosure(
-            "December 18–24 GitHub search · 35 earlier candidates",
+            "Reconcile the merge-time checks",
             grouped(
+              p(
+                "GitHub search and PR listing were checked by UTC day, including older heads. Ten current rollups warranted review. We also compared completed webhooks, attempt timing and visible head checks. Older green jobs recovered three apparent gaps. Times show the merge day and clock in UTC.",
+              ),
               table(
-                ["PR", "Dec UTC", "Bazel", "Lint", "Imports"],
+                ["PR", "Merged", "At merge", "Visible jobs and final results"],
                 e.merges.candidates.map((a) => [
                   pr(a.pr),
-                  a.at.slice(8, 16).replace("T", " "),
-                  ...[0, 1, 2].map((i) =>
-                    a.jobs?.[i]
-                      ? job(a.jobs[i], a.observed[i])
-                      : a.observed[0] === "stack"
-                        ? "Other base"
-                        : "Missing",
+                  a.merged.slice(8, 19).replace("T", " "),
+                  a.state,
+                  grouped(
+                    ...a.jobs.map((j) =>
+                      job(
+                        j,
+                        (j.name.startsWith("bazel")
+                          ? "Bazel"
+                          : j.name.startsWith("Lint")
+                            ? "Lint"
+                            : "Imports") +
+                          " · " +
+                          j.result.toLowerCase(),
+                      ),
+                    ),
                   ),
                 ]),
-                510,
+                540,
               ),
               p(
-                "A later successful rerun can replace a prior attempt in the current rollup. We revisited the candidates only. This is a lower bound. The previous report’s 62 visible reds included 61 on December 16–17.",
+                "Six other-base candidates were ",
+                ...e.merges.other_candidates.flatMap((n, i) => [
+                  i ? ", " : "",
+                  pr(n),
+                ]),
+                ". Applying the devel policy to those stacks would overcount unresolved merges.",
               ),
             ),
           ),
         ),
-        method(
-          p(
-            "The rerun search stops at the first required green, replacement or six hours. It misses unrequested reruns, missing logs and failures repaired on a new head. Test attempts, indexed mainline outcomes and merge-time snapshots have separate denominators.",
-          ),
+        trials(),
+        appendix(
+          "reliability",
+          "A passing rerun on the same tested commit establishes inconsistent outcomes. It cannot isolate a worker, service dependency or code path by itself. The reliability sample, selected latency examples and repository push statistics have different denominators. Missing logs and unobserved retries make the count a lower bound.",
         ),
       ];
       function Report() {
