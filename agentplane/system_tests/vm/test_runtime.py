@@ -16,7 +16,6 @@ from agentplane.system_tests.vm import (
     host_qemu,
     infrastructure as vm_infrastructure,
 )
-from agentplane.system_tests.vm.configuration import OOM_TEMPLATE, SUPERVISION_TEMPLATE
 from agentplane.system_tests.vm.runtime import VmRuntime, runtime as vm_runtime
 
 
@@ -113,21 +112,19 @@ def test_kvm_flag_controls_emulation_and_rejects_other_values(monkeypatch: pytes
         use_emulation()
 
 
-def _vm_template(name: str) -> dict[str, Any]:
+def _vm_setup() -> dict[str, Any]:
+    vm = {"template": {"spec": {"domain": {"firmware": {"kernelBoot": {"kernelArgs": "console=ttyS0"}}}}}}
     return {
-        "apiVersion": "agentplane.m.allegedly.works/v1alpha1",
-        "kind": "EnvironmentTemplate",
-        "metadata": {"name": name},
-        "spec": {
-            "forProvider": {
-                "vm": {"template": {"spec": {"domain": {"firmware": {"kernelBoot": {"kernelArgs": "console=ttyS0"}}}}}}
-            }
-        },
+        "apiVersion": "v1",
+        "kind": "ConfigMap",
+        "metadata": {"name": "test-vm-setup"},
+        "data": {"vm.json": json.dumps(vm)},
     }
 
 
 def _kernel_args(obj: dict[str, Any]) -> str:
-    value = obj["spec"]["forProvider"]["vm"]["template"]["spec"]["domain"]["firmware"]["kernelBoot"]["kernelArgs"]
+    vm = json.loads(obj["data"]["vm.json"])
+    value = vm["template"]["spec"]["domain"]["firmware"]["kernelBoot"]["kernelArgs"]
     assert isinstance(value, str)
     return value
 
@@ -148,48 +145,58 @@ def test_kernel_console_policy(
     monkeypatch.setenv("AGENTPLANE_K3S_REQUIRE_KVM", kvm)
     if diagnostic:
         monkeypatch.setenv(diagnostic, "1")
-    objects = [_vm_template("base"), _vm_template(OOM_TEMPLATE), _vm_template(SUPERVISION_TEMPLATE)]
-    runtime = VmRuntime()
-    runtime.configure(objects)
-    for obj in objects:
-        args = _kernel_args(obj).split()
-        assert "console=ttyS0" in args
-        assert args.count("loglevel=5") == int(limit_serial)
+    setup = _vm_setup()
+    VmRuntime().configure([setup])
+    args = _kernel_args(setup).split()
+    assert "console=ttyS0" in args
+    assert args.count("loglevel=5") == int(limit_serial)
 
 
-def test_boot_rcu_observer_is_off_by_default_for_all_full_suite_templates(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.mark.parametrize(
+    ("flag", "argument"),
+    [
+        ("AGENTPLANE_VM_BOOT_EVIDENCE", vm_environments.BOOT_EVIDENCE_ARG),
+        ("AGENTPLANE_VM_CGROUP_OBSERVER", vm_environments.CGROUP_OBSERVER_ARG),
+        ("AGENTPLANE_VM_SUPERVISION_CHECKS", vm_environments.SUPERVISION_CHECKS_ARG),
+    ],
+)
+def test_a_suite_selects_a_guest_feature(monkeypatch: pytest.MonkeyPatch, flag: str, argument: str) -> None:
+    monkeypatch.delenv("AGENTPLANE_K3S_REQUIRE_KVM", raising=False)
+    monkeypatch.setenv(flag, "1")
+    setup = _vm_setup()
+    VmRuntime().configure([setup])
+    assert _kernel_args(setup) == f"console=ttyS0 {argument}"
+
+
+def test_boot_rcu_observer_is_off_by_default(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("AGENTPLANE_VM_BOOT_RCU_OBSERVER", raising=False)
     monkeypatch.delenv("AGENTPLANE_VM_BOOT_EVIDENCE", raising=False)
     monkeypatch.delenv("AGENTPLANE_VM_LIBVIRT_MONITOR_DEBUG", raising=False)
     monkeypatch.delenv("AGENTPLANE_VM_NATIVE_PROFILE", raising=False)
     monkeypatch.setenv("AGENTPLANE_VM_SHUTDOWN_SYSRQ", "0")
-    objects = [_vm_template("base"), _vm_template("oom"), {"kind": "ConfigMap", "metadata": {"name": "other"}}]
+    objects = [_vm_setup(), {"kind": "ConfigMap", "metadata": {"name": "other"}}]
 
     runtime = VmRuntime()
     runtime.configure(objects)
 
     assert runtime._boot_rcu_observer is False
-    assert [_kernel_args(obj) for obj in objects[:2]] == ["console=ttyS0", "console=ttyS0"]
+    assert _kernel_args(objects[0]) == "console=ttyS0"
 
 
-def test_boot_rcu_observer_opt_in_mutates_each_vm_template_once(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_boot_rcu_observer_opt_in_adds_its_arguments_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AGENTPLANE_VM_BOOT_RCU_OBSERVER", "1")
     monkeypatch.delenv("AGENTPLANE_VM_BOOT_EVIDENCE", raising=False)
     monkeypatch.delenv("AGENTPLANE_VM_LIBVIRT_MONITOR_DEBUG", raising=False)
     monkeypatch.delenv("AGENTPLANE_VM_NATIVE_PROFILE", raising=False)
-    objects = [_vm_template("base"), _vm_template("oom")]
+    objects = [_vm_setup()]
     runtime = VmRuntime()
 
     runtime.configure(objects)
     runtime.configure(objects)
 
-    for value in map(_kernel_args, objects):
-        assert value.split().count(vm_environments.BOOT_RCU_OBSERVER_ARG) == 1
-        assert value.split().count(vm_environments.BOOT_RCU_WINDOW_ARG) == 1
+    args = _kernel_args(objects[0]).split()
+    assert args.count(vm_environments.BOOT_RCU_OBSERVER_ARG) == 1
+    assert args.count(vm_environments.BOOT_RCU_WINDOW_ARG) == 1
     assert runtime._boot_rcu_observer is True
 
 
@@ -198,20 +205,20 @@ def test_boot_rcu_observer_rejects_malformed_opt_in(tmp_path: Path, monkeypatch:
     runtime = VmRuntime()
 
     with pytest.raises(ValueError, match="AGENTPLANE_VM_BOOT_RCU_OBSERVER"):
-        runtime.configure([_vm_template("base")])
+        runtime.configure([_vm_setup()])
 
 
 def test_shutdown_sysrq_is_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("AGENTPLANE_VM_SHUTDOWN_SYSRQ", raising=False)
-    objects = [_vm_template("base"), _vm_template("oom"), {"kind": "ConfigMap", "metadata": {"name": "other"}}]
+    objects = [_vm_setup(), {"kind": "ConfigMap", "metadata": {"name": "other"}}]
     runtime = VmRuntime()
     runtime.configure(objects)
 
-    assert all(vm_environments.SHUTDOWN_SYSRQ_ARG not in _kernel_args(obj).split() for obj in objects[:2])
+    assert vm_environments.SHUTDOWN_SYSRQ_ARG not in _kernel_args(objects[0]).split()
     monkeypatch.setenv("AGENTPLANE_VM_SHUTDOWN_SYSRQ", "1")
     runtime.configure(objects)
     runtime.configure(objects)
-    assert all(_kernel_args(obj).split().count(vm_environments.SHUTDOWN_SYSRQ_ARG) == 1 for obj in objects[:2])
+    assert _kernel_args(objects[0]).split().count(vm_environments.SHUTDOWN_SYSRQ_ARG) == 1
     monkeypatch.setenv("AGENTPLANE_VM_SHUTDOWN_SYSRQ", "invalid")
     with pytest.raises(ValueError, match="AGENTPLANE_VM_SHUTDOWN_SYSRQ"):
         runtime.configure(objects)
@@ -249,7 +256,7 @@ def test_boot_rcu_capture_lifecycle_is_opt_in_and_wraps_host_capture(
     monkeypatch.setattr(boot_rcu, "capture_namespace", fake_boot_capture)
     monkeypatch.setattr(boot_rcu, "summarize_guest_serials", lambda *_args: events.append("guest-summary"))
     runtime = VmRuntime()
-    runtime.configure([_vm_template("base")])
+    runtime.configure([_vm_setup()])
     k3s = baseline.K3s(tmp_path, tmp_path / "unused-binary")
 
     with runtime.capture(k3s, "scope", lambda: True):
@@ -289,7 +296,7 @@ def test_boot_rcu_summary_failure_does_not_mask_test_failure(
         monkeypatch.setattr(boot_rcu, "record_guest_summary_failure", fail_summary)
 
     runtime = VmRuntime()
-    runtime.configure([_vm_template("base")])
+    runtime.configure([_vm_setup()])
     k3s = baseline.K3s(tmp_path, tmp_path / "unused-binary")
     expected_error = RuntimeError if body_fails else ValueError
 

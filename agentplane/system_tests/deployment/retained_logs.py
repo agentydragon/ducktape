@@ -29,7 +29,7 @@ def runtime_logs(log_root: Path, namespace: str, destination: Path) -> Iterator[
 
 
 def systemd_journals(storage_root: Path, namespace: str, destination: Path) -> Iterator[LogFile]:
-    for path in storage_root.glob(f"pvc-*_{namespace}_*-state/systemd-journal/*/*.journal*"):
+    for path in storage_root.glob(f"pvc-*_{namespace}_*/systemd-journal/*/*.journal*"):
         yield LogFile(path, destination / "journals" / path.parents[2].name / path.parent.name, suffix="", mutable=True)
 
 

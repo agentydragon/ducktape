@@ -5,6 +5,7 @@ The rendered fixture names `HOST_PATH`; the stack bind-mounts the staged EROFS i
 """
 
 import contextlib
+import json
 import os
 import subprocess
 from collections.abc import Iterator
@@ -28,12 +29,12 @@ def staged_disk() -> Path | None:
 
 
 def referenced_by(objects: list[dict]) -> bool:
-    """Whether any rendered VM template attaches `HOST_PATH` as a host disk."""
+    """Whether the rendered VM setup attaches `HOST_PATH` as a host disk."""
     return any(
         volume.get("hostDisk", {}).get("path") == str(HOST_PATH)
         for doc in objects
-        if doc["kind"] == "EnvironmentTemplate" and "vm" in doc["spec"]["forProvider"]
-        for volume in doc["spec"]["forProvider"]["vm"]["template"]["spec"]["volumes"]
+        if doc["kind"] == "ConfigMap" and "vm.json" in doc.get("data", {})
+        for volume in json.loads(doc["data"]["vm.json"])["template"]["spec"]["volumes"]
     )
 
 

@@ -39,7 +39,7 @@ async def pod_exec_session_rebinds_after_environment_suspend_resume(
     session_id = str(uuid4())
     first_command_id, resumed_command_id = str(uuid4()), str(uuid4())
     cwd = executor.cwd
-    async with central_stack(cluster, template=executor.template) as deployed:
+    async with central_stack(cluster, backend=executor.backend) as deployed:
         target = identity_pb2.EnvironmentTarget(
             namespace=cluster.namespace, name=deployed.environment_name, uid=deployed.environment_uid
         )

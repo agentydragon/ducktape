@@ -26,11 +26,7 @@ from agentplane.system_tests.driver.cleanup_diagnostics import capture_without_m
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.dispatcher_operations import session_until
 from agentplane.system_tests.driver.dispatcher_transport import forward, service_caller
-from agentplane.system_tests.driver.environment import (
-    ENVIRONMENT_READY_SECONDS,
-    ENVIRONMENT_RUNTIME_CONTAINER,
-    POD_TEMPLATE,
-)
+from agentplane.system_tests.driver.environment import ENVIRONMENT_READY_SECONDS, ENVIRONMENT_RUNTIME_CONTAINER, POD
 from agentplane.system_tests.driver.environment_cleanup import delete_environment
 from agentplane.system_tests.driver.environment_diagnostics import container_mount_sources
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient, is_ready
@@ -80,11 +76,13 @@ async def _sandbox(
 
 @asynccontextmanager
 async def _sandbox_as(
-    environment: EnvironmentServiceClient, name: str, identity: identity_pb2.Identity, *, store_uid: str = ""
+    environment: EnvironmentServiceClient, name: str, identity: identity_pb2.Identity, *, store_uid: str | None = None
 ) -> AsyncIterator[identity_pb2.EnvironmentTarget]:
     target = await environment.create_environment(
         environment_service_pb2.CreateEnvironmentRequest(
-            name=name, template=POD_TEMPLATE, acting_identity_uid=identity.uid, harness_store_uid=store_uid
+            name=name,
+            spec=await environment.create_spec(POD, harness_store_uid=store_uid),
+            acting_identity_uid=identity.uid,
         )
     )
     try:

@@ -6,8 +6,9 @@ import asyncio
 import functools
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from contextlib import aclosing, asynccontextmanager
+from dataclasses import dataclass
 from datetime import timedelta
-from typing import Any, Self
+from typing import Self
 from uuid import uuid4
 
 import grpc
@@ -18,6 +19,7 @@ from agentplane.controlplane.environments.testing.environment_inventory import E
 from agentplane.controlplane.environments.testing.environment_ref import EnvironmentRef
 from agentplane.grpc.calls import call_unary, dial, raise_status
 from agentplane.proto import identity_pb2, volume_pb2
+from agentplane.system_tests.driver.environment import Backend
 
 RECONNECT_PAUSE_SECONDS = 2.0
 REQUEST_TIMEOUT_SECONDS = 30.0
@@ -36,6 +38,12 @@ def is_stopped(view: environment_service_pb2.EnvironmentDescriptor) -> bool:
         view.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_SUSPENDED
         and view.observed_state.stop_stage == STOPPED_STAGE
     )
+
+
+@dataclass(frozen=True)
+class AttachedVolumes:
+    harness_store: environment_service_pb2.Volume
+    workspace: environment_service_pb2.Volume
 
 
 class EnvironmentServiceClient:
@@ -76,41 +84,68 @@ class EnvironmentServiceClient:
         return response.pool.uid
 
     async def create_spec(
-        self, backend: environment_service_pb2.EnvironmentSpec, *, workspace_storage_class: str, workspace_bytes: int
+        self, backend: Backend, *, harness_store_uid: str | None = None
     ) -> environment_service_pb2.EnvironmentSpec:
-        """`backend` with new Volumes, which stay until the cluster is destroyed."""
+        """`backend` with a new workspace, and a new HarnessStore unless one is given.
+
+        New Volumes stay until the cluster is destroyed."""
         spec = environment_service_pb2.EnvironmentSpec()
-        spec.CopyFrom(backend)
-        spec.workspace.volume_uid, spec.harness_store_uid = str(uuid4()), str(uuid4())
-        for uid, purpose, layout, storage_class, capacity in (
-            (
-                spec.workspace.volume_uid,
-                volume_pb2.VOLUME_PURPOSE_WORKSPACE,
-                volume_pb2.VOLUME_LAYOUT_BLOCK_FILESYSTEM
-                if spec.HasField("kubernetes_vm")
-                else volume_pb2.VOLUME_LAYOUT_DIRECTORY_TREE,
-                workspace_storage_class,
-                workspace_bytes,
-            ),
-            (
-                spec.harness_store_uid,
-                volume_pb2.VOLUME_PURPOSE_HARNESS_STORE,
-                volume_pb2.VOLUME_LAYOUT_DIRECTORY_TREE,
-                "local-path",
-                1 << 30,
-            ),
-        ):
-            await self.unary(
-                self.stub.CreateVolume,
-                environment_service_pb2.CreateVolumeRequest(
-                    uid=uid,
-                    purpose=purpose,
-                    layout=layout,
-                    pool_uid=await self.create_storage_pool(storage_class),
-                    capacity_bytes=capacity,
-                ),
-            )
+        spec.CopyFrom(backend.spec)
+        spec.workspace.volume_uid = str(uuid4())
+        await self._create_volume(
+            spec.workspace.volume_uid,
+            volume_pb2.VOLUME_PURPOSE_WORKSPACE,
+            volume_pb2.VOLUME_LAYOUT_BLOCK_FILESYSTEM
+            if spec.HasField("kubernetes_vm")
+            else volume_pb2.VOLUME_LAYOUT_DIRECTORY_TREE,
+            backend.workspace_storage_class,
+            backend.workspace_bytes,
+        )
+        if harness_store_uid is not None:
+            spec.harness_store_uid = harness_store_uid
+            return spec
+        spec.harness_store_uid = str(uuid4())
+        await self._create_volume(
+            spec.harness_store_uid,
+            volume_pb2.VOLUME_PURPOSE_HARNESS_STORE,
+            volume_pb2.VOLUME_LAYOUT_DIRECTORY_TREE,
+            "local-path",
+            1 << 30,
+        )
         return spec
+
+    async def _create_volume(
+        self,
+        uid: str,
+        purpose: volume_pb2.VolumePurpose,
+        layout: volume_pb2.VolumeLayout,
+        storage_class: str,
+        capacity_bytes: int,
+    ) -> None:
+        await self.unary(
+            self.stub.CreateVolume,
+            environment_service_pb2.CreateVolumeRequest(
+                uid=uid,
+                purpose=purpose,
+                layout=layout,
+                pool_uid=await self.create_storage_pool(storage_class),
+                capacity_bytes=capacity_bytes,
+            ),
+        )
+
+    async def attached_volumes(self, target: EnvironmentRef) -> AttachedVolumes:
+        """The Volumes in the Environment's spec, checked to be reserved by it."""
+        spec = (await self.get_environment(target)).configuration.spec
+        volumes: list[environment_service_pb2.Volume] = []
+        for uid in (spec.harness_store_uid, spec.workspace.volume_uid):
+            response: environment_service_pb2.GetVolumeResponse = await self.unary(
+                self.stub.GetVolume, environment_service_pb2.GetVolumeRequest(uid=uid)
+            )
+            assert response.volume.uid == uid
+            assert response.volume.environment_uid == target.uid
+            volumes.append(response.volume)
+        harness_store, workspace = volumes
+        return AttachedVolumes(harness_store=harness_store, workspace=workspace)
 
     async def create_environment(
         self, request: environment_service_pb2.CreateEnvironmentRequest
@@ -167,19 +202,6 @@ class EnvironmentServiceClient:
         if after is not None:
             request.idle_suspend_after.FromTimedelta(after)
         await self.unary(self.stub.SetEnvironmentIdleSuspend, request)
-
-    async def get_template(self, name: str) -> environment_service_pb2.EnvironmentTemplate:
-        request = environment_service_pb2.GetEnvironmentTemplateRequest(name=name)
-        return (await self.unary(self.stub.GetEnvironmentTemplate, request)).template
-
-    async def create_template(self, name: str, spec: dict[str, Any]) -> environment_service_pb2.EnvironmentTemplate:
-        request = environment_service_pb2.CreateEnvironmentTemplateRequest(name=name)
-        request.spec.update(spec)
-        return (await self.unary(self.stub.CreateEnvironmentTemplate, request)).template
-
-    async def delete_template(self, template: environment_service_pb2.EnvironmentTemplate) -> None:
-        request = environment_service_pb2.DeleteEnvironmentTemplateRequest(uid=template.uid)
-        await self.unary(self.stub.DeleteEnvironmentTemplate, request)
 
     async def environment_updates(
         self, target: EnvironmentRef

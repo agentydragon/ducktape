@@ -13,6 +13,7 @@ from agentplane.grpc.calls import ServiceError
 from agentplane.proto.identity_pb2 import EnvironmentTarget
 from agentplane.system_tests.driver import central_sampler, environment_cleanup
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment import POD
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient
 
 
@@ -24,6 +25,7 @@ def _cluster() -> Cluster:
 
 def _environment(created: EnvironmentTarget | BaseException) -> EnvironmentServiceClient:
     environment = create_autospec(EnvironmentServiceClient, instance=True)
+    environment.create_spec.return_value = POD.spec
     if isinstance(created, BaseException):
         environment.create_environment.side_effect = created
     else:
@@ -44,7 +46,7 @@ async def test_fresh_identity_can_reach_the_watch_after_initial_refusal(monkeypa
     release = AsyncMock()
     monkeypatch.setattr(environment_cleanup, "delete_environment", release)
 
-    async with central_sampler._owned_native_environment(_cluster(), environment, OWNED.name, "pod") as (target, actor):
+    async with central_sampler._owned_native_environment(_cluster(), environment, OWNED.name, POD) as (target, actor):
         assert target == OWNED
         assert actor.uid == identity["uid"]
 
@@ -59,7 +61,7 @@ async def test_fresh_identity_can_reach_the_watch_after_initial_refusal(monkeypa
     [
         TimeoutError("create response was lost"),
         ServiceError(grpc.StatusCode.UNAVAILABLE, "create response was lost"),
-        ServiceError(grpc.StatusCode.INVALID_ARGUMENT, "invalid template"),
+        ServiceError(grpc.StatusCode.INVALID_ARGUMENT, "invalid spec"),
     ],
 )
 async def test_other_create_failures_are_not_replayed(monkeypatch: pytest.MonkeyPatch, failure: Exception) -> None:
@@ -72,7 +74,7 @@ async def test_other_create_failures_are_not_replayed(monkeypatch: pytest.Monkey
     monkeypatch.setattr(central_sampler, "delete_scenario_identity", delete_identity)
 
     with pytest.raises(type(failure)) as caught:
-        async with central_sampler._owned_native_environment(cluster, environment, "owned-environment", "pod"):
+        async with central_sampler._owned_native_environment(cluster, environment, "owned-environment", POD):
             pytest.fail("an unknown create must not enter the Environment scope")
 
     assert caught.value is failure
@@ -110,7 +112,7 @@ async def test_acknowledged_native_environment_waits_for_release_after_cancellat
     entered = asyncio.Event()
 
     async def use_environment() -> None:
-        async with central_sampler._owned_native_environment(cluster, environment, "owned-environment", "pod"):
+        async with central_sampler._owned_native_environment(cluster, environment, "owned-environment", POD):
             entered.set()
             await asyncio.Event().wait()
 
@@ -152,7 +154,7 @@ async def test_native_cleanup_keeps_scenario_failure_and_records_cleanup_failure
     monkeypatch.setattr(environment_cleanup, "delete_environment", fail_release)
 
     with pytest.raises(AssertionError, match="scenario failed") as raised:
-        async with central_sampler._owned_native_environment(cluster, environment, "owned-environment", "pod"):
+        async with central_sampler._owned_native_environment(cluster, environment, "owned-environment", POD):
             raise scenario_error
 
     assert raised.value is scenario_error

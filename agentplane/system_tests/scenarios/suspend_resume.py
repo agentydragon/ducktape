@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import subprocess
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID, uuid4
@@ -13,9 +12,9 @@ from uuid import UUID, uuid4
 from agentplane.app.testing.client import Client
 from agentplane.app.testing.history_reads import SessionEventReader
 from agentplane.controlplane.environments.api import environment_service_pb2
+from agentplane.controlplane.environments.testing.environment_ref import EnvironmentRef
 from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
-from agentplane.environment_labels import ENVIRONMENT_UID_LABEL
 from agentplane.harness_host import harness_host_pb2
 from agentplane.proto import event_log_pb2, identity_pb2, session_pb2
 from agentplane.system_tests.driver.agent import (
@@ -27,8 +26,9 @@ from agentplane.system_tests.driver.agent import (
 )
 from agentplane.system_tests.driver.app_environment import wait_until_running
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.environment import Environments
+from agentplane.system_tests.driver.environment import Backend, Environments
 from agentplane.system_tests.driver.executor import Executor
+from agentplane.system_tests.driver.native_platform import native_environment_client
 from agentplane.system_tests.driver.offered_models import models_offered_for
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.suspension import assert_history_prefix, wait_until_suspended_without_pod
@@ -53,19 +53,16 @@ STANDING_INSTRUCTIONS = "SESSION_STANDING_ORDER: consult Agentplane before decla
 PLATFORM_INSTRUCTIONS = "# Agentplane environment"
 
 
-def _storage_volumes(cluster: Cluster, sandbox_uid: str) -> dict[str, tuple[str, str]]:
-    result = subprocess.run(
-        cluster.command("get", "pvc", "-o", "json"), capture_output=True, text=True, check=True, timeout=20
-    )
-    claims = [
-        claim
-        for claim in json.loads(result.stdout)["items"]
-        if claim["metadata"].get("labels", {}).get(ENVIRONMENT_UID_LABEL) == sandbox_uid
-    ]
-    assert claims, "expected Environment-owned storage PVCs"
-    for claim in claims:
+async def _storage_volumes(cluster: Cluster, target: EnvironmentRef) -> dict[str, tuple[str, str]]:
+    async with native_environment_client(cluster) as environment:
+        volumes = await environment.attached_volumes(target)
+    claims = {}
+    for volume in (volumes.harness_store, volumes.workspace):
+        claim = await cluster.get_object("pvc", volume.kubernetes.claim_name)
+        assert claim["metadata"]["uid"] == volume.kubernetes.claim_uid
         assert claim["status"]["phase"] == "Bound"
-    return {claim["metadata"]["name"]: (claim["metadata"]["uid"], claim["spec"]["volumeName"]) for claim in claims}
+        claims[claim["metadata"]["name"]] = (claim["metadata"]["uid"], claim["spec"]["volumeName"])
+    return claims
 
 
 async def _committed_history(client: Client, session_id: UUID) -> list[event_log_pb2.EventEntry]:
@@ -91,7 +88,7 @@ class _ResumeRun:
     dispatcher: SessionDispatcherClient
     control: EnvironmentControlClient
     view: environment_service_pb2.EnvironmentDescriptor
-    template: str
+    backend: Backend
     original_incarnation: str
     original_credential: str
     storage_volumes: dict[str, tuple[str, str]]
@@ -114,9 +111,9 @@ class _ResumeRun:
         control: EnvironmentControlClient,
         environments: Environments,
         *,
-        template: str,
+        backend: Backend,
     ) -> _ResumeRun:
-        view = await environments(f"systest-resume-{template}-{uuid4().hex[:8]}", template=template)
+        view = await environments(f"systest-resume-{backend.name}-{uuid4().hex[:8]}", backend=backend)
         assert view.kubernetes_diagnostics.HasField("pod")
         incarnation, credential = await runner_identity.identity(cluster, view.kubernetes_diagnostics.pod.name)
         assert incarnation == view.kubernetes_diagnostics.pod.uid
@@ -127,10 +124,10 @@ class _ResumeRun:
             dispatcher=dispatcher,
             control=control,
             view=view,
-            template=template,
+            backend=backend,
             original_incarnation=incarnation,
             original_credential=credential,
-            storage_volumes=_storage_volumes(cluster, view.uid),
+            storage_volumes=await _storage_volumes(cluster, view),
         )
         run.save()
         return run
@@ -192,7 +189,7 @@ class _ResumeRun:
             assert len({agent.session_id for agent in self.agents.values()}) == len(self.agents)
             await self.client.suspend_environment(self.view)
             await wait_until_suspended_without_pod(self.client, self.view)
-            assert _storage_volumes(self.cluster, self.view.uid) == self.storage_volumes
+            assert await _storage_volumes(self.cluster, self.view) == self.storage_volumes
             for harness, agent in self.agents.items():
                 self.suspended_history[harness] = await _committed_history(self.client, agent.session_id)
                 assert_history_prefix(self.seeded_history[harness], self.suspended_history[harness])
@@ -217,7 +214,7 @@ class _ResumeRun:
             assert resumed.uid == self.view.uid
             assert resumed.kubernetes_diagnostics.HasField("pod")
             assert resumed.kubernetes_diagnostics.pod.uid != self.original_incarnation
-            assert _storage_volumes(self.cluster, self.view.uid) == self.storage_volumes
+            assert await _storage_volumes(self.cluster, self.view) == self.storage_volumes
             self.view = resumed
             self.resumed_incarnation = resumed.kubernetes_diagnostics.pod.uid
             self.checks.append("same_environment_new_incarnation_same_volumes")
@@ -287,7 +284,7 @@ class _ResumeRun:
     def save(self) -> None:
         evidence = {
             "environment": self.view.name,
-            "template": self.template,
+            "backend": self.backend.name,
             "storage_volumes": self.storage_volumes,
             "old_incarnation": self.original_incarnation,
             "new_incarnation": self.resumed_incarnation,
@@ -300,7 +297,9 @@ class _ResumeRun:
             "checks": self.checks,
             "passed": self.passed,
         }
-        (undeclared_outputs_dir() / f"{self.template}-resume.json").write_text(json.dumps(evidence, indent=2) + "\n")
+        (undeclared_outputs_dir() / f"{self.backend.name}-resume.json").write_text(
+            json.dumps(evidence, indent=2) + "\n"
+        )
 
 
 def _marker(harness: session_pb2.Harness) -> str:
@@ -320,8 +319,8 @@ async def two_harness_sessions_keep_their_context_after_environment_suspend_resu
 
     Codex also keeps its standing instructions when the replacement resumes its thread.
     """
-    template, cwd = executor.template, executor.cwd
-    run = await _ResumeRun.start(cluster, client, dispatcher, control, environments, template=template)
+    cwd = executor.cwd
+    run = await _ResumeRun.start(cluster, client, dispatcher, control, environments, backend=executor.backend)
     instructions = {session_pb2.HARNESS_CLAUDE: "", session_pb2.HARNESS_CODEX: STANDING_INSTRUCTIONS}
     markers = {harness: _marker(harness) for harness in instructions}
     models = {harness: scripted.model(run.view.uid, harness) for harness in markers}

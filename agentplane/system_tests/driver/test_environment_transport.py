@@ -14,6 +14,7 @@ from google.protobuf.message import Message
 from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.proto import identity_pb2
 from agentplane.system_tests.driver import environment_transport
+from agentplane.system_tests.driver.environment import POD
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient
 
 # The generated service stub's dependency chain needs the protobuf runtime as a direct dependency.
@@ -56,7 +57,7 @@ async def test_environment_unary_and_watch_send_no_bearer(monkeypatch: pytest.Mo
     assert (
         await client.create_environment(
             environment_service_pb2.CreateEnvironmentRequest(
-                name="native", template="pod", acting_identity_uid="b7ffe091-0393-4a82-bfa4-233623c9594d"
+                name="native", spec=POD.spec, acting_identity_uid="b7ffe091-0393-4a82-bfa4-233623c9594d"
             )
         )
         == target

@@ -11,7 +11,7 @@ from agentplane.proto import session_pb2
 from agentplane.system_tests.driver.agent import Agent, scripted_turn_with_admission_and_history
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.environment import POD_TEMPLATE, Environments
+from agentplane.system_tests.driver.environment import Environments
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.testing.retry import assertion_attempts
 
@@ -74,7 +74,7 @@ async def a_live_session_continues_through_a_dispatcher_roll(
     offered_model: str,
     scripted: ScriptedUpstream,
 ) -> None:
-    view = await sandboxes(f"systest-dispatcher-roll-{uuid4().hex[:8]}", template=POD_TEMPLATE)
+    view = await sandboxes(f"systest-dispatcher-roll-{uuid4().hex[:8]}")
     pod = view.kubernetes_diagnostics.pod
     agent = await Agent.create(client, dispatcher, environment=view, harness=harness, model=offered_model)
     model = scripted.model(view.uid, harness)
