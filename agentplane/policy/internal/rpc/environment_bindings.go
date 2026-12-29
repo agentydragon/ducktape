@@ -115,6 +115,9 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 	return s.RevokeEnvironmentPolicyBinding(ctx, request)
 }
 
+// TODO: Remove RevokeEnvironmentPolicyBinding and support for Environment-owned grants
+// once clients stop calling the revocation RPCs and no PolicyBindings or PolicySets
+// with environment_owner remain.
 func (s *Service) RevokeEnvironmentPolicyBinding(ctx context.Context, request *policypb.RevokeEnvironmentPolicyBindingRequest) (*policypb.RevokeEnvironmentPolicyBindingResponse, error) {
 	if request.GetEnvironmentUid() == "" {
 		return nil, status.Error(codes.InvalidArgument, "Environment UID is required")
