@@ -166,8 +166,7 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
             environmentReady(candidate) &&
             candidate.uid !== target &&
             (!storeUid || candidate.configuration?.harnessStoreUid === storeUid) &&
-            candidate.identityUid === session.identity?.uid &&
-            candidate.identityName === session.identity?.name
+            candidate.identityUid === session.identity?.uid
         ) ?? [])
       : [];
   const selected = candidates.find((candidate) => candidate.uid === destination);

@@ -33,7 +33,6 @@ import { EnvironmentIdentity } from "./environment_identity";
  */
 export function NewSessionForm({
   target,
-  identityName,
   identityUid,
   environmentStream,
   showIdentity,
@@ -47,7 +46,7 @@ export function NewSessionForm({
   onError,
 }: {
   target: EnvironmentRef | null;
-  identityName: string | null | undefined;
+  /** Undefined while the Environment observation is unavailable; null for an Environment with no Identity. */
   identityUid: string | null | undefined;
   /** The stream the Environment's descriptor comes from. */
   environmentStream: StreamStatus;
@@ -247,11 +246,7 @@ export function NewSessionForm({
         {showIdentity && (
           <>
             <Divider />
-            <EnvironmentIdentity
-              identityName={identityName}
-              identityUid={identityUid}
-              environmentStream={environmentStream}
-            />
+            <EnvironmentIdentity identityUid={identityUid} environmentStream={environmentStream} />
           </>
         )}
         {disabledReason && (

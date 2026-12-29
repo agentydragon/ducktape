@@ -25,6 +25,7 @@ import {
 
 import { create, fromJson, type MessageInitShape, type MessageShape } from "@bufbuild/protobuf";
 import { AppService } from "../../app/api/app_service_pb";
+import { PolicyService } from "../../policy/api/policy_service_pb";
 import {
   FrontendConfigSchema,
   TraceSearchSchema,
@@ -133,14 +134,15 @@ let favicon: HTMLLinkElement;
 // controls are live.
 type Inventory = EnvironmentDescriptor[] | null;
 
+const INVENTORY_IDENTITY_UID = "00000000-0000-4000-8000-000000000003";
+
 function inventoryEnvironment(scenario: "ready" | "suspended" = "ready", wakeOnSend = false): EnvironmentDescriptor {
   const uid = "20000000-0000-4000-8000-000000000001";
   const environment =
     scenario === "ready"
       ? readyEnvironment(SESSION.summary.environmentName!, uid)
       : suspendedEnvironment(SESSION.summary.environmentName!, uid);
-  environment.identityName = "composer-test-identity";
-  environment.identityUid = "00000000-0000-4000-8000-000000000003";
+  environment.identityUid = INVENTORY_IDENTITY_UID;
   if (environment.kubernetesDiagnostics?.pod) environment.kubernetesDiagnostics.pod.uid = "test-pod-1";
   environment.configuration!.wakeOnSend = wakeOnSend;
   return environment;
@@ -319,6 +321,13 @@ beforeEach(async () => {
       });
   });
   dispatchWatches = dispatchRoute.served;
+  // The Identity the inventory Environment acts as, which names its Langfuse traces.
+  const identityRoute = rpcWatchRoute(PolicyService.method.watchIdentities, (watch) => {
+    watch.send({
+      frame: { case: "upsert", value: { identity: { name: "composer-test-identity", uid: INVENTORY_IDENTITY_UID } } },
+    });
+    watch.send({ frame: { case: "caughtUp", value: {} } });
+  });
   inventoryWatches = environmentRoute.served;
   mailboxWatches = mailboxRoute.served;
 
@@ -330,6 +339,7 @@ beforeEach(async () => {
       environmentRoute.route,
       ...sessionWatches.routes,
       dispatchRoute.route,
+      identityRoute.route,
       rpcRoute(AppService.method.listDraftPresence, () => create(AppService.method.listDraftPresence.output)),
       rpcRoute(AppService.method.listDrafts, () =>
         create(AppService.method.listDrafts.output, { accountKey: "test-operator" })

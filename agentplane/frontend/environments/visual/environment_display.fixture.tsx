@@ -48,11 +48,7 @@ export const display = {
       <HashRouter>
         <ReferenceDirectoryProvider>
           <Paper withBorder p="md" w={width} mx="auto">
-            <EnvironmentIdentity
-              identityName={identityName}
-              identityUid={identityUid}
-              environmentStream={liveStream("Environments")}
-            />
+            <EnvironmentIdentity identityUid={identityUid} environmentStream={liveStream("Environments")} />
           </Paper>
         </ReferenceDirectoryProvider>
       </HashRouter>

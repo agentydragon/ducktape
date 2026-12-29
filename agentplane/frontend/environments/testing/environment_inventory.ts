@@ -49,7 +49,6 @@ export const ENVIRONMENTS: EnvironmentDescriptor[] = [
         operatingMode: OperatingMode.RUNNING,
         phase: EnvironmentPhase.RUNNING,
       },
-      identityName: "environment-policy-identity",
       identityUid: "identity-environment-policy-identity",
       configuration: { wakeOnSend: true, idleSuspendAfter: { seconds: 3600n } },
       kubernetesDiagnostics: {
@@ -182,7 +181,6 @@ export const ENVIRONMENTS: EnvironmentDescriptor[] = [
       phase: EnvironmentPhase.SUSPENDED,
       stopStage: "Stopped",
     },
-    identityName: "referenced-identity",
     identityUid: "identity-referenced-identity",
     configuration: { wakeOnSend: false },
   }),

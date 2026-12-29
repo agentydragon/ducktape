@@ -45,7 +45,7 @@ beforeEach(() => {
 
 async function mountConfirmation(identityUid: string | undefined) {
   const target = { name: "environment", uid: "environment-uid" };
-  const environment = create(EnvironmentDescriptorSchema, { ...target, identityName: "reader", identityUid });
+  const environment = create(EnvironmentDescriptorSchema, { ...target, identityUid });
   mocks.inventory = {
     snapshot: [environment],
     health: { healthy: true, failing: {} },
@@ -67,20 +67,15 @@ async function mountConfirmation(identityUid: string | undefined) {
         <QueryClientProvider client={queryClient}>
           <MantineProvider defaultColorScheme="auto">
             <MemoryRouter>
-              <ConfirmDelete
-                target={target}
-                identityName="reader"
-                identityUid={identityUid}
-                onCancel={vi.fn()}
-                onDeleted={onDeleted}
-              />
+              <ConfirmDelete target={target} identityUid={identityUid} onCancel={vi.fn()} onDeleted={onDeleted} />
             </MemoryRouter>
           </MantineProvider>
         </QueryClientProvider>
       )
     );
   await render();
-  const checkbox = document.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  // Null for an Environment without an Identity, which offers no cleanup.
+  const checkbox = document.querySelector<HTMLInputElement>('input[type="checkbox"]');
   const button = (label: string): HTMLButtonElement => {
     const found = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
       (item) => item.textContent === label
@@ -101,8 +96,8 @@ async function mountConfirmation(identityUid: string | undefined) {
 
 it("waits for Environment removal and rechecks references before retrying identity deletion", async () => {
   const { target, render, checkbox, button, onDeleted, unmount, settled } = await mountConfirmation("reader-uid");
-  expect(checkbox.disabled).toBe(false);
-  await act(async () => checkbox.click());
+  expect(checkbox!.disabled).toBe(false);
+  await act(async () => checkbox!.click());
   await act(async () => button("Delete").click());
   expect(mocks.deleteEnvironment).toHaveBeenCalledWith(target);
   expect(mocks.deleteIdentity).not.toHaveBeenCalled();
@@ -116,11 +111,14 @@ it("waits for Environment removal and rechecks references before retrying identi
   await unmount();
 });
 
-it.each(["former-reader-uid", undefined])(
-  "leaves Environment-only deletion available when its binding UID is %s",
-  async (identityUid) => {
+it.each([
+  { identityUid: "former-reader-uid", cleanup: "disabled" },
+  { identityUid: undefined, cleanup: "absent" },
+])(
+  "leaves Environment-only deletion available when its binding UID is $identityUid",
+  async ({ identityUid, cleanup }) => {
     const { target, checkbox, button, onDeleted, unmount } = await mountConfirmation(identityUid);
-    expect(checkbox.disabled).toBe(true);
+    expect(checkbox === null ? "absent" : checkbox.disabled ? "disabled" : "enabled").toBe(cleanup);
     await act(async () => button("Delete").click());
     expect(mocks.deleteEnvironment).toHaveBeenCalledWith(target);
     expect(mocks.deleteIdentity).not.toHaveBeenCalled();
@@ -131,7 +129,7 @@ it.each(["former-reader-uid", undefined])(
 
 it("rechecks the Environment's binding UID after the Session inventory returns", async () => {
   const { target, environment, render, checkbox, button, unmount, settled } = await mountConfirmation("reader-uid");
-  await act(async () => checkbox.click());
+  await act(async () => checkbox!.click());
   let finishListing!: () => void;
   mocks.sessions.mockReturnValueOnce(
     new Promise((resolve) => {
@@ -146,7 +144,7 @@ it("rechecks the Environment's binding UID after the Session inventory returns",
   expect(mocks.deleteEnvironment).not.toHaveBeenCalled();
   expect(mocks.deleteIdentity).not.toHaveBeenCalled();
   await settled();
-  await act(async () => checkbox.click());
+  await act(async () => checkbox!.click());
   await act(async () => button("Delete").click());
   expect(mocks.deleteEnvironment).toHaveBeenCalledWith(target);
   expect(mocks.deleteIdentity).not.toHaveBeenCalled();
@@ -222,10 +220,10 @@ it("names what Delete and identity cleanup wait for until the Sessions are liste
     );
   expect(waits()).toEqual(["Waiting for Sessions", "Waiting for Sessions"]);
   expect(button("Delete").disabled).toBe(true);
-  expect(checkbox.disabled).toBe(true);
+  expect(checkbox!.disabled).toBe(true);
   await act(async () => finishListing());
   expect(waits()).toEqual([]);
   expect(button("Delete").disabled).toBe(false);
-  expect(checkbox.disabled).toBe(false);
+  expect(checkbox!.disabled).toBe(false);
   await unmount();
 });

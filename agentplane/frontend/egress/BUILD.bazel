@@ -89,13 +89,13 @@ ts_library(
         "//:node_modules/react",
         "//:node_modules/react-router",
         "//agentplane/egress/api:egress_admin_pb",
+        "//agentplane/frontend/references:links",
         "//agentplane/frontend/transport:connect",
         "//agentplane/frontend/transport:egress_client",
         "//agentplane/frontend/transport:stream_status",
         "//agentplane/frontend/transport:watch_collection",
         "//agentplane/frontend/ui:placeholder",
         "//agentplane/frontend/ui:time_ago",
-        "//agentplane/proto:identity_pb",
     ],
 )
 

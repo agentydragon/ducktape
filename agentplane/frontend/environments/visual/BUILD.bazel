@@ -44,6 +44,7 @@ agentplane_ts_visual_test(
     title = "environment identity",
     deps = [
         "//agentplane/frontend/environments:client",
+        "//agentplane/frontend/identities/testing:identities",
         "//agentplane/frontend/testing:visual_app",
     ],
 )

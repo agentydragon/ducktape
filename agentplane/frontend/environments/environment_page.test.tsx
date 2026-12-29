@@ -158,7 +158,6 @@ vi.mock("../sessions/live", () => ({
 
 const readyEnvironment = makeReadyEnvironment("startup-test", "00000000-0000-4000-8000-000000000001");
 readyEnvironment.configuration!.preset = "test-preset";
-readyEnvironment.identityName = "test-identity";
 readyEnvironment.identityUid = "test-identity-uid";
 const policyIdentity = create(IdentitySchema, {
   identity: { namespace: "policies", name: "test-identity", uid: "test-identity-uid" },
@@ -251,7 +250,6 @@ afterEach(async () => {
   readyEnvironment.kubernetesDiagnostics!.pod = readyPod;
   readyEnvironment.observedState!.conditions = readyConditions;
   readyEnvironment.observedState!.readiness!.state = ReadinessState.READY;
-  readyEnvironment.identityName = "test-identity";
   readyEnvironment.identityUid = "test-identity-uid";
   readyEnvironment.uid = "00000000-0000-4000-8000-000000000001";
   mutableSnapshot.environmentUID = readyEnvironment.uid;
@@ -536,7 +534,8 @@ it("hides policy bindings when the bound Identity is missing", async () => {
   await act(async () => tab("Identity").click());
 
   expect(policyWatch.selector).toBeUndefined();
-  expect(container.textContent).toContain("Identity test-identity is unavailable; policy bindings are not shown.");
+  expect(container.textContent).toContain("is unavailable; policy bindings are not shown.");
+  expect(container.querySelector('[title^="Identity test-identity-uid"]')).not.toBeNull();
   expect(container.textContent).not.toContain("Grant policy sets");
 });
 
@@ -559,7 +558,7 @@ it("uses the Environment's exact Identity UID for egress, even if its name has b
   readyEnvironment.identityUid = undefined;
   await render();
   await act(async () => tab("Egress log").click());
-  expect(container.textContent).toContain("The egress log requires a verified Environment Identity binding.");
+  expect(container.textContent).toContain("This Environment has no Identity, so there is no egress log to show.");
   expect(egressWatches).toHaveLength(0);
 
   readyEnvironment.identityUid = "test-identity-uid";
@@ -574,7 +573,7 @@ it("uses the Environment's exact Identity UID for egress, even if its name has b
 });
 
 it("skips both policy watches when no Identity is bound", async () => {
-  readyEnvironment.identityName = undefined;
+  readyEnvironment.identityUid = undefined;
   await render();
   await act(async () => tab("Identity").click());
 
@@ -584,7 +583,7 @@ it("skips both policy watches when no Identity is bound", async () => {
 });
 
 it("explains when the Environment has no Identity", async () => {
-  readyEnvironment.identityName = undefined;
+  readyEnvironment.identityUid = undefined;
   policyWatch.identities = [];
   await render();
   await act(async () => tab("Identity").click());

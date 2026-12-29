@@ -56,8 +56,8 @@ export function EnvironmentIdentity({
   const options = (identities.identities ?? []).flatMap(({ identity }) =>
     identity?.name && identity.uid ? [{ value: identity.uid, label: identity.name, disabled: false }] : []
   );
-  if (boundUid && environment.identityName && !options.some((option) => option.value === boundUid)) {
-    options.push({ value: boundUid, label: `${environment.identityName} (unavailable)`, disabled: true });
+  if (boundUid && !options.some((option) => option.value === boundUid)) {
+    options.push({ value: boundUid, label: `${boundUid.slice(0, 8)} (unavailable)`, disabled: true });
   }
   const selectedIdentity = identities.identities?.find((item) => item.identity?.uid === selection)?.identity;
   const changed = selection !== boundUid;
@@ -99,12 +99,7 @@ export function EnvironmentIdentity({
         Identity
       </Title>
       <Text size="sm">
-        Current:{" "}
-        {environment.identityUid ? (
-          <IdentityLink uid={environment.identityUid} recordedName={environment.identityName} />
-        ) : (
-          "none"
-        )}
+        Current: {environment.identityUid ? <IdentityLink uid={environment.identityUid} /> : "none"}
       </Text>
       {stopped && (
         <Stack gap="xs">

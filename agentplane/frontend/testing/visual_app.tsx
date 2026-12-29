@@ -707,7 +707,6 @@ registerRoutes(
     }
     if (identity?.name === "credential-referenced-identity")
       return fail(Code.FailedPrecondition, "environment identity is still named by Sessions: session-001");
-    environment.identityName = identity?.name || undefined;
     environment.identityUid = identity?.uid;
     publishStreams(EnvironmentService.method.watchEnvironments);
     publishStreams(EnvironmentService.method.watchEnvironment, environment.uid);

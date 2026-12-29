@@ -29,7 +29,6 @@ function environment(stopped: boolean) {
   return create(EnvironmentDescriptorSchema, {
     name: "box",
     uid: "box-uid",
-    identityName: "prior-identity",
     identityUid: "prior-uid",
     observedState: { stopStage: stopped ? "Stopped" : "" },
   });
@@ -79,7 +78,7 @@ it("shows the requested identity and checked credential without a running change
   const { container } = await mountWithMantine(
     withQueries(<EnvironmentIdentity environment={environment(false)} current />)
   );
-  expect(container.textContent).toContain("Current: prior-identity");
+  expect(container.querySelector('[title="Identity prior-uid"]')?.textContent).toBe("prior-ui");
   expect(container.textContent).toContain("Credential at last check: prior-identity");
   await act(async () => served[0]!.send({}));
   expect(container.textContent).toContain("no retained credential");

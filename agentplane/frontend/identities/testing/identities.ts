@@ -91,6 +91,11 @@ const identityCredentials = [
   { credential: "agentplane-visual/standing-agent", identity: "credential-referenced-identity" },
 ];
 
+/** Adds an Identity that no binding names, so a screen can show its name. */
+export function addIdentity(name: string): void {
+  identities = [...identities, identityFixture(name, `Identity ${name}`)];
+}
+
 /**
  * The Policy Service's DeleteIdentity: its Flux, unowned-binding and credential refusals, then garbage collection.
  * `validateOnly` runs the same refusals and deletes nothing.

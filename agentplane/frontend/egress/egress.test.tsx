@@ -40,7 +40,7 @@ function mount() {
     root.render(
       <MantineProvider>
         <MemoryRouter>
-          <EgressLog key={uid} identity={{ name: "agent", uid }} />
+          <EgressLog key={uid} identityUid={uid} />
         </MemoryRouter>
       </MantineProvider>
     );
@@ -67,9 +67,7 @@ it("reads exact Identity windows, clears on disconnect, and cancels for a same-n
   expect(container.textContent).toContain("late.example");
   await act(async () => served[0]?.drop());
   expect(container.textContent).not.toContain("late.example");
-  expect(
-    container.querySelector('[role="status"][aria-label="Waiting for Egress decisions of Identity agent"]')
-  ).not.toBeNull();
+  expect(container.querySelector('[role="status"][aria-label="Waiting for Egress decisions"]')).not.toBeNull();
   await act(async () => render("second"));
   expect(served[0]?.signal?.aborted).toBe(true);
   expect(served[1]!.request.filter?.scope).toEqual({ case: "identityUid", value: "second" });

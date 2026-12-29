@@ -4,7 +4,7 @@ import { type JSX, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { type Decision, type DecisionRemoval } from "../../egress/api/egress_admin_pb";
-import type { Identity } from "../../proto/identity_pb";
+import { IdentityLink } from "../references/links";
 import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { TimeAgo } from "../ui/time_ago";
 import { decisionAt, decisionOutcome, decisionReason, type DecisionGroup, groupDecisions } from "./decision_groups";
@@ -269,7 +269,7 @@ function DecisionsTable({ decisions, stream }: { decisions: Decision[] | null; s
 }
 
 /** Complete recent windows for one Identity incarnation across its Environments. */
-function useEgressDecisions({ name, uid }: Pick<Identity, "name" | "uid">): {
+function useEgressDecisions(uid: string): {
   decisions: Decision[] | null;
   stream: StreamStatus;
 } {
@@ -301,18 +301,18 @@ function useEgressDecisions({ name, uid }: Pick<Identity, "name" | "uid">): {
           }),
     [items]
   );
-  const stream = useStreamStatus(`Egress decisions of Identity ${name}`, connection);
+  const stream = useStreamStatus("Egress decisions", connection);
   return { decisions, stream };
 }
 
 /** The Identity incarnation's recent Egress decisions across all its Environments. */
-export function EgressLog({ identity }: { identity: Pick<Identity, "name" | "uid"> }): JSX.Element {
-  const { decisions, stream } = useEgressDecisions(identity);
+export function EgressLog({ identityUid }: { identityUid: string }): JSX.Element {
+  const { decisions, stream } = useEgressDecisions(identityUid);
   return (
     <Stack gap="xs">
       <Title order={5}>Recent decisions</Title>
       <Text size="xs" c="dimmed">
-        Requests made as Identity {identity.name}, across all Environments using this incarnation.
+        Requests made as Identity <IdentityLink uid={identityUid} />, across all Environments using this incarnation.
       </Text>
       <DecisionsTable decisions={decisions} stream={stream} />
     </Stack>

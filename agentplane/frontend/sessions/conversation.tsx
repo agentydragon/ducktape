@@ -10,6 +10,7 @@ import { type SessionListItem } from "./inventory";
 import { Operation } from "../../proto/command_pb";
 import { HarnessAttachment_State } from "../../harness_host/harness_host_pb";
 import { Harness, SetupState } from "../../proto/session_pb";
+import { useIdentityResolution } from "../references/directory";
 import { SessionLink } from "../references/links";
 import { GrafanaIcon, LangfuseIcon } from "../ui/brand_icons";
 import { IconChevronDown, IconDotsVertical, IconHistory, SessionBox } from "../ui/icons";
@@ -290,9 +291,10 @@ function ConversationBody({
   const confirmedIdle = status.kind === "idle" || status.kind === "turn_error";
   const harness = attachedHarness(attachment);
   const { llmTraceScope } = harnessBehavior(harness);
+  const environmentIdentity = useIdentityResolution(environment?.identityUid ?? "");
   const environmentTraceIdentity =
-    environment?.identityName && environment.identityUid
-      ? { name: environment.identityName, uid: environment.identityUid }
+    environment?.identityUid && environmentIdentity.kind === "found" && environmentIdentity.name
+      ? { name: environmentIdentity.name, uid: environment.identityUid }
       : null;
   const langfuseTraceUrl = !langfuseSearch
     ? null

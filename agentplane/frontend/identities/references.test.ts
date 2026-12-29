@@ -51,13 +51,8 @@ it("does not match bindings without a resolved subject UID to an incomplete Iden
 
 it("blocks cleanup for other Environments, retained Sessions and unowned bindings", () => {
   const deleting = { uid: "one-uid" };
-  const environment = (name: string, uid: string, identityName: string, identityUid: string) =>
-    create(EnvironmentDescriptorSchema, {
-      name,
-      uid,
-      identityName,
-      identityUid,
-    });
+  const environment = (name: string, uid: string, identityUid: string) =>
+    create(EnvironmentDescriptorSchema, { name, uid, identityUid });
   const sessions = [
     create(SessionSchema, { sessionId: "same-environment-session", identity: { name: "fake-agent", uid: "current" } }),
     create(SessionSchema, { sessionId: "earlier-incarnation", identity: { name: "fake-agent", uid: "previous" } }),
@@ -69,9 +64,9 @@ it("blocks cleanup for other Environments, retained Sessions and unowned binding
       identity,
       [binding("external", "fake-agent", null)],
       [
-        environment("one", "one-uid", "fake-agent", "current"),
-        environment("two", "two-uid", "fake-agent", "current"),
-        environment("earlier-environment", "earlier-environment-uid", "fake-agent", "previous"),
+        environment("one", "one-uid", "current"),
+        environment("two", "two-uid", "current"),
+        environment("earlier-environment", "earlier-environment-uid", "previous"),
       ],
       sessions,
       deleting
