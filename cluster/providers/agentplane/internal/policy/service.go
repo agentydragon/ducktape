@@ -124,7 +124,7 @@ func policySetDesired(ctx context.Context, service PolicyService, cr *v1alpha1.P
 				return nil, err
 			}
 		}
-		if target := grant.GetSession().GetTargetIdentity(); target != nil {
+		if target := grant.GetSession().GetTargetIdentity(); target != nil && !target.Self {
 			if err := checkIdentityPin(ctx, service, target.Name, target.Uid); err != nil {
 				return nil, err
 			}

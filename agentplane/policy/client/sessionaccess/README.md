@@ -1,7 +1,7 @@
 # Session access by Identity
 
 A PolicyBinding pins the requesting Identity by UID. Each `session_access` rule in its
-PolicySets pins one execution Identity by UID. For example, to grant the parent read and
+PolicySets pins one execution Identity by UID, or names the binding's subject with `self: true`. For example, to grant the parent read and
 control of every current and future Session of one worker:
 
 ```yaml
@@ -17,6 +17,8 @@ operations: [control]
   the recorded caller; it cannot present the worker's credentials or inherit its grants.
 - **create** permits opening a Session as the target, independently of read and control.
   Placement and setup authorization still apply. A creation receipt grants no subsequent access.
+  With `targetIdentity: {self: true}`, one set bound to all Identities lets each create Sessions
+  as itself and as no other. Self takes only create.
 
 An authenticated Identity has read and control over its own Sessions. Explicit operations union
 across active bindings. No grant follows a target name through Identity replacement. History uses

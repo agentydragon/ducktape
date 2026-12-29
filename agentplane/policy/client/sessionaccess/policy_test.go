@@ -60,6 +60,30 @@ func TestIdentityGrants(t *testing.T) {
 	check(0)
 }
 
+func TestSelfTargetGrantsCreateOnEachSubjectOnly(t *testing.T) {
+	first := reader.Identity{UID: "00000000-0000-4000-8000-000000000001"}
+	second := reader.Identity{UID: "00000000-0000-4000-8000-000000000002"}
+	index := NewIndex()
+	index.PutIdentity(first.UID)
+	index.PutIdentity(second.UID)
+	set := &policypb.PolicyResourceIdentity{Name: "test-create-as-self", Namespace: "test", Uid: "uid-test-create-as-self"}
+	index.PutPolicySet(&policypb.PolicySet{Identity: set, Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{
+		{Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{Operations: []resourcepb.SessionAccess_Operation{resourcepb.SessionAccess_OPERATION_CREATE}, TargetIdentity: &resourcepb.SessionIdentity{Self: true}}}},
+	}}})
+	index.PutBinding(&policypb.PolicyBinding{
+		Identity: &policypb.PolicyResourceIdentity{Name: "test-all-identities", Namespace: "test"},
+		Spec: &resourcepb.PolicyBindingSpec{
+			Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: set.Uid}},
+		},
+	})
+	for _, caller := range []reader.Identity{first, second} {
+		scope := Resolve(index, caller)
+		if len(scope) != 1 || scope[caller] != Read|Control|Create {
+			t.Errorf("Resolve(%v) = %v, want only create, read and control on itself", caller, scope)
+		}
+	}
+}
+
 func TestRejectsIncompleteOrAmbiguousRules(t *testing.T) {
 	for _, ops := range [][]resourcepb.SessionAccess_Operation{nil, {resourcepb.SessionAccess_OPERATION_READ, 999}, {resourcepb.SessionAccess_OPERATION_CREATE, resourcepb.SessionAccess_OPERATION_CREATE}} {
 		if _, err := sessionrule.ParseRule(&resourcepb.Grant{Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{Operations: ops, TargetIdentity: &resourcepb.SessionIdentity{Name: "worker", Uid: "00000000-0000-4000-8000-000000000001"}}}}); err == nil {
@@ -68,5 +92,19 @@ func TestRejectsIncompleteOrAmbiguousRules(t *testing.T) {
 	}
 	if _, err := sessionrule.ParseRule(&resourcepb.Grant{Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{Operations: []resourcepb.SessionAccess_Operation{resourcepb.SessionAccess_OPERATION_CONTROL}, TargetIdentity: &resourcepb.SessionIdentity{Name: "worker"}}}}); err == nil {
 		t.Error("accepted a name-only target")
+	}
+	create := []resourcepb.SessionAccess_Operation{resourcepb.SessionAccess_OPERATION_CREATE}
+	for name, tc := range map[string]struct {
+		operations []resourcepb.SessionAccess_Operation
+		target     *resourcepb.SessionIdentity
+	}{
+		"self with UID":       {create, &resourcepb.SessionIdentity{Self: true, Uid: "00000000-0000-4000-8000-000000000001"}},
+		"self with name":      {create, &resourcepb.SessionIdentity{Self: true, Name: "worker"}},
+		"self read":           {[]resourcepb.SessionAccess_Operation{resourcepb.SessionAccess_OPERATION_READ}, &resourcepb.SessionIdentity{Self: true}},
+		"self create+control": {[]resourcepb.SessionAccess_Operation{resourcepb.SessionAccess_OPERATION_CREATE, resourcepb.SessionAccess_OPERATION_CONTROL}, &resourcepb.SessionIdentity{Self: true}},
+	} {
+		if _, err := sessionrule.ParseRule(&resourcepb.Grant{Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{Operations: tc.operations, TargetIdentity: tc.target}}}); err == nil {
+			t.Errorf("accepted %s", name)
+		}
 	}
 }

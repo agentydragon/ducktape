@@ -515,6 +515,17 @@ func TestPolicySetPinsSurviveObservation(t *testing.T) {
 	}
 }
 
+func TestPolicySetPassesSelfSessionTarget(t *testing.T) {
+	cr := &v1alpha1.PolicySet{}
+	cr.Spec.ForProvider.Grants = []v1alpha1.Grant{
+		{Session: &v1alpha1.SessionAccess{Operations: []string{"OPERATION_CREATE"}, TargetIdentity: v1alpha1.SessionIdentity{Self: true}}},
+	}
+	stored, err := policySetDesired(t.Context(), &referenceService{}, cr, nil)
+	if err != nil || !proto.Equal(stored.Grants[0].GetSession().GetTargetIdentity(), &resourcepb.SessionIdentity{Self: true}) {
+		t.Fatalf("self Session target = %v, %v; want it stored as self", stored, err)
+	}
+}
+
 func TestConflictingBindingPins(t *testing.T) {
 	refs := []*resourcepb.SetReference{{Name: "one", Uid: "original"}, {Name: "one", Uid: "replacement"}}
 	service := &referenceService{}

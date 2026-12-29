@@ -37,12 +37,15 @@ func Resolve(index *reader.Index[Rule], caller reader.Identity) Scope {
 			for _, set := range grant.Sets {
 				for _, entry := range set.Rules {
 					target := entry.Rule.Target
-					if target.GetName() != "" {
-						continue
-					}
-					owner, live := index.IdentityByUID(target.GetUid())
-					if !live {
-						continue
+					owner := caller
+					if !target.GetSelf() {
+						if target.GetName() != "" {
+							continue
+						}
+						var live bool
+						if owner, live = index.IdentityByUID(target.GetUid()); !live {
+							continue
+						}
 					}
 					scope[owner] |= entry.Rule.Permissions
 				}

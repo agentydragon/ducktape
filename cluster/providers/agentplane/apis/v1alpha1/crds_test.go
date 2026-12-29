@@ -287,6 +287,15 @@ func checkGrants(t *testing.T, a admission) {
 	check("empty-identity", false, environment(resume, object{"boundIdentity": object{}}))
 	check("self-uid", false, environment(resume, object{"boundIdentity": object{"self": true, "uid": uid}}))
 	check("self-name", false, environment(resume, object{"boundIdentity": object{"self": true, "name": "worker"}}))
+	sessionTarget := func(operations []any, target object) object {
+		return object{"session": object{"operations": operations, "targetIdentity": target}}
+	}
+	create := []any{"OPERATION_CREATE"}
+	check("session-self-create", true, sessionTarget(create, object{"self": true}))
+	check("session-self-read", false, sessionTarget([]any{"OPERATION_CREATE", "OPERATION_READ"}, object{"self": true}))
+	check("session-self-uid", false, sessionTarget(create, object{"self": true, "uid": uid}))
+	check("session-self-name", false, sessionTarget(create, object{"self": true, "name": "worker"}))
+	check("session-no-target", false, sessionTarget(create, object{}))
 	egress := object{"http": object{"hosts": hosts, "credentialRef": object{"name": "token", "uid": uid}}}
 	policies := object{"credentials": object{"token": object{"resolve": "Always"}}}
 	a.check(t, "resolved-credential", object{"grants": []any{egress}}, policies, true)

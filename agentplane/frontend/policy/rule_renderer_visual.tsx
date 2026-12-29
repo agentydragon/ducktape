@@ -231,6 +231,15 @@ const groups: { name: string; rules: RuleExample[] }[] = [
         }),
       },
       {
+        title: "Session create as the binding subject",
+        rule: create(GrantSchema, {
+          permission: {
+            case: "session",
+            value: { operations: [SessionAccess_Operation.CREATE], targetIdentity: { self: true } },
+          },
+        }),
+      },
+      {
         title: "Read inventory",
         rule: create(GrantSchema, { permission: { case: "readStoragePoolInventory", value: {} } }),
       },

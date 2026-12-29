@@ -194,9 +194,13 @@ message PostgresRule {
   bool cluster_internal = 5 [json_name = "clusterInternal"];
 }
 
+// Exactly one of uid or self.
 message SessionIdentity {
   string name = 1 [json_name = "name"];
   string uid = 2 [json_name = "uid"];
+  // Self names the binding's subject, resolved for each lookup. It takes only create,
+  // since an Identity already reads and controls its own Sessions.
+  bool self = 3 [json_name = "self"];
 }
 
 // Each entry occupies exactly one position for grant provenance and diagnostics.
