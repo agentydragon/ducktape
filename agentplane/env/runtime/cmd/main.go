@@ -103,7 +103,7 @@ func runService(ctx context.Context, args []string, logLevel zap.AtomicLevel) er
 	}
 	logLevel.SetLevel(settings.LogLevel)
 	shutdownTracing, err := otelsetup.Init(
-		ctx, "environment-runtime", attribute.String("sandbox.uid", settings.Launch.GetEnvironment().GetUid()),
+		ctx, "environment-runtime", attribute.String("environment.uid", settings.Launch.GetEnvironment().GetUid()),
 	)
 	if err != nil {
 		return fmt.Errorf("initialize tracing: %w", err)

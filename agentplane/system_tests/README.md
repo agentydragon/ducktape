@@ -237,7 +237,7 @@ so concurrent spans overlap. Use `test.xml` for the verdict.
 Stack services and Runners export to `test.outputs/process-spans.jsonl`. The fixture-owned receiver
 flushes each export immediately, but SDK batching can lose final spans if a process dies before it
 flushes. Driver HTTP calls propagate trace context; asynchronous controller or Runner work may start
-separate traces, which can be joined by `session.id`, `thread.id` or `sandbox.uid`.
+separate traces, which can be joined by `session.id`, `environment.uid` or the native Codex `thread.id`.
 
 Use bounded identity and outcome attributes only: no credentials, headers, request bodies or model
 content. Common case/scenario/readiness and cleanup spans separate Sandbox suspend acceptance,

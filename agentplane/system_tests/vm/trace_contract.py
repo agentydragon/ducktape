@@ -37,7 +37,7 @@ def _resource_uid(span: dict[str, object]) -> str | None:
     resource = span.get("resource")
     if not isinstance(resource, dict):
         return None
-    uid = resource.get("sandbox.uid")
+    uid = resource.get("environment.uid")
     return uid if isinstance(uid, str) and uid else None
 
 
@@ -101,7 +101,7 @@ def assert_vm_process_trace_contract(output_dir: Path, *, environment_uids: set[
     ]
     assert environment_runtime_spans, "no Environment Runtime spans reached process-spans.jsonl"
     unattributed = sorted({str(span.get("name")) for span in environment_runtime_spans if _resource_uid(span) is None})
-    assert not unattributed, "Environment Runtime spans lack resource sandbox.uid: " + ", ".join(unattributed)
+    assert not unattributed, "Environment Runtime spans lack resource environment.uid: " + ", ".join(unattributed)
     environment_runtime_spans = [span for span in environment_runtime_spans if _resource_uid(span) in environment_uids]
     stages_by_uid: dict[str, set[object]] = {}
     for span in environment_runtime_spans:
@@ -147,7 +147,7 @@ def assert_vm_process_trace_contract(output_dir: Path, *, environment_uids: set[
         assert (_trace_id(span), span.get("parent_span_id")) in rpc_create_ids, (
             "Environment Runtime CreateSession did not retain its gRPC parent span"
         )
-        name = _attributes(span).get("sandbox.name")
+        name = _attributes(span).get("environment.name")
         if isinstance(name, str) and name in scenario_ready:
             assert _resource_uid(span) == scenario_ready[name], (
                 f"Environment Runtime CreateSession for {name} has wrong UID"

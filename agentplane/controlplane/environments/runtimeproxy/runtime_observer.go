@@ -226,9 +226,9 @@ func (g *Server) observeRuntime(ctx context.Context, destination forwarding.Dest
 			connection = c
 			g.connections.accept(c)
 			span := trace.SpanFromContext(watchCtx)
-			span.SetAttributes(attribute.String("sandbox.name", destination.Identity.Name), attribute.String("sandbox.uid", destination.Identity.Uid))
+			span.SetAttributes(attribute.String("environment.name", destination.Identity.Name), attribute.String("environment.uid", destination.Identity.Uid))
 			span.AddEvent("runner.control.ready", trace.WithAttributes(
-				attribute.String("sandbox.incarnation_uid", destination.PodUID),
+				attribute.String("environment.incarnation_uid", destination.PodUID),
 				attribute.String("runtime.boot_id", c.BootID),
 			))
 		}
