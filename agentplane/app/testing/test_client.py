@@ -394,8 +394,7 @@ async def test_app_config_client_decodes_generated_protobuf() -> None:
                     "presets": [
                         {
                             "name": "work",
-                            "title": "Work",
-                            "template": "linux",
+                            "kubernetesVm": {},
                             "policySets": [],
                             "inboxTags": [],
                             "sessionPreset": "default",

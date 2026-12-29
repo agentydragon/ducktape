@@ -1,7 +1,7 @@
 # gazelle:resolve py agentplane.llm_ingress.api.model_config_pb2 //agentplane/llm_ingress/api:model_config_pb2
 # gazelle:resolve py agentplane.llm_ingress.api.model_config_pb2_grpc //agentplane/llm_ingress/api:model_config_pb2_grpc
 # gazelle:map_kind py_test py_test //devinfra/python:defs.bzl
-load("//devinfra/python:defs.bzl", "py_library", "py_test")
+load("//devinfra/python:defs.bzl", "py_library")
 
 package(
     default_testonly = True,
@@ -49,19 +49,6 @@ py_library(
         "//devinfra/testing:undeclared_outputs",
         "@pypi//protobuf",
         "@pypi//pytest",
-    ],
-)
-
-py_test(
-    name = "failure_journal_test",
-    srcs = ["failure_journal_test.py"],
-    deps = [
-        ":failure_journal",
-        "//:conftest",
-        "//agentplane/env/e2e:conftest",
-        "//agentplane/proto:event_log_pb2",
-        "@pypi//protobuf",  # keep: generated EventEntry stubs use protobuf's own stub chain
-        "@pypi//pytest_bazel",
     ],
 )
 

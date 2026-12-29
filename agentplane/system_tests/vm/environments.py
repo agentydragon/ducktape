@@ -1,6 +1,8 @@
 """Per-action VM guest configuration and diagnostics."""
 
+import json
 from collections.abc import Callable, Iterator
+from itertools import chain
 from typing import Any
 
 from more_itertools import one
@@ -18,6 +20,15 @@ def _vms(objects: list[dict[str, Any]]) -> Iterator[dict[str, Any]]:
     """The VM spec of every rendered VM template."""
     templates = (obj["spec"]["forProvider"] for obj in objects if obj["kind"] == "EnvironmentTemplate")
     return (template["vm"] for template in templates if "vm" in template)
+
+
+def _setup_vms(objects: list[dict[str, Any]]) -> Iterator[dict[str, Any]]:
+    """The VM spec Environments launched from a spec get; edits are written back after each step."""
+    for obj in objects:
+        if obj["kind"] == "ConfigMap" and "vm.json" in obj.get("data", {}):
+            vm = json.loads(obj["data"]["vm.json"])
+            yield vm
+            obj["data"]["vm.json"] = json.dumps(vm)
 
 
 def _oom_vm(objects: list[dict[str, Any]]) -> dict[str, Any]:
@@ -56,8 +67,8 @@ def select_boot_evidence(objects: list[dict[str, Any]], *, enabled: bool) -> Non
 
 
 def add_kernel_args(objects: list[dict[str, Any]], *arguments: str) -> None:
-    """Append the selected arguments once to every VM template."""
-    for vm in _vms(objects):
+    """Append the selected arguments once to every VM."""
+    for vm in chain(_vms(objects), _setup_vms(objects)):
         boot = vm["template"]["spec"]["domain"]["firmware"]["kernelBoot"]
         args = boot["kernelArgs"].split()
         for argument in arguments:
@@ -70,7 +81,7 @@ def select_libvirt_monitor_debug(objects: list[dict[str, Any]], *, enabled: bool
     """Enable libvirt QEMU-monitor debug logs only on this test action's VMs."""
     if not enabled:
         return
-    for vm in _vms(objects):
+    for vm in chain(_vms(objects), _setup_vms(objects)):
         metadata = vm["template"].setdefault("metadata", {})
         metadata.setdefault("labels", {})["debugLogs"] = "true"
         metadata.setdefault("annotations", {})["kubevirt.io/libvirt-log-filters"] = "1:qemu.qemu_monitor 3:*"

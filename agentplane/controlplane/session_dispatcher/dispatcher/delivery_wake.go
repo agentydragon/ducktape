@@ -136,7 +136,7 @@ func callerWakeDenied(assessment *environmentpb.WakeAssessment) bool {
 		assessment.GetReason() == environmentpb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED
 }
 
-// A replica's Sandbox inventory can lag the assessment already in PostgreSQL.
+// A replica's Environment inventory can lag the assessment already in PostgreSQL.
 // Only a newer generation permits retrying the wake or trying another caller.
 func uncertainWakePending(assessment *environmentpb.WakeAssessment, generation int64) bool {
 	return assessment.GetState() == environmentpb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN &&
@@ -374,7 +374,7 @@ func (w *DeliveryWorker) waitForRequestedWake(
 	failed := completeAssessmentObservation(environment, assessmentFor(environment, work.wakeAssessment,
 		environmentpb.WakeState_WAKE_STATE_FAILED,
 		environmentpb.WakeReason_WAKE_REASON_BACKEND_STATE_UNAVAILABLE,
-		status.New(codes.DeadlineExceeded, "Sandbox did not become Ready before the wake deadline").Proto()))
+		status.New(codes.DeadlineExceeded, "Environment did not become Ready before the wake deadline").Proto()))
 	_, _, remaining, err := w.Store.FailExpiredWake(ctx, work.id, owner, work.session,
 		"wake_deadline_expired: "+environment.ReadyDetail, nil, failed)
 	if err != nil {

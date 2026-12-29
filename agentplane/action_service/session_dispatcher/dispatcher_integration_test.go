@@ -280,8 +280,29 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 		}
 		return result.Subscription
 	}
+	second := seed(snapshot)
+	createWatch := func(inbox, target string) map[string]any {
+		return map[string]any{
+			"session_id": inbox, "idempotency_key": "watch-" + target,
+			"source": map[string]any{"session": map[string]any{"session_id": target}},
+		}
+	}
+	if hidden, _ := run("create_subscription", createWatch(owned, foreign)); !notFound(hidden) {
+		t.Fatalf("watch inaccessible Session from own inbox = %+v", hidden)
+	}
 	firstWatch := watch(owned, ownerIdentity.Uid)
-	nextWatch := watch(owned, ownerIdentity.Uid)
+	create := createWatch(owned, second)
+	created := &dispatcherpb.CreateSubscriptionResponse{}
+	read("create_subscription", create, created)
+	nextWatch := created.Subscription
+	if nextWatch.GetSource().GetSession().GetSessionId() != second || nextWatch.Accepted != nil {
+		t.Fatalf("expected pending Session watch, got %v", nextWatch)
+	}
+	retry := &dispatcherpb.CreateSubscriptionResponse{}
+	read("create_subscription", create, retry)
+	if !proto.Equal(created, retry) {
+		t.Fatalf("create retry = %v, want %v", retry, created)
+	}
 	page := &dispatcherpb.ListSubscriptionsResponse{}
 	read("list_subscriptions", map[string]any{"session_id": owned, "after_version": strconv.FormatInt(firstWatch.Version, 10)}, page)
 	if len(page.Subscriptions) != 1 || !proto.Equal(page.Subscriptions[0], nextWatch) {
@@ -291,6 +312,28 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	read("get_subscription", map[string]any{"session_id": owned, "subscription_id": page.Subscriptions[0].SubscriptionId}, detail)
 	if !proto.Equal(detail.Subscription, nextWatch) {
 		t.Fatalf("get_subscription = %v, want %v", detail, nextWatch)
+	}
+	ref := func(sub *dispatcherpb.MailboxSubscription) map[string]any {
+		return map[string]any{"session_id": sub.SessionId, "subscription_id": sub.SubscriptionId}
+	}
+	renew := func(sub *dispatcherpb.MailboxSubscription) map[string]any {
+		return map[string]any{"subscription": ref(sub), "version": strconv.FormatInt(sub.Version, 10), "lifetime_days": 14}
+	}
+	renewed := &dispatcherpb.RenewSubscriptionResponse{}
+	read("renew_subscription", renew(detail.Subscription), renewed)
+	if renewed.GetSubscription().GetVersion() <= nextWatch.Version || !renewed.Subscription.ExpiresAt.AsTime().After(nextWatch.ExpiresAt.AsTime()) {
+		t.Fatalf("renewed watch = %v, previous = %v", renewed, nextWatch)
+	}
+	stale, _ := run("renew_subscription", renew(nextWatch))
+	var failure actionstatus.Result
+	if stale.State != store.ExecutionSucceeded || json.Unmarshal(stale.Result, &failure) != nil || failure.RPCError.Code != "ABORTED" {
+		t.Fatalf("renewal with stale version = %+v", stale)
+	}
+	stopped := &dispatcherpb.CancelSubscriptionResponse{}
+	read("cancel_subscription", ref(nextWatch), stopped)
+	read("get_subscription", ref(firstWatch), detail)
+	if !stopped.GetSubscription().GetCancelled() || !proto.Equal(firstWatch, detail.Subscription) {
+		t.Fatalf("cancelled watch = %v, unrelated watch = %v", stopped, detail)
 	}
 	foreignWatch := watch(foreign, string(other.Identity.UID))
 	direct, err := svidclient.Dial(serverAddr, 10*time.Second, actionsTLS)
@@ -311,15 +354,21 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	if hidden, _ := run("list_subscriptions", map[string]any{"session_id": foreign}); !notFound(hidden) {
 		t.Fatalf("another Identity's subscriptions = %+v", hidden)
 	}
-	if hidden, _ := run("get_subscription", map[string]any{"session_id": foreign, "subscription_id": foreignWatch.SubscriptionId}); !notFound(hidden) {
-		t.Fatalf("another Identity's subscription = %+v", hidden)
+	for action, args := range map[string]map[string]any{
+		"get_subscription":    ref(foreignWatch),
+		"create_subscription": createWatch(foreign, second),
+		"renew_subscription":  renew(foreignWatch),
+		"cancel_subscription": ref(foreignWatch),
+	} {
+		if hidden, _ := run(action, args); !notFound(hidden) {
+			t.Fatalf("%s for another Identity's inbox = %+v", action, hidden)
+		}
 	}
 	dispatch := &dispatcherpb.GetDispatchResponse{}
 	read("get_dispatch", map[string]any{"command_id": command}, dispatch)
 	if !proto.Equal(queued, dispatch) {
 		t.Fatalf("Action returned %v, want Dispatcher response %v", dispatch, queued)
 	}
-	second := seed(snapshot)
 	var visible []string
 	args := map[string]any{"limit": 1}
 	for range 2 {

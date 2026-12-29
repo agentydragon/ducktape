@@ -124,6 +124,7 @@ func (o testObjects) records() recordstore.Records {
 func (o testObjects) options(options Options) Options {
 	options.Records = o.rows
 	options.MinimumIdleSuspendAfter = time.Minute
+	options.AcceptTemplateCreates = true
 	return options
 }
 

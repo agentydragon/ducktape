@@ -41,7 +41,7 @@ type Manager struct {
 // NewManager reserves before calling a standalone EnvironmentService.
 func NewManager(environments Executor, namespace string, budget WakeBudget) (*Manager, error) {
 	if environments == nil || namespace == "" || budget == nil {
-		return nil, errors.New("EnvironmentService client, Sandbox namespace and wake budget are required")
+		return nil, errors.New("EnvironmentService client, Environment namespace and wake budget are required")
 	}
 	return &Manager{namespace: namespace, attempt: func(ctx context.Context, request *environmentpb.WakeEnvironmentRequest, key WakeBudgetKey, next int64) attemptResult {
 		delay, err := budget.ReserveWakeAttempt(ctx, key, request.GetEnvironmentUid(), next)
@@ -56,7 +56,7 @@ func NewManager(environments Executor, namespace string, budget WakeBudget) (*Ma
 // NewAtomicManager debits only inside the guarded generation write.
 func NewAtomicManager(executor atomicExecutor, namespace string, budget sharedBudget) (*Manager, error) {
 	if executor == nil || namespace == "" || budget == nil {
-		return nil, errors.New("local executor, Sandbox namespace and shared wake budget are required")
+		return nil, errors.New("local executor, Environment namespace and shared wake budget are required")
 	}
 	return &Manager{namespace: namespace, attempt: func(ctx context.Context, request *environmentpb.WakeEnvironmentRequest, key WakeBudgetKey, next int64) attemptResult {
 		var delay time.Duration
@@ -74,7 +74,7 @@ func NewAtomicManager(executor atomicExecutor, namespace string, budget sharedBu
 
 // RequestWake charges the guarded generation write on shared stores. Standalone
 // clients first reserve the attempt for that generation. A failed call is a FAILED assessment the caller retries:
-// a repeat cannot wake twice, since Environments writes only at the expected generation and leaves a woken Sandbox
+// a repeat cannot wake twice, since Environments writes only at the expected generation and leaves a woken Environment
 // alone. Only the end of ctx leaves the outcome unknown.
 func (s *Manager) RequestWake(ctx context.Context, request *environmentpb.WakeEnvironmentRequest, budgetName string) (*environmentlifecyclepb.WakeAssessment, error) {
 	key, err := s.budgetKey(request, budgetName)
@@ -89,7 +89,7 @@ func (s *Manager) RequestWake(ctx context.Context, request *environmentpb.WakeEn
 	err, delay := result.budgetErr, result.delay
 	if errors.Is(err, ErrTargetGone) {
 		result := observed(environmentlifecyclepb.WakeState_WAKE_STATE_FAILED, environmentlifecyclepb.WakeReason_WAKE_REASON_DELETING, generation)
-		result.Error = status.New(codes.NotFound, "Sandbox is deleting or absent").Proto()
+		result.Error = status.New(codes.NotFound, "Environment is deleting or absent").Proto()
 		return result, nil
 	}
 	if err != nil {

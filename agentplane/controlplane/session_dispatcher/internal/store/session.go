@@ -29,7 +29,7 @@ type Session struct {
 	SessionID, EnvironmentName, EnvironmentUID string
 	Placement                                  placement.SessionPlacement
 	PlacementGeneration                        int64
-	// ExecutionIdentity is the exact Identity incarnation the Session's Sandbox named at creation.
+	// ExecutionIdentity is the exact Identity incarnation the Session's Environment named at creation.
 	// It is immutable.
 	ExecutionIdentity    *identitypb.Identity
 	Attribution          Attribution
@@ -284,7 +284,7 @@ func (o *Session) MatchRequest(placement placement.SessionPlacement, identity *i
 
 func (s *Store) openSession(ctx context.Context, sessionID, environmentName, environmentUID string, sessionPlacement placement.SessionPlacement, spec *sessionpb.SessionSpec, setupScript *string, execution SessionExecution, caller Caller, check func(context.Context) error) (*Session, error) {
 	if sessionID == "" || environmentName == "" || spec == nil {
-		return nil, errors.New("session_id, sandbox and spec are required")
+		return nil, errors.New("session_id, environment and spec are required")
 	}
 	if execution.Identity == nil || execution.Identity.GetName() == "" || execution.Identity.GetUid() == "" {
 		return nil, errors.New("new Session requires a complete execution Identity")

@@ -293,7 +293,7 @@ func (s *Store) AppendMailboxMessageWithLookup(ctx context.Context, sessionID st
 		return nil, err
 	}
 	if message.SenderIdentityUID == "" || message.IdempotencyKey == "" || (message.SenderEnvironmentName == "" && message.SenderEnvironmentUID == "") {
-		return nil, errors.New("mailbox message requires a sender Identity, sender Sandbox and idempotency key")
+		return nil, errors.New("mailbox message requires a sender Identity, sender Environment and idempotency key")
 	}
 	if !utf8.ValidString(message.Body) || len(message.Body) < 1 || len(message.Body) > limits.MessageBodyBytes {
 		return nil, ErrMailboxMessageBodyInvalid

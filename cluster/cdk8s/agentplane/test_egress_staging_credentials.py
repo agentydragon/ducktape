@@ -34,7 +34,6 @@ def credentials(scratch_app_factory: Callable[[], App]) -> list[dict[str, Any]]:
         ("finance-agent-haku", "gitlab", "finance-agent-haku", "password"),
         ("health-insurance-finance-agent", "gitlab", "health-insurance-finance-agent", "password"),
         ("haku-gitlab", "gitlab", "haku-gitlab", "token"),
-        ("agentplane-postgres-read", "agentplane-staging", "postgres-agentplane-reader", "password"),
         ("plaid-postgres-read", "plaid-mcp", "plaid-mcp-db-readonly", "password"),
         ("postscanmail-read", "postscanmail-mcp", "postscanmail-mcp-api-key", "POSTSCANMAIL_API_KEY"),
         (
@@ -228,41 +227,6 @@ def test_plaid_postgres_rule_binds_exact_read_only_endpoint(credentials: list[di
     ca_copy = find_resource(credentials, "ExternalSecret", "agentplane-plaid-postgres-ca", namespace="cert-manager")
     assert ca_copy["spec"]["data"] == [
         {"secretKey": "ca.crt", "remoteRef": {"key": "plaid-mcp-db-ca", "property": "ca.crt"}}
-    ]
-
-
-def test_agentplane_postgres_is_replica_only(credentials: list[dict[str, Any]]) -> None:
-    name = "agentplane-postgres-read"
-    credential = find_resource(credentials, "EgressCredential", name)["spec"]["forProvider"]
-    assert credential["targets"] == [{"method": "postgresPassword"}]
-    assert credential["source"] == {"secretRef": {"name": name, "key": "password"}}
-    [rule] = [
-        grant["postgres"] for grant in find_resource(credentials, "PolicySet", name)["spec"]["forProvider"]["grants"]
-    ]
-    assert rule == {
-        "credentialRef": {"name": name},
-        "endpoint": {
-            "host": "postgres-ro.agentplane-staging.svc.cluster.local",
-            "port": 5432,
-            "databases": [
-                "app",
-                "actions",
-                "egress",
-                "mcp_edge",
-                "notifications",
-                "threads",
-                "sandbox_service",
-                "session_dispatcher",
-                "central_sampler",
-                "policy",
-            ],
-            "username": "agentplane_reader",
-            "clusterInternal": True,
-        },
-    }
-    ca_copy = find_resource(credentials, "ExternalSecret", "agentplane-staging-postgres-ca", namespace="cert-manager")
-    assert ca_copy["spec"]["data"] == [
-        {"secretKey": "ca.crt", "remoteRef": {"key": "postgres-ca", "property": "ca.crt"}}
     ]
 
 

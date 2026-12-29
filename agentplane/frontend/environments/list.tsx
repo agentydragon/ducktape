@@ -1,3 +1,4 @@
+import { type BackendDraft, backendDraft, BackendFields, specBackend, workspaceLayout } from "./backend";
 import { useLaunchStorage } from "./launch_storage";
 import { purposeName, storageClass } from "./volumes";
 import { ResourceWarningBadge, useResourceWarnings } from "./resources";
@@ -46,19 +47,12 @@ import { podIp } from "./environment_status";
 import { TopbarTitle } from "../shell/topbar";
 import { WakeOnSendCheckbox } from "./wake_on_send";
 import { useMutationProgress } from "../transport/query";
-import { streamRegistry } from "../transport/stream_status";
 import { ChangeFailure } from "../ui/change_failure";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { BindingExpiries } from "../identities/summary";
 import { useIdentities, usePolicyResources } from "../policy/watch";
-import {
-  createEnvironment,
-  createVolume,
-  type EnvironmentRef,
-  launchEnvironment,
-  listEnvironmentTemplates,
-} from "./client";
+import { createEnvironment, createVolume, type EnvironmentRef, launchEnvironment } from "./client";
 
 // Creates have no item yet; this key names them for other views of the change.
 const ENVIRONMENT_CREATE = ["environment", "create"];
@@ -97,7 +91,7 @@ async function runLaunch({ request, launchIdentity, allocations, confirmed }: La
 
 type NewEnvironmentForm = {
   name: string;
-  template: string;
+  backend: BackendDraft;
   policy_sets: string[];
   inbox_tags: string[];
   wake_on_send: boolean;
@@ -105,7 +99,7 @@ type NewEnvironmentForm = {
 };
 const EMPTY_FORM: NewEnvironmentForm = {
   name: "",
-  template: "",
+  backend: backendDraft(),
   policy_sets: [],
   inbox_tags: [],
   wake_on_send: false,
@@ -135,11 +129,8 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
   });
   const [presets, setPresets] = useState<EnvironmentPreset[]>([]);
   const [selectedPreset, setSelectedPreset] = useState<string | null>(null);
-  const storage = useLaunchStorage();
+  const storage = useLaunchStorage(workspaceLayout(form.backend));
   const { reset: resetStorage } = storage;
-  // Read once, when the page opens; null until that read ends.
-  const [templates, setTemplates] = useState<string[] | null>(null);
-  const [templatesSince] = useState(() => streamRegistry.now());
   // The PolicySets a new Environment may name; a preset pre-fills the pick and the operator edits it.
   const [policySets, setPolicySets] = useState<string[]>([]);
   // Keep the exact UID selected when opening the confirmation, even if its name is reused.
@@ -186,7 +177,7 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
       resetStorage(preset?.workspace, preset?.harnessStore);
       setForm((current) => ({
         ...current,
-        template: preset?.template ?? "",
+        backend: backendDraft(preset?.backend),
         policy_sets: preset?.policySets ?? [],
         inbox_tags: preset?.inboxTags ?? [],
       }));
@@ -215,13 +206,6 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
       try {
         setPresets((await listEnvironmentPresets()).presets);
       } catch (failure) {
-        setError(displayableError(failure));
-      }
-      try {
-        setTemplates(await listEnvironmentTemplates());
-      } catch (failure) {
-        // The page's error says why there are none to choose.
-        setTemplates([]);
         setError(displayableError(failure));
       }
     })();
@@ -255,15 +239,19 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
     ? "The selected Identity is unavailable. Edit launch to choose another."
     : storage.selectionError;
 
+  const backend = specBackend(form.backend);
+
   function create(): void {
-    if (identityChanged || !storage.valid) return;
+    if (identityChanged || !storage.valid || !backend) return;
     const { allocations, workspaceVolumeUid, harnessStoreUid } = storage.prepare();
     const request = createProto(CreateEnvironmentRequestSchema, {
       name: environmentName,
       actingIdentityUid: selectedIdentityUid,
-      template: form.template,
-      workspaceVolumeUid,
-      harnessStoreUid,
+      spec: {
+        workspace: { source: { case: "volumeUid", value: workspaceVolumeUid } },
+        harnessStoreUid,
+        backend,
+      },
       inboxTags: form.inbox_tags,
       wakeOnSend: form.wake_on_send,
       idleSuspendAfter:
@@ -343,8 +331,8 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
           <Select
             clearable
             label="Launch preset"
-            description="Fills the runtime template, policy sets, and inbox tags. Session defaults stay in app configuration."
-            data={presets.map((preset) => ({ value: preset.name, label: preset.title }))}
+            description="Fills the Pod or VM, storage, policy sets, and inbox tags. Session defaults stay in app configuration."
+            data={presets.map((preset) => preset.name)}
             value={selectedPreset}
             onChange={(name) => {
               const preset = presets.find((candidate) => candidate.name === name) ?? null;
@@ -358,32 +346,14 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
           />
           <Fieldset legend="Environment">
             <Stack>
-              <Group align="flex-end">
-                <TextInput
-                  label="Name"
-                  value={form.name}
-                  placeholder={placeholderName}
-                  error={form.name ? nameError : null}
-                  onChange={(e) => setForm({ ...form, name: e.currentTarget.value })}
-                  style={{ flex: "1 1 10rem" }}
-                />
-                <Select
-                  label="Runtime template"
-                  description="The Pod or VM shape this Environment runs on"
-                  searchable
-                  clearable
-                  data={templates ?? []}
-                  value={form.template || null}
-                  onChange={(template) => setForm({ ...form, template: template ?? "" })}
-                  placeholder="Choose a template"
-                  rightSection={
-                    templates === null ? (
-                      <Placeholder waitingFor="Runtime templates" since={templatesSince} shape="dot" />
-                    ) : undefined
-                  }
-                  style={{ flex: "1 1 14rem" }}
-                />
-              </Group>
+              <TextInput
+                label="Name"
+                value={form.name}
+                placeholder={placeholderName}
+                error={form.name ? nameError : null}
+                onChange={(e) => setForm({ ...form, name: e.currentTarget.value })}
+              />
+              <BackendFields value={form.backend} onChange={(backend) => setForm({ ...form, backend })} />
               {storage.fields}
               <TagsInput
                 label="Inbox tags"
@@ -475,7 +445,7 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
               disabled={
                 !launching.pending &&
                 (nameError !== null ||
-                  !form.template ||
+                  !backend ||
                   // A new environment names an Identity, so the list it was checked against must be current.
                   !identitiesCurrent ||
                   identityChanged ||

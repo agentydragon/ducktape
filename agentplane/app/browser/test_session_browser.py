@@ -207,7 +207,7 @@ async def test_retained_volume_lifecycle_over_binary_connect(
         check_binary(await watching.value, "application/connect+proto")
         allocation = page.locator("details").filter(has=page.locator('summary:text-is("Create volume")'))
         await allocation.locator("summary").click()
-        await page.get_by_role("combobox", name="Storage pool", exact=True).click()
+        await allocation.get_by_role("combobox", name="Storage pool", exact=True).click()
         await page.get_by_role("option", name="builds", exact=True).click()
         async with page.expect_response(prefix + "CreateVolume") as creating:
             await allocation.locator("button").filter(has_text="Create volume").click()

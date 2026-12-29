@@ -12,7 +12,12 @@ import { defineResultPreview } from "../result_entry";
 const environment = z.object({
   uid: name,
   name,
-  configuration: z.object({ template: z.string().optional() }).optional(),
+  configuration: z
+    .object({
+      template: z.string().optional(),
+      spec: z.object({ kubernetes_pod: z.unknown(), kubernetes_vm: z.unknown() }).partial().optional(),
+    })
+    .optional(),
   observed_state: z
     .object({
       phase: z.string().optional(),
@@ -27,10 +32,13 @@ const environment = z.object({
 function Environment({ value }: { value: z.infer<typeof environment> }): ReactNode {
   const state = value.observed_state;
   const readiness = state?.readiness;
+  const spec = value.configuration?.spec;
   return (
     <Stack gap={4}>
       <EnvironmentName value={value} />
       {value.configuration?.template && <Text size="sm">Template {value.configuration.template}</Text>}
+      {spec?.kubernetes_pod !== undefined && <Text size="sm">Pod</Text>}
+      {spec?.kubernetes_vm !== undefined && <Text size="sm">VM</Text>}
       {state?.operating_mode && (
         <Badge variant="light">{sentence(state.operating_mode.replace(/^OPERATING_MODE_/, ""))}</Badge>
       )}

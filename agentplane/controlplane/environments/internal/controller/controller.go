@@ -86,6 +86,10 @@ type Reconciler struct {
 	Rows *recordstore.Store
 	// Templates holds the templates Environments name; required.
 	Templates TemplateRecords
+	// PodSetup is the ConfigMap in Namespace with Agentplane's part of an Environment Pod (kubernetessetup); required.
+	PodSetup string
+	// VMSetup is the same for a VM; empty where VMs are unavailable.
+	VMSetup string
 
 	idle idleTimers
 }
@@ -449,6 +453,9 @@ func claimConflict(pvc *corev1.PersistentVolumeClaim, environment *environmentap
 }
 
 func (r *Reconciler) template(ctx context.Context, environment *environmentapi.Environment) (*recordstore.Template, *unready, error) {
+	if backend := environment.Spec.Backend; backend != nil {
+		return r.typedTemplate(ctx, environment.Namespace, backend)
+	}
 	if environment.Spec.TemplateUID == "" {
 		return nil, &unready{reason: "TemplateNotFound", message: fmt.Sprintf("Environment has no recorded UID for template %s", environment.Spec.Template)}, nil
 	}

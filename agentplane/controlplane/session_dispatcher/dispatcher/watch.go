@@ -107,7 +107,7 @@ func (s *Service) WatchDispatches(request *dispatcherpb.WatchDispatchesRequest, 
 		return status.Error(codes.InvalidArgument, err.Error())
 	}
 	resuming := request.GetResumeToken() != ""
-	// Notifications carry the Session ID; only Sandbox scope needs every key.
+	// Notifications carry the Session ID; only Environment scope needs every key.
 	changed, unsubscribe, err := s.subscribeDispatches(ctx, filter.GetSessionId())
 	if err != nil {
 		return err

@@ -11,7 +11,7 @@ Kubernetes access; no method attaches a Session or grants authorization.
 ## Descriptor shape
 
 Every list, get, and watch descriptor groups its facts by purpose. `configuration` contains the
-selected template and Session setup values, including workspace guidance, instructions, runtime
+selected template or typed spec, and Session setup values, including workspace guidance, instructions, runtime
 choices, preset, wake/idle-suspend policy, desired running state, and the inbox tags
 mailbox sender grants match. `observed_state` contains canonical
 controller-reported readiness, conditions, operating mode, phase, incarnation and quiescence,
@@ -119,6 +119,35 @@ A HarnessStore supplies the state volume at `/state`. The controller passes its 
 in `launch.pb`. Suspension preserves the claim.
 A replacement can attach the retained HarnessStore and continue its Sessions.
 
+### Typed specs
+
+`CreateEnvironment` takes a `spec`. It accepts a `template` name instead only where
+`environment_service.accept_template_creates` is set, for system tests. An exact retry of an older template
+launch still returns its recorded result.
+
+```yaml
+name: review-1
+actingIdentityUid: IDENTITY_UID
+spec:
+  workspace: { volumeUid: WORKSPACE_UID }
+  harnessStoreUid: HARNESS_STORE_UID
+  kubernetesPod:
+    resources:
+      requests: { cpu: 250m, memory: 1Gi, ephemeralStorage: 2Gi }
+      limits: { cpu: "2", memory: 8Gi }
+```
+
+- Both Volumes are required. They belong to Agentplane, so they are outside the backend's own settings.
+  Omit the top-level `workspaceVolumeUid` and `harnessStoreUid`.
+- `resources` apply to the container where commands run, as Kubernetes quantities. `ephemeralStorage` is
+  optional. Quantities must be positive, and no request may exceed its limit. Agentplane fixes everything else
+  about the Pod; unknown fields are refused.
+- `kubernetesVm: {}` in place of `kubernetesPod` runs a VM. It has one fixed size, and its workspace needs layout
+  `VOLUME_LAYOUT_BLOCK_FILESYSTEM`. Every other workspace, and every harness store, is a
+  `VOLUME_LAYOUT_DIRECTORY_TREE`.
+- `configuration.spec` returns the stored spec, with quantities in canonical form. `configuration.template` is then
+  empty. Environments launched from a template were given the spec with the same choices.
+
 ### Storage pools
 
 An Identity with a PolicySet rule `{type: storage_pool, operations: [read]}`
@@ -204,10 +233,10 @@ HarnessStore deletion returns `Unavailable` until the Dispatcher migration verif
 the continuation index and enforces it on writes.
 
 Managers and direct creators may set `workspace_volume_uid` and/or `harness_store_uid` on
-`CreateEnvironment`.
+`CreateEnvironment`, or name both Volumes in a [typed spec](#typed-specs).
 Supplied UIDs must be canonical and distinct. Each Volume must have a pinned
 claim in the managed namespace and match the purpose and layout of its template
-slot. Its own storage class and size apply.
+slot. A typed Pod takes `DIRECTORY_TREE` Volumes. Its own storage class and size apply.
 With `environment_service.independent_volume_defaults` enabled, new Environments
 require `harness_store_uid` and, for a template declaring a workspace,
 `workspace_volume_uid`. Allocate each new Volume in a pool with `CreateVolume`

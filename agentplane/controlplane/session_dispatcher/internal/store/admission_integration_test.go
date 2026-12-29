@@ -15,7 +15,7 @@ import (
 func closedSessionFixture(t *testing.T, sessionID string) *Store {
 	t.Helper()
 	store := testStore(t, 8)
-	if _, err := createSession(store, t.Context(), sessionID, "sandbox-m", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(store, t.Context(), sessionID, "environment-m", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.DB.ExecContext(t.Context(), "UPDATE session SET state_value=$2 WHERE session_id=$1", sessionID, SessionAcceptedState); err != nil {
@@ -29,7 +29,7 @@ func TestClosingASessionHoldsItsQueuedCommandsAndReopeningResumesThemInOrder(t *
 	store := closedSessionFixture(t, "session-closed-queue")
 	caller := testStoreCaller()
 	for _, id := range []string{"first", "second"} {
-		if _, err := store.Enqueue(ctx, "session-closed-queue", "sandbox-m", environmentUID, input(id, id), caller); err != nil {
+		if _, err := store.Enqueue(ctx, "session-closed-queue", "environment-m", environmentUID, input(id, id), caller); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -50,11 +50,11 @@ func TestClosingASessionHoldsItsQueuedCommandsAndReopeningResumesThemInOrder(t *
 			t.Fatalf("held %s: %+v, %v", id, held, err)
 		}
 	}
-	if _, err := store.Enqueue(ctx, "session-closed-queue", "sandbox-m", environmentUID, input("third", "third"), caller); !errors.Is(err, ErrSessionClosed) {
+	if _, err := store.Enqueue(ctx, "session-closed-queue", "environment-m", environmentUID, input("third", "third"), caller); !errors.Is(err, ErrSessionClosed) {
 		t.Fatalf("new command on a closed Session: %v", err)
 	}
 	// A retry of a command accepted before the close is the same command, not a new one.
-	if replay, err := store.Enqueue(ctx, "session-closed-queue", "sandbox-m", environmentUID, input("first", "first"), caller); err != nil || replay.CommandID != "first" {
+	if replay, err := store.Enqueue(ctx, "session-closed-queue", "environment-m", environmentUID, input("first", "first"), caller); err != nil || replay.CommandID != "first" {
 		t.Fatalf("replay on a closed Session: %+v, %v", replay, err)
 	}
 
@@ -64,7 +64,7 @@ func TestClosingASessionHoldsItsQueuedCommandsAndReopeningResumesThemInOrder(t *
 	if _, head, err := store.SessionHead(ctx, "session-closed-queue"); err != nil || head == nil || head.CommandID != "first" || head.DeliveryBlocker != nil {
 		t.Fatalf("head after reopen: %+v, %v", head, err)
 	}
-	if _, err := store.Enqueue(ctx, "session-closed-queue", "sandbox-m", environmentUID, input("third", "third"), caller); err != nil {
+	if _, err := store.Enqueue(ctx, "session-closed-queue", "environment-m", environmentUID, input("third", "third"), caller); err != nil {
 		t.Fatalf("command after reopen: %v", err)
 	}
 }
@@ -78,7 +78,7 @@ func TestCloseAndCommandForwardingAuthorizationAreOrderedAcrossReplicas(t *testi
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			store, databaseURL := testStoreWithURL(t, 3)
-			head, err := enqueueWithSession(t, store, ctx, "close-race-session", "sandbox-m", environmentUID, input("close-race-input", "hello"))
+			head, err := enqueueWithSession(t, store, ctx, "close-race-session", "environment-m", environmentUID, input("close-race-input", "hello"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -162,11 +162,11 @@ func TestCloseAndCommandForwardingAuthorizationAreOrderedAcrossReplicas(t *testi
 func TestClosingAndReopeningKeepOtherBlockersAndOtherSessions(t *testing.T) {
 	ctx := t.Context()
 	store := closedSessionFixture(t, "session-closed-a")
-	if _, err := createSession(store, ctx, "session-open-b", "sandbox-m", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(store, ctx, "session-open-b", "environment-m", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	caller := testStoreCaller()
-	if _, err := store.Enqueue(ctx, "session-closed-a", "sandbox-m", environmentUID, input("a1", "a"), caller); err != nil {
+	if _, err := store.Enqueue(ctx, "session-closed-a", "environment-m", environmentUID, input("a1", "a"), caller); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.CloseSession(ctx, "missing-session", caller); !errors.Is(err, ErrNotFound) {
@@ -184,7 +184,7 @@ func TestClosingAndReopeningKeepOtherBlockersAndOtherSessions(t *testing.T) {
 func TestCloseHoldsACommandWhileAnEarlierWakeSettles(t *testing.T) {
 	ctx := t.Context()
 	store := testStore(t, 3)
-	head, err := enqueueWithSession(t, store, ctx, "close-wake-session", "sandbox-m", environmentUID, input("close-wake-input", "hello"))
+	head, err := enqueueWithSession(t, store, ctx, "close-wake-session", "environment-m", environmentUID, input("close-wake-input", "hello"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +260,7 @@ func TestMailboxAppendAndAcknowledgementWaitForSessionClose(t *testing.T) {
 	defer cancel()
 	const sessionID = "session-close-before-mailbox-writes"
 	store, databaseURL := testStoreWithURL(t, 3)
-	if _, err := createSession(store, ctx, sessionID, "sandbox-m", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(store, ctx, sessionID, "environment-m", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	appendTestMessage(t, store, sessionID, "retained")
@@ -321,7 +321,7 @@ func TestSessionCloseWaitsForMailboxAppend(t *testing.T) {
 	defer cancel()
 	const sessionID = "session-mailbox-write-before-close"
 	store, databaseURL := testStoreWithURL(t, 3)
-	if _, err := createSession(store, ctx, sessionID, "sandbox-m", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(store, ctx, sessionID, "environment-m", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	appender, appenderPID := connectStore(t, ctx, databaseURL)
@@ -407,7 +407,7 @@ func TestArchiveClosesAndUnarchiveKeepsAdmissionClosed(t *testing.T) {
 	ctx := t.Context()
 	store := closedSessionFixture(t, "session-archive")
 	caller := testStoreCaller()
-	if _, err := store.Enqueue(ctx, "session-archive", "sandbox-m", environmentUID, input("queued-before-archive", "hello"), caller); err != nil {
+	if _, err := store.Enqueue(ctx, "session-archive", "environment-m", environmentUID, input("queued-before-archive", "hello"), caller); err != nil {
 		t.Fatal(err)
 	}
 	archived, err := store.ArchiveSession(ctx, "session-archive", caller)
@@ -430,7 +430,7 @@ func TestArchiveClosesAndUnarchiveKeepsAdmissionClosed(t *testing.T) {
 	if err != nil || unarchived.ArchivedAt != nil || unarchived.ClosedAt == nil {
 		t.Fatalf("unarchive: %+v, %v", unarchived, err)
 	}
-	if _, err := store.Enqueue(ctx, "session-archive", "sandbox-m", environmentUID, input("after-unarchive", "hello"), caller); !errors.Is(err, ErrSessionClosed) {
+	if _, err := store.Enqueue(ctx, "session-archive", "environment-m", environmentUID, input("after-unarchive", "hello"), caller); !errors.Is(err, ErrSessionClosed) {
 		t.Fatalf("unarchived Session accepted work: %v", err)
 	}
 	if _, err := store.ReopenSession(ctx, "session-archive", caller); err != nil {

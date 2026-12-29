@@ -1,8 +1,14 @@
 # Environment Controller
 
 Reconciles each Environment, a row of the Environments database, into a Pod or KubeVirt VirtualMachine, and its state and optional workspace PVCs. An Environment is its state,
-running or not; an **incarnation** is one Pod, or one run of the VM. The template UID it pins, a record in the
-Environments database, sets exactly one of `pod` or `vm`.
+running or not; an **incarnation** is one Pod, or one run of the VM. An Environment is created from either:
+
+- a template: the template UID it pins, a record in the Environments database, sets exactly one of `pod` or `vm`;
+- a [typed spec](internal/service/SPEC.md#typed-specs), stored in its own record and immutable.
+  The controller combines it with Agentplane's images, certificates, configuration and security settings, from the
+  ConfigMap named by `pod_setup_config_map` for `kubernetes_pod` or `vm_setup_config_map` for `kubernetes_vm`. It reads that through the Kubernetes API at each
+  start, so a running Environment keeps its images and picks up newer ones after suspend and resume. A missing or
+  invalid setup holds a start at `SetupInvalid`, rechecked every minute, and does not disturb a running Environment.
 
 ## Deployment settings
 
@@ -177,8 +183,8 @@ execution requires the [identity_executor opt-in](runtimeproxy/SPEC.md#environme
   absent, stale or belongs to another incarnation.
 - A wake that lands while a Pod or VM idle suspension is being recorded replaces the incarnation:
   that runner is already sealed to new work.
-- Each incarnation reads `spec.template` and the template as they are when it starts. Editing
-  either never changes a running Pod or VM, its kind included.
+- Each incarnation reads its setup as it is when it starts: Agentplane's ConfigMap for an Environment with a
+  spec, otherwise its template. Editing either never changes a running Pod or VM, its kind included.
 - Runtime control uses the Environment Runtime as an mTLS server. The Environments Runtime proxy is its command client;
   the Environment Controller has a dedicated SVID authorized only for passive state observation. The
   controller exposes no transport choice on a template and labels workloads only with the

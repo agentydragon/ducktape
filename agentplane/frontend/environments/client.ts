@@ -18,10 +18,6 @@ import {
 /** One exact Environment incarnation: the UID selects it, the name labels it. A descriptor is one. */
 export type EnvironmentRef = Pick<EnvironmentDescriptor, "uid" | "name">;
 
-export async function listEnvironmentTemplates(): Promise<string[]> {
-  return (await environments.listEnvironmentTemplates({})).names;
-}
-
 export async function createEnvironment(request: CreateEnvironmentRequest): Promise<EnvironmentRef> {
   if (!request.actingIdentityUid) throw new Error("An exact Identity is required to create an Environment");
   const { uid, name } = await environments.createEnvironment(request);

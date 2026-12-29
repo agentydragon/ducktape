@@ -8,6 +8,7 @@ from typing import Any
 from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySetSpecForProviderGrants,
     PolicySetSpecForProviderGrantsAutoApprove,
+    PolicySetSpecForProviderGrantsAutoApproveActionsV2,
     PolicySetSpecForProviderGrantsAutoApproveGithubRepository,
     PolicySetSpecForProviderGrantsHttp,
     PolicySetSpecForProviderGrantsHttpCredentialRef,
@@ -73,6 +74,12 @@ class Rule:
         )
 
 
+def _typed_actions(
+    actions: Mapping[str, Sequence[str]],
+) -> dict[str, PolicySetSpecForProviderGrantsAutoApproveActionsV2]:
+    return {group: PolicySetSpecForProviderGrantsAutoApproveActionsV2(names=names) for group, names in actions.items()}
+
+
 class AutoApproveIf:
     """`action_auto_approve` rules by policy kind: `caller_identity` (delegated caller authority),
     `exact_actions` (an Action name allowlist),
@@ -95,7 +102,10 @@ class AutoApproveIf:
         """Matches the listed Action and exact profile scope."""
         return Rule.action_auto_approve(
             policy=PolicySetSpecForProviderGrantsAutoApprove(
-                exact_actions={}, actions=actions, execution_profile_id=execution_profile_id
+                exact_actions={},
+                actions=actions,
+                actions_v2=_typed_actions(actions),
+                execution_profile_id=execution_profile_id,
             )
         )
 
@@ -110,6 +120,7 @@ class AutoApproveIf:
                     owner=owner, repository=repository
                 ),
                 actions=actions,
+                actions_v2=_typed_actions(actions),
                 execution_profile_id=execution_profile_id,
             )
         )
@@ -121,7 +132,10 @@ class AutoApproveIf:
         """Requires a listed Action's arguments to satisfy `schema`."""
         return Rule.action_auto_approve(
             policy=PolicySetSpecForProviderGrantsAutoApprove(
-                actions=actions, argument_schema=schema, execution_profile_id=execution_profile_id
+                actions=actions,
+                actions_v2=_typed_actions(actions),
+                argument_schema=schema,
+                execution_profile_id=execution_profile_id,
             )
         )
 
@@ -133,6 +147,9 @@ class AutoApproveIf:
         confirms public."""
         return Rule.action_auto_approve(
             policy=PolicySetSpecForProviderGrantsAutoApprove(
-                github_public_repository={}, actions=actions, execution_profile_id=execution_profile_id
+                github_public_repository={},
+                actions=actions,
+                actions_v2=_typed_actions(actions),
+                execution_profile_id=execution_profile_id,
             )
         )

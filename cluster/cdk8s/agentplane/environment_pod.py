@@ -15,6 +15,7 @@ so image-pins/ covers them too.
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -54,12 +55,14 @@ from cluster.cdk8s.agentplane import (
 from cluster.cdk8s.agentplane.codex_config import CodexConfigValue, codex_config
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.platform_instructions import agent_cli_environment, platform_instructions, service_urls
-from cluster.cdk8s.config_format import compact_json_config
+from cluster.cdk8s.config_format import compact_json_config, json_config
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy, isolate_ingress
 from cluster.cdk8s.service_ref import Pods
 from cluster.cdk8s.settings_file import SettingsFile
 
+# Agentplane's part of an Environment Pod; agentplane/controlplane/environments/internal/podsetup reads it.
+POD_SETUP_NAME = "environment-pod-setup"
 # The Pod name label selects every Environment Runtime workload for the network fence.
 NAME = "environment-tools"
 _POD_LABEL_NAME = "agentplane-environment-runtime"
@@ -88,6 +91,7 @@ _EXECUTOR_DIR = "/run/agentplane/executor"
 _EXECUTOR_SOCKET = f"{_EXECUTOR_DIR}/control.sock"
 _EXECUTOR_URL = "ws://127.0.0.1:4501"
 _EXECUTOR_HEALTH_PORT = 4502
+# Also named in agentplane/controlplane/environments/internal/controller/kubernetes_pod.go.
 _EXECUTOR_CONTAINER_NAME = "codex-executor"
 _CONFIG_VOLUME = "environment-runtime-config"
 # Harness clients require an API-key environment value, but the exact-origin SVID route strips
@@ -410,6 +414,34 @@ class RunnerPodTemplate(Construct):
             spec=EnvironmentTemplateSpec(for_provider=spec),
         )
         return spec
+
+    def add_pod_setup(self) -> None:
+        """Agentplane's part of this Pod as a ConfigMap, for Environments launched from a typed spec.
+
+        Each image is its own key, which `pod.json` names in place of a reference, because kustomize's
+        `images:` can't reach into JSON (image-pins/kustomizeconfig lists the keys). The launch supplies
+        what is left out: the executor's resources and the state and workspace volumes."""
+        images = {
+            "pod_tools": f"{self.image}:{_PLACEHOLDER_TAG}",
+            "runner_disk": environment_vm.RUNNER_DISK_IMAGE,
+            "egress_sidecar": sandbox_pod.EGRESS_SIDECAR_IMAGE,
+        }
+        keys = {reference: key for key, reference in images.items()}
+        pod = copy.deepcopy(self.spec.pod)
+        spec = pod["spec"]
+        for volume in spec["volumes"]:
+            if "image" in volume:
+                volume["image"]["reference"] = keys[volume["image"]["reference"]]
+        for container in (*spec["containers"], *spec["initContainers"]):
+            container["image"] = keys[container["image"]]
+            if container["name"] == _EXECUTOR_CONTAINER_NAME:
+                del container["resources"]
+        ConfigMap(
+            self,
+            "pod-setup",
+            metadata=ApiObjectMetadata(name=POD_SETUP_NAME, namespace=self.env.namespace),
+            data={**images, "pod.json": json_config(pod)},
+        )
 
     def add_platform_resources(self, scope: Construct) -> None:
         """Add the network and platform-route fences for every environment runtime Pod."""

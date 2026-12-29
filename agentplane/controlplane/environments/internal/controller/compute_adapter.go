@@ -105,7 +105,7 @@ func (r *Reconciler) reconcileCompute(ctx context.Context, environment *environm
 func (r *Reconciler) reconcileComputeRemoval(ctx context.Context, environment *environmentapi.Environment, w workload) (*unready, error) {
 	// Unresolved references never bind by name. There is no profile to
 	// validate, but the controller may already have created a launch ConfigMap.
-	if environment.Spec.TemplateUID == "" {
+	if _, ok := computeProfile(environment); !ok {
 		return r.Kube.teardown(ctx, environment, w)
 	}
 	backend := &controllerCompute{reconciler: r, environment: environment, workload: w, step: computeStepWorkload}
@@ -113,14 +113,24 @@ func (r *Reconciler) reconcileComputeRemoval(ctx context.Context, environment *e
 	return blocked, err
 }
 
+// computeProfile is what defines the Environment's compute; ok is false when its template reference is unresolved.
+// Both forms are immutable, so the UID also serves as the revision.
+func computeProfile(environment *environmentapi.Environment) (profile compute.ProfileRevision, ok bool) {
+	uid := environment.Spec.TemplateUID
+	if environment.Spec.Backend != nil {
+		uid = string(environment.UID)
+	}
+	return compute.ProfileRevision{UID: uid, Revision: uid}, uid != ""
+}
+
 func (c *controllerCompute) run(ctx context.Context, goal compute.Goal) (workload, *unready, error) {
 	environment := c.environment
-	if environment.Spec.TemplateUID == "" {
+	profile, ok := computeProfile(environment)
+	if !ok {
 		return c.workload, &unready{reason: "TemplateNotFound", message: "Environment has no recorded UID for template " + environment.Spec.Template}, nil
 	}
 	c.running = goal == compute.GoalRunning
 	requirements := computeRequirements(environment, c.workload)
-	profile := compute.ProfileRevision{UID: environment.Spec.TemplateUID, Revision: environment.Spec.TemplateUID}
 	intent := compute.Intent{
 		Assignment: compute.Assignment{EnvironmentUID: string(environment.UID), Installation: environment.Namespace, Epoch: string(environment.UID)},
 		Generation: uint64(max(environment.Generation, 0)), Goal: goal, Preserve: requirements.Continuity,
@@ -143,8 +153,8 @@ func (c *controllerCompute) run(ctx context.Context, goal compute.Goal) (workloa
 
 func (r *Reconciler) validateCompute(ctx context.Context, environment *environmentapi.Environment, w workload) (*unready, error) {
 	backend := &controllerCompute{reconciler: r, environment: environment, workload: w}
-	err := (lifecycle.Engine{Compute: backend}).Validate(ctx,
-		compute.ProfileRevision{UID: environment.Spec.TemplateUID, Revision: environment.Spec.TemplateUID}, computeRequirements(environment, w))
+	profile, _ := computeProfile(environment)
+	err := (lifecycle.Engine{Compute: backend}).Validate(ctx, profile, computeRequirements(environment, w))
 	if errors.Is(err, compute.ErrUnsupportedLifecycle) {
 		return &unready{reason: "UnsupportedLifecycle", message: err.Error()}, nil
 	}

@@ -156,7 +156,7 @@ func (s *Service) AppendMailboxMessage(ctx context.Context, request *dispatcherp
 	}
 	if errors.Is(err, store.ErrNotFound) || status.Code(err) == codes.NotFound {
 		// Use one message for missing Sessions and stale recipient placements.
-		return nil, status.Error(codes.NotFound, "message recipient could not be resolved; check the Session ID and confirm that it belongs to the recipient's current Sandbox")
+		return nil, status.Error(codes.NotFound, "message recipient could not be resolved; check the Session ID and confirm that it belongs to the recipient's current Environment")
 	}
 	if err != nil {
 		return nil, apiError(err)
@@ -219,11 +219,11 @@ func (s *Service) senderLabels(message *dispatcherpb.MailboxMessage) (string, st
 	return id.Name, label, nil
 }
 
-// appendIdentityMessage appends a message its Identity workload sends as itself. The sender and its Sandbox
+// appendIdentityMessage appends a message its Identity workload sends as itself. The sender and its Environment
 // come from the credential, never from the request. A Session takes messages from its own Identity without a
 // grant, as it could learn the same itself; any other sender needs a `session_inbox_access` rule that allows
-// `send_message` to the Session's exact Sandbox. A refused sender cannot tell a missing Session from a
-// Sandbox it has no grant for.
+// `send_message` to the Session's exact Environment. A refused sender cannot tell a missing Session from a
+// Environment it has no grant for.
 func (s *Service) appendIdentityMessage(ctx context.Context, sender auth.IdentityPrincipal, request *dispatcherpb.AppendMailboxMessageRequest) (*store.MailboxEntry, error) {
 	message := request.GetMessage()
 	if message.GetSender() != nil || message.GetSenderEnvironmentName() != "" || message.GetSenderEnvironmentUid() != "" {
@@ -231,7 +231,7 @@ func (s *Service) appendIdentityMessage(ctx context.Context, sender auth.Identit
 	}
 	owner := sender.Workload.Environment
 	if owner.UID == "" {
-		return nil, status.Error(codes.PermissionDenied, "sender is not a Sandbox workload")
+		return nil, status.Error(codes.PermissionDenied, "sender is not an Environment workload")
 	}
 	session, err := s.Store.GetSession(ctx, request.GetSessionId())
 	if err != nil {
@@ -256,7 +256,7 @@ func (s *Service) appendIdentityMessage(ctx context.Context, sender auth.Identit
 	}, s.MailboxLimits, store.ServiceCaller{SPIFFEID: peertls.SessionsURI})
 }
 
-// authorizeSend checks the sender's grant against the Session's Sandbox as it is now.
+// authorizeSend checks the sender's grant against the Session's Environment as it is now.
 func (s *Service) authorizeSend(ctx context.Context, sender *identitypb.Identity, session *store.Session) error {
 	if s.SendRules == nil || s.PolicyReady == nil {
 		return status.Error(codes.Unavailable, "message grants are unavailable")
@@ -266,7 +266,7 @@ func (s *Service) authorizeSend(ctx context.Context, sender *identitypb.Identity
 	}
 	environmentReader, ok := s.Environments.(EnvironmentReader)
 	if !ok {
-		return status.Error(codes.Unavailable, "sandbox environment reader unavailable")
+		return status.Error(codes.Unavailable, "environment reader unavailable")
 	}
 	snapshot, err := s.environment(ctx, session.EnvironmentUID)
 	if err != nil {
@@ -274,7 +274,7 @@ func (s *Service) authorizeSend(ctx context.Context, sender *identitypb.Identity
 	}
 	environment, found, err := environmentReader.GetEnvironment(ctx, snapshot)
 	if err != nil {
-		return rpcerror.Fail(ctx, codes.Unavailable, "sandbox environment unavailable", err)
+		return rpcerror.Fail(ctx, codes.Unavailable, "environment unavailable", err)
 	}
 	if !found || snapshot.Name != session.EnvironmentName || environment.GetName() != snapshot.Name || environment.GetUid() != session.EnvironmentUID {
 		return store.ErrNotFound

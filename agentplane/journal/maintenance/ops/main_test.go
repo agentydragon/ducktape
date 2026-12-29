@@ -124,14 +124,14 @@ func TestRenderJournal(t *testing.T) {
 			if tc.apply {
 				if len(main.Env) != 2 || main.Env[0].Name != "AGENTPLANE_CENTRAL_SAMPLER_CONFIG" ||
 					main.Env[1].Name != "AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL" ||
-					strings.Contains(out.String(), "postgres-agentplane-reader") || strings.Contains(out.String(), "AGENTPLANE_HISTORY_DATABASE_URL") ||
+					strings.Contains(out.String(), "postgres-sandbox-service") || strings.Contains(out.String(), "AGENTPLANE_HISTORY_DATABASE_URL") ||
 					!strings.Contains(out.String(), "central-sampler-workload-tls") || !strings.Contains(out.String(), "agentplane-workload-ca-bundle") {
 					t.Fatalf("apply credentials or TLS are wrong:\n%s", out.String())
 				}
 			} else if len(main.Env) != 4 || main.Env[2].Name != "PGPASSWORD" ||
-				main.Env[2].ValueFrom.Secret.Name != "postgres-agentplane-reader" ||
+				main.Env[2].ValueFrom.Secret.Name != "postgres-sandbox-service" ||
 				main.Env[2].ValueFrom.Secret.Key != "password" || main.Env[3].Name != "AGENTPLANE_HISTORY_DATABASE_URL" ||
-				main.Env[3].Value != "postgresql://agentplane_reader@postgres-rw.agentplane-staging.svc:5432/sandbox_service" ||
+				main.Env[3].Value != "postgresql://sandbox_service@postgres-rw.agentplane-staging.svc:5432/sandbox_service?default_transaction_read_only=on" ||
 				strings.Contains(out.String(), "central-sampler-workload-tls") || strings.Contains(out.String(), "agentplane-workload-ca-bundle") {
 				t.Fatalf("preview History access or TLS are wrong:\n%s", out.String())
 			}

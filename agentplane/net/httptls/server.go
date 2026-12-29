@@ -1,4 +1,4 @@
-package peertls
+package httptls
 
 import (
 	"crypto/tls"
@@ -9,13 +9,13 @@ import (
 	"time"
 )
 
-// ConfigureHTTPServerTLSExpiry wraps config.GetCertificate and returns a ConnState
+// ConfigureServerExpiry wraps config.GetCertificate and returns a ConnState
 // hook that closes connections when either TLS leaf expires. The config must use
 // GetCertificate as its only certificate selector. It disables server-side TLS
 // session resumption because resumed handshakes skip GetCertificate and therefore
 // do not expose the local leaf whose expiry must bound the connection. The hook
 // observes and closes the original *tls.Conn so net/http can retain HTTP/2 support.
-func ConfigureHTTPServerTLSExpiry(config *tls.Config) (func(net.Conn, http.ConnState), error) {
+func ConfigureServerExpiry(config *tls.Config) (func(net.Conn, http.ConnState), error) {
 	if config == nil || config.GetCertificate == nil || config.GetConfigForClient != nil || len(config.Certificates) != 0 {
 		return nil, errors.New("HTTP server TLS expiry requires GetCertificate as the only certificate selector")
 	}
@@ -59,7 +59,7 @@ func ConfigureHTTPServerTLSExpiry(config *tls.Config) (func(net.Conn, http.ConnS
 			expiresAt, ok := selectedExpiry[secured.NetConn()]
 			delete(selectedExpiry, secured.NetConn())
 			if ok {
-				timers[secured] = CloseTLSConnAtCertificateExpiry(secured, expiresAt)
+				timers[secured] = closeAtExpiry(secured, expiresAt)
 			}
 			mu.Unlock()
 			if !ok {
