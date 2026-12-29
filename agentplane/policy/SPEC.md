@@ -54,7 +54,7 @@ Readers skip that reference; a replacement needs a new pin.
 | Sandbox in an inbox or Environment rule                | The Sandbox UID must match. A supplied name is an additional constraint.                                                                                     |
 | Environment bound Identity                             | An explicit UID follows that Identity across Environments. A legacy name must also match. `self` compares the current binding to the caller on each request. |
 | Inbox tag or `allSandboxes`                            | Membership is dynamic. A new Sandbox matching the selector is in scope.                                                                                      |
-| EgressCredential                                       | Lookup uses the name and checks the UID. A replacement credential does not match. The referenced Secret is read by name so its contents can rotate.          |
+| EgressCredential                                       | Grants require a UID. Crossplane resolves names. A replacement credential does not match. The referenced Secret is read by name so its contents can rotate.  |
 | Native ServiceAccount, Role, ClusterRole and namespace | Kubernetes RBAC uses names. Recreating an account or role can restore access through an existing binding.                                                    |
 
 For the matching rules see [Environment access](../controlplane/environments/client/access/policy.go),
@@ -343,5 +343,5 @@ can watch all bindings. Consumers can probe a proxy to check which grants it has
 The Kubernetes Go resource types and their validation markers remain authoritative. Explicit `proto`
 field numbers on those types generate the resource protobuf messages at build time. Do not renumber
 or reuse a field number. Kubernetes metadata carried by the public policy resource envelope is a
-projection; policy specs and status come from the generated schema. PolicySet rules name credential
-references; this API neither exposes credential values nor resolves EgressCredential metadata.
+projection; policy specs and status come from the generated schema. PolicySet rules carry credential
+UIDs; this API neither exposes credential values nor resolves EgressCredential metadata.

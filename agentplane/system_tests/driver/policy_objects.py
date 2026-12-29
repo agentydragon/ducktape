@@ -70,10 +70,11 @@ class PolicyObjects:
                 case "credential":
                     created = await manager.create_egress_credential(name, spec, idempotency_key=owned.key)
             owned.uid = created.identity.uid
-        return name
+        return created.identity.uid
 
     async def create_set(self, name: str, grants: list[dict[str, Any]]) -> str:
-        return await self._create("set", name, {"grants": grants})
+        await self._create("set", name, {"grants": grants})
+        return name
 
     async def create_egress_credential(self, name: str, spec: dict[str, Any]) -> str:
         return await self._create("credential", name, spec)
@@ -100,7 +101,8 @@ class PolicyObjects:
             "subject": {"identity": {"name": identity_name}},
             "policySetRefs": [{"name": policy} for policy in policy_sets],
         }
-        return await self._create("binding", name, spec)
+        await self._create("binding", name, spec)
+        return name
 
     async def get_policy_set(self, name: str) -> policy_service_pb2.PolicySet:
         async with policy_manager_client(self.cluster) as manager:

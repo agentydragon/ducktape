@@ -38,7 +38,7 @@ export function kubernetesAccounts(
           complete = false;
           continue;
         }
-        const credential = credentials?.get(reference.name);
+        const credential = credentials?.get(reference.uid);
         if (!credential?.uid || credential.uid !== reference.uid) {
           complete = false;
           continue;
