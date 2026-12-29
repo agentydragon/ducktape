@@ -64,7 +64,7 @@ for lint and typechecking and filters credentialed test runs.
   `/usr/bin/env` in the image. `dockerTools` images have no NixOS activation to supply them.
 - **Host CA.** The [devshell entry point](../../.envrc) preserves a supplied
   `SSL_CERT_FILE` and otherwise uses `/etc/ssl/certs/ca-certificates.crt`.
-  Keep the host choice when adding shell packages. The [Agentplane Pod](../../cluster/cdk8s/agentplane/sandbox_pod.py)
+  Keep the host choice when adding shell packages. The [Agentplane Pod](../../cluster/cdk8s/agentplane/workload_pod.py)
   supplies the proxy CA alongside the image roots, the JVM's PKCS12 store and
   proxy/CA variables for tests. Repository fetches use the client's trust configuration.
 

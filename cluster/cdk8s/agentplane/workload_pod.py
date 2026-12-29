@@ -47,7 +47,7 @@ _JAVA_TRUST_STORE_PATH = JAVA_TRUST_STORE
 # Configuration files for the box's tools, one key each, mounted file by file.
 TOOL_CONFIG_MAP_NAME = "sandbox-tool-config"
 TOOL_CONFIG_READER_ROLE_NAME = "agentplane-sandbox-tool-config-reader"
-# The grant catalog entry and the PolicySet that let a Sandbox read the tool config.
+# The grant catalog entry and the PolicySet that let an Environment read the tool config.
 TOOL_CONFIG_GRANT = "sandbox-tool-config"
 _TOOL_CONFIG_VOLUME_NAME = "tool-config"
 _BAZELRC_KEY = "bazel.bazelrc"
@@ -68,11 +68,11 @@ def proxy_environment() -> list[k8s.EnvVar]:
 def workload_environment(env: Environment, existing: Sequence[k8s.EnvVar]) -> list[k8s.EnvVar]:
     """Add the deployment's non-secret defaults to one workload container."""
     existing_env_names = {item.name for item in existing}
-    conflicting_env_names = existing_env_names & env.sandbox_workload_env.keys()
+    conflicting_env_names = existing_env_names & env.workload_env.keys()
     if conflicting_env_names:
         names = ", ".join(sorted(conflicting_env_names))
-        raise ValueError(f"sandbox workload environment defaults conflict with container env: {names}")
-    return [*existing, *(k8s.EnvVar(name=name, value=value) for name, value in env.sandbox_workload_env.items())]
+        raise ValueError(f"workload environment defaults conflict with container env: {names}")
+    return [*existing, *(k8s.EnvVar(name=name, value=value) for name, value in env.workload_env.items())]
 
 
 def egress_proxy_mounts() -> list[k8s.VolumeMount]:
@@ -85,7 +85,7 @@ def egress_proxy_mounts() -> list[k8s.VolumeMount]:
 
 
 def proxy_trust_mounts() -> list[k8s.VolumeMount]:
-    """The proxy CA at system and Java trust paths, without the Sandbox API identity."""
+    """The proxy CA at system and Java trust paths, without the Environment API identity."""
     return [
         *egress_proxy_mounts(),
         # System trust also covers tools which do not read CA environment variables.
@@ -260,7 +260,7 @@ def pod_spec(
 ) -> k8s.PodSpec:
     """`workload` and additional workloads as uid 1000, with no automatically mounted ServiceAccount
     token (agentplane/action_service/sandbox/README.md).
-    The Sandbox controller sets the Sandbox's ServiceAccount. Command boxes use the namespace's
+    The Environment controller sets the Environment's ServiceAccount. Command boxes use the namespace's
     default ServiceAccount and carry their effective Identity only in their workload registration.
     `additional_workloads` are other workload containers. `sidecar_settings` is the sidecar's
     settings file (`add_sidecar_settings`). `workload_volumes`
@@ -269,7 +269,7 @@ def pod_spec(
     placement restriction for this template. A Runner needs its local telemetry relay through its own
     tracing shutdown; `keep_sidecar_until_workload_exit` uses Kubernetes' native sidecar lifecycle.
     A caller-supplied `security_context` carries its own fsGroup policy; `fs_group_change_policy` applies
-    to the default context. Stateful Sandbox templates set it, while command boxes leave it unset."""
+    to the default context. Stateful Environment templates set it, while command boxes leave it unset."""
     settings = _sidecar_wiring(sidecar_settings)
     sidecar = _egress_sidecar(
         env,
@@ -308,7 +308,7 @@ def relay_pod_spec(
     """The egress sidecar `pod_spec` gives a runner with these arguments, alone, as an ordinary container,
     with its settings volume and pull secret. A VM launcher's relay copies it and its pull secret, and runs
     it as a native sidecar (launcher_relay.py). A core PodTemplate validates as a whole Pod, which a
-    runner's own spec is not: the Sandbox controller adds its state and workspace volumes."""
+    runner's own spec is not: the Environment controller adds its state and workspace volumes."""
     settings = _sidecar_wiring(sidecar_settings)
     return k8s.PodSpec(
         containers=[
