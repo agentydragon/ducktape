@@ -8,7 +8,7 @@ import httpx
 import pytest
 import pytest_bazel
 
-from agentplane.app.testing.http2_proxy import _wait_for_frontend
+from agentplane.app.testing.frontend_readiness import wait_for_frontend
 
 
 @asynccontextmanager
@@ -36,7 +36,7 @@ async def test_waits_for_health_after_connection_closes_before_response_headers(
         upstream,
         requests,
     ):
-        await _wait_for_frontend(upstream)
+        await wait_for_frontend(upstream)
     assert len(requests) == 2
     assert all(request.startswith(b"GET /healthz HTTP/1.1\r\n") for request in requests)
 
@@ -46,7 +46,7 @@ async def test_health_http_error_is_not_retried() -> None:
         b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
     ) as (upstream, requests):
         with pytest.raises(httpx.HTTPStatusError) as error:
-            await _wait_for_frontend(upstream)
+            await wait_for_frontend(upstream)
     assert error.value.response.status_code == 503
     assert len(requests) == 1
 

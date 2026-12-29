@@ -12,6 +12,7 @@ from jinja2 import Template
 from python.runfiles import Runfiles
 
 from agentplane.app.testing.browser_certificate import BrowserCertificate
+from agentplane.app.testing.frontend_readiness import wait_for_frontend
 from agentplane.frontend.serving.testing.image import LAYOUT_RLOCATION
 from devinfra.oci.oci import load_oci_image
 from testing.container_logs import LoggedContainer
@@ -36,20 +37,6 @@ class Ingress:
         assert exit_code == 0, output
 
 
-async def _wait_for_frontend(upstream: str) -> None:
-    async with asyncio.timeout(30), httpx.AsyncClient(timeout=2) as client:
-        while True:
-            try:
-                response = await client.get(f"{upstream}/healthz")
-            # Docker can publish the port before nginx can answer: connections may be
-            # refused, reset, or closed before HTTP response headers arrive.
-            except httpx.TransportError:
-                await asyncio.sleep(0.1)
-                continue
-            response.raise_for_status()
-            return
-
-
 @asynccontextmanager
 async def http2_proxy(upstream: str, certificate: BrowserCertificate) -> AsyncIterator[Ingress]:
     # A suite starts several fixtures: preserve each instance instead of overwriting its logs.
@@ -67,7 +54,7 @@ async def http2_proxy(upstream: str, certificate: BrowserCertificate) -> AsyncIt
         )
         host = await asyncio.to_thread(static_container.get_container_host_ip)
         static_upstream = f"http://{host}:{await asyncio.to_thread(static_container.get_exposed_port, 8080)}"
-        await _wait_for_frontend(static_upstream)
+        await wait_for_frontend(static_upstream)
         # A separate nginx serves the actual built frontend. The TLS ingress supplies the
         # browser's single origin while API traffic still reaches the real app process.
         port = certificate.port
