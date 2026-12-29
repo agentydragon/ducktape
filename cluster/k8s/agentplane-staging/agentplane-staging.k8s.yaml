@@ -6160,30 +6160,7 @@ data:
             limits:
               cpu: "2"
               memory: 8Gi
-        new_identity:
-          policy_sets:
-            - basic
-            - inference-experiments
-            - k8s-account-shared-diagnostics
-            - packages
-            - github-agentydragon-agent
-            - github-clone
-            - github-actions-logs
-            - buildbuddy
-            - public-coder-pr-visuals
-            - gaffer-private-contribute
-            - common-github-read
-            - github-identity-reads
-            - ssh-reads
-            - gaffer-private-archive
-            - sandbox-self
-            - llm-routes-local
-            - llm-routes-anthropic
-            - llm-routes-openai
-            - llm-routes-google
-            - cluster-diagnostics
-            - k8s-account-public-coder
-            - ducktape-pr-failed-jobs
+        existing_identity: public-coder
       - name: haku
         session_preset: haku-codex
         workspace:
@@ -6201,38 +6178,7 @@ data:
             limits:
               cpu: "2"
               memory: 8Gi
-        new_identity:
-          policy_sets:
-            - basic
-            - inference-experiments
-            - k8s-account-shared-diagnostics
-            - finance-agent-haku
-            - haku-gitlab
-            - packages
-            - google-readonly
-            - activitywatch-read
-            - aiquota-read
-            - haku-mailbox
-            - plaid-postgres-read
-            - postscanmail-read
-            - github-clone
-            - github-agentydragon-agent
-            - github-actions-logs
-            - github-reads
-            - github-identity-reads
-            - sandbox-self
-            - home-assistant-reads
-            - gmail-reads
-            - google-calendar-reads
-            - tana-reads
-            - grocy-sf-reads
-            - ssh-reads
-            - kubernetes-inspection-reads
-            - ducktape-pr-failed-jobs
-            - cluster-diagnostics
-            - coinbase
-            - ovh-billing
-            - k8s-account-haku
+        existing_identity: haku
       - name: finance-agent
         session_preset: finance-agent-codex
         workspace:
@@ -6250,29 +6196,7 @@ data:
             limits:
               cpu: "2"
               memory: 8Gi
-        new_identity:
-          policy_sets:
-            - basic
-            - inference-experiments
-            - k8s-account-shared-diagnostics
-            - packages
-            - aiquota-read
-            - finance-agent-agentplane
-            - health-insurance-finance-agent
-            - plaid-postgres-read
-            - github-agentydragon-agent
-            - github-clone
-            - github-actions-logs
-            - buildbuddy
-            - common-github-read
-            - github-identity-reads
-            - ssh-reads
-            - gaffer-private-branch-and-pr-creation
-            - cluster-diagnostics
-            - coinbase
-            - ovh-billing
-            - k8s-account-finance-agent
-            - ducktape-pr-failed-jobs
+        existing_identity: finance-agent
       - name: public-coder-ducktape
         session_preset: public-coder-ducktape-codex
         workspace:
@@ -6290,30 +6214,7 @@ data:
             limits:
               cpu: "2"
               memory: 8Gi
-        new_identity:
-          policy_sets:
-            - basic
-            - inference-experiments
-            - k8s-account-shared-diagnostics
-            - packages
-            - github-agentydragon-agent
-            - github-clone
-            - github-actions-logs
-            - buildbuddy
-            - public-coder-pr-visuals
-            - gaffer-private-contribute
-            - common-github-read
-            - github-identity-reads
-            - ssh-reads
-            - gaffer-private-archive
-            - sandbox-self
-            - llm-routes-local
-            - llm-routes-anthropic
-            - llm-routes-openai
-            - llm-routes-google
-            - cluster-diagnostics
-            - k8s-account-public-coder
-            - ducktape-pr-failed-jobs
+        existing_identity: public-coder
       - name: public-coder-ducktape-ssd
         session_preset: public-coder-ducktape-codex
         workspace:
@@ -6331,30 +6232,7 @@ data:
             limits:
               cpu: "2"
               memory: 8Gi
-        new_identity:
-          policy_sets:
-            - basic
-            - inference-experiments
-            - k8s-account-shared-diagnostics
-            - packages
-            - github-agentydragon-agent
-            - github-clone
-            - github-actions-logs
-            - buildbuddy
-            - public-coder-pr-visuals
-            - gaffer-private-contribute
-            - common-github-read
-            - github-identity-reads
-            - ssh-reads
-            - gaffer-private-archive
-            - sandbox-self
-            - llm-routes-local
-            - llm-routes-anthropic
-            - llm-routes-openai
-            - llm-routes-google
-            - cluster-diagnostics
-            - k8s-account-public-coder
-            - ducktape-pr-failed-jobs
+        existing_identity: public-coder
       - name: public-coder-threads
         session_preset: public-coder-threads
         workspace:
@@ -6372,30 +6250,7 @@ data:
             limits:
               cpu: "2"
               memory: 8Gi
-        new_identity:
-          policy_sets:
-            - basic
-            - inference-experiments
-            - k8s-account-shared-diagnostics
-            - packages
-            - github-agentydragon-agent
-            - github-clone
-            - github-actions-logs
-            - buildbuddy
-            - public-coder-pr-visuals
-            - gaffer-private-contribute
-            - common-github-read
-            - github-identity-reads
-            - ssh-reads
-            - gaffer-private-archive
-            - sandbox-self
-            - llm-routes-local
-            - llm-routes-anthropic
-            - llm-routes-openai
-            - llm-routes-google
-            - cluster-diagnostics
-            - k8s-account-public-coder
-            - ducktape-pr-failed-jobs
+        existing_identity: public-coder
     session_dispatcher_request_timeout: 20s
     history_service_request_timeout: 20s
     system_status_timeout: 5s
@@ -15602,6 +15457,300 @@ spec:
   referencePolicies:
     credentials:
       k8s-account-haku:
+        resolve: Always
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: Identity
+metadata:
+  name: public-coder
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    description: Agents launched from the public-coder presets.
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicyBinding
+metadata:
+  name: public-coder
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    policySetRefs:
+      - name: basic
+      - name: inference-experiments
+      - name: k8s-account-shared-diagnostics
+      - name: packages
+      - name: github-agentydragon-agent
+      - name: github-clone
+      - name: github-actions-logs
+      - name: buildbuddy
+      - name: public-coder-pr-visuals
+      - name: gaffer-private-contribute
+      - name: common-github-read
+      - name: github-identity-reads
+      - name: ssh-reads
+      - name: gaffer-private-archive
+      - name: sandbox-self
+      - name: llm-routes-local
+      - name: llm-routes-anthropic
+      - name: llm-routes-openai
+      - name: llm-routes-google
+      - name: cluster-diagnostics
+      - name: k8s-account-public-coder
+      - name: ducktape-pr-failed-jobs
+    subject:
+      identity:
+        name: public-coder
+  referencePolicies:
+    identity:
+      resolve: Always
+    policySets:
+      basic:
+        resolve: Always
+      buildbuddy:
+        resolve: Always
+      cluster-diagnostics:
+        resolve: Always
+      common-github-read:
+        resolve: Always
+      ducktape-pr-failed-jobs:
+        resolve: Always
+      gaffer-private-archive:
+        resolve: Always
+      gaffer-private-contribute:
+        resolve: Always
+      github-actions-logs:
+        resolve: Always
+      github-agentydragon-agent:
+        resolve: Always
+      github-clone:
+        resolve: Always
+      github-identity-reads:
+        resolve: Always
+      inference-experiments:
+        resolve: Always
+      k8s-account-public-coder:
+        resolve: Always
+      k8s-account-shared-diagnostics:
+        resolve: Always
+      llm-routes-anthropic:
+        resolve: Always
+      llm-routes-google:
+        resolve: Always
+      llm-routes-local:
+        resolve: Always
+      llm-routes-openai:
+        resolve: Always
+      packages:
+        resolve: Always
+      public-coder-pr-visuals:
+        resolve: Always
+      sandbox-self:
+        resolve: Always
+      ssh-reads:
+        resolve: Always
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: Identity
+metadata:
+  name: haku
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    description: Agents launched from the haku preset.
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicyBinding
+metadata:
+  name: haku
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    policySetRefs:
+      - name: basic
+      - name: inference-experiments
+      - name: k8s-account-shared-diagnostics
+      - name: finance-agent-haku
+      - name: haku-gitlab
+      - name: packages
+      - name: google-readonly
+      - name: activitywatch-read
+      - name: aiquota-read
+      - name: haku-mailbox
+      - name: plaid-postgres-read
+      - name: postscanmail-read
+      - name: github-clone
+      - name: github-agentydragon-agent
+      - name: github-actions-logs
+      - name: github-reads
+      - name: github-identity-reads
+      - name: sandbox-self
+      - name: home-assistant-reads
+      - name: gmail-reads
+      - name: google-calendar-reads
+      - name: tana-reads
+      - name: grocy-sf-reads
+      - name: ssh-reads
+      - name: kubernetes-inspection-reads
+      - name: ducktape-pr-failed-jobs
+      - name: cluster-diagnostics
+      - name: coinbase
+      - name: ovh-billing
+      - name: k8s-account-haku
+    subject:
+      identity:
+        name: haku
+  referencePolicies:
+    identity:
+      resolve: Always
+    policySets:
+      activitywatch-read:
+        resolve: Always
+      aiquota-read:
+        resolve: Always
+      basic:
+        resolve: Always
+      cluster-diagnostics:
+        resolve: Always
+      coinbase:
+        resolve: Always
+      ducktape-pr-failed-jobs:
+        resolve: Always
+      finance-agent-haku:
+        resolve: Always
+      github-actions-logs:
+        resolve: Always
+      github-agentydragon-agent:
+        resolve: Always
+      github-clone:
+        resolve: Always
+      github-identity-reads:
+        resolve: Always
+      github-reads:
+        resolve: Always
+      gmail-reads:
+        resolve: Always
+      google-calendar-reads:
+        resolve: Always
+      google-readonly:
+        resolve: Always
+      grocy-sf-reads:
+        resolve: Always
+      haku-gitlab:
+        resolve: Always
+      haku-mailbox:
+        resolve: Always
+      home-assistant-reads:
+        resolve: Always
+      inference-experiments:
+        resolve: Always
+      k8s-account-haku:
+        resolve: Always
+      k8s-account-shared-diagnostics:
+        resolve: Always
+      kubernetes-inspection-reads:
+        resolve: Always
+      ovh-billing:
+        resolve: Always
+      packages:
+        resolve: Always
+      plaid-postgres-read:
+        resolve: Always
+      postscanmail-read:
+        resolve: Always
+      sandbox-self:
+        resolve: Always
+      ssh-reads:
+        resolve: Always
+      tana-reads:
+        resolve: Always
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: Identity
+metadata:
+  name: finance-agent
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    description: Agents launched from the finance-agent preset.
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicyBinding
+metadata:
+  name: finance-agent
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    policySetRefs:
+      - name: basic
+      - name: inference-experiments
+      - name: k8s-account-shared-diagnostics
+      - name: packages
+      - name: aiquota-read
+      - name: finance-agent-agentplane
+      - name: health-insurance-finance-agent
+      - name: plaid-postgres-read
+      - name: github-agentydragon-agent
+      - name: github-clone
+      - name: github-actions-logs
+      - name: buildbuddy
+      - name: common-github-read
+      - name: github-identity-reads
+      - name: ssh-reads
+      - name: gaffer-private-branch-and-pr-creation
+      - name: cluster-diagnostics
+      - name: coinbase
+      - name: ovh-billing
+      - name: k8s-account-finance-agent
+      - name: ducktape-pr-failed-jobs
+    subject:
+      identity:
+        name: finance-agent
+  referencePolicies:
+    identity:
+      resolve: Always
+    policySets:
+      aiquota-read:
+        resolve: Always
+      basic:
+        resolve: Always
+      buildbuddy:
+        resolve: Always
+      cluster-diagnostics:
+        resolve: Always
+      coinbase:
+        resolve: Always
+      common-github-read:
+        resolve: Always
+      ducktape-pr-failed-jobs:
+        resolve: Always
+      finance-agent-agentplane:
+        resolve: Always
+      gaffer-private-branch-and-pr-creation:
+        resolve: Always
+      github-actions-logs:
+        resolve: Always
+      github-agentydragon-agent:
+        resolve: Always
+      github-clone:
+        resolve: Always
+      github-identity-reads:
+        resolve: Always
+      health-insurance-finance-agent:
+        resolve: Always
+      inference-experiments:
+        resolve: Always
+      k8s-account-finance-agent:
+        resolve: Always
+      k8s-account-shared-diagnostics:
+        resolve: Always
+      ovh-billing:
+        resolve: Always
+      packages:
+        resolve: Always
+      plaid-postgres-read:
+        resolve: Always
+      ssh-reads:
         resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
