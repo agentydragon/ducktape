@@ -55,14 +55,13 @@ jobs:
         run: |
           set -euo pipefail
           binary="$RUNNER_TEMP/bb-5.0.518-6f32c59-linux-amd64"
-          content_sha=$(python3 devinfra/ci/release_content_hash.py "$binary")
-          tag="release/bb-unreleased/sha256-${content_sha:0:12}"
+          tag=$(python3 devinfra/ci/release_content_hash.py --package bb-unreleased "$binary")
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "unchanged (release $tag exists), skipping"
             exit 0
           fi
           gh release create "$tag" "$binary" \
-            --title "bb-unreleased (${content_sha:0:12})" \
+            --title "$tag" \
             --notes "bb CLI at buildbuddy master 6f32c59 (includes #14097, the log-stream reset fix). Built from third_party/bb by bb-unreleased.yml." \
             --target "$GITHUB_SHA" \
             --latest=false
