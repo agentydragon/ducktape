@@ -269,16 +269,16 @@ def unprofiled_session_rule() -> PolicySetSpecForProviderGrants:
     """Auto-approve these unprofiled Actions at the caller's verified Identity."""
     return AutoApproveIf.exact_actions(
         actions={
-            "environments": ["get", "list", "resume"],
-            "history": ["get_session_summary", "list_session_turns", "read_session_events", "wait_for_turn"],
+            "environments": ["GetEnvironment", "ListEnvironments", "ResumeEnvironment"],
+            "history": ["GetSessionSummary", "ListSessionTurns", "ReadSessionEvents", "wait_for_turn"],
             "sessions": [
-                "cancel_dispatch",
-                "create",
-                "get_dispatch",
-                "get_session",
-                "interrupt_turn",
-                "list_sessions",
-                "submit_input",
+                "CancelDispatch",
+                "CreateSession",
+                "GetDispatch",
+                "GetSession",
+                "InterruptTurn",
+                "ListSessions",
+                "SubmitInput",
             ],
         }
     )

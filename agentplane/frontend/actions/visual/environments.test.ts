@@ -2,7 +2,7 @@ import { presentations } from "./presentation_cases";
 
 presentations("environments", [
   {
-    name: "list",
+    name: "ListEnvironments",
     scopedRead: true,
     compact: ["Up to 12 environments"],
     arguments: { limit: 12 },
@@ -20,7 +20,7 @@ presentations("environments", [
     compactCardExpands: false,
   },
   {
-    name: "get",
+    name: "GetEnvironment",
     scopedRead: true,
     compact: ["UID environment-1"],
     arguments: { environment_uid: "environment-1" },
@@ -36,7 +36,7 @@ presentations("environments", [
     compactCardExpands: false,
   },
   {
-    name: "resume",
+    name: "ResumeEnvironment",
     arguments: { environment_uid: "environment-1", resume_token: "recorded-token" },
     result: { environment_uid: "environment-1", outcome: "RESUME_OUTCOME_REQUESTED" },
     resultText: "Resume requested",

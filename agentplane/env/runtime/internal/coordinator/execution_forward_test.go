@@ -77,7 +77,7 @@ func (h *directExecutionTestClient) open(ctx context.Context, sessionID, request
 
 func (h *directExecutionTestClient) scope(sessionID string) *executorpb.ExecutionScope {
 	return &executorpb.ExecutionScope{
-		Destination: &identitypb.SandboxDestination{
+		Destination: &identitypb.EnvironmentDestination{
 			Target: &identitypb.EnvironmentTarget{Uid: h.identity.GetUid()},
 		},
 		ExpectedIncarnationUid: h.incarnation,

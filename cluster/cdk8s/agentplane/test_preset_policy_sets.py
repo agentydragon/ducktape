@@ -127,7 +127,7 @@ def test_threads_adds_guidance_to_the_full_ducktape_workspace() -> None:
     threads = cfg.session_presets[environment_preset_named(cfg, "public-coder-threads").session_preset]
     assert threads.setup_script == ducktape.setup_script
     assert threads.instructions.startswith(ducktape.instructions)
-    assert "threads__post_message" in threads.instructions.removeprefix(ducktape.instructions)
+    assert "threads__PostThreadMessage" in threads.instructions.removeprefix(ducktape.instructions)
 
 
 def test_haku_and_claude_account_policy_order(staging_manifests: list[dict[str, Any]]) -> None:

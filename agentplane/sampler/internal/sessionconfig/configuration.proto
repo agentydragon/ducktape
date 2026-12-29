@@ -9,7 +9,7 @@ import "agentplane/proto/identity.proto";
 message Configuration {
   string session_id = 1;
   agentplane.proto.SessionSpec spec = 2;
-  agentplane.proto.SandboxDestination executor = 3;
+  agentplane.proto.EnvironmentDestination executor = 3;
   string expected_incarnation_uid = 4;
   optional string setup_script = 5;
   reserved 6;

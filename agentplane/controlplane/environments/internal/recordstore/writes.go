@@ -74,7 +74,7 @@ func (s *Store) create(ctx context.Context, environment *environmentapi.Environm
 			return err
 		}
 		identityName, identityUID := identityColumns(created)
-		created.Revision, err = q.InsertSandbox(ctx, sqlcdb.InsertSandboxParams{
+		created.Revision, err = q.InsertEnvironment(ctx, sqlcdb.InsertEnvironmentParams{
 			UID:          string(created.UID),
 			Namespace:    created.Namespace,
 			Name:         created.Name,
@@ -145,7 +145,7 @@ func (s *Store) Remove(ctx context.Context, environment *environmentapi.Environm
 		if current.DeletionTimestamp == nil {
 			return fmt.Errorf("remove Environment %s/%s: %w", current.Namespace, current.Name, ErrNotDeleting)
 		}
-		if err := q.DeleteSandbox(ctx, string(current.UID)); err != nil {
+		if err := q.DeleteEnvironment(ctx, string(current.UID)); err != nil {
 			return err
 		}
 		return postgres.Notify(ctx, tx, Channel, key(current.Namespace, current.Name))
@@ -198,7 +198,7 @@ func (s *Store) write(
 			next.Generation++
 		}
 		identityName, identityUID := identityColumns(next)
-		next.Revision, err = q.UpdateSandbox(ctx, identityName, identityUID, string(next.UID))
+		next.Revision, err = q.UpdateEnvironment(ctx, identityName, identityUID, string(next.UID))
 		if err != nil {
 			return err
 		}
@@ -214,7 +214,7 @@ func (s *Store) write(
 // is the incarnation and resource version environment was read at.
 func (s *Store) lockRead(ctx context.Context, q *sqlcdb.Queries, environment *environmentapi.Environment) (*environmentapi.Environment, time.Time, error) {
 	name := environment.Key()
-	now, err := q.LockSandbox(ctx, name.Namespace, name.Name)
+	now, err := q.LockEnvironment(ctx, name.Namespace, name.Name)
 
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, now, ErrNotFound

@@ -213,5 +213,5 @@ func record(environment *environmentapi.Environment) ([]byte, error) {
 
 // TryEnvironmentLock serializes control-plane writes to one Environment for the transaction.
 func TryEnvironmentLock(ctx context.Context, tx *sql.Tx, namespace, name string) (bool, error) {
-	return sqlcdb.New(tx).TrySandboxLock(ctx, WriterKey(namespace, name))
+	return sqlcdb.New(tx).TryEnvironmentLock(ctx, WriterKey(namespace, name))
 }

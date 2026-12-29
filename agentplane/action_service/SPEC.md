@@ -75,7 +75,9 @@ accepts the stable hard ceilings (3600 seconds and 1,000,000 bytes), then clips 
 deployment maxima. This lets an already-admitted request execute across a settings change that
 lowers those maxima. Both profiles derive from the same typed input contract.
 
-Go and Python Sandbox Action names are generated from a shared JSON Schema enum. Externally
+Reflected service Actions use their exact protobuf RPC method names as canonical discovery and
+policy names. A former annotation name or derived snake-case name remains an accepted alias during
+the compatibility rollout. Go and Python Sandbox Action names are generated from a shared JSON Schema enum. Externally
 supplied MCP schemas and policy-authored argument schemas retain their own JSON Schema contracts.
 The Action Service compiles `pattern` and `patternProperties` in Unicode-aware ECMAScript mode.
 An MCP tool whose input schema is a JSON object but cannot be compiled remains available with an
@@ -476,7 +478,7 @@ the lease, the worker rejects a missing Action, a changed method, a switch betwe
 and unary handlers, or an authority no longer supported. This pins the method, not a schema
 revision. Drain older unary requests before upgrading: they lack the required method pin.
 
-`environments/list` and `environments/get` return the current snapshot immediately. Caller Identity
+`environments/ListEnvironments` and `environments/GetEnvironment` return the current snapshot immediately. Caller Identity
 inventory contains only Environments bound to that exact live Identity. A service profile can return
 the namespace inventory when the Environment Service grants Actions that read. Both paths scope
 pagination to the selected authority. Explicit resume uses the exact target and a fresh resume
@@ -486,7 +488,7 @@ grant. Automatic wake follows the separate wake-on-send policy. The `sessions` g
 exposes creation, input submission with caller-minted command IDs, input-delivery and History
 observation, cancellation by command ID before possible forwarding,
 interruption of the exact observed turn, retained Dispatcher Session and History-summary reads, and
-paginated retained turns with explicit coverage and source errors. For `sessions/create`, both
+paginated retained turns with explicit coverage and source errors. For `sessions/CreateSession`, both
 execution modes require an explicit `identity.uid`, including for self. Caller execution requires
 `create` on the Identity and `bind_session` on the Environment specified in `spec.placement`.
 Dispatcher checks the exact Environment and execution
@@ -495,7 +497,7 @@ unavailable and require no live Environment lookup. Session creation leaves the 
 the first task separately. `spec.instructions` supplies an additive standing brief. These
 Actions operate on existing Environments under existing grants.
 
-`environments/create` and `environments/delete` forward one Environment Service RPC each.
+`environments/CreateEnvironment` and `environments/DeleteEnvironment` forward one Environment Service RPC each.
 Create names an existing acting Identity and a
 [typed spec](../controlplane/environments/internal/service/SPEC.md#environment-specs) with its Volumes. It does not create an Identity, assign policies or grant the caller
 access. The app's preset label is not an Action argument.
@@ -508,9 +510,9 @@ It does not suspend the Environment or delete its Identity or Volumes.
 Storage Actions use the same profile selection as other `environments` Actions. Without
 a configured allowlist, they delegate to the recorded caller Identity.
 The Environment Service checks the selected principal's grants on every call.
-Use the pool UID returned by `list_storage_pools` or `get_storage_pool` (by name) for
-`create_volume`. The other Volume Actions are `get_volume`, `list_volumes` and
-`delete_volume`. Each list accepts the previous page's `next_after_uid` as `after_uid`.
+Use the pool UID returned by `ListStoragePools` or `GetStoragePool` (by name) for
+`CreateVolume`. The other Volume Actions are `GetVolume`, `ListVolumes` and
+`DeleteVolume`. Each list accepts the previous page's `next_after_uid` as `after_uid`.
 These Actions grant no streaming, pool mutation or attachment capability.
 
 Review a creation as a single request with a caller-minted UUID, immutable pool UID, purpose,
@@ -534,7 +536,7 @@ by UID and retry creation with the identical request. A fresh UID allocates anot
 Deletion targets one UID and destroys its backing data. Check that same UID if deletion
 remains unconfirmed.
 
-MCP Edge names direct tools `<group>__<action>` (for example `sessions__submit_input`) while the
+MCP Edge names direct tools `<group>__<action>` (for example `sessions__SubmitInput`) while the
 Action catalog retains the reviewed group/action pair. Successful output is structured JSON from
 the owning protobuf or typed Session projection. Source-specific partial and unavailable facts stay
 explicit.

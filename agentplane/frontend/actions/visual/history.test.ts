@@ -2,14 +2,14 @@ import { presentations } from "./presentation_cases";
 
 presentations("history", [
   {
-    name: "read_session_events",
+    name: "ReadSessionEvents",
     arguments: { session_id: "81000000-0000-4000-8000-000000000001", after_cursor: "12", limit: 50 },
     result: { entries: [], last_cursor: "12" },
     resultText: "Returned 0 events",
     compactCardExpands: false,
   },
   {
-    name: "list_session_turns",
+    name: "ListSessionTurns",
     scopedRead: true,
     compact: ["81000000-0000-4000-8000-000000000001", "Up to 20 turns before turn turn-9"],
     arguments: { session_id: "81000000-0000-4000-8000-000000000001", limit: 20, before_turn_id: "turn-9" },
@@ -37,7 +37,7 @@ presentations("history", [
     compactCardExpands: false,
   },
   {
-    name: "get_session_summary",
+    name: "GetSessionSummary",
     arguments: { session_id: "81000000-0000-4000-8000-000000000001" },
     result: {
       summary: {

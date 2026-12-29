@@ -345,7 +345,7 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 	const ns = "child-ssa"
 	f := startController(t, ns)
 	ctx, mgr, r, objects, policy, rows := f.ctx, f.mgr, f.reconciler, f.objects, f.policy, f.rows
-	key := types.NamespacedName{Namespace: ns, Name: "sandbox"}
+	key := types.NamespacedName{Namespace: ns, Name: "environment"}
 	// The helper returns once the view holds the Identity, so the Environment below never waits on a change signal.
 	agent := policy.CreateIdentityAndWait(t, "integration-agent")
 	acting := &environmentapi.IdentityRef{Name: agent.Name, UID: agent.UID}

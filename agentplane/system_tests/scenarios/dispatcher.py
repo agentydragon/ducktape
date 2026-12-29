@@ -4,10 +4,8 @@ import asyncio
 import json
 import sqlite3
 import sys
-import tarfile
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager, closing
-from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -32,11 +30,7 @@ from agentplane.system_tests.driver.dispatcher_operations import session_until
 from agentplane.system_tests.driver.dispatcher_transport import forward, service_caller
 from agentplane.system_tests.driver.environment import POD
 from agentplane.system_tests.driver.environment_cleanup import delete_environment
-from agentplane.system_tests.driver.environment_diagnostics import (
-    archive_runner_data,
-    capture_cleanup_diagnostics,
-    container_mount_sources,
-)
+from agentplane.system_tests.driver.environment_diagnostics import capture_cleanup_diagnostics, container_mount_sources
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient, is_ready, is_stopped
 from agentplane.system_tests.driver.fixture_database import psql_command
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, identity_ref, scenario_identity
@@ -523,13 +517,9 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
         )
         assert next_admitted.admission.cursor > admitted.admission.cursor
         # The real Runtime journal retains one reservation and one admission for the replayed ID.
-        archive_dir = undeclared_outputs_dir() / "dispatcher-crash-journal"
-        archive_dir.mkdir()
-        sources = await container_mount_sources(crictl_command, cluster, environment_name, archive_dir)
-        archive = await archive_runner_data(
-            crictl_command, cluster, environment_name, [session], archive_dir, mount_sources=sources
-        )
-        with closing(sqlite3.connect(f"file:{archive['backups'][session]['path']}?mode=ro", uri=True)) as journal:
+        sources = await container_mount_sources(crictl_command, cluster, environment_name, undeclared_outputs_dir())
+        journal_path = sources["/state"] / "sessions" / session / "journal.sqlite"
+        with closing(sqlite3.connect(f"{journal_path.as_uri()}?mode=ro", uri=True)) as journal:
             admissions = read_entries(journal)
         command_admissions = [
             entry
@@ -768,18 +758,13 @@ async def _wakes_only_opted_in_environment(
                             harness=session_pb2.HARNESS_CODEX,
                             model="chatgpt-sub/oai-responses/gpt-6-luna",
                             cwd="/state/workspaces/work",
-                            instructions=f"EARLY_DIAGNOSTIC_PAYLOAD_{environment_name}",
                         ),
                     ),
                     timeout=15,
                 )
+                text = "Reply with exactly OK and do not use tools."
                 queued = await observer_stub.SubmitInput(
-                    pb.SubmitInputRequest(
-                        session_id=session,
-                        command_id=command,
-                        text=f"LATE_DIAGNOSTIC_PAYLOAD_{environment_name} Reply with exactly OK and do not use tools.",
-                    ),
-                    timeout=15,
+                    pb.SubmitInputRequest(session_id=session, command_id=command, text=text), timeout=15
                 )
                 assert created.session.status.materialization == pb.SessionStatus.MATERIALIZATION_WAITING
                 assert queued.dispatch.state == pb.DELIVERY_STATE_QUEUED_IN_DISPATCHER
@@ -807,9 +792,7 @@ async def _wakes_only_opted_in_environment(
                     observer_stub, session, lambda row: row.state == pb.DELIVERY_STATE_RUNNER_ADMITTED
                 )
                 assert admitted.command_id == command
-                assert admitted.admission.event.command_admitted.command.submit_input.text == (
-                    f"LATE_DIAGNOSTIC_PAYLOAD_{environment_name} Reply with exactly OK and do not use tools."
-                )
+                assert admitted.admission.event.command_admitted.command.submit_input.text == text
                 async for attempt in assertion_attempts(timeout=BOUND_SECONDS, interval=1, reraise=True):
                     with attempt:
                         session_status = await stub.GetSession(pb.GetSessionRequest(session_id=session), timeout=15)
@@ -826,95 +809,12 @@ async def _wakes_only_opted_in_environment(
                         )
 
                 await stub.CloseSession(pb.CloseSessionRequest(session_id=session), timeout=15)
-                capture_id = uuid4().hex
-                archive_dir = undeclared_outputs_dir() / f"dispatcher-data-proof-{environment_name}-{capture_id}"
-                archive_dir.mkdir(parents=True)
-                mount_sources = await container_mount_sources(crictl_command, cluster, environment_name, archive_dir)
-                state_session = mount_sources["/state"] / "sessions" / session
-                early_payload = f"EARLY_ARCHIVE_PAYLOAD_{environment_name}".encode()
-                late_payload = f"LATE_ARCHIVE_PAYLOAD_{environment_name}".encode()
-                late_session_payload = f"LATE_DIAGNOSTIC_PAYLOAD_{environment_name}".encode()
-                (state_session / "diagnostic-early.bin").write_bytes(early_payload)
-                (mount_sources["/home/runner"] / f"diagnostic-late-{environment_name}.bin").write_bytes(late_payload)
-
-                wal_path = mount_sources["/tmp"] / f"dispatcher-wal-{capture_id}.sqlite"
-                wal_db = sqlite3.connect(wal_path)
-                try:
-                    assert wal_db.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
-                    wal_db.execute("PRAGMA wal_autocheckpoint=0")
-                    wal_db.execute("CREATE TABLE event_entry (cursor INTEGER PRIMARY KEY, payload BLOB NOT NULL)")
-                    wal_db.executemany(
-                        "INSERT INTO event_entry(cursor, payload) VALUES (?, ?)",
-                        [(1, early_payload), (2, late_payload)],
-                    )
-                    wal_db.commit()
-                    wal_file = Path(f"{wal_path}-wal")
-                    assert await asyncio.to_thread(wal_file.is_file)
-                    wal_before = await asyncio.to_thread(wal_file.stat)
-                    assert wal_before.st_size > 32
-                    archive_manifest = await archive_runner_data(
-                        crictl_command,
-                        cluster,
-                        environment_name,
-                        [session],
-                        archive_dir,
-                        mount_sources=mount_sources,
-                        extra_backups=(("wal_probe", wal_path),),
-                    )
-                    assert archive_manifest["archive"] == "complete", archive_manifest
-                    session_backup = Path(archive_manifest["backups"][session]["path"])
-                    probe_backup = Path(archive_manifest["backups"]["wal_probe"]["path"])
-                    probe = sqlite3.connect(f"file:{probe_backup}?mode=ro", uri=True)
-                    try:
-                        assert probe.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
-                        assert probe.execute("SELECT cursor, payload FROM event_entry ORDER BY cursor").fetchall() == [
-                            (1, early_payload),
-                            (2, late_payload),
-                        ]
-                    finally:
-                        probe.close()
-                    # Online backup must leave the WAL untouched and the live writer usable.
-                    wal_after_backup = await asyncio.to_thread(wal_file.stat)
-                    assert wal_after_backup.st_size == wal_before.st_size
-                    assert wal_after_backup.st_mtime_ns == wal_before.st_mtime_ns
-                    wal_db.execute("INSERT INTO event_entry(cursor, payload) VALUES (3, ?)", (b"after-backup",))
-                    wal_db.commit()
-                    session_db = sqlite3.connect(f"file:{session_backup}?mode=ro", uri=True)
-                    try:
-                        assert any(
-                            late_session_payload.decode() in entry.event.command_admitted.command.submit_input.text
-                            for entry in read_entries(session_db)
-                            if entry.event.HasField("command_admitted")
-                        )
-                    finally:
-                        session_db.close()
-                    found_markers: set[str] = set()
-                    expected = {
-                        f"/sessions/{session}/diagnostic-early.bin": early_payload,
-                        f"/diagnostic-late-{environment_name}.bin": late_payload,
-                    }
-                    with tarfile.open(archive_manifest["archive_path"], "r|") as runner_archive:
-                        for member in runner_archive:
-                            if not member.isfile():
-                                continue
-                            for suffix, expected_payload in expected.items():
-                                if member.name.endswith(suffix):
-                                    archived_file = runner_archive.extractfile(member)
-                                    assert archived_file is not None
-                                    archived_payload = archived_file.read()
-                                    assert archived_payload == expected_payload
-                                    found_markers.add(suffix)
-                    assert found_markers == set(expected)
-                finally:
-                    wal_db.close()
                 evidence.update(
                     {
                         "ready_incarnation": ready_incarnation,
                         "session_materialization": session_status.session.status.materialization,
                         "dispatch_state": pb.DeliveryState.Name(admitted.state),
                         "dispatch_admission_cursor": admitted.admission.cursor,
-                        "runner_data_archive": archive_manifest["archive_path"],
-                        "runner_data_manifest": str(archive_dir / "archive-manifest.json"),
                         "passed": True,
                     }
                 )

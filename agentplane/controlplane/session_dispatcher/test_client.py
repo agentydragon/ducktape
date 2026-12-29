@@ -7,7 +7,7 @@ from agentplane.controlplane.environments.testing.environmentcluster.kubernetes 
 from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient
 from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.grpc.calls import ServiceError
-from agentplane.proto.identity_pb2 import SandboxDestination
+from agentplane.proto.identity_pb2 import EnvironmentDestination
 
 # gazelle:include_dep @pypi//protobuf
 # gazelle:include_dep //agentplane/controlplane/session_dispatcher:runner_client_fixtures
@@ -27,7 +27,7 @@ async def test_runner_client_routes_with_complete_environment_identity(
         await environment_control.list_sessions(environment.destination, expected_incarnation_uid="previous-workload")
     assert wrong_workload.value.code.name == "ABORTED"
 
-    stale = SandboxDestination()
+    stale = EnvironmentDestination()
     stale.CopyFrom(environment.destination)
     stale.target.uid = "stale-environment-incarnation"
     with pytest.raises(ServiceError) as rejected:

@@ -118,7 +118,7 @@ func (f *Failure) Error() string {
 		}
 		return message + "; the request was not retried"
 	case FailureScopeUnavailable:
-		return "cannot fence execution because the retained scope has no incarnation or Sandbox UID"
+		return "cannot fence execution because the retained scope has no incarnation or Environment UID"
 	case FailureIncarnationFence:
 		if f.RemoteOutcome == Unknown {
 			return fmt.Sprintf("execution incarnation fence rejected %s; the existing process outcome is unknown and was not replayed; current authorized incarnation UID is %s", f.Method, f.CurrentIncarnationUID)
@@ -129,7 +129,7 @@ func (f *Failure) Error() string {
 	case FailureRejected:
 		return fmt.Sprintf("exec-server rejected %s (%d): %s", f.Method, f.RejectionCode, f.RejectionMessage)
 	case FailureIncarnationReplaced:
-		return "execution Sandbox changed incarnation; old execution handles were abandoned and a fresh session was opened. The requested operation was not dispatched"
+		return "execution Environment changed incarnation; old execution handles were abandoned and a fresh session was opened. The requested operation was not dispatched"
 	case FailureSessionReplaced:
 		return fmt.Sprintf("retained exec-server session %q was definitively lost; its process handles were abandoned and a fresh session was opened. The requested operation was not dispatched and must not be retried automatically", f.ExecutionSessionID)
 	}

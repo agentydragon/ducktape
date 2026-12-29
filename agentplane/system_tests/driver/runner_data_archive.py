@@ -1,6 +1,7 @@
 """Archive a runner's writable mounts and make consistent SQLite backups for private test artifacts."""
 
 import json
+import re
 import sqlite3
 import sys
 import tarfile
@@ -66,6 +67,9 @@ def _add_tree(output: tarfile.TarFile, source: Path, arcname: str, excluded: set
         output.addfile(member)
     if member.isdir():
         for child in sorted(source.iterdir()):
+            # Codex can rename or discard its staging files while we collect diagnostics.
+            if arcname == "state/codex" and re.fullmatch(r"\.tmp[0-9a-zA-Z]{6}", child.name):
+                continue
             _add_tree(output, child, f"{arcname}/{child.name}", excluded, backup_dir)
 
 

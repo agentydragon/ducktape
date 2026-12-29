@@ -1214,7 +1214,7 @@ func TestReconcileProcessWaitsForSameSessionAcrossGatewayOutage(t *testing.T) {
 		t.Fatalf("expected generic and structured resume refusals followed by one resume: %+v", resumes)
 	}
 	for _, resume := range resumes {
-		if resume.GetResumeSessionId() != "retained-executor" || resume.Scope.GetExpectedIncarnationUid() != "original" || resume.Scope.GetDestination().GetTarget().GetUid() != "sandbox-uid" {
+		if resume.GetResumeSessionId() != "retained-executor" || resume.Scope.GetExpectedIncarnationUid() != "original" || resume.Scope.GetDestination().GetTarget().GetUid() != "environment-uid" {
 			t.Fatalf("resume changed native session or identity: %+v", resume)
 		}
 	}

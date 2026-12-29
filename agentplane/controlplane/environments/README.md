@@ -209,9 +209,8 @@ may need intermediate binaries.
   locks in a new migration. Before [typed-only writes](migrations/00027_typed_writes.sql),
   require compatible readers. Before [Goose 28](migrations/00028_drop_environment_object.sql),
   require every reader and writer to work without `sandbox_record.object`, including rollback images.
-- **Templates.** Require readers of `template_fields` before [Goose 30](migrations/00030_template_writes.sql).
-  Require typed writers before [Goose 31](migrations/00031_drop_template_spec.sql)
-  drops `environment_template.spec` and the import trigger.
+- **Templates.** Before [Goose 42](migrations/00042_drop_environment_templates.sql) drops their tables and
+  columns, require every replica, including rollback images, to work without them.
 
 Check Runtime observations separately. An old condition cannot establish current readiness.
 
@@ -259,7 +258,7 @@ KubeVirt objects stay informer reads. A replica is not ready while that connecti
 
 ## Reconciliation and handoff
 
-Each [controller](internal/controller/ownership.go) claims Environments individually in [PostgreSQL](internal/recordstore/ownership.go). Successful passes schedule renewal within one third of `sandbox_ownership_duration`. A clean drain expires the process's claims and wakes peers. After a crash a peer can take over at expiry, advancing the Environment version. Adding replicas leaves live claims in place. Check owner, Environment UID, Runtime incarnation, create, suspend and wake on handoff. [Mixed-version checks](../README.md#rollout-with-active-sessions).
+Each [controller](internal/controller/ownership.go) claims Environments individually in [PostgreSQL](internal/recordstore/ownership.go). Successful passes schedule renewal within one third of `environment_ownership_duration`. A clean drain expires the process's claims and wakes peers. After a crash a peer can take over at expiry, advancing the Environment version. Adding replicas leaves live claims in place. Check owner, Environment UID, Runtime incarnation, create, suspend and wake on handoff. [Mixed-version checks](../README.md#rollout-with-active-sessions).
 
 Each replica uses half the record
 pool limit (at least one worker) and a separate pool of that size plus one for

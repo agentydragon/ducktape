@@ -35,7 +35,7 @@ reading Session rows, and slow sends are bounded by the RPC timeout.
 `HarnessHost.CreateSession` binds a canonical public Session UUID
 to a `SessionSpec` whose placement is `central_sampler_v1` with one `executor_environment_uid`.
 The authenticated caller’s exact service SPIFFE ID is its owner key. The sampler builds its fixed
-`SandboxDestination` from the placement's executor UID. Retained configurations
+`EnvironmentDestination` from the placement's executor UID. Retained configurations
 can carry an executor name, a legacy namespace and a matching owner. A retry compares the exact Environment and all
 other admission fields without rewriting that original destination or its History journal pin.
 The public creation request carries no executor destination or expected incarnation.
@@ -48,7 +48,7 @@ existing executor and incarnation binding through a separate, wire-compatible st
 message. Older readers need UID placement support before new writers are enabled. Creation retries compare
 immutable configuration,
 independently of changes to the stored incarnation. History announcements carry the derived
-`SandboxDestination` and repeat the placement equality check. The
+`EnvironmentDestination` and repeat the placement equality check. The
 Dispatcher requires and supplies the complete execution Identity named by the executor's Environment,
 retaining it in the immutable configuration across retries and restarts. The authenticated sampler
 actor remains the journal producer identity and is retained separately by History. Deployed History and
@@ -640,10 +640,10 @@ JavaScript instead of failing the Session, as do exec-server rejections, which h
 `exec_command` also accepts optional `expected_incarnation_uid`, supplied from authorized
 environment/scope inspection when the caller needs a per-call fence. The sampler carries that UID
 on session admission and each execution operation, so a stale value is rejected before workspace
-or command dispatch. A same-Sandbox incarnation change is adopted only after a fresh authenticated
+or command dispatch. A same-Environment incarnation change is adopted only after a fresh authenticated
 session open succeeds; old process and file handles are retired before the new binding can prepare
 the workspace. The structured rejection returns the current UID only after the target has been
-authorized. Omitting the argument preserves the existing verified same-Sandbox adoption behavior.
+authorized. Omitting the argument preserves the existing verified same-Environment adoption behavior.
 This UID fences the Gateway-visible execution incarnation; it does not detect an executor-container
 restart inside the same Pod, and native process/file handles remain bound to their original
 execution session.
@@ -956,7 +956,7 @@ The continuation cannot access prior `store()` / `load()` values or live-cell ha
 memory may remain inaccessible until that host exits. Operator recovery never retries an uncertain
 executor operation or the provider request it explicitly abandoned. An optional operator-supplied `replacement_incarnation_uid` rebinds only the
 incarnation of the same Environment, clears retained native-session identity, and records old/new UIDs
-after old handles are abandoned. Ordinary same-Sandbox incarnation changes can also rebind automatically at initialization as described
+after old handles are abandoned. Ordinary same-Environment incarnation changes can also rebind automatically at initialization as described
 above; this operator path remains for a blocked Session. See [blocked Session recovery](docs/blocked_session_recovery.md).
 
 The sampler uses one generated typed `Executor` client for direct local-test and Gateway targets.
@@ -1088,7 +1088,7 @@ per Session, exponential, and reset by progress. Caught-up
 archives retain no streams or tasks. History unavailability delays display while the sampler
 retains its outbox.
 
-Public Session ID is the inference correlation key. Executor Sandbox/incarnation are distinct
+Public Session ID is the inference correlation key. Executor Environment/incarnation are distinct
 metadata. Explicitly trusted LLM ingress callers may claim a canonical Session UUID for Langfuse,
 and a Session executing as an Identity is attributed to that Identity through the delegated call
 (§ Identity and admission); arbitrary workload identity metadata remains rejected/stripped.

@@ -7,7 +7,7 @@ const changeSettings = {
   async checkPending(pending, example) {
     await expect(pending).toContainText(EXAMPLE_ENVIRONMENT.name);
     await expect(pending).toContainText(`Sandbox UID ${EXAMPLE_ENVIRONMENT.uid}`);
-    if (example.name === "change_model") {
+    if (example.name === "ChangeModel") {
       await expect(pending).toContainText(`Use ${example.arguments.model} for future turns`);
     } else {
       await expect(pending).toContainText(`Set reasoning effort to ${example.arguments.effort} for future turns`);
@@ -26,7 +26,7 @@ const changeSettings = {
 
 presentations("sessions", [
   {
-    name: "create",
+    name: "CreateSession",
     arguments: {
       identity: { uid: "example-identity" },
       session_id: "81000000-0000-4000-8000-000000000001",
@@ -47,7 +47,7 @@ presentations("sessions", [
     resultText: "Session created · Waiting",
   },
   {
-    name: "get_session",
+    name: "GetSession",
     scopedRead: true,
     compact: ["81000000-0000-4000-8000-000000000001"],
     arguments: { session_id: "81000000-0000-4000-8000-000000000001" },
@@ -61,7 +61,7 @@ presentations("sessions", [
     compactCardExpands: false,
   },
   {
-    name: "list_sessions",
+    name: "ListSessions",
     scopedRead: true,
     compact: ["Up to 20 Sessions"],
     async checkReceipt(receipt) {
@@ -74,7 +74,7 @@ presentations("sessions", [
     compactCardExpands: false,
   },
   {
-    name: "get_dispatch",
+    name: "GetDispatch",
     arguments: { command_id: "81000000-0000-4000-8000-000000000002" },
     result: {
       dispatch: {
@@ -87,7 +87,7 @@ presentations("sessions", [
     compactCardExpands: false,
   },
   {
-    name: "submit_input",
+    name: "SubmitInput",
     arguments: {
       target: { name: "review-box", uid: "environment-1" },
       session_id: "81000000-0000-4000-8000-000000000001",
@@ -100,7 +100,7 @@ presentations("sessions", [
     resultText: "Queued for delivery",
   },
   {
-    name: "cancel_dispatch",
+    name: "CancelDispatch",
     arguments: { command_id: "81000000-0000-4000-8000-000000000002" },
     result: {
       dispatch: { session_id: "81000000-0000-4000-8000-000000000001", state: "DELIVERY_STATE_CANCELLED_IN_DISPATCHER" },
@@ -108,7 +108,7 @@ presentations("sessions", [
     resultText: "Cancelled before delivery",
   },
   {
-    name: "interrupt_turn",
+    name: "InterruptTurn",
     arguments: {
       target: { name: "review-box", uid: "environment-1" },
       session_id: "81000000-0000-4000-8000-000000000001",
@@ -121,7 +121,7 @@ presentations("sessions", [
     resultText: "Recorded by the runner",
   },
   {
-    name: "change_model",
+    name: "ChangeModel",
     ...changeSettings,
     arguments: {
       target: { name: "review-box", uid: "environment-1" },
@@ -135,7 +135,7 @@ presentations("sessions", [
     resultText: "Queued for delivery",
   },
   {
-    name: "change_reasoning_effort",
+    name: "ChangeReasoningEffort",
     ...changeSettings,
     arguments: {
       target: { name: "review-box", uid: "environment-1" },

@@ -96,7 +96,11 @@ async def an_identity_drives_a_session_it_was_granted(
         "reasoning_effort": "low",
     }
     opened = await delegator.submit(
-        "sessions", "create", {**session, "spec": spec, "identity": execution}, title="Create a test Session", wait=True
+        "sessions",
+        "CreateSession",
+        {**session, "spec": spec, "identity": execution},
+        title="Create a test Session",
+        wait=True,
     )
     assert opened.state == action_service_pb2.ACTION_STATE_SUCCEEDED, opened
     await _verify_action_replay(delegator, str(opened.id))
@@ -104,7 +108,7 @@ async def an_identity_drives_a_session_it_was_granted(
     command_id = str(uuid4())
     sent = await delegator.submit(
         "sessions",
-        "submit_input",
+        "SubmitInput",
         {**session, "command_id": command_id, "text": "Run the test command."},
         title="Send test input",
         wait=True,
@@ -115,7 +119,7 @@ async def an_identity_drives_a_session_it_was_granted(
     own = await play_cli_turn(
         scripted.model(worker_view.uid, harness),
         *submission(
-            "history", "list_session_turns", {**session, "limit": 1}, title="List a test Session's turns", wait=True
+            "history", "ListSessionTurns", {**session, "limit": 1}, title="List a test Session's turns", wait=True
         ),
     )
     assert own.state == action_service_pb2.ACTION_STATE_SUCCEEDED, own
@@ -135,7 +139,7 @@ async def an_identity_drives_a_session_it_was_granted(
     # The delegator has read the worker's History through its grant. The Gateway integration
     # test checks turn selection and event contents through the CLI for both worker types.
     receipt = await delegator.submit(
-        "sessions", "get_dispatch", {"command_id": command_id}, title="Check input delivery", wait=True
+        "sessions", "GetDispatch", {"command_id": command_id}, title="Check input delivery", wait=True
     )
     assert receipt.state == action_service_pb2.ACTION_STATE_SUCCEEDED, receipt
     dispatch = json_format.MessageToDict(receipt.execution.result)["dispatch"]
@@ -147,7 +151,7 @@ async def an_identity_drives_a_session_it_was_granted(
     async for attempt in exception_attempts(timeout=POLICY_SYNC_SECONDS, interval=1):
         with attempt:
             revoked = await delegator.submit(
-                "history", "get_session_summary", session, title="Check revoked History read", wait=True
+                "history", "GetSessionSummary", session, title="Check revoked History read", wait=True
             )
             assert revoked.state == action_service_pb2.ACTION_STATE_SUCCEEDED, revoked
             assert json_format.MessageToDict(revoked.execution.result).get("rpc_error", {}).get("code") == "NOT_FOUND"

@@ -1,4 +1,4 @@
-"""Retain live Sandbox logs after kubelet or a launcher removes their paths."""
+"""Retain live Environment logs after kubelet or a launcher removes their paths."""
 
 import logging
 import os

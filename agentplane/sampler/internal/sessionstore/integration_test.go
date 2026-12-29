@@ -203,7 +203,7 @@ func samplerAdmissions(t *testing.T) (historical, current *sessionconfig.Configu
 	t.Helper()
 	original := testsupport.SessionConfig("")
 	target := &identitypb.EnvironmentTarget{Namespace: "legacy", Name: "executor", Uid: uuid.NewString()}
-	original.Executor = &identitypb.SandboxDestination{
+	original.Executor = &identitypb.EnvironmentDestination{
 		Target: target, Owner: &identitypb.ServiceAccount{Namespace: target.Namespace, Name: target.Name},
 	}
 	testsupport.FillSessionConfigurationDefaults(original)
@@ -213,7 +213,7 @@ func samplerAdmissions(t *testing.T) (historical, current *sessionconfig.Configu
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !proto.Equal(current.Executor, &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: target.Uid}}) {
+	if !proto.Equal(current.Executor, &identitypb.EnvironmentDestination{Target: &identitypb.EnvironmentTarget{Uid: target.Uid}}) {
 		t.Fatalf("fresh executor = %v, want UID only", current.Executor)
 	}
 	return original, current
@@ -263,7 +263,7 @@ func TestStoreSessionFreezesPlatformGuidanceAndRetainsRawBriefing(t *testing.T) 
 			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: "fixture-executor-uid"}}},
 			Cwd:       "/fixture", Model: "fixture-model", Instructions: briefing,
 		},
-		Executor: &identitypb.SandboxDestination{
+		Executor: &identitypb.EnvironmentDestination{
 			Target: &identitypb.EnvironmentTarget{Uid: "fixture-executor-uid"},
 		},
 		ExecutionIdentity: fixtureExecutionIdentity(),
@@ -358,7 +358,7 @@ func TestStoreSessionWithoutPlatformGuidanceKeepsCallerPromptAcrossActivation(t 
 			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: "fixture-executor-uid"}}},
 			Cwd:       "/fixture", Model: "fixture-model", Instructions: "\n  Fixture raw caller prompt.\n",
 		},
-		Executor: &identitypb.SandboxDestination{
+		Executor: &identitypb.EnvironmentDestination{
 			Target: &identitypb.EnvironmentTarget{Uid: "fixture-executor-uid"},
 		},
 		ExecutionIdentity: fixtureExecutionIdentity(),
@@ -556,8 +556,8 @@ func seedLegacyBlock(t *testing.T, store *Store, session *Session) {
 
 func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 	store := newTestStore(t)
-	executor := &identitypb.SandboxDestination{
-		Target: &identitypb.EnvironmentTarget{Uid: "fixture-sandbox-uid"},
+	executor := &identitypb.EnvironmentDestination{
+		Target: &identitypb.EnvironmentTarget{Uid: "fixture-environment-uid"},
 	}
 	const previousIncarnationUID = "fixture-previous-incarnation"
 	const replacementIncarnationUID = "fixture-replacement-incarnation"
@@ -1541,7 +1541,7 @@ func TestHostSetupRejectsExpiredLease(t *testing.T) {
 	if err := store.SetExecutorSession(ctx, owner, "fixture-replacement", nil); !errors.As(err, new(*LostOwnershipError)) {
 		t.Errorf("set executor session: got %v, want lost ownership", err)
 	}
-	if err := store.BindInitialExecutorSession(ctx, owner, "fixture-sandbox", "fixture-incarnation", "fixture-retained", nil); !errors.As(err, new(*LostOwnershipError)) {
+	if err := store.BindInitialExecutorSession(ctx, owner, "fixture-environment", "fixture-incarnation", "fixture-retained", nil); !errors.As(err, new(*LostOwnershipError)) {
 		t.Errorf("bind executor session: got %v, want lost ownership", err)
 	}
 	if _, err := store.ExecutorSessionToResume(ctx, owner); !errors.As(err, new(*LostOwnershipError)) {
@@ -1607,7 +1607,7 @@ func TestHostSetupUsesOnlyTheOwnedSession(t *testing.T) {
 func TestExecutorRebindQueuesNoticeDuringFrozenCompaction(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	ctx := t.Context()
-	if err := store.BindInitialExecutorSession(ctx, owner, "fixture-sandbox-uid", "fixture-original", "fixture-retained", nil); err != nil {
+	if err := store.BindInitialExecutorSession(ctx, owner, "fixture-environment-uid", "fixture-original", "fixture-retained", nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.PreparedWorkspace(ctx, owner, session.ID); err != nil {
@@ -1641,7 +1641,7 @@ func TestExecutorRebindQueuesNoticeDuringFrozenCompaction(t *testing.T) {
 	if _, err := store.DB().ExecContext(ctx, `UPDATE sampler_conversation SET active_control='[]'::json WHERE id=$1`, owner.ConversationID); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.RebindExecutorIncarnationWithSession(ctx, owner, "fixture-sandbox-uid", "fixture-original", "fixture-replacement", "fixture-opened", nil); err != nil {
+	if err := store.RebindExecutorIncarnationWithSession(ctx, owner, "fixture-environment-uid", "fixture-original", "fixture-replacement", "fixture-opened", nil); err != nil {
 		t.Fatal(err)
 	}
 	var callID, notice, activeID, pendingID string
@@ -2610,8 +2610,8 @@ func TestDescribePreservesSessionConfigurationAndUpdatesModel(t *testing.T) {
 		Cwd: "/fixture", Model: "fixture-model",
 		ReasoningEffort: "high", Instructions: "stored instructions",
 	}
-	executor := &identitypb.SandboxDestination{
-		Target: &identitypb.EnvironmentTarget{Uid: "fixture-sandbox-uid"},
+	executor := &identitypb.EnvironmentDestination{
+		Target: &identitypb.EnvironmentTarget{Uid: "fixture-environment-uid"},
 	}
 	session, err := openStoreSession(t, store, &sessionconfig.Configuration{
 		SessionId: uuid.NewString(), Spec: spec, Executor: executor, ExpectedIncarnationUid: "fixture-incarnation-uid",
@@ -3109,7 +3109,7 @@ func TestPendingInterruptTakesPrecedenceOverSteering(t *testing.T) {
 
 func TestStoreRequiresIdentityForEveryCreateAndDoesNotRewriteSession(t *testing.T) {
 	store := newTestStore(t)
-	target := &identitypb.EnvironmentTarget{Namespace: "fixture", Name: "identity-contract-sandbox", Uid: "identity-contract-sandbox-uid"}
+	target := &identitypb.EnvironmentTarget{Namespace: "fixture", Name: "identity-contract-environment", Uid: "identity-contract-environment-uid"}
 	request := &sessionconfig.Configuration{
 		SessionId: uuid.NewString(),
 		Spec: &sessionpb.SessionSpec{
@@ -3118,7 +3118,7 @@ func TestStoreRequiresIdentityForEveryCreateAndDoesNotRewriteSession(t *testing.
 			}}},
 			Cwd: "/fixture", Model: "fixture-model",
 		},
-		Executor: &identitypb.SandboxDestination{
+		Executor: &identitypb.EnvironmentDestination{
 			Target: &identitypb.EnvironmentTarget{Uid: target.Uid},
 		},
 	}
@@ -3148,7 +3148,7 @@ func TestStoreRequiresIdentityForEveryCreateAndDoesNotRewriteSession(t *testing.
 
 func TestStoreRetryConflictsOnRetiredExecutionPrincipal(t *testing.T) {
 	store := newTestStore(t)
-	target := &identitypb.EnvironmentTarget{Uid: "retired-principal-sandbox-uid"}
+	target := &identitypb.EnvironmentTarget{Uid: "retired-principal-environment-uid"}
 	request := &sessionconfig.Configuration{
 		SessionId: uuid.NewString(),
 		Spec: &sessionpb.SessionSpec{
@@ -3157,7 +3157,7 @@ func TestStoreRetryConflictsOnRetiredExecutionPrincipal(t *testing.T) {
 			}}},
 			Cwd: "/fixture", Model: "fixture-model",
 		},
-		Executor: &identitypb.SandboxDestination{
+		Executor: &identitypb.EnvironmentDestination{
 			Target: target,
 		},
 		ExecutionIdentity: fixtureExecutionIdentity(),
@@ -3252,8 +3252,8 @@ func TestInitialExecutorBindingRetainsHistoryAndCreationIdempotency(t *testing.T
 	owner := claim(t, store, session)
 	defer func() { _ = store.Release(t.Context(), owner) }()
 	environmentUID := request.GetExecutor().GetTarget().GetUid()
-	if err := store.BindInitialExecutorSession(t.Context(), owner, "other-sandbox", "verified-incarnation", "native-session", nil); !errors.Is(err, protocol.ErrPrecondition) {
-		t.Fatalf("foreign Sandbox binding=%v", err)
+	if err := store.BindInitialExecutorSession(t.Context(), owner, "other-environment", "verified-incarnation", "native-session", nil); !errors.Is(err, protocol.ErrPrecondition) {
+		t.Fatalf("foreign Environment binding=%v", err)
 	}
 	if err := store.BindInitialExecutorSession(t.Context(), owner, environmentUID, "verified-incarnation", "native-session", nil); err != nil {
 		t.Fatal(err)
@@ -3399,8 +3399,8 @@ func TestDescribeLegacyCreateSessionConfiguration(t *testing.T) {
 	id := uuid.NewString()
 	identity := fixtureExecutionIdentity()
 	spec := &sessionpb.SessionSpec{Cwd: "/legacy", Model: "test-model"}
-	destination := &identitypb.SandboxDestination{
-		Target: &identitypb.EnvironmentTarget{Namespace: "legacy", Name: "executor", Uid: "sandbox-uid"},
+	destination := &identitypb.EnvironmentDestination{
+		Target: &identitypb.EnvironmentTarget{Namespace: "legacy", Name: "executor", Uid: "environment-uid"},
 		Owner:  &identitypb.ServiceAccount{Namespace: "legacy", Name: "executor"},
 	}
 	// Encode the former Sampler CreateSessionRequest field numbers independently

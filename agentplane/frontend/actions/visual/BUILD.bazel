@@ -32,6 +32,7 @@ ts_library(
         "//agentplane/frontend/actions:requests",
         "//agentplane/frontend/actions:sidebar",
         "//agentplane/frontend/actions/rendering:dispatch",
+        "//agentplane/frontend/actions/rendering:presentation",
         "//agentplane/frontend/actions/testing:visual_fixtures",
         "//agentplane/frontend/shell:shell_css",
         "//agentplane/frontend/testing:fetch_mock",

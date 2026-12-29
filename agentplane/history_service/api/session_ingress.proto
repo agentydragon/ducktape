@@ -84,7 +84,7 @@ message PushResponse {
 message SamplerAnnouncement {
   agentplane.proto.Attached session = 1;
   // Execution metadata, separate from the authenticated producer identity.
-  agentplane.proto.SandboxDestination executor = 2;
+  agentplane.proto.EnvironmentDestination executor = 2;
 }
 
 message Heartbeat {}

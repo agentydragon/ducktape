@@ -28,9 +28,7 @@ History and Environments. Egress needs a new binding.
 
 - History: `ReadEventBodies` for truncated output when rereading an item is insufficient.
   Bound bytes and handle retention gaps. Keep raw frames and projection debugging out of routine tools.
-- Environments: `ListEnvironmentTemplates` and `GetEnvironmentTemplate` for template discovery.
-  The [MCP launch milestone](unified_environment_api.md#first-milestone-run-a-command-from-mcp-in-agentplane-staging)
-  uses typed specs. Review `SuspendEnvironment`, `SetEnvironmentIdleSuspend` and
+- Environments: review `SuspendEnvironment`, `SetEnvironmentIdleSuspend` and
   `SetEnvironmentWakeOnSend` separately because other Sessions may share the target.
 - Dispatcher: `CloseSession` and `ReopenSession` for worker cleanup after reviewing
   [subscription loss on close](task_dag.md#session_close_subscriptions--cancel-subscriptions-on-close).

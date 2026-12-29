@@ -48,7 +48,7 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 		delegation.Inventory{Client: inventoryClient, Target: created, Identity: foreignIdentity})
 	sessionReader := dispatcherpb.NewSessionDispatcherServiceClient(dialSVID(t, dispatcherAddress, ca, peertls.AppURI, peertls.SessionDispatcherURI))
 
-	actions := startActionsBinary(t, ca, policy, "sessions", "create",
+	actions := startActionsBinary(t, ca, policy, "sessions", "CreateSession",
 		func(settings map[string]any, leaf peertls.Config) {
 			group := func(kind, title string, tools ...string) map[string]any {
 				return map[string]any{
@@ -75,30 +75,30 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"environments__list", "environments__get", "sessions__create"} {
+	for _, name := range []string{"environments__ListEnvironments", "environments__GetEnvironment", "sessions__CreateSession"} {
 		if !toolListed(catalog.Tools, name) {
 			t.Fatalf("missing granted tool %q in %v", name, toolNames(catalog.Tools))
 		}
 	}
 	definition := callToolJSON(t, session, "get_action", map[string]any{
-		"group": "sessions", "name": "create", "include_fields": []string{"input_schema"},
+		"group": "sessions", "name": "CreateSession", "include_fields": []string{"input_schema"},
 	})
 	checkSessionReferenceSchema(t, definition["input_schema"])
 	for _, tool := range catalog.Tools {
-		if tool.Name == "sessions__create" {
+		if tool.Name == "sessions__CreateSession" {
 			checkSessionReferenceSchema(t, tool.InputSchema)
 		}
 	}
 	for _, name := range []string{
-		"sessions__submit_input", "sessions__get_session", "sessions__get_dispatch",
-		"sessions__cancel_dispatch", "sessions__interrupt_turn", "history__list_session_turns", "history__wait_for_turn",
+		"sessions__SubmitInput", "sessions__GetSession", "sessions__GetDispatch",
+		"sessions__CancelDispatch", "sessions__InterruptTurn", "history__ListSessionTurns", "history__wait_for_turn",
 	} {
 		if toolListed(catalog.Tools, name) {
 			t.Fatalf("ungranted tool %q in %v", name, toolNames(catalog.Tools))
 		}
 	}
 
-	result := delegationTool(t, ctx, session, "environments__list", map[string]any{"limit": 10})
+	result := delegationTool(t, ctx, session, "environments__ListEnvironments", map[string]any{"limit": 10})
 	data, err := json.Marshal(result.StructuredContent)
 	if err != nil {
 		t.Fatal(err)
@@ -111,14 +111,14 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 		t.Fatalf("caller inventory = %s, want empty inventory: %v", data, err)
 	}
 
-	hidden := delegationTool(t, ctx, session, "environments__get", map[string]any{"environment_uid": created.Uid})
+	hidden := delegationTool(t, ctx, session, "environments__GetEnvironment", map[string]any{"environment_uid": created.Uid})
 	content, _ := hidden.StructuredContent.(map[string]any)
 	rpcError, _ := content["rpc_error"].(map[string]any)
 	if hidden.IsError || rpcError["code"] != "NOT_FOUND" {
 		t.Fatalf("foreign lookup = %v, want NOT_FOUND", content)
 	}
 	sessionID := uuid.NewString()
-	denied := delegationTool(t, ctx, session, "sessions__create", map[string]any{
+	denied := delegationTool(t, ctx, session, "sessions__CreateSession", map[string]any{
 		"identity": map[string]string{"uid": foreignIdentity.GetUid()}, "session_id": sessionID,
 		"spec": map[string]any{"placement": map[string]any{"environment_hosted": map[string]any{"environment_uid": created.Uid, "harness": "HARNESS_CODEX"}}, "model": "test-model", "cwd": "/workspace", "reasoning_effort": "low"},
 	})
