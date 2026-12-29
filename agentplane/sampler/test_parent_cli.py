@@ -147,7 +147,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
             group: str, name: str, arguments: dict, *, state: action_service_pb2.ActionState
         ) -> action_service_pb2.ActionRequest:
             output = await run_cli(
-                "--json", *submission(group, name, arguments, title="Delegate through CLI", wait=True)
+                "--json", *submission(group, name, arguments, profile=None, title="Delegate through CLI", wait=True)
             )
             receipts = [line for line in output.splitlines() if line.startswith("{") and '"id"' in line]
             assert len(receipts) == 1, output
