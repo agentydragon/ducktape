@@ -63,10 +63,10 @@ func TestRuntimeContainerMountsTheEnvironmentsLaunchFile(t *testing.T) {
 	checkLaunchPin(t, parsed, pod.Labels[environmentapi.EnvironmentRuntimeCredentialMetadataKey])
 	var mounted bool
 	for _, mount := range pod.Spec.Containers[0].VolumeMounts {
-		mounted = mounted || mount.MountPath == LaunchMountPath && mount.ReadOnly
+		mounted = mounted || mount.MountPath == legacyLaunchMountPath && mount.ReadOnly
 	}
 	if !mounted {
-		t.Errorf("Environment Runtime container mounts = %v, want the launch ConfigMap at %s", pod.Spec.Containers[0].VolumeMounts, LaunchMountPath)
+		t.Errorf("Environment Runtime container mounts = %v, want the launch ConfigMap at %s", pod.Spec.Containers[0].VolumeMounts, legacyLaunchMountPath)
 	}
 	var found bool
 	for _, volume := range pod.Spec.Volumes {

@@ -15,7 +15,7 @@
     "launch": {
       "volume_name": "agentplane-launch",
       "serial": "agentplane-launch",
-      "mount": "/run/agentplane/sandbox",
+      "mount": "/run/agentplane/launch",
       "filesystem": "iso9660"
     },
     "egress_trust": {
