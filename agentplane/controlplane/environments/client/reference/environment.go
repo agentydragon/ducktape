@@ -8,11 +8,11 @@ const (
 	// EnvironmentAPIVersion identifies the owner in existing workload registrations.
 	EnvironmentAPIVersion = EnvironmentGroup + "/" + EnvironmentVersion
 
-	// EnvironmentLabel and EnvironmentUIDLabel attach a Kubernetes object to its Environment.
-	EnvironmentNameLabel     = "agentplane.allegedly.works/environment"
+	// UID labels attach a Kubernetes object to its Environment.
+
 	EnvironmentOwnerUIDLabel = "agentplane.allegedly.works/environment-uid"
 
 	// Existing cache selectors must keep finding children created before the label migration.
-	EnvironmentLabel    = "agentplane.allegedly.works/sandbox"
+
 	EnvironmentUIDLabel = "agentplane.allegedly.works/sandbox-uid"
 )

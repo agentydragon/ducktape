@@ -9412,7 +9412,7 @@ spec:
       message: A launcher must be created by KubeVirt's controller.
     - expression: request.operation != 'CREATE' || (variables.vmiOwner.uid == variables.vmi.metadata.uid && variables.vmOwner.uid == variables.vm.metadata.uid && !variables.vmiVolumes.exists(v, has(v.serviceAccount)))
       message: A launcher must be owned by a live VMI of a live VirtualMachine, and the guest gets no Kubernetes token.
-    - expression: request.operation != 'CREATE' || (variables.environmentName != '' && variables.environmentUID != '' && variables.vm.metadata.annotations['agentplane.allegedly.works/environment-runtime-credential-vmi-uid'] == variables.vmi.metadata.uid && variables.vm.metadata.annotations['agentplane.allegedly.works/environment-runtime-credential'] != '' && variables.vmi.metadata.labels['agentplane.allegedly.works/environment-runtime-credential'] == variables.vm.metadata.annotations['agentplane.allegedly.works/environment-runtime-credential'])
+    - expression: request.operation != 'CREATE' || (variables.environmentUID != '' && variables.vm.metadata.annotations['agentplane.allegedly.works/environment-runtime-credential-vmi-uid'] == variables.vmi.metadata.uid && variables.vm.metadata.annotations['agentplane.allegedly.works/environment-runtime-credential'] != '' && variables.vmi.metadata.labels['agentplane.allegedly.works/environment-runtime-credential'] == variables.vm.metadata.annotations['agentplane.allegedly.works/environment-runtime-credential'])
       message: The launcher's VirtualMachine must be labelled with the Environment that accepted its VMI's credential.
     - expression: request.operation != 'CREATE' || variables.eligibleVirtiofs.all(n, object.spec.containers.filter(c, c.name == 'virtiofs-' + n).size() == 0 && variables.initContainers.filter(c, c.name == 'virtiofs-' + n).size() == 1 && variables.initContainers.filter(c, c.name == 'virtiofs-' + n).filter(c, has(c.restartPolicy) && c.restartPolicy == 'Always').size() == 1 && variables.initContainers.filter(c, c.name == 'virtiofs-' + n).exists(c, has(c.command) && c.command.size() > 0 && c.command[0] == '/usr/libexec/virtiofsd'))
       message: Every PVC-, Secret-, or ConfigMap-backed VMI virtiofs daemon must be one native sidecar.
@@ -9427,8 +9427,6 @@ spec:
       name: vmOwner
     - expression: resource.Get('kubevirt.io/v1', 'virtualmachines', request.namespace, variables.vmOwner.name)
       name: vm
-    - expression: variables.vm.metadata.labels['agentplane.allegedly.works/sandbox']
-      name: environmentName
     - expression: variables.vm.metadata.labels['agentplane.allegedly.works/sandbox-uid']
       name: environmentUID
     - expression: "(has(variables.vmi.spec.volumes) ? variables.vmi.spec.volumes : [])"
@@ -9499,8 +9497,6 @@ spec:
       name: vmOwner
     - expression: resource.Get('kubevirt.io/v1', 'virtualmachines', request.namespace, variables.vmOwner.name)
       name: vm
-    - expression: variables.vm.metadata.labels['agentplane.allegedly.works/sandbox']
-      name: environmentName
     - expression: variables.vm.metadata.labels['agentplane.allegedly.works/sandbox-uid']
       name: environmentUID
     - expression: "(has(variables.vmi.spec.volumes) ? variables.vmi.spec.volumes : [])"

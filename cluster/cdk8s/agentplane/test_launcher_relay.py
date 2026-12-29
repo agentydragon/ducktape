@@ -18,7 +18,7 @@ from cdk8s import App, Chart
 from more_itertools import one
 
 from agentplane.egress import sidecar_config
-from agentplane.environment_labels import ENVIRONMENT_LABEL, ENVIRONMENT_UID_LABEL
+from agentplane.environment_labels import ENVIRONMENT_UID_LABEL
 from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac
 from cluster.cdk8s.agentplane.launcher_relay import (
     CONTROLLER_USERNAME,
@@ -127,7 +127,7 @@ def reads(
                     RUNNER_CREDENTIAL_ID_ANNOTATION: vm_credential_id,
                     RUNNER_CREDENTIAL_VMI_UID_ANNOTATION: vm_vmi_uid,
                 },
-                "labels": {ENVIRONMENT_LABEL: "sandbox-a", ENVIRONMENT_UID_LABEL: "sb-uid"} if vm_labelled else {},
+                "labels": {ENVIRONMENT_UID_LABEL: "sb-uid"} if vm_labelled else {},
             }
         },
     }

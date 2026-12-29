@@ -59,18 +59,18 @@ func testVMRuntimeOwnership(t *testing.T, mode peertls.SecurityMode) {
 			}
 			vm := &kubevirtv1.VirtualMachine{ObjectMeta: metav1.ObjectMeta{
 				Name: environment.Name, Namespace: environment.Namespace, UID: "vm-uid",
-				Labels: map[string]string{reference.EnvironmentLabel: environment.Name, reference.EnvironmentUIDLabel: string(environment.UID)},
+				Labels: map[string]string{reference.EnvironmentUIDLabel: string(environment.UID)},
 			}}
 			vmi := &kubevirtv1.VirtualMachineInstance{ObjectMeta: metav1.ObjectMeta{
 				Name: environment.Name, Namespace: environment.Namespace, UID: "vmi-uid",
 				OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(vm, kubevirtv1.VirtualMachineGroupVersionKind)},
-				Labels:          map[string]string{reference.EnvironmentLabel: environment.Name, environmentapi.EnvironmentRuntimeCredentialMetadataKey: "current-credential"},
+				Labels:          map[string]string{reference.EnvironmentUIDLabel: string(environment.UID), environmentapi.EnvironmentRuntimeCredentialMetadataKey: "current-credential"},
 			}}
 			pod := &corev1.Pod{
 				ObjectMeta: metav1.ObjectMeta{
 					Name: "launcher", Namespace: environment.Namespace, UID: "launcher-uid",
 					OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(vmi, kubevirtv1.VirtualMachineInstanceGroupVersionKind)},
-					Labels:          map[string]string{reference.EnvironmentLabel: environment.Name, environmentapi.EnvironmentRuntimeCredentialMetadataKey: "untrusted-launcher-label"},
+					Labels:          map[string]string{reference.EnvironmentUIDLabel: string(environment.UID), environmentapi.EnvironmentRuntimeCredentialMetadataKey: "untrusted-launcher-label"},
 				},
 				Spec:   corev1.PodSpec{ServiceAccountName: "default"},
 				Status: corev1.PodStatus{Phase: corev1.PodRunning, PodIP: "192.0.2.90", Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}},

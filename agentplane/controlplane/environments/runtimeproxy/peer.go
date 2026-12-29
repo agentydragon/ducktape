@@ -43,7 +43,7 @@ func (g *Server) runtimeDestination(ctx context.Context, environment *environmen
 		if err := g.readWorkload(ctx, pod.Namespace, owner.Name, &vmi); err != nil {
 			return forwarding.Destination{}, err
 		}
-		if vmi.UID != owner.UID || !vmi.DeletionTimestamp.IsZero() || vmi.Labels[reference.EnvironmentLabel] != environment.Name {
+		if vmi.UID != owner.UID || !vmi.DeletionTimestamp.IsZero() || vmi.Labels[reference.EnvironmentUIDLabel] != string(environment.UID) {
 			return forwarding.Destination{}, status.Error(codes.PermissionDenied, "Environment workload VM incarnation changed")
 		}
 		vmOwner := metav1.GetControllerOf(&vmi)

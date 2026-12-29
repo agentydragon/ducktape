@@ -256,7 +256,7 @@ def _vmi(
             "labels": {
                 _OWNER_LABEL: _owner_value(namespace),
                 "kubevirt.io/domain": _VMI_NAME,
-                **({boot_rcu.ENVIRONMENT_LABEL: _VMI_NAME} if boot_apic_observe else {}),
+                **({boot_rcu.ENVIRONMENT_UID_LABEL: _VMI_NAME} if boot_apic_observe else {}),
             },
         },
         "spec": {
@@ -1336,7 +1336,7 @@ def test_boot_apic_observer_adds_only_the_launcher_discovery_label(images: dict[
     plain = _vmi(_NAMESPACE_PREFIX + "unit-test", images)
     observed = _vmi(_NAMESPACE_PREFIX + "unit-test", images, boot_apic_observe=True)
 
-    assert observed["metadata"]["labels"].pop(boot_rcu.ENVIRONMENT_LABEL) == _VMI_NAME
+    assert observed["metadata"]["labels"].pop(boot_rcu.ENVIRONMENT_UID_LABEL) == _VMI_NAME
     assert observed == plain
 
 

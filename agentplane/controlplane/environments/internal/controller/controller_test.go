@@ -561,8 +561,8 @@ func TestRunningEnvironmentGetsAPod(t *testing.T) {
 	if len(pod.OwnerReferences) != 0 {
 		t.Errorf("Pod owner references = %v, want none", pod.OwnerReferences)
 	}
-	if pod.Labels[reference.EnvironmentNameLabel] != environmentName || pod.Labels[reference.EnvironmentOwnerUIDLabel] != environmentUID ||
-		pod.Labels[reference.EnvironmentLabel] != environmentName || pod.Labels[reference.EnvironmentUIDLabel] != environmentUID ||
+	if pod.Labels[reference.EnvironmentOwnerUIDLabel] != environmentUID ||
+		pod.Labels[reference.EnvironmentUIDLabel] != environmentUID ||
 		pod.Labels["app.kubernetes.io/name"] != "test-runner" {
 		t.Errorf("Pod labels = %v", pod.Labels)
 	}
@@ -1167,11 +1167,11 @@ func TestTeardownWaitsForEveryChildCarryingTheUIDLabel(t *testing.T) {
 	t.Parallel()
 	unowned := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{
 		Namespace: namespace, Name: "test-unowned-claim", UID: "uid-test-unowned-claim", Finalizers: []string{"test.example/hold"},
-		Labels: map[string]string{reference.EnvironmentLabel: environmentName, reference.EnvironmentUIDLabel: environmentUID},
+		Labels: map[string]string{reference.EnvironmentUIDLabel: environmentUID},
 	}}
 	foreign := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{
 		Namespace: namespace, Name: "test-foreign-claim", UID: "uid-test-foreign-claim",
-		Labels: map[string]string{reference.EnvironmentLabel: environmentName},
+		Labels: map[string]string{reference.EnvironmentUIDLabel: "previous-environment"},
 	}}
 	r, c := newReconciler(t, false, podSetupConfigMap("test-image:v1"), unowned, foreign)
 	reconcileOnce(t, r)

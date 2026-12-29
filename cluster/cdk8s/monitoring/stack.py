@@ -367,7 +367,7 @@ def _values() -> dict[str, object]:
             # no series cardinality beyond the Pod it labels.
             "metricLabelsAllowlist": [
                 "nodes=[storage.allegedly.works/tier]",
-                "pods=[agentplane.allegedly.works/sandbox]",
+                "pods=[agentplane.allegedly.works/sandbox-uid]",
             ],
             "rbac": {
                 "extraRules": [

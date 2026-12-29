@@ -19,7 +19,7 @@ from opentelemetry.trace import Span
 
 from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.env import config_pb2
-from agentplane.environment_labels import ENVIRONMENT_LABEL, ENVIRONMENT_UID_LABEL
+from agentplane.environment_labels import ENVIRONMENT_UID_LABEL
 from agentplane.grpc.calls import RefusedError, ServiceError
 from agentplane.proto import identity_pb2, session_pb2, volume_pb2
 from agentplane.system_tests.driver.cluster import Cluster
@@ -178,9 +178,9 @@ async def _readiness_snapshot(
                 "message": status.get("message"),
             }
 
-    pods = json.loads(await cluster.kubectl("get", "pods", f"--selector={ENVIRONMENT_LABEL}={name}", "-o", "json"))[
-        "items"
-    ]
+    pods = json.loads(
+        await cluster.kubectl("get", "pods", f"--selector={ENVIRONMENT_UID_LABEL}={target.uid}", "-o", "json")
+    )["items"]
     pod_names = {pod["metadata"]["name"] for pod in pods}
     snapshot["pods"] = [
         {

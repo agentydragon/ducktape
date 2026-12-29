@@ -20,7 +20,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -177,10 +176,5 @@ func podIsReadyForEnvironment(pod *corev1.Pod, environment environmentView) bool
 	if !ready {
 		return false
 	}
-	// A virt-launcher Pod is its VMI's, which runtimeDestination follows to the Environment's VM; any other Pod of the
-	// Environment carries its UID label.
-	if owner := metav1.GetControllerOf(pod); owner != nil && owner.APIVersion == environmentVMIAPIVer && owner.Kind == environmentVMIKind {
-		return pod.Labels[reference.EnvironmentLabel] == environment.identity.Name
-	}
-	return pod.Labels[reference.EnvironmentLabel] == environment.identity.Name && pod.Labels[reference.EnvironmentUIDLabel] == environment.identity.Uid
+	return environment.identity.Uid != "" && pod.Labels[reference.EnvironmentUIDLabel] == environment.identity.Uid
 }

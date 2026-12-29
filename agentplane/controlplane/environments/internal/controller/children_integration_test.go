@@ -427,7 +427,7 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 			{
 				"ConfigMap",
 				&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "cache-unlabeled-configmap", Namespace: ns}},
-				&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "cache-labeled-configmap", Namespace: ns, Labels: map[string]string{reference.EnvironmentLabel: "no-such-environment"}}},
+				&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "cache-labeled-configmap", Namespace: ns, Labels: map[string]string{reference.EnvironmentUIDLabel: "no-such-environment"}}},
 			},
 		} {
 			t.Run(test.kind, func(t *testing.T) {
