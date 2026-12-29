@@ -85,8 +85,13 @@ class AgentplaneDashboard:
         # Keep existing panel links stable when a chart moves.
         position = number if slot is None else slot
         legend_options = VizLegendOptions().display_mode(common.LegendDisplayMode.LIST).show_legend(True)
+        width = 12
         if ranked:
-            # Many series: rank them in a table beside the chart.
+            # Many series: rank them in a table beside the chart. Grafana caps a right-hand legend
+            # at 60% of the panel, which in a half-width panel cuts off the value columns.
+            if position % 2:
+                raise ValueError(f"A ranked chart fills its row, so it needs an even slot: {title=} {position=}")
+            width = 24
             legend_options.display_mode(common.LegendDisplayMode.TABLE).placement(common.LegendPlacement.RIGHT).calcs(
                 ["mean", "max"]
             ).sort_by("Mean").sort_desc(True)
@@ -95,7 +100,7 @@ class AgentplaneDashboard:
             .id(number + 5)
             .title(title)
             .description(description)
-            .grid_pos(dashboard.GridPos(h=8, w=12, x=12 * (position % 2), y=4 + 8 * (position // 2)))
+            .grid_pos(dashboard.GridPos(h=8, w=width, x=12 * (position % 2), y=4 + 8 * (position // 2)))
             .unit(unit)
             .legend(legend_options)
         )

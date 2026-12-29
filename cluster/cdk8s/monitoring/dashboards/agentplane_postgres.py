@@ -16,6 +16,11 @@ def _table_rate(databases: str, counter: str) -> str:
     return f"(rate({samples}) unless resets({samples}) > 0)"
 
 
+def _row_slot(number: int) -> int:
+    # Ranked charts fill a row each, after the 12 half-width charts before them.
+    return 2 * number - 12
+
+
 def _table_panels(result: AgentplaneDashboard, first: int, service: str, databases: str, by: str, legend: str) -> None:
     wal = _table_rate(databases, "bytes")
     images = _table_rate(databases, "fpi")
@@ -37,6 +42,7 @@ def _table_panels(result: AgentplaneDashboard, first: int, service: str, databas
         color_by_name=True,
         stacked=True,
         ranked=True,
+        slot=_row_slot(first),
     )
     result.chart(
         first + 1,
@@ -47,6 +53,7 @@ def _table_panels(result: AgentplaneDashboard, first: int, service: str, databas
         color_by_name=True,
         stacked=True,
         ranked=True,
+        slot=_row_slot(first + 1),
     )
     # Divide on each Pod before selecting one ratio across a primary change.
     result.chart(
@@ -57,6 +64,7 @@ def _table_panels(result: AgentplaneDashboard, first: int, service: str, databas
         (f"max by ({by}) ({wal} / ({calls} > 0))", legend),
         color_by_name=True,
         ranked=True,
+        slot=_row_slot(first + 2),
     )
     result.chart(
         first + 3,
@@ -67,6 +75,7 @@ def _table_panels(result: AgentplaneDashboard, first: int, service: str, databas
         (f"max by ({by}) ({wal} / ({rows} > 0))", legend),
         color_by_name=True,
         ranked=True,
+        slot=_row_slot(first + 3),
     )
 
 
