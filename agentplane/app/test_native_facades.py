@@ -25,10 +25,10 @@ from agentplane.history_service.testing.go_service import WRITER, GoHistoryServi
 from agentplane.net.peertls import config_pb2
 from agentplane.net.peertls.config import SESSION_DISPATCHER_URI
 
-# gazelle:include_dep //agentplane/app/testing:integration_fixtures
+# gazelle:include_dep //agentplane/app/testing:app_fixtures
 __all__ = ["history_writer_namespaces"]
 
-pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
+pytest_plugins = ("agentplane.app.testing.app_fixtures",)
 
 # gazelle:include_dep @pypi//protobuf
 
