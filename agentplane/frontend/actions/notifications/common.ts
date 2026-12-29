@@ -1,6 +1,5 @@
-import type * as z from "zod";
-
 import { actionArguments } from "../presentation";
+import type { NativeRead, UnaryMethod } from "../rpc";
 import type { ActionNotificationFormatter, ActionReadDecision } from "./types";
 
 export function fixedActionNotification(actionTitle: string): ActionNotificationFormatter {
@@ -18,13 +17,13 @@ export function environmentTargetNotification(actionTitle: string): ActionNotifi
 }
 
 export function readDecision(
-  scopes: Readonly<Record<string, z.ZodType<string>>>,
+  reads: readonly NativeRead<UnaryMethod>[],
   name: string,
   input: unknown,
   unknownAction: "not-read" | "invalid"
 ): ActionReadDecision {
-  const schema = Object.hasOwn(scopes, name) ? scopes[name] : undefined;
-  if (!schema) return { kind: unknownAction };
-  const parsed = schema.safeParse(input);
-  return parsed.success ? { kind: "scoped", scope: parsed.data } : { kind: "invalid" };
+  const read = reads.find(({ method }) => method.name === name);
+  if (!read) return { kind: unknownAction };
+  const args = read.decidable(input);
+  return args === undefined ? { kind: "invalid" } : { kind: "scoped", scope: read.scope(args) };
 }

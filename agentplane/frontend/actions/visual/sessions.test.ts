@@ -1,12 +1,9 @@
 import { expect } from "playwright/test";
 import { type Example, presentations } from "./presentation_cases";
 
-const EXAMPLE_ENVIRONMENT = { name: "review-box", uid: "environment-1" };
 const EXAMPLE_SESSION = "81000000-0000-4000-8000-000000000001";
 const changeSettings = {
   async checkPending(pending, example) {
-    await expect(pending).toContainText(EXAMPLE_ENVIRONMENT.name);
-    await expect(pending).toContainText(`Sandbox UID ${EXAMPLE_ENVIRONMENT.uid}`);
     if (example.name === "ChangeModel") {
       await expect(pending).toContainText(`Use ${example.arguments.model} for future turns`);
     } else {
@@ -54,10 +51,10 @@ presentations("sessions", [
     result: {
       session: {
         session_id: "81000000-0000-4000-8000-000000000001",
-        status: { materialization: "MATERIALIZATION_READY" },
+        status: { materialization: "MATERIALIZATION_ACCEPTED" },
       },
     },
-    resultText: "Dispatcher Session record · Ready",
+    resultText: "Dispatcher Session record · Accepted",
     compactCardExpands: false,
   },
   {
@@ -89,7 +86,6 @@ presentations("sessions", [
   {
     name: "SubmitInput",
     arguments: {
-      target: { name: "review-box", uid: "environment-1" },
       session_id: "81000000-0000-4000-8000-000000000001",
       command_id: "81000000-0000-4000-8000-000000000002",
       text: "Review the deployment notes.",
@@ -110,7 +106,6 @@ presentations("sessions", [
   {
     name: "InterruptTurn",
     arguments: {
-      target: { name: "review-box", uid: "environment-1" },
       session_id: "81000000-0000-4000-8000-000000000001",
       command_id: "81000000-0000-4000-8000-000000000002",
       turn_id: "turn-5",
@@ -124,7 +119,6 @@ presentations("sessions", [
     name: "ChangeModel",
     ...changeSettings,
     arguments: {
-      target: { name: "review-box", uid: "environment-1" },
       session_id: "81000000-0000-4000-8000-000000000001",
       command_id: "81000000-0000-4000-8000-000000000002",
       model: "gpt-5.4",
@@ -138,7 +132,6 @@ presentations("sessions", [
     name: "ChangeReasoningEffort",
     ...changeSettings,
     arguments: {
-      target: { name: "review-box", uid: "environment-1" },
       session_id: "81000000-0000-4000-8000-000000000001",
       command_id: "81000000-0000-4000-8000-000000000002",
       effort: "high",

@@ -43,10 +43,10 @@ presentations("history", [
       summary: {
         session_id: "81000000-0000-4000-8000-000000000001",
         committed_cursor: "47",
-        last_turn_status: "TURN_STATUS_SUCCEEDED",
+        last_turn_status: "TURN_STATUS_COMPLETED",
       },
     },
-    resultText: "Last turn Succeeded",
+    resultText: "Last turn Completed",
     compactCardExpands: false,
   },
 ]);

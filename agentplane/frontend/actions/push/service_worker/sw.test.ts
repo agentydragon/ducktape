@@ -391,7 +391,7 @@ describe("service worker notifications", () => {
       name: "ListEnvironments",
       profile: "inventory",
       input: { limit: 25, page_token: pageToken },
-      change: { limit: 101 },
+      change: { all_environments: true },
       scope: "Up to 25 environments · next page",
     },
     {
@@ -484,7 +484,6 @@ describe("service worker notifications", () => {
       title: "Change a Session setting",
       description: "Apply a setting to future turns.",
       arguments: {
-        target: { name: "review-box", uid: "sandbox-uid" },
         session_id: "81000000-0000-4000-8000-000000000001",
         command_id: "81000000-0000-4000-8000-000000000002",
         ...change,

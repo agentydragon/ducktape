@@ -9,10 +9,12 @@ Each renderer group has a screenshot suite under `//agentplane/frontend/actions/
 `bbr test //agentplane/frontend/actions/visual:visual_github_test`. The suite mounts the production
 sidebar, detail, and history cards with that group's renderer map. Session Actions live in
 `rendering/environments`, `rendering/sessions`, and `rendering/history`; `rendering/session_widgets.tsx`
-holds the widgets they share. Their notification formatters and safe read scopes stay
-React-free in `notifications/` and `schemas/session_reads.ts`. Register new groups in the App catalog in
-`rendering/index.tsx` and in `visual_groups.bzl`. The catalog test checks group coverage, and each
-browser suite checks that every registered Action has a named example.
+holds the widgets they share. They are keyed by the generated method descriptor (`rpc.ts`), so
+arguments and results type-check against the RPC's messages and decode with `fromJson`. A payload
+that does not decode renders as recorded data. Their notification formatters and safe read scopes
+stay React-free in `notifications/` and `schemas/{environment,session}_reads.ts`. Register new groups
+in the App catalog in `rendering/index.tsx` and in `visual_groups.bzl`. The catalog test checks group
+coverage, and each browser suite checks that every registered Action has a named example.
 
 For extra approval and receipt states, use `//agentplane/frontend/actions/visual:visual_action_cards_test`.
 Each case mounts one production card at its routed width. Capture the card or the disclosure whose

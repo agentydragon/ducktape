@@ -1,10 +1,13 @@
-// A registry entry for one Action's result: the zod schema the tool's returned value must parse with,
+// A registry entry for one Action's result: the decoder the tool's returned value must parse with,
 // paired with a widget over the parsed, typed value -- the result-side mirror of entry.tsx. Leaf
 // module, so index.tsx and every group's module import it without a cycle.
+import type { DescMessage, MessageShape } from "@bufbuild/protobuf";
 import type { ReactNode } from "react";
 import type * as z from "zod";
 
-export type ResultPreview<S extends z.ZodType = z.ZodType> = {
+import { type Decoder, messageDecoder } from "../rpc";
+
+export type ResultPreview<S extends Decoder<unknown> = Decoder<unknown>> = {
   schema: S;
   // Stored with `never` result, for the reason entry.tsx's `render` is.
   render: (result: never, context?: ResultPreviewContext) => ReactNode;
@@ -27,6 +30,17 @@ export function defineResultPreview<S extends z.ZodType>(
     <Widget result={result} context={context} />
   );
   return { schema, render: render as ResultPreview["render"] };
+}
+
+/** `defineResultPreview` for a native RPC's response, decoded with its generated message. */
+export function defineMessageResultPreview<D extends DescMessage>(
+  schema: D,
+  Widget: (props: ResultPreviewProps<MessageShape<D>>) => ReactNode
+): ResultPreview {
+  const render = (result: MessageShape<D>, context?: ResultPreviewContext): ReactNode => (
+    <Widget result={result} context={context} />
+  );
+  return { schema: messageDecoder(schema), render: render as ResultPreview["render"] };
 }
 
 /** Parse `value` with the entry's schema and render; `undefined` on a mismatch, so the caller falls back

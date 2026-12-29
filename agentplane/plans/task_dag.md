@@ -828,6 +828,8 @@ flowchart LR
     DATABASE_READER_DESIGN[Design: whether to restore read-only database access]
     PAGE_TITLE_BAR[Candidate: one title bar layout across pages]
     ACTION_GRPC_BRIDGE_THIN[Candidate: derive gRPC Actions from their RPCs]
+    ACTION_PRESENTATION_ANNOTATIONS[Unscheduled: proto annotations for common Action presentations]
+    ACTION_GRPC_BRIDGE_THIN -. related method annotations .-> ACTION_PRESENTATION_ANNOTATIONS
     AGENT_RPC_WATCH_HEALTH[Candidate: inspect provider health for one watch]
     VM_STARTUP_LATENCY[Later: measure production VM startup]
     ACTION_SURFACES_DESIGN[Decision: where and in what states Actions render]
@@ -973,6 +975,16 @@ Service's authority. Keep approval in policy: an annotation must not grant acces
 
 **Exit:** annotating one more RPC on a published service makes it an Action with no other source or
 settings change.
+
+### `ACTION_PRESENTATION_ANNOTATIONS` — proto annotations for common Action presentations
+
+**Unscheduled; operator, 2026-12-29.** Native Action renderers are keyed by their generated method
+descriptor and decode with `fromJson` ([`rpc.ts`](../frontend/actions/rpc.ts)). Common cases could
+later move to method options, such as a low-risk read approvable from its compact card. TypeScript
+keeps the rendering, and a renderer may still supply its own decision predicate. No field-by-field
+rendering language.
+
+**Exit:** an annotated read gets card decision buttons without a hand-written decision entry.
 
 ### `DATABASE_READER_DESIGN` — whether to restore read-only SQL access to the service databases
 

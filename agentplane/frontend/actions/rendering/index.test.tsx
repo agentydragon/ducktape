@@ -83,21 +83,17 @@ describe("Action presentation slots", () => {
   });
 
   it("shows the Environment page token without exposing its opaque cursor", async () => {
-    for (const name of ["ListEnvironments", "list"]) {
-      const action = identity("environments", name);
-      const preview = await mount(
-        appActionRendering.renderPaneCollapsed(action, { limit: 10, page_token: "cursor-1" })
-      );
-      expect(preview.textContent).toContain("next page");
-      expect(preview.textContent).not.toContain("cursor");
+    const action = identity("environments", "ListEnvironments");
+    const preview = await mount(appActionRendering.renderPaneCollapsed(action, { limit: 10, page_token: "cursor-1" }));
+    expect(preview.textContent).toContain("next page");
+    expect(preview.textContent).not.toContain("cursor");
 
-      const renderedResult = await mount(
-        appActionRendering.renderNativeDetailsResult(action, { items: [], next_page_token: "cursor-2" })
-      );
-      expect(renderedResult.textContent).toContain("No eligible environments.");
-      expect(renderedResult.textContent).toContain("More environments available.");
-      expect(renderedResult.textContent).not.toContain("cursor-2");
-    }
+    const renderedResult = await mount(
+      appActionRendering.renderNativeDetailsResult(action, { items: [], next_page_token: "cursor-2" })
+    );
+    expect(renderedResult.textContent).toContain("No eligible environments.");
+    expect(renderedResult.textContent).toContain("More environments available.");
+    expect(renderedResult.textContent).not.toContain("cursor-2");
   });
 
   it("summarizes supported Home Assistant service calls using the target and effect", async () => {

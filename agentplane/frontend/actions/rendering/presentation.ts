@@ -2,6 +2,7 @@ import type { ComponentType, ReactNode } from "react";
 import type * as z from "zod";
 
 import type { ActionProfile } from "../presentation";
+import type { Decoder } from "../rpc";
 import type { ArgumentsPreview, CallPreview } from "./entry";
 import type { ResultPreview } from "./result_entry";
 
@@ -66,7 +67,7 @@ export function withTitles<Name extends string>(
 
 /** `compactCardExpands` for an Action whose closed card shows every argument `schema` accepts: only arguments it
     rejects open, to their recorded data. */
-export function expandsForRejectedArguments(schema: z.ZodType): (args: unknown) => boolean {
+export function expandsForRejectedArguments(schema: Decoder<unknown>): (args: unknown) => boolean {
   return (args) => !schema.safeParse(args).success;
 }
 

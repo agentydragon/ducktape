@@ -1,131 +1,91 @@
 import { Badge, Stack, Text } from "@mantine/core";
 import type { ReactNode } from "react";
-import * as z from "zod";
 
-import { name, presentation, compactSessionRead } from "../session_action_presentation";
-import { environmentGetArgs, environmentListArgs } from "../../schemas/environment_reads";
-import { EnvironmentName, sentence } from "../session_widgets";
-import { definePreview } from "../entry";
-import { withCompatibilityAliases } from "../../presentation";
+import {
+  type EnvironmentDescriptor,
+  EnvironmentPhaseSchema,
+  EnvironmentService,
+  OperatingModeSchema,
+  ReadinessStateSchema,
+  ResumeOutcome,
+} from "../../../../controlplane/environments/api/environment_service_pb";
+import { rpcCall, rpcPresentationGroup, rpcRead } from "../session_action_presentation";
+import { getEnvironmentRead, listEnvironmentsRead } from "../../schemas/environment_reads";
+import { EnvironmentName, enumLabel } from "../session_widgets";
 import type { ActionPresentation } from "../presentation";
-import { defineResultPreview } from "../result_entry";
 
-const environment = z.object({
-  uid: name,
-  name,
-  configuration: z
-    .object({
-      spec: z.object({ kubernetes_pod: z.unknown(), kubernetes_vm: z.unknown() }).partial().optional(),
-    })
-    .optional(),
-  observed_state: z
-    .object({
-      phase: z.string().optional(),
-      operating_mode: z.string().optional(),
-      readiness: z
-        .object({ state: z.string().optional(), reason: z.string().optional(), detail: z.string().optional() })
-        .optional(),
-    })
-    .optional(),
-});
-
-function Environment({ value }: { value: z.infer<typeof environment> }): ReactNode {
-  const state = value.observed_state;
-  const readiness = state?.readiness;
-  const spec = value.configuration?.spec;
+function Environment({ value }: { value: EnvironmentDescriptor }): ReactNode {
+  const state = value.observedState;
+  const readiness = state && enumLabel(ReadinessStateSchema, state.readiness?.state ?? 0);
+  const phase = state && enumLabel(EnvironmentPhaseSchema, state.phase);
+  const mode = state && enumLabel(OperatingModeSchema, state.operatingMode);
+  const backend = value.configuration?.spec?.backend.case;
   return (
     <Stack gap={4}>
       <EnvironmentName value={value} />
-      {spec?.kubernetes_pod !== undefined && <Text size="sm">Pod</Text>}
-      {spec?.kubernetes_vm !== undefined && <Text size="sm">VM</Text>}
-      {state?.operating_mode && (
-        <Badge variant="light">{sentence(state.operating_mode.replace(/^OPERATING_MODE_/, ""))}</Badge>
-      )}
-      {readiness?.state ? (
+      {backend === "kubernetesPod" && <Text size="sm">Pod</Text>}
+      {backend === "kubernetesVm" && <Text size="sm">VM</Text>}
+      {mode && <Badge variant="light">{mode}</Badge>}
+      {readiness ? (
         <Text size="sm">
-          {sentence(readiness.state.replace(/^READINESS_STATE_/, ""))}
-          {readiness.detail && ` · ${readiness.detail}`}
+          {readiness}
+          {state.readiness?.detail && ` · ${state.readiness.detail}`}
         </Text>
       ) : (
-        state?.phase && <Text size="sm">{sentence(state.phase.replace(/^ENVIRONMENT_PHASE_/, ""))}</Text>
+        phase && <Text size="sm">{phase}</Text>
       )}
     </Stack>
   );
 }
 
-const environmentList = defineResultPreview(
-  z.object({ items: z.array(environment).optional(), next_page_token: z.string().optional() }),
-  ({ result }) => (
-    <Stack gap="sm">
-      {result.items?.length ? (
-        result.items.map((item) => <Environment key={item.uid} value={item} />)
-      ) : (
-        <Text size="sm">No eligible environments.</Text>
-      )}
-      {result.next_page_token && (
-        <Text size="sm" c="dimmed">
-          More environments available.
+const resumeLabels: ReadonlyMap<ResumeOutcome, string> = new Map([
+  [ResumeOutcome.REQUESTED, "Resume requested"],
+  [ResumeOutcome.ALREADY_RUNNING, "Already running"],
+  [ResumeOutcome.STATE_CHANGED, "Environment state changed"],
+]);
+
+export const environmentsPresentationGroup: readonly [string, ReadonlyMap<string, ActionPresentation>] =
+  rpcPresentationGroup(EnvironmentService, [
+    rpcRead(listEnvironmentsRead, {
+      label: "List environments",
+      args: ({ args }) => (
+        <Text size="sm">
+          Up to {args.limit} environments{args.pageToken ? " · next page" : ""}
         </Text>
-      )}
-    </Stack>
-  )
-);
-const environmentInspect = definePreview(environmentGetArgs, ({ args }) => (
-  <Text size="sm">UID {args.environment_uid}</Text>
-));
-
-const resumeLabels: Readonly<Record<string, string>> = {
-  RESUME_OUTCOME_REQUESTED: "Resume requested",
-  RESUME_OUTCOME_ALREADY_RUNNING: "Already running",
-  RESUME_OUTCOME_STATE_CHANGED: "Environment state changed",
-};
-
-const environmentRenderers: ReadonlyMap<string, ActionPresentation> = withCompatibilityAliases(
-  new Map([
-    [
-      "ListEnvironments",
-      compactSessionRead(
-        "List environments",
-        definePreview(environmentListArgs, ({ args }) => (
-          <Text size="sm">
-            Up to {args.limit} environments{args.page_token ? " · next page" : ""}
-          </Text>
-        )),
-        environmentList
       ),
-    ],
-    [
-      "GetEnvironment",
-      compactSessionRead(
-        "Inspect environment",
-        environmentInspect,
-        defineResultPreview(z.object({ environment }), ({ result }) => <Environment value={result.environment} />)
+      result: ({ result }) => (
+        <Stack gap="sm">
+          {result.items.length ? (
+            result.items.map((item) => <Environment key={item.uid} value={item} />)
+          ) : (
+            <Text size="sm">No eligible environments.</Text>
+          )}
+          {result.nextPageToken && (
+            <Text size="sm" c="dimmed">
+              More environments available.
+            </Text>
+          )}
+        </Stack>
       ),
-    ],
-    [
-      "ResumeEnvironment",
-      presentation(
-        "Resume environment",
-        definePreview(z.strictObject({ environment_uid: name, resume_token: name }), ({ args }) => (
-          <EnvironmentName value={{ uid: args.environment_uid }} />
-        )),
-        defineResultPreview(z.object({ environment_uid: name, outcome: name }), ({ result }) => (
-          <Stack gap={4}>
-            <EnvironmentName value={{ uid: result.environment_uid }} />
-            <Text size="sm">{resumeLabels[result.outcome] ?? "Resume outcome unavailable"}</Text>
-          </Stack>
-        ))
+    }),
+    rpcRead(getEnvironmentRead, {
+      label: "Inspect environment",
+      args: ({ args }) => <Text size="sm">UID {args.environmentUid}</Text>,
+      result: ({ result }) =>
+        result.environment ? (
+          <Environment value={result.environment} />
+        ) : (
+          <Text size="sm">No environment returned.</Text>
+        ),
+    }),
+    rpcCall(EnvironmentService.method.resumeEnvironment, {
+      label: "Resume environment",
+      args: ({ args }) => <EnvironmentName value={{ uid: args.environmentUid }} />,
+      result: ({ result }) => (
+        <Stack gap={4}>
+          <EnvironmentName value={{ uid: result.environmentUid }} />
+          <Text size="sm">{resumeLabels.get(result.outcome) ?? "Resume outcome unavailable"}</Text>
+        </Stack>
       ),
-    ],
-  ]),
-  [
-    ["list", "ListEnvironments"],
-    ["get", "GetEnvironment"],
-    ["resume", "ResumeEnvironment"],
-  ]
-);
-
-export const environmentsPresentationGroup: readonly [string, typeof environmentRenderers] = [
-  "environments",
-  environmentRenderers,
-];
+    }),
+  ]);

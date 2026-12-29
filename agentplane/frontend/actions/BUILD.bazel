@@ -69,17 +69,35 @@ ts_library(
 )
 
 ts_library(
+    name = "rpc",
+    srcs = ["rpc.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/proto:action_pb",
+    ],
+)
+
+ts_library(
     name = "environment_read_schemas",
     srcs = ["schemas/environment_reads.ts"],
     tsconfig = TSCONFIG,
-    deps = ["//:node_modules/zod"],
+    deps = [
+        ":rpc",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+    ],
 )
 
 ts_library(
     name = "session_read_schemas",
     srcs = ["schemas/session_reads.ts"],
     tsconfig = TSCONFIG,
-    deps = ["//:node_modules/zod"],
+    deps = [
+        ":rpc",
+        "//:node_modules/zod",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/history_service/api:history_service_pb",
+    ],
 )
 
 ts_library(
@@ -466,13 +484,17 @@ ts_library(
         ":integration_preview_schemas",
         ":kubernetes_action_schemas",
         ":presentation",
+        ":rpc",
         ":sandbox_action_schemas",
         ":session_read_schemas",
         ":ssh_action_schemas",
         ":tana_action_titles",
         "//:node_modules/zod",
         "//agentplane/action_service/api:action_service_pb",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/frontend/ui:argv_text",
+        "//agentplane/history_service/api:history_service_pb",
     ],
 )
 

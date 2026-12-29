@@ -466,9 +466,11 @@ ts_library(
     srcs = ["entry.tsx"],
     tsconfig = TSCONFIG,
     deps = [
+        "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/zod",
+        "//agentplane/frontend/actions:rpc",
     ],
 )
 
@@ -477,9 +479,11 @@ ts_library(
     srcs = ["result_entry.tsx"],
     tsconfig = TSCONFIG,
     deps = [
+        "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/zod",
+        "//agentplane/frontend/actions:rpc",
     ],
 )
 
@@ -565,15 +569,6 @@ agentplane_vitest_test(
 )
 
 agentplane_vitest_test(
-    name = "session_action_presentation_test",
-    srcs = ["session_action_presentation.test.ts"],
-    deps = [
-        ":session_action_presentation",
-        "//:node_modules/vitest",
-    ],
-)
-
-agentplane_vitest_test(
     name = "github_test",
     srcs = ["github/index.test.tsx"],
     deps = [
@@ -632,8 +627,10 @@ ts_library(
         ":entry",
         ":presentation",
         ":result_entry",
-        "//:node_modules/zod",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@types/react",
         "//agentplane/frontend/actions:presentation",
+        "//agentplane/frontend/actions:rpc",
     ],
 )
 
@@ -642,14 +639,16 @@ ts_library(
     srcs = ["session_widgets.tsx"],
     tsconfig = TSCONFIG,
     deps = [
-        ":session_action_presentation",
+        "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/react-router",
-        "//:node_modules/zod",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/actions:rpc",
         "//agentplane/frontend/ui:shell_command_view",
         "//agentplane/frontend/ui:text_block",
+        "//agentplane/proto:session_pb",
     ],
 )
 
@@ -658,15 +657,13 @@ ts_library(
     srcs = ["environments/index.tsx"],
     tsconfig = TSCONFIG,
     deps = [
-        ":entry",
         ":presentation",
-        ":result_entry",
         ":session_action_presentation",
         ":session_widgets",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//:node_modules/zod",
+        "//agentplane/controlplane/environments/api:environment_service_pb",
         "//agentplane/frontend/actions:environment_read_schemas",
     ],
 )
@@ -676,15 +673,13 @@ ts_library(
     srcs = ["sessions/index.tsx"],
     tsconfig = TSCONFIG,
     deps = [
-        ":entry",
         ":presentation",
-        ":result_entry",
         ":session_action_presentation",
         ":session_widgets",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//:node_modules/zod",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/frontend/actions:session_read_schemas",
         "//agentplane/frontend/ui:text_block",
     ],
@@ -705,6 +700,8 @@ ts_library(
         "//:node_modules/react",
         "//:node_modules/zod",
         "//agentplane/frontend/actions:session_read_schemas",
+        "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:event_pb",
     ],
 )
 
@@ -717,6 +714,7 @@ ts_library(
         ":result_entry",
         "//:node_modules/zod",
         "//agentplane/frontend/actions:presentation",
+        "//agentplane/frontend/actions:rpc",
     ],
 )
 
