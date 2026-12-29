@@ -94,6 +94,9 @@ func TestAuthoredThread(t *testing.T) {
 		t.Fatal("delegated thread creation")
 	}
 	other := grpcmethods.WithActionDelegation(t, ctx, auth.Identity{Name: "other", UID: "uid2"})
+	if list, err := actions.ListThreads(other, &pb.ListThreadsRequest{IncludeClosed: true}); err != nil || len(list.Threads) != 0 {
+		t.Fatalf("unrelated Identity: %v %v", list, err)
+	}
 	if _, err := actions.ReadThread(other, &pb.ReadThreadRequest{ThreadId: id}); status.Code(err) != codes.NotFound {
 		t.Fatalf("other reader: %v", err)
 	}
@@ -130,7 +133,7 @@ func TestAuthoredThread(t *testing.T) {
 	if err != nil || len(listed.Threads) != 1 || listed.Threads[0].ThreadId != newer {
 		t.Fatalf("newest first: %v %v", listed, err)
 	}
-	next, err := direct.ListThreads(ctx, &pb.ListThreadsRequest{AfterThreadId: newer})
+	next, err := actions.ListThreads(asAgent, &pb.ListThreadsRequest{AfterThreadId: newer})
 	if err != nil || len(next.Threads) != 1 || next.Threads[0].ThreadId != id {
 		t.Fatalf("exclusive list cursor: %v %v", next, err)
 	}
@@ -253,6 +256,9 @@ func TestAuthoredThread(t *testing.T) {
 	}
 	if _, err := actions.PostThreadMessage(asAgent, post); status.Code(err) != codes.NotFound {
 		t.Fatalf("revoked: %v", err)
+	}
+	if list, err := actions.ListThreads(asAgent, &pb.ListThreadsRequest{IncludeClosed: true}); err != nil || len(list.Threads) != 1 || list.Threads[0].ThreadId != newer {
+		t.Fatalf("membership after revocation: %v %v", list, err)
 	}
 	window(newer, id)
 	if revoked, err := observer.Recv(); err != nil || !revoked.GetThread().GetRevoked() {

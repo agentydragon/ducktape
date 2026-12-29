@@ -49,7 +49,7 @@ func Methods(subjects auth.SubjectResolver, identities auth.IdentityUIDReader) (
 	m[pb.ThreadService_CreateThread_FullMethodName] = operator
 	m[pb.ThreadService_SetThreadClosed_FullMethodName] = operator
 	m[pb.ThreadService_RevokeParticipant_FullMethodName] = operator
-	m[pb.ThreadService_ListThreads_FullMethodName] = member
+	m[pb.ThreadService_ListThreads_FullMethodName] = participant
 	m[pb.ThreadService_WatchThreads_FullMethodName] = member
 	m[pb.ThreadService_WatchThread_FullMethodName] = member
 	m[pb.ThreadService_ReadThread_FullMethodName] = participant

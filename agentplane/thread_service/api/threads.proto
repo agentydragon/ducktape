@@ -23,6 +23,10 @@ service ThreadService {
   }
   rpc RevokeParticipant(RevokeParticipantRequest) returns (RevokeParticipantResponse);
   rpc ListThreads(ListThreadsRequest) returns (ListThreadsResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Find Threads you belong to, newest activity first. Pass the last thread_id as after_thread_id for the next page. Closed Threads require include_closed. Membership does not imply this Session owns the conversation."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Watch the most recently active caller-visible Threads in ListThreads order.
