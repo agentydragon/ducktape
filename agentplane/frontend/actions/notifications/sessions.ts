@@ -10,13 +10,7 @@ import {
   readMailboxRead,
 } from "../schemas/session_reads";
 import { actionGroup } from "../rpc";
-import {
-  type NotificationTarget,
-  type NotificationTitles,
-  notificationTargets,
-  readDecision,
-  titledNotifications,
-} from "./common";
+import { readDecision, rpcNotification, sessionReference } from "./common";
 import type { ActionNotificationFormatter, ActionReadDecision } from "./types";
 
 const methods = SessionDispatcherService.method;
@@ -25,30 +19,55 @@ export const sessionActionGroup: string = actionGroup(SessionDispatcherService);
 
 const writesRequiringFullReview = new Set([methods.changeModel.name, methods.changeReasoningEffort.name]);
 
-const session: NotificationTarget = { kind: "session", field: "session_id" };
-
-const titles: NotificationTitles = new Map([
-  // The Session ID is the one the new Session will take, so there is no record to name yet.
-  [methods.createSession.name, ["Create Session"]],
-  [methods.submitInput.name, ["Submit Session input", session]],
-  [methods.cancelDispatch.name, ["Cancel Session command", session]],
-  [methods.getSession.name, ["Read Dispatcher Session", session]],
-  [methods.listSessions.name, ["List Sessions"]],
-  [methods.getDispatch.name, ["Read command delivery"]],
-  [methods.interruptTurn.name, ["Interrupt Session turn", session]],
-  [methods.changeModel.name, ["Change Session model", session]],
-  [methods.changeReasoningEffort.name, ["Change Session reasoning effort", session]],
-  [methods.readMailbox.name, ["Read Session inbox", session]],
-  [methods.getMailboxStatus.name, ["Check Session inbox", session]],
-  [methods.getMailboxMessage.name, ["Check sent message"]],
-  [methods.acknowledgeMailbox.name, ["Acknowledge Session inbox", session]],
-  [methods.getSubscription.name, ["Inspect Session subscription", session]],
-  [methods.listSubscriptions.name, ["List Session subscriptions", session]],
+export const sessionNotificationFormatters: ReadonlyMap<string, ActionNotificationFormatter> = new Map([
+  rpcNotification(methods.createSession, () => "Create Session"),
+  rpcNotification(
+    methods.submitInput,
+    async ({ sessionId }, records) => `Send input to ${await sessionReference(sessionId, records)}`
+  ),
+  rpcNotification(methods.cancelDispatch, () => "Cancel Session command"),
+  rpcNotification(
+    methods.getSession,
+    async ({ sessionId }, records) => `Read ${await sessionReference(sessionId, records)}`
+  ),
+  rpcNotification(methods.listSessions, () => "List Sessions"),
+  rpcNotification(methods.getDispatch, () => "Read command delivery"),
+  rpcNotification(
+    methods.interruptTurn,
+    async ({ sessionId }, records) => `Interrupt a turn of ${await sessionReference(sessionId, records)}`
+  ),
+  rpcNotification(
+    methods.changeModel,
+    async ({ sessionId, model }, records) => `Switch ${await sessionReference(sessionId, records)} to ${model}`
+  ),
+  rpcNotification(
+    methods.changeReasoningEffort,
+    async ({ sessionId, effort }, records) =>
+      `Set the reasoning effort of ${await sessionReference(sessionId, records)} to ${effort}`
+  ),
+  rpcNotification(
+    methods.readMailbox,
+    async ({ sessionId }, records) => `Read the inbox of ${await sessionReference(sessionId, records)}`
+  ),
+  rpcNotification(
+    methods.getMailboxStatus,
+    async ({ sessionId }, records) => `Check the inbox of ${await sessionReference(sessionId, records)}`
+  ),
+  rpcNotification(methods.getMailboxMessage, () => "Check the status of a sent message"),
+  rpcNotification(
+    methods.acknowledgeMailbox,
+    async ({ sessionId, throughCursor }, records) =>
+      `Acknowledge the inbox of ${await sessionReference(sessionId, records)} through entry ${throughCursor}`
+  ),
+  rpcNotification(
+    methods.getSubscription,
+    async ({ sessionId }, records) => `Inspect a subscription of ${await sessionReference(sessionId, records)}`
+  ),
+  rpcNotification(
+    methods.listSubscriptions,
+    async ({ sessionId }, records) => `List the subscriptions of ${await sessionReference(sessionId, records)}`
+  ),
 ]);
-
-export const sessionNotificationFormatters: ReadonlyMap<string, ActionNotificationFormatter> =
-  titledNotifications(titles);
-export const sessionNotificationTargets: ReadonlyMap<string, NotificationTarget> = notificationTargets(titles);
 
 const reads = [
   getSessionRead,

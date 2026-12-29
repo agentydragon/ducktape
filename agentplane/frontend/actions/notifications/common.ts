@@ -1,56 +1,41 @@
 import type { ActionRequest } from "../../../action_service/api/action_service_pb";
 import { actionArguments } from "../presentation";
-import type { NativeRead, UnaryMethod } from "../rpc";
-import type { ActionNotificationFormatter, ActionReadDecision } from "./types";
+import { type MethodInput, messageDecoder, type NativeRead, type UnaryMethod } from "../rpc";
+import type { ActionNotificationFormatter, ActionNotificationParts, ActionReadDecision, RecordNames } from "./types";
+
+/** A notification with the caller's description as its text. */
+export function describedNotification(request: ActionRequest, actionTitle: string): ActionNotificationParts {
+  return { actionTitle, text: request.description ?? "Action requires approval" };
+}
 
 export function fixedActionNotification(actionTitle: string): ActionNotificationFormatter {
-  return (request) => ({
-    actionTitle,
-    text: request.description ?? "Action requires approval",
-  });
+  return (request) => describedNotification(request, actionTitle);
 }
 
-/** The argument holding the ID of an existing record a notification names. The service worker looks up the record's
- * current name before it shows the notification. */
-export interface NotificationTarget {
-  kind: "environment" | "volume" | "session";
-  field: string;
+/** An RPC's notification, titled from its decoded request. A request this build cannot decode gets the fallback
+ * notification. */
+export function rpcNotification<M extends UnaryMethod>(
+  method: M,
+  title: (args: MethodInput<M>, records: RecordNames) => string | Promise<string>
+): readonly [string, ActionNotificationFormatter] {
+  const decoder = messageDecoder<M["input"]>(method.input);
+  return [
+    method.name,
+    async (request, _previews, records) => {
+      const parsed = decoder.safeParse(actionArguments(request));
+      return parsed.success ? describedNotification(request, await title(parsed.data, records)) : null;
+    },
+  ];
 }
 
-/** One group's notification titles by Action name, with the record each Action names. */
-export type NotificationTitles = ReadonlyMap<string, readonly [title: string, target?: NotificationTarget]>;
-
-export function titledNotifications(titles: NotificationTitles): ReadonlyMap<string, ActionNotificationFormatter> {
-  return new Map(
-    Array.from(titles, ([name, [title, target]]) => [
-      name,
-      target ? targetNotification(title, target) : fixedActionNotification(title),
-    ])
-  );
+// Without its record, an Environment or Session goes by the start of its ID, as its link does.
+export async function environmentReference(uid: string, records: RecordNames): Promise<string> {
+  return `environment ${(await records.environmentName(uid)) ?? uid.slice(0, 8)}`;
 }
 
-export function notificationTargets(titles: NotificationTitles): ReadonlyMap<string, NotificationTarget> {
-  return new Map(Array.from(titles).flatMap(([name, [, target]]) => (target ? [[name, target] as const] : [])));
-}
-
-/** The ID in the request's target argument, if it sets one. */
-export function targetId(request: ActionRequest, target: NotificationTarget): string | undefined {
-  const id = actionArguments(request)[target.field];
-  return typeof id === "string" && id ? id : undefined;
-}
-
-// Without a resolved name, an Environment or volume is named by its UID; a Session ID is too long for a title.
-function targetNotification(actionTitle: string, target: NotificationTarget): ActionNotificationFormatter {
-  return (request, names) => {
-    const id = targetId(request, target);
-    const name = id && names?.get(id);
-    const title = name
-      ? `${actionTitle} · ${name}`
-      : id && target.kind !== "session"
-        ? `${actionTitle} ${id}`
-        : actionTitle;
-    return fixedActionNotification(title)(request);
-  };
+export async function sessionReference(id: string, records: RecordNames): Promise<string> {
+  const title = await records.sessionTitle(id);
+  return title ? `Session “${title}”` : `Session ${id.slice(0, 8)}`;
 }
 
 export function readDecision(

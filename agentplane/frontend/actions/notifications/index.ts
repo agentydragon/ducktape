@@ -5,14 +5,10 @@ import { gmailTitles } from "../schemas/gmail_titles";
 import { grocyTitles } from "../schemas/grocy_titles";
 import { homeAssistantTitles } from "../schemas/home_assistant_titles";
 import { tanaTitles } from "../schemas/tana_titles";
-import { fixedActionNotification, type NotificationTarget, targetId } from "./common";
-import {
-  environmentActionGroup,
-  environmentNotificationFormatters,
-  environmentNotificationTargets,
-} from "./environments";
-import { historyActionGroup, historyNotificationFormatters, historyNotificationTargets } from "./history";
-import { sessionActionGroup, sessionNotificationFormatters, sessionNotificationTargets } from "./sessions";
+import { describedNotification, fixedActionNotification } from "./common";
+import { environmentActionGroup, environmentNotificationFormatters } from "./environments";
+import { historyActionGroup, historyNotificationFormatters } from "./history";
+import { sessionActionGroup, sessionNotificationFormatters } from "./sessions";
 import { createBranchNotification } from "./github/create_branch";
 import { createPullRequestNotification } from "./github/create_pull_request";
 import { pushFilesNotification } from "./github/push_files";
@@ -30,16 +26,19 @@ import { resourcesListNotification } from "./kubernetes_admin/resources_list";
 import { sandboxExecNotification } from "./sandbox/exec";
 import { sshExecNotification } from "./ssh/exec";
 import { gmailThreadLabelsNotification, tanaMoveNodeNotification } from "./integration_previews";
-import type { ActionNotificationContent, ActionNotificationFormatter, ActionNotificationParts } from "./types";
+import type {
+  ActionNotificationContent,
+  ActionNotificationFormatter,
+  ActionNotificationParts,
+  RecordNames,
+} from "./types";
 
 export { notificationPreviewKind } from "./integration_previews";
 
 const resourceScaleNotification: ActionNotificationFormatter = (request) => {
   const args = actionArguments(request);
   const mutation = args !== null && typeof args === "object" && "scale" in args && Number.isSafeInteger(args.scale);
-  return fixedActionNotification(mutation ? "Set Kubernetes replica count" : "Review Kubernetes resource scale")(
-    request
-  );
+  return describedNotification(request, mutation ? "Set Kubernetes replica count" : "Review Kubernetes resource scale");
 };
 
 function fixedNotifications(
@@ -150,30 +149,24 @@ export const ACTION_NOTIFICATION_FORMATTERS: ReadonlyMap<
   ],
 ]);
 
-const NOTIFICATION_TARGETS: ReadonlyMap<string, ReadonlyMap<string, NotificationTarget>> = new Map([
-  [environmentActionGroup, environmentNotificationTargets],
-  [sessionActionGroup, sessionNotificationTargets],
-  [historyActionGroup, historyNotificationTargets],
-]);
-
-/** The existing record the request's notification names, for the service worker to look up by ID. Its current
- * name, keyed by that ID, goes to `formatActionNotification`. */
-export function notificationTarget(
-  request: ActionRequest
-): { kind: NotificationTarget["kind"]; id: string } | undefined {
-  const target = actionPresentation(NOTIFICATION_TARGETS, actionIdentity(request));
-  const id = target && targetId(request, target);
-  return id ? { kind: target.kind, id } : undefined;
-}
+// Without lookups, each record a notification names goes by its ID.
+const unresolvedRecords: RecordNames = {
+  environmentName: () => Promise.resolve(undefined),
+  volume: () => Promise.resolve(undefined),
+  sessionTitle: () => Promise.resolve(undefined),
+};
 
 /** Format a pending Action for the OS notification surface. Unknown Actions use only their
  * caller-authored summary and description; arbitrary arguments can be large or sensitive. */
-export function formatActionNotification(
+export async function formatActionNotification(
   request: ActionRequest,
-  names?: ReadonlyMap<string, string>
-): ActionNotificationContent {
+  previews?: ReadonlyMap<string, string>,
+  records: RecordNames = unresolvedRecords
+): Promise<ActionNotificationContent> {
   const action = actionIdentity(request);
-  const parts = actionPresentation(ACTION_NOTIFICATION_FORMATTERS, action)?.(request, names) ?? fallbackParts(request);
+  const parts =
+    (await actionPresentation(ACTION_NOTIFICATION_FORMATTERS, action)?.(request, previews, records)) ??
+    fallbackParts(request);
   return {
     title: combineNotificationTitle(request.title, parts.actionTitle),
     text: parts.text,

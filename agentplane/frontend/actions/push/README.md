@@ -10,7 +10,7 @@ is stored in the browser for both the page and worker. The authenticated worker 
 from the saved request at delivery time. Delivery still works when the lookup fails. The web push
 payload carries no integration metadata.
 
-A waiting Environment, volume or Session Action names its target by the record's current name: the
-Environment's name, a volume's purpose and Environment, or the Session's title. The worker looks it
-up the same way, without the opt-in. When the lookup fails, an Environment or volume shows its UID
-and the Session stays unnamed.
+An Environment, volume or Session Action's notification names the record it touches, as in
+"Delete the workspace volume of environment review-box". The worker looks up the Environment's
+name, the volume's purpose and Environment, or the Session's title when it shows the notification,
+without the opt-in. A record it cannot read goes by the start of its ID.

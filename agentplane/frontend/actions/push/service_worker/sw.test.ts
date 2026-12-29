@@ -287,11 +287,14 @@ describe("service worker notifications", () => {
   });
 
   it.each([
-    [rpcInvocation(environments.resumeEnvironment, { environmentUid: "uid-1" }), "Resume environment · box"],
-    [rpcInvocation(environments.deleteVolume, { uid: "unattached" }), "Delete volume · unattached workspace, 1.0 GiB"],
-    [rpcInvocation(environments.getVolume, { uid: "attached" }), "Inspect volume · harness store of box"],
-    [rpcInvocation(sessions.readMailbox, { sessionId: "session-1" }), "Read Session inbox · Fix the export button"],
-  ])("names the target of %o by its current record", async ({ group, name, args }, title) => {
+    [rpcInvocation(environments.resumeEnvironment, { environmentUid: "uid-1" }), "Resume environment box"],
+    [rpcInvocation(environments.deleteVolume, { uid: "unattached" }), "Delete the unattached 1.0 GiB workspace volume"],
+    [rpcInvocation(environments.getVolume, { uid: "attached" }), "Inspect the harness store volume of environment box"],
+    [
+      rpcInvocation(sessions.readMailbox, { sessionId: "session-1" }),
+      "Read the inbox of Session “Fix the export button”",
+    ],
+  ])("names the records %o touches by their current names", async ({ group, name, args }, title) => {
     const records = {
       environments: { "uid-1": "box" },
       volumes: {
@@ -304,10 +307,10 @@ describe("service worker notifications", () => {
     expect((await show(loadWorker({ pending: [pending], records }))).title).toBe(title);
   });
 
-  it("names a target by its UID when its record is gone", async () => {
+  it("names a record by the start of its UID when it is gone", async () => {
     const { group, name, args } = rpcInvocation(environments.deleteVolume, { uid: "deleted-volume" });
     const pending = actionRequest({ action: { group, name }, title: "", arguments: args });
-    expect((await show(loadWorker({ pending: [pending] }))).title).toBe("Delete volume deleted-volume");
+    expect((await show(loadWorker({ pending: [pending] }))).title).toBe("Delete volume deleted-");
   });
 
   it("discards a preview whose notification was superseded during the lookup", async () => {

@@ -46,7 +46,7 @@ ts_library(
         "//agentplane/frontend/actions:action_client",
         "//agentplane/frontend/actions:notifications",
         "//agentplane/frontend/actions/push:preview_preference",
-        "//agentplane/frontend/actions/push:target_names",
+        "//agentplane/frontend/actions/push:record_names",
     ],
 )
 

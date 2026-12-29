@@ -20,18 +20,14 @@ ts_library(
 )
 
 ts_library(
-    name = "target_names",
-    srcs = ["target_names.ts"],
+    name = "record_names",
+    srcs = ["record_names.ts"],
     tsconfig = "//agentplane/frontend:tsconfig",
     deps = [
-        "//agentplane/action_service/api:action_service_pb",
         "//agentplane/app/api:app_service_pb",
         "//agentplane/controlplane/environments/api:environment_service_pb",
         "//agentplane/frontend/actions:notifications",
-        "//agentplane/frontend/actions:rpc",
         "//agentplane/frontend/transport:connect",
-        "//agentplane/frontend/ui:format_bytes",
-        "//agentplane/proto:volume_pb",
     ],
 )
 

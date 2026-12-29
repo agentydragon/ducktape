@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import type { JsonValue } from "@bufbuild/protobuf";
+import { create, type JsonValue } from "@bufbuild/protobuf";
 
 import { actionRequest } from "../testing/proto_fixtures";
-import { formatActionNotification, notificationTarget } from "./index";
-import { EnvironmentService } from "../../../controlplane/environments/api/environment_service_pb";
+import { formatActionNotification } from "./index";
+import type { RecordNames } from "./types";
+import { EnvironmentService, VolumeSchema } from "../../../controlplane/environments/api/environment_service_pb";
 import { SessionDispatcherService } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { HistoryService } from "../../../history_service/api/history_service_pb";
-import { rpcInvocation } from "../testing/rpc_fixtures";
+import { rpcAction, rpcInvocation } from "../testing/rpc_fixtures";
+import { VolumePurpose } from "../../../proto/volume_pb";
 
 const environments = EnvironmentService.method;
 const sessions = SessionDispatcherService.method;
@@ -112,9 +114,9 @@ describe("action notification formatting", () => {
     ["home_assistant", "ha_manage_backup", "Manage Home Assistant backup"],
     ["sandbox", "get_template", "Inspect Sandbox template"],
     ["ssh", "list_targets", "List SSH targets"],
-  ])("uses specific copy for %s / %s without including arbitrary arguments", (group, name, title) => {
+  ])("uses specific copy for %s / %s without including arbitrary arguments", async (group, name, title) => {
     expect(
-      formatActionNotification(
+      await formatActionNotification(
         actionRequest({
           action: { group, name },
           presentationContract: group === "google_calendar" ? `${group}.${name}` : "",
@@ -126,9 +128,9 @@ describe("action notification formatting", () => {
     ).toEqual({ title, text: "Check the reviewed request." });
   });
 
-  it("keeps automation targets and configuration out of the push notification", () => {
+  it("keeps automation targets and configuration out of the push notification", async () => {
     expect(
-      formatActionNotification(
+      await formatActionNotification(
         actionRequest({
           action: { group: "home_assistant", name: "ha_config_set_automation" },
           arguments: { identifier: "automation.study", config: { alias: "Private schedule" } },
@@ -152,6 +154,10 @@ describe("action notification formatting", () => {
       }),
       title: "Resume environment target-1",
     },
+    {
+      ...rpcInvocation(environments.createEnvironment, { name: "new-box" }),
+      title: "Create environment new-box",
+    },
     { ...rpcInvocation(environments.listVolumes, { afterUid: "volume-1" }), title: "List volumes" },
     {
       ...rpcInvocation(environments.deleteEnvironment, { environmentUid: "target-1" }),
@@ -159,8 +165,16 @@ describe("action notification formatting", () => {
     },
     { ...rpcInvocation(environments.getVolume, { uid: "volume-1" }), title: "Inspect volume volume-1" },
     { ...rpcInvocation(environments.deleteVolume, { uid: "volume-1" }), title: "Delete volume volume-1" },
+    {
+      ...rpcInvocation(environments.createVolume, {
+        uid: "volume-1",
+        capacityBytes: 1024n ** 3n,
+        purpose: VolumePurpose.HARNESS_STORE,
+      }),
+      title: "Create a 1.0 GiB harness store volume",
+    },
     { ...rpcInvocation(sessions.createSession, { sessionId: TEST_SESSION }), title: "Create Session" },
-    { ...rpcInvocation(sessions.getSession, { sessionId: TEST_SESSION }), title: "Read Dispatcher Session" },
+    { ...rpcInvocation(sessions.getSession, { sessionId: TEST_SESSION }), title: "Read Session test-ses" },
     { ...rpcInvocation(sessions.listSessions, { limit: 20 }), title: "List Sessions" },
     { ...rpcInvocation(sessions.getDispatch, { commandId: TEST_COMMAND }), title: "Read command delivery" },
     {
@@ -169,16 +183,16 @@ describe("action notification formatting", () => {
         commandId: TEST_COMMAND,
         text: "Private draft text",
       }),
-      title: "Submit Session input",
+      title: "Send input to Session test-ses",
     },
     { ...rpcInvocation(sessions.cancelDispatch, { commandId: TEST_COMMAND }), title: "Cancel Session command" },
     {
       ...rpcInvocation(sessions.interruptTurn, { sessionId: TEST_SESSION, commandId: TEST_COMMAND, turnId: "turn-1" }),
-      title: "Interrupt Session turn",
+      title: "Interrupt a turn of Session test-ses",
     },
     {
       ...rpcInvocation(sessions.changeModel, { sessionId: TEST_SESSION, commandId: TEST_COMMAND, model: "test-model" }),
-      title: "Change Session model",
+      title: "Switch Session test-ses to test-model",
     },
     {
       ...rpcInvocation(sessions.changeReasoningEffort, {
@@ -186,27 +200,33 @@ describe("action notification formatting", () => {
         commandId: TEST_COMMAND,
         effort: "high",
       }),
-      title: "Change Session reasoning effort",
+      title: "Set the reasoning effort of Session test-ses to high",
     },
-    { ...rpcInvocation(history.getSessionSummary, { sessionId: TEST_SESSION }), title: "Read Session summary" },
+    {
+      ...rpcInvocation(history.getSessionSummary, { sessionId: TEST_SESSION }),
+      title: "Read the summary of Session test-ses",
+    },
     {
       ...rpcInvocation(history.readSessionEvents, {
         sessionId: TEST_SESSION,
         select: { case: "afterCursor", value: 12n },
       }),
-      title: "Read Session events",
+      title: "Read the events of Session test-ses",
     },
-    { ...rpcInvocation(history.listSessionTurns, { sessionId: TEST_SESSION, limit: 20 }), title: "List Session turns" },
+    {
+      ...rpcInvocation(history.listSessionTurns, { sessionId: TEST_SESSION, limit: 20 }),
+      title: "List the turns of Session test-ses",
+    },
     // A handwritten Action with no proto messages.
     {
       group: "history",
       name: "wait_for_turn",
       args: { session_id: TEST_SESSION, after_cursor: "12", wait_seconds: 15 },
-      title: "Wait for a Session turn",
+      title: "Wait for a turn of Session test-ses",
     },
-  ])("formats $group / $name", ({ group, name, args, title }) => {
+  ])("formats $group / $name", async ({ group, name, args, title }) => {
     expect(
-      formatActionNotification(
+      await formatActionNotification(
         actionRequest({ action: { group, name }, arguments: args, title: "", description: "Requested from a Session." })
       )
     ).toEqual({ title, text: "Requested from a Session." });
@@ -214,41 +234,54 @@ describe("action notification formatting", () => {
 
   it.each([
     {
-      ...rpcInvocation(environments.deleteEnvironment, { environmentUid: "uid-1" }),
-      resolved: "box",
-      title: "Delete environment · box",
+      ...rpcInvocation(environments.deleteEnvironment, { environmentUid: "box-uid" }),
+      title: "Delete environment review-box",
     },
     {
-      ...rpcInvocation(environments.getVolume, { uid: "uid-1" }),
-      resolved: "workspace of box",
-      title: "Inspect volume · workspace of box",
+      ...rpcInvocation(environments.getVolume, { uid: "attached-uid" }),
+      title: "Inspect the harness store volume of environment review-box",
     },
     {
-      ...rpcInvocation(sessions.submitInput, { sessionId: "uid-1", commandId: TEST_COMMAND }),
-      resolved: "Fix export",
-      title: "Submit Session input · Fix export",
+      ...rpcInvocation(environments.deleteVolume, { uid: "unattached-uid" }),
+      title: "Delete the unattached 1.0 GiB workspace volume",
+    },
+    {
+      ...rpcInvocation(sessions.readMailbox, { sessionId: "session-uid" }),
+      title: "Read the inbox of Session “Fix the export button”",
     },
     {
       group: "history",
       name: "wait_for_turn",
-      args: { session_id: "uid-1" },
-      resolved: "Fix export",
-      title: "Wait for a Session turn · Fix export",
+      args: { session_id: "session-uid", wait_seconds: 15 },
+      title: "Wait for a turn of Session “Fix the export button”",
     },
-  ])("names the target of $group / $name by its resolved name", ({ group, name, args, resolved, title }) => {
+  ])("names the records $group / $name touches", async ({ group, name, args, title }) => {
+    const records: RecordNames = {
+      environmentName: (uid) => Promise.resolve(uid === "box-uid" ? "review-box" : undefined),
+      volume: (uid) =>
+        Promise.resolve(
+          {
+            "attached-uid": create(VolumeSchema, { purpose: VolumePurpose.HARNESS_STORE, environmentUid: "box-uid" }),
+            "unattached-uid": create(VolumeSchema, { purpose: VolumePurpose.WORKSPACE, capacityBytes: 1024n ** 3n }),
+          }[uid]
+        ),
+      sessionTitle: (id) => Promise.resolve(id === "session-uid" ? "Fix the export button" : undefined),
+    };
     const request = actionRequest({ action: { group, name }, arguments: args, title: "" });
-    expect(notificationTarget(request)?.id).toBe("uid-1");
-    expect(formatActionNotification(request, new Map([["uid-1", resolved]])).title).toBe(title);
+    expect((await formatActionNotification(request, undefined, records)).title).toBe(title);
   });
 
-  it.each([
-    rpcInvocation(sessions.createSession, { sessionId: TEST_SESSION }),
-    rpcInvocation(environments.createVolume, { uid: "volume-1" }),
-  ])("looks up no name for the record $group / $name creates", ({ group, name, args }) => {
-    expect(notificationTarget(actionRequest({ action: { group, name }, arguments: args, title: "" }))).toBeUndefined();
+  it("falls back for a native Action whose arguments this build cannot decode", async () => {
+    const { group, name } = rpcAction(environments.deleteEnvironment);
+    const request = actionRequest({
+      action: { group, name },
+      arguments: { environment_uid: "box-uid", unknown_field: true },
+      title: "",
+    });
+    expect((await formatActionNotification(request)).title).toBe(`${group} / DeleteEnvironment`);
   });
 
-  it("snapshots the fallback for an unhandled Action", () => {
+  it("snapshots the fallback for an unhandled Action", async () => {
     const request = actionRequest({
       action: { group: "finance", name: "transfer" },
       arguments: { recipient: "vendor", amount: 400, account: "checking" },
@@ -256,7 +289,7 @@ describe("action notification formatting", () => {
       description: "Invoice 2026-04-18.",
     });
 
-    expect(formatActionNotification(request)).toMatchInlineSnapshot(`
+    expect(await formatActionNotification(request)).toMatchInlineSnapshot(`
       {
         "text": "Invoice 2026-04-18.",
         "title": "Transfer $400 to vendor · finance / transfer",
@@ -264,7 +297,7 @@ describe("action notification formatting", () => {
     `);
   });
 
-  it("snapshots SSH exec with its target, command, and timeout", () => {
+  it("snapshots SSH exec with its target, command, and timeout", async () => {
     const request = actionRequest({
       action: { group: "ssh", name: "exec" },
       arguments: { user: "deploy", host: "build-01", command: "df -h", timeout_seconds: 30 },
@@ -272,7 +305,7 @@ describe("action notification formatting", () => {
       description: "Run the disk usage check on the build host.",
     });
 
-    expect(formatActionNotification(request)).toMatchInlineSnapshot(`
+    expect(await formatActionNotification(request)).toMatchInlineSnapshot(`
       {
         "text": "$ df -h · Timeout 30 s",
         "title": "Check disk space · Run command on deploy@build-01",
@@ -287,7 +320,7 @@ describe("action notification formatting", () => {
       { group: "kubernetes_admin", name: "pods_exec" },
       { name: "api-0", namespace: "apps", command: ["df", "-h"] },
     ],
-  ])("shows the command of a %s request", (contract, action, args) => {
+  ])("shows the command of a %s request", async (contract, action, args) => {
     const request = actionRequest({
       action,
       presentationContract: contract,
@@ -296,10 +329,10 @@ describe("action notification formatting", () => {
       description: null,
     });
 
-    expect(formatActionNotification(request).text).toBe("$ df -h");
+    expect((await formatActionNotification(request)).text).toBe("$ df -h");
   });
 
-  it("marks an SSH command that runs as root", () => {
+  it("marks an SSH command that runs as root", async () => {
     const request = actionRequest({
       action: { group: "ssh", name: "exec" },
       arguments: { user: "root", host: "build-01", command: "df -h" },
@@ -307,10 +340,10 @@ describe("action notification formatting", () => {
       description: null,
     });
 
-    expect(formatActionNotification(request).title).toBe("Check disk space · ⚠ Run command on root@build-01");
+    expect((await formatActionNotification(request)).title).toBe("Check disk space · ⚠ Run command on root@build-01");
   });
 
-  it("snapshots sandbox exec with its target, script, and settings", () => {
+  it("snapshots sandbox exec with its target, script, and settings", async () => {
     const request = actionRequest({
       action: { group: "sandbox", name: "exec" },
       arguments: {
@@ -324,7 +357,7 @@ describe("action notification formatting", () => {
       description: null,
     });
 
-    expect(formatActionNotification(request)).toMatchInlineSnapshot(`
+    expect(await formatActionNotification(request)).toMatchInlineSnapshot(`
       {
         "text": "$ git status · Working directory /workspace · Timeout 60 s · Output limit 4096 bytes per stream",
         "title": "Check the checkout · Run command in sandbox test-sandbox",
@@ -332,7 +365,7 @@ describe("action notification formatting", () => {
     `);
   });
 
-  it("uses the human-facing Action label instead of the technical identity", () => {
+  it("uses the human-facing Action label instead of the technical identity", async () => {
     const request = actionRequest({
       action: { group: "kubernetes_admin", name: "pods_list_in_namespace" },
       arguments: { namespace: "tofu-controller" },
@@ -340,13 +373,13 @@ describe("action notification formatting", () => {
       description: "Confirm the controller is ready.",
     });
 
-    expect(formatActionNotification(request)).toEqual({
+    expect(await formatActionNotification(request)).toEqual({
       title: "Check the controller pods · List pods in namespace tofu-controller",
       text: "Confirm the controller is ready.",
     });
   });
 
-  it("does not duplicate an Action title that already matches the caller title", () => {
+  it("does not duplicate an Action title that already matches the caller title", async () => {
     const request = actionRequest({
       action: { group: "kubernetes_admin", name: "pods_list_in_namespace" },
       arguments: { namespace: "tofu-controller" },
@@ -354,10 +387,10 @@ describe("action notification formatting", () => {
       description: "Confirm the controller is ready.",
     });
 
-    expect(formatActionNotification(request).title).toBe("List pods in namespace tofu-controller");
+    expect((await formatActionNotification(request)).title).toBe("List pods in namespace tofu-controller");
   });
 
-  it("uses Tana's human-facing Action description in the notification title", () => {
+  it("uses Tana's human-facing Action description in the notification title", async () => {
     const request = actionRequest({
       action: { group: "tana", name: "get_or_create_calendar_node" },
       presentationContract: "tana.get_or_create_calendar_node",
@@ -366,13 +399,13 @@ describe("action notification formatting", () => {
       description: "Create the planning page if it does not exist.",
     });
 
-    expect(formatActionNotification(request)).toEqual({
+    expect(await formatActionNotification(request)).toEqual({
       title: "Prepare this week's planning page · Get or create calendar node",
       text: "Create the planning page if it does not exist.",
     });
   });
 
-  it("uses Tana operation titles without adding resolved node or argument data to push", () => {
+  it("uses Tana operation titles without adding resolved node or argument data to push", async () => {
     const request = actionRequest({
       action: { group: "tana", name: "set_field_content" },
       presentationContract: "tana.set_field_content",
@@ -381,13 +414,13 @@ describe("action notification formatting", () => {
       description: "Review the requested update.",
     });
 
-    expect(formatActionNotification(request, new Map([["private-id", "Private title"]]))).toEqual({
+    expect(await formatActionNotification(request, new Map([["private-id", "Private title"]]))).toEqual({
       title: "Update the planning page · Change Tana field content",
       text: "Review the requested update.",
     });
   });
 
-  it("uses human-facing descriptions for Grocy's no-lookup Actions", () => {
+  it("uses human-facing descriptions for Grocy's no-lookup Actions", async () => {
     const cases = [
       ["products_list", "List Grocy products"],
       ["quantity_units_list", "List quantity units"],
@@ -403,14 +436,14 @@ describe("action notification formatting", () => {
         description: "Read-only Grocy request.",
       });
 
-      expect(formatActionNotification(request)).toEqual({
+      expect(await formatActionNotification(request)).toEqual({
         title: `Check the pantry service · ${actionTitle}`,
         text: "Read-only Grocy request.",
       });
     }
   });
 
-  it("adds Gmail's draft description through the shared notification title combiner", () => {
+  it("adds Gmail's draft description through the shared notification title combiner", async () => {
     const request = actionRequest({
       action: { group: "mail-alias", name: "drafts_create" },
       presentationContract: "gmail.drafts_create",
@@ -419,13 +452,13 @@ describe("action notification formatting", () => {
       description: "Check the recipients and body before approving.",
     });
 
-    expect(formatActionNotification(request)).toEqual({
+    expect(await formatActionNotification(request)).toEqual({
       title: "Prepare the release email · Gmail: Draft email",
       text: "Check the recipients and body before approving.",
     });
   });
 
-  it("uses Gmail's thread-search description without duplicating a matching caller title", () => {
+  it("uses Gmail's thread-search description without duplicating a matching caller title", async () => {
     const request = actionRequest({
       action: { group: "mail-alias", name: "threads_list" },
       presentationContract: "gmail.threads_list",
@@ -434,7 +467,7 @@ describe("action notification formatting", () => {
       description: null,
     });
 
-    expect(formatActionNotification(request)).toEqual({
+    expect(await formatActionNotification(request)).toEqual({
       title: "Gmail: Search threads",
       text: "Action requires approval",
     });
@@ -456,7 +489,7 @@ describe("action notification formatting", () => {
     ["labels_patch", "Update Gmail label"],
     ["messages_get", "Read Gmail message"],
     ["threads_get", "Read Gmail thread"],
-  ])("formats the Gmail notification for %s using caller-approved copy", (name, title) => {
+  ])("formats the Gmail notification for %s using caller-approved copy", async (name, title) => {
     const request = actionRequest({
       action: { group: "renamed-mount", name },
       presentationContract: `gmail.${name}`,
@@ -464,7 +497,7 @@ describe("action notification formatting", () => {
       title: "Review Gmail access",
       description: null,
     });
-    expect(formatActionNotification(request, new Map([["target", "Private example name"]]))).toEqual({
+    expect(await formatActionNotification(request, new Map([["target", "Private example name"]]))).toEqual({
       title: `Review Gmail access · ${title}`,
       text: "Action requires approval",
     });
@@ -472,7 +505,7 @@ describe("action notification formatting", () => {
 
   it.each(kubernetesNotificationCases)(
     "formats the Kubernetes notification for %s",
-    (name, args, actionTitle, text = "The controller is waiting for this change.") => {
+    async (name, args, actionTitle, text = "The controller is waiting for this change.") => {
       const request = actionRequest({
         action: { group: "kubernetes_admin", name },
         arguments: args,
@@ -480,45 +513,55 @@ describe("action notification formatting", () => {
         description: "The controller is waiting for this change.",
       });
 
-      expect(formatActionNotification(request)).toEqual({
+      expect(await formatActionNotification(request)).toEqual({
         title: `Review the cluster operation · ${actionTitle}`,
         text,
       });
     }
   );
 
-  it.each(fixedKubernetesNotificationCases)("formats the Kubernetes operation title for %s", (name, args, title) => {
+  it.each(fixedKubernetesNotificationCases)(
+    "formats the Kubernetes operation title for %s",
+    async (name, args, title) => {
+      const request = actionRequest({
+        action: { group: "kubernetes_admin", name },
+        arguments: args,
+        title: "Review the cluster operation",
+      });
+      expect(await formatActionNotification(request)).toEqual({
+        title: `Review the cluster operation · ${title}`,
+        text: "Action requires approval",
+      });
+    }
+  );
+
+  it.each(kubernetesNotificationCases)(
+    "falls back for %s when arguments contain an unknown field",
+    async (name, args) => {
+      const request = actionRequest({
+        action: { group: "kubernetes_admin", name },
+        arguments: { ...args, unshown: true },
+        title: "Review the cluster operation",
+        description: "The controller is waiting for this change.",
+      });
+
+      expect((await formatActionNotification(request)).title).toBe(
+        `Review the cluster operation · kubernetes_admin / ${name}`
+      );
+    }
+  );
+
+  it.each(malformedKubernetesNotificationCases)("falls back for malformed %s arguments", async (name, args) => {
     const request = actionRequest({
       action: { group: "kubernetes_admin", name },
       arguments: args,
       title: "Review the cluster operation",
-    });
-    expect(formatActionNotification(request)).toEqual({
-      title: `Review the cluster operation · ${title}`,
-      text: "Action requires approval",
-    });
-  });
-
-  it.each(kubernetesNotificationCases)("falls back for %s when arguments contain an unknown field", (name, args) => {
-    const request = actionRequest({
-      action: { group: "kubernetes_admin", name },
-      arguments: { ...args, unshown: true },
-      title: "Review the cluster operation",
       description: "The controller is waiting for this change.",
     });
 
-    expect(formatActionNotification(request).title).toBe(`Review the cluster operation · kubernetes_admin / ${name}`);
-  });
-
-  it.each(malformedKubernetesNotificationCases)("falls back for malformed %s arguments", (name, args) => {
-    const request = actionRequest({
-      action: { group: "kubernetes_admin", name },
-      arguments: args,
-      title: "Review the cluster operation",
-      description: "The controller is waiting for this change.",
-    });
-
-    expect(formatActionNotification(request).title).toBe(`Review the cluster operation · kubernetes_admin / ${name}`);
+    expect((await formatActionNotification(request)).title).toBe(
+      `Review the cluster operation · kubernetes_admin / ${name}`
+    );
   });
 
   it.each([
@@ -529,7 +572,7 @@ describe("action notification formatting", () => {
     ["pods_exec", { namespace: "apps" }],
     ["pods_get", { namespace: "apps" }],
     ["pods_log", { namespace: "apps" }],
-  ] as const)("uses the generic identity for %s when its displayed target is missing", (name, args) => {
+  ] as const)("uses the generic identity for %s when its displayed target is missing", async (name, args) => {
     const request = actionRequest({
       action: { group: "kubernetes_admin", name },
       arguments: args,
@@ -537,13 +580,13 @@ describe("action notification formatting", () => {
       description: "The controller is waiting for this change.",
     });
 
-    expect(formatActionNotification(request)).toEqual({
+    expect(await formatActionNotification(request)).toEqual({
       title: `Review the cluster operation · kubernetes_admin / ${name}`,
       text: "The controller is waiting for this change.",
     });
   });
 
-  it("names a GitHub push's target and lists its commit message and first files by UTF-8 size", () => {
+  it("names a GitHub push's target and lists its commit message and first files by UTF-8 size", async () => {
     const request = actionRequest({
       action: { group: "github", name: "push_files" },
       presentationContract: "github.push_files",
@@ -564,7 +607,7 @@ describe("action notification formatting", () => {
       description: "Description the notification does not need.",
     });
 
-    expect(formatActionNotification(request)).toEqual({
+    expect(await formatActionNotification(request)).toEqual({
       title: "Push the test fixtures · Push 5 files to test-branch in test-owner/test-repo",
       text: [
         "test: update fixtures",
@@ -576,7 +619,7 @@ describe("action notification formatting", () => {
     });
   });
 
-  it("names what a GitHub pull request update changes and shows the new text", () => {
+  it("names what a GitHub pull request update changes and shows the new text", async () => {
     const request = actionRequest({
       action: { group: "github", name: "update_pull_request" },
       presentationContract: "github.update_pull_request",
@@ -592,13 +635,13 @@ describe("action notification formatting", () => {
       description: null,
     });
 
-    expect(formatActionNotification(request)).toEqual({
+    expect(await formatActionNotification(request)).toEqual({
       title: "Close the test PR · Close test-owner/test-repo#7: retitle, replace description",
       text: "New title: Test title\nClosed pending test evidence.",
     });
   });
 
-  it("uses the caller's description when a pull request update carries no new text", () => {
+  it("uses the caller's description when a pull request update carries no new text", async () => {
     const request = actionRequest({
       action: { group: "github", name: "update_pull_request" },
       presentationContract: "github.update_pull_request",
@@ -607,13 +650,13 @@ describe("action notification formatting", () => {
       description: "CI is green.",
     });
 
-    expect(formatActionNotification(request)).toEqual({
+    expect(await formatActionNotification(request)).toEqual({
       title: "Ready the test PR · Update test-owner/test-repo#7: mark ready for review",
       text: "CI is green.",
     });
   });
 
-  it("names a GitHub branch with its source and repository", () => {
+  it("names a GitHub branch with its source and repository", async () => {
     const request = actionRequest({
       action: { group: "github", name: "create_branch" },
       presentationContract: "github.create_branch",
@@ -622,13 +665,13 @@ describe("action notification formatting", () => {
       description: "Branch for the test change.",
     });
 
-    expect(formatActionNotification(request)).toEqual({
+    expect(await formatActionNotification(request)).toEqual({
       title: "Create the test branch · Create branch test-branch from test-base in test-owner/test-repo",
       text: "Branch for the test change.",
     });
   });
 
-  it("names a GitHub pull request's base and title, then its head, settings and description", () => {
+  it("names a GitHub pull request's base and title, then its head, settings and description", async () => {
     const request = actionRequest({
       action: { group: "github", name: "create_pull_request" },
       presentationContract: "github.create_pull_request",
@@ -646,7 +689,7 @@ describe("action notification formatting", () => {
       description: null,
     });
 
-    expect(formatActionNotification(request)).toEqual({
+    expect(await formatActionNotification(request)).toEqual({
       title: "Open the test PR · Open PR into test-base of test-owner/test-repo: Test title",
       text: "from test-head · draft · maintainers cannot edit\nTest description.",
     });
@@ -654,7 +697,7 @@ describe("action notification formatting", () => {
 
   it.each(["push_files", "update_pull_request", "create_branch", "create_pull_request"])(
     "falls back for GitHub %s arguments with a field the formatter cannot show",
-    (name) => {
+    async (name) => {
       const request = actionRequest({
         action: { group: "github", name },
         presentationContract: `github.${name}`,
@@ -663,14 +706,14 @@ describe("action notification formatting", () => {
         description: "Caller description.",
       });
 
-      expect(formatActionNotification(request)).toEqual({
+      expect(await formatActionNotification(request)).toEqual({
         title: `Review the GitHub change · github / ${name}`,
         text: "Caller description.",
       });
     }
   );
 
-  it("falls back when SSH arguments contain fields the widget cannot show", () => {
+  it("falls back when SSH arguments contain fields the widget cannot show", async () => {
     const request = actionRequest({
       action: { group: "ssh", name: "exec" },
       arguments: { user: "deploy", host: "build-01", command: "df -h", unrecognized: "value" },
@@ -678,7 +721,7 @@ describe("action notification formatting", () => {
       description: "Run the disk usage check on the build host.",
     });
 
-    expect(formatActionNotification(request)).toMatchInlineSnapshot(`
+    expect(await formatActionNotification(request)).toMatchInlineSnapshot(`
       {
         "text": "Run the disk usage check on the build host.",
         "title": "Check disk space · ssh / exec",
