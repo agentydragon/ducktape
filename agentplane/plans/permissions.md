@@ -29,9 +29,8 @@ human must approve that Action; it confers no backend grant on the caller.
 
 Keep domain-specific checks: egress still matches destination and request constraints,
 and a credential reference pins the Agentplane credential. Kubernetes impersonation
-and native RBAC retain their own ServiceAccount, role and namespace semantics. The
-[ServiceAccount subject migration](task_dag.md#policy_subjects_identity_only--retire-environment-scoped-grants-and-serviceaccount-subjects)
-must preserve those grants. External names such as DNS hosts are not Agentplane UIDs.
+and native RBAC retain their own ServiceAccount, role and namespace semantics.
+External names such as DNS hosts are not Agentplane UIDs.
 
 ## Session permissions
 

@@ -10,7 +10,6 @@ proto_library(
     deps = [
         "//agentplane/policy/api:policy_service_proto",
         "//agentplane/policy/api:policy_types_proto",
-        "//agentplane/proto:kubernetes_proto",
     ],
 )
 
@@ -18,13 +17,9 @@ go_proto_library(
     name = "records_go_proto",
     importpath = "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records",
     proto = ":records_proto",
-    visibility = [
-        "//agentplane/policy/internal:__subpackages__",
-        "//agentplane/policy/testing/policyservice:__pkg__",
-    ],
+    visibility = ["//agentplane/policy/internal:__subpackages__"],
     deps = [
         "//agentplane/policy/api:policy_service_go_proto",
         "//agentplane/policy/api:policy_types_go_proto",
-        "//agentplane/proto:kubernetes_go_proto",
     ],
 )

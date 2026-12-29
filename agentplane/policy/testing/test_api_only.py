@@ -145,18 +145,6 @@ async def test_identity_policy_watch(catalog: PolicyController) -> None:
         assert await catalog.get_identity(identity.identity.name) is None
 
 
-async def test_environment_grant_revocation_requires_live_cluster_evidence(catalog: PolicyController) -> None:
-    async with catalog.channel(WRITER_URI) as channel:
-        writer = rpc.PolicyServiceStub(channel)
-        environment_uid = str(uuid4())
-        with pytest.raises(grpc.aio.AioRpcError) as unavailable:
-            await writer.RevokeEnvironmentPolicyBinding(
-                pb.RevokeEnvironmentPolicyBindingRequest(environment_uid=environment_uid, binding_uid=str(uuid4())),
-                timeout=_TIMEOUT,
-            )
-        assert unavailable.value.code() == grpc.StatusCode.UNAVAILABLE
-
-
 async def test_workload_lookup_requires_an_explicit_reader_scope(catalog: PolicyController) -> None:
     async with catalog.channel(EGRESS_PROXY_URI) as channel:
         reader = rpc.PolicyServiceStub(channel)

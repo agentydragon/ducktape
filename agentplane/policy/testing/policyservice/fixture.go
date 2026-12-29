@@ -15,10 +15,8 @@ import (
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
-	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	policyrpc "github.com/agentydragon/ducktape/agentplane/policy/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
-	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -213,64 +211,12 @@ func (f *Fixture) SeedDatabasePolicySet(t *testing.T, name string, spec *resourc
 	}
 }
 
-// StoredPolicySet is a stored PolicySet record with its ownership metadata, which PolicyService does not serve.
-type StoredPolicySet struct {
-	Name, UID        string
-	EnvironmentOwner *policypb.PolicyEnvironmentOwner
-	OwnerReferences  []*kubernetespb.OwnerReference
-	Spec             *resourcepb.PolicySetSpec
-}
-
-// DatabasePolicySets reads the fixture's stored PolicySet records.
-func (f *Fixture) DatabasePolicySets(t *testing.T) []StoredPolicySet {
-	t.Helper()
-	records := f.policyRecords(t, identitystore.Set)
-	result := make([]StoredPolicySet, len(records))
-	for i, record := range records {
-		set, ok := record.Proto.(*recordspb.PolicySet)
-		if !ok {
-			t.Fatalf("PolicySet %q is stored as %T", record.Name, record.Proto)
-		}
-		result[i] = StoredPolicySet{
-			Name: record.Name, UID: record.UID.String(), Spec: set.GetSpec(),
-			EnvironmentOwner: set.GetEnvironmentOwner(), OwnerReferences: set.GetOwnerReferences(),
-		}
-	}
-	return result
-}
-
-// DatabasePolicyBindings reads the fixture's stored PolicyBinding records with their stored metadata.
-func (f *Fixture) DatabasePolicyBindings(t *testing.T) []*policypb.PolicyBinding {
-	t.Helper()
-	records := f.policyRecords(t, identitystore.Binding)
-	result := make([]*policypb.PolicyBinding, len(records))
-	for i, record := range records {
-		var err error
-		if result[i], err = policyrpc.PolicyBindingMessage(record, f.namespace); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return result
-}
-
 func (f *Fixture) policyManager(t *testing.T) policypb.PolicyServiceClient {
 	t.Helper()
 	if f.manager == nil {
 		t.Fatal("fixture has no policy manager")
 	}
 	return f.manager
-}
-
-func (f *Fixture) policyRecords(t *testing.T, kind identitystore.PolicyKind) []identitystore.PolicyRecord {
-	t.Helper()
-	if f.records == nil {
-		t.Fatal("fixture has no policy database")
-	}
-	records, err := f.records.Policies(t.Context(), kind)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return records
 }
 
 // DeleteDatabasePolicyBinding simulates an operator deleting a grant out of band.

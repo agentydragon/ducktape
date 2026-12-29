@@ -900,31 +900,3 @@ func TestRetiredSetFieldsStayReserved(t *testing.T) {
 		t.Error("the retired subject_identity_uid RPC field number and name must remain reserved")
 	}
 }
-
-func TestTypedOwnerPinsBindingSubject(t *testing.T) {
-	f := openPolicyFixture(t)
-	ctx := testContext(t)
-	set := policySet("test-set")
-	seedPolicy(t, f.store, set)
-	record := binding("grant", "", "test-set")
-	storedBinding(record).Spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: f.createIdentity(t, "worker")}}}
-	storedBinding(record).EnvironmentOwner = &policypb.PolicyEnvironmentOwner{Uid: uuid.NewString()}
-	seedPolicy(t, f.store, record)
-	changed := proto.CloneOf(storedBinding(record).Spec)
-	changed.Subject.GetIdentity().Uid = f.createIdentity(t, "other")
-	_, err := f.provider.UpdatePolicyBinding(ctx, &policypb.UpdatePolicyBindingRequest{RecordUid: record.UID.String(), Spec: changed})
-	wantCode(t, "retarget owned grant", err, codes.FailedPrecondition)
-}
-
-func TestTypedOwnerProtectsCredential(t *testing.T) {
-	f := openPolicyFixture(t)
-	ctx := testContext(t)
-	record := newRecord(identitystore.Credential, "managed", &recordspb.EgressCredential{
-		Generation: 1, EnvironmentOwner: &policypb.PolicyEnvironmentOwner{Uid: uuid.NewString()}, Spec: testBearerCredentialSpec(),
-	})
-	seedPolicy(t, f.store, &record)
-	_, err := f.provider.UpdateEgressCredential(ctx, &policypb.UpdateEgressCredentialRequest{RecordUid: record.UID.String(), Spec: testBearerCredentialSpec()})
-	wantCode(t, "managed credential update", err, codes.FailedPrecondition)
-	_, err = f.provider.DeleteEgressCredential(ctx, &policypb.DeleteEgressCredentialRequest{RecordUid: record.UID.String()})
-	wantCode(t, "managed credential delete", err, codes.FailedPrecondition)
-}

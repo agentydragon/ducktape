@@ -1,14 +1,9 @@
 package resolution
 
 import (
-	"slices"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
-	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -25,39 +20,12 @@ const (
 	// deletes the binding with that Identity, and a same-named successor inherits nothing. It is a label, not an
 	// owner reference, so that the owner may be a record that is no Kubernetes object's metadata.uid.
 	IdentityUIDLabel = "agentplane.allegedly.works/identity-uid"
-	// IdentityOwnerAPIVersion is the API version of a legacy Identity owner reference on a PolicyBinding.
-	IdentityOwnerAPIVersion = "agentplane.allegedly.works/v1alpha1"
 	// UnresolvedCredentialUID marks a reference whose credential was absent when it was resolved.
 	UnresolvedCredentialUID = "00000000-0000-0000-0000-000000000000"
 	// PolicySetUnavailable is the reason of a condition saying a binding names a PolicySet its reader
 	// cannot use, so one missing set reads the same in every reader's condition.
 	PolicySetUnavailable = "PolicySetUnavailable"
 )
-
-// Ownership is shared by stored sets, bindings and credential definitions.
-type Ownership interface {
-	GetOwnerReferences() []*kubernetespb.OwnerReference
-	GetEnvironmentOwner() *policypb.PolicyEnvironmentOwner
-}
-
-func HasOwner(record Ownership) bool {
-	return record.GetEnvironmentOwner() != nil || len(record.GetOwnerReferences()) != 0
-}
-
-// ValidOwnership rejects ambiguous owner encodings and malformed Environment
-// pins. Credential definitions have their own legacy ownership rules.
-func ValidOwnership(record Ownership) bool {
-	owner := record.GetEnvironmentOwner()
-	return owner == nil || (len(record.GetOwnerReferences()) == 0 && canonicaluuid.Valid(owner.GetUid()))
-}
-
-// ValidGrantOwnership also rejects retired Environment references on sets and
-// bindings. A matching Identity label does not authorize a retired grant.
-func ValidGrantOwnership(record Ownership) bool {
-	return ValidOwnership(record) && !slices.ContainsFunc(record.GetOwnerReferences(), func(ref *kubernetespb.OwnerReference) bool {
-		return ref.GetKind() == reference.RetiredSandboxKind
-	})
-}
 
 // MatchesUID reports whether a pinned UID names the live incarnation. The zero UID pins nothing.
 func MatchesUID(pin, live string) bool {

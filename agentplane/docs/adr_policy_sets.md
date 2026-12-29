@@ -16,8 +16,7 @@
   [app](../frontend/identities/client.ts) requests Identity grants. Each service evaluates its own rules.
   Treat writer access as grant authority.
 - **Separate ownership from access.** Identity-owned grants end with that
-  Identity. Existing Environment-owned grants have their own cleanup and revocation
-  path. Readers filter expiry even during controller outages.
+  Identity. Readers filter expiry even during controller outages.
   [Revocation timing](../policy/SPEC.md#revocation-timing)
 - **Static Kubernetes RBAC.** GitOps binds roles to
   [preset accounts](../../cluster/cdk8s/agentplane/kubernetes_accounts.py).

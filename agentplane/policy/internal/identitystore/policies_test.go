@@ -3,13 +3,11 @@ package identitystore
 import (
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/sqlcdb"
-	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -117,54 +115,28 @@ func TestPolicyBindingReadChecksIdentityUIDProjection(t *testing.T) {
 	}
 }
 
-func TestPolicyEnvironmentOwnerRequiresOneCanonicalUID(t *testing.T) {
-	record := identityBinding()
-	binding := record.Proto.(*recordspb.PolicyBinding)
-	for _, uid := range []string{"", uuid.Nil.String(), "sandbox", "2222222A-2222-4222-8222-222222222222"} {
-		binding.EnvironmentOwner = &policypb.PolicyEnvironmentOwner{Uid: uid}
-		if _, err := record.storedProto(); err == nil {
-			t.Errorf("accepted owner UID %q", uid)
-		}
-	}
-	binding.EnvironmentOwner = &policypb.PolicyEnvironmentOwner{Uid: uuid.NewString()}
-	if _, err := record.storedProto(); err != nil {
-		t.Fatal(err)
-	}
-	binding.OwnerReferences = []*kubernetespb.OwnerReference{{Kind: "Sandbox", Uid: binding.EnvironmentOwner.Uid}}
-	if _, err := record.storedProto(); err == nil {
-		t.Fatal("accepted both owner formats")
-	}
-}
-
-func TestRetiredSandboxGrantOwnership(t *testing.T) {
-	refs := []*kubernetespb.OwnerReference{{ApiVersion: "agentplane.allegedly.works/v1alpha1", Kind: "Sandbox", Name: "target", Uid: uuid.NewString()}}
-	binding := identityBinding()
-	b := binding.Proto.(*recordspb.PolicyBinding)
-	b.Labels = map[string]string{resolution.IdentityUIDLabel: identityUID}
-	b.OwnerReferences = refs
-	for _, record := range []PolicyRecord{
-		binding,
-		{Kind: Set, Name: "grant", Proto: &recordspb.PolicySet{OwnerReferences: refs}},
-	} {
-		if _, err := record.storedProto(); err == nil {
-			t.Errorf("accepted retired owner on %s write", record.Kind)
-		}
-		// An old writer or a historical backfill can bypass the current write check.
+// A record that still carries a retired owner field must not read as an unowned grant.
+func TestARetiredOwnerFieldIsRefused(t *testing.T) {
+	owner := protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), []byte(uuid.NewString()))
+	for _, field := range []protowire.Number{3, 7} {
+		record := identityBinding()
 		wire, err := proto.Marshal(record.Proto)
 		if err != nil {
 			t.Fatal(err)
 		}
 		row := sqlcdb.PolicyByNameRow{Kind: string(record.Kind), Name: record.Name, Record: wire, IdentityUID: ownerID(record.IdentityUID)}
-		if _, err := policyRecord(row, nil); err == nil {
-			t.Errorf("accepted retired owner on %s read", record.Kind)
+		if _, err := policyRecord(row, nil); err != nil {
+			t.Fatalf("read without the retired field: %v", err)
 		}
-	}
-	credential := PolicyRecord{Kind: Credential, Name: "credential", Proto: &recordspb.EgressCredential{OwnerReferences: refs}}
-	if _, err := credential.storedProto(); err != nil {
-		t.Fatalf("credential ownership changed: %v", err)
-	}
-	b.OwnerReferences = []*kubernetespb.OwnerReference{{Kind: "Identity", Uid: identityUID}}
-	if _, err := binding.storedProto(); err != nil {
-		t.Fatalf("Identity ownership changed: %v", err)
+		record.Proto.ProtoReflect().SetUnknown(protowire.AppendBytes(protowire.AppendTag(nil, field, protowire.BytesType), owner))
+		if _, err := record.storedProto(); err == nil {
+			t.Errorf("accepted retired field %d on write", field)
+		}
+		if row.Record, err = proto.Marshal(record.Proto); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := policyRecord(row, nil); err == nil {
+			t.Errorf("accepted retired field %d on read", field)
+		}
 	}
 }

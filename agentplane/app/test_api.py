@@ -96,14 +96,6 @@ async def test_policy_mutations_require_the_generated_operator_facade(
         )
         assert grant.status_code == 403, grant.text
 
-        revoke = await rpc(
-            operator_client,
-            "policy",
-            "RevokeEnvironmentPolicyBinding",
-            {"environmentUid": environment.uid, "bindingUid": "binding-uid"},
-        )
-        assert revoke.status_code == 403, revoke.text
-
 
 async def test_go_app_exposes_configured_browser_views_over_http(http: httpx.AsyncClient) -> None:
     frontend = await rpc(http, "app", "GetFrontendConfig")

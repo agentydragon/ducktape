@@ -285,25 +285,13 @@ deleting the requesting Identity, target Identity and Environment individually.
 Which delete blocks, removes the binding or leaves it? Who may revoke the grant
 while all three exist? Decide before choosing the representation.
 
-### Existing ownership mechanisms to review
+### Existing ownership mechanism to review
 
-Choose one authoritative representation and migrate the others. Local transactions
-and cross-service sweeps must interpret the same links consistently.
-
-- [Identity ownership](../policy/internal/rpc/environment_bindings.go) derives
-  `identity_owned` from the label matching the pinned subject UID.
-  [Identity deletion](../policy/SPEC.md#deleting-an-identity) removes owned
-  bindings atomically. Claims, unrevoked registrations and unowned bindings
-  block deletion. The [Crossplane finalizer](identity_ownership.md#what-names-an-identity)
-  waits on refusal.
-- Environment-owned grants carry an owner UID on the PolicySet and binding. The
-  [owner sweep](../policy/internal/controller/database.go) retains them while the
-  Environment lives and defers cleanup on lookup failure. A deleting Environment counts until its UID disappears.
-
-Test both orders. Does losing either party end the grant or must the last owner
-disappear? Moving the Identity label into the owner list could silently change
-that answer. Account for the remaining PolicySet, [explicit revocation](../policy/internal/rpc/identities.go)
-and same-name replacement.
+[Identity ownership](../policy/internal/rpc/bindings.go) derives `identity_owned` from the label
+matching the pinned subject UID. [Identity deletion](../policy/SPEC.md#deleting-an-identity) removes
+owned bindings atomically. Claims, unrevoked registrations and unowned bindings block deletion. The
+[Crossplane finalizer](identity_ownership.md#what-names-an-identity) waits on refusal. Account for the
+remaining PolicySet, [explicit revocation](../policy/internal/rpc/identities.go) and same-name replacement.
 
 ### Stuck Sessions and Environments
 

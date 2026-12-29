@@ -11,7 +11,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
-	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 	"github.com/google/uuid"
 	"github.com/pressly/goose/v3"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -71,7 +70,7 @@ type legacyMetadata struct {
 	Generation      int64             `json:"generation"`
 	Labels          map[string]string `json:"labels"`
 	Annotations     map[string]string `json:"annotations"`
-	OwnerReferences []legacyOwner     `json:"ownerReferences"`
+	OwnerReferences []json.RawMessage `json:"ownerReferences"`
 	// Dropped: name and UID are the row's columns, the resource version is its revision, every row is
 	// in the service's namespace, the name prefix only named the row, and nothing reads the creation time.
 	Name              json.RawMessage `json:"name"`
@@ -80,16 +79,6 @@ type legacyMetadata struct {
 	Namespace         json.RawMessage `json:"namespace"`
 	GenerateName      json.RawMessage `json:"generateName"`
 	CreationTimestamp json.RawMessage `json:"creationTimestamp"`
-}
-
-type legacyOwner struct {
-	APIVersion string `json:"apiVersion"`
-	Kind       string `json:"kind"`
-	Name       string `json:"name"`
-	UID        string `json:"uid"`
-	Controller bool   `json:"controller"`
-	// Dropped: it only steers Kubernetes garbage collection, which never sees these rows.
-	BlockOwnerDeletion json.RawMessage `json:"blockOwnerDeletion"`
 }
 
 // The annotations of a binding created by a keyed GrantIdentityPolicyBinding, as stored.
@@ -106,11 +95,8 @@ func legacyRecord(kind PolicyKind, object []byte) (proto.Message, error) {
 		return nil, err
 	}
 	meta := doc.Metadata
-	var owners []*kubernetespb.OwnerReference
-	for _, owner := range meta.OwnerReferences {
-		owners = append(owners, &kubernetespb.OwnerReference{
-			ApiVersion: owner.APIVersion, Kind: owner.Kind, Name: owner.Name, Uid: owner.UID, Controller: owner.Controller,
-		})
+	if len(meta.OwnerReferences) != 0 {
+		return nil, errors.New("owner references are retired")
 	}
 	if kind != Binding && (len(meta.Labels) != 0 || len(meta.Annotations) != 0) {
 		return nil, errors.New("only PolicyBindings store labels and annotations")
@@ -133,7 +119,7 @@ func legacyRecord(kind PolicyKind, object []byte) (proto.Message, error) {
 			return nil, fmt.Errorf("status: %w", err)
 		}
 		return &recordspb.PolicyBinding{
-			Generation: meta.Generation, Labels: meta.Labels, OwnerReferences: owners, Spec: spec, Status: state, Grant: grant,
+			Generation: meta.Generation, Labels: meta.Labels, Spec: spec, Status: state, Grant: grant,
 		}, nil
 	case Set:
 		return nil, errUnmigratedSets
@@ -142,7 +128,7 @@ func legacyRecord(kind PolicyKind, object []byte) (proto.Message, error) {
 		if err != nil {
 			return nil, fmt.Errorf("spec: %w", err)
 		}
-		return &recordspb.EgressCredential{Generation: meta.Generation, OwnerReferences: owners, Spec: spec}, nil
+		return &recordspb.EgressCredential{Generation: meta.Generation, Spec: spec}, nil
 	default:
 		return nil, fmt.Errorf("kind %s has no stored form", kind)
 	}

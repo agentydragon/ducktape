@@ -7,7 +7,6 @@ import (
 	"strconv"
 
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
-	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"github.com/google/uuid"
@@ -21,7 +20,6 @@ type storedPolicy interface {
 	*recordspb.PolicySet | *recordspb.PolicyBinding | *recordspb.EgressCredential
 	proto.Message
 	GetGeneration() int64
-	resolution.Ownership
 }
 
 func storedAs[M storedPolicy](record identitystore.PolicyRecord) (M, error) {
@@ -77,7 +75,6 @@ func PolicyBindingMessage(record identitystore.PolicyRecord, namespace string) (
 	}
 	message := &policypb.PolicyBinding{
 		Identity: resourceIdentity(record, namespace), Generation: stored.GetGeneration(), Labels: stored.GetLabels(),
-		OwnerReferences: stored.GetOwnerReferences(), EnvironmentOwner: stored.GetEnvironmentOwner(),
 		Spec: stored.GetSpec(), Status: stored.GetStatus(),
 		ResourceVersion: resourceVersion(record),
 	}

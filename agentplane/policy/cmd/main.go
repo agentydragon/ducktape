@@ -116,7 +116,7 @@ func run(c config) error {
 	}
 	var mgr manager.Manager
 	if k := s.GetKubernetes(); k != nil {
-		mgr, err = setupKubernetes(s, k, store, environments, registrationChanges)
+		mgr, err = setupKubernetes(s, k, store, registrationChanges)
 		if err != nil {
 			return err
 		}
@@ -187,11 +187,9 @@ func run(c config) error {
 	return group.Wait()
 }
 
-// setupKubernetes builds the manager and its controllers, whose owner checks read environments. registrationChanges
-// wakes the registration provisioner.
+// setupKubernetes builds the manager and its controllers. registrationChanges wakes the registration provisioner.
 func setupKubernetes(
-	s *policycontrollerconfig.Settings, k *policycontrollerconfig.Kubernetes, store *identitystore.Store, environments policyrpc.EnvironmentReader,
-	registrationChanges <-chan struct{},
+	s *policycontrollerconfig.Settings, k *policycontrollerconfig.Kubernetes, store *identitystore.Store, registrationChanges <-chan struct{},
 ) (manager.Manager, error) {
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
@@ -230,9 +228,6 @@ func setupKubernetes(
 		return nil, err
 	}
 	sweepInterval := bindingSweepInterval(s)
-	if err := mgr.Add(&policycontroller.OwnerCleanup{Policies: store, Environments: environments, SweepInterval: sweepInterval}); err != nil {
-		return nil, err
-	}
 	if err := mgr.Add(manager.RunnableFunc(func(ctx context.Context) error {
 		return policycontroller.RunCatalogExpiry(ctx, store, sweepInterval)
 	})); err != nil {

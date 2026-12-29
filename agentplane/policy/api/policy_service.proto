@@ -5,7 +5,6 @@ option go_package = "github.com/agentydragon/ducktape/agentplane/policy/api/poli
 
 import "agentplane/policy/api/policy_types.proto";
 import "agentplane/proto/identity.proto";
-import "agentplane/proto/kubernetes.proto";
 import "agentplane/proto/browser_access.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
@@ -13,10 +12,6 @@ import "google/protobuf/timestamp.proto";
 // PolicyService exposes observed PolicyBindings and PolicySets. A watch opens with one `upsert` per resource, then
 // `caught_up`, then reports resource changes; reconnecting opens again.
 service PolicyService {
-  // Revokes an existing Environment-owned operator grant. Create new grants with GrantIdentityPolicyBinding.
-  rpc RevokeEnvironmentPolicyBinding(RevokeEnvironmentPolicyBindingRequest) returns (RevokeEnvironmentPolicyBindingResponse) {
-    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
-  }
   rpc WatchPolicyBindings(WatchPolicyBindingsRequest) returns (stream WatchPolicyBindingsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
@@ -199,16 +194,6 @@ message RevokeIdentityPolicyBindingRequest {
 }
 message RevokeIdentityPolicyBindingResponse {}
 
-message RevokeEnvironmentPolicyBindingRequest {
-  reserved 1, 2;
-  reserved "sandbox_namespace", "sandbox_name";
-  // Only the two UIDs are required. A supplied binding name is an additional check.
-  string binding_name = 3;
-  string environment_uid = 4;
-  string binding_uid = 5;
-}
-message RevokeEnvironmentPolicyBindingResponse {}
-
 message WatchPolicyBindingsRequest {
   reserved 1, 2;
   reserved "subject", "identity";
@@ -320,28 +305,19 @@ message PolicyResourceIdentity {
   string name = 2;
   string uid = 3;
 }
-// One Environment incarnation owns this record. Only operator-managed
-// bindings can be revoked through RevokeEnvironmentPolicyBinding.
-message PolicyEnvironmentOwner {
-  string uid = 1;
-  bool controller_managed = 2;
-}
-
 message PolicyBinding {
   PolicyResourceIdentity identity = 1;
   int64 generation = 2;
   map<string, string> labels = 3;
-  repeated agentplane.proto.OwnerReference owner_references = 4;
+  reserved 4;
+  reserved "owner_references";
   agentplane.policy.resource.v1.PolicyBindingSpec spec = 5;
   agentplane.policy.resource.v1.Status status = 6;
   string resource_version = 7;
   // Present only in binding watches that request egress diagnostics.
   EgressBindingDiagnostics egress_diagnostics = 8;
-  reserved 9;
-  reserved "subject_identity_uid";
-  // Mutually exclusive with legacy owner_references. The Identity subject
-  // and its deletion policy are independent of Environment ownership.
-  PolicyEnvironmentOwner environment_owner = 10;
+  reserved 9, 10;
+  reserved "subject_identity_uid", "environment_owner";
 }
 
 // PolicyService resolves the referenced sets as an egress reader does. A set with any
