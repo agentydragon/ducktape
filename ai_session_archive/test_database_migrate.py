@@ -1,6 +1,8 @@
 """The versioned archive history creates the exact schema and is safe to rerun."""
 
 # gazelle:include_dep //testing:postgres_fixtures
+from dataclasses import replace
+from pathlib import Path
 from typing import Any, cast
 
 import pytest
@@ -29,9 +31,11 @@ def _schema_drift(connection: Connection) -> list[Any]:
 
 
 def test_fresh_database_matches_models_and_migration_is_idempotent(
-    empty_postgres_url: str, empty_postgres_engine: Engine
+    empty_postgres_url: str, empty_postgres_engine: Engine, tmp_path: Path
 ) -> None:
-    RUNNER.apply(empty_postgres_url)
+    history = tmp_path / "100% complete"
+    history.symlink_to(RUNNER.migrations_dir.resolve(), target_is_directory=True)
+    replace(RUNNER, migrations_dir=history).apply(empty_postgres_url)
     RUNNER.apply(empty_postgres_url)
 
     with empty_postgres_engine.connect() as connection:
