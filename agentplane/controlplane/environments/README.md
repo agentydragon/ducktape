@@ -181,9 +181,10 @@ database. Each replica applies Environment migrations before the manager starts.
 Each `environment_record` row holds the Environment UID, namespace, name, pins and revision.
 [Typed child records](internal/sqlcdb/store.sql) supply the rest of the snapshot.
 EnvironmentService enforces admission, including requiring a stop before an Identity change.
-Writers check name availability or the observed revision. Each change notifies
-`sandbox_record_changes` with `namespace/name` in the same transaction. The controller updates
-status, removes records after teardown and relists on LISTEN reconnect.
+Writers check name availability or the observed revision. Each change publishes
+`namespace/name` to both `environment_record_changes` and `sandbox_record_changes` in the
+same transaction. Readers listen on the old channel until all writers publish to both.
+The controller updates status, removes records after teardown and relists on LISTEN reconnect.
 
 ### Typed Environment fields
 
