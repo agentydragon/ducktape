@@ -1,7 +1,7 @@
 """Pod workload trust and Egress credentials with native fixture identities.
 
 The trust and route checks need no Session. The Egress credential cases use
-Environment-created Sandbox descriptors and exercise the real controller and proxy.
+Environment descriptors and exercise the real controller and proxy.
 """
 
 from __future__ import annotations
@@ -49,9 +49,11 @@ async def native_trust_pod(cluster: Cluster, environment_clients: NativeEnvironm
         yield borrow
 
 
-async def test_a_cluster_ca_leaf_with_a_live_sandbox_uri_is_refused(cluster: Cluster, native_trust_pod: Borrow) -> None:
+async def test_a_cluster_ca_leaf_with_a_live_environment_uri_is_refused(
+    cluster: Cluster, native_trust_pod: Borrow
+) -> None:
     async with native_trust_pod() as view:
-        await workload_trust.a_cluster_ca_leaf_with_a_live_sandbox_uri_is_refused(cluster, view)
+        await workload_trust.a_cluster_ca_leaf_with_a_live_environment_uri_is_refused(cluster, view)
 
 
 async def test_a_cluster_ca_leaf_naming_the_proxy_is_refused_by_the_runner(

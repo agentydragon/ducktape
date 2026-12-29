@@ -40,13 +40,13 @@ async def an_identity_drives_a_session_it_was_granted(
     offered_model: str,
     scripted: ScriptedUpstream,
     policy_objects: PolicyObjects,
-    sandbox_prefix: str,
+    environment_prefix: str,
 ) -> None:
     """Create, drive and read a worker's Session under a grant, then lose access when the grant is deleted."""
-    delegator_view = await environments(f"{sandbox_prefix}-delegator-{harness}")
-    worker_view = await environments(f"{sandbox_prefix}-worker-{harness}")
+    delegator_view = await environments(f"{environment_prefix}-delegator-{harness}")
+    worker_view = await environments(f"{environment_prefix}-worker-{harness}")
     worker = await environment_identity(cluster, worker_view)
-    grant = f"{sandbox_prefix}-{uuid4().hex[:8]}"
+    grant = f"{environment_prefix}-{uuid4().hex[:8]}"
     await policy_objects.create_set(
         grant,
         [

@@ -1,4 +1,4 @@
-"""Creating Sessions on an exact Sandbox, driving a Codex-harness turn with the scripted model and reading Session and History state, shared by the scenarios."""
+"""Creating Sessions on an exact Environment, driving a Codex-harness turn with the scripted model and reading Session and History state, shared by the scenarios."""
 
 import asyncio
 from collections.abc import AsyncGenerator
@@ -129,7 +129,7 @@ async def wait_for_history_fold(
 async def create_exact_codex_session(
     deployed: CentralStack, session_id: str, *, model_id: str, cwd: str, setup_script: str
 ) -> session_dispatcher_pb2.CreateSessionResponse:
-    """Create a Session pinned to the expected Sandbox incarnation."""
+    """Create a Session pinned to the expected Environment incarnation."""
     spec = session_pb2.SessionSpec(
         placement=session_pb2.SessionPlacement(
             central_sampler_v1=session_pb2.CentralSamplerV1Placement(executor_environment_uid=deployed.environment_uid)
@@ -149,7 +149,7 @@ async def create_exact_codex_session(
 async def submit_exact_input(
     deployed: CentralStack, session_id: str, *, command_id: str, text: str
 ) -> session_dispatcher_pb2.SubmitInputResponse:
-    """Submit one command only to the expected exact Sandbox placement."""
+    """Submit one command only to the expected exact Environment placement."""
     submitted: session_dispatcher_pb2.SubmitInputResponse = await deployed.dispatcher.SubmitInput(
         session_dispatcher_pb2.SubmitInputRequest(session_id=session_id, command_id=command_id, text=text), timeout=15
     )

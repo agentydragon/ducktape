@@ -1,21 +1,21 @@
 # Agentplane system tests
 
-These tests exercise a running Agentplane deployment: they create Sandboxes through the app,
+These tests exercise a running Agentplane deployment: they create Environments through the app,
 run Sessions on the harnesses, and check cross-component behavior and retained evidence. They
 cover deployment behavior beyond what unit tests can establish; the egress contract is described
 in [the egress spec](../egress/SPEC.md).
 
 ## Where things live
 
-| Path                                  | Owns                                                 |
-| ------------------------------------- | ---------------------------------------------------- |
-| [`suites/`](suites/)                  | CI, manual and live test entrypoints                 |
-| [`scenarios/`](scenarios/)            | Behaviors and assertions against a deployment        |
-| [`driver/`](driver/)                  | Session, Sandbox, API, model and concurrency helpers |
-| [`deployment/`](deployment/README.md) | Fixture charts, workloads and stack lifecycle        |
-| [`k3s/`](k3s/README.md)               | Retained test node, bootstrap and networking         |
-| [`vm/`](vm/README.md)                 | VM runtime, storage, guest image and evidence        |
-| [`debug/`](debug/README.md)           | Dated investigations and evidence, with `k3s/debug/` |
+| Path                                  | Owns                                                     |
+| ------------------------------------- | -------------------------------------------------------- |
+| [`suites/`](suites/)                  | CI, manual and live test entrypoints                     |
+| [`scenarios/`](scenarios/)            | Behaviors and assertions against a deployment            |
+| [`driver/`](driver/)                  | Session, Environment, API, model and concurrency helpers |
+| [`deployment/`](deployment/README.md) | Fixture charts, workloads and stack lifecycle            |
+| [`k3s/`](k3s/README.md)               | Retained test node, bootstrap and networking             |
+| [`vm/`](vm/README.md)                 | VM runtime, storage, guest image and evidence            |
+| [`debug/`](debug/README.md)           | Dated investigations and evidence, with `k3s/debug/`     |
 
 Offline tests stay beside the helper they exercise. The deployment guide owns stack setup and
 artifacts; the VM guide owns guest details. The suite BUILD files and test modules are the source
@@ -30,7 +30,7 @@ The fixture client presents the App service SVID for the Dispatcher RPCs.
 
 | Target                                                                 | Coverage                                              |
 | ---------------------------------------------------------------------- | ----------------------------------------------------- |
-| `//agentplane/system_tests/suites:test_pod`                            | App-backed Pod Sandbox scenarios                      |
+| `//agentplane/system_tests/suites:test_pod`                            | App-backed Pod Environment scenarios                  |
 | `//agentplane/system_tests/suites:test_pod_storage`                    | Native Pod workspace replacement and Session deletion |
 | `//agentplane/system_tests/suites:test_pod_platform`                   | Native Pod workload trust, Egress and CLI routes      |
 | `//agentplane/system_tests/suites:test_dispatcher`                     | Dispatcher wake and controller succession             |
@@ -59,7 +59,7 @@ See the [live-test instructions](#running-live).
 Pod, MCP Actions, and VM harness cases use the same bounded batch runner. Pytest selection determines
 which callbacks run; each pytest item reports its own result and traced execution time. Fixtures
 own shared deployment/model-server lifetime, while each callback owns its clients, guests, and
-cleanup. The storage case owns a separate stack with no other Sandboxes. A case's timeout bounds its own coroutine,
+cleanup. The storage case owns a separate stack with no other Environments. A case's timeout bounds its own coroutine,
 even while pytest is awaiting a different case.
 
 `case_timeout(seconds)` starts with the scenario, after shared deployment setup. It is separate
@@ -72,17 +72,17 @@ Concurrent testcase durations can sum to more than the suite's wall time.
 
 The common [`conftest.py`](conftest.py) owns shared tracing, harness selection and scripted-model
 fixtures. App-backed tests explicitly load [`app_fixtures.py`](app_fixtures.py) for App clients,
-model discovery and warmup, per-scenario resources and App Sandbox ownership. The neutral [`environment.py`](driver/environment.py)
+model discovery and warmup, per-scenario resources and App Environment ownership. The neutral [`environment.py`](driver/environment.py)
 contains the backends tests launch on and the launch callable type. App lifecycle behavior lives in
 [`app_environment.py`](driver/app_environment.py), with its focused tests in
 [`test_app_environment.py`](driver/test_app_environment.py) (`//agentplane/system_tests/driver:test_app_environment`).
 
-The Pod batch has four sequential workers, each owning one lazily created Sandbox.
+The Pod batch has four sequential workers, each owning one lazily created Environment.
 For matched concurrency experiments, override the slot count with
 `--test_env=AGENTPLANE_POD_CASE_LIMIT=2` (or another positive count). Claude and Codex
-open separate Sessions on that same Sandbox. Protocol cases reuse their worker's Sandbox; a
+open separate Sessions on that same Environment. Protocol cases reuse their worker's Environment; a
 fresh-guest case deletes its worker's cache before creating its own guests. Current nonexclusive
-cases, including auxiliary impostor guests, need at most two Sandboxes per worker. Failed guest
+cases, including auxiliary impostor guests, need at most two Environments per worker. Failed guest
 cleanup aborts the batch before further allocations.
 
 For current test names and arguments, inspect the suite modules, such as
@@ -105,7 +105,7 @@ keep a cluster case only for the part of the contract that crosses these boundar
   replacement. The Dispatcher roll case runs alone first. A live Session keeps its
   Pod, workspace and History while old and new Dispatcher Pods are Ready together. The [dispatcher CLI component test](../controlplane/session_dispatcher/test_workload_cli.py)
   covers listing, creation authority and receipt replay after grant removal with a registered workload SVID.
-  Messages between Sandbox identities are host tests:
+  Messages between Environment identities are host tests:
   [TestIdentityWorkloadMessagesASessionOnlyWithItsGrant](../controlplane/session_dispatcher/dispatcher/mailbox_integration_test.go)
   sends by inbox tag with workload SVIDs, and
   [TestMailboxNoticeWorkerSubmitsOneNoticeForAppendedEntries](../controlplane/session_dispatcher/dispatcher/mailbox_integration_test.go)
@@ -119,7 +119,7 @@ keep a cluster case only for the part of the contract that crosses these boundar
   [Storage](suites/test_pod_storage.py) checks mounts across Pod replacement and volume retention across deletion.
 - [Deletion](scenarios/session_deletion.py), a case of the storage suite, uses admission policy to hold a quiesced Pod.
 - [Dispatcher](#dispatcher-queue-and-replicas): replace the owner after Runtime admission,
-  rebind a stopped Sandbox and check opt-in wake with a new incarnation. Ordinary admission belongs to
+  rebind a stopped Environment and check opt-in wake with a new incarnation. Ordinary admission belongs to
   [TestOnlyRunnerAdmissionRecordsAdmission](../controlplane/session_dispatcher/internal/store/store_integration_test.go).
 - [Session delegation](scenarios/session_delegation.py): create and drive another Identity's Session
   from a Pod through the workload CLI. Keep a subscribe/read/ack round trip there;
@@ -145,10 +145,10 @@ keep a cluster case only for the part of the contract that crosses these boundar
   cursor resume, command identity, and turns that complete without a reader. These cases use the App
   process fixture and a real Runtime with envtest, outside k3s. History can settle
   streamed deltas, so readers apply reported corrections and compare the retained archive.
-- [`suspend_resume.py`](scenarios/suspend_resume.py) checks that a new Sandbox incarnation keeps
+- [`suspend_resume.py`](scenarios/suspend_resume.py) checks that a new Environment incarnation keeps
   the same storage and archived event prefix while native Sessions continue. Restart and attach
   failure boundaries belong to `//agentplane/env/e2e:test_restart` and `//agentplane/env/e2e:test_attach`.
-- The Pod suite also checks explicit resume after idle suspension: the Sandbox UID stays fixed, its
+- The Pod suite also checks explicit resume after idle suspension: the Environment UID stays fixed, its
   Pod is replaced, and a prior failed turn remains retained before a new command is sent.
 - `//agentplane/mcp_edge/cmd:external_actions_integration_test` checks external MCP delegation
   without an App process or Kubernetes. The sampler gateway process suite drives native and central
@@ -158,8 +158,8 @@ keep a cluster case only for the part of the contract that crosses these boundar
 - `Agent.run` returns only after a completed turn. Non-completed statuses and a failed command or
   harness launch stop the case before assertions about tool effects; it does not replay admitted input.
 - Pod protocol cases create fresh Sessions, HTTP streams and model-request queues while reusing
-  their worker's Sandbox. Queue checks finish before another case uses it; a failed or cancelled
-  case discards it. Worker teardown deletes any cached Sandbox before the shared deployment stops
+  their worker's Environment. Queue checks finish before another case uses it; a failed or cancelled
+  case discards it. Worker teardown deletes any cached Environment before the shared deployment stops
   ([`test_pod.py`](suites/test_pod.py), [`pod_worker.py`](suites/pod_worker.py),
   [`pod_cases.py`](suites/pod_cases.py)). When cancellation interrupts a Pod scenario, the worker
   snapshots Runtime status and Session views in `test.outputs/pod-interrupted-<environment-uid>.json`
@@ -181,7 +181,7 @@ save credentials ([`test_real_model`](suites/BUILD.bazel)).
 
 For proxy behavior, compare the agent's report with the Egress decision history. The report says
 what the agent claims to have done; a proxy decision records what the proxy admitted. The egress
-scenario checks both, including a private ConfigMap read through the Sandbox's own ServiceAccount
+scenario checks both, including a private ConfigMap read through the proxy using a fixture ServiceAccount credential
 and a denied request to an unlisted host ([`egress.py`](scenarios/egress.py)). For absence checks,
 require an executed command's explicit verdict; a model refusing to print a secret is not proof of
 absence. The egress case checks the random ConfigMap value as well as proxy decision history.
@@ -200,8 +200,8 @@ an active turn admitted by Dispatcher. It checks journal progress, backfill at t
 active projection, one settlement per command, and successful input after History returns.
 
 The Pod suite also creates a native Session using a workload's own SVID: creation is refused
-without an explicit environment `bind_session` grant, admitted with the exact Sandbox and
-`boundIdentity:self` selector, and retains the Sandbox's live Identity. Retrying the exact creation
+without an explicit environment `bind_session` grant, admitted with the exact Environment and
+`boundIdentity:self` selector, and retains the Environment's live Identity. Retrying the exact creation
 UUID after removing the grant recovers its receipt without creating another Session. The
 `identity-bind-session.json` output records those checks. Dispatcher integration tests separately
 cover delegated actor/creator attribution, grant revocation, concurrent rebind and receipt-only
@@ -214,7 +214,7 @@ queues a command while the Environment is stopped, drains the accepting Dispatch
 observes the original receipt and its eventual admission through a ready peer. Both replica
 watches must see the terminal receipt when the Environment is later deleted.
 
-The K3s mid-delivery crash case first verifies the queued command leaves a stopped Sandbox
+The K3s mid-delivery crash case first verifies the queued command leaves a stopped Environment
 unchanged. After resuming it, the test gates database settlement after Runtime admission, kills
 the exact delivering process after kubelet observes Pod deletion, and observes recovery through
 the ready peer after expiring the Session's PostgreSQL lease. The test checks the retained
@@ -243,7 +243,7 @@ flushes. Driver HTTP calls propagate trace context; asynchronous controller or R
 separate traces, which can be joined by `session.id`, `environment.uid` or the native Codex `thread.id`.
 
 Use bounded identity and outcome attributes only: no credentials, headers, request bodies or model
-content. Common case/scenario/readiness and cleanup spans separate Sandbox suspend acceptance,
+content. Common case/scenario/readiness and cleanup spans separate Environment suspend acceptance,
 effective suspension, delete acceptance and actual deletion
 ([`app_environment.py`](driver/app_environment.py)). See the
 [deployment guide](deployment/README.md) for export paths and the [VM guide](vm/README.md) for retained
@@ -294,28 +294,28 @@ A rerun replaces local outputs, so save evidence first if needed.
 
 Use the first failure to choose the next investigation:
 
-| Observation                              | Likely seam                                                           |
-| ---------------------------------------- | --------------------------------------------------------------------- |
-| No `systest-*` Sandbox appears           | Bazel client, repository rules, kubeconfig or token setup             |
-| Sandbox never becomes ready              | Scheduling, image pull, runner startup or staging capacity            |
-| App rejects the first API request        | Token audience, subject allowlist or app ingress                      |
-| Turn hangs and decision history is empty | Sandbox proxy variables, proxy route or model ingress                 |
-| Egress history denies an expected host   | Policy, binding or destination URL                                    |
-| Assertions pass but teardown fails       | Cleanup or reconciliation; inspect the named Sandbox before rerunning |
+| Observation                              | Likely seam                                                               |
+| ---------------------------------------- | ------------------------------------------------------------------------- |
+| No `systest-*` Environment appears       | Bazel client, repository rules, kubeconfig or token setup                 |
+| Environment never becomes ready          | Scheduling, image pull, runner startup or staging capacity                |
+| App rejects the first API request        | Token audience, subject allowlist or app ingress                          |
+| Turn hangs and decision history is empty | Environment proxy variables, proxy route or model ingress                 |
+| Egress history denies an expected host   | Policy, binding or destination URL                                        |
+| Assertions pass but teardown fails       | Cleanup or reconciliation; inspect the named Environment before rerunning |
 
 Keep test output with proxy and app decision evidence. The transcript explains what the agent
 attempted; decision history is authoritative for what the proxy served. Teardown watches the live
-inventory until the created Sandbox's exact UID has effective `Suspended` mode before requesting
+inventory until the created Environment's exact UID has effective `Suspended` mode before requesting
 deletion. It rejects a replacement UID and does not reconnect a dropped watch; a delete acknowledgment
 does not prove deletion completed ([`app_environment.py`](driver/app_environment.py)). After teardown, confirm no
-`systest-*` Sandboxes remain in the selected namespace (the command below uses the default). The
-Environments database holds the Sandbox records:
+`systest-*` Environments remain in the selected namespace (the command below uses the default). The
+Dispatcher database holds the Environment records:
 
 ```bash
-kubectl -n agentplane-staging exec svc/postgres-rw -c postgres -- psql -d environments -tAc \
-  "SELECT name FROM sandbox_record WHERE namespace = 'agentplane-staging' AND name LIKE 'systest-%'"
+kubectl -n agentplane-staging exec svc/postgres-rw -c postgres -- psql -d session_dispatcher -tAc \
+  "SELECT name FROM environment_records.sandbox_record WHERE namespace = 'agentplane-staging' AND name LIKE 'systest-%'"
 ```
 
-A killed test process cannot run fixture teardown. The fixture cleans up Sandboxes it created, but
+A killed test process cannot run fixture teardown. The fixture cleans up Environments it created, but
 a name prefix alone is not safe for an automated sweep because a user could choose the same prefix.
 Add a suite-owned label or namespace before implementing that cleanup.
