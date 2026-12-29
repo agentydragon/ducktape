@@ -242,7 +242,7 @@ execution requires the [identity_executor opt-in](runtimeproxy/SPEC.md#environme
   `runner-workload-trust` (the QEMU tag; its guest mount path remains descriptive).
 - The guest's executable erofs disk keeps serial `agentplane-runner` and mounts at
   `/run/agentplane/environment`. Runtime configuration and the launch file arrive as separate
-  disks at `/run/agentplane/config` and `/run/agentplane/sandbox`. Their filenames, device serials
+  disks at `/run/agentplane/config` and `/run/agentplane/launch`. Their filenames, device serials
   and guest mounts are recorded in [`env/images/vm_guest_contract.json`](../../env/images/vm_guest_contract.json);
   the guest image build asserts its evaluated mounts against that contract.
 - The VM, its VMI and its virt-launcher Pod carry the Environment name and UID labels. The controller does not set

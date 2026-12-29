@@ -8,7 +8,7 @@ the evaluated `fileSystems` table, and a NixOS assertion checks those mounts aga
 
 The executable erofs disk keeps the KubeVirt serial `agentplane-runner` and mounts at
 `/run/agentplane/environment`. The config disk contains `environment-runtime.json` and
-`environment-runtime.env`; the launch disk mounts at `/run/agentplane/sandbox`. The Runtime TLS
+`environment-runtime.env`; the launch disk mounts at `/run/agentplane/launch`. The Runtime TLS
 Secret stays behind a root-only private virtiofs directory, with the public Runtime path exposed as
 a symlink. The trust-manager bundle mounts separately as public trust data.
 

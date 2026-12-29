@@ -8745,7 +8745,7 @@ data:
               "--config",
               "/run/agentplane/config/environment-runtime.json",
               "--launch-file",
-              "/run/agentplane/sandbox/launch.pb"
+              "/run/agentplane/launch/launch.pb"
             ],
             "command": [
               "/run/agentplane/environment/bin/agentplane-environment-runtime"

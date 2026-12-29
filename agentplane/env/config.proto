@@ -1,6 +1,6 @@
 // Environment Runtime's file contracts, shared by Pod and VM provisioning. cdk8s renders `Configuration`, the
 // template's policy (/run/agentplane/config/environment-runtime.json); the Environment controller writes `Launch`, the
-// Environment's identity (/run/agentplane/sandbox/launch.pb). Address, URL and arithmetic budget checks live in
+// Environment's identity (/run/agentplane/launch/launch.pb). Address, URL and arithmetic budget checks live in
 // agentplane/env/configuration.
 // Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
 edition = "2023";

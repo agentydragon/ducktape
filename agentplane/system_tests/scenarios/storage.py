@@ -576,7 +576,7 @@ async def _check_managed_launch(
         "sh",
         "-ec",
         """
-        cd /run/agentplane/sandbox
+        cd /run/agentplane/launch
         test ! -e launch.json.harness-store-uid
         base64 launch.pb
         """,

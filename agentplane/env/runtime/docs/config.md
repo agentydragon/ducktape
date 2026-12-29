@@ -5,7 +5,7 @@ Pods and VMs start the same executable with the same configuration contract:
 ```sh
 /run/agentplane/environment/bin/agentplane-environment-runtime \
   --config /run/agentplane/config/environment-runtime.json \
-  --launch-file /run/agentplane/sandbox/launch.pb
+  --launch-file /run/agentplane/launch/launch.pb
 ```
 
 Both arguments are required. Unknown flags, positional arguments and unsupported versions fail before
@@ -257,7 +257,7 @@ The paths consumed by Runtime and tools are identical.
 | Path                                                             | Owner and contents                                       |
 | ---------------------------------------------------------------- | -------------------------------------------------------- |
 | `/run/agentplane/config/environment-runtime.json`                | Template-owned environment configuration.                |
-| `/run/agentplane/sandbox/launch.pb`                              | Controller-owned Environment identity and storage scope. |
+| `/run/agentplane/launch/launch.pb`                               | Controller-owned Environment identity and storage scope. |
 | `/run/agentplane/trust/ca-certificates.crt`                      | Egress proxy CA bundle.                                  |
 | `/run/agentplane/trust/ca-certificates.p12`                      | Java proxy trust store.                                  |
 | `/run/agentplane/environment/bin/agentplane-environment-runtime` | Environment, Session and Execution owner; Pod PID 1.     |

@@ -847,7 +847,7 @@ func loadSystemdProofConfiguration(t *testing.T) (*envconfig.Configuration, stri
 		t.Fatal("Environment Runtime configuration has no state_dir")
 	}
 	launch := &envconfig.Launch{}
-	data, err := os.ReadFile("/run/agentplane/sandbox/launch.pb")
+	data, err := os.ReadFile("/run/agentplane/launch/launch.pb")
 	if err != nil {
 		t.Fatal(err)
 	}
