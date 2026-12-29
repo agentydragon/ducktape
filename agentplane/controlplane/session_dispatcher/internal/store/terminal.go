@@ -18,7 +18,7 @@ import (
 // their original commands and receipts. The UID fence prevents further delivery.
 func (s *Store) EndEnvironment(ctx context.Context, environmentUID string) error {
 	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
-		if err := q.AdvisoryXactLock(ctx, "sandbox:"+environmentUID); err != nil {
+		if err := lockEnvironment(ctx, environmentUID, q.AdvisoryXactLock); err != nil {
 			return err
 		}
 		if err := q.InsertDeletedEnvironment(ctx, environmentUID); err != nil {

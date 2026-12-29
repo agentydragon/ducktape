@@ -118,7 +118,7 @@ class TestGatewayContinuity:
             grpc.aio.secure_channel(peer.target, peer.channel_credentials(SESSIONS_URI)) as runtime_channel,
             grpc.aio.secure_channel(peer.target, peer.channel_credentials(APP_URI)) as channel,
         ):
-            # A reconnected watch must start with this exact Sandbox.
+            # A reconnected watch must start with this exact Environment.
             for _ in range(2):
                 async with grpc.aio.secure_channel(peer.target, peer.channel_credentials(APP_URI)) as watch_channel:
                     watch = environment_service_pb2_grpc.EnvironmentServiceStub(watch_channel).WatchEnvironment(

@@ -48,7 +48,7 @@ class _WatchStateInterceptor(grpc.aio.ServerInterceptor):
             if peer != RUNTIME_PROXY_URI and not (peer == ENVIRONMENT_CONTROLLER_URI and request.observe_only):
                 await context.abort(grpc.StatusCode.PERMISSION_DENIED, "unauthorized Runtime observer")
             if not request.environment_uid or not request.incarnation_uid:
-                await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Sandbox and incarnation are required")
+                await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Environment and incarnation are required")
             response = environment_runtime_pb2.WatchStateResponse(
                 environment_uid=request.environment_uid,
                 incarnation_uid=request.incarnation_uid,
