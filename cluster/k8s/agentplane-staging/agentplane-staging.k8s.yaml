@@ -4350,6 +4350,10 @@ spec:
           actions:
             orchestration_v1:
               - list_launch_presets
+          actionsV2:
+            orchestration_v1:
+              names:
+                - list_launch_presets
           exactActions: {}
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
@@ -18118,6 +18122,39 @@ spec:
               - search_repositories
               - search_users
               - ui_get
+          actionsV2:
+            github:
+              names:
+                - find_duplicate
+                - get_commit
+                - get_file_blame
+                - get_file_contents
+                - get_label
+                - get_latest_release
+                - get_me
+                - get_release_by_tag
+                - get_tag
+                - get_team_members
+                - get_teams
+                - issue_dependency_read
+                - issue_read
+                - list_branches
+                - list_commits
+                - list_issue_fields
+                - list_issue_types
+                - list_issues
+                - list_pull_requests
+                - list_releases
+                - list_repository_collaborators
+                - list_tags
+                - pull_request_read
+                - search_code
+                - search_commits
+                - search_issues
+                - search_pull_requests
+                - search_repositories
+                - search_users
+                - ui_get
           exactActions: {}
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
@@ -18134,6 +18171,10 @@ spec:
           actions:
             github:
               - get_me
+          actionsV2:
+            github:
+              names:
+                - get_me
           exactActions: {}
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
@@ -18175,6 +18216,35 @@ spec:
               - search_code
               - search_issues
               - search_pull_requests
+          actionsV2:
+            github:
+              names:
+                - actions_get
+                - actions_list
+                - find_duplicate
+                - get_commit
+                - get_file_blame
+                - get_file_contents
+                - get_job_logs
+                - get_label
+                - get_latest_release
+                - get_release_by_tag
+                - get_tag
+                - issue_dependency_read
+                - issue_read
+                - list_branches
+                - list_commits
+                - list_issue_fields
+                - list_issue_types
+                - list_issues
+                - list_pull_requests
+                - list_releases
+                - list_repository_collaborators
+                - list_tags
+                - pull_request_read
+                - search_code
+                - search_issues
+                - search_pull_requests
           githubPublicRepository: {}
       - autoApprove:
           actions:
@@ -18205,6 +18275,35 @@ spec:
               - search_code
               - search_issues
               - search_pull_requests
+          actionsV2:
+            github:
+              names:
+                - actions_get
+                - actions_list
+                - find_duplicate
+                - get_commit
+                - get_file_blame
+                - get_file_contents
+                - get_job_logs
+                - get_label
+                - get_latest_release
+                - get_release_by_tag
+                - get_tag
+                - issue_dependency_read
+                - issue_read
+                - list_branches
+                - list_commits
+                - list_issue_fields
+                - list_issue_types
+                - list_issues
+                - list_pull_requests
+                - list_releases
+                - list_repository_collaborators
+                - list_tags
+                - pull_request_read
+                - search_code
+                - search_issues
+                - search_pull_requests
           githubRepository:
             owner: agentydragon
             repository: ducktape
@@ -18237,6 +18336,35 @@ spec:
               - search_code
               - search_issues
               - search_pull_requests
+          actionsV2:
+            github:
+              names:
+                - actions_get
+                - actions_list
+                - find_duplicate
+                - get_commit
+                - get_file_blame
+                - get_file_contents
+                - get_job_logs
+                - get_label
+                - get_latest_release
+                - get_release_by_tag
+                - get_tag
+                - issue_dependency_read
+                - issue_read
+                - list_branches
+                - list_commits
+                - list_issue_fields
+                - list_issue_types
+                - list_issues
+                - list_pull_requests
+                - list_releases
+                - list_repository_collaborators
+                - list_tags
+                - pull_request_read
+                - search_code
+                - search_issues
+                - search_pull_requests
           githubRepository:
             owner: agentydragon-agent
             repository: ducktape
@@ -18269,6 +18397,35 @@ spec:
               - search_code
               - search_issues
               - search_pull_requests
+          actionsV2:
+            github:
+              names:
+                - actions_get
+                - actions_list
+                - find_duplicate
+                - get_commit
+                - get_file_blame
+                - get_file_contents
+                - get_job_logs
+                - get_label
+                - get_latest_release
+                - get_release_by_tag
+                - get_tag
+                - issue_dependency_read
+                - issue_read
+                - list_branches
+                - list_commits
+                - list_issue_fields
+                - list_issue_types
+                - list_issues
+                - list_pull_requests
+                - list_releases
+                - list_repository_collaborators
+                - list_tags
+                - pull_request_read
+                - search_code
+                - search_issues
+                - search_pull_requests
           githubRepository:
             owner: agentydragon
             repository: gaffer-private
@@ -18287,6 +18444,10 @@ spec:
           actions:
             github:
               - actions_run_trigger
+          actionsV2:
+            github:
+              names:
+                - actions_run_trigger
           argumentSchema:
             properties:
               method:
@@ -18319,6 +18480,10 @@ spec:
           actions:
             github:
               - create_branch
+          actionsV2:
+            github:
+              names:
+                - create_branch
           argumentSchema:
             additionalProperties: false
             properties:
@@ -18341,6 +18506,10 @@ spec:
           actions:
             github:
               - create_pull_request
+          actionsV2:
+            github:
+              names:
+                - create_pull_request
           argumentSchema:
             additionalProperties: false
             properties:
@@ -18927,6 +19096,15 @@ spec:
               - get
               - get_template
               - list
+          actionsV2:
+            sandbox:
+              names:
+                - create
+                - dispose
+                - exec
+                - get
+                - get_template
+                - list
           exactActions: {}
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
@@ -18972,6 +19150,39 @@ spec:
               - ha_list_floors_areas
               - ha_list_services
               - ha_search
+          actionsV2:
+            home_assistant:
+              names:
+                - ha_config_get_automation
+                - ha_config_get_calendar_events
+                - ha_config_get_category
+                - ha_config_get_dashboard
+                - ha_config_get_label
+                - ha_config_get_scene
+                - ha_config_get_script
+                - ha_config_list_dashboard_resources
+                - ha_config_list_groups
+                - ha_config_list_helpers
+                - ha_get_app
+                - ha_get_automation_traces
+                - ha_get_blueprint
+                - ha_get_device
+                - ha_get_entity
+                - ha_get_entity_exposure
+                - ha_get_hacs_info
+                - ha_get_history
+                - ha_get_integration
+                - ha_get_logs
+                - ha_get_operation_status
+                - ha_get_overview
+                - ha_get_skill_guide
+                - ha_get_state
+                - ha_get_system_health
+                - ha_get_todo
+                - ha_get_zone
+                - ha_list_floors_areas
+                - ha_list_services
+                - ha_search
           exactActions: {}
       - http:
           clusterInternal: true
@@ -19012,6 +19223,18 @@ spec:
               - messages_get
               - threads_get
               - threads_list
+          actionsV2:
+            gmail:
+              names:
+                - drafts_get
+                - drafts_list
+                - filters_get
+                - filters_list
+                - labels_get
+                - labels_list
+                - messages_get
+                - threads_get
+                - threads_list
           exactActions: {}
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
@@ -19030,6 +19253,12 @@ spec:
               - get_event
               - list_event_instances
               - list_events
+          actionsV2:
+            google_calendar:
+              names:
+                - get_event
+                - list_event_instances
+                - list_events
           exactActions: {}
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
@@ -19052,6 +19281,16 @@ spec:
               - list_workspaces
               - read_node
               - search_nodes
+          actionsV2:
+            tana:
+              names:
+                - get_children
+                - get_or_create_calendar_node
+                - get_tag_schema
+                - list_tags
+                - list_workspaces
+                - read_node
+                - search_nodes
           exactActions: {}
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
@@ -19086,6 +19325,28 @@ spec:
               - shopping_lists_list
               - stock_entries_list
               - stock_get
+          actionsV2:
+            grocy_sf:
+              names:
+                - entities_get
+                - entities_list
+                - file_get
+                - get_below_minimum_stock
+                - get_current_user
+                - get_db_changed_time
+                - get_expired_stock
+                - get_expiring_stock
+                - get_product_stock
+                - get_system_info
+                - list_volatile_stock
+                - locations_list
+                - product_groups_list
+                - products_list
+                - quantity_units_list
+                - shopping_list_get
+                - shopping_lists_list
+                - stock_entries_list
+                - stock_get
           exactActions: {}
       - http:
           credentialRef:
@@ -19121,6 +19382,10 @@ spec:
           actions:
             ssh:
               - list_targets
+          actionsV2:
+            ssh:
+              names:
+                - list_targets
           exactActions: {}
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
@@ -19139,6 +19404,12 @@ spec:
               - nodes_stats_summary
               - nodes_top
               - pods_top
+          actionsV2:
+            kubernetes_admin:
+              names:
+                - nodes_stats_summary
+                - nodes_top
+                - pods_top
           exactActions: {}
 ---
 apiVersion: v1
