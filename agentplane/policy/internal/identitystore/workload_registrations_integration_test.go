@@ -178,12 +178,12 @@ func TestARegistrationWakesTheProvisioner(t *testing.T) {
 	case <-changes:
 	default:
 	}
-	owner, stop, err := store.SubscribeRegistration("test-sandbox-uid", record.Namespace, "former-name")
+	owner, stop, err := store.SubscribeRegistration("test-sandbox-uid")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer stop()
-	other, stopOther, err := store.SubscribeRegistration("other-uid", "other", record.Name)
+	other, stopOther, err := store.SubscribeRegistration("other-uid")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,9 +198,19 @@ func TestARegistrationWakesTheProvisioner(t *testing.T) {
 		t.Fatal(err)
 	}
 	channeltest.ReceiveWithin(t, 30*time.Second, owner, "owner wakeup after revocation")
+	channeltest.ReceiveWithin(t, 30*time.Second, changes, "provisioner wakeup after revocation")
+	if _, err := store.CreateWorkloadRegistration(ctx, fixtureRegistration("standing", subject.UID.String(), false)); err != nil {
+		t.Fatal(err)
+	}
+	channeltest.ReceiveWithin(t, 30*time.Second, changes, "provisioner wakeup for a standing registration")
+	select {
+	case <-owner:
+		t.Fatal("standing registration woke the Environment subscriber")
+	default:
+	}
 	select {
 	case <-other:
-		t.Fatal("woke another namespace")
+		t.Fatal("woke an unrelated Environment")
 	default:
 	}
 }
