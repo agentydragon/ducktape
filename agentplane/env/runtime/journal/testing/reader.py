@@ -1,6 +1,11 @@
 """Read structured SQLite journal entries for tests and failure diagnostics."""
 
 import sqlite3
+from contextlib import closing
+from pathlib import Path
+from typing import Any
+
+from google.protobuf.json_format import MessageToDict
 
 from agentplane.proto import event_log_pb2
 
@@ -29,3 +34,13 @@ def read_entries(connection: sqlite3.Connection, *, tail: int | None = None) -> 
         observation.SetInParent()
         entries.append(entry)
     return entries
+
+
+def retained_journals(state_dir: Path) -> dict[str, list[dict[str, Any]]]:
+    """Keep each journal's last 512 committed events, even with History ingress fenced."""
+    sessions: dict[str, list[dict[str, Any]]] = {}
+    for path in (state_dir / "sessions").glob("*/journal.sqlite"):
+        with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=1)) as connection:
+            entries = read_entries(connection, tail=512)
+        sessions[path.parent.name] = [MessageToDict(entry, preserving_proto_field_name=True) for entry in entries]
+    return sessions
