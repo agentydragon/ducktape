@@ -309,23 +309,6 @@ function summarizeRule(rule: Grant): { type: string; scope: string; truncated: b
           };
       }
     }
-    case "sendMessage": {
-      const targets = p.value;
-      const targetValues = [
-        ...(targets?.allEnvironments ? ["all current and future Environments"] : []),
-        ...(targets?.environments.map(
-          (environment) =>
-            `Environment ${environment.name}${environment.uid ? ` (UID ${environment.uid})` : " (name can include a recreated Environment)"}`
-        ) ?? []),
-        ...(targets?.inboxTags.map((tag) => `inbox tag ${tag}`) ?? []),
-      ];
-      const limitedTargets = limitList(targetValues);
-      return {
-        type: "Session inbox access",
-        scope: `Operations send_message; additive targets in PolicySet namespace: ${limitedTargets.value}`,
-        truncated: limitedTargets.truncated,
-      };
-    }
     case "environment": {
       const operations = limitList(p.value.operations.map(environmentOperation));
       const selectors = limitList(p.value.environments.map(selectorSummary));
@@ -595,42 +578,6 @@ function renderRuleDetails({
         <Stack gap="xs">
           <Detail label="Execution profile match">{actionExecutionProfileScope(p.value)}</Detail>
           {details}
-        </Stack>
-      );
-    }
-    case "sendMessage": {
-      const targets = p.value;
-      return (
-        <Stack gap="xs">
-          <Detail label="Configured operations">send_message</Detail>
-          <Detail label="Environment targets">
-            {targets ? (
-              <Stack gap={2}>
-                {targets.allEnvironments && (
-                  <Text size="sm">every Environment in the PolicySet namespace, including future Environments</Text>
-                )}
-                {targets.environments.map((environment) => (
-                  <Text key={`${environment.name}:${environment.uid}`} size="sm" style={{ overflowWrap: "anywhere" }}>
-                    Environment {environment.name}
-                    {environment.uid
-                      ? `, pinned to UID ${environment.uid}`
-                      : ", including a recreated Environment with the same name"}
-                  </Text>
-                ))}
-                {targets.inboxTags.map((tag) => (
-                  <Text key={tag} size="sm" style={{ overflowWrap: "anywhere" }}>
-                    inbox tag {tag}
-                  </Text>
-                ))}
-                {!targets.allEnvironments && !targets.environments.length && !targets.inboxTags.length && (
-                  <Text size="sm">no targets configured</Text>
-                )}
-              </Stack>
-            ) : (
-              <Text size="sm">no targets configured</Text>
-            )}
-          </Detail>
-          <Detail label="Target matching">Configured targets combine additively within the PolicySet namespace.</Detail>
         </Stack>
       );
     }

@@ -22,13 +22,6 @@ INSERT INTO environment_create_receipt (
     $4
 ) ON CONFLICT (environment_uid) DO NOTHING;
 
--- name: ProjectInboxTag :exec
-INSERT INTO environment_inbox_tag (
-    environment_uid, tag
-) VALUES (
-    $1, $2
-);
-
 -- name: ProjectLifecycle :exec
 INSERT INTO environment_lifecycle (
     environment_uid, idle_hold_generation, idle_suspend_at,

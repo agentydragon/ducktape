@@ -422,7 +422,6 @@ registerRoutes(
           },
         },
         policySets: [...TEST_CODER_POLICY_SETS],
-        inboxTags: [],
         sessionPreset: "test-coder-session",
         workspace: { poolName: "builds", capacityBytes: 20n << 30n },
         harnessStore: { poolName: "builds", capacityBytes: 8_000_000_000n },

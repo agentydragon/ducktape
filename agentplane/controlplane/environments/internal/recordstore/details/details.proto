@@ -4,14 +4,15 @@ package agentplane.environments.recordstore;
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/details;detailspb";
 
-// Fields that are not recoverable from the relational projections. The tag
-// and blocker indexes preserve membership but not presentation order.
+// Fields that are not recoverable from the relational projections. The blocker
+// index preserves membership but not presentation order.
 message RecordDetails {
   bytes object_meta_proto = 1;
   repeated bytes condition_proto = 2;
   optional string identity_name = 3;
   bool has_resume_policy = 4;
-  repeated string inbox_tags = 5;
+  reserved 5;
+  reserved "inbox_tags";
   string harness_store_uid = 6;
   string workspace_volume_uid = 7;
   Volumes volumes = 8;

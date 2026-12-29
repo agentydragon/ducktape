@@ -616,9 +616,8 @@ multi-target UI need not block initial zero-Environment support.
   preserve Session-ID addressing and saved browser requests with original
   Environment targets. Check exact destination and generation on native restore.
 - [Mailbox](../controlplane/session_dispatcher/dispatcher/mailbox.go) —
-  preserve message IDs, unread data, cursors and notice delivery. Account for
-  [cross-Identity checks](../policy/client/inboxaccess/policy.go) when a recipient
-  lacks a current Environment. Keep same-Identity messaging.
+  preserve message IDs, unread data, cursors and notice delivery. Keep same-Identity
+  messaging.
 - [History ingress](../history_service/internal/ingress/ingress.go) —
   coordinate writer authorization, optional and multiple target provenance,
   legacy records and [filters](../history_service/internal/reads/summaries.go).

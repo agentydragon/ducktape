@@ -26,7 +26,6 @@ import {
   Skeleton,
   Stack,
   Table,
-  TagsInput,
   Text,
   TextInput,
   Title,
@@ -94,7 +93,6 @@ type NewEnvironmentForm = {
   name: string;
   backend: BackendDraft;
   policy_sets: string[];
-  inbox_tags: string[];
   wake_on_send: boolean;
   idle_suspend_after_seconds?: number | null;
 };
@@ -102,7 +100,6 @@ const EMPTY_FORM: NewEnvironmentForm = {
   name: "",
   backend: backendDraft(),
   policy_sets: [],
-  inbox_tags: [],
   wake_on_send: false,
 };
 /** The form fields the app's starting wake and idle suspension values fill; a preset leaves them alone. */
@@ -180,7 +177,6 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
         ...current,
         backend: backendDraft(preset?.backend),
         policy_sets: preset?.policySets ?? [],
-        inbox_tags: preset?.inboxTags ?? [],
       }));
     },
     [resetStorage]
@@ -253,7 +249,6 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
         harnessStoreUid,
         backend,
       },
-      inboxTags: form.inbox_tags,
       wakeOnSend: form.wake_on_send,
       idleSuspendAfter:
         form.idle_suspend_after_seconds == null
@@ -332,7 +327,7 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
           <Select
             clearable
             label="Launch preset"
-            description="Fills the Pod or VM, storage, policy sets, and inbox tags. Session defaults stay in app configuration."
+            description="Fills the Pod or VM, storage and policy sets. Session defaults stay in app configuration."
             data={presets.map((preset) => preset.name)}
             value={selectedPreset}
             onChange={(name) => {
@@ -356,14 +351,6 @@ export function EnvironmentList({ onOpen }: { onOpen: (name: string) => void }):
               />
               <BackendFields value={form.backend} onChange={(backend) => setForm({ ...form, backend })} />
               {storage.fields}
-              <TagsInput
-                label="Inbox tags"
-                description="Groups a send grant can name this Environment by"
-                value={form.inbox_tags ?? []}
-                onChange={(tags) => setForm({ ...form, inbox_tags: tags })}
-                maxLength={63}
-                w="100%"
-              />
               <Group align="flex-end" gap="sm">
                 <Checkbox
                   label="Wake on message"

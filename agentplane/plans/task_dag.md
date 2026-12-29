@@ -141,7 +141,7 @@ The environment-free central Session has its own track:
 ```mermaid
 flowchart LR
     subgraph IDENTITY_TRACK[Identity and Sessions follow-up]
-        SESSION_ACCESS_GROUPING_DESIGN[Review Session access grouping] --> SESSION_IDENTITY_AUTHZ[Cross-Identity inbox send target]
+        SESSION_ACCESS_GROUPING_DESIGN[Review Session access grouping]
         SESSION_SUBAGENT_DELEGATION[Review parent-specific delegation]
     end
     THREAD_CREATE_AUTHORIZATION[Operator follow-up: delegation usability]
@@ -598,8 +598,8 @@ co-resident Sessions. Opening a Session as part of launch adds `THREAD_CREATE_AU
 
 Review the operator's October 2026 questions.
 
-- Should requested messaging become the default? Compare an explicit UID-pinned grant owned by
-  the new Environment with preset inbox tags. Preserve the current opt-in until review.
+- Should requested messaging become the default? Compare an explicit `send_message` grant on the
+  new worker's Identity with no default. Preserve the current opt-in until review.
 - Which templates, PolicySets and tags may a launcher assign, to how many workers?
   Compare per-launch approval with explicit `bind`-like rights. Could an orchestrator without
   GitHub access assign `common-github-read`? Keep [spend limits](session_delegation_workflows.md#budget-and-broader-policy-boundaries)
@@ -2385,11 +2385,9 @@ binding and recovery. Preserve presets and show the scope of shared grants.
 ### `SESSION_ACCESS_GROUPING_DESIGN` — access groups across independent Sessions and Environments
 
 **Direct target selected (operator, 2026-12-19).** Use recorded execution
-Identity for [Session access](../policy/client/sessionaccess/README.md) and
-[mailbox sends](session_send_authority.md#inbox-sends-after-the-required-environment-is-gone).
-Should direct grants retain a distinct inbox rule? Prefer a separate
-[`send_message` operation](permissions.md#session-permissions). Decide launcher lifetime
-independently. Keep Environment and tag rules until callers migrate.
+Identity for [Session access](../policy/client/sessionaccess/README.md), mailbox sends included
+(its `send_message` operation; inbox tags removed, operator 2026-12-29). Decide launcher lifetime
+independently.
 
 Choose what to group, who owns membership and grants, and whether to reshape
 or retire `HISTORY_ENVIRONMENT_RECORD`. Review [independent permissions](session_environment_model.md#session-access-grouping-and-tags),
@@ -2750,7 +2748,7 @@ flowchart LR
     LINKED_DELETE_RULES -. rule for configuration references .-> POLICY_DELETE_REFERENCED
     LINKED_DELETE_RULES -. rule for live use, Identity included .-> RECORD_COLOCATION_DESIGN
     SESSION_SUBAGENT_DELEGATION[Design: a Session creates and messages a sub-Session]
-    SESSION_ACCESS_GROUPING_DESIGN --> SESSION_IDENTITY_AUTHZ[Cross-Identity inbox target, grant and migration]
+    SESSION_ACCESS_GROUPING_DESIGN[Decision: Session access grouping]
 
     CROSS_IDENTITY_SESSION_BINDING[Deferred: binding a Session to another Identity's environment]
     WAKE_ON_DELIVERY_DESIGN[Deferred decision: send to a suspended Session, Session and Environment states, wakeOnSend]
@@ -2901,8 +2899,7 @@ found that even self-mail requires an Environment owner. Should authenticated Id
 an Environment get the same self-mail exemption, or require an explicit grant for every send?
 Recommend keeping self-mail for the exact execution Identity and requiring an explicit
 sender-to-recipient Identity grant for other mail. Decide how to resolve the recipient for
-unattached Sessions. Keep existing Environment-targeted grants scoped to their targets.
-Resolve these questions with `SESSION_ACCESS_GROUPING_DESIGN` and `SESSION_IDENTITY_AUTHZ`
+unattached Sessions. Resolve these questions with `SESSION_ACCESS_GROUPING_DESIGN`
 before expanding admission.
 
 Once authorized, an Identity without an Environment should be able to send and recover its receipt.
@@ -2966,36 +2963,6 @@ attribution for same-Identity messaging and wake. Coordinate Environment-free cr
 choices in Environment discovery.
 
 **Exit.** Review the parent authority and delegation design and identify implementation steps.
-
-### `SESSION_IDENTITY_AUTHZ` — finish cross-Identity inbox send targeting
-
-Inbox ownership and History workload reads use the recorded Session Identity. The
-[Dispatcher](../controlplane/session_dispatcher/dispatcher/mailbox.go) allows same-Identity sends without
-a recipient grant. Cross-Identity sends require a `send_message` grant bound to the sender
-and targeting the recipient's Environment or tags. Track the
-[sender's Environment requirement](#identity_subject_audit--find-operations-that-assume-an-environment-caller)
-separately. Implement the [Identity target](session_send_authority.md#proposed-inbox-rule)
-after reviewing the schema and rollout. Keep Environment and tag enforcement for legacy grants.
-Proposed ServiceAccount collection reads remain held by `THREAD_READ_POLICY_DESIGN`.
-
-**Exit:** test same-Identity and delegated sends, cross-Identity denial on a shared host,
-recipient reattachment, revocation, replacement and accepted retries. Grouping beyond a single target
-Identity remains under `SESSION_ACCESS_GROUPING_DESIGN`.
-
-**Open design option for Identity-to-Identity mail.** Consider one send RPC that takes
-one opaque payload and one or more Session recipients. Authenticate the sender once and check
-permission for each recipient Identity. Producers own content schemas and subscription matching.
-Keep recipient lists and subscription IDs out of the shared payload so recipients cannot see
-each other's delivery metadata.
-
-Direct messages have one recipient. For multi-recipient sends, build on the [shared mailbox
-content](../controlplane/session_dispatcher/README.md#mailbox-storage): store one immutable message
-per logical send and give each receiving mailbox its own entry pointing to it. Each mailbox keeps
-its own cursor, acknowledgement, wakeup and retention rules. Retain the payload while any delivery
-needs it. A retry of the same send must not duplicate successful deliveries. Two intentional sends
-with identical bytes still get distinct message IDs. Decide whether to return per-recipient results
-or require atomic delivery, how long retries are safe after pruning, and whether producers need to
-add recipients in later batches.
 
 ### `WAKE_ON_DELIVERY_DESIGN` — whether delivering Session work wakes its environment
 

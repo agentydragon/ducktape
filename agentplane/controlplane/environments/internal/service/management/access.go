@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
@@ -460,13 +459,12 @@ func environmentForCreate(
 	if err != nil {
 		return nil, &InvalidEnvironmentError{Reason: err.Error()}
 	}
-	inboxTags := uniqueSorted(request.GetInboxTags())
 	resource := &environmentapi.Environment{
 		Namespace: namespace, Name: request.GetName(), Preset: request.Preset,
 		Spec: environmentapi.EnvironmentSpec{
 			WorkspaceVolumeUID: request.GetSpec().GetWorkspace().GetVolumeUid(), HarnessStoreUID: request.GetSpec().GetHarnessStoreUid(),
 			Backend: backend, Running: true, Identity: &environmentapi.IdentityRef{Name: identity.Name, UID: identity.UID},
-			WakeOnSend: request.GetWakeOnSend(), InboxTags: inboxTags,
+			WakeOnSend: request.GetWakeOnSend(),
 		},
 	}
 	if request.IdleSuspendAfter != nil {
@@ -524,12 +522,6 @@ func validPreset(value string) bool {
 
 func isAlphaNumeric(value byte) bool {
 	return value >= 'a' && value <= 'z' || value >= 'A' && value <= 'Z' || value >= '0' && value <= '9'
-}
-
-func uniqueSorted(values []string) []string {
-	values = append([]string{}, values...)
-	slices.Sort(values)
-	return slices.Compact(values)
 }
 
 func sameDuration(first, second *metav1.Duration) bool {

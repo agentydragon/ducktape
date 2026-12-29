@@ -711,8 +711,7 @@ with the submitted policy sets; Action policy sets and Kubernetes grants are not
 the app-level `new_environment_defaults`; it does not expose policy rules. A preset names `PolicySet`s
 only. The wake-on-message and idle-suspend values are the form's initial values regardless of the
 preset; the EnvironmentService create request stores only what the caller sends, so an API caller
-that omits them gets neither. A preset's `inbox_tags` likewise prefill the form, and the create request writes the submitted
-ones as the Environment's initial `spec.inboxTags`: editing a preset changes only later launches.
+that omits them gets neither.
 
 The selected Environment preset determines the complete default `SessionSpec` even though the Environment stores only its preset label. An explicit
 request can override those defaults, including with empty strings. The app composes the Session's preset and task instructions. The Runner composes those with the

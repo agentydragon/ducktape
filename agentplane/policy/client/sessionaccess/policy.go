@@ -13,9 +13,10 @@ type (
 )
 
 const (
-	Read    = sessionrule.Read
-	Control = sessionrule.Control
-	Create  = sessionrule.Create
+	Read        = sessionrule.Read
+	Control     = sessionrule.Control
+	Create      = sessionrule.Create
+	SendMessage = sessionrule.SendMessage
 )
 
 func NewIndex() *reader.Index[Rule] {
@@ -25,13 +26,13 @@ func NewIndex() *reader.Index[Rule] {
 // Scope is a point-in-time view. Re-resolve it before delivering queued commands or stream data.
 type Scope map[reader.Identity]Permission
 
-// Resolve always includes the authenticated caller's own read and control rights.
+// Resolve always includes the authenticated caller's own read, control and send rights.
 // Pass nil when policy is unavailable: external grants then fail closed.
 func Resolve(index *reader.Index[Rule], caller reader.Identity) Scope {
 	if caller.UID == "" {
 		return nil
 	}
-	scope := Scope{caller: Read | Control}
+	scope := Scope{caller: Read | Control | SendMessage}
 	if index != nil {
 		for _, grant := range index.Grants(caller) {
 			for _, set := range grant.Sets {

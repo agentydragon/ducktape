@@ -20,8 +20,7 @@ import (
 
 func environmentView(resource *environmentapi.Environment, pod *corev1.Pod) (*environmentpb.EnvironmentDescriptor, error) {
 	configuration := &environmentpb.EnvironmentConfiguration{
-		WakeOnSend: resource.Spec.WakeOnSend, InboxTags: resource.Spec.InboxTags,
-		Running: resource.Spec.Running, HarnessStoreUid: resource.Spec.HarnessStoreUID,
+		WakeOnSend: resource.Spec.WakeOnSend, Running: resource.Spec.Running, HarnessStoreUid: resource.Spec.HarnessStoreUID,
 	}
 	if backend := resource.Spec.Backend; backend != nil {
 		spec := backend.Message()

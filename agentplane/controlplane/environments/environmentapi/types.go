@@ -38,9 +38,6 @@ type EnvironmentSpec struct {
 	// nothing runs, so an incarnation never changes identity; the next start acts as the new one.
 	// "Nothing runs" is the controller's last status report: never reconciled, or stopStage Stopped.
 	Identity *IdentityRef `json:"identity,omitempty"`
-	// InboxTags are the groups the Environment's Session inboxes take messages as: a `session_inbox_access` rule
-	// targeting one of them covers the Environment while it holds the tag.
-	InboxTags []string `json:"inboxTags,omitempty"`
 }
 
 // Backend is what an Environment runs on. Exactly one field is set.

@@ -105,9 +105,8 @@ Pod replacement, and wake with deployed services.
   turn. Reopening resumes the held commands in order.
 - **Messages**: an Identity workload sends to a Session's mailbox as itself, with the sender and its Environment
   taken from its credential. A Session takes messages from its own Identity without a grant; any other Identity
-  needs a `session_inbox_access` rule allowing `send_message` to the Session's Environment, which the Dispatcher
-  watches and reports as `SessionMailboxAccessReady` on each binding. Revoking a grant never withdraws an
-  accepted message.
+  needs a [Session grant](../../../policy/client/sessionaccess/README.md) with `send_message` on the Session's execution
+  Identity. Revoking a grant never withdraws an accepted message.
   A configured Dispatcher service supplies the verified sender Identity UID and, when available,
   the Environment UID. New entries resolve labels from the local Identity and Environment views
   and check supplied names. A legacy Environment name without a UID stays a label only.

@@ -175,8 +175,8 @@ service EnvironmentService {
 message CreateEnvironmentRequest {
   string name = 1 [(buf.validate.field).string.min_len = 1];
   EnvironmentSpec spec = 20 [(buf.validate.field).required = true, (agentplane.proto.agent_field_description) = "What to run and which Volumes to attach."];
-  reserved 2, 7, 13, 18, 19;
-  reserved "bootstrap", "harness_store_uid", "launch_origin", "template", "workspace_volume_uid";
+  reserved 2, 7, 12, 13, 18, 19;
+  reserved "bootstrap", "harness_store_uid", "inbox_tags", "launch_origin", "template", "workspace_volume_uid";
   string acting_identity_uid = 17 [(buf.validate.field).string.min_len = 1];
   // The app's preset this Environment was made from. The controller never resolves it.
   optional string preset = 9 [(agentplane.proto.action_omit) = true];
@@ -184,8 +184,6 @@ message CreateEnvironmentRequest {
   bool wake_on_send = 10;
   // How long its runner must stay idle before the controller suspends the Environment; absent, never.
   google.protobuf.Duration idle_suspend_after = 11 [(agentplane.proto.agent_field_description) = "Idle time before suspension, in seconds such as 1800s. Omit to disable automatic suspension."];
-  // The Environment's initial `spec.inboxTags`.
-  repeated string inbox_tags = 12;
 }
 
 // What an Environment runs on. Workspace and harness store are Agentplane Volumes, whatever backend mounts them.
@@ -571,14 +569,11 @@ message EnvironmentConfiguration {
   TextFact instructions = 3;
   repeated RuntimeConfiguration configurations = 4;
   Availability configurations_availability = 5;
-  reserved 1, 6;
-  reserved "binding", "template";
+  reserved 1, 6, 10;
+  reserved "binding", "inbox_tags", "template";
   optional string preset = 7;
   bool wake_on_send = 8;
   google.protobuf.Duration idle_suspend_after = 9;
-  // Groups the Environment's Session mailboxes take messages as; a mailbox sender grant targeting
-  // one of them covers the Environment while it holds the tag.
-  repeated string inbox_tags = 10;
   // Desired running state. False is a requested stop, which automatic wake never overrides.
   bool running = 11;
   // Independently managed state Volume, when configured.

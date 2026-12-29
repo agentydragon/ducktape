@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcherconfig"
-	"github.com/agentydragon/ducktape/agentplane/policy/client/inboxaccess"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/sessionaccess"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 
@@ -80,11 +79,9 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := grpc.NewServer(append(methods.ServerOptions(time.Second), grpc.Creds(credentials.NewTLS(serverTLS)))...)
-	sendRules := inboxaccess.NewRules()
-	sendRules.PutIdentity(other.Identity.UID)
 	dispatcherpb.RegisterSessionDispatcherServiceServer(server, &Service{
-		SendRules: sendRules, MailboxLimits: store.MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 4},
-		Store: queueStore, DispatcherServices: sets.New(actor), Environments: inventory,
+		MailboxLimits: store.MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 4},
+		Store:         queueStore, DispatcherServices: sets.New(actor), Environments: inventory,
 		SessionRules: sessionRules, EnvironmentRules: rules, PolicyReady: func() error { return policyError },
 		Hub: hub, WatchLease: 10 * time.Second, CentralTarget: &dispatcherconfig.CentralSampler{Target: proto.String("sampler.example:8080")},
 	})

@@ -9,9 +9,9 @@ In Code Mode, call `sessions__AppendMailboxMessage` as `caller_identity` with `s
 Identity without attributing an Environment. Keep `entry.message.message_id` for
 `sessions__GetMailboxMessage` with `message_id`. Acknowledgement does not prove completion.
 
-You may send to any Session that runs as your own Identity, and otherwise only to the Environments a
-`session_inbox_access` rule bound to your Identity allows `send_message` to. Without one
-the send fails `PERMISSION_DENIED`; ask whoever grants your access.
+You may send to any Session that runs as your own Identity, and otherwise only to Sessions of the
+Identities a Session grant bound to your Identity allows `send_message` to. Without one the send fails
+`PERMISSION_DENIED`; ask whoever grants your access.
 
 ```bash
 agentplane notifications send THEIR_SESSION_ID --body 'The change is ready for review.'

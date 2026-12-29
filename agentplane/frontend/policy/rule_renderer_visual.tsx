@@ -168,24 +168,8 @@ const groups: { name: string; rules: RuleExample[] }[] = [
     ],
   },
   {
-    name: "Session inbox and environment rules",
+    name: "Environment rules",
     rules: [
-      {
-        title: "Inbox access to named Environment and inbox tag",
-        rule: create(GrantSchema, {
-          permission: {
-            case: "sendMessage",
-            value: {
-              environments: [{ name: "test-environment", uid: "00000000-0000-4000-8000-000000000001" }],
-              inboxTags: ["test-team"],
-            },
-          },
-        }),
-      },
-      {
-        title: "Inbox access to all current and future Environments",
-        rule: create(GrantSchema, { permission: { case: "sendMessage", value: { allEnvironments: true } } }),
-      },
       {
         title: "Environment access with alternate selectors",
         rule: create(GrantSchema, {
@@ -226,6 +210,18 @@ const groups: { name: string; rules: RuleExample[] }[] = [
             value: {
               operations: [SessionAccess_Operation.READ],
               targetIdentity: { name: "test-session-owner", uid: "00000000-0000-4000-8000-000000000001" },
+            },
+          },
+        }),
+      },
+      {
+        title: "Session send to a named Identity",
+        rule: create(GrantSchema, {
+          permission: {
+            case: "session",
+            value: {
+              operations: [SessionAccess_Operation.SEND_MESSAGE],
+              targetIdentity: { name: "test-message-recipient", uid: "00000000-0000-4000-8000-000000000002" },
             },
           },
         }),

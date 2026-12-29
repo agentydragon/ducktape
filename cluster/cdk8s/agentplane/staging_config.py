@@ -70,19 +70,6 @@ _FINANCE_AGENT_INSTRUCTIONS = "\n\n".join(
 )
 _FINANCE_AGENT_SESSION_SETUP = Path(__file__).with_name("finance_agent_session_setup.sh").read_text(encoding="utf-8")
 
-# Inbox groups and the presets that launch into them (operator, 2026-10-21 07:51 UTC). A group's Environmentes carry
-# its inbox tag and hold its `send_to` PolicySet, so they may message one another.
-INBOX_GROUPS = {
-    "public-coder": ("public-coder", "public-coder-ducktape", SSD_PRESET, "public-coder-threads"),
-    "haku": ("haku",),
-    "finance-agent": ("finance-agent",),
-}
-
-
-def send_to(group: str) -> str:
-    """The PolicySet that lets its holder message every Environment tagged `group`."""
-    return f"send-to-{group}"
-
 
 def _launch_sets(preset: str, *, namespace: str) -> list[str]:
     """Identity-supported egress sets for a preset, plus its own Kubernetes account use set."""
@@ -263,11 +250,6 @@ def config(
     messenger.title = "Public coder / Threads / Central sampler"
     messenger.harness = session_pb2.HARNESS_CENTRAL_SAMPLER
     messenger.instructions += "\n\n" + Path(__file__).with_name("threads_instructions.md").read_text().strip()
-    for group, presets in INBOX_GROUPS.items():
-        for name in presets:
-            inbox_preset = environment_preset_named(cfg, name)
-            inbox_preset.inbox_tags[:] = [group]
-            inbox_preset.policy_sets.append(send_to(group))
     # Every preset grants the defaults itself, so a preset shows all a launch of it grants: the
     # baseline sets and the shared diagnostics account (operator, 2026-11-12).
     defaults = [*DEFAULT_POLICIES, kubernetes_account_ref.shared_diagnostics(namespace).credential_name]

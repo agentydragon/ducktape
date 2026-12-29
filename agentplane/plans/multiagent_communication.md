@@ -7,8 +7,8 @@ different privileges. [Task gates](task_dag.md#3-multiagent-decisions-before-imp
 Use the service contracts for current behavior.
 
 - [Dispatcher](../controlplane/session_dispatcher/dispatcher/mailbox.go) checks the sender against
-  the Session's recorded execution Identity. For another Identity, it checks
-  [Environment targets](../policy/client/inboxaccess/policy.go) under its `send_message` grant.
+  the Session's recorded execution Identity. Another Identity needs a
+  [Session grant](../policy/client/sessionaccess/README.md) with `send_message` on that Identity.
   [Mailbox admission](../controlplane/session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes)
   is separate from command submission.
 - [Session access](../policy/client/sessionaccess/README.md) scopes read, control and creation to the
@@ -132,9 +132,8 @@ concerns suspended storage.
 Match broader grants against retained facts without consulting live Environments. Keep the global
 Session ID as the key. If using the recorded Environment UID, distinguish a single incarnation from
 name-based grants spanning replacements. Decide the scope of rows without a UID separately.
-[History tags](environment_tags.md#historys-record-of-an-environment) may diverge from inbox tags.
-A caller needing both send and archive access needs both grants. Deleting an Environment or removing
-an inbox tag leaves archive access in place. Revoke that access separately from deleting history.
+A caller needing both send and archive access needs both grants. Deleting an Environment leaves
+archive access in place. Revoke that access separately from deleting history.
 
 ## Message storage, delivery and agent tools
 

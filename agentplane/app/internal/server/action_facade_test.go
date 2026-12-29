@@ -114,11 +114,11 @@ func TestGeneratedEnvironmentFacadeRoutesManagementWithAppSVID(t *testing.T) {
 	})
 	upstream := appFacadesForTest(t, address, &appconfig.Settings{EnvironmentService: &appconfig.EnvironmentServicePeer{Target: proto.String(address), RequestTimeout: durationpb.New(10 * time.Second), Tls: tls}}).EnvironmentHTTP
 	const prefix = "/upstream/environments"
-	forwardConnect(t, upstream, prefix, environmentpb.EnvironmentService_CreateEnvironment_FullMethodName, &environmentpb.CreateEnvironmentRequest{Name: "created", InboxTags: []string{"team"}})
+	forwardConnect(t, upstream, prefix, environmentpb.EnvironmentService_CreateEnvironment_FullMethodName, &environmentpb.CreateEnvironmentRequest{Name: "created", WakeOnSend: true})
 	forwardConnect(t, upstream, prefix, environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName, &environmentpb.DeleteEnvironmentRequest{EnvironmentUid: "environment-uid"})
 	forwardConnect(t, upstream, prefix, environmentpb.EnvironmentService_GetEnvironmentIdentityRecord_FullMethodName, &environmentpb.GetEnvironmentIdentityRecordRequest{EnvironmentUid: "environment-uid"})
 	forwardConnect(t, upstream, prefix, environmentpb.EnvironmentService_SetEnvironmentIdentity_FullMethodName, &environmentpb.SetEnvironmentIdentityRequest{EnvironmentUid: "environment-uid", ActingIdentityUid: proto.String("actor-uid")})
-	if service.created.GetName() != "created" || len(service.created.GetInboxTags()) != 1 ||
+	if service.created.GetName() != "created" || !service.created.GetWakeOnSend() ||
 		service.deleted != "environment-uid" ||
 		service.recordTarget != "environment-uid" ||
 		service.identityChange.GetEnvironmentUid() != "environment-uid" || service.identityChange.GetActingIdentityUid() != "actor-uid" {

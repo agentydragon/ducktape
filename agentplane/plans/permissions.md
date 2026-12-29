@@ -2,8 +2,8 @@
 
 **Proposal for review.** Use UIDs for exact references and explicit alternatives for
 dynamic selectors. Evaluators already [match UIDs alone](../policy/SPEC.md#where-names-still-matter),
-but the [current policy types](../policy/api/policy_types.proto) keep name fields, conjunctive
-Environment selectors and a separate `send_message` grant. The YAML below illustrates the
+but the [current policy types](../policy/api/policy_types.proto) keep name fields and conjunctive
+Environment selectors. The YAML below illustrates the
 proposed contract, not the current typed grants.
 
 ## Who can do what
@@ -54,7 +54,7 @@ It cannot direct the worker to run a command.
 - `create` checks the proposed execution Identity. Placement requires an independent
   `bind_session` check. Creation alone gives no subsequent read or control.
 
-Keep [same-Identity behavior and launcher lifetimes](session_send_authority.md#proposed-inbox-rule)
+Keep [same-Identity behavior and launcher lifetimes](session_send_authority.md#launcher-grant-lifetime)
 separate from the choice of selector. A worker losing its Environment need not lose
 its Identity. Permission to submit a command does not guarantee it can execute.
 
@@ -111,16 +111,11 @@ Session's execution Identity, generation and exact destination.
    Environment selector [no longer matches](../policy/client/resolution/records.go). Ask its owner to pin one reviewed incarnation or explicitly manage
    replacement via a reconciler. Neither resolving today's name nor dropping a
    conjunction preserves the old contract.
-3. Add `send_message` as an independent Session operation. Continue evaluating existing
-   `send_message` grants with Environment targets against live placement. Require explicit approval for
-   Identity-wide grants. A tag or `allEnvironments` grant has no automatic translation.
-   Review who can change group membership before replacing tag-based workflows.
-4. Retire each old rule form only after its last consumer, writer and rollback
+3. Retire each old rule form only after its last consumer, writer and rollback
    dependency is gone. Before rolling back readers, stop new writers and withdraw
    unsupported rules without substituting broader ones. Preserve historical
    attribution, accepted receipts and idempotency keys.
 
-**Review question:** adopt the finite variants above and consolidate direct mail
-under `session_access`, or keep separate inbox rules? The recommendation is to
-consolidate direct grants and retain legacy selectors until their users migrate.
-This proposal adds neither an all-Identities wildcard nor editable Identity tags.
+**Review question:** adopt the finite variants above? Direct mail is already under
+`session_access` (`send_message`, operator 2026-12-29). This proposal adds neither an
+all-Identities wildcard nor editable Identity tags.

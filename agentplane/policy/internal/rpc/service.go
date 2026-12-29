@@ -192,7 +192,7 @@ var allBindingReaders = sets.New(peertls.ActionsURI, peertls.EgressProxyURI, pee
 var conditionTypes = map[string][]string{
 	peertls.EnvironmentControllerURI: {"EnvironmentReady"},
 	peertls.ControlPlaneObserverURI:  {"EnvironmentReady"},
-	peertls.SessionsURI:              {"EnvironmentReady", "SessionMailboxAccessReady"},
+	peertls.SessionsURI:              {"EnvironmentReady"},
 }
 
 func (s *Service) Methods() (auth.Methods, error) {

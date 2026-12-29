@@ -34,7 +34,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identityclaims"
-	"github.com/agentydragon/ducktape/agentplane/policy/client/inboxaccess"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
 	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
@@ -65,7 +64,6 @@ type Policy struct {
 	client   policypb.PolicyServiceClient
 	view     env.PolicyView
 	sessions *reader.Index[sessionaccess.Rule]
-	send     *reader.Index[inboxaccess.Rule]
 }
 
 // StartPolicy starts one set of read feeds before the two services start.
@@ -86,11 +84,9 @@ func (c Config) StartPolicy(ctx context.Context) (*Policy, func(), error) {
 	}
 	reader.WatchRules(policyWatches, sessionRules)
 	reader.WatchRulesAndReport(policyWatches, dispatchEnvironmentRules, access.Ready)
-	dispatchSendRules := inboxaccess.NewRules()
-	reader.WatchRulesAndReport(policyWatches, dispatchSendRules, sendRulesReady)
 
 	state := &Policy{
-		client: policyClient, sessions: sessionRules, send: dispatchSendRules,
+		client: policyClient, sessions: sessionRules,
 		view: env.PolicyView{Identities: identities, Rules: dispatchEnvironmentRules, Health: dispatchPolicyHealth},
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -107,13 +103,6 @@ func (c Config) StartPolicy(ctx context.Context) (*Policy, func(), error) {
 // SharePolicy supplies the process-owned feeds when both components use the same peer.
 func (c Config) SharePolicy(state *Policy, environments *env.Config) {
 	environments.SharePolicy(c.policyService(), c.settings.GetPolicyNamespace(), &state.view)
-}
-
-// sendRulesReady is the condition the Dispatcher keeps on each PolicyBinding whose `session_inbox_access` rules
-// it enforces for mailbox messages.
-var sendRulesReady = reader.Condition{
-	Type: "SessionMailboxAccessReady", Rules: "session mailbox send rules",
-	Reason: "Enforced",
 }
 
 // Serve registers both APIs on the control plane listener.
@@ -169,7 +158,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 
 	runtime := &dispatcher.SessionDeliveryRouter{Host: host, Store: queueStore, Target: s.GetCentralSampler()}
 
-	sessionRules, dispatchSendRules := state.sessions, state.send
+	sessionRules := state.sessions
 	dispatchEnvironmentRules, dispatchPolicyHealth := state.view.Rules, state.view.Health
 	dispatchPolicyReady := func() error {
 		if !dispatchPolicyHealth.Available() {
@@ -205,7 +194,6 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 			UnacknowledgedMessagesPerSender: int(s.GetUnacknowledgedMailboxMessagesPerSender()),
 		},
 		MailboxNoticeDebounce: noticeDebounce,
-		SendRules:             dispatchSendRules,
 		Claims:                claims,
 	}
 	dispatcherRule, err := auth.AnySubject(dispatcherSVIDs).AllowServiceCallers(s.GetDispatcherServiceCallers())

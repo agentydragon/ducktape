@@ -79,8 +79,8 @@ Standing under it:
   of its own account, submits input and reads compact retained turns and the final assistant text
   ([`session_delegation`](../action_service/session_delegation/README.md)), so an orchestrator need
   not follow every native frame.
-- Messaging in any topology: a `send_message` grant allows one direction of sends to tagged
-  or named Environments, independently of transcript reads
+- Messaging in any topology: a Session grant with `send_message` allows one direction of sends to
+  every Session of one Identity, independently of transcript reads
   ([API](../controlplane/session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes)).
 
 Missing:

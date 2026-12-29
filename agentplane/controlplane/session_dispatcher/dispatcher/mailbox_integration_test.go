@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/access"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
@@ -15,7 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	"github.com/agentydragon/ducktape/agentplane/policy/client/inboxaccess"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/sessionaccess"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -323,18 +322,14 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 	sender := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "mailbox-sender")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	ownerEnvironment := EnvironmentSnapshot{Name: owner.Environment.Name, UID: string(owner.Environment.UID)}
-	// The recipient's Environment carries the inbox tag the grant names, as staging's inbox groups do.
-	const inboxTag = "test-mailbox-group"
-	inventory := &authorityInventory{snapshot: ownerEnvironment, identity: ownerIdentity, environment: &environmentpb.EnvironmentDescriptor{
-		Name: ownerEnvironment.Name, Uid: ownerEnvironment.UID, IdentityName: new(ownerIdentity.GetName()), IdentityUid: new(ownerIdentity.GetUid()),
-		Configuration: &environmentpb.EnvironmentConfiguration{Running: true, InboxTags: []string{inboxTag}},
-	}}
-	sendRules := inboxaccess.NewRules()
-	sendRules.PutIdentity(sender.Identity.UID)
+	inventory := &authorityInventory{snapshot: ownerEnvironment, identity: ownerIdentity}
+	sessionRules := sessionaccess.NewIndex()
+	sessionRules.PutIdentity(sender.Identity.UID)
+	sessionRules.PutIdentity(owner.Identity.UID)
 	var policyError error
 	queueStore, dial := serveIdentitySVIDsWithPolicy(t, policy, inventory, access.NewIndex(),
 		func() error { return policyError }, func(service *Service) {
-			service.SendRules = sendRules
+			service.SessionRules = sessionRules
 			service.MailboxLimits = store.MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 4}
 		})
 	const session = "test-mailbox-send-session"
@@ -370,11 +365,13 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 	}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("a spoofed sender: %v", err)
 	}
-	sendRules.PutPolicySet(&policypb.PolicySet{
+	sessionRules.PutPolicySet(&policypb.PolicySet{
 		Identity: &policypb.PolicyResourceIdentity{Name: "mailbox-send", Uid: "00000000-0000-4000-8000-00000000000f"},
-		Spec:     &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_SendMessage{SendMessage: &resourcepb.EnvironmentTargets{InboxTags: []string{inboxTag}}}}}},
+		Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{
+			Operations: []resourcepb.SessionAccess_Operation{resourcepb.SessionAccess_OPERATION_SEND_MESSAGE}, TargetIdentity: &resourcepb.SessionIdentity{Uid: ownerIdentity.GetUid()},
+		}}}}},
 	})
-	sendRules.PutBinding(&policypb.PolicyBinding{
+	sessionRules.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Name: "mailbox-send"},
 		Spec: &resourcepb.PolicyBindingSpec{
 			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: string(sender.Identity.UID)}}},
