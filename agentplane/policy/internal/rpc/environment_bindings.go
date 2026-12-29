@@ -111,10 +111,6 @@ func (s *Service) removeBinding(ctx context.Context, read identitystore.PolicyRe
 // fluxKustomizationNameLabel marks a binding that Flux applied from Git.
 const fluxKustomizationNameLabel = "kustomize.toolkit.fluxcd.io/name"
 
-func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *policypb.RevokeEnvironmentPolicyBindingRequest) (*policypb.RevokeEnvironmentPolicyBindingResponse, error) {
-	return s.RevokeEnvironmentPolicyBinding(ctx, request)
-}
-
 // TODO: Remove RevokeEnvironmentPolicyBinding and support for Environment-owned grants
 // once clients stop calling the revocation RPCs and no PolicyBindings or PolicySets
 // with environment_owner remain.

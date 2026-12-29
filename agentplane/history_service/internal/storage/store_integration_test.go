@@ -33,7 +33,18 @@ func testDB(t *testing.T) *sql.DB {
 	return db
 }
 
-func testStore(t *testing.T) *Store { return NewStore(testDB(t), Options{}) }
+// The page budgets staging deploys.
+const (
+	testFollowEntries     = 128
+	testFollowSettlements = 128
+	testFollowBytes       = 1 << 20
+)
+
+var testFollowLimits = FollowLimits{Entries: testFollowEntries, Settlements: testFollowSettlements, MaxBytes: testFollowBytes}
+
+func testStore(t *testing.T) *Store {
+	return NewStore(testDB(t), Options{FollowLimits: testFollowLimits})
+}
 
 func entryFrom(source string, cursor uint64, resumed bool) *eventlogpb.EventEntry {
 	return &eventlogpb.EventEntry{
@@ -166,7 +177,7 @@ func removeEntries(t *testing.T, db *sql.DB, sessionID uuid.UUID, removed ...uin
 
 func TestAppendReplaysDuplicatesAndReadsPages(t *testing.T) {
 	db := testDB(t)
-	store := NewStore(db, Options{})
+	store := NewStore(db, Options{FollowLimits: testFollowLimits})
 	sessionID := opened(t, store)
 	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, ""); err != nil {
 		t.Fatal(err)
@@ -177,15 +188,15 @@ func TestAppendReplaysDuplicatesAndReadsPages(t *testing.T) {
 		t.Fatalf("last cursor %d", last)
 	}
 	// A second replica replays the prefix and extends it.
-	if last := appendEntries(t, NewStore(db, Options{}), sessionID, entry(1), resumed, native); last != 3 {
+	if last := appendEntries(t, NewStore(db, Options{FollowLimits: testFollowLimits}), sessionID, entry(1), resumed, native); last != 3 {
 		t.Fatalf("last cursor %d", last)
 	}
-	page := readPage(t, NewStore(db, Options{}), sessionID, 1, 2)
+	page := readPage(t, NewStore(db, Options{FollowLimits: testFollowLimits}), sessionID, 1, 2)
 	if page.LastCursor != 3 {
 		t.Fatalf("last cursor %d", page.LastCursor)
 	}
 	assertEntries(t, page.Entries, resumed, native)
-	page = readPage(t, NewStore(db, Options{}), sessionID, 3, 128)
+	page = readPage(t, NewStore(db, Options{FollowLimits: testFollowLimits}), sessionID, 3, 128)
 	if page.LastCursor != 3 {
 		t.Fatalf("last cursor %d", page.LastCursor)
 	}
@@ -214,7 +225,7 @@ func TestBadBatchRollsBackAndConflictingDuplicateIsRejected(t *testing.T) {
 
 func TestAppendStoresObservationFieldNumbers(t *testing.T) {
 	db := testDB(t)
-	store := NewStore(db, Options{})
+	store := NewStore(db, Options{FollowLimits: testFollowLimits})
 	sessionID := opened(t, store)
 	batch := []*eventlogpb.EventEntry{entry(1), nativeEntry(2, "test-frame"), entry(3)}
 	batch[2].Event = nil
@@ -233,7 +244,7 @@ func TestAppendStoresObservationFieldNumbers(t *testing.T) {
 
 func TestTwoReplicaWritersSerializeOnTheHistoryRow(t *testing.T) {
 	db := testDB(t)
-	left, right := NewStore(db, Options{}), NewStore(db, Options{})
+	left, right := NewStore(db, Options{FollowLimits: testFollowLimits}), NewStore(db, Options{FollowLimits: testFollowLimits})
 	sessionID := opened(t, left)
 	var wg sync.WaitGroup
 	results := make([]uint64, 2)
@@ -268,7 +279,7 @@ func TestASessionBindsToItsFirstWriter(t *testing.T) {
 
 func TestASessionBindsToItsFirstEnvironmentUID(t *testing.T) {
 	db := testDB(t)
-	store := NewStore(db, Options{})
+	store := NewStore(db, Options{FollowLimits: testFollowLimits})
 	sessionID := uuid.New()
 	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, "environment-uid-first"); err != nil {
 		t.Fatal(err)
@@ -366,7 +377,7 @@ func notifications(t *testing.T, db *sql.DB, operate func()) map[notification]in
 
 func TestHistoryNotifiesAfterCommitAndNotAfterRollbackOrNoOp(t *testing.T) {
 	db := testDB(t)
-	store := NewStore(db, Options{})
+	store := NewStore(db, Options{FollowLimits: testFollowLimits})
 	sessionID := uuid.New()
 	// Followers subscribe by Session ID, so each notification names its Session.
 	history := notification{channel: ChannelHistory, payload: sessionID.String()}
@@ -444,7 +455,7 @@ func TestObservationPagesSeekTheRetainedPrefix(t *testing.T) {
 
 func TestFeedSnapshotNeedsCoveredBoundHistoryAndCannotRegress(t *testing.T) {
 	db := testDB(t)
-	store := NewStore(db, Options{})
+	store := NewStore(db, Options{FollowLimits: testFollowLimits})
 	sessionID := opened(t, store)
 	if readPage(t, store, sessionID, 0, 128).FeedState != nil {
 		t.Fatal("a fresh Session has a feed state")
@@ -465,11 +476,11 @@ func TestFeedSnapshotNeedsCoveredBoundHistoryAndCannotRegress(t *testing.T) {
 
 	feed.Attached.HarnessState = sessionpb.HarnessState_HARNESS_STATE_RUNNING
 	record(feed)
-	assertFeedState(t, NewStore(db, Options{}), sessionID, feed)
+	assertFeedState(t, NewStore(db, Options{FollowLimits: testFollowLimits}), sessionID, feed)
 
 	// A stopped snapshot at the cursor of a running one belongs to the previous run.
 	record(stoppedAt(sessionID, 1))
-	assertFeedState(t, NewStore(db, Options{}), sessionID, feed)
+	assertFeedState(t, NewStore(db, Options{FollowLimits: testFollowLimits}), sessionID, feed)
 
 	appendEntries(t, store, sessionID, entryFrom("source", 2, true))
 	feed.Attached.LastCursor = 2
@@ -544,7 +555,7 @@ func TestReopeningASealNeedsASnapshotThatReachesIt(t *testing.T) {
 
 func TestObservationWindowAccountsForRemovedPrefix(t *testing.T) {
 	db := testDB(t)
-	store := NewStore(db, Options{})
+	store := NewStore(db, Options{FollowLimits: testFollowLimits})
 	sessionID := opened(t, store)
 	appendEntries(t, store, sessionID, entries(1, 5)...)
 	removeEntries(t, db, sessionID, 1, 2, 5)
@@ -569,7 +580,7 @@ func TestObservationWindowAccountsForRemovedPrefix(t *testing.T) {
 
 func TestFilteredPageCountsMatchesAndReportsOnlyActualRemovals(t *testing.T) {
 	db := testDB(t)
-	store := NewStore(db, Options{})
+	store := NewStore(db, Options{FollowLimits: testFollowLimits})
 	id := opened(t, store)
 	appendEntries(t, store, id, entry(1), nativeEntry(2, "first"), entry(3), nativeEntry(4, "second"), entry(5))
 	removeEntries(t, db, id, 3, 5)
@@ -586,7 +597,7 @@ func TestFilteredPageCountsMatchesAndReportsOnlyActualRemovals(t *testing.T) {
 
 func TestBeforeCursorReadsTheNewestEntriesBelowIt(t *testing.T) {
 	db := testDB(t)
-	store := NewStore(db, Options{})
+	store := NewStore(db, Options{FollowLimits: testFollowLimits})
 	sessionID := opened(t, store)
 	appendEntries(t, store, sessionID, entry(1), entry(2), nativeEntry(3, "first"), entry(4), entry(5), nativeEntry(6, "second"))
 	removeEntries(t, db, sessionID, 2, 5)
@@ -627,7 +638,7 @@ func TestBeforeCursorReadsTheNewestEntriesBelowIt(t *testing.T) {
 
 func TestRemovedCursorsAreReportedWhereAPageReachesThem(t *testing.T) {
 	db := testDB(t)
-	store := NewStore(db, Options{})
+	store := NewStore(db, Options{FollowLimits: testFollowLimits})
 	sessionID := opened(t, store)
 	appendEntries(t, store, sessionID, entries(1, 5)...)
 	removeEntries(t, db, sessionID, 3, 5)
@@ -685,7 +696,7 @@ func settledRanges(page *historypb.ReadSessionEventsResponse) [][2]uint64 {
 }
 
 func TestSettlingStoreDropsMatchedChunksOnceTheirItemCompletes(t *testing.T) {
-	store := NewStore(testDB(t), Options{SettleDeltas: true})
+	store := NewStore(testDB(t), Options{FollowLimits: testFollowLimits, SettleDeltas: true})
 	sessionID := opened(t, store)
 	// Cursors 1-2 start the item, 3-6 are two chunk pairs, 7-8 complete it; the completion arrives in a
 	// later batch.
@@ -749,7 +760,7 @@ func TestSettlingStoreDropsMatchedChunksOnceTheirItemCompletes(t *testing.T) {
 }
 
 func TestSettlingStoreRetainsStderrAndCompletionWhileDroppingReasoningDeltas(t *testing.T) {
-	store := NewStore(testDB(t), Options{SettleDeltas: true})
+	store := NewStore(testDB(t), Options{FollowLimits: testFollowLimits, SettleDeltas: true})
 	sessionID := opened(t, store)
 	span := reasoningSpanWithStderr().Entries
 	appendEntries(t, store, sessionID, span[:8]...)
@@ -767,7 +778,7 @@ func TestSettlingStoreRetainsStderrAndCompletionWhileDroppingReasoningDeltas(t *
 }
 
 func TestAnItemWithoutNativeFramesCompletesUnsettled(t *testing.T) {
-	store := NewStore(testDB(t), Options{SettleDeltas: true})
+	store := NewStore(testDB(t), Options{FollowLimits: testFollowLimits, SettleDeltas: true})
 	sessionID := opened(t, store)
 	var batch []*eventlogpb.EventEntry
 	for i, event := range []*eventpb.Event{
@@ -798,7 +809,7 @@ func TestDefaultStoreKeepsEveryEntry(t *testing.T) {
 }
 
 func TestReadSequencesRequiresAPositiveBatchAndNonzeroSequences(t *testing.T) {
-	store := NewStore(nil, Options{})
+	store := NewStore(nil, Options{FollowLimits: testFollowLimits})
 	for _, batchSize := range []int{0, -1} {
 		_, err := store.ReadSequences(t.Context(), uuid.New(), []uint64{1}, batchSize)
 		assertError(t, err, ErrInvalidArgument)
@@ -1041,7 +1052,7 @@ func TestAServiceWriterMayBindWithoutEnvironmentProvenance(t *testing.T) {
 func TestAnIdentityBoundRowRefusesAnOlderReplicasServiceAccountBind(t *testing.T) {
 	db := testDB(t)
 	sessionID := uuid.New()
-	if _, err := NewStore(db, Options{}).BindIdentityWriter(t.Context(), sessionID, testIdentityWriter, testIdentityEnvironment, nil); err != nil {
+	if _, err := NewStore(db, Options{FollowLimits: testFollowLimits}).BindIdentityWriter(t.Context(), sessionID, testIdentityWriter, testIdentityEnvironment, nil); err != nil {
 		t.Fatal(err)
 	}
 	postgres.RejectWrite(t, db, `UPDATE session_history SET writer_namespace = $2, writer_name = $3, writer_uid = $4
@@ -1097,7 +1108,7 @@ func TestAnIdentityRunSessionReadsByItsExecutionIdentityIncarnation(t *testing.T
 
 func TestLegacyHistoryCannotAcquireAnIdentityFromALaterWriter(t *testing.T) {
 	db := testDB(t)
-	store := NewStore(db, Options{})
+	store := NewStore(db, Options{FollowLimits: testFollowLimits})
 	sessionID := opened(t, store)
 	appendEntries(t, store, sessionID, entries(1, 1)...)
 	if _, err := db.ExecContext(t.Context(), `UPDATE session_history SET execution_principal_namespace=$2,
@@ -1135,7 +1146,7 @@ const testSamplerSPIFFEID = "spiffe://agentplane/central-sampler"
 
 func samplerHTTPBodyStore(t *testing.T) (*Store, uuid.UUID, Identity) {
 	t.Helper()
-	store := NewStore(testDB(t), Options{SamplerServiceActor: testSamplerSPIFFEID})
+	store := NewStore(testDB(t), Options{FollowLimits: testFollowLimits, SamplerServiceActor: testSamplerSPIFFEID})
 	sessionID := uuid.New()
 	identity := Identity{Name: "provider-body-test", UID: uuid.NewString()}
 	if _, err := store.BindServiceWriter(t.Context(), sessionID, ServiceWriter{SPIFFEID: testSamplerSPIFFEID}, Environment{}, &identity); err != nil {

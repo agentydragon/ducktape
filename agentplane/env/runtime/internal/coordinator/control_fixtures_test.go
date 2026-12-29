@@ -91,11 +91,11 @@ func (p controlPeers) bind(t *testing.T, environmentUID, incarnation string) {
 	bindTestIncarnation(t, controller, environmentUID, incarnation)
 }
 
-// fencedContext attaches the Sandbox, incarnation and boot identifiers that direct calls must present.
+// fencedContext attaches the Environment, incarnation and boot identifiers that direct calls must present.
 func fencedContext(ctx context.Context, environmentUID, incarnation, bootID string) context.Context {
 	return metadata.AppendToOutgoingContext(
 		ctx,
-		control.SandboxMetadata, environmentUID,
+		control.EnvironmentMetadata, environmentUID,
 		control.IncarnationMetadata, incarnation,
 		control.BootMetadata, bootID,
 	)

@@ -17,10 +17,6 @@ service PolicyService {
   rpc RevokeEnvironmentPolicyBinding(RevokeEnvironmentPolicyBindingRequest) returns (RevokeEnvironmentPolicyBindingResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // Compatibility for browsers deployed before RevokeEnvironmentPolicyBinding.
-  rpc RevokeSandboxPolicyBinding(RevokeEnvironmentPolicyBindingRequest) returns (RevokeEnvironmentPolicyBindingResponse) {
-    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
-  }
   rpc WatchPolicyBindings(WatchPolicyBindingsRequest) returns (stream WatchPolicyBindingsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }

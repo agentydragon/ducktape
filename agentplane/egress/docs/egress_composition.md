@@ -1,6 +1,6 @@
 # Egress policy composition
 
-A Sandbox presents its workload credential to the egress proxy. The proxy resolves its Identity,
+An Environment presents its workload credential to the egress proxy. The proxy resolves its Identity,
 reads that subject's live bindings and evaluates the egress rules in their PolicySets.
 PolicyService owns the [policy sets and bindings](../../policy/api/policy_service.proto).
 [Egress contract](../SPEC.md#decision) · [Policy sets](../../docs/adr_policy_sets.md)
@@ -8,7 +8,7 @@ PolicyService owns the [policy sets and bindings](../../policy/api/policy_servic
 ## Worked examples
 
 [PolicyService](../../policy/SPEC.md#reference-resolution) pins the subject
-Identity and ordered PolicySets by UID. Sandboxes sharing that Identity
+Identity and ordered PolicySets by UID. Environments sharing that Identity
 share its grants. Multiple bindings can expire independently. For Kubernetes
 access grant the [account's use set](../../policy/SPEC.md#kubernetes-access)
 to the Identity. GitOps owns the account's native roles.
@@ -52,7 +52,7 @@ determines `clusterInternal`. Put internal routes ahead of `public-internet`.
 First match alone let a broad rule shadow a credential grant by binding name.
 Matching the requested credential resolves the conflict without grant priorities.
 
-### Rejected: a profile label selecting Sandboxes
+### Rejected: a profile label selecting Environments
 
 An egress-specific label has no owner across Action approval, Kubernetes access
 and egress. [Presets](../../app/docs/launch_presets.md) select reusable sets across rule types.
@@ -66,7 +66,7 @@ with their own expiry to the current Identity. Check all workloads sharing it.
 ## Where a binding came from, and what ends it
 
 Revoke by observed binding UID and exact owner. Identity-owned grants end with
-that Identity. Use the Sandbox operation for existing Sandbox-owned grants.
+that Identity. Use the Environment revocation operation for existing Environment-owned grants.
 Change Flux-managed grants at their source. [Revocation timing](../../policy/SPEC.md#revocation-timing)
 
 ### Rejected: the app renewing a grant like a lease
