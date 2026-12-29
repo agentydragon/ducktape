@@ -11,7 +11,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sqlcdb"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
-	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 	"k8s.io/apimachinery/pkg/api/equality"
@@ -58,7 +57,7 @@ func (s *Store) create(ctx context.Context, environment *environmentapi.Environm
 	case spec.WorkspaceVolumeUID == "":
 		return ErrWorkspaceRequired
 	}
-	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
+	return s.transaction(ctx, func(_ *sql.Tx, q *sqlcdb.Queries) error {
 		now, err := q.Now(ctx)
 		if err != nil {
 			return err
@@ -101,7 +100,7 @@ func (s *Store) create(ctx context.Context, environment *environmentapi.Environm
 			}
 		}
 		*environment = *created
-		return postgres.Notify(ctx, tx, Channel, key(created.Namespace, created.Name))
+		return q.NotifyEnvironment(ctx, key(created.Namespace, created.Name), recordChannels)
 	})
 }
 
@@ -137,7 +136,7 @@ func (s *Store) RequestDeletion(ctx context.Context, environment *environmentapi
 
 // Remove deletes the record of an Environment whose deletion was requested, once its teardown ended.
 func (s *Store) Remove(ctx context.Context, environment *environmentapi.Environment) error {
-	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
+	return s.transaction(ctx, func(_ *sql.Tx, q *sqlcdb.Queries) error {
 		current, _, err := s.lockRead(ctx, q, environment)
 		if err != nil {
 			return err
@@ -148,7 +147,7 @@ func (s *Store) Remove(ctx context.Context, environment *environmentapi.Environm
 		if err := q.DeleteEnvironment(ctx, string(current.UID)); err != nil {
 			return err
 		}
-		return postgres.Notify(ctx, tx, Channel, key(current.Namespace, current.Name))
+		return q.NotifyEnvironment(ctx, key(current.Namespace, current.Name), recordChannels)
 	})
 }
 
@@ -206,7 +205,7 @@ func (s *Store) write(
 			return err
 		}
 		*environment = *next
-		return postgres.Notify(ctx, tx, Channel, key(next.Namespace, next.Name))
+		return q.NotifyEnvironment(ctx, key(next.Namespace, next.Name), recordChannels)
 	})
 }
 
