@@ -162,7 +162,7 @@ that compatibility. An SDK-looking wire identity alone does not recreate native 
   and beta headers. The [client-detection tests][detection-tests] and
   [cloaking/cache tests][cloak-tests] expose concrete compatibility cases; they were read, not run here.
 
-[Open comparison](../plans/sampling_outside_sandboxes.md#claude) · no
+[Open comparison](../plans/sampling_outside_environments.md#claude) · no
 live subscription or provider acceptance test. Capture returned tool
 names, continuation/thinking content, streaming and cache behavior.
 The custom harness owns instructions, edits, processes, compaction,

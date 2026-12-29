@@ -40,9 +40,9 @@ and [service naming design](task_dag.md#platform_service_names_design--stable-si
 This records a later design and consolidation TODO; it selects no new service or transport and does
 not block the current documentation or delegation work.
 
-## Sandboxes and Action boxes
+## Environments and Action boxes
 
-### `SANDBOX_BOX_CONVERGENCE` — Sandboxes and Action boxes as one object type
+### `ENVIRONMENT_BOX_CONVERGENCE` — Environments and Action boxes as one object type
 
 **Direction, not scheduled (operator, 2026-11-10; refined 2026-12-26).** Both offer "execute
 something here", in divergent ways. The 2026-12-26 direction builds boxes from the Environment
@@ -50,16 +50,16 @@ machinery and runs their commands through the Runtime's Executor
 ([boundary review](service_and_storage_boundaries.md#could-an-action-box-be-an-execution-only-environment)). The shared shape: a workload acting as an Identity, a `WorkloadCredential`, SVID
 egress, exec, a lifetime, and access grants. Today they diverge:
 
-- Identity reference: a Sandbox by UID (`acting_identity_uid`), a box by name and UID labels.
-- Access: a Sandbox's acting is implied for its bound Identity and its lifecycle needs grants; a box
+- Identity reference: an Environment by UID (`acting_identity_uid`), a box by name and UID labels.
+- Access: an Environment's acting is implied for its bound Identity and its lifecycle needs grants; a box
   is reached through its `caller-identity` labels, and its acting Identity always equals its
   requester.
-- Lifecycle: the Sandbox Controller versus Action Service records; only Sandboxes suspend and resume.
-- Credential ownership: Sandbox-controlled versus `NoController`.
-- Harnesses: only Sandboxes run them.
+- Lifecycle: the Environment Controller versus Action Service records; only Environments suspend and resume.
+- Credential ownership: Environment-controlled versus `NoController`.
+- Harnesses: only Environments run them.
 
 Guideline: new identity and access decisions on either side move toward the shared shape where it
-is cheap. Boxes and Sandboxes converge on the
+is cheap. Boxes and Environments converge on the
 [acting-as rules](../docs/adr_environment_rules.md): acting in the workload is
 implied for its bound Identity, so box access keyed on the box's acting Identity is correct;
 lifecycle (create, dispose, rebind) needs an explicit grant. A box's acting Identity is its
@@ -75,7 +75,7 @@ Deferred by the operator on 2026-11-09 with the proxy bearer hop removal (#15247
 
 Revisit when a standing workload needs Pod provenance or its shared credential's reach becomes a
 concern. A standing record is one non-rotating credential with no Pod provenance, weaker than the
-per-incarnation credentials of Sandboxes and boxes: bring standing workloads up to per-incarnation
+per-incarnation credentials of Environments and boxes: bring standing workloads up to per-incarnation
 credentials, or accept the weaker guarantee everywhere.
 
 ### `WORKLOAD_CREDENTIAL_ID_STABILITY` — reconsider a fresh credential ID per binding
@@ -109,22 +109,22 @@ Revisit on a concrete latency, cost, delivery or new-source need; not a release 
 
 Explicitly deferred by the operator, 2026-10-16; revisit only when the operator prioritizes a
 concrete external-client receiving workflow. V1 OAuth clients can make permitted calls as their
-bound SAs, but recipients are Sandbox-hosted Sessions. A future external inbox would need its own
+bound SAs, but recipients are Environment-hosted Sessions. A future external inbox would need its own
 address and delivery/read mechanism; it does not imply moving Connection storage to Kubernetes.
 
 ### `DELEGATED_INBOX_ACCESS` — delegated inbox reading and acknowledgement
 
 Explicitly deferred by the operator, 2026-10-16. Revisit on an operator-prioritized need for another
-SA to inspect or acknowledge a Sandbox's inbox entries. V1 keeps read/ack owner-SA-scoped and
+SA to inspect or acknowledge an Environment's inbox entries. V1 keeps read/ack owner-SA-scoped and
 defines no delegable operations for either. If promoted, evaluate reading and acknowledgement as
-independent grants at Sandbox granularity, separate from send and transcript-read authority.
+independent grants at Environment granularity, separate from send and transcript-read authority.
 
-### `SANDBOX_EVENT_WAKE_POLICY` — event-specific automatic wake
+### `ENVIRONMENT_EVENT_WAKE_POLICY` — event-specific automatic wake
 
 Revisit when wake cost or a concrete source/event distinction warrants it. V1 retains the
-Sandbox's wake-on-any-message versus explicit-resume policy. A notice can batch inbox entries from
+Environment's wake-on-any-message versus explicit-resume policy. A notice can batch inbox entries from
 multiple sources. The Dispatcher batches and submits notices and owns wake and delivery. A future
-Sandbox policy needs to define mixed-batch semantics, trusted event attribution, decision placement and how unannounced entries make progress.
+Environment policy needs to define mixed-batch semantics, trusted event attribution, decision placement and how unannounced entries make progress.
 No per-event switches, per-peer wake grants or owner move are selected or required for v1.
 
 ### `NOTIFICATION_WORKER_ISOLATION` — separate notification API and delivery workers
@@ -231,10 +231,10 @@ the retention window, and that recording never delays streaming.
 If event-derived Thread recency proves too approximate, consider recording a metadata-only
 request timestamp at the authenticated LLM ingress when forwarding toward LiteLLM. The ingress
 accepts a canonical Session ID from an explicitly trusted central sampler for attribution, but it
-does not independently verify Session ownership. Ordinary Sandbox callers cannot supply that
-header; for them only the verified Sandbox/Pod identity is available. Multiple Threads can share a
-Sandbox, so a trustworthy per-Thread timestamp for native harnesses still needs a trusted attribution
-path. Do not treat an arbitrary caller-supplied Thread header as proof or label shared-Sandbox traffic
+does not independently verify Session ownership. Ordinary Environment callers cannot supply that
+header; for them only the verified Environment/Pod identity is available. Multiple Threads can share a
+Environment, so a trustworthy per-Thread timestamp for native harnesses still needs a trusted attribution
+path. Do not treat an arbitrary caller-supplied Thread header as proof or label shared-Environment traffic
 as one Thread's requests. A forwarded request is still not proof the provider accepted it or that
 its cache was hit. Review retention and read authorization before persisting timestamps; do not log
 prompts or credentials for this indicator. This does not block the event-derived UI candidate.
@@ -251,7 +251,7 @@ Same measured-cost trigger for Codex, independently of Claude.
 
 Before automated upgrades, close only missing same-storage behavior for the affected harness. Codex manual pause/patch/resume is already proven; do not re-run it as a gate for unchanged legacy mappings.
 
-### `RUNNER_IMAGE_ROLLOUT` — upgrade runner images on existing Sandboxes
+### `RUNNER_IMAGE_ROLLOUT` — upgrade runner images on existing Environments
 
 On requested automatic/operator-assisted fleet rollout. Requires appropriate upgrade evidence; preserve writer fencing and rollback. A guarded manual migration does not need a fleet-upgrade product.
 
@@ -263,7 +263,7 @@ When enabling a hosted harness feature: isolate hosted configuration from determ
 
 Deferred pending a real consumer; preceded by `HARNESS_CONFIG_ISOLATION` and `INPUT_DELIVERY`.
 Harness behavior is in [driver tools](../env/native/docs/driver_tools.md) and
-[background work](../docs/background_work.md). A driver-declared tool that works outside the Sandbox
+[background work](../docs/background_work.md). A driver-declared tool that works outside the Environment
 is an ordinary ActionRequest: its identity and schema come from the Action catalog, Decision and
 at-most-one Execution stay separate, configuration selects the Executor, and receipts and durable
 events deliver the result; no MCP registry, parallel `ToolRequest` or harness-specific approval
@@ -353,7 +353,7 @@ Keep the sampler journal authoritative and never replay uncertain executor effec
 
 **Frozen (operator, 2026-11-17 09:31 UTC: "i'd probably leave that be for now until it happens
 again at some point"). Trigger:** the failure recurs. In an [MCP system-test failure](https://app.buildbuddy.io/invocation/47836fa6-2b1b-5387-ba70-f05ca5bc9b7e),
-the Dispatcher delivered a central Session's input after Sandbox resume. The sampler then stopped
+the Dispatcher delivered a central Session's input after Environment resume. The sampler then stopped
 execution after a notification-evidence SQL write was canceled under its five-second,
 stream-independent journal context, and the test waited for a model request that never came. A
 [fresh run](https://app.buildbuddy.io/invocation/da1037be-601a-4a62-96d9-85058732becd) passed
@@ -427,7 +427,7 @@ admission. Preserve the
 
 ### `RUNNER_JOURNAL_SETTLEMENT` — settle deltas in the runner journal too
 
-Trigger: measured runner volume pressure from streamed deltas. A runner-side flag reusing the History Service's settlement templates, so the journal also drops settled chunks; today the journal is the only place a live Sandbox keeps every chunk.
+Trigger: measured runner volume pressure from streamed deltas. A runner-side flag reusing the History Service's settlement templates, so the journal also drops settled chunks; today the journal is the only place a live Environment keeps every chunk.
 
 ### `CLAUDE_OFFLINE_CATCHUP` — recover work done offline
 
@@ -441,21 +441,21 @@ Equivalent conditional evidence for Codex; no generic success claim across harne
 
 Only if the thin-adapter/central-authority design is selected, after its per-harness catch-up and safe image transition. Runner control currently uses private mTLS gRPC ([runner control](../docs/runner_control.md)).
 
-### `NEWTHREAD_DURABLE` — server-owned sandbox+thread provisioning
+### `NEWSESSION_DURABLE` — server-owned Environment and Session provisioning
 
 When promising submit-and-close-browser provisioning. Review server-owned create/open/submit orchestration after idempotent creation receipts; reuse Dispatcher command admission rather than adding a second command queue.
 
-### `UISHELL_NEWTHREAD_SANDBOX` — pre-scoped "+ New thread" on a Sandbox's page
+### `UISHELL_NEWSESSION_ENVIRONMENT` — pre-scoped "+ New Session" on an Environment's page
 
 After a durable combined-start contract is selected; pre-scoped composer. Manual creation remains available.
 
-### `UISHELL_NEWTHREAD_LANDING` — sidebar "+" unscoped new-thread composer
+### `UISHELL_NEWSESSION_LANDING` — sidebar "+" unscoped new-Session composer
 
 Same prerequisite, unscoped composer. Do not implement durability as a browser-owned chain.
 
-### `THREAD_ON_DEMAND_RUNTIME` — disposable Sandbox for a durable Thread
+### `THREAD_ON_DEMAND_RUNTIME` — disposable Environment for a durable Thread
 
-After revival ([task DAG section 7](task_dag.md#7-our-own-sandbox-resource-sessions-that-outlive-their-pod)), plus reviewed wake authority/budget. Wakes on a user message or notification, never on a read, as the [control ADR](../controlplane/docs/adr_sandbox_session_control.md) directs.
+After revival ([task DAG section 7](task_dag.md#7-our-own-environment-resource-sessions-that-outlive-their-pod)), plus reviewed wake authority/budget. Wakes on a user message or notification, never on a read, as the [control ADR](../controlplane/docs/adr_environment_session_control.md) directs.
 
 ### `AG` — hosted Agent and Thread model
 
@@ -470,7 +470,7 @@ Promote on operator selection, not because a prerequisite happens to have landed
 **Deferred at the operator's request.** Starting a new Session is usually easy. Revisit if
 repeated setup failures make that workaround costly or prevent work from starting.
 
-On 2026-11-17, five Codex Sessions on one Sandbox failed during `git clone`. Runtime journals
+On 2026-11-17, five Codex Sessions on one Environment failed during `git clone`. Runtime journals
 showed exit 128 and `ENOSPC`, while the launcher only reported that setup failed or was interrupted.
 Five-minute PVC samples peaked near 94% byte usage and 92% inode usage. The evidence could not
 distinguish which ran out.
@@ -489,7 +489,7 @@ names remain set, changed, and cleared by operators.
 ### `LAUNCHER_FLEET_VIEW` — workers grouped under their launcher
 
 Operator idea, 2026-10-27, from the `orchestration_v1` design: a fleet view grouping workers under
-the Session or caller that launched them, and subscriptions to a worker's lifecycle ("this Sandbox
+the Session or caller that launched them, and subscriptions to a worker's lifecycle ("this Environment
 died"). Revisit when agents routinely launch fleets of workers.
 
 ### `T3` — thread search and lookup
@@ -516,7 +516,7 @@ Per-task identity fork only for a concrete concurrent external-agent need. Depen
 
 ### `SSHDURABLE` — durable SSH-backed processes
 
-[Durable SSH processes](../../ssh_mcp_server/plans/durable_processes.md) only when a host process must outlive a connection; not a Sandbox lifecycle prerequisite.
+[Durable SSH processes](../../ssh_mcp_server/plans/durable_processes.md) only when a host process must outlive a connection; not an Environment lifecycle prerequisite.
 
 ### `ANTHROPIC_INCLUDED_API_ROUTING` — use subscription-linked Anthropic API credit
 

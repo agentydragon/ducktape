@@ -153,7 +153,7 @@ Two other cases:
      host session under the lease fence.
    - Hosts would roll only when the host binary changes.
    - Open questions: fencing a stale owner's host writes, host placement and capacity, and
-     [reattachment across host changes](../../../plans/sampling_outside_sandboxes.md#tool-access-and-recovery).
+     [reattachment across host changes](../../../plans/sampling_outside_environments.md#tool-access-and-recovery).
    - This is the only option that also covers drains that hit their deadline.
 6. **A context entity that is cheap to select** (sampler schema).
    - Replace the `parent_id` linked list with immutable segments: a context is an ordered list of

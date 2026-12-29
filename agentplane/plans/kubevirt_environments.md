@@ -56,5 +56,5 @@ root. Recheck tool calls and resume with child procfs, `/dev/null` and a working
 visible in the child ([Codex spike](https://github.com/agentydragon/ducktape/pull/10789)).
 Resolve Claude 2.1.252's `--version` SIGABRT in the uid-107 child mount namespace before
 relying on the [SquashFS spike](https://github.com/agentydragon/ducktape/pull/10741).
-Preserve [Sandbox isolation, 107:107 state ownership and guest budgets](../controlplane/environments/docs/vm_environments.md#guest-resource-controls).
+Preserve [Environment isolation, 107:107 state ownership and guest budgets](../controlplane/environments/docs/vm_environments.md#guest-resource-controls).
 Keep OS reserves and service caps in stage one. Preserve separate native and executor budgets.

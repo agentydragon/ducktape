@@ -5,22 +5,22 @@ teardown owner open** ([decisions](#operator-decisions)). DAG node:
 [`IDENTITY_OWNERSHIP_DESIGN`](task_dag.md#identity_ownership_design--who-owns-an-identity-and-what-binds-to-it).
 Four linked questions:
 
-1. how Sessions and Sandboxes bind to an Identity, and how a rebind moves it;
+1. how Sessions and Environments bind to an Identity, and how a rebind moves it;
 2. where the authoritative Identity record lives;
 3. when an Identity may be deleted, and who enforces it;
-4. the order in which an agent's Sessions, Sandbox and Identity end.
+4. the order in which an agent's Sessions, Environment and Identity end.
 
 Absorbs the former `IDENTITY_CLEANUP_REFERENCE_DECISION`. Settled inputs stay where they are:
 [Identity lifetime](identity_and_kubernetes_accounts.md#identity-lifetime) (the creator decides it;
-deleting an environment never deletes its Identity; deleting an Identity is blocked while a Sandbox,
+deleting an environment never deletes its Identity; deleting an Identity is blocked while an Environment,
 open Session or Connection names it, [section 3](#3-deleting-an-identity)) and
 [explicit Session deletion](session_environment_model.md#environment-deletion-and-explicit-session-deletion)
 (not implemented). The wider question of which records leave Kubernetes is
 [`KUBERNETES_DECOUPLING_DESIGN`](task_dag.md#kubernetes_decoupling_design--how-far-to-decouple-from-kubernetes);
 this plan is its Identity case.
 
-Out of scope: deleting a Sandbox whose Runtime cannot recover
-([`SANDBOX_QUIESCENCE_DESIGN`](task_dag.md#sandbox_quiescence_design--redesign-sandbox-stopping-and-session-settlement)).
+Out of scope: deleting an Environment whose Runtime cannot recover
+([`ENVIRONMENT_QUIESCENCE_DESIGN`](task_dag.md#environment_quiescence_design--redesign-environment-stopping-and-session-settlement)).
 
 ## Today
 
@@ -32,8 +32,8 @@ Out of scope: deleting a Sandbox whose Runtime cannot recover
 | Crossplane `Identity` declaration                                  | Kubernetes managed resource in `agentplane.m.allegedly.works`; external name and status UID                                | Crossplane calls PolicyService; its finalizer waits while the record cannot be deleted.                                         |
 | Identity-owned `PolicyBinding` record                              | Policy Controller PostgreSQL; owner Identity UID                                                                           | Removed in the Identity deletion transaction.                                                                                   |
 | Unowned `PolicyBinding` record                                     | Policy Controller PostgreSQL; [subject Identity UID only](../policy/SPEC.md#reference-resolution)                          | Its author removes it; it blocks deletion while it pins that Identity UID. A same-name successor does not inherit it.           |
-| `Sandbox`                                                          | Environments record; acting Identity name and exact UID                                                                    | `DeleteEnvironment`; must be Suspended ([`beginTeardown`](../controlplane/environments/internal/service/management/access.go)). |
-| Sandbox `WorkloadCredential`                                       | Policy Controller PostgreSQL; owned by the Sandbox UID and optionally bound to its accepted Pod or VMI                     | Sandbox stop and owner cleanup, through PolicyService.                                                                          |
+| `Environment`                                                      | Environments record; acting Identity name and exact UID                                                                    | `DeleteEnvironment`; must be Suspended ([`beginTeardown`](../controlplane/environments/internal/service/management/access.go)). |
+| Environment `WorkloadCredential`                                   | Policy Controller PostgreSQL; owned by the Environment UID and optionally bound to its accepted Pod or VMI                 | Environment stop and owner cleanup, through PolicyService.                                                                      |
 | Standing `WorkloadCredential` (`haku-ui`, `haku-gitlab-ci-egress`) | Policy Controller PostgreSQL; Identity name with a UID pin, resolved for a new registration                                | Its author, through the Crossplane `StandingWorkloadRegistration` declaration.                                                  |
 | Dispatcher Session                                                 | Dispatcher database; name and UID ([`Session.identity`](../controlplane/session_dispatcher/api/session_dispatcher.proto))  | Nothing: explicit deletion not implemented.                                                                                     |
 | Session archive                                                    | Dispatcher database, via the Session                                                                                       | Archive closes admission. Unarchive leaves it closed.                                                                           |
@@ -48,23 +48,23 @@ successor inherits none of them. None of them blocks `DeleteIdentity`.
 | Copy                                                                                                                                           | Store               | When the Identity goes                                                                                                                                                                                                                                  |
 | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Connection `bound_identity`, grant `original_identity`, enrollment `caller_identity` ([`store.go`](../mcp_edge/internal/connections/store.go)) | MCP edge database   | Tokens refused (`Identity is missing or no longer current`, [`authorizations.go`](../mcp_edge/internal/connections/authorizations.go)). The Connection stays bound to the dead UID until an operator rebinds it. The picker lists live Identities only. |
-| Dispatcher Session `creator_identity_*` and `execution_identity_*`; mailbox `sender_identity_*`                                                | Dispatcher database | Dispatch refuses (`sandbox execution identity changed`); retained reads still work.                                                                                                                                                                     |
+| Dispatcher Session `creator_identity_*` and `execution_identity_*`; mailbox `sender_identity_*`                                                | Dispatcher database | Dispatch refuses (`Environment execution identity changed`); retained reads still work.                                                                                                                                                                 |
 | Dispatcher mailbox (`session_mailbox`, keyed by the Session)                                                                                   | Dispatcher database | Mailbox stays; nothing retires it (`SESSION_AND_INBOX_LIFETIME`).                                                                                                                                                                                       |
 | History writer and execution Identity                                                                                                          | History database    | Retained by design.                                                                                                                                                                                                                                     |
 | App Thread                                                                                                                                     | App database        | Holds no Identity (`id`, `name`, `created_at`). Archive state is owned by Dispatcher.                                                                                                                                                                   |
 
 ### Three delete checks that disagree
 
-| Check              | Policy Controller | Identity page, list row | Sandbox dialog "delete identity too"          |
+| Check              | Policy Controller | Identity page, list row | Environment dialog "delete identity too"      |
 | ------------------ | ----------------- | ----------------------- | --------------------------------------------- |
 | Unowned binding    | refuses           | dry-run refusal         | blocks                                        |
 | WorkloadCredential | refuses           | dry-run refusal         | **cannot see**                                |
-| Sandbox claim      | refuses           | dry-run refusal         | blocks (except the one being deleted)         |
+| Environment claim  | refuses           | dry-run refusal         | blocks (except the one being deleted)         |
 | Session claim      | refuses           | dry-run refusal         | scans retained Sessions, even without a claim |
 | Connection claim   | refuses           | dry-run refusal         | outside this scan                             |
 
 The Identity page and list row dry-run `DeleteIdentity` and show the controller's refusal
-([`delete.tsx`](../frontend/identities/delete.tsx)). The Sandbox dialog still scans locally; the
+([`delete.tsx`](../frontend/identities/delete.tsx)). The Environment dialog still scans locally; the
 browser cannot read WorkloadCredentials, so it can miss a running workload that the controller will
 refuse. The current Session scan matches `identity.uid`; only a Session
 without a UID falls back to the name, and the UI labels that reference "unknown Identity UID"
@@ -75,24 +75,24 @@ checked by PolicyService. None of the client-side checks is atomic with creating
 Deletion effects: [PolicyService](../policy/SPEC.md#deleting-an-identity) and
 [Environments](../controlplane/environments/SPEC.md#identity).
 
-## 1. Binding: Sessions and Sandboxes to an Identity
+## 1. Binding: Sessions and Environments to an Identity
 
 **Settled, operator 2026-11-30** (typed in conversation; the earlier "Session holds the reference"
 recommendation is rejected), except where marked OPEN below.
 
 Operator, 2026-11-26, still standing: the Identity is independent of both. It can exist before any
-Session names it, many Sessions can name it, and no Session or Sandbox owns its lifetime
+Session names it, many Sessions can name it, and no Session or Environment owns its lifetime
 ([settled](session_environment_model.md#session-scoped-identities-and-native-creation-order)).
 
 ### Relations and invariant
 
-| Relation   | Cardinality                 | Lives in                                                                                                                                   |
-| ---------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Hosting    | Sandbox hosts 0..N Sessions | Session spec (Dispatcher PostgreSQL): the native placement names the host Sandbox.                                                         |
-| Attachment | Session has 0..N Sandboxes  | Session spec: a central-sampler placement "v2" whose spec lists the attached Sandboxes as an array. Editing the spec attaches or detaches. |
+| Relation   | Cardinality                     | Lives in                                                                                                                                      |
+| ---------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hosting    | Environment hosts 0..N Sessions | Session spec (Dispatcher PostgreSQL): the native placement names the host Environment.                                                        |
+| Attachment | Session has 0..N Environments   | Session spec: a central-sampler placement "v2" whose spec lists the attached Environments as an array. Editing the spec attaches or detaches. |
 
-A hosted Session runs its harness inside the Sandbox. A central Session runs in the sampler and acts in
-attached Sandboxes through their execution service.
+A hosted Session runs its harness inside the Environment. A central Session runs in the sampler and acts in
+attached Environments through their execution service.
 
 **Invariant:** an Environment serves at most one Identity at a time. A Session has at most
 one bound Identity at a time. It must never act as another
@@ -169,34 +169,34 @@ Keep past turns attributed to the Identity that ran them.
 
 ### Operations
 
-| Operation               | Requires                                                                                                                                               | Refuses                                                                                                               |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| Bind or unbind Sandbox  | Sandbox stopped; for bind, a live Identity incarnation; for unbind, no running Session hosted on or attached to it.                                    | Running Sandbox; a running hosted or attached Session.                                                                |
-| Change Sandbox Identity | Same rules. Only attachments of RUNNING Sessions block it; stopped Sessions' attachments are rechecked at resume (operator clarification, 2026-11-30). | While any running Session has the Sandbox attached or is hosted on it.                                                |
-| Bind Session            | Session stopped; live Identity incarnation.                                                                                                            | Running Session; incarnation gone.                                                                                    |
-| Unbind Session          | Session stopped. A Session with no Identity exists only while stopped.                                                                                 | Running Session.                                                                                                      |
-| Attach (central)        | Spec edit; the Sandbox's running-incarnation Identity equals the Session's.                                                                            | Mismatch; unbound Session or Sandbox.                                                                                 |
-| Detach                  | Spec edit.                                                                                                                                             | Nothing.                                                                                                              |
-| Start or resume Session | Bound Session, live referenced incarnation, every attached or host Sandbox on the Session's Identity.                                                  | Unbound Session; referenced incarnation gone until an explicit rebind, even with a same-name successor; any mismatch. |
-| Stop Session            | Nothing. Drops the claim on its Identity (decision 4); keeps the reference.                                                                            | Nothing.                                                                                                              |
+| Operation                   | Requires                                                                                                                                               | Refuses                                                                                                               |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| Bind or unbind Environment  | Environment stopped; for bind, a live Identity incarnation; for unbind, no running Session hosted on or attached to it.                                | Running Environment; a running hosted or attached Session.                                                            |
+| Change Environment Identity | Same rules. Only attachments of RUNNING Sessions block it; stopped Sessions' attachments are rechecked at resume (operator clarification, 2026-11-30). | While any running Session has the Environment attached or is hosted on it.                                            |
+| Bind Session                | Session stopped; live Identity incarnation.                                                                                                            | Running Session; incarnation gone.                                                                                    |
+| Unbind Session              | Session stopped. A Session with no Identity exists only while stopped.                                                                                 | Running Session.                                                                                                      |
+| Attach (central)            | Spec edit; the Environment's running-incarnation Identity equals the Session's.                                                                        | Mismatch; unbound Session or Environment.                                                                             |
+| Detach                      | Spec edit.                                                                                                                                             | Nothing.                                                                                                              |
+| Start or resume Session     | Bound Session, live referenced incarnation, every attached or host Environment on the Session's Identity.                                              | Unbound Session; referenced incarnation gone until an explicit rebind, even with a same-name successor; any mismatch. |
+| Stop Session                | Nothing. Drops the claim on its Identity (decision 4); keeps the reference.                                                                            | Nothing.                                                                                                              |
 
-Operator, 2026-11-30: a Sandbox's Identity cannot change and it cannot be unbound while any Session
+Operator, 2026-11-30: an Environment's Identity cannot change and it cannot be unbound while any Session
 runs on it.
 
 ### Where each check runs
 
 Check at use where possible (operator, 2026-11-30); where use cannot be gated, enforce by state rules.
 
-| Check                                         | Runs in                                                                                                                               | Status                                                               |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| Central attach                                | Dispatcher, on the spec edit.                                                                                                         | New.                                                                 |
-| Central execution (Session acts in a Sandbox) | Execution service, at use: the Session's effective Identity (via the delegation envelope) against the running incarnation's Identity. | **New work**; see findings below.                                    |
-| Hosted start or resume                        | Dispatcher, plus the Runtime in the Sandbox, against the running incarnation's Identity.                                              | Dispatcher part exists (`checkIdentityPlacement`); Runtime part new. |
-| Sandbox Identity change or unbind             | Environments, which asks Dispatcher whether a running Session has the Sandbox attached or hosted.                                     | New; non-atomic with a new attach, accepted below.                   |
-| Session unbind                                | Dispatcher, only while the Session is stopped.                                                                                        | New.                                                                 |
+| Check                                              | Runs in                                                                                                                               | Status                                                               |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Central attach                                     | Dispatcher, on the spec edit.                                                                                                         | New.                                                                 |
+| Central execution (Session acts in an Environment) | Execution service, at use: the Session's effective Identity (via the delegation envelope) against the running incarnation's Identity. | **New work**; see findings below.                                    |
+| Hosted start or resume                             | Dispatcher, plus the Runtime in the Environment, against the running incarnation's Identity.                                          | Dispatcher part exists (`checkIdentityPlacement`); Runtime part new. |
+| Environment Identity change or unbind              | Environments, which asks Dispatcher whether a running Session has the Environment attached or hosted.                                 | New; non-atomic with a new attach, accepted below.                   |
+| Session unbind                                     | Dispatcher, only while the Session is stopped.                                                                                        | New.                                                                 |
 
-A hosted Session cannot be gated at use: its harness runs in the Sandbox and acts by direct execution.
-It is held by the state rules (Sandbox Identity change and unbind refused while it runs) plus the check
+A hosted Session cannot be gated at use: its harness runs in the Environment and acts by direct execution.
+It is held by the state rules (Environment Identity change and unbind refused while it runs) plus the check
 at Session admission.
 
 Findings from code:
@@ -207,21 +207,21 @@ Findings from code:
   [delegation envelope](../docs/delegated_authorization.md) is the candidate). The
   [Identity Executor](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
   makes this check for direct and delegated Identity calls, not for the sampler's gateway calls.
-- Dispatcher already supplies "the complete execution Identity named by the executor's Sandbox" at
+- Dispatcher already supplies "the complete execution Identity named by the executor's Environment" at
   central creation ([sampler SPEC](../sampler/SPEC.md)) and refuses dispatch with
-  `sandbox execution identity changed` when it differs
+  `Environment execution identity changed` when it differs
   ([`api.go`](../controlplane/session_dispatcher/dispatcher/api.go)). That is a dispatch-time
   check, not a use-time one.
-- A hosted harness authenticates outward with the Sandbox's own `WorkloadCredential` SVID, so a hosted
+- A hosted harness authenticates outward with the Environment's own `WorkloadCredential` SVID, so a hosted
   Session's effective Identity is the host incarnation's. The hosted binding is a recorded label that
-  must equal it; the checks prevent mistakes, not a hostile process in the Sandbox (equality is an
+  must equal it; the checks prevent mistakes, not a hostile process in the Environment (equality is an
   admission rule, not isolation:
   [session_environment_model](session_environment_model.md#why-the-restriction-fits-todays-isolation-boundary)).
 - An incarnation's Identity is fixed for its life: a fresh `WorkloadCredential` per start, and
   `spec.identity` changes only while stopped ([Environments SPEC](../controlplane/environments/SPEC.md#identity)). Compare against the running incarnation's Identity, not `spec.identity`.
 
 **Settled, operator 2026-11-30 ("environments asking dispatcher sounds okay"):** Environments asks
-Dispatcher before allowing a Sandbox Identity change, although that check is not atomic with a new
+Dispatcher before allowing an Environment Identity change, although that check is not atomic with a new
 attach. Justification: the incarnation fence plus the use-time check at the execution service close the
 race. An attach that races a rebind names the old incarnation, and the use-time check refuses it.
 
@@ -238,9 +238,9 @@ still protects closed Sessions on live placements.
 ### Hosted Sessions today
 
 `CreateSession` names the exact Identity incarnation, which must equal the Identity the placement's
-Sandbox names now ([#21009](https://github.com/agentydragon/ducktape/pull/21009)). The Session's
-Identity is then immutable. After a Sandbox rebind the Session keeps the old UID and dispatch fails
-(`sandbox execution identity changed`). Rebinding a Session after a lost incarnation is a proposal.
+Environment names now ([#21009](https://github.com/agentydragon/ducktape/pull/21009)). The Session's
+Identity is then immutable. After an Environment rebind the Session keeps the old UID and dispatch fails
+(`Environment execution identity changed`). Rebinding a Session after a lost incarnation is a proposal.
 
 ### OPEN
 
@@ -251,22 +251,22 @@ Identity is then immutable. After a Sandbox rebind the Session keeps the old UID
   ownership, and delegation in flight.
 - Where the acting Identity binding belongs in the database-backed Environment model — the record
   is an Environments database row since 2026-12-05 — and whether it shares a transaction with the
-  Identity it names. Today the controller requests the Sandbox's `WorkloadCredential` before a
+  Identity it names. Today the controller requests the Environment's `WorkloadCredential` before a
   start, its required subject the record's Identity by name and UID, read live
   ([Environments SPEC](../controlplane/environments/SPEC.md)). [Environment model](service_and_storage_boundaries.md#what-is-an-environment-across-backends)
 - Whether a hosted native Session may also have extra attachments.
-- Whether Sandbox-side bindings need an incarnation or generation field.
+- Whether Environment-side bindings need an incarnation or generation field.
 
 ### Today
 
-Every Session has exactly one Sandbox; central V1 requires its executor Sandbox. `CreateSession`
-records "the exact Identity its Sandbox names now" for both placements, and dispatch refuses when they
-later differ. A rebind changes only the Sandbox: `SetEnvironmentIdentity` sets or clears its acting
+Every Session has exactly one Environment; central V1 requires its executor Environment. `CreateSession`
+records "the exact Identity its Environment names now" for both placements, and dispatch refuses when they
+later differ. A rebind changes only the Environment: `SetEnvironmentIdentity` sets or clears its acting
 Identity while it is stopped ([`SetIdentity`](../controlplane/environments/internal/service/management/access.go);
 [`identity.tsx`](../frontend/environments/identity.tsx)). Sessions keep their pinned UID and fail
-dispatch on a mismatch. [Retained Sessions do not block the Sandbox change](../controlplane/environments/internal/service/SPEC.md#caller-and-object-authorization).
+dispatch on a mismatch. [Retained Sessions do not block the Environment change](../controlplane/environments/internal/service/SPEC.md#caller-and-object-authorization).
 Several attachments per Session are future work
-([Sandbox-free central Sessions](task_dag.md#sandbox-free-central-sessions)).
+([Environment-free central Sessions](task_dag.md#environment-free-central-sessions)).
 
 ## 2. Where the Identity record lives
 
@@ -278,11 +278,11 @@ Database writes and `WatchIdentities` carry monotonic catalog revisions, so a do
 
 ## 3. Deleting an Identity
 
-**Target rule (operator, 2026-11-30)** — deleting an Identity is blocked if any Sandbox, open (not stopped)
+**Target rule (operator, 2026-11-30)** — deleting an Identity is blocked if any Environment, open (not stopped)
 Session, or Connection is bound to that Identity UID. An unowned binding pinned to it and a
 WorkloadCredential acting as it keep blocking, as today. This amends the settled "deleting an Identity leaves an environment naming it
-unable to start" only as far as a Sandbox naming it now blocks the delete; the Sandbox dialog deletes
-the Sandbox first.
+unable to start" only as far as an Environment naming it now blocks the delete; the Environment dialog deletes
+the Environment first.
 
 Under that rule a settled stop releases the claim. Today [closing admission](../controlplane/session_dispatcher/dispatcher/SPEC.md#reachable-states)
 retains a claim while the required Environment exists. After Environment deletion only
@@ -293,7 +293,7 @@ and Sessions pinned to another incarnation do not block deletion.
 harness storage alone should never block Identity deletion. The Environment acts as the
 Identity through attached compute: its proxy uses the mounted workload credential to
 authenticate outbound requests. Once that compute is gone and its credential retired,
-the files can remain. Open Sessions still have their own claims. Today's bound Sandbox
+the files can remain. Open Sessions still have their own claims. Today's bound Environment
 blocks deletion even while suspended, so the operator must still unbind or rebind it.
 
 **Preferred resume behavior.** When releasing compute, the Environment remembers the
@@ -305,7 +305,7 @@ require explicit selection of another Identity, even if one now has the same nam
 
 The identity page and list dry-run `DeleteIdentity` (`validate_only`, see its RPC comment) when the
 confirm dialog opens; the controller's reasons are the only rule the app shows (operator-verified on
-staging, 2026-11-26). A refusal describes the operation, so it is not a field on `Identity`. The Sandbox
+staging, 2026-11-26). A refusal describes the operation, so it is not a field on `Identity`. The Environment
 delete dialog still makes a fresh client-side reference scan before issuing its UID-targeted delete;
 the delete itself is rechecked by PolicyService, but the dialog does not request `validate_only`
 first. Its Session scan uses exact UIDs and keeps a conservative, labeled name fallback only when a
@@ -320,17 +320,17 @@ object.
 
 1. **Sessions.** Settle work and release claims under the proposed stop contract. History and inbox stay
    readable.
-2. **Sandbox.** Suspend it (revokes its WorkloadCredential), then delete it, or unbind / rebind it
+2. **Environment.** Suspend it (revokes its WorkloadCredential), then delete it, or unbind / rebind it
    while suspended with `SetEnvironmentIdentity`.
-3. **Identity.** Delete; owned bindings go with it. Refused while a Sandbox, open Session or Connection
+3. **Identity.** Delete; owned bindings go with it. Refused while an Environment, open Session or Connection
    names it.
 
 Steps are independent operations, each idempotent and resumable from any partial state. A standing
 (Flux) Identity skips 3. A Session-managed Identity (`SESSION_IDENTITY_PROVISIONING_DESIGN`) runs 1 and
 3 only.
 
-Example: keep a paused Sandbox, its workspace and its Thread history, but retire the agent's grants:
-unbind the suspended Sandbox, then delete the Identity. Binding it to another Identity later gives it
+Example: keep a paused Environment, its workspace and its Thread history, but retire the agent's grants:
+unbind the suspended Environment, then delete the Identity. Binding it to another Identity later gives it
 that Identity's grants.
 
 ### Proposed PolicyBinding Actions
@@ -350,27 +350,27 @@ that relationship, or which existing grant and revoke RPCs the Actions use.
 
 ### Settled, operator 2026-11-30
 
-| Decision            | Choice                                                                                                                                                                                                                                               | Still open                                                                                        |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| 2. Store            | Identity record in Policy Controller PostgreSQL; the old native storage CR is retired, and the Crossplane provider reconciles its declaration through PolicyService ([section 2](#2-where-the-identity-record-lives)).                               | Remaining staging consumer checks.                                                                |
-| 1. Binding          | Hosting and attachment relations, the same-Identity invariant, bind/unbind on both sides, use-time check where possible, state rules for hosted Sessions, stopped-Session reference ([section 1](#1-binding-sessions-and-sandboxes-to-an-identity)). | A Session's own Identity change; hosted extra attachments; Sandbox incarnation field.             |
-| 3. Delete rule      | Blocked while any Sandbox, open Session or Connection names the Identity ([section 3](#3-deleting-an-identity)).                                                                                                                                     | PolicyService enforces claims. Closing admission alone still retains a claim on a live placement. |
-| 4. Finished Session | Stopping a Session drops its claim on its Identity. Resuming a stopped Session whose Identity was deleted is refused until it is rebound to a live Identity. Archiving closes admission without settling work.                                       | Rebind is decision 1's Session bind. Past turns keep their Identity; History stays readable.      |
+| Decision            | Choice                                                                                                                                                                                                                                                  | Still open                                                                                        |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| 2. Store            | Identity record in Policy Controller PostgreSQL; the old native storage CR is retired, and the Crossplane provider reconciles its declaration through PolicyService ([section 2](#2-where-the-identity-record-lives)).                                  | Remaining staging consumer checks.                                                                |
+| 1. Binding          | Hosting and attachment relations, the same-Identity invariant, bind/unbind on both sides, use-time check where possible, state rules for hosted Sessions, stopped-Session reference ([section 1](#1-binding-sessions-and-environments-to-an-identity)). | A Session's own Identity change; hosted extra attachments; Environment incarnation field.         |
+| 3. Delete rule      | Blocked while any Environment, open Session or Connection names the Identity ([section 3](#3-deleting-an-identity)).                                                                                                                                    | PolicyService enforces claims. Closing admission alone still retains a claim on a live placement. |
+| 4. Finished Session | Stopping a Session drops its claim on its Identity. Resuming a stopped Session whose Identity was deleted is refused until it is rebound to a live Identity. Archiving closes admission without settling work.                                          | Rebind is decision 1's Session bind. Past turns keep their Identity; History stays readable.      |
 
 ### Open
 
 - **1. Binding remainder:** the OPEN items in
-  [section 1](#1-binding-sessions-and-sandboxes-to-an-identity).
+  [section 1](#1-binding-sessions-and-environments-to-an-identity).
 - **5. Teardown owner.** Not decided.
   Candidates: an app-driven checklist of idempotent steps (nothing new, no unattended finish), or a
   backend "finish agent" operation (resumable, unattended) owned by Dispatcher or by the database's
   owner. The app may not own it ([dependency rule](../docs/service_boundaries.md)). Delete-driven
-  teardown (deleting the Identity finishes Sessions and deletes Sandboxes) is out: the delete rule
+  teardown (deleting the Identity finishes Sessions and deletes Environments) is out: the delete rule
   blocks it.
 
 ## Follow-ups
 
-- Sandbox delete dialog: use the dry run for "delete identity too" (decision 3); review whether the
+- Environment delete dialog: use the dry run for "delete identity too" (decision 3); review whether the
   labeled missing-UID Session fallback should block cleanup. Known Session UIDs are already matched
   exactly; never resolve a retained name to a successor.
 - File nodes for rule enforcement, the Session stop state, the bind/unbind operations, the use-time

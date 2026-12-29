@@ -20,7 +20,7 @@
 ## Session and Environment listings
 
 - [ ] Revisit Environment-filtered Thread listing with
-      [`SESSION_HISTORY_PRESENTATION`](../plans/task_dag.md#session_history_presentation--represent-sessions-without-a-required-sandbox),
+      [`SESSION_HISTORY_PRESENTATION`](../plans/task_dag.md#session_history_presentation--represent-sessions-without-a-required-environment),
       once the central Session and principal/attachment contracts in the
       [Session and Environment model](../plans/session_environment_model.md#two-relationships-one-session)
       are reviewed. The browser joins Dispatcher Sessions with paged App metadata, counts archived

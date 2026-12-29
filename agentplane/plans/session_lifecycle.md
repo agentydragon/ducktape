@@ -61,14 +61,14 @@ anything. Respect other claimants on a shared Identity or Environment.
   central turn using retained continuation records with restoring Codex or Claude from native
   state. Apply [detached Session restrictions](../controlplane/session_dispatcher/dispatcher/SPEC.md#reachable-states).
 
-## Deleting a Sandbox with open Sessions
+## Deleting an Environment with open Sessions
 
 The [app](../frontend/environments/lifecycle.tsx) lists open Sessions
 and checks again before deleting. [EnvironmentService](../controlplane/environments/internal/service/management/access.go)
-checks the exact suspended Sandbox and concurrent wake. The UI check
+checks the exact suspended Environment and concurrent wake. The UI check
 cannot serialize deletion against creation, reopen or handoff.
 
-[`SANDBOX_DELETE_OPEN_SESSIONS`](task_dag.md#sandbox_delete_open_sessions--what-deleting-a-sandbox-does-to-its-open-sessions)
+[`ENVIRONMENT_DELETE_OPEN_SESSIONS`](task_dag.md#environment_delete_open_sessions--what-deleting-an-environment-does-to-its-open-sessions)
 compares backend refusal and explicit or default cascade. Account for
 out-of-band loss under every option. Closing on every `EndEnvironment`
 would cancel subscriptions, stop collection and strand retained input.
@@ -78,7 +78,7 @@ close of existing detached Sessions.
 
 ## When can deletion skip the Runtime?
 
-For the [quiescence decision](task_dag.md#sandbox_quiescence_design--redesign-sandbox-stopping-and-session-settlement),
+For the [quiescence decision](task_dag.md#environment_quiescence_design--redesign-environment-stopping-and-session-settlement),
 test the [ownership options](service_and_storage_boundaries.md#what-must-stop-before-an-environment-can-go-away)
 across suspend, resume and deletion. Compare Dispatcher coordination of Sessions with independent
 settlement by each owner. Keep the [managed deletion fence](../controlplane/environments/runtimeproxy/SPEC.md#managed-environment-deletion).
@@ -86,7 +86,7 @@ settlement by each owner. Keep the [managed deletion fence](../controlplane/envi
 1. **Unused.** Delete a [never-scheduled Pod](../debug/2026_12_12_staging_wedges.md#december-10--pod-never-scheduled)
    without waiting for it to start (operator, 2026-12-10). Also seek a safe path for a Runtime
    that ran but admitted nothing. Fence scheduler binding, admission and forwarding before
-   checking durable evidence for the exact Sandbox UID and each incarnation. Include Session
+   checking durable evidence for the exact Environment UID and each incarnation. Include Session
    setup, direct Execution calls, Session creation, queued commands and retained journals.
 2. **Uncertain.** Distinguish unsent commands from possible forwarding or admission across
    lost replies, takeover, replacement and reconnect. Admission proves neither effects nor

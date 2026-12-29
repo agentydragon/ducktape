@@ -30,7 +30,7 @@ human must approve that Action; it confers no backend grant on the caller.
 Keep domain-specific checks: egress still matches destination and request constraints,
 and a credential reference pins the Agentplane credential. Kubernetes impersonation
 and native RBAC retain their own ServiceAccount, role and namespace semantics. The
-[ServiceAccount subject migration](task_dag.md#policy_subjects_identity_only--retire-sandbox-scoped-grants-and-serviceaccount-subjects)
+[ServiceAccount subject migration](task_dag.md#policy_subjects_identity_only--retire-environment-scoped-grants-and-serviceaccount-subjects)
 must preserve those grants. External names such as DNS hosts are not Agentplane UIDs.
 
 ## Session permissions
@@ -109,7 +109,7 @@ Session's execution Identity, generation and exact destination.
    same-name replacement, rebind, revocation, shared hosts and detached Sessions.
    A missing policy snapshot must fail closed.
 2. Deploy readers before writers. Backfill only verified pins. A legacy name-only
-   Sandbox selector [no longer matches](../policy/client/resolution/records.go). Ask its owner to pin one reviewed incarnation or explicitly manage
+   Environment selector [no longer matches](../policy/client/resolution/records.go). Ask its owner to pin one reviewed incarnation or explicitly manage
    replacement via a reconciler. Neither resolving today's name nor dropping a
    conjunction preserves the old contract.
 3. Add `send_message` as an independent Session operation. Continue evaluating existing

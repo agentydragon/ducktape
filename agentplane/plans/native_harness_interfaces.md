@@ -100,7 +100,7 @@ fencing and settlement without a single writer.
 
 ### For and against (a)
 
-Adapter fixes could ship in a Deployment without restarting Sandboxes.
+Adapter fixes could ship in a Deployment without restarting Environments.
 The price is a live dependency on output and on Dispatcher during turns.
 Show how to prevent a delayed Claude interrupt hitting the next turn and
 how permissions and settlement survive [control-plane rolls](../docs/principles.md#components-roll-and-fail-independently).
@@ -128,9 +128,9 @@ Share only the proven call round trip. Review naming, errors and registry
 changes separately. An unanswered Codex request can stall a turn through a
 Dispatcher outage under (a). Under (b) the Runtime can enforce a local deadline.
 
-## Which harnesses run in a Sandbox
+## Which harnesses run in an Environment
 
-Prioritize Claude's in-Sandbox adapter (operator, 2026-11-16 06:58 UTC).
+Prioritize Claude's in-Environment adapter (operator, 2026-11-16 06:58 UTC).
 The operator expects to use the Claude CLI for subscription quotas and can
 use the central sampler for OpenAI models. Preserve existing native Codex use.
 

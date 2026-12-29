@@ -47,7 +47,7 @@ proposal and its task.
 ## Central Session without a required executor environment
 
 Support chat-only and Actions-only Sessions without provisioning a
-Sandbox. An [Action can require compute](service_and_storage_boundaries.md#when-does-an-environment-need-running-compute)
+Environment. An [Action can require compute](service_and_storage_boundaries.md#when-does-an-environment-need-running-compute)
 independently. Preserve Session-ID addressing (operator, 2026-11-04).
 Resolve placement internally. Lifecycle and execution calls still target
 exact Environments.
@@ -268,7 +268,7 @@ Review the [central attachment contract](task_dag.md#session_attachment_contract
   tool can address them. Explain purpose, cwd, paths, limits, available skills
   and credentials. Notify the agent of changes without rewriting frozen prompts.
   Distinguish instructions usable offline from files and executables.
-  [Code Mode and recovery](sampling_outside_sandboxes.md#tool-access-and-recovery).
+  [Code Mode and recovery](sampling_outside_environments.md#tool-access-and-recovery).
 
 <a id="lifecycle"></a>
 
@@ -338,17 +338,17 @@ running incarnation.
 
 ### Changing an environment's or a Session's identity
 
-[Sandbox-only rebinding](identity_ownership.md#hosted-sessions-today) keeps retained
+[Environment-only rebinding](identity_ownership.md#hosted-sessions-today) keeps retained
 Session UIDs pinned. Dispatch fails on mismatch. Review
 [coordinated changes](identity_ownership.md#changing-identity-together)
 before offering to change the Sessions too.
 
-- Show which Sessions depend on a stopped Sandbox and which other
+- Show which Sessions depend on a stopped Environment and which other
   Environments they use. Decide when they block a rebind. Recheck all
   attachments on resume. Include retained workspace contents in the review.
 - Compare successor Sessions with explicit principal migration. Fence
   commands, credentials and in-flight delegation. Preserve continuation
-  access and historical attribution. Stopping one Sandbox cannot quiesce
+  access and historical attribution. Stopping one Environment cannot quiesce
   a central Session or authorize changes to other targets.
 - Reconcile [Stop and claim release](session_lifecycle.md#what-must-stop-settle)
   before allowing restart. Distinguish intentional revocation, Identity
@@ -358,7 +358,7 @@ before offering to change the Sessions too.
 
 Review [access groups](task_dag.md#session_access_grouping_design--access-groups-across-independent-sessions-and-environments)
 and [send authority](task_dag.md#delivery_destination_authority_design--assign-session-send-authority-and-internal-fences)
-without a required Environment. Keep the existing Sandbox inbox policy
+without a required Environment. Keep the existing Environment inbox policy
 until a reviewed replacement covers shared, absent, changing and deleted
 targets. Separate Session control, interrupt, History read, inbox send,
 read and acknowledgement, attach, wake and execution authority. Recheck
@@ -456,7 +456,7 @@ no cross-service transaction.
   with time-qualified target UIDs, names, configuration, actors and read
   authority. Capture transition evidence at mutation time if later reconstruction
   would lose changes. A projected `Attached` spec can reflect later model and
-  effort updates. One Sandbox reference cannot describe multiple attachments.
+  effort updates. One Environment reference cannot describe multiple attachments.
   The first attachment UI may precede this work. Disclose coverage gaps.
 
 ### Decision: Session and inbox lifetimes after environment deletion
@@ -507,7 +507,7 @@ start API. Evaluate explicit warmup only for an identified caller.
 
 ### Environment deletion and explicit Session deletion
 
-- Resolve the [backend deletion race](session_lifecycle.md#deleting-a-sandbox-with-open-sessions)
+- Resolve the [backend deletion race](session_lifecycle.md#deleting-an-environment-with-open-sessions)
   separately from the app’s check for open Sessions. Account for reattachment,
   reopening, detached input and out-of-band loss. Preserve readable History.
   Do not close every detached Session. [Restart restrictions](session_lifecycle.md#when-can-a-session-continue).
@@ -614,7 +614,7 @@ multi-target UI need not block initial zero-Environment support.
 - [App delivery](../frontend/sessions/commands/command_delivery.ts), [agent CLI](../cli/SPEC.md)
   and [Actions](../action_service/session_dispatcher/contract/inputs.go) —
   preserve Session-ID addressing and saved browser requests with original
-  Sandbox targets. Check exact destination and generation on native restore.
+  Environment targets. Check exact destination and generation on native restore.
 - [Mailbox](../controlplane/session_dispatcher/dispatcher/mailbox.go) —
   preserve message IDs, unread data, cursors and notice delivery. Account for
   [cross-Identity checks](../policy/client/inboxaccess/policy.go) when a recipient
@@ -627,7 +627,7 @@ multi-target UI need not block initial zero-Environment support.
 - [App listings](../app/TODO.md#session-and-environment-listings) —
   adapt [Thread views](../frontend/sessions/inventory.ts),
   [grouping](../frontend/sessions/session_groups.ts), pagination and
-  [History presentation](task_dag.md#session_history_presentation--represent-sessions-without-a-required-sandbox).
+  [History presentation](task_dag.md#session_history_presentation--represent-sessions-without-a-required-environment).
 - [Gateway](../controlplane/environments/runtimeproxy/environments.go),
   [Runtime](../env/api/environment_runtime.proto) and
   [system tests](../system_tests/driver/agent.py) — retain exact Environment
