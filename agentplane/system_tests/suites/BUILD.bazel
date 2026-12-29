@@ -63,7 +63,7 @@ image_manifest(
 image_manifest(
     name = "dispatcher_image_manifest",
     testonly = True,
-    fixture = BACKEND_SERVICE_IMAGES | CODEX_HARNESSES_IMAGES | RUNNER_DISK_IMAGE,
+    fixture = BACKEND_SERVICE_IMAGES | OBSERVER_IMAGE | CODEX_HARNESSES_IMAGES | RUNNER_DISK_IMAGE,
     pki = PKI_IMAGES,
 )
 
@@ -663,16 +663,9 @@ image_manifest(
 )
 
 image_manifest(
-    name = "dispatcher_image_manifest",
-    testonly = True,
-    fixture = BACKEND_SERVICE_IMAGES | OBSERVER_IMAGE | HARNESSES_IMAGES | RUNNER_DISK_IMAGE,
-    pki = PKI_IMAGES,
-)
-
-image_manifest(
     name = "dispatcher_crash_image_manifest",
     testonly = True,
-    fixture = BACKEND_SERVICE_IMAGES | HARNESSES_IMAGES | RUNNER_DISK_IMAGE,
+    fixture = BACKEND_SERVICE_IMAGES | CODEX_HARNESSES_IMAGES | RUNNER_DISK_IMAGE,
     pki = PKI_IMAGES,
 )
 
