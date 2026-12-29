@@ -87,7 +87,7 @@ func TestTheSchemaAcceptsEachKindOfConfiguration(t *testing.T) {
 		"mcp, pod and direct tools": "action_groups:\n" +
 			"  test-mcp:\n    title: Test group\n    description: A test group.\n" +
 			"    executor: {executor_kind: EXECUTOR_KIND_MCP, description: A test executor., presentation_binding_id: test-binding, presentation_contracts: {get: family.get}}\n" +
-			podGroup("test-pod", ", templates: {test-box: A box.}") +
+			podGroup("test-pod", ", templates: {test-box: A box.}, max_timeout: 1800s") +
 			group("test-direct", "mcp", "    actions:\n"+
 				"      get: {description: Get., allowed_profiles: [test-caller], direct_tool_profile_id: test-caller}\n"+
 				"      pinned: {allowed_profiles: [test-caller, test-service], direct_tool_profile_id: test-service}\n"+
@@ -164,7 +164,7 @@ func TestTheSchemaRefusesInconsistentConfiguration(t *testing.T) {
 			"action_group.hidden_direct_tool",
 		},
 		{
-			"pod executor with an MCP field", "action_groups:\n" + podGroup("test-group", ", templates: {test-box: A box.}, presentation_binding_id: b"),
+			"pod executor with an MCP field", "action_groups:\n" + podGroup("test-group", ", templates: {test-box: A box.}, max_timeout: 1800s, presentation_binding_id: b"),
 			"executor.mcp_fields",
 		},
 		{"presentation binding without contracts", "action_groups:\n  test-group:\n    title: Test group\n    description: A test group.\n" +

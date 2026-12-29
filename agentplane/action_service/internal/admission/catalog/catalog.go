@@ -20,7 +20,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/argumentschema"
-	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/structpb"
 )
@@ -470,7 +469,7 @@ func binding(key string, s *actionconfig.Executor) (Binding, error) {
 	case action_servicepb.ExecutorKind_EXECUTOR_KIND_POD:
 		return PodBinding{
 			Description: s.GetDescription(), Namespace: s.GetNamespace(), Templates: maps.Clone(s.GetTemplates()),
-			MaxTimeoutSeconds: int(protosettings.DurationOr(s.GetMaxTimeout(), 30*time.Minute) / time.Second), MaxOutputBytes: int(s.GetMaxOutputBytes()),
+			MaxTimeoutSeconds: int(s.GetMaxTimeout().GetSeconds()), MaxOutputBytes: int(s.GetMaxOutputBytes()),
 		}, nil
 	case action_servicepb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS,
 		action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER,

@@ -94,6 +94,7 @@ func TestRuntimeLoadsKubernetesOnlyForConfiguredFeatures(t *testing.T) {
       description: Kubernetes executor
       namespace: test-agentplane
       templates: {test-template: test-template}
+      max_timeout: 1800s
 `,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -128,6 +129,7 @@ func TestKubernetesBackedExecutorsFailClosedWithoutKubernetes(t *testing.T) {
       description: Kubernetes executor
       namespace: test-agentplane
       templates: {test-template: test-template}
+      max_timeout: 1800s
 `)
 	if _, err := sandboxExecutors(t.Context(), pod, nil, time.Second, nil); err == nil || !strings.Contains(err.Error(), "requires Kubernetes") {
 		t.Fatalf("sandboxExecutors without Kubernetes = %v; want fail closed", err)
