@@ -9,6 +9,7 @@ import grpc
 
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.native_auth import NATIVE_CLIENT_SVID_SECRET
 from agentplane.system_tests.driver.port_forward import PortForward, async_port_forward
 from agentplane.system_tests.driver.tls import service_svid_credentials
 
@@ -45,18 +46,20 @@ async def forward(
         yield target
 
 
+async def dispatcher_peer(cluster: Cluster) -> tuple[str, str]:
+    """Dial the Service IP and verify its DNS identity even when a Dispatcher Pod is replaced."""
+    return await cluster.service_target(SERVICE, 8080), f"{SERVICE}.{cluster.namespace}.svc.cluster.local"
+
+
 @asynccontextmanager
-async def native_client(cluster: Cluster) -> AsyncIterator[SessionDispatcherClient]:
+async def native_client(
+    cluster: Cluster, credentials: grpc.ChannelCredentials | None = None
+) -> AsyncIterator[SessionDispatcherClient]:
     """Own a native channel using the existing backend-authorized test principal."""
-    # Native-only fixtures provision the same test role without an app Pod.
-    credentials = await service_svid_credentials(cluster, "app-workload-tls")
-    async with (
-        forward(cluster) as target,
-        SessionDispatcherClient.connect(
-            target,
-            request_timeout_s=30,
-            channel_credentials=credentials,
-            server_name=f"sessions.{cluster.namespace}.svc.cluster.local",
-        ) as client,
-    ):
+    if credentials is None:
+        credentials = await service_svid_credentials(cluster, NATIVE_CLIENT_SVID_SECRET)
+    target, server_name = await dispatcher_peer(cluster)
+    async with SessionDispatcherClient.connect(
+        target, request_timeout_s=30, channel_credentials=credentials, server_name=server_name
+    ) as client:
         yield client

@@ -15,7 +15,7 @@ from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.client import HistoryServiceClient
 from agentplane.proto import identity_pb2
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.dispatcher_transport import forward
+from agentplane.system_tests.driver.dispatcher_transport import dispatcher_peer, forward, native_client
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient
 from agentplane.system_tests.driver.native_auth import (
     CROSSPLANE_PROVIDER_TEST_SVID_SECRET,
@@ -27,7 +27,6 @@ from agentplane.system_tests.driver.tls import service_svid_credentials
 # The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.
 # gazelle:include_dep @pypi//protobuf
 
-DISPATCHER_SERVICE = "sessions"
 HISTORY_SERVICE = "history-service"
 SERVICE_PORT = 8080
 REQUEST_TIMEOUT_SECONDS = 30.0
@@ -93,40 +92,12 @@ async def native_history_client(
 
 
 @asynccontextmanager
-async def native_dispatcher_client(
-    cluster: Cluster, credentials: grpc.ChannelCredentials | None = None
-) -> AsyncIterator[SessionDispatcherClient]:
-    if credentials is None:
-        credentials = await service_svid_credentials(cluster, NATIVE_CLIENT_SVID_SECRET)
-    async with (
-        forward(cluster, f"service/{DISPATCHER_SERVICE}", remote_port=SERVICE_PORT) as target,
-        SessionDispatcherClient.connect(
-            target,
-            request_timeout_s=REQUEST_TIMEOUT_SECONDS,
-            channel_credentials=credentials,
-            server_name=f"{DISPATCHER_SERVICE}.{cluster.namespace}.svc.cluster.local",
-        ) as dispatcher,
-    ):
-        yield dispatcher
-
-
-async def _service_target(cluster: Cluster, service: str, port: int) -> str:
-    """Use the stable Service IP through the replica crashes and rollouts under test."""
-    cluster_ip = await cluster.kubectl("get", "service", service, "-o", "jsonpath={.spec.clusterIP}")
-    return f"{cluster_ip}:{port}"
-
-
-async def _environment_peer(cluster: Cluster) -> tuple[str, str]:
-    return await _service_target(cluster, "sessions", 8080), f"sessions.{cluster.namespace}.svc.cluster.local"
-
-
-@asynccontextmanager
 async def native_environment_client(
     cluster: Cluster, credentials: grpc.ChannelCredentials | None = None
 ) -> AsyncIterator[EnvironmentServiceClient]:
     if credentials is None:
         credentials = await service_svid_credentials(cluster, NATIVE_CLIENT_SVID_SECRET)
-    target, server_name = await _environment_peer(cluster)
+    target, server_name = await dispatcher_peer(cluster)
     async with EnvironmentServiceClient.connect(
         target, channel_credentials=credentials, server_name=server_name
     ) as environment:
@@ -147,7 +118,7 @@ async def native_environment_clients(
 ) -> AsyncIterator[NativeEnvironmentClients]:
     if credentials is None:
         credentials = await service_svid_credentials(cluster, NATIVE_CLIENT_SVID_SECRET)
-    target, server_name = await _environment_peer(cluster)
+    target, server_name = await dispatcher_peer(cluster)
     async with EnvironmentServiceClient.connect(
         target, channel_credentials=credentials, server_name=server_name
     ) as environment:
@@ -161,7 +132,7 @@ async def native_environment_clients(
                 server_name=server_name,
             ),
             host_control=EnvironmentControlClient(
-                control_target=await _service_target(cluster, "runtime-gateway", 8082),
+                control_target=await cluster.service_target("runtime-gateway", 8082),
                 request_timeout_s=REQUEST_TIMEOUT_SECONDS,
                 channel_credentials=await service_svid_credentials(cluster, "sessions-client-workload-tls"),
                 server_name=f"runtime-gateway.{cluster.namespace}.svc.cluster.local",
@@ -174,7 +145,7 @@ async def native_platform_clients(cluster: Cluster) -> AsyncIterator[NativePlatf
     credentials = await service_svid_credentials(cluster, NATIVE_CLIENT_SVID_SECRET)
     async with (
         native_environment_clients(cluster, credentials) as clients,
-        native_dispatcher_client(cluster, credentials) as dispatcher,
+        native_client(cluster, credentials) as dispatcher,
         native_history_client(cluster, credentials) as history,
     ):
         yield NativePlatformClients(
