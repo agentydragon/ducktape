@@ -33,12 +33,12 @@ import (
 	llmingress "github.com/agentydragon/ducktape/agentplane/llm_ingress/embed"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/otelsetup"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
-	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/loglevel"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
 	"k8s.io/client-go/rest"
@@ -73,9 +73,9 @@ func main() {
 	if c != nil {
 		settings = c.settings
 	}
-	level := protosettings.SlogLevel(settings.GetLogLevel())
+	level := loglevel.Slog(settings.GetLogLevel())
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: level})))
-	shutdownTracing, err := observability.Init(ctx, "egress-proxy")
+	shutdownTracing, err := otelsetup.Init(ctx, "egress-proxy")
 	if err != nil {
 		slog.Error("egress-proxy tracing setup failed", "error", err)
 		os.Exit(1)

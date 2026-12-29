@@ -11,10 +11,10 @@ An external MCP client can use approvals without deploying an Agentplane runner.
 
 - The Action Service is an MCP aggregator with operator approvals and auto-approval policies. The
   standalone MCP edge exposes it to external products (Claude.ai today) over OAuth, without
-  requiring a Sandbox or runner.
+  requiring an Environment or runner.
 - A runner session reaches Actions only when it asks for one; nothing in the runner requires the
   Action Service to be deployed.
-- The egress proxy fronts workloads that are not Agentplane sandboxes at all (for example the
+- The egress proxy fronts workloads that are not Agentplane Environments at all (for example the
   public coder's OpenClaw).
 - The integration app is a client of the backends, never their dependency
   ([dependency rule](service_boundaries.md)).
@@ -23,7 +23,7 @@ Staging deploys these services on Kubernetes. The design must also support a use
 with no Kubernetes cluster. A capability that provisions Pods or grants cluster RBAC needs a
 target cluster. For other capabilities, name the operation that would require one.
 
-The integration app exists to serve people: one frontend over Actions, sandboxes, threads and the
+The integration app exists to serve people: one frontend over Actions, Environments, Sessions, Threads and the
 rest. Its ideal form is a thin facade in front of N small services that serves that frontend and
 owns no backend state. State it holds today is a candidate to move into a dedicated service, not a
 pattern to extend.
@@ -38,11 +38,11 @@ Agentplane does not have a monolithic "agent" object that silently decides ident
 network reach and approvals together. Each concern is its own visible object, and a configuration
 is a combination of them:
 
-- identity: an `Identity`, which Sandboxes and Sessions name;
+- identity: an `Identity`, which Environments and Sessions name;
 - what may run without a human: `PolicySet`/`PolicyBinding` ([action policies](../action_service/docs/action_policies.md));
 - network reach and credentials: `PolicySet`/`PolicyBinding` rules of type `egress` ([egress](../egress/SPEC.md));
 - cluster permissions: ordinary RBAC bindings;
-- execution environment: `SandboxTemplate`; harness and model per session.
+- execution environment: `EnvironmentTemplate`; harness and model per session.
 
 A launch preset pre-fills these choices and carries no authority of its own: runtime services
 receive the resolved concrete configuration and never see a preset name ([launch presets](../app/docs/launch_presets.md)).
@@ -109,7 +109,7 @@ Preserving is the default; storage is mostly cheap. Dropping data happens only a
 design-level decision, such as compacting streamed deltas once a turn completes, never as a side
 effect of a convenient schema.
 
-Errors follow the same rule. There is no `except: return "something went wrong"`: a failed Thread,
+Errors follow the same rule. There is no `except: return "something went wrong"`: a failed Session,
 Action or request tells the operator what failed, why, and what is known about its outcome. Show
 failure and stale-update details where the operator is working, without requiring a hover or a
 log search. Retain enough evidence to inspect the failure after a reload or from another browser.
@@ -132,7 +132,7 @@ what will the operator see?
 Restarting or breaking one service affects only the work that actually needs it right now.
 
 - Each service owns its durable state and recovers from it: the runner reopens its journal on the
-  sandbox's volume; the Action Service resumes dispatches by lease and marks lost work
+  Environment's volume; the Action Service resumes dispatches by lease and marks lost work
   `execution_unknown` rather than guessing ([executor liveness](../action_service/docs/executor_liveness.md)).
 - A running agent keeps working while the app, or a service it is not currently calling, restarts.
   When the notification service has crashed, agents saw its errors, noted that it was having
@@ -206,8 +206,8 @@ that let an agent script MCP tools from code.
 
 Agentplane's approvals and auto-approvals work for any LLM product that can talk to an MCP server,
 whoever makes it. The standalone MCP edge uses standard MCP with OAuth discovery and dynamic client
-registration; an external Connection gets the same policies and operator review as a workload in a
-Sandbox.
+registration; an external Connection gets the same policies and operator review as a workload in an
+Environment.
 
 For agents Agentplane hosts itself, the runner drives native harnesses (Claude Code and Codex)
 through their own protocols, and model calls go through LiteLLM, so a harness is not tied to its

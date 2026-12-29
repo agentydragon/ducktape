@@ -189,11 +189,11 @@ def test_caller_identity_approval_never_selects_service_authority(staging_manife
                 policy = entry["autoApprove"]
                 if "callerIdentity" in policy:
                     continue
-                approved = policy["actions"]
+                approved = policy["actionsV2"]
                 assert "*" not in approved
                 if "environments" in approved:
                     assert policy["executionProfileId"] == caller_profile
-                    for name in approved["environments"]:
+                    for name in approved["environments"]["names"]:
                         override = settings["action_groups"]["environments"]["actions"].get(name)
                         assert override is None or caller_profile in override["allowed_profiles"]
                 if policy.get("executionProfileId") == service_profile:
@@ -335,12 +335,9 @@ def test_managed_cli_service_origins_use_svid_routes(staging_manifests: list[dic
         assert route["upstream"] == sessions_authority
         assert route["transport"] == {"tls_connect": {"server_uri": SESSION_DISPATCHER_URI}}
 
-    pod_template = find_resource(staging_manifests, "EnvironmentTemplate", "environment-tools")
-    pod_runner = one(
-        container
-        for container in pod_template["spec"]["forProvider"]["pod"]["spec"]["containers"]
-        if container["name"] == "environment-runtime"
-    )
+    pod_setup = find_resource(staging_manifests, "ConfigMap", "environment-pod-setup")
+    pod_spec = json.loads(pod_setup["data"]["pod.json"])["spec"]
+    pod_runner = one(container for container in pod_spec["containers"] if container["name"] == "environment-runtime")
     pod_env = {entry["name"]: entry["value"] for entry in pod_runner["env"] if "value" in entry}
     assert pod_env["AGENTPLANE_SESSIONS_URL"] == f"http://{sessions_authority}"
     assert pod_env["AGENTPLANE_HISTORY_URL"] == listener_url
@@ -349,7 +346,7 @@ def test_managed_cli_service_origins_use_svid_routes(staging_manifests: list[dic
     assert all(
         source.get("serviceAccountToken", {}).get("audience")
         not in {"session-dispatcher", "agentplane-history-service"}
-        for volume in pod_template["spec"]["forProvider"]["pod"]["spec"]["volumes"]
+        for volume in pod_spec["volumes"]
         for source in volume.get("projected", {}).get("sources", [])
     )
 

@@ -73,7 +73,7 @@ Concurrent testcase durations can sum to more than the suite's wall time.
 The common [`conftest.py`](conftest.py) owns shared tracing, harness selection and scripted-model
 fixtures. App-backed tests explicitly load [`app_fixtures.py`](app_fixtures.py) for App clients,
 model discovery and warmup, per-scenario resources and App Sandbox ownership. The neutral [`environment.py`](driver/environment.py)
-contains shared template constants and the descriptor callable type. App lifecycle behavior lives in
+contains the backends tests launch on and the launch callable type. App lifecycle behavior lives in
 [`app_environment.py`](driver/app_environment.py), with its focused tests in
 [`test_app_environment.py`](driver/test_app_environment.py) (`//agentplane/system_tests/driver:test_app_environment`).
 
@@ -237,7 +237,7 @@ so concurrent spans overlap. Use `test.xml` for the verdict.
 Stack services and Runners export to `test.outputs/process-spans.jsonl`. The fixture-owned receiver
 flushes each export immediately, but SDK batching can lose final spans if a process dies before it
 flushes. Driver HTTP calls propagate trace context; asynchronous controller or Runner work may start
-separate traces, which can be joined by `session.id`, `thread.id` or `sandbox.uid`.
+separate traces, which can be joined by `session.id`, `environment.uid` or the native Codex `thread.id`.
 
 Use bounded identity and outcome attributes only: no credentials, headers, request bodies or model
 content. Common case/scenario/readiness and cleanup spans separate Sandbox suspend acceptance,

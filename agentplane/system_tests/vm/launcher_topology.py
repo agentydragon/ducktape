@@ -37,7 +37,7 @@ class ClusterReader(Protocol):
 
 
 class ProjectedPod(Protocol):
-    """The stable pod identity carried by Sandbox readiness diagnostics."""
+    """The stable pod identity carried by Environment readiness diagnostics."""
 
     @property
     def name(self) -> str: ...
@@ -229,14 +229,14 @@ def inspect_launcher_topology(pod: dict[str, Any], vmi: dict[str, Any]) -> dict[
             issues.append(
                 {
                     "code": "virtiofs_daemon_not_running",
-                    "detail": f"{daemon_name} initContainer status is {_state_name(status)}; expected running at Sandbox readiness",
+                    "detail": f"{daemon_name} initContainer status is {_state_name(status)}; expected running at Environment readiness",
                 }
             )
         if status is None or status.get("ready") is not True:
             issues.append(
                 {
                     "code": "virtiofs_daemon_not_ready",
-                    "detail": f"{daemon_name} initContainer is not Ready at Sandbox readiness",
+                    "detail": f"{daemon_name} initContainer is not Ready at Environment readiness",
                 }
             )
 
@@ -355,17 +355,17 @@ async def _get_resource(
 
 
 async def assert_admitted_launcher_topology(
-    cluster: ClusterReader, sandbox_name: str, sandbox_uid: str, projected_pod: ProjectedPod
+    cluster: ClusterReader, environment_name: str, environment_uid: str, projected_pod: ProjectedPod
 ) -> None:
     """Wait for the exact ready launcher/VMI pair, then verify admitted virtiofs placement.
 
     API/not-found and stale-incarnation failures are distinguished from topology violations. A
-    bounded poll lets the KubeVirt VMI, Pod status and Sandbox Ready projection converge before
+    bounded poll lets the KubeVirt VMI, Pod status and Environment Ready projection converge before
     inspecting the admitted spec. Every result is retained as a sanitized JSON artifact.
     """
     path = _artifact_path(projected_pod.uid or "unknown-pod")
     report: dict[str, Any] = {
-        "sandbox": {"name": sandbox_name, "uid": sandbox_uid},
+        "environment": {"name": environment_name, "uid": environment_uid},
         "projected_pod": {"name": projected_pod.name, "namespace": projected_pod.namespace, "uid": projected_pod.uid},
         "observation": {"state": "waiting"},
     }
@@ -374,13 +374,13 @@ async def assert_admitted_launcher_topology(
         report["observation"] = {"state": "incomplete_projected_pod_identity"}
         _write_report(path, report)
         raise LauncherTopologyObservationError(
-            f"Sandbox {sandbox_name} reached Ready without a complete launcher Pod identity; see {path}"
+            f"Environment {environment_name} reached Ready without a complete launcher Pod identity; see {path}"
         )
     if projected_pod.namespace != cluster.namespace:
         report["observation"] = {"state": "projected_pod_namespace_mismatch", "cluster_namespace": cluster.namespace}
         _write_report(path, report)
         raise LauncherTopologyObservationError(
-            f"Sandbox {sandbox_name} launcher Pod namespace {projected_pod.namespace!r} does not match "
+            f"Environment {environment_name} launcher Pod namespace {projected_pod.namespace!r} does not match "
             f"the fixture namespace {cluster.namespace!r}; see {path}"
         )
 
@@ -427,7 +427,7 @@ async def assert_admitted_launcher_topology(
 
                 if vmi is not None:
                     report = {
-                        "sandbox": {"name": sandbox_name, "uid": sandbox_uid},
+                        "environment": {"name": environment_name, "uid": environment_uid},
                         "projected_pod": {
                             "name": projected_pod.name,
                             "namespace": projected_pod.namespace,
@@ -462,7 +462,7 @@ async def assert_admitted_launcher_topology(
                         if issues:
                             details = "; ".join(issue["detail"] for issue in issues)
                             raise AssertionError(
-                                f"admitted launcher topology invalid for Sandbox {sandbox_name} ({sandbox_uid}) "
+                                f"admitted launcher topology invalid for Environment {environment_name} ({environment_uid}) "
                                 f"and Pod {projected_pod.name} ({projected_pod.uid}): {details}; see {path}"
                             )
                         return
@@ -471,7 +471,7 @@ async def assert_admitted_launcher_topology(
             report["observation"]["timed_out_after_seconds"] = TOPOLOGY_OBSERVATION_SECONDS
             _write_report(path, report)
             raise LauncherTopologyObservationError(
-                f"could not observe the same ready launcher Pod/VMI incarnation for Sandbox {sandbox_name} "
+                f"could not observe the same ready launcher Pod/VMI incarnation for Environment {environment_name} "
                 f"within {TOPOLOGY_OBSERVATION_SECONDS}s; see {path}"
             )
         await asyncio.sleep(TOPOLOGY_POLL_SECONDS)

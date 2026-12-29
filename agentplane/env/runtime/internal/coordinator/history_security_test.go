@@ -12,7 +12,7 @@ import (
 
 func TestHistoryIngressUsesRuntimeOwnedWorkloadAPISource(t *testing.T) {
 	ca := environmentruntimetransporttesting.NewCA(t)
-	identity, err := workloadid.ID{Namespace: "test", Name: "sandbox", CredentialID: "test-credential"}.URI()
+	identity, err := workloadid.ID{Namespace: "test", Name: "environment", CredentialID: "test-credential"}.URI()
 	if err != nil {
 		t.Fatal(err)
 	}

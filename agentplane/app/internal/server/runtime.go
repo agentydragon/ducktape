@@ -37,6 +37,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
+	"github.com/agentydragon/ducktape/agentplane/observability/otelsetup"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	dbmigrate "github.com/agentydragon/ducktape/agentplane/postgres/migrate"
@@ -49,7 +51,7 @@ import (
 // repository's generated Kubernetes, gRPC, and protobuf APIs; the process adds only composition.
 func Run(ctx context.Context, config settings.Config) error {
 	logger := slog.Default()
-	shutdownTracing, err := observability.Init(ctx, "agentplane-app")
+	shutdownTracing, err := otelsetup.Init(ctx, "agentplane-app")
 	if err != nil {
 		return fmt.Errorf("configure OpenTelemetry tracing: %w", err)
 	}
@@ -137,7 +139,7 @@ func Run(ctx context.Context, config settings.Config) error {
 	if err != nil {
 		return err
 	}
-	actionConnection, err := grpc.NewClient(actionTarget, observability.GRPCClientOptions(actionCredentials, grpc.WithDisableRetry())...)
+	actionConnection, err := grpc.NewClient(actionTarget, grpctracing.ClientOptions(actionCredentials, grpc.WithDisableRetry())...)
 	if err != nil {
 		return fmt.Errorf("configure Action Service linkage gRPC client: %w", err)
 	}
@@ -213,7 +215,7 @@ func newSystemStatus(config settings.Config, samplerHealth healthpb.HealthClient
 		if err != nil {
 			return err
 		}
-		connection, err := grpc.NewClient(target, observability.GRPCClientOptions(credentials)...)
+		connection, err := grpc.NewClient(target, grpctracing.ClientOptions(credentials)...)
 		if err != nil {
 			return fmt.Errorf("configure %s health client: %w", name, err)
 		}

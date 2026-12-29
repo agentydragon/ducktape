@@ -33,7 +33,7 @@ import (
 const maxPatchAttempts = 5
 
 var (
-	errInvalidTarget = errors.New("exact Sandbox target is required")
+	errInvalidTarget = errors.New("exact Environment target is required")
 	errInvalidCaller = errors.New("admitted caller identity is incomplete")
 )
 
@@ -41,13 +41,13 @@ var (
 // automatic-wake brokers; they do not authorize explicit RPC calls or override a requested stop.
 // OperatorServiceCallers are a separate explicit-resume grant. EnvironmentRules and PolicyReady
 // provide Identity explicit-resume authority; either being absent fails closed for Identity callers.
-// Identities resolves the live incarnation of Identities in Namespace: Sandbox execution principals and
+// Identities resolves the live incarnation of Identities in Namespace: Environment execution principals and
 // Identity callers.
 type Options struct {
 	Namespace string
 	// Objects reads the ServiceAccounts of callers.
 	Objects client.Client
-	// Records reads and writes the Sandboxes.
+	// Records reads and writes the Environments.
 	Records                Records
 	Identities             auth.IdentityUIDReader
 	WakeServiceCallers     []string
@@ -56,7 +56,7 @@ type Options struct {
 	PolicyReady            func() error
 }
 
-// Records reads and writes the Sandboxes, as the Environments record store's Records does.
+// Records reads and writes the Environments, as the Environments record store's Records does.
 type Records interface {
 	environmentreader.Records
 	// WriteSpec applies change to the spec of sandbox as read and writes it over that record, failing with Conflict
@@ -64,7 +64,7 @@ type Records interface {
 	WriteSpec(ctx context.Context, environment *environmentapi.Environment, change func(*environmentapi.EnvironmentSpec)) error
 }
 
-// Policy holds the permission checks and optimistic Sandbox writes behind explicit resume and
+// Policy holds the permission checks and optimistic Environment writes behind explicit resume and
 // WakeEnvironment. It owns neither RPC handling nor wake budgets.
 // Objects must be an uncached API client so every authorization and patch uses
 // current target, caller and execution-principal facts. Identity grants use the policy reader
@@ -81,13 +81,13 @@ type Policy struct {
 	records          Records
 }
 
-// WithWakeRecords binds a request-local writer to the same Sandbox store.
+// WithWakeRecords binds a request-local writer to the same Environment store.
 func (s Policy) WithWakeRecords(records Records) *Policy { s.records = records; return &s }
 
 // NewPolicy requires an uncached Kubernetes client; policy views remain local to each consumer.
 func NewPolicy(options Options) (*Policy, error) {
 	if options.Namespace == "" || options.Objects == nil || options.Records == nil || options.Identities == nil {
-		return nil, errors.New("Sandbox namespace, uncached Kubernetes client, Sandbox records and Identity reader are required")
+		return nil, errors.New("Environment namespace, uncached Kubernetes client, Environment records and Identity reader are required")
 	}
 	if err := auth.ValidateServiceCallers(options.WakeServiceCallers); err != nil {
 		return nil, fmt.Errorf("wake service callers: %w", err)
@@ -107,7 +107,7 @@ func NewPolicy(options Options) (*Policy, error) {
 }
 
 // Eligibility reports the current explicit-resume authority and the generation from the same
-// uncached Sandbox read. Trusted operator eligibility is reported only for direct Pod-bound calls.
+// uncached Environment read. Trusted operator eligibility is reported only for direct Pod-bound calls.
 func (s *Policy) Eligibility(ctx context.Context, target *Target) (*environmentlifecyclepb.ResumeEligibility, int64, error) {
 	caller, operator, err := s.AdmittedResumeCaller(ctx)
 	if err != nil {
@@ -125,7 +125,7 @@ func (s *Policy) Eligibility(ctx context.Context, target *Target) (*environmentl
 }
 
 // AssessAutomaticWake reports current automatic-wake policy without reserving budget or changing
-// Sandbox state. Discovery uses it to describe whether a suspended target may wake on delivery.
+// Environment state. Discovery uses it to describe whether a suspended target may wake on delivery.
 func (s *Policy) AssessAutomaticWake(ctx context.Context, target *Target, caller WakeCaller) (*environmentlifecyclepb.WakeAssessment, error) {
 	if !ValidTarget(target) || target.Namespace != s.namespace {
 		return assessment(environmentlifecyclepb.WakeState_WAKE_STATE_FAILED, environmentlifecyclepb.WakeReason_WAKE_REASON_TARGET_CHANGED, nil), nil
@@ -202,7 +202,7 @@ func (s *Policy) applyResume(
 		}
 		return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED, reason, nextGeneration)
 	}
-	return failureAssessment(codes.Aborted, "Sandbox changed during all guarded resume attempts", environmentlifecyclepb.WakeReason_WAKE_REASON_TARGET_CHANGED, -1)
+	return failureAssessment(codes.Aborted, "Environment changed during all guarded resume attempts", environmentlifecyclepb.WakeReason_WAKE_REASON_TARGET_CHANGED, -1)
 }
 
 func (s *Policy) automaticWakeAssessment(ctx context.Context, view *environmentapi.Environment, caller WakeCaller) *environmentlifecyclepb.WakeAssessment {
@@ -234,13 +234,13 @@ func (s *Policy) automaticWakeAssessment(ctx context.Context, view *environmenta
 func stoppingAssessment(view *environmentapi.Environment) *environmentlifecyclepb.WakeAssessment {
 	generation := view.Spec.WakeGeneration
 	if view.Status.StopStage == observedstate.StopStageDeleting || view.DeletionTimestamp != nil {
-		return failureAssessment(codes.NotFound, "Sandbox is deleting", environmentlifecyclepb.WakeReason_WAKE_REASON_DELETING, generation)
+		return failureAssessment(codes.NotFound, "Environment is deleting", environmentlifecyclepb.WakeReason_WAKE_REASON_DELETING, generation)
 	}
 	if view.Status.StopStage == observedstate.StopStageQuiescing {
-		return failureAssessment(codes.FailedPrecondition, "Sandbox is quiescing", environmentlifecyclepb.WakeReason_WAKE_REASON_QUIESCING, generation)
+		return failureAssessment(codes.FailedPrecondition, "Environment is quiescing", environmentlifecyclepb.WakeReason_WAKE_REASON_QUIESCING, generation)
 	}
 	if idleSuspensionAtCurrentGeneration(view) && view.Status.StopStage != observedstate.StopStageStopped {
-		return failureAssessment(codes.FailedPrecondition, "Sandbox has not completed its idle suspension", environmentlifecyclepb.WakeReason_WAKE_REASON_QUIESCING, generation)
+		return failureAssessment(codes.FailedPrecondition, "Environment has not completed its idle suspension", environmentlifecyclepb.WakeReason_WAKE_REASON_QUIESCING, generation)
 	}
 	return nil
 }
@@ -250,8 +250,8 @@ func idleSuspensionAtCurrentGeneration(view *environmentapi.Environment) bool {
 		view.IdleAtCurrentGeneration()
 }
 
-// identityWakeAssessment authorizes the Sandbox's currently bound Identity under the existing
-// resume-policy opt-in. It never resolves or falls back to the Sandbox's same-name ServiceAccount.
+// identityWakeAssessment authorizes the Environment's currently bound Identity under the existing
+// resume-policy opt-in. It never resolves or falls back to the Environment's same-name ServiceAccount.
 func (s *Policy) identityWakeAssessment(ctx context.Context, view *environmentapi.Environment, caller *identitypb.Identity) *environmentlifecyclepb.WakeAssessment {
 	generation := view.Spec.WakeGeneration
 	named, found, err := s.environments.ExecutionIdentity(ctx, &environmentreader.Identity{
@@ -262,7 +262,7 @@ func (s *Policy) identityWakeAssessment(ctx context.Context, view *environmentap
 	}
 	switch {
 	case !found || named == nil:
-		// The Sandbox acts as no live Identity: the caller is not its execution principal.
+		// The Environment acts as no live Identity: the caller is not its execution principal.
 		return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED, generation)
 	case named.GetUid() != caller.GetUid():
 		return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED, generation)
@@ -272,7 +272,7 @@ func (s *Policy) identityWakeAssessment(ctx context.Context, view *environmentap
 	return AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_ELIGIBLE, environmentlifecyclepb.WakeReason_WAKE_REASON_UNSPECIFIED, generation)
 }
 
-// EligibilityFor evaluates explicit authority against this current Sandbox view and live principals.
+// EligibilityFor evaluates explicit authority against this current Environment view and live principals.
 func (s *Policy) EligibilityFor(ctx context.Context, view *environmentapi.Environment, caller WakeCaller, operator bool) (*environmentlifecyclepb.ResumeEligibility, error) {
 	switch caller := caller.(type) {
 	case AccountWakeCaller:
@@ -427,7 +427,7 @@ func (s *Policy) ResumeDenial(ctx context.Context, target *Target, caller WakeCa
 			return err
 		}
 		if !readable {
-			return status.Error(codes.NotFound, "Sandbox target not found")
+			return status.Error(codes.NotFound, "Environment target not found")
 		}
 	}
 	return permissionDenied(eligibility)
@@ -494,16 +494,16 @@ func (s *Policy) IdentityCanReadTarget(ctx context.Context, target *Target, call
 // ReadTarget reads one exact live UID from the configured namespace without a cache.
 func (s *Policy) ReadTarget(ctx context.Context, target *Target) (*environmentapi.Environment, error) {
 	if !ValidTarget(target) || target.Namespace != s.namespace {
-		return nil, status.Error(codes.NotFound, "Sandbox target not found")
+		return nil, status.Error(codes.NotFound, "Environment target not found")
 	}
 	object, err := s.records.Get(ctx, types.NamespacedName{Namespace: target.Namespace, Name: target.Name})
 	if errors.Is(err, recordstore.ErrNotFound) {
-		return nil, status.Error(codes.NotFound, "Sandbox target not found")
+		return nil, status.Error(codes.NotFound, "Environment target not found")
 	} else if err != nil {
-		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Sandbox state is unavailable", err)
+		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Environment state is unavailable", err)
 	}
 	if string(object.UID) != target.Uid || object.DeletionTimestamp != nil {
-		return nil, status.Error(codes.NotFound, "Sandbox target not found")
+		return nil, status.Error(codes.NotFound, "Environment target not found")
 	}
 	return object, nil
 }
@@ -572,7 +572,7 @@ func assessmentFromError(err error) *environmentlifecyclepb.WakeAssessment {
 	if status.Code(err) == codes.NotFound {
 		return assessment(environmentlifecyclepb.WakeState_WAKE_STATE_FAILED, environmentlifecyclepb.WakeReason_WAKE_REASON_TARGET_CHANGED, nil)
 	}
-	return failureAssessment(codes.Unavailable, "Sandbox state is unavailable", environmentlifecyclepb.WakeReason_WAKE_REASON_BACKEND_STATE_UNAVAILABLE, -1)
+	return failureAssessment(codes.Unavailable, "Environment state is unavailable", environmentlifecyclepb.WakeReason_WAKE_REASON_BACKEND_STATE_UNAVAILABLE, -1)
 }
 
 func failureAssessment(code codes.Code, message string, reason environmentlifecyclepb.WakeReason, generation int64) *environmentlifecyclepb.WakeAssessment {
@@ -583,12 +583,12 @@ func failureAssessment(code codes.Code, message string, reason environmentlifecy
 
 func unknownAssessment(generation int64) *environmentlifecyclepb.WakeAssessment {
 	result := AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN, environmentlifecyclepb.WakeReason_WAKE_REASON_OUTCOME_UNKNOWN, generation)
-	result.Error = status.Convert(status.Error(codes.Unavailable, "guarded Sandbox patch outcome is unknown")).Proto()
+	result.Error = status.Convert(status.Error(codes.Unavailable, "guarded Environment patch outcome is unknown")).Proto()
 	return result
 }
 
 func permissionDenied(eligibility *environmentlifecyclepb.ResumeEligibility) error {
-	result := status.New(codes.PermissionDenied, "caller is not authorized to resume this Sandbox")
+	result := status.New(codes.PermissionDenied, "caller is not authorized to resume this Environment")
 	withDetails, err := result.WithDetails(eligibility)
 	if err != nil {
 		return result.Err()

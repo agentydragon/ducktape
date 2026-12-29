@@ -1,4 +1,4 @@
-"""The guest config the VM template carries."""
+"""The guest config the VM setup carries."""
 
 from __future__ import annotations
 
@@ -13,7 +13,6 @@ from python.runfiles import Runfiles
 
 from agentplane.controlplane.environments.runtimeconfig.model_catalog import WORKSPACE_ROOT
 from agentplane.env import config_pb2
-from cluster.cdk8s import piraeus_storage
 from cluster.cdk8s.agentplane import environment_guest, environment_vm, guest_contract, staging
 from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
 from cluster.cdk8s.testing.manifests import find_resource
@@ -21,10 +20,8 @@ from cluster.cdk8s.testing.manifests import find_resource
 
 @pytest.fixture(scope="module")
 def vm_spec(staging_manifests: list[dict[str, Any]]) -> dict[str, Any]:
-    return cast(
-        dict[str, Any],
-        find_resource(staging_manifests, "EnvironmentTemplate", environment_vm.NAME)["spec"]["forProvider"],
-    )
+    setup = find_resource(staging_manifests, "ConfigMap", environment_vm.SETUP_NAME)["data"]
+    return cast(dict[str, Any], json.loads(setup["vm.json"]))
 
 
 @pytest.fixture(scope="module")
@@ -119,7 +116,7 @@ def test_vm_size_and_environment_runtime_configuration_share_resource_policy(
     vm_spec: dict[str, Any], runtime: dict[str, Any]
 ) -> None:
     config = runtime["environment"]
-    vm = vm_spec["vm"]
+    vm = vm_spec
     domain = vm["template"]["spec"]["domain"]
 
     assert domain["cpu"]["cores"] == config["resources"]["guest_vcpu_count"]
@@ -128,7 +125,7 @@ def test_vm_size_and_environment_runtime_configuration_share_resource_policy(
 
 
 def test_vm_workspace_is_a_controller_attached_block_filesystem(vm_spec: dict[str, Any]) -> None:
-    vm = vm_spec["vm"]
+    vm = vm_spec
     disks = vm["template"]["spec"]["domain"]["devices"]["disks"]
     workspace = guest_contract.KUBEVIRT["disks"]["workspace"]
     assert any(
@@ -142,44 +139,20 @@ def test_vm_workspace_is_a_controller_attached_block_filesystem(vm_spec: dict[st
     assert "dataVolumeTemplates" not in vm
 
 
-def test_staging_puts_both_vm_claims_on_the_single_copy_local_class_and_keeps_pod_storage(
-    staging_manifests: list[dict[str, Any]],
-) -> None:
-    vm_template = find_resource(staging_manifests, "EnvironmentTemplate", environment_vm.NAME)["spec"]["forProvider"]
-    vm_state = vm_template["stateVolume"]
-    vm_workspace = vm_template["workspaceVolume"]
-    assert vm_state["layout"] == {"type": "DirectoryTree"}
-    assert vm_state["claim"]["volumeMode"] == "Filesystem"
-    assert vm_workspace["claim"]["volumeMode"] == "Block"
-    assert vm_workspace["layout"] == {"type": "BlockFilesystem", "filesystem": "ext4"}
-    assert vm_state["claim"]["storageClassName"] == vm_workspace["claim"]["storageClassName"]
-    assert vm_state["claim"]["storageClassName"] == piraeus_storage.SSD_LOCAL
-    assert vm_state["claim"]["storageClassName"] == staging.ENV.vm_storage_class
-
-    pod_template = find_resource(staging_manifests, "EnvironmentTemplate", staging.POD_TEMPLATE)["spec"]["forProvider"]
-    assert pod_template["stateVolume"]["claim"]["storageClassName"] != vm_state["claim"]["storageClassName"]
-    assert pod_template["workspaceVolume"]["layout"] == {"type": "DirectoryTree"}
-
-
-def test_vm_storage_class_requires_vm_environments() -> None:
-    with pytest.raises(ValueError, match="vm_storage_class requires vm_environments"):
-        replace(staging.ENV, vm_environments=False, vm_storage_class="example-storage")
-
-
-def test_vm_template_renders_mtls_server_listener(vm_spec: dict[str, Any], runtime: dict[str, Any]) -> None:
+def test_vm_setup_renders_mtls_server_listener(vm_spec: dict[str, Any], runtime: dict[str, Any]) -> None:
 
     assert "mtls" in runtime["control"]["security"]
-    interface = vm_spec["vm"]["template"]["spec"]["domain"]["devices"]["interfaces"][0]
+    interface = vm_spec["template"]["spec"]["domain"]["devices"]["interfaces"][0]
     listener_port = int(runtime["control"]["listen_address"].rsplit(":", 1)[1])
     assert {"port": listener_port} in interface["ports"]
 
 
-def test_vm_template_matches_the_guest_disk_and_runtime_file_contract(
+def test_vm_setup_matches_the_guest_disk_and_runtime_file_contract(
     runtime_service_unit: dict[str, str], guest_config: dict[str, Any], runtime: dict[str, Any], vm_spec: dict[str, Any]
 ) -> None:
     contract = guest_contract.KUBEVIRT
     config_map = guest_config["data"]
-    vm = vm_spec["vm"]
+    vm = vm_spec
     domain = vm["template"]["spec"]["domain"]
 
     disk_names_by_serial = {disk["serial"]: disk["name"] for disk in domain["devices"]["disks"] if "serial" in disk}
@@ -194,7 +167,6 @@ def test_vm_template_matches_the_guest_disk_and_runtime_file_contract(
 
     assert runtime["state_dir"] == contract["state"]["mount"]
     assert "runtime_dir" not in runtime
-    assert "runtimeVolume" not in vm_spec
     assert runtime["workspace_root"] == WORKSPACE_ROOT
     assert contract["disks"]["workspace"]["mount"] == WORKSPACE_ROOT
     assert runtime["control"]["security"]["mtls"]["cert_file"] == (

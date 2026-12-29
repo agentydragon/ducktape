@@ -12,7 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/configuration"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/coordinator"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/workspace"
-	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/otelsetup"
 	"go.opentelemetry.io/otel/attribute"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -87,7 +87,7 @@ func internalMode(args []string) (bool, int) {
 func runService(ctx context.Context, args []string, logLevel zap.AtomicLevel) error {
 	flags := flag.NewFlagSet("agentplane-environment-runtime", flag.ContinueOnError)
 	configPath := flags.String("config", "", "Versioned environment configuration JSON")
-	launchPath := flags.String("launch-file", "", "Sandbox identity and storage scope (binary Launch protobuf)")
+	launchPath := flags.String("launch-file", "", "Environment identity and storage scope (binary Launch protobuf)")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -102,8 +102,8 @@ func runService(ctx context.Context, args []string, logLevel zap.AtomicLevel) er
 		return err
 	}
 	logLevel.SetLevel(settings.LogLevel)
-	shutdownTracing, err := observability.Init(
-		ctx, "environment-runtime", attribute.String("sandbox.uid", settings.Launch.GetSandbox().GetUid()),
+	shutdownTracing, err := otelsetup.Init(
+		ctx, "environment-runtime", attribute.String("environment.uid", settings.Launch.GetEnvironment().GetUid()),
 	)
 	if err != nil {
 		return fmt.Errorf("initialize tracing: %w", err)

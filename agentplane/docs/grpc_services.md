@@ -63,7 +63,7 @@ follows it; code that differs converges on it.
   operator authority. Preserve additional diagnostics for the authenticated operator through an
   appropriately authorized path.
   See [error visibility](principles.md#keep-the-information-make-dropping-it-a-decision).
-- Go services use [GRPCClientOptions](../observability/tracing.go) for tracing and
+- Go services use [grpctracing.ClientOptions](../observability/grpctracing/options.go) for tracing and
   [deadline labels](../grpc/rpcdeadline/client.go). The CLI uses just the labels. Deadline errors name the RPC
   method, including stream setup, send, receive and close. Other errors pass through.
 - [Python calls](../grpc/calls.py) log RPC failures and preserve the status code in `ServiceError`.
@@ -227,5 +227,5 @@ state the policy.
   Use [`binaryClient` and `followConnect`](../frontend/transport/connect.ts) with generated
   protobuf-es service descriptors. The [App transport guide](../app/README.md#browser-rpc-transport)
   covers authentication, Connect procedures and deployment.
-- **Not RPCs, so hand-written HTTP:** OIDC login, callback and logout; `GET /sw.js`; the Sandbox console's WebSocket bridge; the MCP endpoint, OAuth metadata and MCP linkage
+- **Not RPCs, so hand-written HTTP:** OIDC login, callback and logout; `GET /sw.js`; the Environment console's WebSocket bridge; the MCP endpoint, OAuth metadata and MCP linkage
   callback; the signed GitHub webhook; LLM ingress; Prometheus metrics.

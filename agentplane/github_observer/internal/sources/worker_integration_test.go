@@ -17,7 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/testlog"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/migrations"
-	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/backoff"
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
@@ -30,7 +30,7 @@ func TestMain(m *testing.M) {
 }
 
 // testFailureRetry is the production default: a fixed minute.
-var testFailureRetry = protosettings.Fixed(time.Minute)
+var testFailureRetry = backoff.Fixed(time.Minute)
 
 var testOwner = subscriptionstore.Owner{Identity: model.Identity{Name: "test-identity", UID: "test-identity-uid"}}
 
@@ -187,7 +187,7 @@ func TestProviderFailuresAreShownOnTheSubscriptionAndRetried(t *testing.T) {
 // failure changes kind.
 func TestARepeatedSourceFailureBacksOffUpToTheMaximum(t *testing.T) {
 	h := newHarness(t)
-	retry := protosettings.Backoff{Initial: 10 * time.Second, Max: 40 * time.Second, Multiplier: 2, MaxAttempts: math.MaxInt}
+	retry := backoff.Backoff{Initial: 10 * time.Second, Max: 40 * time.Second, Multiplier: 2, MaxAttempts: math.MaxInt}
 	h.worker.FailureRetry = retry
 	// The wait after failing for f: f*(Multiplier-1), within [Initial, Max].
 	wait := func(f time.Duration) time.Duration { return min(max(f, retry.Initial), retry.Max) }

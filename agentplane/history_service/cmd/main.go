@@ -45,7 +45,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
+	"github.com/agentydragon/ducktape/agentplane/observability/otelsetup"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
@@ -256,7 +257,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 		}
 	}
 	methods[session_ingresspb.SessionJournalIngress_Push_FullMethodName] = pushRule
-	options := append(methods.ServerOptions(c.requestTimeout()), observability.GRPCServerOption(),
+	options := append(methods.ServerOptions(c.requestTimeout()), grpctracing.ServerOption(),
 		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{
 			MinTime: 30 * time.Second, PermitWithoutStream: false,
 		}))
@@ -379,7 +380,7 @@ func main() {
 		}
 		return
 	}
-	shutdownTracing, err := observability.Init(ctx, "history-service")
+	shutdownTracing, err := otelsetup.Init(ctx, "history-service")
 	if err != nil {
 		slog.Error("History Service tracing setup failed", "error", err)
 		os.Exit(1)

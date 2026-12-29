@@ -234,7 +234,9 @@ async def test_live_observer_waits_for_the_exact_pod_and_retains_sanitized_evide
     projected_pod = PodIdentity(name="virt-launcher-test-vmi-abcde", namespace="test-namespace", uid="pod-uid")
     cluster = FakeCluster()
 
-    await launcher_topology.assert_admitted_launcher_topology(cluster, "test-sandbox", "sandbox-uid", projected_pod)
+    await launcher_topology.assert_admitted_launcher_topology(
+        cluster, "test-environment", "environment-uid", projected_pod
+    )
 
     report_path = tmp_path / "vm-artifacts/launcher-topology/pod-uid.json"
     report = json.loads(report_path.read_text())
@@ -282,7 +284,7 @@ async def test_live_observer_rejects_replaced_pod_or_vmi_identity(
 
     with pytest.raises(launcher_topology.LauncherTopologyObservationError):
         await launcher_topology.assert_admitted_launcher_topology(
-            ReplacedCluster(), "test-sandbox", "sandbox-uid", projected_pod
+            ReplacedCluster(), "test-environment", "environment-uid", projected_pod
         )
 
     report_path = tmp_path / "vm-artifacts/launcher-topology/pod-uid.json"
@@ -306,7 +308,7 @@ async def test_api_error_is_not_reported_as_a_topology_violation(
 
     with pytest.raises(launcher_topology.LauncherTopologyObservationError):
         await launcher_topology.assert_admitted_launcher_topology(
-            ForbiddenCluster(), "test-sandbox", "sandbox-uid", projected_pod
+            ForbiddenCluster(), "test-environment", "environment-uid", projected_pod
         )
 
     report_path = tmp_path / "vm-artifacts/launcher-topology/pod-uid.json"
@@ -329,7 +331,7 @@ async def test_missing_pod_after_deadline_is_not_reported_as_a_topology_violatio
 
     with pytest.raises(launcher_topology.LauncherTopologyObservationError):
         await launcher_topology.assert_admitted_launcher_topology(
-            MissingPodCluster(), "test-sandbox", "sandbox-uid", projected_pod
+            MissingPodCluster(), "test-environment", "environment-uid", projected_pod
         )
 
     report_path = tmp_path / "vm-artifacts/launcher-topology/pod-uid.json"
@@ -353,7 +355,7 @@ async def test_pod_in_another_namespace_is_rejected_before_kubectl(
 
     with pytest.raises(launcher_topology.LauncherTopologyObservationError):
         await launcher_topology.assert_admitted_launcher_topology(
-            NamespaceCluster(), "test-sandbox", "sandbox-uid", projected_pod
+            NamespaceCluster(), "test-environment", "environment-uid", projected_pod
         )
 
     report_path = tmp_path / "vm-artifacts/launcher-topology/pod-uid.json"

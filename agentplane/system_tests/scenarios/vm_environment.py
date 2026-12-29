@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 
-from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.proto import session_pb2
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment import Environments
@@ -14,8 +13,7 @@ from agentplane.system_tests.driver.scripted_turn import drive_scripted_turn
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.system_tests.scenarios import runner_identity
-from agentplane.system_tests.vm import block_storage
-from agentplane.system_tests.vm.configuration import SUPERVISION_TEMPLATE
+from agentplane.system_tests.vm.configuration import VM
 from agentplane.system_tests.vm.guest_logs import check_boot, systemd_supervision_passed
 from agentplane.system_tests.vm.host_qemu import observe_active_turn
 from agentplane.system_tests.vm.supervision import session_setup_is_supervised
@@ -52,28 +50,16 @@ async def vm_environment_turn(
     harness: session_pb2.Harness,
     model_id: str,
     scripted: ScriptedUpstream,
-    template: str | None,
 ) -> str:
-    """Launch from `template`, or from a spec when there is none."""
-    name = f"systest-vm-{harness}"
-    if template is not None:
-        view = await environments(name, template=template)
-    else:
-        spec = await platform.environment.create_spec(
-            environment_service_pb2.EnvironmentSpec(kubernetes_vm=environment_service_pb2.KubernetesVm()),
-            workspace_storage_class=block_storage.STORAGE_CLASS,
-            workspace_bytes=block_storage.CLAIM_CAPACITY_BYTES,
-        )
-        view = await environments(name, spec=spec)
+    view = await environments(f"systest-vm-{harness}", backend=VM)
     assert view.kubernetes_diagnostics.HasField("pod")
     identity = await runner_identity.check_vm_runner_certificate(cluster, view)
-    if template == SUPERVISION_TEMPLATE:
-        async for attempt in exception_attempts(timeout=10, interval=0.1):
-            with attempt:
-                check_boot()
-                assert systemd_supervision_passed(view.kubernetes_diagnostics.pod.uid), (
-                    "Missing this VM's supervisor check receipt"
-                )
+    async for attempt in exception_attempts(timeout=10, interval=0.1):
+        with attempt:
+            check_boot()
+            assert systemd_supervision_passed(view.kubernetes_diagnostics.pod.uid), (
+                "Missing this VM's supervisor check receipt"
+            )
     model = scripted.model(view.uid, harness)
     execution_identity = await environment_identity(cluster, view)
     session = await session_setup_is_supervised(platform, view.uid, execution_identity, harness, model_id)

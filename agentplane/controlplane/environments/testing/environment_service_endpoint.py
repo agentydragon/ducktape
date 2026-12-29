@@ -35,7 +35,7 @@ class EnvironmentServiceEndpoint:
         return f"localhost:{self.listener.port}"
 
     def policy_controller_peer(self) -> config_pb2.EnvironmentServicePeer:
-        """EnvironmentService as a Policy Controller reads it for its Sandbox checks, with an SVID this CA issued."""
+        """EnvironmentService as a Policy Controller reads it for its Environment checks, with an SVID this CA issued."""
         client_dir = self.directory / "policy-controller"
         client_dir.mkdir(exist_ok=True)
         cert_file, key_file = issue_workload_leaf(self.ca, POLICY_CONTROLLER_URI, client_dir)

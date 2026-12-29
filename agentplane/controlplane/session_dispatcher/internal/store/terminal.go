@@ -8,7 +8,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"google.golang.org/protobuf/proto"
 
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
@@ -205,9 +204,11 @@ func (s *Store) CompleteHandoff(ctx context.Context, h *Handoff, caller Caller) 
 			return ErrHandoff
 		}
 		spec := proto.CloneOf(row.Spec)
-		if spec.GetPlacement().GetEnvironmentHosted() == nil || !sessionplacement.SetTargetUID(spec.GetPlacement(), h.DestinationUID) {
+		host := spec.GetPlacement().GetEnvironmentHosted()
+		if host == nil || h.DestinationUID == "" {
 			return ErrHandoff
 		}
+		host.EnvironmentUid = h.DestinationUID
 		data, err := Wire(spec)
 		if err != nil {
 			return err

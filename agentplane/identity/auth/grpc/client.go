@@ -9,7 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcdeadline"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
 	"github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
@@ -62,7 +62,7 @@ func DialDelegated(target string, timeout time.Duration, transport *peertls.Clie
 	if interceptors.Unary != nil {
 		unaryInterceptors = append(unaryInterceptors, interceptors.Unary)
 	}
-	clientOptions := observability.GRPCClientOptions(credentials,
+	clientOptions := grpctracing.ClientOptions(credentials,
 		grpc.WithPerRPCCredentials(delegatedCredentials{}),
 		grpc.WithDisableRetry(),
 	)

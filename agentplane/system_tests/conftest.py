@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator, Iterator
+from collections.abc import Iterator
 
 import pytest
 from opentelemetry import trace
 
-from agentplane.system_tests.driver.case_batch import CASE_RESULT
+from agentplane.system_tests.driver.case_timing import pytest_runtest_makereport
 from agentplane.system_tests.driver.tracing import timing_summary, tracer
 from agentplane.system_tests.k3s.pytest_plugin import k3s_binary
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -42,18 +42,6 @@ def pytest_runtest_call(item: pytest.Item) -> object:
         return (yield)
     with tracer.start_as_current_span("system_test.scenario", attributes={"pytest.nodeid": item.nodeid}):
         return (yield)
-
-
-@pytest.hookimpl(wrapper=True)
-def pytest_runtest_makereport(
-    item: pytest.Item, call: pytest.CallInfo
-) -> Generator[None, pytest.TestReport, pytest.TestReport]:
-    report = yield
-    if call.when == "call" and CASE_RESULT in item.stash:
-        # Pytest waits for already-running tasks sequentially. Report the task's real
-        # elapsed duration, rather than just the time spent waiting for its result.
-        report.duration = item.stash[CASE_RESULT].seconds
-    return report
 
 
 def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:

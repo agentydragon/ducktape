@@ -15,6 +15,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/argumentschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
@@ -101,8 +102,8 @@ func mirrorOne(listed *mcp.Tool, patternBudget time.Duration) (catalog.ActionDef
 	if utf8.RuneCountInString(description) > maxDescription {
 		return catalog.ActionDefinition{}, fmt.Errorf("description is longer than %d characters", maxDescription)
 	}
-	arguments, err := catalog.CompileSchema(document, patternBudget)
-	if errors.Is(err, catalog.ErrPatternEvaluation) {
+	arguments, err := argumentschema.Compile(document, patternBudget)
+	if errors.Is(err, argumentschema.ErrPatternEvaluation) {
 		// An indeterminate evaluation must never enable the unvalidated fallback.
 		return catalog.ActionDefinition{}, err
 	}

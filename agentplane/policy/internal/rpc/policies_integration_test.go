@@ -60,35 +60,33 @@ func openPolicyFixture(t *testing.T, environments ...*environmentRecord) policyF
 	}
 }
 
-func TestPolicySetWriteCompletesActionListsAfterHashing(t *testing.T) {
+func TestPolicySetPreservesActionOrderAndCreateReceipt(t *testing.T) {
 	f := openPolicyFixture(t)
 	ctx := t.Context()
-	legacy := &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{exactActions(nil, "inspect", "write")}}
-	dual := proto.CloneOf(legacy)
-	dual.Grants[0].GetAutoApprove().ActionsV2 = map[string]*resourcepb.ActionNames{"group": {Names: []string{"inspect", "write"}}}
-	create := &policypb.CreatePolicySetRequest{Name: "approvals", IdempotencyKey: "key", Spec: legacy}
+	spec := &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{exactActions(nil, "inspect", "write")}}
+	create := &policypb.CreatePolicySetRequest{Name: "approvals", IdempotencyKey: "key", Spec: spec}
 	created, err := f.provider.CreatePolicySet(ctx, create)
-	if err != nil || !proto.Equal(created.GetPolicySet().GetSpec(), dual) {
-		t.Fatalf("legacy create = %v, %v", created, err)
+	if err != nil || !proto.Equal(created.GetPolicySet().GetSpec(), spec) {
+		t.Fatalf("create = %v, %v", created, err)
 	}
 	retry, err := f.provider.CreatePolicySet(ctx, create)
 	if err != nil || !proto.Equal(created, retry) {
-		t.Fatalf("legacy retry = %v, %v", retry, err)
+		t.Fatalf("retry = %v, %v", retry, err)
 	}
-	create.Spec = dual
+	reordered := proto.CloneOf(spec)
+	slices.Reverse(reordered.Grants[0].GetAutoApprove().Actions["group"].Names)
+	create.Spec = reordered
 	_, err = f.provider.CreatePolicySet(ctx, create)
 	wantCode(t, "different request with the same create key", err, codes.AlreadyExists)
-	typed := proto.CloneOf(dual)
-	typed.Grants[0].GetAutoApprove().Actions = nil
-	update := &policypb.UpdatePolicySetRequest{RecordUid: created.PolicySet.Identity.Uid, Spec: typed}
+	update := &policypb.UpdatePolicySetRequest{RecordUid: created.PolicySet.Identity.Uid, Spec: reordered}
 	got, err := f.provider.UpdatePolicySet(ctx, update)
-	if err != nil || !proto.Equal(got.GetPolicySet(), created.GetPolicySet()) {
-		t.Fatalf("typed no-op update = %v, %v", got, err)
+	if err != nil || !proto.Equal(got.GetPolicySet().GetSpec(), reordered) || !proto.Equal(got.GetPolicySet().GetIdentity(), created.GetPolicySet().GetIdentity()) {
+		t.Fatalf("replacement = %v, %v", got, err)
 	}
-	update.Spec = dual
-	slices.Reverse(dual.Grants[0].GetAutoApprove().ActionsV2["group"].Names)
-	_, err = f.provider.UpdatePolicySet(ctx, update)
-	wantCode(t, "disagreeing action order", err, codes.InvalidArgument)
+	again, err := f.provider.UpdatePolicySet(ctx, update)
+	if err != nil || !proto.Equal(got, again) {
+		t.Fatalf("repeated update = %v, %v", again, err)
+	}
 }
 
 func TestStoragePoolReadPolicy(t *testing.T) {

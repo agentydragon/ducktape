@@ -16,7 +16,6 @@ from uuid import UUID, uuid4
 import grpc
 import httpx
 import pytest
-import pytest_bazel
 from google.protobuf.json_format import MessageToDict, ParseDict
 from sqlalchemy import select
 
@@ -52,9 +51,15 @@ from agentplane.testing.scripted_model import ScriptedModel, ShellCall, Text
 # pytest loads this plugin by name from the test target's args.
 # gazelle:include_dep //agentplane/app/testing:pytest_logfile
 
+# gazelle:include_dep //agentplane/app/testing:environment_history_fixtures
 # gazelle:include_dep //agentplane/app/testing:integration_fixtures
 # gazelle:include_dep //agentplane/testing:runtime_fixtures
-pytest_plugins = ("agentplane.app.testing.integration_fixtures", "agentplane.testing.runtime_fixtures")
+pytest_plugins = (
+    "agentplane.app.testing.integration_fixtures",
+    "agentplane.testing.runtime_fixtures",
+    # Override the integration defaults last. Only this case's Runtime writes to History.
+    "agentplane.app.testing.environment_history_fixtures",
+)
 
 
 @pytest.fixture
@@ -1058,7 +1063,3 @@ async def test_standing_instructions_reach_only_the_session_that_set_them(
 
     await check(instructed, has_instruction=True)
     await check(control, has_instruction=False)
-
-
-if __name__ == "__main__":
-    pytest_bazel.main()

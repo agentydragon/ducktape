@@ -10,7 +10,7 @@ go_library(
     visibility = ["//visibility:private"],
     deps = [
         "//agentplane/controlplane/environments:config_go_proto",
-        "//agentplane/observability",
+        "//agentplane/observability/otelsetup",
         "//agentplane/protosettings",
         "//agentplane/runtime_gateway",
     ],

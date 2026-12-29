@@ -8,7 +8,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcdeadline"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -30,7 +30,7 @@ func Dial(target string, timeout time.Duration, transport *peertls.ClientTLS, op
 	if err != nil {
 		return nil, err
 	}
-	return grpc.NewClient(target, append(observability.GRPCClientOptions(credentials,
+	return grpc.NewClient(target, append(grpctracing.ClientOptions(credentials,
 		grpc.WithChainUnaryInterceptor(rpcdeadline.UnaryTimeout(timeout), unaryNoAuthorization),
 		grpc.WithChainStreamInterceptor(streamNoAuthorization),
 		grpc.WithDisableRetry(),

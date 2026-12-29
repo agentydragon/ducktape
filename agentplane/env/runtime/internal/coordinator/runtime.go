@@ -1,4 +1,4 @@
-// Package coordinator owns one Sandbox environment's identity and component lifecycles.
+// Package coordinator owns one Environment's identity and component lifecycles.
 package coordinator
 
 import (
@@ -180,8 +180,8 @@ func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Ru
 	if !filepath.IsAbs(config.StateDir) {
 		return nil, errors.New("environment state directory must be absolute")
 	}
-	if config.Launch.GetSandbox().GetName() == "" || config.Launch.GetSandbox().GetUid() == "" {
-		return nil, errors.New("environment Runtime requires Sandbox name and UID")
+	if config.Launch.GetEnvironment().GetName() == "" || config.Launch.GetEnvironment().GetUid() == "" {
+		return nil, errors.New("Environment Runtime requires a name and UID")
 	}
 	controlSecurity := environmentruntimetransport.SecurityFromConfig(config.Control.GetSecurity())
 	if err := controlSecurity.Validate(); err != nil {
@@ -220,7 +220,7 @@ func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Ru
 		if err != nil {
 			return nil, fmt.Errorf("Environment Runtime control certificate: %w", err)
 		}
-		if err := configuration.ValidateControlURI(config.Launch.GetSandbox(), identity); err != nil {
+		if err := configuration.ValidateControlURI(config.Launch.GetEnvironment(), identity); err != nil {
 			return nil, err
 		}
 	}
@@ -233,9 +233,9 @@ func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Ru
 		// own Session records and quiescence seal there.
 		sessionDir := config.StateDir
 		if config.Launch.GetScopeRuntimeState() {
-			id, err := uuid.Parse(config.Launch.GetSandbox().GetUid())
+			id, err := uuid.Parse(config.Launch.GetEnvironment().GetUid())
 			if err != nil || id == uuid.Nil {
-				return nil, errors.New("scoped Session records require a Sandbox UUID")
+				return nil, errors.New("scoped Session records require an Environment UUID")
 			}
 			sessionDir = filepath.Join(sessionDir, "environments", id.String())
 			if err := retained.EnsureDirectory(sessionDir); err != nil {
@@ -286,7 +286,7 @@ func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Ru
 		return nil, err
 	}
 	r.control = control.New(control.Config{
-		EnvironmentUID: config.Launch.GetSandbox().GetUid(), BootID: r.bootID,
+		EnvironmentUID: config.Launch.GetEnvironment().GetUid(), BootID: r.bootID,
 		ListenAddress: config.Control.GetListenAddress(), Security: security,
 		IsClosing: r.isClosing, AdoptIncarnation: r.adoptIncarnation,
 		Facts: r.facts, Changes: r.changesSince,
@@ -305,11 +305,11 @@ func (r *Runtime) initializeLifecycle(ctx context.Context) error {
 	r.lifecycleEngine = engine
 	r.processes = supervision.NewHost(ctx, r.lifecycleState, lifecycle.Namespace, supervision.RuntimeDomain, &r.lifecycleWorkers, r.fail)
 	if r.config.Supervision == "systemd" {
-		r.supervisor, err = r.processes.DeclareSystemdScope(ctx, r.config.SystemdLauncher, r.config.StateDir, r.config.Launch.GetSandbox().GetUid(), supervision.RuntimeOwner(RuntimeScopeID))
+		r.supervisor, err = r.processes.DeclareSystemdScope(ctx, r.config.SystemdLauncher, r.config.StateDir, r.config.Launch.GetEnvironment().GetUid(), supervision.RuntimeOwner(RuntimeScopeID))
 		if err != nil {
 			return err
 		}
-		r.harnessSupervisor, err = r.processes.DeclareSystemdScope(ctx, r.config.SystemdLauncher, r.config.StateDir, r.config.Launch.GetSandbox().GetUid(), supervision.RuntimeOwner(HarnessScopeID))
+		r.harnessSupervisor, err = r.processes.DeclareSystemdScope(ctx, r.config.SystemdLauncher, r.config.StateDir, r.config.Launch.GetEnvironment().GetUid(), supervision.RuntimeOwner(HarnessScopeID))
 		if err != nil {
 			return err
 		}
@@ -317,12 +317,12 @@ func (r *Runtime) initializeLifecycle(ctx context.Context) error {
 		r.harnessSupervisor = r.supervisor
 	}
 	if r.config.ExecutionBackend != nil && r.config.ExecutionBackend.Owner == backend.OwnerSystemd {
-		r.executionSupervisor, err = r.processes.DeclareSystemdScope(ctx, r.config.ExecutionBackend.Launcher, filepath.Join(r.config.StateDir, "execution"), r.config.Launch.GetSandbox().GetUid(), supervision.RuntimeOwner("execution-service"))
+		r.executionSupervisor, err = r.processes.DeclareSystemdScope(ctx, r.config.ExecutionBackend.Launcher, filepath.Join(r.config.StateDir, "execution"), r.config.Launch.GetEnvironment().GetUid(), supervision.RuntimeOwner("execution-service"))
 		if err != nil {
 			return err
 		}
 		if r.config.ExecutionBackend.Placement == backend.PlacementSystemd {
-			r.commandSupervisor, err = r.processes.DeclareSystemdScope(ctx, r.config.ExecutionBackend.WorkloadLauncher, filepath.Join(r.config.StateDir, "commands"), r.config.Launch.GetSandbox().GetUid(), supervision.RuntimeOwner("execution-commands"))
+			r.commandSupervisor, err = r.processes.DeclareSystemdScope(ctx, r.config.ExecutionBackend.WorkloadLauncher, filepath.Join(r.config.StateDir, "commands"), r.config.Launch.GetEnvironment().GetUid(), supervision.RuntimeOwner("execution-commands"))
 			if err != nil {
 				return err
 			}

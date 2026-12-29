@@ -21,11 +21,11 @@ from agentplane.system_tests.vm import boot_rcu, guest_busybox
 
 def _readiness_view(*, pod_namespace: str = "scope") -> environment_service_pb2.EnvironmentDescriptor:
     return environment_service_pb2.EnvironmentDescriptor(
-        name="sandbox",
-        uid="sandbox-uid",
+        name="environment",
+        uid="environment-uid",
         kubernetes_diagnostics=environment_service_pb2.KubernetesDiagnostics(
             pod=environment_service_pb2.EnvironmentPod(
-                name="virt-launcher-sandbox", namespace=pod_namespace, uid="launcher-pod-uid"
+                name="virt-launcher-environment", namespace=pod_namespace, uid="launcher-pod-uid"
             )
         ),
     )
@@ -45,8 +45,12 @@ def test_readiness_failure_snapshot_uses_exact_launcher_uid(tmp_path: Path, monk
     record = json.loads(path.read_text())
     assert sampled == [(Path("/proc"), "launcher-pod-uid")]
     assert record["capture_status"] == "sampled"
-    assert record["sandbox"] == {"namespace": "scope", "name": "sandbox", "uid": "sandbox-uid"}
-    assert record["launcher_pod"] == {"namespace": "scope", "name": "virt-launcher-sandbox", "uid": "launcher-pod-uid"}
+    assert record["environment"] == {"namespace": "scope", "name": "environment", "uid": "environment-uid"}
+    assert record["launcher_pod"] == {
+        "namespace": "scope",
+        "name": "virt-launcher-environment",
+        "uid": "launcher-pod-uid",
+    }
     assert record["host_qemu"]["pid"] == 123
 
 
@@ -112,7 +116,7 @@ def _launcher_pod_json(*, pod_uid: str = "pod-uid", vmi_uid: str = "vmi-uid") ->
             "name": "virt-launcher-test",
             "uid": pod_uid,
             "labels": {
-                "agentplane.allegedly.works/sandbox": "sandbox-a",
+                "agentplane.allegedly.works/sandbox": "environment-a",
                 "kubevirt.io/created-by": vmi_uid,
                 "vmi.kubevirt.io/id": "test-vmi",
             },
@@ -122,7 +126,7 @@ def _launcher_pod_json(*, pod_uid: str = "pod-uid", vmi_uid: str = "vmi-uid") ->
     }
 
 
-def test_namespace_launcher_identity_requires_sandbox_vmi_owner_and_kubevirt_labels() -> None:
+def test_namespace_launcher_identity_requires_environment_vmi_owner_and_kubevirt_labels() -> None:
     def kubectl(*args: str, **kwargs: object) -> str:
         assert args[0:3] == ("get", "pods", "-n")
         assert "kubevirt.io=virt-launcher" in args

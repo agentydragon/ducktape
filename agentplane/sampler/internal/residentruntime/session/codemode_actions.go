@@ -21,14 +21,25 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
+const receiptTool = "get_action_request"
+
 func (r *CodeMode) hostTools() ([]protocol.CodeToolDefinition, error) {
 	var definitions []protocol.CodeToolDefinition
 	if r.invokeTool != nil {
-		var err error
-		definitions, err = toolcontract.HostToolDefinitions(toolcontract.Definitions(r.budgets))
-		if err != nil {
-			return nil, err
-		}
+		definitions = toolcontract.Definitions(r.budgets)
+	}
+	if r.actions != nil {
+		definitions = append(definitions, protocol.CodeToolDefinition{
+			Name: receiptTool, ToolName: protocol.ToolName{Name: receiptTool}, Kind: "function",
+			Description: "Read your current Action receipt by request_id or the original idempotency_key. Supply exactly one. Returns immediately even if approval is pending. A missing receipt can race admission; do not resubmit.",
+			InputSchema: &protocol.JSONSchema{Type: "object", Properties: map[string]protocol.JSONSchema{
+				"request_id": {Type: "string"}, "idempotency_key": {Type: "string"},
+			}},
+		})
+	}
+	definitions, err := toolcontract.HostToolDefinitions(definitions)
+	if err != nil {
+		return nil, err
 	}
 	if r.actions != nil {
 		snapshot := r.actions.Catalog()
@@ -178,6 +189,30 @@ func (r *CodeMode) invokeAction(ctx context.Context, intent string, invocation c
 	if r.actions == nil {
 		return reject("Actions are not configured")
 	}
+	if invocation.ToolName.Namespace == nil {
+		// Read directly under the Session's delegation. Submitting a lookup as
+		// another Action could itself require approval or lose its receipt.
+		var fields map[string]string
+		if err := json.Unmarshal(invocation.Input, &fields); err != nil || len(fields) != 1 ||
+			(fields["request_id"] == "" && fields["idempotency_key"] == "") {
+			return reject("Supply exactly one of request_id or idempotency_key")
+		}
+		var receipt *pb.ActionRequest
+		var err error
+		if id := fields["request_id"]; id != "" {
+			receipt, err = r.actions.Get(ctx, id)
+		} else {
+			receipt, err = r.actions.Recover(ctx, fields["idempotency_key"])
+		}
+		if err != nil {
+			return reject("Action receipt lookup failed: " + err.Error())
+		}
+		encoded, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(receipt)
+		if err != nil {
+			return empty, empty, err
+		}
+		return r.finishActionTool(ctx, intent, encoded)
+	}
 	snapshot := r.actions.Catalog()
 	if snapshot.Groups == nil {
 		return reject("Action catalog is not yet available")
@@ -223,7 +258,7 @@ func (r *CodeMode) invokeAction(ctx context.Context, intent string, invocation c
 			}
 			// Finish the tool call with an error, leaving the Action outcome
 			// explicitly unknown. A missing receipt can race admission.
-			return reject(fmt.Sprintf("Action submission outcome unknown. Check idempotency key %s before taking further action; do not resubmit. Submit: %v; receipt lookup: %v", intent, submitErr, err))
+			return reject(fmt.Sprintf("Action submission outcome unknown. Use get_action_request with idempotency_key %s before taking further action; do not resubmit. Submit: %v; receipt lookup: %v", intent, submitErr, err))
 		}
 	}
 	if err := r.recordActionReceipt(ctx, intent, receipt); err != nil {
@@ -244,7 +279,12 @@ func (r *CodeMode) invokeAction(ctx context.Context, intent string, invocation c
 	if err != nil {
 		return empty, empty, err
 	}
-	if err := r.store.FinishNested(ctx, r.owner, intent, json.RawMessage(encoded)); err != nil {
+	return r.finishActionTool(ctx, intent, encoded)
+}
+
+func (r *CodeMode) finishActionTool(ctx context.Context, intent string, encoded json.RawMessage) (codemode.DelegateResult, codemode.DelegateResult, error) {
+	var empty codemode.DelegateResult
+	if err := r.store.FinishNested(ctx, r.owner, intent, encoded); err != nil {
 		return empty, empty, err
 	}
 	reply := codemode.DelegateResult{Status: "ok", Value: &codemode.ToolResult{Type: "tool/result", Result: encoded}}

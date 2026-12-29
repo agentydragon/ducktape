@@ -16,7 +16,7 @@ creation result remain [open](#coherent-harness-ownership-alternatives).
   Runtime Gateway; central commands reach the sampler. See the [Dispatcher README](../controlplane/session_dispatcher/README.md).
 - **Runtime Gateway** serves HarnessHost and Executor at `runtime-gateway:8082`. An exact Sessions service SVID
   authorizes hosted Session mutations. Each replica watches Runtime assignments and
-  forwards with the exact Sandbox UID, workload Pod UID and Runtime boot ID. The Runtime fences
+  forwards with the exact Environment UID, workload Pod UID and Runtime boot ID. The Runtime fences
   admission and journals commands. See the [Gateway contract](../runtime_gateway/SPEC.md).
   Environments still handles lifecycle and diagnostics at `sessions:8080`.
 - **History** receives journals from the Runtime and the sampler. Runtime quiescence waits for
@@ -196,7 +196,7 @@ safety or the remaining native-ID creation contract above.
 ### Admission and execution
 
 Dispatcher durably queues the exact destination, command ID and payload before acknowledging queued
-acceptance or requesting authorized Sandbox wake. The Runtime validates membership and durably admits
+acceptance or requesting authorized Environment wake. The Runtime validates membership and durably admits
 input **before** starting or resuming its harness. Admission is not native readiness or confirmation
 that the harness consumed the input. An unknown Session is rejected, never implicitly created.
 
@@ -225,19 +225,19 @@ effects. Same command ID/payload returns the original admission; conflicting reu
   state. Serialize native interrupt dispatch with turn transitions so it cannot affect a successor.
   If the target finishes naturally after admission, record that outcome. Interrupt never starts a
   harness or cancels other queued/admitted inputs. No Session-wide interrupt or pause is introduced.
-- Preserve Sandbox `Quiesce`: refuse new execution, settle work, stop harnesses, seal journals
+- Preserve Environment `Quiesce`: refuse new execution, settle work, stop harnesses, seal journals
   and wait for ingress acknowledgement before reporting quiescence. Serialize admission against
   quiescing; a racing send is either owned by the runner or remains queued for retry/wake.
   Let running Session setup scripts finish naturally before teardown
   completes, rather than cancelling them partway through initialization. Orderly runner shutdown
   also waits for them; unexpected process loss is recorded as interrupted and never silently rerun.
 
-Keep the guarded turn interrupt control and distinct Sandbox suspend/resume controls. Sending to a
-dormant Session uses runner-managed readiness; existing Sandbox wake authorization still applies.
+Keep the guarded turn interrupt control and distinct Environment suspend/resume controls. Sending to a
+dormant Session uses runner-managed readiness; existing Environment wake authorization still applies.
 The app calls the [Environment resume API](../controlplane/environments/internal/service/SPEC.md#resume-and-ownership).
 The Runtime owns recovery of retained native state.
 
-### Provisional introspection model and Sandbox page
+### Provisional introspection model and Environment page
 
 Expose a coherent runner snapshot of harness processes and Sessions for frontend introspection.
 Include per-spawn process identity, PID, harness kind, process state and assigned Session IDs;
@@ -253,9 +253,9 @@ all conversations in its data directory ready or assigned: retained conversation
 until the runner prepares them. The default is lazy preparation when input needs it. Process status
 uses `assigned_session_ids`, including preparing Sessions, rather than implying that all are ready.
 
-Show process topology, Session mappings and per-Session status on the frontend **Sandbox page**.
+Show process topology, Session mappings and per-Session status on the frontend **Environment page**.
 Distinguish live status from unavailable status when suspended or disconnected; reading status must
-not wake a Sandbox. Identify any retained snapshot as stale. Status fields and enum shapes are a
+not wake an Environment. Identify any retained snapshot as stale. Status fields and enum shapes are a
 provisional information model and may change; clients must not use them to authorize, route or
 coordinate lifecycle operations. The runner remains authoritative at execution boundaries.
 
@@ -269,13 +269,13 @@ and the two Claude tool cases after the permission change.
 
 **Operator UI acceptance (2026-10-17 PDT):** the operator reports a basic Codex message worked,
 then test-drove idle suspension after the five-minute interval and successfully sent a message to
-wake the Sandbox. This is acceptance of the tested staging UI path; it does not establish a
+wake the Environment. This is acceptance of the tested staging UI path; it does not establish a
 separate VM UI drive.
 
 Keep previous image revisions and a tested persistent-format rollback policy. Before new work is
 accepted, revert the coordinated release if necessary. After new writes, reconcile/preserve them;
 rollback must not overwrite new authored data or replay command side effects. No live data deletion
-or Sandbox replacement is implicit in this rollout.
+or Environment replacement is implicit in this rollout.
 
 ## Harness capability boundary
 

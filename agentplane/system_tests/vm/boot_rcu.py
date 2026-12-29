@@ -86,7 +86,7 @@ def capture_readiness_failure(
     """Write one passive, exact-Pod-UID QEMU snapshot for a VM that missed readiness."""
     target = view
     if not namespace or not target.name or not re.fullmatch(r"[A-Za-z0-9-]+", target.uid):
-        raise ValueError("VM readiness snapshot requires a complete Sandbox identity")
+        raise ValueError("VM readiness snapshot requires a complete Environment identity")
 
     pod_identity: dict[str, str] | None = None
     host_state: dict[str, object] = {"not_sampled": "launcher Pod identity unavailable"}
@@ -108,7 +108,7 @@ def capture_readiness_failure(
     record = {
         "captured_at_utc": datetime.now(UTC).isoformat(),
         "capture_status": capture_status,
-        "sandbox": {"namespace": namespace, "name": target.name, "uid": target.uid},
+        "environment": {"namespace": namespace, "name": target.name, "uid": target.uid},
         "launcher_pod": pod_identity,
         "host_qemu": host_state,
     }
@@ -142,7 +142,7 @@ def _increment_integer_field(fields: dict[str, object], name: str, increment: in
 
 
 def _namespace_launchers(kubectl: Callable[..., str], namespace: str) -> tuple[list[dict[str, str]], int]:
-    """Resolve only current sandbox launcher identities from one namespace Pod snapshot.
+    """Resolve only current Environment launcher identities from one namespace Pod snapshot.
 
     A Pod UID is the cgroup identity used for host /proc attribution. The VMI owner UID and
     KubeVirt's created-by/id labels must agree before that Pod can enter the sample set.
@@ -294,7 +294,7 @@ def record_guest_summary_failure(artifact_root: Path, error: Exception) -> Path:
 def start_namespace(
     kubectl: Callable[..., str], namespace: str, destination: Path, *, proc_root: Path = Path("/proc")
 ) -> tuple[threading.Event, threading.Thread]:
-    """Sample all sandbox VMs in one test namespace before readiness through bounded cleanup."""
+    """Sample all Environment VMs in one test namespace before readiness through bounded cleanup."""
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_bytes(b"")
     summary_path = destination.with_name(destination.stem + "-summary.json")

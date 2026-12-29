@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/loglevel"
 	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 )
@@ -341,12 +341,12 @@ func TestLogLevel(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := protosettings.SlogLevel(c.settings.GetLogLevel()); got != want {
+		if got := loglevel.Slog(c.settings.GetLogLevel()); got != want {
 			t.Errorf("%s read as %v, want %v", level, got, want)
 		}
 	}
-	if c, err := load(t, withoutLevel); err != nil || protosettings.SlogLevel(c.settings.GetLogLevel()) != slog.LevelInfo {
-		t.Errorf("absent log level read as %v, %v; want INFO", protosettings.SlogLevel(c.settings.GetLogLevel()), err)
+	if c, err := load(t, withoutLevel); err != nil || loglevel.Slog(c.settings.GetLogLevel()) != slog.LevelInfo {
+		t.Errorf("absent log level read as %v, %v; want INFO", loglevel.Slog(c.settings.GetLogLevel()), err)
 	}
 	for contents, rule := range map[string]string{
 		withoutLevel + "log_level: 99\n":                    "enum.defined_only",

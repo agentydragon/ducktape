@@ -8,7 +8,6 @@ from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.proto import identity_pb2
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.environment import POD_TEMPLATE
 from agentplane.system_tests.driver.native_environment import native_environment_scope
 from agentplane.system_tests.driver.native_platform import NativeEnvironmentClients
 
@@ -58,7 +57,7 @@ async def shared_pod(cluster: Cluster, platform: NativeEnvironmentClients) -> As
             try:
                 if owned is None:
                     create = await resources.enter_async_context(native_environment_scope(cluster, platform))
-                    owned = await create(f"systest-trust-native-{uuid4().hex[:8]}", template=POD_TEMPLATE)
+                    owned = await create(f"systest-trust-native-{uuid4().hex[:8]}")
 
                 target = _complete_target(owned)
                 pod_uid = _require_healthy_pod(owned, target)

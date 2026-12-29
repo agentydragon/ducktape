@@ -23,6 +23,8 @@ import (
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
+	"github.com/agentydragon/ducktape/agentplane/observability/otelsetup"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/background"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
@@ -169,7 +171,7 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 		settings.RPCTimeout(), settings.CodeModeObservationTimeout(), settings.Buffers().JournalQueueEvents)
 	runtime := residentruntime.New(store, settings, session.NewCodeModeHost(manager, store, actionClient, settings.GetJournalCodeModeFrames(), settings.Tools()))
 	// The health-only listener stays untraced: probes would each start a root span.
-	serverOptions := []grpc.ServerOption{grpc.MaxRecvMsgSize(64 * 1024 * 1024), grpc.MaxSendMsgSize(64 * 1024 * 1024), observability.GRPCServerOption()}
+	serverOptions := []grpc.ServerOption{grpc.MaxRecvMsgSize(64 * 1024 * 1024), grpc.MaxSendMsgSize(64 * 1024 * 1024), grpctracing.ServerOption()}
 	watchStop := make(chan struct{})
 	register := func(server *grpc.Server) {
 		sampler := samplerrpc.Sampler{Store: store, Runtime: runtime, Settings: settings, Wakeups: hub}
@@ -326,7 +328,7 @@ func main() {
 	}
 	if err == nil {
 		var shutdownTracing func()
-		shutdownTracing, err = observability.Init(ctx, "central-sampler")
+		shutdownTracing, err = otelsetup.Init(ctx, "central-sampler")
 		if err == nil {
 			err = run(ctx, settings, databaseURL)
 			shutdownTracing()

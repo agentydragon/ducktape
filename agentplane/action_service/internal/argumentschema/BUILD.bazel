@@ -1,0 +1,19 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "argumentschema",
+    srcs = ["schema.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/action_service/internal/argumentschema",
+    visibility = ["//agentplane/action_service:__subpackages__"],
+    deps = [
+        "@com_github_dlclark_regexp2_v2//:regexp2",
+        "@com_github_santhosh_tekuri_jsonschema_v6//:jsonschema",
+    ],
+)
+
+go_test(
+    name = "argumentschema_test",
+    srcs = ["schema_test.go"],
+    embed = [":argumentschema"],
+    deps = ["@com_github_santhosh_tekuri_jsonschema_v6//:jsonschema"],
+)

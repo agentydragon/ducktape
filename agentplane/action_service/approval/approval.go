@@ -13,7 +13,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 	"k8s.io/apimachinery/pkg/util/sets"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/argumentschema"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/grants"
 )
@@ -22,20 +22,17 @@ import (
 type Compiled struct {
 	Actions  map[string]sets.Set[string]
 	Entities map[string]sets.Set[string]
-	Schema   *catalog.CompiledSchema
+	Schema   *argumentschema.Schema
 }
 
 func Compile(spec *resourcepb.ActionPolicy, patternBudget time.Duration) (*Compiled, error) {
 	if err := grants.CheckAction(spec); err != nil {
 		return nil, err
 	}
-	actions, err := grants.EffectiveActionNames(spec)
-	if err != nil {
-		return nil, err
-	}
+	actions := spec.GetActions()
 	c := &Compiled{Actions: make(map[string]sets.Set[string], len(actions))}
-	for group, names := range actions {
-		c.Actions[group] = sets.New(names...)
+	for group, groupActions := range actions {
+		c.Actions[group] = sets.New(groupActions.GetNames()...)
 	}
 	if schema := spec.GetArgumentSchema(); schema != nil {
 		compiled, err := parseArgumentSchema(schema, patternBudget)
@@ -50,16 +47,13 @@ func Compile(spec *resourcepb.ActionPolicy, patternBudget time.Duration) (*Compi
 				return nil, fmt.Errorf("group %q: only %s is reviewed", group, serviceCallAction)
 			}
 		}
-		entities, err := grants.EffectiveEntityServices(control)
-		if err != nil {
-			return nil, err
-		}
+		entities := control.GetEntities()
 		c.Entities = make(map[string]sets.Set[string], len(entities))
 		for id, names := range entities {
 			if !entityIDPattern.MatchString(id) {
 				return nil, errors.New("invalid Home Assistant entity ID")
 			}
-			services := sets.New(names...)
+			services := sets.New(names.GetServices()...)
 			for service := range services {
 				if !servicePattern.MatchString(service) {
 					return nil, errors.New("invalid Home Assistant service name")
@@ -83,7 +77,7 @@ var (
 	servicePattern  = regexp.MustCompile(`^[a-z0-9_]+$`)
 )
 
-func parseArgumentSchema(schema *structpb.Struct, patternBudget time.Duration) (*catalog.CompiledSchema, error) {
+func parseArgumentSchema(schema *structpb.Struct, patternBudget time.Duration) (*argumentschema.Schema, error) {
 	written, err := protojson.Marshal(schema)
 	if err != nil {
 		return nil, err
@@ -93,7 +87,7 @@ func parseArgumentSchema(schema *structpb.Struct, patternBudget time.Duration) (
 	if err != nil {
 		return nil, err
 	}
-	compiled, err := catalog.CompileSchema(document, patternBudget)
+	compiled, err := argumentschema.Compile(document, patternBudget)
 	if err != nil {
 		return nil, fmt.Errorf("schema is not a valid JSON Schema: %w", err)
 	}

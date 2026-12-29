@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/backoff"
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
@@ -22,7 +22,7 @@ func TestDueReasonFollowsTheDeadlineItWasWrittenWith(t *testing.T) {
 	if got := f.source(t, claim).DueReason; got != DueFollow {
 		t.Fatalf("first read reason = %q, want %q", got, DueFollow)
 	}
-	if err := f.SourceFailed(t.Context(), claim, f.source(t, claim).Subscription, model.FailureUnavailable, "unavailable", protosettings.Fixed(time.Minute)); err != nil {
+	if err := f.SourceFailed(t.Context(), claim, f.source(t, claim).Subscription, model.FailureUnavailable, "unavailable", backoff.Fixed(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.ReleaseSource(t.Context(), claim); err != nil {

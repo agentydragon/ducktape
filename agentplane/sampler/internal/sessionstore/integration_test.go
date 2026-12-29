@@ -198,7 +198,7 @@ func openSessionForStore(t *testing.T, store *Store, setup string) *Session {
 	return session
 }
 
-// Build the same admission on opposite sides of the executor and placement cutovers.
+// Build the same admission on opposite sides of the executor cutover.
 func samplerAdmissions(t *testing.T) (historical, current *sessionconfig.Configuration) {
 	t.Helper()
 	original := testsupport.SessionConfig("")
@@ -216,46 +216,40 @@ func samplerAdmissions(t *testing.T) (historical, current *sessionconfig.Configu
 	if !proto.Equal(current.Executor, &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: target.Uid}}) {
 		t.Fatalf("fresh executor = %v, want UID only", current.Executor)
 	}
-	central := original.Spec.Placement.GetCentralSamplerV1()
-	central.ExecutorEnvironmentUid = ""
-	legacy := protowire.AppendString(protowire.AppendTag(nil, 1, protowire.BytesType), target.Name)
-	legacy = protowire.AppendString(protowire.AppendTag(legacy, 2, protowire.BytesType), target.Uid)
-	central.ProtoReflect().SetUnknown(protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), legacy))
 	return original, current
 }
 
-func TestUIDOnlyRetryPreservesHistoricalAdmission(t *testing.T) {
+func TestStoreRequiresDirectExecutorOnCreateAndRetry(t *testing.T) {
 	store := newTestStore(t)
-	original, retry := samplerAdmissions(t)
-	target := original.Executor.Target
+	historical, direct := samplerAdmissions(t)
 	create := func(request *sessionconfig.Configuration) (*Session, error) {
 		return store.CreateSession(t.Context(), request, peertls.SessionsURI, protocol.APIStyleResponses, nil)
 	}
-	first, err := create(original)
+	if _, err := create(historical); !errors.Is(err, protocol.ErrInvalid) {
+		t.Fatalf("accepted historical executor on creation: %v", err)
+	}
+	first, err := create(direct)
 	if err != nil {
 		t.Fatal(err)
 	}
-	description, err := Describe(first)
-	if err != nil || description.GetAttached().GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironmentUid() != target.Uid ||
-		!proto.Equal(description.GetExecutor(), original.Executor) {
-		t.Fatalf("historical description = %v, %v", description, err)
+	retry, err := create(direct)
+	if err != nil || !bytes.Equal(retry.Configuration, first.Configuration) {
+		t.Fatalf("direct retry changed durable admission: %v", err)
 	}
-	reopened, err := create(retry)
-	if err != nil || !bytes.Equal(reopened.Configuration, first.Configuration) {
-		t.Fatalf("UID-only retry changed durable admission: %v", err)
+	named := proto.CloneOf(direct)
+	named.Executor.Target.Name = "executor"
+	for _, invalid := range []*sessionconfig.Configuration{historical, named} {
+		if _, err := create(invalid); !errors.Is(err, protocol.ErrInvalid) {
+			t.Fatalf("accepted historical executor on retry: %v", err)
+		}
 	}
-	retry.Executor.Target.Name = "other"
-	if _, err := create(retry); !errors.Is(err, ErrConflict) {
-		t.Fatalf("changed name = %v", err)
+	direct.Executor.Target.Uid = uuid.NewString()
+	if _, err := create(direct); !errors.Is(err, protocol.ErrInvalid) {
+		t.Fatalf("mismatched placement: %v", err)
 	}
-	retry.Executor.Target.Name = ""
-	retry.Executor.Target.Uid = "other"
-	if _, err := create(retry); !errors.Is(err, protocol.ErrInvalid) {
-		t.Fatalf("mismatched UID = %v", err)
-	}
-	retry.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironmentUid = "other"
-	if _, err := create(retry); !errors.Is(err, ErrConflict) {
-		t.Fatalf("changed UID = %v", err)
+	direct.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironmentUid = direct.Executor.Target.Uid
+	if _, err := create(direct); !errors.Is(err, ErrConflict) {
+		t.Fatalf("changed executor: %v", err)
 	}
 }
 
@@ -270,8 +264,7 @@ func TestStoreSessionFreezesPlatformGuidanceAndRetainsRawBriefing(t *testing.T) 
 			Cwd:       "/fixture", Model: "fixture-model", Instructions: briefing,
 		},
 		Executor: &identitypb.SandboxDestination{
-			Owner:  &identitypb.ServiceAccount{Namespace: "fixture", Name: "fixture-executor"},
-			Target: &identitypb.EnvironmentTarget{Namespace: "fixture", Name: "fixture-executor", Uid: "fixture-executor-uid"},
+			Target: &identitypb.EnvironmentTarget{Uid: "fixture-executor-uid"},
 		},
 		ExecutionIdentity: fixtureExecutionIdentity(),
 	}
@@ -280,10 +273,8 @@ func TestStoreSessionFreezesPlatformGuidanceAndRetainsRawBriefing(t *testing.T) 
 		if !strings.Contains(prompt, "Your Session ID is: "+sessionID) {
 			t.Fatalf("stored prompt lacks Session ID %q: %q", sessionID, prompt)
 		}
-		for _, environmentIdentity := range []string{request.Executor.Target.Namespace, request.Executor.Target.Name, request.Executor.Target.Uid} {
-			if environmentIdentity != "" && strings.Contains(prompt, environmentIdentity) {
-				t.Fatalf("stored prompt contains Sandbox identity %q: %q", environmentIdentity, prompt)
-			}
+		if strings.Contains(prompt, request.Executor.Target.Uid) {
+			t.Fatalf("stored prompt contains Environment UID: %q", prompt)
 		}
 	}
 	opened, err := store.CreateSession(t.Context(), request, peertls.SessionsURI, protocol.APIStyleResponses, &guideA)
@@ -320,23 +311,6 @@ func TestStoreSessionFreezesPlatformGuidanceAndRetainsRawBriefing(t *testing.T) 
 	}
 	if reopened.ConversationID != opened.ConversationID || !bytes.Equal(reopened.Configuration, opened.Configuration) {
 		t.Fatal("duplicate open replaced the conversation or raw opening")
-	}
-	exact := proto.CloneOf(request)
-	exact.Executor.Owner = nil
-	exact.Executor.Target.Namespace = ""
-	retry, err := store.CreateSession(t.Context(), exact, peertls.SessionsURI, protocol.APIStyleResponses, &guideB)
-	if err != nil || !bytes.Equal(retry.Configuration, opened.Configuration) {
-		t.Fatalf("exact retry changed legacy admission: %v", err)
-	}
-	bad := proto.CloneOf(request)
-	bad.Executor.Owner.Name = "another"
-	if _, err := store.CreateSession(t.Context(), bad, peertls.SessionsURI, protocol.APIStyleResponses, nil); !errors.Is(err, protocol.ErrInvalid) {
-		t.Fatalf("conflicting owner = %v", err)
-	}
-	bad = proto.CloneOf(request)
-	bad.Executor.Owner.Namespace, bad.Executor.Target.Namespace = "another", "another"
-	if _, err := store.CreateSession(t.Context(), bad, peertls.SessionsURI, protocol.APIStyleResponses, nil); !errors.Is(err, ErrConflict) {
-		t.Fatalf("changed legacy scope = %v", err)
 	}
 	olderRetry := proto.CloneOf(request)
 	olderRetry.ExecutionIdentity = nil
@@ -3174,7 +3148,7 @@ func TestStoreRequiresIdentityForEveryCreateAndDoesNotRewriteSession(t *testing.
 
 func TestStoreRetryConflictsOnRetiredExecutionPrincipal(t *testing.T) {
 	store := newTestStore(t)
-	target := &identitypb.EnvironmentTarget{Namespace: "fixture", Name: "retired-principal-sandbox", Uid: "retired-principal-sandbox-uid"}
+	target := &identitypb.EnvironmentTarget{Uid: "retired-principal-sandbox-uid"}
 	request := &sessionconfig.Configuration{
 		SessionId: uuid.NewString(),
 		Spec: &sessionpb.SessionSpec{
@@ -3184,7 +3158,7 @@ func TestStoreRetryConflictsOnRetiredExecutionPrincipal(t *testing.T) {
 			Cwd: "/fixture", Model: "fixture-model",
 		},
 		Executor: &identitypb.SandboxDestination{
-			Owner: &identitypb.ServiceAccount{Namespace: target.GetNamespace(), Name: target.GetName()}, Target: target,
+			Target: target,
 		},
 		ExecutionIdentity: fixtureExecutionIdentity(),
 	}

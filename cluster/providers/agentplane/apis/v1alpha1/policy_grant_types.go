@@ -79,10 +79,10 @@ type EnvironmentAccess struct {
 }
 
 // +kubebuilder:validation:XValidation:rule="[has(self.callerIdentity), has(self.exactActions), has(self.argumentSchema), has(self.githubRepository), has(self.githubPublicRepository), has(self.homeAssistantEntityControl)].filter(p, p).size() == 1",message="Select exactly one variant."
-// +kubebuilder:validation:XValidation:rule="has(self.callerIdentity) ? (!has(self.actions) && !has(self.actionsV2) && !has(self.executionProfileId)) : (has(self.actions) || has(self.actionsV2))",message="caller_identity takes no actions or profile ID; other evaluators require actions."
+// +kubebuilder:validation:XValidation:rule="has(self.callerIdentity) ? (!has(self.actions) && !has(self.actionsV2) && !has(self.executionProfileId)) : (has(self.actions) != has(self.actionsV2))",message="caller_identity takes no actions or profile ID; other evaluators require exactly one action map."
 type ActionApproval struct {
 	// +kubebuilder:validation:MinProperties=1
-	Actions map[string]ActionNames `json:"actions,omitempty"`
+	Actions map[string]ActionGroupNames `json:"actions,omitempty"`
 	// +kubebuilder:validation:MinProperties=1
 	ActionsV2 map[string]ActionGroupNames `json:"actionsV2,omitempty"`
 	// ExecutionProfileID scopes listed Actions to the resolved profile ID. Null or omission matches only unprofiled requests.
@@ -117,10 +117,10 @@ type EntityServices struct {
 	Services ActionNames `json:"services"`
 }
 
-// +kubebuilder:validation:XValidation:rule="has(self.entities) || has(self.entitiesV2)",message="Specify the controlled entities."
+// +kubebuilder:validation:XValidation:rule="has(self.entities) != has(self.entitiesV2)",message="Specify exactly one entity map."
 type EntityControl struct {
 	// +kubebuilder:validation:MinProperties=1
-	Entities map[string]ActionNames `json:"entities,omitempty"`
+	Entities map[string]EntityServices `json:"entities,omitempty"`
 	// +kubebuilder:validation:MinProperties=1
 	EntitiesV2 map[string]EntityServices `json:"entitiesV2,omitempty"`
 }

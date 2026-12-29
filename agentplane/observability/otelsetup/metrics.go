@@ -1,4 +1,4 @@
-package observability
+package otelsetup
 
 import (
 	"context"

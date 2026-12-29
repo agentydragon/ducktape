@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/subscriptionstore"
-	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/backoff"
 	model "github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 )
 
@@ -26,7 +26,7 @@ type Worker struct {
 	Store     *subscriptionstore.Store
 	Providers map[string]Provider
 	// FailureRetry spaces the retries of a source that keeps failing the same way.
-	FailureRetry protosettings.Backoff
+	FailureRetry backoff.Backoff
 }
 
 // Run processes due source subscriptions until ctx ends. Store failures are retried; a provider failure outside
@@ -151,7 +151,7 @@ func (w *Worker) ProcessOne(ctx context.Context) (worked bool, err error) {
 func (w *Worker) recordFailure(ctx context.Context, claim subscriptionstore.Claim, due subscriptionstore.DueSubscription, failure *ProviderError) error {
 	retry := w.FailureRetry
 	if failure.RetryAfter > 0 {
-		retry = protosettings.Fixed(failure.RetryAfter)
+		retry = backoff.Fixed(failure.RetryAfter)
 	}
 	return w.Store.SourceFailed(ctx, claim, due.Subscription, failure.Kind, failure.Message, retry)
 }

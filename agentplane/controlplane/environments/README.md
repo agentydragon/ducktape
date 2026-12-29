@@ -201,17 +201,11 @@ same name breaks existing Environment UID bindings.
 
 ## Running
 
-The cdk8s construct in `cluster/cdk8s/agentplane/environment_controller.py` owns the Environments
-Deployment and RBAC. The templates' specs are rendered in `environment_pod.py`, and staging declares them as
-EnvironmentTemplate records (`staging.py`). CI publishes the serving
-image as `agentplane-environments`. The process reads YAML settings from the path in
-`AGENTPLANE_ENVIRONMENTS_CONFIG_FILE`, checked against [`config.proto`](config.proto); `environment_controller.py` renders
-them.
-
-```bash
-AGENTPLANE_ENVIRONMENTS_CONFIG_FILE=<settings.yaml> \
-  bb run //agentplane/controlplane/environments/cmd:sandbox-controller
-```
+Build `//agentplane/controlplane/cmd:control-plane`. The [Sessions deployment](../README.md)
+runs Environments and Sessions in one process. CI publishes the image as `agentplane-control-plane`.
+The [Environments construct](../../../cluster/cdk8s/agentplane/environment_controller.py) mounts
+the YAML settings at `AGENTPLANE_ENVIRONMENTS_CONFIG_FILE`. The process validates them against
+[`config.proto`](config.proto) alongside the Sessions configuration.
 
 At startup the controller discovers whether the cluster serves KubeVirt's API and only then watches
 VirtualMachines and VMIs. Without that API, VM Environments report `Running=False` with reason
@@ -219,7 +213,6 @@ VirtualMachines and VMIs. Without that API, VM Environments report `Running=Fals
 in-cluster config or `KUBECONFIG`, serves metrics on `:8080` and `/healthz`/`/readyz`
 on `:8081`, and claims Environment rows for reconciliation.
 
-In staging, [Sessions](../session_dispatcher/README.md#deployment) runs the controller.
 Environments keeps its records in the Sessions database: startup
 checks publication and opens `environment_records`. Standalone fixtures can use a separate
 database. Each replica applies Environment migrations before the manager starts.

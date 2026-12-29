@@ -45,9 +45,9 @@ func testRuntimeHealthAndFencing(t *testing.T, mode environmentruntimetransport.
 		t.Fatalf("pre-watch health = %v, error %v; want SERVING", health, err)
 	}
 
-	peers.bind(t, "sandbox-uid", "pod-uid-1")
+	peers.bind(t, "environment-uid", "pod-uid-1")
 	watch, err := environmentruntimepb.NewEnvironmentRuntimeClient(conn).WatchState(ctx, &environmentruntimepb.WatchStateRequest{
-		EnvironmentUid: "sandbox-uid", IncarnationUid: "pod-uid-1",
+		EnvironmentUid: "environment-uid", IncarnationUid: "pod-uid-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -56,12 +56,12 @@ func testRuntimeHealthAndFencing(t *testing.T, mode environmentruntimetransport.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.GetEnvironmentRuntimeBootId() == "" || first.GetEnvironmentUid() != "sandbox-uid" || first.GetIncarnationUid() != "pod-uid-1" || first.GetFacts() == nil {
+	if first.GetEnvironmentRuntimeBootId() == "" || first.GetEnvironmentUid() != "environment-uid" || first.GetIncarnationUid() != "pod-uid-1" || first.GetFacts() == nil {
 		t.Fatalf("first WatchState response has invalid identity or facts: %v", first)
 	}
 
 	callContext := func(incarnation, bootID string) context.Context {
-		return fencedContext(ctx, "sandbox-uid", incarnation, bootID)
+		return fencedContext(ctx, "environment-uid", incarnation, bootID)
 	}
 	statusClient := environmentruntimepb.NewEnvironmentRuntimeClient(conn)
 	hostClient := harnesshostpb.NewHarnessHostClient(conn)
@@ -92,7 +92,7 @@ func testRuntimeHealthAndFencing(t *testing.T, mode environmentruntimetransport.
 		t.Fatalf("GetStatus boot ID = %q, WatchState boot ID = %q", currentStatus.GetEnvironmentRuntimeBootId(), first.GetEnvironmentRuntimeBootId())
 	}
 	newWatch, err := environmentruntimepb.NewEnvironmentRuntimeClient(conn).WatchState(ctx, &environmentruntimepb.WatchStateRequest{
-		EnvironmentUid: "sandbox-uid", IncarnationUid: "pod-uid-1",
+		EnvironmentUid: "environment-uid", IncarnationUid: "pod-uid-1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -112,7 +112,7 @@ func testRuntimeHealthAndFencing(t *testing.T, mode environmentruntimetransport.
 		&executorpb.OpenSessionRequest{
 			Scope: &executorpb.ExecutionScope{
 				Destination: &identitypb.SandboxDestination{
-					Target: &identitypb.EnvironmentTarget{Uid: "sandbox-uid"},
+					Target: &identitypb.EnvironmentTarget{Uid: "environment-uid"},
 				},
 				ExpectedIncarnationUid: "pod-uid-2", Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "sampler-session"},
 			},
@@ -134,8 +134,8 @@ func TestRuntimeRejectsMismatchedControlCertificate(t *testing.T) {
 		workloadAPI bool
 	}{
 		{"another Environment", "spiffe://agentplane/other/another/credential-id", false},
-		{"rotated file credential", "spiffe://agentplane/test/sandbox/replaced", false},
-		{"rotated Workload API credential", "spiffe://agentplane/test/sandbox/replaced", true},
+		{"rotated file credential", "spiffe://agentplane/test/environment/replaced", false},
+		{"rotated Workload API credential", "spiffe://agentplane/test/environment/replaced", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			config := lifecycleConfig(t, t.TempDir(), "/bin/false").Config
@@ -193,9 +193,9 @@ func TestForwardRuntimeRetriesSameAdmissionAfterLostReplyAndWatchCancellation(t 
 	client := environmentruntimepb.NewEnvironmentRuntimeClient(conn)
 	hostClient := harnesshostpb.NewHarnessHostClient(conn)
 	watchCtx, cancelWatch := context.WithCancel(ctx)
-	peers.bind(t, "sandbox-uid", "pod-uid")
+	peers.bind(t, "environment-uid", "pod-uid")
 	watch, err := client.WatchState(watchCtx, &environmentruntimepb.WatchStateRequest{
-		EnvironmentUid: "sandbox-uid", IncarnationUid: "pod-uid",
+		EnvironmentUid: "environment-uid", IncarnationUid: "pod-uid",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -205,7 +205,7 @@ func TestForwardRuntimeRetriesSameAdmissionAfterLostReplyAndWatchCancellation(t 
 		t.Fatal(err)
 	}
 	callContext := func(parent context.Context, bootID string) context.Context {
-		return fencedContext(parent, "sandbox-uid", "pod-uid", bootID)
+		return fencedContext(parent, "environment-uid", "pod-uid", bootID)
 	}
 	if _, err := hostClient.CreateSession(callContext(ctx, first.GetEnvironmentRuntimeBootId()), openLifecycleSession("session-1", filepath.Join(workspace, "project"))); err != nil {
 		t.Fatal(err)
@@ -260,7 +260,7 @@ func TestForwardRuntimeRetriesSameAdmissionAfterLostReplyAndWatchCancellation(t 
 	// Pause a request already issued by the caller until retirement has
 	// committed. Its Runtime incarnation is still valid; placement is not.
 	bound := callContext(ctx, first.GetEnvironmentRuntimeBootId())
-	guard := &harnesshostpb.DeliveryGuard{EnvironmentUid: "sandbox-uid", PlacementGeneration: 1}
+	guard := &harnesshostpb.DeliveryGuard{EnvironmentUid: "environment-uid", PlacementGeneration: 1}
 	late := make(chan error, 1)
 	go func() {
 		_, err := hostClient.SubmitInput(bound, &harnesshostpb.SubmitInputRequest{
@@ -287,9 +287,9 @@ func TestForwardRuntimeRejectsUnconfiguredExecutionSession(t *testing.T) {
 	conn := peers.dial(t, environmentruntimetransport.RuntimeProxyURI)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	peers.bind(t, "sandbox-uid", "pod-uid")
+	peers.bind(t, "environment-uid", "pod-uid")
 	watch, err := environmentruntimepb.NewEnvironmentRuntimeClient(conn).WatchState(ctx, &environmentruntimepb.WatchStateRequest{
-		EnvironmentUid: "sandbox-uid", IncarnationUid: "pod-uid",
+		EnvironmentUid: "environment-uid", IncarnationUid: "pod-uid",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -298,12 +298,12 @@ func TestForwardRuntimeRejectsUnconfiguredExecutionSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	callContext := fencedContext(ctx, "sandbox-uid", "pod-uid", first.GetEnvironmentRuntimeBootId())
+	callContext := fencedContext(ctx, "environment-uid", "pod-uid", first.GetEnvironmentRuntimeBootId())
 	executorClient := executorpb.NewExecutorClient(conn)
 	refused, err := executorClient.OpenSession(callContext, &executorpb.OpenSessionRequest{
 		Scope: &executorpb.ExecutionScope{
 			Destination: &identitypb.SandboxDestination{
-				Target: &identitypb.EnvironmentTarget{Uid: "sandbox-uid"},
+				Target: &identitypb.EnvironmentTarget{Uid: "environment-uid"},
 			},
 			ExpectedIncarnationUid: "pod-uid", Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "session-1"},
 		},
@@ -401,11 +401,11 @@ func TestControllerBindsRuntimeForIndependentAuthenticatedProxyReplicas(t *testi
 	passiveCtx, cancelPassive := context.WithCancel(ctx)
 	defer cancelPassive()
 	passiveRequest := &environmentruntimepb.WatchStateRequest{
-		EnvironmentUid: "sandbox-uid", IncarnationUid: "pod-uid", ObserveOnly: true,
+		EnvironmentUid: "environment-uid", IncarnationUid: "pod-uid", ObserveOnly: true,
 	}
 	// Gateway replicas cannot choose the workload UID before the Controller binds it.
 	for _, client := range []environmentruntimepb.EnvironmentRuntimeClient{gateway, gatewayB} {
-		stream, err := client.WatchState(ctx, &environmentruntimepb.WatchStateRequest{EnvironmentUid: "sandbox-uid", IncarnationUid: "pod-uid"})
+		stream, err := client.WatchState(ctx, &environmentruntimepb.WatchStateRequest{EnvironmentUid: "environment-uid", IncarnationUid: "pod-uid"})
 		if err == nil {
 			_, err = stream.Recv()
 		}
@@ -426,7 +426,7 @@ func TestControllerBindsRuntimeForIndependentAuthenticatedProxyReplicas(t *testi
 	}
 	gatewayWatchCtx, cancelGatewayWatch := context.WithCancel(ctx)
 	defer cancelGatewayWatch()
-	watchA, err := gateway.WatchState(gatewayWatchCtx, &environmentruntimepb.WatchStateRequest{EnvironmentUid: "sandbox-uid", IncarnationUid: "pod-uid"})
+	watchA, err := gateway.WatchState(gatewayWatchCtx, &environmentruntimepb.WatchStateRequest{EnvironmentUid: "environment-uid", IncarnationUid: "pod-uid"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -434,7 +434,7 @@ func TestControllerBindsRuntimeForIndependentAuthenticatedProxyReplicas(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	watchB, err := gatewayB.WatchState(ctx, &environmentruntimepb.WatchStateRequest{EnvironmentUid: "sandbox-uid", IncarnationUid: "pod-uid"})
+	watchB, err := gatewayB.WatchState(ctx, &environmentruntimepb.WatchStateRequest{EnvironmentUid: "environment-uid", IncarnationUid: "pod-uid"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -449,15 +449,15 @@ func TestControllerBindsRuntimeForIndependentAuthenticatedProxyReplicas(t *testi
 	checkReplicas := func() {
 		t.Helper()
 		for _, client := range []environmentruntimepb.EnvironmentRuntimeClient{gateway, gatewayB} {
-			if _, err := client.GetStatus(call("sandbox-uid", "pod-uid", initial.GetEnvironmentRuntimeBootId()), &sessionpb.GetStatusRequest{}); err != nil {
+			if _, err := client.GetStatus(call("environment-uid", "pod-uid", initial.GetEnvironmentRuntimeBootId()), &sessionpb.GetStatusRequest{}); err != nil {
 				t.Fatalf("current replica call: %v", err)
 			}
-			for _, stale := range []context.Context{call("sandbox-uid", "old-pod", initial.GetEnvironmentRuntimeBootId()), call("sandbox-uid", "pod-uid", "old-boot")} {
+			for _, stale := range []context.Context{call("environment-uid", "old-pod", initial.GetEnvironmentRuntimeBootId()), call("environment-uid", "pod-uid", "old-boot")} {
 				if _, err := client.GetStatus(stale, &sessionpb.GetStatusRequest{}); status.Code(err) != codes.Unavailable {
 					t.Fatalf("stale replica call admitted: %v", err)
 				}
 			}
-			if _, err := client.GetStatus(call("old-sandbox", "pod-uid", initial.GetEnvironmentRuntimeBootId()), &sessionpb.GetStatusRequest{}); status.Code(err) != codes.PermissionDenied {
+			if _, err := client.GetStatus(call("old-environment", "pod-uid", initial.GetEnvironmentRuntimeBootId()), &sessionpb.GetStatusRequest{}); status.Code(err) != codes.PermissionDenied {
 				t.Fatalf("foreign Sandbox call admitted: %v", err)
 			}
 		}
@@ -468,7 +468,7 @@ func TestControllerBindsRuntimeForIndependentAuthenticatedProxyReplicas(t *testi
 		t.Fatalf("Gateway A watch cancellation: %v", err)
 	}
 	checkReplicas()
-	callCtx := call("sandbox-uid", "pod-uid", initial.GetEnvironmentRuntimeBootId())
+	callCtx := call("environment-uid", "pod-uid", initial.GetEnvironmentRuntimeBootId())
 	for _, test := range []struct {
 		name    string
 		client  environmentruntimepb.EnvironmentRuntimeClient
@@ -476,12 +476,12 @@ func TestControllerBindsRuntimeForIndependentAuthenticatedProxyReplicas(t *testi
 		code    codes.Code
 	}{
 		{name: "Gateway cannot observe passively", client: gateway, request: passiveRequest, code: codes.Unauthenticated},
-		{name: "Controller cannot open Gateway watch", client: controller, request: &environmentruntimepb.WatchStateRequest{EnvironmentUid: "sandbox-uid", IncarnationUid: "pod-uid"}, code: codes.Unauthenticated},
+		{name: "Controller cannot open Gateway watch", client: controller, request: &environmentruntimepb.WatchStateRequest{EnvironmentUid: "environment-uid", IncarnationUid: "pod-uid"}, code: codes.Unauthenticated},
 		{name: "foreign Sandbox", client: controller, request: &environmentruntimepb.WatchStateRequest{EnvironmentUid: "foreign", IncarnationUid: "pod-uid", ObserveOnly: true}, code: codes.PermissionDenied},
 		{name: "missing Sandbox", client: controller, request: &environmentruntimepb.WatchStateRequest{IncarnationUid: "pod-uid", ObserveOnly: true}, code: codes.InvalidArgument},
-		{name: "missing incarnation", client: controller, request: &environmentruntimepb.WatchStateRequest{EnvironmentUid: "sandbox-uid", ObserveOnly: true}, code: codes.InvalidArgument},
-		{name: "Gateway cannot adopt old UID", client: gateway, request: &environmentruntimepb.WatchStateRequest{EnvironmentUid: "sandbox-uid", IncarnationUid: "old-pod"}, code: codes.FailedPrecondition},
-		{name: "passive cannot replace incarnation", client: controller, request: &environmentruntimepb.WatchStateRequest{EnvironmentUid: "sandbox-uid", IncarnationUid: "replacement", ObserveOnly: true}, code: codes.FailedPrecondition},
+		{name: "missing incarnation", client: controller, request: &environmentruntimepb.WatchStateRequest{EnvironmentUid: "environment-uid", ObserveOnly: true}, code: codes.InvalidArgument},
+		{name: "Gateway cannot adopt old UID", client: gateway, request: &environmentruntimepb.WatchStateRequest{EnvironmentUid: "environment-uid", IncarnationUid: "old-pod"}, code: codes.FailedPrecondition},
+		{name: "passive cannot replace incarnation", client: controller, request: &environmentruntimepb.WatchStateRequest{EnvironmentUid: "environment-uid", IncarnationUid: "replacement", ObserveOnly: true}, code: codes.FailedPrecondition},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			stream, err := test.client.WatchState(ctx, test.request)
@@ -572,7 +572,7 @@ func TestPassiveWatchAdoptsReplacementAfterRestoringSealedState(t *testing.T) {
 	// The fixture explicitly uses insecure transport at both endpoints.
 	conn := dialControl(t, serveControl(t, r), r.security, "")
 	watch, err := environmentruntimepb.NewEnvironmentRuntimeClient(conn).WatchState(ctx, &environmentruntimepb.WatchStateRequest{
-		EnvironmentUid: "sandbox-uid", IncarnationUid: "new-pod", ObserveOnly: true,
+		EnvironmentUid: "environment-uid", IncarnationUid: "new-pod", ObserveOnly: true,
 	})
 	if err != nil {
 		t.Fatal(err)

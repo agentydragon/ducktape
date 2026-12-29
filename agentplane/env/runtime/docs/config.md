@@ -10,7 +10,7 @@ Pods and VMs start the same executable with the same configuration contract:
 
 Both arguments are required. Unknown flags, positional arguments and unsupported versions fail before
 Runtime opens state. Unknown settings are logged and ignored. The binary launch reader skips unknown
-fields except the retired Sandbox namespace tag, which would supply a second identity pin.
+fields except the retired Environment namespace tag, which would supply a second identity pin.
 The executable name does not select a mode. Both file schemas, with their
 protovalidate rules, are in [`config.proto`](../../config.proto);
 [`configuration.go`](../../configuration/configuration.go) adds the address, URL and budget-headroom checks and
@@ -23,7 +23,7 @@ composes them into the runtime configuration. The [protocol contract](../SPEC.md
    `environment_guest.py` writes VM configuration using the same schema.
 2. The image supplies only explicitly inherited environment names. Provider `token_env` fields
    name Environment Runtime variables containing credential placeholders; tokens are not serialized in the file.
-3. The Sandbox Controller supplies `launch.pb`, a binary Launch protobuf containing the
+3. The Environment Controller supplies `launch.pb`, a binary Launch protobuf containing the
    Environment name and UID, required control credential URI, Session storage scope and optional HarnessStore Volume UID.
    Pod and guest commands pass that file directly. A missing or invalid binary fails startup.
    Runtime validates the optional HarnessStore UID from this file. Deployment policy and
@@ -106,7 +106,7 @@ templates select `mtls` with absolute TLS paths:
 }
 ```
 
-Every launch requires a canonical workload `sandbox.control_uri` whose registration name matches
+Every launch requires a canonical workload `environment.control_uri` whose registration name matches
 the Environment, including in plaintext tests. With `mtls`, Runtime checks the complete server
 certificate URI against that pin, including the credential ID, for both file and Workload API
 credentials. The Environment UID is a separate fence. See the
@@ -119,20 +119,20 @@ the Agentplane workload CA alone; without it, `ca_file` verifies clients too. It
 with `workload_api_socket`. Missing, malformed or expired credentials fail; they never select plaintext.
 
 Tests may explicitly select `"security": {"insecure": {}}`.
-This serves plaintext without peer authentication. Environments selects the same transport through its Runtime proxy `runner_security`. Sandbox,
+This serves plaintext without peer authentication. Environments selects the same transport through its Runtime proxy `runner_security`. Environment,
 incarnation and boot-ID fencing still apply; that metadata is not an authenticated identity.
-Sandbox Controller provisioning continues to require cert-manager-issued credentials in every
+Environment Controller provisioning continues to require cert-manager-issued credentials in every
 cluster/k3s stack. Environment Runtime control has no bearer credential. Its History endpoint
 takes either a `bearer` or an `svid`; `cluster/cdk8s/agentplane/environment_pod.py` renders the
 `svid` form with a sidecar `proxy_address`, while `cluster/k8s` staging selects that same SVID route,
-so a Sandbox dials History through the sidecar over TLS with no bearer.
+so an Environment dials History through the sidecar over TLS with no bearer.
 
 The control listener serves the standard gRPC health API and reports `SERVING` once local Environment Runtime
 startup completes, before a state watch connects. The Controller starts observe-only
-`EnvironmentRuntime.WatchState` with the Sandbox UID and current workload Pod UID.
+`EnvironmentRuntime.WatchState` with the Environment UID and current workload Pod UID.
 The Environment Runtime adopts that incarnation before sending facts, then sends changed state and a ten-second
 heartbeat. Environments proxy replicas watch the accepted binding without replacing it; the retired
-Gateway SVID has no Runtime admission. Unary calls and executor streams carry the Sandbox UID, incarnation UID and Environment Runtime boot ID.
+Gateway SVID has no Runtime admission. Unary calls and executor streams carry the Environment UID, incarnation UID and Environment Runtime boot ID.
 `Executor.OpenSession` owns one local Codex
 connection per server stream. Typed unary process and file calls use the returned session ID.
 The adapter retains the existing per-Environment Runtime open-connection and per-native-frame limits, without adding
@@ -254,16 +254,16 @@ including rollback images, support it. Older readers may reject it or ignore the
 The delivery mechanism differs: a Pod mounts ConfigMaps, while a VM mounts read-only ConfigMap disks.
 The paths consumed by Runtime and tools are identical.
 
-| Path                                                             | Owner and contents                                   |
-| ---------------------------------------------------------------- | ---------------------------------------------------- |
-| `/run/agentplane/config/environment-runtime.json`                | Template-owned environment configuration.            |
-| `/run/agentplane/sandbox/launch.pb`                              | Controller-owned Sandbox identity and storage scope. |
-| `/run/agentplane/trust/ca-certificates.crt`                      | Egress proxy CA bundle.                              |
-| `/run/agentplane/trust/ca-certificates.p12`                      | Java proxy trust store.                              |
-| `/run/agentplane/environment/bin/agentplane-environment-runtime` | Environment, Session and Execution owner; Pod PID 1. |
-| `/run/agentplane/environment/bin/agentplane-execution-service`   | Pod execution companion entrypoint.                  |
-| `/state`                                                         | Durable Session journals and native persistence.     |
-| `/state/workspaces`                                              | Sandbox-owned workspace storage.                     |
+| Path                                                             | Owner and contents                                       |
+| ---------------------------------------------------------------- | -------------------------------------------------------- |
+| `/run/agentplane/config/environment-runtime.json`                | Template-owned environment configuration.                |
+| `/run/agentplane/sandbox/launch.pb`                              | Controller-owned Environment identity and storage scope. |
+| `/run/agentplane/trust/ca-certificates.crt`                      | Egress proxy CA bundle.                                  |
+| `/run/agentplane/trust/ca-certificates.p12`                      | Java proxy trust store.                                  |
+| `/run/agentplane/environment/bin/agentplane-environment-runtime` | Environment, Session and Execution owner; Pod PID 1.     |
+| `/run/agentplane/environment/bin/agentplane-execution-service`   | Pod execution companion entrypoint.                      |
+| `/state`                                                         | Durable Session journals and native persistence.         |
+| `/state/workspaces`                                              | Environment-owned workspace storage.                     |
 
 The Pod also mounts the CA at the system trust location for clients which do not read CA environment
 variables. Its environment config is a per-template ConfigMap. The Execution Service companion mounts workspace/home/tmp and tool
@@ -305,7 +305,7 @@ settings. Pod templates set the corresponding container environment directly.
 
 ## Provider, Session and telemetry settings
 
-Deployed providers read `ANTHROPIC_AUTH_TOKEN` and `OPENAI_API_KEY`, set to `unused` in Sandbox
+Deployed providers read `ANTHROPIC_AUTH_TOKEN` and `OPENAI_API_KEY`, set to `unused` in Environment
 environments. The sidecar strips Authorization on the exact-origin SVID route, and the LLM ingress
 uses its server-held provider key. Claude uses the ingress origin; Codex uses its `/v1` API base.
 Claude retains its resolved context budget for resume; Codex obtains metadata from the ingress catalog.

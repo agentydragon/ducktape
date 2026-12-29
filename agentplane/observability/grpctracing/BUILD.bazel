@@ -1,0 +1,14 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "grpctracing",
+    srcs = ["options.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/observability/grpctracing",
+    visibility = ["//agentplane:__subpackages__"],
+    deps = [
+        "//agentplane/grpc/rpcdeadline",
+        "@io_opentelemetry_go_contrib_instrumentation_google_golang_org_grpc_otelgrpc//:otelgrpc",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//credentials",
+    ],
+)

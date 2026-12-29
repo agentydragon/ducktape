@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/observerconfig"
-	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/backoff"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 
@@ -58,21 +58,21 @@ func AppClosedPRRepairInterval(app *observerconfig.GitHubApp) time.Duration {
 	return orDefault(app.GetClosedPrRepairInterval(), max(time.Hour, AppPRRepairInterval(app)))
 }
 
-func AppPRAPIRetry(app *observerconfig.GitHubApp) protosettings.Backoff {
-	return protosettings.BackoffOr(app.GetPrApiRetry(), protosettings.Backoff{
+func AppPRAPIRetry(app *observerconfig.GitHubApp) backoff.Backoff {
+	return backoff.Or(app.GetPrApiRetry(), backoff.Backoff{
 		Initial: 5 * time.Second, Max: 300 * time.Second, Multiplier: 2, Jitter: 0.5, MaxAttempts: math.MaxInt,
 	})
 }
 
 // AppMergeabilityRecheck defaults to 5s, 15s, 45s, then 60s, for at most 8 rechecks per head.
-func AppMergeabilityRecheck(app *observerconfig.GitHubApp) protosettings.Backoff {
-	return protosettings.BackoffOr(app.GetMergeabilityRecheck(), protosettings.Backoff{
+func AppMergeabilityRecheck(app *observerconfig.GitHubApp) backoff.Backoff {
+	return backoff.Or(app.GetMergeabilityRecheck(), backoff.Backoff{
 		Initial: 5 * time.Second, Max: time.Minute, Multiplier: 3, MaxAttempts: 8,
 	})
 }
 
-func SourceFailureRetry(s *observerconfig.Settings) protosettings.Backoff {
-	return protosettings.BackoffOr(s.GetSourceFailureRetry(), protosettings.Fixed(60*time.Second))
+func SourceFailureRetry(s *observerconfig.Settings) backoff.Backoff {
+	return backoff.Or(s.GetSourceFailureRetry(), backoff.Fixed(60*time.Second))
 }
 
 func AppWebhookQueueWait(app *observerconfig.GitHubApp) time.Duration {

@@ -184,7 +184,7 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 		announce = sampler.GetSession()
 		executor := sampler.GetExecutor()
 		if announce == nil || announce.GetSpec().GetPlacement().GetCentralSamplerV1() == nil ||
-			!sessionplacement.ValidExecutorLegacy(executor) ||
+			!sessionplacement.ValidExecutor(executor) ||
 			sessionplacement.TargetUID(announce.GetSpec().GetPlacement()) != executor.GetTarget().GetUid() {
 			return status.Error(codes.InvalidArgument, "central sampler announcement is incomplete")
 		}
@@ -206,8 +206,8 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 			environmentUID = caller.environment.UID
 			// Older streams can omit placement. Check every supplied host before
 			// binding a writer, including streams without a HarnessStore.
-			if host := announce.GetSpec().GetPlacement().GetEnvironmentHosted(); host != nil &&
-				!sessionplacement.MatchesHost(host, environmentUID, caller.environment.Name) {
+			if p := announce.GetSpec().GetPlacement(); p.GetEnvironmentHosted() != nil &&
+				(environmentUID == "" || sessionplacement.TargetUID(p) != environmentUID) {
 				return status.Error(codes.InvalidArgument, "native placement does not match the authenticated host")
 			}
 		}

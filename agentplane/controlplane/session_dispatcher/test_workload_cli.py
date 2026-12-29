@@ -78,7 +78,7 @@ async def test_workload_session_binding(
         "session-dispatcher",
         "create",
         session_id,
-        "--sandbox-uid",
+        "--environment-uid",
         environment.uid,
         "--identity-uid",
         identity.uid,

@@ -25,8 +25,8 @@ HostLogRoot = Literal["handlers", "launchers"]
 ShutdownClassification = Literal[
     "fixture_setup_failed_before_test",
     "guest_launch_seen_before_ready",
-    "sandbox_creation_or_guest_launch_not_observed_before_ready",
-    "sandbox_deletion_not_completed",
+    "guest_launch_not_observed_before_ready",
+    "guest_deletion_not_completed",
     "unexpected_guest_count",
     "guest_ready_acpi_receipt_missing",
     "acpi_received_shutdown_proof_missing",
@@ -40,7 +40,8 @@ ShutdownClassification = Literal[
 
 class ShutdownProgress(TypedDict):
     phase: str
-    sandbox_uid: NotRequired[str]
+    environment_uid: NotRequired[str]
+    vmi_uid: NotRequired[str]
 
 
 class DomainEvents(TypedDict):
@@ -86,12 +87,16 @@ class ShutdownDiagnosticReport(TypedDict):
     host_qemu_artifacts: list[str]
 
 
-def write_progress(output_dir: Path, phase: str, *, sandbox_uid: str | None = None) -> None:
+def write_progress(
+    output_dir: Path, phase: str, *, environment_uid: str | None = None, vmi_uid: str | None = None
+) -> None:
     """Retain the last completed lifecycle boundary, including if create/delete fails."""
     output_dir.mkdir(parents=True, exist_ok=True)
     progress: ShutdownProgress = {"phase": phase}
-    if sandbox_uid is not None:
-        progress["sandbox_uid"] = sandbox_uid
+    if environment_uid is not None:
+        progress["environment_uid"] = environment_uid
+    if vmi_uid is not None:
+        progress["vmi_uid"] = vmi_uid
     (output_dir / PROGRESS_FILENAME).write_text(json.dumps(progress, indent=2) + "\n")
 
 
@@ -246,12 +251,10 @@ def record(artifact_root: Path, output_dir: Path, namespace: str) -> ShutdownDia
             _artifact_paths(artifact_root / name) for name in ("serial", "consoles", "launchers", "virtiofs")
         )
         classification = (
-            "guest_launch_seen_before_ready"
-            if guest_artifacts
-            else "sandbox_creation_or_guest_launch_not_observed_before_ready"
+            "guest_launch_seen_before_ready" if guest_artifacts else "guest_launch_not_observed_before_ready"
         )
-    elif progress["phase"] != "sandbox_deleted":
-        classification = "sandbox_deletion_not_completed"
+    elif progress["phase"] != "guest_deleted":
+        classification = "guest_deletion_not_completed"
     elif len(guests) != 1:
         classification = "unexpected_guest_count"
     else:
@@ -304,7 +307,7 @@ def record(artifact_root: Path, output_dir: Path, namespace: str) -> ShutdownDia
 
 
 def require_orderly_shutdown(report: ShutdownDiagnosticReport) -> None:
-    """Require Sandbox deletion, ordered guest evidence and a positive host shutdown event."""
+    """Require guest deletion, ordered guest evidence and a positive host shutdown event."""
     classification = report["classification"]
     if classification != "orderly_guest_powerdown":
         raise RuntimeError(

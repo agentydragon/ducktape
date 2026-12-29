@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcherconfig"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/inboxaccess"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/sessionaccess"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 
@@ -79,7 +80,10 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := grpc.NewServer(append(methods.ServerOptions(time.Second), grpc.Creds(credentials.NewTLS(serverTLS)))...)
+	sendRules := inboxaccess.NewRules()
+	sendRules.PutIdentity(other.Identity.UID)
 	dispatcherpb.RegisterSessionDispatcherServiceServer(server, &Service{
+		SendRules: sendRules, MailboxLimits: store.MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 4},
 		Store: queueStore, DispatcherServices: sets.New(actor), Environments: inventory,
 		SessionRules: sessionRules, EnvironmentRules: rules, PolicyReady: func() error { return policyError },
 		Hub: hub, WatchLease: 10 * time.Second, CentralTarget: &dispatcherconfig.CentralSampler{Target: proto.String("sampler.example:8080")},
@@ -120,6 +124,33 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	otherSession := seed(otherEnvironment, store.SessionExecution{Identity: otherIdentity},
 		store.IdentityCaller{Identity: otherIdentity, Proof: store.IdentitySVID{}})
 	platformSession := seed(ownerEnvironment, store.SessionExecution{Identity: otherIdentity}, testStoreCaller())
+
+	t.Run("delegated mailbox sender", func(t *testing.T) {
+		req := &dispatcherpb.AppendMailboxMessageRequest{SessionId: owned, Message: &dispatcherpb.MailboxMessage{Body: "ready", IdempotencyKey: "ready"}}
+		if _, err := client.AppendMailboxMessage(actingFor(otherIdentity), req); status.Code(err) != codes.PermissionDenied {
+			t.Fatalf("ungranted sender: %v", err)
+		}
+		req.Message.Sender = otherIdentity
+		if _, err := client.AppendMailboxMessage(actingFor(ownerIdentity), req); status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("forged sender: %v", err)
+		}
+		req.Message.Sender = nil
+		first, err := client.AppendMailboxMessage(actingFor(ownerIdentity), req)
+		sent := first.GetEntry().GetMessage()
+		if err != nil || !proto.Equal(sent.GetSender(), ownerIdentity) || sent.GetSenderEnvironmentName() != "" || sent.GetSenderEnvironmentUid() != "" {
+			t.Fatalf("delegated sender: %v %v", first, err)
+		}
+		if again, err := client.AppendMailboxMessage(actingFor(ownerIdentity), req); err != nil || !proto.Equal(first, again) {
+			t.Fatalf("replay: %v %v", again, err)
+		}
+		get := &dispatcherpb.GetMailboxMessageRequest{MessageId: sent.GetMessageId()}
+		if _, err := client.GetMailboxMessage(actingFor(otherIdentity), get); status.Code(err) != codes.NotFound {
+			t.Fatalf("foreign receipt: %v", err)
+		}
+		if receipt, err := client.GetMailboxMessage(actingFor(ownerIdentity), get); err != nil || receipt.GetMessage().GetSessionId() != owned {
+			t.Fatalf("own receipt: %v %v", receipt, err)
+		}
+	})
 
 	const command = "delegated-identity-input"
 	wantCommand := input(command, "owned")

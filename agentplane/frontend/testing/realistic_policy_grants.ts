@@ -35,18 +35,20 @@ const definitions: [string, JsonValue[]][] = [
       {
         autoApprove: {
           exactActions: {},
-          actions: {
-            environments: ["get", "list", "resume"],
-            sessions: [
-              "cancel_dispatch",
-              "create",
-              "get_dispatch",
-              "get_session",
-              "interrupt_turn",
-              "list_sessions",
-              "submit_input",
-            ],
-            history: ["get_session_summary", "list_session_turns", "read_session_events", "wait_for_turn"],
+          actionsV2: {
+            environments: { names: ["get", "list", "resume"] },
+            sessions: {
+              names: [
+                "cancel_dispatch",
+                "create",
+                "get_dispatch",
+                "get_session",
+                "interrupt_turn",
+                "list_sessions",
+                "submit_input",
+              ],
+            },
+            history: { names: ["get_session_summary", "list_session_turns", "read_session_events", "wait_for_turn"] },
           },
         },
       },
@@ -66,16 +68,16 @@ const definitions: [string, JsonValue[]][] = [
   [
     "github-public-read",
     [
-      { autoApprove: { githubPublicRepository: {}, actions: { github: githubReads } } },
+      { autoApprove: { githubPublicRepository: {}, actionsV2: { github: { names: githubReads } } } },
       {
         autoApprove: {
-          actions: { github: githubReads },
+          actionsV2: { github: { names: githubReads } },
           githubRepository: { owner: "example-org", repository: "project" },
         },
       },
       {
         autoApprove: {
-          actions: { github: githubReads },
+          actionsV2: { github: { names: githubReads } },
           githubRepository: { owner: "example-agent", repository: "project" },
         },
       },
@@ -86,7 +88,7 @@ const definitions: [string, JsonValue[]][] = [
     [
       {
         autoApprove: {
-          actions: { github: ["actions_run_trigger"] },
+          actionsV2: { github: { names: ["actions_run_trigger"] } },
           argumentSchema: {
             type: "object",
             properties: {
@@ -140,7 +142,7 @@ const definitions: [string, JsonValue[]][] = [
       },
     ],
   ],
-  ["identity-reads", [{ autoApprove: { exactActions: {}, actions: { github: ["get_me"] } } }]],
+  ["identity-reads", [{ autoApprove: { exactActions: {}, actionsV2: { github: { names: ["get_me"] } } } }]],
   [
     "inference",
     [
@@ -235,13 +237,13 @@ const definitions: [string, JsonValue[]][] = [
       {
         autoApprove: {
           exactActions: {},
-          actions: { environment: ["create", "dispose", "exec", "get", "get_template", "list"] },
+          actionsV2: { environment: { names: ["create", "dispose", "exec", "get", "get_template", "list"] } },
         },
       },
     ],
   ],
   ["send-to-coders", [{ sendMessage: { inboxTags: ["public-coder"] } }]],
-  ["ssh-reads", [{ autoApprove: { exactActions: {}, actions: { ssh: ["list_targets"] } } }]],
+  ["ssh-reads", [{ autoApprove: { exactActions: {}, actionsV2: { ssh: { names: ["list_targets"] } } } }]],
 ];
 
 export function realisticPolicyGrants(): {

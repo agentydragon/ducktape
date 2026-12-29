@@ -67,7 +67,6 @@ proto_library(
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_proto",
         "//agentplane/proto:session_proto",
-        "//agentplane/proto:volume_proto",
         "@protobuf//:duration_proto",
         "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
     ],
@@ -80,7 +79,6 @@ go_proto_library(
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/proto:session_go_proto",
-        "//agentplane/proto:volume_go_proto",
         "@build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go//buf/validate",
         "@org_golang_google_protobuf//types/known/durationpb",
     ],
@@ -99,7 +97,6 @@ ts_proto_library(
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_pb",
         "//agentplane/proto:session_pb",
-        "//agentplane/proto:volume_pb",
         "//third_party/protovalidate:validate_pb",
     ],
 )
@@ -305,28 +302,23 @@ py_test(
     ],
 )
 
-runtime_integration_test(
-    name = "test_bridge",
-    size = "large",
-    srcs = ["test_bridge.py"],
-    args = [
-        "-p",
-        "agentplane.app.testing.pytest_logfile",
-        "--log-level=DEBUG",
-        "--log-file-level=DEBUG",
-        "--log-file-format=%(asctime)s.%(msecs)03d|%(levelname)-8s|%(name)s:%(filename)s:%(lineno)d|%(message)s",
-        "--log-file-date-format=%Y-%m-%dT%H:%M:%S",
-    ],
-    data = ["//agentplane/env/native:pinned_clis"],  # keep
-    env = {"OTEL_SDK_DISABLED": "true"},
-    exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
-    # The recovery cases run serially within a shard. Measured 2026-11-03: four shards cut the
-    # slowest action about a third against two, for about a quarter more test CPU.
-    shard_count = 4,
+_BRIDGE_TEST_ARGS = [
+    "-p",
+    "agentplane.app.testing.pytest_logfile",
+    "--log-level=DEBUG",
+    "--log-file-level=DEBUG",
+    "--log-file-format=%(asctime)s.%(msecs)03d|%(levelname)-8s|%(name)s:%(filename)s:%(lineno)d|%(message)s",
+    "--log-file-date-format=%Y-%m-%dT%H:%M:%S",
+]
+
+py_library(
+    name = "bridge_test_cases",
+    testonly = True,
+    srcs = ["bridge_test_cases.py"],
     deps = [
-        "//:conftest",
         "//agentplane/app/testing:client",
         "//agentplane/app/testing:connect",
+        "//agentplane/app/testing:environment_history_fixtures",
         "//agentplane/app/testing:go_app",
         "//agentplane/app/testing:history",
         "//agentplane/app/testing:history_reads",
@@ -358,8 +350,55 @@ runtime_integration_test(
         "@pypi//httpx",
         "@pypi//protobuf",
         "@pypi//pytest",
-        "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
+    ],
+)
+
+# Each target runs one value from the harness fixture's two-value matrix and carries only that
+# harness's pinned CLI. Two shards per harness preserve the original four-shard test budget.
+runtime_integration_test(
+    name = "test_bridge_claude",
+    size = "large",
+    srcs = ["test_bridge_claude.py"],
+    args = _BRIDGE_TEST_ARGS,
+    data = ["//agentplane/env/native/claude:pinned_cli"],  # keep: launches.config resolves the CLI from runfiles
+    env = {
+        "AGENTPLANE_E2E_TEST_HARNESS": "claude",
+        "OTEL_SDK_DISABLED": "true",
+    },
+    exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
+    shard_count = 2,
+    deps = [
+        ":bridge_test_cases",
+        "//:conftest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+runtime_integration_test(
+    name = "test_bridge_codex",
+    size = "large",
+    srcs = ["test_bridge_codex.py"],
+    args = _BRIDGE_TEST_ARGS,
+    data = ["//agentplane/env/native/codex:pinned_cli"],  # keep: launches.config resolves the CLI from runfiles
+    env = {
+        "AGENTPLANE_E2E_TEST_HARNESS": "codex",
+        "OTEL_SDK_DISABLED": "true",
+    },
+    exec_properties = POSTGRES_IMAGE_EXEC_PROPERTIES,
+    shard_count = 2,
+    deps = [
+        ":bridge_test_cases",
+        "//:conftest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+test_suite(
+    name = "test_bridge",
+    tests = [
+        ":test_bridge_claude",
+        ":test_bridge_codex",
     ],
 )
 

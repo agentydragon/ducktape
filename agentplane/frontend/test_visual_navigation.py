@@ -907,17 +907,18 @@ async def test_authored_live_reorder(view: VisualPage, app: AgentplaneFixture) -
 async def test_authored_sidebar(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.AUTHORED_THREADS)
     await app.set_flag(Flag.CENTRAL_SAMPLER_ENABLED)
+    await app.seed_read_thread()  # Opening the Thread would otherwise clear its unread badge mid-capture.
     await app.mount_app("/")
     page = view.page
     sidebar = page.get_by_role("navigation")
+    rows = sidebar.locator(".agentplane-sidebar-list-row")
+    public_coder = rows.filter(has_text="public-coder")
     await sidebar.get_by_role("link", name=re.compile("public-coder")).click()
     await expect(page).to_have_url(re.compile("/threads/demo$"))
+    await expect(public_coder).to_contain_class("current")
     await expect(sidebar.locator("strong").filter(has_text="database restart")).to_be_visible()
-    await expect(
-        sidebar.locator(".agentplane-sidebar-list-row")
-        .filter(has_text="public-coder")
-        .locator(".agentplane-session-status-indicator")
-    ).to_be_visible()
+    await expect(public_coder.locator(".agentplane-session-status-indicator")).to_be_visible()
+    await page.mouse.move(0, 0)  # Keep the hover-only Archive action out of the capture.
     await view.capture(name="thread-sidebar", target=sidebar)
     await sidebar.get_by_role("button", name="New thread", exact=True).click()
     await page.get_by_role("dialog").get_by_role("button", name="ready-environment", exact=True).click()
@@ -930,12 +931,15 @@ async def test_authored_sidebar(view: VisualPage, app: AgentplaneFixture) -> Non
     await expect(checkbox).not_to_be_checked()
 
     # Both tabs open the item even at the padded left edge of the highlighted row.
-    rows = sidebar.locator(".agentplane-sidebar-list-row")
-    await rows.filter(has_text="Idle session").click(position={"x": 3, "y": 8})
+    idle = rows.filter(has_text="Idle session")
+    await idle.click(position={"x": 3, "y": 8})
     await expect(page).to_have_url(re.compile(f"/sessions/{IDLE_SESSION}$"))
+    # The URL can change before the sidebar applies the route and selects Sessions.
+    await expect(idle).to_contain_class("current")
     await sidebar.get_by_role("tab", name="Threads").click()
-    await rows.filter(has_text="public-coder").click(position={"x": 3, "y": 8})
+    await public_coder.click(position={"x": 3, "y": 8})
     await expect(page).to_have_url(re.compile("/threads/demo$"))
+    await expect(public_coder).to_contain_class("current")
 
 
 async def test_authored_launch(view: VisualPage, app: AgentplaneFixture) -> None:

@@ -7,7 +7,6 @@ import (
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyspec"
-	"google.golang.org/protobuf/types/known/structpb"
 
 	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	operatorpb "github.com/agentydragon/ducktape/agentplane/action_service/api/operator_action_servicepb"
@@ -29,7 +28,7 @@ func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T
 	callerProfile := "caller-inventory"
 	const serviceProfile = "service-inventory"
 	policy.SeedDatabasePolicySet(t, "inventory", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
-		Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, Actions: map[string]*structpb.ListValue{"environments": policyspec.ActionNames("list")},
+		Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, Actions: policyspec.Actions("environments", "list"),
 		ExecutionProfileId: &callerProfile,
 	}}}}})
 	policy.GrantIdentityPolicy(t, caller, "inventory")

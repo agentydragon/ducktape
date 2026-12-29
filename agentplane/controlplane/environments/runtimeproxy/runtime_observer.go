@@ -11,7 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeproxy/forwarding"
-	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
 	"github.com/sethvargo/go-retry"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -24,16 +24,16 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// runtimeObserver is one Sandbox's observer worker; done closes when the worker stops on its own.
+// runtimeObserver is one Environment's observer worker; done closes when the worker stops on its own.
 type runtimeObserver struct {
 	destination forwarding.Destination
 	cancel      context.CancelFunc
 	done        chan struct{}
 }
 
-// RunRuntimeObservers keeps one observer per reachable Environment Runtime, reconciling each Sandbox that
+// RunRuntimeObservers keeps one observer per reachable Environment Runtime, reconciling each Environment that
 // RuntimeDiscoveryHandler or FollowEnvironmentRows enqueues against the Server's reader (in production the informer
-// cache, with Sandboxes from their rows), so no Kubernetes read repeats on a timer. Every replica observes
+// cache, with Environments from their rows), so no Kubernetes read repeats on a timer. Every replica observes
 // independently; connection availability never chooses command queue ownership.
 func (g *Server) RunRuntimeObservers(ctx context.Context) error {
 	active := make(map[string]runtimeObserver)
@@ -54,7 +54,7 @@ func (g *Server) RunRuntimeObservers(ctx context.Context) error {
 			return ctx.Err()
 		}
 		if err := g.reconcileObserver(ctx, name, active, &workers); err != nil {
-			slog.Warn("Environment Runtime observer reconcile failed", "sandbox", name, "error", err)
+			slog.Warn("Environment Runtime observer reconcile failed", "environment", name, "error", err)
 			g.observerQueue.AddRateLimited(name)
 		} else {
 			g.observerQueue.Forget(name)
@@ -63,8 +63,8 @@ func (g *Server) RunRuntimeObservers(ctx context.Context) error {
 	}
 }
 
-// reconcileObserver starts, replaces or stops the named Sandbox's observer to match its current Environment Runtime.
-// A verdict that the Sandbox has no reachable Environment Runtime stops the observer until the Sandbox's next event;
+// reconcileObserver starts, replaces or stops the named Environment's observer to match its current Environment Runtime.
+// A verdict that the Environment has no reachable Environment Runtime stops the observer until the Environment's next event;
 // a failed read is retried with backoff.
 func (g *Server) reconcileObserver(ctx context.Context, name string, active map[string]runtimeObserver, workers *sync.WaitGroup) error {
 	// A KubeVirt informer starts on its first read and blocks it until synced, so reads are bounded.
@@ -75,7 +75,7 @@ func (g *Server) reconcileObserver(ctx context.Context, name string, active map[
 	switch {
 	case errors.Is(err, recordstore.ErrNotFound):
 	case err != nil:
-		return fmt.Errorf("read Sandbox: %w", err)
+		return fmt.Errorf("read Environment: %w", err)
 	default:
 		destination, err := g.runtimeDestination(readCtx, environment)
 		if _, verdict := status.FromError(err); !verdict {
@@ -120,16 +120,16 @@ func (g *Server) reconcileObserver(ctx context.Context, name string, active map[
 			if err == nil || ctx.Err() != nil {
 				return err
 			}
-			// Transport recovery does not wait for a Sandbox or Pod event.
+			// Transport recovery does not wait for an Environment or Pod event.
 			// Each attempt validates the current workload and learns its boot ID.
-			slog.Warn("Environment Runtime observer reconnecting", "sandbox", destination.Identity.Name, "error", err)
+			slog.Warn("Environment Runtime observer reconnecting", "environment", destination.Identity.Name, "error", err)
 			return retry.RetryableError(err)
 		})
 	}()
 	return nil
 }
 
-// RuntimeDiscoveryHandler enqueues for RunRuntimeObservers the Sandbox an Environment Runtime Pod event's Pod is
+// RuntimeDiscoveryHandler enqueues for RunRuntimeObservers the Environment an Environment Runtime Pod event's Pod is
 // labelled with.
 func (g *Server) RuntimeDiscoveryHandler() toolscache.ResourceEventHandler {
 	enqueue := func(obj any) {
@@ -144,9 +144,9 @@ func (g *Server) RuntimeDiscoveryHandler() toolscache.ResourceEventHandler {
 	}
 }
 
-// FollowEnvironmentRows enqueues Sandboxes for RunRuntimeObservers from their rows: every recorded Sandbox at the start,
-// the Sandbox each change notice names, and every recorded Sandbox again after each LISTEN connection change, because
-// notices sent meanwhile are lost. A Sandbox whose row went during such a gap needs none: its Environment Runtime Pod
+// FollowEnvironmentRows enqueues Environments for RunRuntimeObservers from their rows: every recorded Environment at the start,
+// the Environment each change notice names, and every recorded Environment again after each LISTEN connection change, because
+// notices sent meanwhile are lost. An Environment whose row went during such a gap needs none: its Environment Runtime Pod
 // goes with it, and the Pod's informer event enqueues it.
 func (g *Server) FollowEnvironmentRows(ctx context.Context, rows *recordstore.Store) error {
 	reconnected, stop, err := rows.SubscribeNames(func(name types.NamespacedName) {
@@ -163,7 +163,7 @@ func (g *Server) FollowEnvironmentRows(ctx context.Context, rows *recordstore.St
 		if err := retry.Do(ctx, backoff, func(ctx context.Context) error {
 			recorded, _, err := rows.ListPage(ctx, g.config.Namespace, "", 0)
 			if err != nil {
-				slog.Warn("Environment Runtime discovery could not list Sandbox rows", "error", err)
+				slog.Warn("Environment Runtime discovery could not list Environment rows", "error", err)
 				return retry.RetryableError(err)
 			}
 			for _, environment := range recorded {
@@ -181,7 +181,7 @@ func (g *Server) FollowEnvironmentRows(ctx context.Context, rows *recordstore.St
 	}
 }
 
-// observedEnvironment names the Sandbox an Environment Runtime Pod is labelled with; a Pod without the label concerns
+// observedEnvironment names the Environment an Environment Runtime Pod is labelled with; a Pod without the label concerns
 // none.
 func observedEnvironment(obj any) (string, bool) {
 	if tombstone, ok := obj.(toolscache.DeletedFinalStateUnknown); ok {
@@ -201,7 +201,7 @@ func (g *Server) observeRuntime(ctx context.Context, destination forwarding.Dest
 	if err != nil {
 		return err
 	}
-	conn, err := grpc.NewClient(destination.Target, observability.GRPCClientOptions(creds,
+	conn, err := grpc.NewClient(destination.Target, grpctracing.ClientOptions(creds,
 		grpc.WithNoProxy(),
 		grpc.WithDisableRetry(),
 	)...)
@@ -226,9 +226,9 @@ func (g *Server) observeRuntime(ctx context.Context, destination forwarding.Dest
 			connection = c
 			g.connections.accept(c)
 			span := trace.SpanFromContext(watchCtx)
-			span.SetAttributes(attribute.String("sandbox.name", destination.Identity.Name), attribute.String("sandbox.uid", destination.Identity.Uid))
+			span.SetAttributes(attribute.String("environment.name", destination.Identity.Name), attribute.String("environment.uid", destination.Identity.Uid))
 			span.AddEvent("runner.control.ready", trace.WithAttributes(
-				attribute.String("sandbox.incarnation_uid", destination.PodUID),
+				attribute.String("environment.incarnation_uid", destination.PodUID),
 				attribute.String("runtime.boot_id", c.BootID),
 			))
 		}

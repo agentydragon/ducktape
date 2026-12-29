@@ -196,13 +196,13 @@ func TestRuntimeProxyAuthenticatesCallerAndEnvironmentIdentity(t *testing.T) {
 		}
 	}
 	if got := runtime.calls.Load(); got != 2 {
-		t.Fatalf("malformed Sandbox identity reached Runtime, got %d total calls", got)
+		t.Fatalf("malformed Environment identity reached Runtime, got %d total calls", got)
 	}
 
 	headers.Set(environmentruntimeclient.EnvironmentUIDMetadataKey, "replaced-environment-uid")
 	staleContext := metadata.NewOutgoingContext(caller, headers)
 	if _, err := client.GetStatus(staleContext, &sessionpb.GetStatusRequest{}); status.Code(err) != codes.NotFound {
-		t.Fatalf("proxy accepted a stale Sandbox UID: %v", err)
+		t.Fatalf("proxy accepted a stale Environment UID: %v", err)
 	}
 
 	commands := []struct {
@@ -262,7 +262,7 @@ func TestRuntimeProxyAuthenticatesCallerAndEnvironmentIdentity(t *testing.T) {
 
 	// The controller can still seal a live Runtime while a held suspend is visible in the
 	// Server's cache. Other proxy methods remain unavailable in that phase.
-	// The fixture controller withdraws the assignment when it suspends the Sandbox.
+	// The fixture controller withdraws the assignment when it suspends the Environment.
 	applyAssignments(t, observer)
 	if _, err := fencedWatch.Recv(); status.Code(err) != codes.Unavailable {
 		t.Fatalf("withdrawn HarnessHost watch = %v, want Unavailable", err)

@@ -7,12 +7,11 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
-
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
+	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
-	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/backoff"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
 )
@@ -219,11 +218,11 @@ type State struct {
 	runner  *transaction.Runner
 	// freshness is how long a validation or a subject refresh stays good.
 	freshness    time.Duration
-	mergeability protosettings.Backoff
+	mergeability backoff.Backoff
 	publication  publication.Adapter
 }
 
-func New(db *sql.DB, runner *transaction.Runner, freshness time.Duration, mergeability protosettings.Backoff, publication publication.Adapter) *State {
+func New(db *sql.DB, runner *transaction.Runner, freshness time.Duration, mergeability backoff.Backoff, publication publication.Adapter) *State {
 	return &State{db: db, queries: sqlcdb.New(db), runner: runner, freshness: freshness, mergeability: mergeability, publication: publication}
 }
 
@@ -471,7 +470,7 @@ func fenceRefreshLease(ctx context.Context, tx transaction.Tx, refresh RefreshLe
 // Fail records a failed refresh and releases the lease, and returns when the row may be refreshed again: retry's
 // delay for how long it has failed this way. An access row stops being valid. It fails with *RefreshDeferredError,
 // recording nothing, if the lease no longer holds.
-func (g *State) Fail(ctx context.Context, lease RefreshLease, kind model.SourceFailureKind, message string, retry protosettings.Backoff) (time.Time, error) {
+func (g *State) Fail(ctx context.Context, lease RefreshLease, kind model.SourceFailureKind, message string, retry backoff.Backoff) (time.Time, error) {
 	var next time.Time
 	err := g.runner.RunNamed(ctx, transaction.OperationRefreshComplete, func(tx transaction.Tx) error {
 		if err := Lock(ctx, tx); err != nil {

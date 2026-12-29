@@ -1,4 +1,4 @@
-"""The Sandbox fixture takes its execution Identity, and that Identity's UID, from PolicyService."""
+"""The Environment fixture takes its execution Identity, and that Identity's UID, from PolicyService."""
 
 from collections.abc import AsyncIterator
 
@@ -19,12 +19,12 @@ async def api_server() -> AsyncIterator[KubernetesApiServer]:
 async def test_execution_identity_is_served(
     api_server: KubernetesApiServer, policy_controllers: PolicyControllers
 ) -> None:
-    async with environment_cluster(api_server, policy_controllers) as sandbox:
-        served = await (await policy_controllers.serving(sandbox.namespace)).get_identity(
-            sandbox.execution_identity_name
+    async with environment_cluster(api_server, policy_controllers) as environment:
+        served = await (await policy_controllers.serving(environment.namespace)).get_identity(
+            environment.execution_identity_name
         )
         assert served is not None
-        assert served.identity.uid == sandbox.execution_identity_uid != ""
+        assert served.identity.uid == environment.execution_identity_uid != ""
 
 
 if __name__ == "__main__":

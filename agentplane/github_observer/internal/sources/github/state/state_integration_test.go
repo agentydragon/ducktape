@@ -11,12 +11,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
-	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-
+	"github.com/agentydragon/ducktape/agentplane/protosettings/backoff"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
-
-	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 
 func TestRefreshOfASharedRowIsSingleFlight(t *testing.T) {
@@ -70,14 +68,14 @@ func TestExpiredLeaseIsTakenOverAndTheOldHolderRecordsNothing(t *testing.T) {
 
 	lease := statetest.Acquire(t, g.state, key)
 	statetest.RequireDeferred(t, g.state.CompleteAccess(t.Context(), *old, nil))
-	_, err := g.state.Fail(t.Context(), *old, model.FailureUnavailable, "stale failure", protosettings.Fixed(time.Minute))
+	_, err := g.state.Fail(t.Context(), *old, model.FailureUnavailable, "stale failure", backoff.Fixed(time.Minute))
 	statetest.RequireDeferred(t, err)
 	if status := g.status(t, subject); status.Access[0].Failure != nil || status.Access[0].CurrentlyValid {
 		t.Errorf("the replaced holder changed the grant: %+v", status.Access[0])
 	}
 
 	// A failure is shared: its backoff holds every worker off, and it is one episode for as long as its kind lasts.
-	until, err := g.state.Fail(t.Context(), *lease, model.FailureRateLimited, "limited", protosettings.Fixed(2*time.Minute))
+	until, err := g.state.Fail(t.Context(), *lease, model.FailureRateLimited, "limited", backoff.Fixed(2*time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +89,7 @@ func TestExpiredLeaseIsTakenOverAndTheOldHolderRecordsNothing(t *testing.T) {
 
 	postgres.Exec(t, g.db, `UPDATE github_repository_access SET next_attempt = now() WHERE app_id = $1`, g.app)
 	lease = statetest.Acquire(t, g.state, key)
-	if _, err := g.state.Fail(t.Context(), *lease, model.FailureRateLimited, "still limited", protosettings.Fixed(2*time.Minute)); err != nil {
+	if _, err := g.state.Fail(t.Context(), *lease, model.FailureRateLimited, "still limited", backoff.Fixed(2*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	again := g.status(t, subject).Access[0]
@@ -100,7 +98,7 @@ func TestExpiredLeaseIsTakenOverAndTheOldHolderRecordsNothing(t *testing.T) {
 	}
 	postgres.Exec(t, g.db, `UPDATE github_repository_access SET next_attempt = now() WHERE app_id = $1`, g.app)
 	lease = statetest.Acquire(t, g.state, key)
-	if _, err := g.state.Fail(t.Context(), *lease, model.FailureUnavailable, "now unavailable", protosettings.Fixed(2*time.Minute)); err != nil {
+	if _, err := g.state.Fail(t.Context(), *lease, model.FailureUnavailable, "now unavailable", backoff.Fixed(2*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	if other := g.status(t, subject).Access[0]; other.Failure.Kind != model.FailureUnavailable || !other.Failure.Since.After(initial.Failure.Since) {
@@ -257,7 +255,7 @@ func TestRefreshBackoffSkipsTheLeaseWrite(t *testing.T) {
 	if deferred := requireDeferredAcquire(t, g, key); !deferred.Until.Equal(lease.Expiry()) {
 		t.Fatalf("deferred until %v, want the live lease's end %v", deferred.Until, lease.Expiry())
 	}
-	until, err := g.state.Fail(ctx, *lease, model.FailureUnavailable, "retry later", protosettings.Fixed(time.Minute))
+	until, err := g.state.Fail(ctx, *lease, model.FailureUnavailable, "retry later", backoff.Fixed(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +384,7 @@ func TestStatusReportsOnlyTheBoundRepositoryAccess(t *testing.T) {
 
 	// A subject's failure is projected with when it will be tried again, and ends with the next success.
 	subjectLease := statetest.Acquire(t, g.state, subject)
-	until, err := g.state.Fail(t.Context(), *subjectLease, model.FailureAccessDenied, "denied", protosettings.Fixed(time.Minute))
+	until, err := g.state.Fail(t.Context(), *subjectLease, model.FailureAccessDenied, "denied", backoff.Fixed(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -505,7 +503,7 @@ func TestAPIWaitFollowsLeaseTakeoverAndBudgetScope(t *testing.T) {
 	checkWait(next, g.installation, true)
 }
 
-var testAPIRetry = protosettings.Backoff{Initial: 5 * time.Second, Max: time.Minute, Multiplier: 2, Jitter: 0.5, MaxAttempts: math.MaxInt}
+var testAPIRetry = backoff.Backoff{Initial: 5 * time.Second, Max: time.Minute, Multiplier: 2, Jitter: 0.5, MaxAttempts: math.MaxInt}
 
 func TestBudgetDenialsRetrySpreadOutGrowAndResetOnAdmission(t *testing.T) {
 	g := newFixture(t)

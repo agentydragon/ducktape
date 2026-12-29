@@ -17,7 +17,7 @@ go_library(
         "//agentplane/grpc/streaming",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
-        "//agentplane/observability",
+        "//agentplane/observability/grpctracing",
         "//agentplane/proto:delegation_go_proto",
         "//agentplane/proto:identity_go_proto",
         "@com_github_sethvargo_go_retry//:go-retry",

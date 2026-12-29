@@ -194,6 +194,9 @@ class AgentplaneFixture:
             [session_id, activity],
         )
 
+    async def seed_read_thread(self) -> None:
+        await self.page.evaluate("() => window.agentplaneVisual.seedReadThread()")
+
     async def other_thread_reply(self, body: str) -> None:
         await self.page.evaluate("body => window.agentplaneVisual.otherThreadReply(body)", body)
 

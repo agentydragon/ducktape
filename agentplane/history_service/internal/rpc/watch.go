@@ -2,13 +2,14 @@ package rpc
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/projection"
-	"github.com/agentydragon/ducktape/agentplane/history_service/internal/reads"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
+	"github.com/lib/pq"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -18,9 +19,11 @@ import (
 
 type watchStream = grpc.ServerStreamingServer[historypb.WatchSessionSummariesResponse]
 
+var errWatchLeaseExpired = errors.New("summary watch lease expired")
+
 // WatchSessionSummaries opens with an upsert per selected summary, then caught_up, and then sends each change
-// and removal. It sends `reconnect_required` when the lease ends or the server drains while idle. If either
-// ends during a write, the handler returns without another send. A wakeup carries no data, only prompts a
+// and removal. It sends `reconnect_required` when the lease ends or the server drains while idle or reading.
+// If either ends during a write, the handler returns without another send. A wakeup carries no data, only prompts a
 // reread of the selected rows; the watch fails UNAVAILABLE while the listener is disconnected, since it would
 // miss them.
 func (s *Service) WatchSessionSummaries(request *historypb.WatchSessionSummariesRequest, stream watchStream) error {
@@ -38,7 +41,7 @@ func (s *Service) WatchSessionSummaries(request *historypb.WatchSessionSummaries
 	if err != nil {
 		return failure(ctx, err)
 	}
-	leased, endLease := context.WithTimeout(ctx, s.lease)
+	leased, endLease := context.WithTimeoutCause(ctx, s.lease, errWatchLeaseExpired)
 	defer endLease()
 	defer context.AfterFunc(s.draining, endLease)()
 	// Subscribed before the first read, so nothing committed after it goes unsent. Recording a Session
@@ -48,21 +51,48 @@ func (s *Service) WatchSessionSummaries(request *historypb.WatchSessionSummaries
 		return failure(ctx, err)
 	}
 	defer unsubscribe()
+	query := &historypb.BatchGetSessionSummariesRequest{SessionIds: selected.GetSessionIds()}
 	var previous map[string]*historypb.SessionSummary
-	for {
-		if previous, err = s.sendSelectedSummaries(leased, stream, reader, selected, fields, previous); err != nil {
+	for leased.Err() == nil {
+		if !s.wakeups.Connected() {
+			return status.Error(codes.Unavailable, "summary change listener is disconnected")
+		}
+		readCtx, cancel := context.WithTimeout(leased, s.requestTimeout)
+		result, err := reader.BatchGetSessionSummaries(readCtx, query)
+		// Capture the cause before cancel marks a live read canceled. The read's own
+		// deadline is a failure, even if the lease expires while PostgreSQL unwinds.
+		cause := context.Cause(readCtx)
+		cancel()
+		if err != nil {
+			if (cause == errWatchLeaseExpired || cause == context.Canceled) && canceledRead(err) {
+				break
+			}
+			return failure(ctx, err)
+		}
+		if leased.Err() != nil {
+			break
+		}
+		previous, err = s.sendSelectedSummaries(leased, stream, result.GetSummaries(), fields, previous)
+		if err != nil {
+			// A timed-out Send may still be in flight. Never follow it with another write.
 			return err
 		}
 		select {
 		case <-changed:
 		case <-leased.Done():
-			if ctx.Err() != nil {
-				return status.FromContextError(ctx.Err()).Err()
-			}
-			// The lease ended or the server is draining; the caller connects again with fresh authorization.
-			return s.send(ctx, stream, &historypb.WatchSessionSummariesResponse{Observation: &historypb.WatchSessionSummariesResponse_ReconnectRequired{ReconnectRequired: &emptypb.Empty{}}})
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return status.FromContextError(err).Err()
+	}
+	return s.send(ctx, stream, &historypb.WatchSessionSummariesResponse{Observation: &historypb.WatchSessionSummariesResponse_ReconnectRequired{ReconnectRequired: &emptypb.Empty{}}})
+}
+
+// A query interrupted by its context can surface through database/sql or through lib/pq.
+func canceledRead(err error) bool {
+	var pgErr *pq.Error
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+		(errors.As(err, &pgErr) && pgErr.Code == "57014")
 }
 
 // send writes within the request timeout: a caller that stops reading would otherwise hold the stream open
@@ -81,23 +111,13 @@ func sendWithin[Response any](ctx context.Context, stream interface{ Send(*Respo
 func (s *Service) sendSelectedSummaries(
 	ctx context.Context,
 	stream watchStream,
-	reader *reads.Reader,
-	request *historypb.SelectedSessionSummaries,
+	rows []*historypb.SessionSummary,
 	fields summaryFields,
 	previous map[string]*historypb.SessionSummary,
 ) (map[string]*historypb.SessionSummary, error) {
-	if !s.wakeups.Connected() {
-		return nil, status.Error(codes.Unavailable, "summary change listener is disconnected")
-	}
-	readCtx, cancel := context.WithTimeout(ctx, s.requestTimeout)
-	result, err := reader.BatchGetSessionSummaries(readCtx, &historypb.BatchGetSessionSummariesRequest{SessionIds: request.GetSessionIds()})
-	cancel()
-	if err != nil {
-		return nil, failure(stream.Context(), err)
-	}
 	// Rows are compared and sent as reduced to the requested fields, so a change outside them sends nothing.
-	next := make(map[string]*historypb.SessionSummary, len(result.GetSummaries()))
-	for _, row := range result.GetSummaries() {
+	next := make(map[string]*historypb.SessionSummary, len(rows))
+	for _, row := range rows {
 		next[row.GetSessionId()] = fields.apply(row)
 	}
 	for id, row := range next {

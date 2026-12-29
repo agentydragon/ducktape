@@ -19,6 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/argumentschema"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"google.golang.org/protobuf/types/known/structpb"
 )
@@ -44,7 +45,7 @@ type ActionDefinition struct {
 	// InputSchemaValidation is the established status of the tool-schema check; nil means unknown.
 	InputSchemaValidation *action_servicepb.InputSchemaValidation
 	// Arguments is InputSchema compiled once, shared by every check of this Action.
-	Arguments *CompiledSchema
+	Arguments *argumentschema.Schema
 	// RPCMethod pins the reflected target independently of its Action alias.
 	RPCMethod string
 	// ValidateRPC checks the reflected wire type and rules JSON Schema cannot express.
@@ -343,7 +344,7 @@ func hiddenAction(hidden map[string]struct{}, canonical string, definition Actio
 // them against config.proto first; New adds what the schema can't state.
 //
 // Its errors name keys and fields, never a value: an MCP server's configuration can hold a credential.
-// patternBudget bounds each Action input schema's regex matches, as CompileSchema takes it.
+// patternBudget bounds each Action input schema's regex matches, as argumentschema.Compile takes it.
 func New(
 	groups map[string]*actionconfig.ActionGroup, profiles map[string]*actionconfig.ExecutionProfile,
 	patternBudget time.Duration,

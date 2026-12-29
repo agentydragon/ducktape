@@ -19,7 +19,7 @@ func TestRuntimeExecutionServiceConfigCarriesResolvedReadiness(t *testing.T) {
 	want := backend.Readiness{Timeout: 725 * time.Millisecond, ProbeTimeout: 55 * time.Millisecond, ProbeInterval: 130 * time.Millisecond}
 	config := Config{
 		StateDir: "/state", Supervision: "pid1",
-		Launch:             &envconfig.Launch{Sandbox: &envconfig.Sandbox{ControlUri: proto.String("spiffe://agentplane/test-namespace/test-sandbox/credential-id"), Name: proto.String("test-sandbox"), Uid: proto.String("test-sandbox-uid")}},
+		Launch:             &envconfig.Launch{Environment: &envconfig.EnvironmentIdentity{ControlUri: proto.String("spiffe://agentplane/test-namespace/test-environment/credential-id"), Name: proto.String("test-environment"), Uid: proto.String("test-environment-uid")}},
 		HarnessEnvironment: map[string]string{"PATH": "/usr/bin"},
 		ExecutionBackend: &backend.Config{
 			Owner: backend.OwnerCompanion, Placement: backend.PlacementDirect,
@@ -115,7 +115,7 @@ func TestFencedExecutionBackendLossLogsCauseAndRemainsRecoverable(t *testing.T) 
 	const lossReason = "execution backend lost\nexecution backend exited: code=137"
 	backendLoss := errors.Join(service.ErrFencedBackendLoss, errors.New(lossReason))
 	config := service.Config{
-		EnvironmentUID: "test-sandbox-uid",
+		EnvironmentUID: "test-environment-uid",
 		IncarnationUID: "test-incarnation", Owner: backend.OwnerSystemd, Placement: backend.PlacementDirect,
 	}
 	handle := newExecutionServiceHandle(config, func(context.Context, service.Config, func(executorpb.ExecutorServer, context.Context)) error {
@@ -132,7 +132,7 @@ func TestFencedExecutionBackendLossLogsCauseAndRemainsRecoverable(t *testing.T) 
 	}
 	fields := entries[0].ContextMap()
 	for key, want := range map[string]string{
-		"sandbox_uid":     "test-sandbox-uid",
+		"sandbox_uid":     "test-environment-uid",
 		"incarnation_uid": "test-incarnation",
 		"backend":         "systemd",
 		"loss_reason":     backendLoss.Error(),

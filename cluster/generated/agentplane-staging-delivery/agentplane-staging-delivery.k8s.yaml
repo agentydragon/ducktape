@@ -640,28 +640,11 @@ data:
                 - basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
                 - basalt/oai-chat/mistral-5-nano-mxfp4-1m
                 - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
-        templates:
-          environment-tools:
-            workspace_root: /state/workspaces
-            workspace_provenance: DEPLOYMENT_CONFIG
-            workspace_root_enforced: true
-            creates_missing_cwd: true
-          environment-tools-ssd:
-            workspace_root: /state/workspaces
-            workspace_provenance: DEPLOYMENT_CONFIG
-            workspace_root_enforced: true
-            creates_missing_cwd: true
-          environment-vm:
-            workspace_root: /state/workspaces
-            workspace_provenance: DEPLOYMENT_CONFIG
-            workspace_root_enforced: true
-            creates_missing_cwd: true
         typed_specs:
           workspace_root: /state/workspaces
           workspace_provenance: DEPLOYMENT_CONFIG
           workspace_root_enforced: true
           creates_missing_cwd: true
-      independent_volume_defaults: true
       template_writers:
         - spiffe://agentplane/crossplane-provider-agentplane
       sandbox_ownership_duration: 120s
@@ -748,6 +731,8 @@ data:
         - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/ReadMailbox
         - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetMailboxStatus
         - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/AcknowledgeMailbox
+        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/AppendMailboxMessage
+        - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetMailboxMessage
         - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/CreateSubscription
         - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/ListSubscriptions
         - /agentplane.runner_gateway.dispatcher.SessionDispatcherService/GetSubscription

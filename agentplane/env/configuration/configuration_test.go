@@ -37,7 +37,7 @@ func configurationFixture(t *testing.T) (map[string]any, string, string) {
 	directory := t.TempDir()
 	configPath, launchPath := filepath.Join(directory, "environment-runtime.json"), filepath.Join(directory, "launch.pb")
 	writeLaunchFixture(t, launchPath, &envconfig.Launch{
-		Sandbox: &envconfig.Sandbox{ControlUri: proto.String("spiffe://agentplane/test/sandbox/current"), Name: proto.String("sandbox"), Uid: proto.String("sandbox-uid")},
+		Environment: &envconfig.EnvironmentIdentity{ControlUri: proto.String("spiffe://agentplane/test/environment/current"), Name: proto.String("environment"), Uid: proto.String("environment-uid")},
 	})
 	value := map[string]any{
 		"environment": map[string]any{"supervision": "pid1"},
@@ -419,7 +419,7 @@ func TestConfigurationComposesBothIsolationModesWithoutSessionState(t *testing.T
 			if environment["TOOL_ROUTE"] != "http://tools.test" || config.Codex.Token != "provider-secret" {
 				t.Fatal("environment/provider configuration was not composed")
 			}
-			if config.PlatformInstructions != "Test guidance." || config.Launch.GetSandbox().GetUid() != "sandbox-uid" {
+			if config.PlatformInstructions != "Test guidance." || config.Launch.GetEnvironment().GetUid() != "environment-uid" {
 				t.Fatalf("launch = %+v", config.Launch)
 			}
 			if config.SessionReconcileConcurrency != DefaultSessionReconcileConcurrency {
@@ -759,10 +759,10 @@ func TestConfigurationRequiresEnvironmentUID(t *testing.T) {
 	value, path, launchPath := configurationFixture(t)
 	writeJSONFixture(t, path, value)
 	writeLaunchFixture(t, launchPath, &envconfig.Launch{
-		Sandbox: &envconfig.Sandbox{ControlUri: proto.String("spiffe://agentplane/test/sandbox/current"), Name: proto.String("sandbox")},
+		Environment: &envconfig.EnvironmentIdentity{ControlUri: proto.String("spiffe://agentplane/test/environment/current"), Name: proto.String("environment")},
 	})
 	if _, _, _, err := load(path, launchPath); err == nil {
-		t.Fatal("accepted a launch without a Sandbox UID")
+		t.Fatal("accepted a launch without an Environment UID")
 	}
 }
 
@@ -782,7 +782,7 @@ func TestConfigurationDiscardsRetiredLaunchScript(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if config.Launch.GetSandbox().GetUid() != "sandbox-uid" || len(config.Launch.ProtoReflect().GetUnknown()) != 0 {
+	if config.Launch.GetEnvironment().GetUid() != "environment-uid" || len(config.Launch.ProtoReflect().GetUnknown()) != 0 {
 		t.Fatalf("loaded launch = %v", config.Launch)
 	}
 }
@@ -1036,10 +1036,28 @@ func TestConfigurationReadsUnquoted64BitIntegers(t *testing.T) {
 	}
 }
 
+func TestLaunchReadsExistingControllerIdentity(t *testing.T) {
+	// Launch field 1 from before the rename: name (2), UID (3), control URI (4).
+	const uri = "spiffe://agentplane/test/worker/current"
+	const payload = "\x0a\x36\x12\x06worker\x1a\x03uid\x22\x27" + uri
+	path := filepath.Join(t.TempDir(), "launch.pb")
+	if err := os.WriteFile(path, []byte(payload), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var launch envconfig.Launch
+	if err := loadLaunch(path, &launch); err != nil {
+		t.Fatal(err)
+	}
+	got := launch.GetEnvironment()
+	if got.GetName() != "worker" || got.GetUid() != "uid" || got.GetControlUri() != uri {
+		t.Fatalf("decoded identity: %v", got)
+	}
+}
+
 func TestLaunchRequiresBinaryPayload(t *testing.T) {
 	_, _, binary := configurationFixture(t)
 	launch := new(envconfig.Launch)
-	if err := loadLaunch(binary, launch); err != nil || launch.GetSandbox().GetUid() != "sandbox-uid" {
+	if err := loadLaunch(binary, launch); err != nil || launch.GetEnvironment().GetUid() != "environment-uid" {
 		t.Fatalf("binary launch: %v %v", launch, err)
 	}
 	legacy := strings.TrimSuffix(binary, ".pb") + ".json"
@@ -1063,7 +1081,7 @@ func TestLaunchRequiresBinaryPayload(t *testing.T) {
 
 func TestLaunchRequiresControlURI(t *testing.T) {
 	_, _, path := configurationFixture(t)
-	const uri = "spiffe://agentplane/test/sandbox/current"
+	const uri = "spiffe://agentplane/test/environment/current"
 	for _, tc := range []struct {
 		name    string
 		pin     *string
@@ -1074,16 +1092,16 @@ func TestLaunchRequiresControlURI(t *testing.T) {
 		{name: "empty", pin: proto.String("")},
 		{name: "malformed", pin: proto.String("spiffe://agentplane/sessions")},
 		{name: "wrong name", pin: proto.String("spiffe://agentplane/test/other/current")},
-		// Retired Sandbox field 1 encoded the registration namespace.
+		// Retired Environment field 1 encoded the registration namespace.
 		{name: "namespace only", unknown: []byte("\x0a\x04test")},
 		{name: "redundant namespace", pin: proto.String(uri), unknown: []byte("\x0a\x04test")},
 		{name: "conflicting namespace", pin: proto.String(uri), unknown: []byte("\x0a\x05other")},
 		{name: "future field", pin: proto.String(uri), unknown: []byte("\x2a\x01x"), want: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			sandbox := &envconfig.Sandbox{Name: proto.String("sandbox"), Uid: proto.String("uid"), ControlUri: tc.pin}
-			sandbox.ProtoReflect().SetUnknown(tc.unknown)
-			writeLaunchFixture(t, path, &envconfig.Launch{Sandbox: sandbox})
+			environment := &envconfig.EnvironmentIdentity{Name: proto.String("environment"), Uid: proto.String("uid"), ControlUri: tc.pin}
+			environment.ProtoReflect().SetUnknown(tc.unknown)
+			writeLaunchFixture(t, path, &envconfig.Launch{Environment: environment})
 			var launch envconfig.Launch
 			if err := loadLaunch(path, &launch); (err == nil) != tc.want {
 				t.Fatalf("loadLaunch() = %v, want success %t", err, tc.want)
@@ -1106,7 +1124,7 @@ func TestLaunchPinsControlCredential(t *testing.T) {
 		{"non-workload", "spiffe://agentplane/sessions", "spiffe://agentplane/sessions", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			launch := &envconfig.Sandbox{Name: proto.String("runner"), Uid: proto.String("uid"), ControlUri: proto.String(tc.pin)}
+			launch := &envconfig.EnvironmentIdentity{Name: proto.String("runner"), Uid: proto.String("uid"), ControlUri: proto.String(tc.pin)}
 			if err := ValidateControlURI(launch, tc.actual); (err == nil) != tc.want {
 				t.Fatalf("ValidateControlURI() = %v, want success %t", err, tc.want)
 			}

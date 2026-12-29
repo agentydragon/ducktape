@@ -1,6 +1,6 @@
-# Sandbox storage layouts
+# Environment storage layouts
 
-A Sandbox owns its retained data independently of its current Pod or VM. Ownership does not make
+An Environment can retain data across Pod or VM replacements. Ownership does not make
 the contents portable: a directory tree, a disk image file, and a filesystem on a block device
 require different attachments. Changing the workload kind must preserve both the runner's native
 state and the workspace, or refuse the change before starting an incompatible workload.
@@ -10,8 +10,10 @@ state and the workspace, or refuse the change before starting an incompatible wo
 `stateVolume` holds runner journals, native harness persistence and the Session records a
 successor Environment needs; a HarnessStore Volume can fill it and move between Environments.
 `workspaceVolume` holds the agent's working files independently
-of that state. The Sandbox owns each of these PVCs that it created; stopping or replacing an
-incarnation never deletes them. Deleting the Sandbox removes its owned PVCs after quiesce.
+of that state. The Environment spec names independent Volumes by `workspace.volume_uid`
+and `harness_store_uid`. Teardown releases these Volumes for reuse. For template-based
+Environments with their own PVCs, stopping or replacing an incarnation preserves those PVCs.
+Deleting the Environment removes its owned PVCs after quiesce.
 
 `workspaceVolume.layout` declares the contents, separately from the claim's StorageClass and
 `volumeMode`:
@@ -33,7 +35,7 @@ also needs suitable guest configuration before activation.
 
 The state volume requires an explicit `layout: {type: DirectoryTree}` on a
 `Filesystem` claim: a Pod mounts the PVC directly and a VM mounts it through virtiofs at `/state`. The controller records the layout on each
-PVC and pins its name, UID and layout in `Sandbox.status.volumes.state` before attaching
+PVC and pins its name, UID and layout in the Environment record before attaching
 it.
 
 A foreign or deleting PVC, a non-filesystem claim, a missing or invalid creation record, or a
@@ -144,7 +146,7 @@ capacity-enforcing storage available across the cluster is independent of choosi
 The replicated Piraeus class permits attachments within its configured OVH zone. Both state
 and workspace must use portable storage for the VM to move; raw block mode alone does not
 remove node affinity. The deployed VM layout and basic live acceptance are documented in
-[VM Sandboxes](vm_environments.md#fresh-vm-trial-readiness).
+[VM Environments](vm_environments.md#fresh-vm-trial-readiness).
 
 ## Retained volume identity
 
@@ -175,11 +177,11 @@ merely because the desired layout changes.
 
 Conversion is an accepted option for much later, tracked separately.
 It does not gate workspace ownership or template rollout; incompatible changes are rejected until
-a converter exists. A fresh Sandbox can use new matching claims without converting an existing
-Sandbox's data. Resetting an existing Sandbox requires the operator to accept its exact data loss;
+a converter exists. A fresh Environment can use new matching claims without converting an existing
+Environment's data. Resetting an existing Environment requires the operator to accept its exact data loss;
 the controller never deletes mismatched retained data automatically. A future conversion must:
 
-- Require a suspended Sandbox, with every old writer terminated before mounting either volume.
+- Require a suspended Environment, with every old writer terminated before mounting either volume.
 - Allocate a destination with an explicit layout, preserving files, ownership, permissions, links
   and any filesystem metadata the source data needs.
 - Verify the copied data and the destination's native mount before switching the recorded binding.

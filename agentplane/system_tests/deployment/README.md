@@ -135,7 +135,7 @@ generates (`oidc.static_ed25519_keys`); the test process signs the token
 [`suite_recipe.py`](../suites/suite_recipe.py) selects the runtime, model backend and services for each
 fixture manifest, and [`suite_deployment.py`](suite_deployment.py) builds it. Native recovery adds the
 central sampler and a bound test caller. History outage adds the central sampler, App and MCP edge.
-The recipes use typed component APIs for the SVID command-box template and VM templates, guest
+The recipes use typed component APIs for the SVID command-box template and VM setup, guest
 ConfigMaps and boot firmware. The shared finalizer synthesizes the charts, applies bare-k3s edits and
 derives runtime metadata from the environment and constructed services. One multi-output Bazel action
 renders the manifests.
@@ -299,7 +299,7 @@ The manual `test_vm_profile` variant adds a perf-capable guest root for native a
 startup profiling; its runtime opt-in, repeat commands, and artifact path are in the
 [native startup profile note](../../debug/vm_startup_latency/2026_10_31_vm_native_startup_profile.md).
 
-The template boots the [test guest](../vm/guest/BUILD.bazel) instead of production's NixOS image, which sits
+The VM setup boots the [test guest](../vm/guest/BUILD.bazel) instead of production's NixOS image, which sits
 in a private registry and would boot for minutes without KVM: a Debian cloud kernel that KubeVirt boots
 directly, a BusyBox initramfs that mounts an erofs root under a tmpfs overlay, and real systemd as
 PID 1. The guest installs the same runner service and resource slices as
@@ -350,8 +350,8 @@ session ID and reads successful output from a new process in it.
 Evidence goes to `test.outputs/vm-codex-oom.json`, alongside the guest console and scripted
 upstream requests.
 
-The `environment-vm-codex-oom` template adds `agentplane.cgroup-observer=1` to `environment-vm`'s
-guest configuration. The argument starts a root service that publishes read-only snapshots of
+The suite sets `AGENTPLANE_VM_CGROUP_OBSERVER`, which adds `agentplane.cgroup-observer=1` to the VM
+setup's kernel arguments. It starts a root service that publishes read-only snapshots of
 kernel counters and executor identity outside both execution slices. Tool processes retain
 production's UID and cgroup permissions.
 

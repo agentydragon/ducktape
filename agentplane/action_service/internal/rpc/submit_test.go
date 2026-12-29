@@ -48,7 +48,7 @@ func actionPolicy(policy *resourcepb.ActionPolicy) *resourcepb.Grant {
 }
 
 func exactActions(group string, names ...string) *resourcepb.Grant {
-	return actionPolicy(&resourcepb.ActionPolicy{Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, Actions: map[string]*structpb.ListValue{group: policyspec.ActionNames(names...)}})
+	return actionPolicy(&resourcepb.ActionPolicy{Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, Actions: policyspec.Actions(group, names...)})
 }
 
 // bind grants the caller the rules through one PolicySet and one PolicyBinding in the served API's policy namespace,
@@ -207,7 +207,7 @@ sessions:
 	callerRule := exactActions("sessions", "change", "single")
 	callerRule.GetAutoApprove().ExecutionProfileId = new("caller")
 	serviceRule := &resourcepb.Grant{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
-		Actions:            map[string]*structpb.ListValue{"sessions": policyspec.ActionNames("change")},
+		Actions:            policyspec.Actions("sessions", "change"),
 		ExecutionProfileId: new("service"),
 		Evaluator:          &resourcepb.ActionPolicy_ArgumentSchema{ArgumentSchema: policyspec.Object(`{"properties":{"target":{"const":"reviewed"}},"required":["target"]}`)},
 	}}}
@@ -314,7 +314,7 @@ func TestASubmissionAPolicyAllowsArrivesAllowedWithTheObjectsItWasDecidedOn(t *t
 func TestAPublicRepositoryPolicyAllowsOnlyWhatGitHubConfirmsPublic(t *testing.T) {
 	s := serve(t)
 	s.bind(t, actionPolicy(&resourcepb.ActionPolicy{
-		Evaluator: &resourcepb.ActionPolicy_GithubPublicRepository{GithubPublicRepository: &resourcepb.ActionPolicy_GitHubPublicRepository{}}, Actions: map[string]*structpb.ListValue{"test-github": policyspec.ActionNames("get_file_contents")},
+		Evaluator: &resourcepb.ActionPolicy_GithubPublicRepository{GithubPublicRepository: &resourcepb.ActionPolicy_GitHubPublicRepository{}}, Actions: policyspec.Actions("test-github", "get_file_contents"),
 	}))
 	submit := func(key, owner, repository string) *action_servicepb.ActionRequest {
 		t.Helper()
@@ -377,7 +377,7 @@ func TestUnvalidatedToolStillEnforcesArgumentPolicy(t *testing.T) {
 		t.Fatalf("unvalidated Action status = %v, %v", inspected, err)
 	}
 	s.bind(t, actionPolicy(&resourcepb.ActionPolicy{
-		Actions:   map[string]*structpb.ListValue{"test-broken": policyspec.ActionNames("test-action")},
+		Actions:   policyspec.Actions("test-broken", "test-action"),
 		Evaluator: &resourcepb.ActionPolicy_ArgumentSchema{ArgumentSchema: policyspec.Object(`{"type":"object","properties":{"safe":{"const":true}},"required":["safe"]}`)},
 	}))
 	denied := envelope(t, "test-unvalidated-denied", "test-broken", "test-action", map[string]any{"safe": false})
@@ -577,7 +577,7 @@ func TestPolicyEvaluationFailureStopsLaterAutoApproval(t *testing.T) {
 	const definitions = `{"test-group":{"title":"t","description":"d","executor":{"executor_kind":"EXECUTOR_KIND_MCP","description":"e"},"actions":{"test-action":{"description":"d","input_schema":{"type":"object"}}}}}`
 	s := serveWith(t, newCatalog(t, definitions))
 	s.bind(t, actionPolicy(&resourcepb.ActionPolicy{
-		Actions:   map[string]*structpb.ListValue{"test-group": policyspec.ActionNames("test-action")},
+		Actions:   policyspec.Actions("test-group", "test-action"),
 		Evaluator: &resourcepb.ActionPolicy_ArgumentSchema{ArgumentSchema: policyspec.Object(`{"properties":{"value":{"not":{"pattern":"^(?=a)(a+)+$"}}}}`)},
 	}), exactActions("test-group", "test-action"))
 	args := map[string]any{"value": strings.Repeat("a", 96) + "!"}

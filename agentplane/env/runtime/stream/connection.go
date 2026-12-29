@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/credentials"
@@ -19,7 +19,7 @@ func NewConnection(target string) (*grpc.ClientConn, error) {
 
 // NewSecureConnection opens a shared outbound gRPC connection with the supplied transport identity.
 func NewSecureConnection(target string, transport credentials.TransportCredentials) (*grpc.ClientConn, error) {
-	return grpc.NewClient(target, observability.GRPCClientOptions(transport,
+	return grpc.NewClient(target, grpctracing.ClientOptions(transport,
 		grpc.WithNoProxy(),
 		grpc.WithConnectParams(grpc.ConnectParams{
 			Backoff:           backoff.Config{BaseDelay: 500 * time.Millisecond, Multiplier: 2, Jitter: 0.2, MaxDelay: 30 * time.Second},

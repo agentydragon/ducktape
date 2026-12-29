@@ -616,7 +616,6 @@ py_library(
         ":platform_routes",
         ":sandbox_pod",
         ":telemetry",
-        ":template_storage",
         ":workload_routes",
         "//agentplane/controlplane/environments/runtimeconfig:model_catalog",
         "//agentplane/egress:platform_routes",
@@ -633,7 +632,6 @@ py_library(
         "//cluster/cdk8s:service_ref",
         "//cluster/cdk8s:settings_file",
         "//cluster/cdk8s/providers/cilium:network_policy",
-        "//cluster/cdk8s/providers/crossplane:environment_template",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
@@ -660,11 +658,9 @@ py_library(
     deps = [
         ":environment",
         ":guest_contract",
-        ":template_storage",
         "//cluster/cdk8s:config_format",
         "//cluster/cdk8s/gitlab:image_automation",
         "//cluster/cdk8s/kubevirt:virtual_machine",
-        "//cluster/cdk8s/providers/crossplane:environment_template",
         "//cluster/cdk8s/providers/kubevirt:virtualmachine",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
@@ -1036,7 +1032,6 @@ py_library(
         ":sandbox_pod",
         ":service_database",
         ":staging_config",
-        ":template_storage",
         ":workload_certificate_admission",
         ":workload_tls",
         "//agentplane:subjects",
@@ -1475,10 +1470,10 @@ py_test(
 )
 
 py_test(
-    name = "test_environment_templates",
+    name = "test_environment_pod",
     # Synth imports the agentplane services' Settings, and with them their runtime modules.
     size = "medium",
-    srcs = ["test_environment_templates.py"],
+    srcs = ["test_environment_pod.py"],
     data = ["@nodejs_linux_amd64//:bin/node"],
     env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
     deps = [
@@ -2010,15 +2005,6 @@ py_library(
         ":session_dispatcher",
         "//agentplane/net/peertls:config",
         "//cluster/cdk8s:service_ref",
-    ],
-)
-
-py_library(
-    name = "template_storage",
-    srcs = ["template_storage.py"],
-    deps = [
-        "//cluster/cdk8s/providers/crossplane:environment_template",
-        "@pypi//cdk8s_plus_34",
     ],
 )
 

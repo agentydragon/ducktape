@@ -6,7 +6,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/servicecmd",
     visibility = ["//agentplane:__subpackages__"],
     deps = [
-        "//agentplane/observability",
+        "//agentplane/observability/otelsetup",
         "//agentplane/postgres/migrate",
     ],
 )

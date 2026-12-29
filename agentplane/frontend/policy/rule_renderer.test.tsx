@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import { create } from "@bufbuild/protobuf";
-import { ListValueSchema, ValueSchema, type ListValue } from "@bufbuild/protobuf/wkt";
 import { MantineProvider, Stack } from "@mantine/core";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -45,17 +44,6 @@ async function unmount(container: HTMLDivElement, root: ReturnType<typeof create
   container.remove();
 }
 
-function actionNameLists(values: Record<string, string[]>): Record<string, ListValue> {
-  return Object.fromEntries(
-    Object.entries(values).map(([key, names]) => [
-      key,
-      create(ListValueSchema, {
-        values: names.map((value) => create(ValueSchema, { kind: { case: "stringValue", value } })),
-      }),
-    ])
-  );
-}
-
 it("shows structured fields first and the full known rule JSON on request", async () => {
   const { container, root } = await mountRules([
     create(GrantSchema, {
@@ -85,7 +73,7 @@ it("renders every supported rule family with its configured scope and restrictio
         case: "autoApprove",
         value: {
           evaluator: { case: "exactActions", value: {} },
-          actions: actionNameLists({ test_group: ["read", "write"] }),
+          actions: { test_group: { names: ["read", "write"] } },
         },
       },
     }),
@@ -95,7 +83,7 @@ it("renders every supported rule family with its configured scope and restrictio
         value: {
           evaluator: { case: "exactActions", value: {} },
           executionProfileId: "action_service",
-          actions: actionNameLists({ test_group: ["profiled_write"] }),
+          actions: { test_group: { names: ["profiled_write"] } },
         },
       },
     }),
@@ -107,7 +95,7 @@ it("renders every supported rule family with its configured scope and restrictio
             case: "argumentSchema",
             value: { type: "object", required: ["value"], properties: { value: { const: "test-value" } } },
           },
-          actions: actionNameLists({ test_group: ["write_value"] }),
+          actions: { test_group: { names: ["write_value"] } },
         },
       },
     }),
@@ -116,7 +104,7 @@ it("renders every supported rule family with its configured scope and restrictio
         case: "autoApprove",
         value: {
           evaluator: { case: "githubRepository", value: { owner: "test-owner", repository: "test-repo" } },
-          actions: actionNameLists({ test_github: ["search"] }),
+          actions: { test_github: { names: ["search"] } },
         },
       },
     }),
@@ -125,7 +113,7 @@ it("renders every supported rule family with its configured scope and restrictio
         case: "autoApprove",
         value: {
           evaluator: { case: "githubPublicRepository", value: {} },
-          actions: actionNameLists({ test_github: ["search"] }),
+          actions: { test_github: { names: ["search"] } },
         },
       },
     }),
@@ -135,9 +123,9 @@ it("renders every supported rule family with its configured scope and restrictio
         value: {
           evaluator: {
             case: "homeAssistantEntityControl",
-            value: { entitiesV2: { "light.test_room": { services: ["turn_on", "turn_off"] } } },
+            value: { entities: { "light.test_room": { services: ["turn_on", "turn_off"] } } },
           },
-          actionsV2: { test_home: { names: ["call_service"] } },
+          actions: { test_home: { names: ["call_service"] } },
         },
       },
     }),
@@ -244,7 +232,7 @@ it("includes the selected execution profile in the policy rule list title", () =
       value: {
         evaluator: { case: "exactActions", value: {} },
         executionProfileId: "action_service",
-        actions: actionNameLists({ test_group: ["profiled_write"] }),
+        actions: { test_group: { names: ["profiled_write"] } },
       },
     },
   });
@@ -265,7 +253,7 @@ it("uses JSON fallback for missing and unsupported Action policy schemas", async
   const { container, root } = await mountRules([
     create(GrantSchema, { permission: { case: "autoApprove", value: {} } }),
     create(GrantSchema, {
-      permission: { case: "autoApprove", value: { actions: actionNameLists({ test_group: ["inspect"] }) } },
+      permission: { case: "autoApprove", value: { actions: { test_group: { names: ["inspect"] } } } },
     }),
   ]);
   try {
@@ -295,7 +283,7 @@ it("labels common argument schema constraints and keeps other serialized keyword
               additionalProperties: false,
             },
           },
-          actions: actionNameLists({ test_jobs: ["rerun_failed_jobs"] }),
+          actions: { test_jobs: { names: ["rerun_failed_jobs"] } },
         },
       },
     }),

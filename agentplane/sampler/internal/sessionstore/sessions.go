@@ -49,48 +49,13 @@ func (s *Store) ResolveRetryIdentityName(ctx context.Context, request *harnessho
 	return retry, nil
 }
 
-// sameAdmission compares private copies. A retry across the writer cutover
-// may add or omit the old redundant owner pair. Never collapse two different
-// legacy scopes, unknown owner data or a malformed pair. Retained bytes and
-// History protection pins stay untouched.
-func sameAdmission(previous, admission *sessionconfig.Configuration) bool {
-	left, right := previous.GetExecutor(), admission.GetExecutor()
-	if !sessionplacement.ValidExecutorLegacy(left) || !sessionplacement.ValidExecutorLegacy(right) {
-		return false
-	}
-	if (left.Owner == nil) != (right.Owner == nil) {
-		legacy := left
-		if legacy.Owner == nil {
-			legacy = right
-		}
-		if len(legacy.Owner.ProtoReflect().GetUnknown()) != 0 {
-			return false
-		}
-		legacy.Owner = nil
-		legacy.Target.Namespace = ""
-	}
-	// A UID-only retry may omit a historical routing name. Never reconcile
-	// different supplied names, or discard any other executor metadata.
-	if left.Target.Name == "" || right.Target.Name == "" {
-		left.Target.Name, right.Target.Name = "", ""
-	}
-	for _, config := range []*sessionconfig.Configuration{previous, admission} {
-		p := config.GetSpec().GetPlacement()
-		if p.GetCentralSamplerV1() == nil || sessionplacement.TargetUID(p) != config.GetExecutor().GetTarget().GetUid() ||
-			!sessionplacement.SetTargetUID(p, config.GetExecutor().GetTarget().GetUid()) {
-			return false
-		}
-	}
-	return proto.Equal(previous, admission)
-}
-
 // NewConfiguration derives the durable executor binding from a HarnessHost request.
 // Only the first successful Executor OpenSession establishes the incarnation fence.
 func NewConfiguration(request *harnesshostpb.CreateSessionRequest) (*sessionconfig.Configuration, error) {
 	spec := proto.CloneOf(request.GetSpec())
 	p := spec.GetPlacement()
 	uid := sessionplacement.TargetUID(p)
-	if p.GetCentralSamplerV1() == nil || !sessionplacement.SetTargetUID(p, uid) {
+	if p.GetCentralSamplerV1() == nil || uid == "" {
 		return nil, protocol.ErrInvalid
 	}
 	return &sessionconfig.Configuration{
@@ -107,7 +72,7 @@ func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Config
 		return nil, protocol.ErrInvalid
 	}
 	executor := request.GetExecutor()
-	if !sessionplacement.ValidExecutorLegacy(executor) {
+	if !sessionplacement.ValidExecutor(executor) {
 		return nil, protocol.ErrInvalid
 	}
 	placement := request.GetSpec().GetPlacement()
@@ -144,7 +109,7 @@ func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Config
 			previous.ExpectedIncarnationUid = ""
 			admission := proto.CloneOf(request)
 			admission.ExpectedIncarnationUid = ""
-			if !sameAdmission(previous, admission) {
+			if !proto.Equal(previous, admission) {
 				return ErrConflict
 			}
 			existingAPI, err := q.ConversationAPI(ctx, existing.ConversationID)
@@ -287,10 +252,6 @@ func Describe(session *Session) (*sampleradminpb.SessionDescription, error) {
 	if spec == nil {
 		return nil, protocol.ErrInvalid
 	}
-	// Describe decodes its own copy. Expose the current wire shape without
-	// changing the immutable admission or its retained executor binding.
-	placement := spec.GetPlacement()
-	sessionplacement.SetTargetUID(placement, sessionplacement.TargetUID(placement))
 	spec.Model, spec.ReasoningEffort = session.Model, session.Effort
 	state := sessionpb.HarnessState_HARNESS_STATE_RUNNING
 	if session.Blocked || session.SetupState == sessionpb.SetupState_SETUP_STATE_RUNNING {

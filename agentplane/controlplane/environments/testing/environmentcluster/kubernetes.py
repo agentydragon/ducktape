@@ -1,4 +1,4 @@
-"""A controller-managed Sandbox and its envtest runner Pod."""
+"""A controller-managed Environment and its envtest runner Pod."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ class EnvironmentCluster(EnvironmentSite):
     policy_controller: PolicyController
     site: ControllerSite
     name: str
-    # The UIDs Environments gave the Sandbox and the API server its Pod.
+    # The UIDs Environments gave the Environment and the API server its Pod.
     uid: str
     pod_uid: str
     # The exact Policy Identity the runner's workload registration names.
@@ -91,12 +91,12 @@ async def environment_cluster(
     name: str = ENVIRONMENT,
     template: pb.CreateEnvironmentTemplateRequest | None = None,
 ) -> AsyncIterator[EnvironmentCluster]:
-    """A namespace of its own on `server` with one Ready, running Sandbox `name` and its runner Pod at 127.0.0.1.
+    """A namespace of its own on `server` with one Ready, running Environment `name` and its runner Pod at 127.0.0.1.
 
-    The namespace's Policy Controller, which `policy_controllers` starts, checks the Sandbox through the namespace's
+    The namespace's Policy Controller, which `policy_controllers` starts, checks the Environment through the namespace's
     EnvironmentService, and creates its execution Identity, so its UID is the one PolicyService assigned.
     """
-    namespace = f"sandboxes-{uuid4().hex[:8]}-test"
+    namespace = f"environments-{uuid4().hex[:8]}-test"
     core = k8s_client.CoreV1Api(server.api)
     await core.create_namespace(k8s_client.V1Namespace(metadata=k8s_client.V1ObjectMeta(name=namespace)))
     policy = await policy_controllers.serving(namespace, workload_registrations=True, observe_runtime=True)
@@ -104,7 +104,7 @@ async def environment_cluster(
     if template is not None:
         await site.service.CreateEnvironmentTemplate(template, timeout=10)
         site = replace(site, template=template.name)
-    identity = await policy.create_identity(f"{name}-identity", "Sandbox fixture execution Identity")
+    identity = await policy.create_identity(f"{name}-identity", "Environment fixture execution Identity")
     identity_name = identity.identity.name
     identity_uid = identity.identity.uid
     created = await site.create(name, identity_uid)

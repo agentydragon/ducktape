@@ -17,7 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcdeadline"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/observability/grpctracing"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/sethvargo/go-retry"
@@ -70,7 +70,7 @@ func Dial(ctx context.Context, target string, tls peertls.Config, rpcTimeout tim
 		_ = opened.Close()
 		return nil, fmt.Errorf("create Action Service credentials: %w", err)
 	}
-	connection, err := grpc.NewClient(target, observability.GRPCClientOptions(credentials,
+	connection, err := grpc.NewClient(target, grpctracing.ClientOptions(credentials,
 		grpc.WithChainUnaryInterceptor(rpcdeadline.UnaryTimeout(rpcTimeout)),
 		grpc.WithDisableRetry(),
 	)...)
@@ -165,6 +165,26 @@ func (s *Session) Submit(ctx context.Context, request *action_servicepb.SubmitAc
 	}
 	if !canonicaluuid.Valid(receipt.GetId()) {
 		return nil, errors.New("Action Service submitted a receipt with an invalid request ID")
+	}
+	return receipt, nil
+}
+
+// Get returns a single receipt for the bound Identity, even if a decision is pending.
+func (s *Session) Get(ctx context.Context, id string) (*action_servicepb.ActionRequest, error) {
+	if !canonicaluuid.Valid(id) {
+		return nil, errors.New("Action request ID must be a canonical UUID")
+	}
+	callCtx, err := s.delegatedContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	response, err := s.client.service.GetActionRequest(callCtx, &action_servicepb.GetActionRequestRequest{RequestId: id}, grpc.WaitForReady(true))
+	if err != nil {
+		return nil, err
+	}
+	receipt := response.GetActionRequest()
+	if receipt.GetId() != id {
+		return nil, errors.New("Action Service returned a receipt for a different request")
 	}
 	return receipt, nil
 }

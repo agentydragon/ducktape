@@ -625,7 +625,7 @@ func TestTheServiceAnswersActionPolicyFromItsPolicyIndexOverGRPC(t *testing.T) {
 		&policypb.PolicySet{
 			Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: "test-policy-set"},
 			Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
-				Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, Actions: map[string]*structpb.ListValue{"test-group": policyspec.ActionNames("test-action")},
+				Evaluator: &resourcepb.ActionPolicy_ExactActions{ExactActions: &resourcepb.ActionPolicy_ExactMatch{}}, Actions: policyspec.Actions("test-group", "test-action"),
 			}}}}},
 		},
 		&policypb.PolicyBinding{

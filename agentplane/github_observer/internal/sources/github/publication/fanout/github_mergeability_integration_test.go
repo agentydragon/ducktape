@@ -10,15 +10,14 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/observation"
-	"github.com/agentydragon/ducktape/agentplane/protosettings"
-	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/state/statetest"
 	githubtesting "github.com/agentydragon/ducktape/agentplane/github_observer/internal/sources/github/testing"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/backoff"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/subscriptions/github/model" // Distinguishes GitHub-owned types from common subscription model types.
 	"github.com/agentydragon/ducktape/agentplane/subscriptions/model"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 )
 
@@ -789,7 +788,7 @@ func TestBaseBranchPushPreservesPullRequestRefreshFailureBackoff(t *testing.T) {
 	})
 	g.forcePullRequestRefreshDue(t, sub)
 	lease := statetest.Acquire(t, g.state, sub.Subject)
-	retryAt, err := g.state.Fail(t.Context(), *lease, model.FailureRateLimited, "rate limited", protosettings.Fixed(time.Hour))
+	retryAt, err := g.state.Fail(t.Context(), *lease, model.FailureRateLimited, "rate limited", backoff.Fixed(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}

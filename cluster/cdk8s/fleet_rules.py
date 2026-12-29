@@ -27,6 +27,8 @@ _CLUSTERWIDE_KIND = "CiliumClusterwideNetworkPolicy"
 # projected sources), imagePullSecrets.
 _SECRET_REF_KEYS = {"secretKeyRef", "secretRef", "imagePullSecrets"}
 _CONFIG_MAP_REF_KEYS = {"configMapKeyRef", "configMapRef"}
+# Each Environment launch states these containers' resources.
+_LAUNCH_SIZED_CONTAINERS = {("ConfigMap/environment-pod-setup", "codex-executor")}
 _OUT_OF_SERVICE_TAINT = "node.kubernetes.io/out-of-service"
 
 
@@ -56,6 +58,8 @@ def _pod_hardening_violations(objects: list[dict[str, Any]]) -> Iterator[tuple[s
             seccomp = (container.get("securityContext") or {}).get("seccompProfile", {}).get("type") or pod_seccomp
             if seccomp != "RuntimeDefault":
                 yield name, f"{own}: seccomp profile is {seccomp!r}, not RuntimeDefault"
+            if (name, container["name"]) in _LAUNCH_SIZED_CONTAINERS:
+                continue
             resources = container.get("resources", {})
             for section, required in (("requests", {"cpu", "memory"}), ("limits", {"memory"})):
                 if missing := required - set(resources.get(section, {})):

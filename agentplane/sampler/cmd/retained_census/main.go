@@ -15,9 +15,9 @@ import (
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/agentydragon/ducktape/agentplane/sampler/cmd/retained_census/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -127,13 +127,18 @@ func classify(source, expected string, data []byte) string {
 		}
 		p = c.GetSpec().GetPlacement()
 		dest := c.GetExecutor()
-		expected = dest.GetTarget().GetUid()
+		target, owner := dest.GetTarget(), dest.GetOwner()
+		expected = target.GetUid()
+		// Only the census distinguishes historical addresses for operators.
 		switch {
-		case !sessionplacement.ValidExecutorLegacy(dest) || !canonicaluuid.Valid(expected):
+		case !canonicaluuid.Valid(expected):
 			executor = "invalid_executor/"
-		case dest.GetOwner() != nil:
+		case target.GetNamespace() != "" && target.GetName() != "" &&
+			owner.GetNamespace() == target.GetNamespace() && owner.GetName() == target.GetName():
 			executor = "namespace_owner/"
-		case dest.GetTarget().GetName() != "":
+		case owner != nil || target.GetNamespace() != "":
+			executor = "invalid_executor/"
+		case target.GetName() != "":
 			executor = "named_executor/"
 		default:
 			executor = "uid_executor/"
@@ -160,21 +165,52 @@ func classify(source, expected string, data []byte) string {
 	if p == nil {
 		return executor + "no_placement"
 	}
-	// TargetUID decodes reserved field 1 and rejects mixed or malformed targets.
-	uid := sessionplacement.TargetUID(p)
-	if !canonicaluuid.Valid(uid) {
-		return executor + "invalid_placement"
-	}
-	kind, field := "central/", p.GetCentralSamplerV1().GetExecutorEnvironmentUid()
+	// Classify retired targets without making live Session readers accept them.
+	central := p.GetCentralSamplerV1()
+	kind, uid, wire := "central/", central.GetExecutorEnvironmentUid(), central.ProtoReflect().GetUnknown()
 	if host := p.GetEnvironmentHosted(); host != nil {
-		kind, field = "hosted/", host.GetEnvironmentUid()
+		kind, uid, wire = "hosted/", host.GetEnvironmentUid(), host.ProtoReflect().GetUnknown()
 	}
 	shape := "uid"
-	if field == "" {
-		shape = "nested"
+	nested, ok := uniqueBytes(wire, 1)
+	if !ok || (nested != nil && uid != "") {
+		return executor + "invalid_placement"
+	}
+	if nested != nil {
+		value, ok := uniqueBytes(nested, 2)
+		if !ok {
+			return executor + "invalid_placement"
+		}
+		uid, shape = string(value), "nested"
+	}
+	if !canonicaluuid.Valid(uid) {
+		return executor + "invalid_placement"
 	}
 	if (expected != "" && uid != expected) || (source == "configuration" && p.GetCentralSamplerV1() == nil) {
 		shape += "/mismatch"
 	}
 	return executor + kind + shape
+}
+
+func uniqueBytes(wire []byte, field protowire.Number) ([]byte, bool) {
+	var found []byte
+	for len(wire) > 0 {
+		num, typ, n := protowire.ConsumeField(wire)
+		if n < 0 {
+			return nil, false
+		}
+		if num == field {
+			if typ != protowire.BytesType || found != nil {
+				return nil, false
+			}
+			_, _, tag := protowire.ConsumeTag(wire)
+			value, size := protowire.ConsumeBytes(wire[tag:n])
+			if size <= 0 || len(value) == 0 {
+				return nil, false
+			}
+			found = value
+		}
+		wire = wire[n:]
+	}
+	return found, true
 }
