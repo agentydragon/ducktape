@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
@@ -33,7 +34,7 @@ func TestCompactionRecoveryRejectsChangedPolicy(t *testing.T) {
 				SessionId: uuid.NewString(),
 				Spec:      &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model", ReasoningEffort: effort},
 			},
-				"fixture-account", api)
+				peertls.SessionsURI, api)
 			if err != nil {
 				t.Fatal(err)
 			}

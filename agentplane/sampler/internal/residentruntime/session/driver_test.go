@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
@@ -48,7 +49,7 @@ func TestReconcileTimeoutLeavesSessionForNextClaim(t *testing.T) {
 	}, drainOnlySlot{drain: make(chan struct{})})
 	driver.Drive(t.Context(), session.ID)
 
-	got, err := store.GetSession(t.Context(), session.ID, "fixture-account")
+	got, err := store.GetSession(t.Context(), session.ID, peertls.SessionsURI)
 	if err != nil || got.Blocked {
 		t.Fatalf("database stall blocked the Session: blocked=%v reason=%v err=%v", got.Blocked, got.BlockedReason, err)
 	}

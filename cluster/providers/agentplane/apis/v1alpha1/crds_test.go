@@ -169,11 +169,15 @@ func checkCredentials(t *testing.T, a admission) {
 }
 
 func checkGrants(t *testing.T, a admission) {
-	approve := object{"actions": object{"g": []any{"a"}}, "exactActions": object{}}
+	typed := object{"g": object{"names": []any{"a"}}}
+	approve := object{"actions": object{"g": []any{"a"}}, "actionsV2": typed, "exactActions": object{}}
 	session := object{"operations": []any{"OPERATION_READ"}, "targetIdentity": object{"uid": "3b1c0f1e-7a52-4f0c-9d52-2d7a54f0b2a1"}}
 	a.check(t, "typed", object{"grants": []any{
 		object{"http": object{"hosts": []any{"api.example.com"}}},
 		object{"autoApprove": approve},
+		object{"autoApprove": object{"actionsV2": typed, "homeAssistantEntityControl": object{
+			"entitiesV2": object{"light.office": object{"services": []any{"turn_on", "turn_off"}}},
+		}}},
 		object{"autoApprove": object{"callerIdentity": object{}}},
 		object{"session": session},
 		object{"readStoragePoolInventory": object{}},
@@ -181,14 +185,17 @@ func checkGrants(t *testing.T, a admission) {
 	}}, nil, true)
 	a.check(t, "empty", object{"grants": []any{}}, nil, false)
 	for name, grant := range map[string]object{
-		"no-permission":     {},
-		"two-permissions":   {"session": session, "autoApprove": approve},
-		"wrong-operation":   {"session": object{"operations": []any{"OPERATION_RESUME"}, "targetIdentity": session["targetIdentity"]}},
-		"two-evaluators":    {"autoApprove": object{"actions": approve["actions"], "exactActions": object{}, "argumentSchema": object{}}},
-		"caller-actions":    {"autoApprove": object{"actions": approve["actions"], "callerIdentity": object{}}},
-		"caller-profile":    {"autoApprove": object{"executionProfileId": "caller", "callerIdentity": object{}}},
-		"missing-actions":   {"autoApprove": object{"exactActions": object{}}},
-		"missing-evaluator": {"autoApprove": object{"actions": approve["actions"]}},
+		"no-permission":        {},
+		"two-permissions":      {"session": session, "autoApprove": approve},
+		"wrong-operation":      {"session": object{"operations": []any{"OPERATION_RESUME"}, "targetIdentity": session["targetIdentity"]}},
+		"two-evaluators":       {"autoApprove": object{"actions": approve["actions"], "exactActions": object{}, "argumentSchema": object{}}},
+		"caller-typed-actions": {"autoApprove": object{"actionsV2": typed, "callerIdentity": object{}}},
+		"empty-names":          {"autoApprove": object{"actionsV2": object{"g": object{"names": []any{}}}, "exactActions": object{}}},
+		"empty-entities":       {"autoApprove": object{"actionsV2": typed, "homeAssistantEntityControl": object{}}},
+		"caller-actions":       {"autoApprove": object{"actions": approve["actions"], "callerIdentity": object{}}},
+		"caller-profile":       {"autoApprove": object{"executionProfileId": "caller", "callerIdentity": object{}}},
+		"missing-actions":      {"autoApprove": object{"exactActions": object{}}},
+		"missing-evaluator":    {"autoApprove": object{"actions": approve["actions"]}},
 	} {
 		a.check(t, name, object{"grants": []any{grant}}, nil, false)
 	}

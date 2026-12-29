@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	runtimetesting "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing"
 
 	residentsession "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/session"
@@ -46,7 +47,7 @@ func seedProviderCompactionCommand(t *testing.T, store *sessionstore.Store, sess
 	}
 	if _, err := store.Admit(t.Context(), session.ID, &commandpb.Command{
 		CommandId: commandID, Operation: &commandpb.Command_Compact{Compact: &commandpb.Compact{}},
-	}, "fixture-account", nil); err != nil {
+	}, peertls.SessionsURI, nil); err != nil {
 		t.Fatal(err)
 	}
 }
