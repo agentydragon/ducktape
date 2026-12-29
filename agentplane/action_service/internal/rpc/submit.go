@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/grpcgate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/argumentschema"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
@@ -65,7 +66,7 @@ func (s *Service) SubmitActionRequest(ctx context.Context, request *action_servi
 	switch err := definition.CheckArguments(ctx, arguments); {
 	case err != nil && ctx.Err() != nil:
 		return nil, status.FromContextError(ctx.Err()).Err()
-	case errors.Is(err, catalog.ErrPatternEvaluation):
+	case errors.Is(err, argumentschema.ErrPatternEvaluation):
 		return nil, status.Error(codes.Unavailable, "the Action input schema could not be evaluated")
 	case errors.Is(err, catalog.ErrInvalidArguments):
 		return nil, status.Error(codes.InvalidArgument, err.Error())

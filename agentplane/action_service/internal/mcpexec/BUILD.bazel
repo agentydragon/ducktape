@@ -17,6 +17,7 @@ go_library(
         "//agentplane/action_service/api:action_service_go_proto",
         "//agentplane/action_service/api:operator_action_service_go_proto",
         "//agentplane/action_service/internal/admission/catalog",
+        "//agentplane/action_service/internal/argumentschema",
         "//agentplane/action_service/internal/linkage",
         "//agentplane/action_service/internal/store",
         "//agentplane/action_service/internal/worker",

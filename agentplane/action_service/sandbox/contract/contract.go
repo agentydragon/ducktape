@@ -83,7 +83,7 @@ func (inputs Inputs) actionInputs() []actionDefinition {
 }
 
 // Bind builds every schema from its typed input and binds exec's advertised maxima to this deployment.
-// patternBudget bounds each input schema's regex matches, as catalog.CompileSchema takes it.
+// patternBudget bounds each input schema's regex matches, as argumentschema.Compile takes it.
 func Bind(binding catalog.PodBinding, patternBudget time.Duration) (Inputs, error) {
 	offered, err := json.Marshal(binding.Templates)
 	if err != nil {
