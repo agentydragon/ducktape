@@ -238,5 +238,34 @@ def test_invalid_settings(change: Callable[[config_pb2.Settings], None]) -> None
         protovalidate.validate(settings)
 
 
+@pytest.mark.parametrize(
+    ("caller", "roles"),
+    [
+        ("spiffe://agentplane/unknown", [config_pb2.ServiceGrant.READER]),
+        ("spiffe://agentplane/app", []),
+        ("spiffe://agentplane/app", [config_pb2.ServiceGrant.READER] * 2),
+        ("spiffe://agentplane/app", [0]),
+        ("spiffe://agentplane/app", [1234]),
+    ],
+)
+def test_invalid_service_grant(caller: str, roles: list[config_pb2.ServiceGrant.Role]) -> None:
+    settings = _settings()
+    service = settings.environment_service
+    service.ClearField("service_operators")
+    service.service_grants[caller].roles.extend(roles)
+    with pytest.raises(protovalidate.ValidationError):
+        protovalidate.validate(settings)
+
+
+def test_service_grants_exclude_legacy_lists() -> None:
+    settings = _settings()
+    service = settings.environment_service
+    service.service_grants["spiffe://agentplane/app"].roles.append(config_pb2.ServiceGrant.READER)
+    with pytest.raises(protovalidate.ValidationError):
+        protovalidate.validate(settings)
+    service.ClearField("service_operators")
+    protovalidate.validate(settings)
+
+
 if __name__ == "__main__":
     pytest_bazel.main()

@@ -40,13 +40,13 @@ ServiceAccount or Identity cannot inherit old authority.
   effective Identity; it does not authorize a ServiceAccount with the same name. Broker and operator component grants do not supply Identity authority.
 - Explicit delegated resume retains the actor separately and uses the effective Identity from
   `auth.Admitted`; actor Pod proof and actor allowlist membership do not become the caller's grant.
-- An exact service SPIFFE ID in `service_operators` may explicitly resume a requested stop. This
-  allowlist is separate from `wake_service_callers`; delegated calls cannot exercise it.
-- `wake_service_callers` is an exact-SPIFFE broker grant for automatic wake only. Identity self-wake
+- An exact service SPIFFE ID with `RESUMER` may explicitly resume a requested stop. This
+  role is separate from `WAKE_REQUESTER`; delegated calls cannot exercise it.
+- `WAKE_REQUESTER` is an exact-SPIFFE broker grant for automatic wake only. Identity self-wake
   and broker wake require `spec.wakeOnSend` and cannot override `spec.running=false`. Dispatcher
   maps Action-attributed rows to their service actor as the `WakeEnvironment` requester and retains
-  the effective Identity as row provenance. Environments' list authorizes both its assessments and
-  `WakeEnvironment`.
+  the effective Identity as row provenance. Environment Service checks the requester grant
+  in both wake assessments and `WakeEnvironment`.
 - Neither `resumePolicy` nor `wakeOnSend` grants Kubernetes access or permission to alter policy.
 
 ## Concurrency and outcomes

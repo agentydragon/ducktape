@@ -15,7 +15,7 @@ from agentplane.action_service.api import execution_profile_mode_pb2
 
 # Aliased: the Environment Service's config_pb2 holds this module's `Settings`.
 from agentplane.app import config_pb2 as app_config
-from agentplane.controlplane.environments.config_pb2 import RuntimeGatewaySettings, Settings
+from agentplane.controlplane.environments.config_pb2 import RuntimeGatewaySettings, ServiceGrant, Settings
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
@@ -187,6 +187,9 @@ def test_environment_receiver_owns_authority_on_shared_listener(
     assert controller_settings.lifecycle_gateway_target
     assert controller_settings.runtime_watch_heartbeat_timeout.ToJsonString() == "30s"
     assert controller_settings.quiesce_timeout.ToJsonString() == "30s"
+    assert not receiver.service_grants
+    assert set(receiver.wake_service_callers) == {APP_URI, ACTIONS_URI, SESSIONS_URI}
+    assert list(receiver.wake_executors) == [SESSIONS_URI]
     assert set(receiver.service_readers) == {ACTIONS_URI, APP_URI, SESSIONS_URI, POLICY_CONTROLLER_URI}
     assert set(receiver.service_managers) == {APP_URI}
     assert list(receiver.volume_managers) == [ACTIONS_URI]
@@ -256,19 +259,12 @@ def test_scoped_profiles_do_not_grant_service_authority(action: str, profiles: s
         sessions=None,
         history=None,
     )
-    isolated = replace(
-        env, actions=configured, volume_managers=frozenset(), direct_creators=frozenset(), service_deleters=frozenset()
-    )
+    isolated = replace(env, actions=configured, environment_service_grants={})
     assert actions.service_profile_peers(isolated) == (
         {"environment_service"} if "action_service" in profiles else set()
     )
-    authority = environment_controller.environment_service_authority(
-        isolated, operator_service_callers=frozenset(), wake_service_callers=frozenset(), delegate_to_actions=True
-    )
-    assert ACTIONS_URI not in authority.volume_managers
-    assert ACTIONS_URI not in authority.direct_creators
-    assert ACTIONS_URI not in authority.service_deleters
-    assert ACTIONS_URI not in authority.service_managers | authority.service_readers | authority.service_operators
+    authority = environment_controller.environment_service_authority(isolated, delegate_to_actions=True)
+    assert authority.grants[ACTIONS_URI] == {ServiceGrant.WAKE_REQUESTER}
     assert authority.service_delegation is not None
     assert {
         method.rsplit("/", 1)[-1]
@@ -296,14 +292,17 @@ def test_session_profile_environment_authority(action: str, needs_reader: bool) 
         threads=None,
     )
     authority = environment_controller.environment_service_authority(
-        replace(env, actions=configured),
-        operator_service_callers=frozenset(),
-        wake_service_callers=frozenset(),
-        delegate_to_actions=False,
+        replace(env, actions=configured), delegate_to_actions=False
     )
-    assert (ACTIONS_URI in authority.service_readers) == needs_reader
-    assert ACTIONS_URI not in authority.service_managers
-    assert ACTIONS_URI not in authority.service_operators
+    expected = {
+        ServiceGrant.WAKE_REQUESTER,
+        ServiceGrant.VOLUME_MANAGER,
+        ServiceGrant.DIRECT_CREATOR,
+        ServiceGrant.DELETER,
+    }
+    if needs_reader:
+        expected.add(ServiceGrant.READER)
+    assert authority.grants[ACTIONS_URI] == expected
 
 
 def test_app_environment_peer_matches_receiver_and_mounted_service_identity(

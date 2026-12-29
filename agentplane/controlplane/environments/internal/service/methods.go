@@ -18,6 +18,7 @@ type Callers struct {
 	DirectCreators     []string
 	Deleters           []string
 	Operators          []string
+	WakeRequesters     []string // Eligibility checked by wake policy, not an RPC permission.
 	WakeExecutors      []string
 	StoragePoolWriters []string
 }

@@ -144,8 +144,10 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 		EnvironmentWriterTimeout:     &durationpb.Duration{Seconds: 45},
 		MinimumIdleSuspendAfter:      &durationpb.Duration{Seconds: 60},
 		PolicyNamespace:              proto.String(servingTestNamespace),
-		ServiceReaders:               []string{peertls.CentralSamplerURI},
-		ServiceOperators:             []string{peertls.ActionsURI},
+		ServiceGrants: map[string]*environmentsconfig.ServiceGrant{
+			peertls.CentralSamplerURI: {Roles: []environmentsconfig.ServiceGrant_Role{environmentsconfig.ServiceGrant_READER}},
+			peertls.ActionsURI:        {Roles: []environmentsconfig.ServiceGrant_Role{environmentsconfig.ServiceGrant_RESUMER}},
+		},
 		ServiceDelegation: &delegationconfig.ServiceDelegation{
 			Actors:  []*delegationconfig.ServiceDelegator{{SpiffeId: proto.String(peertls.ActionsURI)}},
 			Methods: []string{environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName},
@@ -965,4 +967,30 @@ func TestEnvironmentOwnerTakeover(t *testing.T) {
 	check(codes.FailedPrecondition)
 	claim("third", true)
 	check(codes.FailedPrecondition)
+}
+
+func TestServiceGrantBoundaries(t *testing.T) {
+	s := &environmentsconfig.EnvironmentService{ServiceGrants: map[string]*environmentsconfig.ServiceGrant{
+		peertls.ActionsURI:        {Roles: []environmentsconfig.ServiceGrant_Role{environmentsconfig.ServiceGrant_WAKE_REQUESTER}},
+		peertls.AppURI:            {Roles: []environmentsconfig.ServiceGrant_Role{environmentsconfig.ServiceGrant_DIRECT_CREATOR}},
+		peertls.GitHubObserverURI: {Roles: []environmentsconfig.ServiceGrant_Role{environmentsconfig.ServiceGrant_DELETER}},
+		peertls.SessionsURI:       {Roles: []environmentsconfig.ServiceGrant_Role{environmentsconfig.ServiceGrant_WAKE_EXECUTOR}},
+	}}
+	callers := serviceCallers(s)
+	methods, err := callers.Methods(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if methods.AllowsService(environmentpb.EnvironmentService_CreateEnvironment_FullMethodName, peertls.ActionsURI) ||
+		!methods.AllowsService(environmentpb.EnvironmentService_CreateEnvironment_FullMethodName, peertls.AppURI) ||
+		methods.AllowsService(environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName, peertls.ActionsURI) ||
+		methods.AllowsService(environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName, peertls.AppURI) ||
+		!methods.AllowsService(environmentpb.EnvironmentService_DeleteEnvironment_FullMethodName, peertls.GitHubObserverURI) {
+		t.Fatal("creation and deletion require independent grants")
+	}
+	if len(callers.WakeRequesters) != 1 || callers.WakeRequesters[0] != peertls.ActionsURI ||
+		methods.AllowsService(environmentpb.EnvironmentService_WakeEnvironment_FullMethodName, peertls.ActionsURI) ||
+		!methods.AllowsService(environmentpb.EnvironmentService_WakeEnvironment_FullMethodName, peertls.SessionsURI) {
+		t.Fatal("wake eligibility and execution authority must remain distinct")
+	}
 }

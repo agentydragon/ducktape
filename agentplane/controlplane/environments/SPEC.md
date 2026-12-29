@@ -25,7 +25,18 @@ Environment ownership. Each Environment has one reconciler. Inventory comes from
 
 Explicit resume and the public `WakeEnvironment` RPC have no budget dependency. Standalone wake executors reserve by generation. Embedded [Dispatcher wake](../session_dispatcher/dispatcher/wake/manager.go) commits the debit with the guarded generation change after policy checks. A missing or deleting target costs no budget. A version conflict rolls back the debit.
 
-The [shared listener](../README.md) authenticates workload and exact-role service SVIDs without TokenReview. Configure per-method roles and typed delegation. `storage_pool_writers` lists the service SVIDs allowed to write storage pools. API access grants no additional Runtime control authority.
+The [shared listener](../README.md) authenticates workload and exact-role service SVIDs without TokenReview. Set `environment_service.service_grants` by exact service SPIFFE ID. For example:
+
+```yaml
+environment_service:
+  service_grants:
+    spiffe://agentplane/app:
+      roles: [READER, MANAGER, RESUMER, WAKE_REQUESTER]
+    spiffe://agentplane/sessions:
+      roles: [READER, WAKE_REQUESTER, WAKE_EXECUTOR]
+```
+
+Each caller gets the union of its [roles](config.proto). For example, both services may request an automatic wake, but only Sessions can execute one. Configure `service_delegation` and Runtime proxy access separately. During rollout, the receiver also accepts the old per-role lists (for example, `service_operators` for `RESUMER`). Use one format per settings file.
 
 Readiness depends on the bound listener, synchronized policy watches and a LISTEN round trip. It is independent of Environment ownership, reconciliation and Runtime readiness. Liveness stays independent of those watches. Listener failure stops the process. Shutdown withdraws health and allows [five seconds for RPCs to drain](../../grpc/graceful/stop.go). Reconnect interrupted watches and reconcile uncertain mutations before retrying.
 

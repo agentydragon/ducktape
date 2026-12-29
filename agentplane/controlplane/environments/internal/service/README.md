@@ -60,12 +60,12 @@ are separate current facts. Explicit-resume eligibility includes a denial reason
 against the caller's live UID and its explicit Identity rule or configured direct operator grant;
 it does not depend on `wakeOnSend`. Automatic Identity wake has its own assessment
 and uses the shared lifecycle manager under the `wakeOnSend` and existing
-`resumePolicy.allowOwnServiceAccount` opt-in. Environments' configured `wake_service_callers`
-remain automatic-only broker grants for its own assessments and `WakeEnvironment` service
+`resumePolicy.allowOwnServiceAccount` opt-in. Environments' `WAKE_REQUESTER` grants
+apply only to automatic wake assessments and `WakeEnvironment` service
 requesters. Dispatcher preserves the Actions service as requester for Action-attributed rows
 and keys service wake budgets by exact SPIFFE ID.
 
-`WakeEnvironment` admits only exact service SVIDs in `wake_executors`. The request names the target,
+`WakeEnvironment` admits only exact service SVIDs with the `WAKE_EXECUTOR` role. The request names the target,
 the requester whose delivery waits (a live Identity or a service SPIFFE ID) and the wake generation
 the executor reserved budget to advance. The requester's automatic-wake policy applies, never the
 executor's own grants, and the write happens only at that generation. It has no HTTP facade.
@@ -87,7 +87,7 @@ workflow organization, not isolation.
 by per-environment upserts and UID-fenced removals. List, get, and both watches
 use `EnvironmentDescriptor`, with configuration, observed state, caller-specific actions, and
 Kubernetes diagnostics grouped into separate submessages. Reconnection opens a new set;
-intermediate changes may be coalesced. Exact service SVIDs in `service_readers` can read all Environments;
+intermediate changes may be coalesced. Exact service SVIDs with the `READER` role can read all Environments;
 the grant authorizes no writes and is not inherited by delegated callers. Identity callers see their own Environments and those covered by an explicit read grant. Their descriptors
 omit automatic-wake eligibility. They expose resume eligibility,
 wake generation and a token only while an explicit rule authorizes resume. A delegated Action's component reader grant is never inherited by the

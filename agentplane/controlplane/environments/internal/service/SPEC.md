@@ -54,12 +54,12 @@ binding, not proof that a current or prior runtime used that Identity.
   request cannot adopt its name. Create returns the persisted object's exact target handle. A
   successful write retains the UID assigned by the record store even if the name is later replaced;
   an uncertain write succeeds only after the same create intent is found in the live record.
-- Services in `direct_creators` and managers may create under the same
+- Services with `DIRECT_CREATOR` or `MANAGER` may create under the same
   storage requirements. The service must authorize the exact acting Identity
   and Volumes before creation. Identity claims prevent deletion;
   they neither confer authority nor exclude another Environment from using the Identity.
   Creation grants no deletion authority.
-- A service in `service_deleters` may request deletion by exact UID regardless of
+- A service with `DELETER` may request deletion by exact UID regardless of
   who created the Environment. The service must authorize that target. This
   grant does not allow suspension.
 - Suspend, delete and policy changes [take an Environment UID](../../api/environment_service.proto)
@@ -93,7 +93,7 @@ mutation-time checks.
 ## Independent Volumes
 
 Direct service managers can create, get, list, watch and delete Volumes without an Environment.
-The optional `volume_managers` list grants exact service SPIFFE IDs only the four unary
+The `VOLUME_MANAGER` role grants exact service SPIFFE IDs only the four unary
 Volume methods: create, get, list and delete. This lets the Action Service manage retained
 Volumes without granting a watch, pool access or the ability to attach Volumes to Environments.
 These methods accept only direct service calls.
@@ -393,21 +393,20 @@ evaluated independently.
 `REQUESTED` means the desired running state was accepted, not that the environment is ready. The
 Environment Controller remains responsible for startup and readiness.
 
-Direct service SVIDs have independent, exact-SPIFFE-ID grants through
-`service_readers`, `service_managers`, `direct_creators`,
-and `service_operators`. Managers and direct creators may create. Service operators may
-explicitly resume, including a requested stop; delegated callers never inherit those roles.
+[Service grants](../../SPEC.md#environmentservice-listener) assign roles to exact service SPIFFE IDs.
+Both `MANAGER` and `DIRECT_CREATOR` allow creation.
+`RESUMER` permits explicit resume, including a requested stop. Delegated callers never inherit those roles.
 `service_delegation` admits a service actor only for configured read methods and
 `ResumeEnvironment`, using the live effective Identity and its explicit resume grants. Delegation
-never supplies operator authority or waives the resume token. This service's `wake_service_callers`
-list grants automatic broker eligibility for EnvironmentService assessments and for service
+never supplies operator authority or waives the resume token. The `WAKE_REQUESTER`
+role grants automatic broker eligibility for EnvironmentService assessments and for service
 requesters of `WakeEnvironment`. Dispatcher has a separate list and owns service wake budgets keyed
 by exact SPIFFE ID.
 
-`wake_executors` grants `WakeEnvironment` to exact direct service SVIDs. It is a brokered automatic-wake
+`WAKE_EXECUTOR` grants `WakeEnvironment` to exact direct service SVIDs. It is a brokered automatic-wake
 contract, not delegation: the request names the requester whose delivery waits, and only that
 requester's automatic-wake policy (`wakeOnSend`, the Identity's resume-policy opt-in, or a
-`wake_service_callers` entry) can permit the write. The executor reserves its budget for the next
+`WAKE_REQUESTER` grant) can permit the write. The executor reserves its budget for the next
 generation before calling, and the write is fenced on `expected_wake_generation`, so one reservation
 advances at most one generation. A refused or stale call may still have spent that reservation.
 Delegation cannot reach the method, and an executor grant implies no other role. Create receipts retain the

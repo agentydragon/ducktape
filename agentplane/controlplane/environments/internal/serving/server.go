@@ -133,6 +133,7 @@ func New(
 	if err := Validate(settings); err != nil {
 		return nil, err
 	}
+	callers := serviceCallers(settings)
 	catalog, err := runtimeconfig.CatalogFromConfig(settings.GetRuntimeCatalog())
 	if err != nil {
 		return nil, err
@@ -169,8 +170,8 @@ func New(
 			}
 			return nil
 		},
-		WakeServiceCallers:     settings.GetWakeServiceCallers(),
-		OperatorServiceCallers: settings.GetServiceOperators(),
+		WakeServiceCallers:     callers.WakeRequesters,
+		OperatorServiceCallers: callers.Operators,
 		Records:                recordstore.Records{Store: records},
 	})
 	if err != nil {
@@ -186,13 +187,13 @@ func New(
 	serviceOptions := environmentservice.Options{
 		WatchWriteTimeout: settings.GetWatchWriteTimeout().AsDuration(),
 		Claims:            claims, Records: records, WorkloadInspector: inspector, RegistrationWatch: policy,
-		ServiceReaders:          sets.New(settings.GetServiceReaders()...),
-		ServiceManagers:         sets.New(settings.GetServiceManagers()...),
-		VolumeManagers:          sets.New(settings.GetVolumeManagers()...),
-		DirectCreators:          sets.New(settings.GetDirectCreators()...),
-		Deleters:                sets.New(settings.GetServiceDeleters()...),
-		WakeExecutors:           sets.New(settings.GetWakeExecutors()...),
-		StoragePoolWriters:      sets.New(settings.GetStoragePoolWriters()...),
+		ServiceReaders:          sets.New(callers.Readers...),
+		ServiceManagers:         sets.New(callers.Managers...),
+		VolumeManagers:          sets.New(callers.VolumeManagers...),
+		DirectCreators:          sets.New(callers.DirectCreators...),
+		Deleters:                sets.New(callers.Deleters...),
+		WakeExecutors:           sets.New(callers.WakeExecutors...),
+		StoragePoolWriters:      sets.New(callers.StoragePoolWriters...),
 		MinimumIdleSuspendAfter: settings.GetMinimumIdleSuspendAfter().AsDuration(),
 	}
 	if proxy != nil {
@@ -206,16 +207,7 @@ func New(
 	if err != nil {
 		return nil, err
 	}
-	methods, err := environmentservice.Callers{
-		Readers:            settings.GetServiceReaders(),
-		Managers:           settings.GetServiceManagers(),
-		VolumeManagers:     settings.GetVolumeManagers(),
-		DirectCreators:     settings.GetDirectCreators(),
-		Deleters:           settings.GetServiceDeleters(),
-		Operators:          settings.GetServiceOperators(),
-		WakeExecutors:      settings.GetWakeExecutors(),
-		StoragePoolWriters: settings.GetStoragePoolWriters(),
-	}.Methods(svids)
+	methods, err := callers.Methods(svids)
 	if err != nil {
 		return nil, err
 	}

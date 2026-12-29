@@ -47,6 +47,7 @@ from agentplane.action_service.sandbox.contract.actions import Action
 
 # Aliased: several packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
 from agentplane.app import config_pb2 as app_config
+from agentplane.controlplane.environments.config_pb2 import ServiceGrant
 from agentplane.egress.config_pb2 import FeatureGates, GitHubAPI
 from agentplane.env import config_pb2 as env_config
 from agentplane.history_service import config_pb2 as history_config
@@ -803,10 +804,11 @@ def environment() -> Environment:
         ),
         runtime_catalog=_RUNTIME_CATALOG,
         resource_metrics_enabled=True,
-        storage_pool_writers=frozenset({CROSSPLANE_PROVIDER_AGENTPLANE_URI}),
-        volume_managers=frozenset({ACTIONS_URI}),
-        direct_creators=frozenset({ACTIONS_URI}),
-        service_deleters=frozenset({ACTIONS_URI}),
+        legacy_environment_role_lists=True,
+        environment_service_grants={
+            CROSSPLANE_PROVIDER_AGENTPLANE_URI: frozenset({ServiceGrant.STORAGE_POOL_WRITER}),
+            ACTIONS_URI: frozenset({ServiceGrant.VOLUME_MANAGER, ServiceGrant.DIRECT_CREATOR, ServiceGrant.DELETER}),
+        },
         native_session_handoff=True,
         hostname_spread_services=frozenset(
             {

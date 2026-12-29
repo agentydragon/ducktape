@@ -15,6 +15,7 @@ from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 from agentplane.action_service.api import execution_profile_mode_pb2
 from agentplane.action_service.catalog import DIRECT_ENVIRONMENT_ACTIONS, POOL_READ_ACTIONS, VOLUME_ACTIONS
 from agentplane.controlplane.environments import config_pb2
+from agentplane.controlplane.environments.config_pb2 import ServiceGrant
 from agentplane.identity.auth import delegation_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import (
@@ -61,39 +62,34 @@ _ENVIRONMENT_SERVICE_DELEGATED_METHODS = (
     f"{_ENVIRONMENT_SERVICE}WatchEnvironment",
     f"{_ENVIRONMENT_SERVICE}ResumeEnvironment",
 )
-OPERATOR_SERVICE_CALLERS = frozenset({APP_URI})
-# Service requesters whose sends may wake a Sandbox: the App, Action-attributed sends (the Actions
-# broker grant), and the Session Dispatcher's own mailbox notices.
-WAKE_SERVICE_CALLERS = frozenset({APP_URI, ACTIONS_URI, SESSIONS_URI})
 
 
 @dataclass(frozen=True)
 class EnvironmentServiceAuthority:
     """The service identity grants for the EnvironmentService receiver."""
 
-    service_readers: frozenset[str]
-    service_managers: frozenset[str]
-    volume_managers: frozenset[str]
-    direct_creators: frozenset[str]
-    service_deleters: frozenset[str]
-    service_operators: frozenset[str]
-    wake_service_callers: frozenset[str]
-    wake_executors: frozenset[str]
+    grants: dict[str, set[ServiceGrant.Role]]
     service_delegation: delegation_pb2.ServiceDelegation | None
 
 
-def environment_service_authority(
-    env: Environment,
-    *,
-    operator_service_callers: frozenset[str],
-    wake_service_callers: frozenset[str],
-    delegate_to_actions: bool,
-) -> EnvironmentServiceAuthority:
+def environment_service_authority(env: Environment, *, delegate_to_actions: bool) -> EnvironmentServiceAuthority:
     """Compose only the EnvironmentService slice of the Gateway's existing grants."""
+    grants = {
+        APP_URI: {ServiceGrant.READER, ServiceGrant.MANAGER, ServiceGrant.RESUMER, ServiceGrant.WAKE_REQUESTER},
+        SESSIONS_URI: {ServiceGrant.READER, ServiceGrant.WAKE_REQUESTER, ServiceGrant.WAKE_EXECUTOR},
+        POLICY_CONTROLLER_URI: {ServiceGrant.READER},
+        ACTIONS_URI: {ServiceGrant.WAKE_REQUESTER},
+    }
+    for caller, roles in env.environment_service_grants.items():
+        grants.setdefault(caller, set()).update(roles)
     # Storage and direct creation/cleanup use the endpoint without reading Environment inventory.
     needs_reader = actions.service_enabled(
         env, actions.ENVIRONMENTS_GROUP, exclude=(*VOLUME_ACTIONS, *POOL_READ_ACTIONS, *DIRECT_ENVIRONMENT_ACTIONS)
     ) or actions.service_enabled(env, actions.SESSIONS_GROUP, "create")
+    if needs_reader:
+        grants[ACTIONS_URI].add(ServiceGrant.READER)
+    if actions.service_enabled(env, actions.ENVIRONMENTS_GROUP, "resume"):
+        grants[ACTIONS_URI].add(ServiceGrant.RESUMER)
     delegated_methods = list(_ENVIRONMENT_SERVICE_DELEGATED_METHODS)
     if env.actions.environments is not None:
         for action, method in (("get_storage_pool", "GetStoragePool"), ("list_storage_pools", "ListStoragePools")):
@@ -104,23 +100,7 @@ def environment_service_authority(
             ):
                 delegated_methods.append(f"{_ENVIRONMENT_SERVICE}{method}")
     return EnvironmentServiceAuthority(
-        # The Session Dispatcher reads its Sandbox inventory, bindings and inbox tags here; the Policy Controller reads
-        # the Environments its Sandbox grants and registrations name.
-        service_readers=frozenset({APP_URI, SESSIONS_URI, POLICY_CONTROLLER_URI})
-        | (frozenset({ACTIONS_URI}) if needs_reader else frozenset()),
-        service_managers=frozenset({APP_URI}),
-        volume_managers=env.volume_managers,
-        direct_creators=env.direct_creators,
-        service_deleters=env.service_deleters,
-        service_operators=operator_service_callers
-        | (
-            frozenset({ACTIONS_URI})
-            if actions.service_enabled(env, actions.ENVIRONMENTS_GROUP, "resume")
-            else frozenset()
-        ),
-        wake_service_callers=wake_service_callers,
-        # The Session Dispatcher reserves its wake budget, then asks WakeEnvironment to wake.
-        wake_executors=frozenset({SESSIONS_URI}),
+        grants=grants,
         service_delegation=(
             delegation_pb2.ServiceDelegation(
                 actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),), methods=delegated_methods
@@ -280,12 +260,33 @@ def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, 
 
 
 def platform_authority(env: Environment) -> EnvironmentServiceAuthority:
-    return environment_service_authority(
-        env,
-        operator_service_callers=OPERATOR_SERVICE_CALLERS,
-        wake_service_callers=WAKE_SERVICE_CALLERS,
-        delegate_to_actions=environment_service_delegation_actor(env) is not None,
-    )
+    return environment_service_authority(env, delegate_to_actions=environment_service_delegation_actor(env) is not None)
+
+
+def _set_service_grants(
+    serving: config_pb2.EnvironmentService, authority: EnvironmentServiceAuthority, *, legacy: bool
+) -> None:
+    if not legacy:
+        for caller, roles in sorted(authority.grants.items()):
+            serving.service_grants[caller].roles.extend(sorted(roles))
+        return
+
+    # Staging still runs a receiver that reads only the old lists. Drop this
+    # projection after the Sessions deployment supports service_grants.
+    fields = {
+        ServiceGrant.READER: serving.service_readers,
+        ServiceGrant.MANAGER: serving.service_managers,
+        ServiceGrant.DIRECT_CREATOR: serving.direct_creators,
+        ServiceGrant.DELETER: serving.service_deleters,
+        ServiceGrant.RESUMER: serving.service_operators,
+        ServiceGrant.WAKE_REQUESTER: serving.wake_service_callers,
+        ServiceGrant.WAKE_EXECUTOR: serving.wake_executors,
+        ServiceGrant.VOLUME_MANAGER: serving.volume_managers,
+        ServiceGrant.STORAGE_POOL_WRITER: serving.storage_pool_writers,
+    }
+    for caller, roles in sorted(authority.grants.items()):
+        for role in roles:
+            fields[role].append(caller)
 
 
 def mount_settings(
@@ -302,14 +303,6 @@ def mount_settings(
     )
     serving = config_pb2.EnvironmentService(
         policy_namespace=namespace,
-        service_readers=sorted(authority.service_readers),
-        service_managers=sorted(authority.service_managers),
-        volume_managers=sorted(authority.volume_managers),
-        direct_creators=sorted(authority.direct_creators),
-        service_deleters=sorted(authority.service_deleters),
-        service_operators=sorted(authority.service_operators),
-        wake_service_callers=sorted(authority.wake_service_callers),
-        wake_executors=sorted(authority.wake_executors),
         service_delegation=authority.service_delegation,
         runtime_proxy=config_pb2.RuntimeProxy(
             runner_security=proxy_client.mtls(),
@@ -330,8 +323,8 @@ def mount_settings(
             if env.resource_metrics_enabled
             else None
         ),
-        storage_pool_writers=sorted(env.storage_pool_writers),
     )
+    _set_service_grants(serving, authority, legacy=env.legacy_environment_role_lists)
     environments_settings = config_pb2.Settings(
         environment_service=serving,
         policy_service=peertls_config_pb2.PolicyServicePeer(

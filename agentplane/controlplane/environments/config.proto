@@ -113,7 +113,45 @@ message RecordStore {
   ];
 }
 
+// Direct EnvironmentService roles for one exact service identity.
+// None of these permit delegating another Identity.
+message ServiceGrant {
+  enum Role {
+    ROLE_UNSPECIFIED = 0;
+    READER = 1;
+    MANAGER = 2;
+    reserved 3;
+    // Authorize the acting Identity and any supplied Volumes before creation.
+    // Creation does not grant deletion.
+    DIRECT_CREATOR = 4;
+    RESUMER = 5;
+    // An eligible wake requester need not be able to execute the wake.
+    WAKE_REQUESTER = 6;
+    WAKE_EXECUTOR = 7;
+    // Create, get, list and delete Volumes; no watch or pool permissions.
+    VOLUME_MANAGER = 9;
+    // Create, get, update and delete pools; no list or Volume permissions.
+    STORAGE_POOL_WRITER = 10;
+    // Delete a suspended Environment by exact UID, regardless of creator.
+    // The service must authorize the target. Does not grant suspension.
+    DELETER = 11;
+  }
+  repeated Role roles = 1 [(buf.validate.field).repeated = {
+    min_items: 1
+    unique: true
+    items: {
+      enum: {defined_only: true not_in: [0]}
+    }
+  }];
+}
+
 message EnvironmentService {
+  option (buf.validate.message).cel = {
+    id: "environment_service.single_grant_format"
+    message: "service_grants cannot be combined with legacy role lists"
+    expression: "size(this.service_grants) == 0 || (size(this.service_readers) + size(this.service_managers) + size(this.direct_creators) + size(this.service_deleters) + size(this.service_operators) + size(this.wake_service_callers) + size(this.wake_executors) + size(this.volume_managers) + size(this.storage_pool_writers) == 0)"
+  };
+
   option (buf.validate.message).cel = {
     id: "environment_service.delegatable_methods"
     message: "service_delegation methods must be delegatable EnvironmentService methods"
@@ -133,6 +171,11 @@ message EnvironmentService {
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
+  map<string, ServiceGrant> service_grants = 27 [(buf.validate.field).map.keys.string = {
+    [agentplane.net.peertls.service_spiffe_id]: true
+  }];
+
+  // Legacy role lists for deployed settings during the receiver rollout.
   repeated string service_readers = 3 [(buf.validate.field).repeated = {
     unique: true
     items: {

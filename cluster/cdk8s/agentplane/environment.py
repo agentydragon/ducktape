@@ -22,6 +22,7 @@ from agentplane.action_service.catalog import Key
 
 # Aliased: the LLM Ingress's config_pb2 below holds this module's other config messages.
 from agentplane.app import config_pb2 as app_config
+from agentplane.controlplane.environments.config_pb2 import ServiceGrant
 from agentplane.controlplane.environments.runtimeconfig import catalog_pb2
 from agentplane.egress.config_pb2 import FeatureGates, GitHubAPI
 
@@ -300,12 +301,9 @@ class Environment:
     )
     # The shortest idle suspend duration EnvironmentService accepts.
     minimum_idle_suspend_after: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=60))
-    storage_pool_writers: frozenset[str] = frozenset()
-    # This grants all four unary Volume RPCs, independently of any Action profile.
-    volume_managers: frozenset[str] = frozenset()
-    # Services trusted to authorize any supplied Volumes before creation.
-    direct_creators: frozenset[str] = frozenset()
-    service_deleters: frozenset[str] = frozenset()
+    environment_service_grants: Mapping[str, frozenset[ServiceGrant.Role]] = field(default_factory=dict)
+    # Remove after the deployed Sessions receiver understands service_grants.
+    legacy_environment_role_lists: bool = False
     native_session_handoff: bool = False
     # Static services that should retain replicas across hosts.
     hostname_spread_services: frozenset[str] = frozenset()
