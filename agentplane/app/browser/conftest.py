@@ -16,6 +16,7 @@ from agentplane.app.testing.integration_fixtures import (
     controller_enabled,
     db_url,
     engine,
+    environment_control,
     gateway_access,
     gateway_service,
     history,
@@ -24,7 +25,6 @@ from agentplane.app.testing.integration_fixtures import (
     namespace,
     operator_auth,
     refused_address,
-    sandbox_control,
     session_dispatcher,
     store,
 )
@@ -39,10 +39,10 @@ from agentplane.app.testing.session_browser import (
     viewport,
 )
 from agentplane.app.testing.session_browser_backends import (
+    environment,
     event_logs,
     history_writer_namespaces,
     review_view,
-    sandbox,
     service_history_db_url,
 )
 from agentplane.history_service.testing.browser_postgres import BrowserPostgres, browser_postgres_server

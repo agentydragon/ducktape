@@ -23,13 +23,13 @@ from util.net import listen_tcp
 pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
 
 
-async def test_go_app_serves_a_parent_owned_listener(empty_postgres_url: str, sandbox: EnvironmentCluster) -> None:
+async def test_go_app_serves_a_parent_owned_listener(empty_postgres_url: str, environment: EnvironmentCluster) -> None:
     # The normal serving path must migrate a fresh database before it reports readiness.
     with listen_tcp() as listener:
         config: dict[str, object] = {
             "database_url": empty_postgres_url,
-            "kubeconfig": str(sandbox.server.kubeconfig),
-            "sandbox_namespace": sandbox.namespace,
+            "kubeconfig": str(environment.server.kubeconfig),
+            "sandbox_namespace": environment.namespace,
         }
         async with spawn_go_app(config, listener=listener) as app:
             assert app.url == f"http://{listener.host}:{listener.port}"
@@ -44,7 +44,7 @@ async def test_go_app_serves_a_parent_owned_listener(empty_postgres_url: str, sa
         assert listener.socket.getsockname() == (listener.host, listener.port)
 
 
-async def test_go_app_serves_environment_and_thread_views_from_generated_contract(http: httpx.AsyncClient) -> None:
+async def test_go_app_serves_environment_and_session_views_from_generated_contract(http: httpx.AsyncClient) -> None:
     environments: list[environment_service_pb2.EnvironmentDescriptor] = []
     async with rpc_stream(http, "environments", "WatchEnvironments") as response:
         assert response.status_code == 200
@@ -80,13 +80,13 @@ async def test_unknown_history_session_returns_not_found(http: httpx.AsyncClient
 
 
 async def test_policy_mutations_require_the_generated_operator_facade(
-    app: AppProcess, sandbox: EnvironmentCluster, operator_auth: dict[str, str]
+    app: AppProcess, environment: EnvironmentCluster, operator_auth: dict[str, str]
 ) -> None:
     async with httpx.AsyncClient(
         base_url=app.url, headers={**operator_auth, "Origin": app.url}, timeout=60
     ) as operator_client:
         for method, path in [
-            ("POST", f"/sandboxes/{sandbox.name}/policy-bindings"),
+            ("POST", f"/sandboxes/{environment.name}/policy-bindings"),
             ("DELETE", "/policy-bindings/operator-grant"),
         ]:
             response = await operator_client.request(method, path)
@@ -104,7 +104,7 @@ async def test_policy_mutations_require_the_generated_operator_facade(
             operator_client,
             "policy",
             "RevokeSandboxPolicyBinding",
-            {"environmentUid": sandbox.uid, "bindingUid": "binding-uid"},
+            {"environmentUid": environment.uid, "bindingUid": "binding-uid"},
         )
         assert revoke.status_code == 403, revoke.text
 

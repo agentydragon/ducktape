@@ -28,14 +28,14 @@ from agentplane.history_service.testing.history import History
 from agentplane.policy.testing.policy_controller_process import PolicyControllers
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.electric_role import ensure_electric_role
-from agentplane.testing.environment_fixtures import sandbox
+from agentplane.testing.environment_fixtures import environment
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.kubernetes_apiserver_fixtures import api_server, kubeconfig
 from agentplane.testing.native_gateway_fixtures import (
     controller_enabled,
     dispatcher as session_dispatcher,
     gateway_service,
-    runtime_client as sandbox_control,
+    runtime_client as environment_control,
 )
 from agentplane.testing.postgres_url import go_postgres_url
 from testing.postgres import DatabaseClones, PostgresDatabaseTemplate
@@ -57,6 +57,8 @@ __all__ = [
     "database_clones",
     "database_names",
     "empty_postgres_url",
+    "environment",
+    "environment_control",
     "gateway_service",
     "history_certificate_crd",
     "history_on",
@@ -66,8 +68,6 @@ __all__ = [
     "postgres_admin_url",
     "postgres_container",
     "postgres_image",
-    "sandbox",
-    "sandbox_control",
     "service_database_template",
     "service_history_db_url",
     "session_dispatcher",
@@ -109,8 +109,8 @@ async def engine(db_url: str) -> AsyncIterator[AsyncEngine]:
 
 
 @pytest.fixture
-def history_writer_namespaces(sandbox: EnvironmentSite, namespace: EnvironmentNamespace) -> tuple[str, ...]:
-    return (sandbox.namespace, namespace.name, WRITER.namespace)
+def history_writer_namespaces(environment: EnvironmentSite, namespace: EnvironmentNamespace) -> tuple[str, ...]:
+    return (environment.namespace, namespace.name, WRITER.namespace)
 
 
 @pytest.fixture
@@ -120,8 +120,10 @@ async def history(history_service: GoHistoryService) -> AsyncIterator[History]:
 
 
 @pytest.fixture
-def event_logs(history: History, namespace: EnvironmentNamespace, sandbox: EnvironmentCluster) -> SessionHistory:
-    return SessionHistory(history, sandbox_namespaces={sandbox.name: sandbox.namespace, "live": namespace.name})
+def event_logs(history: History, namespace: EnvironmentNamespace, environment: EnvironmentCluster) -> SessionHistory:
+    return SessionHistory(
+        history, environment_namespaces={environment.name: environment.namespace, "live": namespace.name}
+    )
 
 
 @pytest.fixture
@@ -172,14 +174,14 @@ def gateway_access(gateway_service: DispatcherProcess) -> GatewayAccess:
 async def app(
     db_url: str,
     history_service: GoHistoryService,
-    sandbox: EnvironmentSite,
+    environment: EnvironmentSite,
     gateway_access: GatewayAccess,
     app_config: dict[str, object],
 ) -> AsyncIterator[AppProcess]:
     async with app_process(
         db_url,
         history_service,
-        sandboxes=EnvironmentsAccess(kubeconfig=sandbox.server.kubeconfig, namespace=sandbox.namespace),
+        environments=EnvironmentsAccess(kubeconfig=environment.server.kubeconfig, namespace=environment.namespace),
         gateway=gateway_access,
         config=app_config,
     ) as process:

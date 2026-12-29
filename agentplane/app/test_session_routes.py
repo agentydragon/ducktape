@@ -30,7 +30,7 @@ pytest_plugins = ("agentplane.app.testing.integration_fixtures", "agentplane.tes
 
 
 async def test_history_openings_do_not_create_app_session_metadata(
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     session_dispatcher: SessionDispatcherClient,
     runner: RunningRunner,
     http: httpx.AsyncClient,
@@ -38,7 +38,7 @@ async def test_history_openings_do_not_create_app_session_metadata(
 ) -> None:
     # No app HTTP request created this Session; History owns its record independently of App metadata.
     session_id = uuid4()
-    await create_and_wait(session_dispatcher, spec, sandbox.execution_identity, session_id=str(session_id))
+    await create_and_wait(session_dispatcher, spec, environment.execution_identity, session_id=str(session_id))
     # History records the Session, while the App has no metadata row for this History-only Session.
     async for attempt in assertion_attempts(timeout=10, interval=0.1):
         with attempt:
@@ -59,7 +59,7 @@ async def test_history_openings_do_not_create_app_session_metadata(
     assert view.id == session_id
     assert view.name is None
     assert session_id in {
-        view.id async for view in client.session_views(environment_uid=sandbox.destination.target.uid)
+        view.id async for view in client.session_views(environment_uid=environment.destination.target.uid)
     }
     # Client-side defaults must not create an App metadata row.
     assert (
@@ -70,14 +70,14 @@ async def test_history_openings_do_not_create_app_session_metadata(
 
 
 async def test_app_session_route_records_the_exact_dispatcher_session_and_metadata(
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     session_dispatcher: SessionDispatcherClient,
     runner: RunningRunner,
     http: httpx.AsyncClient,
     spec: session_pb2.SessionSpec,
 ) -> None:
     session_id = uuid4()
-    environment_uid = sandbox.destination.target.uid
+    environment_uid = environment.destination.target.uid
 
     opened = await rpc(
         http,
@@ -86,7 +86,7 @@ async def test_app_session_route_records_the_exact_dispatcher_session_and_metada
         app_service_pb2.CreateSessionRequest(
             session_id=str(session_id),
             environment_uid=environment_uid,
-            identity_uid=sandbox.execution_identity_uid,
+            identity_uid=environment.execution_identity_uid,
             spec=MessageToDict(spec),
         ),
     )

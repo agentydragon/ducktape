@@ -91,7 +91,7 @@ async def federation_review(
         async with app_process(
             db_url,
             history_service,
-            sandboxes=EnvironmentsAccess(api_server.kubeconfig, ACTION_POLICY_SUBJECT_NAMESPACE),
+            environments=EnvironmentsAccess(api_server.kubeconfig, ACTION_POLICY_SUBJECT_NAMESPACE),
             gateway=None,
             oidc_provider_options=provider,
             config_for_oidc_issuer=action_federation,

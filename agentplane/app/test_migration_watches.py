@@ -58,7 +58,7 @@ async def app(
     tmp_path: Path,
     db_url: str,
     history_service: GoHistoryService,
-    sandbox: EnvironmentSite,
+    environment: EnvironmentSite,
     gateway_access: GatewayAccess,
 ) -> AsyncIterator[AppProcess]:
     sampler = grpc.aio.server()
@@ -75,7 +75,7 @@ async def app(
         async with app_process(
             db_url,
             history_service,
-            sandboxes=EnvironmentsAccess(sandbox.server.kubeconfig, sandbox.namespace),
+            environments=EnvironmentsAccess(environment.server.kubeconfig, environment.namespace),
             gateway=gateway_access,
             config={
                 "sampler_stats": {

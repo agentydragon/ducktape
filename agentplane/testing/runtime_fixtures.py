@@ -23,21 +23,21 @@ async def runner(
     config: RunnerTestConfig,
     runner_gateway: Gateway,
     history_service: GoHistoryService,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     gateway_service: DispatcherProcess,
-    sandbox_control: EnvironmentControlClient,
+    environment_control: EnvironmentControlClient,
     tmp_path: Path,
 ) -> AsyncIterator[RunningRunner]:
-    """The production Go Runtime as `sandbox`'s, controlled through the Environments proxy; it still
+    """The production Go Runtime as `environment`'s, controlled through the Environments proxy; it still
     pushes its journal directly to the Go History Service ingress. Failed tests retain native
     evidence."""
     async with run_runtime_with_history(
         config,
         runner_gateway,
         history_service,
-        sandbox,
+        environment,
         gateway_service.environment_service,
-        sandbox_control,
+        environment_control,
         api=history_service.api,
         policy_controller=gateway_service.policy_controller,
         directory=tmp_path,

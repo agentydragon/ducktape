@@ -11,7 +11,7 @@ from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import
 )
 from agentplane.env.e2e.testing.process_fixtures import RunnerProcess
 from agentplane.proto import session_pb2
-from agentplane.testing.environment_fixtures import sandbox
+from agentplane.testing.environment_fixtures import environment
 from agentplane.testing.native_service_fixtures import (
     api_server,
     config,
@@ -51,11 +51,11 @@ def harness() -> session_pb2.Harness:
 @pytest.fixture
 async def started_session(
     dispatcher: SessionDispatcherClient,
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     spec: session_pb2.SessionSpec,
     start_runtime: Callable[[], Awaitable[RunnerProcess]],
 ) -> tuple[RunnerProcess, str]:
     """Start the standard Runtime and create one Session in the native contract stack."""
     process = await start_runtime()
-    session_id = await create_and_wait(dispatcher, spec, sandbox.execution_identity)
+    session_id = await create_and_wait(dispatcher, spec, environment.execution_identity)
     return process, session_id

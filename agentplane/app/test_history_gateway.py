@@ -36,9 +36,9 @@ pytest_plugins = ("agentplane.app.testing.integration_fixtures", "agentplane.tes
 
 
 async def test_production_bridge_reads_runner_history_across_gateway_restarts(
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     gateway_service: DispatcherProcess,
-    sandbox_control: EnvironmentControlClient,
+    environment_control: EnvironmentControlClient,
     session_dispatcher: SessionDispatcherClient,
     event_logs: SessionHistory,
     http: httpx.AsyncClient,
@@ -47,17 +47,20 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
     model: ScriptedModel,
 ) -> None:
     session = await Client(http).create_session(
-        uuid4(), environment_uid=sandbox.uid, identity_uid=sandbox.execution_identity_uid, overrides=MessageToDict(spec)
+        uuid4(),
+        environment_uid=environment.uid,
+        identity_uid=environment.execution_identity_uid,
+        overrides=MessageToDict(spec),
     )
     await accepted_session(session_dispatcher, UUID(session.session_id))
-    (runner_session,) = await sandbox_control.runner(sandbox.destination).list_sessions()
+    (runner_session,) = await environment_control.runner(environment.destination).list_sessions()
     assert runner_session.session_id == session.session_id
     async for attempt in assertion_attempts(timeout=10, interval=0.05):
         with attempt:
             attached = await runner.history_snapshot(session.session_id)
             assert launches.PLATFORM_INSTRUCTIONS in attached.spec.instructions
     session_id = UUID(session.session_id)
-    runner_client = sandbox_control.runner(sandbox.destination)
+    runner_client = environment_control.runner(environment.destination)
     status = await runner_client.status()
     assert not status.processes
     (dormant,) = [row for row in await runner_client.list_sessions() if row.session_id == str(session_id)]
@@ -87,7 +90,7 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
     starts = [entry for entry in first_turn if entry.event.WhichOneof("observation") == "harness_started"]
     assert starts[-1].event.harness_started.resumed is False
     await runner.restart()
-    await gateway_service.environment_service.wait_for_runner(sandbox_control, sandbox)
+    await gateway_service.environment_service.wait_for_runner(environment_control, environment)
     stopped = await runner_client.status()
     assert not stopped.processes
     (stopped_session,) = [row for row in await runner_client.list_sessions() if row.session_id == str(session_id)]
@@ -120,7 +123,7 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
     assert resumed_session.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_ATTACHED
     assert len(resumed.processes) == 1
     await runner.restart()
-    await gateway_service.environment_service.wait_for_runner(sandbox_control, sandbox)
+    await gateway_service.environment_service.wait_for_runner(environment_control, environment)
     async for attempt in assertion_attempts(timeout=15, interval=0.1):
         with attempt:
             history_entries = await runner.history_entries(str(session_id))
@@ -130,37 +133,37 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
 
 
 async def test_runtime_proxy_is_independent_of_dispatcher_during_brief_environments_restart(
-    sandbox: EnvironmentCluster,
-    sandbox_control: EnvironmentControlClient,
+    environment: EnvironmentCluster,
+    environment_control: EnvironmentControlClient,
     gateway_service: DispatcherProcess,
     runner: RunningRunner,
 ) -> None:
-    assert await sandbox_control.runner(sandbox.destination).list_sessions() == []
+    assert await environment_control.runner(environment.destination).list_sessions() == []
     await gateway_service.stop()
-    assert await sandbox_control.runner(sandbox.destination).list_sessions() == []
+    assert await environment_control.runner(environment.destination).list_sessions() == []
 
     async def check_proxy_available() -> None:
         assert runner.process.exit_code is None
-        assert await sandbox_control.runner(sandbox.destination).list_sessions() == []
+        assert await environment_control.runner(environment.destination).list_sessions() == []
 
     await gateway_service.environment_service.restart(while_stopped=check_proxy_available)
-    await gateway_service.environment_service.wait_for_runner(sandbox_control, sandbox)
-    assert await sandbox_control.runner(sandbox.destination).list_sessions() == []
+    await gateway_service.environment_service.wait_for_runner(environment_control, environment)
+    assert await environment_control.runner(environment.destination).list_sessions() == []
 
 
 async def test_dispatcher_resumes_a_dormant_session_and_proxy_reports_it(
-    sandbox: EnvironmentCluster,
+    environment: EnvironmentCluster,
     gateway_service: DispatcherProcess,
-    sandbox_control: EnvironmentControlClient,
+    environment_control: EnvironmentControlClient,
     session_dispatcher: SessionDispatcherClient,
     runner: RunningRunner,
     spec: session_pb2.SessionSpec,
     model: ScriptedModel,
 ) -> None:
-    session_id = await create_and_wait(session_dispatcher, spec, sandbox.execution_identity)
+    session_id = await create_and_wait(session_dispatcher, spec, environment.execution_identity)
     await admitted(session_dispatcher, await session_dispatcher.submit_input(session_id, "first", "hi"))
     await model.reply(await model.request(), Text("hello"))
-    client = sandbox_control.runner(sandbox.destination)
+    client = environment_control.runner(environment.destination)
     async for attempt in assertion_attempts(timeout=10, interval=0.05):
         with attempt:
             (summary,) = await client.list_sessions()
@@ -173,7 +176,7 @@ async def test_dispatcher_resumes_a_dormant_session_and_proxy_reports_it(
     # This exercises orderly runner shutdown and recovery. Killing the harness
     # directly is a process-loss failure, which is reported as FAILED.
     await runner.restart()
-    await gateway_service.environment_service.wait_for_runner(sandbox_control, sandbox)
+    await gateway_service.environment_service.wait_for_runner(environment_control, environment)
     async for attempt in assertion_attempts(timeout=10, interval=0.05):
         with attempt:
             (summary,) = await client.list_sessions()
