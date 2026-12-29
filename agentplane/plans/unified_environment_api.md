@@ -241,8 +241,6 @@ controller, Session Dispatcher and policy see only the full
 can also read them is
 [undecided](task_dag.md#environment_template_catalogue_design--whether-agents-can-read-named-launch-configurations).
 
-- **Drop the unused columns and table.** Once no running Environments replica reads them, a migration drops what
-  templates left in the database.
 - Later, the app could show that a restart would apply newer images.
 
 Later: let callers choose a VM's size. Its Runtime's own limits are

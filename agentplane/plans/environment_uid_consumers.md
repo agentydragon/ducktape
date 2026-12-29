@@ -44,7 +44,7 @@ changes generated accessors.
   activity tracking to `deleted_environment.environment_uid` and
   `session_activity_watch.environment_uid`. Migration 71 moved sender attribution to
   `mailbox_delivery.sender_environment_uid` and the `mailbox_item` view.
-  Environment migration 42 uses `environment_uid` on [environment_child_create](../controlplane/environments/internal/sqlcdb/children.sql).
+  Environment migration 43 uses `environment_uid` on [environment_child_create](../controlplane/environments/internal/sqlcdb/children.sql).
   [environment_volume](../controlplane/environments/internal/sqlcdb/volumes.sql) still uses `sandbox_uid`.
   Use new migrations that allow mixed replicas. Preserve wake uniqueness and
   teardown checks throughout the transition.

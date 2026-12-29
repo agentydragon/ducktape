@@ -45,8 +45,8 @@ def _settings() -> config_pb2.Settings:
         record_store=config_pb2.RecordStore(database_max_connections=4),
         environment_service=config_pb2.EnvironmentService(
             policy_namespace="test-policy",
-            sandbox_ownership_duration=duration_pb2.Duration(seconds=120),
-            sandbox_writer_timeout=duration_pb2.Duration(seconds=45),
+            environment_ownership_duration=duration_pb2.Duration(seconds=120),
+            environment_writer_timeout=duration_pb2.Duration(seconds=45),
             minimum_idle_suspend_after=duration_pb2.Duration(seconds=60),
             service_operators=["spiffe://agentplane/app"],
             service_delegation=delegation_pb2.ServiceDelegation(
@@ -119,8 +119,8 @@ def test_runtime_gateway_settings() -> None:
 
 
 def _short_ownership(settings: config_pb2.Settings) -> None:
-    settings.environment_service.sandbox_ownership_duration.seconds = 30
-    settings.environment_service.sandbox_writer_timeout.seconds = 10
+    settings.environment_service.environment_ownership_duration.seconds = 30
+    settings.environment_service.environment_writer_timeout.seconds = 10
 
 
 @pytest.mark.parametrize(
@@ -191,7 +191,7 @@ def _foreign_delegated_method(settings: config_pb2.Settings) -> None:
 
 
 def _ownership_within_two_writer_passes(settings: config_pb2.Settings) -> None:
-    settings.environment_service.sandbox_ownership_duration.seconds = 90
+    settings.environment_service.environment_ownership_duration.seconds = 90
 
 
 def _unknown_service_caller(settings: config_pb2.Settings) -> None:
@@ -210,8 +210,8 @@ def _repeated_service_caller(settings: config_pb2.Settings) -> None:
         _no_environment_service,
         lambda settings: settings.ClearField("lifecycle_gateway_target"),
         lambda settings: settings.ClearField("pod_setup_config_map"),
-        lambda settings: settings.environment_service.ClearField("sandbox_ownership_duration"),
-        lambda settings: settings.environment_service.ClearField("sandbox_writer_timeout"),
+        lambda settings: settings.environment_service.ClearField("environment_ownership_duration"),
+        lambda settings: settings.environment_service.ClearField("environment_writer_timeout"),
         lambda settings: settings.environment_service.ClearField("minimum_idle_suspend_after"),
         _ownership_within_two_writer_passes,
         _no_runner_gateway_caller,

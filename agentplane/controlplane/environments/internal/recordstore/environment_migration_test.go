@@ -76,7 +76,7 @@ func TestChildReservationAcrossControllerUpgrade(t *testing.T) {
 	ctx := t.Context()
 	url := integrationDatabase.Clone(t)
 	db := postgres.Open(t, url)
-	migratetest.UpTo(t, db, schema, 41)
+	migratetest.UpTo(t, db, schema, 42)
 	store := &Store{db: db, queries: sqlcdb.New(db), databaseURL: url}
 	environment := testEnvironment("worker", firstUID, "1")
 	put(t, store, environment)

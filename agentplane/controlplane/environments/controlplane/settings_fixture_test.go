@@ -49,8 +49,8 @@ func settingsFile(t *testing.T, content string) string {
 var policyServiceSettings = configtest.PolicyServiceSettings(peertls.EnvironmentControllerURI)
 
 const catalogSettings = `environment_service:
-  sandbox_ownership_duration: 120s
-  sandbox_writer_timeout: 45s
+  environment_ownership_duration: 120s
+  environment_writer_timeout: 45s
   minimum_idle_suspend_after: 60s
   policy_namespace: agentplane
   service_readers: [spiffe://agentplane/app]

@@ -55,7 +55,7 @@ func TestExecutorContinuesAfterSameEnvironmentResumes(t *testing.T) {
 				client.OnOpenSession = func(ctx context.Context, r *executorpb.OpenSessionRequest) (grpc.ServerStreamingClient[executorpb.OpenSessionResponse], error) {
 					opens++
 					if opens == 1 {
-						return nil, changedIncarnationStatus(t, "sandbox-uid", "replacement").Err()
+						return nil, changedIncarnationStatus(t, "environment-uid", "replacement").Err()
 					}
 					if r.Scope.ExpectedIncarnationUid != "replacement" || r.ResumeSessionId != nil {
 						t.Fatalf("fresh open used stale identity: %+v", r)
@@ -106,8 +106,8 @@ func TestExecutorContinuesAfterSameEnvironmentResumes(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				const notice = "The execution Sandbox changed incarnation from original to replacement while retaining Sandbox UID sandbox-uid"
-				if strings.Count(string(wire), "execution Sandbox changed incarnation") != 1 || !strings.Contains(string(wire), notice) {
+				const notice = "The execution Environment changed incarnation from original to replacement while retaining Environment UID environment-uid"
+				if strings.Count(string(wire), "execution Environment changed incarnation") != 1 || !strings.Contains(string(wire), notice) {
 					t.Fatalf("expected one model notice: %s", wire)
 				}
 				if retained {
@@ -147,10 +147,10 @@ func TestExecutorDoesNotRebindWithoutMatchingEnvironmentEvidence(t *testing.T) {
 		name string
 		err  error
 	}{
-		{"unstructured error", status.Error(codes.FailedPrecondition, "Sandbox incarnation changed")},
-		{"different sandbox", changedIncarnationStatus(t, "other-sandbox", "replacement").Err()},
-		{"empty incarnation", changedIncarnationStatus(t, "sandbox-uid", "").Err()},
-		{"same incarnation", changedIncarnationStatus(t, "sandbox-uid", "original").Err()},
+		{"unstructured error", status.Error(codes.FailedPrecondition, "Environment incarnation changed")},
+		{"different environment", changedIncarnationStatus(t, "other-environment", "replacement").Err()},
+		{"empty incarnation", changedIncarnationStatus(t, "environment-uid", "").Err()},
+		{"same incarnation", changedIncarnationStatus(t, "environment-uid", "original").Err()},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			store, owner, request := resumedExecutorStore(t, protocol.APIStyleResponses)
@@ -191,7 +191,7 @@ func TestExecCommandExpectedIncarnationRejectsBeforeWorkspaceSetup(t *testing.T)
 	starts := 0
 	client.OnOpenSession = func(ctx context.Context, r *executorpb.OpenSessionRequest) (grpc.ServerStreamingClient[executorpb.OpenSessionResponse], error) {
 		opened = proto.CloneOf(r)
-		return nil, changedIncarnationStatus(t, "sandbox-uid", "current-incarnation").Err()
+		return nil, changedIncarnationStatus(t, "environment-uid", "current-incarnation").Err()
 	}
 	client.OnStartProcess = func(context.Context, *executorpb.StartProcessRequest) (*executorpb.StartProcessResponse, error) {
 		starts++
@@ -242,7 +242,7 @@ func TestExecCommandExpectedIncarnationFencesWorkspaceStartAtDispatch(t *testing
 	client.OnStartProcess = func(_ context.Context, r *executorpb.StartProcessRequest) (*executorpb.StartProcessResponse, error) {
 		starts++
 		workspaceProcessID = r.ProcessId
-		return nil, changedIncarnationStatus(t, "sandbox-uid", "current-incarnation").Err()
+		return nil, changedIncarnationStatus(t, "environment-uid", "current-incarnation").Err()
 	}
 	client.OnReadProcess = func(context.Context, *executorpb.ReadProcessRequest) (*executorpb.ReadProcessResponse, error) {
 		reads++
@@ -335,7 +335,7 @@ func TestExecCommandExpectedIncarnationReadFenceAbandonsWithoutReplay(t *testing
 				NextSeq: 2,
 			}, nil
 		}
-		return nil, changedIncarnationStatus(t, "sandbox-uid", "current-incarnation").Err()
+		return nil, changedIncarnationStatus(t, "environment-uid", "current-incarnation").Err()
 	}
 	executor := newFakeExecutor(t, store, owner, client, fakeExecutorConfig{scope: &executorpb.ExecutionScope{Destination: request.Executor, ExpectedIncarnationUid: "original", Attribution: &executorpb.ExecutionScope_SessionId{SessionId: request.SessionId}}})
 	executor.environment = map[string]string{}
@@ -538,7 +538,7 @@ func TestExecCommandExpectedIncarnationCrashBeforeRebindKeepsOldBinding(t *testi
 	firstExecutor := newFakeExecutor(t, store, owner, firstClient, fakeExecutorConfig{scope: &executorpb.ExecutionScope{Destination: request.Executor, ExpectedIncarnationUid: "original", Attribution: &executorpb.ExecutionScope_SessionId{SessionId: request.SessionId}}})
 	firstExecutor.workspacePrepared.Store(false)
 	_, err := firstExecutor.Invoke(t.Context(), "exec_command", json.RawMessage(`{"cmd":"echo exactly once","expected_incarnation_uid":"candidate"}`))
-	if err == nil || !strings.Contains(err.Error(), "record verified execution Sandbox incarnation change") {
+	if err == nil || !strings.Contains(err.Error(), "record verified execution Environment incarnation change") {
 		t.Fatalf("first fenced call error=%v, want failure between acknowledged empty open and durable rebind", err)
 	}
 	if firstOpens != 1 || firstStarts != 0 {
@@ -567,7 +567,7 @@ func TestExecCommandExpectedIncarnationCrashBeforeRebindKeepsOldBinding(t *testi
 	}
 	var initRequest struct {
 		Scope struct {
-			EnvironmentUID         string `json:"sandbox_uid"`
+			EnvironmentUID         string `json:"environment_uid"`
 			ExpectedIncarnationUID string `json:"expected_incarnation_uid"`
 		} `json:"execution_scope"`
 		RebindFrom string `json:"incarnation_rebind_from"`
@@ -579,7 +579,7 @@ func TestExecCommandExpectedIncarnationCrashBeforeRebindKeepsOldBinding(t *testi
 	if err := json.Unmarshal(resultWire, &initResult); err != nil {
 		t.Fatal(err)
 	}
-	if initRequest.Scope.EnvironmentUID != "sandbox-uid" || initRequest.Scope.ExpectedIncarnationUID != "candidate" || initRequest.RebindFrom != "original" || initResult["execution_session_id"] != "candidate-session" {
+	if initRequest.Scope.EnvironmentUID != "environment-uid" || initRequest.Scope.ExpectedIncarnationUID != "candidate" || initRequest.RebindFrom != "original" || initResult["execution_session_id"] != "candidate-session" {
 		t.Fatalf("completed empty OpenSession intent lacks candidate identity/outcome: request=%+v result=%+v", initRequest, initResult)
 	}
 
@@ -678,7 +678,7 @@ func TestExecCommandExpectedIncarnationDoesNotRevealUIDOnAuthorizationFailure(t 
 func resumedExecutorStore(t *testing.T, api protocol.APIStyle) (*sessionstore.Store, sessionstore.Owner, *sessionconfig.Configuration) {
 	t.Helper()
 	store := storetest.New(t, integrationDatabase)
-	request := &sessionconfig.Configuration{SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"}, Executor: &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: "sandbox-uid"}}, ExpectedIncarnationUid: "original"}
+	request := &sessionconfig.Configuration{SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"}, Executor: &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: "environment-uid"}}, ExpectedIncarnationUid: "original"}
 	session, err := storetest.CreateSession(t, store, request, peertls.SessionsURI, api)
 	if err != nil {
 		t.Fatal(err)
@@ -703,7 +703,7 @@ func resumedStoreWithRetainedSession(t *testing.T) (*sessionstore.Store, session
 
 func changedIncarnationStatus(t *testing.T, environmentUID, incarnationUID string) *status.Status {
 	t.Helper()
-	st, err := status.New(codes.FailedPrecondition, "Sandbox incarnation changed").WithDetails(&executorpb.SandboxIncarnationChanged{SandboxUid: environmentUID, IncarnationUid: incarnationUID})
+	st, err := status.New(codes.FailedPrecondition, "Environment incarnation changed").WithDetails(&executorpb.SandboxIncarnationChanged{SandboxUid: environmentUID, IncarnationUid: incarnationUID})
 	if err != nil {
 		t.Fatal(err)
 	}
