@@ -35,8 +35,8 @@ message VolumeDefaults {
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
-  // Unread: the backend decides it. See the CLEANUP in EnvironmentPreset.
-  agentplane.proto.VolumeLayout layout = 2;
+  reserved 2;
+  reserved layout;
   int64 capacity_bytes = 3 [
     (buf.validate.field).required = true,
     (buf.validate.field).int64.gt = 0
@@ -46,11 +46,8 @@ message VolumeDefaults {
 message EnvironmentPreset {
   // What the launch form shows and an Environment records; Settings requires it non-empty and unique.
   string name = 1;
-  // CLEANUP(added 2026-12-28): Reserve title, template and VolumeDefaults.layout, and stop writing them in
-  //   cluster/cdk8s/agentplane, once staging's pinned agentplane-app image includes #28774. Nothing reads them; the
-  //   app before it refuses to start without them.
-  string title = 2;
-  string template = 3;
+  reserved 2, 3;
+  reserved title, template;
   // PolicySet names every launch is prefilled with.
   repeated string policy_sets = 4;
   // Inbox tags every launch is prefilled with.

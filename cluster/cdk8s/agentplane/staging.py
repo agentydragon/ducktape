@@ -67,7 +67,6 @@ from agentplane.net.peertls.config import (
 
 # Aliased: these packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
 from agentplane.policy import config_pb2 as policy_controller_config
-from agentplane.proto import volume_pb2
 from agentplane.sampler import config_pb2 as sampler_config
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import (
@@ -89,7 +88,6 @@ from cluster.cdk8s.agentplane import (
     command_sandbox,
     control_plane_workload,
     egress,
-    environment_vm,
     github_observer,
     history_service,
     kubernetes_account_ref,
@@ -98,7 +96,6 @@ from cluster.cdk8s.agentplane import (
     policy_controller,
     policy_controller_rbac,
     staging_config,
-    template_storage,
     workload_certificate_admission,
     workload_tls,
 )
@@ -111,7 +108,6 @@ from cluster.cdk8s.agentplane.actions_staging_policies import (
 )
 from cluster.cdk8s.agentplane.app_settings import runtime_catalog
 from cluster.cdk8s.agentplane.chart import environment_chart
-from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
 from cluster.cdk8s.agentplane.codex_models import OPENAI_API_AUTO_COMPACT_TOKENS, codex_auto_compact_tokens
 from cluster.cdk8s.agentplane.database import DbProps
 from cluster.cdk8s.agentplane.egress_credentials import (
@@ -134,7 +130,6 @@ from cluster.cdk8s.agentplane.environment import (
     ServiceActionGroupProps,
     WebPushProps,
 )
-from cluster.cdk8s.agentplane.environment_pod import RunnerPodTemplate
 from cluster.cdk8s.agentplane.generation import ManifestLayout
 from cluster.cdk8s.agentplane.kubernetes_account_ref import shared_diagnostics
 from cluster.cdk8s.agentplane.kubernetes_accounts import KubernetesAccount, KubernetesAccounts
@@ -306,16 +301,11 @@ _LITELLM_KEY_SECRET = "litellm-key-agentplane-staging"
 _ANTHROPIC_API_KEY_SECRET = "agentplane-staging-anthropic-api-key"
 _OIDC_SESSION_SECRET = "agentplane-staging-session-secret"
 _CONNECTION_SERVICE = mcp_edge.tls_service(STAGING_NAMESPACE)
-# Keep the existing template and its claim spec for retained workspaces. New Sandboxes can
-# select the SSD template in the launch form.
-POD_TEMPLATE = "environment-tools"
-SSD_POD_TEMPLATE = "environment-tools-ssd"
 _HDD_POOL = "hdd-local"
 _SSD_POOL = "ssd-local"
 _WORKSPACE_SIZE_GIB = 50
-_RUNTIME_CATALOG = runtime_catalog(
-    STAGING_APP_MODELS, templates=(POD_TEMPLATE, SSD_POD_TEMPLATE, environment_vm.NAME), central_sampler_enabled=True
-)
+_HARNESS_STORE_SIZE_GIB = 5
+_RUNTIME_CATALOG = runtime_catalog(STAGING_APP_MODELS, central_sampler_enabled=True)
 _ENVIRONMENT_TOOLS_IMAGE = f"{image_automation.GITLAB_REGISTRY}/environment-tools"
 
 # The token the app exchanges its login for, and the one the Action Service accepts
@@ -692,7 +682,7 @@ _ACTION_GROUPS = {
 LAYOUT = ManifestLayout(
     flux_description=(
         "Complete Agentplane staging environment, including namespace, database, egress, LLM ingress, "
-        "Actions, app, environment-tools template, and operator RBAC."
+        "Actions, app, environment Pod and VM setup, and operator RBAC."
     ),
     output_dir=f"{HAND_WRITTEN_ROOT}/{STAGING_NAMESPACE}",
     image_pins=f"{HAND_WRITTEN_ROOT}/{STAGING_NAMESPACE}/image-pins",
@@ -784,8 +774,6 @@ def environment() -> Environment:
     oidc_issuer = f"{_AUTHENTIK}/application/o/agentplane-staging/"
     config = staging_config.config(
         namespace=STAGING_NAMESPACE,
-        sandbox_template=POD_TEMPLATE,
-        ssd_sandbox_template=SSD_POD_TEMPLATE,
         runtime=_RUNTIME_CATALOG,
         action_federation=_ACTION_FEDERATION,
         connection_service_url=AnyHttpUrl(f"https://{_CONNECTION_SERVICE.authority}"),
@@ -793,14 +781,12 @@ def environment() -> Environment:
         oidc_issuer=oidc_issuer,
     )
     # Only the operator app allocates Volumes.
-    pod_pools = {POD_TEMPLATE: _HDD_POOL, SSD_POD_TEMPLATE: _SSD_POOL}
     for preset in config.environment_preset_list:
         for slot, size_gib in (
             (preset.workspace, _WORKSPACE_SIZE_GIB),
-            (preset.harness_store, template_storage.STATE_SIZE_GIB),
+            (preset.harness_store, _HARNESS_STORE_SIZE_GIB),
         ):
-            slot.pool_name = pod_pools[preset.template]
-            slot.layout = volume_pb2.VOLUME_LAYOUT_DIRECTORY_TREE
+            slot.pool_name = _SSD_POOL if preset.name == staging_config.SSD_PRESET else _HDD_POOL
             slot.capacity_bytes = size_gib * 1024**3
     return Environment(
         namespace=STAGING_NAMESPACE,
@@ -817,7 +803,6 @@ def environment() -> Environment:
         ),
         runtime_catalog=_RUNTIME_CATALOG,
         resource_metrics_enabled=True,
-        independent_volume_defaults=True,
         storage_pool_writers=frozenset({CROSSPLANE_PROVIDER_AGENTPLANE_URI}),
         volume_managers=frozenset({ACTIONS_URI}),
         direct_creators=frozenset({ACTIONS_URI}),
@@ -1076,12 +1061,6 @@ def environment() -> Environment:
             extra_egress=(cilium.egress_via_gateway("auth.allegedly.works"), EgressRule.to_fqdns("claude.ai")),
         ),
         vm_environments=True,
-        workspace_claim_size=f"{_WORKSPACE_SIZE_GIB}Gi",
-        # The replicated class pins its copies and its diskless attachments to
-        # topology.kubernetes.io/zone=hil-ovh, which kept VM guests off wyrm2 and
-        # optiplex. The single-copy local class admits them, so these Sandboxes stay on the node that
-        # holds their disk instead of following it elsewhere.
-        vm_storage_class=piraeus_storage.SSD_LOCAL,
         vm_resources=STAGING_VM_RESOURCES,
         vm_executor=env_config.Executor(
             shell=env_config.ExecutorShell(name="bash", path="/run/current-system/sw/bin/bash"),
@@ -1165,7 +1144,6 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             # Trial LZ4 WAL compression for staging's raw WAL; keep checkpoint settings unchanged.
             wal_compression="lz4",
         ),
-        environment_template_name=POD_TEMPLATE,
         environment_tools_image=_ENVIRONMENT_TOOLS_IMAGE,
         egress_upstream_ca_secrets=POSTGRES_CA_COPIES,
     )
@@ -1199,15 +1177,6 @@ def chart(app: App, env: Environment = ENV) -> Chart:
                 )
             ),
         )
-    RunnerPodTemplate(
-        chart,
-        "runner-template-ssd",
-        env,
-        name=SSD_POD_TEMPLATE,
-        image=_ENVIRONMENT_TOOLS_IMAGE,
-        storage_class=piraeus_storage.SSD_LOCAL,
-        codex_config_values=PRODUCTION_CONFIG,
-    )
     # Cluster-scoped and covering every Agentplane namespace; staging is the only environment.
     workload_certificate_admission.add_workload_certificate_admission(
         chart,
@@ -1228,7 +1197,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         chart, env, namespace=haku_gitlab_ci.NAMESPACE, clients=(haku_gitlab_ci.JOB_PODS,)
     )
     # TODO: Let agents that run builds read this Secret with a placeholder Kubernetes token, so `bbr` can
-    # authenticate in an Environment. Pods started before the templates stopped mounting it still use it.
+    # authenticate in an Environment. Pods started before 2026-12-28 still use it.
     credential_external_secret(
         chart,
         namespace=STAGING_NAMESPACE,

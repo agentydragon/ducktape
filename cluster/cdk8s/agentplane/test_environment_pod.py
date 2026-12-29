@@ -1,4 +1,4 @@
-"""The runner templates: shared execution paths, the Codex executor, sidecar tokens and routes."""
+"""The Environment Pod setup: shared execution paths, the Codex executor, sidecar tokens and routes."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from typing import Any, cast
 import pytest
 import pytest_bazel
 from cdk8s import Chart
-from cdk8s_plus_34 import ConfigMap, k8s
+from cdk8s_plus_34 import ConfigMap
 from google.protobuf import duration_pb2
 from more_itertools import one
 
@@ -20,26 +20,16 @@ from agentplane.env.config import CONFIG_FILE, LAUNCH_FILE
 from agentplane.net.peertls.config import LLM_INGRESS_URI
 from cluster.cdk8s.agentplane import environment_vm, llm_ingress, sandbox_pod, staging
 from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
-from cluster.cdk8s.agentplane.environment_pod import POD_SETUP_NAME, RunnerPodTemplate
+from cluster.cdk8s.agentplane.environment_pod import NAME, POD_SETUP_NAME, PodSetup
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.pod_policy import workload_kind
 from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
 
 
-def _templates(docs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Our templates that start Pods; a VM template has no `pod`."""
-    return [
-        doc
-        for doc in docs
-        if workload_kind(doc) == ("agentplane.m.allegedly.works", "EnvironmentTemplate")
-        and "pod" in doc["spec"]["forProvider"]
-    ]
-
-
 @pytest.fixture(scope="module")
 def staging_runner_pod(staging_manifests: list[dict[str, Any]]) -> dict[str, Any]:
-    template = find_resource(staging_manifests, "EnvironmentTemplate", staging.POD_TEMPLATE)
-    return cast(dict[str, Any], template["spec"]["forProvider"]["pod"]["spec"])
+    setup = find_resource(staging_manifests, "ConfigMap", POD_SETUP_NAME)["data"]
+    return cast(dict[str, Any], json.loads(setup["pod.json"])["spec"])
 
 
 def _runner_configuration(docs: list[dict[str, Any]], pod: dict[str, Any]) -> dict[str, Any]:
@@ -48,51 +38,25 @@ def _runner_configuration(docs: list[dict[str, Any]], pod: dict[str, Any]) -> di
     return cast(dict[str, Any], json.loads(config_map["data"]["environment-runtime.json"]))
 
 
-def _runner_pod(
-    chart: Chart,
-    *,
-    isolated_executor: bool,
-    environment_runtime_resources: k8s.ResourceRequirements | None = None,
-    executor_resources: k8s.ResourceRequirements | None = None,
-) -> dict[str, Any]:
-    template = RunnerPodTemplate(
-        chart,
-        "runner-template",
-        replace(staging.ENV, isolated_codex_executor=isolated_executor),
-        name="test-runner",
-        image="example.invalid/runner",
-        environment_runtime_resources=environment_runtime_resources,
-        executor_resources=executor_resources,
-        codex_config_values=PRODUCTION_CONFIG,
+def _setup_pod(chart: Chart) -> dict[str, Any]:
+    setup = one(
+        construct
+        for construct in chart.node.find_all()
+        if isinstance(construct, ConfigMap) and construct.name == POD_SETUP_NAME
     )
-    return cast(dict[str, Any], template.spec.pod["spec"])
+    return cast(dict[str, Any], json.loads(setup.data["pod.json"])["spec"])
 
 
-def test_sandbox_harnesses_inherit_runtime_timezone(staging_manifests: list[dict[str, Any]]) -> None:
-    templates = _templates(staging_manifests)
-    assert templates
-    for template in templates:
-        pod = template["spec"]["forProvider"]["pod"]["spec"]
-        workload = one(container for container in pod["containers"] if container["name"] == "environment-runtime")
-        workload_environment = {item["name"] for item in workload["env"]}
-        config = _runner_configuration(staging_manifests, pod)
-        inherited_environment = set(config["harness_environment"]["inherit"])
+def test_harnesses_inherit_runtime_timezone(
+    staging_manifests: list[dict[str, Any]], staging_runner_pod: dict[str, Any]
+) -> None:
+    pod = staging_runner_pod
+    workload = one(container for container in pod["containers"] if container["name"] == "environment-runtime")
+    workload_environment = {item["name"] for item in workload["env"]}
+    inherited_environment = set(_runner_configuration(staging_manifests, pod)["harness_environment"]["inherit"])
 
-        assert "TZ" in workload_environment & inherited_environment
-        assert "TZDIR" in inherited_environment
-
-
-def test_staging_catalog_and_presets_use_rendered_templates(staging_manifests: list[dict[str, Any]]) -> None:
-    rendered = {
-        doc["metadata"]["name"]
-        for doc in staging_manifests
-        if workload_kind(doc) == ("agentplane.m.allegedly.works", "EnvironmentTemplate")
-    }
-    env = staging.ENV
-    assert env.runtime_catalog is not None
-    assert set(env.runtime_catalog.templates) == rendered
-    assert env.app is not None
-    assert {preset.template for preset in env.app.config.environment_preset_list} <= rendered
+    assert "TZ" in workload_environment & inherited_environment
+    assert "TZDIR" in inherited_environment
 
 
 def test_pod_setup_leaves_storage_and_secrets_to_the_launch(staging_manifests: list[dict[str, Any]]) -> None:
@@ -130,19 +94,6 @@ def test_operator_pools_use_uncapped_local_retain_classes(staging_manifests: lis
         "hdd-local": {"kubernetes": {"storageClass": "piraeus-hdd-local"}},
         "ssd-local": {"kubernetes": {"storageClass": "piraeus-ssd-local"}},
     }
-
-
-def test_staging_pod_templates_offer_local_ssd_for_new_claims(staging_manifests: list[dict[str, Any]]) -> None:
-    hdd = find_resource(staging_manifests, "EnvironmentTemplate", staging.POD_TEMPLATE)["spec"]["forProvider"]
-    ssd = find_resource(staging_manifests, "EnvironmentTemplate", staging.SSD_POD_TEMPLATE)["spec"]["forProvider"]
-    assert "runtimeVolume" not in hdd
-    assert "runtimeVolume" not in ssd
-    for volume in ("stateVolume", "workspaceVolume"):
-        assert hdd[volume]["claim"]["storageClassName"] == "piraeus-hdd-local"
-        assert ssd[volume] == {
-            **hdd[volume],
-            "claim": {**hdd[volume]["claim"], "storageClassName": "piraeus-ssd-local"},
-        }
 
 
 def test_runner_pod_gives_codex_a_private_executor_with_shared_paths(
@@ -221,24 +172,32 @@ def test_runner_pod_gives_codex_a_private_executor_with_shared_paths(
     assert {"ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "LITELLM_URL"}.isdisjoint(executor_env)
 
 
-def test_runner_template_can_override_executor_resources_independently(scratch_chart: Chart) -> None:
-    pod = _runner_pod(
+def test_runtime_resources_can_be_overridden_and_the_launch_sizes_the_executor(scratch_chart: Chart) -> None:
+    PodSetup(
         scratch_chart,
-        isolated_executor=True,
+        "pod-setup",
+        staging.ENV,
+        image="example.invalid/runner",
         environment_runtime_resources=container_resources(
             cpu="17m", memory="127Mi", cpu_limit="31m", memory_limit="251Mi"
         ),
-        executor_resources=container_resources(cpu="43m", memory="509Mi", cpu_limit="71m", memory_limit="997Mi"),
+        codex_config_values=PRODUCTION_CONFIG,
     )
-    containers = {container["name"]: container for container in pod["containers"]}
+    containers = {container["name"]: container for container in _setup_pod(scratch_chart)["containers"]}
     assert containers["environment-runtime"]["resources"]["requests"] == {"cpu": "17m", "memory": "127Mi"}
     assert containers["environment-runtime"]["resources"]["limits"] == {"cpu": "31m", "memory": "251Mi"}
-    assert containers["codex-executor"]["resources"]["requests"] == {"cpu": "43m", "memory": "509Mi"}
-    assert containers["codex-executor"]["resources"]["limits"] == {"cpu": "71m", "memory": "997Mi"}
+    assert "resources" not in containers["codex-executor"]
 
 
 def test_environment_can_keep_codex_execution_inside_the_runner(scratch_chart: Chart) -> None:
-    pod = _runner_pod(scratch_chart, isolated_executor=False)
+    PodSetup(
+        scratch_chart,
+        "pod-setup",
+        replace(staging.ENV, isolated_codex_executor=False),
+        image="example.invalid/runner",
+        codex_config_values=PRODUCTION_CONFIG,
+    )
+    pod = _setup_pod(scratch_chart)
     containers = {container["name"]: container for container in pod["containers"]}
     assert "codex-executor" not in containers
     assert containers["environment-runtime"]["args"] == ["--config", CONFIG_FILE, "--launch-file", LAUNCH_FILE]
@@ -259,11 +218,10 @@ def test_runtime_overrides_reach_the_runner_container(scratch_chart: Chart) -> N
         command_fence=duration_pb2.Duration(seconds=150),
         session_watch_write_timeout=duration_pb2.Duration(seconds=7),
     )
-    template = RunnerPodTemplate(
+    setup = PodSetup(
         scratch_chart,
-        "runner-template",
+        "pod-setup",
         replace(staging.ENV, runtime_deadlines=deadlines, pod_executor_transport=transport),
-        name="test-runner",
         image="example.invalid/runner",
         session_reconcile_concurrency=2048,
         codex_readiness=config_pb2.CodexReadiness(
@@ -276,7 +234,7 @@ def test_runtime_overrides_reach_the_runner_container(scratch_chart: Chart) -> N
     runtime_config = one(
         construct
         for construct in scratch_chart.node.find_all()
-        if isinstance(construct, ConfigMap) and construct.name == template.config_map_name
+        if isinstance(construct, ConfigMap) and construct.name == setup.config_map_name
     ).data
     config = json.loads(runtime_config["environment-runtime.json"])
 
@@ -301,13 +259,7 @@ def test_runtime_overrides_reach_the_runner_container(scratch_chart: Chart) -> N
     }
 
 
-def test_environment_cannot_configure_resources_for_a_disabled_executor(scratch_chart: Chart) -> None:
-    resources = k8s.ResourceRequirements(limits={"memory": k8s.Quantity.from_string("1Gi")})
-    with pytest.raises(ValueError, match="executor_resources cannot be set"):
-        _runner_pod(scratch_chart, isolated_executor=False, executor_resources=resources)
-
-
-def test_runner_template_renders_mtls_server_listener(
+def test_pod_setup_renders_mtls_server_listener(
     staging_manifests: list[dict[str, Any]], staging_runner_pod: dict[str, Any]
 ) -> None:
     pod = staging_runner_pod
@@ -323,7 +275,7 @@ def test_runner_template_renders_mtls_server_listener(
 def test_runner_clients_use_loopback_and_the_launcher_relay_accepts_guest_connections(
     staging_manifests: list[dict[str, Any]], staging_runner_pod: dict[str, Any]
 ) -> None:
-    runner_name = f"{staging.POD_TEMPLATE}-egress-sidecar"
+    runner_name = f"{NAME}-egress-sidecar"
     launcher_name = "launcher-relay-egress-sidecar"
     runner_settings = config_map_yaml(staging_manifests, f"{runner_name}-postgres", "settings.yaml")
     launcher_settings = config_map_yaml(staging_manifests, f"{launcher_name}-postgres", "settings.yaml")
@@ -359,9 +311,9 @@ def test_runner_clients_use_loopback_and_the_launcher_relay_accepts_guest_connec
     )
     assert "egress-sidecar-settings" in volume_patch
     assert f"{launcher_name}-postgres" in volume_patch
-    # The relay is copied from the runner template, so its mounts must name volumes the template Pod has.
-    template_relay = one(c for c in pod["initContainers"] if c["name"] == "egress-sidecar")
-    assert {mount["name"] for mount in template_relay["volumeMounts"]} <= {volume["name"] for volume in pod["volumes"]}
+    # The relay is copied from the runner Pod, so its mounts must name volumes that Pod has.
+    pod_relay = one(c for c in pod["initContainers"] if c["name"] == "egress-sidecar")
+    assert {mount["name"] for mount in pod_relay["volumeMounts"]} <= {volume["name"] for volume in pod["volumes"]}
 
 
 def test_llm_sidecar_route_uses_the_svid_listener(
@@ -387,7 +339,7 @@ def test_runner_tool_config_role_is_scoped_to_the_canonical_map(
 
     volumes = staging_runner_pod["volumes"]
     config_maps = {volume["name"]: volume["configMap"]["name"] for volume in volumes if "configMap" in volume}
-    assert config_maps["environment-runtime-config"] == f"{staging.POD_TEMPLATE}-config"
+    assert config_maps["environment-runtime-config"] == f"{NAME}-config"
     assert config_maps["tool-config"] == "sandbox-tool-config"
 
     for container in [*staging_runner_pod["containers"], *staging_runner_pod.get("initContainers", [])]:

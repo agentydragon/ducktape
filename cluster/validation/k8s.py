@@ -92,38 +92,6 @@ class PodSpec(CamelCaseModel):
         return images
 
 
-class PodTemplateSpec(CamelCaseModel):
-    spec: PodSpec = Field(default_factory=PodSpec)
-
-
-class PodTemplateWorkloadSpec(CamelCaseModel):
-    template: PodTemplateSpec = Field(default_factory=PodTemplateSpec)
-
-
-class EnvironmentTemplateParameters(BaseModel):
-    pod: PodTemplateSpec | None = None
-    vm: PodTemplateWorkloadSpec | None = None
-
-
-class EnvironmentTemplateSpec(CamelCaseModel):
-    for_provider: EnvironmentTemplateParameters = Field(default_factory=EnvironmentTemplateParameters)
-
-
-class EnvironmentTemplateResource(K8sResource):
-    """A template the Crossplane provider writes to Environments, which starts Sandboxes from it."""
-
-    spec: EnvironmentTemplateSpec = Field(default_factory=EnvironmentTemplateSpec)
-
-    @property
-    def images(self) -> list[str]:
-        template = self.spec.for_provider
-        if template.pod is not None:
-            return template.pod.spec.images
-        if template.vm is not None:
-            return template.vm.template.spec.images
-        return []
-
-
 class ImageRepositoryResource(K8sResource):
     """An image-automation `ImageRepository`: `image_automation` matches them to namespaced Receiver references."""
 
@@ -283,7 +251,6 @@ _KIND_MODELS: dict[str, type[K8sResource]] = {
 _GROUP_KIND_MODELS: dict[tuple[str, str], type[K8sResource]] = {
     ("helm.toolkit.fluxcd.io", "HelmRelease"): FluxControllerResource,
     ("infra.contrib.fluxcd.io", "Terraform"): FluxControllerResource,
-    ("agentplane.m.allegedly.works", "EnvironmentTemplate"): EnvironmentTemplateResource,
 }
 
 

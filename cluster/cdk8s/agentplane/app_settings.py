@@ -122,10 +122,8 @@ def model_catalog(models: HarnessRoutes, *, central_sampler_enabled: bool = Fals
     )
 
 
-def runtime_catalog(
-    models: HarnessRoutes, *, templates: tuple[str, ...], central_sampler_enabled: bool = False
-) -> catalog_pb2.Catalog:
-    """Publish runtime choices and workspace guidance only for rendered templates. Every template's
+def runtime_catalog(models: HarnessRoutes, *, central_sampler_enabled: bool = False) -> catalog_pb2.Catalog:
+    """Publish runtime choices and workspace guidance. Every Environment's
     Runtime enforces `WORKSPACE_ROOT` (`workspace_root` in its configuration)."""
     guidance = catalog_pb2.TemplateRuntimeConfig(
         workspace_root=WORKSPACE_ROOT,
@@ -134,9 +132,7 @@ def runtime_catalog(
         creates_missing_cwd=True,
     )
     return catalog_pb2.Catalog(
-        models=model_catalog(models, central_sampler_enabled=central_sampler_enabled).config(),
-        templates=dict.fromkeys(templates, guidance),
-        typed_specs=guidance,
+        models=model_catalog(models, central_sampler_enabled=central_sampler_enabled).config(), typed_specs=guidance
     )
 
 
@@ -181,19 +177,12 @@ def session_preset(
 def environment_preset(
     *,
     name: str,
-    template: str,
     kubernetes_pod: environment_service_pb2.KubernetesPod,
     session_preset: str,
     policy_sets: list[str] | None = None,
 ) -> public_config_pb2.EnvironmentPreset:
-    """`template` and the title are only for the app before #28774 (public_config.proto CLEANUP)."""
     return public_config_pb2.EnvironmentPreset(
-        name=name,
-        title=name,
-        template=template,
-        kubernetes_pod=kubernetes_pod,
-        policy_sets=policy_sets,
-        session_preset=session_preset,
+        name=name, kubernetes_pod=kubernetes_pod, policy_sets=policy_sets, session_preset=session_preset
     )
 
 
@@ -228,7 +217,6 @@ def langfuse_search(
 def settings(
     *,
     namespace: str,
-    sandbox_template: str,
     runtime_catalog: catalog_pb2.Catalog,
     session_preset_codex_model: Route,
     connection_service_url: HttpEndpointUrl,
@@ -259,7 +247,6 @@ def settings(
         environment_preset_list=[
             environment_preset(
                 name="public-coder",
-                template=sandbox_template,
                 kubernetes_pod=PRESET_POD,
                 policy_sets=[
                     PACKAGES_POLICY,

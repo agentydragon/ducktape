@@ -1,30 +1,21 @@
-"""Pod templates for managed Environments and the network policy shared by their runner Pods.
+"""Agentplane's part of an Environment Pod, and the network policy shared by those Pods.
 
-Each RunnerPodTemplate names the template and image offered by a deployment. Staging uses
-the Ducktape tools image and the k3s fixture supplies its own. Each template adds a harness
-runner and state volume to the shared egress configuration in sandbox_pod.py.
+PodSetup renders it as the ConfigMap the Environment controller reads at each start. Staging uses
+the Ducktape tools image and the k3s fixture supplies its own. It adds a harness runner to the shared
+egress configuration in sandbox_pod.py.
 
-A runner template names no ServiceAccount. The Environment controller runs each Pod as the
+The setup names no ServiceAccount. The Environment controller runs each Pod as the
 namespace's default account with token automount disabled. Explicit projected volumes provide
 the workload's credentials.
 
-The templates' container images carry the same `unset` placeholder tag as the app's Deployment:
-kustomize's `images:` transformer patches by image name across every resource in the Kustomization,
-so image-pins/ covers them too.
+The images carry the same `unset` placeholder tag as the app's Deployment; image-pins/ sets it.
 """
 
 from __future__ import annotations
 
-import copy
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from agentplane_m_environmenttemplate_crds.works.allegedly.m.agentplane import (
-    EnvironmentTemplate,
-    EnvironmentTemplateSpec,
-    EnvironmentTemplateSpecForProvider,
-    EnvironmentTemplateSpecForProviderWorkspaceVolumeLayoutType,
-)
 from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import ConfigMap, k8s
 from constructs import Construct
@@ -40,7 +31,7 @@ from agentplane.env.config import CONFIG_FILE, LAUNCH_FILE
 from agentplane.net.peertls import config_pb2 as peertls_config
 from agentplane.net.peertls.config import HISTORY_SERVICE_URI
 from agentplane.session_instructions.platform_instructions import SessionRuntime
-from cluster.cdk8s import cilium, piraeus_storage
+from cluster.cdk8s import cilium
 from cluster.cdk8s.agentplane import (
     egress,
     environment_vm,
@@ -49,7 +40,6 @@ from cluster.cdk8s.agentplane import (
     platform_routes,
     sandbox_pod,
     telemetry,
-    template_storage,
     workload_routes,
 )
 from cluster.cdk8s.agentplane.codex_config import CodexConfigValue, codex_config
@@ -61,12 +51,16 @@ from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy, isolate
 from cluster.cdk8s.service_ref import Pods
 from cluster.cdk8s.settings_file import SettingsFile
 
-# Agentplane's part of an Environment Pod; agentplane/controlplane/environments/internal/podsetup reads it.
+# agentplane/controlplane/environments/internal/kubernetessetup reads it.
 POD_SETUP_NAME = "environment-pod-setup"
 # The Pod name label selects every Environment Runtime workload for the network fence.
 NAME = "environment-tools"
 _POD_LABEL_NAME = "agentplane-environment-runtime"
 _PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
+# The setup's image keys.
+_POD_IMAGE_KEY = "pod_tools"
+_RUNNER_DISK_KEY = "runner_disk"
+_SIDECAR_IMAGE_KEY = "egress_sidecar"
 _LABELS = {"app.kubernetes.io/name": _POD_LABEL_NAME}
 ENVIRONMENT_RUNTIME_LABELS = {**_LABELS, **telemetry.EMITTER_ENVIRONMENT_RUNTIME_CLASS_LABELS}
 ENVIRONMENT_RUNTIME_SERVICE_PORT = 9090
@@ -94,6 +88,10 @@ _EXECUTOR_HEALTH_PORT = 4502
 # Also named in agentplane/controlplane/environments/internal/controller/kubernetes_pod.go.
 _EXECUTOR_CONTAINER_NAME = "codex-executor"
 _CONFIG_VOLUME = "environment-runtime-config"
+# The Volumes each launch attaches; also named in
+# agentplane/controlplane/environments/internal/controller/kubernetes_pod.go.
+_STATE_VOLUME_NAME = "state"
+_WORKSPACE_VOLUME_NAME = "workspace"
 # Harness clients require an API-key environment value, but the exact-origin SVID route strips
 # Authorization before the destination sees it.
 _SVID_ROUTE_AUTH_VALUE = "unused"
@@ -105,15 +103,17 @@ def _empty_dir(size_limit: str) -> k8s.EmptyDirVolumeSource:
 
 
 def pods(namespace: str) -> Pods:
-    """Every runner Pod in one environment's namespace, whichever template it was stamped from."""
+    """Every runner Pod in one environment's namespace."""
     return Pods(namespace=namespace, labels=tuple(_LABELS.items()))
 
 
-class RunnerPodTemplate(Construct):
-    """One Pod execution environment: the runner Pod and storage wiring, as template `name`, on
-    image `image`. Isolated Codex execution adds a
-    companion container with its own PID namespace. A deployment adds one of these per execution
-    environment it offers, and names it in the launch presets its app config publishes."""
+class PodSetup(Construct):
+    """The runner Pod on image `image`, as ConfigMap `POD_SETUP_NAME`. Isolated Codex execution adds a
+    companion container with its own PID namespace.
+
+    Each image is its own key, which `pod.json` names in place of a reference, because kustomize's
+    `images:` can't reach into JSON (image-pins/kustomizeconfig lists the keys). The launch supplies
+    what is left out: the executor's resources and the state and workspace volumes."""
 
     def __init__(
         self,
@@ -121,11 +121,8 @@ class RunnerPodTemplate(Construct):
         id: str,
         env: Environment,
         *,
-        name: str,
         image: str,
-        storage_class: str = piraeus_storage.HDD_LOCAL,
         environment_runtime_resources: k8s.ResourceRequirements | None = None,
-        executor_resources: k8s.ResourceRequirements | None = None,
         sidecar_resources: k8s.ResourceRequirements | None = None,
         image_pull_secret_names: Sequence[str] = sandbox_pod.PULL_SECRETS,
         trust_mounts: Sequence[k8s.VolumeMount] | None = None,
@@ -135,12 +132,9 @@ class RunnerPodTemplate(Construct):
     ) -> None:
         super().__init__(scope, id)
         self.env = env
-        self.name = name
         self.image = image
-        self.config_map_name = f"{name}-config"
-        self.storage_class = storage_class
+        self.config_map_name = f"{NAME}-config"
         self.environment_runtime_resources = environment_runtime_resources
-        self.executor_resources = executor_resources
         self.sidecar_resources = sidecar_resources
         self.image_pull_secret_names = image_pull_secret_names
         self.trust_mounts = trust_mounts if trust_mounts is not None else sandbox_pod.proxy_trust_mounts()
@@ -148,15 +142,13 @@ class RunnerPodTemplate(Construct):
         self.codex_readiness = codex_readiness
         self.codex_config_values = codex_config_values
         self.agent_cli_env = agent_cli_environment(service_urls(env))
-        if not env.isolated_codex_executor and executor_resources is not None:
-            raise ValueError("executor_resources cannot be set when isolated Codex execution is disabled")
-        self.sidecar_settings = self._add_sidecar_settings(name=f"{name}-egress-sidecar")
-        self.spec = self._add_environment_template()
+        self.sidecar_settings = self._add_sidecar_settings(name=f"{NAME}-egress-sidecar")
+        self._add_pod_setup()
 
     def _execution_mounts(self) -> list[k8s.VolumeMount]:
         """What commands need. Runtime and harness state (the state claim) stays out of the executor."""
         return [
-            k8s.VolumeMount(name=template_storage.WORKSPACE, mount_path=_WORKSPACE_DIR),
+            k8s.VolumeMount(name=_WORKSPACE_VOLUME_NAME, mount_path=_WORKSPACE_DIR),
             k8s.VolumeMount(name=_ENVIRONMENT_VOLUME_NAME, mount_path=_ENVIRONMENT_DIR, read_only=True),
             *self.trust_mounts,
         ]
@@ -179,7 +171,7 @@ class RunnerPodTemplate(Construct):
         readiness_probe = k8s.Probe(http_get=health_get, period_seconds=2, timeout_seconds=2, failure_threshold=1)
         return k8s.Container(
             name=_EXECUTOR_CONTAINER_NAME,
-            image=f"{self.image}:{_PLACEHOLDER_TAG}",
+            image=_POD_IMAGE_KEY,
             command=[_EXECUTION_SERVICE_BINARY],
             args=[
                 "companion",
@@ -195,10 +187,6 @@ class RunnerPodTemplate(Construct):
             working_dir=_WORKSPACE_DIR,
             security_context=sandbox_pod.workload_security_context(),
             env=sandbox_pod.workload_environment(self.env, sandbox_pod.proxy_environment()),
-            resources=self.executor_resources
-            or container_resources(
-                cpu="250m", memory="1Gi", cpu_limit="2", memory_limit="8Gi", ephemeral_storage="2Gi"
-            ),
             liveness_probe=liveness_probe,
             readiness_probe=readiness_probe,
             volume_mounts=[*self._execution_mounts(), *self._isolated_executor_mounts()],
@@ -280,7 +268,7 @@ class RunnerPodTemplate(Construct):
         )
         return k8s.Container(
             name="environment-runtime",
-            image=f"{self.image}:{_PLACEHOLDER_TAG}",
+            image=_POD_IMAGE_KEY,
             command=[_ENVIRONMENT_RUNTIME_BINARY],
             args=["--config", CONFIG_FILE, "--launch-file", LAUNCH_FILE],
             # The runner works in absolute paths. This is for a command exec'd in: the sandbox
@@ -311,7 +299,7 @@ class RunnerPodTemplate(Construct):
             or container_resources(cpu="50m", memory="256Mi", cpu_limit="1", memory_limit="2Gi"),
             ports=[k8s.ContainerPort(name="env-runtime", container_port=ENVIRONMENT_RUNTIME_SERVICE_PORT)],
             volume_mounts=[
-                k8s.VolumeMount(name=template_storage.STATE, mount_path=_STATE_DIR),
+                k8s.VolumeMount(name=_STATE_VOLUME_NAME, mount_path=_STATE_DIR),
                 *self._execution_mounts(),
                 k8s.VolumeMount(
                     name=_CONFIG_VOLUME, mount_path=CONFIG_FILE, sub_path="environment-runtime.json", read_only=True
@@ -321,7 +309,7 @@ class RunnerPodTemplate(Construct):
         )
 
     def add_launcher_relay_template(self, *, name: str) -> str:
-        """This template's egress sidecar and pull secret as core PodTemplate `name`, which a VM launcher's
+        """This Pod's egress sidecar and pull secret as core PodTemplate `name`, which a VM launcher's
         relay copies at admission (launcher_relay.py)."""
         return k8s.KubePodTemplate(
             self,
@@ -333,14 +321,14 @@ class RunnerPodTemplate(Construct):
                     sidecar_settings=self.sidecar_settings,
                     sidecar_resources=self.sidecar_resources,
                     image_pull_secret_names=self.image_pull_secret_names,
-                    # As the runner's own sidecar (_add_environment_template).
+                    # As the runner's own sidecar (_add_pod_setup).
                     enable_telemetry=True,
                 )
             ),
         ).name
 
     def add_launcher_relay_settings(self, *, name: str) -> str:
-        """The sidecar settings of a VM launcher's relay, as ConfigMap `name`: this template's own, but
+        """The sidecar settings of a VM launcher's relay, as ConfigMap `name`: the Pod's own, but
         listening on every interface, because the guest is outside the Pod's loopback."""
         return self._add_sidecar_settings(name=name, listen_host="0.0.0.0").config_map.name
 
@@ -364,7 +352,7 @@ class RunnerPodTemplate(Construct):
             ),
         )
 
-    def _add_environment_template(self) -> EnvironmentTemplateSpecForProvider:
+    def _add_pod_setup(self) -> None:
         pod = sandbox_pod.render_pod_template(
             ENVIRONMENT_RUNTIME_LABELS,
             sandbox_pod.pod_spec(
@@ -376,9 +364,7 @@ class RunnerPodTemplate(Construct):
                 workload_volumes=[
                     k8s.Volume(
                         name=_ENVIRONMENT_VOLUME_NAME,
-                        image=k8s.ImageVolumeSource(
-                            reference=environment_vm.RUNNER_DISK_IMAGE, pull_policy="IfNotPresent"
-                        ),
+                        image=k8s.ImageVolumeSource(reference=_RUNNER_DISK_KEY, pull_policy="IfNotPresent"),
                     ),
                     k8s.Volume(name=_CONFIG_VOLUME, config_map=k8s.ConfigMapVolumeSource(name=self.config_map_name)),
                     *(
@@ -398,49 +384,19 @@ class RunnerPodTemplate(Construct):
                 fs_group_change_policy="OnRootMismatch",
             ),
         )
-        spec = EnvironmentTemplateSpecForProvider(
-            pod=pod,
-            state_volume=template_storage.state_volume(self.storage_class),
-            workspace_volume=template_storage.workspace_volume(
-                self.storage_class,
-                EnvironmentTemplateSpecForProviderWorkspaceVolumeLayoutType.DIRECTORY_TREE,
-                size=self.env.workspace_claim_size,
-            ),
-        )
-        EnvironmentTemplate(
-            self,
-            "environmenttemplate",
-            metadata=ApiObjectMetadata(name=self.name, namespace=self.env.namespace),
-            spec=EnvironmentTemplateSpec(for_provider=spec),
-        )
-        return spec
-
-    def add_pod_setup(self) -> None:
-        """Agentplane's part of this Pod as a ConfigMap, for Environments launched from a typed spec.
-
-        Each image is its own key, which `pod.json` names in place of a reference, because kustomize's
-        `images:` can't reach into JSON (image-pins/kustomizeconfig lists the keys). The launch supplies
-        what is left out: the executor's resources and the state and workspace volumes."""
-        images = {
-            "pod_tools": f"{self.image}:{_PLACEHOLDER_TAG}",
-            "runner_disk": environment_vm.RUNNER_DISK_IMAGE,
-            "egress_sidecar": sandbox_pod.EGRESS_SIDECAR_IMAGE,
-        }
-        keys = {reference: key for key, reference in images.items()}
-        pod = copy.deepcopy(self.spec.pod)
-        spec = pod["spec"]
-        for volume in spec["volumes"]:
-            if "image" in volume:
-                volume["image"]["reference"] = keys[volume["image"]["reference"]]
-        for container in (*spec["containers"], *spec["initContainers"]):
-            container["image"] = keys[container["image"]]
-            if container["name"] == _EXECUTOR_CONTAINER_NAME:
-                del container["resources"]
+        for container in pod["spec"]["initContainers"]:
+            if container["image"] == sandbox_pod.EGRESS_SIDECAR_IMAGE:
+                container["image"] = _SIDECAR_IMAGE_KEY
         ConfigMap(
             self,
             "pod-setup",
             metadata=ApiObjectMetadata(name=POD_SETUP_NAME, namespace=self.env.namespace),
-            data={**images, "pod.json": json_config(pod)},
+            data={
+                _POD_IMAGE_KEY: f"{self.image}:{_PLACEHOLDER_TAG}",
+                _RUNNER_DISK_KEY: environment_vm.RUNNER_DISK_IMAGE,
+                _SIDECAR_IMAGE_KEY: sandbox_pod.EGRESS_SIDECAR_IMAGE,
+                "pod.json": json_config(pod),
+            },
         )
 
     def add_platform_resources(self, scope: Construct) -> None:
