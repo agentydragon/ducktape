@@ -24,6 +24,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
@@ -142,7 +143,7 @@ func reopenProviderAttemptStore(t *testing.T, store *Store, dsn string) *Store {
 		t.Fatal(err)
 	}
 	db := postgres.Open(t, dsn)
-	return New(db, 30*time.Second, nil)
+	return New(db, 30*time.Second, testSettings())
 }
 
 func TestProviderAttemptLeaseAndOwnerFences(t *testing.T) {
@@ -505,12 +506,12 @@ func TestResponseEvidenceBatchWritesStartedProjectionsOnce(t *testing.T) {
 func TestProviderAttemptAppliesConfiguredCoalescingAndRetryCap(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	const coalescingSeconds, retrySeconds = 61, 45
-	store = New(store.DB(), 30*time.Second, &samplersettings.Settings{Settings: &samplerconfig.Settings{
+	store = New(store.DB(), 30*time.Second, &samplersettings.Settings{Settings: testsupport.WithTimeouts(&samplerconfig.Settings{
 		ProviderProgressLeaseCoalescing: durationpb.New(time.Duration(coalescingSeconds) * time.Second),
 		ProviderRetry: &backoffpb.ExponentialBackoff{
 			Initial: durationpb.New(time.Second), Max: durationpb.New(time.Duration(retrySeconds) * time.Second),
 		},
-	}})
+	})})
 	admitProviderCommand(t, store, owner, session.ID, "configured-provider-timing", false)
 	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
 	intentID, _, err := store.Begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())

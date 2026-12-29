@@ -9,16 +9,23 @@ import (
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 
 func NewWithDSN(t testing.TB, database *postgres.Database) (*sessionstore.Store, string) {
 	t.Helper()
 	dsn := database.Clone(t)
-	return sessionstore.New(postgres.Open(t, dsn), 30*time.Second, nil), dsn
+	return sessionstore.New(postgres.Open(t, dsn), 30*time.Second, Settings()), dsn
+}
+
+// Settings gives a test Store a deployment's provider timing.
+func Settings() *samplersettings.Settings {
+	return &samplersettings.Settings{Settings: testsupport.WithTimeouts(&samplerconfig.Settings{})}
 }
 
 func New(t testing.TB, database *postgres.Database) *sessionstore.Store {

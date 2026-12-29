@@ -905,6 +905,7 @@ py_library(
         "//agentplane/identity/operator:config_pb2",
         "//agentplane/llm_ingress:config_pb2",
         "//agentplane/llm_ingress:models",
+        "//agentplane/proto:backoff_pb2",
         "//agentplane/sampler:config_pb2",
         "//cluster/cdk8s:secret_ref",
         "//cluster/cdk8s/providers/cilium:ciliumnetworkpolicy",

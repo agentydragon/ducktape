@@ -6,7 +6,10 @@ import (
 	"testing"
 	"time"
 
+	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"go.opentelemetry.io/otel"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
@@ -28,11 +31,16 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
+// testSettings gives a test Store a deployment's provider timing.
+func testSettings() *samplersettings.Settings {
+	return &samplersettings.Settings{Settings: testsupport.WithTimeouts(&samplerconfig.Settings{})}
+}
+
 func newTestStoreWithDSN(t testing.TB) (*Store, string) {
 	t.Helper()
 	dsn := integrationDatabase.Clone(t)
 	db := postgres.Open(t, dsn)
-	store := New(db, 30*time.Second, nil)
+	store := New(db, 30*time.Second, testSettings())
 	store.contextSourceWrites = true
 	return store, dsn
 }

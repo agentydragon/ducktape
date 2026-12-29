@@ -64,7 +64,7 @@ func run() error {
 		return errors.New("cannot open sampler database")
 	}
 	defer db.Close()
-	source, err := sessionstore.New(db, *timeout, nil).LoadProviderRequest(ctx, *session, *owner, *attempt)
+	source, err := sessionstore.NewReader(db, *timeout).LoadProviderRequest(ctx, *session, *owner, *attempt)
 	if err != nil {
 		return errors.New("cannot restore the selected attempt for this Session and owner")
 	}

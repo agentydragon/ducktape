@@ -762,12 +762,11 @@ is retried for now, like the other 429 responses it arrives as. No tool from the
 After the joined call ends, the
 owner abandons its exact intent, retains raw evidence,
 and passes only the failure class and the provider's `Retry-After` hint; the store alone computes
-the retry due time and window in PostgreSQL. The delay follows `provider_retry` (an `ExponentialBackoff`, default 1s
-doubling to 30s without jitter), raised to `Retry-After` and capped at its `max`; its `max_attempts`, when set, also ends
+the retry due time and window in PostgreSQL. The delay follows `provider_retry` (an `ExponentialBackoff`), raised to `Retry-After` and capped at its `max`; its `max_attempts`, when set, also ends
 retries. A retry has a fresh intent ID, the same accepted command and step,
 and the frozen prepared body; steering input and notifications wait until that step settles.
 The sampler retries transient failures until `provider_retry_window` has elapsed since the first transient
-failure (default 600s; zero disables retries). An eligible failure before that deadline schedules the next attempt
+failure (zero disables retries). An eligible failure before that deadline schedules the next attempt
 at the usual backoff, even if it comes due just after the deadline. The window does not cancel an in-flight
 request. PostgreSQL retains the deadline across sampler restarts. The stored attempt number supports up to
 32,767 total attempts per step.
@@ -1192,7 +1191,7 @@ non-semantic writes can outlast a progress lease; the next evidence append then 
 check rather than duplicating the attempt. Initial leases cover response-head and semantic-idle
 budgets plus three bounded database operations. On semantic progress, the sampler adds the idle
 budget and two operation budgets to the PostgreSQL time and rounds the expiry up to the next
-`provider_progress_lease_coalescing` boundary (default 30s). It writes the attempt row only when that deadline changes. Every evidence
+`provider_progress_lease_coalescing` boundary. It writes the attempt row only when that deadline changes. Every evidence
 append still checks the live lease and owner generation.
 A new owner can abandon an unfinished provider intent while old-owner writes remain fenced.
 Proven host loss prepares fresh model-visible reset context while preserving step ancestry,

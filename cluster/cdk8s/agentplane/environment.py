@@ -31,6 +31,7 @@ from agentplane.history_service import config_pb2 as history_config
 from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with the service config_pb2
 from agentplane.llm_ingress import config_pb2
 from agentplane.llm_ingress.models import default_attribution
+from agentplane.proto import backoff_pb2
 
 # Aliased: the LLM ingress schema module is also `config_pb2`.
 from agentplane.sampler import config_pb2 as sampler_config
@@ -107,9 +108,17 @@ class CentralSamplerProps:
         default_factory=lambda: duration_pb2.Duration(seconds=120)
     )
     provider_idle_timeout: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=600))
+    provider_progress_lease_coalescing: duration_pb2.Duration = field(
+        default_factory=lambda: duration_pb2.Duration(seconds=30)
+    )
+    provider_retry: backoff_pb2.ExponentialBackoff = field(
+        default_factory=lambda: backoff_pb2.ExponentialBackoff(
+            initial=duration_pb2.Duration(seconds=1), max=duration_pb2.Duration(seconds=30), multiplier=2
+        )
+    )
+    provider_retry_window: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=600))
     provider_batch_events: int | None = None
     provider_read_buffer_bytes: int | None = None
-    provider_retry_window: duration_pb2.Duration | None = None
     provider_attempt_budget: int | None = None
     turn_timeout: duration_pb2.Duration | None = None
     actions: sampler_config.Actions | None = None

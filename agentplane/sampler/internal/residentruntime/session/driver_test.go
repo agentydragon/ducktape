@@ -40,7 +40,7 @@ func TestReconcileTimeoutLeavesSessionForNextClaim(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	timed := sessionstore.New(store.DB(), time.Second, nil)
+	timed := sessionstore.New(store.DB(), time.Second, storetest.Settings())
 	host, _ := newFakeCodeModeManager(t)
 	host.store = timed
 	driver := New(Dependencies{

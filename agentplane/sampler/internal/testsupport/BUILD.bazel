@@ -16,6 +16,7 @@ go_library(
     deps = [
         "//agentplane/identity/auth:listener_go_proto",
         "//agentplane/postgres/background:runner_go_proto",
+        "//agentplane/proto:backoff_go_proto",
         "//agentplane/proto:database_pool_go_proto",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",

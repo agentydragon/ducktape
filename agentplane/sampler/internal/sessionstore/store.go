@@ -54,11 +54,14 @@ type Store struct {
 	now func() time.Time
 }
 
-// New uses the default provider timing when settings is nil.
+// NewReader opens a Store for a tool that only reads. It has no provider timing, so it must not run a
+// provider attempt.
+func NewReader(db *sql.DB, operationTimeout time.Duration) *Store {
+	return New(db, operationTimeout, &samplersettings.Settings{Settings: &samplerconfig.Settings{}})
+}
+
+// New takes provider timing, buffer limits and journal writes from settings.
 func New(db *sql.DB, operationTimeout time.Duration, settings *samplersettings.Settings) *Store {
-	if settings == nil {
-		settings = &samplersettings.Settings{Settings: &samplerconfig.Settings{}}
-	}
 	return &Store{
 		db: db, operationTimeout: operationTimeout, now: time.Now,
 		workingSetBytes:            settings.Buffers().WorkingSetBytes,

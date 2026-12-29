@@ -9,8 +9,10 @@ go_library(
     deps = [
         "//agentplane/net/peertls",
         "//agentplane/proto:command_go_proto",
+        "//agentplane/sampler:config_go_proto",
         "//agentplane/sampler/internal/sessionconfig",
         "//agentplane/sampler/internal/sessionstore",
+        "//agentplane/sampler/internal/settings",
         "//agentplane/sampler/internal/testsupport",
         "//agentplane/sampler/protocol",
         "//agentplane/sampler/providers/responses",
