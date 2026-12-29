@@ -231,12 +231,17 @@ repos:
         name: kubeconform (cluster)
         language: system
         # kubeconform -skip is a comma-separated string; repeated flags keep only the last value.
-        entry: kubeconform
-          -schema-location default
-          -schema-location 'cluster/schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
-          -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
-          -ignore-missing-schemas
-          -skip 'seaweed.seaweedfs.com/v1/Seaweed,agentplane.allegedly.works/v1alpha1/PolicySet,agentplane.allegedly.works/v1alpha1/PolicyBinding,agentplane.allegedly.works/v1alpha1/EgressCredential'
+        entry: python3 -m devinfra.precommit.kubeconform_retry
+        args:
+          - -schema-location
+          - default
+          - -schema-location
+          - "cluster/schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
+          - -schema-location
+          - "https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
+          - -ignore-missing-schemas
+          - -skip
+          - "seaweed.seaweedfs.com/v1/Seaweed,agentplane.allegedly.works/v1alpha1/PolicySet,agentplane.allegedly.works/v1alpha1/PolicyBinding,agentplane.allegedly.works/v1alpha1/EgressCredential"
         files: ^cluster/(k8s|generated|parked)/.*\.(yaml|yml)$
         exclude: |
           (?x)^(

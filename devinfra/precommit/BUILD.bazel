@@ -39,6 +39,23 @@ py_library(
     deps = ["@pypi//pygit2"],
 )
 
+py_library(
+    name = "kubeconform_retry",
+    srcs = ["kubeconform_retry.py"],
+    visibility = ["//visibility:public"],
+)
+
+py_test(
+    name = "test_kubeconform_retry",
+    srcs = ["test_kubeconform_retry.py"],
+    deps = [
+        ":conftest",
+        ":kubeconform_retry",
+        "//:conftest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
 py_test(
     name = "test_git_hook",
     srcs = ["test_git_hook.py"],
