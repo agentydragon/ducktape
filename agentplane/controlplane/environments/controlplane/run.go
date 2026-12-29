@@ -94,7 +94,7 @@ func (c Config) run(ctx context.Context, ready chan<- EnvironmentAPI) error {
 		return err
 	}
 	// Use a fresh identity per process, including restarts in the same Pod.
-	owner := "sessions-" + rand.Text()
+	owner := "controlplane-" + rand.Text()
 	writerTimeout := s.GetEnvironmentService().GetEnvironmentWriterTimeout().AsDuration()
 	drain := writerTimeout + 5*time.Second
 	options.GracefulShutdownTimeout = &drain

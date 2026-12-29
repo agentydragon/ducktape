@@ -842,7 +842,7 @@ async def _environment_owner(cluster: Cluster, name: str) -> str:
 
 
 async def controller_succession(cluster: Cluster) -> None:
-    """Replace the owning Sessions replica while a managed Environment is running."""
+    """Replace the owning controlplane replica while a managed Environment is running."""
     environment_name = f"succession-{uuid4().hex[:8]}"
 
     async def holder(previous: str = "") -> str:
