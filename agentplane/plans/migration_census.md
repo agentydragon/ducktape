@@ -17,7 +17,7 @@ BEGIN READ ONLY;
 SET LOCAL statement_timeout = '8s';
 SET LOCAL search_path = environment_records, pg_catalog;
 SELECT (SELECT max(version_id) FROM environments_goose_version WHERE is_applied) AS version,
-       (SELECT count(*) FROM sandbox_record) AS records,
+       (SELECT count(*) FROM environment_record) AS records,
        (SELECT count(*) FROM environment_spec) AS specs,
        (SELECT count(*) FROM environment_record_details) AS details,
        (SELECT count(*) FROM environment_spec WHERE octet_length(bootstrap_utf8) > 0) AS nonempty_scripts,
@@ -51,7 +51,7 @@ SELECT count(*) AS inventory,
        count(*) FILTER (WHERE l.environment_uid IS NULL) AS missing_lifecycle,
        count(*) FILTER (WHERE d.environment_uid IS NULL) AS missing_details,
        count(c.environment_uid) AS binary_receipts
-FROM environment_records.sandbox_record r
+FROM environment_records.environment_record r
 LEFT JOIN environment_records.environment_spec s ON s.environment_uid = r.uid
 LEFT JOIN environment_records.environment_lifecycle l ON l.environment_uid = r.uid
 LEFT JOIN environment_records.environment_record_details d ON d.environment_uid = r.uid
@@ -85,7 +85,7 @@ expected inventory below. Missing buckets count as zero only for a complete scan
 
 | Database             | What contributes to `rows`                                                                                           | What to check                                                                                                                                                                     |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `session_dispatcher` | Every `session.spec` plus every non-null `creation_spec`, including closed, archived and detached Sessions           | Current placement must match `sandbox_uid`. After handoff the original receipt can pin a different Environment. A null receipt uses the current spec for retries.                 |
+| `session_dispatcher` | Every `session_record.spec` plus every non-null `creation_spec`, including closed, archived and detached Sessions    | Current placement must match `environment_uid`. After handoff the original receipt can pin a different Environment. A null receipt uses the current spec for retries.             |
 | `central_sampler`    | Every `sampler_session.configuration`, including stopped conversations and missing conversation rows                 | `namespace_owner` requires the matching legacy pair. `named_executor` and `uid_executor` omit both. The placement must be central and match the executor UID.                     |
 | `sandbox_service`    | Every `session_history.feed_state` and every `session_history_summary.attached`, including nulls and sealed journals | Check both copies. The summary can lag. `feed/all/uid_gap` also counts rows with a null, empty or noncanonical Environment UID, even without a snapshot. Do not add it to `rows`. |
 
@@ -186,7 +186,7 @@ Compare read-only snapshots by UID. Keep payloads inside the
 authorized environment and report aggregate counts. Repeat after draining named writers
 and open streams: a sampler lease alone does not establish whether a stream is open.
 
-1. For each retained executor missing from `environment_records.sandbox_record`, look up
+1. For each retained executor missing from `environment_records.environment_record`, look up
    its exact UID in Dispatcher's `public.deleted_environment.environment_uid`. Count a missing
    tombstone or a UID present in both tables as unresolved. A tombstone confirms deletion
    but stores no name, namespace or credential. Verify those against an authoritative

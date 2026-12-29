@@ -18,5 +18,5 @@ def records_command(namespace: str, name: str | None = None) -> tuple[str, ...]:
     query = f"""SELECT coalesce(json_agg(
                  json_build_object('name', name, 'uid', uid, 'resourceVersion', resource_version::text) ORDER BY name
                ), '[]')
-               FROM environment_records.sandbox_record WHERE {where}"""
+               FROM environment_records.environment_record WHERE {where}"""
     return psql_command("session_dispatcher", query)

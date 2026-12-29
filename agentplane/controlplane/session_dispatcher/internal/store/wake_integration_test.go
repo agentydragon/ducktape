@@ -123,7 +123,7 @@ func TestSharedWakeReservationWaitsForTeardown(t *testing.T) {
 	}
 	defer tx.Rollback()
 	blocker := postgres.BackendPID(t, ctx, tx)
-	if _, err := tx.ExecContext(ctx, `SELECT uid FROM environment_records.sandbox_record WHERE uid=$1 FOR UPDATE`, uid); err != nil {
+	if _, err := tx.ExecContext(ctx, `SELECT uid FROM environment_records.environment_record WHERE uid=$1 FOR UPDATE`, uid); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM environment_records.environment_spec WHERE environment_uid=$1`, uid); err != nil {

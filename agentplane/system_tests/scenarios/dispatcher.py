@@ -455,7 +455,7 @@ UPDATE session_activity_watch SET expires_at=clock_timestamp() WHERE environment
 UPDATE session SET updated_at=updated_at WHERE session_id='{UUID(session)!s}';
 SELECT pg_notify('agentplane_dispatcher_dispatch', '{UUID(session)!s}');
 WITH released AS (
-    UPDATE environment_records.sandbox_record SET controller_until=clock_timestamp()
+    UPDATE environment_records.environment_record SET controller_until=clock_timestamp()
     WHERE uid='{UUID(uid)!s}' AND controller_owner<>'{peer}' AND controller_until>clock_timestamp()
     RETURNING namespace,name
 )
@@ -837,7 +837,7 @@ async def _wakes_only_opted_in_environment(
 
 
 async def _environment_owner(cluster: Cluster, name: str) -> str:
-    query = f"SELECT controller_owner FROM environment_records.sandbox_record WHERE name='{name}' AND controller_until>clock_timestamp()"
+    query = f"SELECT controller_owner FROM environment_records.environment_record WHERE name='{name}' AND controller_until>clock_timestamp()"
     return (await cluster.kubectl(*psql_command(DATABASE, query))).strip()
 
 

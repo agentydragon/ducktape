@@ -313,7 +313,7 @@ Dispatcher database holds the Environment records:
 
 ```bash
 kubectl -n agentplane-staging exec svc/postgres-rw -c postgres -- psql -d session_dispatcher -tAc \
-  "SELECT name FROM environment_records.sandbox_record WHERE namespace = 'agentplane-staging' AND name LIKE 'systest-%'"
+  "SELECT name FROM environment_records.environment_record WHERE namespace = 'agentplane-staging' AND name LIKE 'systest-%'"
 ```
 
 A killed test process cannot run fixture teardown. The fixture cleans up Environments it created, but
