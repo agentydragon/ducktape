@@ -187,7 +187,7 @@ providers retry their appends. Reads stay available.
   The name comes from an authoritative UID lookup for internal projections and policy.
   `Session.placement_generation` fences delivery and handoff. Generation starts at one, advances on native handoff
   and survives Runtime restart. Older servers omit it.
-- Central sampler V1 keeps today's Sandbox-backed identity, admission, notification and wake
+- Central sampler V1 keeps today's Environment-backed identity, admission, notification and wake
   semantics. Its executor environment is required and fixed for the Session. This is not an optional
   attachment API, and it does not permit a central Session to open without an environment.
 - `CreateSession` requires `identity.uid` (`INVALID_ARGUMENT` if absent).
@@ -492,7 +492,7 @@ legacy global cursor floor so older resume tokens remain invalid after deletion 
 The floor no longer advances.
 
 `WatchDispatches` uses notifications from `postgres/wakeups.Hub` to wake versioned database reads. Each
-notification carries the Session ID; a Session-scoped watch wakes only for its own Session, a Sandbox-scoped
+notification carries the Session ID; a Session-scoped watch wakes only for its own Session, an Environment-scoped
 watch for every Session. A fresh snapshot includes matching current Dispatch rows, ordered by version.
 Incremental reads return rows with a version greater than the cursor. Both apply the existing Session
 read scope. Environment filters match the retained Session’s Environment UID. Token encoding and decoding use

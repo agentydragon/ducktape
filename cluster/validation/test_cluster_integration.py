@@ -35,7 +35,7 @@ from cluster.validation.dependencies import validate_dependencies
 from cluster.validation.flux import EXTERNAL_ARTIFACT_KIND, FluxKustomizationSpec
 from cluster.validation.health_checks import check_controller_health_checks, check_retry_policy
 from cluster.validation.image_automation import check_image_automation_webhook, check_image_policy_markers
-from cluster.validation.k8s import EnvironmentTemplateResource, K8sResource, load_k8s_resources
+from cluster.validation.k8s import ConfigMapResource, EnvironmentTemplateResource, K8sResource, load_k8s_resources
 from cluster.validation.kustomize import run_kustomize_build, stage_artifact_copies
 
 
@@ -283,6 +283,22 @@ def test_staging_environment_templates_use_their_pinned_images(cluster: ParsedCl
             assert tag != "unset", (template.name, image)
             if name in pins:
                 assert tag == pins[name], (template.name, image)
+
+
+@pytest.mark.parametrize("setup_key", ["pod.json", "vm.json"])
+def test_staging_environment_setups_use_pinned_images(cluster: ParsedCluster, k8s_dir: Path, setup_key: str) -> None:
+    component = yaml.safe_load((k8s_dir / "agentplane-staging/image-pins/kustomization.yaml").read_text())
+    pins = {entry["name"]: entry["newTag"] for entry in component["images"]}
+    [setup] = [
+        resource
+        for resource in cluster.rendered_resources["agentplane-staging"]
+        if isinstance(resource, ConfigMapResource) and setup_key in resource.data
+    ]
+    images = {key: value for key, value in setup.data.items() if key != setup_key}
+    assert images
+    for key, image in images.items():
+        name, _, tag = image.rpartition(":")
+        assert tag == pins[name], (key, image)
 
 
 def test_image_automation_webhook_consistency(cluster: ParsedCluster) -> None:

@@ -196,6 +196,7 @@ func New(
 		TemplateWriters:           sets.New(settings.GetTemplateWriters()...),
 		StoragePoolWriters:        sets.New(settings.GetStoragePoolWriters()...),
 		MinimumIdleSuspendAfter:   settings.GetMinimumIdleSuspendAfter().AsDuration(),
+		AcceptTemplateCreates:     settings.GetAcceptTemplateCreates(),
 	}
 	if proxy != nil {
 		serviceOptions.RuntimeDiagnostics = proxy.server

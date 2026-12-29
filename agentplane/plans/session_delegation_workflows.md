@@ -89,8 +89,8 @@ through Crossplane from Git-managed cdk8s configuration; launch defaults also li
 already has `ListEnvironmentTemplates` (runtime template names) and typed `CreateEnvironment`.
 
 The [`environments/create` and `environments/delete` Actions](../action_service/SPEC.md#session-delegation-actions)
-exist. Create takes a template name, an acting Identity UID and
-Volume UIDs. Remaining: a [typed spec](unified_environment_api.md#typed-launch) in place of the template,
+exist. Create takes an acting Identity UID and a
+[typed spec](../controlplane/environments/internal/service/SPEC.md#typed-specs) with Volume UIDs. Remaining:
 matching the acting Identity to the caller, and lookup of a creation after a lost reply.
 
 ### Accepted choices, 2026-10-31

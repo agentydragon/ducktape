@@ -133,15 +133,15 @@ spec:
                   name: postgres-central-sampler
                   key: uri
 {{- if not .Apply}}
-            # The Sampler URI includes its own password. Only the read-only
-            # History connection uses lib/pq's password default.
+            # The Sampler URI includes its own password. Only the History connection uses
+            # lib/pq's password default. It is History's own login, in read-only transactions.
             - name: PGPASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: postgres-agentplane-reader
+                  name: postgres-sandbox-service
                   key: password
             - name: AGENTPLANE_HISTORY_DATABASE_URL
-              value: postgresql://agentplane_reader@postgres-rw.agentplane-staging.svc:5432/sandbox_service
+              value: postgresql://sandbox_service@postgres-rw.agentplane-staging.svc:5432/sandbox_service?default_transaction_read_only=on
 {{- end}}
           volumeMounts:
             - name: sampler-settings

@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
+	"github.com/agentydragon/ducktape/agentplane/net/httptls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
@@ -94,7 +95,7 @@ func (s *EmbeddedService) newHTTPServer(callers *auth.SVIDResolver, identities *
 		handler.transport.CloseIdleConnections()
 		return nil, nil, nil, err
 	}
-	connState, err := peertls.ConfigureHTTPServerTLSExpiry(tlsConfig)
+	connState, err := httptls.ConfigureServerExpiry(tlsConfig)
 	if err != nil {
 		handler.transport.CloseIdleConnections()
 		return nil, nil, nil, err

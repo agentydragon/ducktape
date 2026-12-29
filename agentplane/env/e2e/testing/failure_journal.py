@@ -10,9 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import shutil
-import sqlite3
 from collections.abc import Generator
-from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,7 +18,7 @@ import pytest
 from google.protobuf.json_format import MessageToDict
 
 from agentplane.env.e2e.testing.process import RunningRunner
-from agentplane.env.runtime.journal.testing.reader import read_entries
+from agentplane.env.runtime.journal.testing.reader import retained_journals
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 logger = logging.getLogger(__name__)
@@ -83,13 +81,7 @@ class FailureEvidence:
         self.write_json("history-archive.json", sessions)
 
     def capture_retained_journals(self, state_dir: Path) -> None:
-        """Keep each journal's last 512 committed events, even with History ingress fenced."""
-        sessions: dict[str, object] = {}
-        for path in (state_dir / "sessions").glob("*/journal.sqlite"):
-            with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=1)) as connection:
-                entries = read_entries(connection, tail=512)
-            sessions[path.parent.name] = [MessageToDict(entry, preserving_proto_field_name=True) for entry in entries]
-        self.write_json("retained-journals.json", sessions)
+        self.write_json("retained-journals.json", retained_journals(state_dir))
 
     async def preserve_runner(self, runner: RunningRunner) -> None:
         """Keep native history, the local journal tail, and the History Service archive snapshot.

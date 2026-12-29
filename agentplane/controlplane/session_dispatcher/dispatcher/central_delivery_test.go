@@ -38,7 +38,7 @@ func (s openingFixture) GetSession(context.Context, string) (*store.Session, err
 	return s.opening, nil
 }
 
-// A host must see only Dispatcher routing; the SVID is the only caller credential. A nil Sandbox means
+// A host must see only Dispatcher routing; the SVID is the only caller credential. A nil Environment means
 // the central sampler, which must not receive any proxy headers.
 func checkHostMetadata(t *testing.T, ctx context.Context, environment *EnvironmentSnapshot) {
 	t.Helper()
@@ -158,7 +158,7 @@ func TestSessionDeliveryTargetsAndCommands(t *testing.T) {
 }
 
 func checkDelivery(t *testing.T, kind placement.SessionPlacement) {
-	environment := EnvironmentSnapshot{PlacementGeneration: 7, Name: "test-executor", UID: "test-sandbox-uid", Incarnation: "test-pod-uid", Blocker: "sandbox_not_ready"}
+	environment := EnvironmentSnapshot{PlacementGeneration: 7, Name: "test-executor", UID: "test-environment-uid", Incarnation: "test-pod-uid", Blocker: "sandbox_not_ready"}
 	proxy := &deliveryHost{t: t, environment: &environment, requests: make(chan proto.Message, 1)}
 	sampler := &deliveryHost{t: t, requests: make(chan proto.Message, 1)}
 	selected := proxy
@@ -239,7 +239,7 @@ func checkDelivery(t *testing.T, kind placement.SessionPlacement) {
 	changed = environment
 	changed.UID = "test-replacement"
 	if _, err := router.Deliver(ctx, changed, "test-session", valid); status.Code(err) != codes.FailedPrecondition {
-		t.Fatalf("replacement Sandbox = %v", err)
+		t.Fatalf("replacement Environment = %v", err)
 	}
 	if err := router.CreateSession(ctx, changed, "test-session", spec, nil, execution); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("replacement creation = %v", err)
@@ -254,7 +254,7 @@ func checkDelivery(t *testing.T, kind placement.SessionPlacement) {
 }
 
 func TestCentralDeliveryRequiresConfiguredTarget(t *testing.T) {
-	environment := EnvironmentSnapshot{Name: "test-sandbox", UID: "test-uid", Incarnation: "test-pod"}
+	environment := EnvironmentSnapshot{Name: "test-environment", UID: "test-uid", Incarnation: "test-pod"}
 	router := &SessionDeliveryRouter{Host: &HarnessHostClient{Timeout: time.Second}, Store: openingFixture{&store.Session{EnvironmentName: environment.Name, EnvironmentUID: environment.UID, Placement: placement.CentralSampler}}}
 	execution := store.SessionExecution{Identity: &identitypb.Identity{Name: "test-identity", Uid: "test-identity-uid"}}
 	if err := router.CreateSession(t.Context(), environment, "test-session", nil, nil, execution); status.Code(err) != codes.FailedPrecondition {

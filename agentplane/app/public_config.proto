@@ -5,6 +5,7 @@ edition = "2023";
 
 package agentplane.app.config;
 
+import "agentplane/controlplane/environments/api/environment_service.proto";
 import "agentplane/proto/session.proto";
 import "agentplane/proto/volume.proto";
 import "buf/validate/validate.proto";
@@ -34,13 +35,8 @@ message VolumeDefaults {
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
-  agentplane.proto.VolumeLayout layout = 2 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).enum = {
-      defined_only: true
-      not_in: [0]
-    }
-  ];
+  // Unread: the backend decides it. See the CLEANUP in EnvironmentPreset.
+  agentplane.proto.VolumeLayout layout = 2;
   int64 capacity_bytes = 3 [
     (buf.validate.field).required = true,
     (buf.validate.field).int64.gt = 0
@@ -48,10 +44,13 @@ message VolumeDefaults {
 }
 
 message EnvironmentPreset {
-  // Stable, displayable key; Settings requires it non-empty and unique.
+  // What the launch form shows and an Environment records; Settings requires it non-empty and unique.
   string name = 1;
-  string title = 2 [(buf.validate.field).required = true];
-  string template = 3 [(buf.validate.field).required = true];
+  // CLEANUP(added 2026-12-28): Reserve title, template and VolumeDefaults.layout, and stop writing them in
+  //   cluster/cdk8s/agentplane, once staging's pinned agentplane-app image includes #28774. Nothing reads them; the
+  //   app before it refuses to start without them.
+  string title = 2;
+  string template = 3;
   // PolicySet names every launch is prefilled with.
   repeated string policy_sets = 4;
   // Inbox tags every launch is prefilled with.
@@ -62,13 +61,14 @@ message EnvironmentPreset {
   string session_preset = 6 [(buf.validate.field).required = true];
   reserved 7;
   reserved bootstrap;
-  // Omit a slot to keep the runtime template's storage behavior.
+  // Prefill a new Volume; without them the operator chooses its pool and size.
   VolumeDefaults workspace = 8;
-  VolumeDefaults harness_store = 9 [(buf.validate.field).cel = {
-    id: "environment_preset.harness_store_layout"
-    message: "harness stores require DirectoryTree"
-    expression: "this.layout == 1"
-  }];
+  VolumeDefaults harness_store = 9;
+  // What the launch is prefilled to run on; without it the operator chooses.
+  oneof backend {
+    agentplane.environments.v1.KubernetesPod kubernetes_pod = 10;
+    agentplane.environments.v1.KubernetesVm kubernetes_vm = 11;
+  }
 }
 
 // Initial lifecycle policies the operator may change on the Environment creation form.

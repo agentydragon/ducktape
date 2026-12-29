@@ -82,7 +82,8 @@ export function storageClass(volume: Volume): string {
 
 export function useVolumeChoices(
   workspace: string | null,
-  store: string | null
+  store: string | null,
+  workspaceLayout: VolumeLayout
 ): {
   items: Volume[] | null;
   current: boolean;
@@ -90,7 +91,15 @@ export function useVolumeChoices(
   selectionError: string | null;
 } {
   const { items, current, status } = useVolumeInventory();
-  const available = useMemo(() => items?.filter(volumeAvailable) ?? null, [items]);
+  const available = useMemo(
+    () =>
+      items?.filter(
+        (v) =>
+          volumeAvailable(v) &&
+          v.layout === (v.purpose === VolumePurpose.WORKSPACE ? workspaceLayout : VolumeLayout.DIRECTORY_TREE)
+      ) ?? null,
+    [items, workspaceLayout]
+  );
   const selected = (id: string | null, purpose: VolumePurpose) =>
     id === null || available?.some((v) => v.uid === id && v.purpose === purpose);
   let selectionError: string | null = null;
@@ -373,18 +382,12 @@ export function VolumePicker({
   items,
   current,
   purpose,
-  fresh,
-  onCreate,
-  onDefault,
   value,
   onChange,
 }: {
   items: Volume[];
   current: boolean;
   purpose: VolumePurpose;
-  fresh: boolean;
-  onCreate: () => void;
-  onDefault: (() => void) | undefined;
   value: string | null;
   onChange: (uid: string | null) => void;
 }): JSX.Element {
@@ -407,31 +410,18 @@ export function VolumePicker({
           {open ? "Close" : value ? "Change" : "Use existing"}
         </Button>
         <Text size="sm" style={{ overflowWrap: "anywhere" }}>
-          {value ?? (fresh ? "Create new" : "Template default")}
+          {value ?? "Create new"}
         </Text>
-        {(value || !fresh) && (
+        {value && (
           <Button
             variant="light"
             size="compact-sm"
             onClick={() => {
               setOpen(false);
-              if (fresh) onChange(null);
-              else onCreate();
+              onChange(null);
             }}
           >
             Create new
-          </Button>
-        )}
-        {onDefault && (value || fresh) && (
-          <Button
-            variant="subtle"
-            size="compact-xs"
-            onClick={() => {
-              setOpen(false);
-              onDefault();
-            }}
-          >
-            Use template default
           </Button>
         )}
       </Group>

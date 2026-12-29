@@ -346,8 +346,6 @@ async function render({
       rpcRoute(appMethods.listEnvironmentPresets, () => {
         const preset = create(EnvironmentPresetSchema, {
           name: "test-preset",
-          title: "Test preset",
-          template: "runner",
           sessionPreset: "test-session-preset",
         });
         const session = create(SessionPresetSchema, { harness: Harness.CLAUDE, ...presetDefaults });

@@ -303,6 +303,8 @@ class Environment:
     # The shortest idle suspend duration EnvironmentService accepts.
     minimum_idle_suspend_after: duration_pb2.Duration = field(default_factory=lambda: duration_pb2.Duration(seconds=60))
     independent_volume_defaults: bool = False
+    # For system tests whose Environments still start from templates.
+    accept_template_creates: bool = False
     storage_pool_writers: frozenset[str] = frozenset()
     # This grants all four unary Volume RPCs, independently of any Action profile.
     volume_managers: frozenset[str] = frozenset()

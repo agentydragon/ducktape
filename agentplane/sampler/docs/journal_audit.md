@@ -18,7 +18,7 @@ PGSERVICE="$HISTORY_READ_ONLY_SERVICE" psql -X \
 
 ## Exact comparison
 
-From a trusted operator shell, provide read-only database URLs via `AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL` and `AGENTPLANE_HISTORY_DATABASE_URL`. Even a zero floor requires read access to `sampler_journal_protection`, absent from the [staging diagnostic reader](../../../cluster/cdk8s/agentplane/reader_tables.py).
+From a trusted operator shell, provide read-only database URLs via `AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL` and `AGENTPLANE_HISTORY_DATABASE_URL`. Even a zero floor requires read access to `sampler_journal_protection`.
 
 ```bash
 bb run //agentplane/sampler/cmd:main_bin -- audit-journal \

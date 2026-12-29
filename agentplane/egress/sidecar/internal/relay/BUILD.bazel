@@ -24,6 +24,7 @@ go_library(
         "//agentplane/grpc/discovery",
         "//agentplane/grpc/rpcerror",
         "//agentplane/net/httpconnect",
+        "//agentplane/net/httptls",
         "//agentplane/net/listener",
         "//agentplane/net/peertls",
         "//agentplane/observability",

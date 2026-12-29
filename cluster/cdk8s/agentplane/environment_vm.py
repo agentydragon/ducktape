@@ -13,6 +13,8 @@ launcher.
 
 from __future__ import annotations
 
+import copy
+
 from agentplane_m_environmenttemplate_crds.works.allegedly.m.agentplane import (
     EnvironmentTemplate,
     EnvironmentTemplateSpec,
@@ -38,10 +40,12 @@ from kubevirt_virtualmachine_crds.io.kubevirt import (
 from cluster.cdk8s.agentplane import template_storage
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.guest_contract import KUBEVIRT
+from cluster.cdk8s.config_format import json_config
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.kubevirt.virtual_machine import HostDiskRoot, container_disk_template
 
 NAME = "environment-vm"
+SETUP_NAME = f"{NAME}-setup"
 ROOT_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-environment-vm:unset"  # image-pins/ sets the tag
 RUNNER_DISK_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-runner-disk:unset"  # image-pins/ sets the tag
 # A listed port keeps masquerade from forwarding every other port, including kubelet's probe of
@@ -125,6 +129,13 @@ class EnvironmentVmTemplate(EnvironmentTemplate):
         vm = VirtualMachine.manifest(
             metadata=ApiObjectMetadata(name=template_name), spec=VirtualMachineSpec(template=template)
         )["spec"]
+        self._namespace = namespace
+        self._vm = vm
+        self._images = {"runner_disk": RUNNER_DISK_IMAGE}
+        if isinstance(root_image, str):
+            self._images["vm_root"] = root_image
+        if firmware is not None and firmware.kernel_boot is not None and firmware.kernel_boot.container is not None:
+            self._images["vm_kernel"] = firmware.kernel_boot.container.image
         super().__init__(
             scope,
             id,
@@ -140,4 +151,23 @@ class EnvironmentVmTemplate(EnvironmentTemplate):
                     ),
                 )
             ),
+        )
+
+    def add_vm_setup(self) -> None:
+        """This VM as a ConfigMap, for Environments launched from a typed spec. Each image is its own key, as in
+        RunnerPodTemplate.add_pod_setup; the controller adds the state and workspace volumes."""
+        keys = {reference: key for key, reference in self._images.items()}
+        vm = copy.deepcopy(self._vm)
+        spec = vm["template"]["spec"]
+        for volume in spec["volumes"]:
+            if "containerDisk" in volume:
+                volume["containerDisk"]["image"] = keys[volume["containerDisk"]["image"]]
+        if "vm_kernel" in self._images:
+            container = spec["domain"]["firmware"]["kernelBoot"]["container"]
+            container["image"] = keys[container["image"]]
+        ConfigMap(
+            self,
+            "vm-setup",
+            metadata=ApiObjectMetadata(name=SETUP_NAME, namespace=self._namespace),
+            data={**self._images, "vm.json": json_config(vm)},
         )

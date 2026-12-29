@@ -56,7 +56,7 @@ type EnvironmentCatalog interface {
 // EnvironmentKey addresses one incarnation; an empty key is reserved for a full resync.
 type EnvironmentKey struct{ Name, UID string }
 
-// WakeRequester asks Environments to wake a Sandbox at the generation a delivery observed, for the requester the
+// WakeRequester asks Environments to wake an Environment at the generation a delivery observed, for the requester the
 // row is attributed to: the Identity it acted as or the service actor. Environments decides the wake.
 type WakeRequester interface {
 	RequestWake(context.Context, *environmentpb.WakeEnvironmentRequest, string) (*environmentlifecyclepb.WakeAssessment, error)
@@ -76,7 +76,7 @@ type DeliveryWorker struct {
 	Delivery     SessionDelivery
 	Hub          *wakeups.Hub
 	Logger       *slog.Logger
-	// Claims releases the Identity claims of the Sessions a deleted Sandbox ends; nil when `identity_claims` is disabled.
+	// Claims releases the Identity claims of the Sessions a deleted Environment ends; nil when `identity_claims` is disabled.
 	Claims *SessionClaims
 	// Ready closes after the first complete inventory and pending-work scan.
 	// Each queued Session recovers under its own lease before processing its head.
@@ -130,7 +130,7 @@ func (w *DeliveryWorker) Run(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		return errors.New("Sandbox inventory did not synchronize")
+		return errors.New("Environment inventory did not synchronize")
 	}
 	for range deliveryWorkerCount {
 		workers.Go(func() { w.runQueue(ctx) })
@@ -154,7 +154,7 @@ func (w *DeliveryWorker) Run(ctx context.Context) error {
 					err = w.reconcileEnvironment(ctx, key)
 				}
 				if err != nil {
-					w.Logger.Warn("dispatcher reconciliation unavailable; retrying", "sandbox_uid", key.UID, "error", err)
+					w.Logger.Warn("dispatcher reconciliation unavailable; retrying", "environment_uid", key.UID, "error", err)
 					reconciles.AddRateLimited(key)
 					return
 				}
@@ -211,7 +211,7 @@ func (w *DeliveryWorker) endEnvironment(ctx context.Context, environmentUID stri
 	}
 	ended, err := w.Store.ListEnvironmentSessionClaims(ctx, environmentUID)
 	if err != nil {
-		slog.Warn("list ended Sessions to release their claims; the next sync repairs them", "sandbox_uid", environmentUID, "error", err)
+		slog.Warn("list ended Sessions to release their claims; the next sync repairs them", "environment_uid", environmentUID, "error", err)
 		return nil
 	}
 	w.Claims.Release(ctx, ended)
@@ -221,7 +221,7 @@ func (w *DeliveryWorker) endEnvironment(ctx context.Context, environmentUID stri
 func (w *DeliveryWorker) reconcile(ctx context.Context) (result error) {
 	ctx, span := observability.Start(ctx, "Dispatcher Reconcile")
 	defer func() { observability.End(span, result) }()
-	listCtx, listSpan := observability.Start(ctx, "Dispatcher Reconcile Sandbox Inventory")
+	listCtx, listSpan := observability.Start(ctx, "Dispatcher Reconcile Environment Inventory")
 	environments, err := w.Catalog.ListEnvironments(listCtx)
 	observability.End(listSpan, err)
 	if err != nil {
@@ -233,7 +233,7 @@ func (w *DeliveryWorker) reconcile(ctx context.Context) (result error) {
 		byUID[environment.UID] = environment
 		liveUID[environment.UID] = struct{}{}
 	}
-	listCtx, listSpan = observability.Start(ctx, "Dispatcher Reconcile Stored Sandboxes")
+	listCtx, listSpan = observability.Start(ctx, "Dispatcher Reconcile Stored Environments")
 	storedUID, err := w.Store.ListEnvironmentUIDs(listCtx)
 	observability.End(listSpan, err)
 	if err != nil {
@@ -450,12 +450,12 @@ func (w *DeliveryWorker) processSession(ctx context.Context, sessionID string) (
 func (w *DeliveryWorker) executionIdentity(ctx context.Context, environment EnvironmentSnapshot) (*identitypb.Identity, bool, error) {
 	reader, ok := w.Catalog.(ExecutionIdentityReader)
 	if !ok {
-		return nil, false, errors.New("Sandbox execution Identity reader unavailable")
+		return nil, false, errors.New("Environment execution Identity reader unavailable")
 	}
 	return reader.GetExecutionIdentity(ctx, environment)
 }
 
-// executionCurrent reports whether the Sandbox still names the exact Identity incarnation recorded
+// executionCurrent reports whether the Environment still names the exact Identity incarnation recorded
 // for the Session.
 func (w *DeliveryWorker) executionCurrent(ctx context.Context, session *store.Session, environment EnvironmentSnapshot) (bool, error) {
 	identity, found, err := w.executionIdentity(ctx, environment)

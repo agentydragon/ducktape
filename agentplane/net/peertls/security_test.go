@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"google.golang.org/grpc/peer"
 )
 
@@ -78,7 +78,7 @@ func TestSecurityValidateAcceptsExplicitModes(t *testing.T) {
 }
 
 func TestSecurityMTLSMisconfigurationDoesNotFallBackToInsecure(t *testing.T) {
-	runnerURI := workloadURI(t, "pod-uid")
+	runnerURI := peertlstesting.WorkloadURI(t, "pod-uid")
 	security := peertls.Security{Mode: peertls.MutualTLS, TLS: &peertls.Config{
 		CertFile: "/tmp/runner-transport-test/missing.crt",
 		KeyFile:  "/tmp/runner-transport-test/missing.key",
@@ -115,9 +115,9 @@ func TestSecurityInsecureUsesPlaintextCredentialsAndSkipsPeerAuthentication(t *t
 }
 
 func TestSecurityMTLSAuthorizesExactVerifiedIdentity(t *testing.T) {
-	ca := environmentruntimetransporttesting.NewCA(t)
-	runnerURI := workloadURI(t, "pod-uid")
-	otherEnvironmentRuntimeURI := workloadURI(t, "other-pod-uid")
+	ca := peertlstesting.NewCA(t)
+	runnerURI := peertlstesting.WorkloadURI(t, "pod-uid")
+	otherEnvironmentRuntimeURI := peertlstesting.WorkloadURI(t, "other-pod-uid")
 	runnerTLS := ca.Issue(t, runnerURI)
 	gatewayTLS := ca.Issue(t, peertls.RuntimeProxyURI)
 	runnerSecurity := peertls.Security{Mode: peertls.MutualTLS, TLS: &runnerTLS}

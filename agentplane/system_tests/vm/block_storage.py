@@ -37,7 +37,7 @@ from agentplane.system_tests.driver.cluster import Cluster
 STORAGE_CLASS = "agentplane-test-loop-block"
 # Keep sparse images and their ext4 journals small in system tests.
 CLAIM_CAPACITY = "512Mi"
-_CLAIM_CAPACITY_BYTES = 512 * 1024**2
+CLAIM_CAPACITY_BYTES = 512 * 1024**2
 
 _LOOP_CTL_GET_FREE = 0x4C82
 _LOOP_SET_FD = 0x4C00
@@ -334,7 +334,7 @@ class BlockStorage:
             raise ValueError(f"unsupported workspace claim: {claim.metadata.namespace}/{claim.metadata.name}")
         backing_file = self.work / f"{claim.metadata.uid}.img"
         with backing_file.open("xb") as backing:
-            backing.truncate(_CLAIM_CAPACITY_BYTES)
+            backing.truncate(CLAIM_CAPACITY_BYTES)
         device = _LoopDevice.attach(backing_file)
         self.devices.append(device)
         device.enable_autoclear()

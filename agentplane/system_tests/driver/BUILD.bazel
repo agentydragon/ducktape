@@ -713,6 +713,7 @@ py_library(
         "//agentplane/controlplane/environments/testing:environment_ref",
         "//agentplane/grpc:calls",
         "//agentplane/proto:identity_pb2",
+        "//agentplane/proto:volume_pb2",
         "@pypi//grpcio",
         "@pypi//protobuf",
     ],

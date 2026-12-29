@@ -1198,10 +1198,10 @@ async def test_volumes_picker(view: VisualPage, app: AgentplaneFixture) -> None:
     await view.capture(target=view.page.locator("#app"))
     allocation = view.page.locator("details").filter(has=view.page.locator('summary:text-is("Create volume")'))
     await allocation.locator("summary").click()
-    await view.page.get_by_role("combobox", name="Storage pool", exact=True).click()
+    await allocation.get_by_role("combobox", name="Storage pool", exact=True).click()
     await view.page.get_by_role("option", name="builds", exact=True).click()
     await view.capture(name="pool-allocation", target=allocation)
-    await view.page.get_by_label("Capacity (GiB)", exact=True).fill("42")
+    await allocation.get_by_label("Capacity (GiB)", exact=True).fill("42")
     await allocation.locator("button").filter(has_text="Create volume").click()
     await expect(picker.get_by_text("test-storage", exact=True)).to_be_visible()
 
@@ -1290,13 +1290,12 @@ async def test_environment_form_test_coder_preset_layout(view: VisualPage, app: 
     workspace = view.page.get_by_role("group", name="Workspace volume")
     await expect(workspace.get_by_role("combobox", name="Storage pool")).to_have_value("builds")
     await expect(workspace.get_by_label("Capacity (GiB)")).to_have_value("20")
-    await expect(view.page.get_by_role("combobox", name="Runtime template")).to_be_visible()
+    await expect(view.page.get_by_role("textbox", name="Memory limit")).to_have_value("8Gi")
     await expect(
         view.page.get_by_text(
-            "Fills the runtime template, policy sets, and inbox tags. Session defaults stay in app configuration."
+            "Fills the Pod or VM, storage, policy sets, and inbox tags. Session defaults stay in app configuration."
         )
     ).to_be_visible()
-    await expect(view.page.get_by_text("The Pod or VM shape this Environment runs on")).to_be_visible()
     await view.page.wait_for_selector('.mantine-Pill-root:has-text("test-pr-failed-jobs")', state="attached")
     await expect(view.page.locator(".mantine-Pill-root")).to_have_count(14)
     environments = view.page.get_by_role("table").filter(
@@ -1310,6 +1309,15 @@ async def test_environment_form_test_coder_preset_layout(view: VisualPage, app: 
     for row in await rows.all():
         await expect(row.locator("td").nth(0).locator(".agentplane-mark")).to_have_count(1)
     await view.capture(target=view.page.locator("#app"))
+
+
+@DESKTOP_AND_MOBILE
+async def test_environment_form_vm(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.mount_app("/environments?preset=test-coder")
+    await expect(view.page.get_by_role("textbox", name="Memory limit")).to_have_value("8Gi")
+    await view.page.get_by_text("VM", exact=True).click()
+    await expect(view.page.get_by_role("textbox", name="Memory limit")).to_have_count(0)
+    await view.capture(target=view.page.get_by_role("group", name="Environment", exact=True))
 
 
 @DESKTOP_AND_MOBILE

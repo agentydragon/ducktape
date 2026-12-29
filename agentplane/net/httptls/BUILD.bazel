@@ -1,0 +1,28 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "httptls",
+    srcs = [
+        "client.go",
+        "server.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/net/httptls",
+    visibility = ["//agentplane:__subpackages__"],
+)
+
+go_test(
+    name = "httptls_test",
+    srcs = [
+        "client_test.go",
+        "expiry_test.go",
+        "server_test.go",
+    ],
+    embed = [":httptls"],
+    race = "on",
+    deps = [
+        "//agentplane/net/peertls",
+        "//agentplane/net/peertls/testing",
+        "//agentplane/testing/channeltest",
+        "//agentplane/testing/listenertest",
+    ],
+)

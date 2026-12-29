@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/internal/server/testauth"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig/catalogconfig"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
@@ -65,8 +66,8 @@ func TestAppConfigConnectRoutesUseProtoJSONAndCallerAuthentication(t *testing.T)
 			},
 			EnvironmentPresetList: []*publicconfig.EnvironmentPreset{
 				{
-					Name: proto.String("work"), Title: proto.String("Work"), Template: proto.String("linux"), InboxTags: []string{"team"},
-					SessionPreset: proto.String("default"),
+					Name: proto.String("work"), InboxTags: []string{"team"}, SessionPreset: proto.String("default"),
+					Backend: &publicconfig.EnvironmentPreset_KubernetesVm{KubernetesVm: &environmentpb.KubernetesVm{}},
 				},
 			},
 			NewEnvironmentDefaults: &publicconfig.NewEnvironmentDefaults{WakeOnSend: proto.Bool(true), IdleSuspendAfter: durationpb.New(15 * time.Minute)},
@@ -100,7 +101,7 @@ func TestAppConfigConnectRoutesUseProtoJSONAndCallerAuthentication(t *testing.T)
 		},
 		{
 			procedure: appb.AppService_ListEnvironmentPresets_FullMethodName,
-			want:      `{"presets":[{"name":"work","title":"Work","template":"linux","inboxTags":["team"],"sessionPreset":"default"}],"sessionPresets":{"default":{"harness":"HARNESS_CODEX","model":"model-a","cwd":"/workspace","instructions":"","setupScript":""}}}`,
+			want:      `{"presets":[{"name":"work","inboxTags":["team"],"sessionPreset":"default","kubernetesVm":{}}],"sessionPresets":{"default":{"harness":"HARNESS_CODEX","model":"model-a","cwd":"/workspace","instructions":"","setupScript":""}}}`,
 		},
 		{
 			procedure: appb.AppService_GetFrontendConfig_FullMethodName,

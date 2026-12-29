@@ -150,6 +150,21 @@ def test_action_replica_alert(actions_without_sampler: list[dict[str, Any]], pro
     promtool("ducktape/cluster/cdk8s/agentplane/testdata/action_availability.yaml", {"actions.yaml": rule["spec"]})
 
 
+def test_typed_actions_preserve_every_staging_approval(staging_manifests: list[dict[str, Any]]) -> None:
+    for doc in staging_manifests:
+        if doc["kind"] != "PolicySet":
+            continue
+        for rule in doc["spec"]["forProvider"]["grants"]:
+            if approval := rule.get("autoApprove"):
+                if "callerIdentity" in approval:
+                    assert "actions" not in approval
+                    assert "actionsV2" not in approval
+                else:
+                    assert approval["actionsV2"] == {
+                        key: {"names": names} for key, names in approval["actions"].items()
+                    }
+
+
 def test_gaffer_policy_approves_only_scoped_branch_and_pr_requests(staging_manifests: list[dict[str, Any]]) -> None:
     policy_set = find_resource(staging_manifests, "PolicySet", "gaffer-private-branch-and-pr-creation")
     required_args = {

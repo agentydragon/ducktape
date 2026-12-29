@@ -60,6 +60,16 @@ message Settings {
   // Bounds each gateway Quiesce call. Omitted in pre-rollout settings files: 30s.
   google.protobuf.Duration quiesce_timeout = 14 [(buf.validate.field).duration.gt = {}];
 
+  // ConfigMap in `namespace` with Agentplane's part of an Environment Pod, read at each start (internal/kubernetessetup).
+  // Do not mount it: Reloader would restart this Deployment, and reset idle timers, on every new image.
+  string pod_setup_config_map = 15 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+
+  // The same for a VM. Omitted where VMs are unavailable: an Environment that asks for one then does not start.
+  string vm_setup_config_map = 16 [(buf.validate.field).string.min_len = 1];
+
   reserved 9, 10;
   reserved runner_gateway_target, runner_gateway_token_file;
 }
@@ -177,6 +187,10 @@ message EnvironmentService {
   // Require explicit UIDs for the template's independent Volume slots.
   // When disabled, omitted slots use template-owned claims.
   bool independent_volume_defaults = 13;
+  // Let CreateEnvironment take a template name instead of a spec.
+  // CLEANUP(added 2026-12-28): Delete with templates (agentplane/plans/unified_environment_api.md); only system tests
+  //   set it.
+  bool accept_template_creates = 26;
   // Exact service SVIDs that may read and write templates through the template RPCs.
   repeated string template_writers = 14 [(buf.validate.field).repeated = {
     unique: true

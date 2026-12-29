@@ -14,12 +14,12 @@ import (
 )
 
 const (
-	testNamespace  = "test-wake-namespace"
-	testSandboxUID = "test-sandbox-uid"
-	testServiceID  = "spiffe://test.invalid/test-service"
+	testNamespace      = "test-wake-namespace"
+	testEnvironmentUID = "test-environment-uid"
+	testServiceID      = "spiffe://test.invalid/test-service"
 )
 
-// Each wake requester spends its own budget: an Identity by its Sandbox namespace, name and UID, a service by its
+// Each wake requester spends its own budget: an Identity by its Environment namespace, name and UID, a service by its
 // SPIFFE ID.
 func TestBudgetKeyNamesTheRequester(t *testing.T) {
 	manager := &Manager{namespace: testNamespace}
@@ -105,7 +105,7 @@ func TestRequestWakeReservesBeforeAskingEnvironments(t *testing.T) {
 				t.Fatal(err)
 			}
 			wake, err := manager.RequestWake(t.Context(), &environmentpb.WakeEnvironmentRequest{
-				EnvironmentUid:         testSandboxUID,
+				EnvironmentUid:         testEnvironmentUID,
 				ExpectedWakeGeneration: 4,
 				Requester:              &environmentpb.WakeEnvironmentRequest_ServiceSpiffeId{ServiceSpiffeId: testServiceID},
 			}, "")
@@ -115,7 +115,7 @@ func TestRequestWakeReservesBeforeAskingEnvironments(t *testing.T) {
 			if wake.GetState() != tc.state || codes.Code(wake.GetError().GetCode()) != tc.code || (wake.GetRetryAt() != nil) != tc.retryAt {
 				t.Fatalf("RequestWake = %v; want %v, code %v, retry_at %t", wake, tc.state, tc.code, tc.retryAt)
 			}
-			want := reservation{key: WakeBudgetKey{ServiceSPIFFEID: testServiceID}, target: testSandboxUID, generation: 5}
+			want := reservation{key: WakeBudgetKey{ServiceSPIFFEID: testServiceID}, target: testEnvironmentUID, generation: 5}
 			if len(budget.calls) != 1 || budget.calls[0] != want || environments.calls != tc.envCalls {
 				t.Fatalf("reservations %+v, Environments calls %d; want [%+v], %d", budget.calls, environments.calls, want, tc.envCalls)
 			}

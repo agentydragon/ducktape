@@ -1,4 +1,4 @@
-package peertls_test
+package httptls_test
 
 import (
 	"context"
@@ -9,15 +9,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/net/httptls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 )
 
 func TestProxyTLSConnectionExpiresAndReloadsTheSameRuntimeIdentity(t *testing.T) {
-	ca := environmentruntimetransporttesting.NewCA(t)
-	uri := workloadURI(t, "credential-id")
+	ca := peertlstesting.NewCA(t)
+	uri := peertlstesting.WorkloadURI(t, "credential-id")
 	short := ca.IssueWithValidity(t, uri, time.Now().Add(-time.Minute), time.Now().Add(4*time.Second), x509.ExtKeyUsageClientAuth)
 	server := ca.IssueWithUsage(t, peertls.EgressProxyURI, x509.ExtKeyUsageServerAuth)
 	serverTLS, err := server.WorkloadServerTLSConfig(peertls.EgressProxyURI)
@@ -56,7 +57,7 @@ func TestProxyTLSConnectionExpiresAndReloadsTheSameRuntimeIdentity(t *testing.T)
 		if err != nil {
 			t.Fatal(err)
 		}
-		connection, err := peertls.ClientTLSConnection(ctx, raw, security)
+		connection, err := httptls.ClientConn(ctx, raw, security)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -65,7 +66,7 @@ func TestProxyTLSConnectionExpiresAndReloadsTheSameRuntimeIdentity(t *testing.T)
 	first := dial()
 	defer first.Close()
 	if _, ok := first.(*tls.Conn); !ok {
-		t.Fatalf("ClientTLSConnection returned %T; want the concrete TLS connection for HTTP transport", first)
+		t.Fatalf("ClientConn returned %T; want the concrete TLS connection for HTTP transport", first)
 	}
 	firstSerial := channeltest.ReceiveWithin(t, 3*time.Second, serials, "first SVID acceptance")
 	renewed := ca.IssueWithUsage(t, uri, x509.ExtKeyUsageClientAuth)
@@ -94,8 +95,8 @@ func TestProxyTLSConnectionExpiresAndReloadsTheSameRuntimeIdentity(t *testing.T)
 	}
 }
 
-func TestClientTLSConnectionWithoutClientCertificateExpiresAtPeerNotAfter(t *testing.T) {
-	ca := environmentruntimetransporttesting.NewCA(t)
+func TestClientConnWithoutClientCertificateExpiresAtPeerNotAfter(t *testing.T) {
+	ca := peertlstesting.NewCA(t)
 	proxy := ca.IssueWithValidity(
 		t,
 		peertls.EgressProxyURI,
@@ -120,7 +121,7 @@ func TestClientTLSConnectionWithoutClientCertificateExpiresAtPeerNotAfter(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, err := peertls.ClientTLSConnection(ctx, raw, clientTLS)
+	client, err := httptls.ClientConn(ctx, raw, clientTLS)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,8 +140,8 @@ func TestClientTLSConnectionWithoutClientCertificateExpiresAtPeerNotAfter(t *tes
 	}
 }
 
-func TestClientTLSConnectionRejectsConfiguredClientCertificateWithoutSelection(t *testing.T) {
-	ca := environmentruntimetransporttesting.NewCA(t)
+func TestClientConnRejectsConfiguredClientCertificateWithoutSelection(t *testing.T) {
+	ca := peertlstesting.NewCA(t)
 	proxy := ca.IssueWithUsage(t, peertls.EgressProxyURI, x509.ExtKeyUsageServerAuth)
 	pair, err := tls.LoadX509KeyPair(proxy.CertFile, proxy.KeyFile)
 	if err != nil {
@@ -164,7 +165,7 @@ func TestClientTLSConnectionRejectsConfiguredClientCertificateWithoutSelection(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, err := peertls.ClientTLSConnection(ctx, raw, clientTLS)
+	client, err := httptls.ClientConn(ctx, raw, clientTLS)
 	if client != nil {
 		_ = client.Close()
 		t.Fatal("TLS connection succeeded without the configured client certificate")

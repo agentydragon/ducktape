@@ -29,6 +29,7 @@ from cluster.cdk8s.agentplane.actions_staging_policies import (
 )
 from cluster.cdk8s.agentplane.app_settings import (
     DUCKTAPE_PR_INSTRUCTIONS,
+    PRESET_POD,
     environment_preset,
     environment_preset_named,
     langfuse_search,
@@ -183,8 +184,8 @@ def config(
     cfg.environment_preset_list.append(
         environment_preset(
             name="haku",
-            title="Haku",
             template=sandbox_template,
+            kubernetes_pod=PRESET_POD,
             # These policies are what a *launch* is granted, independent of which
             # Identity launches it.
             policy_sets=[
@@ -215,8 +216,8 @@ def config(
     cfg.environment_preset_list.append(
         environment_preset(
             name="finance-agent",
-            title="Finance agent",
             template=sandbox_template,
+            kubernetes_pod=PRESET_POD,
             policy_sets=[
                 PACKAGES_POLICY,
                 AIQUOTA_READ_POLICY,
@@ -249,18 +250,15 @@ def config(
     thread.instructions += "\n\n" + Path(__file__).with_name("ducktape_container_instructions.md").read_text().strip()
     sandbox = cfg.environment_preset_list.add()
     sandbox.CopyFrom(public_coder)
-    sandbox.name = "public-coder-ducktape"
-    sandbox.title = "Public coder / ducktape"
+    sandbox.name = sandbox.title = "public-coder-ducktape"
     sandbox.session_preset = "public-coder-ducktape-codex"
     ssd_sandbox = cfg.environment_preset_list.add()
     ssd_sandbox.CopyFrom(sandbox)
-    ssd_sandbox.name = "public-coder-ducktape-ssd"
-    ssd_sandbox.title = "Public coder / ducktape / SSD"
+    ssd_sandbox.name = ssd_sandbox.title = "public-coder-ducktape-ssd"
     ssd_sandbox.template = ssd_sandbox_template
     threads = cfg.environment_preset_list.add()
     threads.CopyFrom(sandbox)
-    threads.name = "public-coder-threads"
-    threads.title = "Public coder / Threads"
+    threads.name = threads.title = "public-coder-threads"
     threads.session_preset = "public-coder-threads"
     messenger = cfg.session_presets[threads.session_preset]
     messenger.CopyFrom(thread)

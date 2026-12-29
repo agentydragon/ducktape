@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
+	"github.com/agentydragon/ducktape/agentplane/net/httptls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
@@ -94,7 +95,7 @@ func newWorkloadIngressTestServer(
 	if err != nil {
 		t.Fatal(err)
 	}
-	connState, err := peertls.ConfigureHTTPServerTLSExpiry(serverTLS)
+	connState, err := httptls.ConfigureServerExpiry(serverTLS)
 	if err != nil {
 		t.Fatal(err)
 	}
