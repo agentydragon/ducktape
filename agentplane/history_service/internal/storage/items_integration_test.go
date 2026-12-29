@@ -52,7 +52,7 @@ func TestItemReadsTakeEachItemsEntriesAndLaterReconciliations(t *testing.T) {
 	completedKind := []historypb.EventKind{historypb.EventKind_EVENT_KIND_ITEM_COMPLETED}
 	reconciledKind := []historypb.EventKind{historypb.EventKind_EVENT_KIND_CONVERSATION_RECONCILED}
 	nativeKind := []historypb.EventKind{historypb.EventKind_EVENT_KIND_NATIVE}
-	for name, options := range map[string]Options{"singleton rows": {}, "packed blocks": {EventPackers: historytesting.EventPackers(t, 2)}} {
+	for name, options := range map[string]Options{"singleton rows": {FollowLimits: testFollowLimits}, "packed blocks": {FollowLimits: testFollowLimits, EventPackers: historytesting.EventPackers(t, 2)}} {
 		t.Run(name, func(t *testing.T) {
 			store := NewStore(testDB(t), options)
 			sessionID := opened(t, store)
@@ -97,7 +97,7 @@ func TestItemReadsTakeEachItemsEntriesAndLaterReconciliations(t *testing.T) {
 }
 
 func TestItemReadsReportTheirItemsSettlements(t *testing.T) {
-	store := NewStore(testDB(t), Options{SettleDeltas: true})
+	store := NewStore(testDB(t), Options{FollowLimits: testFollowLimits, SettleDeltas: true})
 	sessionID := opened(t, store)
 	span := textSpan("Hel", "lo").Entries
 	appendEntries(t, store, sessionID, span...)

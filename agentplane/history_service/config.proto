@@ -92,8 +92,8 @@ message Settings {
   agentplane.proto.DatabasePool read_database_pool = 23 [(buf.validate.field).required = true];
   agentplane.proto.DatabasePool fold_database_pool = 24 [(buf.validate.field).required = true];
   agentplane.proto.DatabasePool ingress_database_pool = 25 [(buf.validate.field).required = true];
-  // Absent on older deployments, which read 128 entries, 128 settlements and 1 MiB.
-  FollowLimits follow_limits = 26;
+  // Bounds each Follow page.
+  FollowLimits follow_limits = 26 [(buf.validate.field).required = true];
 }
 
 message FollowLimits {
