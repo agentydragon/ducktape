@@ -24,6 +24,8 @@ import "google/protobuf/empty.proto";
 // `Dispatch`, and the same ID under another operation or payload fails `ALREADY_EXISTS`.
 service SessionDispatcherService {
   option (agentplane.proto.action_group) = "sessions";
+  option (agentplane.proto.action_group_title) = "Sessions";
+  option (agentplane.proto.action_group_description) = "Create and control Sessions using each Action's selected authority. Submit input after creation.";
 
   // The destination Session determines ownership. Source authorization happens
   // asynchronously at the provider. A successful create can still be pending.

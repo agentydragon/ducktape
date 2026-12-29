@@ -18,6 +18,8 @@ import "google/protobuf/timestamp.proto";
 
 service HistoryService {
   option (agentplane.proto.action_group) = "history";
+  option (agentplane.proto.action_group_title) = "History";
+  option (agentplane.proto.action_group_description) = "Read retained Session turns, summaries, and event pages using each Action's selected authority.";
 
   rpc ReadSessionEvents(ReadSessionEventsRequest) returns (ReadSessionEventsResponse) {
     option (agentplane.proto.action) = {

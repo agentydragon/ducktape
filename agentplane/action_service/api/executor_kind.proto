@@ -20,4 +20,7 @@ enum ExecutorKind {
   EXECUTOR_KIND_THREADS = 8;
   // Hand-written waits on History, with the History peers; no reflected methods.
   EXECUTOR_KIND_HISTORY_WAIT = 9;
+  // A service on one of the `grpc_actions` endpoints. Never configured in `action_groups`: the endpoint's reflection
+  // names these groups.
+  EXECUTOR_KIND_GRPC = 10;
 }

@@ -148,6 +148,16 @@ func (c *config) validate() error {
 	if err := c.validateServicePeers(); err != nil {
 		return err
 	}
+	if actions := s.GetGrpcActions(); actions != nil {
+		for _, want := range []struct {
+			id   string
+			mode executionprofile.Mode
+		}{{actions.GetCallerProfileId(), executionprofile.CallerIdentity}, {actions.GetServiceProfileId(), executionprofile.ActionService}} {
+			if profile, _ := c.actionGroups.Profile(want.id); profile.Mode != want.mode {
+				return fmt.Errorf("grpc_actions profile %s must have mode %v", want.id, want.mode)
+			}
+		}
+	}
 	if oidc := s.GetOperatorOidc(); oidc != nil {
 		return operator.SettingsFromConfig(oidc).Validate()
 	}

@@ -50,6 +50,11 @@ message Settings {
     expression: "this.action_groups.all(g, this.action_groups[g].actions.all(a, this.action_groups[g].actions[a].allowed_profiles.all(p, p in this.execution_profiles)))"
   };
   option (buf.validate.message).cel = {
+    id: "settings.grpc_actions_profiles"
+    message: "grpc_actions names only configured execution_profiles"
+    expression: "!has(this.grpc_actions) || this.grpc_actions.caller_profile_id in this.execution_profiles && this.grpc_actions.service_profile_id in this.execution_profiles"
+  };
+  option (buf.validate.message).cel = {
     id: "settings.mcp_client_metadata"
     message: "configure mcp_client_metadata exactly when an MCP server uses the shared CIMD"
     expression: "this.mcp_servers.exists(k, this.mcp_servers[k].use_shared_cimd) == has(this.mcp_client_metadata)"
@@ -166,6 +171,27 @@ message Settings {
 
   // Session Dispatcher that receives the events of subscribed Action requests. Absent delivers none.
   ServicePeer subscription_dispatcher = 39;
+
+  // Services published as Action groups by their own annotations. Absent publishes none.
+  GrpcActions grpc_actions = 40;
+}
+
+// Every service carrying `(agentplane.proto.action_group)` on these endpoints is an Action group, keyed and titled by
+// its service options. Each of its annotated unary methods is an Action offered under both profiles.
+message GrpcActions {
+  // By a name of the operator's choosing, which appears only in logs and errors. The peer's timeout bounds each call
+  // and each reflection read.
+  map<string, ServicePeer> endpoints = 1 [
+    (buf.validate.field).map.min_pairs = 1,
+    (buf.validate.field).map.keys.string = {
+      pattern: "^[a-z][a-z0-9_-]*$"
+      max_len: 200
+    }
+  ];
+  // A CALLER_IDENTITY profile; each Action's direct tool runs under it.
+  string caller_profile_id = 2 [(buf.validate.field).string.min_len = 1];
+  // An ACTION_SERVICE profile.
+  string service_profile_id = 3 [(buf.validate.field).string.min_len = 1];
 }
 
 message LinkageTiming {

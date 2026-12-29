@@ -475,6 +475,12 @@ the lease, the worker rejects a missing Action, a changed method, a switch betwe
 and unary handlers, or an authority no longer supported. This pins the method, not a schema
 revision. Drain older unary requests before upgrading: they lack the required method pin.
 
+A `grpc_actions` endpoint contributes one group per reflected service that sets `action_group`, under
+the key it names, with the title and description the service declares. Each of its Actions allows the
+configured caller and service profiles. A configured `action_groups` entry wins over a reflected
+service with the same key. A group stays listed once published; its Actions withdraw while its
+service does not answer reflection.
+
 `environments/ListEnvironments` and `environments/GetEnvironment` return the current snapshot immediately. Caller Identity
 inventory contains only Environments bound to that exact live Identity. A service profile can return
 the namespace inventory when the Environment Service grants Actions that read. Both paths scope

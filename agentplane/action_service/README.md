@@ -402,6 +402,7 @@ catalog is the same for every caller.
 
 Group bindings are reviewed runtime configuration, not a dynamic registry: each Action Service
 replica reads `action_groups` from the settings file when it starts ([configuration](cmd/config.go)).
+The services of the `grpc_actions` endpoints that settings list add their groups as reflection finds them.
 `catalog.MCPBinding.config` is never exposed by discovery; only the human-authored executor description is.
 
 The catalog is also the admission and routing authority: `ActionService` resolves the submitted
@@ -453,6 +454,15 @@ derives the input schema from the request message and its protovalidate rules, u
 reflected descriptor when available. Use `agent_field_description` for guidance the type and rules
 do not convey and `action_omit` for fields that have no meaning in the Action. A write that fails
 without a definite backend refusal ends with an unknown outcome.
+
+`grpc_actions` lists endpoints without naming their services. Each replica lists an endpoint's services
+through reflection and publishes every one that sets `action_group`, `action_group_title` and
+`action_group_description`, as `EXECUTOR_KIND_GRPC`. Every Action allows the configured
+`caller_profile_id` and `service_profile_id`, so the service must accept both authorities. A group key
+that `action_groups` configures keeps its configured group. Listing repeats on an explicit catalog
+refresh and when a submission names an unknown group, so a newly annotated service appears without a
+restart. Until every endpoint has listed its services once, requests for groups nobody has published
+yet wait for dispatch.
 
 ### Authoring built-in inputs
 

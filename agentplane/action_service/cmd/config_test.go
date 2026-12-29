@@ -431,6 +431,49 @@ func TestEnvironmentServicePeerIsOptionalAndPinsControllerSVID(t *testing.T) {
 	}
 }
 
+func TestGRPCActionsNameACallerAndAServiceProfile(t *testing.T) {
+	const grpcActions = `execution_profiles:
+  self:
+    execution_mode: EXECUTION_PROFILE_MODE_CALLER_IDENTITY
+    description: Use the caller's Identity.
+  broker:
+    execution_mode: EXECUTION_PROFILE_MODE_ACTION_SERVICE
+    description: Use service authority.
+grpc_actions:
+  caller_profile_id: self
+  service_profile_id: broker
+  endpoints:
+    test-backend:
+      target: test-backend.agentplane.svc:8080
+      request_timeout: 12s
+      tls:
+        ca_file: /trust/ca.pem
+        server_uri: spiffe://agentplane/threads
+        cert_file: /svid/actions.crt
+        key_file: /svid/actions.key
+        client_uri: spiffe://agentplane/actions
+`
+	c, err := loadTestConfig(t, requiredFile+grpcActions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if endpoint := c.settings.GetGrpcActions().GetEndpoints()["test-backend"]; requestTimeout(endpoint) != 12*time.Second {
+		t.Fatalf("test-backend endpoint = %v", endpoint)
+	}
+	for name, invalid := range map[string]string{
+		"swapped profiles": strings.Replace(strings.Replace(grpcActions, "caller_profile_id: self", "caller_profile_id: broker", 1), "service_profile_id: broker", "service_profile_id: self", 1),
+		"unknown profile":  strings.Replace(grpcActions, "service_profile_id: broker", "service_profile_id: missing", 1),
+		"no endpoints":     grpcActions[:strings.Index(grpcActions, "  endpoints:\n")],
+		"foreign caller":   strings.Replace(grpcActions, peertls.ActionsURI, peertls.AppURI, 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := loadTestConfig(t, requiredFile+invalid); err == nil {
+				t.Fatal("accepted invalid grpc_actions")
+			}
+		})
+	}
+}
+
 func TestServiceProfileRequiresOnlyTheDirectPeersItsActionCalls(t *testing.T) {
 	const profile = `execution_profiles:
   selected:

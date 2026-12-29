@@ -13,6 +13,8 @@ option go_package = "github.com/agentydragon/ducktape/agentplane/thread_service/
 
 service ThreadService {
   option (agentplane.proto.action_group) = "threads";
+  option (agentplane.proto.action_group_title) = "Threads";
+  option (agentplane.proto.action_group_description) = "Read, post and edit authored messages using each Action's selected authority.";
 
   rpc CreateThread(CreateThreadRequest) returns (CreateThreadResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;

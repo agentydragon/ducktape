@@ -30,6 +30,32 @@ func Service(ctx context.Context, cc grpc.ClientConnInterface, name protoreflect
 	return Resolve(set, name)
 }
 
+// ListServices names the services the peer's reflection lists, on a fresh stream. A sidecar relay routes reflection
+// by RouteHeader, so it cannot route a listing: list a service's own listener.
+func ListServices(ctx context.Context, cc grpc.ClientConnInterface) ([]protoreflect.FullName, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stream, err := v1.NewServerReflectionClient(cc).ServerReflectionInfo(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := stream.Send(&v1.ServerReflectionRequest{MessageRequest: &v1.ServerReflectionRequest_ListServices{ListServices: "*"}}); err != nil {
+		return nil, err
+	}
+	response, err := stream.Recv()
+	if err != nil {
+		return nil, err
+	}
+	if failure := response.GetErrorResponse(); failure != nil {
+		return nil, status.Error(codes.Code(failure.GetErrorCode()), failure.GetErrorMessage())
+	}
+	var names []protoreflect.FullName
+	for _, service := range response.GetListServicesResponse().GetService() {
+		names = append(names, protoreflect.FullName(service.GetName()))
+	}
+	return names, nil
+}
+
 // Files fetches the service descriptor and its imports without linking them.
 func Files(ctx context.Context, cc grpc.ClientConnInterface, name protoreflect.FullName) (*descriptorpb.FileDescriptorSet, error) {
 	ctx, cancel := context.WithCancel(ctx)

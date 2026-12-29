@@ -18,7 +18,11 @@ message Action {
 }
 
 extend google.protobuf.ServiceOptions {
+  // The key of the Action group this service's annotated methods form.
   string action_group = 51002;
+  // Required with action_group: what the group is called and what it is for, as callers see it.
+  string action_group_title = 51006;
+  string action_group_description = 51007;
 }
 
 extend google.protobuf.MethodOptions {

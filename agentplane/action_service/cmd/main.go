@@ -152,14 +152,24 @@ func openDatabase(ctx context.Context, c config) (*sql.DB, error) {
 // or of a group no Executor runs, fails as unsupported; one of a group that is unavailable waits for it to come back.
 type executors struct {
 	catalog *catalog.Catalog
-	// byGroup holds the Executor of each group, by key.
+	// byGroup holds the Executor of each group the settings configure, by key.
 	byGroup map[string]worker.Executor
+	// endpoints route the groups the grpc_actions endpoints publish.
+	endpoints *endpointRoutes
 }
 
 func (e executors) Route(action store.ActionIdentity) (worker.Executor, bool) {
 	executor, bound := e.byGroup[action.Group]
 	if !bound {
-		return nil, false
+		published, pending := e.endpoints.route(action.Group)
+		switch {
+		case published != nil:
+			executor = published
+		case pending:
+			return awaitingEndpoints{}, false
+		default:
+			return nil, false
+		}
 	}
 	// Route also runs under the claim transaction. Reflected executors
 	// resolve individual actions under the lease, outside that transaction.
@@ -272,14 +282,29 @@ func offer(key string, group *catalog.Group, executor interface {
 // newSchemaCache reflects service.API through cc. A hand-written group has no API to reflect: its one empty
 // descriptor set compiles once, and it shares the reflected groups' discovery and execution paths.
 func newSchemaCache(c config, key string, group *catalog.Group, service services.Service, connections serviceexec.Connections, cc grpc.ClientConnInterface) *schemaCache {
+	var name protoreflect.FullName
+	if service.API != nil {
+		name = protoreflect.FullName(service.API.ServiceName)
+	}
+	compile := func(descriptor protoreflect.ServiceDescriptor) (*serviceexec.Group, error) {
+		return service.Compile(key, descriptor, connections, c.argumentPatternBudget())
+	}
+	return reflectedSchemaCache(c, key, group, name, compile, requestTimeout(service.Caller.Config), cc)
+}
+
+// reflectedSchemaCache reflects the service name through cc on each read, with timeout; an empty name reflects
+// nothing and compiles a nil descriptor.
+func reflectedSchemaCache(
+	c config, key string, group *catalog.Group, name protoreflect.FullName,
+	compile func(protoreflect.ServiceDescriptor) (*serviceexec.Group, error), timeout time.Duration, cc grpc.ClientConnInterface,
+) *schemaCache {
 	fetch := func(context.Context) (*descriptorpb.FileDescriptorSet, error) {
 		return new(descriptorpb.FileDescriptorSet), nil
 	}
 	resolve := func(*descriptorpb.FileDescriptorSet) (protoreflect.ServiceDescriptor, error) { return nil, nil }
-	if service.API != nil {
-		name := protoreflect.FullName(service.API.ServiceName)
+	if name != "" {
 		fetch = func(ctx context.Context) (*descriptorpb.FileDescriptorSet, error) {
-			ctx, cancel := context.WithTimeout(ctx, requestTimeout(service.Caller.Config))
+			ctx, cancel := context.WithTimeout(ctx, timeout)
 			defer cancel()
 			return discovery.Files(ctx, cc, name)
 		}
@@ -296,7 +321,7 @@ func newSchemaCache(c config, key string, group *catalog.Group, service services
 			if err != nil {
 				return nil, err
 			}
-			handlers, err := service.Compile(key, svc, connections, c.argumentPatternBudget())
+			handlers, err := compile(svc)
 			if err != nil {
 				return nil, err
 			}
@@ -670,6 +695,12 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		group.Discover = cache.discover
 		byGroup[key] = cache
 	}
+	endpoints, closeEndpoints, err := grpcEndpoints(c)
+	if err != nil {
+		return err
+	}
+	defer closeEndpoints()
+	go endpoints.publishOnceAnswered(ctx, c.actionGroups)
 	requests := store.New(db)
 	supervisors, err := mcpExecutors(c.actionGroups, linkages, c.argumentPatternBudget())
 	if err != nil {
@@ -699,7 +730,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		}
 	}
 
-	actions := executors{catalog: c.actionGroups, byGroup: byGroup}
+	actions := executors{catalog: c.actionGroups, byGroup: byGroup, endpoints: endpoints}
 	dispatcher, err := worker.New(requests, actions, c.workerTiming())
 	if err != nil {
 		return err
