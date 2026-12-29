@@ -47,14 +47,14 @@ func ParseRule(g *resourcepb.Grant) (Rule, error) {
 	return Rule{Operations: rule.Operations, Environments: rule.Environments}, nil
 }
 
-// Grant is how a caller's Identity grants an operation on a Sandbox.
+// Grant is how a caller's Identity grants an operation on an Environment.
 type Grant int
 
 const (
-	// Denied: no selector of a rule for the operation matches the Sandbox.
+	// Denied: no selector of a rule for the operation matches the Environment.
 	Denied Grant = iota
-	// GrantedViaBoundIdentity: only selectors that name the Sandbox's bound Identity match, so the grant holds only
-	// while the Sandbox still acts as that Identity.
+	// GrantedViaBoundIdentity: only selectors that name the Environment's bound Identity match, so the grant holds only
+	// while the Environment still acts as that Identity.
 	GrantedViaBoundIdentity
 	// Granted: a matching selector does not name a bound Identity.
 	Granted
