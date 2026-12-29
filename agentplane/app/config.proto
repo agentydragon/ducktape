@@ -84,7 +84,7 @@ message Settings {
   };
 
   // Deployment-authored model choices and the harnesses that accept each model.
-  agentplane.sandboxes.runtimeconfig.ModelCatalog models = 1 [(buf.validate.field).required = true];
+  agentplane.environments.runtimeconfig.ModelCatalog models = 1 [(buf.validate.field).required = true];
   // App-owned SessionPreset definitions keyed by stable name.
   map<string, SessionPreset> session_presets = 2;
   // App-owned Environment launch-form presets, in the order the form lists them.
