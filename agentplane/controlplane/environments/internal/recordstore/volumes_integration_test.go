@@ -117,7 +117,7 @@ func TestVolumeReservationsFollowEnvironmentLifetime(t *testing.T) {
 	checkPriorOwner := func(want string) {
 		t.Helper()
 		var owner string
-		if err := s.db.QueryRowContext(ctx, "SELECT COALESCE(sandbox_uid::text, '') FROM environment_volume WHERE uid=$1", volume).Scan(&owner); err != nil {
+		if err := s.db.QueryRowContext(ctx, "SELECT COALESCE(environment_uid::text, '') FROM environment_volume WHERE uid=$1", volume).Scan(&owner); err != nil {
 			t.Fatal(err)
 		}
 		if owner != want {
