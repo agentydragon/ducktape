@@ -175,9 +175,8 @@ missing and deleting Volumes. Only retirement after confirmed PVC absence
 ends a charge. The service never waits for physical storage reclamation:
 a Retain PV may still hold data. A pool confers no authority to use a Volume.
 
-Every live Volume belongs to a pool. Retired rows keep their UIDs so a late
-retry cannot recreate storage under an old UID; rows retired before pools
-existed have no pool.
+Every Volume belongs to a pool. Retired rows keep their UIDs so a late retry
+cannot recreate storage under an old UID.
 
 The existing database still requires a resolved class on every Volume. Move
 it to Kubernetes-specific storage and retire that constraint before adding a
